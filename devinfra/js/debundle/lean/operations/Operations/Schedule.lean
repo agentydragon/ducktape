@@ -242,31 +242,21 @@ private def insertionFor? (ready : State World.probe) (us vs : List LinkedUnit) 
     return ⟨fun w _ d n => same w d (n+2)⟩
   | _, _ => none
 
-/-- Both placement rules have resolved public cells. Exact exchanges also
-checked emptiness; a linked pivot still needs that check at zero ticks.
-Neither a missing boundary nor a failed machine proof invalidates the
-evaluator guarantee: keep the prepared script for bounded transfer. -/
+/-- The insertion on these rows has already been considered. Try the
+remaining machine proofs with the same lift, keeping the script for a
+bounded transfer if the full schedules cannot be certified. -/
 private def planFor (ps : List HostPromise) (work : MachineFamily.Prepared p q)
     (script : Thunk (Option (List Nat)))
-    (saved : Option (PLift (MachineFamily.Boundary work.pair))) : ExchangePlan ps p q := Id.run do
-  if let some boundary := saved then
-    let result : Except String (ExchangePlan ps p q) :=
-      MachineFamily.checkWithFor work (saved := some boundary) fun us vs lift => do
-        if let .ok ⟨runs⟩ := MachineFamily.comparePrefix work ps us vs then
-          return .machine (lift (fun _ => True) (fun w _ => runs w)).unconditional
-        let positions := script.get
-        let insertion := positions.bind List.head? |>.any fun i =>
-          (us[i]?).any (fun u => u.stmt matches .expr _) ||
-          (us[i+1]?).any (fun u => u.stmt matches .expr _)
-        if insertion then
-          if let some ⟨runs⟩ := positions.bind (insertionFor? work.pair.before.ready us vs) then
-            return .machine (lift (fun _ => True) runs).unconditional
-        let some ⟨runs⟩ := MachineCapture.compare? ps work.pair.before.ready us vs <|>
-            (MachineRegExp.compare? ps work.pair.before.ready us vs).map (fun ⟨all⟩ =>
-              ⟨fun w hw d n => all w hw d (n+2)⟩)
-          | throw "unsupported conditional prefix"
-        return .conditional (lift (HostPromise.Worlds ps) runs) work (.generated script)
-    if let .ok checked := result then return checked
+    (lifted : Except String (PLift (MachineFamily.PrefixLift work))) : ExchangePlan ps p q := Id.run do
+  if let .ok ⟨proof⟩ := lifted then
+    let us := work.left
+    let vs := work.right
+    if let .ok ⟨runs⟩ := MachineFamily.comparePrefix work ps us vs then
+      return .machine (proof.lift (fun _ => True) (fun w _ => runs w)).unconditional
+    if let some ⟨runs⟩ := MachineCapture.compare? ps work.pair.before.ready us vs <|>
+        (MachineRegExp.compare? ps work.pair.before.ready us vs).map (fun ⟨all⟩ =>
+          ⟨fun w hw d n => all w hw d (n+2)⟩) then
+      return .conditional (proof.lift (HostPromise.Worlds ps) runs) work (.generated script)
   return .script work (.generated script)
 
 /-- A refused boundary keeps its original diagnostic for the exact rule.
@@ -508,17 +498,18 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
         return .exchanged allowed (.seed ⟨_, hit⟩) (some firstFailure) (.machine hit.machine)
     if let .ok saved := boundary.get then
       let exports := saved.down.exported
+      let lifted := Thunk.mk fun _ => MachineFamily.checkedLift work.get (some saved)
       if initial.get.isSome then
         -- Keep the published pivot level and the original exchange refusal.
         if let some ⟨runs⟩ := plan.get.bind (insertionFor? pair.before.ready work.get.left work.get.right) then
-          if let .ok ⟨lift⟩ := MachineFamily.checkedLift work.get (some saved) then
+          if let .ok ⟨lift⟩ := lifted.get then
             let family := lift.lift (HostPromise.Worlds promises) (fun w _ => runs w trivial)
             return .exchanged allowed (.ordinary ⟨.upToStop, family.sameExports, .machine family⟩)
               (some firstFailure) (.conditional family work.get (.generated plan))
         if let some ⟨same⟩ := observedExchange? work.get promises plan then
           return .exchanged allowed (.ordinary ⟨.upToStop, exports, .observation same⟩)
             (some firstFailure) (.script work.get (.generated plan))
-      let route := planFor promises work.get plan (some saved)
+      let route := planFor promises work.get plan lifted.get
       if let some checked := route.checkedFor? pair then
         return .exchanged allowed (.ordinary ⟨.allOutcomes,exports,.machine checked.down⟩) none route
       if let some ⟨same⟩ := HostRotation.batch? work.get promises incoming then
