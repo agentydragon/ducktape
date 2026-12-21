@@ -71,6 +71,7 @@ vitest_test(
     tsconfig = ":tsconfig_test",
     deps = [
         "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
         "//:node_modules/@types/node",
         "//:node_modules/vitest",
         "//agentplane/action_service/api/contracts:action_service_pb",
