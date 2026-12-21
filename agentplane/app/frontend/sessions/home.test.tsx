@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { rpcFetch } from "../testing/connect_fetch";
 import { create } from "@bufbuild/protobuf";
-import { AppService } from "../../app_service_pb";
+import type { AppService } from "../../app_service_pb";
 import { EnvironmentService } from "../../../environments/v1/environment_service_pb";
 import { readySandbox } from "../testing/sandbox";
 import { act } from "react";
