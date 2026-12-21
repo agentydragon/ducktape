@@ -144,10 +144,7 @@ func lock(ctx context.Context, tx *sql.Tx, name string) (Record, error) {
 
 // tombstone marks the Identity uid deleted at revision; the row stays so that revisions survive a restart.
 func tombstone(ctx context.Context, tx *sql.Tx, uid uuid.UUID, revision int64) error {
-	if err := sqlcdb.New(tx).DeleteIdentity(ctx, sqlcdb.DeleteIdentityParams{
-		UID:      uid,
-		Revision: revision,
-	}); err != nil {
+	if err := sqlcdb.New(tx).DeleteIdentity(ctx, uid, revision); err != nil {
 		return fmt.Errorf("delete Identity: %w", err)
 	}
 	return nil

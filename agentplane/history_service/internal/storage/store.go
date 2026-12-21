@@ -22,7 +22,7 @@ import (
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/google/uuid"
-	"github.com/lib/pq"
+
 	"google.golang.org/protobuf/proto"
 )
 
@@ -244,23 +244,12 @@ func (s *Store) lockJournal(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID
 // lockRow reads and locks the Session's history row.
 func lockRow(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID) (*historyRow, error) {
 	var row historyRow
-	var namespace, name, uid *string
-	var serviceURI *string
-	var identityName, identityUID, executionIdentityName, executionIdentityUID *string
 	lockHistoryRow, err := sqlcdb.New(tx).LockHistory(ctx, sessionID)
 	row.sourceID = lockHistoryRow.SourceID
 	row.lastCursor = uint64(lockHistoryRow.LastCursor)
 	row.protectedThrough = uint64(lockHistoryRow.ProtectedThrough)
 	row.feedState = lockHistoryRow.FeedState
-	namespace = lockHistoryRow.WriterNamespace
-	name = lockHistoryRow.WriterName
-	uid = lockHistoryRow.WriterUID
-	serviceURI = lockHistoryRow.WriterServiceURI
 	row.environmentUID = lockHistoryRow.EnvironmentUID
-	identityName = lockHistoryRow.WriterIdentityName
-	identityUID = lockHistoryRow.WriterIdentityUID
-	executionIdentityName = lockHistoryRow.ExecutionIdentityName
-	executionIdentityUID = lockHistoryRow.ExecutionIdentityUID
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("%w: %s", ErrNotFound, sessionID)
 	}
@@ -269,15 +258,15 @@ func lockRow(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID) (*historyRow,
 	}
 	// history_writer_one_kind keeps at most one writer kind per row.
 	switch {
-	case uid != nil:
-		row.writer = ServiceAccountWriter{Namespace: *namespace, Name: *name, UID: *uid}
-	case identityUID != nil:
-		row.writer = IdentityWriter{Identity{Name: *identityName, UID: *identityUID}}
-	case serviceURI != nil:
-		row.writer = ServiceWriter{SPIFFEID: *serviceURI}
+	case lockHistoryRow.WriterUID != nil:
+		row.writer = ServiceAccountWriter{Namespace: *lockHistoryRow.WriterNamespace, Name: *lockHistoryRow.WriterName, UID: *lockHistoryRow.WriterUID}
+	case lockHistoryRow.WriterIdentityUID != nil:
+		row.writer = IdentityWriter{Identity{Name: *lockHistoryRow.WriterIdentityName, UID: *lockHistoryRow.WriterIdentityUID}}
+	case lockHistoryRow.WriterServiceURI != nil:
+		row.writer = ServiceWriter{SPIFFEID: *lockHistoryRow.WriterServiceURI}
 	}
-	if executionIdentityUID != nil {
-		row.executionIdentity = &Identity{Name: *executionIdentityName, UID: *executionIdentityUID}
+	if lockHistoryRow.ExecutionIdentityUID != nil {
+		row.executionIdentity = &Identity{Name: *lockHistoryRow.ExecutionIdentityName, UID: *lockHistoryRow.ExecutionIdentityUID}
 	}
 	return &row, nil
 }
@@ -365,9 +354,7 @@ func (s *Store) bindWriter(ctx context.Context, sessionID uuid.UUID, writer Writ
 		if identity != nil {
 			executionIdentityName, executionIdentityUID = &identity.Name, &identity.UID
 		}
-		var exists bool
-		historyExistsRow, err := sqlcdb.New(tx).HistoryExists(ctx, sessionID)
-		exists = historyExistsRow
+		exists, err := sqlcdb.New(tx).HistoryExists(ctx, sessionID)
 		if err != nil {
 			return err
 		}
@@ -426,10 +413,7 @@ func (s *Store) bindWriter(ctx context.Context, sessionID uuid.UUID, writer Writ
 		if row.writer != nil && row.writer == writer {
 			switch {
 			case row.environmentUID == nil && environmentUID != "":
-				if err := sqlcdb.New(tx).BindEnvironment(ctx, sqlcdb.BindEnvironmentParams{
-					ID:             sessionID,
-					EnvironmentUID: &environmentUID,
-				}); err != nil {
+				if err := sqlcdb.New(tx).BindEnvironment(ctx, sessionID, &environmentUID); err != nil {
 					return err
 				}
 				row.environmentUID = optionalString(environmentUID)
@@ -476,7 +460,7 @@ func (s *Store) RecordedSessions(ctx context.Context, afterPosition uint64, limi
 	q := sqlcdb.New(s.db)
 	var opened []RecordedSession
 	if all {
-		rows, err := q.RecordedSessions(ctx, sqlcdb.RecordedSessionsParams{RecordedPosition: int64(afterPosition), Limit: int32(limit)})
+		rows, err := q.RecordedSessions(ctx, int64(afterPosition), int32(limit))
 		if err != nil {
 			return nil, err
 		}
@@ -662,17 +646,13 @@ func readReplayPage(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, reques
 	if len(missing) == 0 {
 		return page, nil
 	}
-	rows, err := sqlcdb.New(tx).MissingCursors(ctx, sqlcdb.MissingCursorsParams{
-		SessionID: sessionID,
-		Column2:   missing,
-	})
+	rows, err := sqlcdb.New(tx).MissingCursors(ctx, sessionID, missing)
 	if err != nil {
 		return nil, err
 	}
 
 	for _, missingCursorsRow := range rows {
-		var cursor uint64
-		cursor = uint64(missingCursorsRow)
+		cursor := uint64(missingCursorsRow)
 		page[cursor-first].unstored = true
 	}
 	return page, nil
@@ -779,10 +759,7 @@ func (s *Store) ReopenSealed(ctx context.Context, sessionID uuid.UUID, incarnati
 		if row.feedState, err = marshal(&feed); err != nil {
 			return err
 		}
-		if err := sqlcdb.New(tx).ReopenFeed(ctx, sqlcdb.ReopenFeedParams{
-			ID:        sessionID,
-			FeedState: row.feedState,
-		}); err != nil {
+		if err := sqlcdb.New(tx).RecordFeedState(ctx, sessionID, row.feedState); err != nil {
 			return err
 		}
 		if err := notify(ctx, tx, ChannelHistory, sessionID); err != nil {
@@ -839,10 +816,7 @@ func (s *Store) RecordFeedState(ctx context.Context, sessionID uuid.UUID, feed *
 		if bytes.Equal(row.feedState, serialized) {
 			return nil
 		}
-		if err := sqlcdb.New(tx).RecordFeedState(ctx, sqlcdb.RecordFeedStateParams{
-			ID:        sessionID,
-			FeedState: serialized,
-		}); err != nil {
+		if err := sqlcdb.New(tx).RecordFeedState(ctx, sessionID, serialized); err != nil {
 			return err
 		}
 		return notify(ctx, tx, ChannelHistory, sessionID)
@@ -1032,8 +1006,7 @@ func (s *Store) readSequenceChunk(ctx context.Context, tx *sql.Tx, sessionID uui
 	candidates := make([]*eventReference, len(sequences))
 	index := 0
 	for _, sequenceChunkRow := range rows {
-		var sequence int64
-		sequence = sequenceChunkRow.Sequence
+		sequence := sequenceChunkRow.Sequence
 		unstored := sequenceChunkRow.Column5.Bool
 		if index >= len(sequences) || sequence != sequences[index] {
 			return fmt.Errorf("sequence query disagrees at position %d", index)
@@ -1060,13 +1033,10 @@ func (s *Store) readSequenceChunk(ctx context.Context, tx *sql.Tx, sessionID uui
 		return err
 	}
 	for _, sequenceBlocksRow := range blocks {
-		var first uint64
-		var kind historypb.EventKind
-		var cursors, sizes pq.Int64Array
-		first = uint64(sequenceBlocksRow.FirstCursor)
-		kind = historypb.EventKind(sequenceBlocksRow.Kind)
-		cursors = sequenceBlocksRow.Cursors
-		sizes = blockSizes(sequenceBlocksRow.Sizes)
+		first := uint64(sequenceBlocksRow.FirstCursor)
+		kind := historypb.EventKind(sequenceBlocksRow.Kind)
+		cursors := sequenceBlocksRow.Cursors
+		sizes := blockSizes(sequenceBlocksRow.Sizes)
 		if len(cursors) != len(sizes) {
 			return fmt.Errorf("event block index lengths disagree")
 		}
@@ -1115,9 +1085,7 @@ func readSettlements(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, after
 	}
 
 	var settlements []*historypb.SettledDeltas
-	for _, settlementsRow := range rows {
-		var payload []byte
-		payload = settlementsRow
+	for _, payload := range rows {
 		settled := &historypb.SettledDeltas{}
 		if err := proto.Unmarshal(payload, settled); err != nil {
 			return nil, err

@@ -145,7 +145,7 @@ func (s *Store) RetireVolume(ctx context.Context, uid uuid.UUID) error {
 }
 
 func (s *Store) VolumeIDs(ctx context.Context, after uuid.UUID, limit int) ([]uuid.UUID, error) {
-	return sqlcdb.New(s.db).ActiveVolumes(ctx, sqlcdb.ActiveVolumesParams{UID: after, Limit: int32(limit)})
+	return sqlcdb.New(s.db).ActiveVolumes(ctx, after, int32(limit))
 }
 
 // attachVolumes runs in the Sandbox insert transaction. Its row owns both
@@ -242,10 +242,7 @@ func attachVolumes(ctx context.Context, tx *sql.Tx, sb *sandboxapi.Sandbox, defa
 	if err != nil {
 		return err
 	}
-	err = sqlcdb.New(tx).SetObject(ctx, sqlcdb.SetObjectParams{
-		UID:    string(sb.UID),
-		Object: object,
-	})
+	err = sqlcdb.New(tx).SetObject(ctx, string(sb.UID), object)
 	return err
 }
 
@@ -282,10 +279,7 @@ func (s *Store) EnsureClaim(ctx context.Context, id uuid.UUID, create func(uuid.
 			return ErrVolumeConflict
 		}
 		var attemptID int64
-		attemptID, err = sqlcdb.New(tx).BeginAllocation(ctx, sqlcdb.BeginAllocationParams{
-			UID:          id,
-			LeaseSeconds: int64(volumeAllocationLease.Seconds()),
-		})
+		attemptID, err = sqlcdb.New(tx).BeginAllocation(ctx, id, int64(volumeAllocationLease.Seconds()))
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrVolumeAllocationInProgress
 		}
@@ -344,10 +338,7 @@ func (s *Store) EnsureClaim(ctx context.Context, id uuid.UUID, create func(uuid.
 				return err
 			}
 		}
-		result, err := sqlcdb.New(tx).CompleteAllocation(ctx, sqlcdb.CompleteAllocationParams{
-			UID:                id,
-			AllocationRevision: revision,
-		})
+		result, err := sqlcdb.New(tx).CompleteAllocation(ctx, id, revision)
 		if err != nil {
 			return err
 		}
@@ -363,10 +354,7 @@ func (s *Store) EnsureClaim(ctx context.Context, id uuid.UUID, create func(uuid.
 }
 
 func (s *Store) finishFailedClaimProvision(ctx context.Context, id uuid.UUID, revision int64) error {
-	result, err := sqlcdb.New(s.db).FailAllocation(ctx, sqlcdb.FailAllocationParams{
-		UID:                id,
-		AllocationRevision: revision,
-	})
+	result, err := sqlcdb.New(s.db).FailAllocation(ctx, id, revision)
 	if err != nil {
 		return err
 	}

@@ -63,10 +63,7 @@ func NewStore(db *sql.DB) *Store { return &Store{db: db, now: time.Now} }
 // Reopening the same ID leaves the existing row unchanged.
 func (s *Store) OpenThread(ctx context.Context, id uuid.UUID) error {
 	return postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
-		_, err := sqlcdb.New(tx).OpenThread(ctx, sqlcdb.OpenThreadParams{
-			ID:        id,
-			CreatedAt: s.now().UTC(),
-		})
+		_, err := sqlcdb.New(tx).OpenThread(ctx, id, s.now().UTC())
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}

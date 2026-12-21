@@ -27,6 +27,7 @@ def _generate(ctx):
                 "out": ".",
                 "sql_package": "database/sql",
                 "omit_unused_structs": True,
+                "query_parameter_limit": 2,
                 "initialisms": ["id", "uid", "uri", "url"],
                 # Keep optional domain values as pointers when scanning with database/sql.
                 "overrides": json.decode(ctx.attr.overrides) + [

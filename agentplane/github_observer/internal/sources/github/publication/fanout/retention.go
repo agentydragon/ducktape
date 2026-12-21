@@ -5,8 +5,6 @@ import (
 	"database/sql"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
-
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
 )
@@ -17,11 +15,7 @@ const retentionPageSize = 1000
 // Row locks serialize with receipt deletion and let other cleaners skip our batch without blocking ingress.
 func (c *Coordinator) CleanupPayloads(ctx context.Context, cutoff time.Time) error {
 	return c.runner.RunNamed(ctx, transaction.OperationCleanupPayloads, func(tx transaction.Tx) error {
-		err := tx.Queries.CleanupPayloads(ctx, sqlcdb.CleanupPayloadsParams{
-			ReceivedAt: cutoff,
-			Limit:      int32(retentionPageSize),
-		})
-		return err
+		return tx.Queries.CleanupPayloads(ctx, cutoff, int32(retentionPageSize))
 	})
 }
 
@@ -34,39 +28,29 @@ func (c *Coordinator) Cleanup(ctx context.Context, cutoff time.Time) error {
 		if err := githubstate.Lock(ctx, tx); err != nil {
 			return err
 		}
-		if err := tx.Queries.DeleteDeliveries(ctx, sqlcdb.DeleteDeliveriesParams{
-			ReceivedAt: cutoff,
-			Limit:      int32(retentionPageSize),
-		}); err != nil {
+		if err := tx.Queries.DeleteDeliveries(ctx, cutoff, int32(retentionPageSize)); err != nil {
 			return err
 		}
 		// Each event log has its own sequence and its own page.
-		if err := tx.Queries.DeleteOldMergeability(ctx, sqlcdb.DeleteOldMergeabilityParams{Column1: cutoff, Limit: retentionPageSize}); err != nil {
+		if err := tx.Queries.DeleteOldMergeability(ctx, cutoff, retentionPageSize); err != nil {
 			return err
 		}
-		if err := tx.Queries.DeleteOldCommit(ctx, sqlcdb.DeleteOldCommitParams{Column1: cutoff, Limit: retentionPageSize}); err != nil {
+		if err := tx.Queries.DeleteOldCommit(ctx, cutoff, retentionPageSize); err != nil {
 			return err
 		}
-		if err := tx.Queries.DeleteOldPRState(ctx, sqlcdb.DeleteOldPRStateParams{Column1: cutoff, Limit: retentionPageSize}); err != nil {
+		if err := tx.Queries.DeleteOldPRState(ctx, cutoff, retentionPageSize); err != nil {
 			return err
 		}
-		if err := tx.Queries.DeleteOldComment(ctx, sqlcdb.DeleteOldCommentParams{Column1: cutoff, Limit: retentionPageSize}); err != nil {
+		if err := tx.Queries.DeleteOldComment(ctx, cutoff, retentionPageSize); err != nil {
 			return err
 		}
 		// One event can have many followers. Page orphaned checkpoints separately
 		// after deleting events. Any eligible page is safe, so avoid sorting the backlog.
-		if err := tx.Queries.ClearObservations(ctx, sqlcdb.ClearObservationsParams{
-			CreatedAt: cutoff,
-			Limit:     int32(retentionPageSize),
-		}); err != nil {
+		if err := tx.Queries.ClearObservations(ctx, cutoff, int32(retentionPageSize)); err != nil {
 			return err
 		}
 		// Old heads cease to be current snapshots once no live PR subscription follows them.
 		// Keep the active head's deduplication facts even when its checks have not changed recently.
-		err := tx.Queries.ClearCommits(ctx, sqlcdb.ClearCommitsParams{
-			ObservedAt: sql.NullTime{Time: cutoff, Valid: true},
-			Limit:      int32(retentionPageSize),
-		})
-		return err
+		return tx.Queries.ClearCommits(ctx, sql.NullTime{Time: cutoff, Valid: true}, int32(retentionPageSize))
 	})
 }

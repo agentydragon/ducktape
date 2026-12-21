@@ -96,13 +96,12 @@ func storedBlockFrames(entries []*eventlogpb.EventEntry, wire [][]byte) []rawFra
 }
 
 func insertRawFrame(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, frame rawFrame) error {
-	err := sqlcdb.New(tx).InsertRawFrame(ctx, sqlcdb.InsertRawFrameParams{
+	return sqlcdb.New(tx).InsertRawFrame(ctx, sqlcdb.InsertRawFrameParams{
 		SessionID: sessionID,
 		Cursor:    int64(int64(frame.cursor)),
 		Kind:      int32(frame.kind),
 		Payload:   frame.payload,
 	})
-	return err
 }
 
 // InventoryEventBlocks validates each block and returns aggregate counts without
@@ -137,7 +136,7 @@ func (s *Store) InventoryEventBlocks(ctx context.Context) (BlockInventory, error
 	if err != nil {
 		return inventory, err
 	}
-	historyCountRow, err := sqlcdb.New(tx).HistoryCount(ctx)
+	historyCountRow, err := sqlcdb.New(tx).SessionCount(ctx)
 	inventory.Sessions = historyCountRow
 	if err != nil {
 		return inventory, err

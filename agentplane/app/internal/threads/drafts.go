@@ -20,10 +20,7 @@ type Draft struct {
 
 // DraftThreads lists only the caller's Threads with a nonblank visible revision.
 func (s *Store) DraftThreads(ctx context.Context, operator Operator) ([]string, error) {
-	return sqlcdb.New(s.db).DraftThreads(ctx, sqlcdb.DraftThreadsParams{
-		OperatorIssuer:  operator.Issuer,
-		OperatorSubject: operator.Subject,
-	})
+	return sqlcdb.New(s.db).DraftThreads(ctx, operator.Issuer, operator.Subject)
 }
 
 func (s *Store) ListDrafts(ctx context.Context, scope OperatorScope) ([]Draft, error) {

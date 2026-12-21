@@ -1,8 +1,5 @@
--- name: LockReceipt :exec
+-- name: AdvisoryLock :exec
 SELECT pg_advisory_xact_lock($1);
-
--- name: HasAsync :one
-SELECT EXISTS (SELECT 1 FROM github_delivery_work);
 
 -- name: Receive :one
 WITH prior AS (
@@ -32,10 +29,6 @@ JOIN github_delivery d ON d.position = w.delivery_position;
 
 -- name: DeleteWork :exec
 DELETE FROM github_delivery_work WHERE delivery_position = $1;
-
--- name: InsertDeliverySubjectKey :exec
-INSERT INTO github_subject (repository_id, kind, subject_key, generation) VALUES ($1, $2, $3, 0)
-ON CONFLICT DO NOTHING;
 
 -- name: SetHead :exec
 UPDATE github_delivery SET head_sha = $2, commit_normalized = $3, pr_normalized = $4, pr_normalized_action = $5,

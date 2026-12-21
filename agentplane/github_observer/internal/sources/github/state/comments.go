@@ -38,7 +38,7 @@ func (k CommentRefreshKey) validate() error {
 }
 
 func (key CommentRefreshKey) ensure(ctx context.Context, tx transaction.Tx) error {
-	err := tx.Queries.EnsureCommentRefresh(ctx, sqlcdb.EnsureCommentRefreshParams{
+	return tx.Queries.EnsureCommentRefresh(ctx, sqlcdb.EnsureCommentRefreshParams{
 		AppID:          int64(key.AppID),
 		InstallationID: int64(key.InstallationID),
 		RepositoryID:   int64(key.Subject.RepositoryID),
@@ -46,7 +46,6 @@ func (key CommentRefreshKey) ensure(ctx context.Context, tx transaction.Tx) erro
 		SubjectKey:     key.Subject.Key,
 		Event:          string(key.Event),
 	})
-	return err
 }
 
 // CommentSince caps the first read at the oldest live subscription. Subsequent
@@ -54,8 +53,7 @@ func (key CommentRefreshKey) ensure(ctx context.Context, tx transaction.Tx) erro
 // page movement, timestamp granularity and comments written during the read.
 // Failed or interrupted reads never advance last_success_at.
 func (g *State) CommentSince(ctx context.Context, key CommentRefreshKey, overlap time.Duration) (time.Time, error) {
-	var since time.Time
-	commentSinceRow, err := sqlcdb.New(g.db).CommentSince(ctx, sqlcdb.CommentSinceParams{
+	since, err := sqlcdb.New(g.db).CommentSince(ctx, sqlcdb.CommentSinceParams{
 		GithubAppID:          sql.NullInt64{Int64: key.AppID, Valid: true},
 		GithubInstallationID: sql.NullInt64{Int64: key.InstallationID, Valid: true},
 		GithubRepositoryID:   sql.NullInt64{Int64: key.Subject.RepositoryID, Valid: true},
@@ -64,7 +62,6 @@ func (g *State) CommentSince(ctx context.Context, key CommentRefreshKey, overlap
 		Event:                string(key.Event),
 		Secs:                 overlap.Seconds(),
 	})
-	since = commentSinceRow
 	return since.UTC(), err
 }
 
@@ -166,9 +163,7 @@ func (g *State) CompleteComments(ctx context.Context, lease RefreshLease, fence 
 			return err
 		}
 
-		for _, completeCommentsRow := range rows {
-			var updated time.Time
-			updated = completeCommentsRow
+		for _, updated := range rows {
 			tally.observe(true, &updated, at)
 		}
 

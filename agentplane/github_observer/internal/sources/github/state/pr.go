@@ -61,45 +61,32 @@ type feedbackResource interface {
 func (key ReviewRefreshKey) parent() ReviewRefreshKey { return key }
 
 func (key ReviewRefreshKey) ensure(ctx context.Context, tx transaction.Tx) error {
-	err := tx.Queries.EnsureReviewRefresh(ctx, sqlcdb.EnsureReviewRefreshParams{
+	return tx.Queries.EnsureReviewRefresh(ctx, sqlcdb.EnsureReviewRefreshParams{
 		AppID:          int64(key.AppID),
 		InstallationID: int64(key.InstallationID),
 		RepositoryID:   int64(key.Subject.RepositoryID),
 		SubjectKey:     key.Subject.Key,
 	})
-	return err
 }
 
 func githubReviewParent(ctx context.Context, q Querier, key ReviewRefreshKey) (int64, bool, error) {
-	var generation int64
-	var exists bool
-	reviewParentRow, err := sqlcdb.New(q).ReviewParent(ctx, sqlcdb.ReviewParentParams{
-		RepositoryID: int64(key.Subject.RepositoryID),
-		SubjectKey:   key.Subject.Key,
-	})
-	generation = reviewParentRow.Generation
-	exists = reviewParentRow.Column2
-	return generation, exists, err
+	reviewParentRow, err := sqlcdb.New(q).ReviewParent(ctx, int64(key.Subject.RepositoryID), key.Subject.Key)
+	return reviewParentRow.Generation, reviewParentRow.Column2, err
 }
 
 func invalidateGitHubReviewForPullRequest(ctx context.Context, tx transaction.Tx, repositoryID int64, number int64) error {
-	err := tx.Queries.InvalidateReview(ctx, sqlcdb.InvalidateReviewParams{
-		RepositoryID: int64(repositoryID),
-		SubjectKey:   strconv.FormatInt(number, 10),
-	})
-	return err
+	return tx.Queries.InvalidateReview(ctx, int64(repositoryID), strconv.FormatInt(number, 10))
 }
 
 func invalidateOtherGitHubReviewRefreshes(ctx context.Context, tx transaction.Tx, appID, installationID,
 	repositoryID, number int64,
 ) error {
-	err := tx.Queries.InvalidateOtherReviews(ctx, sqlcdb.InvalidateOtherReviewsParams{
+	return tx.Queries.InvalidateOtherReviews(ctx, sqlcdb.InvalidateOtherReviewsParams{
 		AppID:          int64(appID),
 		InstallationID: int64(installationID),
 		RepositoryID:   int64(repositoryID),
 		SubjectKey:     strconv.FormatInt(number, 10),
 	})
-	return err
 }
 
 // A matching observation carries the action stored with the immutable transition.
@@ -244,10 +231,7 @@ func observeGitHubPRLifecycle(ctx context.Context, tx transaction.Tx, appID, ins
 	if err != nil || !result.changed {
 		return result, err
 	}
-	if err := tx.Queries.WakeSubject(ctx, sqlcdb.WakeSubjectParams{
-		RepositoryID: int64(repositoryID),
-		SubjectKey:   strconv.FormatInt(observation.PullRequestNumber, 10),
-	}); err != nil {
+	if err := tx.Queries.WakeSubject(ctx, int64(repositoryID), strconv.FormatInt(observation.PullRequestNumber, 10)); err != nil {
 		return prObservation{}, err
 	}
 	if err := invalidateGitHubReviewForPullRequest(ctx, tx, repositoryID, observation.PullRequestNumber); err != nil {

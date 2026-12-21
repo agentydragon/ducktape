@@ -209,10 +209,7 @@ func (s *Store) write(
 // is the incarnation and resource version sandbox was read at.
 func (s *Store) lockRead(ctx context.Context, tx *sql.Tx, sandbox *sandboxapi.Sandbox) (*sandboxapi.Sandbox, time.Time, error) {
 	name := client.ObjectKeyFromObject(sandbox)
-	row, err := sqlcdb.New(tx).LockSandbox(ctx, sqlcdb.LockSandboxParams{
-		Namespace: name.Namespace,
-		Name:      name.Name,
-	})
+	row, err := sqlcdb.New(tx).LockSandbox(ctx, name.Namespace, name.Name)
 	now := row.CurrentTimeValue
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, now, apierrors.NewNotFound(sandboxResource, name.Name)

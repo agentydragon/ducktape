@@ -40,50 +40,37 @@ func (lease RefreshLease) observePullRequest(ctx context.Context, tx transaction
 	if err := observation.Validate(); err != nil {
 		return err
 	}
-	var mergeCommitSHA sql.NullString
+	var mergeCommitSHA *string
 	if proof := observation.MergeCommit; proof != nil {
-		mergeCommitSHA = optionalString(&proof.SHA)
+		mergeCommitSHA = &proof.SHA
 	}
-	var previousHead sql.NullString
-	previousHeadRow, err := tx.Queries.PreviousHead(ctx, sqlcdb.PreviousHeadParams{
-		RepositoryID: int64(subject.RepositoryID),
-		Number:       int64(number),
-	})
-	previousHead = sql.NullString{String: previousHeadRow, Valid: true}
+	previousHead, err := tx.Queries.PreviousHead(ctx, int64(subject.RepositoryID), int64(number))
+	headChanged := err == nil && previousHead != observation.HeadSHA
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	var previousLifecycle struct {
-		state   githubmodel.PullRequestState
-		headSHA string
-		baseRef string
-	}
-	previousLifecycleFound := false
-	previousPRRow, err := tx.Queries.PreviousPR(ctx, sqlcdb.PreviousPRParams{
+	lifecycleRow, err := tx.Queries.PreviousPR(ctx, sqlcdb.PreviousPRParams{
 		AppID:             int64(access.AppID),
 		InstallationID:    int64(access.InstallationID),
 		RepositoryID:      int64(subject.RepositoryID),
 		PullRequestNumber: int64(number),
 	})
-	previousLifecycle.state = githubmodel.PullRequestState(stringValue(previousPRRow.PrState))
-	previousLifecycle.headSHA = stringValue(previousPRRow.HeadSha)
-	previousLifecycle.baseRef = stringValue(previousPRRow.BaseRef)
-	if err == nil {
-		previousLifecycleFound = true
-	} else if !errors.Is(err, sql.ErrNoRows) {
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
+	previousLifecycleFound := err == nil
 	var lifecycleAction *string
 	if previousLifecycleFound {
+		previousState := githubmodel.PullRequestState(stringValue(lifecycleRow.PrState))
 		action := ""
 		switch {
-		case previousLifecycle.state == githubmodel.PullRequestOpen && observation.State != githubmodel.PullRequestOpen:
+		case previousState == githubmodel.PullRequestOpen && observation.State != githubmodel.PullRequestOpen:
 			action = "closed"
-		case previousLifecycle.state != githubmodel.PullRequestOpen && observation.State == githubmodel.PullRequestOpen:
+		case previousState != githubmodel.PullRequestOpen && observation.State == githubmodel.PullRequestOpen:
 			action = "reopened"
-		case previousLifecycle.headSHA != observation.HeadSHA:
+		case stringValue(lifecycleRow.HeadSha) != observation.HeadSHA:
 			action = "synchronize"
-		case previousLifecycle.baseRef != observation.BaseRef:
+		case stringValue(lifecycleRow.BaseRef) != observation.BaseRef:
 			action = "edited"
 		}
 		if action != "" {
@@ -93,7 +80,6 @@ func (lease RefreshLease) observePullRequest(ctx context.Context, tx transaction
 	previous := githubmodel.MergeabilityUnknown
 	// attempt walks the delays for one observed result; headRechecks counts every recheck of the head. Neither
 	// restarts when only base_sha moves.
-	var attempt, headRechecks int
 	settledMergeabilityRow, err := tx.Queries.SettledMergeability(ctx, sqlcdb.SettledMergeabilityParams{
 		RepositoryID: int64(subject.RepositoryID),
 		Number:       int64(number),
@@ -105,8 +91,8 @@ func (lease RefreshLease) observePullRequest(ctx context.Context, tx transaction
 	if err == nil {
 		previous = githubmodel.MergeableState(settledMergeabilityRow.LastSettledMergeability)
 	}
-	attempt = int(settledMergeabilityRow.Column2)
-	headRechecks = int(settledMergeabilityRow.Column3)
+	attempt := int(settledMergeabilityRow.Column2)
+	headRechecks := int(settledMergeabilityRow.Column3)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
@@ -144,7 +130,7 @@ func (lease RefreshLease) observePullRequest(ctx context.Context, tx transaction
 	}); err != nil {
 		return err
 	}
-	if previousHead.Valid && previousHead.String != observation.HeadSHA {
+	if headChanged {
 		if err := invalidateGitHubCommitForPullRequest(ctx, tx, subject.RepositoryID, subject.Key, nil); err != nil {
 			return err
 		}
@@ -180,9 +166,7 @@ func (lease RefreshLease) observePullRequest(ctx context.Context, tx transaction
 	if pending || observation.State != githubmodel.PullRequestOpen || previous == settled || (previous == githubmodel.MergeabilityUnknown && settled == githubmodel.Mergeable) {
 		return nil
 	}
-	var repository string
-	repositoryFullNameRow, err := tx.Queries.RepositoryFullName(ctx, int64(subject.RepositoryID))
-	repository = repositoryFullNameRow
+	repository, err := tx.Queries.RepositoryName(ctx, int64(subject.RepositoryID))
 	if err != nil {
 		return err
 	}
@@ -223,20 +207,14 @@ func invalidateChangedSubjects(ctx context.Context, tx transaction.Tx, ingest In
 			if err != nil {
 				return err
 			}
-			if err := addPRInvalidationRows(tx, result); err != nil {
-				return err
-			}
+			tx.AddPRRowsChanged(result)
 			if ingest.HeadSHA != nil {
-				var currentHead sql.NullString
-				changedHeadRow, err := tx.Queries.ChangedHead(ctx, sqlcdb.ChangedHeadParams{
-					RepositoryID: int64(subject.RepositoryID),
-					Column2:      subject.Key,
-				})
-				currentHead = sql.NullString{String: changedHeadRow, Valid: true}
+				currentHead, err := tx.Queries.ChangedHead(ctx, int64(subject.RepositoryID), subject.Key)
+
 				if err != nil && !errors.Is(err, sql.ErrNoRows) {
 					return err
 				}
-				if currentHead.Valid && currentHead.String != *ingest.HeadSHA {
+				if err == nil && currentHead != *ingest.HeadSHA {
 					if err := invalidateGitHubCommitForPullRequest(ctx, tx, subject.RepositoryID, subject.Key, &ingest.AppID); err != nil {
 						return err
 					}
@@ -245,10 +223,7 @@ func invalidateChangedSubjects(ctx context.Context, tx transaction.Tx, ingest In
 		case subject.Kind == "branch" && githubmodel.EventName(ingest.Event).IsRef():
 			// Ref events also invalidate the branch's own current-head read. Preserve an existing error
 			// backoff; periodic repair remains responsible for webhooks that never arrive.
-			if err := tx.Queries.InvalidateRevision(ctx, sqlcdb.InvalidateRevisionParams{
-				RepositoryID: int64(subject.RepositoryID),
-				SubjectKey:   subject.Key,
-			}); err != nil {
+			if err := tx.Queries.InvalidateRevision(ctx, int64(subject.RepositoryID), subject.Key); err != nil {
 				return err
 			}
 			if err := invalidateBasePullRequests(ctx, tx, subject); err != nil {
@@ -263,17 +238,10 @@ func invalidateBasePullRequests(ctx context.Context, tx transaction.Tx, subject 
 	// Webhooks create PR subjects even when nobody follows them. An empty, unclaimed cache
 	// cannot publish a stale result. Rewriting those rows also fires a watch trigger per PR.
 	// A claim must always be fenced, including the first read and a retarget in progress.
-	result, err := tx.Queries.InvalidateBase(ctx, sqlcdb.InvalidateBaseParams{
-		RepositoryID: int64(subject.RepositoryID),
-		BaseRef:      subject.Key,
-	})
+	result, err := tx.Queries.InvalidateBase(ctx, int64(subject.RepositoryID), subject.Key)
 	if err != nil {
 		return err
 	}
-	return addPRInvalidationRows(tx, result)
-}
-
-func addPRInvalidationRows(tx transaction.Tx, rows int64) error {
-	tx.AddPRRowsChanged(rows)
+	tx.AddPRRowsChanged(result)
 	return nil
 }

@@ -66,7 +66,7 @@ func (p provider) prepare(ctx context.Context, _ string, w *pb.ProviderSubscript
 	if err != nil {
 		return nil, err
 	}
-	saved, err := sqlcdb.New(p.db).LoadProgress(ctx, sqlcdb.LoadProgressParams{SubscriptionID: subscriptionID, RequestID: id})
+	saved, err := sqlcdb.New(p.db).LoadProgress(ctx, subscriptionID, id)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}

@@ -39,9 +39,6 @@ SELECT missing.cursor::bigint FROM unnest($2::bigint[]) AS missing(cursor)
 UPDATE session_history SET environment_name=$2,
             environment_uid=$3, feed_state=$4 WHERE id=$1;
 
--- name: ReopenFeed :exec
-UPDATE session_history SET feed_state = $2 WHERE id = $1;
-
 -- name: RecordFeedState :exec
 UPDATE session_history SET feed_state = $2 WHERE id = $1;
 

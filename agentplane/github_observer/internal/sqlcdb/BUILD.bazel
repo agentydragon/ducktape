@@ -1,38 +1,26 @@
 # gazelle:ignore
+load("@bazel_skylib//rules:write_file.bzl", "write_file")
 load("//devinfra/go:sqlc.bzl", "sqlc_go_library")
+load(":refresh.bzl", "refresh_queries")
+
+write_file(
+    name = "refresh_queries",
+    out = "refresh.sql",
+    content = refresh_queries(),
+)
 
 sqlc_go_library(
     name = "sqlcdb",
-    queries = [
-        "server.sql",
-        "fanout_branch_entries.sql",
-        "fanout_deliveries.sql",
-        "fanout_ingest.sql",
-        "fanout_mergeability_entries.sql",
-        "fanout_observation_entries.sql",
-        "fanout_receipt_metrics.sql",
-        "fanout_retention.sql",
-        "publication.sql",
-        "subscription.sql",
-        "api_budget.sql",
-        "branch.sql",
-        "comments.sql",
-        "commit.sql",
-        "completion.sql",
-        "ingest.sql",
-        "mergeability.sql",
-        "nudge.sql",
-        "pr.sql",
-        "reconcile.sql",
-        "repair_metrics.sql",
-        "state.sql",
-        "status.sql",
-        "watch_claims.sql",
-        "watchrow.sql",
-        "watch_mailbox_metrics.sql",
-        "watch_source_schedule.sql",
-        "watch_subscriptions.sql",
-        "watch_watch_metrics.sql",
-    ],
+    column_types = {
+        "github_branch_observation.webhook_seen": "*bool",
+        "github_delivery.action": "*string",
+        "github_delivery.head_sha": "*string",
+        "github_delivery.pr_normalized_action": "*string",
+        "github_delivery.comment_covered_through": "*time.Time",
+        "github_delivery.repository_id": "*int64",
+        "github_pull_request.merge_commit_sha": "*string",
+        "github_commit_current.provider_id": "*int64",
+    },
+    queries = glob(["*.sql"]) + [":refresh_queries"],
     schema = "//agentplane/github_observer/migrations:sql",
 )

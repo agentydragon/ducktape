@@ -124,7 +124,7 @@ func TestCycleFoldsOnlySessionsWhoseHistoryChanged(t *testing.T) {
 				f.recordFeed(t, sessionID, &sessionpb.Attached{LastCursor: 1})
 			},
 			folded: func(t *testing.T, f projectorFixture, sessionID uuid.UUID) bool {
-				return f.summary(t, sessionID).attached != nil
+				return f.summary(t, sessionID).Attached != nil
 			},
 		},
 	} {

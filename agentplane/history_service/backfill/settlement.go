@@ -149,10 +149,7 @@ func settleCompletion(ctx context.Context, db *sql.DB, sessionID uuid.UUID, curs
 			return ErrSessionAdvanced
 		}
 		var recorded bool
-		lockCompletionRow, err := sqlcdb.New(tx).LockCompletion(ctx, sqlcdb.LockCompletionParams{
-			SessionID:        sessionID,
-			CompletionCursor: int64(cursor),
-		})
+		lockCompletionRow, err := sqlcdb.New(tx).LockCompletion(ctx, sessionID, int64(cursor))
 		recorded = lockCompletionRow
 		if err != nil {
 			return err

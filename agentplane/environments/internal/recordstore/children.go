@@ -52,10 +52,7 @@ func (s *Store) PendingChildCreate(ctx context.Context, uid types.UID) (*ChildCr
 }
 
 func (s *Store) FinishChildCreate(ctx context.Context, uid types.UID, attempt uuid.UUID) error {
-	result, err := sqlcdb.New(s.db).EndChild(ctx, sqlcdb.EndChildParams{
-		SandboxUID: string(uid),
-		Attempt:    attempt,
-	})
+	result, err := sqlcdb.New(s.db).EndChild(ctx, string(uid), attempt)
 	if err != nil {
 		return err
 	}

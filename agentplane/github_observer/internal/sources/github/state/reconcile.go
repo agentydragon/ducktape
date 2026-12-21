@@ -52,12 +52,8 @@ func (g *State) Subject(ctx context.Context, key SubjectKey) (SubjectState, erro
 	if err != nil {
 		return SubjectState{}, fmt.Errorf("pull request subject %q: %w", key.Key, err)
 	}
-	var prState githubmodel.PullRequestState
-	subjectRow, err := sqlcdb.New(g.db).Subject(ctx, sqlcdb.SubjectParams{
-		RepositoryID: int64(key.RepositoryID),
-		Number:       int64(number),
-	})
-	prState = githubmodel.PullRequestState(subjectRow)
+	subjectRow, err := sqlcdb.New(g.db).Subject(ctx, int64(key.RepositoryID), int64(number))
+	prState := githubmodel.PullRequestState(subjectRow)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return SubjectState{}, err
 	}
@@ -67,9 +63,7 @@ func (g *State) Subject(ctx context.Context, key SubjectKey) (SubjectState, erro
 
 // RepositoryName is the name last seen for the repository.
 func (g *State) RepositoryName(ctx context.Context, repositoryID int64) (string, error) {
-	var name string
-	repositoryNameRow, err := sqlcdb.New(g.db).RepositoryName(ctx, int64(repositoryID))
-	name = repositoryNameRow
+	name, err := sqlcdb.New(g.db).RepositoryName(ctx, int64(repositoryID))
 	if err != nil {
 		return "", fmt.Errorf("github_repository %d: %w", repositoryID, err)
 	}
@@ -95,40 +89,29 @@ func GrantTx(ctx context.Context, tx transaction.Tx, key AccessKey, repositoryNa
 	if err := ensureRepository(ctx, tx, key.RepositoryID, repositoryName); err != nil {
 		return err
 	}
-	err := tx.Queries.GrantAccess(ctx, sqlcdb.GrantAccessParams{
+	return tx.Queries.GrantAccess(ctx, sqlcdb.GrantAccessParams{
 		AppID:          int64(key.AppID),
 		InstallationID: int64(key.InstallationID),
 		RepositoryID:   int64(key.RepositoryID),
 	})
-	return err
 }
 
 func ensureInstallation(ctx context.Context, tx transaction.Tx, appID, installationID int64) error {
-	err := tx.Queries.EnsureInstallation(ctx, sqlcdb.EnsureInstallationParams{
-		AppID:          int64(appID),
-		InstallationID: int64(installationID),
-	})
-	return err
+	return tx.Queries.EnsureInstallation(ctx, int64(appID), int64(installationID))
 }
 
 // Only a successful access refresh may rename a known repository.
 func ensureRepository(ctx context.Context, tx transaction.Tx, repositoryID int64, name string) error {
-	err := tx.Queries.EnsureRepository(ctx, sqlcdb.EnsureRepositoryParams{
-		RepositoryID: int64(repositoryID),
-		FullName:     name,
-	})
-	return err
+	return tx.Queries.EnsureRepository(ctx, int64(repositoryID), name)
 }
 
 // SubjectGenerationTx reads the generation fenced by a recorded source page in its publication transaction.
 func SubjectGenerationTx(ctx context.Context, tx transaction.Tx, key SubjectKey) (int64, error) {
-	var generation int64
-	subjectGenerationRow, err := tx.Queries.SubjectGeneration(ctx, sqlcdb.SubjectGenerationParams{
+	generation, err := tx.Queries.SubjectGeneration(ctx, sqlcdb.SubjectGenerationParams{
 		RepositoryID: int64(key.RepositoryID),
 		Kind:         key.Kind,
 		SubjectKey:   key.Key,
 	})
-	generation = subjectGenerationRow
 	if err != nil {
 		return 0, fmt.Errorf("github_subject %+v: %w", key, err)
 	}

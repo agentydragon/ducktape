@@ -1,6 +1,3 @@
--- name: PruneEnd :one
-SELECT last_cursor FROM session_history WHERE id=$1;
-
 -- name: PruneCandidates :many
 WITH candidates AS MATERIALIZED (
         SELECT cursor,octet_length(payload) AS bytes FROM session_event WHERE session_event.session_id=$1 AND session_event.kind=$2 AND session_event.cursor>$3 AND session_event.cursor<=$4 ORDER BY cursor LIMIT $5

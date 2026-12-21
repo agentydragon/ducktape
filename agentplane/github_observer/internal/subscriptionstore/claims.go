@@ -43,12 +43,10 @@ func (s *Store) ClaimSource(ctx context.Context) (*Claim, error) {
 	var oldestOverdue time.Duration
 	err := s.runner.RunNamed(ctx, transaction.OperationSubscriptionClaim, func(tx transaction.Tx) error {
 		var found Claim
-		var overdueSeconds float64
 		claimSourceRow, err := tx.Queries.ClaimSource(ctx)
 		found.SubscriptionID = claimSourceRow.ID
 		found.Owner.Identity.Name = claimSourceRow.OwnerIdentityName
 		found.Owner.Identity.UID = claimSourceRow.OwnerIdentityUID
-		overdueSeconds = claimSourceRow.Column4
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -65,7 +63,7 @@ func (s *Store) ClaimSource(ctx context.Context) (*Claim, error) {
 			return err
 		}
 		claim = &found
-		oldestOverdue = time.Duration(overdueSeconds * float64(time.Second))
+		oldestOverdue = time.Duration(claimSourceRow.Column4 * float64(time.Second))
 		return nil
 	})
 	if err == nil && claim != nil {
@@ -184,12 +182,7 @@ func (s *Store) SourceFailed(ctx context.Context, claim Claim, source Subscripti
 	err := s.fencedTransaction(ctx, claim, func(tx transaction.Tx) error {
 		failed := watchrow.Now()
 		var failingFor time.Duration
-		var since sql.NullTime
-		sourceErrorSinceRow, err := tx.Queries.SourceErrorSince(ctx, sqlcdb.SourceErrorSinceParams{
-			ID:        source.ID,
-			ErrorKind: sql.NullString{String: string(kind), Valid: true},
-		})
-		since = sourceErrorSinceRow
+		since, err := tx.Queries.SourceErrorSince(ctx, source.ID, sql.NullString{String: string(kind), Valid: true})
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}

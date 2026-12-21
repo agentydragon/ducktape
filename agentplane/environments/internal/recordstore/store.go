@@ -123,10 +123,10 @@ func (s *Store) Get(ctx context.Context, name types.NamespacedName) (*sandboxapi
 	var row sqlcdb.GetAssignedRow
 	var err error
 	if s.typedAssignments {
-		row, err = sqlcdb.New(s.db).GetAssigned(ctx, sqlcdb.GetAssignedParams{Namespace: name.Namespace, Name: name.Name})
+		row, err = sqlcdb.New(s.db).GetAssigned(ctx, name.Namespace, name.Name)
 	} else {
 		var legacy sqlcdb.GetSandboxRow
-		legacy, err = sqlcdb.New(s.db).GetSandbox(ctx, sqlcdb.GetSandboxParams{Namespace: name.Namespace, Name: name.Name})
+		legacy, err = sqlcdb.New(s.db).GetSandbox(ctx, name.Namespace, name.Name)
 		row = legacyRow(legacy)
 	}
 	if errors.Is(err, sql.ErrNoRows) {
@@ -225,10 +225,7 @@ func (s *Store) NameByUID(ctx context.Context, namespace, uid string) (string, e
 	if _, err := uuid.Parse(uid); err != nil {
 		return "", apierrors.NewNotFound(sandboxResource, uid)
 	}
-	name, err := sqlcdb.New(s.db).SandboxName(ctx, sqlcdb.SandboxNameParams{
-		Namespace: namespace,
-		UID:       string(uid),
-	})
+	name, err := sqlcdb.New(s.db).SandboxName(ctx, namespace, string(uid))
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", apierrors.NewNotFound(sandboxResource, uid)
 	}

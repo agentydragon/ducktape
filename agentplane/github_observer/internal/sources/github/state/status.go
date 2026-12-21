@@ -153,19 +153,18 @@ func (row refreshRow) status() (RefreshStatus, error) {
 	if row.nextAttempt.Valid {
 		status.RetryAt = utc(row.nextAttempt.Time)
 	}
-	if row.claim.Valid && row.claimUntil.Valid {
+	if row.claim != nil && row.claimUntil.Valid {
 		status.RefreshingUntil = utc(row.claimUntil.Time)
 	}
 	return status, nil
 }
 
 func LoadSubscriptionStatus(ctx context.Context, q Querier, id uuid.UUID) (Status, error) {
-	var app, installation, repository int64
 	subject := SubjectKey{}
 	subscriptionStatusRow, err := sqlcdb.New(q).SubscriptionStatus(ctx, id)
-	app = subscriptionStatusRow.GithubAppID.Int64
-	installation = subscriptionStatusRow.GithubInstallationID.Int64
-	repository = subscriptionStatusRow.GithubRepositoryID.Int64
+	app := subscriptionStatusRow.GithubAppID.Int64
+	installation := subscriptionStatusRow.GithubInstallationID.Int64
+	repository := subscriptionStatusRow.GithubRepositoryID.Int64
 	subject.Kind = subscriptionStatusRow.GithubSubjectKind.String
 	subject.Key = subscriptionStatusRow.GithubSubjectKey.String
 	if err != nil {

@@ -46,17 +46,11 @@ func (s *Server) GetBranch(ctx context.Context, req *readspb.Watch) (*readspb.Br
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, "invalid watch ID")
 	}
-	b := new(readspb.BranchSnapshot)
-	var checked sql.NullTime
-	var healthy bool
-	r, err := sqlcdb.New(s.DB).BranchSnapshot(ctx, sqlcdb.BranchSnapshotParams{ID: id, Column2: s.AppID})
-	b.Repository, b.Branch, b.HeadSha = r.FullName, r.SubjectKey, r.HeadSha
-	checked, healthy = r.LastSuccessAt, r.Healthy
+	r, err := sqlcdb.New(s.DB).BranchSnapshot(ctx, id, s.AppID)
 	if err != nil {
 		return nil, failed(ctx, err)
 	}
-	b.Freshness = s.freshness(checked, healthy)
-	return b, nil
+	return &readspb.BranchSnapshot{Repository: r.FullName, Branch: r.SubjectKey, HeadSha: r.HeadSha, Freshness: s.freshness(r.LastSuccessAt, r.Healthy)}, nil
 }
 
 func (s *Server) GetPullRequest(ctx context.Context, req *readspb.Watch) (*readspb.PullRequestSnapshot, error) {
@@ -69,18 +63,16 @@ func (s *Server) GetPullRequest(ctx context.Context, req *readspb.Watch) (*reads
 		return nil, failed(ctx, err)
 	}
 	defer tx.Rollback()
-	p := new(readspb.PullRequestSnapshot)
-	var checked sql.NullTime
-	var healthy bool
-	var installation, repo int64
-	r, err := sqlcdb.New(tx).PRSnapshot(ctx, sqlcdb.PRSnapshotParams{ID: id, Column2: s.AppID})
-	p.Repository, repo, installation, p.Number, p.HeadSha, p.BaseSha, p.State, p.Mergeability = r.FullName, r.RepositoryID, r.InstallationID, r.Number, r.HeadSha, r.BaseSha, r.State, r.Mergeability
-	checked, healthy = r.LastSuccessAt, r.Healthy
+	q := sqlcdb.New(tx)
+	r, err := q.PRSnapshot(ctx, id, s.AppID)
 	if err != nil {
 		return nil, failed(ctx, err)
 	}
-	p.Freshness = s.freshness(checked, healthy)
-	if err := s.resources(ctx, tx, p, installation, repo); err != nil {
+	p := &readspb.PullRequestSnapshot{
+		Repository: r.FullName, Number: r.Number, HeadSha: r.HeadSha, BaseSha: r.BaseSha,
+		State: r.State, Mergeability: r.Mergeability, Freshness: s.freshness(r.LastSuccessAt, r.Healthy),
+	}
+	if err := s.resources(ctx, q, p, r.InstallationID, r.RepositoryID); err != nil {
 		return nil, failed(ctx, err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -89,8 +81,8 @@ func (s *Server) GetPullRequest(ctx context.Context, req *readspb.Watch) (*reads
 	return p, nil
 }
 
-func (s *Server) resources(ctx context.Context, tx *sql.Tx, p *readspb.PullRequestSnapshot, installation, repo int64) error {
-	rows, err := sqlcdb.New(tx).EventStatus(ctx, sqlcdb.EventStatusParams{
+func (s *Server) resources(ctx context.Context, q *sqlcdb.Queries, p *readspb.PullRequestSnapshot, installation, repo int64) error {
+	rows, err := q.EventStatus(ctx, sqlcdb.EventStatusParams{
 		AppID:          int64(s.AppID),
 		InstallationID: int64(installation),
 		RepositoryID:   int64(repo),
@@ -101,14 +93,9 @@ func (s *Server) resources(ctx context.Context, tx *sql.Tx, p *readspb.PullReque
 	}
 
 	for _, eventStatusRow := range rows {
-		var event string
-		var at sql.NullTime
-		var healthy bool
-		event = eventStatusRow.Event
-		at = eventStatusRow.LastSuccessAt
-		healthy = eventStatusRow.Column3.Bool
-		f := s.freshness(at, healthy && p.Freshness.Fresh)
-		switch event {
+		healthy := eventStatusRow.Column3.Bool
+		f := s.freshness(eventStatusRow.LastSuccessAt, healthy && p.Freshness.Fresh)
+		switch eventStatusRow.Event {
 		case "review":
 			p.ReviewList = f
 		case "check_run":
@@ -118,7 +105,7 @@ func (s *Server) resources(ctx context.Context, tx *sql.Tx, p *readspb.PullReque
 		}
 	}
 
-	checks, err := sqlcdb.New(tx).CurrentChecks(ctx, sqlcdb.CurrentChecksParams{
+	checks, err := q.CurrentChecks(ctx, sqlcdb.CurrentChecksParams{
 		AppID:          int64(s.AppID),
 		InstallationID: int64(installation),
 		RepositoryID:   int64(repo),
@@ -138,7 +125,7 @@ func (s *Server) resources(ctx context.Context, tx *sql.Tx, p *readspb.PullReque
 		p.Checks = append(p.Checks, c)
 	}
 
-	reviews, err := sqlcdb.New(tx).CurrentReviews(ctx, sqlcdb.CurrentReviewsParams{
+	reviews, err := q.CurrentReviews(ctx, sqlcdb.CurrentReviewsParams{
 		AppID:             int64(s.AppID),
 		InstallationID:    int64(installation),
 		RepositoryID:      int64(repo),

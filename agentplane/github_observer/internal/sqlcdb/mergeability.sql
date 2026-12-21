@@ -31,9 +31,6 @@ ON CONFLICT (repository_id, number) DO UPDATE SET base_ref = EXCLUDED.base_ref,
 UPDATE github_subject SET next_attempt = $4
             WHERE repository_id = $1 AND kind = $2 AND subject_key = $3;
 
--- name: RepositoryFullName :one
-SELECT full_name FROM github_repository WHERE github_repository.repository_id = $1;
-
 -- name: InsertMergeabilityEvent :exec
 INSERT INTO github_mergeability_event
         (app_id, installation_id, repository_id, pull_request_number, payload_json) VALUES ($1, $2, $3, $4, $5::json);

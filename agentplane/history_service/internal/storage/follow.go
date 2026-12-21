@@ -144,16 +144,13 @@ func (s *Store) ReadFollowEntries(ctx context.Context, sessionID uuid.UUID, afte
 			}
 			var overflowCursor uint64
 			for _, followEntriesRow := range settlements {
-				var completionCursor uint64
-				var payload []byte
-				completionCursor = uint64(followEntriesRow.CompletionCursor)
-				payload = followEntriesRow.Payload
+				completionCursor := uint64(followEntriesRow.CompletionCursor)
 				if len(page.Settlements) == FollowSettlementsLimit {
 					overflowCursor = completionCursor
 					break
 				}
 				settled := &historypb.SettledDeltas{}
-				if err := proto.Unmarshal(payload, settled); err != nil {
+				if err := proto.Unmarshal(followEntriesRow.Payload, settled); err != nil {
 					return err
 				}
 				page.Settlements = append(page.Settlements, settled)

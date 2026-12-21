@@ -45,9 +45,8 @@ func (s *Store) previewHistorySession(ctx context.Context, sessionID uuid.UUID,
 		return total, err
 	}
 	defer tx.Rollback()
-	var through uint64
-	previewEndRow, err := sqlcdb.New(tx).PreviewEnd(ctx, sessionID)
-	through = uint64(previewEndRow)
+	previewEndRow, err := sqlcdb.New(tx).LastCursor(ctx, sessionID)
+	through := uint64(previewEndRow)
 	if err != nil {
 		return total, err
 	}

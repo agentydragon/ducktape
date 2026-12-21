@@ -81,11 +81,8 @@ func (s *Store) mailboxRetryCounts(ctx context.Context) (map[string]int64, error
 
 	byMessage := make(map[string]int64)
 	for _, mailboxRetryCountsRow := range rows {
-		var message string
-		var count int64
-		message = mailboxRetryCountsRow.Error.String
-		count = mailboxRetryCountsRow.Count
-		byMessage[message] = count
+		message := mailboxRetryCountsRow.Error.String
+		byMessage[message] = mailboxRetryCountsRow.Count
 	}
 
 	return byMessage, nil

@@ -7,8 +7,6 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
-
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/facts"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/publication"
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
@@ -28,10 +26,7 @@ func (c *Coordinator) CatchUp(ctx context.Context, appID int64) error {
 			if err := githubstate.Lock(ctx, tx); err != nil {
 				return err
 			}
-			catchUpRow, err := tx.Queries.CatchUp(ctx, sqlcdb.CatchUpParams{
-				GithubAppID: sql.NullInt64{Int64: appID, Valid: true},
-				Column2:     after,
-			})
+			catchUpRow, err := tx.Queries.CatchUp(ctx, sql.NullInt64{Int64: appID, Valid: true}, after)
 			last = catchUpRow
 			if err != nil || last == "" {
 				return err

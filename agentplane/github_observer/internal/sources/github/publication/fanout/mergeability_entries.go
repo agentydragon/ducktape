@@ -34,17 +34,11 @@ func (r *Recording) readMergeability(ctx context.Context, tx transaction.Tx, sou
 	if err != nil {
 		return page{}, err
 	}
-	var version int64
-	var state githubmodel.PullRequestState
 	var snapshot githubstoragecodec.MergeabilityPayload
 	snapshot.PullRequestNumber = number
 	snapshot.PreviousMergeability = githubmodel.MergeabilityUnknown
-	mergeabilityHeadRow, err := tx.Queries.MergeabilityHead(ctx, sqlcdb.MergeabilityHeadParams{
-		RepositoryID: int64(subject.RepositoryID),
-		Number:       int64(number),
-	})
-	version = mergeabilityHeadRow.SnapshotVersion
-	state = githubmodel.PullRequestState(mergeabilityHeadRow.State)
+	mergeabilityHeadRow, err := tx.Queries.MergeabilityHead(ctx, int64(subject.RepositoryID), int64(number))
+	state := githubmodel.PullRequestState(mergeabilityHeadRow.State)
 	snapshot.Mergeability = githubmodel.MergeableState(mergeabilityHeadRow.Mergeability)
 	snapshot.BaseRef = mergeabilityHeadRow.BaseRef
 	snapshot.HeadSHA = mergeabilityHeadRow.HeadSha
@@ -91,18 +85,17 @@ func (r *Recording) readMergeability(ctx context.Context, tx transaction.Tx, sou
 			return page{}, err
 		}
 		identity := githubmodel.MergeabilitySnapshotEvent{
-			AppID: access.AppID, RepositoryID: access.RepositoryID, PullRequestNumber: number, Version: version,
+			AppID: access.AppID, RepositoryID: access.RepositoryID, PullRequestNumber: number, Version: mergeabilityHeadRow.SnapshotVersion,
 		}
 		result.entries = append(result.entries, entry{key: identity.SourceEventKey(), payload: payload})
 	}
 	initialized = initialized || len(result.entries) > 0 || state != githubmodel.PullRequestOpen || snapshot.Mergeability != githubmodel.MergeabilityUnknown
 	result.commits = append(result.commits, func(ctx context.Context, tx transaction.Tx) error {
-		err := tx.Queries.AdvanceMergeability(ctx, sqlcdb.AdvanceMergeabilityParams{
+		return tx.Queries.AdvanceMergeability(ctx, sqlcdb.AdvanceMergeabilityParams{
 			ID:                              subscriptionID,
 			GithubMergeabilityAfterSequence: int64(after),
 			GithubMergeabilityInitialized:   initialized,
 		})
-		return err
 	})
 	return result, nil
 }

@@ -60,7 +60,6 @@ func (a Adapter) Publish(ctx context.Context, tx transaction.Tx, appID int64, ch
 	if err != nil {
 		return err
 	}
-	var selected, rescheduled int64
 	publishRow, err := tx.Queries.Publish(ctx, sqlcdb.PublishParams{
 		GithubAppID: sql.NullInt64{Int64: appID, Valid: true},
 		Column2:     payload,
@@ -69,13 +68,11 @@ func (a Adapter) Publish(ctx context.Context, tx transaction.Tx, appID int64, ch
 		Column5:     now(),
 		Column6:     string(changes.CIEvent),
 	})
-	selected = publishRow.Count
-	rescheduled = publishRow.Count_2
 	if err != nil {
 		return err
 	}
-	tx.AddWakeCounts(selected, rescheduled)
-	if selected == 0 {
+	tx.AddWakeCounts(publishRow.Count, publishRow.Count_2)
+	if publishRow.Count == 0 {
 		return nil
 	}
 	return postgres.Notify(ctx, tx, wakeup.WorkChannel, "")

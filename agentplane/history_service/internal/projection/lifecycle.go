@@ -28,17 +28,17 @@ func projectLifecycle(
 ) (bool, error) {
 	previous := *summary
 	var attached *sessionpb.Attached
-	if summary.attached != nil {
+	if summary.Attached != nil {
 		attached = &sessionpb.Attached{}
-		if err := protojson.Unmarshal(summary.attached, attached); err != nil {
+		if err := protojson.Unmarshal(summary.Attached, attached); err != nil {
 			return false, fmt.Errorf("%w: saved attachment: %w", ErrInconsistentFold, err)
 		}
 	}
 	// end is nil for a stream that has not ended, empty for one that ended cleanly, and otherwise the failure
 	// that ended it.
 	var end map[string]string
-	if summary.end != nil {
-		if err := json.Unmarshal(summary.end, &end); err != nil {
+	if summary.End != nil {
+		if err := json.Unmarshal(summary.End, &end); err != nil {
 			return false, fmt.Errorf("%w: saved stream end: %w", ErrInconsistentFold, err)
 		}
 	}
@@ -72,12 +72,7 @@ func projectLifecycle(
 	if len(end) == 0 {
 		// An admitted input owns work while its harness starts. Process absence alone cannot end the stream
 		// before that input's startup/delivery outcome arrives.
-		var pendingCommand bool
-		hasLifecycleRow, err := sqlcdb.New(tx).HasLifecycle(ctx, sqlcdb.HasLifecycleParams{
-			ThreadID:   threadID,
-			EntityKind: string(threadfold.KindCommand),
-		})
-		pendingCommand = hasLifecycleRow
+		pendingCommand, err := sqlcdb.New(tx).HasLifecycle(ctx, threadID, string(threadfold.KindCommand))
 		if err != nil {
 			return false, err
 		}
@@ -95,10 +90,10 @@ func projectLifecycle(
 		target.Name = ""
 	}
 	var err error
-	if summary.attached, err = protojson.Marshal(stored); err != nil {
+	if summary.Attached, err = protojson.Marshal(stored); err != nil {
 		return false, err
 	}
-	if summary.end, err = marshalEnd(end); err != nil {
+	if summary.End, err = marshalEnd(end); err != nil {
 		return false, err
 	}
 

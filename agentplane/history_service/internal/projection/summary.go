@@ -25,51 +25,27 @@ func notify(ctx context.Context, tx *sql.Tx, channel string) error {
 // summary is the event-derived sidebar metadata of a Thread. attached and end are JSON documents: NULL, or
 // the Attached snapshot as protobuf JSON, and `{}` for a stream that ended cleanly or an object carrying the
 // failure that ended it.
-type summary struct {
-	firstEventAt   sql.NullTime
-	lastEventAt    sql.NullTime
-	lastTurnStatus sql.NullInt64
-	attached       json.RawMessage
-	end            json.RawMessage
-	idleSince      sql.NullTime
-}
+type summary sqlcdb.LoadSummaryRow
 
 func loadSummary(ctx context.Context, tx *sql.Tx, threadID uuid.UUID) (*summary, error) {
-	var found summary
-	var attached, end []byte
-	loadSummaryRow, err := sqlcdb.New(tx).LoadSummary(ctx, threadID)
-	found.firstEventAt = loadSummaryRow.FirstEventAt
-	found.lastEventAt = loadSummaryRow.LastEventAt
-	found.lastTurnStatus = loadSummaryRow.LastTurnStatus
-	attached = loadSummaryRow.Attached
-	end = loadSummaryRow.End
-	found.idleSince = loadSummaryRow.IdleSince
+	row, err := sqlcdb.New(tx).LoadSummary(ctx, threadID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
-	found.attached, found.end = attached, end
-	return &found, err
+	return (*summary)(&row), err
 }
 
 // store writes the columns the projection derives from events. last_model_activity_at has its own writer.
 func (s *summary) store(ctx context.Context, tx *sql.Tx, threadID uuid.UUID) error {
-	err := sqlcdb.New(tx).StoreSummary(ctx, sqlcdb.StoreSummaryParams{
+	return sqlcdb.New(tx).StoreSummary(ctx, sqlcdb.StoreSummaryParams{
 		ThreadID:       threadID,
-		FirstEventAt:   s.firstEventAt,
-		LastEventAt:    s.lastEventAt,
-		LastTurnStatus: s.lastTurnStatus,
-		Column5:        s.attached,
-		Column6:        s.end,
-		IdleSince:      s.idleSince,
+		FirstEventAt:   s.FirstEventAt,
+		LastEventAt:    s.LastEventAt,
+		LastTurnStatus: s.LastTurnStatus,
+		Column5:        s.Attached,
+		Column6:        s.End,
+		IdleSince:      s.IdleSince,
 	})
-	return err
-}
-
-func nullable(document json.RawMessage) any {
-	if document == nil {
-		return nil
-	}
-	return string(document)
 }
 
 // sameJSON reports whether two JSON documents hold the same value, whatever their formatting.
@@ -92,16 +68,16 @@ func sameTime(a, b sql.NullTime) bool {
 }
 
 func (s *summary) sameAs(other *summary) (bool, error) {
-	attached, err := sameJSON(s.attached, other.attached)
+	attached, err := sameJSON(s.Attached, other.Attached)
 	if err != nil {
 		return false, err
 	}
-	end, err := sameJSON(s.end, other.end)
+	end, err := sameJSON(s.End, other.End)
 	if err != nil {
 		return false, err
 	}
-	return attached && end && sameTime(s.firstEventAt, other.firstEventAt) && sameTime(s.lastEventAt, other.lastEventAt) &&
-		sameTime(s.idleSince, other.idleSince) && s.lastTurnStatus == other.lastTurnStatus, nil
+	return attached && end && sameTime(s.FirstEventAt, other.FirstEventAt) && sameTime(s.LastEventAt, other.LastEventAt) &&
+		sameTime(s.IdleSince, other.IdleSince) && s.LastTurnStatus == other.LastTurnStatus, nil
 }
 
 // nextIdleSince is when a harness last became idle: from its start, or from the end of a turn, until the next
@@ -142,11 +118,7 @@ func isModelActivity(event *eventpb.Event) bool {
 func recordModelActivity(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, entries []*eventlogpb.EventEntry) error {
 	for index := len(entries) - 1; index >= 0; index-- {
 		if isModelActivity(entries[index].GetEvent()) {
-			err := sqlcdb.New(tx).RecordModelActivity(ctx, sqlcdb.RecordModelActivityParams{
-				ThreadID:            threadID,
-				LastModelActivityAt: sql.NullTime{Time: eventTime(entries[index].GetEvent()), Valid: true},
-			})
-			return err
+			return sqlcdb.New(tx).RecordModelActivity(ctx, threadID, sql.NullTime{Time: eventTime(entries[index].GetEvent()), Valid: true})
 		}
 	}
 	return nil

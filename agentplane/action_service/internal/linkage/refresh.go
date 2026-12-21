@@ -181,7 +181,7 @@ func (a *Authority) storeRefreshed(ctx context.Context, c claim, token *oauth2.T
 func (a *Authority) storeFailure(ctx context.Context, server *actionconfig.McpServer, c claim, failure *tokenError) error {
 	stored := false
 	err := a.transaction(ctx, func(tx *sql.Tx) error {
-		failures, err := sqlcdb.New(tx).LockFailureCount(ctx, sqlcdb.LockFailureCountParams{ID: c.stateID, RefreshClaimID: &c.id})
+		failures, err := sqlcdb.New(tx).LockFailureCount(ctx, c.stateID, &c.id)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}

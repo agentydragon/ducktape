@@ -84,11 +84,11 @@ func ReceiveTx(ctx context.Context, tx transaction.Tx, ingest Ingest, async bool
 			return false, false, err
 		}
 	}
-	if err := tx.Queries.LockReceipt(ctx, int64(receiptLock)); err != nil {
+	if err := tx.Queries.AdvisoryLock(ctx, int64(receiptLock)); err != nil {
 		return false, false, err
 	}
 	if !async {
-		hasAsyncRow, err := tx.Queries.HasAsync(ctx)
+		hasAsyncRow, err := tx.Queries.HasPending(ctx)
 		async = hasAsyncRow
 		if err != nil {
 			return false, false, err
@@ -119,29 +119,23 @@ func ReceiveTx(ctx context.Context, tx transaction.Tx, ingest Ingest, async bool
 	// Take the statement snapshot after acquiring receiptLock so a waiting
 	// redelivery sees the previous commit. Only a new receipt can produce work.
 	// Keep the signed body opaque, including fields outside the projection.
-	var position int64
-	var receivedAt time.Time
-	var priorDigest []byte
 	receiveRow, err := tx.Queries.Receive(ctx, sqlcdb.ReceiveParams{
 		AppID:          int64(ingest.AppID),
 		DeliveryID:     ingest.DeliveryID,
 		InstallationID: int64(ingest.InstallationID),
-		RepositoryID:   optionalInt64(repositoryID),
+		RepositoryID:   repositoryID,
 		Event:          ingest.Event,
-		Action:         optionalString(ingest.Action),
+		Action:         ingest.Action,
 		Digest:         ingest.Digest,
 		Column8:        rawPayload,
 		Column9:        ingest.Fact,
 		Projection:     projection,
 	})
-	position = receiveRow.Position
-	receivedAt = receiveRow.ReceivedAt
-	priorDigest = receiveRow.Digest
 	if err != nil {
 		return false, false, err
 	}
-	if priorDigest != nil {
-		if !bytes.Equal(priorDigest, ingest.Digest) {
+	if receiveRow.Digest != nil {
+		if !bytes.Equal(receiveRow.Digest, ingest.Digest) {
 			return false, false, ErrDeliveryReused
 		}
 		return false, false, nil
@@ -155,7 +149,7 @@ func ReceiveTx(ctx context.Context, tx transaction.Tx, ingest Ingest, async bool
 	if async {
 		return true, true, nil
 	}
-	return true, false, applyDelivery(ctx, tx, position, ingest, receivedAt)
+	return true, false, applyDelivery(ctx, tx, receiveRow.Position, ingest, receiveRow.ReceivedAt)
 }
 
 // QueuedReceipt carries the original receipt timestamp through the publication transaction.
@@ -168,43 +162,34 @@ type QueuedReceipt struct {
 // publishes subscription wakes in this same transaction, so rollback restores work.
 func ApplyNextTx(ctx context.Context, tx transaction.Tx) (*QueuedReceipt, error) {
 	// A stale or coalesced wake need not queue behind refreshes.
-	var pending bool
-	hasPendingRow, err := tx.Queries.HasPending(ctx)
-	pending = hasPendingRow
+	pending, err := tx.Queries.HasPending(ctx)
 	if err != nil || !pending {
 		return nil, err
 	}
 	if err := Lock(ctx, tx); err != nil {
 		return nil, err
 	}
-	var position int64
-	var at time.Time
-	var raw, fact []byte
 	var d Ingest
 	nextDeliveryRow, err := tx.Queries.NextDelivery(ctx)
-	position = nextDeliveryRow.DeliveryPosition
-	raw = nextDeliveryRow.Projection
 	d.AppID = nextDeliveryRow.AppID
 	d.InstallationID = nextDeliveryRow.InstallationID
 	d.Event = nextDeliveryRow.Event
-	d.Action = actionPointer(nextDeliveryRow.Action)
-	at = nextDeliveryRow.ReceivedAt
-	fact = nextDeliveryRow.CommentFact
+	d.Action = nextDeliveryRow.Action
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	d.Fact = fact
-	if err := json.Unmarshal(raw, &d.Projection); err != nil {
+	d.Fact = nextDeliveryRow.CommentFact
+	if err := json.Unmarshal(nextDeliveryRow.Projection, &d.Projection); err != nil {
 		return nil, err
 	}
-	if err := applyDelivery(ctx, tx, position, d, at); err != nil {
+	if err := applyDelivery(ctx, tx, nextDeliveryRow.DeliveryPosition, d, nextDeliveryRow.ReceivedAt); err != nil {
 		return nil, err
 	}
-	err = tx.Queries.DeleteWork(ctx, int64(position))
-	return &QueuedReceipt{Delivery: d, ReceivedAt: at}, err
+	err = tx.Queries.DeleteWork(ctx, int64(nextDeliveryRow.DeliveryPosition))
+	return &QueuedReceipt{Delivery: d, ReceivedAt: nextDeliveryRow.ReceivedAt}, err
 }
 
 // A matching action also covers duplicate webhooks, except edits that can
@@ -229,7 +214,7 @@ func applyDelivery(ctx context.Context, tx transaction.Tx, position int64, inges
 		}
 	}
 	for _, key := range ingest.Subjects {
-		if err := tx.Queries.InsertDeliverySubjectKey(ctx, sqlcdb.InsertDeliverySubjectKeyParams{
+		if err := tx.Queries.InsertSubject(ctx, sqlcdb.InsertSubjectParams{
 			RepositoryID: int64(key.RepositoryID),
 			Kind:         key.Kind,
 			SubjectKey:   key.Key,
@@ -339,11 +324,11 @@ func applyDelivery(ctx context.Context, tx transaction.Tx, position int64, inges
 	}
 	if err := tx.Queries.SetHead(ctx, sqlcdb.SetHeadParams{
 		Position:              int64(position),
-		HeadSha:               optionalString(ingest.HeadSHA),
+		HeadSha:               ingest.HeadSHA,
 		CommitNormalized:      commitNormalized,
 		PrNormalized:          prNormalized,
-		PrNormalizedAction:    optionalString(prNormalizedAction),
-		CommentCoveredThrough: optionalTime(covered),
+		PrNormalizedAction:    prNormalizedAction,
+		CommentCoveredThrough: covered,
 	}); err != nil {
 		return err
 	}
@@ -363,36 +348,24 @@ func applyDelivery(ctx context.Context, tx transaction.Tx, position int64, inges
 // invalidateInstallation moves on the generation of an installation and of everything validated or refreshed
 // under it, and drops the leases on them, so that a refresh in flight records nothing.
 func invalidateInstallation(ctx context.Context, tx transaction.Tx, appID, installationID int64) error {
-	if err := tx.Queries.InsertInstallation(ctx, sqlcdb.InsertInstallationParams{
-		AppID:          int64(appID),
-		InstallationID: int64(installationID),
-	}); err != nil {
+	if err := tx.Queries.InsertInstallation(ctx, int64(appID), int64(installationID)); err != nil {
 		return err
 	}
-	if err := tx.Queries.InvalidateSubjects(ctx, sqlcdb.InvalidateSubjectsParams{
-		AppID:          int64(appID),
-		InstallationID: int64(installationID),
-	}); err != nil {
+	if err := tx.Queries.InvalidateSubjects(ctx, int64(appID), int64(installationID)); err != nil {
 		return err
 	}
-	err := tx.Queries.InvalidateAccess(ctx, sqlcdb.InvalidateAccessParams{
-		AppID:          int64(appID),
-		InstallationID: int64(installationID),
-	})
+	err := tx.Queries.InvalidateAccess(ctx, int64(appID), int64(installationID))
 	if err != nil {
 		return err
 	}
-	if err := tx.Queries.InvalidateCommitGrants(ctx, sqlcdb.InvalidateCommitGrantsParams{AppID: appID, InstallationID: installationID}); err != nil {
+	if err := tx.Queries.InvalidateCommitGrants(ctx, appID, installationID); err != nil {
 		return err
 	}
-	if err := tx.Queries.InvalidateReviewGrants(ctx, sqlcdb.InvalidateReviewGrantsParams{AppID: appID, InstallationID: installationID}); err != nil {
+	if err := tx.Queries.InvalidateReviewGrants(ctx, appID, installationID); err != nil {
 		return err
 	}
 	// Force a fresh read under the next valid grant, but keep the incremental
 	// cursor. Resetting it would replay older versions after retention expires.
-	err = tx.Queries.InvalidateComments(ctx, sqlcdb.InvalidateCommentsParams{
-		AppID:          int64(appID),
-		InstallationID: int64(installationID),
-	})
+	err = tx.Queries.InvalidateComments(ctx, int64(appID), int64(installationID))
 	return err
 }

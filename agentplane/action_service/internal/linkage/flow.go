@@ -205,7 +205,7 @@ func (a *Authority) spend(ctx context.Context, state string) (*actionconfig.McpS
 		if err := json.Unmarshal(row.Scopes, &f.scopes); err != nil {
 			return fmt.Errorf("stored scopes of flow %s: %w", row.ID, err)
 		}
-		return q.ConsumeFlow(ctx, sqlcdb.ConsumeFlowParams{ID: row.ID, ConsumedAt: new(now())})
+		return q.ConsumeFlow(ctx, row.ID, new(now()))
 	})
 	return server, f, err
 }

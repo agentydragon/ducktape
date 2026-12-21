@@ -22,23 +22,11 @@ func (r *Recording) readPending(ctx context.Context, tx transaction.Tx) (page, e
 	if r.Subject.Kind != "branch" && r.Subject.Kind != "pull_request" {
 		return page{}, nil
 	}
-	var creation []byte
-	var provider string
-	var mergeAfter, commitAfter, prAfter int64
-	var initialized bool
-	var commentsSince time.Time
 	readPendingRow, err := tx.Queries.ReadPending(ctx, r.SubscriptionID)
-	creation = readPendingRow.CreationProto
-	provider = readPendingRow.SourceProvider
-	mergeAfter = readPendingRow.GithubMergeabilityAfterSequence
-	initialized = readPendingRow.GithubMergeabilityInitialized
-	commitAfter = readPendingRow.GithubCommitAfterSequence
-	prAfter = readPendingRow.GithubPrStateAfterSequence
-	commentsSince = readPendingRow.GithubCommentsSince
 	if err != nil {
 		return page{}, err
 	}
-	body, err := sourceadapter.DecodeStoredSubscriptionCreation(r.SubscriptionID, creation, provider)
+	body, err := sourceadapter.DecodeStoredSubscriptionCreation(r.SubscriptionID, readPendingRow.CreationProto, readPendingRow.SourceProvider)
 	if err != nil {
 		return page{}, err
 	}
@@ -53,16 +41,16 @@ func (r *Recording) readPending(ctx context.Context, tx transaction.Tx) (page, e
 		return r.readBranchHead(ctx, tx)
 	}
 
-	pending, err := r.readMergeability(ctx, tx, source.Source, mergeAfter, initialized)
+	pending, err := r.readMergeability(ctx, tx, source.Source, readPendingRow.GithubMergeabilityAfterSequence, readPendingRow.GithubMergeabilityInitialized)
 	if err != nil {
 		return page{}, err
 	}
-	commits, err := r.readCommitObservations(ctx, tx, source.Source, commitAfter)
+	commits, err := r.readCommitObservations(ctx, tx, source.Source, readPendingRow.GithubCommitAfterSequence)
 	if err != nil {
 		return page{}, err
 	}
 	pending.add(commits)
-	pr, err := r.readPRState(ctx, tx, source.Source, prAfter)
+	pr, err := r.readPRState(ctx, tx, source.Source, readPendingRow.GithubPrStateAfterSequence)
 	if err != nil {
 		return page{}, err
 	}
@@ -72,7 +60,7 @@ func (r *Recording) readPending(ctx context.Context, tx transaction.Tx) (page, e
 		for i, event := range selected {
 			names[i] = string(event)
 		}
-		comments, err := r.readComments(ctx, tx, names, commentsSince)
+		comments, err := r.readComments(ctx, tx, names, readPendingRow.GithubCommentsSince)
 		if err != nil {
 			return page{}, err
 		}
@@ -95,7 +83,7 @@ func (r *Recording) readCommitObservations(ctx context.Context, tx transaction.T
 		snapshots = append(snapshots, observation(v.AppID, v.RepositoryID, v.Event, v.Sequence, v.Body))
 	}
 	return r.readObservations(snapshots, func(ctx context.Context, tx transaction.Tx, sequence int64) error {
-		return tx.Queries.DeleteCommitSnapshot(ctx, sqlcdb.DeleteCommitSnapshotParams{SubscriptionID: r.SubscriptionID, Sequence: sequence})
+		return tx.Queries.DeleteCommitSnapshot(ctx, r.SubscriptionID, sequence)
 	}, func(limit int) ([]githubObservation, error) {
 		events, err := tx.Queries.ReadCommitTransitions(ctx, sqlcdb.ReadCommitTransitionsParams{SubscriptionID: r.SubscriptionID, AppID: r.Fence.Key.AppID, InstallationID: r.Fence.Key.InstallationID, RepositoryID: r.Fence.Key.RepositoryID, CheckRuns: selection.CheckRuns, CompletedOnly: selection.CompletedCheckRunsOnly, Statuses: selection.CommitStatuses, Kind: r.Subject.Kind, SubjectKey: r.Subject.Key, AfterSequence: after, PageSize: int32(limit)})
 		var entries []githubObservation
@@ -120,7 +108,7 @@ func (r *Recording) readPRState(ctx context.Context, tx transaction.Tx, source g
 		snapshots = append(snapshots, observation(v.AppID, v.RepositoryID, v.Event, v.Sequence, v.Body))
 	}
 	return r.readObservations(snapshots, func(ctx context.Context, tx transaction.Tx, sequence int64) error {
-		return tx.Queries.DeletePRSnapshot(ctx, sqlcdb.DeletePRSnapshotParams{SubscriptionID: r.SubscriptionID, Sequence: sequence})
+		return tx.Queries.DeletePRSnapshot(ctx, r.SubscriptionID, sequence)
 	}, func(limit int) ([]githubObservation, error) {
 		events, err := tx.Queries.ReadPRTransitions(ctx, sqlcdb.ReadPRTransitionsParams{SubscriptionID: r.SubscriptionID, AppID: r.Fence.Key.AppID, InstallationID: r.Fence.Key.InstallationID, RepositoryID: r.Fence.Key.RepositoryID, Events: selection.Events, ActionEvents: selection.ActionEvents, Actions: selection.Actions, PrNumber: githubstate.PRNumber(r.Subject), AfterSequence: after, PageSize: int32(limit)})
 		var entries []githubObservation
@@ -181,12 +169,11 @@ func (r *Recording) transitions(events []githubObservation, remaining int) page 
 
 // recordObserved marks an observation as given to the subscription.
 func recordObserved(ctx context.Context, tx transaction.Tx, subscriptionID uuid.UUID, item githubObservation) error {
-	err := tx.Queries.RecordObserved(ctx, sqlcdb.RecordObservedParams{
+	return tx.Queries.RecordObserved(ctx, sqlcdb.RecordObservedParams{
 		SubscriptionID: subscriptionID,
 		Event:          string(item.identity.Event),
 		Sequence:       int64(item.identity.Sequence),
 	})
-	return err
 }
 
 func observation(app, repo int64, event string, seq int64, payload json.RawMessage) githubObservation {

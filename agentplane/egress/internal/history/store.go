@@ -190,7 +190,7 @@ func (s *Store) Recent(ctx context.Context, subject decision.Subject) ([]decisio
 	var err error
 	switch subject := subject.(type) {
 	case nil:
-		rows, err = q.RecentAnonymous(ctx, sqlcdb.RecentAnonymousParams{Since: since, Capacity: capacity})
+		rows, err = q.RecentAnonymous(ctx, since, capacity)
 	case decision.ServiceAccount:
 		rows, err = q.RecentAccount(ctx, sqlcdb.RecentAccountParams{SubjectNamespace: &subject.Namespace, SubjectName: &subject.Name, Since: since, Capacity: capacity})
 	case decision.Identity:
@@ -235,7 +235,7 @@ func (s *Store) Readable(ctx context.Context) error {
 func (s *Store) Cleanup(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, database.OperationTimeout)
 	defer cancel()
-	return s.queries.Cleanup(ctx, sqlcdb.CleanupParams{DecidedAt: time.Now().Add(-s.retention), BatchSize: cleanupBatch})
+	return s.queries.Cleanup(ctx, time.Now().Add(-s.retention), cleanupBatch)
 }
 
 func batchParams(records []decision.Record) sqlcdb.AppendDecisionsParams {

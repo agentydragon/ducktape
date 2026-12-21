@@ -73,14 +73,13 @@ func (s *Store) writeEvents(ctx context.Context, tx *sql.Tx, id uuid.UUID, pendi
 }
 
 func (f tailFrame) insert(ctx context.Context, tx *sql.Tx, id uuid.UUID, kind historypb.EventKind, compactable bool) error {
-	err := sqlcdb.New(tx).AppendEvent(ctx, sqlcdb.AppendEventParams{
+	return sqlcdb.New(tx).AppendEvent(ctx, sqlcdb.AppendEventParams{
 		SessionID:   id,
 		Cursor:      int64(f.cursor),
 		Payload:     f.payload,
 		Kind:        int32(kind),
 		Compactable: compactable,
 	})
-	return err
 }
 
 // appendKind runs under the Session lock. A full page of persisted rows
@@ -173,7 +172,7 @@ func writeCut(ctx context.Context, tx *sql.Tx, id uuid.UUID, kind historypb.Even
 		var frames [][]byte
 		if old > 0 {
 			var err error
-			frames, err = sqlcdb.New(tx).PackFrames(ctx, sqlcdb.PackFramesParams{SessionID: id, Column2: cursors[:old]})
+			frames, err = sqlcdb.New(tx).PackFrames(ctx, id, cursors[:old])
 			if err != nil {
 				measured.addPackCut(kind, packOutcomeOldTailReadError)
 				return err
@@ -217,10 +216,7 @@ func writeCut(ctx context.Context, tx *sql.Tx, id uuid.UUID, kind historypb.Even
 			measured.addStorageEvent(kind, storageOperationPackedFresh, int64(len(cut)-old))
 			if old > 0 {
 				var result int64
-				result, err = sqlcdb.New(tx).DeleteTail(ctx, sqlcdb.DeleteTailParams{
-					SessionID: id,
-					Column2:   cursors[:old],
-				})
+				result, err = sqlcdb.New(tx).DeleteEventsByCursor(ctx, id, cursors[:old])
 				if err == nil {
 					{
 						deleted := result
@@ -234,10 +230,7 @@ func writeCut(ctx context.Context, tx *sql.Tx, id uuid.UUID, kind historypb.Even
 	measured.addPackCut(kind, outcome)
 	// Leave incomplete tails eligible for a later seal.
 	if old > 0 && !partial {
-		if err := sqlcdb.New(tx).MarkTail(ctx, sqlcdb.MarkTailParams{
-			SessionID: id,
-			Column2:   cursors[:old],
-		}); err != nil {
+		if err := sqlcdb.New(tx).MarkTail(ctx, id, cursors[:old]); err != nil {
 			return err
 		}
 	}

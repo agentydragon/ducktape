@@ -205,15 +205,15 @@ func (p *Projector) projectEntries(
 	for _, entry := range entries {
 		at := eventTime(entry.GetEvent())
 		if entry.GetCursor() == 1 {
-			summary.firstEventAt = sql.NullTime{Time: at, Valid: true}
+			summary.FirstEventAt = sql.NullTime{Time: at, Valid: true}
 		}
-		if !summary.lastEventAt.Valid || at.After(summary.lastEventAt.Time) {
-			summary.lastEventAt = sql.NullTime{Time: at, Valid: true}
+		if !summary.LastEventAt.Valid || at.After(summary.LastEventAt.Time) {
+			summary.LastEventAt = sql.NullTime{Time: at, Valid: true}
 		}
 		if completed := entry.GetEvent().GetTurnCompleted(); completed != nil {
-			summary.lastTurnStatus = sql.NullInt64{Int64: int64(completed.GetStatus()), Valid: true}
+			summary.LastTurnStatus = sql.NullInt64{Int64: int64(completed.GetStatus()), Valid: true}
 		}
-		summary.idleSince = nextIdleSince(summary.idleSince, entry.GetEvent())
+		summary.IdleSince = nextIdleSince(summary.IdleSince, entry.GetEvent())
 	}
 	last := entries[len(entries)-1].GetCursor()
 	if _, err := projectLifecycle(ctx, tx, threadID, summary, page, last); err != nil {
@@ -235,9 +235,8 @@ type querier interface {
 
 // checkpointCursor is how far the fold has folded the Session; zero before its first batch.
 func checkpointCursor(ctx context.Context, db querier, threadID uuid.UUID) (uint64, error) {
-	var through uint64
 	checkpointCursorRow, err := sqlcdb.New(db).CheckpointCursor(ctx, threadID)
-	through = uint64(checkpointCursorRow)
+	through := uint64(checkpointCursorRow)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil
 	}

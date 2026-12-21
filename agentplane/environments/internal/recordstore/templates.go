@@ -201,10 +201,7 @@ func (s *Store) UpdateTemplate(ctx context.Context, name string, uid uuid.UUID, 
 		if err := lockTemplate(ctx, tx, name, uid); err != nil {
 			return err
 		}
-		if err := sqlcdb.New(tx).UpdateTemplate(ctx, sqlcdb.UpdateTemplateParams{
-			Name: name,
-			Spec: encoded,
-		}); err != nil {
+		if err := sqlcdb.New(tx).UpdateTemplate(ctx, name, encoded); err != nil {
 			return err
 		}
 		return postgres.Notify(ctx, tx, TemplateChannel, name)

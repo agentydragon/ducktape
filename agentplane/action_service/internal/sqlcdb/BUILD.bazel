@@ -18,12 +18,6 @@ sqlc_go_library(
         "action_execution.result": "[]byte",
         "action_request.execution_profile": "[]byte",
     },
-    queries = [
-        "requests.sql",
-        "executions.sql",
-        "push.sql",
-        "linkage.sql",
-        "progress.sql",
-    ],
+    queries = glob(["*.sql"]),
     schema = "//agentplane/action_service/migrations:sql",
 )

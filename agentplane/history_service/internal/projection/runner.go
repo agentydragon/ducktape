@@ -281,10 +281,7 @@ func (r *FoldRunner) advance(ctx context.Context, c claim) *Progress {
 func (r *FoldRunner) caughtUp(ctx context.Context, c claim) error {
 	var settled bool
 	err := postgres.Transaction(ctx, r.db, sql.TxOptions{}, func(tx *sql.Tx) error {
-		result, err := sqlcdb.New(tx).ClearPending(ctx, sqlcdb.ClearPendingParams{
-			SessionID: c.lease.SessionID,
-			Version:   int64(c.version),
-		})
+		result, err := sqlcdb.New(tx).ClearPending(ctx, c.lease.SessionID, int64(c.version))
 		if err != nil {
 			return err
 		}

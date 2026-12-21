@@ -163,14 +163,13 @@ func findEntity(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, projection
 	if current.projectionEpoch != projectionEpoch {
 		return 0, "", fmt.Errorf("%w: %s", ErrScopeReset, sessionID)
 	}
-	var cursor uint64
 	findEntityRow, err := sqlcdb.New(tx).FindEntity(ctx, sqlcdb.FindEntityParams{
 		ThreadID:        sessionID,
 		ProjectionEpoch: projectionEpoch,
 		EntityKind:      string(kind),
 		EntityID:        key.GetEntityId(),
 	})
-	cursor = uint64(findEntityRow)
+	cursor := uint64(findEntityRow)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && !current.sourceID.Valid {
 		return 0, "", fmt.Errorf("%w: %s", ErrEvidenceNotFound, sessionID)
 	}

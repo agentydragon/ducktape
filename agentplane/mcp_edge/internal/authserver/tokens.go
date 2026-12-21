@@ -85,7 +85,7 @@ func (s *Server) CodeExchange(ctx context.Context, r *op.ClientRequest[oidc.Acce
 		if activation, err = s.connections.Activate(ctx, tx, code.ID, s.approver); err != nil {
 			return err
 		}
-		if err := tx.MarkExchanged(ctx, sqlcdb.MarkExchangedParams{ID: code.ID, ExchangedAt: new(time.Now())}); err != nil {
+		if err := tx.MarkExchanged(ctx, code.ID, new(time.Now())); err != nil {
 			return err
 		}
 		refreshable := code.UpstreamRefreshToken != nil && op.ValidateGrantType(r.Client, oidc.GrantTypeRefreshToken)
@@ -144,7 +144,7 @@ func (s *Server) RefreshToken(ctx context.Context, r *op.ClientRequest[oidc.Refr
 		}); err != nil {
 			return err
 		}
-		if err := tx.MarkRotated(ctx, sqlcdb.MarkRotatedParams{TokenHash: hash, RotatedAt: new(time.Now())}); err != nil {
+		if err := tx.MarkRotated(ctx, hash, new(time.Now())); err != nil {
 			return err
 		}
 		response, err = issue(ctx, tx, refresh.ID, signedIn.expiresAt, signedIn.refreshToken != nil)

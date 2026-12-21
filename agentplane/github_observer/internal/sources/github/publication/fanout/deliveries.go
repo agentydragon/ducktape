@@ -81,7 +81,7 @@ func (c *Coordinator) Deliveries(ctx context.Context, match Match) ([]Delivery, 
 		normalized = append(normalized, string(githubmodel.EventStatus))
 	}
 	rows, err := sqlcdb.New(c.db).Deliveries(ctx, sqlcdb.DeliveriesParams{
-		Repo: sql.NullInt64{Int64: match.Subject.RepositoryID, Valid: true}, Kind: match.Subject.Kind, Subject: match.Subject.Key, Watch: match.SubscriptionID, App: match.Fence.Key.AppID, Installation: match.Fence.Key.InstallationID, PageSize: DeliveryPageSize,
+		Repo: &match.Subject.RepositoryID, Kind: match.Subject.Kind, Subject: match.Subject.Key, Watch: match.SubscriptionID, App: match.Fence.Key.AppID, Installation: match.Fence.Key.InstallationID, PageSize: DeliveryPageSize,
 		Events: selection.Events, ActionEvents: selection.ActionEvents, Actions: selection.Actions, Comments: comments, Normalized: normalized, CiEvents: githubmodel.SelectedCIEvents(match.Filters),
 	})
 	if err != nil {
@@ -90,16 +90,14 @@ func (c *Coordinator) Deliveries(ctx context.Context, match Match) ([]Delivery, 
 	var deliveries []Delivery
 	for _, r := range rows {
 		var delivery Delivery
-		delivery.Position, delivery.Event.AppID, delivery.Event.DeliveryID, delivery.Event.RepositoryID, delivery.ReceivedAt = r.Position, r.AppID, r.DeliveryID, r.RepositoryID.Int64, r.ReceivedAt
-		event, action, payload := r.Event, r.Action, r.FactJson
+		delivery.Position, delivery.Event.AppID, delivery.Event.DeliveryID, delivery.Event.RepositoryID, delivery.ReceivedAt = r.Position, r.AppID, r.DeliveryID, *r.RepositoryID, r.ReceivedAt
+
 		if r.HasProviderTime {
 			delivery.ProviderUpdatedAt = &r.ProviderTime
 		}
-		delivery.Event.Event = githubmodel.EventName(event)
-		if action.Valid {
-			delivery.Event.Action = &action.String
-		}
-		delivery.Fact = payload
+		delivery.Event.Event = githubmodel.EventName(r.Event)
+		delivery.Event.Action = r.Action
+		delivery.Fact = r.FactJson
 		deliveries = append(deliveries, delivery)
 	}
 
@@ -250,10 +248,7 @@ func (c *Coordinator) Record(ctx context.Context, claim subscriptionstore.Claim,
 			return postgres.Notify(ctx, tx, wakeup.WorkChannel, "")
 		}
 		for _, delivery := range recording.Matched {
-			if err := tx.Queries.RecordDelivery(ctx, sqlcdb.RecordDeliveryParams{
-				SubscriptionID:   recording.SubscriptionID,
-				DeliveryPosition: int64(delivery.Position),
-			}); err != nil {
+			if err := tx.Queries.RecordDelivery(ctx, recording.SubscriptionID, int64(delivery.Position)); err != nil {
 				return err
 			}
 		}

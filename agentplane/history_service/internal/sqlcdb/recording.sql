@@ -38,9 +38,6 @@ UPDATE thread_checkpoint SET through_cursor = $2 WHERE thread_id = $1;
 UPDATE thread_entity SET cursor = $3, revision_cursor = $3
         WHERE thread_id = $1 AND projection_epoch = $2 AND entity_kind = $4 AND entity_id = 'current';
 
--- name: SettledEntity :one
-SELECT cursor FROM thread_entity WHERE thread_id = $1 AND projection_epoch = $2 AND entity_kind = $3 AND entity_id = $4;
-
 -- name: ViewState :one
 SELECT state FROM thread_entity WHERE thread_id = $1 AND projection_epoch = $2 AND entity_kind = $3 AND entity_id = 'current';
 

@@ -8,6 +8,3 @@ SELECT first_cursor,last_cursor,kind,cursors,sizes,payload,pg_column_size(payloa
 
 -- name: RawInventory :one
 SELECT count(*),COALESCE(sum(pg_column_size(payload)),0)::bigint AS total FROM session_event;
-
--- name: HistoryCount :one
-SELECT count(*) FROM session_history;

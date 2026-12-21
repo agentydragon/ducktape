@@ -71,10 +71,7 @@ func policyRecord(row sqlcdb.PolicyByNameRow, err error) (PolicyRecord, error) {
 }
 
 func (s *Store) Policy(ctx context.Context, kind PolicyKind, name string) (PolicyRecord, error) {
-	row, err := sqlcdb.New(s.db).PolicyByName(ctx, sqlcdb.PolicyByNameParams{
-		Kind: string(kind),
-		Name: name,
-	})
+	row, err := sqlcdb.New(s.db).PolicyByName(ctx, string(kind), name)
 	return policyRecord(sqlcdb.PolicyByNameRow(row), err)
 }
 
@@ -85,10 +82,7 @@ func (s *Store) ReferencedSet(ctx context.Context, kind PolicyKind, pin string) 
 	if err != nil || uid == uuid.Nil {
 		return PolicyRecord{}, ErrPolicyNotFound
 	}
-	row, err := sqlcdb.New(s.db).PolicyByUID(ctx, sqlcdb.PolicyByUIDParams{
-		Kind: string(kind),
-		UID:  uid,
-	})
+	row, err := sqlcdb.New(s.db).PolicyByUID(ctx, string(kind), uid)
 	return policyRecord(sqlcdb.PolicyByNameRow(row), err)
 }
 
@@ -174,19 +168,13 @@ func (p *PolicyTx) nextRevision() (int64, error) {
 }
 
 func (p *PolicyTx) Policy(kind PolicyKind, name string) (PolicyRecord, error) {
-	row, err := sqlcdb.New(p.tx).PolicyByName(p.ctx, sqlcdb.PolicyByNameParams{
-		Kind: string(kind),
-		Name: name,
-	})
+	row, err := sqlcdb.New(p.tx).PolicyByName(p.ctx, string(kind), name)
 	return policyRecord(sqlcdb.PolicyByNameRow(row), err)
 }
 
 // PolicyByUID reads an exact reference under the policy writer lock.
 func (p *PolicyTx) PolicyByUID(kind PolicyKind, uid uuid.UUID) (PolicyRecord, error) {
-	row, err := sqlcdb.New(p.tx).PolicyByUID(p.ctx, sqlcdb.PolicyByUIDParams{
-		Kind: string(kind),
-		UID:  uid,
-	})
+	row, err := sqlcdb.New(p.tx).PolicyByUID(p.ctx, string(kind), uid)
 	return policyRecord(sqlcdb.PolicyByNameRow(row), err)
 }
 

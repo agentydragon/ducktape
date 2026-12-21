@@ -54,18 +54,14 @@ func (c *Coordinator) RegisterReceiptMetrics(meter metric.Meter) (metric.Registr
 	}
 	registration, err := meter.RegisterCallback(func(ctx context.Context, observer metric.Observer) error {
 		// Read both gauges in one snapshot. Only the queue head needs a lookup in retained deliveries.
-		var pending int64
-		var age float64
 		receiptMetricsRow, err := sqlcdb.New(c.db).ReceiptMetrics(ctx)
-		pending = receiptMetricsRow.Depth
-		age = receiptMetricsRow.Column2
 		if err != nil {
 			// Omit the gauges without interrupting export of unrelated metrics.
 			slog.WarnContext(ctx, "cannot sample GitHub receipt queue", "error", err)
 			return nil
 		}
-		observer.ObserveInt64(depth, pending)
-		observer.ObserveFloat64(oldest, age)
+		observer.ObserveInt64(depth, receiptMetricsRow.Depth)
+		observer.ObserveFloat64(oldest, receiptMetricsRow.Column2)
 		return nil
 	}, depth, oldest)
 	if err != nil {

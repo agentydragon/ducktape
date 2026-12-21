@@ -78,7 +78,7 @@ func (s *Subscriptions) Save(ctx context.Context, operator store.OperatorPrincip
 
 // List returns the operator's subscriptions, oldest first.
 func (s *Subscriptions) List(ctx context.Context, operator store.OperatorPrincipal) ([]Subscription, error) {
-	rows, err := sqlcdb.New(s.db).Subscriptions(ctx, sqlcdb.SubscriptionsParams{OperatorIssuer: operator.Issuer, OperatorSubject: operator.Subject})
+	rows, err := sqlcdb.New(s.db).Subscriptions(ctx, operator.Issuer, operator.Subject)
 	if err != nil {
 		return nil, err
 	}

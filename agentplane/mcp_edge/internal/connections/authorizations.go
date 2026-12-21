@@ -148,7 +148,7 @@ func (s *Store) activate(ctx context.Context, tx sqlcdb.Tx, id uuid.UUID, approv
 	if err != nil {
 		return err
 	}
-	return tx.ClaimExchange(ctx, sqlcdb.ClaimExchangeParams{ID: id, ExchangeClaimedAt: &activatedAt})
+	return tx.ClaimExchange(ctx, id, &activatedAt)
 }
 
 // createConnection creates the Connection of the grant, bound to the grant's Identity, with the grant as its first.

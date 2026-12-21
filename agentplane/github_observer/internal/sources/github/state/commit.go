@@ -102,14 +102,14 @@ func observeGitHubCommitFact(ctx context.Context, tx transaction.Tx, appID, inst
 		checkAppID := sql.NullInt64{Int64: checkRun.AppID, Valid: checkRun.AppID != 0}
 		// A newer poll has already covered an older queued webhook. Keep
 		// the raw action, but do not regress current state or emit it twice.
-		count, err = tx.Queries.AppendCheckRun(ctx, sqlcdb.AppendCheckRunParams{AppID: appID, InstallationID: installationID, RepositoryID: repositoryID, Sha: sha, Event: string(event), EntityKey: entityKey, Payload: payload, Provider: optionalInt64(&checkRun.ID), CheckAppID: checkAppID, CheckName: []byte(checkRun.Name), CheckStatus: new(string(checkRun.Status)), Conclusion: checkRun.Conclusion, Position: position})
+		count, err = tx.Queries.AppendCheckRun(ctx, sqlcdb.AppendCheckRunParams{AppID: appID, InstallationID: installationID, RepositoryID: repositoryID, Sha: sha, Event: string(event), EntityKey: entityKey, Payload: payload, Provider: &checkRun.ID, CheckAppID: checkAppID, CheckName: []byte(checkRun.Name), CheckStatus: new(string(checkRun.Status)), Conclusion: checkRun.Conclusion, Position: position})
 	case githubmodel.EventStatus:
 		// Status IDs increase within a context. Even an identical outcome with a newer ID is a transition.
 		status, ok := fact.(githubCommitStatusEventPayload)
 		if !ok {
 			return false, errors.New("commit-status fact has an invalid payload type")
 		}
-		count, err = tx.Queries.AppendCommitStatus(ctx, sqlcdb.AppendCommitStatusParams{AppID: appID, InstallationID: installationID, RepositoryID: repositoryID, Sha: sha, Event: string(event), EntityKey: entityKey, Payload: payload, Provider: optionalInt64(&status.ID)})
+		count, err = tx.Queries.AppendCommitStatus(ctx, sqlcdb.AppendCommitStatusParams{AppID: appID, InstallationID: installationID, RepositoryID: repositoryID, Sha: sha, Event: string(event), EntityKey: entityKey, Payload: payload, Provider: &status.ID})
 	default:
 		panic("unexpected GitHub commit fact event: " + string(event))
 	}
@@ -117,31 +117,26 @@ func observeGitHubCommitFact(ctx context.Context, tx transaction.Tx, appID, inst
 }
 
 func ensureGitHubCommitRefresh(ctx context.Context, tx transaction.Tx, key CommitRefreshKey) error {
-	err := tx.Queries.EnsureCommitRefresh(ctx, sqlcdb.EnsureCommitRefreshParams{
+	return tx.Queries.EnsureCommitRefresh(ctx, sqlcdb.EnsureCommitRefreshParams{
 		AppID:          int64(key.AppID),
 		InstallationID: int64(key.InstallationID),
 		RepositoryID:   int64(key.Subject.RepositoryID),
 		SubjectKey:     key.Subject.Key,
 		Event:          string(key.Event),
 	})
-	return err
 }
 
 // githubCommitParent reads the PR refresh generation and current head captured by a commit observation lease.
 func githubCommitParent(ctx context.Context, q Querier, key CommitRefreshKey) (int64, string, error) {
-	var generation int64
-	var headSHA sql.NullString
 	commitParentRow, err := sqlcdb.New(q).CommitParent(ctx, sqlcdb.CommitParentParams{
 		RepositoryID: int64(key.Subject.RepositoryID),
 		Kind:         key.Subject.Kind,
 		SubjectKey:   key.Subject.Key,
 	})
-	generation = commitParentRow.Generation
-	headSHA = commitParentRow.HeadSha
 	if err != nil {
 		return 0, "", err
 	}
-	return generation, headSHA.String, nil
+	return commitParentRow.Generation, commitParentRow.HeadSha.String, nil
 }
 
 func invalidateGitHubCommitForPullRequest(ctx context.Context, tx transaction.Tx, repositoryID int64, subjectKey string, appID *int64) error {
@@ -157,11 +152,10 @@ func invalidateGitHubCommitForRevision(ctx context.Context, tx transaction.Tx, a
 	if event != githubmodel.EventCheckRun && event != githubmodel.EventStatus {
 		return model.Invalid("commit observation invalidation event must be check_run or status")
 	}
-	err := tx.Queries.InvalidateCommit(ctx, sqlcdb.InvalidateCommitParams{
+	return tx.Queries.InvalidateCommit(ctx, sqlcdb.InvalidateCommitParams{
 		AppID:        int64(appID),
 		RepositoryID: int64(repositoryID),
 		HeadSha:      sha,
 		Event:        string(event),
 	})
-	return err
 }

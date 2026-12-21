@@ -97,10 +97,7 @@ func (s *Store) Read(ctx context.Context, id ID) (*Record, error) {
 		}
 		defer tx.Rollback()
 
-		_, err = sqlcdb.New(tx).DeleteExpired(ctx, sqlcdb.DeleteExpiredParams{
-			ID:        string(id),
-			ExpiresAt: now,
-		})
+		_, err = sqlcdb.New(tx).DeleteExpired(ctx, string(id), now)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return nil, err
 		}
@@ -124,10 +121,7 @@ func (s *Store) Read(ctx context.Context, id ID) (*Record, error) {
 	}
 	if deadline.Sub(row.ExpiresAt) > step {
 
-		count, err := sqlcdb.New(s.db).ExtendSession(ctx, sqlcdb.ExtendSessionParams{
-			ID:        string(id),
-			ExpiresAt: deadline,
-		})
+		count, err := sqlcdb.New(s.db).ExtendSession(ctx, string(id), deadline)
 		if err != nil {
 			return nil, err
 		}
@@ -300,10 +294,7 @@ func (s *Store) SavePending(ctx context.Context, id ID, before, after map[string
 	if err != nil {
 		return false, err
 	}
-	if err := sqlcdb.New(tx).SetPayload(ctx, sqlcdb.SetPayloadParams{
-		ID:      string(id),
-		Payload: data,
-	}); err != nil {
+	if err := sqlcdb.New(tx).SetPayload(ctx, string(id), data); err != nil {
 		return false, err
 	}
 	if err := tx.Commit(); err != nil {

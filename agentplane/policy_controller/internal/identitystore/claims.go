@@ -39,10 +39,7 @@ type SyncClaim struct {
 // refuseWhileClaimed returns a *ClaimedError when claims hold the Identity uid. The caller holds the Identity row for
 // update, so no claim is registered meanwhile.
 func refuseWhileClaimed(ctx context.Context, tx *sql.Tx, uid uuid.UUID) error {
-	rows, err := sqlcdb.New(tx).Claims(ctx, sqlcdb.ClaimsParams{
-		IdentityUID: uid,
-		Limit:       maxReportedClaims,
-	})
+	rows, err := sqlcdb.New(tx).Claims(ctx, uid, maxReportedClaims)
 	if err != nil {
 		return fmt.Errorf("read Identity claims: %w", err)
 	}
@@ -60,10 +57,7 @@ func refuseWhileClaimed(ctx context.Context, tx *sql.Tx, uid uuid.UUID) error {
 // Delete and Withdraw lock the row for update before they read the claims, so a claim written under this lock either
 // precedes that read, which then refuses, or follows the deletion, which this then does not find.
 func shareLive(ctx context.Context, tx *sql.Tx, name string, uid uuid.UUID) (bool, error) {
-	_, err := sqlcdb.New(tx).LockClaimOwner(ctx, sqlcdb.LockClaimOwnerParams{
-		UID:  uid,
-		Name: name,
-	})
+	_, err := sqlcdb.New(tx).LockClaimOwner(ctx, uid, name)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}

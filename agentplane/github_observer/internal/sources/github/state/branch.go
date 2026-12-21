@@ -2,7 +2,6 @@ package state
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -72,22 +71,8 @@ func observeBranch(ctx context.Context, tx transaction.Tx, subject SubjectKey, a
 	if observation.Found && observation.SHA == "" {
 		return nil, fmt.Errorf("a present branch must have a head SHA")
 	}
-	var previous sql.NullString
-	var previousAt sql.NullTime
-	var previousCheck sql.NullTime
-	var previousRepository sql.NullString
-	var previousApp sql.NullInt64
-	var repository string
-	branchObservationRow, err := tx.Queries.BranchObservation(ctx, sqlcdb.BranchObservationParams{
-		RepositoryID: int64(subject.RepositoryID),
-		BranchName:   subject.Key,
-	})
-	repository = branchObservationRow.FullName
-	previousRepository = optionalString(branchObservationRow.RepositoryName)
-	previousApp = branchObservationRow.AppID
-	previous = optionalString(branchObservationRow.HeadSha)
-	previousAt = branchObservationRow.ObservedAt
-	previousCheck = branchObservationRow.CheckedAt
+	branchObservationRow, err := tx.Queries.BranchObservation(ctx, int64(subject.RepositoryID), subject.Key)
+	repository := branchObservationRow.FullName
 	if err != nil {
 		return nil, err
 	}
@@ -95,8 +80,9 @@ func observeBranch(ctx context.Context, tx transaction.Tx, subject SubjectKey, a
 	if observation.Found {
 		head = &observation.SHA
 	}
-	headChanged := previous.Valid != observation.Found || (previous.Valid && previous.String != observation.SHA)
-	if previousAt.Valid && previousRepository.String == repository && previousApp.Int64 == access.AppID && !headChanged {
+	previousHead := branchObservationRow.HeadSha
+	headChanged := (previousHead != nil) != observation.Found || (previousHead != nil && *previousHead != observation.SHA)
+	if branchObservationRow.ObservedAt.Valid && stringValue(branchObservationRow.RepositoryName) == repository && branchObservationRow.AppID.Int64 == access.AppID && !headChanged {
 		err := tx.Queries.CheckBranch(ctx, sqlcdb.CheckBranchParams{
 			RepositoryID: int64(subject.RepositoryID),
 			BranchName:   subject.Key,
@@ -104,26 +90,20 @@ func observeBranch(ctx context.Context, tx transaction.Tx, subject SubjectKey, a
 		})
 		return nil, err
 	}
-	var previousHead *string
-	if previous.Valid {
-		previousHead = &previous.String
-	}
 	var webhookSeen *bool
-	if previousAt.Valid && previousApp.Int64 == access.AppID && headChanged {
+	if branchObservationRow.ObservedAt.Valid && branchObservationRow.AppID.Int64 == access.AppID && headChanged {
 		after := observation.SHA
 		if !observation.Found {
 			after = "0000000000000000000000000000000000000000"
 		}
-		var seen bool
-		hasDeliveryRow, err := tx.Queries.HasDelivery(ctx, sqlcdb.HasDeliveryParams{
+		seen, err := tx.Queries.HasDelivery(ctx, sqlcdb.HasDeliveryParams{
 			AppID:          int64(access.AppID),
-			RepositoryID:   sql.NullInt64{Int64: subject.RepositoryID, Valid: true},
+			RepositoryID:   &subject.RepositoryID,
 			InstallationID: int64(access.InstallationID),
-			ReceivedAt:     previousCheck.Time,
+			ReceivedAt:     branchObservationRow.CheckedAt.Time,
 			Column5:        "refs/heads/" + subject.Key,
 			Column6:        after,
 		})
-		seen = hasDeliveryRow
 		if err != nil {
 			return nil, err
 		}
@@ -137,7 +117,7 @@ func observeBranch(ctx context.Context, tx transaction.Tx, subject SubjectKey, a
 		HeadSha:         head,
 		PreviousHeadSha: previousHead,
 		ObservedAt:      at,
-		WebhookSeen:     optionalBool(webhookSeen),
+		WebhookSeen:     webhookSeen,
 	})
 	if err != nil {
 		return nil, err

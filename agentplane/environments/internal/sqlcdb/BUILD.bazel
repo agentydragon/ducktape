@@ -12,14 +12,6 @@ sqlc_go_library(
         "environment_volume.sandbox_uid": "*string",
     },
     db_types = {"uuid": "string"},
-    queries = [
-        "children.sql",
-        "published.sql",
-        "runtime_assignments.sql",
-        "store.sql",
-        "templates.sql",
-        "volumes.sql",
-        "writes.sql",
-    ],
+    queries = glob(["*.sql"]),
     schema = "//agentplane/environments/internal/recordstore:sql",
 )

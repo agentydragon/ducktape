@@ -72,9 +72,8 @@ func (s *Store) PruneCodeModeFrames(ctx context.Context, sessionID uuid.UUID, ap
 	if run.packer == nil {
 		return run.result, errors.New("code-mode frame pruning requires the boundary record block packer")
 	}
-	var through uint64
-	pruneEndRow, err := sqlcdb.New(s.db).PruneEnd(ctx, sessionID)
-	through = uint64(pruneEndRow)
+	pruneEndRow, err := sqlcdb.New(s.db).LastCursor(ctx, sessionID)
+	through := uint64(pruneEndRow)
 	if errors.Is(err, sql.ErrNoRows) {
 		return run.result, fmt.Errorf("%w: %s", ErrNotFound, sessionID)
 	}
@@ -200,23 +199,16 @@ func (r *codeModeFramePruneRun) ordinaryBatch(ctx context.Context, sessionID uui
 	var originals, replacements [][]byte
 	var compactable []bool
 	for _, pruneCandidatesRow := range rows {
-		var cursor uint64
-		var canPack, oversized bool
-		var payload []byte
-		var storedBytes int64
-		cursor = uint64(pruneCandidatesRow.Cursor)
-		canPack = pruneCandidatesRow.Compactable
-		oversized = pruneCandidatesRow.Column3
-		payload = pruneCandidatesRow.Payload
-		storedBytes = int64(pruneCandidatesRow.PgColumnSize)
+		cursor := uint64(pruneCandidatesRow.Cursor)
+		storedBytes := int64(pruneCandidatesRow.PgColumnSize)
 		next = cursor
 		sourceBytes += storedBytes
-		if oversized {
+		if pruneCandidatesRow.Column3 {
 			r.result.SkippedOversizedRows++
 			r.noteSkip(cursor, cursor)
 			continue
 		}
-		entry, err := unmarshalRawEntry(payload)
+		entry, err := unmarshalRawEntry(pruneCandidatesRow.Payload)
 		if err != nil || entry.Cursor != cursor || observationNumber(entry) != int32(codeModeFrameKind) {
 			r.result.SkippedMalformedEntries++
 			r.noteSkip(cursor, cursor)
@@ -231,9 +223,9 @@ func (r *codeModeFramePruneRun) ordinaryBatch(ctx context.Context, sessionID uui
 		}
 		batch.last = cursor
 		cursors = append(cursors, int64(cursor))
-		originals = append(originals, payload)
+		originals = append(originals, pruneCandidatesRow.Payload)
 		replacements = append(replacements, wire)
-		compactable = append(compactable, canPack)
+		compactable = append(compactable, pruneCandidatesRow.Compactable)
 		batch.rows++
 		batch.frames++
 		batch.frameBytes += int64(removed)
@@ -256,20 +248,13 @@ func (r *codeModeFramePruneRun) ordinaryBatch(ctx context.Context, sessionID uui
 		if err := expectCodeModeFrameUpdates(result, err, batch.rows); err != nil {
 			return 0, err
 		}
-		var stored int64
-		prunedSizeRow, err := sqlcdb.New(tx).PrunedSize(ctx, sqlcdb.PrunedSizeParams{
-			SessionID: sessionID,
-			Column2:   cursors,
-		})
-		stored = prunedSizeRow
+		stored, err := sqlcdb.New(tx).PrunedSize(ctx, sessionID, cursors)
 		return stored, err
 	})
 	return next, err
 }
 
 func (r *codeModeFramePruneRun) blockBatch(ctx context.Context, sessionID uuid.UUID, after, through uint64) (uint64, error) {
-	var source storedBlock
-
 	pruneBlockRow, err := sqlcdb.New(r.store.db).PruneBlock(ctx, sqlcdb.PruneBlockParams{
 		SessionID:     sessionID,
 		Kind:          int32(codeModeFrameKind),
@@ -277,13 +262,7 @@ func (r *codeModeFramePruneRun) blockBatch(ctx context.Context, sessionID uuid.U
 		FirstCursor_2: int64(through),
 		Column5:       eventblock.MaxStoredBytes,
 	})
-	source.first = uint64(pruneBlockRow.FirstCursor)
-	source.last = uint64(pruneBlockRow.LastCursor)
-	source.kind = historypb.EventKind(pruneBlockRow.Kind)
-	source.cursors = pruneBlockRow.Cursors
-	source.sizes = blockSizes(pruneBlockRow.Sizes)
-	source.payload = pruneBlockRow.Payload
-	source.storedBytes = int64(pruneBlockRow.PgColumnSize)
+	source := stored(sqlcdb.InventoryBlocksRow(pruneBlockRow))
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil
 	}
@@ -339,12 +318,8 @@ func (r *codeModeFramePruneRun) blockBatch(ctx context.Context, sessionID uuid.U
 		if err := expectCodeModeFrameUpdates(result, err, 1); err != nil {
 			return 0, err
 		}
-		var stored int64
-		blockBytesRow, err := sqlcdb.New(tx).BlockBytes(ctx, sqlcdb.BlockBytesParams{
-			SessionID:   sessionID,
-			FirstCursor: int64(source.first),
-		})
-		stored = int64(blockBytesRow)
+		blockBytesRow, err := sqlcdb.New(tx).BlockBytes(ctx, sessionID, int64(source.first))
+		stored := int64(blockBytesRow)
 		return stored, err
 	})
 	return source.first, err

@@ -98,8 +98,7 @@ type Owner struct {
 
 // LockWatch serializes Follows of one watch.
 func LockWatch(ctx context.Context, tx transaction.Tx, id uuid.UUID) error {
-	err := tx.Queries.LockWatch(ctx, "subscription/"+id.String())
-	return err
+	return tx.Queries.LockWatch(ctx, "subscription/"+id.String())
 }
 
 func Insert(ctx context.Context, tx transaction.Tx, id uuid.UUID, owner Owner, prepared sourceadapter.PreparedSubscription, written, expires time.Time) error {

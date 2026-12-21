@@ -24,7 +24,7 @@ const githubIngressLock = 0x474854504E
 
 func Lock(ctx context.Context, tx transaction.Tx) error {
 	started := time.Now()
-	err := tx.Queries.LockGitHub(ctx, int64(githubIngressLock))
+	err := tx.Queries.AdvisoryLock(ctx, int64(githubIngressLock))
 	if err == nil {
 		tx.MarkGitHubLockAcquired()
 	}
@@ -162,7 +162,7 @@ type refreshRow struct {
 	errorSince      sql.NullTime
 	errorObservedAt sql.NullTime
 	nextAttempt     sql.NullTime
-	claim           uuid.NullUUID
+	claim           *uuid.UUID
 	claimUntil      sql.NullTime
 	waits           apiWaits
 
@@ -372,9 +372,7 @@ func (g *State) Acquire(ctx context.Context, key RefreshKey) (*RefreshLease, err
 		}
 		// Receipt positions are allocated in commit order. A snapshot of the queue
 		// tail suffices because applied receipts cannot be applied again.
-		var tail int64
-		lastDeliveryRow, err := tx.Queries.LastDelivery(ctx)
-		tail = lastDeliveryRow
+		tail, err := tx.Queries.LastDelivery(ctx)
 		if err != nil {
 			return err
 		}
@@ -541,13 +539,6 @@ func stringValue(p *string) string {
 	return *p
 }
 
-func actionPointer(x sql.NullString) *string {
-	if !x.Valid {
-		return nil
-	}
-	return &x.String
-}
-
 func optionalTime(p *time.Time) sql.NullTime {
 	if p == nil {
 		return sql.NullTime{}
@@ -555,29 +546,8 @@ func optionalTime(p *time.Time) sql.NullTime {
 	return sql.NullTime{Time: *p, Valid: true}
 }
 
-func optionalBool(p *bool) sql.NullBool {
-	if p == nil {
-		return sql.NullBool{}
-	}
-	return sql.NullBool{Bool: *p, Valid: true}
-}
-
-func optionalInt64(p *int64) sql.NullInt64 {
-	if p == nil {
-		return sql.NullInt64{}
-	}
-	return sql.NullInt64{Int64: *p, Valid: true}
-}
-
-func optionalString(p *string) sql.NullString {
-	if p == nil {
-		return sql.NullString{}
-	}
-	return sql.NullString{String: *p, Valid: true}
-}
-
 func accessRow(r sqlcdb.LoadAccessRefreshRow) refreshRow {
-	row := refreshRow{generation: r.Generation, lastSuccessAt: r.LastSuccessAt, errorKind: r.ErrorKind, errorMessage: r.Error, errorSince: r.ErrorSince, errorObservedAt: r.ErrorObservedAt, nextAttempt: r.NextAttempt, claim: nullableClaim(r.Claim), claimUntil: r.ClaimUntil, waits: apiWaits{installation: r.ApiWaitSince}}
+	row := refreshRow{generation: r.Generation, lastSuccessAt: r.LastSuccessAt, errorKind: r.ErrorKind, errorMessage: r.Error, errorSince: r.ErrorSince, errorObservedAt: r.ErrorObservedAt, nextAttempt: r.NextAttempt, claim: r.Claim, claimUntil: r.ClaimUntil, waits: apiWaits{installation: r.ApiWaitSince}}
 	row.waits.app = r.AppApiWaitSince
 	row.validatedInstallationGeneration = r.ValidatedInstallationGeneration
 	row.checkedAt = r.CheckedAt
@@ -587,7 +557,7 @@ func accessRow(r sqlcdb.LoadAccessRefreshRow) refreshRow {
 }
 
 func sharedRow(r sqlcdb.LoadSubjectRefreshRow) refreshRow {
-	row := refreshRow{generation: r.Generation, lastSuccessAt: r.LastSuccessAt, errorKind: r.ErrorKind, errorMessage: r.Error, errorSince: r.ErrorSince, errorObservedAt: r.ErrorObservedAt, nextAttempt: r.NextAttempt, claim: nullableClaim(r.Claim), claimUntil: r.ClaimUntil, waits: apiWaits{installation: r.ApiWaitSince}}
+	row := refreshRow{generation: r.Generation, lastSuccessAt: r.LastSuccessAt, errorKind: r.ErrorKind, errorMessage: r.Error, errorSince: r.ErrorSince, errorObservedAt: r.ErrorObservedAt, nextAttempt: r.NextAttempt, claim: r.Claim, claimUntil: r.ClaimUntil, waits: apiWaits{installation: r.ApiWaitSince}}
 	return row
 }
 
@@ -621,11 +591,4 @@ func failRefresh(ctx context.Context, q *sqlcdb.Queries, key RefreshKey, failure
 		return q.FailCommitRefresh(ctx, sqlcdb.FailCommitRefreshParams{AppID: k.AppID, InstallationID: k.InstallationID, RepositoryID: k.Subject.RepositoryID, SubjectKind: k.Subject.Kind, SubjectKey: k.Subject.Key, Event: string(k.Event), Failure: failure, Message: message, Since: since, Observed: at, RetryAt: next})
 	}
 	panic("unknown refresh key")
-}
-
-func nullableClaim(p *uuid.UUID) uuid.NullUUID {
-	if p == nil {
-		return uuid.NullUUID{}
-	}
-	return uuid.NullUUID{UUID: *p, Valid: true}
 }

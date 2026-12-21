@@ -10,10 +10,7 @@ sqlc_go_library(
         "connection_enrollment.version": "int64",
         "connection_enrollment.connection_version": "*int64",
     },
-    queries = [
-        "auth.sql",
-        "connections.sql",
-    ],
+    queries = glob(["*.sql"]),
     schema = "//agentplane/mcp_edge/migrations:sql",
     deps = ["//agentplane/postgres"],
 )

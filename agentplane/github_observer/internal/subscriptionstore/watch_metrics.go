@@ -58,12 +58,10 @@ func (s *Store) watchCounts(ctx context.Context) (map[watchKey]int64, error) {
 	counts := map[watchKey]int64{}
 	for _, watchCountsRow := range rows {
 		var key watchKey
-		var n int64
 		key.provider = watchCountsRow.SourceProvider
 		key.subjectKind = watchCountsRow.GithubSubjectKind
 		key.prState = watchCountsRow.Column3
 		key.live = watchCountsRow.Column4
-		n = watchCountsRow.Count
 		// Labels stay bounded even when a newer release stores a value this one does not know.
 		key.provider = bounded(key.provider, "actions", "github")
 		key.subjectKind = bounded(key.subjectKind, "", "pull_request", "commit", "branch")
@@ -71,7 +69,7 @@ func (s *Store) watchCounts(ctx context.Context) (map[watchKey]int64, error) {
 		if !key.live {
 			key.subjectKind, key.prState = "", ""
 		}
-		counts[key] += n
+		counts[key] += watchCountsRow.Count
 	}
 	return counts, nil
 }

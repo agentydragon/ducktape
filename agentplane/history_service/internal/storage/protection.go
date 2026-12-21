@@ -98,10 +98,7 @@ func (s *Store) ProtectPrefix(ctx context.Context, j SamplerJournal, storeID uui
 			return err
 		}
 		p.ProtectedThrough = verified
-		err = sqlcdb.New(tx).ProtectPrefix(ctx, sqlcdb.ProtectPrefixParams{
-			ID:               j.SessionID,
-			ProtectedThrough: int64(verified),
-		})
+		err = sqlcdb.New(tx).ProtectPrefix(ctx, j.SessionID, int64(verified))
 		return err
 	})
 	if err != nil {

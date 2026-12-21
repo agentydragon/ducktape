@@ -115,7 +115,7 @@ func (s *Store) HeartbeatExecution(ctx context.Context, id uuid.UUID, lease Leas
 			return nil
 		}
 		expires := now().Add(leaseDuration).Truncate(time.Microsecond)
-		if err := sqlcdb.New(tx).RenewLease(ctx, sqlcdb.RenewLeaseParams{RequestID: id, LeaseExpiresAt: &expires}); err != nil {
+		if err := sqlcdb.New(tx).RenewLease(ctx, id, &expires); err != nil {
 			return err
 		}
 		renewed = true
@@ -232,7 +232,7 @@ func (s *Store) ExpireStaleLeases(ctx context.Context, executorHealthTimeout tim
 				return err
 			}
 			// The Execution may have finished or renewed while this waited for the request.
-			executorID, err := q.LockExpired(ctx, sqlcdb.LockExpiredParams{RequestID: id, LeaseExpiresAt: &at})
+			executorID, err := q.LockExpired(ctx, id, &at)
 			if errors.Is(err, sql.ErrNoRows) {
 				continue
 			}
@@ -285,5 +285,5 @@ func (s *Store) RecordExecutorHeartbeat(ctx context.Context, executorID string) 
 	if executorID == "" {
 		return invalid("an executor heartbeat needs an executor")
 	}
-	return sqlcdb.New(s.db).RecordHeartbeat(ctx, sqlcdb.RecordHeartbeatParams{ExecutorID: executorID, StartedAt: now()})
+	return sqlcdb.New(s.db).RecordHeartbeat(ctx, executorID, now())
 }

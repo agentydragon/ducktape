@@ -14,10 +14,7 @@ import (
 func (s *Store) Approvals(ctx context.Context, ids []uuid.UUID) ([]ActionRequest, error) {
 	var requests []ActionRequest
 	err := s.read(ctx, func(tx *sql.Tx) error {
-		rows, err := decodeRequests(sqlcdb.New(tx).Approvals(ctx, sqlcdb.ApprovalsParams{
-			State: storedState(action_servicepb.ActionState_ACTION_STATE_DECISION_PENDING),
-			Ids:   ids,
-		}))
+		rows, err := decodeRequests(sqlcdb.New(tx).Approvals(ctx, storedState(action_servicepb.ActionState_ACTION_STATE_DECISION_PENDING), ids))
 		if err != nil {
 			return err
 		}

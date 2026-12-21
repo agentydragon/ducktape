@@ -10,7 +10,7 @@ SELECT cursor,octet_length(payload),pg_column_size(payload) FROM session_event W
 INSERT INTO session_event_block(session_id,first_cursor,last_cursor,kind,cursors,sizes,payload)
                 VALUES($1,$2,$3,$4,$5,$6,$7);
 
--- name: DeleteTail :execrows
+-- name: DeleteEventsByCursor :execrows
 DELETE FROM session_event WHERE session_event.session_id=$1 AND session_event.cursor=ANY($2::bigint[]);
 
 -- name: MarkTail :exec

@@ -1,4 +1,4 @@
--- name: PreviewEnd :one
+-- name: LastCursor :one
 SELECT last_cursor FROM session_history WHERE id=$1;
 
 -- name: RawPage :many

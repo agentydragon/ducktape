@@ -46,24 +46,20 @@ func (g *State) TakeAPIRequest(ctx context.Context, appID, installationID int64,
 
 	// Classify the same snapshot that supplies the retry deadline. GitHub's
 	// explicit block takes precedence when both limits apply.
-	var retryAt time.Time
-	var blocked bool
 	budgetDeadlineRow, err := sqlcdb.New(g.db).BudgetDeadline(ctx, sqlcdb.BudgetDeadlineParams{
 		AppID:          int64(appID),
 		InstallationID: int64(installationID),
 		Secs:           credit.Seconds(),
 		Column4:        continuation,
 	})
-	retryAt = budgetDeadlineRow.Deadline
-	blocked = budgetDeadlineRow.Blocked
 	if err != nil {
 		return "", fmt.Errorf("read GitHub PR API budget deadline: %w", err)
 	}
 	decision := APILocalPacing
-	if blocked {
+	if budgetDeadlineRow.Blocked {
 		decision = APIGitHubBackoff
 	}
-	return decision, &RefreshDeferredError{Until: retryAt.UTC(), budgetInstallation: &installationID}
+	return decision, &RefreshDeferredError{Until: budgetDeadlineRow.Deadline.UTC(), budgetInstallation: &installationID}
 }
 
 // BlockAPIRequests remembers a provider deadline across replicas, permission profiles and restarts.
@@ -132,9 +128,7 @@ func (g *State) FinishAPIWait(ctx context.Context, held RefreshLease, installati
 
 // PRAPIBudgetLag is how far the App's furthest installation budget clock runs ahead of now, zero when none does.
 func (g *State) PRAPIBudgetLag(ctx context.Context, appID int64) (time.Duration, error) {
-	var seconds float64
-	budgetLagRow, err := sqlcdb.New(g.db).BudgetLag(ctx, int64(appID))
-	seconds = budgetLagRow
+	seconds, err := sqlcdb.New(g.db).BudgetLag(ctx, int64(appID))
 	return time.Duration(seconds * float64(time.Second)), err
 }
 

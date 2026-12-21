@@ -13,7 +13,7 @@ import (
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	"github.com/google/uuid"
-	"github.com/lib/pq"
+
 	"google.golang.org/protobuf/proto"
 )
 
@@ -190,26 +190,20 @@ func loadEntries(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, reference
 		byCursor[reference.cursor] = loadedEntry{}
 	}
 	if len(cursors) > 0 {
-		rows, err := sqlcdb.New(tx).EventPayloads(ctx, sqlcdb.EventPayloadsParams{
-			SessionID: sessionID,
-			Column2:   cursors,
-		})
+		rows, err := sqlcdb.New(tx).EventPayloads(ctx, sessionID, cursors)
 		if err != nil {
 			return nil, err
 		}
 		for _, eventPayloadsRow := range rows {
-			var cursor uint64
-			var payload []byte
-			cursor = uint64(eventPayloadsRow.Cursor)
-			payload = eventPayloadsRow.Payload
+			cursor := uint64(eventPayloadsRow.Cursor)
 			entry := &eventlogpb.EventEntry{}
-			if err := proto.Unmarshal(payload, entry); err != nil {
+			if err := proto.Unmarshal(eventPayloadsRow.Payload, entry); err != nil {
 				return nil, err
 			}
 			if entry.GetCursor() != cursor {
 				return nil, fmt.Errorf("event %d disagrees with its row cursor", entry.GetCursor())
 			}
-			byCursor[cursor] = loadedEntry{entry, len(payload)}
+			byCursor[cursor] = loadedEntry{entry, len(eventPayloadsRow.Payload)}
 		}
 
 	}
@@ -218,33 +212,23 @@ func loadEntries(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, reference
 		for first := range blocks {
 			firsts = append(firsts, int64(first))
 		}
-		rows, err := sqlcdb.New(tx).EventBlocks(ctx, sqlcdb.EventBlocksParams{
-			SessionID: sessionID,
-			Column2:   firsts,
-		})
+		rows, err := sqlcdb.New(tx).EventBlocks(ctx, sessionID, firsts)
 		if err != nil {
 			return nil, err
 		}
 		for _, eventBlocksRow := range rows {
-			var first, last uint64
-			var kind int32
-			var cursors, sizes pq.Int64Array
-			var payload []byte
-			first = uint64(eventBlocksRow.FirstCursor)
-			last = uint64(eventBlocksRow.LastCursor)
-			kind = eventBlocksRow.Kind
-			cursors = eventBlocksRow.Cursors
-			sizes = blockSizes(eventBlocksRow.Sizes)
-			payload = eventBlocksRow.Payload
-			entries, _, err := decodeBlock(payload)
+			first := uint64(eventBlocksRow.FirstCursor)
+			last := uint64(eventBlocksRow.LastCursor)
+			sizes := blockSizes(eventBlocksRow.Sizes)
+			entries, _, err := decodeBlock(eventBlocksRow.Payload)
 			if err != nil {
 				return nil, err
 			}
-			if len(entries) != len(cursors) || len(entries) != len(sizes) || entries[0].Cursor != first || entries[len(entries)-1].Cursor != last {
+			if len(entries) != len(eventBlocksRow.Cursors) || len(entries) != len(sizes) || entries[0].Cursor != first || entries[len(entries)-1].Cursor != last {
 				return nil, fmt.Errorf("event block index disagrees with its content")
 			}
 			for index, entry := range entries {
-				if int64(entry.Cursor) != cursors[index] || int64(proto.Size(entry)) != sizes[index] || observationNumber(entry) != kind {
+				if int64(entry.Cursor) != eventBlocksRow.Cursors[index] || int64(proto.Size(entry)) != sizes[index] || observationNumber(entry) != eventBlocksRow.Kind {
 					return nil, fmt.Errorf("event block index disagrees at cursor %d", entry.Cursor)
 				}
 				if _, requested := byCursor[entry.GetCursor()]; requested {
@@ -287,15 +271,12 @@ func ReadEntry(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, cursor uint
 // CountEventPayloads counts logical events and uncompressed protobuf bytes, including packed entries.
 // Block compression is shared across entries, so it has no exact per-entry physical byte cost.
 func CountEventPayloads(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, first, last uint64) (int64, int64, error) {
-	var count, size int64
 	countEventPayloadsRow, err := sqlcdb.New(tx).CountEventPayloads(ctx, sqlcdb.CountEventPayloadsParams{
 		SessionID: sessionID,
 		Cursor:    int64(first),
 		Cursor_2:  int64(last),
 	})
-	count = countEventPayloadsRow.Count
-	size = countEventPayloadsRow.Total
-	return count, size, err
+	return countEventPayloadsRow.Count, countEventPayloadsRow.Total, err
 }
 
 func deleteEventRanges(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, ranges []*historypb.CursorRange) error {
@@ -332,11 +313,8 @@ func deleteEventRangesObserved(ctx context.Context, tx *sql.Tx, sessionID uuid.U
 	}
 	var retained []retainedBlock
 	for _, affectedBlocksRow := range rows {
-		var first uint64
-		var payload []byte
-		first = uint64(affectedBlocksRow.FirstCursor)
-		payload = affectedBlocksRow.Payload
-		entries, frames, err := decodeBlock(payload)
+		first := uint64(affectedBlocksRow.FirstCursor)
+		entries, frames, err := decodeBlock(affectedBlocksRow.Payload)
 		if err != nil {
 			return err
 		}
@@ -354,10 +332,7 @@ func deleteEventRangesObserved(ctx context.Context, tx *sql.Tx, sessionID uuid.U
 	}
 
 	for _, block := range retained {
-		if err := sqlcdb.New(tx).DeleteBlock(ctx, sqlcdb.DeleteBlockParams{
-			SessionID:   sessionID,
-			FirstCursor: int64(block.first),
-		}); err != nil {
+		if err := sqlcdb.New(tx).DeleteBlock(ctx, sessionID, int64(block.first)); err != nil {
 			return err
 		}
 		if len(block.frames) > 0 {

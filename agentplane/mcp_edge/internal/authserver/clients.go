@@ -15,8 +15,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/mcp_edge/internal/sqlcdb"
-
 	"code.dny.dev/ssrf"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
@@ -224,7 +222,7 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := rand.Text()
-	if err := s.queries.RegisterClient(r.Context(), sqlcdb.RegisterClientParams{ClientID: id, Metadata: document}); err != nil {
+	if err := s.queries.RegisterClient(r.Context(), id, document); err != nil {
 		op.WriteError(w, r, unavailable(err), nil)
 		return
 	}

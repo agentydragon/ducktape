@@ -19,14 +19,12 @@ func (g *State) Nudge(ctx context.Context, appID int64, repository, kind, key, f
 		if err := Lock(ctx, tx); err != nil {
 			return err
 		}
-		var id int64
-		nudgeRepositoryRow, err := tx.Queries.NudgeRepository(ctx, sqlcdb.NudgeRepositoryParams{
+		id, err := tx.Queries.NudgeRepository(ctx, sqlcdb.NudgeRepositoryParams{
 			Lower:             repository,
 			GithubAppID:       sql.NullInt64{Int64: appID, Valid: true},
 			GithubSubjectKind: sql.NullString{String: kind, Valid: true},
 			GithubSubjectKey:  sql.NullString{String: key, Valid: true},
 		})
-		id = nudgeRepositoryRow
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}

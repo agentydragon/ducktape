@@ -111,14 +111,13 @@ func pullRequestStateTx(ctx context.Context, tx transaction.Tx, app, installatio
 	if subject.Kind != "pull_request" {
 		return "none", nil
 	}
-	var state githubmodel.PullRequestState
 	pullRequestStateRow, err := tx.Queries.PullRequestState(ctx, sqlcdb.PullRequestStateParams{
 		AppID:             int64(app),
 		InstallationID:    int64(installation),
 		RepositoryID:      int64(subject.RepositoryID),
 		PullRequestNumber: int64(PRNumber(subject)),
 	})
-	state = githubmodel.PullRequestState(stringValue(pullRequestStateRow))
+	state := githubmodel.PullRequestState(stringValue(pullRequestStateRow))
 	if errors.Is(err, sql.ErrNoRows) {
 		return "unknown", nil
 	}

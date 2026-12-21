@@ -139,8 +139,7 @@ func (n *Notifier) deliver(ctx context.Context, endpoint string) (err error) {
 	}
 	defer conn.Close()
 	q := sqlcdb.New(conn)
-	lock := sqlcdb.TryLockEndpointParams{Class: lockClass, Endpoint: endpoint}
-	locked, err := q.TryLockEndpoint(ctx, lock)
+	locked, err := q.TryLockEndpoint(ctx, lockClass, endpoint)
 	if err != nil {
 		return err
 	}
@@ -150,7 +149,7 @@ func (n *Notifier) deliver(ctx context.Context, endpoint string) (err error) {
 	defer func() {
 		unlocking, cancel := context.WithTimeout(context.WithoutCancel(ctx), unlockTimeout)
 		defer cancel()
-		if unlockErr := q.UnlockEndpoint(unlocking, sqlcdb.UnlockEndpointParams(lock)); unlockErr != nil {
+		if unlockErr := q.UnlockEndpoint(unlocking, lockClass, endpoint); unlockErr != nil {
 			// A session that may still hold the lock never goes back to the pool: closing it gives the lock back.
 			_ = conn.Raw(func(any) error { return driver.ErrBadConn })
 			err = errors.Join(err, fmt.Errorf("release the push lock: %w", unlockErr))
@@ -199,7 +198,7 @@ func (n *Notifier) deliver(ctx context.Context, endpoint string) (err error) {
 
 // shown is the requests the subscription's browser was last shown, not yet retracted.
 func (n *Notifier) shown(ctx context.Context, conn *sql.Conn, endpoint string) (map[uuid.UUID]bool, error) {
-	ids, err := sqlcdb.New(conn).ShownRequests(ctx, sqlcdb.ShownRequestsParams{Endpoint: endpoint, Kind: kindShow})
+	ids, err := sqlcdb.New(conn).ShownRequests(ctx, endpoint, kindShow)
 	if err != nil {
 		return nil, err
 	}

@@ -85,10 +85,7 @@ func registrationAuthority(ctx context.Context, tx *sql.Tx, phase string, epoch 
 }
 
 func readRegistration(ctx context.Context, tx *sql.Tx, namespace, name string) (Registration, error) {
-	return decodeRegistration(sqlcdb.New(tx).ReadRegistration(ctx, sqlcdb.ReadRegistrationParams{
-		Namespace: namespace,
-		Name:      name,
-	}))
+	return decodeRegistration(sqlcdb.New(tx).ReadRegistration(ctx, namespace, name))
 }
 
 func decodeRegistration(row sqlcdb.ReadRegistrationRow, err error) (Registration, error) {
@@ -136,10 +133,7 @@ func rememberRegistrationURI(ctx context.Context, tx *sql.Tx, uri string, uid uu
 	if uri == "" {
 		return nil
 	}
-	result, err := sqlcdb.New(tx).InsertIssue(ctx, sqlcdb.InsertIssueParams{
-		URI:             uri,
-		RegistrationUID: uid,
-	})
+	result, err := sqlcdb.New(tx).InsertIssue(ctx, uri, uid)
 	if err != nil {
 		return err
 	}
@@ -320,10 +314,7 @@ func (s *Store) changeRegistration(ctx context.Context, epoch int64, namespace, 
 
 func (s *Store) RevokeWorkloadRegistration(ctx context.Context, epoch int64, expected RegistrationVersion) error {
 	return s.withRegistrationWriter(ctx, epoch, func(tx *sql.Tx) error {
-		result, err := sqlcdb.New(tx).RevokeRegistration(ctx, sqlcdb.RevokeRegistrationParams{
-			UID:      expected.UID,
-			Revision: expected.Revision,
-		})
+		result, err := sqlcdb.New(tx).RevokeRegistration(ctx, expected.UID, expected.Revision)
 		if err := checkRegistrationWrite(result, err); err != nil {
 			return err
 		}
@@ -401,10 +392,7 @@ func (e *WorkloadRegistrationReferencesError) Error() string {
 }
 
 func refuseRegistrationReferences(ctx context.Context, tx *sql.Tx, name string, uid uuid.UUID) error {
-	names, err := sqlcdb.New(tx).RegistrationNames(ctx, sqlcdb.RegistrationNamesParams{
-		SubjectIdentityName: name,
-		SubjectIdentityUID:  &uid,
-	})
+	names, err := sqlcdb.New(tx).RegistrationNames(ctx, name, &uid)
 	if err != nil {
 		return err
 	}

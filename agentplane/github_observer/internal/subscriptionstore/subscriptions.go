@@ -33,9 +33,7 @@ func (s *Store) Follow(ctx context.Context, id uuid.UUID, owner Owner, source so
 		if err := watchrow.LockWatch(ctx, tx, id); err != nil {
 			return err
 		}
-		var existing bool
-		hasWatchRow, err := tx.Queries.HasWatch(ctx, id)
-		existing = hasWatchRow
+		existing, err := tx.Queries.HasWatch(ctx, id)
 		if err != nil {
 			return err
 		}
@@ -54,13 +52,11 @@ func (s *Store) Follow(ctx context.Context, id uuid.UUID, owner Owner, source so
 func (s *Store) RefreshFollow(ctx context.Context, id uuid.UUID, owner Owner, expires time.Time) (bool, error) {
 	var found bool
 	err := s.runner.RunNamed(ctx, transaction.OperationSourceSchedule, func(tx transaction.Tx) error {
-		var expired bool
-		watchExpiredRow, err := tx.Queries.WatchExpired(ctx, sqlcdb.WatchExpiredParams{
+		expired, err := tx.Queries.WatchExpired(ctx, sqlcdb.WatchExpiredParams{
 			ID:                id,
 			OwnerIdentityName: owner.Identity.Name,
 			OwnerIdentityUID:  owner.Identity.UID,
 		})
-		expired = watchExpiredRow
 		if errors.Is(err, sql.ErrNoRows) {
 			found = false
 			return nil
@@ -79,10 +75,7 @@ func (s *Store) RefreshFollow(ctx context.Context, id uuid.UUID, owner Owner, ex
 			}
 			return watchrow.Notify(ctx, tx)
 		}
-		err = tx.Queries.RefreshWatch(ctx, sqlcdb.RefreshWatchParams{
-			ID:        id,
-			ExpiresAt: expires,
-		})
+		err = tx.Queries.RefreshWatch(ctx, id, expires)
 		return err
 	})
 	return found, err

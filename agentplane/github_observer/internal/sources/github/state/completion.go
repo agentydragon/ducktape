@@ -219,7 +219,7 @@ func (g *State) CompleteReviews(ctx context.Context, lease RefreshLease, fence A
 }
 
 func (lease RefreshLease) markPRPoll(ctx context.Context, tx transaction.Tx, app, installation int64, subject SubjectKey, event githubmodel.EventName, ids []int64) error {
-	err := tx.Queries.MarkPRPoll(ctx, sqlcdb.MarkPRPollParams{
+	return tx.Queries.MarkPRPoll(ctx, sqlcdb.MarkPRPollParams{
 		PollThroughPosition: int64(lease.pendingThrough),
 		AppID:               int64(app),
 		InstallationID:      int64(installation),
@@ -228,7 +228,6 @@ func (lease RefreshLease) markPRPoll(ctx context.Context, tx transaction.Tx, app
 		Event:               string(event),
 		Column7:             ids,
 	})
-	return err
 }
 
 // SubjectObservation holds the state returned by a successful subject refresh.
@@ -332,10 +331,7 @@ func (g *State) CompleteAccess(ctx context.Context, lease RefreshLease, reposito
 			return errors.New("an access lease holds the installation generation it was claimed under")
 		}
 		if repositoryName != nil {
-			result, err := tx.Queries.CompleteAccess(ctx, sqlcdb.CompleteAccessParams{
-				RepositoryID: lease.Key.(AccessKey).RepositoryID,
-				FullName:     *repositoryName,
-			})
+			result, err := tx.Queries.CompleteAccess(ctx, lease.Key.(AccessKey).RepositoryID, *repositoryName)
 			if err != nil {
 				return err
 			}

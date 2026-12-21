@@ -303,7 +303,7 @@ func (a *Authority) Disconnect(ctx context.Context, serverID string) (*operator_
 	}
 	var views []*operator_action_servicepb.McpServerLinkage
 	err = a.transaction(ctx, func(tx *sql.Tx) error {
-		if err := sqlcdb.New(tx).SetScopes(ctx, sqlcdb.SetScopesParams{ServerID: serverID, Scopes: scopes}); err != nil {
+		if err := sqlcdb.New(tx).SetScopes(ctx, serverID, scopes); err != nil {
 			return err
 		}
 		// The linkage's token_state_id is set NULL by its foreign key.
