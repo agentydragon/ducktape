@@ -337,6 +337,20 @@ test("creating a class with a deferred reader keeps the record inaccessible to a
 const readerClass = "class Reader { static mode() { return 'reader'; } read() { return table.second; } }";
 const childClass = "class Child extends Reader { constructor() { super(); } }";
 
+test("carry a table read across three reports separated by declarations", () => {
+  const source = `${flatTable} ${readerClass} report(0); ${childClass}
+    report(1); class OtherChild extends Reader {} report(2); ${readRows} export { Child, OtherChild };`;
+  const { entry, operation, out } = stageMove(source, [0, 7], movedLeaf);
+  previewAfterRefusal([entry, operation, out], { level: "up-to-stop", stop: "report" });
+  for (const file of [entry, path.join(out, "entry.mjs")]) {
+    const consumer = stageConsumer(file, "export const rows = api.rows;");
+    assert.deepEqual(observeModule(consumer, host), {
+      output: "[0]\n[1]\n[2]\n",
+      exports: { rows: [["one"], ["two"]] },
+    });
+  }
+});
+
 test("subclasses can read the base class's own prototype across calls isolated from the table", () => {
   const source = `${flatTable} ${readerClass} ${childClass}
     report(0); class OtherChild extends Reader {}

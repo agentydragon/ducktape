@@ -160,7 +160,7 @@ private def series : IO Unit := do
   let input ← IO.ofExcept (({} : GraphInput).push file)
   let graph ← IO.ofExcept (GraphState.init [] "entry.mjs" input)
   let move := Operation.move ⟨"entry.mjs","early.mjs",[1,2,3,4,5,6,7,8,9,10],.exact []⟩
-  let next ← IO.ofExcept ((graph.apply move []).mapError (·.reason))
+  let next ← IO.ofExcept ((graph.apply move []).mapError fun e => s!"{source}: {e.reason}")
   let pair ← IO.ofExcept (checkProbePair graph.installed next.layout.installed)
   let call :: rows := OrderedMachine.active pair.before | throw (IO.userError "missing report")
   for i in [:rows.length] do
@@ -177,7 +177,7 @@ private def insertion (source : String) (ids : List Nat) (ps : List HostPromise 
   let input ← IO.ofExcept (({} : GraphInput).push file)
   let graph ← IO.ofExcept (GraphState.init ps "entry.mjs" input)
   let move := Operation.move ⟨"entry.mjs","worker.mjs",ids,.exact []⟩
-  let next ← IO.ofExcept ((graph.apply move []).mapError (·.reason))
+  let next ← IO.ofExcept ((graph.apply move []).mapError fun e => s!"{source}: {e.reason}")
   let .behavioral .upToStop (.observation _) (.script ..) := next.layout.proof
     | throw (IO.userError s!"expected a saved machine observation for {source}")
 

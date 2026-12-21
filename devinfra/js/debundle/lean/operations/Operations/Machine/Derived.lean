@@ -9,26 +9,26 @@ namespace EsmSplit.Approaches.Operations.MachineDerived
 
 open CoreJS CoreJS.Machine CoreJS.LinkedBehavior MachinePathArray MachineNestedArray
 
-variable {w : World} {peer r : Nat} {s : State World.probe} {env : Env}
+variable {w : World} {r : Nat} {keep : Nat → Prop} {s : State World.probe} {env : Env}
 
 abbrev Constructor := Option (List Stmt × SuperCall × Func)
 
 /-- Check the parent's own data property in the state reached after the
 child's class-name scope has been established. -/
-structure Parent (peer : Nat) (s : State World.probe) (env : Env) (x : Name) where
+structure Parent (keep : Nat → Prop) (s : State World.probe) (env : Env) (x : Name) where
   base : Addr
   proto : Addr
-  live : ∀ {w} (t : State w), Preserved peer s t →
+  live : ∀ {w} (t : State w), PreservedOn keep s t →
     readVar env x t = .ok (.obj base) t ∧
     ∀ call : Call w, classParents call (.obj base) t = .ok (base, some proto) t
 
-def parent? (peer : Nat) (s : State World.probe) (env : Env) (x : Name) :
-    Option (Parent peer s env x) := do
+def parent? (keep : Nat → Prop) [DecidablePred keep] (s : State World.probe) (env : Env) (x : Name) :
+    Option (Parent keep s env x) := do
   let ⟨cell,bound⟩ ← (env.vars.lookup x).attach
-  let .isTrue safe := (inferInstance : Decidable (Private peer cell)) | none
+  let .isTrue safe := (inferInstance : Decidable (keep cell.region)) | none
   match atCell : s.cellAt cell with
   | some ⟨some (.obj a),_⟩ =>
-    let .isTrue away := (inferInstance : Decidable (Private peer a)) | none
+    let .isTrue away := (inferInstance : Decidable (keep a.region)) | none
     let ⟨o,found⟩ ← (s.objAt a).attach
     match code : o.code, own : o.props.lookup (PropertyKey.str "prototype") with
     | some (.closure f _ _), some (.data (.obj p) _ _ _) =>
@@ -119,12 +119,12 @@ theorem reduce {x : Name} (name : DisplayName) (self : Bool) (ctor : Constructor
 
 def expression {x : Name} (name : DisplayName) (self : Bool) (ctor : Constructor)
     {mid u : State World.probe} {inner : Env} {v : Val}
-    (away : r ≠ 0 ∧ r ≠ peer+1) (reg : s.region = r)
+    (away : keep r) (reg : s.region = r)
     (entered : selfScope env self name.spelling s = .ok inner mid)
-    (parent : Parent peer mid inner x)
+    (parent : Parent keep mid inner x)
     (made : build inner name self ctor parent.base parent.proto mid = .ok v u)
     (inside : u.region = r) :
-    Replay peer r s (.expr env (.derived name self (.var x) [] ctor)) (.val v) := by
+    ReplayOn keep r s (.expr env (.derived name self (.var x) [] ctor)) (.val v) := by
   have own : self → ∀ c, inner.vars.lookup name.spelling = some c → c.region = r := by
     intro h c found
     rw [h] at entered
@@ -154,12 +154,13 @@ def expression {x : Name} (name : DisplayName) (self : Bool) (ctor : Constructor
   · simp only [M.bind_apply,first,second]; rfl
   exact reduce name self ctor first (parent.live t' kept).1 (parent.live t' kept).2 second
 
-def plan? (peer : Nat) (s : State World.probe) : (u : LinkedUnit) → Option (Plan peer s u)
+def planOn? (keep : Nat → Prop) [DecidablePred keep] (s : State World.probe) :
+    (u : LinkedUnit) → Option (PlanOn keep s u)
   | (id,.decl kind x (.derived name self (.var y) [] ctor),env) => do
-    let .isTrue away := (inferInstance : Decidable (id+1 ≠ 0 ∧ id+1 ≠ peer+1)) | none
+    let .isTrue away := (inferInstance : Decidable (keep (id+1))) | none
     match entry : selfScope env self name.spelling {s with region := id+1} with
     | .ok inner t =>
-      let parent ← parent? peer t inner y
+      let parent ← parent? keep t inner y
       match made : build inner name self ctor parent.base parent.proto t with
       | .ok v u =>
         let .isTrue home := (inferInstance : Decidable (u.region = id+1)) | none
@@ -167,5 +168,7 @@ def plan? (peer : Nat) (s : State World.probe) : (u : LinkedUnit) → Option (Pl
       | _ => none
     | _ => none
   | _ => none
+
+def plan? (peer : Nat) := planOn? (privateRegion peer)
 
 end EsmSplit.Approaches.Operations.MachineDerived
