@@ -45,6 +45,7 @@ from aiquota.config import (
     CLIProxyAPISettings,
     CodexSettings,
     Config,
+    OpenAIPlatformAccountSettings,
     OpenAIPlatformSettings,
     ZaiSettings,
 )
@@ -79,7 +80,15 @@ _CONFIG = Config(
     cli_proxy_api=CLIProxyAPISettings(url=f"{cli_proxy_api_app.SERVICE.url}/v0/management"),
     claude=ClaudeSettings(enabled=True),
     codex=CodexSettings(enabled=True),
-    openai_platform=OpenAIPlatformSettings(enabled=True, url=f"{platform_sessions.SERVICE.url}/proxy/openai"),
+    openai_platform=OpenAIPlatformSettings(
+        enabled=True,
+        accounts={
+            "openai": OpenAIPlatformAccountSettings(url=f"{platform_sessions.SERVICE.url}/proxy/openai", label="Main"),
+            "openai-alt": OpenAIPlatformAccountSettings(
+                url=f"{platform_sessions.SERVICE.url}/proxy/openai-alt", label="Alt"
+            ),
+        },
+    ),
     anthropic_platform=AnthropicPlatformSettings(enabled=True, url=f"{platform_sessions.SERVICE.url}/proxy/anthropic"),
     zai=ZaiSettings(enabled=False),
 )

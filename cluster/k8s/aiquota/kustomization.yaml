@@ -21,7 +21,14 @@ configMapGenerator:
 
         [openai_platform]
         enabled = true
+
+        [openai_platform.accounts.openai]
         url = "http://platform-sessions.platform-sessions.svc:8080/proxy/openai"
+        label = "Main"
+
+        [openai_platform.accounts.openai-alt]
+        url = "http://platform-sessions.platform-sessions.svc:8080/proxy/openai-alt"
+        label = "Alt"
 
         [anthropic_platform]
         enabled = true
