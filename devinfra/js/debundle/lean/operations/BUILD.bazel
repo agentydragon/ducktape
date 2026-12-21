@@ -2968,6 +2968,7 @@ lean_library(
         ":operations_dense_decision",
         ":operations_forwarded_closure",
         ":operations_machine_call_row",
+        ":operations_machine_live_bindings",
         ":operations_machine_prefix",
         ":operations_machine_regexp",
         ":operations_machine_scope_check",
@@ -5755,6 +5756,7 @@ lean_proof_test(
     name = "machine_region_exchange_axioms_test",
     modules = ["Operations.Machine.LiveBindings"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineLiveBindings.evidence",
         "EsmSplit.Approaches.Operations.MachineLiveBindings.regionAt?",
         "EsmSplit.Approaches.Operations.MachineLiveBindings.Facts.afterPrefix",
         "EsmSplit.Approaches.Operations.MachineLiveBindings.linkedStep?",
@@ -6474,6 +6476,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineExchange.checkSegments?",
         "EsmSplit.Approaches.Operations.MachineExchange.transfer",
         "EsmSplit.Approaches.Operations.MachineExchange.regionSegment?",
+        "EsmSplit.Approaches.Operations.MachineExchange.interval?",
         "EsmSplit.Approaches.Operations.MachineRegionExchange.exchange",
         "EsmSplit.Approaches.Operations.MachineLiveBindings.analyze",
     ],

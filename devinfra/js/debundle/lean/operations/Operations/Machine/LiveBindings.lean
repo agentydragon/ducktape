@@ -118,6 +118,26 @@ def rowWith? (f : Facts) : (u : LinkedUnit) → (lookup : Name → Option Addr) 
     else none
   | _, _, _ => none
 
+/-- Statement evidence is indexed by the exact linked occurrence. Lookup can
+be shared by a scope, isolation depends only on the row, and each budget
+must be derived at the state where the row is actually reached. -/
+structure Evidence (u : LinkedUnit) where
+  binding : (f : Facts) → Option (Row f u)
+  region : Thunk (Option ((src : Option Addr) × PLift (MachineRegionExchange.Isolated u src)))
+  ordinary : Bool → (s : State World.probe) → Option (MachineDeclaration.Budget s u)
+
+private def indexedEvidence (u : LinkedUnit) (lookup : Name → Option Addr)
+    (valid : ∀ x, lookup x = u.env.vars.lookup x) : Evidence u :=
+  ⟨fun f => rowWith? f u lookup valid, Thunk.mk fun _ => MachineRegionExchange.classify? u,
+    fun native s => MachinePrefix.ordinary? native s u⟩
+
+def evidence (u : LinkedUnit) : Evidence u :=
+  indexedEvidence u (fun k => u.env.vars.lookup k) (fun _ => rfl)
+
+inductive Rows : List LinkedUnit → Type where
+  | nil : Rows []
+  | cons {u us} (head : Evidence u) (tail : Rows us) : Rows (u :: us)
+
 private structure Step (f : Facts) (u : LinkedUnit) where
   effect : ScheduleFrontier.Effect
   next : Facts
@@ -188,6 +208,7 @@ private def opaqueStep (f : Facts) : (u : LinkedUnit) → Step f u
 
 
 structure Analysis (f : Facts) (us : List LinkedUnit) where
+  rows : Rows us
   actions : List Action
   units : execute actions = us
   ready : ∀ {w} (s : State w), f.Holds s → Ready actions s
@@ -197,14 +218,15 @@ structure Analysis (f : Facts) (us : List LinkedUnit) where
 /-- The index is shared by adjacent statements from the same linked scope.
 Each read is resolved before the corresponding write is recorded. -/
 def analyze (f : Facts) (prev : Option ScopeIndex) : (us : List LinkedUnit) → Analysis f us
-  | [] => ⟨[],rfl,fun _ _ => trivial,f,by intro w s t n h ran; cases ran; exact h⟩
+  | [] => ⟨.nil,[],rfl,fun _ _ => trivial,f,by intro w s t n h ran; cases ran; exact h⟩
   | u :: us =>
     let ⟨idx, vars⟩ := ScopeIndex.of u.env.vars prev
-    let a := match rowWith? f u (fun x => idx.map[x]?) (fun x => (idx.exact x).trans (by rw [vars])) with
+    let info := indexedEvidence u (fun x => idx.map[x]?) (fun x => (idx.exact x).trans (by rw [vars]))
+    let a := match info.binding f with
       | some r => written r
       | none => opaqueStep f u
     let tail := analyze a.next (some idx) us
-    ⟨⟨u,a.effect⟩ :: tail.actions, congrArg (u :: ·) tail.units,
+    ⟨.cons info tail.rows, ⟨u,a.effect⟩ :: tail.actions, congrArg (u :: ·) tail.units,
       fun s h => ⟨a.enabled s h, fun _ t ran => tail.ready t (a.advance h ran)⟩, tail.final, by
         intro w s t n h ran
         change Machine.runUnits n ([u] ++ us) s = _ at ran
@@ -230,10 +252,10 @@ def Facts.initialized? (f : Facts) (src : Option Addr) :
 
 private def stepAt? {starts : (w : World) → State w → Prop} (f : Facts)
     (initial : ∀ w s, starts w s → f.Holds s) (pre : List LinkedUnit) (path : Analysis f pre)
-    (a b : LinkedUnit) :
+    (a b : LinkedUnit) (left : Evidence a := evidence a) (right : Evidence b := evidence b) :
     Option (PLift (PairAt starts pre a b)) := do
-  let x ← rowWith? path.final a (fun k => a.env.vars.lookup k) (fun _ => rfl)
-  let y ← rowWith? path.final b (fun k => b.env.vars.lookup k) (fun _ => rfl)
+  let x ← left.binding path.final
+  let y ← right.binding path.final
   if safe : x.cell ≠ y.cell ∧ y.cell ∉ x.reads ∧ x.cell ∉ y.reads then
     return ⟨by
       intro w n s start mid ran
@@ -249,10 +271,10 @@ def step? {starts : (w : World) → State w → Prop} (pre : List LinkedUnit) (a
 /-- A region law is parameterized by the other region. Both operands
 can read the same earlier cell, including across intervening writes. -/
 def regionAt? (ready : State World.probe) (pre : List LinkedUnit) (path : Analysis (Facts.linked ready) pre)
-    (a b : LinkedUnit) :
+    (a b : LinkedUnit) (x : Evidence a := evidence a) (y : Evidence b := evidence b) :
     Option (PLift (PairAt (fun w s => ∃ d, s = linkState w d ready) pre a b)) := do
-  let ⟨src,⟨left⟩⟩ ← MachineRegionExchange.classify? a
-  let ⟨dst,⟨right⟩⟩ ← MachineRegionExchange.classify? b
+  let ⟨src,⟨left⟩⟩ ← x.region.get
+  let ⟨dst,⟨right⟩⟩ ← y.region.get
   let .isTrue l := decEq (src.map Addr.region == some (b.id+1)) false | none
   let .isTrue r := decEq (dst.map Addr.region == some (a.id+1)) false | none
   let ⟨one⟩ ← path.final.initialized? src
@@ -268,11 +290,12 @@ def regionAt? (ready : State World.probe) (pre : List LinkedUnit) (path : Analys
         (size ▸ ok.2.1) (size ▸ ok.2.2) _ (one mid h) (two mid h)⟩
   else none
 
-def linkedStep? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :=
+def linkedStep? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit)
+    (x : Evidence a := evidence a) (y : Evidence b := evidence b) :=
   let path := analyze (Facts.linked ready) none pre
   stepAt? (starts := fun w s => ∃ d, s = linkState w d ready) (Facts.linked ready)
-    (fun _ _ h => Facts.afterPrefix (pre := []) (fuel := 0) h rfl) pre path a b <|>
-  regionAt? ready pre path a b
+    (fun _ _ h => Facts.afterPrefix (pre := []) (fuel := 0) h rfl) pre path a b x y <|>
+  regionAt? ready pre path a b x y
 
 end EsmSplit.Approaches.Operations.MachineLiveBindings
 end

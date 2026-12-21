@@ -46,11 +46,15 @@ def lexical? (ready : State World.probe) (pre : List LinkedUnit) :
 
 /-- Both orders start in the same reached state. Only the two exchanged
 rows are checked twice. Native iteration requires the dense placement proof. -/
-def prefixPair? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
+def prefixPair? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit)
+    (x : MachineLiveBindings.Evidence a := MachineLiveBindings.evidence a)
+    (y : MachineLiveBindings.Evidence b := MachineLiveBindings.evidence b) :
     Option (PLift (PairAt (fun w s => ∃ d, s = linkState w d ready) pre a b)) := do
   let start ← MachinePrefix.prefixBudget? ready pre false
-  let ab ← MachinePrefix.prefixBudget? start.next [a,b] false
-  let ba ← MachinePrefix.prefixBudget? start.next [b,a] false
+  let first ← x.ordinary false start.next
+  let second ← y.ordinary false start.next
+  let ab := MachinePrefix.pair first (← y.ordinary false first.next)
+  let ba := MachinePrefix.pair second (← x.ordinary false second.next)
   compareAt? start ab ba
 
 /-- Calls that initialize a binding require the retained-call or private
@@ -73,9 +77,11 @@ def step? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit)
   -- scan. A residual read has no such evidence.
   | .expr (.var _), _ | _, .expr (.var _) => none
   | _, _ =>
-    MachineLiveBindings.linkedStep? ready pre a b <|>
+    let x := MachineLiveBindings.evidence a
+    let y := MachineLiveBindings.evidence b
+    MachineLiveBindings.linkedStep? ready pre a b x y <|>
     lexical? ready pre a b <|>
-    prefixPair? ready pre a b
+    prefixPair? ready pre a b x y
 
 end EsmSplit.Approaches.Operations.LinkedExchange
 end

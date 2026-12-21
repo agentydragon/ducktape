@@ -109,14 +109,12 @@ private def certify (laws : Laws s R) (index : Schedule.Inventory)
     (pre : Thunk (List LinkedUnit)) (a b : List LinkedUnit) (facts : Facts)
     (valid : ∀ w d n mid, Machine.runUnits (n+2) pre.get (linkState w d s) = .ok () mid → facts.Holds mid)
     (path : Analysis facts a) : Except ExactProjectedSwap.ExchangeRefusal (R (pre.get ++ a) (pre.get ++ b)) := do
-  let failed ← match MachineExchange.segment? a b facts (some index) path with
-  | .error failed => pure failed
+  match MachineExchange.interval? a b facts s.heap.size index path with
   | .ok ⟨cert⟩ =>
-    return laws.lift fun w d n => MachineExchange.afterPrefix _ _ _ _ _ fun t h => cert.run t (valid w d n t h) n
-  if let .ok ⟨cert⟩ := MachineExchange.regionSegment? a b facts s.heap.size index then
     return laws.lift fun w d n => MachineExchange.afterPrefix _ _ _ _ _ fun t h =>
-      cert t ⟨valid w d n t h, (MachineRegionExchange.prefixStore h).1⟩ n
-  (replay laws (pre.get ++ a) (pre.get ++ b) (index.plan pre.get.length)).mapError (explain failed)
+      cert t (valid w d n t h) (MachineRegionExchange.prefixStore h).1 n
+  | .error failed =>
+    (replay laws (pre.get ++ a) (pre.get ++ b) (index.plan pre.get.length)).mapError (explain failed)
 
 private def intervals (laws : Laws s R) : List Nat → (pre : Thunk (List LinkedUnit)) →
     (xs ys : List LinkedUnit) → (facts : Facts) →
