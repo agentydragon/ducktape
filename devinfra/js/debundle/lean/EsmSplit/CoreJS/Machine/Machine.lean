@@ -82,59 +82,6 @@ def give (r : Ret) : M W Next :=
 def Next.over (k : List Frame) (next : Next) : Config :=
   (next.1, next.2 ++ k)
 
-/-- `buildBaseClass` up to its members: the prototype and the class, and the class's scope. -/
-def baseClassStart (env : Env) (name : DisplayName) (ctor : Func) (members : List ClassMember) :
-    M W (Addr × Addr × Env) := do
-  let proto ← alloc { proto := some objectProto, props := [] }
-  let closed := { env with home := some proto }.capture (ctor.free ++ freeMembers members)
-  let c ←
-    alloc
-        { proto := some functionProto, code := some (.closure ctor closed []),
-          props :=
-            [("length", .data (.num (Float.ofNat ctor.length)) false false true),
-              ("name", name.property),
-              ("prototype", .data (.obj proto) false false false)] }
-  initializeObj proto fun o => { o with props := [("constructor", .data (.obj c) true false true)] }
-  pure (proto, c, closed)
-
-/-- `buildBaseClass` after its members, whose field keys are `keys`. -/
-def baseClassFinish (eval : Env → Expr → M W Val) (env : Env) (name : DisplayName) (self : Bool) (ctor : Func)
-    (members : List ClassMember) (c : Addr) (closed : Env) (keys : List (Bool × PropertyKey)) : M W Val := do
-  let fields := keys.zip (fieldInits members)
-  let perInstance :=
-    fields.filterMap fun ((static, k), init) => if static then none else some (k, init)
-  modifyObj c fun o => { o with code := some (.closure ctor closed perInstance) }
-  initSelf env self name.spelling (.obj c)
-  evalStaticInitializers
-      (eval
-        { env with
-          this := .obj c, home := some c })
-      c (staticInitializers members keys)
-  pure (.obj c)
-
-/-- `finishDerived` up to its members. -/
-def derivedClassStart (env : Env) (name : DisplayName) (parents : Addr × Option Addr)
-    (ctor : Option (List Stmt × SuperCall × Func)) : M W (Addr × Addr × Env) := do
-  let proto ← alloc { proto := parents.2, props := [] }
-  let ctorEnv := { env with home := some proto }
-  let (code, arity) := derivedCtorCode ctorEnv ctor []
-  let c ←
-    alloc
-        { proto := some parents.1, code := some code,
-          props :=
-            [("length", .data (.num (Float.ofNat arity)) false false true),
-              ("name", name.property),
-              ("prototype", .data (.obj proto) false false false)] }
-  initializeObj proto fun o => { o with props := [("constructor", .data (.obj c) true false true)] }
-  pure (proto, c, ctorEnv)
-
-/-- `finishDerived` after its members, with the static initializers of `evalExpr`'s `derived` rule. -/
-def derivedClassFinish (eval : Env → Expr → M W Val) (env : Env) (name : DisplayName) (self : Bool)
-    (members : List ClassMember) (ctor : Option (List Stmt × SuperCall × Func)) (c : Addr) (ctorEnv : Env)
-    (keys : List (Bool × PropertyKey)) : M W Val :=
-  finishDerivedMembers env name self members ctor c ctorEnv keys
-    (evalStaticInitializers (eval { env with this := .obj c, home := some c }) c (staticInitializers members keys))
-
 /-- The next turn of a loop after its body or post-test: fresh `let` bindings, then the update. -/
 def loopAdvance (env : Env) (fresh : List Name) (test update : Expr) (body : Stmt)
     (postTest : Bool) : M W Next := do
