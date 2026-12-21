@@ -26,22 +26,37 @@ structure Update (s : State u) (row : LinkedUnit) where
   cell : Addr
   value : Val
   reads : List Addr
+  observes : Addr → Prop
+  callee : Option Addr
   threshold : Nat
   replay : ∀ {w} (t : State w), MachineProjection.Preserves s reads t →
-    (∀ a, t.objAt a = s.objAt a) → ∀ fuel,
+    (∀ a, observes a → t.objAt a = s.objAt a) → ∀ fuel,
       inRegion row.id (Machine.execStmt fuel row.env row.stmt) t =
         if fuel < threshold then .fuel else .ok .normal {t.assign cell value with region := 0}
 
 def Update.budget {s : State World.probe} {row} (x : Update s row) : Budget s row :=
   ⟨x.threshold, {s.assign x.cell x.value with region := 0}, fun fuel w _ d =>
-    x.replay (linkState w d s) (fun _ _ => rfl) (fun _ => rfl) fuel⟩
+    x.replay (linkState w d s) (fun _ _ => rfl) (fun _ _ => rfl) fuel⟩
+
+/-- The closure is an observed heap node. Its identity and the bindings
+read by its checked return expression suffice in every replay state. -/
+@[expose] def Update.call {s : State u} {env f} (c : SharedPrefix.Callee s env f)
+    {dest x} (bound : env.vars.lookup x = some dest) (id : Nat) :
+    Update s (id,.decl .const x (.call (.var f) []),env) :=
+  ⟨dest,c.summary.value,c.src :: c.summary.cells,(· = c.fn),some c.src,c.summary.cost+12,
+    fun _ same objects fuel => c.step bound id fuel same ((objects c.fn rfl).trans c.found)⟩
 
 def update? (s : State u) : (row : LinkedUnit) → Option (Update s row)
+  | (id, .decl .const x (.call (.var f) []), env) => do
+    let c ← SharedPrefix.callee? s env f
+    let ⟨dest,bound⟩ ← (env.vars.lookup x).attach
+    guard (s.cellAt dest).isSome
+    return Update.call c bound id
   | (id, .decl kind x e, env) => do
     let ⟨dest, bound, access⟩ ← MachineProjection.destination? s env x kind
     let rhs ← MachineProjection.derive? (fun _ => True) [] s env e
     let reads := if kind == .var then dest :: rhs.cells else rhs.cells
-    return ⟨dest, rhs.value, reads, rhs.cost + 3, by
+    return ⟨dest, rhs.value, reads, (fun _ => True), none, rhs.cost + 3, by
       intro w t agree heap fuel
       have live : kind = .var → ∃ old, t.cellAt dest = some ⟨some old,true⟩ := by
         intro var
@@ -49,7 +64,7 @@ def update? (s : State u) : (row : LinkedUnit) → Option (Update s row)
         exact access.live var
       have read := rhs.derivation.replay (s := {t with region := id+1})
         (by simp [StableIntrinsic.Worlds]) (fun c h => agree c (by unfold reads; split <;> simp [h]))
-        (fun a _ => heap a)
+        (fun a h => heap a h)
       exact MachineProjection.Reads.declarationBudget (s := t) (id := id) read bound live fuel⟩
   | _ => none
 

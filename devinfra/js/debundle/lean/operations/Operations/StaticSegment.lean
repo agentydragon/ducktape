@@ -1,6 +1,6 @@
 module
 
-public import Operations.Machine.LiveBindings
+public import Operations.Machine.RegionFrontier
 public import Operations.Schedule.Prepare
 
 public section
@@ -27,24 +27,42 @@ structure Segment (us vs : List LinkedUnit) (f : Facts) : Prop where
 theorem Segment.machine {us vs} (cert : Segment us vs Facts.empty) : EqualRuns us vs :=
   fun _ n => funext fun s => cert.run s (Facts.begin s) n
 
+private def certify? {us vs : List LinkedUnit} {P : ∀ {w}, State w → Prop}
+    {enabled : ∀ {w}, Action → State w → Prop}
+    (law : ∀ {w}, ExchangeLaw (enabled (w := w))) (inventory : Schedule.Inventory)
+    (actions : List Action) (units : execute actions = us)
+    (ready : ∀ {w} (s : State w), P s → ReadyFor enabled actions s) :
+    Option (PLift (∀ {w} (s : State w), P s → ∀ n, Machine.runUnits (n+2) us s =
+      Machine.runUnits (n+2) vs s)) := do
+  let ⟨x,ok⟩ := inventory
+  let .isTrue len := (inferInstance : Decidable (x.sourceKeys.size = actions.length)) | none
+  let ⟨row,src⟩ := table actions x.sourceKeys.size len
+  let effect := fun i => (row i).effect
+  let ⟨scan⟩ ← (x.scanChecked ok effect "dependent actions").toOption
+  let ⟨ordered⟩ ← (checkOrdered (execute (x.target.map row)) vs).toOption
+  return ⟨by
+    intro w s h n
+    have start := ready s h
+    change x.source.map row = _ at src
+    rw [← src] at start
+    have eq := transfer law ok row scan start (n+2)
+    rw [src,units,ordered.runs w n] at eq
+    exact eq⟩
+
 def segment? (us vs : List LinkedUnit) (f := Facts.empty)
     (inventory : Option Schedule.Inventory := Schedule.inventory? us vs)
     (path : Analysis f us := analyze f none us) :
     Option (PLift (Segment us vs f)) := do
-  let ⟨x,ok⟩ ← inventory
-  let .isTrue len := (inferInstance : Decidable (x.sourceKeys.size = path.actions.length)) | none
-  let ⟨row,src⟩ := table path.actions x.sourceKeys.size len
-  let effect := fun i => (row i).effect
-  let ⟨scan⟩ ← (x.scanChecked ok effect "dependent actions").toOption
-  let ⟨ordered⟩ ← (checkOrdered (execute (x.target.map row)) vs).toOption
-  return ⟨⟨by
-    intro w s h n
-    have start := path.ready s h
-    change x.source.map row = _ at src
-    rw [← src] at start
-    have eq := transfer ok row scan start (n+2)
-    rw [src,path.units,ordered.runs w n] at eq
-    exact eq⟩⟩
+  let ⟨ok⟩ ← certify? (vs := vs) (enabled := @Action.Enabled) (P := fun s => f.Holds s)
+    bindingSwap (← inventory) path.actions path.units path.ready
+  return ⟨⟨ok⟩⟩
+
+def regionSegment? (us vs : List LinkedUnit) (f : Facts) (size : Nat) (slots : Schedule.Inventory) := do
+  let block ← MachineRegionExchange.collect f size {} us
+  certify? (vs := vs) (enabled := @MachineRegionExchange.Enabled)
+    (P := fun s => f.Holds s ∧ s.heap.size = size)
+    MachineRegionExchange.exchange slots block.actions block.units
+    (fun s h => block.ready s s h.1 h.2 (fun _ _ => id))
 
 def checkSegments? (us vs : List LinkedUnit) : Option (PLift (EqualRuns us vs)) :=
   (segment? us vs).map fun ⟨cert⟩ => ⟨cert.machine⟩

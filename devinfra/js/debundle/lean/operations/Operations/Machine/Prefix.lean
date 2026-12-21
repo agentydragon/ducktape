@@ -140,17 +140,6 @@ private def lexicalRows? (s : State World.probe) (known : List Addr) (prev : Opt
       exact rest.lexical⟩
   | _ :: _ => none
 
-/-- Use the closure and captured cells at the point of the call. -/
-def constantCall? (s : State World.probe) :
-    (u : LinkedUnit) → Option (MachineDeclaration.Budget s u)
-  | (id, .decl .const x (.call (.var f) []), env) => do
-    let c ← SharedPrefix.callee? s env f
-    let ⟨dest, bound⟩ ← (env.vars.lookup x).attach
-    guard (s.cellAt dest).isSome
-    return ⟨c.summary.cost+12, {s.assign dest c.summary.value with region := 0}, fun fuel w _ d =>
-      c.step (s := linkState w d s) bound id fuel (fun _ _ => rfl) c.found⟩
-  | _ => none
-
 /-- Entering the conditional, reading the boolean and selecting the branch
 consume three machine transitions before the chosen statement starts. -/
 private def branch? (s : State World.probe) :
@@ -171,7 +160,7 @@ These require neither host promises nor permission to iterate a spread. -/
 def sharedRow? (s : State World.probe) (u : LinkedUnit) : Option (MachineDeclaration.Budget s u) :=
   MachineDeclaration.scalar? s u <|>
     MachineDeclaration.function? s u <|> MachineDeclaration.literalObject? s u <|>
-    MachineObject.check? s u <|> constantCall? s u
+    MachineObject.check? s u
 
 def ordinary? (nativeSpread : Bool) (s : State World.probe) (u : LinkedUnit) :
     Option (MachineDeclaration.Budget s u) :=

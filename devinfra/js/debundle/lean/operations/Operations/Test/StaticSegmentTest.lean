@@ -28,6 +28,20 @@ public def main : IO Unit := do
     throw (IO.userError "independent reads missing from dependency scan")
   if (MachineExchange.segment? before ([flag,branch] ++ copies ++ [seed]) facts).isSome then
     throw (IO.userError "read crossed its mutable supplier")
+  -- The heap proof should consume one region footprint per allocation,
+  -- even when every array reads the same live cell.
+  for source in ["seed", "a0"] do
+    let arrays := Program.single ([.decl .var "seed" (.num 1)] ++
+      (List.range 128).map fun i =>
+        .decl .const s!"a{i}" (.arr [.var (if i == 127 then source else "seed")]))
+    let .ok graph state := link arrays (initialState World.probe arrays.regions [])
+      | throw (IO.userError "array link")
+    let _ :: body := unitsOf graph | throw (IO.userError "array prefix")
+    let some slots := Schedule.inventory? body body.reverse | throw (IO.userError "array index")
+    let cert := MachineExchange.regionSegment? body body.reverse
+      (MachineLiveBindings.Facts.linked state) state.heap.size slots
+    unless cert.isSome == (source == "seed") do
+      throw (IO.userError "wrong array region dependency")
   let p := Program.single [.decl .const "a" (.num 1), .decl .const "b" (.num 2),
     .decl .const "c" (.num 3), .expr (.var "a")]
   let .ok linked ready := link p (initialState World.probe p.regions []) | throw (IO.userError "link")
