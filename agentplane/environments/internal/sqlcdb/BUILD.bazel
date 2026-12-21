@@ -1,0 +1,25 @@
+# gazelle:ignore
+load("//devinfra/go:sqlc.bzl", "sqlc_go_library")
+
+sqlc_go_library(
+    name = "sqlcdb",
+    column_types = {
+        "environment_volume.uid": "github.com/google/uuid.UUID",
+        "environment_volume_kubernetes_claim.volume_uid": "github.com/google/uuid.UUID",
+        "environment_template.uid": "github.com/google/uuid.UUID",
+        "environment_template_create_key.template_uid": "github.com/google/uuid.UUID",
+        "sandbox_child_create.attempt": "github.com/google/uuid.UUID",
+        "environment_volume.sandbox_uid": "*string",
+    },
+    db_types = {"uuid": "string"},
+    queries = [
+        "children.sql",
+        "published.sql",
+        "runtime_assignments.sql",
+        "store.sql",
+        "templates.sql",
+        "volumes.sql",
+        "writes.sql",
+    ],
+    schema = "//agentplane/environments/internal/recordstore:sql",
+)

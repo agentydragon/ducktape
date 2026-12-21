@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/sqlcdb"
+
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
 )
@@ -50,11 +52,18 @@ func (p PolicyRecord) Decode(out interface{ SetResourceVersion(string) }) error 
 	return nil
 }
 
-const policyColumns = `kind, name, uid, revision, object, identity_uid, identity_owned`
+func ownerID(id uuid.NullUUID) *uuid.UUID {
+	if !id.Valid {
+		return nil
+	}
+	return &id.UUID
+}
 
-func scanPolicy(row scanner) (PolicyRecord, error) {
-	var p PolicyRecord
-	err := row.Scan(&p.Kind, &p.Name, &p.UID, &p.Revision, &p.Object, &p.IdentityUID, &p.IdentityOwned)
+func policyRecord(row sqlcdb.PolicyByNameRow, err error) (PolicyRecord, error) {
+	p := PolicyRecord{Kind: PolicyKind(row.Kind), Name: row.Name, UID: row.UID, Revision: row.Revision, Object: row.Object, IdentityOwned: row.IdentityOwned}
+	if row.IdentityUID != nil {
+		p.IdentityUID = uuid.NullUUID{UUID: *row.IdentityUID, Valid: true}
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return p, ErrPolicyNotFound
 	}
@@ -62,7 +71,11 @@ func scanPolicy(row scanner) (PolicyRecord, error) {
 }
 
 func (s *Store) Policy(ctx context.Context, kind PolicyKind, name string) (PolicyRecord, error) {
-	return scanPolicy(s.db.QueryRowContext(ctx, `SELECT `+policyColumns+` FROM policy_object WHERE kind = $1 AND name = $2`, kind, name))
+	row, err := sqlcdb.New(s.db).PolicyByName(ctx, sqlcdb.PolicyByNameParams{
+		Kind: string(kind),
+		Name: name,
+	})
+	return policyRecord(sqlcdb.PolicyByNameRow(row), err)
 }
 
 // ReferencedSet reads an exact incarnation. Never bind a newly created set
@@ -72,38 +85,35 @@ func (s *Store) ReferencedSet(ctx context.Context, kind PolicyKind, pin string) 
 	if err != nil || uid == uuid.Nil {
 		return PolicyRecord{}, ErrPolicyNotFound
 	}
-	return scanPolicy(s.db.QueryRowContext(ctx, `SELECT `+policyColumns+` FROM policy_object WHERE kind = $1 AND uid = $2`, kind, uid))
+	row, err := sqlcdb.New(s.db).PolicyByUID(ctx, sqlcdb.PolicyByUIDParams{
+		Kind: string(kind),
+		UID:  uid,
+	})
+	return policyRecord(sqlcdb.PolicyByNameRow(row), err)
 }
 
 func (s *Store) Policies(ctx context.Context, kind PolicyKind) ([]PolicyRecord, error) {
 	return policies(ctx, s.db, kind)
 }
 
-type policyQueryer interface {
-	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
-}
-
-func policies(ctx context.Context, db policyQueryer, kind PolicyKind) ([]PolicyRecord, error) {
-	rows, err := db.QueryContext(ctx, `SELECT `+policyColumns+` FROM policy_object WHERE kind = $1 ORDER BY name`, kind)
+func policies(ctx context.Context, db sqlcdb.DBTX, kind PolicyKind) ([]PolicyRecord, error) {
+	rows, err := sqlcdb.New(db).Policies(ctx, string(kind))
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var out []PolicyRecord
-	for rows.Next() {
-		p, err := scanPolicy(rows)
-		if err != nil {
-			return nil, err
-		}
+	for _, row := range rows {
+		p, _ := policyRecord(sqlcdb.PolicyByNameRow(row), nil)
 		out = append(out, p)
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // BindingCatalog reads the revision, bindings and sets as one snapshot, without blocking writers.
 func (s *Store) BindingCatalog(ctx context.Context) (revision int64, bindings, sets []PolicyRecord, err error) {
 	err = postgres.Transaction(ctx, s.db, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
-		if err := tx.QueryRowContext(ctx, `SELECT revision FROM policy_revision`).Scan(&revision); err != nil {
+		revision, err = sqlcdb.New(tx).PolicyRevision(ctx)
+		if err != nil {
 			return err
 		}
 		bindings, err = policies(ctx, tx, Binding)
@@ -118,10 +128,7 @@ func (s *Store) BindingCatalog(ctx context.Context) (revision int64, bindings, s
 
 // PolicyBindingExpiryOverdue reports the maximum age past the deadline among stored bindings.
 func (s *Store) PolicyBindingExpiryOverdue(ctx context.Context) (float64, error) {
-	var seconds float64
-	err := s.db.QueryRowContext(ctx, `SELECT GREATEST(0, MAX(EXTRACT(EPOCH FROM
-		statement_timestamp() - binding_expires_at)))
-		FROM policy_object WHERE kind = 'PolicyBinding'`).Scan(&seconds)
+	seconds, err := sqlcdb.New(s.db).ExpiryLag(ctx)
 	return seconds, err
 }
 
@@ -136,7 +143,7 @@ func (s *Store) SubscribePolicies() (<-chan struct{}, func(), error) {
 // Identity revision row first keeps the lock order shared with Store.Delete.
 func (s *Store) PolicyTransaction(ctx context.Context, f func(*PolicyTx) error) error {
 	err := postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `SELECT revision FROM identity_revision FOR UPDATE`); err != nil {
+		if err := sqlcdb.New(tx).LockIdentityRevision(ctx); err != nil {
 			return err
 		}
 		p := &PolicyTx{ctx: ctx, tx: tx}
@@ -161,17 +168,26 @@ func (p *PolicyTx) nextRevision() (int64, error) {
 	if p.revision != 0 {
 		return p.revision, nil
 	}
-	err := p.tx.QueryRowContext(p.ctx, `UPDATE policy_revision SET revision = revision + 1 RETURNING revision`).Scan(&p.revision)
+	value, err := sqlcdb.New(p.tx).AdvancePolicy(p.ctx)
+	p.revision = value
 	return p.revision, err
 }
 
 func (p *PolicyTx) Policy(kind PolicyKind, name string) (PolicyRecord, error) {
-	return scanPolicy(p.tx.QueryRowContext(p.ctx, `SELECT `+policyColumns+` FROM policy_object WHERE kind = $1 AND name = $2`, kind, name))
+	row, err := sqlcdb.New(p.tx).PolicyByName(p.ctx, sqlcdb.PolicyByNameParams{
+		Kind: string(kind),
+		Name: name,
+	})
+	return policyRecord(sqlcdb.PolicyByNameRow(row), err)
 }
 
 // PolicyByUID reads an exact reference under the policy writer lock.
 func (p *PolicyTx) PolicyByUID(kind PolicyKind, uid uuid.UUID) (PolicyRecord, error) {
-	return scanPolicy(p.tx.QueryRowContext(p.ctx, `SELECT `+policyColumns+` FROM policy_object WHERE kind = $1 AND uid = $2`, kind, uid))
+	row, err := sqlcdb.New(p.tx).PolicyByUID(p.ctx, sqlcdb.PolicyByUIDParams{
+		Kind: string(kind),
+		UID:  uid,
+	})
+	return policyRecord(sqlcdb.PolicyByNameRow(row), err)
 }
 
 // Identity resolves a live Identity name while the transaction prevents its deletion. An
@@ -189,7 +205,8 @@ func (p *PolicyTx) Identity(name string, expected uuid.UUID) (uuid.UUID, error) 
 
 // LockIdentityUID checks the exact live Identity in the policy write transaction.
 func (p *PolicyTx) LockIdentityUID(uid uuid.UUID) error {
-	_, err := liveRecord(p.tx.QueryRowContext(p.ctx, `SELECT `+recordColumns+` FROM identity WHERE uid = $1 AND deleted_at IS NULL FOR UPDATE`, uid))
+	row, err := sqlcdb.New(p.tx).LockIdentityUID(p.ctx, uid)
+	_, err = liveRecord(Record(row), err)
 	return err
 }
 
@@ -231,15 +248,20 @@ func (p *PolicyTx) Insert(record *PolicyRecord) error {
 	if err != nil {
 		return err
 	}
-	result, err := p.tx.ExecContext(p.ctx, `INSERT INTO policy_object (`+policyColumns+`,binding_expires_at,binding_projection_supplied)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,true) ON CONFLICT DO NOTHING`,
-		record.Kind, record.Name, record.UID, revision, record.Object, record.IdentityUID,
-		record.IdentityOwned, expires)
+	result, err := sqlcdb.New(p.tx).InsertPolicy(p.ctx, sqlcdb.InsertPolicyParams{
+		Kind:             string(record.Kind),
+		Name:             record.Name,
+		UID:              record.UID,
+		Revision:         revision,
+		Object:           record.Object,
+		IdentityUID:      ownerID(record.IdentityUID),
+		IdentityOwned:    record.IdentityOwned,
+		BindingExpiresAt: expires,
+	})
 	if err != nil {
 		return err
 	}
-	n, err := result.RowsAffected()
-	if err == nil && n == 0 {
+	if result == 0 {
 		return ErrPolicyExists
 	}
 	record.Revision = revision
@@ -255,10 +277,16 @@ func (p *PolicyTx) Update(record *PolicyRecord) error {
 	if err != nil {
 		return err
 	}
-	result, err := p.tx.ExecContext(p.ctx, `UPDATE policy_object SET revision=$4, object=$5, identity_uid=$6,
-		identity_owned=$7, binding_expires_at=$8, binding_projection_supplied=true WHERE kind=$1 AND name=$2 AND uid=$3`,
-		record.Kind, record.Name, record.UID, revision, record.Object, record.IdentityUID,
-		record.IdentityOwned, expires)
+	result, err := sqlcdb.New(p.tx).UpdatePolicy(p.ctx, sqlcdb.UpdatePolicyParams{
+		Kind:             string(record.Kind),
+		Name:             record.Name,
+		UID:              record.UID,
+		Revision:         revision,
+		Object:           record.Object,
+		IdentityUID:      ownerID(record.IdentityUID),
+		IdentityOwned:    record.IdentityOwned,
+		BindingExpiresAt: expires,
+	})
 	if err := expectPolicyWrite(result, err); err != nil {
 		return err
 	}
@@ -270,24 +298,26 @@ func (p *PolicyTx) Delete(record PolicyRecord) error {
 	if _, err := p.nextRevision(); err != nil {
 		return err
 	}
-	result, err := p.tx.ExecContext(p.ctx, `DELETE FROM policy_object WHERE kind=$1 AND name=$2 AND uid=$3`, record.Kind, record.Name, record.UID)
+	result, err := sqlcdb.New(p.tx).DeletePolicy(p.ctx, sqlcdb.DeletePolicyParams{
+		Kind: string(record.Kind),
+		Name: record.Name,
+		UID:  record.UID,
+	})
 	return expectPolicyWrite(result, err)
 }
 
-func expectPolicyWrite(result sql.Result, err error) error {
+func expectPolicyWrite(result int64, err error) error {
 	if err != nil {
 		return err
 	}
-	n, err := result.RowsAffected()
-	if err == nil && n != 1 {
+	if result != 1 {
 		return ErrPolicyChanged
 	}
 	return err
 }
 
 func (s *Store) PolicyRevision(ctx context.Context) (int64, error) {
-	var revision int64
-	err := s.db.QueryRowContext(ctx, `SELECT revision FROM policy_revision`).Scan(&revision)
+	revision, err := sqlcdb.New(s.db).PolicyRevision(ctx)
 	return revision, err
 }
 
@@ -297,9 +327,13 @@ type PolicyCreateKey struct {
 
 // PolicyCreatedBy reads only the still-live UID created by this caller's exact key.
 func (s *Store) PolicyCreatedBy(ctx context.Context, kind PolicyKind, name string, key PolicyCreateKey) (PolicyRecord, error) {
-	return scanPolicy(s.db.QueryRowContext(ctx, `SELECT `+policyColumns+` FROM policy_object
-		WHERE uid = (SELECT record_uid FROM policy_create_key WHERE kind = $1 AND name = $2 AND caller = $3 AND key = $4)`,
-		kind, name, key.Caller, key.Key))
+	row, err := sqlcdb.New(s.db).CreatedPolicy(ctx, sqlcdb.CreatedPolicyParams{
+		Kind:   string(kind),
+		Name:   name,
+		Caller: key.Caller,
+		Key:    key.Key,
+	})
+	return policyRecord(sqlcdb.PolicyByNameRow(row), err)
 }
 
 // CreatedByKey returns the exact record a keyed request created. The key survives
@@ -307,8 +341,13 @@ func (s *Store) PolicyCreatedBy(ctx context.Context, kind PolicyKind, name strin
 func (p *PolicyTx) CreatedByKey(kind PolicyKind, name string, key PolicyCreateKey, digest string) (PolicyRecord, bool, error) {
 	var uid uuid.UUID
 	var previousDigest string
-	err := p.tx.QueryRowContext(p.ctx, `SELECT digest, record_uid FROM policy_create_key
-		WHERE kind = $1 AND name = $2 AND caller = $3 AND key = $4`, kind, name, key.Caller, key.Key).Scan(&previousDigest, &uid)
+	policyKeyRow, err := sqlcdb.New(p.tx).PolicyKey(p.ctx, sqlcdb.PolicyKeyParams{
+		Kind:   string(kind),
+		Name:   name,
+		Caller: key.Caller,
+		Key:    key.Key,
+	})
+	previousDigest, uid = policyKeyRow.Digest, policyKeyRow.RecordUID
 	if errors.Is(err, sql.ErrNoRows) {
 		return PolicyRecord{}, false, nil
 	}
@@ -326,8 +365,14 @@ func (p *PolicyTx) CreatedByKey(kind PolicyKind, name string, key PolicyCreateKe
 }
 
 func (p *PolicyTx) RecordCreateKey(record PolicyRecord, key PolicyCreateKey, digest string) error {
-	_, err := p.tx.ExecContext(p.ctx, `INSERT INTO policy_create_key (kind, name, caller, key, digest, record_uid)
-		VALUES ($1, $2, $3, $4, $5, $6)`, record.Kind, record.Name, key.Caller, key.Key, digest, record.UID)
+	err := sqlcdb.New(p.tx).InsertPolicyKey(p.ctx, sqlcdb.InsertPolicyKeyParams{
+		Kind:      string(record.Kind),
+		Name:      record.Name,
+		Caller:    key.Caller,
+		Key:       key.Key,
+		Digest:    digest,
+		RecordUID: record.UID,
+	})
 	return err
 }
 
@@ -339,7 +384,7 @@ func (e *PolicyReferencesError) Error() string {
 }
 
 func (p *PolicyTx) deleteIdentityBindings(uid uuid.UUID, validateOnly bool) error {
-	names, err := postgres.QueryColumn[string](p.ctx, p.tx, `SELECT name FROM policy_object WHERE identity_uid = $1 AND NOT identity_owned ORDER BY name`, uid)
+	names, err := sqlcdb.New(p.tx).OwnedPolicies(p.ctx, &uid)
 	if err != nil {
 		return err
 	}
@@ -349,12 +394,11 @@ func (p *PolicyTx) deleteIdentityBindings(uid uuid.UUID, validateOnly bool) erro
 	if validateOnly {
 		return nil
 	}
-	result, err := p.tx.ExecContext(p.ctx, `DELETE FROM policy_object WHERE identity_uid = $1 AND identity_owned`, uid)
+	result, err := sqlcdb.New(p.tx).DeleteOwned(p.ctx, &uid)
 	if err != nil {
 		return err
 	}
-	n, err := result.RowsAffected()
-	if err != nil || n == 0 {
+	if result == 0 {
 		return err
 	}
 	if _, err := p.nextRevision(); err != nil {

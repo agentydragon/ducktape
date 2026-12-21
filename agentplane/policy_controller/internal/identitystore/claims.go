@@ -7,9 +7,10 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/sqlcdb"
+
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
-	"github.com/lib/pq"
 )
 
 // maxReportedClaims bounds the claims a refusal names, so that the refusal stays a small status.
@@ -38,22 +39,16 @@ type SyncClaim struct {
 // refuseWhileClaimed returns a *ClaimedError when claims hold the Identity uid. The caller holds the Identity row for
 // update, so no claim is registered meanwhile.
 func refuseWhileClaimed(ctx context.Context, tx *sql.Tx, uid uuid.UUID) error {
-	rows, err := tx.QueryContext(ctx, `SELECT owner_kind, claim_key FROM identity_claim WHERE identity_uid = $1
-		ORDER BY owner_kind, claim_key LIMIT $2`, uid, maxReportedClaims)
+	rows, err := sqlcdb.New(tx).Claims(ctx, sqlcdb.ClaimsParams{
+		IdentityUID: uid,
+		Limit:       maxReportedClaims,
+	})
 	if err != nil {
 		return fmt.Errorf("read Identity claims: %w", err)
 	}
-	defer rows.Close()
 	var claimed ClaimedError
-	for rows.Next() {
-		var claim Claim
-		if err := rows.Scan(&claim.OwnerKind, &claim.Key); err != nil {
-			return fmt.Errorf("read Identity claim: %w", err)
-		}
-		claimed.Claims = append(claimed.Claims, claim)
-	}
-	if err := rows.Err(); err != nil {
-		return fmt.Errorf("read Identity claims: %w", err)
+	for _, row := range rows {
+		claimed.Claims = append(claimed.Claims, Claim{OwnerKind: row.OwnerKind, Key: row.ClaimKey})
 	}
 	if len(claimed.Claims) > 0 {
 		return &claimed
@@ -65,8 +60,10 @@ func refuseWhileClaimed(ctx context.Context, tx *sql.Tx, uid uuid.UUID) error {
 // Delete and Withdraw lock the row for update before they read the claims, so a claim written under this lock either
 // precedes that read, which then refuses, or follows the deletion, which this then does not find.
 func shareLive(ctx context.Context, tx *sql.Tx, name string, uid uuid.UUID) (bool, error) {
-	var found uuid.UUID
-	err := tx.QueryRowContext(ctx, `SELECT uid FROM identity WHERE uid = $1 AND name = $2 AND deleted_at IS NULL FOR SHARE`, uid, name).Scan(&found)
+	_, err := sqlcdb.New(tx).LockClaimOwner(ctx, sqlcdb.LockClaimOwnerParams{
+		UID:  uid,
+		Name: name,
+	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -79,8 +76,11 @@ func shareLive(ctx context.Context, tx *sql.Tx, name string, uid uuid.UUID) (boo
 // insertClaim records the claim; one already there stays as it is. Its time is the insert's, not the transaction's
 // start, so that it follows any sync fence the insert follows.
 func insertClaim(ctx context.Context, tx *sql.Tx, uid uuid.UUID, ownerKind, key string) error {
-	if _, err := tx.ExecContext(ctx, `INSERT INTO identity_claim (identity_uid, owner_kind, claim_key, registered_at)
-		VALUES ($1, $2, $3, clock_timestamp()) ON CONFLICT DO NOTHING`, uid, ownerKind, key); err != nil {
+	if err := sqlcdb.New(tx).InsertClaim(ctx, sqlcdb.InsertClaimParams{
+		IdentityUID: uid,
+		OwnerKind:   string(ownerKind),
+		ClaimKey:    key,
+	}); err != nil {
 		return fmt.Errorf("insert Identity claim: %w", err)
 	}
 	return nil
@@ -101,7 +101,9 @@ func (s *Store) RegisterClaim(ctx context.Context, ownerKind, name string, uid u
 		if err := insertClaim(ctx, tx, uid, ownerKind, key); err != nil {
 			return err
 		}
-		if err := tx.QueryRowContext(ctx, `SELECT revision FROM identity_revision`).Scan(&revision); err != nil {
+		value, err := sqlcdb.New(tx).IdentityRevision(ctx)
+		revision = value
+		if err != nil {
 			return fmt.Errorf("read Identity revision: %w", err)
 		}
 		return nil
@@ -111,10 +113,11 @@ func (s *Store) RegisterClaim(ctx context.Context, ownerKind, name string, uid u
 
 // GetClaimedIdentityUID returns the live incarnation held by exactly this owner kind and key.
 func (s *Store) GetClaimedIdentityUID(ctx context.Context, ownerKind, name, key string) (string, error) {
-	var uid string
-	err := s.db.QueryRowContext(ctx, `SELECT i.uid::text FROM identity AS i
-		JOIN identity_claim AS c ON c.identity_uid = i.uid
-		WHERE i.name = $1 AND i.deleted_at IS NULL AND c.owner_kind = $2 AND c.claim_key = $3`, name, ownerKind, key).Scan(&uid)
+	uid, err := sqlcdb.New(s.db).ClaimOwner(ctx, sqlcdb.ClaimOwnerParams{
+		Name:      name,
+		OwnerKind: string(ownerKind),
+		ClaimKey:  key,
+	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", ErrNotFound
 	}
@@ -123,7 +126,11 @@ func (s *Store) GetClaimedIdentityUID(ctx context.Context, ownerKind, name, key 
 
 // ReleaseClaim removes ownerKind's claim key on the Identity incarnation uid. An unknown claim is released.
 func (s *Store) ReleaseClaim(ctx context.Context, ownerKind string, uid uuid.UUID, key string) error {
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM identity_claim WHERE identity_uid = $1 AND owner_kind = $2 AND claim_key = $3`, uid, ownerKind, key); err != nil {
+	if err := sqlcdb.New(s.db).DeleteClaim(ctx, sqlcdb.DeleteClaimParams{
+		IdentityUID: uid,
+		OwnerKind:   string(ownerKind),
+		ClaimKey:    key,
+	}); err != nil {
 		return fmt.Errorf("delete Identity claim: %w", err)
 	}
 	return nil
@@ -131,8 +138,8 @@ func (s *Store) ReleaseClaim(ctx context.Context, ownerKind string, uid uuid.UUI
 
 // ClaimFence is the instant a sync starts, on the database's clock: a sync replaces only claims registered before it.
 func (s *Store) ClaimFence(ctx context.Context) (time.Time, error) {
-	var fence time.Time
-	if err := s.db.QueryRowContext(ctx, `SELECT clock_timestamp()`).Scan(&fence); err != nil {
+	fence, err := sqlcdb.New(s.db).Fence(ctx)
+	if err != nil {
 		return time.Time{}, fmt.Errorf("read database clock: %w", err)
 	}
 	return fence, nil
@@ -161,9 +168,12 @@ func (s *Store) SyncClaims(ctx context.Context, ownerKind string, fence time.Tim
 			}
 			uids, keys = append(uids, claim.UID), append(keys, claim.Key)
 		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM identity_claim AS c WHERE c.owner_kind = $1 AND c.registered_at < $2
-			AND NOT EXISTS (SELECT 1 FROM unnest($3::uuid[], $4::text[]) AS kept(uid, key) WHERE kept.uid = c.identity_uid AND kept.key = c.claim_key)`,
-			ownerKind, fence, pq.Array(uids), pq.Array(keys)); err != nil {
+		if err := sqlcdb.New(tx).DeleteStaleClaims(ctx, sqlcdb.DeleteStaleClaimsParams{
+			OwnerKind:    string(ownerKind),
+			RegisteredAt: fence,
+			Uids:         uids,
+			Keys:         keys,
+		}); err != nil {
 			return fmt.Errorf("delete stray Identity claims: %w", err)
 		}
 		return nil

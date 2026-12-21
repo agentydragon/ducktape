@@ -6,9 +6,10 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/sqlcdb"
+
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
-	"github.com/lib/pq"
 )
 
 // IdentitiesChannel is notified, in the committing transaction, after every change to the record set.
@@ -41,23 +42,13 @@ type Record struct {
 // Keyed is an idempotent request: its key and the digest of the rest of the request.
 type Keyed struct{ Key, Digest string }
 
-const recordColumns = `uid, name, description, revision`
-
-type scanner interface{ Scan(...any) error }
-
-func scanRecord(row scanner, extra ...any) (Record, error) {
-	var record Record
-	err := row.Scan(append([]any{&record.UID, &record.Name, &record.Description, &record.Revision}, extra...)...)
-	return record, err
-}
-
 // change runs f in one transaction that holds the revision counter, so that the record set's changes commit in
 // revision order, and notifies the readers. It takes the counter before any row lock, in every change, so that
 // two changes never wait on each other's rows. f returns errUnchanged to roll back a change that wrote nothing.
 func (s *Store) change(ctx context.Context, f func(tx *sql.Tx, revision int64) error) error {
 	err := postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
-		var revision int64
-		if err := tx.QueryRowContext(ctx, `UPDATE identity_revision SET revision = revision + 1 RETURNING revision`).Scan(&revision); err != nil {
+		revision, err := sqlcdb.New(tx).AdvanceIdentity(ctx)
+		if err != nil {
 			return fmt.Errorf("bump Identity revision: %w", err)
 		}
 		if err := f(tx, revision); err != nil {
@@ -77,24 +68,21 @@ func (s *Store) Create(ctx context.Context, name, description string, keyed *Key
 	var created Record
 	err := s.change(ctx, func(tx *sql.Tx, revision int64) error {
 		if keyed != nil {
-			var digest string
-			var deleted bool
-			row := tx.QueryRowContext(ctx, `SELECT `+recordColumns+`, request_digest, deleted_at IS NOT NULL FROM identity WHERE idempotency_key = $1`, keyed.Key)
-			earlier, err := scanRecord(row, &digest, &deleted)
+			row, err := sqlcdb.New(tx).ReplayIdentity(ctx, &keyed.Key)
 			switch {
-			case err == nil && digest != keyed.Digest:
+			case err == nil && (row.RequestDigest == nil || *row.RequestDigest != keyed.Digest):
 				return ErrKeyConflict
-			case err == nil && deleted:
+			case err == nil && row.Deleted:
 				return ErrKeyDeleted
 			case err == nil:
-				created = earlier
+				created = Record{UID: row.UID, Name: row.Name, Description: row.Description, Revision: row.Revision}
 				return errUnchanged
 			case !errors.Is(err, sql.ErrNoRows):
 				return fmt.Errorf("read Identity of idempotency key: %w", err)
 			}
 		}
-		var live bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM identity WHERE name = $1 AND deleted_at IS NULL)`, name).Scan(&live); err != nil {
+		live, err := sqlcdb.New(tx).IdentityExists(ctx, name)
+		if err != nil {
 			return fmt.Errorf("read Identity of name: %w", err)
 		}
 		if live {
@@ -105,8 +93,14 @@ func (s *Store) Create(ctx context.Context, name, description string, keyed *Key
 			key, digest = &keyed.Key, &keyed.Digest
 		}
 		created = Record{UID: uuid.New(), Name: name, Description: description, Revision: revision}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO identity (uid, name, description, idempotency_key, request_digest, revision, created_at)
-			VALUES ($1, $2, $3, $4, $5, $6, now())`, created.UID, name, description, key, digest, revision); err != nil {
+		if err := sqlcdb.New(tx).InsertIdentity(ctx, sqlcdb.InsertIdentityParams{
+			UID:            created.UID,
+			Name:           name,
+			Description:    description,
+			IdempotencyKey: key,
+			RequestDigest:  digest,
+			Revision:       revision,
+		}); err != nil {
 			return fmt.Errorf("insert Identity: %w", err)
 		}
 		return nil
@@ -116,15 +110,16 @@ func (s *Store) Create(ctx context.Context, name, description string, keyed *Key
 
 // Get returns the live Identity named name, or ErrNotFound.
 func (s *Store) Get(ctx context.Context, name string) (Record, error) {
-	return liveRecord(s.db.QueryRowContext(ctx, `SELECT `+recordColumns+` FROM identity WHERE name = $1 AND deleted_at IS NULL`, name))
+	row, err := sqlcdb.New(s.db).IdentityByName(ctx, name)
+	return liveRecord(Record(row), err)
 }
 
 func (s *Store) GetByUID(ctx context.Context, uid uuid.UUID) (Record, error) {
-	return liveRecord(s.db.QueryRowContext(ctx, `SELECT `+recordColumns+` FROM identity WHERE uid = $1 AND deleted_at IS NULL`, uid))
+	row, err := sqlcdb.New(s.db).IdentityByUID(ctx, uid)
+	return liveRecord(Record(row), err)
 }
 
-func liveRecord(row scanner) (Record, error) {
-	record, err := scanRecord(row)
+func liveRecord(record Record, err error) (Record, error) {
 	if errors.Is(err, sql.ErrNoRows) {
 		return Record{}, ErrNotFound
 	}
@@ -136,7 +131,8 @@ func liveRecord(row scanner) (Record, error) {
 
 // lock reads the live Identity named name for update, or ErrNotFound.
 func lock(ctx context.Context, tx *sql.Tx, name string) (Record, error) {
-	record, err := scanRecord(tx.QueryRowContext(ctx, `SELECT `+recordColumns+` FROM identity WHERE name = $1 AND deleted_at IS NULL FOR UPDATE`, name))
+	row, err := sqlcdb.New(tx).LockIdentity(ctx, name)
+	record := Record(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Record{}, ErrNotFound
 	}
@@ -148,7 +144,10 @@ func lock(ctx context.Context, tx *sql.Tx, name string) (Record, error) {
 
 // tombstone marks the Identity uid deleted at revision; the row stays so that revisions survive a restart.
 func tombstone(ctx context.Context, tx *sql.Tx, uid uuid.UUID, revision int64) error {
-	if _, err := tx.ExecContext(ctx, `UPDATE identity SET deleted_at = now(), revision = $2 WHERE uid = $1`, uid, revision); err != nil {
+	if err := sqlcdb.New(tx).DeleteIdentity(ctx, sqlcdb.DeleteIdentityParams{
+		UID:      uid,
+		Revision: revision,
+	}); err != nil {
 		return fmt.Errorf("delete Identity: %w", err)
 	}
 	return nil
@@ -187,8 +186,8 @@ func (s *Store) Delete(ctx context.Context, name string, uid uuid.UUID, validate
 
 // Revision is the record-set revision: that of the latest committed change.
 func (s *Store) Revision(ctx context.Context) (int64, error) {
-	var revision int64
-	if err := s.db.QueryRowContext(ctx, `SELECT revision FROM identity_revision`).Scan(&revision); err != nil {
+	revision, err := sqlcdb.New(s.db).IdentityRevision(ctx)
+	if err != nil {
 		return 0, fmt.Errorf("read Identity revision: %w", err)
 	}
 	return revision, nil
@@ -206,32 +205,29 @@ type Snapshot struct {
 func (s *Store) Snapshot(ctx context.Context, held []uuid.UUID) (Snapshot, error) {
 	var snapshot Snapshot
 	err := postgres.ReadTransaction(ctx, s.db, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
-		if err := tx.QueryRowContext(ctx, `SELECT revision FROM identity_revision`).Scan(&snapshot.Revision); err != nil {
+		value, err := sqlcdb.New(tx).IdentityRevision(ctx)
+		snapshot.Revision = value
+		if err != nil {
 			return fmt.Errorf("read Identity revision: %w", err)
 		}
-		live, err := tx.QueryContext(ctx, `SELECT `+recordColumns+` FROM identity WHERE deleted_at IS NULL`)
+		live, err := sqlcdb.New(tx).LiveIdentities(ctx)
 		if err != nil {
 			return fmt.Errorf("read Identities: %w", err)
 		}
-		defer live.Close()
-		for live.Next() {
-			record, err := scanRecord(live)
-			if err != nil {
-				return fmt.Errorf("read Identity: %w", err)
-			}
-			snapshot.Live = append(snapshot.Live, record)
-		}
-		if err := live.Err(); err != nil {
-			return fmt.Errorf("read Identities: %w", err)
+		for _, row := range live {
+			snapshot.Live = append(snapshot.Live, Record(row))
 		}
 		if len(held) == 0 {
 			snapshot.Deleted = map[uuid.UUID]int64{}
 			return nil
 		}
-		snapshot.Deleted, err = postgres.QueryVersions(ctx, tx,
-			`SELECT uid, revision FROM identity WHERE deleted_at IS NOT NULL AND uid = ANY($1::uuid[])`, pq.Array(held))
+		deleted, err := sqlcdb.New(tx).DeletedVersions(ctx, held)
 		if err != nil {
 			return fmt.Errorf("read deleted Identities: %w", err)
+		}
+		snapshot.Deleted = make(map[uuid.UUID]int64, len(deleted))
+		for _, row := range deleted {
+			snapshot.Deleted[row.UID] = row.Revision
 		}
 		return nil
 	})

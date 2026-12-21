@@ -29,4 +29,5 @@ sqlc_migrations(
     name = "sql",
     srcs = glob(["app/*.sql"]),
     probe_table = "thread_draft_replay",
+    visibility = ["//agentplane/app/internal/sqlcdb:__pkg__"],
 )

@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sqlcdb"
+
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/google/uuid"
@@ -48,8 +50,8 @@ func (s *Store) create(ctx context.Context, sandbox *sandboxapi.Sandbox, default
 		return err
 	}
 	return postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
-		var now time.Time
-		if err := tx.QueryRowContext(ctx, `SELECT now()`).Scan(&now); err != nil {
+		now, err := sqlcdb.New(tx).Now(ctx)
+		if err != nil {
 			return err
 		}
 		created := &sandboxapi.Sandbox{
@@ -64,22 +66,25 @@ func (s *Store) create(ctx context.Context, sandbox *sandboxapi.Sandbox, default
 		if err != nil {
 			return err
 		}
-		var templateUID sql.NullString
+		var templateUID string
 		identityName, identityUID := identityColumns(created)
-		err = tx.QueryRowContext(ctx, `INSERT INTO sandbox_record
-			(uid, namespace, name, object, resource_version, template_uid, acting_identity_name, acting_identity_uid)
-			VALUES ($1, $2, $3, $4, nextval('sandbox_record_version'),
-				(SELECT uid FROM environment_template WHERE name = $5 FOR KEY SHARE), NULLIF($6, ''), NULLIF($7, '')::uuid)
-			ON CONFLICT DO NOTHING RETURNING resource_version::text, template_uid::text`,
-			created.UID, created.Namespace, created.Name, object, created.Spec.Template, identityName, identityUID).
-			Scan(&created.ResourceVersion, &templateUID)
+		insertSandboxRow, err := sqlcdb.New(tx).InsertSandbox(ctx, sqlcdb.InsertSandboxParams{
+			UID:          string(created.UID),
+			Namespace:    created.Namespace,
+			Name:         created.Name,
+			Object:       object,
+			TemplateName: created.Spec.Template,
+			IdentityName: identityName,
+			IdentityUID:  identityUID,
+		})
+		created.ResourceVersion, templateUID = insertSandboxRow.ResourceVersion, insertSandboxRow.TemplateUID
 		if errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("create Sandbox %s/%s: %w", created.Namespace, created.Name, ErrNameTaken)
 		}
 		if err != nil {
 			return err
 		}
-		created.Spec.TemplateUID = templateUID.String
+		created.Spec.TemplateUID = templateUID
 		if err := attachVolumes(ctx, tx, created, defaults); err != nil {
 			return err
 		}
@@ -128,7 +133,7 @@ func (s *Store) Remove(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
 		if current.DeletionTimestamp == nil {
 			return fmt.Errorf("remove Sandbox %s/%s: %w", current.Namespace, current.Name, ErrNotDeleting)
 		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM sandbox_record WHERE uid = $1`, current.UID); err != nil {
+		if err := sqlcdb.New(tx).DeleteSandbox(ctx, string(current.UID)); err != nil {
 			return err
 		}
 		return postgres.Notify(ctx, tx, Channel, key(current.Namespace, current.Name))
@@ -186,10 +191,13 @@ func (s *Store) write(
 			return err
 		}
 		identityName, identityUID := identityColumns(next)
-		if err := tx.QueryRowContext(ctx, `UPDATE sandbox_record SET object = $2,
-				acting_identity_name = NULLIF($3, ''), acting_identity_uid = NULLIF($4, '')::uuid,
-				resource_version = GREATEST(nextval('sandbox_record_version'), resource_version + 1)
-			WHERE uid = $1 RETURNING resource_version::text`, next.UID, object, identityName, identityUID).Scan(&next.ResourceVersion); err != nil {
+		next.ResourceVersion, err = sqlcdb.New(tx).UpdateSandbox(ctx, sqlcdb.UpdateSandboxParams{
+			UID:          string(next.UID),
+			Object:       object,
+			IdentityName: identityName,
+			IdentityUID:  identityUID,
+		})
+		if err != nil {
 			return err
 		}
 		*sandbox = *next
@@ -201,21 +209,18 @@ func (s *Store) write(
 // is the incarnation and resource version sandbox was read at.
 func (s *Store) lockRead(ctx context.Context, tx *sql.Tx, sandbox *sandboxapi.Sandbox) (*sandboxapi.Sandbox, time.Time, error) {
 	name := client.ObjectKeyFromObject(sandbox)
-	var object []byte
-	var version, identityName, identityUID string
-	var templateUID sql.NullString
-	var now time.Time
-	err := tx.QueryRowContext(ctx, `SELECT object, resource_version::text, template_uid::text, now(),
-		COALESCE(acting_identity_name, ''), COALESCE(acting_identity_uid::text, '') FROM sandbox_record
-		WHERE namespace = $1 AND name = $2 FOR UPDATE`, name.Namespace, name.Name).
-		Scan(&object, &version, &templateUID, &now, &identityName, &identityUID)
+	row, err := sqlcdb.New(tx).LockSandbox(ctx, sqlcdb.LockSandboxParams{
+		Namespace: name.Namespace,
+		Name:      name.Name,
+	})
+	now := row.CurrentTimeValue
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, now, apierrors.NewNotFound(sandboxResource, name.Name)
 	}
 	if err != nil {
 		return nil, now, err
 	}
-	current, err := decode(object, version, templateUID.String, identityName, identityUID)
+	current, err := decode(row.Object, row.ResourceVersion, row.TemplateUID, row.ActingIdentityName, row.ActingIdentityUID)
 	if err != nil {
 		return nil, now, err
 	}
@@ -225,7 +230,7 @@ func (s *Store) lockRead(ctx context.Context, tx *sql.Tx, sandbox *sandboxapi.Sa
 	}
 	if s.typedAssignments {
 		var columns runtimeAssignmentColumns
-		if err := scanExistingRuntimeAssignment(ctx, tx, current.UID, &columns); err != nil {
+		if err := scanExistingRuntimeAssignment(ctx, tx, string(current.UID), &columns); err != nil {
 			return nil, now, err
 		}
 		current.Status.RuntimeAssignment, err = columns.value()

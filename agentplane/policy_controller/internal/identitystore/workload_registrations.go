@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/sqlcdb"
+
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
@@ -52,7 +54,7 @@ func (s *Store) WorkloadRegistration(ctx context.Context, namespace, name string
 func (s *Store) WorkloadRegistrationAt(ctx context.Context, epoch int64, namespace, name string) (Registration, error) {
 	var row Registration
 	err := postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
-		if _, err := registrationAuthority(ctx, tx, "FOR SHARE", "postgres", epoch); err != nil {
+		if _, err := registrationAuthority(ctx, tx, "postgres", epoch); err != nil {
 			return err
 		}
 		var err error
@@ -64,17 +66,15 @@ func (s *Store) WorkloadRegistrationAt(ctx context.Context, epoch int64, namespa
 
 func (s *Store) RegistrationAuthority(ctx context.Context) (RegistrationAuthority, error) {
 	var state RegistrationAuthority
-	err := s.db.QueryRowContext(ctx, `SELECT phase, epoch, source_revision FROM workload_registration_authority`).Scan(
-		&state.Phase, &state.Epoch, &state.SourceRevision,
-	)
+	authorityRow, err := sqlcdb.New(s.db).Authority(ctx)
+	state.Phase, state.Epoch, state.SourceRevision = authorityRow.Phase, authorityRow.Epoch, authorityRow.SourceRevision
 	return state, err
 }
 
-func registrationAuthority(ctx context.Context, tx *sql.Tx, lock, phase string, epoch int64) (RegistrationAuthority, error) {
+func registrationAuthority(ctx context.Context, tx *sql.Tx, phase string, epoch int64) (RegistrationAuthority, error) {
 	var state RegistrationAuthority
-	err := tx.QueryRowContext(ctx, `SELECT phase, epoch, source_revision FROM workload_registration_authority `+lock).Scan(
-		&state.Phase, &state.Epoch, &state.SourceRevision,
-	)
+	lockAuthorityRow, err := sqlcdb.New(tx).LockAuthority(ctx)
+	state.Phase, state.Epoch, state.SourceRevision = lockAuthorityRow.Phase, lockAuthorityRow.Epoch, lockAuthorityRow.SourceRevision
 	if err != nil {
 		return state, err
 	}
@@ -85,14 +85,16 @@ func registrationAuthority(ctx context.Context, tx *sql.Tx, lock, phase string, 
 }
 
 func readRegistration(ctx context.Context, tx *sql.Tx, namespace, name string) (Registration, error) {
-	return scanRegistration(tx.QueryRowContext(ctx, `SELECT uid, revision, object FROM workload_registration
-		WHERE namespace=$1 AND name=$2 AND NOT revoked`, namespace, name))
+	return decodeRegistration(sqlcdb.New(tx).ReadRegistration(ctx, sqlcdb.ReadRegistrationParams{
+		Namespace: namespace,
+		Name:      name,
+	}))
 }
 
-func scanRegistration(scanner scanner) (Registration, error) {
+func decodeRegistration(row sqlcdb.ReadRegistrationRow, err error) (Registration, error) {
 	var result Registration
-	var object []byte
-	err := scanner.Scan(&result.Version.UID, &result.Version.Revision, &object)
+	result.Version.UID, result.Version.Revision = row.UID, row.Revision
+	object := row.Object
 	if errors.Is(err, sql.ErrNoRows) {
 		return result, ErrRegistrationNotFound
 	}
@@ -134,14 +136,14 @@ func rememberRegistrationURI(ctx context.Context, tx *sql.Tx, uri string, uid uu
 	if uri == "" {
 		return nil
 	}
-	result, err := tx.ExecContext(ctx, `INSERT INTO workload_registration_issued_uri (uri, registration_uid)
-		VALUES ($1,$2) ON CONFLICT DO NOTHING`, uri, uid)
+	result, err := sqlcdb.New(tx).InsertIssue(ctx, sqlcdb.InsertIssueParams{
+		URI:             uri,
+		RegistrationUID: uid,
+	})
 	if err != nil {
 		return err
 	}
-	if n, err := result.RowsAffected(); err != nil {
-		return err
-	} else if n == 0 {
+	if result == 0 {
 		return ErrRegistrationExists
 	}
 	return nil
@@ -172,16 +174,18 @@ func insertRegistration(ctx context.Context, tx *sql.Tx, record *workloadapi.Wor
 	if err != nil {
 		return RegistrationVersion{}, err
 	}
-	result, err := tx.ExecContext(ctx, `INSERT INTO workload_registration
-		(namespace,name,uid,object,revoked,subject_identity_name,subject_identity_uid)
-		VALUES ($1,$2,$3,$4,false,$5,$6) ON CONFLICT DO NOTHING`,
-		record.Namespace, record.Name, uid, data, subjectName, subjectUID)
+	result, err := sqlcdb.New(tx).InsertRegistration(ctx, sqlcdb.InsertRegistrationParams{
+		Namespace:           record.Namespace,
+		Name:                record.Name,
+		UID:                 uid,
+		Object:              data,
+		SubjectIdentityName: subjectName,
+		SubjectIdentityUID:  &subjectUID,
+	})
 	if err != nil {
 		return RegistrationVersion{}, err
 	}
-	if n, err := result.RowsAffected(); err != nil {
-		return RegistrationVersion{}, err
-	} else if n == 0 {
+	if result == 0 {
 		return RegistrationVersion{}, ErrRegistrationExists
 	}
 	if err := rememberRegistrationURI(ctx, tx, record.Status.URI, uid); err != nil {
@@ -261,10 +265,10 @@ func (s *Store) withRegistrationWriter(ctx context.Context, epoch int64, fn func
 	return postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
 		// Match Delete's lock order, so resolving a subject and registering it is atomic
 		// with respect to the registration-guarded Identity delete.
-		if _, err := tx.ExecContext(ctx, `SELECT revision FROM identity_revision FOR UPDATE`); err != nil {
+		if err := sqlcdb.New(tx).LockIdentityRevision(ctx); err != nil {
 			return err
 		}
-		if _, err := registrationAuthority(ctx, tx, "FOR SHARE", "postgres", epoch); err != nil {
+		if _, err := registrationAuthority(ctx, tx, "postgres", epoch); err != nil {
 			return err
 		}
 		return fn(tx)
@@ -295,9 +299,13 @@ func (s *Store) changeRegistration(ctx context.Context, epoch int64, namespace, 
 		if err != nil {
 			return err
 		}
-		result, err := tx.ExecContext(ctx, `UPDATE workload_registration
-			SET object=$3, subject_identity_name=$4, subject_identity_uid=$5, revision=revision+1
-			WHERE uid=$1 AND revision=$2 AND NOT revoked`, uid, expected.Revision, object, subjectName, subjectUID)
+		result, err := sqlcdb.New(tx).UpdateRegistration(ctx, sqlcdb.UpdateRegistrationParams{
+			UID:                 uid,
+			Revision:            expected.Revision,
+			Object:              object,
+			SubjectIdentityName: subjectName,
+			SubjectIdentityUID:  &subjectUID,
+		})
 		if err := checkRegistrationWrite(result, err); err != nil {
 			return err
 		}
@@ -312,8 +320,10 @@ func (s *Store) changeRegistration(ctx context.Context, epoch int64, namespace, 
 
 func (s *Store) RevokeWorkloadRegistration(ctx context.Context, epoch int64, expected RegistrationVersion) error {
 	return s.withRegistrationWriter(ctx, epoch, func(tx *sql.Tx) error {
-		result, err := tx.ExecContext(ctx, `UPDATE workload_registration SET revoked=true, revision=revision+1
-			WHERE uid=$1 AND revision=$2 AND NOT revoked`, expected.UID, expected.Revision)
+		result, err := sqlcdb.New(tx).RevokeRegistration(ctx, sqlcdb.RevokeRegistrationParams{
+			UID:      expected.UID,
+			Revision: expected.Revision,
+		})
 		if err := checkRegistrationWrite(result, err); err != nil {
 			return err
 		}
@@ -326,8 +336,8 @@ func (s *Store) RevokeWorkloadRegistration(ctx context.Context, epoch int64, exp
 // idempotent, and refuses a store that already holds registrations from another authority path.
 func (s *Store) StartPostgresWorkloadRegistrations(ctx context.Context) error {
 	return postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
-		var phase string
-		if err := tx.QueryRowContext(ctx, `SELECT phase FROM workload_registration_authority FOR UPDATE`).Scan(&phase); err != nil {
+		phase, err := sqlcdb.New(tx).LockPhase(ctx)
+		if err != nil {
 			return err
 		}
 		switch phase {
@@ -337,15 +347,15 @@ func (s *Store) StartPostgresWorkloadRegistrations(ctx context.Context) error {
 		default:
 			return ErrRegistrationFenced
 		}
-		var rows int
-		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM workload_registration`).Scan(&rows); err != nil {
+		var rows int64
+		rows, err = sqlcdb.New(tx).CountRegistrations(ctx)
+		if err != nil {
 			return err
 		}
 		if rows != 0 {
 			return fmt.Errorf("a Kubernetes-authoritative registration store already holds %d rows", rows)
 		}
-		_, err := tx.ExecContext(ctx, `UPDATE workload_registration_authority SET phase='postgres', epoch=epoch+1, source_revision=''`)
-		return err
+		return sqlcdb.New(tx).ActivateAuthority(ctx)
 	})
 }
 
@@ -358,12 +368,11 @@ func (s *Store) SubscribeRegistrations() (<-chan struct{}, func(), error) {
 	return s.changes.Subscribe(RegistrationsChannel)
 }
 
-func checkRegistrationWrite(result sql.Result, err error) error {
+func checkRegistrationWrite(result int64, err error) error {
 	if err != nil {
 		return err
 	}
-	n, err := result.RowsAffected()
-	if err == nil && n != 1 {
+	if result != 1 {
 		return ErrRegistrationChanged
 	}
 	return err
@@ -392,9 +401,10 @@ func (e *WorkloadRegistrationReferencesError) Error() string {
 }
 
 func refuseRegistrationReferences(ctx context.Context, tx *sql.Tx, name string, uid uuid.UUID) error {
-	names, err := postgres.QueryColumn[string](ctx, tx, `SELECT namespace || '/' || name FROM workload_registration
-		WHERE NOT revoked AND subject_identity_name = $1 AND subject_identity_uid = $2
-		ORDER BY namespace, name`, name, uid)
+	names, err := sqlcdb.New(tx).RegistrationNames(ctx, sqlcdb.RegistrationNamesParams{
+		SubjectIdentityName: name,
+		SubjectIdentityUID:  &uid,
+	})
 	if err != nil {
 		return err
 	}
@@ -411,7 +421,7 @@ func (s *Store) WithPostgresWorkloadAuthority(ctx context.Context, epoch int64, 
 		return ErrRegistrationFenced
 	}
 	return postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
-		if _, err := registrationAuthority(ctx, tx, "FOR SHARE", "postgres", epoch); err != nil {
+		if _, err := registrationAuthority(ctx, tx, "postgres", epoch); err != nil {
 			return err
 		}
 		return operation()
@@ -423,23 +433,22 @@ func (s *Store) WithPostgresWorkloadAuthority(ctx context.Context, epoch int64, 
 func (s *Store) WorkloadRegistrationInventory(ctx context.Context, epoch int64, namespace string) ([]Registration, error) {
 	var result []Registration
 	err := postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
-		if _, err := registrationAuthority(ctx, tx, "FOR SHARE", "postgres", epoch); err != nil {
+		if _, err := registrationAuthority(ctx, tx, "postgres", epoch); err != nil {
 			return err
 		}
-		rows, err := tx.QueryContext(ctx, `SELECT uid, revision, object FROM workload_registration
-			WHERE namespace=$1 AND NOT revoked ORDER BY name`, namespace)
+		rows, err := sqlcdb.New(tx).Registrations(ctx, namespace)
 		if err != nil {
 			return err
 		}
-		defer rows.Close()
-		for rows.Next() {
-			row, err := scanRegistration(rows)
+
+		for _, saved := range rows {
+			row, err := decodeRegistration(sqlcdb.ReadRegistrationRow(saved), nil)
 			if err != nil {
 				return err
 			}
 			result = append(result, row)
 		}
-		return rows.Err()
+		return nil
 	})
 	if err != nil {
 		return nil, err

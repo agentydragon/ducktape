@@ -10,6 +10,8 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sqlcdb"
+
 	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
@@ -118,22 +120,14 @@ func (s *Store) Close() error {
 
 // Get returns the recorded Sandbox with this name, with its resource version, or a Kubernetes NotFound error.
 func (s *Store) Get(ctx context.Context, name types.NamespacedName) (*sandboxapi.Sandbox, error) {
-	var object []byte
-	var version, identityName, identityUID string
-	var templateUID sql.NullString
-	var assignment runtimeAssignmentColumns
+	var row sqlcdb.GetAssignedRow
 	var err error
 	if s.typedAssignments {
-		err = scanRuntimeAssignmentColumns(s.db.QueryRowContext(ctx, `SELECT s.object, s.resource_version::text, s.template_uid::text,
-			COALESCE(s.acting_identity_name, ''), COALESCE(s.acting_identity_uid::text, ''),
-			ra.generation, ra.incarnation_uid, ra.host, ra.port, ra.expected_peer_uri, ra.admission, ra.accepted_boot_id
-			FROM sandbox_record s LEFT JOIN runtime_assignment ra ON ra.environment_uid = s.uid
-			WHERE s.namespace = $1 AND s.name = $2`, name.Namespace, name.Name),
-			&object, &version, &templateUID, &identityName, &identityUID, &assignment)
+		row, err = sqlcdb.New(s.db).GetAssigned(ctx, sqlcdb.GetAssignedParams{Namespace: name.Namespace, Name: name.Name})
 	} else {
-		err = s.db.QueryRowContext(ctx, `SELECT object, resource_version::text, template_uid::text,
-			COALESCE(acting_identity_name, ''), COALESCE(acting_identity_uid::text, '') FROM sandbox_record
-			WHERE namespace = $1 AND name = $2`, name.Namespace, name.Name).Scan(&object, &version, &templateUID, &identityName, &identityUID)
+		var legacy sqlcdb.GetSandboxRow
+		legacy, err = sqlcdb.New(s.db).GetSandbox(ctx, sqlcdb.GetSandboxParams{Namespace: name.Namespace, Name: name.Name})
+		row = legacyRow(legacy)
 	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, apierrors.NewNotFound(sandboxResource, name.Name)
@@ -141,12 +135,20 @@ func (s *Store) Get(ctx context.Context, name types.NamespacedName) (*sandboxapi
 	if err != nil {
 		return nil, err
 	}
-	sandbox, err := decode(object, version, templateUID.String, identityName, identityUID)
+	return s.decodeRow(row)
+}
+
+func legacyRow(row sqlcdb.GetSandboxRow) sqlcdb.GetAssignedRow {
+	return sqlcdb.GetAssignedRow{Object: row.Object, ResourceVersion: row.ResourceVersion, TemplateUID: row.TemplateUID, ActingIdentityName: row.ActingIdentityName, ActingIdentityUID: row.ActingIdentityUID}
+}
+
+func (s *Store) decodeRow(row sqlcdb.GetAssignedRow) (*sandboxapi.Sandbox, error) {
+	sandbox, err := decode(row.Object, row.ResourceVersion, row.TemplateUID, row.ActingIdentityName, row.ActingIdentityUID)
 	if err != nil {
 		return nil, err
 	}
 	if s.typedAssignments {
-		sandbox.Status.RuntimeAssignment, err = assignment.value()
+		sandbox.Status.RuntimeAssignment, err = runtimeAssignmentColumns(row).value()
 		if err != nil {
 			return nil, err
 		}
@@ -160,52 +162,30 @@ func (s *Store) List(ctx context.Context, namespace, after string, limit int64) 
 	if namespace == "" {
 		return nil, "", errors.New("recorded Sandboxes are listed per namespace")
 	}
-	query := `SELECT s.object, s.resource_version::text, s.template_uid::text, COALESCE(s.acting_identity_name, ''),
-		COALESCE(s.acting_identity_uid::text, '') FROM sandbox_record s WHERE s.namespace = $1 AND s.name > $2 ORDER BY s.name`
-	if s.typedAssignments {
-		query = `SELECT s.object, s.resource_version::text, s.template_uid::text, COALESCE(s.acting_identity_name, ''),
-			COALESCE(s.acting_identity_uid::text, ''), ra.generation, ra.incarnation_uid, ra.host, ra.port,
-			ra.expected_peer_uri, ra.admission, ra.accepted_boot_id FROM sandbox_record s
-			LEFT JOIN runtime_assignment ra ON ra.environment_uid = s.uid
-			WHERE s.namespace = $1 AND s.name > $2 ORDER BY s.name`
-	}
-	args := []any{namespace, after}
+	var pageSize int64
 	if limit > 0 {
-		// One more than asked tells whether more follow.
-		query += ` LIMIT $3`
-		args = append(args, limit+1)
+		pageSize = limit + 1
 	}
-	rows, err := s.db.QueryContext(ctx, query, args...)
+	params := sqlcdb.ListAssignedParams{Namespace: namespace, AfterName: after, PageSize: pageSize}
+	var rows []sqlcdb.ListAssignedRow
+	if s.typedAssignments {
+		rows, err = sqlcdb.New(s.db).ListAssigned(ctx, params)
+	} else {
+		var old []sqlcdb.ListSandboxesRow
+		old, err = sqlcdb.New(s.db).ListSandboxes(ctx, sqlcdb.ListSandboxesParams(params))
+		for _, row := range old {
+			rows = append(rows, sqlcdb.ListAssignedRow(legacyRow(sqlcdb.GetSandboxRow(row))))
+		}
+	}
 	if err != nil {
 		return nil, "", err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var object []byte
-		var version, identityName, identityUID string
-		var templateUID sql.NullString
-		var assignment runtimeAssignmentColumns
-		if s.typedAssignments {
-			if err := scanRuntimeAssignmentColumns(rows, &object, &version, &templateUID, &identityName, &identityUID, &assignment); err != nil {
-				return nil, "", err
-			}
-		} else if err := rows.Scan(&object, &version, &templateUID, &identityName, &identityUID); err != nil {
-			return nil, "", err
-		}
-		sandbox, err := decode(object, version, templateUID.String, identityName, identityUID)
+	for _, row := range rows {
+		sandbox, err := s.decodeRow(sqlcdb.GetAssignedRow(row))
 		if err != nil {
 			return nil, "", err
 		}
-		if s.typedAssignments {
-			sandbox.Status.RuntimeAssignment, err = assignment.value()
-			if err != nil {
-				return nil, "", err
-			}
-		}
 		items = append(items, *sandbox)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, "", err
 	}
 	if limit > 0 && int64(len(items)) > limit {
 		items = items[:limit]
@@ -245,10 +225,17 @@ func (s *Store) NameByUID(ctx context.Context, namespace, uid string) (string, e
 	if _, err := uuid.Parse(uid); err != nil {
 		return "", apierrors.NewNotFound(sandboxResource, uid)
 	}
-	var name string
-	err := s.db.QueryRowContext(ctx, `SELECT name FROM sandbox_record WHERE namespace = $1 AND uid = $2`, namespace, uid).Scan(&name)
+	name, err := sqlcdb.New(s.db).SandboxName(ctx, sqlcdb.SandboxNameParams{
+		Namespace: namespace,
+		UID:       string(uid),
+	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", apierrors.NewNotFound(sandboxResource, uid)
 	}
 	return name, err
+}
+
+// TrySandboxLock serializes control-plane writes to one Sandbox for the transaction.
+func TrySandboxLock(ctx context.Context, tx *sql.Tx, namespace, name string) (bool, error) {
+	return sqlcdb.New(tx).TrySandboxLock(ctx, WriterKey(namespace, name))
 }

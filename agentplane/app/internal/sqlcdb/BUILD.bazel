@@ -1,0 +1,17 @@
+# gazelle:ignore
+load("//devinfra/go:sqlc.bzl", "sqlc_go_library")
+
+sqlc_go_library(
+    name = "sqlcdb",
+    column_types = {
+        "operator_browser_session.access_token_expires_at": "*time.Time",
+        "thread_draft_revision.revision_id": "github.com/google/uuid.UUID",
+    },
+    queries = [
+        "drafts.sql",
+        "store.sql",
+        "notices.sql",
+        "sessions.sql",
+    ],
+    schema = "//agentplane/app/internal/migrations:sql",
+)

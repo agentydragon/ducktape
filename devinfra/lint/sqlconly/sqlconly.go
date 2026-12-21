@@ -22,8 +22,12 @@ func run(pass *analysis.Pass) (any, error) {
 	}
 	service, _, _ := strings.Cut(path, "/")
 	switch service {
-	case "action_service", "egress", "mcp_edge", "thread_service":
+	case "action_service", "app", "egress", "environments", "mcp_edge", "policy_controller", "thread_service":
 	default:
+		return nil, nil
+	}
+	// Test fixture packages also exercise migrations, triggers, and legacy SQL.
+	if strings.Contains(path+"/", "/testing/") {
 		return nil, nil
 	}
 	for _, file := range pass.Files {

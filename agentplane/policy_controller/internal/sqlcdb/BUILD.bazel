@@ -1,0 +1,14 @@
+# gazelle:ignore
+load("//devinfra/go:sqlc.bzl", "sqlc_go_library")
+
+sqlc_go_library(
+    name = "sqlcdb",
+    column_types = {"policy_object.binding_expires_at": "*time.Time"},
+    queries = [
+        "claims.sql",
+        "identities.sql",
+        "policies.sql",
+        "workload_registrations.sql",
+    ],
+    schema = "//agentplane/policy_controller/internal/identitystore:sql",
+)

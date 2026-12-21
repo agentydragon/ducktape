@@ -19,6 +19,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore",
     visibility = ["//agentplane/environments:__subpackages__"],
     deps = [
+        "//agentplane/environments/internal/sqlcdb",
         "//agentplane/environments/reference",
         "//agentplane/environments/templatespec",
         "//agentplane/environments/v1:environment_service_go_proto",
@@ -73,4 +74,5 @@ sqlc_migrations(
     name = "sql",
     srcs = glob(["migrations/*.sql"]),
     probe_table = "environment_template",
+    visibility = ["//agentplane/environments/internal/sqlcdb:__pkg__"],
 )
