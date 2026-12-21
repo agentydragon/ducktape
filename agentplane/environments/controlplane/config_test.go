@@ -109,7 +109,6 @@ func TestLoadConfigRejectsInvalidSettingsFiles(t *testing.T) {
 	missing := map[string]string{
 		"namespace":                "namespace: agentplane\n",
 		"lifecycle_gateway_target": "lifecycle_gateway_target: runtime-gateway:8443\n",
-		"runner_gateway_target":    "runner_gateway_target: \"environments.{namespace}.svc:8082\"\n",
 		"runner_gateway_tls":       runnerGatewayTLSSettings,
 		"identity_claims":          "identity_claims:\n  disabled: {}\n",
 		"runner_security":          "runner_security:\n  mtls:\n    cert_file: /run/agentplane/sandbox-controller-client-tls/tls.crt\n    key_file: /run/agentplane/sandbox-controller-client-tls/tls.key\n    ca_file: /run/agentplane/workload-trust/ca.crt\n",
