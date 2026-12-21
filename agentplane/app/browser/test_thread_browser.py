@@ -10,6 +10,7 @@ import re
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID, uuid4
@@ -307,7 +308,7 @@ async def test_switching_threads_starts_at_each_threads_tail(page: Page, navigat
         await page.mouse.wheel(0, -10_000)
     await expect(page.get_by_text("Thread 0 message 40", exact=True)).to_be_visible()
     for number in (1, 0):
-        async with page.expect_request(lambda request, number=number: reads_thread(request, threads[number])):
+        async with page.expect_request(partial(reads_thread, thread=threads[number])):
             await page.locator(".agentplane-thread-list-row-name", has_text=f"Test navigation thread {number}").click()
         await expect(page.get_by_role("textbox", name="Thread name", exact=True)).to_have_value(
             f"Test navigation thread {number}"
@@ -499,7 +500,7 @@ async def test_returning_to_a_thread_reads_only_what_changed_while_the_reader_wa
     page.on("request", record)
 
     async def open_thread(number: int) -> None:
-        async with page.expect_request(lambda request: reads_thread(request, threads[number])):
+        async with page.expect_request(partial(reads_thread, thread=threads[number])):
             await page.locator(".agentplane-thread-list-row-name", has_text=f"Test navigation thread {number}").click()
 
     region = page.get_by_role("region", name="Thread history", exact=True)
@@ -909,10 +910,10 @@ async def test_chronological_debug_is_lazy_paged_and_keeps_the_thread(
     page, source = thread_browser.page, thread_browser.source
     requests: list[Request] = []
 
-    def record(request: Request) -> None:
+    def record_request(request: Request) -> None:
         requests.append(request)
 
-    page.on("request", record)
+    page.on("request", record_request)
 
     def event_read_requested_after(cursor: int) -> bool:
         return any(

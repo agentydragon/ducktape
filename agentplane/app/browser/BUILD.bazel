@@ -29,6 +29,7 @@ py_test(
         "//agentplane/sandboxes/testing:kubernetes",
         "//testing/frontend_visual:capture",
         "@pypi//playwright",
+        "@pypi//protobuf",  # keep: mypy follows generated EnvironmentService messages
         "@pypi//pytest_bazel",
         "@pypi//types_grpcio",  # keep: mypy follows the generated PolicyService gRPC servicer
     ],
