@@ -368,7 +368,9 @@ entry too would change its value to 15. Reject that layout.
 For operand proofs run `operations_machine_projection_axioms_test`,
 `arithmetic_frame_axioms_test` and `reached_call_guard_axioms_test`.
 Check property reads inside arithmetic in `record_prefix_test` and
-inside allocations in `reached_fields_test`.
+inside allocations in `reached_fields_test`. Audit the heap frame in
+`machine_path_array_axioms_test`, `machine_nested_array_axioms_test` and
+`rotation_observation_axioms_test`.
 
 For physical publication run `keep_going_test` (refused then accepted rename and strict replay),
 `operations_graph_realization_test` (stale physical spelling), `authored_spec_test` and

@@ -4883,30 +4883,13 @@ lean_proof_test(
     name = "machine_path_array_axioms_test",
     modules = ["Operations.Machine.PathArray"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.MachinePathArray.advance",
+        "EsmSplit.Approaches.Operations.MachinePathArray.input?",
         "EsmSplit.Approaches.Operations.MachinePathArray.check?",
         "EsmSplit.Approaches.Operations.MachinePathArray.reduce",
-        "EsmSplit.Approaches.Operations.MachinePathArray.plan?",
+        "EsmSplit.Approaches.Operations.MachinePathArray.planOn?",
     ],
     deps = [":operations_machine_path_array"],
-)
-
-lean_library(
-    name = "operations_machine_path_record",
-    testonly = False,
-    srcs = ["Operations/Machine/PathRecord.lean"],
-    module_system = True,
-    deps = [":operations_machine_path_array"],
-)
-
-lean_proof_test(
-    name = "machine_path_record_axioms_test",
-    modules = ["Operations.Machine.PathRecord"],
-    required_theorems = [
-        "EsmSplit.Approaches.Operations.MachinePathRecord.advance",
-        "EsmSplit.Approaches.Operations.MachinePathRecord.fields?",
-        "EsmSplit.Approaches.Operations.MachinePathRecord.plan?",
-    ],
-    deps = [":operations_machine_path_record"],
 )
 
 lean_library(
@@ -5031,7 +5014,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_machine_literal_budget",
-        ":operations_machine_path_record",
+        ":operations_machine_path_array",
     ],
 )
 
@@ -6113,7 +6096,6 @@ lean_library(
         ":operations_machine_nested_array",
         ":operations_machine_null_receiver",
         ":operations_machine_path_array",
-        ":operations_machine_path_record",
         ":operations_machine_schedule",
         ":operations_machine_symbol",
         ":operations_projected_stop",

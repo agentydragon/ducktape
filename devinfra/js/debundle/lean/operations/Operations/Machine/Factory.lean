@@ -86,7 +86,7 @@ def invocation? (peer r : Nat) (away : r ≠ 0 ∧ r ≠ peer+1)
         rw [M.bind_apply,entered]
         exact b.run w d,by
         intro w d t holds region
-        obtain ⟨u,done,kept,inside,_⟩ := MachinePathRecord.advance d away reg (local_enterFactory _ _ _ _ _ _)
+        obtain ⟨u,done,kept,inside,_⟩ := MachinePathArray.advance d away reg (local_enterFactory _ _ _ _ _ _)
           (entered w d) holds region
         obtain ⟨z,wrote,next,ok,read⟩ := b.replay w d u kept inside
         refine ⟨z,?_,next,ok,?_⟩

@@ -146,9 +146,9 @@ def expression {x : Name} (name : DisplayName) (self : Bool) (ctor : Constructor
     simp only [M.bind_apply,scope w d,create w d]
     rfl
   intro w d t holds region
-  obtain ⟨t',first,kept,ok,same⟩ := MachinePathRecord.advance d away reg (local_selfScope _ _ _)
+  obtain ⟨t',first,kept,ok,same⟩ := MachinePathArray.advance d away reg (local_selfScope _ _ _)
     (scope w d) holds region
-  obtain ⟨z,second,next,home,_⟩ := MachinePathRecord.advance d away same (localBuild name self ctor _ _ own)
+  obtain ⟨z,second,next,home,_⟩ := MachinePathArray.advance d away same (localBuild name self ctor _ _ own)
     (create w d) kept ok
   refine ⟨z,?_,next,home,?_⟩
   · simp only [M.bind_apply,first,second]; rfl

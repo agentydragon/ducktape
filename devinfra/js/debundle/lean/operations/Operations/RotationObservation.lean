@@ -18,7 +18,6 @@ public import Operations.Machine.FreshEnum
 public import Operations.Machine.NestedArray
 public import Operations.Machine.NullReceiver
 public import Operations.Machine.PathArray
-public import Operations.Machine.PathRecord
 public import Operations.Machine.Schedule
 public import Operations.Machine.Symbol
 public import EsmSplit.CoreJS.Host.HostWriteFilter
@@ -463,13 +462,33 @@ def planWindow? (ps : List HostPromise) (s : State World.probe) (calls : List Li
     · intro u mem
       exact (frames u mem safe.2).2⟩
 
-private def planAdvance? (ps : List HostPromise) (s : State World.probe) (call row : LinkedUnit)
-    {keep : Nat → Prop} [DecidablePred keep] {native : Bool} (plan : MachinePathArray.PlanOn keep s row native)
-    (startNative : native → NativeArrayIteration s)
-    (promised : native → HostPromise.nativeArrayIteration ∈ ps) :
-    Option (Advance ps s call row) :=
-  planWindow? ps s [call] row plan startNative promised
+/-- Start from the live roots of all crossed statements, including the
+shared region. Invert the incoming index once, then close the roots under
+outgoing edges. The resulting mask is a proposal: planWindow? checks the
+heap, queued roots, and every peer independently of this construction. -/
+private def exposed? (s : State World.probe) (peers : List LinkedUnit) : Option (Std.HashSet Nat) := do
+  let index ← IncomingRegions.prepare? s
+  let roots := peers.foldl (init := ({} : Std.HashSet Nat)) fun seen u =>
+    (u.env.capture u.stmt.free).nodes.foldl (init := seen.insert (u.id+1)) fun acc n =>
+      acc.insert n.addr.region
+  let edges := index.incoming.fold (init := ({} : Std.HashMap Nat (Std.HashSet Nat)).insert 0 roots)
+    fun graph dst sources => sources.fold (init := graph) fun out src =>
+      out.insert src ((out.getD src {}).insert dst)
+  return incomingRegionClosure edges 0
 
+/-- All ordinary allocations, including nested arrays and objects, use
+the same reached-state proof regardless of the number of peers. -/
+private def allocation? (ps : List HostPromise) (s : State World.probe) (peers : List LinkedUnit)
+    (row : LinkedUnit) : Option (Advances ps s peers row) := do
+  let .decl .. := row.stmt | none
+  let exposed ← exposed? s peers
+  let keep := fun g => g ∉ exposed
+  if let some plan := MachineNestedArray.planOn? keep s row <|> MachineDerived.planOn? keep s row then
+    return ← planWindow? ps s peers row plan (by simp) (by simp)
+  let .isTrue mem := (inferInstance : Decidable (HostPromise.nativeArrayIteration ∈ ps)) | none
+  let ⟨native⟩ ← nativeArrayIteration? s
+  let plan ← MachinePathArray.planOn? true keep s row
+  planWindow? ps s peers row plan (fun _ => native) (fun _ => mem)
 
 open MachinePrivateReset MachinePathArray in
 private def constructor? (ps : List HostPromise) (s : State World.probe) (row : LinkedUnit) :
@@ -542,20 +561,9 @@ private def advance? (ps : List HostPromise) (s : State World.probe) (call row :
   if let some h := constructor? ps s row call then return h
   if let some h := crossing? s call row then
     return ⟨h.supplier.ticks,h.supplier.mid,fun w d n => h.supplier.run w d (n+2),fun w _ => h.rows w⟩
-  if let some plan := MachinePathArray.plan? call.id s row <|> MachinePathRecord.plan? call.id s row <|>
-      MachineNestedArray.plan? call.id s row <|> MachineNullReceiver.plan? call.id s row <|>
-      MachineFreshEnum.plan? call.id s row <|> MachineDerived.plan? call.id s row then
-    if let some moved := planAdvance? ps s call row plan (by simp) (by simp) then return moved
-  let protectedRegions := (row.id+1) :: (row.env.capture row.stmt.free).nodes.map (·.addr.region)
-  if let some plan := MachinePathArray.planOn? false (· ∈ protectedRegions) s row then
-    if let some moved := planAdvance? ps s call row plan (by simp) (by simp) then return moved
-  if mem : HostPromise.nativeArrayIteration ∈ ps then
-    let ⟨native⟩ ← nativeArrayIteration? s
-    if let some plan := MachinePathArray.planFor? true call.id s row then
-      if let some moved := planAdvance? ps s call row plan (fun _ => native) (fun _ => mem) then return moved
-    let plan ← MachinePathArray.planOn? true (· ∈ protectedRegions) s row
-    planAdvance? ps s call row plan (fun _ => native) (fun _ => mem)
-  else none
+  if let some plan := MachineNullReceiver.plan? call.id s row <|> MachineFreshEnum.plan? call.id s row then
+    return ← planWindow? ps s [call] row plan (by simp) (by simp)
+  allocation? ps s [call] row
 
 abbrev Rotation (ps : List HostPromise) (s : State World.probe) (xs ys : List LinkedUnit) :=
   (ticks : Nat) × PLift (∀ w, HostPromise.Worlds ps w → ∀ d n, ticks ≤ n+2 →
@@ -571,16 +579,17 @@ private structure Across (ps : List HostPromise) (s : State World.probe) (peers 
     SameAt (Machine.runUnits (n+2) (peers ++ [row]) (linkState w d s))
       (Machine.runUnits (n+2) peers (linkState w d next))
 
-/-- Move a fixed block past successive declarations. Each crossing checks
-the state reached by the preceding declarations, at the same machine budget. -/
-private def rotate? (ps : List HostPromise) (peers : List LinkedUnit)
-    (cross : ∀ s row, Option (Across ps s peers row)) (s : State World.probe) :
-    (rows : List LinkedUnit) → Option (Rotation ps s (peers ++ rows) (rows ++ peers))
-  | [] => some ⟨0,⟨by simp only [List.append_nil,List.nil_append]; exact fun _ _ _ _ _ => .refl _⟩⟩
-  | row :: tail => do
-    let h ← cross s row
-    let ⟨cost,⟨rest⟩⟩ ← rotate? ps peers cross h.next tail
-    return ⟨max h.ticks cost,⟨by
+/-- Use the same statement driver for a fixed block as for a complete
+order. A partial proof only describes the rows the driver finished. -/
+private def crossingLaws (ps : List HostPromise) (peers : List LinkedUnit)
+    (cross : ∀ s row, Option (Across ps s peers row)) :
+    Compose.Laws (fun s row => Across ps s peers row)
+      (fun s rows => Rotation ps s (peers ++ rows) (rows ++ peers)) where
+  check := cross
+  next := fun h => h.next
+  empty := fun _ => ⟨0,⟨by simp only [List.append_nil,List.nil_append]; exact fun _ _ _ _ _ => .refl _⟩⟩
+  prepend := fun {s row tail} h ⟨cost,⟨rest⟩⟩ =>
+    ⟨max h.ticks cost,⟨by
       intro w hw d n enough
       have run := h.run w hw d n (by omega)
       have one := h.move w hw d n (by omega)
@@ -607,8 +616,11 @@ private def acrossCall? (ps : List HostPromise) (call : LinkedUnit) (s : State W
     fun w hw d n enough => writeRows h w hw d n enough []⟩
 
 def series? (ps : List HostPromise) (call : LinkedUnit) (s : State World.probe) (rows : List LinkedUnit) :
-    Option (Rotation ps s (call :: rows) (rows ++ [call])) :=
-  rotate? ps [call] (acrossCall? ps call) s rows
+    Option (Rotation ps s (call :: rows) (rows ++ [call])) := do
+    let front := (crossingLaws ps [call] (acrossCall? ps call)).scan s rows
+    let .isTrue done := (inferInstance : Decidable (front.rest = [])) | none
+    have same : front.done = rows := by simpa only [done,List.append_nil] using front.split.symm
+    return same ▸ front.budget
 
 theorem scheduleSame {pair : CheckedProbePair p q} {count n : Nat}
     (sched : Schedule pair count) (w : World) (d : Display)
@@ -936,20 +948,9 @@ private def commute? (work : Prepared p q) (ps : List HostPromise)
   if let some a := single pending then return a
   if let some a := across? work ps pending s row then return a
   if let some a := privateStep? work ps s pending row then return a
-  -- The protected heap consists of the destination, inputs used
-  -- by the expression and their observers. Unrelated completed rows
-  -- remain visible to opaque actions. The frame checks the entire
-  -- store, including any edges the proposed mask failed to include.
-  let .decl .. := row.stmt | none
-  let inputs := (row.env.capture row.stmt.free).nodes.map (·.addr.region)
-  let roots := ((row.id+1) :: inputs).eraseDups
-  let incoming ← IncomingRegions.prepare? s
-  let mask := roots.foldl (init := ({} : Std.HashSet Nat)) fun regions r =>
-    regions.union (incomingRegionClosure incoming.incoming r)
-  let keep := fun g => g ∈ mask
-  let plan ← MachineNestedArray.planOn? keep s row <|> MachineDerived.planOn? keep s row <|>
-    MachinePathArray.planOn? false keep s row
-  let h ← planWindow? ps s pending row plan (by simp) (by simp)
+  -- A single peer already used the same frame in acrossCall?.
+  guard (pending.length != 1)
+  let h ← allocation? ps s pending row
   return ⟨h.ticks, h.next, fun w _ => h.run w, by
     intro w hw d n enough
     have move := h.rows w hw d n enough
