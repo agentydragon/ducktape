@@ -1,12 +1,12 @@
 /**
- * Event streams, gateway watches and Connect streams share one retry loop. Each transport
+ * Event streams and Connect streams share one retry loop. Each transport
  * delivers decoded frames and receives a fresh abort signal for each attempt.
  *
  * The request goes through `fetchWithLogin`, so a 401 sends the browser to log in and nothing is
  * retried. A connection that ends for any other reason -- a refusal, a dropped network, a malformed
  * frame, the server closing the body -- is replaced by a new one after a backoff, sooner once the
  * browser is back online or the page is back in view. Callers with resumable protocols can provide
- * a URL factory to choose a position for each connection.
+ * a request factory to choose a position for each connection.
  */
 import { displayableError, fetchWithLogin, HttpError } from "./client";
 

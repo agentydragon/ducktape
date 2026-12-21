@@ -1,13 +1,8 @@
-import type { Client } from "@connectrpc/connect";
-import { binaryClient, followConnect } from "./connect";
-import { AppService, type WatchThreadMetadataResponse } from "../../app_service_pb";
+import type { WatchThreadMetadataResponse } from "../../app_service_pb";
+import { appServiceClient } from "./app_service_client";
+import { followConnect } from "./connect";
 import type { FrameHandlers } from "./stream_reader";
 
-export const threadMetadataClient: Pick<
-  Client<typeof AppService>,
-  "listThreadMetadata" | "watchThreadMetadata"
-> = binaryClient(AppService, "/upstream/app");
-
 export function followThreadMetadata(handlers: FrameHandlers<WatchThreadMetadataResponse>): () => void {
-  return followConnect((options) => threadMetadataClient.watchThreadMetadata({}, options), handlers);
+  return followConnect((options) => appServiceClient.watchThreadMetadata({}, options), handlers);
 }

@@ -19,6 +19,7 @@ import {
   endStreamFlag,
   errorToJson,
 } from "@connectrpc/connect/protocol-connect";
+import { PreconditionFailureSchema } from "../../../../google/rpc/error_details_pb";
 import { http } from "../../../../google/api/annotations_pb";
 import { AppService } from "../../app_service_pb";
 import { ActionService } from "../../../action_service/api/contracts/action_service_pb";
@@ -146,10 +147,22 @@ function fixtureError(value: unknown, status: number): ConnectError {
     code?: number;
     message?: string;
     detail?: string;
+    details?: JsonObject[];
     error?: { code?: number; message?: string };
   };
   const error = body?.error ?? body;
-  return new ConnectError(error?.message ?? body?.detail ?? String(value), error?.code ?? codeFromHttpStatus(status));
+  const details = body?.details
+    ?.filter((detail) => detail["@type"] === "type.googleapis.com/google.rpc.PreconditionFailure")
+    .map((detail) => ({
+      desc: PreconditionFailureSchema,
+      value: fromJson(PreconditionFailureSchema, detail, { ignoreUnknownFields: true }),
+    }));
+  return new ConnectError(
+    error?.message ?? body?.detail ?? String(value),
+    error?.code ?? codeFromHttpStatus(status),
+    undefined,
+    details
+  );
 }
 
 function watchResponse(method: DescMethod, body: ReadableStream<Uint8Array<ArrayBuffer>>): Response {
