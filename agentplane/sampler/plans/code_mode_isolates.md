@@ -8,6 +8,23 @@ For example, `exec` yields cell 7. During drain, the cell stores a build ID, pri
 finishes. After handoff, `wait(7)` should return the URL and completion status, and a fresh
 cell should be able to load the ID. Neither operation should need the old V8 isolate.
 
+## Scope of the custom backend
+
+Keep the [helpers advertised to agents](../internal/toolcontract/exec_description.txt):
+tool discovery through `ALL_TOOLS`, parallel calls through `tools`, timers, `notify`, `exit`,
+`yield_control` and text, image, audio and generated image output. Change `load` and `store`
+to return promises as described in [Session store](#session-store).
+
+The sampler owns the output cursor and applies the observation deadline and output budget
+for each `exec` or `wait`. Cancelling a wait stops observation; terminating a cell sends
+`Cancel` to the supervisor. This covers the behavior of Codex's `Wait`, `CancelWait` and
+`YieldObservation` RPCs without separate supervisor methods.
+
+Each cell delegates calls to one sampler owner. Skip Codex's filtered tool subscriptions
+and routing between multiple subscribers. Use gRPC alone, without the stdio transport or
+its capability negotiation. Leave out the plugin UI runtime and use service metrics
+instead of a dedicated process metrics RPC.
+
 ## Where the isolates run
 
 [Today](../README.md) a shared child process runs a fresh V8 isolate per cell. Its lifetime
@@ -167,3 +184,8 @@ backend can defeat this, so select a worker per execution. Long-running cells st
 3. Compare interruptions per rollout, drain duration and load distribution across replicas
    for the sidecar and separate Deployment. To keep cells alive through a sampler handoff,
    test fenced reattachment and bounded buffering while the sampler is disconnected.
+4. [Codex sends large tool replies on separate streams](https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/code-mode-protocol/src/grpc/codex.code_mode.v1.proto#L28).
+   On our single `Run` stream, throttle a large `Reply` and cancel the same cell mid-transfer.
+   Verify that the supervisor stops the cell within the cancellation budget and the sampler
+   can collect its terminal status. If cancellation queues behind the payload, move bulk
+   replies to a separate stream.
