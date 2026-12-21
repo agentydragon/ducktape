@@ -50,19 +50,8 @@ theorem appendAfterRetained {s t : State w} {append : LinkedUnit} (write : Machi
   change (s.put (id+1) H C).cellAt write.cell = _
   simp only [State.cellAt_put, away, ↓reduceIte]
 
-private def row? (s : State World.probe) : (u : LinkedUnit) → Option (MachineDeclaration.Budget s u)
-  | (id, .decl kind x (.func f), env) => do
-    let .isTrue lex := (inferInstance : Decidable (kind ≠ .var)) | none
-    let ⟨b, _⟩ ← MachineDeclaration.lexicalFunction? s id lex env x f
-    return b
-  | (id, .decl .var x (.str a), env) => do
-    let ⟨b, _⟩ ← MachineDeclaration.varBudget? s id env x (.str a)
-    return b
-  | (id, .decl kind x (.str a), env) => do
-    let .isTrue lex := (inferInstance : Decidable (kind ≠ .var)) | none
-    let r ← SharedPrefix.resolve? env x (.str a)
-    let ⟨b, _⟩ ← MachineDeclaration.lexicalBudget? s id lex r
-    return b
+/-- Retained closures allocate in their owner's region without calling the host. -/
+def retained? (s : State World.probe) : (u : LinkedUnit) → Option (MachineDeclaration.Budget s u)
   | (id, .opaque code decls funs free (.closures fs), env) => do
     let .isTrue _ := (inferInstance : Decidable (decls.all
       (fun d => LinkedBehavior.inRegion (id+1) env d.1) = true)) | none
@@ -85,107 +74,7 @@ private def row? (s : State World.probe) : (u : LinkedUnit) → Option (MachineD
             Machine.guarded, attempt, M.bind_apply, hit]
           cases n <;> rfl⟩
     | _ => none
-  | u => do
-    let write ← MachineStringAppend.write? s u
-    return ⟨8, {s.assign write.cell write.value with region := 0}, fun fuel w _ d =>
-      write.run (linkState w d s) rfl fuel⟩
-
-private def budget? (s : State World.probe) : (us : List LinkedUnit) → Option (MachinePrefix.PrefixBudget s us)
-  | [] => some (.empty s)
-  | u :: us => do
-    let head ← row? s u
-    return .prepend head (← budget? head.next us)
-
-/-- Only move a closure across independent string initialization or append
-rows. Replay the proposed positions and check the target syntax and scopes. -/
-private def displaced? (units : List LinkedUnit) (crossed : Bool) : List Nat → Option (List LinkedUnit)
-  | [] => if crossed then some units else none
-  | index :: rest => do
-    let cut ← ExchangeScript.position? units index
-    let a := cut.left
-    let b := cut.right
-    let .decl _ name (.func _) := b.stmt | none
-    let dest ← b.env.vars.lookup name
-    guard (a.id != b.id && dest.region == b.id+1)
-    let cell ← match a.stmt with
-      | .decl _ x (.str _) => do
-        let c ← a.env.vars.lookup x
-        guard (c.region == a.id+1)
-        pure c
-      | .expr (.assignOp (.var x) .add (.str (.text _))) => a.env.vars.lookup x
-      | _ => none
-    guard (cell.region != b.id+1 && cell.region != 0)
-    displaced? (cut.pre ++ b :: a :: cut.tail) (crossed || (a.stmt matches .expr _)) rest
-
-abbrev MachineAt (s : State World.probe) (us vs : List LinkedUnit) (n : Nat) :=
-  ∀ w d, Machine.runUnits n us (linkState w d s) = Machine.runUnits n vs (linkState w d s)
-
-/-- Entire linked units must agree to reuse a row, including its environment. -/
-private def identical : SyntaxMatch.MatchEq LinkedUnit
-  | (i, stmt, env), (j, other, scope) => do
-    let ⟨tag⟩ ← SyntaxMatch.scalarEq i j
-    let ⟨code⟩ ← SyntaxMatch.stmtEq stmt other
-    let ⟨same⟩ ← SyntaxMatch.scalarEq env scope
-    return ⟨tag ▸ code ▸ same ▸ rfl⟩
-
-private structure Window (s : State World.probe) (us vs : List LinkedUnit) : Prop where
-  runs : ∀ n, MachineAt s us vs n
-
-/-- Moving a closure over a seed and its append changes a three-row window.
-Check both orders at the reached state. After they join with equal budgets,
-check the shared tail once; each unchanged prefix row is also checked once. -/
-private def window? (s : State World.probe) : (index : Nat) → (us vs : List LinkedUnit) →
-    Option (PLift (Window s us vs))
-  | 0, u :: v :: w :: us, x :: y :: z :: vs => do
-    guard (u.stmt matches .decl _ _ (.str _))
-    guard (v.stmt matches .expr (.assignOp (.var _) .add (.str (.text _))))
-    let ⟨sameTail⟩ ← SyntaxMatch.listEq identical us vs
-    let left ← budget? s [u,v,w]
-    let right ← budget? s [x,y,z]
-    let ⟨_, placed⟩ ← MachinePrefix.compareBudgets? left right
-    let tail ← budget? left.next us
-    -- Keep the old final-state comparability gate even when the tail writes.
-    let ⟨_⟩ ← StateMatch.probe tail.next tail.next
-    return ⟨⟨by
-      intro n world d
-      subst vs
-      change Machine.runUnits n ([u,v,w] ++ us) _ = Machine.runUnits n ([x,y,z] ++ us) _
-      rw [MachineExchange.append, MachineExchange.append, M.bind_apply, M.bind_apply, placed world trivial]⟩⟩
-  | n+1, u :: us, v :: vs => do
-    let ⟨sameHead⟩ ← identical u v
-    let head ← row? s u
-    let ⟨tail⟩ ← window? head.next n us vs
-    return ⟨⟨by
-      intro fuel world d
-      subst v
-      exact MachinePrefix.congrCons u (head.run fuel world trivial d) (tail.runs fuel world d)⟩⟩
-  | _, _, _ => none
-
-structure Comparison (s : State World.probe) (us vs : List LinkedUnit) : Type where
-  machine (w : World) (d : Display) (fuel : Nat) :
-    Machine.runUnits fuel us (linkState w d s) = Machine.runUnits fuel vs (linkState w d s)
-
-private def compare? (retained : Bool) (s : State World.probe) (us vs : List LinkedUnit) (plan : Thunk (Option (List Nat))) :
-    Option (Comparison s us vs) := do
-  guard ((us.any fun u => u.stmt matches .opaque ..) == retained)
-  guard (us.any fun u => u.stmt matches .expr (.assignOp _ .add _))
-  let script ← plan.get
-  let out ← displaced? us false script
-  let .ok _ := MachineExchange.checkOrdered out vs | none
-  if let [first, second] := script then
-    if first == second+1 then
-      if let some ⟨hit⟩ := window? s second us vs then
-        return ⟨fun w d n => hit.runs n w d⟩
-  let left ← budget? s us
-  let right ← budget? s vs
-  let ⟨_, runs⟩ ← MachinePrefix.compareBudgets? left right
-  return ⟨fun w => runs w trivial⟩
-
-/-- Original unconditional startup input. -/
-def check? := compare? false
-
-/-- Compare the original rows including retained closure initializers. -/
-def checkRetained? := compare? true
+  | _ => none
 
 end EsmSplit.Approaches.Operations.MachineStringAppendPlacement
 end

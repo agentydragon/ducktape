@@ -8,6 +8,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/egress/sidecar/sidecarconfig"
@@ -25,7 +26,7 @@ import (
 type platformRoutes struct {
 	server *grpc.Server
 	listen net.Listener
-	conns  []*grpc.ClientConn
+	owner  *sidecar
 }
 
 type routeForwarder struct {
@@ -34,15 +35,21 @@ type routeForwarder struct {
 }
 
 type platformRouteDispatcher struct {
+	calls     sync.WaitGroup
+	conns     []*grpc.ClientConn
 	byService map[string]*routeForwarder
 }
 
 func (s *sidecar) bindPlatformRoutes(config *sidecarconfig.PlatformRoutes) (*platformRoutes, error) {
-	return s.bindPlatformRoutesWithKeepalive(config, keepalive.ClientParameters{
+	return s.bindPlatformRoutesWithKeepalive(config, platformKeepalive())
+}
+
+func platformKeepalive() keepalive.ClientParameters {
+	return keepalive.ClientParameters{
 		Time:                time.Minute,
 		Timeout:             10 * time.Second,
 		PermitWithoutStream: false,
-	})
+	}
 }
 
 func (s *sidecar) bindPlatformRoutesWithKeepalive(
@@ -57,7 +64,22 @@ func (s *sidecar) bindPlatformRoutesWithKeepalive(
 	if err != nil {
 		return nil, fmt.Errorf("listen for platform routes: %w", err)
 	}
-	started := &platformRoutes{listen: listener}
+	dispatcher, err := s.routing.buildPlatform(config, keepaliveParameters)
+	if err != nil {
+		_ = listener.Close()
+		return nil, err
+	}
+	s.platform = dispatcher
+	server := grpc.NewServer(
+		observability.GRPCServerOption(),
+		grpc.UnknownServiceHandler(s.forward),
+		grpc.ForceServerCodec(rawCodec{}),
+	)
+	return &platformRoutes{server: server, listen: listener, owner: s}, nil
+}
+
+func (s *routing) buildPlatform(config *sidecarconfig.PlatformRoutes, keepaliveParameters keepalive.ClientParameters) (*platformRouteDispatcher, error) {
+	routes := config.GetRoutes()
 	dispatcher := &platformRouteDispatcher{byService: make(map[string]*routeForwarder)}
 	names := make([]string, 0, len(routes))
 	for name := range routes {
@@ -77,12 +99,12 @@ func (s *sidecar) bindPlatformRoutesWithKeepalive(
 			tokenFile = transport.GetPlaintext().GetTokenFile()
 		case transport.GetTlsConnect() != nil:
 			if s.proxyHop == nil {
-				closePlatformRoutes(started)
+				dispatcher.close()
 				return nil, fmt.Errorf("platform route %q TLS CONNECT requires a proxy hop", name)
 			}
 			serverCredentials, err := s.proxyHop.transport.svid.ClientCredentials(transport.GetTlsConnect().GetServerUri())
 			if err != nil {
-				closePlatformRoutes(started)
+				dispatcher.close()
 				return nil, fmt.Errorf("configure platform route %q TLS: %w", name, err)
 			}
 			transportCredentials = serverCredentials
@@ -96,7 +118,7 @@ func (s *sidecar) bindPlatformRoutesWithKeepalive(
 				return s.dialRouteTunnel(ctx, address)
 			}))
 		default:
-			closePlatformRoutes(started)
+			dispatcher.close()
 			return nil, fmt.Errorf("platform route %q has no transport", name)
 		}
 
@@ -106,21 +128,31 @@ func (s *sidecar) bindPlatformRoutesWithKeepalive(
 		clientOptions = append(clientOptions, dialOptions...)
 		conn, err := grpc.NewClient(clientTarget, clientOptions...)
 		if err != nil {
-			closePlatformRoutes(started)
+			dispatcher.close()
 			return nil, fmt.Errorf("create upstream for platform route %q: %w", name, err)
 		}
-		started.conns = append(started.conns, conn)
+		dispatcher.conns = append(dispatcher.conns, conn)
 		forwarder := &routeForwarder{conn: conn, tokenFile: tokenFile}
 		for _, prefix := range route.GetServicePrefixes() {
 			dispatcher.byService[prefix] = forwarder
 		}
 	}
-	started.server = grpc.NewServer(
-		observability.GRPCServerOption(),
-		grpc.UnknownServiceHandler(dispatcher.forward),
-		grpc.ForceServerCodec(rawCodec{}),
-	)
-	return started, nil
+	return dispatcher, nil
+}
+
+func (s *sidecar) forward(server any, workload grpc.ServerStream) error {
+	s.mu.Lock()
+	d := s.platform
+	d.calls.Add(1)
+	s.mu.Unlock()
+	defer d.calls.Done()
+	return d.forward(server, workload)
+}
+
+func (d *platformRouteDispatcher) close() {
+	for _, conn := range d.conns {
+		_ = conn.Close()
+	}
 }
 
 func (d *platformRouteDispatcher) forward(server any, workload grpc.ServerStream) error {
@@ -147,9 +179,7 @@ func closePlatformRoutes(routes *platformRoutes) {
 	if routes.server != nil {
 		routes.server.Stop()
 	}
-	for i := len(routes.conns) - 1; i >= 0; i-- {
-		_ = routes.conns[i].Close()
-	}
+	routes.owner.platform.close()
 	if routes.listen != nil {
 		_ = routes.listen.Close()
 	}

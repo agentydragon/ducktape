@@ -66,7 +66,7 @@ func TestWakeBudgetRejectsMissingUID(t *testing.T) {
 func TestServiceWakeBudgetDoesNotSpendIdentityOrOtherServiceBudget(t *testing.T) {
 	store := testStore(t, 10)
 	target := uuid.NewString()
-	key := wake.WakeBudgetKey{ServiceSPIFFEID: peertls.NotificationsURI}
+	key := wake.WakeBudgetKey{ServiceSPIFFEID: peertls.GitHubObserverURI}
 	for generation := int64(1); generation <= WakeLimit; generation++ {
 		if wait, err := store.ReserveWakeAttempt(t.Context(), key, target, generation); err != nil || wait != 0 {
 			t.Fatalf("reserve %d: %s %v", generation, wait, err)

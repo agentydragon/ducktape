@@ -44,6 +44,22 @@ def GraphUnitId.localOrdinal (unit base : GraphUnitId) (unitCount : Nat) : Optio
 def GraphUnitId.advance (unit : GraphUnitId) (count : Nat) : GraphUnitId :=
   ⟨unit.value + count⟩
 
+theorem GraphUnitId.localOrdinal_forOrdinal (base : GraphUnitId) (ordinal : FileUnitOrdinal)
+    (count : Nat) (h : ordinal.value < count) :
+    (base.forOrdinal ordinal).localOrdinal base count = some ordinal := by
+  simp [localOrdinal, forOrdinal, h]
+
+theorem GraphUnitId.next_interval_disjoint (base : GraphUnitId) (count : Nat)
+    (ordinal : FileUnitOrdinal) :
+    ((base.advance count).forOrdinal ordinal).localOrdinal base count = none := by
+  unfold localOrdinal forOrdinal advance
+  simp only
+  split
+  · split
+    · omega
+    · rfl
+  · rfl
+
 /-- Convert CoreJS's flattened IDs into file-local source-unit ordinals,
 checking the graph offset and the file's upper bound in one place. -/
 def graphUnitsToFileOrdinals (base : GraphUnitId) (unitCount : Nat)

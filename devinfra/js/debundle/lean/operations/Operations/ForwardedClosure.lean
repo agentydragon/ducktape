@@ -158,21 +158,10 @@ private def budget (c : Call s id env f x cb) :
 
 end
 
-/-- Resolve the second declaration at the actual successor of the first. -/
-private def step? (s : State World.probe) : (u : LinkedUnit) → Option (MachineDeclaration.Budget s u)
+/-- Resolve a forwarded closure in the actual incoming state. -/
+def step? (s : State World.probe) : (u : LinkedUnit) → Option (MachineDeclaration.Budget s u)
   | (id, .decl .const x (.call (.var f) [.func cb]), env) => do
     return budget (← call? s id env f x cb)
-  | (id, .decl .const x e, env) => do
-    let r ← SharedPrefix.resolve? env x e
-    let ⟨b, _⟩ ← MachineDeclaration.lexicalBudget? s id (show DeclKind.const ≠ .var by decide) r
-    return b
-  | _ => none
-
-def check? (s : State World.probe) : (us : List LinkedUnit) → Option (MachinePrefix.PrefixBudget s us)
-  | [a,b] => do
-    let first ← step? s a
-    let second ← step? first.next b
-    return MachinePrefix.pair first second
   | _ => none
 
 end EsmSplit.Approaches.Operations.ForwardedClosure

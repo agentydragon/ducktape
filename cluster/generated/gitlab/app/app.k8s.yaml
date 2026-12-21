@@ -352,6 +352,10 @@ spec:
       namespace: flux-system
     - apiVersion: image.toolkit.fluxcd.io/v1
       kind: ImageRepository
+      name: agentplane-github-observer
+      namespace: flux-system
+    - apiVersion: image.toolkit.fluxcd.io/v1
+      kind: ImageRepository
       name: agentplane-history-service
       namespace: flux-system
     - apiVersion: image.toolkit.fluxcd.io/v1
@@ -361,10 +365,6 @@ spec:
     - apiVersion: image.toolkit.fluxcd.io/v1
       kind: ImageRepository
       name: agentplane-mcp-edge
-      namespace: flux-system
-    - apiVersion: image.toolkit.fluxcd.io/v1
-      kind: ImageRepository
-      name: agentplane-notification-service
       namespace: flux-system
     - apiVersion: image.toolkit.fluxcd.io/v1
       kind: ImageRepository

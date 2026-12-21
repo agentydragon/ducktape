@@ -57,6 +57,29 @@ func openPolicyFixture(t *testing.T, sandboxes ...*sandboxRecord) policyFixture 
 	}
 }
 
+func TestTypedRuleRetriesLegacyCreationAndRejectsConflicts(t *testing.T) {
+	f := openPolicyFixture(t)
+	ctx := testContext(t)
+	create := &policypb.CreatePolicySetRequest{Name: "typed", IdempotencyKey: "original", Spec: egressPolicySpec("example.org")}
+	first, err := f.provider.CreatePolicySet(ctx, create)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rule := create.Spec.Rules[0]
+	rule.Type, rule.Kind = "", resourcepb.RuleKind_RULE_KIND_EGRESS
+	retry, err := f.provider.CreatePolicySet(ctx, create)
+	if err != nil || retry.GetPolicySet().GetIdentity().GetUid() != first.GetPolicySet().GetIdentity().GetUid() {
+		t.Fatalf("typed retry = %v, %v", retry, err)
+	}
+	update := &policypb.UpdatePolicySetRequest{Name: create.Name, RecordUid: first.GetPolicySet().GetIdentity().GetUid(), Spec: create.Spec}
+	rule.Type = "egress"
+	for _, kind := range []resourcepb.RuleKind{resourcepb.RuleKind_RULE_KIND_ENVIRONMENT, 999} {
+		rule.Kind = kind
+		_, err := f.provider.UpdatePolicySet(ctx, update)
+		wantCode(t, "invalid kind with valid legacy type", err, codes.InvalidArgument)
+	}
+}
+
 func TestPolicyCatalogUsesFencedCRUDAndWatches(t *testing.T) {
 	f := openPolicyFixture(t)
 	ctx := testContext(t)
@@ -429,66 +452,6 @@ func TestLauncherGrantPinsTargetAndSubject(t *testing.T) {
 	wantCode(t, "replacement Sandbox cannot reuse launcher grant", err, codes.NotFound)
 }
 
-func TestKubernetesIntentAPIUsesUIDsAndLeavesPendingRemovalVisible(t *testing.T) {
-	f := openPolicyFixture(t)
-	ctx := testContext(t)
-	spec := &resourcepb.ServiceAccountGrantSpec{
-		ServiceAccount: &resourcepb.ServiceAccountTarget{Namespace: "test", Name: "reader"},
-		RoleSetRefs:    []*resourcepb.SetReference{{Name: "read"}},
-	}
-	request := &policypb.CreateServiceAccountGrantRequest{Name: "grant", Spec: spec, IdempotencyKey: "declaration"}
-	_, err := f.operator.CreateServiceAccountGrant(ctx, request)
-	wantCode(t, "a regular writer cannot create native RBAC intent", err, codes.PermissionDenied)
-	invalid := proto.CloneOf(request)
-	invalid.Spec.RoleSetRefs = nil
-	_, err = f.provider.CreateServiceAccountGrant(ctx, invalid)
-	wantCode(t, "empty role sets", err, codes.InvalidArgument)
-
-	_, err = f.provider.CreateServiceAccountGrant(ctx, request)
-	wantCode(t, "missing role set", err, codes.NotFound)
-	role, err := f.provider.CreateKubernetesRoleSet(ctx, &policypb.CreateKubernetesRoleSetRequest{
-		Name: "read", IdempotencyKey: "role-set",
-		Spec: &resourcepb.KubernetesRoleSetSpec{Rules: []*resourcepb.KubernetesRule{{Type: "cluster_role_binding", ClusterRole: "read"}}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	created, err := f.provider.CreateServiceAccountGrant(ctx, request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if refs := created.GetRecord().GetSpec().GetRoleSetRefs(); len(refs) != 1 || refs[0].Name != "" || refs[0].Uid != role.GetRecord().GetIdentity().GetUid() {
-		t.Fatalf("direct role refs: %v", refs)
-	}
-	uid := created.GetRecord().GetIdentity().GetUid()
-	if _, err := uuid.Parse(uid); err != nil {
-		t.Fatalf("record UID %q: %v", uid, err)
-	}
-	retry, err := f.provider.CreateServiceAccountGrant(ctx, request)
-	if err != nil || retry.GetRecord().GetIdentity().GetUid() != uid {
-		t.Fatalf("retry did not recover the existing record: %v %v", retry, err)
-	}
-	remove := &policypb.DeleteServiceAccountGrantRequest{Name: request.Name, RecordUid: uuid.NewString()}
-	_, err = f.provider.DeleteServiceAccountGrant(ctx, remove)
-	wantCode(t, "stale deletion is fenced", err, codes.Aborted)
-	remove.RecordUid = uid
-	_, err = f.operator.DeleteServiceAccountGrant(ctx, remove)
-	wantCode(t, "a regular writer cannot revoke arbitrary grants", err, codes.PermissionDenied)
-	if _, err := f.provider.DeleteServiceAccountGrant(ctx, remove); err != nil {
-		t.Fatal(err)
-	}
-	got, err := f.provider.GetServiceAccountGrant(ctx, &policypb.GetServiceAccountGrantRequest{
-		Name: request.Name, CreateIdempotencyKey: request.IdempotencyKey,
-	})
-	if err != nil || got.GetRecord().GetRemovalRequestedAt() == nil || got.GetRecord().GetIdentity().GetUid() != uid {
-		t.Fatalf("delete did not retain a pending record: %v %v", got, err)
-	}
-	_, err = f.provider.UpdateServiceAccountGrant(ctx, &policypb.UpdateServiceAccountGrantRequest{
-		Name: request.Name, RecordUid: uid, Spec: spec,
-	})
-	wantCode(t, "cannot resurrect a pending grant", err, codes.FailedPrecondition)
-}
-
 func TestCredentialCatalogPublishesDefinitionsAndFencesWrites(t *testing.T) {
 	f := openPolicyFixture(t)
 	ctx := testContext(t)
@@ -625,7 +588,7 @@ func TestBindingEgressDiagnosticsWatchTracksSetChanges(t *testing.T) {
 		return got.GetPolicySet()
 	}
 	good := createSet("good", &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{
-		{Type: "kubernetes_cluster_role_binding", ClusterRole: "view"},
+		{Type: "session_inbox_access", Operations: []string{"send_message"}, Targets: &resourcepb.SandboxTargets{AllSandboxes: true}},
 		{Type: "egress", Hosts: []string{"allowed.example.org"}},
 	}})
 	postgres := createSet("postgres", &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{
@@ -767,11 +730,6 @@ func TestEditCannotRepairMissingPinsByName(t *testing.T) {
 		if err := pinBinding(tx, &desired, &binding); status.Code(err) != codes.FailedPrecondition {
 			t.Fatalf("unresolved stored reference was repaired by name: %v", err)
 		}
-		grant := &policyapi.ServiceAccountGrant{Spec: policyapi.ServiceAccountGrantSpec{RoleSetRefs: []policyapi.SetReference{{Name: "missing"}}}}
-		desiredGrant := &policyapi.ServiceAccountGrant{Spec: policyapi.ServiceAccountGrantSpec{RoleSetRefs: []policyapi.SetReference{{Name: "missing"}}}}
-		if err := pinReferences(tx, desiredGrant, grant); status.Code(err) != codes.FailedPrecondition {
-			t.Fatalf("unresolved stored role reference was repaired by name: %v", err)
-		}
 		set := policyapi.PolicySetSpec{Rules: []policyapi.Rule{{CredentialRef: &policyapi.CredentialRef{Name: "missing"}}}}
 		if err := tx.PinPolicySetCredentials(&set, set.DeepCopy()); !errors.Is(err, identitystore.ErrCredentialReference) {
 			t.Fatalf("missing credential pin: %v", err)
@@ -887,34 +845,21 @@ func TestBindingPreservesPinsThroughRetryAndUpdate(t *testing.T) {
 
 func TestRetiredSetFieldsStayReserved(t *testing.T) {
 	binding := (&resourcepb.PolicyBindingSpec{}).ProtoReflect().Descriptor()
-	grant := (&resourcepb.ServiceAccountGrantSpec{}).ProtoReflect().Descriptor()
-	for _, spec := range []proto.Message{&resourcepb.PolicyBindingSpec{}, &resourcepb.ServiceAccountGrantSpec{}} {
-		desc := spec.ProtoReflect().Descriptor()
-		if !desc.ReservedRanges().Has(2) || !desc.ReservedRanges().Has(4) {
-			t.Errorf("%s must reserve the former set list and UID map numbers", desc.FullName())
-		}
-	}
-	if !binding.ReservedNames().Has("policy_sets") || !binding.ReservedNames().Has("policy_set_uids") ||
-		!grant.ReservedNames().Has("role_sets") || !grant.ReservedNames().Has("role_set_uids") {
-		t.Error("the former set list and UID map names must remain reserved")
+	if !binding.ReservedRanges().Has(2) || !binding.ReservedRanges().Has(4) ||
+		!binding.ReservedNames().Has("policy_sets") || !binding.ReservedNames().Has("policy_set_uids") {
+		t.Error("the former set list and UID map fields must remain reserved")
 	}
 	if refs := binding.Fields().ByName("policy_set_refs"); refs == nil || refs.Number() != 5 {
 		t.Error("policy_set_refs must remain field 5")
 	}
-	if refs := grant.Fields().ByName("role_set_refs"); refs == nil || refs.Number() != 5 {
-		t.Error("role_set_refs must remain field 5")
-	}
 }
 
-func TestStoredGrantPins(t *testing.T) {
+func TestStoredBindingPins(t *testing.T) {
 	uid := uuid.NewString()
 	id := &policyapi.IdentityRef{UID: uuid.NewString()}
 	binding := &policyapi.PolicyBinding{ObjectMeta: newPolicyMeta("test", "binding")}
 	binding.Spec.Subject.Identity = id
 	binding.Spec.ExpiresAt = &binding.CreationTimestamp
-	grant := &policyapi.ServiceAccountGrant{ObjectMeta: newPolicyMeta("test", "grant")}
-	grant.Spec.ServiceAccount = policyapi.ServiceAccountTarget{Namespace: "test", Name: "reader"}
-	grant.Spec.ExpiresAt = &grant.CreationTimestamp
 	for _, refs := range [][]policyapi.SetReference{
 		nil,
 		{{}},
@@ -924,16 +869,13 @@ func TestStoredGrantPins(t *testing.T) {
 		{{UID: uid}, {Name: "other", UID: uuid.NewString()}},
 	} {
 		binding.Spec.PolicySetRefs = refs
-		grant.Spec.RoleSetRefs = refs
-		for _, obj := range []policyObject{binding, grant} {
-			if _, err := marshalPolicy(obj); err == nil {
-				t.Fatalf("%T accepted invalid references: %+v", obj, refs)
-			}
+		if _, err := marshalPolicy(binding); err == nil {
+			t.Fatalf("%T accepted invalid references: %+v", binding, refs)
 		}
+
 	}
 	refs := []policyapi.SetReference{{UID: uid}, {UID: uuid.NewString()}, {UID: uid}}
 	binding.Spec.PolicySetRefs = refs
-	grant.Spec.RoleSetRefs = refs
 	for _, invalid := range []*policyapi.IdentityRef{{}, {UID: uuid.Nil.String()}, {Name: "old", UID: id.UID}} {
 		binding.Spec.Subject.Identity = invalid
 		if _, err := marshalPolicy(binding); err == nil {
@@ -941,14 +883,12 @@ func TestStoredGrantPins(t *testing.T) {
 		}
 	}
 	binding.Spec.Subject.Identity = id
-	for _, obj := range []policyObject{binding, grant} {
-		want, err := json.Marshal(obj)
-		if err != nil {
-			t.Fatal(err)
-		}
-		got, err := marshalPolicy(obj)
-		if err != nil || string(got) != string(want) {
-			t.Fatalf("%T storage format changed: got %s, %v; want %s", obj, got, err, want)
-		}
+	want, err := json.Marshal(binding)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := marshalPolicy(binding)
+	if err != nil || string(got) != string(want) {
+		t.Fatalf("%T storage format changed: got %s, %v; want %s", binding, got, err, want)
 	}
 }

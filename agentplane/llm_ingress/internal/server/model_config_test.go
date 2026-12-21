@@ -43,7 +43,7 @@ func TestModelConfigServicePeerOverMTLS(t *testing.T) {
 	if err != nil || response.TotalContextBudgetTokens != nil {
 		t.Fatalf("unknown lookup: %v, %v", response, err)
 	}
-	strangerLeaf := ca.Issue(t, peertls.NotificationsURI)
+	strangerLeaf := ca.Issue(t, peertls.GitHubObserverURI)
 	stranger := newWorkloadModelConfigGRPCClient(t, address, strangerLeaf, strangerLeaf)
 	if _, err := modelconfigpb.NewModelConfigServiceClient(stranger).GetModelConfig(t.Context(), request); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("ungranted service lookup: %v", err)

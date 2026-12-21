@@ -134,7 +134,7 @@ func (s *Service) createSubscription(ctx context.Context, r *notificationspb.Cre
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
-	principal := peertls.NotificationsURI
+	principal := githubAssignment
 	switch provider {
 	case "actions":
 		principal = peertls.ActionsURI

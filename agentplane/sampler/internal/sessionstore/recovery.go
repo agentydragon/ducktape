@@ -887,6 +887,43 @@ func (s *Store) CheckRecovery(ctx context.Context, owner Owner) error {
 	})
 }
 
+type recoveryDecision struct {
+	eligible        bool
+	interrupted     bool
+	rejectedCall    string
+	rejectionReason string
+}
+
+// classifyPendingResult decides what the retained evidence lets recovery
+// report. An unresolved intent can be abandoned as uncertain, never replayed.
+// Only explicit negative dispatch evidence proves a cell had no effects.
+func classifyPendingResult(intent *Intent) recoveryDecision {
+	if len(intent.ResultWire) == 0 {
+		return recoveryDecision{eligible: true}
+	}
+	var result struct {
+		RejectedCellResult
+		CleanupComplete *bool `json:"cleanup_complete"`
+	}
+	if err := json.Unmarshal(intent.ResultWire, &result); err != nil {
+		return recoveryDecision{}
+	}
+	switch {
+	case result.CleanupComplete != nil && !*result.CleanupComplete:
+		// Interrupt acknowledgement can commit before FinishCommand.
+		return recoveryDecision{eligible: true, interrupted: true}
+	case result.Status != IntentResultRejected:
+		return recoveryDecision{}
+	case intent.Kind != IntentCell:
+		// A known provider rejection can coexist with uncertain native work.
+		return recoveryDecision{eligible: true}
+	case result.Dispatched != nil && !*result.Dispatched:
+		return recoveryDecision{eligible: true, rejectedCall: intent.CallID, rejectionReason: result.Reason}
+	default:
+		return recoveryDecision{}
+	}
+}
+
 // recoverExecution runs under the failing owner's row lock. A false result leaves the
 // caller to block the Session. Check eligibility before changing any evidence.
 func (s *Store) recoverExecution(ctx context.Context, tx *sql.Tx, conversation *Conversation, session *Session, interrupted bool) (bool, error) {
@@ -909,7 +946,7 @@ func (s *Store) recoverExecution(ctx context.Context, tx *sql.Tx, conversation *
 			return false, nil
 		}
 	}
-	var rejectedCall, rejectionReason string
+	var decision recoveryDecision
 	if pending := conversation.Pending; pending != nil {
 		intent, err := intentFor(ctx, tx, pending.ID)
 		if errors.Is(err, protocol.ErrMissing) {
@@ -921,27 +958,11 @@ func (s *Store) recoverExecution(ctx context.Context, tx *sql.Tx, conversation *
 		if intent.ConversationID != conversation.ID || intent.Kind != IntentKind(pending.Kind) {
 			return false, nil
 		}
-		if len(intent.ResultWire) != 0 {
-			// Interrupt acknowledgement commits before FinishCommand. Keep that
-			// result intact, including on takeover between those transactions.
-			var result struct {
-				RejectedCellResult
-				CleanupComplete *bool `json:"cleanup_complete"`
-			}
-			if err := json.Unmarshal(intent.ResultWire, &result); err != nil {
-				return false, nil
-			}
-			switch {
-			case result.CleanupComplete != nil && !*result.CleanupComplete:
-				interrupted = true
-			case result.Status == IntentResultRejected && intent.Kind != IntentCell:
-				// A known provider rejection can coexist with uncertain native work.
-			case result.Status == IntentResultRejected && result.Dispatched != nil && !*result.Dispatched:
-				rejectedCall, rejectionReason = intent.CallID, result.Reason
-			default:
-				return false, nil
-			}
+		decision = classifyPendingResult(intent)
+		if !decision.eligible {
+			return false, nil
 		}
+		interrupted = interrupted || decision.interrupted
 	}
 	calls, err := recoveryPendingCalls(ctx, tx, conversation)
 	if err != nil {
@@ -965,8 +986,8 @@ func (s *Store) recoverExecution(ctx context.Context, tx *sql.Tx, conversation *
 	}
 	for _, call := range calls {
 		message := "Execution stopped before a result was confirmed. Effects may have occurred. The call was not replayed."
-		if call.CallID == rejectedCall {
-			message = "Tool call rejected before dispatch: " + rejectionReason + ". No runtime or executor operation was dispatched for this call."
+		if call.CallID == decision.rejectedCall {
+			message = "Tool call rejected before dispatch: " + decision.rejectionReason + ". No runtime or executor operation was dispatched for this call."
 		}
 		if err := s.failRecoveredCall(ctx, tx, conversation, session, call, message); err != nil {
 			return false, err

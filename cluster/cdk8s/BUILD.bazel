@@ -11,10 +11,8 @@
 # gazelle:resolve py agentplane_m_policybinding_crds //cluster/cdk8s/providers/crossplane:policy_binding
 # gazelle:resolve py agentplane_m_policyset_crds //cluster/cdk8s/providers/crossplane:policy_set
 # gazelle:resolve py agentplane_m_identity_crds //cluster/cdk8s/providers/crossplane:identity
-# gazelle:resolve py agentplane_m_kubernetesroleset_crds //cluster/cdk8s/providers/crossplane:kubernetes_role_set
 # gazelle:resolve py agentplane_m_egresscredential_crds //cluster/cdk8s/providers/crossplane:egress_credential
 # gazelle:resolve py agentplane_m_environmenttemplate_crds //cluster/cdk8s/providers/crossplane:environment_template
-# gazelle:resolve py agentplane_m_serviceaccountgrant_crds //cluster/cdk8s/providers/crossplane:service_account_grant
 # gazelle:resolve py agentplane_m_standingworkloadregistration_crds //cluster/cdk8s/providers/crossplane:standing_workload_registration
 # gazelle:resolve py cilium_crds //cluster/cdk8s/providers/cilium:ciliumnetworkpolicy
 # gazelle:resolve py crossplane_pkg_provider_crds //cluster/cdk8s/providers/crossplane:provider
@@ -1785,7 +1783,6 @@ py_library(
         "//cluster/cdk8s:ducktape_flux",
         "//cluster/cdk8s:gateway",
         "//cluster/cdk8s/activitywatch:app",
-        "//cluster/cdk8s/agentplane:binding_delegation",
         "//cluster/cdk8s/agentplane:gaffer_archive",
         "//cluster/cdk8s/agentplane:generation",
         "//cluster/cdk8s/agentplane:staging",
@@ -2393,9 +2390,7 @@ py_library(
         ":namespace_access",
         "//cluster/cdk8s/agentplane:kubernetes_grants",
         "//cluster/cdk8s/plaid_mcp:spend",
-        "//cluster/cdk8s/providers/agentplane:kubernetes_role_set",
         "//cluster/cdk8s/providers/agentplane:policy_set",
-        "//cluster/cdk8s/providers/crossplane:kubernetes_role_set",
         "//cluster/cdk8s/providers/crossplane:policy_set",
         "//cluster/cdk8s/seaweedfs:cluster",
         "//cluster/cdk8s/seaweedfs:endpoints",

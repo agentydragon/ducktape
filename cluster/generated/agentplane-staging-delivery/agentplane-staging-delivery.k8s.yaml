@@ -135,9 +135,6 @@ spec:
             - containerPort: 8080
               name: grpc
               protocol: TCP
-            - containerPort: 8082
-              name: environments
-              protocol: TCP
           readinessProbe:
             exec:
               command:
@@ -148,10 +145,6 @@ spec:
                 - /run/agentplane/workload-trust/ca-certificates.crt
                 - --server-uri
                 - spiffe://agentplane/session-dispatcher
-                - --second-target
-                - 127.0.0.1:8082
-                - --second-server-uri
-                - spiffe://agentplane/sandbox-controller
             failureThreshold: 3
             initialDelaySeconds: 3
             periodSeconds: 10
@@ -396,13 +389,6 @@ data:
         key_file: /run/agentplane/environments-client-tls/tls.key
         ca_file: /run/agentplane/workload-trust/ca-certificates.crt
     environment_service:
-      rpc:
-        listen_address: 0.0.0.0:8082
-        tls:
-          cert_file: /run/agentplane/environments-client-tls/tls.crt
-          key_file: /run/agentplane/environments-client-tls/tls.key
-        spiffe:
-          ca_file: /run/agentplane/workload-trust/ca-certificates.crt
       policy_namespace: agentplane-staging
       service_readers:
         - spiffe://agentplane/actions
@@ -676,6 +662,7 @@ data:
       independent_volume_defaults: true
       template_writers:
         - spiffe://agentplane/crossplane-provider-agentplane
+      shared_listener_only: true
     policy_service:
       target: policy-controller.agentplane-staging.svc.cluster.local:8083
       tls:
@@ -729,7 +716,7 @@ data:
       key_file: /run/agentplane/sessions-client-tls/tls.key
       client_uri: spiffe://agentplane/sessions
     runner_control_target_template: runtime-gateway.agentplane-staging.svc.cluster.local:8082
-    environment_service_target: 127.0.0.1:8082
+    environment_service_target: 127.0.0.1:8080
     dispatcher_service_delegation:
       actors:
         - spiffe_id: spiffe://agentplane/actions
@@ -750,7 +737,7 @@ data:
     dispatcher_service_callers:
       - spiffe://agentplane/actions
       - spiffe://agentplane/app
-      - spiffe://agentplane/notifications
+      - spiffe://agentplane/github-observer
     max_queued_per_session: 1000
     mailbox_message_body_limit_bytes: 32768
     unacknowledged_mailbox_messages_per_sender: 128
@@ -817,14 +804,6 @@ spec:
               protocol: TCP
     - toEndpoints:
         - matchLabels:
-            app.kubernetes.io/name: environments
-            k8s:io.kubernetes.pod.namespace: agentplane-staging
-      toPorts:
-        - ports:
-            - port: "8082"
-              protocol: TCP
-    - toEndpoints:
-        - matchLabels:
             app.kubernetes.io/name: history-service
             k8s:io.kubernetes.pod.namespace: agentplane-staging
       toPorts:
@@ -873,7 +852,7 @@ spec:
               protocol: TCP
     - fromEndpoints:
         - matchLabels:
-            app.kubernetes.io/name: notifications
+            app.kubernetes.io/name: github-observer
             k8s:io.kubernetes.pod.namespace: agentplane-staging
       toPorts:
         - ports:
@@ -937,7 +916,7 @@ spec:
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
-  name: sessions-client-notifications
+  name: sessions-client-github-observer
   namespace: agentplane-staging
 spec:
   egress:
@@ -951,7 +930,7 @@ spec:
               protocol: TCP
   endpointSelector:
     matchLabels:
-      app.kubernetes.io/name: notifications
+      app.kubernetes.io/name: github-observer
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy

@@ -1,5 +1,6 @@
 module
 
+import Operations.Reporting.Refusal
 public import Operations.Reference
 public import Operations.Graph.Replay
 public import EsmSplit.CoreJS.Host.HostPromise
@@ -33,14 +34,17 @@ structure Report where
   strength : Strength
   proved : List Proved
   reference : Json
+  route : String
+  evidence : String
+  entry : String
   startupBlocker : Option String := none
   allOutcomesFailure : Option AllOutcomesFailure := none
 
 /-- Classify each level's moved units against the reference run; `ids` gives a move's linked unit ids. -/
 def guaranteeReport {ps original display w fuel} (run : ReferenceRun ps original display w fuel)
     (strength : Strength) (locate : Nat → Option ReferenceLocation) (ids : MoveOperation → List Nat)
-    (levels : List (Nat × Level)) (world : String) : Report :=
-  { strength, proved := levels.map fun (operation, strength, moves) =>
+    (levels : List (Nat × Level)) (world route evidence : String) : Report :=
+  { strength, route, evidence, entry := original.entry, proved := levels.map fun (operation, strength, moves) =>
       let linked := moves.flatMap ids
       let complete := linked.length == (moves.map (·.units.length)).sum
       { operation, strength, coverage := if complete then run.coverage linked else .unknown }

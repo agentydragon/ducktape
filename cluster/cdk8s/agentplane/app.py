@@ -234,7 +234,11 @@ class App(Construct):
                 EgressRule.to_entities(Entity.KUBE_APISERVER),
                 *self._oidc_egress_rules(),
                 runner_gateway.sessions_service(namespace).egress(),
-                environment_service.environments_service(namespace).egress(),
+                *(
+                    []
+                    if self.env.embed_environment_controller
+                    else [environment_service.environments_service(namespace).egress()]
+                ),
                 history_service.service(namespace).egress(),
                 *([central_sampler.service(namespace).egress()] if self.env.central_sampler is not None else []),
                 policy_controller.tls_service(namespace).egress(),

@@ -29,7 +29,7 @@ func wakeExecutorClient(t *testing.T, policy *policyservicetesting.Fixture, obje
 	identities := policy.View()
 	manager, err := resume.NewManager(lifecycle.Options{
 		Namespace: testNamespace, Objects: objects.objects, Records: objects.records(), Identities: identities,
-		WakeServiceCallers: []string{peertls.NotificationsURI},
+		WakeServiceCallers: []string{peertls.GitHubObserverURI},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -86,7 +86,7 @@ func TestWakeEnvironmentAppliesRequesterPolicyAtExpectedGeneration(t *testing.T)
 		},
 		"configured service": {
 			request: func(auth.Identity) *environmentpb.WakeEnvironmentRequest {
-				return wakeRequest(4, serviceRequester(peertls.NotificationsURI))
+				return wakeRequest(4, serviceRequester(peertls.GitHubObserverURI))
 			},
 			state: environmentlifecyclepb.WakeState_WAKE_STATE_REQUESTED, reason: environmentlifecyclepb.WakeReason_WAKE_REASON_ALLOWED_WAKE_BROKER, generationAfter: 5,
 		},

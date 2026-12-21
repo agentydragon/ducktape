@@ -732,7 +732,7 @@ clients. Verify replacements through workload CLI and external MCP with the app 
 denied and revoked access, replaced incarnations, and lost replies. Then remove the broker's tool
 settings and grants used exclusively by the retired broker. Preserve historical Action receipts,
 required inbox grants and the service roles used by replacement Actions. [Staging tools](../../cluster/cdk8s/agentplane/staging.py)
-[Direct Dispatcher roles](../../cluster/cdk8s/agentplane/runner_gateway_workload.py)
+[Direct Dispatcher roles](../../cluster/cdk8s/agentplane/control_plane_workload.py)
 [History roles](../../cluster/cdk8s/agentplane/history_service.py)
 
 Exit with a reviewed common contract and an explicit decision on each remaining legacy workflow.
@@ -2762,9 +2762,7 @@ flowchart TD
     JOURNAL_STORAGE_BASELINE[Measure retained bytes and growth after packing]
     SAMPLER_JOURNAL_AUDIT[Ready: read-only exact journal coverage and exclusions]
     BACKUP_RESTORE_HOLD[Hold: backups deleted; no re-enable or journal deletion]
-    HTTP_BODY_VACUUM[Check vacuum and measure space reuse]
-    CODE_MODE_FRAME_PRUNE[Ready after rollout: empty stored Code Mode frames in both stores]
-    CODE_MODE_FRAME_PRUNE -->|after the last rewrite| HTTP_BODY_VACUUM
+    JOURNAL_TABLE_SQUEEZE[In flight: rewrite both journal tables online with pg_squeeze]
     SAMPLER_JOURNAL_AUDIT -->|verified coverage and exclusions| SAMPLER_JOURNAL_RETENTION_DESIGN[Decision: who keeps exported Sampler entries]
     SAMPLER_JOURNAL_RETENTION_DESIGN -->|only if History owns the prefix| SAMPLER_JOURNAL_PRUNE_TRIAL[Held: prune one protected Sampler prefix]
     BACKUP_RESTORE_HOLD -. no protection or deletion .-> SAMPLER_JOURNAL_PRUNE_TRIAL
@@ -2900,24 +2898,27 @@ pass. Keep at least 4,096 entries locally for [one idle Session](../sampler/READ
 Verify exact History replay, export and continuation after the trial. Measure WAL and space
 reuse before considering a wider prune. This task does not re-enable backups.
 
-### `CODE_MODE_FRAME_PRUNE` — empty stored Code Mode host frames in both stores
+### `JOURNAL_TABLE_SQUEEZE` — return emptied journal space to the disk
 
-**Ready after rollout.** The operator turned Code Mode frame journaling off on 2026-12-19 and
-asked to rewrite the stored frames out of the Sampler journal and History; reconsidering them is
-[frozen](task_freezer.md#code_mode_frame_evidence--reconsider-keeping-code-mode-host-frames).
-Check that a `central-sampler` image with `journal_code_mode_frames` runs on staging and
-the shared Job name is still free. Follow
-[the procedure](../journalmaintenance/README.md#empty-stored-code-mode-host-frames): both dry
-runs, then the Sampler apply and the History apply. Payloads cannot be restored; entries,
-cursors and digests stay. Close when both apply scans finish without failed Sessions, a second
-dry run of each finds no frames, and the Job and Pod have stopped.
+**In flight (Claude thread, 2026-12-20 UTC).** After the HTTP body and Code Mode frame rewrites,
+most of `sampler_event_block` and `session_event_block` is free space inside the tables
+([December 20 sizes](../debug/2026_11_25_staging_storage.md#after-the-journal-rewrites-december-20)).
+Autovacuum makes it reusable; only a rewrite returns it to the volume. Rewrite both online with
+pg_squeeze, which takes the table's exclusive lock only to swap in the new files, instead of
+`VACUUM FULL`, which holds it for the whole rewrite. In order, one PR per change:
 
-### `HTTP_BODY_VACUUM` — check PostgreSQL space reuse after pruning
+1. Build and publish the extension image ([#26921](https://github.com/agentydragon/ducktape/pull/26921)).
+2. Mount it on the shared Cluster and move the operand from PostgreSQL 18.1 to 18.7, which the
+   PGDG package needs. One rolling restart.
+3. Once both instances run the mount, add `pg_squeeze` to `shared_preload_libraries` and create
+   the extension in `central_sampler` and `sandbox_service`. A second rolling restart.
+4. Run `squeeze.squeeze_table` on one table at a time, Sampler first, with
+   `squeeze.max_xlock_time` bounding the final lock. Each run needs free space for a copy of the
+   table's live rows plus the WAL it writes; watch its replication slot against
+   `max_slot_wal_keep_size`. Keep this WAL out of the steady-state WAL and export measurements.
 
-**After the last HTTP and Code Mode frame rewrites.** Check [vacuum progress and physical space](storage_representations.md#check-space-after-http-pruning)
-in both databases. Use targeted ordinary vacuum only where autovacuum has left work.
-Report dead tuple estimates, observed reuse, relation sizes and disk headroom separately.
-Keep vacuum traffic out of the steady-state WAL and export measurements.
+**Exit:** both tables rewritten. Record their sizes, free space on both instances, WAL, replica
+lag and the final lock time in the [census](../debug/2026_11_25_staging_storage.md).
 
 ### `SAMPLER_EXPORT_COALESCING_TRIAL` — deferred staging experiment
 

@@ -725,7 +725,7 @@ async def _wakes_only_opted_in_sandbox(
     crictl_command: tuple[str, ...], cluster: Cluster, environment: EnvironmentServiceClient
 ) -> None:
     deployments: dict[str, object] = {}
-    for name in (WORKLOAD, NATIVE_CLIENT_NAME, "notifications"):
+    for name in (WORKLOAD, NATIVE_CLIENT_NAME, "github-observer"):
         deployment = json.loads(await cluster.kubectl("get", "deployment", name, "-o", "json"))
         assert deployment["status"].get("readyReplicas") == deployment["spec"]["replicas"], f"{name} is not Ready"
         deployments[name] = {
@@ -742,7 +742,7 @@ async def _wakes_only_opted_in_sandbox(
     gateway_settings = yaml.safe_load(gateway_config["data"]["settings.yaml"])
     expected_dispatcher_callers = {
         "spiffe://agentplane/app",
-        "spiffe://agentplane/notifications",
+        "spiffe://agentplane/github-observer",
         "spiffe://agentplane/actions",
     }
     assert set(gateway_settings["dispatcher_service_callers"]) == expected_dispatcher_callers
@@ -802,7 +802,7 @@ async def _wakes_only_opted_in_sandbox(
         )
         assert stopped.configuration.running
         assert record_status(stopped)["suspendedAtWakeGeneration"] == stopped.actions.wake_generation == 0
-        assert (await cluster.get_object("service", "environments"))["spec"]["selector"] == {
+        assert (await cluster.get_object("service", WORKLOAD))["spec"]["selector"] == {
             "app.kubernetes.io/name": WORKLOAD
         }
         (original,) = await _wait_for_dispatcher_replicas(cluster, 1)
@@ -814,9 +814,9 @@ async def _wakes_only_opted_in_sandbox(
 
         async def snapshot(pod: dict[str, Any], generation: int) -> None:
             async with EnvironmentServiceClient.connect(
-                f"{pod['status']['podIP']}:8082",
+                f"{pod['status']['podIP']}:8080",
                 channel_credentials=credentials,
-                server_name=f"environments.{cluster.namespace}.svc.cluster.local",
+                server_name=f"{WORKLOAD}.{cluster.namespace}.svc.cluster.local",
             ) as client:
                 watch = client.stub.WatchEnvironment(
                     environments_pb.WatchEnvironmentRequest(environment_uid=uid), timeout=15
@@ -836,11 +836,11 @@ async def _wakes_only_opted_in_sandbox(
         evidence["initial_incarnation"] = initial_incarnation
         # This is the Dispatcher submission-authorization case, not a Runtime-proxy reader.
         notification_authentication, notification_pod, notification_pod_uid = await service_caller(
-            cluster, "notifications", certificate_secret="notifications-workload-tls"
+            cluster, "github-observer", certificate_secret="github-observer-workload-tls"
         )
         evidence["caller_pods"] = {
             "app": {"name": app_pod, "uid": app_pod_uid},
-            "notifications": {"name": notification_pod, "uid": notification_pod_uid},
+            "github-observer": {"name": notification_pod, "uid": notification_pod_uid},
         }
         path.write_text(json.dumps(evidence, indent=2) + "\n")
         server_credentials = app_authentication.channel_credentials

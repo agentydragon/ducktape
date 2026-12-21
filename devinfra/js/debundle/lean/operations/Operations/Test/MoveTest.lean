@@ -379,7 +379,7 @@ private def testInitializerPlacement : IO Unit := do
     let boundary : Thunk (Option (PLift (MachineFamily.Boundary pair))) := Thunk.mk fun _ => do
       let ⟨empty, _, exported⟩ ← (checkLinkBoundary pair rows).toOption
       return ⟨exported, empty⟩
-    let joint := JointDecision.lexical? work boundary
+    let joint := Compose.check? work boundary
     unless joint.isSome == (n == 7 && tail == 1) do throw (IO.userError "wrong lexical exchange")
     if let some placed := joint then
       have _machine : ∀ w d fuel, Machine.runProgram w d fuel original =
@@ -488,7 +488,7 @@ private def testSavedCallPlacement : IO Unit := do
     let rows := OrderedMachine.scheduleRows pair
     let work := MachineFamily.prepare pair rows
     let ⟨empty, _, exported⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
-    let some saved := ConstantCallPlacement.check? work (Thunk.mk fun _ => some ⟨exported, empty⟩)
+    let some saved := Compose.check? work (Thunk.mk fun _ => some ⟨exported, empty⟩)
       | throw (IO.userError "copied callee and marker not certified")
     have _drain := saved.checked.unconditional.run World.probe []
     let some (_, env) := pair.after.linked.head? | throw (IO.userError "missing entry")
@@ -552,7 +552,7 @@ private def testWriteBeforeCallPlacement : IO Unit := do
     (placementEntry [fn, replace, mark, invoke]))
   let rows := OrderedMachine.scheduleRows pair
   let ⟨empty, _, exported⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
-  if (ConstantCallPlacement.check? (MachineFamily.prepare pair rows)
+  if (Compose.check? (MachineFamily.prepare pair rows)
       (Thunk.mk fun _ => some ⟨exported, empty⟩)).isSome then
     throw (IO.userError "reused the hoisted closure after assigning a number to its binding")
   for (link, first) in [(pair.before.linked, false), (pair.after.linked, true)] do

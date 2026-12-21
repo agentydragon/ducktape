@@ -28,7 +28,7 @@ public def main : IO Unit := do
   let us := unitsOf pair.before.linked
   let vs := unitsOf pair.after.linked
   let some ⟨_comparison⟩ := MachineLiteralScript.prepared? work plan | throw (IO.userError "missing prepared proof")
-  for wrong in [none, some [], some [2], some [1, 2], some [2, 0]] do
+  for wrong in [none, some [], some [2], some [1, 2], some [2, 0], some [2, 2], some [2, 1, 0, 0]] do
     if (MachineLiteralScript.prepared? work (Thunk.mk fun _ => wrong)).isSome then
       throw (IO.userError "accepted a missing or stale script")
   unless verdict.strength == .upToStop do throw (IO.userError "changed the admitted schedule strength")

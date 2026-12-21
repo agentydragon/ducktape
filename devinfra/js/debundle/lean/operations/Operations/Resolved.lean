@@ -1,6 +1,7 @@
 module
 
 public import Operations.Graph
+import Operations.Graph.SourceIndex
 public import Operations.Placement
 public import EsmSplit.Bundle
 public import EsmSplit.ResolverExport
@@ -150,25 +151,28 @@ def complete (chunks : List ChunkPlacement) (bindings : List ChunkModule) : Exce
 
 def planSteps (input : GraphInput) (layout : CompleteLayout) : Except String (List Step) := do
   let mut result := #[]
+  let sources := input.sourceIndex
   for placement in layout do
     let chunk := placement.chunk
     let file := placement.file
-    let some index := input.files.findIdx? (·.1.name == file)
+    let some ⟨module, original, base⟩ := sources[file]?
       | throw s!"chunk {chunk}: module {file} is not reached from the entry"
     if input.standIns.contains file then throw s!"chunk {chunk}: module {file} was read as an opaque stand-in"
-    let some (module, original, _) := input.files[index]? | throw s!"chunk {chunk}: missing module {file}"
-    let base := GraphUnitId.ofNat <| (input.files.extract 0 index).foldl (· + ·.1.nodes.size) 0
     let spec ← (resolvedOwnershipSpec placement.ownership chunk file module.nodes.size).mapError
       EsmSplit.PlacementError.display
+    unless placement.members.size == module.nodes.size do
+      throw s!"chunk {chunk}: member row count differs from source unit count"
     let rows ← (graphUnitsToFileOrdinals base module.nodes.size original.body).mapError fun why =>
       s!"chunk {chunk}: {why}"
     let rows := Std.HashMap.ofList rows
     let summaries := module.nodes.mapIdx fun i node =>
       (rows[FileUnitOrdinal.ofNat i]?.map (summarizeUnit [] node)).getD default
     let members ← placement.members.mapIdxM fun i names => do
+      let some summary := summaries[i]? | throw s!"chunk {chunk}: missing summary for unit {i}"
+      let some node := module.nodes[i]? | throw s!"chunk {chunk}: missing source unit {i}"
       for (source, _) in names do
-        unless summaries[i]!.defs.contains source do
-          let imported := match module.nodes[i]!.item with
+        unless summary.defs.contains source do
+          let imported := match node.item with
             | .import_ decl => decl.specifiers.any (fun spec => Selector.Source.importName spec == source)
             | _ => false
           let reason := if imported then
@@ -183,11 +187,14 @@ def planSteps (input : GraphInput) (layout : CompleteLayout) : Except String (Li
     for row in placement.owners do
       let owner := row.owner
       let selected := (spec.modules.lookup (owner ++ ".mjs")).getD []
+      let claims ← selected.filterMapM fun i => do
+        let some names := members[i]? | throw s!"chunk {chunk}: missing member row for unit {i}"
+        return if names.isEmpty then none else some (i, names)
       moves := moves.push ({
         chunk, owner
         operation := { source := file, target := moduleTarget file chunk owner, units := selected,
                        importOrder := .declared row.requests }
-        members := selected.filterMap fun i => let names := members[i]!; if names.isEmpty then none else some (i, names)
+        members := claims
       } : Move)
     result := result.push ({ moves := moves.toList, imports := [(file, placement.requests)] } : Step)
   return result.toList

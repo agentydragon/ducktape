@@ -1,6 +1,6 @@
 module
 
-import all EsmSplit.ModuleFiles
+import EsmSplit.ModuleFiles
 import Operations.Request.Parse
 import Operations.PreparedReadback
 import Operations.Machine.BeforeJobs

@@ -1,6 +1,6 @@
 module
 
-public import Operations.Graph
+public import Operations.Graph.Input
 public import EsmSplit.ModuleFiles
 
 public section

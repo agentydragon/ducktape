@@ -284,6 +284,19 @@ The credential definition types in `api/v1alpha1/` are shared by PolicyService a
 Crossplane provider. Kubernetes client generation is only for native resources the service still
 uses, such as WorkloadCredential.
 
+## Sidecar configuration updates
+
+The egress sidecar checks the path in `AGENTPLANE_EGRESS_SIDECAR_CONFIG_FILE` every five seconds.
+Mount the ConfigMap directory, not a `subPath` file, so kubelet can replace its projection.
+After the file changes, the sidecar validates the settings and prepares the new transports before
+switching new HTTP requests, CONNECT tunnels, PostgreSQL connections and platform RPCs together.
+New RPCs on an existing gRPC client use the new routes. Established streams and tunnels keep their
+original upstream until they finish. Allow them to drain before retiring an old endpoint.
+
+Invalid updates leave the last working configuration in service and are retried. Changing listener
+addresses, enabling a new listener, or changing HTTP header and idle timeouts requires a restart;
+the sidecar rejects the whole update in that case. Startup still requires valid settings.
+
 ## Running
 
 All non-secret settings are required in the YAML file named by `AGENTPLANE_EGRESS_CONFIG_FILE`;

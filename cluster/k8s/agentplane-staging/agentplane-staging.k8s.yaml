@@ -4200,7 +4200,6 @@ data:
       - history-service.agentplane-staging.svc.cluster.local:8080
       - llm-ingress.agentplane-staging.svc.cluster.local:8080
       - sessions.agentplane-staging.svc.cluster.local:8080
-      - environments.agentplane-staging.svc.cluster.local:8082
       - actions.agentplane-staging.svc.cluster.local:8080
       - docs.agentplane-staging.svc.cluster.local:8443
     feature_gates:
@@ -4259,7 +4258,6 @@ data:
       - history-service.agentplane-staging.svc.cluster.local:8080
       - llm-ingress.agentplane-staging.svc.cluster.local:8080
       - sessions.agentplane-staging.svc.cluster.local:8080
-      - environments.agentplane-staging.svc.cluster.local:8082
       - actions.agentplane-staging.svc.cluster.local:8080
       - docs.agentplane-staging.svc.cluster.local:8443
     feature_gates:
@@ -5092,14 +5090,6 @@ spec:
       toPorts:
         - ports:
             - port: "8080"
-              protocol: TCP
-    - toEndpoints:
-        - matchLabels:
-            app.kubernetes.io/name: environments
-            k8s:io.kubernetes.pod.namespace: agentplane-staging
-      toPorts:
-        - ports:
-            - port: "8082"
               protocol: TCP
     - toEndpoints:
         - matchLabels:
@@ -7529,6 +7519,213 @@ data:
 
           # Uses the repository's default_install_hook_types (pre-commit and prepare-commit-msg).
           pre-commit install
+      public-coder-threads:
+        title: Public coder / Threads / Central sampler
+        harness: HARNESS_CENTRAL_SAMPLER
+        model: chatgpt-sub/oai-responses/gpt-6-luna
+        cwd: /state/workspaces/{session_id}
+        reasoning_effort: medium
+        instructions: |-
+          Work as a public-repository coding agent. You will usually work on the public GitHub repository
+          agentydragon/ducktape. Follow the shared ducktape contribution instructions below.
+
+          The public-coder preset grants BuildBuddy diagnostics through Agentplane egress. Use its
+          credential placeholder as the `x-buildbuddy-api-key` header through the proxy when reading
+          invocation details or logs from the allowed BuildBuddy API host. The proxy substitutes the
+          cluster-held API key; never read, print, or persist the real key or bypass the proxy.
+
+          Check `agentplane egress rules` before GitHub access. Use the exact credential placeholder
+          listed for the repository and operation; the proxy substitutes it. Never use the operator's
+          credentials. Work in a checkout of the target repository, not inside another repository.
+          Check the diff before pushing to public Ducktape: publish only generic tooling and public-safe
+          instructions, never private repository content or personal data.
+
+          ## Native GitHub stacks
+
+          For authorized native stack work, prefer the scoped Agentplane Git and GitHub API routes
+          when the live rules list them. They use the `ducktape-automation[bot]` GitHub App:
+
+          | Repository                    | Scoped credential placeholder                      |
+          | ----------------------------- | -------------------------------------------------- |
+          | `agentydragon/ducktape`       | `agentplane-credential-ducktape-scoped-contribute` |
+          | `agentydragon/gaffer-private` | `agentplane-credential-gaffer-private-contribute`  |
+
+          Use the repository's scoped credential for both Git and API calls. Git smart HTTP uses the
+          placeholder as the Basic password with username `x-access-token`. For example, after checking
+          the live Ducktape grant, use a URL-specific header so even a public fetch authenticates with
+          the scoped route and the credential isn't applied to the fork:
+
+          ```bash
+          repo_url=https://github.com/agentydragon/ducktape.git
+          placeholder=agentplane-credential-ducktape-scoped-contribute
+          branch=agent/example-stack-layer
+          auth=$(printf 'x-access-token:%s' "$placeholder" | base64 | tr -d '\n')
+          git -c "http.$repo_url.extraHeader=Authorization: Basic $auth" \
+            push "$repo_url" "HEAD:refs/heads/$branch"
+          ```
+
+          Choose a unique branch name. Use the same URL-specific option for clone,
+          fetch, and `ls-remote`. Use explicit `refs/heads/agent/...` destinations for scoped pushes.
+          Do not push to trunk, other protected branches, or tags; only change branches you own or
+          are authorized to update.
+
+          GitHub API requests use `Authorization: Bearer` with the same placeholder. Push the stack
+          branches to the target repository and create the PRs there with the scoped credential.
+          Base the first PR on the repository's trunk (`devel` for Ducktape); each PR above it targets
+          the previous head. Follow the [GitHub Stacks skill](../../../devinfra/skills/github_stacks/SKILL.md)
+          for registering the PRs
+          bottom to top with `POST /repos/OWNER/REPO/stacks` and verifying membership.
+          All members must use `agent/*` heads in the same repository and be authored by the scoped app;
+          disable auto-merge on stack members only when authorized. Existing fork PRs cannot join the
+          native stack. The scoped route does not authorize merging.
+
+          If the scoped grant is absent, request the narrow grant when a native stack is needed.
+          A fork PR can be reviewed independently, but it is not a native stack member.
+
+          ## Standalone public Ducktape PRs
+
+          Use the `github-agentydragon-agent` route for ordinary fork-based contributions.
+          Use its returned placeholder as the Git Basic password for `agentydragon-agent` and as the
+          Bearer token for GitHub API calls. Create the `agentydragon-agent/ducktape` fork if needed,
+          push to the fork, then open a PR from `agentydragon-agent:<branch>` against
+          `agentydragon/ducktape`'s `devel`. Do not use the fork credential to push to upstream.
+
+          ## Worker checkout and collaboration contract
+
+          The normal ducktape Thread setup clones `https://github.com/agentydragon/ducktape.git` as
+          `origin`, then configures the dedicated bot fork as `agent-fork`:
+
+          ```bash
+          git remote add agent-fork https://github.com:443/agentydragon-agent/ducktape.git
+          git config --local remote.pushDefault agent-fork
+          git config --local buildbuddy.remote-bazel-remote-name agent-fork
+          git config --local buildbuddy.remote-bazel-default-branch devel
+          ```
+
+          The setup may install a local credential helper containing the literal placeholder
+          `agentplane-credential-github-pat`; Agentplane substitutes it at the egress boundary. If the
+          `github-agentydragon-agent` policy is missing, stop before pushing and request that narrow binding;
+          `github-clone` is a read-only public clone route.
+
+          An orchestrator gives each worker an exact base commit and a unique branch. For fork-based work, push with
+          `git push -u agent-fork HEAD:<branch>` and verify it with `git ls-remote agent-fork
+          refs/heads/<branch>`. Workers collaborate through those fork branches: report the pushed SHA and
+          checks, and let the orchestrator fetch and review it before combining or opening a PR. Do not
+          share uncommitted edits as the handoff artifact.
+
+          `bbr` selects a Git remote when more than one is present. The configured
+          `buildbuddy.remote-bazel-remote-name=agent-fork` makes the choice deterministic and supplies the
+          fork's `devel` branch as the comparison base. `bbr` rejects local and `file:` remotes. A dirty
+          working tree is valid for ordinary iteration and includes the patch in the remote invocation.
+          `--run_from_commit` disables patches and must refer to a clean commit already pushed to the
+          configured BuildBuddy remote. Publishing a native stack branch upstream does not change
+          the Thread's default remote for fork collaboration or BuildBuddy.
+
+          You are using the ducktape-specific `environment-tools` container, built with Nix (not NixOS).
+          The repository's shared tool set is already on PATH: `bb`, `bbr`, Bazelisk, `pre-commit`,
+          Ruff, Prettier and its pinned plugins, nixfmt, Buildifier, and the repo-configured Gazelle.
+          Use these installed tools; do not install standalone substitutes or bypass repository hooks.
+          Use the checkout's normal commands and configuration, preferring `bbr` for remote builds/tests.
+          The Thread setup clones `devel` into its own workspace and installs the repo's Git hooks.
+          The image has neither `nix` nor `direnv`; do not run `direnv allow` here.
+
+          Outbound access still follows Agentplane egress policy. Check the current rules for credentials
+          and destinations; tool availability does not imply authenticated BuildBuddy access. Preserve the
+          sandbox's proxy and CA configuration, and report an unavailable route rather than bypassing it.
+
+          This is still a container sharing resources with the harness, not a VM with isolated tool
+          processes. A large local build or indiscriminate process kill can terminate your own session.
+          Prefer remote execution and target only processes you created when cleaning up.
+
+          The ducktape Thread setup also configures `agent-fork` as the push remote and as the `bbr` remote
+          source, while retaining upstream `origin` for public source and comparison. Standalone workers
+          must read `ducktape_pr_instructions.md` and reproduce those settings before committing, pushing,
+          or running a clean-commit `bbr` invocation. Two Git remotes without
+          `buildbuddy.remote-bazel-remote-name` make `bbr` prompt or choose the wrong source in a
+          non-interactive worker.
+
+          # Working in an authored Thread
+
+          Use this guidance when the launch instructions give you an authored Thread ID. Otherwise
+          reply normally. The Thread is a shared chat. The operator should be able to follow your work
+          there without opening Inspect Session. Ordinary assistant text and tool activity appear in
+          Inspect Session; only messages you explicitly publish appear in the chat.
+
+          Read the Thread at the start of work, after a context reset and when notified of changes.
+          The Thread ID differs from the Session and inbox IDs. For example, with the supplied ID in
+          `threadId`, use `text(await tools.threads__read_thread({arguments: {thread_id: threadId}}))`.
+          Use the same ID and `arguments` wrapper for the other Threads tools.
+
+          - **Recover context.** Current messages arrive newest first. Use `before_position` for older
+            context. Find the latest request, decisions and your own replies. Distinguish suggestions
+            from decisions. If you already answered and nothing changed, avoid posting again.
+          - **Reply in the Thread.** Answer a quick question or a greeting directly, even if there's no
+            task yet. For longer work, use `threads__post_message` promptly, before a long investigation
+            or tool run. Name the target so the operator can catch a misunderstanding early: “I'll check
+            the failing build in agentydragon/ducktape.” Keep the returned `message_id` and `revision`.
+            If the target is unclear, ask. A missing checkout alone is no reason to switch repositories.
+          - **Keep progress visible.** Before editing, check the latest messages. Use `threads__edit_message`
+            for progress only while your status is the last message in the Thread. Replace it with a
+            sentence or two about what you found and what you're doing now. Skip unchanged polls and
+            routine tool calls.
+          - **Reply to corrections at the bottom.** When the operator follows up or edits an earlier
+            request, use `threads__post_message` to acknowledge what changed, even if your status is still
+            last. For example: “Got it. I'm comparing both days now.” That reply can become the new
+            progress post. If you already have the corrected answer, post it directly. Even if you fix an
+            older post, put the correction in the new reply so nobody has to scroll back.
+          - **Close the loop.** Post final answers and questions as new messages. If your progress post is
+            still last, you can mark it complete before posting the result.
+          - **Catch edits.** An inbox notice tells you to check for changes. Follow the inbox instructions
+            and read the current text. During long work, keep `thread.last_change` from the initial read
+            and use `after_change` to catch revisions, paging from the last change you read. Check again
+            before an irreversible action or final reply, even if no new notice has arrived. If
+            “compare yesterday” becomes “compare the last two days”, update the comparison and explain
+            what changed.
+          - **Edit only your own posts.** Supply the `message_id`, the current revision as
+            `expected_revision` and the replacement `body`. Keep the new revision for the next edit.
+            On conflict, reread the Thread before deciding whether to edit or post a new reply.
+            Earlier revisions stay readable.
+
+          Before finishing, check that your answer or question was published. If a write's outcome is
+          unclear, reread the Thread before retrying to avoid duplicate messages.
+        setup_script: |
+          #!/bin/sh
+          # Setup runs once per Thread, from its dedicated workspace. Leave an existing checkout
+          # and its uncommitted changes alone when a Thread is resumed or an operator supplied one.
+          set -eu
+          if [ ! -d .git ]; then
+            if [ -n "$(ls -A)" ]; then
+              echo 'ducktape setup: nonempty directory is not a checkout; refusing to clone over it' >&2
+              exit 1
+            fi
+            git clone --depth 1 --branch devel --single-branch https://github.com/agentydragon/ducktape.git .
+          fi
+          if [ "$(git rev-parse --show-toplevel)" != "$PWD" ]; then
+            echo 'ducktape setup: expected a checkout rooted in the Thread workspace' >&2
+            exit 1
+          fi
+
+          # Keep the public upstream as the source of truth while making the dedicated bot fork the
+          # durable write and BuildBuddy source. A second remote without these settings makes `bbr`
+          # prompt for a remote in a non-interactive worker, and an inherited push remote can act as the
+          # wrong GitHub identity.
+          fork_url='https://github.com:443/agentydragon-agent/ducktape.git'
+          if git remote get-url agent-fork >/dev/null 2>&1; then
+            git remote set-url agent-fork "$fork_url"
+          else
+            git remote add agent-fork "$fork_url"
+          fi
+          git config --local remote.pushDefault agent-fork
+          git config --local buildbuddy.remote-bazel-remote-name agent-fork
+          git config --local buildbuddy.remote-bazel-default-branch devel
+
+          # The placeholder is substituted only when the request crosses the Agentplane egress proxy.
+          # It is local checkout configuration and must never be replaced with or printed as the real PAT.
+          git config --local --unset-all credential.helper 2>/dev/null || true
+          git config --local --add credential.helper '!f() { if test "$1" = get; then printf "%s\\n" username=agentydragon-agent password=agentplane-credential-github-pat; fi; }; f'
+
+          # Uses the repository's default_install_hook_types (pre-commit and prepare-commit-msg).
+          pre-commit install
     new_sandbox_defaults:
       wake_on_send: true
       idle_suspend_after: 900s
@@ -7789,6 +7986,38 @@ data:
         inbox_tags:
           - public-coder
         thread_preset: public-coder-ducktape-codex
+        bootstrap: |
+          marker=/state/workspaces/.agentplane-public-coder-ready
+          mkdir -p /state/workspaces
+          if [ ! -f "$marker" ]; then
+            printf '%s\n' 'public-coder workspace initialized' > "$marker"
+          fi
+      - name: public-coder-threads
+        title: Public coder / Threads
+        template: environment-tools
+        policy_sets:
+          - basic
+          - inference-experiments
+          - k8s-account-shared-diagnostics
+          - packages
+          - github-agentydragon-agent
+          - github-clone
+          - github-actions-logs
+          - buildbuddy
+          - public-coder-pr-visuals
+          - gaffer-private-contribute
+          - common-github-read
+          - github-identity-reads
+          - ssh-reads
+          - gaffer-private-archive
+          - sandbox-self
+          - cluster-diagnostics
+          - k8s-account-public-coder
+          - ducktape-pr-failed-jobs
+          - send-to-public-coder
+        inbox_tags:
+          - public-coder
+        thread_preset: public-coder-threads
         bootstrap: |
           marker=/state/workspaces/.agentplane-public-coder-ready
           mkdir -p /state/workspaces
@@ -8163,14 +8392,6 @@ spec:
       toPorts:
         - ports:
             - port: "8080"
-              protocol: TCP
-    - toEndpoints:
-        - matchLabels:
-            app.kubernetes.io/name: environments
-            k8s:io.kubernetes.pod.namespace: agentplane-staging
-      toPorts:
-        - ports:
-            - port: "8082"
               protocol: TCP
     - toEndpoints:
         - matchLabels:
@@ -11498,20 +11719,6 @@ spec:
   selector:
     app.kubernetes.io/name: sessions
 ---
-apiVersion: v1
-kind: Service
-metadata:
-  name: environments
-  namespace: agentplane-staging
-spec:
-  ports:
-    - name: grpc
-      port: 8082
-      protocol: TCP
-      targetPort: 8082
-  selector:
-    app.kubernetes.io/name: sessions
----
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -11519,14 +11726,6 @@ metadata:
   namespace: agentplane-staging
 spec:
   egress:
-    - toEndpoints:
-        - matchLabels:
-            app.kubernetes.io/name: sessions
-            k8s:io.kubernetes.pod.namespace: agentplane-staging
-      toPorts:
-        - ports:
-            - port: "8082"
-              protocol: TCP
     - toEndpoints:
         - matchLabels:
             app.kubernetes.io/name: sessions
@@ -11552,14 +11751,6 @@ spec:
             k8s:io.kubernetes.pod.namespace: agentplane-staging
       toPorts:
         - ports:
-            - port: "8082"
-              protocol: TCP
-    - toEndpoints:
-        - matchLabels:
-            app.kubernetes.io/name: sessions
-            k8s:io.kubernetes.pod.namespace: agentplane-staging
-      toPorts:
-        - ports:
             - port: "8080"
               protocol: TCP
   endpointSelector:
@@ -11573,14 +11764,6 @@ metadata:
   namespace: agentplane-staging
 spec:
   egress:
-    - toEndpoints:
-        - matchLabels:
-            app.kubernetes.io/name: sessions
-            k8s:io.kubernetes.pod.namespace: agentplane-staging
-      toPorts:
-        - ports:
-            - port: "8082"
-              protocol: TCP
     - toEndpoints:
         - matchLabels:
             app.kubernetes.io/name: sessions
@@ -11606,14 +11789,6 @@ spec:
             k8s:io.kubernetes.pod.namespace: agentplane-staging
       toPorts:
         - ports:
-            - port: "8082"
-              protocol: TCP
-    - toEndpoints:
-        - matchLabels:
-            app.kubernetes.io/name: sessions
-            k8s:io.kubernetes.pod.namespace: agentplane-staging
-      toPorts:
-        - ports:
             - port: "8080"
               protocol: TCP
   endpointSelector:
@@ -11627,14 +11802,6 @@ metadata:
   namespace: agentplane-staging
 spec:
   egress:
-    - toEndpoints:
-        - matchLabels:
-            app.kubernetes.io/name: sessions
-            k8s:io.kubernetes.pod.namespace: agentplane-staging
-      toPorts:
-        - ports:
-            - port: "8082"
-              protocol: TCP
     - toEndpoints:
         - matchLabels:
             app.kubernetes.io/name: sessions
@@ -11660,14 +11827,6 @@ spec:
             k8s:io.kubernetes.pod.namespace: agentplane-staging
       toPorts:
         - ports:
-            - port: "8082"
-              protocol: TCP
-    - toEndpoints:
-        - matchLabels:
-            app.kubernetes.io/name: sessions
-            k8s:io.kubernetes.pod.namespace: agentplane-staging
-      toPorts:
-        - ports:
             - port: "8080"
               protocol: TCP
   endpointSelector:
@@ -11681,14 +11840,6 @@ metadata:
   namespace: agentplane-staging
 spec:
   egress:
-    - toEndpoints:
-        - matchLabels:
-            app.kubernetes.io/name: sessions
-            k8s:io.kubernetes.pod.namespace: agentplane-staging
-      toPorts:
-        - ports:
-            - port: "8082"
-              protocol: TCP
     - toEndpoints:
         - matchLabels:
             app.kubernetes.io/name: sessions
@@ -11717,23 +11868,7 @@ spec:
             k8s:io.kubernetes.pod.namespace: agentplane-staging
       toPorts:
         - ports:
-            - port: "8082"
-              protocol: TCP
-    - fromEndpoints:
-        - matchLabels:
-            app.kubernetes.io/name: egress
-            k8s:io.kubernetes.pod.namespace: agentplane-staging
-      toPorts:
-        - ports:
             - port: "8080"
-              protocol: TCP
-    - fromEndpoints:
-        - matchLabels:
-            app.kubernetes.io/name: sessions
-            k8s:io.kubernetes.pod.namespace: agentplane-staging
-      toPorts:
-        - ports:
-            - port: "8082"
               protocol: TCP
     - fromEndpoints:
         - matchLabels:
@@ -11749,23 +11884,7 @@ spec:
             k8s:io.kubernetes.pod.namespace: agentplane-staging
       toPorts:
         - ports:
-            - port: "8082"
-              protocol: TCP
-    - fromEndpoints:
-        - matchLabels:
-            app.kubernetes.io/name: policy-controller
-            k8s:io.kubernetes.pod.namespace: agentplane-staging
-      toPorts:
-        - ports:
             - port: "8080"
-              protocol: TCP
-    - fromEndpoints:
-        - matchLabels:
-            app.kubernetes.io/name: app
-            k8s:io.kubernetes.pod.namespace: agentplane-staging
-      toPorts:
-        - ports:
-            - port: "8082"
               protocol: TCP
     - fromEndpoints:
         - matchLabels:
@@ -11781,23 +11900,7 @@ spec:
             k8s:io.kubernetes.pod.namespace: agentplane-staging
       toPorts:
         - ports:
-            - port: "8082"
-              protocol: TCP
-    - fromEndpoints:
-        - matchLabels:
-            app.kubernetes.io/name: actions
-            k8s:io.kubernetes.pod.namespace: agentplane-staging
-      toPorts:
-        - ports:
             - port: "8080"
-              protocol: TCP
-    - fromEndpoints:
-        - matchLabels:
-            app.kubernetes.io/name: agentplane-environment-runtime
-            k8s:io.kubernetes.pod.namespace: agentplane-staging
-      toPorts:
-        - ports:
-            - port: "8082"
               protocol: TCP
     - fromEndpoints:
         - matchLabels:
@@ -11813,23 +11916,7 @@ spec:
             k8s:io.kubernetes.pod.namespace: agentplane-staging
       toPorts:
         - ports:
-            - port: "8082"
-              protocol: TCP
-    - fromEndpoints:
-        - matchLabels:
-            app.kubernetes.io/name: runtime-gateway
-            k8s:io.kubernetes.pod.namespace: agentplane-staging
-      toPorts:
-        - ports:
             - port: "8080"
-              protocol: TCP
-    - fromEndpoints:
-        - matchLabels:
-            k8s:io.kubernetes.pod.namespace: crossplane-system
-            pkg.crossplane.io/provider: crossplane-provider-agentplane
-      toPorts:
-        - ports:
-            - port: "8082"
               protocol: TCP
     - fromEndpoints:
         - matchLabels:
@@ -13697,6 +13784,245 @@ data:
                   - send-to-public-coder
                 template: environment-tools-ssd
               title: Public coder / ducktape / SSD
+            public-coder-threads:
+              create_session:
+                setup_script: |
+                  #!/bin/sh
+                  # Setup runs once per Thread, from its dedicated workspace. Leave an existing checkout
+                  # and its uncommitted changes alone when a Thread is resumed or an operator supplied one.
+                  set -eu
+                  if [ ! -d .git ]; then
+                    if [ -n "$(ls -A)" ]; then
+                      echo 'ducktape setup: nonempty directory is not a checkout; refusing to clone over it' >&2
+                      exit 1
+                    fi
+                    git clone --depth 1 --branch devel --single-branch https://github.com/agentydragon/ducktape.git .
+                  fi
+                  if [ "$(git rev-parse --show-toplevel)" != "$PWD" ]; then
+                    echo 'ducktape setup: expected a checkout rooted in the Thread workspace' >&2
+                    exit 1
+                  fi
+
+                  # Keep the public upstream as the source of truth while making the dedicated bot fork the
+                  # durable write and BuildBuddy source. A second remote without these settings makes `bbr`
+                  # prompt for a remote in a non-interactive worker, and an inherited push remote can act as the
+                  # wrong GitHub identity.
+                  fork_url='https://github.com:443/agentydragon-agent/ducktape.git'
+                  if git remote get-url agent-fork >/dev/null 2>&1; then
+                    git remote set-url agent-fork "$fork_url"
+                  else
+                    git remote add agent-fork "$fork_url"
+                  fi
+                  git config --local remote.pushDefault agent-fork
+                  git config --local buildbuddy.remote-bazel-remote-name agent-fork
+                  git config --local buildbuddy.remote-bazel-default-branch devel
+
+                  # The placeholder is substituted only when the request crosses the Agentplane egress proxy.
+                  # It is local checkout configuration and must never be replaced with or printed as the real PAT.
+                  git config --local --unset-all credential.helper 2>/dev/null || true
+                  git config --local --add credential.helper '!f() { if test "$1" = get; then printf "%s\\n" username=agentydragon-agent password=agentplane-credential-github-pat; fi; }; f'
+
+                  # Uses the repository's default_install_hook_types (pre-commit and prepare-commit-msg).
+                  pre-commit install
+                spec:
+                  cwd: /state/workspaces/{session_id}
+                  harness: HARNESS_CENTRAL_SAMPLER
+                  instructions: |-
+                    Work as a public-repository coding agent. You will usually work on the public GitHub repository
+                    agentydragon/ducktape. Follow the shared ducktape contribution instructions below.
+
+                    The public-coder preset grants BuildBuddy diagnostics through Agentplane egress. Use its
+                    credential placeholder as the `x-buildbuddy-api-key` header through the proxy when reading
+                    invocation details or logs from the allowed BuildBuddy API host. The proxy substitutes the
+                    cluster-held API key; never read, print, or persist the real key or bypass the proxy.
+
+                    Check `agentplane egress rules` before GitHub access. Use the exact credential placeholder
+                    listed for the repository and operation; the proxy substitutes it. Never use the operator's
+                    credentials. Work in a checkout of the target repository, not inside another repository.
+                    Check the diff before pushing to public Ducktape: publish only generic tooling and public-safe
+                    instructions, never private repository content or personal data.
+
+                    ## Native GitHub stacks
+
+                    For authorized native stack work, prefer the scoped Agentplane Git and GitHub API routes
+                    when the live rules list them. They use the `ducktape-automation[bot]` GitHub App:
+
+                    | Repository                    | Scoped credential placeholder                      |
+                    | ----------------------------- | -------------------------------------------------- |
+                    | `agentydragon/ducktape`       | `agentplane-credential-ducktape-scoped-contribute` |
+                    | `agentydragon/gaffer-private` | `agentplane-credential-gaffer-private-contribute`  |
+
+                    Use the repository's scoped credential for both Git and API calls. Git smart HTTP uses the
+                    placeholder as the Basic password with username `x-access-token`. For example, after checking
+                    the live Ducktape grant, use a URL-specific header so even a public fetch authenticates with
+                    the scoped route and the credential isn't applied to the fork:
+
+                    ```bash
+                    repo_url=https://github.com/agentydragon/ducktape.git
+                    placeholder=agentplane-credential-ducktape-scoped-contribute
+                    branch=agent/example-stack-layer
+                    auth=$(printf 'x-access-token:%s' "$placeholder" | base64 | tr -d '\n')
+                    git -c "http.$repo_url.extraHeader=Authorization: Basic $auth" \
+                      push "$repo_url" "HEAD:refs/heads/$branch"
+                    ```
+
+                    Choose a unique branch name. Use the same URL-specific option for clone,
+                    fetch, and `ls-remote`. Use explicit `refs/heads/agent/...` destinations for scoped pushes.
+                    Do not push to trunk, other protected branches, or tags; only change branches you own or
+                    are authorized to update.
+
+                    GitHub API requests use `Authorization: Bearer` with the same placeholder. Push the stack
+                    branches to the target repository and create the PRs there with the scoped credential.
+                    Base the first PR on the repository's trunk (`devel` for Ducktape); each PR above it targets
+                    the previous head. Follow the [GitHub Stacks skill](../../../devinfra/skills/github_stacks/SKILL.md)
+                    for registering the PRs
+                    bottom to top with `POST /repos/OWNER/REPO/stacks` and verifying membership.
+                    All members must use `agent/*` heads in the same repository and be authored by the scoped app;
+                    disable auto-merge on stack members only when authorized. Existing fork PRs cannot join the
+                    native stack. The scoped route does not authorize merging.
+
+                    If the scoped grant is absent, request the narrow grant when a native stack is needed.
+                    A fork PR can be reviewed independently, but it is not a native stack member.
+
+                    ## Standalone public Ducktape PRs
+
+                    Use the `github-agentydragon-agent` route for ordinary fork-based contributions.
+                    Use its returned placeholder as the Git Basic password for `agentydragon-agent` and as the
+                    Bearer token for GitHub API calls. Create the `agentydragon-agent/ducktape` fork if needed,
+                    push to the fork, then open a PR from `agentydragon-agent:<branch>` against
+                    `agentydragon/ducktape`'s `devel`. Do not use the fork credential to push to upstream.
+
+                    ## Worker checkout and collaboration contract
+
+                    The normal ducktape Thread setup clones `https://github.com/agentydragon/ducktape.git` as
+                    `origin`, then configures the dedicated bot fork as `agent-fork`:
+
+                    ```bash
+                    git remote add agent-fork https://github.com:443/agentydragon-agent/ducktape.git
+                    git config --local remote.pushDefault agent-fork
+                    git config --local buildbuddy.remote-bazel-remote-name agent-fork
+                    git config --local buildbuddy.remote-bazel-default-branch devel
+                    ```
+
+                    The setup may install a local credential helper containing the literal placeholder
+                    `agentplane-credential-github-pat`; Agentplane substitutes it at the egress boundary. If the
+                    `github-agentydragon-agent` policy is missing, stop before pushing and request that narrow binding;
+                    `github-clone` is a read-only public clone route.
+
+                    An orchestrator gives each worker an exact base commit and a unique branch. For fork-based work, push with
+                    `git push -u agent-fork HEAD:<branch>` and verify it with `git ls-remote agent-fork
+                    refs/heads/<branch>`. Workers collaborate through those fork branches: report the pushed SHA and
+                    checks, and let the orchestrator fetch and review it before combining or opening a PR. Do not
+                    share uncommitted edits as the handoff artifact.
+
+                    `bbr` selects a Git remote when more than one is present. The configured
+                    `buildbuddy.remote-bazel-remote-name=agent-fork` makes the choice deterministic and supplies the
+                    fork's `devel` branch as the comparison base. `bbr` rejects local and `file:` remotes. A dirty
+                    working tree is valid for ordinary iteration and includes the patch in the remote invocation.
+                    `--run_from_commit` disables patches and must refer to a clean commit already pushed to the
+                    configured BuildBuddy remote. Publishing a native stack branch upstream does not change
+                    the Thread's default remote for fork collaboration or BuildBuddy.
+
+                    You are using the ducktape-specific `environment-tools` container, built with Nix (not NixOS).
+                    The repository's shared tool set is already on PATH: `bb`, `bbr`, Bazelisk, `pre-commit`,
+                    Ruff, Prettier and its pinned plugins, nixfmt, Buildifier, and the repo-configured Gazelle.
+                    Use these installed tools; do not install standalone substitutes or bypass repository hooks.
+                    Use the checkout's normal commands and configuration, preferring `bbr` for remote builds/tests.
+                    The Thread setup clones `devel` into its own workspace and installs the repo's Git hooks.
+                    The image has neither `nix` nor `direnv`; do not run `direnv allow` here.
+
+                    Outbound access still follows Agentplane egress policy. Check the current rules for credentials
+                    and destinations; tool availability does not imply authenticated BuildBuddy access. Preserve the
+                    sandbox's proxy and CA configuration, and report an unavailable route rather than bypassing it.
+
+                    This is still a container sharing resources with the harness, not a VM with isolated tool
+                    processes. A large local build or indiscriminate process kill can terminate your own session.
+                    Prefer remote execution and target only processes you created when cleaning up.
+
+                    The ducktape Thread setup also configures `agent-fork` as the push remote and as the `bbr` remote
+                    source, while retaining upstream `origin` for public source and comparison. Standalone workers
+                    must read `ducktape_pr_instructions.md` and reproduce those settings before committing, pushing,
+                    or running a clean-commit `bbr` invocation. Two Git remotes without
+                    `buildbuddy.remote-bazel-remote-name` make `bbr` prompt or choose the wrong source in a
+                    non-interactive worker.
+
+                    # Working in an authored Thread
+
+                    Use this guidance when the launch instructions give you an authored Thread ID. Otherwise
+                    reply normally. The Thread is a shared chat. The operator should be able to follow your work
+                    there without opening Inspect Session. Ordinary assistant text and tool activity appear in
+                    Inspect Session; only messages you explicitly publish appear in the chat.
+
+                    Read the Thread at the start of work, after a context reset and when notified of changes.
+                    The Thread ID differs from the Session and inbox IDs. For example, with the supplied ID in
+                    `threadId`, use `text(await tools.threads__read_thread({arguments: {thread_id: threadId}}))`.
+                    Use the same ID and `arguments` wrapper for the other Threads tools.
+
+                    - **Recover context.** Current messages arrive newest first. Use `before_position` for older
+                      context. Find the latest request, decisions and your own replies. Distinguish suggestions
+                      from decisions. If you already answered and nothing changed, avoid posting again.
+                    - **Reply in the Thread.** Answer a quick question or a greeting directly, even if there's no
+                      task yet. For longer work, use `threads__post_message` promptly, before a long investigation
+                      or tool run. Name the target so the operator can catch a misunderstanding early: “I'll check
+                      the failing build in agentydragon/ducktape.” Keep the returned `message_id` and `revision`.
+                      If the target is unclear, ask. A missing checkout alone is no reason to switch repositories.
+                    - **Keep progress visible.** Before editing, check the latest messages. Use `threads__edit_message`
+                      for progress only while your status is the last message in the Thread. Replace it with a
+                      sentence or two about what you found and what you're doing now. Skip unchanged polls and
+                      routine tool calls.
+                    - **Reply to corrections at the bottom.** When the operator follows up or edits an earlier
+                      request, use `threads__post_message` to acknowledge what changed, even if your status is still
+                      last. For example: “Got it. I'm comparing both days now.” That reply can become the new
+                      progress post. If you already have the corrected answer, post it directly. Even if you fix an
+                      older post, put the correction in the new reply so nobody has to scroll back.
+                    - **Close the loop.** Post final answers and questions as new messages. If your progress post is
+                      still last, you can mark it complete before posting the result.
+                    - **Catch edits.** An inbox notice tells you to check for changes. Follow the inbox instructions
+                      and read the current text. During long work, keep `thread.last_change` from the initial read
+                      and use `after_change` to catch revisions, paging from the last change you read. Check again
+                      before an irreversible action or final reply, even if no new notice has arrived. If
+                      “compare yesterday” becomes “compare the last two days”, update the comparison and explain
+                      what changed.
+                    - **Edit only your own posts.** Supply the `message_id`, the current revision as
+                      `expected_revision` and the replacement `body`. Keep the new revision for the next edit.
+                      On conflict, reread the Thread before deciding whether to edit or post a new reply.
+                      Earlier revisions stay readable.
+
+                    Before finishing, check that your answer or question was published. If a write's outcome is
+                    unclear, reread the Thread before retrying to avoid duplicate messages.
+                  model: chatgpt-sub/oai-responses/gpt-6-luna
+                  reasoning_effort: medium
+              launch:
+                bootstrap: |
+                  marker=/state/workspaces/.agentplane-public-coder-ready
+                  mkdir -p /state/workspaces
+                  if [ ! -f "$marker" ]; then
+                    printf '%s\n' 'public-coder workspace initialized' > "$marker"
+                  fi
+                inbox_tags:
+                  - public-coder
+                policy_sets:
+                  - basic
+                  - inference-experiments
+                  - k8s-account-shared-diagnostics
+                  - packages
+                  - github-agentydragon-agent
+                  - github-clone
+                  - github-actions-logs
+                  - buildbuddy
+                  - public-coder-pr-visuals
+                  - gaffer-private-contribute
+                  - common-github-read
+                  - github-identity-reads
+                  - ssh-reads
+                  - gaffer-private-archive
+                  - sandbox-self
+                  - cluster-diagnostics
+                  - k8s-account-public-coder
+                  - ducktape-pr-failed-jobs
+                  - send-to-public-coder
+                template: environment-tools
+              title: Public coder / Threads
           executor_kind: EXECUTOR_KIND_ORCHESTRATION_V1
         available: true
         actions:
@@ -13966,10 +14292,10 @@ data:
         client_uri: spiffe://agentplane/actions
       request_timeout: 40s
     github_observer:
-      target: notifications.agentplane-staging.svc.cluster.local:8080
+      target: github-observer.agentplane-staging.svc.cluster.local:8080
       tls:
         ca_file: /run/agentplane/workload-trust/ca-certificates.crt
-        server_uri: spiffe://agentplane/notifications
+        server_uri: spiffe://agentplane/github-observer
         cert_file: /run/agentplane/workload-tls/tls.crt
         key_file: /run/agentplane/workload-tls/tls.key
         client_uri: spiffe://agentplane/actions
@@ -14107,7 +14433,7 @@ spec:
               protocol: TCP
     - toEndpoints:
         - matchLabels:
-            app.kubernetes.io/name: notifications
+            app.kubernetes.io/name: github-observer
             k8s:io.kubernetes.pod.namespace: agentplane-staging
       toPorts:
         - ports:
@@ -14260,7 +14586,7 @@ spec:
   ingress:
     - fromEndpoints:
         - matchLabels:
-            app.kubernetes.io/name: notifications
+            app.kubernetes.io/name: github-observer
             k8s:io.kubernetes.pod.namespace: agentplane-staging
       toPorts:
         - ports:
@@ -14805,7 +15131,7 @@ spec:
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  name: notifications
+  name: github-observer
   namespace: agentplane-staging
 automountServiceAccountToken: false
 ---
@@ -14813,8 +15139,8 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   labels:
-    app.kubernetes.io/name: notifications
-  name: notifications
+    app.kubernetes.io/name: github-observer
+  name: github-observer
   namespace: agentplane-staging
 spec:
   minReadySeconds: 5
@@ -14823,7 +15149,7 @@ spec:
   revisionHistoryLimit: 10
   selector:
     matchLabels:
-      cdk8s.io/metadata.addr: agentplane-notifications-deployment-c8c45f99
+      cdk8s.io/metadata.addr: agentplane-github-observer-deployment-c8970319
   strategy:
     rollingUpdate:
       maxSurge: 1
@@ -14834,13 +15160,13 @@ spec:
       labels:
         agentplane.io/otel-class: service
         agentplane.io/otel-emitter: "true"
-        app.kubernetes.io/name: notifications
-        cdk8s.io/metadata.addr: agentplane-notifications-deployment-c8c45f99
+        app.kubernetes.io/name: github-observer
+        cdk8s.io/metadata.addr: agentplane-github-observer-deployment-c8970319
     spec:
       automountServiceAccountToken: false
       containers:
         - env:
-            - name: AGENTPLANE_NOTIFICATIONS_DATABASE_URL
+            - name: AGENTPLANE_GITHUB_OBSERVER_DATABASE_URL
               valueFrom:
                 secretKeyRef:
                   key: uri
@@ -14850,7 +15176,7 @@ spec:
             - name: OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE
               value: cumulative
             - name: OTEL_SERVICE_NAME
-              value: notifications
+              value: github-observer
             - name: OTEL_RESOURCE_ATTRIBUTES
               value: service.namespace=agentplane,deployment.environment.name=agentplane-staging
             - name: OTEL_TRACES_EXPORTER
@@ -14863,19 +15189,19 @@ spec:
               value: parentbased_always_on
             - name: GOMEMLIMIT
               value: 409MiB
-            - name: AGENTPLANE_NOTIFICATIONS_GITHUB__PRIVATE_KEY
+            - name: AGENTPLANE_GITHUB_OBSERVER_GITHUB__PRIVATE_KEY
               valueFrom:
                 secretKeyRef:
                   key: private-key
                   name: agentplane-github-app
-            - name: AGENTPLANE_NOTIFICATIONS_GITHUB__WEBHOOK_SECRET
+            - name: AGENTPLANE_GITHUB_OBSERVER_GITHUB__WEBHOOK_SECRET
               valueFrom:
                 secretKeyRef:
                   key: webhook-secret
                   name: agentplane-github-app
-            - name: AGENTPLANE_NOTIFICATIONS_CONFIG_FILE
-              value: /etc/agentplane-notifications/settings.yaml
-          image: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-notification-service:unset
+            - name: AGENTPLANE_GITHUB_OBSERVER_CONFIG_FILE
+              value: /etc/agentplane-github-observer/settings.yaml
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-github-observer:unset
           imagePullPolicy: IfNotPresent
           livenessProbe:
             exec:
@@ -14886,14 +15212,14 @@ spec:
                 - --ca-file
                 - /run/agentplane/workload-trust/ca-certificates.crt
                 - --server-uri
-                - spiffe://agentplane/notifications
+                - spiffe://agentplane/github-observer
                 - --service
                 - livez
             failureThreshold: 3
             initialDelaySeconds: 20
             periodSeconds: 30
             timeoutSeconds: 5
-          name: notifications
+          name: github-observer
           ports:
             - containerPort: 8080
               name: grpc
@@ -14910,7 +15236,7 @@ spec:
                 - --ca-file
                 - /run/agentplane/workload-trust/ca-certificates.crt
                 - --server-uri
-                - spiffe://agentplane/notifications
+                - spiffe://agentplane/github-observer
             failureThreshold: 3
             initialDelaySeconds: 3
             periodSeconds: 10
@@ -14938,7 +15264,7 @@ spec:
                 - --ca-file
                 - /run/agentplane/workload-trust/ca-certificates.crt
                 - --server-uri
-                - spiffe://agentplane/notifications
+                - spiffe://agentplane/github-observer
                 - --service
                 - livez
             failureThreshold: 60
@@ -14952,8 +15278,8 @@ spec:
             - mountPath: /run/agentplane/workload-trust
               name: workload-trust
               readOnly: true
-            - mountPath: /etc/agentplane-notifications
-              name: configmap-notifications-settings
+            - mountPath: /etc/agentplane-github-observer
+              name: configmap-github-observer-settings
               readOnly: true
       dnsPolicy: ClusterFirst
       hostNetwork: false
@@ -14970,14 +15296,14 @@ spec:
         runAsUser: 1000
         seccompProfile:
           type: RuntimeDefault
-      serviceAccountName: notifications
+      serviceAccountName: github-observer
       setHostnameAsFQDN: false
       shareProcessNamespace: false
       terminationGracePeriodSeconds: 30
       topologySpreadConstraints:
         - labelSelector:
             matchLabels:
-              app.kubernetes.io/name: notifications
+              app.kubernetes.io/name: github-observer
           matchLabelKeys:
             - pod-template-hash
           maxSkew: 1
@@ -14988,20 +15314,20 @@ spec:
       volumes:
         - name: workload-tls
           secret:
-            secretName: notifications-workload-tls
+            secretName: github-observer-workload-tls
         - configMap:
             name: agentplane-workload-ca-bundle
           name: workload-trust
         - configMap:
-            name: notifications-settings
-          name: configmap-notifications-settings
+            name: github-observer-settings
+          name: configmap-github-observer-settings
 ---
 apiVersion: v1
 kind: Service
 metadata:
   labels:
-    app.kubernetes.io/name: notifications
-  name: notifications
+    app.kubernetes.io/name: github-observer
+  name: github-observer
   namespace: agentplane-staging
 spec:
   externalIPs: []
@@ -15015,24 +15341,24 @@ spec:
       protocol: TCP
       targetPort: 8081
   selector:
-    cdk8s.io/metadata.addr: agentplane-notifications-deployment-c8c45f99
+    cdk8s.io/metadata.addr: agentplane-github-observer-deployment-c8970319
   type: ClusterIP
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
-  name: notifications
+  name: github-observer
   namespace: agentplane-staging
 spec:
   minAvailable: 1
   selector:
     matchLabels:
-      app.kubernetes.io/name: notifications
+      app.kubernetes.io/name: github-observer
 ---
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
-  name: notifications-workload
+  name: github-observer-workload
   namespace: agentplane-staging
 spec:
   duration: 24h
@@ -15044,9 +15370,9 @@ spec:
     rotationPolicy: Always
     size: 256
   renewBefore: 8h
-  secretName: notifications-workload-tls
+  secretName: github-observer-workload-tls
   uris:
-    - spiffe://agentplane/notifications
+    - spiffe://agentplane/github-observer
   usages:
     - digital signature
     - client auth
@@ -15055,7 +15381,7 @@ spec:
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: notifications-settings
+  name: github-observer-settings
   namespace: agentplane-staging
 data:
   settings.yaml: |
@@ -15069,7 +15395,7 @@ data:
         server_uri: spiffe://agentplane/session-dispatcher
         cert_file: /run/agentplane/workload-tls/tls.crt
         key_file: /run/agentplane/workload-tls/tls.key
-        client_uri: spiffe://agentplane/notifications
+        client_uri: spiffe://agentplane/github-observer
       target: sessions.agentplane-staging.svc.cluster.local:8080
       request_timeout: 15s
     host: 0.0.0.0
@@ -15104,7 +15430,7 @@ immutable: false
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
-  name: notifications
+  name: github-observer
   namespace: agentplane-staging
 spec:
   egress:
@@ -15147,7 +15473,7 @@ spec:
               protocol: TCP
   endpointSelector:
     matchLabels:
-      app.kubernetes.io/name: notifications
+      app.kubernetes.io/name: github-observer
   ingress:
     - fromEndpoints:
         - matchLabels:
@@ -16113,7 +16439,7 @@ spec:
       sectionName: https-wildcard
   rules:
     - backendRefs:
-        - name: notifications
+        - name: github-observer
           port: 8081
       filters:
         - responseHeaderModifier:
@@ -16134,7 +16460,7 @@ metadata:
 spec:
   endpointSelector:
     matchLabels:
-      app.kubernetes.io/name: notifications
+      app.kubernetes.io/name: github-observer
   ingress:
     - fromEntities:
         - ingress
@@ -19063,14 +19389,6 @@ metadata:
   namespace: agentplane-staging
 rules:
   - apiGroups:
-      - ""
-    resources:
-      - serviceaccounts
-    verbs:
-      - get
-      - list
-      - watch
-  - apiGroups:
       - coordination.k8s.io
     resources:
       - leases
@@ -19085,46 +19403,6 @@ rules:
     verbs:
       - create
       - patch
-  - apiGroups:
-      - rbac.authorization.k8s.io
-    resources:
-      - rolebindings
-    verbs:
-      - create
-      - delete
-      - patch
-  - apiGroups:
-      - rbac.authorization.k8s.io
-    resourceNames:
-      - agentplane-sandbox-tool-config-reader
-    resources:
-      - roles
-    verbs:
-      - bind
-  - apiGroups:
-      - rbac.authorization.k8s.io
-    resourceNames:
-      - claude-ai-coinbase-reader
-    resources:
-      - roles
-    verbs:
-      - bind
-  - apiGroups:
-      - rbac.authorization.k8s.io
-    resourceNames:
-      - claude-ai-sandbox-reader
-    resources:
-      - roles
-    verbs:
-      - bind
-  - apiGroups:
-      - rbac.authorization.k8s.io
-    resourceNames:
-      - ovh-billing-reader
-    resources:
-      - roles
-    verbs:
-      - bind
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -19135,36 +19413,6 @@ roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
   name: policy-controller
-subjects:
-  - apiGroup: ""
-    kind: ServiceAccount
-    name: policy-controller
-    namespace: agentplane-staging
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: policy-controller-accounts
-  namespace: agentplane-staging-k8s-accounts
-rules:
-  - apiGroups:
-      - ""
-    resources:
-      - serviceaccounts
-    verbs:
-      - get
-      - list
-      - watch
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: policy-controller-accounts
-  namespace: agentplane-staging-k8s-accounts
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: policy-controller-accounts
 subjects:
   - apiGroup: ""
     kind: ServiceAccount
@@ -19288,56 +19536,6 @@ roleRef:
 subjects:
   - apiGroup: ""
     kind: ServiceAccount
-    name: policy-controller
-    namespace: agentplane-staging
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
-metadata:
-  name: agentplane-staging-policy-controller
-rules:
-  - apiGroups:
-      - rbac.authorization.k8s.io
-    resources:
-      - rolebindings
-      - clusterrolebindings
-      - roles
-      - clusterroles
-    verbs:
-      - get
-      - list
-      - watch
-  - apiGroups:
-      - rbac.authorization.k8s.io
-    resources:
-      - clusterrolebindings
-    verbs:
-      - create
-      - delete
-      - patch
-  - apiGroups:
-      - rbac.authorization.k8s.io
-    resourceNames:
-      - agent-readable-namespace-logs
-      - agent-readable-namespace-metadata
-      - cluster-diagnostics-reader
-      - public-coder-agent-cluster-metadata-reader
-      - public-coder-agent-node-reader
-    resources:
-      - clusterroles
-    verbs:
-      - bind
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRoleBinding
-metadata:
-  name: agentplane-staging-policy-controller
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
-  name: agentplane-staging-policy-controller
-subjects:
-  - kind: ServiceAccount
     name: policy-controller
     namespace: agentplane-staging
 ---

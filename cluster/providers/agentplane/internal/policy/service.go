@@ -26,7 +26,6 @@ type PolicyService interface {
 	UpdatePolicyBinding(context.Context, *policypb.UpdatePolicyBindingRequest, ...grpc.CallOption) (*policypb.UpdatePolicyBindingResponse, error)
 	DeletePolicyBinding(context.Context, *policypb.DeletePolicyBindingRequest, ...grpc.CallOption) (*policypb.DeletePolicyBindingResponse, error)
 	GetEgressCredential(context.Context, *policypb.GetEgressCredentialRequest, ...grpc.CallOption) (*policypb.GetEgressCredentialResponse, error)
-	GetKubernetesRoleSet(context.Context, *policypb.GetKubernetesRoleSetRequest, ...grpc.CallOption) (*policypb.GetKubernetesRoleSetResponse, error)
 }
 
 func keyOf(identity *policypb.PolicyResourceIdentity) records.Key {
@@ -351,7 +350,7 @@ func Setup(mgr ctrl.Manager, service policypb.PolicyServiceClient) error {
 		Complete(records.NewReconciler(mgr, sets(service))); err != nil {
 		return err
 	}
-	return setupKubernetesIntents(mgr, service)
+	return ctrl.NewControllerManagedBy(mgr).Named("agentplane-egress-credential").For(&v1alpha1.EgressCredential{}).Complete(records.NewReconciler(mgr, egressCredentialOperations(service)))
 }
 
 func setHints(previous, desired []*resourcepb.SetReference, hints map[string]string) map[string]string {

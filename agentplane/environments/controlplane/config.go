@@ -28,6 +28,20 @@ type Config struct {
 	settings    *environmentsconfig.Settings
 	databaseURL string
 	api         chan serving.API
+	shared      *PolicyView
+}
+
+// PolicyView contains process-owned read feeds, never the controller's RPC credentials.
+type PolicyView = serving.PolicyView
+
+// SharePolicy keeps standalone or differently scoped PolicyService peers independent.
+func (c *Config) SharePolicy(peer identitycache.Peer, namespace string, view *PolicyView) {
+	c.shared = nil
+	own := identitycache.PeerFromConfig(c.settings.GetPolicyService())
+	if own.Target == peer.Target && own.TLS.ServerURI == peer.TLS.ServerURI &&
+		own.TLS.CAFile == peer.TLS.CAFile && namespace == c.settings.GetEnvironmentService().GetPolicyNamespace() {
+		c.shared = view
+	}
 }
 
 // EnvironmentAPI is the management and lifecycle surface of the embedded controller.
@@ -42,6 +56,12 @@ func (c *Config) ShareAPI() <-chan EnvironmentAPI {
 
 // LoadConfig reads the Environments settings and database secret.
 func LoadConfig() (Config, error) {
+	return LoadEmbeddedConfig("")
+}
+
+// LoadEmbeddedConfig defaults to the Sessions database. Explicit separate stores
+// still take precedence; RunEmbedded checks publication before using a shared store.
+func LoadEmbeddedConfig(sessions string) (Config, error) {
 	path := os.Getenv(configFileEnv)
 	if strings.TrimSpace(path) == "" {
 		return Config{}, fmt.Errorf("%s is required", configFileEnv)
@@ -56,7 +76,11 @@ func LoadConfig() (Config, error) {
 	if settings.HealthProbeBindAddress == nil {
 		settings.HealthProbeBindAddress = proto.String(":8081")
 	}
-	c := Config{settings: settings, databaseURL: os.Getenv(databaseURLEnv)}
+	raw, explicit := os.LookupEnv(databaseURLEnv)
+	if !explicit {
+		raw = sessions
+	}
+	c := Config{settings: settings, databaseURL: raw}
 	if err := validateConfig(c); err != nil {
 		return Config{}, err
 	}

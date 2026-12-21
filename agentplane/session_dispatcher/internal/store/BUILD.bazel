@@ -5,7 +5,10 @@ go_library(
     srcs = [
         "activity.go",
         "admission.go",
+        "caller.go",
         "claims.go",
+        "delivery.go",
+        "dispatch.go",
         "dispatch_page.go",
         "dispatch_workset.go",
         "execution.go",
@@ -15,6 +18,7 @@ go_library(
         "provider.go",
         "retention.go",
         "service_attribution.go",
+        "session.go",
         "session_lease.go",
         "session_watch.go",
         "snapshots.go",

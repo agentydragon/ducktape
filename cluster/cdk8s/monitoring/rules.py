@@ -39,7 +39,7 @@ _CLIENT_CERTIFICATE_EXPIRY = [
 ]
 
 _WATCH = "agentplane_notification_provider_watch_ready"
-_PROVIDER_JOBS = (("github", "notifications"), ("actions", "actions"))
+_PROVIDER_JOBS = (("github", "github-observer"), ("actions", "actions"))
 _PROVIDER_ALERTS = [
     *[
         Rule.alert(
@@ -65,7 +65,7 @@ _PROVIDER_ALERTS = [
     ],
     Rule.alert(
         "AgentplaneNotificationDecisionStalled",
-        'max by (provider) (agentplane_notification_provider_oldest_pending_seconds{job=~"agentplane/(actions|notifications)"} '
+        'max by (provider) (agentplane_notification_provider_oldest_pending_seconds{job=~"agentplane/(actions|github-observer)"} '
         f"and ({_WATCH} == 1)) > 300",
         for_="5m",
         labels={"severity": "warning"},

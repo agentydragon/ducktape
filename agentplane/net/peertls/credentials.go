@@ -60,9 +60,6 @@ const ThreadsURI = "spiffe://agentplane/threads"
 
 const GitHubObserverURI = "spiffe://agentplane/github-observer"
 
-// NotificationsURI is the legacy Observer identity and durable provider assignment key.
-const NotificationsURI = "spiffe://agentplane/notifications"
-
 // LLMIngressURI is the LLM ingress listener that authenticates Sandbox SVIDs.
 const LLMIngressURI = "spiffe://agentplane/llm-ingress"
 
@@ -89,7 +86,7 @@ const SystemTestRuntimeProxyReaderURI = "spiffe://agentplane/system-test-runtime
 
 func isWorkloadServiceURI(uri string) bool {
 	switch uri {
-	case EgressProxyURI, HistoryIngressURI, ThreadsURI, GitHubObserverURI, NotificationsURI, LLMIngressURI, SessionDispatcherURI, ActionsURI, DocsURI,
+	case EgressProxyURI, HistoryIngressURI, ThreadsURI, GitHubObserverURI, LLMIngressURI, SessionDispatcherURI, ActionsURI, DocsURI,
 		PolicyControllerURI, CentralSamplerURI, MCPEdgeURI, SandboxControllerURI, CrossplaneProviderAgentplaneURI, SystemTestRuntimeProxyReaderURI:
 		return true
 	default:

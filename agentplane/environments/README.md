@@ -1,7 +1,7 @@
 # Sandbox Controller
 
-Environments serves EnvironmentService on every replica at `environments:8082`, using the
-existing Sandbox Controller service SVID; reconcilers and lifecycle-fact observation stay leader-only.
+Environments serves EnvironmentService on every replica at `sessions:8080`, using the
+Session Dispatcher server SVID; reconcilers and lifecycle-fact observation stay leader-only.
 See [the serving contract](SPEC.md#environmentservice-listener). App, Actions and Sessions use this
 receiver with service SVIDs; Sessions reads its Sandbox inventory here as a service reader. Actions preserves effective-Identity delegation for list/get/resume and the separate
 launcher grant for reviewed orchestration. Managed Sandbox CLIs use the dedicated local EnvironmentService route.

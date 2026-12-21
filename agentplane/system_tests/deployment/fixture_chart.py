@@ -81,9 +81,9 @@ from agentplane.net.peertls.config import (
     CROSSPLANE_PROVIDER_AGENTPLANE_URI,
     EGRESS_PROXY_URI,
     GATEWAY_SESSIONS_URI,
+    GITHUB_OBSERVER_URI,
     HISTORY_SERVICE_URI,
     LLM_INGRESS_URI,
-    NOTIFICATIONS_URI,
     POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
@@ -122,6 +122,7 @@ from cluster.cdk8s.agentplane import (
     app_settings,
     central_sampler_workload,
     command_sandbox,
+    control_plane_workload,
     docs,
     egress,
     environment_firecracker,
@@ -138,7 +139,6 @@ from cluster.cdk8s.agentplane import (
     policy_controller,
     policy_controller_rbac,
     runner_gateway,
-    runner_gateway_workload,
     runtime_gateway,
     sandbox_controller,
     sandbox_pod,
@@ -699,7 +699,7 @@ def add_backend_services(
         tls_passthrough_services=[
             *session_receivers,
             runner_gateway.sessions_service(env.namespace),
-            environment_service.environments_service(env.namespace),
+            *([] if env.embed_environment_controller else [environment_service.environments_service(env.namespace)]),
             actions.service(NAMESPACE),
             docs.tls_service(env.namespace),
         ],
@@ -713,8 +713,8 @@ def add_backend_services(
     actions_actor = ServiceAccountRef(namespace=env.namespace, name=actions.NAME)
     gateway_callers = platform_callers | notifications_caller
     environment_database_url = Database.ENVIRONMENTS.url(chart, namespace=env.namespace)
-    runner_gateway_workload.add_service(chart, env)
-    runner_gateway_workload.RunnerGateway(
+    control_plane_workload.add_service(chart, env)
+    control_plane_workload.ControlPlane(
         chart,
         "sessions",
         env,
@@ -794,7 +794,7 @@ def add_backend_services(
     if include_history_and_notifications:
         github_observer.GitHubObserver(
             chart,
-            "notifications",
+            "github-observer",
             env,
             database_url=Database.NOTIFICATIONS.url(chart, namespace=env.namespace),
             dispatcher=runner_gateway.sessions_service(NAMESPACE),
@@ -1096,7 +1096,7 @@ def add_policy_controller(chart: Chart, env: Environment) -> None:
             GATEWAY_SESSIONS_URI: {NAMESPACE},
             HISTORY_SERVICE_URI: {NAMESPACE},
             LLM_INGRESS_URI: {NAMESPACE},
-            NOTIFICATIONS_URI: {NAMESPACE},
+            GITHUB_OBSERVER_URI: {NAMESPACE},
             SANDBOX_CONTROLLER_URI: {NAMESPACE},
         },
         database_url=Database.POLICY.url(chart, namespace=env.namespace),
@@ -1108,13 +1108,7 @@ def add_policy_controller(chart: Chart, env: Environment) -> None:
         memory_limit=None,
     )
     policy_controller_rbac.PolicyControllerRbac(
-        chart,
-        "policy-controller-rbac",
-        env,
-        account=controller.account,
-        assignable_grants=[],
-        accounts_namespace=kubernetes_accounts_namespace(NAMESPACE),
-        workload_namespaces={NAMESPACE},
+        chart, "policy-controller-rbac", env, account=controller.account, workload_namespaces={NAMESPACE}
     )
 
 

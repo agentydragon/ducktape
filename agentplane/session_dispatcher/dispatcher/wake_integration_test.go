@@ -353,7 +353,7 @@ func TestQueuedSessionAllowsNotificationWakeWithoutBorrowingCaller(t *testing.T)
 	wake := &scriptedWake{}
 	fixture := newWakeWorkerFixture(t, &sessionpb.SessionSpec{}, wake)
 	wake.assessments = append(wake.assessments, &environmentlifecyclepb.WakeAssessment{State: environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, Reason: environmentlifecyclepb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED})
-	notification := attributeDispatchToService(t, fixture.queueStore, fixture.dispatch.CommandID, peertls.NotificationsURI)
+	notification := attributeDispatchToService(t, fixture.queueStore, fixture.dispatch.CommandID, peertls.GitHubObserverURI)
 	wake.assessments = append(wake.assessments, &environmentlifecyclepb.WakeAssessment{State: environmentlifecyclepb.WakeState_WAKE_STATE_REQUESTED, ObservedAt: timestamppb.Now(), TargetGeneration: proto.Int64(fixture.sandbox.WakeGeneration + 1)})
 	catalog := &growingCatalog{sandboxes: []SandboxSnapshot{fixture.sandbox}}
 	if err := fixture.queueStore.ReleaseSessionLease(ctx, fixture.owner); err != nil {
@@ -489,7 +489,7 @@ func TestNewSessionWakeGrantCannotBypassCancelledNotificationUncertainty(t *test
 	wake := &changingWakeGrant{}
 	fixture := newWakeWorkerFixture(t, &sessionpb.SessionSpec{}, wake)
 	wake.queueStore, wake.commandID, wake.opener = fixture.queueStore, fixture.dispatch.CommandID, fixture.wakeCaller
-	notification := attributeDispatchToService(t, fixture.queueStore, fixture.dispatch.CommandID, peertls.NotificationsURI)
+	notification := attributeDispatchToService(t, fixture.queueStore, fixture.dispatch.CommandID, peertls.GitHubObserverURI)
 	if ready, err := fixture.worker.prepareSession(ctx, fixture.opening, fixture.sandbox, fixture.owner); err != nil || ready {
 		t.Fatalf("initial denied opening/notice wake: %v %v", ready, err)
 	}

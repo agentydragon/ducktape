@@ -2,6 +2,23 @@
 
 On December 19, 2026 the staging databases held **181 GiB** on each PostgreSQL instance, whose volume had 182 GiB used. **Code-mode exec frames are the largest single item, ~69 GiB (38%)**: nearly all of it is the `enabled_tools` catalog repeated in every frame of both journals. History's Thread projection tables take 31.9 GiB (18%), 19.2 GiB of it indexes. Full Responses objects take ~19 GiB (11%). No raw HTTP bodies are stored.
 
+## After the journal rewrites, December 20
+
+Read on the primary at 19:42 UTC, after the rewrite that emptied the stored
+[Code Mode host frames](../sampler/README.md#code-mode-host-frames): 2,334,768 in Sampler and
+2,345,128 in History. Their stored journal payload fell from 38.4 to 5.2 GiB in Sampler and from
+42.9 to 9.9 GiB in History. Autovacuum makes the freed space reusable, but the files keep their
+size until a rewrite
+([`JOURNAL_TABLE_SQUEEZE`](../plans/task_dag.md#journal_table_squeeze--return-emptied-journal-space-to-the-disk)):
+
+| Table                                 | GiB, with TOAST and indexes | TOAST | Heap | Indexes |
+| ------------------------------------- | --------------------------: | ----: | ---: | ------: |
+| `central_sampler.sampler_event_block` |                        58.9 |  56.8 | 0.85 |    0.33 |
+| `sandbox_service.session_event_block` |                        63.3 |  54.3 | 6.51 |    1.56 |
+
+The databases hold 76.7 GiB (`central_sampler`) and 102.0 GiB (`sandbox_service`). Each
+instance's 251.9 GiB volume has 56.5 GiB free.
+
 ## Inside PostgreSQL, December 19
 
 Measured 10:55–11:40 UTC on the read replica. History (`sandbox_service`) is 99.9 GiB (55%), `central_sampler` 75.6 GiB (42%), `notifications` 4.2 GiB, all others 1.4 GiB. Figures are allocated GiB on **one** instance. Journal rows are attributed by decoding a block sample ([method](#repeating-the-census)); the rest are relation sizes.

@@ -74,9 +74,9 @@ private def promised : IO Unit := do
       let boundary : Thunk (Option (PLift (MachineFamily.Boundary pair))) := Thunk.mk fun _ => do
         let ⟨empty, _, exported⟩ ← (checkLinkBoundary pair rows).toOption
         return ⟨exported, empty⟩
-      let result := JointDecision.capture? [.ecmascript] work (Thunk.mk fun _ => some (.ofList [0])) boundary
+      let result := Compose.checkFor? [.ecmascript] (fun _ hw => hw) work boundary
       unless result.isSome == (last == 2) do throw (IO.userError "wrong capture suffix")
-      if (JointDecision.capture? [] work (Thunk.mk fun _ => some (.ofList [0])) boundary).isSome then
+      if (Compose.checkFor? [] (fun _ hw => hw) work boundary).isSome then
         throw (IO.userError "joint capture without a descriptor")
       if let some placed := result then
         have _machine : ∀ world, HostPromise.Worlds [.ecmascript] world → ∀ d fuel,

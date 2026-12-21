@@ -71,7 +71,7 @@ _FINANCE_AGENT_THREAD_SETUP = Path(__file__).with_name("finance_agent_thread_set
 # Inbox groups and the presets that launch into them (operator, 2026-10-21 07:51 UTC). A group's Sandboxes carry
 # its inbox tag and hold its `send_to` PolicySet, so they may message one another.
 INBOX_GROUPS = {
-    "public-coder": ("public-coder", "public-coder-ducktape", "public-coder-ducktape-ssd"),
+    "public-coder": ("public-coder", "public-coder-ducktape", "public-coder-ducktape-ssd", "public-coder-threads"),
     "haku": ("haku",),
     "finance-agent": ("finance-agent",),
 }
@@ -262,6 +262,16 @@ def config(
     ssd_sandbox.name = "public-coder-ducktape-ssd"
     ssd_sandbox.title = "Public coder / ducktape / SSD"
     ssd_sandbox.template = ssd_sandbox_template
+    threads = cfg.sandbox_preset_list.add()
+    threads.CopyFrom(sandbox)
+    threads.name = "public-coder-threads"
+    threads.title = "Public coder / Threads"
+    threads.thread_preset = "public-coder-threads"
+    messenger = cfg.thread_presets[threads.thread_preset]
+    messenger.CopyFrom(thread)
+    messenger.title = "Public coder / Threads / Central sampler"
+    messenger.harness = session_pb2.HARNESS_CENTRAL_SAMPLER
+    messenger.instructions += "\n\n" + Path(__file__).with_name("threads_instructions.md").read_text().strip()
     for group, presets in INBOX_GROUPS.items():
         for name in presets:
             inbox_preset = sandbox_preset_named(cfg, name)

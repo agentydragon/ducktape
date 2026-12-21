@@ -200,7 +200,7 @@ func TestCreateNamesTheIdentityAndCallerIntentAndIsIdempotent(t *testing.T) {
 	if got := rows.read(t, request.Name).Spec.TemplateUID; got != template.UID.String() {
 		t.Fatalf("retry's template UID = %q, want %s", got, template.UID)
 	}
-	otherCaller := accessOver(t, rows, rows.records(), Actor{ServiceSPIFFEID: "spiffe://agentplane/notifications"})
+	otherCaller := accessOver(t, rows, rows.records(), Actor{ServiceSPIFFEID: "spiffe://agentplane/github-observer"})
 	if _, err := otherCaller.Create(context.Background(), request); !isConflict(err) {
 		t.Fatalf("different caller adopted name: %v", err)
 	}
@@ -258,7 +258,7 @@ func TestCreateIntentKeepsServiceActorsAndRefusesUnpinnedReceipts(t *testing.T) 
 	if sameIntent(receipt, nameOnly, actor) {
 		t.Fatal("a name-only retry adopted a receipt pinned to an Identity UID")
 	}
-	if sameIntent(receipt, request, Actor{ServiceSPIFFEID: "spiffe://agentplane/notifications"}) {
+	if sameIntent(receipt, request, Actor{ServiceSPIFFEID: "spiffe://agentplane/github-observer"}) {
 		t.Fatal("another service adopted receipt")
 	}
 	requestJSON, err := (protojson.MarshalOptions{UseProtoNames: true}).Marshal(request)

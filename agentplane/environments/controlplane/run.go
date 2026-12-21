@@ -4,10 +4,10 @@ package controlplane
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"fmt"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/postgres"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -32,6 +32,7 @@ import (
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/identityclaims"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 )
 
@@ -47,9 +48,9 @@ func (c Config) SharesDatabase(sessions string) bool {
 }
 
 // RunEmbedded requires a published schema when using the Sessions database.
-func (c Config) RunEmbedded(ctx context.Context, sessions string) error {
+func (c Config) RunEmbedded(ctx context.Context, db *sql.DB, sessions string) error {
 	if c.SharesDatabase(sessions) {
-		raw, err := publishedDatabase(ctx, sessions)
+		raw, err := recordstore.PublishedURL(ctx, db, sessions)
 		if err != nil {
 			return err
 		}
@@ -61,13 +62,17 @@ func (c Config) RunEmbedded(ctx context.Context, sessions string) error {
 	return c.run(ctx, "sessions")
 }
 
-func publishedDatabase(ctx context.Context, sessions string) (string, error) {
-	db, err := postgres.Open(ctx, sessions, 1, 0)
-	if err != nil {
-		return "", err
+func (c Config) connectPolicy(ctx context.Context) (policypb.PolicyServiceClient, *identitycache.Cache, func(), error) {
+	peer := identitycache.PeerFromConfig(c.settings.GetPolicyService())
+	if c.shared == nil {
+		return identitycache.Connect(ctx, peer, identitycache.StandardGrace)
 	}
-	defer db.Close()
-	return recordstore.PublishedURL(ctx, db, sessions)
+	// Workload resolution, claims and writes still use the controller SVID.
+	conn, err := peer.Dial()
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return policypb.NewPolicyServiceClient(conn), c.shared.Identities, func() { _ = conn.Close() }, nil
 }
 
 func (c Config) run(ctx context.Context, fleet string) error {
@@ -130,7 +135,7 @@ func (c Config) run(ctx context.Context, fleet string) error {
 	if err != nil {
 		return err
 	}
-	policyClient, identities, stopIdentities, err := identitycache.Connect(ctx, identitycache.PeerFromConfig(s.GetPolicyService()), identitycache.StandardGrace)
+	policyClient, identities, stopIdentities, err := c.connectPolicy(ctx)
 	if err != nil {
 		return fmt.Errorf("PolicyService Identity view: %w", err)
 	}
@@ -204,7 +209,7 @@ func (c Config) run(ctx context.Context, fleet string) error {
 	ready := healthz.Ping
 	if s.EnvironmentService != nil {
 		server, err := serving.New(
-			s.GetEnvironmentService(), s.GetNamespace(), restConfig, scheme, policyClient, identities, claims, credentials, records,
+			s.GetEnvironmentService(), s.GetNamespace(), restConfig, scheme, policyClient, identities, claims, credentials, records, c.shared,
 		)
 		if err != nil {
 			return err

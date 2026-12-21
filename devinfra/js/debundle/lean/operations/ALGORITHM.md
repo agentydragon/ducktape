@@ -264,6 +264,10 @@ failed equation or shows a discrepancy in native JavaScript.
 
 ## Representation
 
+`Resolved.planSteps` rejects missing or extra member rows before using
+ownership ordinals to select bindings. The readback controls exercise
+both mismatches alongside a complete placement.
+
 [Graph identities](Operations/Graph/Identity.lean) distinguish local ordinals
 from flattened IDs. [Module intake](Operations/Graph/Module.lean) reserves
 dynamic targets before planning. [Replay](Operations/Graph/Replay.lean)
@@ -735,6 +739,10 @@ the validator need not enumerate cuts.
 
 ## Validation
 
+`GraphState.replayInvariant` composes the installed baseline, source rows,
+host assumptions and accumulated placement through one induction. Keep-going
+uses it on the accepted subsequence.
+
 Use distinct IDs and one-based ranks. Keep the ID attaining each maximum
 for diagnostics. Default all maxima to zero.
 
@@ -862,8 +870,7 @@ After moving the write to `x` first, crossing the write to `z` changes
 leave different stores on the same throw, or exhaust fuel instead of
 throwing. Compare the full outcomes. Run `semantic_cut_test`,
 `semantic_cut_axioms_test` and `projected_schedule_axioms_test`.
-`semantic_counterexamples_no_eval_test` keeps this counterexample and the
-[writer order tests](Operations/Test/WriterOrderTest.lean) independent of the recursive evaluator.
+See also the [writer order tests](Operations/Test/WriterOrderTest.lean).
 
 An in-module proof missed an import failure: callers could not unfold
 `Closed` or `Independent`. Both definitions are now exposed.
@@ -1140,6 +1147,16 @@ distinctions. Nomination does not establish completion, safety across
 the intervening units, or permission to publish the staged layout.
 
 ## Publication
+
+The CLI reports the saved schedule route independently of the layout level.
+Only a physical strict completion reports all-budget checkpoint agreement;
+an AST completion reports the reference checkpoint. The common display
+can change names relative to the original spelling.
+
+Strict physical outputs carry `CertifiedPublication` for the same staged tree and decoder result.
+Raw logs retain the initialized graph and replay the accepted subsequence before checking physical
+sites. The selector path adds roster, request and spelling proofs. An opaque preview cannot
+supply the full realization witness. See the [proof map](../PROOF_MAP.md).
 
 [`OutputLayout.publish`](Operations/Application/Publish.lean) checks host
 import depth and runs the caller's readback proof before publication.
@@ -1645,9 +1662,29 @@ The linked machine reports the first refused pair. Keep later positions
 as a lazy inventory, so a caller that only needs the failure does not
 construct the list of untested pairs.
 
-[LinkedExchange.step?](Operations/LinkedExchange.lean) selects one proof
-from the two linked statements at each position. Three more cases use
-the same traversal after a possibly suspending call:
+[LinkedExchange.step?](Operations/LinkedExchange.lean) checks each pair on
+the supplied script. A call initializing a binding needs a private reset
+or a retained-call proof. Discarded binding reads keep the seed pivot's
+original refusal and budget evidence (`linked_class_pivot_test` and
+`linked_pivot_placement_test`). Other pairs can use live bindings, distinct
+regions or lexical effects. When those laws do not apply, compare both
+prefixes through the pair at every machine budget. The thresholds and
+the complete stores must agree. The ordinary and lexical checks each
+evaluate the common prefix once per crossing. Both orders start from
+its successor state. The lexical check also carries the prefix's certified
+writers, never a guess based on which cells happen to be live. Each
+order's completion threshold includes the cost of the common prefix.
+Recheck `operations_effect_bridge_test` for missing and aliased writers.
+
+For example, a string append can cross
+a boolean initializer, but not one that copies the string. Likewise,
+`reached_fields_test` requires all-outcomes evidence when `FONT.code`
+crosses an independent array allocation and rejects moving `SIZES.length`
+before that allocation. Recheck
+`operations_string_append_fallback_test` in both directions and
+`operations_machine_exchange_axioms_test`.
+
+Three cases use the same traversal after a possibly suspending call:
 
 - [Literal allocation](Operations/Machine/RegionExchange.lean). A successful
   prefix preserves the number of heap regions and the presence of linked
@@ -2082,8 +2119,14 @@ The [seed and read exchange](Operations/SeedReadPivot.lean) still reports
 machine proof covers all budgets, including zero and one on the full
 linked rows. Reuse that proof before and after draining jobs.
 
-For a [literal insertion](Operations/Machine/LiteralScript.lean), check
-the script and both linked prefixes before trying a batch of insertions.
+For [discarded literals](Operations/Machine/LiteralScript.lean) and
+[linked reads](Operations/LinkedPivotPlacement.lean), the same
+[script check](Operations/Machine/Schedule.lean) follows each supplied
+index one position left, then checks the reconstructed target including
+captures. The two proofs use this cut to check the crossed block and
+pivot. The [read fixture](Operations/Test/LinkedPivotPlacementTest.lean)
+rejects a stale position or target, and the literal fixture rejects gaps
+and repeated positions. Check a single insertion before trying a batch.
 Lift the comparison across the common suffix and check the initial machine
 transition on the full schedules. Store this family alongside the script
 in either direction. The verdict still gives `upToStop` and the diagnostic
@@ -2361,6 +2404,43 @@ preserves the earlier state through construction.
 
 ## Design updates
 
+[Schedule](Operations/Schedule.lean) shares the checked empty-schedule and
+entry-export boundary across exact exchange, dense placement and preview.
+An exact refusal retains its diagnostic. A failed boundary rules out the
+rotation and insertion proofs that depend on it. `checkUnder` tries an
+insertion once on the prepared rows. Its fallback reuses the same
+[`checkedLift`](Operations/Machine/Schedule.lean): a changed initial state
+already prevents that proof, and a successful insertion with a lift
+already returned. The [literal script fixture](Operations/Machine/Test/LiteralScriptTest.lean)
+checks the saved refusal and the weaker script-only route.
+
+For a rotation,
+[onRows?](Operations/RotationObservation.lean) validates both proposed row
+lists, including captured scopes. A call or a block can then cross successive
+declarations with the same `rotate?` induction. Each step must supply the
+next state, a budget threshold, and agreement after the crossing. This is
+an up-to-stop observation; strict startup still needs its machine family.
+
+For each direction, `blocks?` splits off the common prefix and locates
+the first displaced row. A singleton insertion, a reader retained at
+the front and a group rotation now share this cut. An ID match only
+proposes a split: `onRows?` checks both linked orders before applying
+the law. Path literals use the same prefix scan and restore the suffix
+through `finish?`. A reader that also crosses the call still needs a
+composition of moves. Only the forward
+direction allows the computed-key proof. Recheck `computed_keys_test`
+for a changed key and `machine_read_argument_test` for captured arguments.
+Recheck `rotation_observation_axioms_test`, `host_exchange_test`,
+`dense_redirect_test` and `ordered_alias_test`.
+
+[Graph replay](Operations/Graph.lean) composes one transition invariant per
+successful operation. [Publication](Operations/Application/PublishGraph.lean)
+keeps the selected tree, reinstallation and preview evidence tied to one
+decode. The [staging fixtures](Operations/Graph/Test/Staging.lean) reprint
+every part and use the same verifier with no imported writer allowed.
+Recheck `graph_realization_axioms_test`, `keep_going_test`,
+`operations_graph_retained_reply_test` and `registration_frame_test`.
+
 The authored CLI shares a deferred rename scan per chunk. A placement
 with renaming off needs no such scan. [Measurements](../integration/library_splits/PLAIN_COST.md#machine-cli-scan-bindings-on-demand)
 cover both modes on full entries. Recheck binding witnesses, rename
@@ -2474,6 +2554,21 @@ prefix transports that guard from the linked start; exhaustion does not reach
 the swap. The [alias fixture](machine_exchange_test.mjs) exercises this for a
 `var` literal and a `var` alias, and rejects a write redirected to a lexical
 destination. Reading the alias source and proving independence remain separate.
+
+The [exchange checker](Operations/Machine/Exchange.lean) folds the supplied
+positions directly into equality at a bound, on linked starts or on every
+state. Each fold reports the first failing pair and checks final captures.
+The [mixed script](Operations/Machine/Test/ExchangeTest.lean) needs both
+crossings: truncating it after the alias exchange fails the final check.
+
+For bounded startup, [`reachedFrom`](Operations/Machine/BeforeJobs.lean)
+first checks both full linked prefixes, including their scopes. `afterPrefix`
+requires a suffix proof only on normal completion. At the reached state,
+binding, writer and reset proofs may run in either order; supplying rows
+still requires the footprint check. The [async alias control](Operations/Machine/Test/ExchangeTest.lean)
+changes a suffix capture: at 8 steps the common prefix exhausts fuel, but
+at 256 the checker reaches the change and refuses it. An incompatible
+prefix fails even at 8 steps.
 
 For `field(Bounds, key, value)`, a machine frame that protects the binding
 of `Bounds` cannot grant the call access to the whole lexical scope.
@@ -2623,3 +2718,65 @@ admitted deployment world, startup display and reference budget. It still
 checks source completion, input consumption, collection sites and the installed
 program. Without a family the existing bounded transfer still applies, but
 that one checkpoint does not justify machine coverage at every budget.
+
+### Shared schedule preparation
+
+[Preparation](Operations/Schedule/Prepare.lean) shares lazy link comparison,
+alignment, script and changed-unit detection across recognizers. Declining
+the exact rule supplies a diagnostic for the next decision. Only a checked
+result can supply evidence. For instance an insertion can save a checkpoint
+family while reporting up-to-stop; strict startup still requires all-outcomes
+and publishing files additionally requires the whole machine family.
+
+[Joint composition](Operations/JointDecision.lean) consumes the same
+changed-unit check and compact plan as replay. Only a verified suffix
+lets it use the plan on the active slices. Standalone `Compose.inferRuns?`
+still checks raw rows itself. Recheck `record_prefix_test` for a changed
+capture, `machine_literal_script_test` for stale positions and
+`joint_decision_axioms_test` for the installed family.
+
+The [capture guard](Operations/Schedule/Capture.lean) unions capture IDs
+from both linked orders before comparing intervals. This keeps the barrier
+even if only one order discovers a receiver alias before the read.
+
+### Composition of exact rows
+
+[Compose](Operations/Machine/Compose.lean) checks the linked identities
+and folds the same statement rules over both submitted orders. Each row
+supplies its exact failure threshold and successor state. The prefix uses
+the maximum threshold because each statement starts with the same fuel.
+Matching thresholds and complete stores give agreement at every fuel.
+The common lift restores the unchanged suffix and checks the link boundary.
+A record, array, lexical read, arithmetic initializer or forwarded closure
+needs no rule for the syntax of its neighbors.
+
+The [prefix checker](Operations/Machine/Prefix.lean) and whole-order
+composition both call `sharedRow?` for scalar writes, functions, objects,
+computed reads and constant calls. Each receives the reached store.
+Spread iteration, certified lexical writers and host assumptions still
+belong to their respective callers. Recheck `reached_fields_test` for
+a dependent read, `dense_redirect_test` for a changed operand and
+`record_rotation_test` for a missing host premise.
+
+A field read resolves its receiver again at its actual position in each
+order. Direct host reads require the effective host promises at that step.
+Composition compares both stores without restricting displacement or
+assuming the receiver is the first allocation in the window.
+
+String append uses the same reached-state step as scalar assignment.
+Function and retained closure initialization supply separate steps. The
+comparison is symmetric and checks the writable text cell in each order.
+
+[Local calls](Operations/Machine/CallRow.lean) contribute the resolved
+callee's cost, writes and post-state. Each order resolves the next call
+against its own intermediate store. A call need not be the last swap.
+
+RegExp construction uses the same reached-state fold. Constructor and
+factory rows carry their admitted-world budget and check the live callee;
+no schedule pattern chooses between pairs and triples.
+
+Descriptor reads enter the same fold through their checked derivation.
+Each order folds once. Each step records whether it required a host premise.
+The prefix combines these flags and the comparison restricts the proof
+to the intersection of both orders' admitted worlds. Pure schedules keep
+an unconditional startup family even when the caller offers promises.

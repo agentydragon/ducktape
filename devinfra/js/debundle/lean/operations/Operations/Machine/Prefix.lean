@@ -158,7 +158,7 @@ private def fold? (s : State World.probe) :
 
 /-- A binary, conditional or own-property read depends on the bindings in the reached
 state. Its derivation supplies the exact cost for every world and display. -/
-private def computed? (s : State World.probe) :
+def computed? (s : State World.probe) :
     (u : LinkedUnit) → Option (MachineDeclaration.Budget s u)
   | (id, .decl kind x e, env) => do
     guard (e matches .binary .. | .cond .. | .get ..)
@@ -180,7 +180,7 @@ private def computed? (s : State World.probe) :
   | _ => none
 
 /-- Use the closure and captured cells at the point of the call. -/
-private def constantCall? (s : State World.probe) :
+def constantCall? (s : State World.probe) :
     (u : LinkedUnit) → Option (MachineDeclaration.Budget s u)
   | (id, .decl .const x (.call (.var f) []), env) => do
     let c ← SharedPrefix.callee? s env f
@@ -205,16 +205,22 @@ private def branch? (s : State World.probe) :
         exact first.run n w hw d⟩
   | _ => none
 
+/-- Exact row laws shared by linked prefixes and whole-order composition.
+These require neither host promises nor permission to iterate a spread. -/
+def sharedRow? (s : State World.probe) (u : LinkedUnit) : Option (MachineDeclaration.Budget s u) :=
+  MachineDeclaration.varLiteral? s u <|> MachineDeclaration.scalar? s u <|>
+    MachineDeclaration.function? s u <|> MachineDeclaration.literalObject? s u <|>
+    MachineObject.check? s u <|> computed? s u <|> constantCall? s u
+
 def ordinary? (nativeSpread : Bool) (s : State World.probe) (u : LinkedUnit) :
     Option (MachineDeclaration.Budget s u) :=
   let ordinaryArray := match u.stmt with
     | .decl .const _ (.arr es) | .expr (.arr es) => es.all fun e => e.literalValue?.isSome || (e matches .var _ | .get .. | .binary ..)
     | _ => false
-  MachineDeclaration.varLiteral? s u <|> MachineDeclaration.scalar? s u <|> computed? s u <|>
-    MachineDeclaration.literalObject? s u <|> MachineLiteralBudget.check? s u <|> MachineObject.check? s u <|>
+  sharedRow? s u <|> MachineLiteralBudget.check? s u <|>
     MachineDeclaration.baseClass? s u <|> MachineDenseSpread.sparseBudget? s u <|>
     (if nativeSpread || ordinaryArray then MachineDenseSpread.arrayBudget? s u else none)
-    <|> MachineDeclaration.function? s u <|> constantCall? s u <|> branch? s u <|> MachineLocalCall.budget? s u
+    <|> branch? s u <|> MachineLocalCall.budget? s u
 
 def prefixBudget? (s : State World.probe) (us : List LinkedUnit) (nativeSpread := true) :
     Option (PrefixBudget s us) :=
@@ -223,6 +229,11 @@ def prefixBudget? (s : State World.probe) (us : List LinkedUnit) (nativeSpread :
 /-- Start with no known writes, even when the supplied state has live cells. -/
 def lexicalBudget? (s : State World.probe) (us : List LinkedUnit) : Option (LexicalBudget s us) :=
   fold? s us (.lexical [] none)
+
+/-- Continue a lexical check using only writers certified by its prefix. -/
+def LexicalBudget.continue? {s us} (first : LexicalBudget s us) (rows : List LinkedUnit) :
+    Option (LexicalBudget first.next rows first.known) :=
+  fold? first.next rows (.lexical first.known none)
 
 /-- Static exchange prefixes must agree even below eight ticks when n is zero. -/
 def checkBudget? (s : State World.probe) (n : Nat) (us : List LinkedUnit) :

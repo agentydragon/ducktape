@@ -12,11 +12,21 @@ const entry = path.join(fixture, "entry.mjs");
 const log = JSON.parse(readFileSync(path.join(fixture, "operations.json"), "utf8"));
 const tmp = process.env.TEST_TMPDIR;
 
-function operations(args, { certified = false } = {}) {
+function operations(args, { certified = false, profile = false } = {}) {
   const flags = certified ? [] : ["--placement-only"];
-  const run = spawnSync(process.env.OPERATIONS, [...flags, ...args], { encoding: "utf8" });
+  const run = spawnSync(process.env.OPERATIONS, [...flags, ...args], {
+    encoding: "utf8",
+    env: { ...process.env, DEBUNDLE_PROFILE: profile ? "1" : "0" },
+  });
   assert.ifError(run.error);
   assert.equal(run.signal, null, run.stderr);
+  if (profile) {
+    for (const stage of ["parse", "discover", "link", "startup", "log", "publish"]) {
+      assert.match(run.stderr, new RegExp(`^debundle-profile ${stage} [0-9]+ ns$`, "m"));
+    }
+  } else {
+    assert.doesNotMatch(run.stderr, /debundle-profile/);
+  }
   return { status: run.status, verdict: JSON.parse(run.stdout) };
 }
 
@@ -162,7 +172,7 @@ test("retrying a refused producer keeps the original diagnostic and publishes on
     "retry-accepted",
     verdict.checks.map((check) => check.request)
   );
-  const replay = operations([input, accepted, strict], { certified: true });
+  const replay = operations([input, accepted, strict], { certified: true, profile: true });
   assert.equal(replay.status, 0, JSON.stringify(replay.verdict));
   assert.deepEqual(tree(out), tree(strict));
 
@@ -177,4 +187,23 @@ test("retrying a refused producer keeps the original diagnostic and publishes on
     export const reads = [entry.count, producer.bump(), entry.count, entry.bump(), producer.count];`
   );
   assert.deepEqual(observeModule(consumer), { output: "", exports: { reads: [7, 8, 8, 9, 9] } });
+});
+
+test("staged display follows only accepted renames in a certified partial log", () => {
+  const source = "rename-entry.mjs";
+  const input = path.join(tmp, source);
+  writeFileSync(input, "const seed = 7; export const answer = seed;");
+  const move = { source, target: "value.mjs", units: [0], importOrder: [], imports: { [source]: ["value.mjs"] } };
+  const rename = { op: "rename", module: "value.mjs", binding: "seed", to: "initialValue" };
+  const out = path.join(tmp, "display-partial");
+  const rows = writeLog("display-log", [move, { ...rename, binding: "missing", to: "staleValue" }, rename]);
+  const result = operations(["--keep-going", input, rows, out], { certified: true });
+  assert.equal(result.status, 2, JSON.stringify(result.verdict));
+  assert.deepEqual(result.verdict.accepted, [1, 3]);
+  const strict = path.join(tmp, "display-strict");
+  const replay = operations([input, writeLog("display-selected", [move, rename]), strict], { certified: true });
+  assert.equal(replay.status, 0, JSON.stringify(replay.verdict));
+  assert.deepEqual(tree(out), tree(strict));
+  assert.match(tree(out)["value.mjs"], /const initialValue/);
+  assert.doesNotMatch(tree(out)["value.mjs"], /staleValue/);
 });

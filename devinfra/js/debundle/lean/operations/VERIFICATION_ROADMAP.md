@@ -34,7 +34,10 @@ machine agreement at every budget.
    distinguishes the stale binding on a truthy reply and checks that a
    throwing microtask leaves no successful observation.
 3. **Saved schedule guarantee.** [`MoveProof.holds`](Operations/LegacyHolds.lean)
-   interprets the checked schedule. Exact exchanges agree at every machine
+   interprets the checked schedule. The CLI reports the stored evidence
+   (`proofEvidence`) independently of the transfer route and guarantee.
+   `strictSource_iff` checks publication eligibility even when a weaker
+   classification carries a complete checkpoint family. Exact exchanges agree at every machine
    budget before and after draining jobs. Weaker exchanges retain either
    this family or a machine observation at the displayed strength. An
    ordered placement with a checked scope also requires agreement at
@@ -107,7 +110,7 @@ path and its fixtures when changing schedule selection or staged verification:
 and publication conditions and `startup_display_axioms_test` for readback.
 Run [`batch_move_test`](batch_move_test.mjs) for the mixed block and lexical
 loop moved before an inert export. Check mixed-block readback with
-`operations_graph_realization_test`. Keep `operations_ordered_placement_no_eval_test` for imports.
+`operations_graph_realization_test`.
 The [runtime guard](Operations/Test/RuntimeGuardTest.lean)
 (`operations_runtime_guard_test`) follows emitted calls and closure targets
 from CLI `main` after erasure. It requires `Machine.run` and rejects paths
@@ -145,15 +148,14 @@ all-bound family. Keep the missing-region controls for each scope form
 and audit `scopeOne_from_probe` with `operations_ordered_machine_axioms_test`.
 `ordered_alias_no_recursive_comparison_test` excludes
 `operations_legacy_holds` transitively from the alias runner.
-Run `machine_literal_consumers_no_eval_literal_test` to check the machine
-literal consumers for imports of the old evaluator lemma. Exercise field
+Exercise field
 order and its two-tick cutoff with `operations_machine_class_static_test`,
 and the throw, captured callback, TDZ and array budget controls with
 `private_throw_pivot_test`. Run `projected_stop_test` for the linked
 unresolved import, differing stopped cells, normal completion on either
 side and changed export name. Audit the two witnesses with
 `private_throw_audit_axioms_test` and `projected_stop_axioms_test`.
-Check the whole CLI import graph with `operations_main_no_eval_test`. Run
+Check for restored evaluator imports with `operations_main_no_eval_test`. Run
 `fixed_layout_contract_axioms_test` for the remaining layout theorems and
 `legacy_holds_axioms_test` for the saved machine guarantees and
 the first-tick condition in `OrderedPlacement.holds`.
@@ -240,8 +242,7 @@ alone could miss.
   only the call would read a lexical binding before initialization. Require
   schedule refusal without a certificate or output for both.
 
-For fresh record definitions run `reached_record_axioms_test` and
-`reached_record_no_eval_frame_test`. Use `reached_fields_test` for repeated
+For fresh record definitions run `reached_record_axioms_test`. Use `reached_fields_test` for repeated
 keys, the exact completion budget, and a frozen destination; use
 `record_rotation_test` for a changed receiver at the same field value and
 the candidate's actual import binding.
@@ -363,6 +364,10 @@ entry too would change its value to 15. Reject that layout.
 
 ## Recheck after a change
 
+For physical publication run `keep_going_test` (refused then accepted rename and strict replay),
+`operations_graph_realization_test` (stale physical spelling), `authored_spec_test` and
+`certified_startup_test`. See the [proof map](../PROOF_MAP.md).
+
 For request changes, check `Operation.parseLog` and `Operation.checkEntry` before
 `GraphState.apply`. Run `:operation_log_no_checker_test` in this package to
 keep decoding independent of graph execution and CoreJS. Replay and export
@@ -385,3 +390,37 @@ bbr test "$p":{corpus_declarations,corpus_captures,corpus_exports,selector_gate}
   "$p":{selector_realization,graph_realization,legacy_holds,operations_startup_transfer}_axioms_test \
   "$p"/debug/plain_trust:{live_alias,alias_resolution_axioms}_test
 ```
+
+Run `writable_intrinsic_snapshot_test` for both visible writes and replacement
+inside a call. The latter reads through a copied receiver. Require refusal
+or the original export in a fresh Node process.
+
+Run `record_prefix_test` for all orders of a record, array, supplier and
+multiplication in both directions. `record_scalar_test` checks the final
+descriptor after repeated data definitions and rejects a changed initializer.
+`record_scalar_axioms_test` follows the shared composition checker.
+
+`record_rotation_test` checks a composite permutation and its inverse
+with an admitted Math read. It also rejects a redirected receiver,
+a getter and a premature multiplication. Audit the per-row proof with
+`record_rotation_axioms_test`.
+
+`operations_string_append_fallback_test` checks both directions and a
+hoisted closure. The placement and window tests inspect the reached text,
+the complete store and exhaustion below the threshold.
+
+`constant_call_placement_test` exercises a copied callee in both directions,
+a redirected result cell and a live alias. `reached_call_cut_test` checks
+the same composition under the linked prefix.
+
+`machine_regexp_dispatch_test` checks the shared comparison in both
+directions on the construction audit corpus and with the promise removed.
+
+`property_read_test`, `installed_property_read_test` and
+`operations_machine_projection_test` compare effective promises at the
+live binding, including filtered observations and changed suffixes.
+
+`record_prefix_test` checks that offering `.ecmascript` leaves the pure
+permutations unconditional. `record_rotation_test` checks that a `Math.PI`
+read requires the host premise. `joint_decision_axioms_test` audits the
+combined proof.

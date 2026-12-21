@@ -2,7 +2,12 @@
 
 Start with the [acceptance contract](SPEC.md) and [algorithm](operations/ALGORITHM.md).
 The [entry point](operations/Operations/Main.lean) accepts an operation log or an
-authored selector tree. Both workflows must account for the actual linked schedule.
+authored selector tree. [RunLog](operations/Operations/Application/RunLog.lean)
+and [RunAuthored](operations/Operations/Application/RunAuthored.lean) share
+[startup checks](operations/Operations/Application/Startup.lean) and
+[graph publication](operations/Operations/Application/PublishGraph.lean).
+Certificates depend on the check context; the report sink adds IO references
+and a separate [time budget](operations/Operations/ExecutionBudget.lean) per phase.
 
 ## Follow a request
 
@@ -16,8 +21,15 @@ authored selector tree. Both workflows must account for the actual linked schedu
 2. [Module intake](operations/Operations/Graph/Module.lean) checks static requests
    and reserves dynamic resources. [Identity](operations/Operations/Graph/Identity.lean)
    translates file ordinals to graph IDs. Preserve the distinction when adding a
-   new source of selections.
-3. [GraphState.apply](operations/Operations/Graph.lean) checks transitions.
+   new source of selections. [Input](operations/Operations/Graph/Input.lean)
+   completes lowering before [SourceIndex](operations/Operations/Graph/SourceIndex.lean)
+   assigns interval starts for the placement pass.
+3. [File planning](operations/Operations/Graph/Plan.lean) constructs module
+   assignments and proves that standalone and batch moves preserve each
+   part's source. [Replay](operations/Operations/Replay/Execution.lean) numbers failures and
+   proves the accepted subsequence replays. [Reporting](operations/Operations/Reporting/Refusal.lean)
+   renders the checker-specific evidence.
+   [GraphState.apply](operations/Operations/Graph.lean) checks transitions.
    A batch checks its final layout. [Schedule](operations/Operations/Schedule.lean)
    and the [machine checks](operations/Operations/Machine/) supply evidence for
    particular programs. Keep general execution laws in CoreJS.

@@ -407,7 +407,7 @@ func startActionsBinary(
 	defer file.Close()
 	serving := ca.Issue(t, peertls.ActionsURI)
 	settingsMap := map[string]any{
-		"service_readers":               []string{peertls.MCPEdgeURI, peertls.NotificationsURI},
+		"service_readers":               []string{peertls.MCPEdgeURI, peertls.GitHubObserverURI},
 		"connection_delegation_service": peertls.MCPEdgeURI,
 		"policy_namespace":              externalPolicyNamespace,
 		"rpc": map[string]any{
@@ -455,7 +455,7 @@ func startActionsBinary(
 			<-process.done
 		}
 	})
-	process.reader = actionpb.NewActionServiceClient(dialSVID(t, process.address, ca, peertls.NotificationsURI, peertls.ActionsURI))
+	process.reader = actionpb.NewActionServiceClient(dialSVID(t, process.address, ca, peertls.GitHubObserverURI, peertls.ActionsURI))
 	waitActionGroupAvailable(t, process, group, action)
 	t.Cleanup(func() {
 		if t.Failed() {

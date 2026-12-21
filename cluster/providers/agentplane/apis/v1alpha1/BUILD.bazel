@@ -119,22 +119,6 @@ go_library(
     ],
 )
 
-genrule(
-    name = "service_account_grant_crd",
-    srcs = [":crds"],
-    outs = ["serviceaccountgrants.agentplane.m.allegedly.works.yaml"],
-    cmd = "cp $(location :crds)/agentplane.m.allegedly.works_serviceaccountgrants.yaml $@",
-    visibility = ["//cluster:__subpackages__"],
-)
-
-genrule(
-    name = "kubernetes_role_set_crd",
-    srcs = [":crds"],
-    outs = ["kubernetesrolesets.agentplane.m.allegedly.works.yaml"],
-    cmd = "cp $(location :crds)/agentplane.m.allegedly.works_kubernetesrolesets.yaml $@",
-    visibility = ["//cluster:__subpackages__"],
-)
-
 # The provider uses its own Kubernetes dependency versions, as it does for policy_api.
 go_library(
     name = "egress_api",

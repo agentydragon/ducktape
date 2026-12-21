@@ -320,7 +320,7 @@ func TestServiceReaderAndDelegatedServiceUseSeparateReadScopes(t *testing.T) {
 		t,
 		time.Second,
 		callDeadline,
-		[]string{peertls.NotificationsURI},
+		[]string{peertls.GitHubObserverURI},
 		[]auth.ServiceDelegator{{SPIFFEID: peertls.ActionsURI}},
 		newLiveIdentities(owner, other),
 	)
@@ -338,7 +338,7 @@ func TestServiceReaderAndDelegatedServiceUseSeparateReadScopes(t *testing.T) {
 
 	// A configured direct service reader has the backend-wide scope, including retained
 	// Identity-owned and legacy ServiceAccount-owned Sessions.
-	directReader := connect(t, peertls.NotificationsURI)
+	directReader := connect(t, peertls.GitHubObserverURI)
 	for _, sessionID := range []uuid.UUID{owned, foreign, legacy} {
 		page, err := directReader.ReadSessionEvents(callContext(t), request(sessionID))
 		if err != nil || len(page.GetEntries()) != 1 {

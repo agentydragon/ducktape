@@ -75,7 +75,7 @@ func GitHub(source *notificationspb.GitHubSource) (githubmodel.Source, error) {
 func subjectBody(subject *notificationspb.GitHubSubject) (githubmodel.Subject, error) {
 	switch kind := subject.GetSubject().(type) {
 	case *notificationspb.GitHubSubject_PullRequest:
-		return githubmodel.PullRequestSubject{Number: int64(kind.PullRequest.GetNumber())}, nil
+		return githubmodel.PullRequestSubject{Number: int64(kind.PullRequest.GetNumber()), PollAfterMerge: kind.PullRequest.GetPollAfterMerge()}, nil
 	case *notificationspb.GitHubSubject_Issue:
 		return githubmodel.IssueSubject{Number: int64(kind.Issue.GetNumber())}, nil
 	case *notificationspb.GitHubSubject_Branch:

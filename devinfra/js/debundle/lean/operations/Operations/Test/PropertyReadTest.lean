@@ -51,22 +51,21 @@ private def checkRotation : IO Unit := do
     let ⟨empty, _, exported⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
     let boundary := Thunk.mk fun _ => some (PLift.up (MachineFamily.Boundary.mk exported empty))
     let positions := if flip then [0,1] else [1,0]
-    let check := fun promises steps => JointDecision.capture? promises work
-      (Thunk.mk fun _ => some (.ofList steps)) boundary
+    let check := fun promises => Compose.checkFor? promises (fun _ hw => hw) work boundary
     let replay := fun ps steps =>
       MachineCapture.script? ps pair.before.ready rows.before.units rows.after.units steps
     unless (replay [.ecmascript] positions).isSome do
       throw (IO.userError "lost rotation on original rows")
-    let some placed := check [.ecmascript] positions | throw (IO.userError "missing rotation")
+    let some placed := check [.ecmascript] | throw (IO.userError "missing rotation")
     for wrong in [[], [0], [1], positions.reverse, positions ++ [2]] do
-      if (check [.ecmascript] wrong).isSome || (replay [.ecmascript] wrong).isSome then
+      if (replay [.ecmascript] wrong).isSome then
         throw (IO.userError s!"accepted {wrong}")
     let owner := StableIntrinsic.objectDefineProperty.binding.identity.handle
     for write in [HostRef.binding "Object", .property owner "defineProperty"] do
       let ⟨filtered, _⟩ := HostPromise.withoutReads [write] [.ecmascript]
       if filtered.isEmpty then throw (IO.userError "filter removed even unrelated observations")
       for ps in [[], filtered] do
-        if (check ps positions).isSome || (replay ps positions).isSome then
+        if (check ps).isSome || (replay ps positions).isSome then
           throw (IO.userError "rotation without the effective property promise")
         if let .ok published := checkLinkedMove ps pair true then
           let denied : CheckedSchedule ps _ _ := ⟨pair, published.proof⟩
@@ -124,7 +123,7 @@ public def main : IO Unit := do
       let b := rows.after.units
       let ready := pair.before.ready
       if (MachineCapture.script? [] ready a b [0]).isSome ||
-          (JointDecision.capture? [] work (Thunk.mk fun _ => some (.ofList [0])) boundary).isSome then
+          (Compose.checkFor? [] (fun _ hw => hw) work boundary).isSome then
         throw (IO.userError "accepted property read without the required promise")
       unless (MachineCapture.script? [.ecmascript] ready a b [0]).isSome do
         throw (IO.userError "missing exchange on original property rows")

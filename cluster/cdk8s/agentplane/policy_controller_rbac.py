@@ -1,88 +1,40 @@
-"""The RBAC granted to the Agentplane Policy Controller for assignable Kubernetes grants."""
+"""The RBAC granted to the Agentplane Policy Controller for leader election and certificate issuance."""
 
 from __future__ import annotations
 
-from collections.abc import Sequence, Set
+from collections.abc import Set
 
 from cdk8s import ApiObjectMetadata
-from cdk8s_plus_34 import ApiResource, Role, RoleBinding, RolePolicyRule, ServiceAccount, k8s
+from cdk8s_plus_34 import ApiResource, Role, RoleBinding, RolePolicyRule, ServiceAccount
 from constructs import Construct
 
 from cluster.cdk8s.agentplane.environment import Environment
-from cluster.cdk8s.agentplane.kubernetes_grants import KubernetesGrant, RoleBindingGrant
 from cluster.cdk8s.agentplane.policy_controller import NAME
-from cluster.cdk8s.api_resource import as_api_resource, custom_resource, named_resource
-
-_RBAC = "rbac.authorization.k8s.io"
+from cluster.cdk8s.api_resource import as_api_resource, custom_resource
 
 
 class PolicyControllerRbac(Construct):
-    """Materialize the controller's fixed API access and bind authority for assignable grants."""
+    """Materialize the controller's fixed API access."""
 
     def __init__(
-        self,
-        scope: Construct,
-        id: str,
-        env: Environment,
-        *,
-        account: ServiceAccount,
-        assignable_grants: Sequence[KubernetesGrant],
-        accounts_namespace: str,
-        workload_namespaces: Set[str],
+        self, scope: Construct, id: str, env: Environment, *, account: ServiceAccount, workload_namespaces: Set[str]
     ) -> None:
         super().__init__(scope, id)
         namespace = env.namespace
-        own_roles = sorted(
-            {
-                grant.role_ref.name
-                for grant in assignable_grants
-                if isinstance(grant, RoleBindingGrant)
-                and grant.role_ref.kind == "Role"
-                and grant.namespace == namespace
-            }
-        )
-        cluster_roles = sorted(
-            {grant.role_ref.name for grant in assignable_grants if grant.role_ref.kind == "ClusterRole"}
-        )
         role = Role(
             self,
             "role",
             metadata=ApiObjectMetadata(name=NAME, namespace=namespace),
             rules=[
-                RolePolicyRule(
-                    resources=[as_api_resource(ApiResource.SERVICE_ACCOUNTS)], verbs=["get", "list", "watch"]
-                ),
                 # Leader election.
                 RolePolicyRule(
                     resources=[custom_resource("coordination.k8s.io", "leases")], verbs=["get", "create", "update"]
                 ),
                 RolePolicyRule(resources=[custom_resource("", "events")], verbs=["create", "patch"]),
-                # RoleBindings in its own namespace; binding_delegation.py grants the same elsewhere.
-                RolePolicyRule(resources=[custom_resource(_RBAC, "rolebindings")], verbs=["create", "delete", "patch"]),
-                *(
-                    RolePolicyRule(resources=[named_resource(_RBAC, "roles", name)], verbs=["bind"])
-                    for name in own_roles
-                ),
             ],
         )
         RoleBinding(
             self, "role-binding", metadata=ApiObjectMetadata(name=NAME, namespace=namespace), role=role
-        ).add_subjects(account)
-        accounts_role = Role(
-            self,
-            "accounts-role",
-            metadata=ApiObjectMetadata(name=f"{NAME}-accounts", namespace=accounts_namespace),
-            rules=[
-                RolePolicyRule(
-                    resources=[as_api_resource(ApiResource.SERVICE_ACCOUNTS)], verbs=["get", "list", "watch"]
-                )
-            ],
-        )
-        RoleBinding(
-            self,
-            "accounts-role-binding",
-            metadata=ApiObjectMetadata(name=f"{NAME}-accounts", namespace=accounts_namespace),
-            role=accounts_role,
         ).add_subjects(account)
         # The workload-identity issuer: it alone writes workload Certificates, and deletes the
         # Secrets cert-manager issued for superseded or revoked registrations.
@@ -105,36 +57,3 @@ class PolicyControllerRbac(Construct):
                 metadata=ApiObjectMetadata(name=f"{NAME}-workload-credentials", namespace=workload_namespace),
                 role=issuer_role,
             ).add_subjects(account)
-        cluster_role_name = f"{namespace}-policy-controller"
-        k8s.KubeClusterRole(
-            self,
-            "cluster-role",
-            metadata=k8s.ObjectMeta(name=cluster_role_name),
-            rules=[
-                # Its labeled native bindings, and role metadata to retry a binding whose role is missing.
-                k8s.PolicyRule(
-                    api_groups=[_RBAC],
-                    resources=["rolebindings", "clusterrolebindings", "roles", "clusterroles"],
-                    verbs=["get", "list", "watch"],
-                ),
-                k8s.PolicyRule(
-                    api_groups=[_RBAC], resources=["clusterrolebindings"], verbs=["create", "delete", "patch"]
-                ),
-                *(
-                    [
-                        k8s.PolicyRule(
-                            api_groups=[_RBAC], resources=["clusterroles"], resource_names=cluster_roles, verbs=["bind"]
-                        )
-                    ]
-                    if cluster_roles
-                    else []
-                ),
-            ],
-        )
-        k8s.KubeClusterRoleBinding(
-            self,
-            "cluster-role-binding",
-            metadata=k8s.ObjectMeta(name=cluster_role_name),
-            role_ref=k8s.RoleRef(api_group=_RBAC, kind="ClusterRole", name=cluster_role_name),
-            subjects=[k8s.Subject(kind="ServiceAccount", name=NAME, namespace=namespace)],
-        )

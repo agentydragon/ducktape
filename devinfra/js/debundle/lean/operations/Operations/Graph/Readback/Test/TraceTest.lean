@@ -2,7 +2,7 @@ module
 
 import Operations.Startup.Transfer
 import Operations.Graph.Readback.Trace
-import Operations.Graph.Realization
+import Operations.Graph.Test.Staging
 import Operations.Graph.Readback.ThenStep
 import Operations.Graph.Readback.Rejection
 import Operations.Graph.Readback.Continuation
@@ -11,16 +11,10 @@ import Operations.Graph.Readback.JobPrefix
 import Operations.Graph.Readback.Completion
 import EsmSplit.CoreJS.Modules.ConstructedOutput
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
-import EsmSplit.ESTreeEmit
 import EsmSplit.ModuleFiles
 import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
-
-private structure StagedGraphReadback (state : GraphState) where
-  actual : Except String Program
-  decoded : actual = .ok state.checked.program
-  installed : reinstall actual state.templates = .ok state.layout.installed
 
 private structure GraphPublication (state : GraphState) where
   staged : StagedGraphReadback state
@@ -570,19 +564,7 @@ private def printGraphFor (input : GraphInput) (state : GraphState)
     (expectedFiles : List String) (requiredRename : Option (String × String))
     (check : StagedGraphReadback state → IO (Except String Unit)) : IO (GraphPublication state) := do
   let checked := state.checked
-  let mut outputParts : List EsmSplit.ModuleFiles.OutputPart := []
-  for part in checked.parts do
-    let programs ← IO.ofExcept (EsmSplit.ESTreeEmit.corePrograms ⟨part.file.name, part.modules⟩
-      checked.nodes part.file.source (some part.file.name) part.renames.display)
-    outputParts := outputParts ++ [{
-      programs
-      source := part.file.source
-      sourceNodes := part.file.nodes
-      constructorOffsets := part.file.constructorOffsets
-      writtenImports := part.file.writtenImports
-      standIn := part.standIn
-      renames := part.renames
-    }]
+  let outputParts ← reprintParts state
   if let some rename := requiredRename then
     unless checked.parts.any (fun part => part.renames.contains rename) do
       throw (IO.userError "the staged output did not use the required accepted rename")
@@ -594,14 +576,10 @@ private def printGraphFor (input : GraphInput) (state : GraphState)
     let saved ← IO.mkRef (none : Option (StagedGraphReadback state))
     let result ← EsmSplit.ModuleFiles.certifyOutput (α := Unit)
         outputParts outputDir workDir fun printed => do
-      IO.ofExcept (ConstructedOutput.checkNoWrittenImports printed.writtenImports)
       unless printed.files.size == expectedFiles.length &&
           expectedFiles.all (fun name => (printed.files.get? name).isSome) do
         throw (IO.userError "the checker did not parse the expected staged modules")
-      let actual := GraphRealization.decode input state printed
-      let ⟨decoded⟩ ← IO.ofExcept (ConstructedOutput.checkDecodedOutput actual checked.program)
-      let ⟨installed⟩ ← IO.ofExcept (state.checkInstallation actual)
-      let staged : StagedGraphReadback state := ⟨actual, decoded, installed⟩
+      let staged ← stagedReadback input state printed
       saved.set (some staged)
       check staged
     let some staged ← saved.get | throw (IO.userError "the staged output callback did not run")

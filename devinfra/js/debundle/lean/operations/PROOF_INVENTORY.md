@@ -27,15 +27,11 @@ the [engineering log](ENGINEERING_LOG.md). A standalone lemma does not retire it
   normal and throwing replacements in `writable_global_test.mjs`.
   `HostProfile.writableGlobal` and `FromESTree.reference` still distinguish
   writable globals such as Array from ambient bindings such as Object.
-- **B3. Aliased capture (regression guard).** `Schedule.capturesDefiner`
-  recognizes direct capture of `Object.defineProperty`.
-  `OrderedGlobalRead.propertyDeclaration` also handles aliases. Check
-  before extending alias projection that the barriers still protect `const O = Object; replace(); const f = O.defineProperty`
-  when `replace` changes that property. Track receiver identity and key
-  through aliases and invalidate the read across a possible intervening
-  write. Require the replacement or a refusal. The current intrinsic
-  matcher needs a direct global read, and prefix projection forgets
-  facts across unknown calls. Source review found no unsafe admission.
+- **B3. Aliased capture (regression guard).** [Capture](Operations/Schedule/Capture.lean)
+  follows declaration copies by linked cell and treats computed keys as
+  possible matches. The opaque fixture moves both receiver and snapshot
+  across a call. Reassignment chains and nested reads remain outside this
+  syntactic guard.
 - **B4. Scope creation.** `Runtime/FunctionOps.enterBlock` and
   `ProgramLink.Stmt.bindings` build uninitialized lexical bindings.
   Share this step and closure allocation after capture

@@ -351,7 +351,7 @@ func TestServiceActorMustAlsoProveOperatorOIDC(t *testing.T) {
 		{"app and operator", peertls.AppURI, s.operatorToken, true},
 		{"app alone", peertls.AppURI, "", false},
 		{"app and Kubernetes bearer", peertls.AppURI, validKubernetesToken, false},
-		{"ungranted actor with operator", peertls.NotificationsURI, s.operatorToken, false},
+		{"ungranted actor with operator", peertls.GitHubObserverURI, s.operatorToken, false},
 		{"expired operator", peertls.AppURI, s.issuer.Token(t, map[string]any{"exp": time.Now().Add(-time.Hour).Unix()}), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

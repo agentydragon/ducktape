@@ -25,17 +25,25 @@ export async function setupThread(id: string, sessionId: string): Promise<void> 
   sessionStorage.removeItem(pendingThread(sessionId));
 }
 
-export async function attachments(sessionId: string): Promise<MailboxSubscription[]> {
+export async function attachments(sessionId: string, signal?: AbortSignal): Promise<MailboxSubscription[]> {
   const all: MailboxSubscription[] = [];
   let afterVersion = 0n;
   for (;;) {
-    const { subscriptions } = await sessionDispatcherClient.listSubscriptions({ sessionId, afterVersion });
+    const { subscriptions } = await sessionDispatcherClient.listSubscriptions({ sessionId, afterVersion }, { signal });
     all.push(...subscriptions.filter((s) => s.source?.provider.case === "threads"));
     if (subscriptions.length < 128) return all;
     const last = subscriptions.at(-1);
     if (!last || last.version <= afterVersion) throw new Error("Invalid subscription page");
     afterVersion = last.version;
   }
+}
+
+export function deliveryStopped(s: MailboxSubscription): boolean {
+  return s.cancelled || (!!s.expiresAt && Number(s.expiresAt.seconds) * 1000 <= Date.now());
+}
+
+export function currentAttachment(items: MailboxSubscription[]): MailboxSubscription | undefined {
+  return items.find((s) => !deliveryStopped(s) && s.accepted !== false);
 }
 
 export function attachedID(s: MailboxSubscription): string | undefined {

@@ -2,12 +2,11 @@ module
 
 import Operations.Startup.Transfer
 import Operations.Graph.RetainedReply.Readback
-import Operations.Graph.Realization
+import Operations.Graph.Test.Staging
 import Operations.NormalExport
 import EsmSplit.CoreJS.Modules.ConstructedOutput
 import EsmSplit.CoreJS.Modules.CheckedLink
 import EsmSplit.CoreJS.Run
-import EsmSplit.ESTreeEmit
 import EsmSplit.ModuleFiles
 import Lean.Data.Json
 import NativeJs.Input
@@ -296,19 +295,7 @@ private def printedBatchReadback {ps entry input} {graph moved : GraphState}
   let checked := moved.checked
   have kept : acceptedOperations ops refused = [] ++ .batch moves imports :: [.rename renamed] := by
     simpa using acceptedSubset
-  let mut outputParts : List ModuleFiles.OutputPart := []
-  for part in checked.parts do
-    let programs ← IO.ofExcept (ESTreeEmit.corePrograms ⟨part.file.name, part.modules⟩
-      checked.nodes part.file.source (some part.file.name) part.renames.display)
-    outputParts := outputParts ++ [{
-      programs
-      source := part.file.source
-      sourceNodes := part.file.nodes
-      constructorOffsets := part.file.constructorOffsets
-      writtenImports := part.file.writtenImports
-      standIn := part.standIn
-      renames := part.renames
-    }]
+  let outputParts ← reprintParts moved
   unless checked.parts.any (fun part => part.renames.contains (renamed.binding, renamed.to)) do
     throw (IO.userError "the emitted readback did not preserve the accepted rename")
   unless checked.program.modules.any (·.name == "callback.mjs") &&
@@ -340,10 +327,7 @@ private def printedBatchReadback {ps entry input} {graph moved : GraphState}
     exact admitted
   let result ← ModuleFiles.certifyOutput (α := DecodedBatchReadback moved)
       outputParts outputDir workDir fun printed => do
-    IO.ofExcept (ConstructedOutput.checkNoWrittenImports printed.writtenImports)
-    let actual := GraphRealization.decode input moved printed
-    let ⟨decoded⟩ ← IO.ofExcept (ConstructedOutput.checkDecodedOutput actual checked.program)
-    let ⟨installed⟩ ← IO.ofExcept (moved.checkInstallation actual)
+    let ⟨actual, decoded, installed⟩ ← stagedReadback input moved printed
     let otherCandidate := changedFalseBranch checked.program
     if (ConstructedOutput.checkDecodedOutput actual otherCandidate).isOk then
       throw (IO.userError "the printed readback accepted a different candidate program")

@@ -209,7 +209,7 @@ func (f *sandboxFixture) callerContext(service string) context.Context {
 }
 
 var proxyCallers = []string{
-	peertls.AppURI, peertls.NotificationsURI, peertls.SessionsURI,
+	peertls.AppURI, peertls.GitHubObserverURI, peertls.SessionsURI,
 	peertls.SandboxControllerURI, peertls.CentralSamplerURI, peertls.SessionDispatcherURI,
 }
 

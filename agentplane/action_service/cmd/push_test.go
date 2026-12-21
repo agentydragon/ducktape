@@ -98,7 +98,7 @@ func TestTheServiceDeliversWebPushAndGatesWebPushService(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(t.Context(), callDeadline)
 	defer cancel()
-	connection := dialServiceAs(t, service.address, service.ca, peertls.NotificationsURI)
+	connection := dialServiceAs(t, service.address, service.ca, peertls.GitHubObserverURI)
 	_, err = web_push_servicepb.NewWebPushServiceClient(connection).GetPushConfig(
 		metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+readerToken), &web_push_servicepb.GetPushConfigRequest{},
 	)

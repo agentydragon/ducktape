@@ -1,7 +1,6 @@
 load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_library", "js_run_binary", "js_test")
 load("@npm_split_proof//:defs.bzl", "npm_link_all_packages")
-load("@rules_lean//lean:defs.bzl", "lean_binary")
-load("//devinfra/js/debundle/lean/operations:proof_with_private_imports.bzl", "proof_module_test_lib")
+load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
 load("//devinfra/lint:linters.bzl", "eslint_test")
 
 npm_link_all_packages(name = "node_modules")
@@ -104,12 +103,11 @@ _LIBRARY_SOURCES = [":real_bundles/" + variant + ".mjs" for variant in _LIBRARY_
     for library in _LIBRARY_VARIANTS
 ]
 
-proof_module_test_lib(
+lean_library(
     name = "acorn_machine_lib",
     testonly = True,
-    src = "AcornMachine.lean",
-    module = "AcornMachine",
-    native = True,
+    srcs = ["AcornMachine.lean"],
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:module_files",
         "//devinfra/js/debundle/lean/operations:operations_machine_before_jobs",

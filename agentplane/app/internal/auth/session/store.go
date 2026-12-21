@@ -189,7 +189,7 @@ func (s *Store) Create(ctx context.Context, payload map[string]Attempt, absolute
 		deadline = absolute
 	}
 	_, err = s.db.ExecContext(ctx, `INSERT INTO operator_browser_session
-		(id, expires_at, absolute_expires_at, payload) VALUES ($1, $2, $3, $4::jsonb)`,
+		(id, expires_at, absolute_expires_at, payload) VALUES ($1, $2, $3, $4::json)`,
 		string(IDForHandle(handle)), deadline, absolute, string(data))
 	if err != nil {
 		return "", err
@@ -240,7 +240,7 @@ func (s *Store) CompleteLogin(ctx context.Context, pendingID ID, payload map[str
 	_, err = tx.ExecContext(ctx, `INSERT INTO operator_browser_session
 		(id, expires_at, absolute_expires_at, payload, operator_issuer, operator_subject,
 		 operator_username, access_token, access_token_expires_at, refresh_token)
-		VALUES ($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9,$10)`, string(IDForHandle(handle)), deadline, absolute,
+		VALUES ($1,$2,$3,$4::json,$5,$6,$7,$8,$9,$10)`, string(IDForHandle(handle)), deadline, absolute,
 		string(data), login.Issuer, login.Subject, login.Username, accessToken, tokenExpiry, refreshToken)
 	if err != nil {
 		return "", false, err
@@ -299,7 +299,7 @@ func (s *Store) SavePending(ctx context.Context, id ID, before, after map[string
 	if err != nil {
 		return false, err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE operator_browser_session SET payload = $2::jsonb WHERE id = $1`, string(id), string(data)); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE operator_browser_session SET payload = $2::json WHERE id = $1`, string(id), string(data)); err != nil {
 		return false, err
 	}
 	if err := tx.Commit(); err != nil {

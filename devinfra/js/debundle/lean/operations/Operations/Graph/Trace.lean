@@ -27,7 +27,7 @@ def Renames.startupDisplay (renames : Renames) (nodes : Array ESTree.TopLevel) (
       keys[name]?.map fun unit => (⟨unit, name⟩, renames.display name)
 
 /-- A graph part keeps the original declaration IDs across moves. -/
-def GraphState.startupDisplay (state : GraphState) : Display :=
+@[expose] def GraphState.startupDisplay (state : GraphState) : Display :=
   state.parts.toList.flatMap fun part =>
     part.renames.startupDisplay part.file.nodes part.base.toNat
 

@@ -1,7 +1,7 @@
 # Runtime proxy connection and authorization contracts
 
-Environments replicas serve EnvironmentRuntime on `environments:8082`. Callers pin
-`spiffe://agentplane/sandbox-controller`. The standalone [Runtime Gateway](../runtimegateway/SPEC.md)
+Environments replicas serve EnvironmentRuntime on `sessions:8080`. Callers pin
+`spiffe://agentplane/session-dispatcher`. The standalone [Runtime Gateway](../runtimegateway/SPEC.md)
 serves HarnessHost and Executor on `runtime-gateway:8082`. Clients pin
 `spiffe://agentplane/runtime-proxy`. Both deployments dial Runtimes, independently of the
 leader's binding observer.

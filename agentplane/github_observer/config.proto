@@ -95,7 +95,7 @@ message SessionDispatcher {
   option (buf.validate.message).cel = {
     id: "session_dispatcher.caller"
     message: "session_dispatcher.tls.client_uri must identify GitHub Observer"
-    expression: "this.tls.client_uri in ['spiffe://agentplane/notifications', 'spiffe://agentplane/github-observer']"
+    expression: "this.tls.client_uri == 'spiffe://agentplane/github-observer'"
   };
   option (buf.validate.message).cel = {
     id: "session_dispatcher.server_uri"

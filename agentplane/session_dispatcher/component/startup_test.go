@@ -39,7 +39,7 @@ func TestInventoryCanBootstrapBeforeDispatcherAdmission(t *testing.T) {
 func TestSharedListenerKeepsServiceGrantsSeparate(t *testing.T) {
 	methods := auth.Methods{}
 	for method, caller := range map[string]string{
-		dispatcherpb.SessionDispatcher_ListSubscriptions_FullMethodName:  peertls.NotificationsURI,
+		dispatcherpb.SessionDispatcher_ListSubscriptions_FullMethodName:  peertls.GitHubObserverURI,
 		environmentpb.EnvironmentService_ListEnvironments_FullMethodName: peertls.RuntimeProxyURI,
 	} {
 		rule, err := auth.Services([]string{caller})
@@ -51,12 +51,12 @@ func TestSharedListenerKeepsServiceGrantsSeparate(t *testing.T) {
 	server := grpcmethods.ServeTLS(t, peertls.SessionDispatcherURI, methods, func(s *grpc.Server) {
 		dispatcherpb.RegisterSessionDispatcherServer(s, &dispatcherpb.UnimplementedSessionDispatcherServer{})
 		environmentpb.RegisterEnvironmentServiceServer(s, &environmentpb.UnimplementedEnvironmentServiceServer{})
-	}, peertls.NotificationsURI, peertls.RuntimeProxyURI)
-	for _, caller := range []string{peertls.NotificationsURI, peertls.RuntimeProxyURI} {
+	}, peertls.GitHubObserverURI, peertls.RuntimeProxyURI)
+	for _, caller := range []string{peertls.GitHubObserverURI, peertls.RuntimeProxyURI} {
 		conn := grpcmethods.AsCaller(server, caller)
 		for name := range methods {
 			want := codes.PermissionDenied
-			if (name == dispatcherpb.SessionDispatcher_ListSubscriptions_FullMethodName) == (caller == peertls.NotificationsURI) {
+			if (name == dispatcherpb.SessionDispatcher_ListSubscriptions_FullMethodName) == (caller == peertls.GitHubObserverURI) {
 				want = codes.Unimplemented // reached the handler
 			}
 			if got := status.Code((grpcmethods.Method{Name: name}).Call(t.Context(), conn)); got != want {

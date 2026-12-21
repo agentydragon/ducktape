@@ -112,6 +112,11 @@ private def omissions : IO Unit := do
 private def controls : IO Unit := do
   let (input, chunk, _) ← IO.ofExcept (resolve "const a = 7; const b = 7; export const result = a + b;"
     #[member "left" "a" "a", member "right" "b" "b"])
+  for rows in [chunk.placement.members.pop, chunk.placement.members.push []] do
+    let malformed := { chunk with placement := { chunk.placement with members := rows } }
+    match Resolved.steps input [malformed] [] with
+    | .error why => unless why.contains "member row count" do throw (IO.userError why)
+    | .ok _ => throw (IO.userError "planner accepted a misaligned member table")
   let steps ← IO.ofExcept (Resolved.steps input [chunk] [])
   let initial ← IO.ofExcept (GraphState.init [] entry input)
   let (batch, _) ← IO.ofExcept ((execute initial [] steps).mapError (·.refusal.reason))

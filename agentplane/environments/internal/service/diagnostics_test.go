@@ -47,7 +47,7 @@ func TestRuntimeDiagnosticsPeerAndIncarnation(t *testing.T) {
 	runtime := &diagnosticRuntime{t: t, target: target, read: func() (*sessionpb.EnvironmentRuntimeStatus, error) { return snapshot, nil }}
 	rpc := newService(t, newPolicy(t), objects, runtimeconfig.Catalog{}, Options{Claims: sandboxclaims.Disabled(), RuntimeDiagnostics: runtime})
 	// Even granting every other role to Notifications cannot grant diagnostics.
-	methods, err := Callers{Readers: []string{peertls.NotificationsURI}, Managers: []string{peertls.NotificationsURI}}.Methods(nil)
+	methods, err := Callers{Readers: []string{peertls.GitHubObserverURI}, Managers: []string{peertls.GitHubObserverURI}}.Methods(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func TestRuntimeDiagnosticsPeerAndIncarnation(t *testing.T) {
 	if err != nil || got.GetEnvironmentUid() != target.GetUid() || got.GetIncarnationUid() != "pod-uid" || !proto.Equal(got.GetStatus(), snapshot) || got.GetObservedAt().AsTime().Before(start) {
 		t.Fatalf("diagnostics = %v, %v", got, err)
 	}
-	for _, peer := range []string{peertls.NotificationsURI, peertls.ActionsURI, peertls.RuntimeProxyURI, ""} {
+	for _, peer := range []string{peertls.GitHubObserverURI, peertls.ActionsURI, peertls.RuntimeProxyURI, ""} {
 		ctx := grpcmethods.Caller(t.Context(), peer)
 		if _, err := rpcClient.GetRuntimeDiagnostics(ctx, request); status.Code(err) != codes.PermissionDenied && status.Code(err) != codes.Unauthenticated {
 			t.Fatalf("peer %q diagnostics = %v", peer, err)

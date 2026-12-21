@@ -145,7 +145,7 @@ spec:
           annotations:
             description: No provider replica reports a complete Dispatcher snapshot. Check replicas and Dispatcher connectivity.
             summary: No ready github subscription watch
-          expr: max(agentplane_notification_provider_watch_ready{provider="github",job="agentplane/notifications"}) == 0
+          expr: max(agentplane_notification_provider_watch_ready{provider="github",job="agentplane/github-observer"}) == 0
           for: 5m
           labels:
             provider: github
@@ -163,7 +163,7 @@ spec:
           annotations:
             description: No readiness samples from any replica. Check the provider deployment, OTLP export and metrics ingestion.
             summary: Missing github subscription watch metrics
-          expr: absent(agentplane_notification_provider_watch_ready{provider="github",job="agentplane/notifications"})
+          expr: absent(agentplane_notification_provider_watch_ready{provider="github",job="agentplane/github-observer"})
           for: 5m
           labels:
             provider: github
@@ -181,7 +181,7 @@ spec:
           annotations:
             description: A ready watch has reported decisions older than five minutes for five minutes. Check reconciliation retries and Dispatcher receipts.
             summary: Subscription decisions stalled for {{ $labels.provider }}
-          expr: max by (provider) (agentplane_notification_provider_oldest_pending_seconds{job=~"agentplane/(actions|notifications)"} and (agentplane_notification_provider_watch_ready == 1)) > 300
+          expr: max by (provider) (agentplane_notification_provider_oldest_pending_seconds{job=~"agentplane/(actions|github-observer)"} and (agentplane_notification_provider_watch_ready == 1)) > 300
           for: 5m
           labels:
             severity: warning

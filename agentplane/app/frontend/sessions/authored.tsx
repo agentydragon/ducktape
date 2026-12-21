@@ -2,6 +2,7 @@ import { Anchor, Button, Group, Modal, Paper, Stack, Text, Textarea, Title } fro
 import { type JSX, useState, useEffect, useRef } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { Markdown } from "../../../../util/frontend/markdown";
+import { VirtualizedHistory } from "../../../../util/frontend/transcript/virtualized_history";
 import type { Message, Thread } from "../../../thread_service/api/threads/threads_pb";
 import { useOptionalStreamStatus } from "../transport/stream_status";
 import type { StreamConnection } from "../transport/stream_reader";
@@ -12,6 +13,8 @@ import { getSession } from "./session_client";
 import {
   attachedID,
   attachments,
+  currentAttachment,
+  deliveryStopped,
   listThreads,
   pendingThread,
   publish,
@@ -39,7 +42,7 @@ export function BackToThread({ session }: { session: string }): JSX.Element | nu
     let live = true;
     void attachments(session)
       .then((items) => {
-        const item = items.find((s) => !s.cancelled) ?? items[0];
+        const item = currentAttachment(items) ?? items[0];
         if (live && item) setID(attachedID(item) ?? null);
       })
       .catch(() => {
@@ -141,15 +144,13 @@ function SessionStatus({ id, session }: { id: string; session: string }): JSX.El
         const { status: s } = await getSession(session);
         const activity = s?.activity?.kind;
         const observed = activity?.case === "observed" ? activity.value : undefined;
-        const expired = subscription.expiresAt && Number(subscription.expiresAt.seconds) * 1000 <= Date.now();
-        const delivery =
-          subscription.cancelled || expired
-            ? "Delivery stopped"
-            : subscription.accepted === false
-              ? "Subscription declined"
-              : subscription.accepted
-                ? ""
-                : "Waiting for notifications";
+        const delivery = deliveryStopped(subscription)
+          ? "Delivery stopped"
+          : subscription.accepted === false
+            ? "Subscription declined"
+            : subscription.accepted
+              ? ""
+              : "Waiting for notifications";
         if (live) {
           sessionStorage.setItem("agentplane:authored:session:" + id, session);
           setStatus({
@@ -298,8 +299,9 @@ function Messenger({ id, session }: { id: string; session: string }): JSX.Elemen
   }
   const latest = messages.find((m) => m.messageId === edit?.messageId);
   const conflict = edit && latest && edit.revision !== latest.revision;
+  const canSend = !!body.trim() && !sending && !readError && !conflict;
   return (
-    <Stack w="100%" maw={740} mx="auto" gap="md" style={{ overflowWrap: "anywhere" }}>
+    <Stack flex={1} mih={0} pt="md" w="100%" maw={740} mx="auto" gap="md" style={{ overflowWrap: "anywhere" }}>
       <TopbarTitle>
         <Anchor component={Link} to="/t">
           Authored Threads
@@ -343,10 +345,14 @@ function Messenger({ id, session }: { id: string; session: string }): JSX.Elemen
               Only messages you and the agent post appear here. Inspect Session shows the agent’s work.
             </Text>
           )}
-          <Stack gap="sm" opacity={readError ? 0.6 : 1}>
-            {messages.map((m) => (
+          <VirtualizedHistory
+            scopeId={"authored:" + id}
+            label="Thread messages"
+            showJumpToLatest
+            rows={messages.map((m) => ({ key: m.messageId, revision: m.revision.toString(), value: m }))}
+            renderRow={(m) => (
               <Paper
-                key={m.messageId}
+                opacity={readError ? 0.6 : 1}
                 p="md"
                 radius="md"
                 withBorder={!m.agent}
@@ -374,10 +380,10 @@ function Messenger({ id, session }: { id: string; session: string }): JSX.Elemen
                 </Group>
                 <Markdown source={m.body} openLinksInNewTab />
               </Paper>
-            ))}
-          </Stack>
+            )}
+          />
           {thread.revoked && <Text c="orange">Agent access revoked</Text>}
-          <Stack gap="xs" pos="sticky" bottom={0} py="sm" bg="var(--mantine-color-body)">
+          <Stack gap="xs" py="sm">
             {edit && (
               <Group>
                 <Text>Editing v{edit.revision.toString()}</Text>
@@ -403,14 +409,24 @@ function Messenger({ id, session }: { id: string; session: string }): JSX.Elemen
                 aria-label="Message"
                 placeholder={"Message " + (thread.agent?.name ?? "agent") + "…"}
                 value={body}
-                disabled={sending}
+                readOnly={sending}
                 onChange={(event) => draft(event.currentTarget.value, edit)}
+                onKeyDown={(event) => {
+                  if (
+                    event.key !== "Enter" ||
+                    event.shiftKey ||
+                    event.altKey ||
+                    event.ctrlKey ||
+                    event.metaKey ||
+                    event.nativeEvent.isComposing ||
+                    event.nativeEvent.keyCode === 229
+                  )
+                    return;
+                  event.preventDefault();
+                  if (!event.repeat && canSend) void send();
+                }}
               />
-              <Button
-                loading={sending}
-                disabled={!body.trim() || !!readError || !!conflict}
-                onClick={() => void send()}
-              >
+              <Button loading={sending} disabled={!canSend} onClick={() => void send()}>
                 {edit ? "Save edit" : "Send"}
               </Button>
             </Group>

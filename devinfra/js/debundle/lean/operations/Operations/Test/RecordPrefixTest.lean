@@ -1,6 +1,6 @@
 module
 
-import Operations.RecordScalar
+import Operations.Machine.Compose
 import Operations.Startup.Transfer
 import Operations.Schedule
 import EsmSplit.CoreJS.ExchangeScript
@@ -24,19 +24,14 @@ public def main : IO Unit := do
     unless plan == some [width] do
       throw (IO.userError "unexpected record exchange position")
     let checked ← IO.ofExcept (checkLinkedMove [] pair true)
-    let .exchanged _ (.recordScalar _) _ _ := checked | throw (IO.userError "prefix bypassed record witness")
     let .behavioral .allOutcomes _ (.machine _) := checked.proof
       | throw (IO.userError "nonempty-prefix record exchange lost its unconditional machine route")
     let work := MachineFamily.prepare pair rows
     let ⟨empty,_,exports⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
     let boundary := Thunk.mk fun _ => some (PLift.up (MachineFamily.Boundary.mk exports empty))
-    let some (saved,⟨seen⟩) := RecordScalar.check? work plan boundary | throw (IO.userError "missing prefix witness")
-    have _ := seen.machine
+    let some saved := Compose.check? work boundary | throw (IO.userError "missing prefix witness")
     have _ := saved.checked.before World.probe trivial []
-    for wrong in [[width-1], [width+1], [0,width]] do
-      if (RecordScalar.check? work (some wrong) boundary).isSome then
-        throw (IO.userError "accepted wrong cut or multiple exchanges")
-    if (RecordScalar.check? work plan (Thunk.mk fun _ => none)).isSome then throw (IO.userError "lost boundary gate")
+    if (Compose.check? work (Thunk.mk fun _ => none)).isSome then throw (IO.userError "lost boundary gate")
     if width != 1 then return
     have same := (Res.ok.inj ((link_from_probe pair.before World.probe []).symm.trans pair.before.equation)).2
     for us in [work.left,work.right] do
@@ -62,7 +57,7 @@ public def main : IO Unit := do
     let work := MachineFamily.prepare pair rows
     let ⟨empty,_,exports⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
     let boundary := Thunk.mk fun _ => some (PLift.up (MachineFamily.Boundary.mk exports empty))
-    if (RecordScalar.check? work (some [1]) boundary).isSome then throw (IO.userError "accepted mismatched prefix")
+    if (Compose.check? work boundary).isSome then throw (IO.userError "accepted mismatched prefix")
   refused (source prior) (target (0,.decl .const "first" (.num 8)))
   let late : Nat × Stmt := (0,.decl .const "first" (.var "marker"))
   refused (source late) (target late)
@@ -79,3 +74,28 @@ public def main : IO Unit := do
       ⟨"entry",[⟨"provider",[("marker","marker")]⟩],[r],exports⟩]⟩
     check width single extracted
     check width extracted single
+
+  -- All 24 permutations mix a fresh record, array, literal and a live
+  -- multiplication. Exactly half preserve the supplier in both directions.
+  let array : Nat × Stmt := (2, .decl .const "array" (.arr [.str "a"]))
+  let product : Nat × Stmt := (3, .decl .const "product" (.binary .mul (.num 2) (.var "first")))
+  let choices := [prior, r, array, product]
+  let program := fun body => Program.mk "entry" [⟨"entry",[],body,[("product","product")]⟩]
+  for a in choices do
+    for b in choices.filter (·.1 != a.1) do
+      for c in choices.filter (fun c => c.1 != a.1 && c.1 != b.1) do
+        let some d := choices.find? (fun d => ![a.1,b.1,c.1].contains d.1)
+          | throw (IO.userError "missing remaining declaration")
+        let order := [a,b,c,d]
+        let ids := order.map Prod.fst
+        let safe := ids.idxOf 0 < ids.idxOf 3
+        for (p,q) in [(program choices,program order),(program order,program choices)] do
+          let pair ← IO.ofExcept (checkProbePair p q)
+          let rows := OrderedMachine.scheduleRows pair
+          let hit := Compose.inferRuns? [.ecmascript] pair.before.ready rows.before.units rows.after.units
+          if hit.any (·.fst) then throw (IO.userError "unrelated promises restricted pure arithmetic")
+          unless hit.isSome == safe do throw (IO.userError s!"wrong mixed permutation {ids}")
+          if safe && ids != [0,1,2,3] then
+            let accepted ← IO.ofExcept (checkLinkedMove [] pair true)
+            let .behavioral .allOutcomes _ (.machine _) := accepted.proof
+              | throw (IO.userError s!"lost machine family at {ids}")

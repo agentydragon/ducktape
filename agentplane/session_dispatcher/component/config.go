@@ -49,7 +49,7 @@ func LoadConfig() (Config, error) {
 		return Config{}, err
 	}
 	if settings.GetEmbedEnvironments() {
-		env, err := controlplane.LoadConfig()
+		env, err := controlplane.LoadEmbeddedConfig(c.databaseURL)
 		if err != nil {
 			return Config{}, fmt.Errorf("embedded Environments: %w", err)
 		}

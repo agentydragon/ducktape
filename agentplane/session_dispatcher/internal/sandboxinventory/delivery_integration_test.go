@@ -85,6 +85,7 @@ func (noWake) RequestWake(context.Context, *environmentpb.WakeEnvironmentRequest
 }
 
 type deliveryFixture struct {
+	plane      servicetest.ControlPlane
 	ctx        context.Context
 	queueStore *store.Store
 	dsn        string
@@ -116,7 +117,8 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	sandbox := records.Seed(t, sandboxName,
 		servicetest.SeedSpec{Template: "test-template", Identity: identity, Running: true})
 	records.SetReadiness(t, sandboxName, metav1.Condition{Status: metav1.ConditionTrue, Reason: "TestReady"})
-	catalog, err := NewSource(servicetest.NewControlPlane(t, namespace, objects, policy, records, nil).Sessions, namespace, policy.View())
+	plane := servicetest.NewControlPlane(t, namespace, objects, policy, records, nil)
+	catalog, err := NewSource(plane.Sessions, namespace, policy.View())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +146,8 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	target := grpcserver.Serve(t, server)
 	dsn := deliveryDatabase.Clone(t)
 	return &deliveryFixture{
-		ctx: ctx, queueStore: store.NewStore(postgres.Open(t, dsn), 256), dsn: dsn, records: records, sandbox: sandbox,
+		plane: plane,
+		ctx:   ctx, queueStore: store.NewStore(postgres.Open(t, dsn), 256), dsn: dsn, records: records, sandbox: sandbox,
 		identity: identity, runtime: receiver,
 		catalog: &observedCatalog{Inventory: catalog},
 		sender: &dispatcher.HarnessHostClient{
@@ -427,4 +430,32 @@ func TestLeaseExpiryAndTwoReplicasPreserveHeadOrder(t *testing.T) {
 		t.Fatalf("command delivered twice: %s", id)
 	default:
 	}
+}
+
+func TestInventoryReconnectReplacesSameNameAcrossTransports(t *testing.T) {
+	f := newDeliveryFixture(t)
+	name := types.NamespacedName{Namespace: f.sandbox.GetNamespace(), Name: f.sandbox.GetName()}
+	check := func(want string) {
+		t.Helper()
+		for label, source := range map[string]Source{"local": f.plane.Sessions, "tls": Remote{f.plane.Remote}} {
+			var uids []string
+			disconnect := errors.New("disconnect after snapshot")
+			err := source.Follow(f.ctx, func(frame *environmentpb.WatchEnvironmentsResponse) error {
+				for _, item := range frame.GetSnapshot().GetEnvironments() {
+					uids = append(uids, item.GetUid())
+				}
+				if _, done := frame.GetFrame().(*environmentpb.WatchEnvironmentsResponse_SnapshotComplete); done {
+					return disconnect
+				}
+				return nil
+			})
+			if !errors.Is(err, disconnect) || len(uids) != 1 || uids[0] != want {
+				t.Fatalf("%s snapshot = %v, %v; want only %s", label, uids, err, want)
+			}
+		}
+	}
+	check(f.sandbox.GetUid())
+	f.records.Remove(t, name)
+	replacement := f.records.Seed(t, name, servicetest.SeedSpec{Template: "test-template", Identity: f.identity, Running: true})
+	check(replacement.GetUid())
 }

@@ -164,6 +164,10 @@ test("annotated AST mode distinguishes captured writes from shadowed writes insi
     assert.equal(verdict.mode, "certified-startup");
     assert.equal(verdict.status, status, run.stdout);
     assert.equal(run.status, status === "accepted" ? 0 : 1, run.stderr);
+    if (status === "accepted") {
+      assert.equal(verdict.scope, "ast");
+      assert.equal(verdict.agreement, "reference-checkpoint");
+    }
     // AST mode only checks. Run the same move on source to exercise emission.
     const out = path.join(dir, status);
     const original = observeModule(source);

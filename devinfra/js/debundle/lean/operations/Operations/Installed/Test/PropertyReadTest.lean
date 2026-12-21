@@ -60,7 +60,7 @@ private def check (readFirst numeric lexical : Bool) (read : String) (casesToChe
     let current := PropertyRead.check? ps work boundary
     let script := plan.bind (MachineCapture.script? ps layout.pair.before.ready us vs)
     let machine := MachineCapture.compare? ps layout.pair.before.ready work.left work.right
-    let joint := JointDecision.capture? ps work (Thunk.mk fun _ => plan.map ExchangeScript.Plan.ofList) boundary
+    let joint := Compose.checkFor? ps (fun _ hw => hw) work boundary
     unless machine.isSome == expected && joint.isSome == expected &&
         current.isSome == expected && script.isSome == expected do
       throw (IO.userError s!"wrong effective property read for {read} after {repr writes}")

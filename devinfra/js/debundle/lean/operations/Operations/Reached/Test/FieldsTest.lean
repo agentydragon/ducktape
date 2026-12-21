@@ -22,7 +22,7 @@ private def moved (source : String) : IO (Program × Program) := do
   let pair ← IO.ofExcept (checkProbePair graph.installed next.layout.installed)
   let rows := OrderedMachine.scheduleRows pair
   let work := MachineFamily.prepare pair rows
-  if (RecordRotation.compare? [] pair.before.ready work.left work.right).isSome then
+  if (Compose.compare? pair.before.ready work.left work.right).isSome then
     throw (IO.userError "promoted a stop across the opaque call")
   let [call,first,read] := work.left | throw (IO.userError "missing call and declaration pair")
   let some swap := HostRotation.check? [] pair.before.ready call first read
@@ -195,15 +195,19 @@ private def batch (source : String) (ids : List Nat) (expected : Bool)
     throw (IO.userError s!"unexpected machine batch verdict for {source}")
 
 private def memberAcrossArray : IO Unit := do
-  let parsed ← IO.ofExcept (NativeJs.resolveSource
-    ("var FONT = { body: 1, code: 2 }; var SIZES = [1, 2, 3]; " ++
-      "const DEFAULT = FONT.code; export { DEFAULT, SIZES };"))
-  let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
-  let input ← IO.ofExcept (({} : GraphInput).push file)
-  let graph ← IO.ofExcept (GraphState.init [] "entry.mjs" input)
-  let next ← IO.ofExcept ((graph.apply (.move ⟨"entry.mjs","worker.mjs",[0,2],.exact []⟩) []).mapError (·.reason))
-  let .behavioral .upToStop (.machine _) _ := next.layout.proof
-    | throw (IO.userError "expected an exact saved machine proof for the member read")
+  let move (rhs : String) : IO (Except String GraphState) := do
+    let parsed ← IO.ofExcept (NativeJs.resolveSource
+      ("var FONT = { body: 1, code: 2 }; var SIZES = [1, 2, 3]; " ++
+        "const DEFAULT = " ++ rhs ++ "; export { DEFAULT, SIZES };"))
+    let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
+    let input ← IO.ofExcept (({} : GraphInput).push file)
+    let graph ← IO.ofExcept (GraphState.init [] "entry.mjs" input)
+    pure ((graph.apply (.move ⟨"entry.mjs","worker.mjs",[0,2],.exact []⟩) []).mapError (·.reason))
+  let next ← IO.ofExcept (← move "FONT.code")
+  let .behavioral .allOutcomes (.machine _) (.machine _) := next.layout.proof
+    | throw (IO.userError "expected an all-outcomes machine proof for the independent member read")
+  if (← move "SIZES.length").isOk then
+    throw (IO.userError "moved an array read before the array was initialized")
 
 public def main : IO Unit := do
   batch "report(0); var first = 2; report(1); var last = 3; console.log(first,last);" [1,3] true

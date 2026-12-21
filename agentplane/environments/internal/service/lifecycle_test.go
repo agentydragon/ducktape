@@ -164,7 +164,7 @@ func newConfiguredHarness(
 	identities := policy.View()
 	service, err := resume.NewManager(lifecycle.Options{
 		Namespace: testNamespace, Objects: objects.objects, Records: objects.records(), Identities: identities,
-		WakeServiceCallers:     []string{peertls.NotificationsURI},
+		WakeServiceCallers:     []string{peertls.GitHubObserverURI},
 		OperatorServiceCallers: operatorServiceCallers,
 		EnvironmentRules:       rules, PolicyReady: policyReady,
 	})
@@ -182,7 +182,7 @@ func serveEnvironmentService(
 	identityDelegation bool,
 ) grpc.ClientConnInterface {
 	t.Helper()
-	methods, err := environmentservice.Callers{Operators: []string{peertls.AppURI, peertls.ActionsURI, peertls.NotificationsURI}}.Methods(nil)
+	methods, err := environmentservice.Callers{Operators: []string{peertls.AppURI, peertls.ActionsURI, peertls.GitHubObserverURI}}.Methods(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +203,7 @@ func serveEnvironmentService(
 	}
 	connection := grpcmethods.ServeTLS(t, peertls.SandboxControllerURI, methods, func(server *grpc.Server) {
 		environmentpb.RegisterEnvironmentServiceServer(server, apiService)
-	}, peertls.AppURI, peertls.ActionsURI, peertls.NotificationsURI)
+	}, peertls.AppURI, peertls.ActionsURI, peertls.GitHubObserverURI)
 	return connection
 }
 
@@ -330,7 +330,7 @@ func requireRequestedStopDetails(t *testing.T, err error) {
 func TestServiceWithoutOperatorRoleCannotResumeIdleSuspendedSandbox(t *testing.T) {
 	objects := testObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{AllowOwnServiceAccount: true}, true, observedstate.SuspendedByIdle, 4), executionUID)
 	h := newHarness(t, objects, nil)
-	response, err := environmentpb.NewEnvironmentServiceClient(h.conn).ResumeEnvironment(directContext(t, peertls.NotificationsURI), resumeRequest(testSandboxUID, 4))
+	response, err := environmentpb.NewEnvironmentServiceClient(h.conn).ResumeEnvironment(directContext(t, peertls.GitHubObserverURI), resumeRequest(testSandboxUID, 4))
 	if status.Code(err) != codes.PermissionDenied || response != nil {
 		t.Fatalf("non-operator service resume = %+v, %v; want PermissionDenied", response, err)
 	}
@@ -789,7 +789,7 @@ func TestAutomaticWakeBrokerDoesNotOverrideRequestedStop(t *testing.T) {
 	sandbox := suspendedSandbox(&sandboxapi.ResumePolicy{}, false, observedstate.SuspendedByRequested, 1)
 	objects := testObjects(t, sandbox, executionUID)
 	h := newHarness(t, objects, nil)
-	response, err := h.service.WakeEnvironment(t.Context(), targetHandle(testSandboxUID), lifecycle.ServiceWakeCaller{SPIFFEID: peertls.NotificationsURI}, 1)
+	response, err := h.service.WakeEnvironment(t.Context(), targetHandle(testSandboxUID), lifecycle.ServiceWakeCaller{SPIFFEID: peertls.GitHubObserverURI}, 1)
 	assessment := response.GetWake()
 	if err != nil || assessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_DENIED || assessment.GetReason() != environmentlifecyclepb.WakeReason_WAKE_REASON_OPERATOR_REQUESTED_STOP {
 		t.Fatalf("broker wake of requested stop = %+v, %v", assessment, err)
@@ -801,12 +801,12 @@ func TestWakeBrokerGrantRemainsAutomaticOnly(t *testing.T) {
 	objects := testObjects(t, sandbox, executionUID)
 	h := newHarness(t, objects, nil)
 	target := &lifecycle.Target{Namespace: testNamespace, Name: testSandbox, Uid: testSandboxUID}
-	assessment, err := h.service.AssessAutomaticWake(t.Context(), target, lifecycle.ServiceWakeCaller{SPIFFEID: peertls.NotificationsURI})
+	assessment, err := h.service.AssessAutomaticWake(t.Context(), target, lifecycle.ServiceWakeCaller{SPIFFEID: peertls.GitHubObserverURI})
 	if err != nil || assessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_ELIGIBLE || assessment.GetReason() != environmentlifecyclepb.WakeReason_WAKE_REASON_ALLOWED_WAKE_BROKER {
 		t.Fatalf("broker automatic assessment = %+v, %v", assessment, err)
 	}
 	_, err = environmentpb.NewEnvironmentServiceClient(h.conn).ResumeEnvironment(
-		directContext(t, peertls.NotificationsURI), &environmentpb.ResumeEnvironmentRequest{EnvironmentUid: testSandboxUID},
+		directContext(t, peertls.GitHubObserverURI), &environmentpb.ResumeEnvironmentRequest{EnvironmentUid: testSandboxUID},
 	)
 	if status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("automatic wake broker explicit resume returned %v, want PermissionDenied", err)
@@ -924,7 +924,7 @@ func TestAutomaticWakeRechecksWakeOnSendAfterConflict(t *testing.T) {
 		return base.rows.WriteSpec(ctx, current)
 	}, nil)
 	h := newHarness(t, objects, nil)
-	response, err := h.service.WakeEnvironment(t.Context(), targetHandle(testSandboxUID), lifecycle.ServiceWakeCaller{SPIFFEID: peertls.NotificationsURI}, 9)
+	response, err := h.service.WakeEnvironment(t.Context(), targetHandle(testSandboxUID), lifecycle.ServiceWakeCaller{SPIFFEID: peertls.GitHubObserverURI}, 9)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -955,7 +955,7 @@ func TestAutomaticWakeConflictWithExplicitResumeAdvancesOneGeneration(t *testing
 	}, nil)
 	h := newHarness(t, objects, []string{peertls.AppURI})
 	rpc = environmentpb.NewEnvironmentServiceClient(h.conn)
-	response, err := h.service.WakeEnvironment(t.Context(), targetHandle(testSandboxUID), lifecycle.ServiceWakeCaller{SPIFFEID: peertls.NotificationsURI}, 9)
+	response, err := h.service.WakeEnvironment(t.Context(), targetHandle(testSandboxUID), lifecycle.ServiceWakeCaller{SPIFFEID: peertls.GitHubObserverURI}, 9)
 	assessment := response.GetWake()
 	// The explicit resume advanced the generation the automatic wake expected, so it writes nothing.
 	if err != nil || assessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_NOT_EVALUATED ||
@@ -977,7 +977,7 @@ func TestAutomaticWakeLostPatchReplyIsUnknownAndNeverReplayed(t *testing.T) {
 		func(context.Context) error { return errors.New("reply lost after the automatic write committed") },
 	)
 	h := newHarness(t, objects, nil)
-	response, err := h.service.WakeEnvironment(t.Context(), targetHandle(testSandboxUID), lifecycle.ServiceWakeCaller{SPIFFEID: peertls.NotificationsURI}, 9)
+	response, err := h.service.WakeEnvironment(t.Context(), targetHandle(testSandboxUID), lifecycle.ServiceWakeCaller{SPIFFEID: peertls.GitHubObserverURI}, 9)
 	assessment := response.GetWake()
 	if err != nil || assessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_OUTCOME_UNKNOWN || assessment.GetTargetGeneration() != 9 {
 		t.Fatalf("lost automatic reply = %+v, %v", assessment, err)

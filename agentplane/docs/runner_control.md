@@ -17,8 +17,8 @@ The service definitions are `env/runtime/control/environment_runtime.proto`, `ha
 
 ## State observation and fencing
 
-The Controller serves EnvironmentService on every replica at `environments:8082`, using its
-existing service SVID. This inventory/desired-state listener has no Runtime command client and does
+The Controller serves EnvironmentService on every replica at `sessions:8080`, using the
+Session Dispatcher server SVID. This inventory/desired-state listener has no Runtime command client and does
 not change the leader-only observation below. The optional Runtime proxy on the same listener
 separately owns callable Runtime connections on every replica. Its readiness depends on
 local serving and policy watches, independently of leadership. App, Actions and Sandbox CLIs call this receiver with their service or workload SVIDs. The Sessions binary
@@ -202,7 +202,7 @@ certificate. Callers without Sandbox certificates require a separate authenticat
 ## Environments receiver
 
 The `environment_service.runtime_proxy` setting enables the Runtime proxy and Executor services on
-`environments:8082`. Every replica owns its routing cache and
+`sessions:8080`. Every replica owns its routing cache and
 callable Runtime watches independently of leadership, while the Controller's incarnation-binding
 facts watch stays leader-only. This receiver presents the dedicated `runtime-proxy` SVID to Runtime;
 callers verify the existing Sandbox Controller server SVID and receive only their exact per-method

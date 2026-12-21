@@ -28,11 +28,7 @@ type config struct {
 }
 
 func loadConfig() (config, error) {
-	prefix := settingPrefix
-	if _, present := os.LookupEnv(prefix + "CONFIG_FILE"); !present {
-		prefix = "AGENTPLANE_NOTIFICATIONS_"
-	}
-	path := strings.TrimSpace(os.Getenv(prefix + "CONFIG_FILE"))
+	path := strings.TrimSpace(os.Getenv(settingPrefix + "CONFIG_FILE"))
 	if path == "" {
 		return config{}, errors.New("GitHub Observer settings file path is required")
 	}
@@ -43,9 +39,9 @@ func loadConfig() (config, error) {
 	c := config{
 		settings:            &settings,
 		githubApp:           settings.GetGithub().GetApp(),
-		databaseURL:         os.Getenv(prefix + "DATABASE_URL"),
-		githubPrivateKey:    os.Getenv(prefix + "GITHUB__PRIVATE_KEY"),
-		githubWebhookSecret: os.Getenv(prefix + "GITHUB__WEBHOOK_SECRET"),
+		databaseURL:         os.Getenv(settingPrefix + "DATABASE_URL"),
+		githubPrivateKey:    os.Getenv(settingPrefix + "GITHUB__PRIVATE_KEY"),
+		githubWebhookSecret: os.Getenv(settingPrefix + "GITHUB__WEBHOOK_SECRET"),
 	}
 	if err := c.validate(); err != nil {
 		return config{}, err
@@ -100,12 +96,4 @@ func wakeMode(app *observerconfig.GitHubApp) string {
 	default:
 		return "app"
 	}
-}
-
-func databaseEnv() string {
-	const current = settingPrefix + "DATABASE_URL"
-	if _, present := os.LookupEnv(current); present {
-		return current
-	}
-	return "AGENTPLANE_NOTIFICATIONS_DATABASE_URL"
 }

@@ -118,11 +118,18 @@ async def native_dispatcher_client(
         yield dispatcher
 
 
-async def _service_target(cluster: Cluster, service: str) -> str:
-    """The Service's cluster IP. Unlike a port-forward, which follows one Pod, it outlives the
-    Environments rolls and crashes that scenarios cause before they delete their Sandboxes."""
+async def _service_target(cluster: Cluster, service: str, port: int) -> str:
+    """Use the stable Service IP through the replica crashes and rollouts under test."""
     cluster_ip = await cluster.kubectl("get", "service", service, "-o", "jsonpath={.spec.clusterIP}")
-    return f"{cluster_ip}:{ENVIRONMENT_PORT}"
+    return f"{cluster_ip}:{port}"
+
+
+async def _environment_peer(cluster: Cluster) -> tuple[str, str]:
+    # Standalone fixtures serve their own endpoint. The embedded Control Plane
+    # serves management and the Runtime proxy on the Dispatcher listener.
+    legacy = await cluster.kubectl("get", "service", ENVIRONMENT_SERVICE, "--ignore-not-found", "-o", "name")
+    service, port = (ENVIRONMENT_SERVICE, ENVIRONMENT_PORT) if legacy else ("sessions", 8080)
+    return await _service_target(cluster, service, port), f"{service}.{cluster.namespace}.svc.cluster.local"
 
 
 @asynccontextmanager
@@ -131,10 +138,9 @@ async def native_environment_client(
 ) -> AsyncIterator[EnvironmentServiceClient]:
     if credentials is None:
         credentials = await service_svid_credentials(cluster, NATIVE_CLIENT_SVID_SECRET)
+    target, server_name = await _environment_peer(cluster)
     async with EnvironmentServiceClient.connect(
-        await _service_target(cluster, ENVIRONMENT_SERVICE),
-        channel_credentials=credentials,
-        server_name=f"{ENVIRONMENT_SERVICE}.{cluster.namespace}.svc.cluster.local",
+        target, channel_credentials=credentials, server_name=server_name
     ) as environment:
         yield environment
 
@@ -153,8 +159,7 @@ async def native_sandbox_clients(
 ) -> AsyncIterator[NativeSandboxClients]:
     if credentials is None:
         credentials = await service_svid_credentials(cluster, NATIVE_CLIENT_SVID_SECRET)
-    server_name = f"{ENVIRONMENT_SERVICE}.{cluster.namespace}.svc.cluster.local"
-    target = await _service_target(cluster, ENVIRONMENT_SERVICE)
+    target, server_name = await _environment_peer(cluster)
     async with EnvironmentServiceClient.connect(
         target, channel_credentials=credentials, server_name=server_name
     ) as environment:
@@ -168,7 +173,7 @@ async def native_sandbox_clients(
                 server_name=server_name,
             ),
             host_control=SandboxControlClient(
-                control_target=await _service_target(cluster, "runtime-gateway"),
+                control_target=await _service_target(cluster, "runtime-gateway", 8082),
                 request_timeout_s=REQUEST_TIMEOUT_SECONDS,
                 channel_credentials=await service_svid_credentials(cluster, "sessions-client-workload-tls"),
                 server_name=f"runtime-gateway.{cluster.namespace}.svc.cluster.local",

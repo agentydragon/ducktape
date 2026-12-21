@@ -37,7 +37,7 @@ session_dispatcher:
     server_uri: spiffe://agentplane/session-dispatcher
     cert_file: /test/notifications.crt
     key_file: /test/notifications.key
-    client_uri: spiffe://agentplane/notifications
+    client_uri: spiffe://agentplane/github-observer
 `
 
 // deploymentFile is the settings file cluster/cdk8s/agentplane/github_observer.py writes, in the keys it sets.
@@ -58,7 +58,7 @@ session_dispatcher:
     server_uri: spiffe://agentplane/session-dispatcher
     cert_file: /test/notifications.crt
     key_file: /test/notifications.key
-    client_uri: spiffe://agentplane/notifications
+    client_uri: spiffe://agentplane/github-observer
   target: test-dispatcher.invalid:8080
 github:
   retention: {facts: {duration: 85h}, raw_bodies: {duration: 3h}}
@@ -117,7 +117,7 @@ func TestTheSettingsTheDeploymentManifestsSetLoadWithTheirSecretsFromTheEnvironm
 		c.githubPrivateKey == "" || c.githubWebhookSecret == "" {
 		t.Errorf("the GitHub App was not read from the file and the environment: %v", app)
 	}
-	if s.GetSessionDispatcher().GetTls().GetClientUri() != peertls.NotificationsURI ||
+	if s.GetSessionDispatcher().GetTls().GetClientUri() != peertls.GitHubObserverURI ||
 		s.GetRpc().GetTls() == nil || s.GetRpc().GetSpiffe() == nil {
 		t.Errorf("the peer or listener TLS and authentication settings were not read: %v", s)
 	}
@@ -160,9 +160,9 @@ func TestStaticEnvironmentVariablesDoNotOverrideTheSettingsFile(t *testing.T) {
 func TestOutboundPeersRequireTheNotificationsSVID(t *testing.T) {
 	file := requiredFile
 	for name, invalid := range map[string]string{
-		"no Dispatcher client identity": strings.Replace(file, "spiffe://agentplane/session-dispatcher\n    cert_file: /test/notifications.crt\n    key_file: /test/notifications.key\n    client_uri: "+peertls.NotificationsURI+"\n",
+		"no Dispatcher client identity": strings.Replace(file, "spiffe://agentplane/session-dispatcher\n    cert_file: /test/notifications.crt\n    key_file: /test/notifications.key\n    client_uri: "+peertls.GitHubObserverURI+"\n",
 			"spiffe://agentplane/session-dispatcher\n", 1),
-		"a different client identity": strings.Replace(file, "spiffe://agentplane/session-dispatcher\n    cert_file: /test/notifications.crt\n    key_file: /test/notifications.key\n    client_uri: "+peertls.NotificationsURI,
+		"a different client identity": strings.Replace(file, "spiffe://agentplane/session-dispatcher\n    cert_file: /test/notifications.crt\n    key_file: /test/notifications.key\n    client_uri: "+peertls.GitHubObserverURI,
 			"spiffe://agentplane/session-dispatcher\n    cert_file: /test/notifications.crt\n    key_file: /test/notifications.key\n    client_uri: "+peertls.ActionsURI, 1),
 		"another dispatcher server identity": strings.Replace(file, "server_uri: spiffe://agentplane/session-dispatcher", "server_uri: spiffe://agentplane/sandbox-controller", 1),
 	} {
