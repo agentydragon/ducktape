@@ -50,16 +50,18 @@
       with the `WIRE_JSON` rules against `devel`, since settings files are keyed by field name. Needs
       `buf` in the repository first.
 
-- [ ] Stop persisting ProtoJSON. It is keyed by field names: any proto field rename or removal breaks
-      strict `protojson.Unmarshal` of stored rows and needs a data migration (e.g. History 00033 strips
-      `ExactEnvironment.name` from `thread_history_summary.attached`). Binary is tag-based, so renames
-      are free. Persist `bytea` or project into typed columns. Sites:
-      History `thread_history_summary.attached` (`history_service/internal/projection/lifecycle.go:88`),
-      `thread_entity.state` (`projection/recording.go:67,311`); Action Service execution-error resume
-      fields (`action_service/internal/store/execution_error.go:115,120`); Environments create intent
-      (`environments/internal/service/management/access.go:543`); Dispatcher mailbox payload embedding
-      notification `Source` (`session_dispatcher/internal/store/subscription.go:305`); sampler code-mode
-      action receipt in a protocol event (`sampler/internal/residentruntime/session/codemode_actions.go:253`).
+- [ ] Remove remaining ProtoJSON persistence. Track each writer together with its readers:
+  - History: convert summary attachments and entity variants to binary, including Electric and its browser cache.
+  - Actions: convert execution errors and typed service results. Keep caller and MCP JSON opaque.
+    After a separate staging retention decision, remove legacy result rows and the legacy reader.
+  - Environments: decide whether the control plane database should own create receipts before
+    replacing the Sandbox annotation. Preserve atomic creation, identity fencing and retry semantics.
+  - Runtime: store binary Firecracker settings and launch files. Retire launch JSON only after
+    older runtimes and mounted configurations have rolled.
+  - Dispatcher: decide the inbox representation before changing cancellation events with embedded Sources.
+  - Sampler: decide how to encode Action receipts in BoundaryRecord evidence while retaining
+    correlation and fragment ordering. See `sampler/internal/sessionstore/evidence.go`.
+  - Browser: replace ProtoJSON admission and dispatch records in local command recovery.
 
 - [ ] Finish renaming Sandbox to Environment. Reference an Environment by bare `environment_uid`;
       carry a name only for an explicit search by name. Agentplane has one namespace, so drop
