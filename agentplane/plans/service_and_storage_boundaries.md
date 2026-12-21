@@ -347,7 +347,7 @@ Environment commands through Actions, those commands will depend on Actions too.
 
 Today History serves two purposes: it supplies the Thread view users follow and records
 detailed harness traffic and sampler requests and responses. Separating those purposes could make History
-optional for some workflows. [Native reattachment](#must-history-participate-when-a-native-session-changes-hosts) still depends on it.
+optional for some workflows. Legacy [native reattachment](#must-history-participate-when-a-native-session-changes-hosts) still depends on it.
 
 - **Authored conversation (experimental).** Users and Sessions participate in a shared thread.
   If the thread is unavailable, attempts to post or edit messages should fail visibly.
@@ -1578,15 +1578,14 @@ deployment cost and privileges.
 
 **Design decision, 2026-12-21.** A native Session should be able to move while
 History is offline. The current Runtime exports the retained journal, including
-earlier hosts' backlog. History checks placement at ingestion. Today both
-quiescence and reattachment still wait for History.
+earlier hosts' backlog. History checks placement at ingestion. New Sessions on scoped HarnessStores use this path. Older records keep the handshake below.
 
 A headless agent or an agent using [authored Threads](thread_spike.md#history-while-threads-mature)
 may need no central transcript. Keep the operator's History view available during
 the experiment. Whether an installation needs History and which Sessions record
 to it remain separate questions.
 
-#### What the current handshake protects
+#### What the legacy handshake protects
 
 A native move from A to B involves two kinds of writes:
 
@@ -1599,7 +1598,7 @@ A native move from A to B involves two kinds of writes:
   Sessions. Central sampler ingress has a different writer; this example concerns
   native Sessions.
 
-Today Runtime quiescence waits for acknowledgement of the sealed journal. Without a
+For legacy records Runtime quiescence waits for acknowledgement of the sealed journal. Without a
 History client, [Dispatcher disables reattachment](../session_dispatcher/dispatcher/attach.go).
 With one, it pins B and asks History to [transfer the sealed journal](../history_service/internal/storage/store.go).
 History checks the Identity, host, seal and final cursor, then changes the authorized
@@ -1610,7 +1609,7 @@ If History commits but its reply is lost, retrying the same transfer while seale
 is safe. If B disappears, a missing reply cannot tell us whether B ever reopened
 the journal. Removing the transfer RPC alone would still leave the wait at quiescence.
 
-#### Target protocol for native Sessions
+#### Protocol for new native Sessions
 
 Keep local closure and export progress separate. Suppose A owns placement
 generation 7. History goes offline after acknowledging event 480.
@@ -1653,7 +1652,7 @@ and uncertain outcomes.
 
 #### Alternatives and trade-offs
 
-- Keeping the current handshake simplifies writer checks but delays moves during
+- Keeping the legacy handshake simplifies writer checks but delays moves during
   an outage.
 - A durable placement feed could avoid a lookup per batch. History would have to
   detect gaps and hold unverifiable writes until caught up. Offline grants would

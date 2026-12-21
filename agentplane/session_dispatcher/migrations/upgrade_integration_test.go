@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -96,6 +97,14 @@ func TestRequireIndexedContinuations(t *testing.T) {
 	db := openMigrationDatabase(t)
 	previous := schema
 	previous.GoMigrations = previous.GoMigrations[:1] // Dispatcher migrations through 57.
+	// Limit the SQL migrations too: later files would skip the Go migration
+	// under test and make the synthetic previous version newer than 58.
+	const baseline = "dispatcher/00056_baseline.sql"
+	data, err := scripts.ReadFile(baseline)
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous.Files = fstest.MapFS{baseline: &fstest.MapFile{Data: data}}
 	if err := previous.Up(ctx, db); err != nil {
 		t.Fatal(err)
 	}
