@@ -15,6 +15,7 @@ from agentplane.system_tests.driver.sandbox import POD_TEMPLATE
 from agentplane.system_tests.scenarios import (
     agent_messaging,
     egress,
+    idle_resume,
     launch_presets,
     runner_credentials,
     suspend_resume,
@@ -93,7 +94,7 @@ async def two_harness_threads_keep_their_context_after_sandbox_suspend_resume(wo
 
 async def operator_resumes_an_idle_pod_without_granting_its_identity_lifecycle_control(worker: Worker) -> None:
     async with worker.fresh_sandboxes() as case:
-        await suspend_resume.operator_resumes_an_idle_pod_without_granting_its_identity_lifecycle_control(
+        await idle_resume.operator_resumes_an_idle_pod_without_granting_its_identity_lifecycle_control(
             worker.cluster, case.client, worker.dispatcher, case.sandboxes, worker.scripted
         )
 

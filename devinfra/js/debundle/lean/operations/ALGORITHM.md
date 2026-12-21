@@ -2664,6 +2664,19 @@ alone cannot establish an overlap. Both a refused move and the saved
 exact failure of a preview carry the same evidence; reporting never
 runs the checker again.
 
+A unary projection preserves the operand’s read cells and increments
+its cost by two. [Expression evidence](Operations/Machine/Projection.lean)
+checks the value equation. The arithmetic and closure proofs transport
+that evidence to a state with the same cells without inspecting which
+unary operator was used.
+
+For example, `!copy.flag` uses the
+[reached expression rule](Operations/Machine/Projection.lean) for Boolean
+negation. Entering the operand and resuming the unary frame cost two
+ticks in addition to the operand. Its read cells, heap premise and host
+requirements carry through to the declaration. This rule needs an
+actual Boolean value; it does not assume truthiness of host objects.
+
 The [exchange checker](Operations/Machine/Exchange.lean) folds the supplied
 positions directly into equality at a bound, on linked starts or on every
 state. Each fold reports the first failing pair and checks final captures.

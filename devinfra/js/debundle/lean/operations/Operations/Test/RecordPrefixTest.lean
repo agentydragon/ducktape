@@ -109,7 +109,28 @@ private def mixedIntervals : IO Unit := do
         | _ => false
       unless exact == (name == "seed") do throw (IO.userError "incorrect mixed allocation dependency")
 
+/-- One reached read across an allocation, alone and inside a longer
+rotation. Its own receiver is never an independent neighbor. -/
+private def negatedField : IO Unit := do
+  let box := (0,Stmt.decl .const "box" (.obj [.init (.str "flag") (.bool true)]))
+  let copy := (1,Stmt.decl .const "copy" (.var "box"))
+  let invert := (2,Stmt.decl .const "inverted" (.unary .not (.get (.var "copy") (.str "flag"))))
+  let other := (3,Stmt.decl .const "other" (.obj []))
+  let tail := (4,Stmt.decl .const "tail" (.num 0))
+  let program := fun rest => Program.mk "entry" [⟨"entry",[],box :: rest,[("inverted","inverted")]⟩]
+  for peers in [[other],[other,tail]] do
+    let p := program (copy :: invert :: peers)
+    let q := program (copy :: peers ++ [invert])
+    for (a,b) in [(p,q),(q,p)] do
+      let _ ← IO.ofExcept (MachineFamily.check a b)
+    let bad := program (invert :: copy :: peers)
+    let pair ← IO.ofExcept (checkProbePair p bad)
+    if (checkLinkedMove [] pair true).isOk then throw (IO.userError "negation read before its receiver")
+    let .throw (.error .reference _) _ := Machine.runProgram World.probe [] 64 bad
+      | throw (IO.userError "expected uninitialized alias")
+
 public def main : IO Unit := do
+  negatedField
   mixedIntervals
   asymmetricCut
   reachedBindings

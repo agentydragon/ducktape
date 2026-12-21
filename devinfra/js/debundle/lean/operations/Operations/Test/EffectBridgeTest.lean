@@ -53,6 +53,22 @@ private def checkObjectFlow : IO Unit := do
   require (MachineExchange.checkSchedule? [copy,read] [read,copy] 40 made.next).isNone
     "crossed the receiver's initialization"
 
+private def checkInversion : IO Unit := do
+  let p := Program.single [.decl .const "box" (.obj [.init (.str "flag") (.bool true)]),
+    .decl .const "copy" (.var "box"),
+    .decl .const "inverted" (.unary .not (.get (.var "copy") (.str "flag"))),
+    .decl .const "marker" (.num 1)]
+  let .ok linked s := link p (initialState World.probe p.regions []) | throw (IO.userError "inversion link")
+  let [box,copy,read,marker] := unitsOf linked | throw (IO.userError "inversion rows")
+  let .ok () reached := Machine.runUnits 40 [box,copy] s | throw (IO.userError "inversion prefix")
+  let some write := MachinePrefix.sharedRow? reached read | throw (IO.userError "negated field budget")
+  let some effect := MachineExchange.effect? 40 reached read | throw (IO.userError "negated field effect")
+  let some src := copy.env.vars.lookup "copy" | throw (IO.userError "alias binding")
+  require (effect.reads == [src]) "lost the receiver binding under negation"
+  let some ⟨some (.bool false), _⟩ := write.next.cellAt effect.cell | throw (IO.userError "wrong negation")
+  for (a,b) in [(read,marker),(marker,read)] do
+    require (MachineExchange.checkSchedule? [a,b] [b,a] 40 reached).isSome "bounded negation exchange"
+
 private def checkLexicalWriters : IO Unit := do
   let p := Program.single [
     .decl .const "seed" (.num 7),
@@ -149,6 +165,7 @@ def main : IO Unit := do
   checkCapture
   checkVarLiteral
   checkObjectFlow
+  checkInversion
   checkLexicalWriters
   checkLexicalScript
   let p := Program.single [
