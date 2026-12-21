@@ -33,7 +33,7 @@ public def main : IO Unit := do
   let .machine _ := route | throw (IO.userError "missing saved literal family")
   let proofFor := fun (plan : ExchangePlan [] p q) =>
     MoveProof.behavioral verdict.strength verdict.evidence plan
-  let scriptOnly : CheckedSchedule [] p q := ⟨pair, proofFor (.script work (.generated plan))⟩
+  let scriptOnly : CheckedSchedule [] p q := ⟨pair, proofFor (.script work ⟨Thunk.mk fun _ => plan.get.map .ofList⟩)⟩
   if scriptOnly.checkedFor?.isSome || scriptOnly.preview?.isSome then
     throw (IO.userError "script alone supplied preview evidence")
   let saved : CheckedSchedule [] p q := ⟨pair, proofFor route⟩

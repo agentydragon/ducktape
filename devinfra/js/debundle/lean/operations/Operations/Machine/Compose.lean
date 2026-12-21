@@ -325,11 +325,13 @@ def compare? := compareFor? [] noPromises
 /-- Every adjacent step in a shortest script removes one inversion.
 Checking target ranks directly handles any shortest script without first
 constructing a canonical script for comparison. -/
-def validatePositions (us vs : List LinkedUnit) (steps : Option (List Nat)) : Option Unit := do
-  let positions ← steps
+def validatePositions (us vs : List LinkedUnit) (steps : ExchangeScript.Plan) : Option Unit := do
   let inventory ← Schedule.inventory? us vs
   let mut ranks := inventory.val.forward
-  for i in positions do
+  let mut positions := steps
+  for _ in [:steps.length] do
+    let (i,rest) ← positions.uncons
+    positions := rest
     let a ← ranks[i]?
     let b ← ranks[i+1]?
     guard (b < a)
@@ -341,7 +343,7 @@ the submitted orders before using the ordinary machine derivation. -/
 def compareScript? (s : State World.probe) (us vs : List LinkedUnit) (steps : Option (List Nat)) :
     Option (PLift (∀ w d fuel, Machine.runUnits fuel us (linkState w d s) =
       Machine.runUnits fuel vs (linkState w d s))) := do
-  validatePositions us vs steps
+  validatePositions us vs (.ofList (← steps))
   let ⟨same⟩ ← compare? s us vs
   return ⟨fun w => same w trivial⟩
 

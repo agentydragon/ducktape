@@ -2639,12 +2639,15 @@ callee after the replacement still fails, as does a stale swap index.
 For [bounded startup](Operations/Machine/BeforeJobs.lean), specialize
 the same completed prefixes to the requested fuel. Check both full
 linked scopes before using a common stop. A caller can omit the route
-and ask for a generated plan. A caller presenting a script must supply
-all its positions, even if it labels the plan generated. Check its
-length against the inversion count and apply it to the source IDs.
+and ask the interval engine to choose crossings. Validate any saved or
+supplied script using the same cursor. Every position must remove an
+inversion of target ranks and the final ranks must be in order. This
+also proves minimality without generating a reference script.
 For three independent declarations, both shortest reversals
 `[0,1,0]` and `[1,0,1]` are valid. Project the submitted positions onto
-the remaining rows without changing their relative order.
+the remaining rows without changing their relative order. For a compact
+run, clip the positions below the cut and subtract the cut from the rest.
+Only inspection needs to expand the word.
 The [async alias control](Operations/Machine/Test/ExchangeTest.lean)
 changes a suffix capture: at 8 steps the common prefix exhausts fuel, but
 at 256 the checker reaches the change and refuses it. An incompatible

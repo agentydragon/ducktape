@@ -121,7 +121,8 @@ report in `certified_startup_test` and `joint_decision_axioms_test`.
 
 **Exchange order.** `record_prefix_test` compares the indexed insertion
 runs with the reference word on all 24 orders of four mixed declarations,
-in both directions, with and without a prefix offset. Check the first
+in both directions, with and without a prefix offset. Project the saved
+runs past that prefix and require the original word. Check the first
 refusal and the untested suffix in `certified_startup_test`. A plan is
 untrusted input to `JointDecision.replay`; final captures must still agree.
 

@@ -235,7 +235,7 @@ private def exactRule (promises : List HostPromise) {source candidate : Program}
   if swap : allowInitializerSwap = true ∧ !work.sameOrder then
     match ← JointDecision.exact? promises prepared cuts boundary with
     | .inl placed => return .ofMachinePlacement swap.1 placed
-    | .inr placed => return .ofAdmittedPlacement swap.1 placed (.generated prepared.plan)
+    | .inr placed => return .ofAdmittedPlacement swap.1 placed ⟨prepared.compact⟩
   return .ordered (← checkOrderedPlacement pair rows ready (!allowInitializerSwap))
 
 /-- Require the full linked family for an exact verdict. Keep the failed
@@ -252,7 +252,6 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
   let initial := prepared.initial
   let work := prepared.work
   let compact := prepared.compact
-  let plan := prepared.plan
   let changed := prepared.changed
   let boundary := Thunk.mk fun _ => (linkCheck work.get.pair work.get.rows).get
   let cuts := Thunk.mk fun _ => Compose.scanPair promises work.get.pair.before.ready
@@ -292,7 +291,7 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
       if let .ok saved := boundary.get then
         if let some ⟨same⟩ := cuts.get.bind (HostRotation.batch? work.get promises) then
           return .exchanged allowed ⟨.upToStop, saved.down.exported, .observation same⟩
-            (some firstFailure) (.script work.get (.generated plan))
+            (some firstFailure) (.script work.get ⟨compact⟩)
     if !exportsMatchFrom pair.before pair.after then
       if let .ok a := EntryExports.resolve source.entry pair.before.linked then
         if let .ok b := EntryExports.resolve candidate.entry pair.after.linked then
