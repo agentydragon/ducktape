@@ -3,7 +3,6 @@ module
 public import Operations.Machine.Compose
 public import Operations.Machine.DenseSpread
 public import Operations.Machine.Family
-public import Operations.SuspendedPrefix
 public import Operations.Machine.Prefix
 public import Operations.Ordered.Placement
 

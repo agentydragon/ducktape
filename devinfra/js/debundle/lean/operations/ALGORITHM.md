@@ -2580,6 +2580,17 @@ state. Each fold reports the first failing pair and checks final captures.
 The [mixed script](Operations/Machine/Test/ExchangeTest.lean) needs both
 crossings: truncating it after the alias exchange fails the final check.
 
+For a saved call, `const saved = make` retains the closure even if
+a later statement replaces `make` with a number. The [shared prefix
+test](Operations/Test/SharedPrefixTest.lean) checks the state after
+both writes. The call returning a numeric literal exhausts 12 ticks
+and succeeds at 13 in either order with an independent marker.
+[Composition](Operations/Machine/Compose.lean) proves agreement at every
+fuel, including both sides of this boundary. The old exchange prefix
+required a separate completion proof at the chosen bound and restricted
+the declaration kinds. No consumer needs that extra premise. Copying the
+callee after the replacement still fails, as does a stale swap index.
+
 For [bounded startup](Operations/Machine/BeforeJobs.lean), specialize
 the same completed prefixes to the requested fuel. Check both full
 linked scopes before using a common stop. A caller can omit the route

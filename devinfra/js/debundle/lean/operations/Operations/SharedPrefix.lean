@@ -54,14 +54,6 @@ theorem literalWrite {s : State w} {id : Nat} {env : Env} {kind : DeclKind} {x :
       if n < 2 then .fuel else .ok .normal {s.assign dest v with region := 0} :=
   lexical lex bound n (congrFun (OrderedMachine.literalTwo lit env kind x n) _)
 
-/-- At the minimum exchange budget we also record exact exhaustion,
-since the family checker must compare the two prefixes below eight. -/
-@[expose] def Step (s : State World.probe) (n id : Nat) (env : Env) (stmt : Stmt)
-    (next : State World.probe) : Prop :=
-  ∀ w d k, n+6 ≤ k ∨ n = 0 →
-    inRegion id (Machine.execStmt (k+2) env stmt) (linkState w d s) =
-      if k < 2 then .fuel else .ok .normal (linkState w d next)
-
 /-- Resolution records the cell a lexical read depends on. Its value
 can change before this declaration runs. -/
 inductive Source (env : Env) : Expr → Type where
@@ -222,26 +214,6 @@ theorem Callee.step {ready : State u} {env f} (c : Callee ready env f) {s : Stat
   simp only [CoreJS.inRegion, modifyState, M.bind_apply, run, initVar, target]
   by_cases low : fuel < c.summary.cost+12 <;> simp only [low, ↓reduceIte] <;> rfl
 
-def step? (s : State World.probe) (n id : Nat) (env : Env) (x : Name) (e : Expr) :
-    Option {next // Step s n id env (.decl .const x e) next} := do
-  match he : e with
-  | .call (.var f) [] =>
-    do
-      let c ← callee? s env f
-      let ⟨dest, bound⟩ ← (env.vars.lookup x).attach
-      guard (8 ≤ n)
-      if enough : c.summary.cost+12 ≤ n+8 then
-        return ⟨{s.assign dest c.summary.value with region := 0}, by
-          intro w d k h
-          rw [he, c.step (s := linkState w d s) bound id (k+2) (fun _ _ => rfl) c.found,
-            ite_eq_right (by omega), ite_eq_right (by omega)]
-          rfl⟩
-      else none
-  | _ => do
-    let resolved ← resolve? env x e
-    let ⟨next, _, run⟩ ← lexicalValue? s id (kind := .const) (by decide) resolved
-    return ⟨next, fun w d k _ => run w d k⟩
-
 /-- A var initializer reads its source before updating the live mutable
 destination, even when both names refer to the same cell. -/
 def varValue? (s : State World.probe) (id : Nat) (env : Env) (x : Name) (e : Expr) :
@@ -257,19 +229,6 @@ def varValue? (s : State World.probe) (id : Nat) (env : Env) (x : Name) (e : Exp
       have live : t.cellAt r.dest = some ⟨some old, true⟩ := cell
       exact varWrite (s := linkState w d s) (t := t) (id := id) r.bound live k
         (r.source.declaration hv w d id .var x k)⟩
-  | _ => none
-
-def varStep? (s : State World.probe) (n id : Nat) (env : Env) (x : Name) (e : Expr) :
-    Option {next // Step s n id env (.decl .var x e) next} := do
-  let ⟨next, run⟩ ← varValue? s id env x e
-  return ⟨next, fun w d k _ => run w d k⟩
-
-/-- Both declarations hand the next row a reached state at the same
-budget. The const rule alone admits a bounded constant call. -/
-def exchangeStep? (s : State World.probe) (n id : Nat) (env : Env) :
-    (stmt : Stmt) → Option {next // Step s n id env stmt next}
-  | .decl .const x e => step? s n id env x e
-  | .decl .var x e => varStep? s n id env x e
   | _ => none
 
 end EsmSplit.Approaches.Operations.SharedPrefix

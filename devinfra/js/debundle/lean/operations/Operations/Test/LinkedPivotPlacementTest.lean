@@ -32,8 +32,6 @@ public def main : IO Unit := do
     | throw (IO.userError "raw adjacent replay unexpectedly certified the allocation")
   unless raw.units == [1,2] do
     throw (IO.userError "raw replay lost the crossed read and allocation")
-  let oldPrefix := SuspendExchange.checkPrefix work.pair.before.ready 0 work.left work.right (some [i])
-  if oldPrefix.isOk then throw (IO.userError "the existing prefix route already covered the crossing")
   unless i == 1 do throw (IO.userError "wrong script position")
   unless (plan.checkedFor? pair).isSome do throw (IO.userError "lost the all-budget checkpoint")
   let atBound (route : Option (MachineRoute p q)) := MachineRoute.before? [] pair.before pair.after 0 route

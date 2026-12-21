@@ -121,56 +121,24 @@ private def lexicalIndex? (env : Env) (prev : Option ScopeIndex) (rest : List Li
   let .isTrue _ := same env.vars next.env.vars | none
   return ScopeIndex.of env.vars none
 
-/-- Only lexical mode tracks prior writes. Exchange mode checks const
-rows at the caller's bound, including calls with a minimum budget. -/
-private inductive Mode where
-  | lexical (known : List Addr) (index : Option ScopeIndex)
-  | exchange (n : Nat)
-
-abbrev ExchangeBudget (s : State World.probe) (us : List LinkedUnit) (n : Nat) :=
-  {next : State World.probe // ∀ w d k, n+6 ≤ k ∨ n = 0 →
-    Machine.runUnits (k+2) us (linkState w d s) =
-      if k < 2 ∧ us.isEmpty = false then .fuel else .ok () (linkState w d next)}
-
-private def prependExchange {s mid : State World.probe} {n id : Nat} {env : Env}
-    {stmt : Stmt} {us : List LinkedUnit}
-    (first : SharedPrefix.Step s n id env stmt mid) (rest : ExchangeBudget mid us n) :
-    ExchangeBudget s ((id, stmt, env) :: us) n :=
-  ⟨rest.1, by
-    intro w d k h
-    rw [runCons (id, stmt, env) us (first w d k h)]
-    by_cases short : k < 2
-    · simp [short]
-    · simpa only [short, false_and, ↓reduceIte] using rest.2 w d k h⟩
-
-private def Result (s : State World.probe) (us : List LinkedUnit) : Mode → Type
-  | .lexical known _ => LexicalBudget s us known
-  | .exchange n => ExchangeBudget s us n
-
-private def fold? (s : State World.probe) :
-    (us : List LinkedUnit) → (mode : Mode) → Option (Result s us mode)
-  | [], .lexical known _ => some (show LexicalBudget s [] known from ⟨PrefixBudgetFor.empty s, known, .nil s known⟩)
-  | [], .exchange _ => some ⟨s, by
-      intro w d k _
-      simp [Machine.runUnits] <;> rfl⟩
-  | (id, .decl kind x e, env) :: us, .lexical known prev => do
+/-- Track the destinations established by earlier lexical writes. -/
+private def lexicalRows? (s : State World.probe) (known : List Addr) (prev : Option ScopeIndex) :
+    (us : List LinkedUnit) → Option (LexicalBudget s us known)
+  | [] => some ⟨PrefixBudgetFor.empty s, known, .nil s known⟩
+  | (id, .decl kind x e, env) :: us => do
     let .isTrue lex := (inferInstance : Decidable (kind ≠ .var)) | none
     let index := lexicalIndex? env prev us
     let r ← SharedPrefix.resolve? env x e index
     let .isTrue reads := (inferInstance : Decidable (∀ a ∈ r.source.reads, a ∈ known)) | none
     let ⟨first, present, value⟩ ← MachineDeclaration.lexicalBudget? s id lex r
     let rest : LexicalBudget first.next us (r.dest :: known) ←
-      fold? first.next us (.lexical (r.dest :: known) (index.map Subtype.val))
+      lexicalRows? first.next (r.dest :: known) (index.map Subtype.val) us
     return ⟨PrefixBudgetFor.prepend first rest.toPrefixBudget, rest.known, by
       obtain ⟨v, hit, eq⟩ := value
       refine Lexical.cons r lex present reads hit ?_
       rw [← eq]
       exact rest.lexical⟩
-  | (id, stmt, env) :: us, .exchange n => do
-    let ⟨mid, first⟩ ← SharedPrefix.exchangeStep? s n id env stmt
-    let rest : ExchangeBudget mid us n ← fold? mid us (.exchange n)
-    return prependExchange first rest
-  | _ :: _, .lexical _ _ => none
+  | _ :: _ => none
 
 /-- A binary, conditional or own-property read depends on the bindings in the reached
 state. Its derivation supplies the exact cost for every world and display. -/
@@ -236,29 +204,12 @@ def prefixBudget? (s : State World.probe) (us : List LinkedUnit) (nativeSpread :
 
 /-- Start with no known writes, even when the supplied state has live cells. -/
 def lexicalBudget? (s : State World.probe) (us : List LinkedUnit) : Option (LexicalBudget s us) :=
-  fold? s us (.lexical [] none)
+  lexicalRows? s [] none us
 
 /-- Continue a lexical check using only writers certified by its prefix. -/
 def LexicalBudget.continue? {s us} (first : LexicalBudget s us) (rows : List LinkedUnit) :
     Option (LexicalBudget first.next rows first.known) :=
-  fold? first.next rows (.lexical first.known none)
-
-/-- Static exchange prefixes must agree even below eight ticks when n is zero. -/
-def checkBudget? (s : State World.probe) (n : Nat) (us : List LinkedUnit) :
-    Option (ExchangeBudget s us n) :=
-  fold? s us (.exchange n)
-
-/-- Budget the original schedule and retain the state at its first swap.
-Each row is checked once; the two certificates share the prefix steps. -/
-def captureBudget? (n : Nat) (s : State World.probe) : (pre tail : List LinkedUnit) →
-    Option (ExchangeBudget s (pre ++ tail) n × ExchangeBudget s pre n)
-  | [], tail => do
-    let all ← checkBudget? s n tail
-    return (all, ⟨s, by intro w d k h; simp [Machine.runUnits]; rfl⟩)
-  | (id, stmt, env) :: rest, tail => do
-    let ⟨mid, first⟩ ← SharedPrefix.exchangeStep? s n id env stmt
-    let (all, point) ← captureBudget? n mid rest tail
-    return (prependExchange first all, prependExchange first point)
+  lexicalRows? first.next first.known none rows
 
 /-- With equal thresholds even exhaustion agrees. At and above the threshold
 compare the complete state, including the queue and allocation regions. -/

@@ -1,7 +1,7 @@
 module
 
 import Operations.Machine.Prefix
-import Operations.SuspendedPrefix
+import Operations.Machine.Compose
 
 public section
 
@@ -22,20 +22,22 @@ private def checkSavedCall : IO Unit := do
   let overwrite : LinkedUnit := (replacement.id, .decl .const "make" (.num 0), replacement.env)
   let us := [save, overwrite, call, marker]
   let vs := [save, overwrite, marker, call]
-  let .error "unsupported source prefix" := SuspendExchange.budgetPrefix ready 7 us vs
-    | throw <| IO.userError "accepted the saved call below its exchange budget"
-  let some (_, point) := MachinePrefix.captureBudget? 8 ready [save, overwrite] [call, marker]
+  let some ⟨same⟩ := Compose.compareScript? ready us vs (some [2])
+    | throw (IO.userError "saved call failed to commute with the marker")
+  for order in [us, vs] do
+    let .fuel := Machine.runUnits 12 order ready | throw (IO.userError "call finished below its budget")
+    let .ok () _ := Machine.runUnits 13 order ready | throw (IO.userError "call missed its budget")
+  have _short := same World.probe [] 12
+  let some point := MachinePrefix.prefixBudget? ready [save, overwrite]
     | throw (IO.userError "missing certified state at the saved call")
-  let .ok (.obj _) _ := readVar call.env "saved" point.val | throw (IO.userError "lost the saved closure")
-  let .ok (.num 0) _ := readVar call.env "make" point.val | throw (IO.userError "lost the replacement")
-  discard <| IO.ofExcept (SuspendExchange.budgetPrefix ready 8 us vs)
-  if (SuspendExchange.budgetPrefix ready 8 us vs (some [0])).isOk then
+  let .ok (.obj _) _ := readVar call.env "saved" point.next | throw (IO.userError "lost the saved closure")
+  let .ok (.num 0) _ := readVar call.env "make" point.next | throw (IO.userError "lost the replacement")
+  if (Compose.compareScript? ready us vs (some [0])).isSome then
     throw (IO.userError "used the saved state at the wrong swap")
   let late := [overwrite, save, marker, call]
-  let .error "unsupported target prefix" := SuspendExchange.budgetPrefix ready 8 us late
-    | throw <| IO.userError "target copied the link-time closure after replacement"
-  let .error "unsupported source prefix" := SuspendExchange.budgetPrefix ready 8 late us
-    | throw <| IO.userError "source copied the link-time closure after replacement"
+  for (left,right) in [(us,late),(late,us)] do
+    if (Compose.compare? ready left right).isSome then
+      throw (IO.userError "copied the link-time closure after replacement")
 
 def main : IO Unit := do
   checkSavedCall
@@ -50,25 +52,21 @@ def main : IO Unit := do
     throw <| IO.userError "expected a crossing that requires a live read"
   -- Each row has its own budget. The live read and the literal both
   -- return on the fourth tick, without summing the three row costs.
-  let ⟨all⟩ ← IO.ofExcept (SuspendExchange.budgetPrefix ready 0 us vs (some [1]))
+  let some ⟨all⟩ := Compose.compareScript? ready us vs (some [1])
+    | throw (IO.userError "lost alias proof")
   for k in [:6] do
-    have _same := all World.probe [] k (.inr rfl)
+    have _same := all World.probe [] (k+2)
     for units in [us, vs] do
       match Machine.runUnits (k+2) units ready with
       | .fuel => if k ≥ 2 then throw <| IO.userError "exhausted a complete declaration"
       | .ok () _ => if k < 2 then throw <| IO.userError "completed a short declaration"
       | _ => throw <| IO.userError "unexpected prefix result"
-  -- A let initializer has a machine budget, but this prefix rule requires const.
+  -- Mutability alone does not change this read.
   let mutableSeed : LinkedUnit := (seed.id, .decl .let_ "seed" (.num 7), seed.env)
-  let mixed := [mutableSeed, alias, marker]
-  let some _ := MachinePrefix.prefixBudget? ready mixed
-    | throw <| IO.userError "missing ordinary machine budget for let"
-  let .error "unsupported source prefix" :=
-      SuspendExchange.budgetPrefix ready 8 mixed [mutableSeed, marker, alias]
-    | throw <| IO.userError "accepted a let in the const-only prefix"
-  let check target (plan : Option (List Nat)) := SuspendExchange.checkPrefix ready 8 us target plan
-  let .ok _ := check vs (some [1]) | throw <| IO.userError "alias after initialization"
-  if (check vs (some [])).isOk then
+  let some _ := Compose.compareScript? ready [mutableSeed, alias, marker] [mutableSeed, marker, alias] (some [1])
+    | throw (IO.userError "independent exchange after a let refused")
+  let check := Compose.compareScript? ready us
+  if (check vs (some [])).isSome then
     throw <| IO.userError "accepted a script that never exchanged the declarations"
-  if (check [alias, seed, marker] (some [0])).isOk then
+  if (check [alias, seed, marker] (some [0])).isSome then
     throw <| IO.userError "moved a read into the temporal dead zone"

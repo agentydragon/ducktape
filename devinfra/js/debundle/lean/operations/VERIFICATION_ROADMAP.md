@@ -365,6 +365,11 @@ entry too would change its value to 15. Reject that layout.
 
 ## Recheck after a change
 
+For prefix composition run `operations_shared_prefix_test`,
+`operations_shared_prefix_axioms_test` and `exchanged_export_read_test`.
+Check the saved callee at its actual machine threshold and the suspended
+activation before and after the common drain.
+
 For operand proofs run `operations_machine_projection_axioms_test`,
 `arithmetic_frame_axioms_test` and `reached_call_guard_axioms_test`.
 Check property reads inside arithmetic in `record_prefix_test` and

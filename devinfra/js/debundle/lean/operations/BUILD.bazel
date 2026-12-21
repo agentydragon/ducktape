@@ -5949,7 +5949,6 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.SharedPrefix.callBudget",
         "EsmSplit.Approaches.Operations.SharedPrefix.Callee.step",
         "EsmSplit.Approaches.Operations.SharedPrefix.aliasInitializer",
-        "EsmSplit.Approaches.Operations.MachinePrefix.checkBudget?",
         "EsmSplit.Approaches.Operations.SharedPrefix.lexical",
         "EsmSplit.Approaches.Operations.SharedPrefix.lexicalWrite",
         "EsmSplit.Approaches.Operations.SharedPrefix.lexicalValue?",
@@ -5958,8 +5957,6 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.SharedPrefix.Source.run",
         "EsmSplit.Approaches.Operations.MachineDeclaration.scalar?",
         "EsmSplit.Approaches.Operations.SharedPrefix.varLiteral",
-        "EsmSplit.Approaches.Operations.SharedPrefix.varStep?",
-        "EsmSplit.Approaches.Operations.SharedPrefix.exchangeStep?",
         "EsmSplit.Approaches.Operations.MachineDeclaration.varLiteral?",
         "EsmSplit.Approaches.Operations.MachineDeclaration.varFunction?",
         "EsmSplit.Approaches.Operations.MachineDeclaration.function?",
@@ -6367,19 +6364,6 @@ lean_library(
     ],
 )
 
-lean_library(
-    name = "operations_suspended_prefix",
-    testonly = False,
-    srcs = ["Operations/SuspendedPrefix.lean"],
-    module_system = True,
-    deps = [
-        ":operations_machine_prefix",
-        ":operations_machine_schedule",
-        ":operations_static_segment",
-        "//devinfra/js/debundle/lean:corejs_exchange_script",
-    ],
-)
-
 lean_proof_test(
     name = "operations_static_segment_axioms_test",
     modules = ["Operations.StaticSegment"],
@@ -6391,7 +6375,7 @@ executable_test(
     name = "operations_static_segment_test",
     src = "Operations/Test/StaticSegmentTest.lean",
     module_system = True,
-    deps = [":operations_suspended_prefix"],
+    deps = [":operations_static_segment"],
 )
 
 lean_library(
@@ -6402,7 +6386,6 @@ lean_library(
     deps = [
         ":operations_graph_realization",
         ":operations_ordered_machine",
-        ":operations_suspended_prefix",
     ],
 )
 
@@ -6411,8 +6394,8 @@ executable_test(
     src = "Operations/Test/SharedPrefixTest.lean",
     module_system = True,
     deps = [
+        ":operations_machine_compose",
         ":operations_machine_prefix",
-        ":operations_suspended_prefix",
     ],
 )
 
@@ -6420,13 +6403,9 @@ lean_proof_test(
     name = "operations_suspend_exchange_axioms_test",
     modules = [
         "Operations.SuspendExchange",
-        "Operations.SuspendedPrefix",
     ],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.SuspendExchange.budgetPrefix",
-        "EsmSplit.Approaches.Operations.SuspendExchange.checkPrefix",
         "EsmSplit.Approaches.Operations.SuspendExchange.staged",
-        "EsmSplit.Approaches.Operations.SuspendExchange.uniformPrefix",
     ],
     deps = [":operations_suspend_exchange"],
 )
@@ -6498,7 +6477,6 @@ lean_library(
         ":operations_machine_family",
         ":operations_machine_prefix",
         ":operations_ordered_placement",
-        ":operations_suspended_prefix",
     ],
 )
 

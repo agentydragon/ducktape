@@ -159,11 +159,12 @@ private def check (source : String) (outputDir : System.FilePath) (reject twice 
               pure (.ok ())
           else
             if callPrefix then
-              let .error "unsupported source prefix" :=
-                  SuspendExchange.checkPrefix probe.ready 7
-                    ((OrderedMachine.active src.linked).take 3)
-                    ((OrderedMachine.active staged.target.linked).take 3)
-                | throw (IO.userError "expected refusal below the direct call budget")
+              for (rows,ready) in [(OrderedMachine.active src.linked,src.linked.ready),
+                  (OrderedMachine.active staged.target.linked,staged.target.linked.ready)] do
+                let .fuel := Machine.runUnits 12 (rows.take 3) ready
+                  | throw (IO.userError "call finished before its threshold")
+                let .ok () _ := Machine.runUnits 13 (rows.take 3) ready
+                  | throw (IO.userError "call failed to finish at its threshold")
             match h : graph.before.modules.find? (·.name == graph.entry) with
             | none => throw (IO.userError "missing entry module")
             | some m =>
@@ -177,9 +178,6 @@ private def check (source : String) (outputDir : System.FilePath) (reject twice 
                 let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
                 unless work.count == 4 && work.suffix.get.isOk do
                   throw (IO.userError "expected the checked suffix after the displaced alias")
-                let .error "unsupported source prefix" :=
-                    SuspendExchange.checkPrefix probe.ready 248 (us.take 4) (vs.take 4) (some [2])
-                  | throw (IO.userError "expected the static prefix to refuse the suspended call")
                 let [start, seed, spare, late] := us.take 4
                   | throw (IO.userError "missing alias prefix")
                 unless vs.map (·.id) == ([start, seed, late, spare] ++ us.drop 4).map (·.id) do

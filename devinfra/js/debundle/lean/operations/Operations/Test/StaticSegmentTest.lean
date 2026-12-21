@@ -1,6 +1,6 @@
 module
 
-import Operations.SuspendedPrefix
+import Operations.StaticSegment
 
 open CoreJS EsmSplit.Approaches.Operations
 
@@ -19,15 +19,14 @@ public def main : IO Unit := do
   let [a,b,c,read] := unitsOf linked | throw (IO.userError "rows")
   let source := [a,b,c,read]
   let moved := [c,b,a,read]
-  -- No fallback script is available. The production checker must transfer
-  -- past independent writes while leaving the read on its own side.
-  let generated : SuspendExchange.PrefixPlan := .generated (Thunk.mk fun _ => none)
-  let ⟨_⟩ ← IO.ofExcept (SuspendExchange.budgetPrefix ready 0 source moved generated)
+  let some ⟨all⟩ := MachineExchange.checkSegments? source moved
+    | throw (IO.userError "independent writes before a barrier were refused")
+  have _same := all World.probe 0
   for rows in [source, moved] do
     let .ok () final := Machine.runUnits 20 rows ready | throw (IO.userError "machine stopped")
     let .ok (.num 1) _ := readVar a.env "a" final | throw (IO.userError "missing a")
     let .ok (.num 3) _ := readVar c.env "c" final | throw (IO.userError "missing c")
-  if (SuspendExchange.budgetPrefix ready 0 source moved (.supplied (some []))).isOk then
+  if (MachineExchange.checkStatic? source moved (some [])).isSome then
     throw (IO.userError "accepted the wrong supplied script")
   let some dest := a.env.vars.lookup "a" | throw (IO.userError "missing cell")
   let alias : LinkedUnit := (b.id, b.stmt, {b.env with vars := ("b", dest) :: b.env.vars})
