@@ -4,7 +4,7 @@ import { act, type JSX } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { latestOn, stubWatchFetch, type ServedWatch } from "../testing/watch";
+import { stubWatchFetch, type ServedWatch } from "../testing/watch";
 import { useIdentities, usePolicyResources, type BindingSelector } from "./watch";
 
 let root: ReturnType<typeof createRoot> | undefined;
