@@ -16,18 +16,24 @@ its prepared rows just like a script. -/
 def ExchangePlan.machineRoute : ExchangePlan ps p q → MachineRoute p q
   | .machine checked => .certified checked
   | .conditional _ work plan => .script work plan
-  | .script work plan => .script work plan
-  | .initial same => .initial same
+  | .observation _ _ work plan => .script work plan
 
 /-- A script can justify one reached checkpoint. Only a certificate
 covering every budget can skip that check in an admitted world. -/
+def MachineRoute.checkedFor? (route : MachineRoute p q) (promises : List HostPromise)
+    (pair : CheckedProbePair p q) :
+    Option (PLift (MachineFamily.CheckedFor (HostPromise.Worlds promises) p q)) :=
+  match route with
+  | .certified checked => some ⟨checked.sameExports, fun w _ => checked.before w⟩
+  | .ordered links saved => MachineFamily.orderedFor? promises links saved
+  | .initial same => MachineFamily.initialFor? promises pair same
+  | .linked _ | .script .. => none
+
 def ExchangePlan.checkedFor? (plan : ExchangePlan ps p q) (pair : CheckedProbePair p q) :
     Option (PLift (MachineFamily.CheckedFor (HostPromise.Worlds ps) p q)) :=
   match plan with
-  | .machine checked => some ⟨checked.sameExports, fun w _ => checked.before w⟩
-  | .conditional proof _ _ => some ⟨proof⟩
-  | .initial same => MachineFamily.initialFor? ps pair same
-  | .script .. => none
+  | .conditional proof .. => some ⟨proof⟩
+  | _ => plan.machineRoute.checkedFor? ps pair
 
 end EsmSplit.Approaches.Operations
 

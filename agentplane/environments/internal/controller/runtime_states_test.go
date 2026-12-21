@@ -25,7 +25,7 @@ func startControlledRuntimeStates(t *testing.T, sandbox *sandboxapi.Sandbox, pod
 	t.Helper()
 	watcher := &controlledRuntimeWatcher{calls: make(chan *runtimeStateWatchAttempt, 8)}
 	states := NewRuntimeStates(watcher, time.Now)
-	// Reconciliation can discover the Pod before the leader-only runnable starts.
+	// Reconciliation can discover the Pod before the local runnable starts.
 	states.Track(runtimeTarget(sandbox, pod, "credential-id"))
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
@@ -64,7 +64,7 @@ func TestRuntimeStatesInitialSnapshotHeartbeatAndFreshness(t *testing.T) {
 		if snapshot := states.Snapshot(sandbox, string(pod.UID)); snapshot.fresh(time.Now()) || snapshot.BootID != "" {
 			t.Fatalf("snapshot before authenticated response = %+v", snapshot)
 		}
-		if attempt.target.CredentialID != "credential-id" || !states.NeedLeaderElection() {
+		if attempt.target.CredentialID != "credential-id" || states.NeedLeaderElection() {
 			t.Fatalf("observation credential = %q, leader-only = %t", attempt.target.CredentialID, states.NeedLeaderElection())
 		}
 		response := runtimeStateResponse(attempt, "boot-1")

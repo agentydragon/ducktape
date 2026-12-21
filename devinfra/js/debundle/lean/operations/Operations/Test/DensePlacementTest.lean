@@ -54,13 +54,13 @@ public def main : IO Unit := do
   let request : MoveOperation :=
     { source := entry.name, target := "early.mjs", units := [0,1,2,5,6,7], importOrder := .exact [] }
   let moved ← IO.ofExcept ((graph.apply (.move request) []).mapError (·.reason))
-  let .behavioral .allOutcomes _ (.machine _) := moved.layout.proof
+  let .behavioral (.machine _) := moved.layout.proof
     | throw (IO.userError "missing machine placement")
   let pair ← IO.ofExcept (checkProbePair graph.installed moved.layout.installed)
   let rows := OrderedMachine.scheduleRows pair
   let plan := ExchangeScript.scriptFor rows.before.units rows.after.units
   unless plan == some [4,3,5,4,6,5] do throw (IO.userError "unexpected installed exchange")
-  let .exchanged _ _ none (.machine checkpoint) ← IO.ofExcept (checkLinkedMove moved.promises pair true)
+  let .exchanged _ none (.machine checkpoint) ← IO.ofExcept (checkLinkedMove moved.promises pair true)
     | throw (IO.userError "missed the installed dense block")
   discard <| IO.ofExcept (checkpoint.branch World.probe [] 128 none)
   if (checkLinkedMove [] pair true).isOk then throw (IO.userError "accepted without native iteration")

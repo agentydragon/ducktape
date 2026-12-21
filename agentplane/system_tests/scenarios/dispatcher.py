@@ -1040,25 +1040,27 @@ async def _wakes_only_opted_in_sandbox(
 # gazelle:include_dep @pypi//protobuf
 
 
+async def _sandbox_owner(cluster: Cluster, name: str) -> str:
+    query = f"SELECT controller_owner FROM sandbox_record WHERE name='{name}' AND controller_until>clock_timestamp()"
+    return (await cluster.kubectl(*psql_command("environments", query))).strip()
+
+
 async def controller_succession(cluster: Cluster) -> None:
-    """Replace the elected Sessions replica while a managed Sandbox is running."""
+    """Replace the owning Sessions replica while a managed Sandbox is running."""
+    sandbox = f"succession-{uuid4().hex[:8]}"
 
     async def holder(previous: str = "") -> str:
         async for attempt in AsyncRetrying(
             stop=stop_after_delay(90), wait=wait_fixed(1), retry=retry_if_exception_type(AssertionError), reraise=True
         ):
             with attempt:
-                lease = await cluster.get_object("lease", "agentplane-sandbox-controller")
-                owner = lease["spec"].get("holderIdentity", "")
-                assert isinstance(owner, str)
+                owner = await _sandbox_owner(cluster, sandbox)
                 assert owner.startswith(WORKLOAD + "-")
                 assert owner != previous
                 return owner
-        raise AssertionError("election timed out")
+        raise AssertionError("Sandbox ownership handoff timed out")
 
-    first = await holder()
     async with AsyncExitStack() as cleanup:
-        sandbox = f"succession-{uuid4().hex[:8]}"
         identity = await cleanup.enter_async_context(
             scenario_identity(cluster, sandbox, list(LAUNCH_DEFAULT_POLICY_SETS))
         )
@@ -1071,6 +1073,7 @@ async def controller_succession(cluster: Cluster) -> None:
             initial = await environment.wait_for_environment(target, is_ready, timeout_s=BOUND_SECONDS)
             incarnation = initial.observed_state.runtime_incarnation_uid
             assert incarnation
+            first = await holder()
 
         async def continuity() -> None:
             async with native_environment_client(cluster) as environment:
@@ -1088,7 +1091,7 @@ async def controller_succession(cluster: Cluster) -> None:
 
 
 async def controller_mid_pass_crash(cluster: Cluster, crictl_command: tuple[str, ...], phase: str) -> None:
-    """Stop the leader during a real database write, without a serving-image fault switch."""
+    """Stop the owner during a real database write, without a serving-image fault switch."""
     name = f"crash-{uuid4().hex[:8]}"
     # Each trigger is scoped to one row. Other Environments should still reconcile.
     table, event, condition = {
@@ -1137,6 +1140,8 @@ DROP FUNCTION IF EXISTS test_hold_controller();
                 async for attempt in AsyncRetrying(wait=wait_fixed(0.2), retry=retry_if_exception_type(AssertionError)):
                     with attempt:
                         assert (await cluster.kubectl(*psql_command("environments", query))).strip() == "t"
+            previous = await _sandbox_owner(cluster, name)
+            assert previous.startswith(WORKLOAD + "-")
             starting = phase in ("create", "bind")
             pod_uid = (await cluster.get_object("pod", name))["metadata"]["uid"] if starting else None
             uid = (await cluster.get_object("deployment", WORKLOAD))["metadata"]["uid"]
@@ -1150,12 +1155,18 @@ DROP FUNCTION IF EXISTS test_hold_controller();
             if starting:
                 ready = await environment.wait_for_environment(target, is_ready, timeout_s=BOUND_SECONDS)
                 assert ready.observed_state.runtime_incarnation_uid == pod_uid
+                successor = await _sandbox_owner(cluster, name)
+                assert successor.startswith(WORKLOAD + "-")
+                assert successor != previous
                 await delete_sandbox(environment, target)
             else:
                 if phase == "quiesce":
                     # Watch the original request through handoff. A second
                     # suspend could hide a lost request or race reconnection.
                     await environment.wait_for_environment(target, is_stopped, timeout_s=BOUND_SECONDS)
+                    successor = await _sandbox_owner(cluster, name)
+                    assert successor.startswith(WORKLOAD + "-")
+                    assert successor != previous
                     await environment.delete_environment(target)
                 await environment.wait_for_environment_removal(target, timeout_s=BOUND_SECONDS)
             await delete_sandbox(environment, other)

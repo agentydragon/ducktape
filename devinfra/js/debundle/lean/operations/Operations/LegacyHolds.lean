@@ -53,14 +53,16 @@ def MoveProof.Guarantee (proof : MoveProof ps a b) : Prop :=
   match proof with
   | .certified _ => ∀ w d n, beforeJobs w d n a = beforeJobs w d n b ∧
       Machine.runProgram w d n a = Machine.runProgram w d n b
-  | .behavioral _ evidence _ => evidence.Guarantee
+  | .initial same => (BehaviorEvidence.initial (ps := ps) same).Guarantee
+  | .behavioral plan => plan.evidence.Guarantee
   | .ordered saved => saved.Guarantee
 
 theorem MoveProof.holds (proof : MoveProof ps a b) :
     proof.Guarantee := by
   cases proof with
   | ordered saved => exact saved.holds
-  | behavioral _ evidence _ => exact evidence.holds
+  | initial same => exact (BehaviorEvidence.initial (ps := ps) same).holds
+  | behavioral plan => exact plan.evidence.holds
   | certified family => exact fun w d n => ⟨family.before w d n, family.run w d n⟩
 
 theorem CheckedLayout.holds {ps baseline originals} (layout : CheckedLayout ps baseline originals) :

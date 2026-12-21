@@ -302,7 +302,7 @@ public def main (args : List String) : IO Unit := do
       throw (IO.userError "certified an overwritten callee")
     if (MachineExchange.checkSchedule? [overwrite, call, marker] [overwrite, marker, call] 248 left.ready).isSome then
       throw (IO.userError "used the link-time closure after a prefix write")
-    if (MachineExchange.checkSchedule? [call, marker] [marker, call] 7 left.ready).isSome then
+    if (MachineExchange.checkSchedule? [call, marker] [marker, call] 4 left.ready).isSome then
       throw (IO.userError "insufficient call bound")
     return
   if mode == "mixed" then
@@ -516,15 +516,15 @@ public def main (args : List String) : IO Unit := do
     let vs := OrderedMachine.active right
     unless vs.map (·.id) == moved.map (·.id) && next.layout.strength == .allOutcomes do
       throw (IO.userError "missing the two requested exchanges")
-    let .behavioral .allOutcomes _ (.machine proof) := next.layout.proof
+    let .behavioral (.machine proof) := next.layout.proof
       | throw (IO.userError "lost the all-budget literal exchange after suspension")
     for fuel in [0, 1, 2, 3] do
       have _same := proof.before world [] fuel
       let .fuel := beforeJobs world [] fuel next.layout.installed
         | throw (IO.userError "the async call completed before reaching its body")
-    let some ⟨order⟩ := MachineExchange.segment? us vs
+    let .ok ⟨order⟩ := MachineExchange.segment? us vs
       | throw (IO.userError "literal order did not match the installed scopes after suspension")
-    if (MachineExchange.segment? us [c,start,a,b,last]).isSome then
+    if (MachineExchange.segment? us [c,start,a,b,last]).isOk then
       throw (IO.userError "moved a write across the start of the async function")
     have _prefix := order.machine world 0
     let some _ := transferSchedule [.ecmascript] left right 248

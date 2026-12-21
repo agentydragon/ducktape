@@ -16,6 +16,9 @@ machine agreement at every budget.
 
 1. **Input and intent.** [`runAuthored` and `applyResolved`](Operations/Application/RunAuthored.lean)
    discover the reachable modules, bind chunks and resolve selectors.
+   [Projection](Operations/Selector/Output.lean) retains equality of the
+   saved decisions with the settled results and checks a complete candidate
+   row for every projected group, including after deferred replay.
    [Coverage](Operations/Selector/Coverage.lean) accounts for each requested owner.
    [Readback](Operations/Selector/Readback.lean) checks agreement with the
    operations actually applied. [Retention](Operations/Selector/Resolution.lean)
@@ -34,12 +37,13 @@ machine agreement at every budget.
    distinguishes the stale binding on a truthy reply and checks that a
    throwing microtask leaves no successful observation.
 3. **Saved schedule guarantee.** [`MoveProof.holds`](Operations/LegacyHolds.lean)
-   interprets the checked schedule. The CLI reports the stored evidence
-   (`proofEvidence`) independently of the transfer route and guarantee.
-   `strictSource_iff` checks publication eligibility even when a weaker
-   classification carries a complete checkpoint family. Exact exchanges agree at every machine
-   budget before and after draining jobs. Weaker exchanges retain either
-   this family or a machine observation at the displayed strength. An
+   interprets the checked schedule. The CLI derives its proof evidence,
+   strength and transfer route from the same verdict. Exact exchanges agree
+   at every machine budget before and after draining jobs in the applicable
+   worlds. A stop observation supplies preview evidence. The
+   [literal](Operations/Machine/Test/LiteralScriptTest.lean) and
+   [admitted-world](Operations/Machine/Test/ProjectionTest.lean) controls
+   exercise scripts without certificates: neither can publish. An
    ordered placement with a checked scope also requires agreement at
    the initial tick.
    For physical preview, run `certified_startup_test`: the ordered move
@@ -147,6 +151,34 @@ rules in `explicit_batch_order_test`, `linked_class_pivot_test` and
 `mixed_seed_pivot_test`. Require weak-only acceptance in
 `projected_stop_test` and audit `rotation_observation_axioms_test`
 through its public imports.
+
+**Binding conflicts.** [FamilyTest](Operations/Machine/Test/FamilyTest.lean)
+moves a read before a var initializer. Check the writer and reader on
+the refusal and again on an exact failure saved with a common throw.
+The later inversion stays untested.
+
+**Unary operands.** When extending unary results, recheck the
+[arithmetic frame](Operations/Arithmetic/Frame.lean) and
+[closure guard](Operations/Reached/CallGuard.lean) audits. Neither
+transport proof should need a case for the new operator.
+
+**Extension gate.** [EffectBridgeTest](Operations/Test/EffectBridgeTest.lean)
+checks the value of `!copy.flag`, the alias cell it reads and bounded
+exchange in both directions. [RecordPrefixTest](Operations/Test/RecordPrefixTest.lean)
+requires the all-budget family across a fresh allocation alone and with
+another declaration. Moving the read before `copy` must fail and the
+machine must throw a ReferenceError.
+
+**Saved calls.** [SharedPrefixTest](Operations/Test/SharedPrefixTest.lean)
+checks the call frame and bounded exchange from 12 through 16 ticks,
+including the first successful execution at 13.
+
+**Ownership refusals.** [Selector resolution](selector_resolution_test.mjs)
+checks the first owner, repeated claim and declaration in the CLI result.
+
+**Ordered calls.** `MachineScope.statement` transfers checked statements
+across agreeing scopes. `direct_same` specializes `SameExpr.call` with no
+arguments, requiring only the destination and callee lookups.
 
 **Exchange order.** `record_prefix_test` compares the indexed insertion
 runs with the reference word on all 24 orders of four mixed declarations,

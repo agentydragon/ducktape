@@ -89,16 +89,34 @@ def replay (laws : Laws s R) (xs ys : List LinkedUnit) (steps : ExchangeScript.P
     (fun ordered => laws.lift fun w d n => congrFun (ordered.runs w n) (linkState w d s))
     laws.trans laws.pair xs ys steps
 
+/-- A failed coarse scan is not a verdict. Attach a conflict only when
+the local proof fails on that very inversion. Opaque actions merely lack
+a summary and do not establish a dependency. -/
+def explain (scan : ScheduleFrontier.ScheduleIndex.Failure)
+    (err : ExactProjectedSwap.ExchangeRefusal) : ExactProjectedSwap.ExchangeRefusal := Id.run do
+  let .conflict _ hit := scan | return err
+  let some stop := err.exchange | return err
+  unless stop.pair == (hit.priorKey,hit.currentKey) do return err
+  let dep : ExactProjectedSwap.Dependency ← match hit.hit.hazard with
+    | .writeRead _ => pure .writeRead
+    | .readWrite _ => pure .readWrite
+    | .writeWrite _ => pure .writeWrite
+    | .currentOpaque | .priorOpaque => return err
+  let conflict : ExactProjectedSwap.BindingConflict := ⟨hit.priorKey,hit.currentKey,dep⟩
+  return {err with reason := s!"{err.reason}: {conflict.reason}", bindingConflict := some conflict}
+
 private def certify (laws : Laws s R) (index : Schedule.Inventory)
     (pre : Thunk (List LinkedUnit)) (a b : List LinkedUnit) (facts : Facts)
     (valid : ∀ w d n mid, Machine.runUnits (n+2) pre.get (linkState w d s) = .ok () mid → facts.Holds mid)
     (path : Analysis facts a) : Except ExactProjectedSwap.ExchangeRefusal (R (pre.get ++ a) (pre.get ++ b)) := do
-  if let some ⟨cert⟩ := MachineExchange.segment? a b facts (some index) path then
+  let failed ← match MachineExchange.segment? a b facts (some index) path with
+  | .error failed => pure failed
+  | .ok ⟨cert⟩ =>
     return laws.lift fun w d n => MachineExchange.afterPrefix _ _ _ _ _ fun t h => cert.run t (valid w d n t h) n
-  if let some ⟨cert⟩ := MachineExchange.regionSegment? a b facts s.heap.size index then
+  if let .ok ⟨cert⟩ := MachineExchange.regionSegment? a b facts s.heap.size index then
     return laws.lift fun w d n => MachineExchange.afterPrefix _ _ _ _ _ fun t h =>
       cert t ⟨valid w d n t h, (MachineRegionExchange.prefixStore h).1⟩ n
-  replay laws (pre.get ++ a) (pre.get ++ b) (index.plan pre.get.length)
+  (replay laws (pre.get ++ a) (pre.get ++ b) (index.plan pre.get.length)).mapError (explain failed)
 
 private def intervals (laws : Laws s R) : List Nat → (pre : Thunk (List LinkedUnit)) →
     (xs ys : List LinkedUnit) → (facts : Facts) →
@@ -149,7 +167,13 @@ def derive (ps : List HostPromise) {pair : CheckedProbePair p q} (prepared : Sch
     unless (DenseDecision.aligned? ps work inventory.single?).isSome do
       throw { reason := s!"unit {row.id} changed its statement or captured bindings", units := [row.id] }
   let some scanned := cuts.get | throw ("unmatched pending occurrences" : ExactProjectedSwap.ExchangeRefusal)
-  Compose.compareAt scanned 2 (frame inventory prepared.changed.get work.pair.before.ready)
+  let s := work.pair.before.ready
+  Compose.compareAt scanned 2 (frame inventory prepared.changed.get s) fun slots err =>
+    -- A completed prefix can disagree before we visit any open interval.
+    -- Scan its footprints once, using the inventory that located the pair.
+    match MachineExchange.segment? scanned.left.done scanned.right.done (Facts.linked s) (some slots) with
+    | .ok _ => err
+    | .error failed => explain failed err
 
 /-- One lift checks both full schedules, including exports, the first
 machine transition and the entire suffix. The evidence, rather than

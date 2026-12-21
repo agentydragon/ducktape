@@ -10,13 +10,11 @@ import (
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/kubernetes"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/rest"
-	"k8s.io/client-go/tools/leaderelection/resourcelock"
 	kubevirtv1 "kubevirt.io/api/core/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
@@ -124,17 +122,10 @@ func (c Config) run(ctx context.Context, fleet string) error {
 		return err
 	}
 	// Use a fresh identity per process, including restarts in the same Pod.
-	lock := &resourcelock.LeaseLock{
-		LeaseMeta: metav1.ObjectMeta{Name: "agentplane-sandbox-controller", Namespace: s.GetNamespace()},
-		Client:    clientset.CoordinationV1(), LockConfig: resourcelock.ResourceLockConfig{Identity: fleet + "-" + rand.Text()},
-	}
+	owner := fleet + "-" + rand.Text()
 	drain := writerTimeout + 5*time.Second
 	options.GracefulShutdownTimeout = &drain
 	ownership := s.GetEnvironmentService().GetSandboxOwnershipDuration()
-	if ownership == nil {
-		options.LeaderElection = true
-		options.LeaderElectionResourceLockInterface = lock
-	}
 	options.Cache = cache.Options{
 		DefaultNamespaces: map[string]cache.Config{s.GetNamespace(): {}},
 		ByObject:          byObject,
@@ -175,60 +166,25 @@ func (c Config) run(ctx context.Context, fleet string) error {
 	if err := records.Listen(ctx); err != nil {
 		return err
 	}
-	leases := clientset.CoordinationV1()
-	checkLeader := func(ctx context.Context) error {
-		// A separate live GET avoids the manager cache and the lock's mutable last read.
-		lease, err := leases.Leases(lock.LeaseMeta.Namespace).Get(ctx, lock.LeaseMeta.Name, metav1.GetOptions{})
-		if err != nil {
-			return err
-		}
-		spec := lease.Spec
-		if spec.HolderIdentity == nil || *spec.HolderIdentity != lock.Identity() ||
-			spec.RenewTime == nil || spec.LeaseDurationSeconds == nil ||
-			!time.Now().Before(spec.RenewTime.Add(time.Duration(*spec.LeaseDurationSeconds)*time.Second)) {
-			return fmt.Errorf("controller no longer holds the Runtime lifecycle lease")
-		}
-		return ctx.Err()
-	}
-	if ownership != nil {
-		// Ownership is checked against the Sandbox row at admission and by
-		// LifecycleAuthority. Claim sync still takes the namespace lock.
-		checkLeader = context.Context.Err
-	}
 	gatewayTLS := peertls.ClientTLSFromConfig(s.GetRunnerGatewayTls())
-	var quiescer sandboxcontroller.Quiescer = runtimecontrol.GatewayQuiescer{Target: s.GetRunnerGatewayTarget(), TLS: gatewayTLS}
-	var suspender sandboxcontroller.RuntimeSuspender = runtimecontrol.GatewaySuspender{Target: s.GetRunnerGatewayTarget(), TLS: gatewayTLS}
-	watcher := runtimecontrol.RuntimeWatcher{Security: peertls.SecurityFromConfig(s.GetRunnerSecurity())}
-	if target := s.GetLifecycleGatewayTarget(); target != "" {
-		gateway, err := runtimecontrol.NewLifecycleGateway(target, gatewayTLS, lock.Identity())
-		if err != nil {
-			return err
-		}
-		defer gateway.Close()
-		quiescer = gateway
-		suspender = gateway
-		watcher.Gateway = gateway
+	gateway, err := runtimecontrol.NewLifecycleGateway(s.GetLifecycleGatewayTarget(), gatewayTLS, owner)
+	if err != nil {
+		return err
 	}
+	defer gateway.Close()
+	watcher := runtimecontrol.RuntimeWatcher{Security: peertls.SecurityFromConfig(s.GetRunnerSecurity()), Gateway: gateway}
 	states := sandboxcontroller.NewRuntimeStates(watcher, time.Now)
 	if err := mgr.Add(states); err != nil {
 		return err
 	}
 	reconciler := &sandboxcontroller.Reconciler{
 		Kube: sandboxcontroller.NewKubernetesBackend(mgr.GetClient(), mgr.GetAPIReader(), kubeVirt, records), Namespace: s.GetNamespace(),
-		WithWriter: (&writerGate{namespace: s.GetNamespace(), locks: locks, leader: checkLeader}).run, Workers: workers, RepairInterval: claims.SyncInterval(),
-		CheckLeader: checkLeader, Quiescer: quiescer, States: states, Credentials: credentials, Identities: identities, Claims: claims, Now: time.Now,
+		WithWriter: (&writerGate{namespace: s.GetNamespace(), locks: locks}).run, Workers: workers, RepairInterval: claims.SyncInterval(),
+		Owner: owner, OwnershipDuration: ownership.AsDuration(),
+		Quiescer: gateway, States: states, Credentials: credentials, Identities: identities, Claims: claims, Now: time.Now,
 		FirecrackerStatus: sandboxcontroller.PodProxyFirecrackerStatusReader{Client: clientset},
-		Suspender:         suspender,
+		Suspender:         gateway,
 		Templates:         records, Rows: records,
-	}
-	if ownership != nil {
-		reconciler.Owner = lock.Identity()
-		reconciler.OwnershipDuration = ownership.AsDuration()
-	} else if s.GetLifecycleGatewayTarget() != "" {
-		// Bridge for old settings: keep election, but make its winner
-		// participate in the same ownership protocol as a rolling peer.
-		reconciler.Owner = lock.Identity()
-		reconciler.OwnershipDuration = 3 * writerTimeout
 	}
 	if err := reconciler.SetupWithManager(mgr); err != nil {
 		return err
@@ -236,36 +192,30 @@ func (c Config) run(ctx context.Context, fleet string) error {
 	if err := mgr.AddHealthzCheck("ping", healthz.Ping); err != nil {
 		return err
 	}
-	ready := healthz.Ping
-	if s.EnvironmentService != nil {
-		server, err := serving.New(
-			s.GetEnvironmentService(), s.GetNamespace(), restConfig, scheme, policyClient, identities, claims, credentials, records, c.shared,
-		)
-		if err != nil {
-			return err
-		}
-		if err := mgr.Add(server); err != nil {
-			return err
-		}
-		if c.api != nil {
-			c.api <- server.API()
-		}
-		ready = server.Check
+	server, err := serving.New(
+		s.GetEnvironmentService(), s.GetNamespace(), restConfig, scheme, policyClient, identities, claims, credentials, records, c.shared,
+	)
+	if err != nil {
+		return err
 	}
-	if err := mgr.AddReadyzCheck("serving", ready); err != nil {
+	if err := mgr.Add(server); err != nil {
+		return err
+	}
+	if c.api != nil {
+		c.api <- server.API()
+	}
+	if err := mgr.AddReadyzCheck("serving", server.Check); err != nil {
 		return err
 	}
 	if err := mgr.Start(ctx); err != nil {
 		// Shutdown wasn't clean. Let outstanding claims expire.
 		return err
 	}
-	if reconciler.Owner != "" {
-		// The manager has stopped admission and drained its workers.
-		release, cancel := context.WithTimeout(context.WithoutCancel(ctx), drain-writerTimeout)
-		defer cancel()
-		if err := records.ReleaseController(release, reconciler.Owner); err != nil {
-			ctrl.Log.Error(err, "Sandbox claims will expire after shutdown")
-		}
+	// The manager has stopped admission and drained its workers.
+	release, cancel := context.WithTimeout(context.WithoutCancel(ctx), drain-writerTimeout)
+	defer cancel()
+	if err := records.ReleaseController(release, owner); err != nil {
+		ctrl.Log.Error(err, "Sandbox claims will expire after shutdown")
 	}
 	return nil
 }

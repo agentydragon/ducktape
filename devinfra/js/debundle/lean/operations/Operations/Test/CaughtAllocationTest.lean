@@ -53,7 +53,7 @@ public def main : IO Unit := do
   checkRethrow
   let state ← parse source
   let moved ← IO.ofExcept ((state.apply (.move ⟨state.entry, "early.mjs", [1, 2], .exact []⟩) []).mapError (·.reason))
-  let .behavioral .allOutcomes (.machine _) (.machine family) := moved.layout.proof
+  let .behavioral (.machine family) := moved.layout.proof
     | throw (IO.userError "graph lost the all-budget machine exchange")
   have _all := family.run
   let linked := (← IO.ofExcept state.originalLink).link

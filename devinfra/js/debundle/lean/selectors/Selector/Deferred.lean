@@ -86,7 +86,6 @@ def settleWithEntities (initial : Array Entity) (deferred : Array Entry)
   for entry in pending do
     failures := failures.push (entry.entityIndex,
       s!"AST_CONTAINS_BINDING anchors {reprStr entry.anchors} did not settle")
-  results := Resolution.settle entities
   for (entityIndex, why) in failures do
     results := results.set! entityIndex (.error (.invalid why))
   return (entities, results)

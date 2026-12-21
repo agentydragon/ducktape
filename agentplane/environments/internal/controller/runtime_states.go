@@ -54,7 +54,7 @@ type runtimeObservation struct {
 	generation uint64
 }
 
-// RuntimeStates is a leader-only manager runnable. The initial Sandbox list causes
+// RuntimeStates is local to a controller replica. The initial Sandbox list causes
 // reconciles on takeover; no facts or idle elapsed time survive a process restart.
 type RuntimeStates struct {
 	Watcher        RuntimeWatcher
@@ -71,7 +71,7 @@ func NewRuntimeStates(watcher RuntimeWatcher, now func() time.Time) *RuntimeStat
 	return &RuntimeStates{Watcher: watcher, Now: now, Events: make(chan event.GenericEvent, 1024), active: make(map[types.NamespacedName]*runtimeObservation)}
 }
 
-func (*RuntimeStates) NeedLeaderElection() bool { return true }
+func (*RuntimeStates) NeedLeaderElection() bool { return false }
 
 func (s *RuntimeStates) Start(ctx context.Context) error {
 	s.mu.Lock()

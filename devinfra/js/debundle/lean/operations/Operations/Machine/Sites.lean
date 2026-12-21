@@ -1,6 +1,7 @@
 module
 
 public import Operations.Machine.Checkpoint
+public import Operations.Machine.Initializer
 public import Operations.Machine.Segments
 public import EsmSplit.CoreJS.CellAssignment
 public import EsmSplit.CoreJS.Machine.MachineArgumentRead
@@ -17,23 +18,10 @@ open CoreJS CoreJS.Machine CoreJS.LinkedBehavior
 
 variable {w : World}
 
-theorem read_ok {s t : State w} {m : M w Val} {v : Val} (ok : m s = .ok v t)
-    (k : List Frame) :
-    (Next.over k <$> guarded (do give (.val (← m)))) s = .ok (.ret (.val v), k) t := by
-  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, ok]
-  rfl
-
 theorem finish (env : Env) (x : Name) (v : Val) (n : Nat) :
     (Machine.run (n+3) (.ret (.val v), [.declStmt env .const x]) >>= Ret.flow? : M w Flow) =
-      (initVar env x v >>= fun _ => pure .normal) := by
-  let complete (m : M w Unit) :=
-    (Next.over [] <$> guarded (do m; give (.flow .normal))) >>=
-      Machine.run (n+2) >>= Ret.flow?
-  change complete (initVar env x v) = _
-  generalize initVar env x v = m
-  funext s
-  simp only [complete, map_eq_pure_bind, guarded, attempt, M.bind_apply]
-  cases m s <;> rfl
+      (initVar env x v >>= fun _ => pure .normal) :=
+  SharedPrefix.finish env .const x v n
 
 theorem applyCall (env : Env) (x : Name) (m : M w Val) (n : Nat) :
     ((Next.over [.declStmt env .const x] <$> guarded (do give (.val (← m)))) >>=
@@ -89,7 +77,7 @@ theorem initializer {s t u : State w} {env : Env} {x f arg : Name} {callee value
       ((Next.over (.callCallee env [.var arg] :: frames) <$>
         guarded (do give (.val (← k.resolve (k.dispatch n + 7) env f)))) >>=
         Machine.run (k.dispatch n + 7) >>= Ret.flow?) s := by cases k <;> rfl
-  simp only [enter, M.bind_apply, read_ok resolve]
+  simp only [enter, M.bind_apply, SharedPrefix.value_ok resolve]
   change ((Machine.run (k.dispatch n + 3 + 3)
     (.args env [.var arg], .callArgs callee .undef :: frames) >>= Ret.flow?) t) = _
   rw [M.bind_apply, Machine.captureArgument read]

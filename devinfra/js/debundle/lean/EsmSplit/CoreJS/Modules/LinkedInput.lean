@@ -775,46 +775,6 @@ private def readProviders (format : BodyFormat) (profile : HostProfile)
     offset := offset + nodes.size
   return (modules.toList, templates.toList)
 
-private def readSplit (format : BodyFormat) (profile : HostProfile) (files : ESTree.Files)
-    (P : EsmSplit.ModulePlan) (providers : List String) {nodeCount : Nat} (original : Parsed nodeCount)
-    (originalSyntax : Std.HashMap Nat ESTree.ModuleItem) (m : EsmSplit.PlannedModule) (base : Nat := 0)
-    (provider : Option String := none) : Except StructuralRefusal (Module × List TemplateSite) := do
-  let some file := files.get? m.name | throw (.unclassified s!"missing output module {m.name}")
-  let nodes ← (ESTreeUnits.nodes file).mapError StructuralRefusal.unclassified
-  let placed := m.stmts.filterMap fun i => originalSyntax[i]?.map (base + i, ·)
-  let p ← parse format profile m.name nodes base (some (placed.map Prod.fst).toArray) provider
-  let (external, glue) := p.imports.partition fun req => providers.contains req.source
-  if m.name == P.entry then
-    unless
-      p.imports.take original.imports.length == original.imports && external == original.imports do
-      throw (.unclassified "entry requests for providers differ from the original entry")
-  else
-    for req in external do
-      unless
-        !req.names.isEmpty &&
-          original.imports.any
-            (fun i => i.source == req.source && req.names.all i.names.contains) do
-        throw (.unclassified s!"unexpected provider import from {req.source}")
-  let exportsOf (md : EsmSplit.PlannedModule) :=
-    md.exports ++ (if md.name == P.entry then original.exports else [])
-  let expectedGlue : List Import :=
-    m.imports.map fun (source, names) =>
-      let exports := ((P.find source).map exportsOf).getD []
-      { source,
-        names := names.map fun localName => (EsmSplit.exportNameFor exports localName, localName) }
-  unless glue = expectedGlue do
-    throw (.unclassified "module's glue imports differ from the plan")
-  unless p.exports.Perm (exportsOf m) do
-    throw (.unclassified "module's named exports differ from the plan")
-  unless p.units.length == placed.length do
-    throw (.unclassified "emitted body length differs from the placement")
-  let body ←
-    (p.units.zip placed).mapM fun ((_, actual, ast), (id, expected)) => do
-        unless unitSyntax ast == unitSyntax expected do
-          throw (.unclassified s!"emitted syntax differs from original unit {id}")
-        return (id, actual)
-  return ({ name := m.name, imports := p.imports, body, exports := p.exports }, p.templates)
-
 /-- Only the tag evaluator can name these bindings. The synthetic provider allocates each
 pair once per linked realm, before any consumer can call the tag, including a hoisted
 function invoked from an import cycle. Initializers contain only primitive literals and
@@ -889,126 +849,6 @@ private def scopes (p : Program) : Except String (List (Module × Env)) := do
         throw s!"{m.name}: unbound export {publicName}"
   return linked
 
-private def checkScopes (before after : Program) : Except String Unit := do
-  let a ← (scopes before).mapError ("original linker: " ++ ·)
-  let b ← (scopes after).mapError ("candidate linker: " ++ ·)
-  let original ← (EntryExports.resolve before.entry a).mapError ("original entry: " ++ ·)
-  let candidate ← (EntryExports.resolve after.entry b).mapError ("candidate entry: " ++ ·)
-  unless original.Perm candidate do
-    throw (EntryExports.mismatch original candidate)
-  -- Placement is checked in decodePair. Provider ordinals follow the
-  -- source and use disjoint ranges, so each ordinal has only one linked unit.
-  let bs := Std.HashMap.ofList (unitsOf b)
-  for (id, s, env) in unitsOf a do
-    let some (s', env') := bs[id]? | throw s!"missing linked unit {id}"
-    for x in (s.free ++ s'.free).eraseDups do
-      let some cell :=
-        env.vars.lookup x | throw s!"original unit {id} has an unbound reference to {x}"
-      unless env'.vars.lookup x == some cell do
-        throw s!"unit {id}: reference to {x} resolves to a different linked cell"
-
-private structure Fragment where
-  sourceModule : Module
-  emitted : List Module
-  unitCount : Nat
-  sourceTemplates : List TemplateSite
-  emittedTemplates : List TemplateSite
-
-structure DecodedDeployment where
-  before : Program
-  after : Program
-  assignment : List UnitPlacement
-
-def DecodedDeployment.programs (decoded : DecodedDeployment) : Program × Program :=
-  (decoded.before, decoded.after)
-
-/-- Plans also number import and export lists. Keep only the ordinals present
-in the original executable body when building the CoreJS assignment. -/
-private def plannedPlacements (plan : EsmSplit.ModulePlan) (source : Module) (base : Nat) :
-    List UnitPlacement :=
-  let ids := Std.HashSet.ofList (source.body.map Prod.fst)
-  plan.mods.flatMap fun m =>
-    m.stmts.filterMap fun ordinal =>
-      let id := base + ordinal
-      if ids.contains id then some (id, m.name) else none
-
-private def decodeFragment (format : BodyFormat) (profile : HostProfile) (source : ESTree.Program)
-    (files : ESTree.Files)
-    (P : EsmSplit.ModulePlan) (sourcePath : String) (providerNames : List String) (base : Nat)
-    (provider : Option String := none) : Except StructuralRefusal Fragment := do
-  let fs := files.keys
-  (EsmSplit.validateModulePaths (P.entry :: fs ++ providerNames)).mapError
-      StructuralRefusal.unclassified
-  unless fs.Perm (P.mods.map (·.name)) && fs.contains P.entry do
-    throw (.unclassified "output filenames differ from the plan")
-  unless !fs.any providerNames.contains do
-    throw (.unclassified "providers overlap emitted modules")
-  let nodes ← (ESTreeUnits.nodes source).mapError StructuralRefusal.unclassified
-  unless (P.mods.flatMap (·.stmts)).Perm (List.range nodes.size) do
-    throw (.unclassified "placement must cover every original unit once")
-  let some entry := P.find P.entry | throw (.unclassified "missing entry placement")
-  for (j, i) in nodes.zipIdx do
-    if j.item matches .import_ _ | .exportNamed _ | .exportDefault _ then
-      unless entry.stmts.contains i do
-        throw (.unclassified s!"original import or export unit {i} must stay in the entry")
-  let original ← parse format profile sourcePath nodes base (provider := provider)
-  if let .structural pivots _ _ := format then
-    let bodyIds := Std.HashSet.ofList (original.units.map fun u => base + u.1)
-    for pivot in pivots do
-      unless bodyIds.contains pivot do
-        throw (.unclassified s!"pivot {pivot} is not an executable source unit")
-  for req in original.imports do
-    unless providerNames.contains req.source do
-      throw (.unclassified s!"missing original dependency {req.source}")
-  let originalSyntax := Std.HashMap.ofList (original.units.map fun (i, _, ast) => (i, ast))
-  let split ←
-    P.mods.mapM fun m =>
-        (readSplit format profile files P providerNames original originalSyntax m base
-              provider).mapError
-          (StructuralRefusal.mapReason fun why => s!"{m.name}: {why}")
-  return ⟨original.numbered P.entry base, split.map Prod.fst, nodes.size, original.templates,
-      split.flatMap Prod.snd⟩
-
-private def decode (format : BodyFormat) (source : ESTree.Program) (providers files : ESTree.Files)
-    (P : EsmSplit.ModulePlan)
-    (profile : HostProfile) : Except StructuralRefusal DecodedDeployment := do
-  let ps := providers.toList
-  let fragment ← decodeFragment format profile source files P "bundle.mjs" (ps.map Prod.fst) 0
-  let (shared, providerSites) ← readProviders format profile ps fragment.unitCount
-  let before ←
-    (installTemplates { entry := P.entry, modules := fragment.sourceModule :: shared }
-            (fragment.sourceTemplates ++ providerSites)).mapError
-        StructuralRefusal.unclassified
-  let after ←
-    (installTemplates { entry := P.entry, modules := fragment.emitted ++ shared }
-            (fragment.emittedTemplates ++ providerSites)).mapError
-        StructuralRefusal.unclassified
-  let (before, after) ←
-    match format with
-    | .linked | .operations .. | .recorded _ =>
-      pure (before, after)
-    | .structural _ location _ =>
-      pure
-          (← (location.attach before).mapError StructuralRefusal.unclassified,
-            ← (location.attach after).mapError StructuralRefusal.unclassified)
-  (checkScopes before after).mapError StructuralRefusal.unclassified
-  let assignment :=
-    plannedPlacements P fragment.sourceModule 0 ++ shared.flatMap Module.unitPlacements
-  return ⟨before, after, assignment⟩
-
-/-- The original entry is at the virtual root. Provider and emitted file keys are canonical
-relative filenames in that same root, with no overlap. Plan ordinals refer to the full
-source unit array, including imports and export lists. The two programs share the
-providers, whose stable identities start after that array. The assignment comes from
-the requested plan and executable source units, including the fixed providers. -/
-def decodeSingleton (source : ESTree.Program) (providers files : ESTree.Files) (P : EsmSplit.ModulePlan)
-    (profile : HostProfile := .empty) : Except String DecodedDeployment :=
-  (decode .linked source providers files P profile).mapError StructuralRefusal.reason
-
-def decodePair (source : ESTree.Program) (providers files : ESTree.Files) (P : EsmSplit.ModulePlan)
-    (profile : HostProfile := .empty) : Except String (Program × Program) :=
-  DecodedDeployment.programs <$> decodeSingleton source providers files P profile
-
 /-! The one-pass decoded source shape is available before construction-specific
 coverage is enforced. Callers that need to distinguish an unsupported source
 slot from a different route can inspect these nodes and classifications, then
@@ -1067,14 +907,6 @@ must obtain them from `ESTreeUnits.checkedNodes`. -/
 def decodeSingletonSourceNodes (nodes : Array ESTree.TopLevel) (entry : String) (importer := "bundle.mjs")
     (profile : HostProfile := .empty) : Except String DecodedSource :=
   decodeSourceNodes .linked profile nodes entry importer
-
-/-- Operations lower eligible retained statements and const initializers as
-whole world requests. Other declarations use the linked lowering. Units that use
-`import()` or `import.meta` lower as in a graph member (`BodyFormat.operations`). -/
-def decodeOperationsSourceNodes (nodes : Array ESTree.TopLevel) (entry : String) (absentKeys : List String)
-    (emptyMap := false) (profile : HostProfile := .openWorldReferences) : Except String DecodedSource :=
-  decodeSourceNodes (.operations ⟨entry, emptyMap⟩ true (ModuleLocation.absentImportMetaKeys absentKeys nodes)) profile
-    nodes entry "bundle.mjs"
 
 /-- Decode an unchanged member of an operations input graph. Its source slots
 follow the preceding files in the graph-wide identity space. The graph checker
@@ -1144,38 +976,6 @@ standalone export-unit identities. -/
 def decodeSingletonSource (source : ESTree.Program) (entry : String) : Except String Program :=
   Prod.fst <$> decodeSingletonSourceWithLocalExports source entry
 
-/-- Experimental input for a structural schedule proof. The body of each returned module retains the
-original source ordinals, including when an emitted module has different positions. Providers use
-disjoint ordinals. Selected pivots have their actual CoreJS statements on both sides. Retained statements
-are decoded from their own syntax and carry the same source code ID between layouts.
-This verifies placement, unchanged unit syntax, import/export links and resolved captures. A proof
-of the order change and correspondence with the emitted source files are separate obligations. -/
-def decodeStructuralSingleton (source : ESTree.Program) (providers files : ESTree.Files) (P : EsmSplit.ModulePlan)
-    (pivots : List Nat) (profile : HostProfile := .empty)
-    (deployment : Option LinkedDeployment.Input := none) :
-    Except StructuralRefusal DecodedDeployment := do
-  let location ←
-    deployment.mapM fun d =>
-        (LinkedDeployment.check d source providers P).mapError StructuralRefusal.unclassified
-  decode
-      (.structural (Std.HashSet.ofList pivots) (location.getD {})
-        (if deployment.isSome then providers else {}))
-      source providers files P profile
-
-def decodeStructuralPair (source : ESTree.Program) (providers files : ESTree.Files) (P : EsmSplit.ModulePlan)
-    (pivots : List Nat)
-    (profile : HostProfile := .empty) (deployment : Option LinkedDeployment.Input := none) :
-    Except StructuralRefusal (Program × Program) :=
-  DecodedDeployment.programs <$>
-    decodeStructuralSingleton source providers files P pivots profile deployment
-
-/-- One original path and the reparsed output files of its plan. Filenames
-in both plans live in the same deployment root. -/
-structure StaticSplit where
-  source : ESTree.Program
-  files : ESTree.Files
-  plan : EsmSplit.ModulePlan
-
 /-- Lower and link an unsplit graph for the recorded Node world, or under `profile`. Source ordinals
 include the entry's import and export syntax. Provider ordinals follow the entry. -/
 def program (source : ESTree.Program) (providers : ESTree.Files) (scripts : Std.HashSet (Nat × Nat))
@@ -1194,72 +994,5 @@ def program (source : ESTree.Program) (providers : ESTree.Files) (scripts : Std.
         (original.templates ++ providerSites)
   let _ ← scopes p
   return p
-
-/-- Public paths are the original module records, including unchanged dependencies.
-The candidate can also contain private files and model-only helper modules. -/
-def publicPaths (parts : List StaticSplit) (shared : ESTree.Files) : List String :=
-  parts.map (·.plan.entry) ++ shared.keys
-
-/-- Decode all placements in one namespace. IDs follow the input list and the
-sorted fixed-file map, independently of either graph's evaluation order. In
-structural mode each fragment's hints and capabilities use its local ordinals. -/
-def decodeDeployment (entry : String) (parts : List StaticSplit) (shared : ESTree.Files)
-    (inputs : Option LinkedDeployment.Input) (profile : HostProfile) (hints : String → List Nat) :
-    Except StructuralRefusal DecodedDeployment := do
-  let fixedFiles := shared.toList
-  let originals := publicPaths parts shared
-  let outputs := parts.flatMap fun part => part.plan.mods.map (·.name)
-  let all := outputs ++ fixedFiles.map Prod.fst
-  (EsmSplit.validateModulePaths (entry :: originals ++ all)).mapError StructuralRefusal.unclassified
-  unless originals.Nodup && all.Nodup do
-    throw (.unclassified "joint output path collision")
-  unless originals.contains entry do
-    throw (.unclassified s!"missing deployment root: {entry}")
-  let access ←
-    match inputs with
-    | some snapshot =>
-      do
-        unless snapshot.entry == entry do
-          throw (.unclassified "deployment root differs")
-        (LinkedDeployment.checkGraph snapshot (parts.map fun p => (p.source, p.plan))
-                shared).mapError
-            StructuralRefusal.unclassified
-    | none =>
-      do
-        for (path, ast) in parts.map (fun p => (p.plan.entry, p.source)) ++ fixedFiles do
-          let uses ← ast.body.toList.flatMapM fun t =>
-            Array.toList <$> (ModuleLocation.uses path (.ofModuleItem t.item)).mapError StructuralRefusal.unclassified
-          unless uses.isEmpty do
-            throw (.unclassified s!"{path}: joint static split requires location-independent units")
-        pure {}
-  let format (ids : List Nat) : BodyFormat :=
-    if inputs.isSome then .structural (Std.HashSet.ofList ids) access shared else .linked
-  let mut fragments := #[]
-  let mut planned := #[]
-  let mut base := 0
-  for part in parts do
-    let name := part.plan.entry
-    let f ←
-      (decodeFragment (format ((hints name).map (base + ·))) profile part.source part.files
-              part.plan name (originals.erase name) base (some name)).mapError
-          (StructuralRefusal.mapReason fun why => s!"{name}: {why}")
-    fragments := fragments.push f
-    planned := planned ++ (plannedPlacements part.plan f.sourceModule base).toArray
-    base := base + f.unitCount
-  let (fixed, fixedSites) ←
-    readProviders (format []) profile fixedFiles base (parts.map (·.plan.entry))
-  let fs := fragments.toList
-  let before ←
-    (installTemplates ⟨entry, fs.map (·.sourceModule) ++ fixed⟩
-            (fs.flatMap (·.sourceTemplates) ++ fixedSites)).mapError
-        StructuralRefusal.unclassified
-  let after ←
-    (installTemplates ⟨entry, fs.flatMap (·.emitted) ++ fixed⟩
-            (fs.flatMap (·.emittedTemplates) ++ fixedSites)).mapError
-        StructuralRefusal.unclassified
-  let before ← (access.attach before).mapError StructuralRefusal.unclassified
-  let after ← (access.attach after).mapError StructuralRefusal.unclassified
-  (checkScopes before after).mapError StructuralRefusal.unclassified
-  return ⟨before, after, planned.toList ++ fixed.flatMap Module.unitPlacements⟩
 
 end CoreJS.LinkedInput

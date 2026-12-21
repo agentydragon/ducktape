@@ -8,11 +8,16 @@ from typing import Any
 import grpc
 from google.protobuf.json_format import ParseDict
 from google.protobuf.message import Message
+from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
 from agentplane.grpc.calls import ServiceError, call_unary
 from agentplane.policy.v1 import policy_service_pb2, policy_service_pb2_grpc
 
 # gazelle:include_dep @pypi//protobuf
+
+
+class BindingNotReadyError(Exception):
+    """The requested binding condition has not caught up with the latest generation."""
 
 
 class PolicyClient:
@@ -89,6 +94,28 @@ class PolicyClient:
             policy_service_pb2.GetPolicyBindingRequest(name=name, create_idempotency_key=create_idempotency_key),
         )
         return response.binding if response is not None else None
+
+    async def wait_for_binding(self, name: str, condition_type: str, *, timeout_s: float, poll_s: float) -> None:
+        """Wait for a current condition; propagate RPC failures immediately."""
+        async for attempt in AsyncRetrying(
+            stop=stop_after_delay(timeout_s),
+            wait=wait_fixed(poll_s),
+            retry=retry_if_exception_type(BindingNotReadyError),
+            reraise=True,
+        ):
+            with attempt:
+                binding = await self.get_policy_binding(name)
+                if binding is None:
+                    raise BindingNotReadyError(f"PolicyBinding/{name} is missing")
+                if not any(
+                    condition.type == condition_type
+                    and condition.observed_generation == binding.generation
+                    and condition.status == "True"
+                    for condition in binding.status.conditions
+                ):
+                    raise BindingNotReadyError(
+                        f"PolicyBinding/{name} generation {binding.generation} needs {condition_type}"
+                    )
 
     async def update_policy_binding(
         self, name: str, record_uid: str, spec: Mapping[str, Any]

@@ -53,6 +53,8 @@ WITH released AS (
 SELECT pg_notify(sqlc.arg(channel)::text, namespace || '/' || name) FROM released;
 
 -- name: CheckController :one
-SELECT COALESCE(controller_owner=sqlc.arg(holder)::text AND controller_until>clock_timestamp(),false)::boolean AS owned,
-    (controller_owner IS NULL)::boolean AS legacy
-FROM sandbox_record WHERE uid=sqlc.arg(uid) AND resource_version=sqlc.arg(resource_version);
+SELECT EXISTS (
+    SELECT 1 FROM sandbox_record
+    WHERE uid=sqlc.arg(uid) AND resource_version=sqlc.arg(resource_version)
+      AND controller_owner=sqlc.arg(holder)::text AND controller_until>clock_timestamp()
+);

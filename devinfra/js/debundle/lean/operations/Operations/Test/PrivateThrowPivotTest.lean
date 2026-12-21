@@ -38,7 +38,7 @@ private def primitive (arg : Expr) (expected : Val) (alias : Bool := false) : IO
   let q := program true arg exports
   let pair ← IO.ofExcept (checkProbePair p q)
   let checked ← IO.ofExcept (checkLinkedMove [] pair true)
-  let .exchanged _ result (some refusal) (.script _ steps) := checked |
+  let .exchanged _ (some refusal) result@(.observation _ _ _ steps) := checked |
     throw (IO.userError "expected the private throw's bounded script and first failure")
   let .observation _ := result.evidence | throw (IO.userError "missing saved throw observation")
   let steps := steps.materialize
@@ -128,7 +128,7 @@ private def arrayBoundary : IO Unit := do
   let q := mk [init, stop]
   let pair ← IO.ofExcept (checkProbePair p q)
   let checked ← IO.ofExcept (checkLinkedMove [] pair true)
-  let .exchanged _ choice _ (.script _ steps) := checked |
+  let .exchanged _ _ choice@(.observation _ _ _ steps) := checked |
     throw (IO.userError "expected projected array pivot without a family")
   unless choice.strength == .upToStop do throw (IO.userError "changed array pivot strength")
   let script := steps.materialize
@@ -161,7 +161,7 @@ private def terminalWindow : IO Unit := do
     let stop := (1, endStmt)
     let src := mk [seed, stop, a, b, tail]
     let pair ← IO.ofExcept (checkProbePair src (mk [seed, a, b, stop, tail]))
-    let .exchanged _ ⟨.upToStop, _, .observation _⟩ (some _) _ ← IO.ofExcept (checkLinkedMove [] pair true)
+    let .exchanged _ (some _) (.observation ..) ← IO.ofExcept (checkLinkedMove [] pair true)
       | throw (IO.userError "missing terminal preview")
     let stale ← IO.ofExcept (checkProbePair src (mk [seed, a, b, stop, (4, .expr (.num 42))]))
     if (checkLinkedMove [] stale true).isOk then

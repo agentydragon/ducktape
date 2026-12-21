@@ -94,17 +94,11 @@ func (s *Store) ClaimController(ctx context.Context, sb *sandboxapi.Sandbox, hol
 }
 
 // ReleaseController expires this process's claims after a clean drain.
-// Retain the owner so expired rows cannot use legacy election.
 func (s *Store) ReleaseController(ctx context.Context, holder string) error {
 	return sqlcdb.New(s.db).ReleaseController(ctx, Channel, holder)
 }
 
 // CheckController checks the holder and revision at the same database instant.
-// Only an unchanged row that has never been claimed can use legacy election.
-func (s *Store) CheckController(ctx context.Context, sb *sandboxapi.Sandbox, holder string) (owned, legacy bool, err error) {
-	row, err := sqlcdb.New(s.db).CheckController(ctx, sqlcdb.CheckControllerParams{UID: string(sb.UID), ResourceVersion: sb.ResourceVersion, Holder: holder})
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, false, nil
-	}
-	return row.Owned, row.Legacy, err
+func (s *Store) CheckController(ctx context.Context, sb *sandboxapi.Sandbox, holder string) (bool, error) {
+	return sqlcdb.New(s.db).CheckController(ctx, sqlcdb.CheckControllerParams{UID: string(sb.UID), ResourceVersion: sb.ResourceVersion, Holder: holder})
 }

@@ -93,13 +93,8 @@ func validateConfig(c Config) error {
 	if c.databaseURL == "" {
 		return fmt.Errorf("record_store needs %s", databaseURLEnv)
 	}
-	if s.GetEnvironmentService().GetSandboxOwnershipDuration() != nil && s.GetLifecycleGatewayTarget() == "" {
-		return fmt.Errorf("sandbox_ownership_duration requires lifecycle_gateway_target")
-	}
-	if s.EnvironmentService != nil {
-		if err := serving.Validate(s.GetEnvironmentService()); err != nil {
-			return fmt.Errorf("environment_service: %w", err)
-		}
+	if err := serving.Validate(s.GetEnvironmentService()); err != nil {
+		return fmt.Errorf("environment_service: %w", err)
 	}
 	if err := identitycache.PeerFromConfig(s.GetPolicyService()).Validate(peertls.SandboxControllerURI); err != nil {
 		return err

@@ -395,7 +395,7 @@ private def testInitializerPlacement : IO Unit := do
       (.arr [.num 1, .num 2], 14)] do
     let pair ← IO.ofExcept (checkProbePair (source rhs) (target rhs))
     let checked ← IO.ofExcept (checkLinkedMove [] pair true)
-    let .behavioral .allOutcomes _ (.machine proof) := checked.proof
+    let .behavioral (.machine proof) := checked.proof
       | throw (IO.userError "initializer exchange did not retain a machine schedule")
     let some (_, env) := pair.after.linked.head? | throw (IO.userError "missing entry")
     let some dest := env.vars.lookup "result" | throw (IO.userError "missing result")
@@ -444,7 +444,7 @@ private def testConstantPlacement : IO Unit := do
     let target := program (.num 1) right
     let pair ← IO.ofExcept (checkProbePair source target)
     let checked ← IO.ofExcept (checkLinkedMove [] pair true)
-    let .behavioral .allOutcomes _ (.machine proof) := checked.proof
+    let .behavioral (.machine proof) := checked.proof
       | throw (IO.userError "constant call did not retain an all-fuel machine proof")
     let some (_, env) := pair.after.linked.head? | throw (IO.userError "missing entry")
     let some result := env.vars.lookup "result" | throw (IO.userError "missing call result")
@@ -471,7 +471,7 @@ private def testSavedCallPlacement : IO Unit := do
     let target := placementEntry ([function, save, seed] ++ right)
     let pair ← IO.ofExcept (checkProbePair source target)
     let checked ← IO.ofExcept (checkLinkedMove [] pair true)
-    let .behavioral .allOutcomes _ (.machine _) := checked.proof
+    let .behavioral (.machine _) := checked.proof
       | throw (IO.userError "missing saved call exchange across a reached read")
     let some (_, env) := pair.after.linked.head? | throw (IO.userError "missing entry")
     let some addr := env.vars.lookup "scaled" | throw (IO.userError "missing peer")
@@ -483,7 +483,7 @@ private def testSavedCallPlacement : IO Unit := do
     let target := placementEntry ([function, save] ++ right)
     let pair ← IO.ofExcept (checkProbePair source target)
     let checked ← IO.ofExcept (checkLinkedMove [] pair true)
-    let .behavioral .allOutcomes _ (.machine _) := checked.proof
+    let .behavioral (.machine _) := checked.proof
       | throw (IO.userError "saved call fell back to a bounded startup check")
     let rows := OrderedMachine.scheduleRows pair
     let work := MachineFamily.prepare pair rows
@@ -518,7 +518,7 @@ private def testWriteBeforeCallPlacement : IO Unit := do
     let text := "function make(){ return 1; } let count=0; count=2;" ++ rows ++ "export { count, retained, moved };"
     let graph ← graphSource text
     let moved ← IO.ofExcept (moveIn graph (extract "moved.mjs" units))
-    let .behavioral .allOutcomes _ (.machine proof) := moved.layout.proof
+    let .behavioral (.machine proof) := moved.layout.proof
       | throw (IO.userError "lost the checked call placement after a separate assignment")
     let p := moved.layout.installed
     let link ← IO.ofExcept (checkLink p)
@@ -574,7 +574,7 @@ private def testSpreadPlacement : IO Unit := do
   let pair ← IO.ofExcept (checkProbePair graph.installed moved.layout.installed)
   if (checkLinkedMove [] pair true).toOption.any (fun result => result.proof.strength == .allOutcomes) then
     throw (IO.userError "certified native iteration without its promise")
-  let .behavioral .allOutcomes _ (.machine _) := moved.layout.proof
+  let .behavioral (.machine _) := moved.layout.proof
     | throw (IO.userError "discarded the native marker exchange")
   let changed ← graphSource
     "const xs = [\"a\"]; xs[0] = \"b\"; const copy = [...xs]; export { copy };" native
@@ -589,14 +589,14 @@ private def testSpreadPlacement : IO Unit := do
     let pair ← IO.ofExcept (checkProbePair src dst)
     let rows := OrderedMachine.scheduleRows pair
     let work := MachineFamily.prepare pair rows
-    let .exchanged _ _ none (.machine _) ← IO.ofExcept (checkLinkedMove native pair true)
+    let .exchanged _ none (.machine _) ← IO.ofExcept (checkLinkedMove native pair true)
       | throw (IO.userError "missed the discarded array exchange")
     if (Compose.compareScript? pair.before.ready work.left work.right (some [0])).isSome then
       throw (IO.userError "accepted a script moving the table instead of its copy")
     -- Check the last exhaustion and first completion in both installed orders.
     let .fuel := beforeJobs World.probe [] 9 dst | throw (IO.userError "copy completed at 9 machine ticks")
     let .ok () _ := beforeJobs World.probe [] 10 dst | throw (IO.userError "copy exhausted at 10 machine ticks")
-  let .behavioral .allOutcomes _ (.machine checkpoint) := moved.layout.proof
+  let .behavioral (.machine checkpoint) := moved.layout.proof
     | throw (IO.userError "missing installed spread checkpoint")
   have _exports : SameExports moved.installed moved.layout.installed := checkpoint.sameExports
   for fuel in [0, 1] do
@@ -616,7 +616,7 @@ private def testSpreadPlacement : IO Unit := do
     throw (IO.userError "discarded array read the copy before initialization")
   let pair ← IO.ofExcept (checkProbePair (placementEntry [table, keep, copy]) (placementEntry [table, copy, keep]))
   let checked ← IO.ofExcept (checkLinkedMove [.nativeArrayIteration] pair true)
-  let .behavioral .allOutcomes _ (.machine _) := checked.proof
+  let .behavioral (.machine _) := checked.proof
     | throw (IO.userError "lost the exact spread checkpoint during placement")
   if let .ok other := checkLinkedMove [] pair true then
     if other.proof.strength == .allOutcomes then
@@ -724,7 +724,7 @@ private def testArrayInputs : IO Unit := do
       "const box = { item: { n: 7 } }; const peer = [2]; const xs = [box.item.n]; export { xs };"] do
     let graph ← graphSource source
     let moved ← IO.ofExcept (moveIn graph (extract "early.mjs" [0,2]))
-    let .behavioral .allOutcomes (.machine _) (.machine _) := moved.layout.proof
+    let .behavioral (.machine _) := moved.layout.proof
       | throw (IO.userError "array read lost its machine proof")
     let linked ← IO.ofExcept (checkLink graph.installed)
     let [seed, peer, xs] := unitsOf linked.linked | throw (IO.userError "unexpected array inputs")
@@ -742,7 +742,7 @@ private def testDiscardedArrayPrefix : IO Unit := do
   -- The exchange follows the allocation. Neither declaration uses its result.
   let graph ← graphSource "[1]; const a = 2; const b = 3; export { a, b };"
   let moved ← IO.ofExcept (moveIn graph (extract "early.mjs" [0, 2]))
-  let .behavioral .allOutcomes _ (.machine checkpoint) := moved.layout.proof
+  let .behavioral (.machine checkpoint) := moved.layout.proof
     | throw (IO.userError "lost the machine proof after a discarded literal array")
   for fuel in [0, 1, 9] do
     have _same := checkpoint.before World.probe [] fuel
@@ -765,7 +765,7 @@ private def testAllocationPivot : IO Unit := do
   let move := extract "early.mjs" [1]
   let graph ← graphSource "7; const box = {}; export { box };"
   let moved ← IO.ofExcept (moveIn graph move)
-  let .behavioral .allOutcomes (.machine _) (.machine machine) := moved.layout.proof
+  let .behavioral (.machine machine) := moved.layout.proof
     | throw (IO.userError "allocation pivot did not retain its machine proof")
   let d := moved.startupDisplay
   for fuel in [0, 1, 3, 4, 5, 6] do
@@ -780,7 +780,7 @@ private def testAllocationPivot : IO Unit := do
     throw (IO.userError "deployment checked a different allocation layout")
   let stop ← graphSource "throw 7; const box = {};"
   let shifted ← IO.ofExcept (moveIn stop move)
-  if shifted.layout.proof matches .behavioral _ _ (.machine _) then
+  if shifted.layout.proof matches .behavioral (.machine _) then
     throw (IO.userError "certified different heaps at a throw")
 
 /-- A throw hides the extra private initialization only if it cannot
@@ -795,7 +795,7 @@ private def testPrivatePivot : IO Unit := do
   let checked ← IO.ofExcept (checkLinkedMove [] pair true)
   unless checked.proof.strength != .allOutcomes && checked.allOutcomesFailure.isSome do
     throw (IO.userError "a weak pivot erased the exact exchange refusal")
-  if checked.proof matches .behavioral _ _ (.machine _) then
+  if checked.proof matches .behavioral (.machine _) then
     throw (IO.userError "retained an exact checkpoint for a private write across a throw")
   let some (_, env) := pair.before.linked.head? | throw (IO.userError "missing entry")
   let some hidden := env.vars.lookup "hidden" | throw (IO.userError "missing private cell")
@@ -1137,7 +1137,7 @@ private def testVarSeedMachineMove : IO Unit := do
   let input ← graphSource
     "var seed = 7; const alias = seed; const marker = 2; export const result = alias;"
   let moved ← IO.ofExcept (moveIn input (extract "marker.mjs" [2]))
-  let .behavioral .allOutcomes _ (.machine checkpoint) := moved.layout.proof
+  let .behavioral (.machine checkpoint) := moved.layout.proof
     | throw (IO.userError "the production move did not save a machine schedule for the var seed")
   for fuel in [0, 1, 3, 4, 8, 12] do
     have _same := checkpoint.before World.probe [] fuel

@@ -1060,3 +1060,16 @@ py_library(
     name = "fixture_database",
     srcs = ["fixture_database.py"],
 )
+
+py_library(
+    name = "suspension",
+    srcs = ["suspension.py"],
+    deps = [
+        "//agentplane/app/testing:client",
+        "//agentplane/environments/testing:environment_ref",
+        "//agentplane/environments/v1:environment_service_pb2",
+        "//agentplane/proto:event_log_pb2",
+        "@pypi//protobuf",
+        "@pypi//tenacity",
+    ],
+)

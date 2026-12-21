@@ -281,6 +281,35 @@ func TestIdentityWorkloadMessagesASessionOnlyWithItsGrant(t *testing.T) {
 	if err != nil || granted.GetEntry().GetMessage().GetSender().GetUid() != string(sender.Identity.UID) {
 		t.Fatalf("granted Identity's message: %v %v", granted, err)
 	}
+	// A notice covers the message, but only the recipient can acknowledge it.
+	ctx := t.Context()
+	senderClient, recipient := dial(sender.URI), dial(owner.URI)
+	messageID := granted.GetEntry().GetMessage().GetMessageId()
+	checkSender := func(covered, acknowledged bool) {
+		t.Helper()
+		status, err := senderClient.GetMailboxMessage(ctx, &dispatcherpb.GetMailboxMessageRequest{MessageId: messageID})
+		if err != nil || status.GetMessage().GetSessionId() != session ||
+			status.GetMessage().GetCovered() != covered || status.GetMessage().GetAcknowledged() != acknowledged {
+			t.Fatalf("sender view: %v %v, want covered=%t acknowledged=%t", status, err, covered, acknowledged)
+		}
+	}
+	checkSender(false, false)
+	if _, err := queueStore.PrepareDueMailboxNotices(ctx, time.Now().Add(time.Minute), store.NoticeDebounce{MaxWait: time.Second}, store.ServiceCaller{SPIFFEID: peertls.SessionsURI}); err != nil {
+		t.Fatal(err)
+	}
+	checkSender(true, false)
+	read, err := recipient.ReadMailbox(ctx, &dispatcherpb.ReadMailboxRequest{SessionId: session, AfterCursor: own.GetEntry().GetCursor()})
+	if err != nil || len(read.GetEntries()) != 1 || read.GetEntries()[0].GetMessage().GetMessageId() != messageID {
+		t.Fatalf("recipient inbox: %v %v", read, err)
+	}
+	checkSender(true, false)
+	if _, err := recipient.AcknowledgeMailbox(ctx, &dispatcherpb.AcknowledgeMailboxRequest{
+		SessionId: session, ThroughCursor: read.GetEntries()[0].GetCursor(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	checkSender(true, true)
+
 	policyError = errors.New("send rule watch unavailable")
 	if _, err := send(sender.URI, "unavailable"); status.Code(err) != codes.Unavailable {
 		t.Fatalf("grant check with unavailable policy: %v", err)

@@ -191,12 +191,13 @@ The [staged fixture](Operations/Ordered/Test/MachineTest.lean) used to cover
 ordered machine runs only from two ticks onward. The separate layout
 audit checked the recursive evaluator. Both now use the ordered machine
 family for startup transfer and [agreement at all budgets on the reinstalled program](Operations/StagedLayout.lean).
-The source run must still complete and drain. For behavioral layouts,
-[staging](Operations/Machine/Startup.lean) also retains any family returned
-by `checkedFor?` and uses it for the startup transfer. If that check yields
-no family, the fallback certifies only the chosen checkpoint. The physical
-fixture checks both a scalar exchange with a family and a suspended alias
-exchange with only the bounded transfer.
+The source run must still complete and drain. A checked exchange stores
+one [verdict](Operations/Machine/ExchangePlan.lean): an unconditional
+machine family, a family for admitted worlds, or an observation up to a
+stop. The verdict determines the strength and the preview evidence.
+A script supplies positions to [bounded replay](Operations/Machine/BeforeJobs.lean).
+Only a family can certify every budget. An identity layout retains
+program equality once and still checks that entry exports resolve.
 
 The separate [`FixedLayout.published`](Operations/FixedLayoutPublication.lean)
 theorem takes a successful operation log and a supplied checked readback.
@@ -309,7 +310,11 @@ scope and slot, uses by syntax site (including deferred bodies), and
 record each reference target or ambient lookup. Keep spelling separate.
 Map declaration sites to runtime cells. [Repeated declarations](fixtures/cli/bindings_hoist/repeated.mjs)
 can share a `var` cell; count both initializer actions.
-Resolve selectors against this original index. Reject ambiguous, missing
+Resolve selectors against this original index. Keep the last fixed point
+after deferred replay and overlay failures. Decide each group once for
+ownership, placement, diagnostics and receipts. Index distinct groups by
+the first target’s unit in source order; pins do not compete for units.
+Reject ambiguous, missing
 or conflicting claims. Build a total unit-to-owner vector, applying the
 unassigned policy only to unclaimed units. Freeze spellings, paths, exports, pinned sites, phase constraints and
 **every** ordered request list, including empty ones, before validation.
@@ -2656,6 +2661,38 @@ host-dependent laws. [Allocation](Operations/Host/Allocation.lean)
 checks which regions are exposed to the whole window.
 [Local exchanges](Operations/Host/LocalExchange.lean) use these facts to
 justify moving a row across the window.
+
+When a binding scan finds an overlap, keep the source IDs and access
+directions. A later proof can still discharge the interval. Report a
+`bindingConflict` only if replay or the completed prefix comparison refuses that same pair. An opaque row
+alone cannot establish an overlap. Both a refused move and the saved
+exact failure of a preview carry the same evidence; reporting never
+runs the checker again.
+
+A unary projection preserves the operand’s read cells and increments
+its cost by two. [Expression evidence](Operations/Machine/Projection.lean)
+checks the value equation. The arithmetic and closure proofs transport
+that evidence to a state with the same cells without inspecting which
+unary operator was used.
+
+For example, `!copy.flag` uses the
+[reached expression rule](Operations/Machine/Projection.lean) for Boolean
+negation. Entering the operand and resuming the unary frame cost two
+ticks in addition to the operand. Its read cells, heap premise and host
+requirements carry through to the declaration. This rule needs an
+actual Boolean value; it does not assume truthiness of host objects.
+
+Bounded call exchange uses the saved call's execution threshold.
+The destination must still differ from the callee cell. A literal return
+can therefore cross a marker at 13 ticks, just as in prefix composition.
+
+A duplicate binding claim carries its source declaration and first
+claimant from selector resolution into the rejected CLI verdict.
+The reason and selectorFailure both describe that same claim.
+
+For ordered rows with changed environments, use the same
+[scope checker](Operations/Machine/Scope/Check.lean) for direct calls and
+other statements. Equal environments still permit arbitrary statements.
 
 The [exchange checker](Operations/Machine/Exchange.lean) folds the supplied
 positions directly into equality at a bound, on linked starts or on every

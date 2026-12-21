@@ -17,7 +17,7 @@ private theorem readStep {a : Name} {v : Val} (read : readVar env a s = .ok v s)
     (k : List Frame) (n : Nat) :
     seek (n+1) (.expr env (.var a), k) s = seek n (.ret (.val v), k) s := by
   have next : Machine.step (Machine.hooks w n) (.expr env (.var a), k) s = .ok (.ret (.val v), k) s :=
-    MachineSites.read_ok read k
+    SharedPrefix.value_ok read k
   rw [seek]
   simp only [Config.stop?, Config.finished?, Config.pause?, boundary, next]
 

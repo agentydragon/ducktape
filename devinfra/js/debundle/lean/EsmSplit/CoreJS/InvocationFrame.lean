@@ -492,16 +492,6 @@ theorem reachFrame_isConstructor {r R cells A} (away : Away r R A) (v : Val) (hv
       | «opaque» code part cells ctor => exact reachFrame_pure r R _ A ctor trivial
       | awaitResume | awaitContinuation => exact no
 
-private theorem reachFrame_constructRegExp {r R cells A} (regexpRoot : A (.obj regexpProto))
-    (allocate : ∀ o : Obj, (∀ node ∈ o.nodes, A node) →
-      ReachFrame G r R cells A (fun a => A (.obj a)) (alloc o : M W Addr)) (args : List Val) :
-    ReachFrame G r R cells A (SafeVal A) (constructRegExp args : M W Val) := by
-  unfold constructRegExp
-  split <;> try exact reachFrame_unknown r R cells A _ _
-  apply (allocate _ ?_).bind
-  · exact fun a ha => reachFrame_pure r R cells A (Val.obj a) (safeVal_obj.2 ha)
-  · simpa [regexpObject, Obj.nodes, Property.nodes, Val.nodes] using regexpRoot
-
 private theorem reachFrame_guardCollectionInput {r R cells A α} (away : Away r R A)
     {P : α → Prop}
     {kind method iterable} (root : A (.obj (collectionProto kind))) {empty : α} {read : M W α}

@@ -30,7 +30,7 @@ private def mixedCut (rhs : Expr) : IO Unit := do
   let bad := program [prior,m,get,r,barrier,b,a]
   for (x,y) in [(p,q),(q,p)] do
     let pair ← IO.ofExcept (checkProbePair x y)
-    let .exchanged _ verdict none (.machine cert) ← IO.ofExcept (checkLinkedMove [] pair true)
+    let .exchanged _ none verdict@(.machine cert) ← IO.ofExcept (checkLinkedMove [] pair true)
       | throw (IO.userError "lost computed prefix across opaque row")
     unless verdict.strength == .allOutcomes do throw (IO.userError "mixed cut received preview evidence")
     have _all := cert.run
@@ -61,7 +61,7 @@ private def reachedBindings : IO Unit := do
           let .ok () left := Machine.runProgram World.probe [] 64 x | throw (IO.userError "source failed")
           let .ok () right := Machine.runProgram World.probe [] 64 y | throw (IO.userError "candidate failed")
           unless (StateMatch.probe left right).isSome do throw (IO.userError "state mismatch")
-          let .exchanged _ _ none (.machine _) ← IO.ofExcept (checkLinkedMove [] pair true)
+          let .exchanged _ none (.machine _) ← IO.ofExcept (checkLinkedMove [] pair true)
             | throw (IO.userError "missing machine proof for independent reads")
         let late := program [b,a]
         let early : Program := ⟨"entry",[⟨"entry",[],a :: pre ++ [b],[("alias","alias"),("spare","spare")]⟩]⟩
@@ -105,11 +105,32 @@ private def mixedIntervals : IO Unit := do
     for (x,y) in [(p,q),(q,p)] do
       let pair ← IO.ofExcept (checkProbePair x y)
       let exact := match checkLinkedMove [] pair true with
-        | .ok (.exchanged _ _ none (.machine _)) => true
+        | .ok (.exchanged _ none (.machine _)) => true
         | _ => false
       unless exact == (name == "seed") do throw (IO.userError "incorrect mixed allocation dependency")
 
+/-- One reached read across an allocation, alone and inside a longer
+rotation. Its own receiver is never an independent neighbor. -/
+private def negatedField : IO Unit := do
+  let box := (0,Stmt.decl .const "box" (.obj [.init (.str "flag") (.bool true)]))
+  let copy := (1,Stmt.decl .const "copy" (.var "box"))
+  let invert := (2,Stmt.decl .const "inverted" (.unary .not (.get (.var "copy") (.str "flag"))))
+  let other := (3,Stmt.decl .const "other" (.obj []))
+  let tail := (4,Stmt.decl .const "tail" (.num 0))
+  let program := fun rest => Program.mk "entry" [⟨"entry",[],box :: rest,[("inverted","inverted")]⟩]
+  for peers in [[other],[other,tail]] do
+    let p := program (copy :: invert :: peers)
+    let q := program (copy :: peers ++ [invert])
+    for (a,b) in [(p,q),(q,p)] do
+      let _ ← IO.ofExcept (MachineFamily.check a b)
+    let bad := program (invert :: copy :: peers)
+    let pair ← IO.ofExcept (checkProbePair p bad)
+    if (checkLinkedMove [] pair true).isOk then throw (IO.userError "negation read before its receiver")
+    let .throw (.error .reference _) _ := Machine.runProgram World.probe [] 64 bad
+      | throw (IO.userError "expected uninitialized alias")
+
 public def main : IO Unit := do
+  negatedField
   mixedIntervals
   asymmetricCut
   reachedBindings
@@ -123,7 +144,7 @@ public def main : IO Unit := do
     unless plan == some [width] do
       throw (IO.userError "unexpected record exchange position")
     let checked ← IO.ofExcept (checkLinkedMove [] pair true)
-    let .behavioral .allOutcomes _ (.machine _) := checked.proof
+    let .behavioral (.machine _) := checked.proof
       | throw (IO.userError "nonempty-prefix record exchange lost its unconditional machine route")
     let work := MachineFamily.prepare pair rows
     let ⟨empty,_,exports⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
@@ -222,5 +243,5 @@ public def main : IO Unit := do
           unless hit.isSome == safe do throw (IO.userError s!"wrong mixed permutation {ids}")
           if safe && ids != [0,1,2,3] then
             let accepted ← IO.ofExcept (checkLinkedMove [] pair true)
-            let .behavioral .allOutcomes _ (.machine _) := accepted.proof
+            let .behavioral (.machine _) := accepted.proof
               | throw (IO.userError s!"lost machine family at {ids}")

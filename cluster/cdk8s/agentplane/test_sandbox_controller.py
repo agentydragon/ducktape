@@ -170,15 +170,11 @@ def test_controller_and_runtime_policies_admit_the_runtime_listener(staging_mani
     ]
 
 
-def test_controller_rbac_keeps_only_leader_election_lease_access(staging_manifests: list[dict[str, Any]]) -> None:
+def test_controller_rbac_needs_no_lease_access(staging_manifests: list[dict[str, Any]]) -> None:
     role = find_resource(staging_manifests, "Role", "sessions-controller")
     resources = {resource for rule in role["rules"] for resource in rule["resources"]}
     assert "services" not in resources
-    assert one(rule for rule in role["rules"] if rule["resources"] == ["leases"])["verbs"] == [
-        "get",
-        "create",
-        "update",
-    ]
+    assert "leases" not in resources
 
 
 def test_environment_receiver_owns_authority_on_shared_listener(
@@ -186,6 +182,8 @@ def test_environment_receiver_owns_authority_on_shared_listener(
 ) -> None:
     assert controller_settings.HasField("environment_service")
     receiver = controller_settings.environment_service
+    assert receiver.sandbox_ownership_duration.seconds > 90
+    assert controller_settings.lifecycle_gateway_target
     assert set(receiver.service_readers) == {ACTIONS_URI, APP_URI, GATEWAY_SESSIONS_URI, POLICY_CONTROLLER_URI}
     assert set(receiver.service_managers) == {APP_URI}
     assert set(receiver.service_launchers) == {ACTIONS_URI}

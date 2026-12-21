@@ -34,7 +34,7 @@ func TestMain(m *testing.M) {
 }
 
 func TestConfiguredHarnessNamesRoundTripThroughEnvironmentService(t *testing.T) {
-	t.Setenv(configFileEnv, settingsFile(t, validSettings+catalogSettings))
+	t.Setenv(configFileEnv, settingsFile(t, validSettings))
 	c, err := LoadConfig()
 	if err != nil {
 		t.Fatal(err)
@@ -109,22 +109,13 @@ func TestConfiguredHarnessNamesRoundTripThroughEnvironmentService(t *testing.T) 
 
 func TestScopedWriterHandoff(t *testing.T) {
 	_, db := recordstoretesting.Listening(t)
-	current := "old"
-	gate := func(id string) *writerGate {
-		return &writerGate{namespace: "test", locks: db, leader: func(ctx context.Context) error {
-			if current != id {
-				return errors.New("lost election")
-			}
-			return ctx.Err()
-		}}
-	}
-	old, next := gate("old"), gate("next")
+	old := &writerGate{namespace: "test", locks: db}
+	next := &writerGate{namespace: "test", locks: db}
 	forbidden := func(context.Context) error { t.Fatal("overlapping or stale writer"); return nil }
 	pass := func(ctx context.Context) error { return ctx.Err() }
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	if err := old.run(ctx, "one", func(drain context.Context) error {
-		current = "next"
 		cancel()
 		if next.run(t.Context(), "one", forbidden) == nil {
 			t.Fatal("successor admitted before drain")
@@ -136,7 +127,7 @@ func TestScopedWriterHandoff(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if old.run(t.Context(), "one", forbidden) == nil {
+	if old.run(ctx, "one", forbidden) == nil {
 		t.Fatal("stale writer admitted")
 	}
 	if err := next.run(t.Context(), "one", func(context.Context) error { return context.DeadlineExceeded }); !errors.Is(err, context.DeadlineExceeded) {

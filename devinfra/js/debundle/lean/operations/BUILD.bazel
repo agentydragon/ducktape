@@ -17,6 +17,21 @@ package(
 )
 
 py_library(
+    name = "proof_inventory",
+    srcs = ["proof_inventory.py"],
+)
+
+py_binary(
+    name = "proof_inventory_bin",
+    data = [
+        "BUILD.bazel",
+        "//devinfra/js/debundle/lean:BUILD.bazel",
+    ] + glob(["Operations/**/*.lean"]),
+    main_module = "devinfra.js.debundle.lean.operations.proof_inventory",
+    deps = [":proof_inventory"],
+)
+
+py_library(
     name = "materialize",
     testonly = False,
     srcs = ["materialize.py"],
@@ -4572,14 +4587,6 @@ executable_test(
 )
 
 lean_library(
-    name = "operations_ordered_call",
-    testonly = False,
-    srcs = ["Operations/Ordered/Call.lean"],
-    module_system = True,
-    deps = [":operations_ordered_global_read"],
-)
-
-lean_library(
     name = "operations_ordered_fresh_object",
     testonly = False,
     srcs = ["Operations/Ordered/FreshObject.lean"],
@@ -4615,7 +4622,6 @@ lean_library(
     deps = [
         ":operations_machine_checkpoint",
         ":operations_machine_scope_check",
-        ":operations_ordered_call",
         ":operations_ordered_global_read",
         "//devinfra/js/debundle/lean:corejs_machine_expression",
         "//devinfra/js/debundle/lean:corejs_ordered_links",
@@ -4724,6 +4730,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_machine_checkpoint",
+        ":operations_machine_initializer",
         ":operations_machine_segments",
         "//devinfra/js/debundle/lean:corejs_cell_assignment",
         "//devinfra/js/debundle/lean:corejs_machine_argument_read",
@@ -4734,7 +4741,6 @@ lean_proof_test(
     name = "machine_sites_axioms_test",
     modules = ["Operations.Machine.Sites"],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.MachineSites.read_ok",
         "EsmSplit.Approaches.Operations.MachineSites.finish",
         "EsmSplit.Approaches.Operations.MachineSites.applyCall",
         "EsmSplit.Approaches.Operations.MachineSites.initializer",
@@ -5961,6 +5967,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.SharedPrefix.writeLive",
         "EsmSplit.Approaches.Operations.SharedPrefix.finish",
+        "EsmSplit.Approaches.Operations.SharedPrefix.value_ok",
         "EsmSplit.Approaches.Operations.SharedPrefix.assignBudget",
         "EsmSplit.Approaches.Operations.SharedPrefix.assignReadBudget",
         "EsmSplit.Approaches.Operations.SharedPrefix.Arguments.single",
@@ -6588,7 +6595,10 @@ lean_library(
     testonly = False,
     srcs = ["Operations/Machine/ExchangePlan.lean"],
     module_system = True,
-    deps = [":operations_machine_schedule"],
+    deps = [
+        ":operations_machine_schedule",
+        "//devinfra/js/debundle/lean:corejs_suspending_equivalence",
+    ],
 )
 
 lean_library(

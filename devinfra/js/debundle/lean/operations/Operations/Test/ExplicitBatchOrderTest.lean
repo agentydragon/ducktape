@@ -50,7 +50,7 @@ private def weakWinner (s : GraphState) (moves : List MoveOperation) : IO Unit :
   unless (unitsOf motion.pair.before.linked).map (·.id) == [0,1,2,3] &&
       (unitsOf motion.pair.after.linked).map (·.id) == [1,0,2,3] do
     throw (IO.userError "expected only table and key to exchange")
-  let .exchanged _ verdict _ _ ← IO.ofExcept (checkLinkedMove [.ecmascript] motion.pair true)
+  let .exchanged _ _ verdict ← IO.ofExcept (checkLinkedMove [.ecmascript] motion.pair true)
     | throw (IO.userError "could not certify the declared WeakMap order")
   let .observation proof := verdict.evidence | throw (IO.userError "expected sufficient-bound proof")
   let .isTrue level := decEq verdict.strength .upToStop | throw (IO.userError "wrong observation level")
@@ -61,7 +61,7 @@ private def weakWinner (s : GraphState) (moves : List MoveOperation) : IO Unit :
     throw (IO.userError "accepted unequal checkpoints")
   let op := Operation.batch moves rows .checked
   let next ← IO.ofExcept ((s.apply op []).mapError (·.reason))
-  let .behavioral .upToStop (.observation _) (.script ..) := next.layout.proof |
+  let .behavioral (.observation ..) := next.layout.proof |
     throw (IO.userError "missing saved WeakMap observation and startup script")
   unless next.layout.strength == .upToStop && next.layout.moves == s.layout.moves ++ moves do
     throw (IO.userError "weak batch did not install")
@@ -113,7 +113,7 @@ private def checkSequence : IO Unit := do
   let orders := fun last => checkProbePair (program [seed, table, marker, last])
     (program [seed, marker, last, table])
   let valid ← IO.ofExcept (orders value)
-  let .exchanged _ ⟨.upToStop, _, .observation _⟩ (some _) _ ←
+  let .exchanged _ (some _) (.observation ..) ←
       IO.ofExcept (checkLinkedMove [.ecmascript] valid true)
     | throw (IO.userError "wrong strength for constructor after shared prefix")
   let early ← IO.ofExcept (orders useTable)

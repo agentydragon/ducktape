@@ -188,7 +188,9 @@ def compareAt {ps : List HostPromise} {s : State World.probe} {us vs : List Link
     (cuts : Cuts ps s us vs) (offset : Nat)
     (frame : ∀ pre xs ys, Except ExactProjectedSwap.ExchangeRefusal (PLift (∀ w d n,
       Machine.runUnits (n+offset) (pre ++ xs) (linkState w d s) =
-        Machine.runUnits (n+offset) (pre ++ ys) (linkState w d s)))) :
+        Machine.runUnits (n+offset) (pre ++ ys) (linkState w d s))))
+    (mismatch : Schedule.Inventory → ExactProjectedSwap.ExchangeRefusal → ExactProjectedSwap.ExchangeRefusal :=
+      fun _ => id) :
     Except ExactProjectedSwap.ExchangeRefusal ((used : Bool) × PLift (∀ w, Domain ps used w → ∀ d n,
       Machine.runUnits (n+offset) us (linkState w d s) = Machine.runUnits (n+offset) vs (linkState w d s))) := do
   let l := cuts.left
@@ -199,12 +201,13 @@ def compareAt {ps : List HostPromise} {s : State World.probe} {us vs : List Link
   let some ⟨_,runs⟩ := MachinePrefix.compareBudgets? left right
     | do
       let why := "different machine thresholds or states after completed statements"
-      if let some index := (Schedule.inventory? l.done r.done).bind Schedule.Inventory.single? then
-        if let some ⟨_, a, b, _, _⟩ := ExchangeScript.position? l.done index then
-          throw { reason := s!"cannot exchange units {a.id} and {b.id}: {why}", units := [a.id,b.id],
-                  exchange := some ⟨(a.id,b.id), Thunk.mk fun _ => do
-                    let steps ← Schedule.plan? l.rest r.rest
-                    ExchangeScript.requestedPairs (l.rest.map (·.id)) steps.toList⟩ }
+      if let some slots := Schedule.inventory? l.done r.done then
+        if let some ⟨_, a, b, _, _⟩ := slots.single?.bind (ExchangeScript.position? l.done) then
+          throw (mismatch slots {
+            reason := s!"cannot exchange units {a.id} and {b.id}: {why}", units := [a.id,b.id]
+            exchange := some ⟨(a.id,b.id), Thunk.mk fun _ => do
+              let steps ← Schedule.plan? l.rest r.rest
+              ExchangeScript.requestedPairs (l.rest.map (·.id)) steps.toList⟩ })
       throw (why : ExactProjectedSwap.ExchangeRefusal)
   let ⟨rest⟩ ← frame l.done l.rest r.rest
   return ⟨used, ⟨by

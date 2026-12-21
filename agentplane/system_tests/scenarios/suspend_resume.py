@@ -5,28 +5,21 @@ from __future__ import annotations
 
 import asyncio
 import json
-import shlex
 import subprocess
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from typing import Any
 from uuid import UUID, uuid4
 
-from google.protobuf.json_format import MessageToDict
 from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
 from agentplane.app.testing.client import Client
 from agentplane.app.testing.history_reads import SessionEventReader
-from agentplane.environments.testing.environment_ref import EnvironmentRef
 from agentplane.environments.v1 import environment_service_pb2
 from agentplane.harness_host import harness_host_pb2
 from agentplane.native.codex.testing import responses_sse
-from agentplane.proto import event_log_pb2, event_pb2, identity_pb2, session_pb2
+from agentplane.proto import event_log_pb2, identity_pb2, session_pb2
 from agentplane.sandbox_resource import SANDBOX_UID_LABEL
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
-from agentplane.system_tests.driver.action_cli import CLI
 from agentplane.system_tests.driver.agent import (
     TURN_SECONDS,
     WORKING_DIRECTORY,
@@ -38,21 +31,16 @@ from agentplane.system_tests.driver.agent import (
 from agentplane.system_tests.driver.app_sandbox import wait_until_running
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.executor import Executor
-from agentplane.system_tests.driver.identity import sandbox_identity
 from agentplane.system_tests.driver.offered_models import models_offered_for
-from agentplane.system_tests.driver.policy_objects import PolicyObjects
 from agentplane.system_tests.driver.sandbox import POD_TEMPLATE, Sandboxes
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
-from agentplane.system_tests.driver.session_spec import environment_session_spec
+from agentplane.system_tests.driver.suspension import assert_history_prefix, wait_until_suspended_without_pod
 from agentplane.system_tests.driver.tracing import tracer
 from agentplane.testing.codex_model import CodexModel
 from agentplane.testing.scripted_model import Text
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
-# `session_pb2.pyi` imports google.protobuf, which mypy follows for this direct dependency.
 # gazelle:include_dep @pypi//protobuf
-
-POD_TRANSITION_SECONDS = 300.0
 
 SEED_PROMPT = (
     "For this memory test, remember this invented, non-secret code: {marker}. "
@@ -88,305 +76,6 @@ async def _committed_history(client: Client, thread_id: UUID) -> list[event_log_
             if reader.cursor < watermark:
                 await reader.wait_for_next_page()
     return [entry for entry in reader.entries if entry.cursor <= watermark]
-
-
-def _assert_prefix(before: list[event_log_pb2.EventEntry], after: list[event_log_pb2.EventEntry]) -> None:
-    assert len(after) >= len(before)
-    assert [entry.SerializeToString() for entry in after[: len(before)]] == [
-        entry.SerializeToString() for entry in before
-    ], "archived events, cursors or origins changed across suspension"
-
-
-async def _wait_until_suspended_without_pod(client: Client, target: EnvironmentRef) -> None:
-    """Wait for the old Pod to disappear before the same Sandbox is resumed."""
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(POD_TRANSITION_SECONDS),
-        wait=wait_fixed(2),
-        retry=retry_if_exception_type(AssertionError),
-        reraise=True,
-    ):
-        with attempt:
-            view = await client.get_environment(target)
-            assert view.observed_state.operating_mode == environment_service_pb2.OPERATING_MODE_SUSPENDED, (
-                f"{target.name} is still {view.observed_state.operating_mode}"
-            )
-            assert not view.kubernetes_diagnostics.HasField("pod"), (
-                f"{target.name} still has its old Pod: {view.kubernetes_diagnostics.pod}"
-            )
-
-
-async def _wait_until_idle_suspended_without_pod(
-    client: Client, target: EnvironmentRef
-) -> environment_service_pb2.EnvironmentDescriptor:
-    """Wait for the controller's idle suspension, distinguishing it from an operator stop."""
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(POD_TRANSITION_SECONDS),
-        wait=wait_fixed(1),
-        retry=retry_if_exception_type(AssertionError),
-        reraise=True,
-    ):
-        with attempt:
-            view = await client.get_environment(target)
-            assert view.observed_state.operating_mode == environment_service_pb2.OPERATING_MODE_SUSPENDED, (
-                f"{target.name} is still {view.observed_state.operating_mode}"
-            )
-            assert view.observed_state.suspended_by == "Idle", (
-                f"{target.name} stopped for {view.observed_state.suspended_by}, not idleness"
-            )
-            assert view.observed_state.stop_stage == "Stopped", (
-                f"{target.name} is still stopping at {view.observed_state.stop_stage!r}"
-            )
-            assert not view.kubernetes_diagnostics.HasField("pod"), (
-                f"{target.name} still has its old Pod: {view.kubernetes_diagnostics.pod}"
-            )
-            return view
-    raise AssertionError("unreachable")
-
-
-@asynccontextmanager
-async def _environment_grant(
-    cluster: Cluster,
-    *,
-    name: str,
-    target: EnvironmentRef,
-    identity_name: str,
-    operation: str,
-    create_uid: str | None = None,
-) -> AsyncIterator[None]:
-    """Grant one operation on the fixture's exact Environment to its bound Identity."""
-    rules: list[dict[str, Any]] = [
-        {
-            "type": "environment",
-            "operations": [operation],
-            "environments": [{"sandbox": {"uid": target.uid}, "boundIdentity": {"self": True}}],
-        }
-    ]
-    if create_uid is not None:
-        rules.append({"type": "session_access", "operations": ["create"], "targetIdentity": {"uid": create_uid}})
-    async with PolicyObjects(cluster=cluster) as policies:
-        await policies.create_set(name, rules)
-        binding = await policies.create_identity_binding(name, identity_name=identity_name, policy_sets=[name])
-        await policies.wait_ready(binding, "EnvironmentReady")
-        yield
-
-
-async def operator_resumes_an_idle_pod_without_granting_its_identity_lifecycle_control(
-    cluster: Cluster,
-    client: Client,
-    dispatcher: SessionDispatcherClient,
-    sandbox: Sandboxes,
-    scripted: ScriptedUpstream,
-) -> None:
-    """An explicit grant controls Identity resume; an operator later resumes without replaying work."""
-    view = await sandbox(
-        f"systest-explicit-resume-{uuid4().hex[:8]}", template=POD_TEMPLATE, idle_suspend_after_seconds=60
-    )
-    assert view.kubernetes_diagnostics.HasField("pod")
-    assert view.identity_name
-    assert not view.HasField("execution_account")
-    old_pod = view.kubernetes_diagnostics.pod
-    target = view
-
-    harness = session_pb2.HARNESS_CODEX
-    model_name = (await models_offered_for(client, [harness]))[harness]
-    agent = await Agent.create(
-        client, dispatcher, sandbox=view, harness=harness, model=model_name, cwd=WORKING_DIRECTORY
-    )
-    model = scripted.model(old_pod.name, harness)
-    # A token is a generation precondition, not authority. Even the operator's current token
-    # cannot give this authenticated Identity permission to control the Environment lifecycle.
-    assert view.actions.resume_token
-    resume_command = shlex.join(
-        [CLI, "--json", "environments", "resume", target.name, target.uid, "--resume-token", view.actions.resume_token]
-    )
-    denied_turn = await model.run_shell(agent.run, resume_command + " || true")
-    denied_output = "\n".join(denied_turn.tool_outputs)
-    start = denied_output.find("{")
-    assert start >= 0, denied_turn.transcript
-    denied, _ = json.JSONDecoder().raw_decode(denied_output[start:])
-    assert denied["error"]["code"] == "PERMISSION_DENIED", denied_turn.transcript
-    async with _environment_grant(
-        cluster, name=f"{target.name}-resume", target=target, identity_name=view.identity_name, operation="resume"
-    ):
-        granted_turn = await model.run_shell(agent.run, resume_command)
-        granted_output = "\n".join(granted_turn.tool_outputs)
-        granted_start = granted_output.find("{")
-        assert granted_start >= 0, granted_turn.transcript
-        granted, _ = json.JSONDecoder().raw_decode(granted_output[granted_start:])
-        assert granted["outcome"] == "RESUME_OUTCOME_ALREADY_RUNNING", granted_turn.transcript
-        assert granted["eligibility"]["reason"] == "RESUME_ELIGIBILITY_REASON_ALLOWED_IDENTITY_GRANT", granted
-    failed_prompt = "Reply with exactly MODEL_HTTP_ERROR."
-    failed_task = asyncio.create_task(agent.run(failed_prompt))
-    for _ in range(3):
-        request = await model.request()
-        assert request.user_texts[-1] == failed_prompt
-        await model.http_error(request)
-    try:
-        await failed_task
-    except AssertionError as error:
-        if "TURN_STATUS_FAILED" not in str(error):
-            raise AssertionError(f"unexpected failure for the original command: {error}") from error
-    else:
-        raise AssertionError("the scripted upstream errors did not fail the original command")
-
-    failed_history = await history_through_turn(client, agent.thread_id, completed_turns=3)
-    failed_entry = [entry for entry in failed_history if entry.event.HasField("command_admitted")][-1]
-    failed_command_id = failed_entry.event.command_admitted.command.command_id
-    (failed_turn_entry,) = [
-        entry
-        for entry in failed_history
-        if entry.event.HasField("turn_completed") and entry.event.turn_completed.status == event_pb2.TURN_STATUS_FAILED
-    ]
-
-    async with asyncio.timeout(POD_TRANSITION_SECONDS + 120):
-        suspended = await _wait_until_idle_suspended_without_pod(client, target)
-    assert suspended.uid == target.uid
-
-    resume = await client.resume_sandbox(target)
-    assert resume.outcome == environment_service_pb2.RESUME_OUTCOME_REQUESTED, resume
-    assert resume.HasField("wake_generation"), resume
-    assert resume.wake_generation == suspended.actions.wake_generation + 1, (suspended, resume)
-
-    resumed = await wait_until_running(client, target)
-    assert resumed.kubernetes_diagnostics.HasField("pod")
-    assert resumed.kubernetes_diagnostics.pod.uid != old_pod.uid
-    assert resumed.observed_state.operating_mode == environment_service_pb2.OPERATING_MODE_RUNNING
-
-    resumed_model = scripted.model(resumed.kubernetes_diagnostics.pod.name, harness)
-    fresh_turn = await resumed_model.run_shell(agent.run, "printf 'EXPLICIT_RESUME_EXEC_OK\\n'")
-    assert fresh_turn.input_confirmed
-    assert fresh_turn.resumed
-    assert any("EXPLICIT_RESUME_EXEC_OK" in output for output in fresh_turn.tool_outputs), fresh_turn.transcript
-
-    resumed_history = await history_through_turn(client, agent.thread_id, completed_turns=4)
-    _assert_prefix(failed_history, resumed_history)
-    admitted = [
-        entry.event.command_admitted.command.command_id
-        for entry in resumed_history
-        if entry.event.HasField("command_admitted")
-    ]
-    assert len(admitted) == 4, (
-        f"expected denied and granted lifecycle probes, failed command and fresh command, got {admitted}"
-    )
-    assert admitted[2] == failed_command_id
-    fresh_turn_command_id = admitted[3]
-    assert fresh_turn_command_id != failed_command_id
-    (retained_failed_turn,) = [
-        entry
-        for entry in resumed_history
-        if entry.event.HasField("turn_completed") and entry.event.turn_completed.status == event_pb2.TURN_STATUS_FAILED
-    ]
-    assert retained_failed_turn.SerializeToString() == failed_turn_entry.SerializeToString()
-
-    (undeclared_outputs_dir() / "explicit-resume-idle-pod.json").write_text(
-        json.dumps(
-            {
-                "sandbox": MessageToDict(target, preserving_proto_field_name=True),
-                "identity_name": view.identity_name,
-                "identity_resume_denial": denied["error"],
-                "explicit_identity_grant": granted,
-                "old_pod_uid": old_pod.uid,
-                "new_pod_uid": resumed.kubernetes_diagnostics.pod.uid,
-                "resumed_by": "operator",
-                "failed_command_id": failed_command_id,
-                "failed_turn_id": failed_turn_entry.event.turn_completed.turn_id,
-                "fresh_command_id": fresh_turn_command_id,
-                "fresh_exec_output": [
-                    output for output in fresh_turn.tool_outputs if "EXPLICIT_RESUME_EXEC_OK" in output
-                ],
-            },
-            indent=2,
-        )
-        + "\n"
-    )
-
-
-async def an_identity_creates_a_native_session_only_with_an_explicit_binding_grant(
-    cluster: Cluster,
-    client: Client,
-    dispatcher: SessionDispatcherClient,
-    sandbox: Sandboxes,
-    scripted: ScriptedUpstream,
-) -> None:
-    """Workload SVID admission requires a grant and retains the exact creation receipt."""
-    view = await sandbox(f"systest-bind-session-{uuid4().hex[:8]}", template=POD_TEMPLATE)
-    assert view.identity_name
-    assert view.kubernetes_diagnostics.HasField("pod")
-    target = view
-    harness = session_pb2.HARNESS_CODEX
-    model_name = (await models_offered_for(client, [harness]))[harness]
-    agent = await Agent.create(
-        client, dispatcher, sandbox=view, harness=harness, model=model_name, cwd=WORKING_DIRECTORY
-    )
-    model = scripted.model(view.kubernetes_diagnostics.pod.name, harness)
-    session_id = str(uuid4())
-    spec = environment_session_spec(target.name, target.uid, harness=harness, model=model_name, cwd=WORKING_DIRECTORY)
-    identity = await sandbox_identity(cluster, view)
-    command = shlex.join(
-        [
-            CLI,
-            "--json",
-            "session-dispatcher",
-            "create",
-            session_id,
-            "--sandbox",
-            target.name,
-            "--sandbox-uid",
-            target.uid,
-            "--identity",
-            identity.name,
-            "--identity-uid",
-            identity.uid,
-            "--spec",
-            json.dumps(MessageToDict(spec)),
-        ]
-    )
-
-    async def create() -> dict[str, Any]:
-        turn = await model.run_shell(agent.run, command + " || true")
-        output = "\n".join(turn.tool_outputs)
-        start = output.find("{")
-        assert start >= 0, turn.transcript
-        result, _ = json.JSONDecoder().raw_decode(output[start:])
-        assert isinstance(result, dict), turn.transcript
-        return result
-
-    denied = await create()
-    assert denied["error"]["code"] == "PERMISSION_DENIED", denied
-    async with _environment_grant(
-        cluster,
-        name=f"{target.name}-bind",
-        target=target,
-        identity_name=view.identity_name,
-        operation="bind_session",
-        create_uid=identity.uid,
-    ):
-        created = await create()
-        assert "error" not in created, created
-        # Read with the privileged fixture, independently checking the actual persisted principal.
-        retained = await dispatcher.get_session(session_id)
-        assert retained.identity.name == view.identity_name, retained
-        assert retained.identity.uid, retained
-        assert retained.placement == spec.placement, retained
-        assert created["sessionId"] == session_id, created
-        assert created["identity"] == MessageToDict(retained.identity), created
-    recovered = await create()
-    assert "error" not in recovered, recovered
-    assert recovered["sessionId"] == session_id, recovered
-    assert recovered["identity"] == created["identity"], (created, recovered)
-    assert recovered["createdAt"] == created["createdAt"], (created, recovered)
-    (undeclared_outputs_dir() / "identity-bind-session.json").write_text(
-        json.dumps(
-            {
-                "target": MessageToDict(target, preserving_proto_field_name=True),
-                "denied_without_grant": denied,
-                "created": created,
-                "recovered_after_grant_removal": recovered,
-            },
-            indent=2,
-        )
-        + "\n"
-    )
 
 
 @dataclass
@@ -497,11 +186,11 @@ class _ResumeRun:
         ):
             assert len({agent.thread_id for agent in self.agents.values()}) == len(self.agents)
             await self.client.suspend_sandbox(self.view)
-            await _wait_until_suspended_without_pod(self.client, self.view)
+            await wait_until_suspended_without_pod(self.client, self.view)
             assert _storage_volumes(self.cluster, self.view.uid) == self.storage_volumes
             for harness, agent in self.agents.items():
                 self.suspended_history[harness] = await _committed_history(self.client, agent.thread_id)
-                _assert_prefix(self.seeded_history[harness], self.suspended_history[harness])
+                assert_history_prefix(self.seeded_history[harness], self.suspended_history[harness])
                 # Dispatcher returns its durable receipt without contacting the suspended runner.
                 (seed,) = [entry for entry in self.seeded_history[harness] if entry.event.HasField("command_admitted")]
                 command = seed.event.command_admitted.command
@@ -566,7 +255,7 @@ class _ResumeRun:
         agent = self.agents[harness]
         history = await history_through_turn(self.client, agent.thread_id, completed_turns=2)
         before = self.suspended_history[harness]
-        _assert_prefix(before, history)
+        assert_history_prefix(before, history)
         # History may settle streamed deltas; retained entries must still be ordered and unique.
         assert [entry.cursor for entry in history] == sorted({entry.cursor for entry in history})
         assert len({(entry.origin.source_id, entry.origin.sequence) for entry in history}) == len(history)

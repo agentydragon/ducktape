@@ -147,6 +147,7 @@ py_library(
     name = "connect_proxy",
     srcs = ["connect_proxy.py"],
     visibility = [
+        "//agentplane/egress/testing:__pkg__",
         "//agentplane/env/e2e/testing:__pkg__",
         "//agentplane/native/claude/x/remote_io:__pkg__",
     ],

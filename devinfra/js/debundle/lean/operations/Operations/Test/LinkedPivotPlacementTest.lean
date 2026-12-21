@@ -16,11 +16,11 @@ public def main : IO Unit := do
   let p := program [init, read, alloc]
   let q := program [init, alloc, read]
   let pair ← IO.ofExcept (checkProbePair p q)
-  let .exchanged _ verdict none plan ← IO.ofExcept (checkLinkedMove [] pair true)
+  let .exchanged _ none plan ← IO.ofExcept (checkLinkedMove [] pair true)
     | throw (IO.userError "expected an exchange")
-  unless verdict.strength == .allOutcomes do throw (IO.userError "lost exact RegExp allocation")
+  unless plan.strength == .allOutcomes do throw (IO.userError "lost exact RegExp allocation")
   let reverse ← IO.ofExcept (checkProbePair q p)
-  let .exchanged _ _ none (.machine _) ← IO.ofExcept (checkLinkedMove [] reverse true)
+  let .exchanged _ none (.machine _) ← IO.ofExcept (checkLinkedMove [] reverse true)
     | throw (IO.userError "lost inverse RegExp allocation")
   let .machine machine := plan | throw (IO.userError "missing the saved seed/read family")
   have _runs := machine.run

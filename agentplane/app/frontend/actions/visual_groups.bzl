@@ -59,6 +59,6 @@ def visual_group_tests():
             bundle = package + group + "_bundle",
             index = package + group + "_index",
             shard_count = shards,
-            test_deps = [package + "action_presentation_cases"],
+            test_deps = [package + "action_presentation_cases"] + ([package + "home_assistant"] if group == "home_assistant" else []),
             title = "Agentplane: %s action presentations" % group,
         )

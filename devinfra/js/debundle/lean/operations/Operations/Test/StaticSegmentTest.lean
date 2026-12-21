@@ -11,7 +11,7 @@ public def main : IO Unit := do
   let .ok scope _ := link many (initialState World.probe many.regions [])
     | throw (IO.userError "large reversal link")
   let rows := unitsOf scope
-  unless rows.length == 256 && (MachineExchange.segment? rows rows.reverse).isSome do
+  unless rows.length == 256 && (MachineExchange.segment? rows rows.reverse).isOk do
     throw (IO.userError "independent reversal refused")
   -- Every copy reads the same live binding. Require the scan itself to
   -- justify all inversions, even with a conditional in the shared prefix.
@@ -24,9 +24,9 @@ public def main : IO Unit := do
   let facts := MachineLiveBindings.Facts.linked ready
   let before := flag :: branch :: seed :: copies
   let after := flag :: branch :: seed :: copies.reverse
-  unless (MachineExchange.segment? before after facts).isSome do
+  unless (MachineExchange.segment? before after facts).isOk do
     throw (IO.userError "independent reads missing from dependency scan")
-  if (MachineExchange.segment? before ([flag,branch] ++ copies ++ [seed]) facts).isSome then
+  if (MachineExchange.segment? before ([flag,branch] ++ copies ++ [seed]) facts).isOk then
     throw (IO.userError "read crossed its mutable supplier")
   -- The heap proof should consume one region footprint per allocation,
   -- even when every array reads the same live cell.
@@ -40,7 +40,7 @@ public def main : IO Unit := do
     let some slots := Schedule.inventory? body body.reverse | throw (IO.userError "array index")
     let cert := MachineExchange.regionSegment? body body.reverse
       (MachineLiveBindings.Facts.linked state) state.heap.size slots
-    unless cert.isSome == (source == "seed") do
+    unless cert.isOk == (source == "seed") do
       throw (IO.userError "wrong array region dependency")
   let p := Program.single [.decl .const "a" (.num 1), .decl .const "b" (.num 2),
     .decl .const "c" (.num 3), .expr (.var "a")]

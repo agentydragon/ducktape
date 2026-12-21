@@ -147,7 +147,7 @@ def environment_service_delegation_actor(env: Environment) -> ServiceAccountRef 
 
 _DEFAULT_MEMORY_REQUEST = Size.mebibytes(64)
 _DEFAULT_MEMORY_LIMIT = Size.mebibytes(256)
-# Per replica: the Sandbox record reads and writes, and the leader's reconciles.
+# Per replica: Sandbox record reads, writes and reconciles for owned rows.
 _DATABASE_CONNECTIONS = 4
 _STARTUP_PERIOD_SECONDS = 5
 # migrate.Run allows two minutes to connect and two to migrate; /healthz answers only after both.
@@ -425,10 +425,6 @@ def add_rbac(scope: Construct, service_account: ServiceAccount, namespace: str, 
             ),
             # Resolve the caller's ServiceAccount for SVID revocation.
             RolePolicyRule(resources=[custom_resource("", "serviceaccounts")], verbs=["get", "list", "watch"]),
-            # Controller-runtime leader election reads, creates, and updates its coordination Lease.
-            RolePolicyRule(
-                resources=[custom_resource("coordination.k8s.io", "leases")], verbs=["get", "create", "update"]
-            ),
             # Records its own Events, and watches those about Sandbox Pods for what a starting one waits on.
             RolePolicyRule(
                 resources=[custom_resource("", "events")], verbs=["get", "list", "watch", "create", "patch"]
@@ -488,6 +484,7 @@ def mount_settings(
             controller_callers=[SANDBOX_CONTROLLER_URI],
         ),
         runtime_catalog=env.runtime_catalog,
+        sandbox_ownership_duration=Duration(seconds=120),
         resource_metrics=(
             config_pb2.ResourceMetrics(
                 url=f"{mimir.GATEWAY_URL}/prometheus",

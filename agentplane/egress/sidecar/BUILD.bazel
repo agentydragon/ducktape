@@ -10,6 +10,7 @@ alias(
         "//agentplane/egress:__pkg__",
         "//agentplane/history_service/testing:__pkg__",
         "//agentplane/sampler:__pkg__",
+        "//agentplane/session_dispatcher:__pkg__",
     ],
 )
 

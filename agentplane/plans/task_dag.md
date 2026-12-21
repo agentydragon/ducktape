@@ -214,6 +214,7 @@ flowchart LR
     MANAGED_SUBSCRIPTION_PROTECTION[Unscheduled hardening: managed subscriptions the agent cannot cancel]
     SCHEDULED_AGENT_WAKE --> MANAGED_SUBSCRIPTION_PROTECTION
     GITHUB_OBSERVATION_SERVICE[Unscheduled: decide whether to share GitHub observations]
+    THREAD_DIRECT_INBOX_DELIVERY[Review: deliver Thread changes directly to Session inboxes]
     DISPATCHER_INBOX_APPEND_CONVERGENCE[Deferred: unify Dispatcher mailbox writes]
     DISPATCHER_MAILBOX_LIMITS[Unscheduled: mailbox entry limits and retention]
     SESSION_ADMISSION_CLOSE_REOPEN[Unscheduled: stop the host when a Session closes]
@@ -322,6 +323,13 @@ membership and auto-merge unless the reviewed design establishes an equivalent g
 **Exit:** decide whether to extract a service, share code or keep the current boundaries. For
 anything shared, name the owner and consumers, define credential scope and freshness, and specify
 failure and revocation behavior. Create implementation and rollout nodes only for the chosen design.
+
+### `THREAD_DIRECT_INBOX_DELIVERY` — deliver Thread changes directly to Session inboxes
+
+**Operator review; no prerequisites.** Should Thread posts and edits go straight to subscribed
+Session inboxes or pass through a secondary queue? Prefer direct delivery to remove the extra
+hop. Before implementation, record the decision and how delivery would respect subscription
+access and avoid lost or duplicate notices if a write fails or is retried.
 
 ### `DISPATCHER_INBOX_APPEND_CONVERGENCE` — unify event and direct-message append
 

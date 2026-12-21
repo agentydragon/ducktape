@@ -13,21 +13,21 @@ private def program (moved : Bool) (publicName : Name := "tag") : Program :=
 
 public def main : IO Unit := do
   let pair ← IO.ofExcept (checkProbePair (program false) (program true))
-  let .exchanged _ verdict (some _) plan ← IO.ofExcept (checkLinkedMove [] pair true)
+  let .exchanged _ (some _) plan ← IO.ofExcept (checkLinkedMove [] pair true)
     | throw (IO.userError "expected ordinary linked fallback with exact refusal")
-  let .observation _ := verdict.evidence | throw (IO.userError "missing saved stop observation")
-  let .script _ steps := plan | throw (IO.userError "expected unproved script")
+  let .observation _ := plan.evidence | throw (IO.userError "missing saved stop observation")
+  let .observation _ _ _ steps := plan | throw (IO.userError "expected unproved script")
   unless steps.materialize == some [0] && (plan.checkedFor? pair).isNone do
     throw (IO.userError "expected one exchange without a family")
 
   let layout : CheckedSchedule [] (program false) (program true) :=
-    ⟨pair, .behavioral verdict.strength verdict.evidence plan⟩
+    ⟨pair, .behavioral plan⟩
   let some proof := layout.preview? | throw (IO.userError "missing projected machine equivalence")
   if proof.family?.isSome then throw (IO.userError "stop supplied deployment checkpoints")
   let .isTrue level := decEq layout.proof.strength .upToStop | throw (IO.userError "wrong preview level")
   have _allWorlds : SameExports (program false) (program true) ∧
       Machine.Suspending.Equivalent .upToStop (HostPromise.Worlds []) (program false) (program true) :=
-    ⟨verdict.exports, by rw [← level]; exact proof.agreement⟩
+    ⟨plan.exports, by rw [← level]; exact proof.agreement⟩
   -- A full-state receipt would be wrong even at the budget of the stop proof.
   let exports ← IO.ofExcept (EntryExports.resolve (program false).entry pair.before.linked)
   let some tag := exports.lookup "tag" | throw (IO.userError "missing exported tag cell")

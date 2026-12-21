@@ -228,3 +228,33 @@ py_test(
         "@pypi//pytest_bazel",
     ],
 )
+
+py_test(
+    name = "test_workload_cli",
+    size = "medium",
+    srcs = ["test_workload_cli.py"],
+    data = [
+        "//agentplane/cli/cmd:agentplane",
+        "//agentplane/egress/sidecar:egress-sidecar",
+    ],
+    requires_docker = True,
+    deps = [
+        "//:conftest",
+        "//agentplane/egress/testing:sidecar_process",
+        "//agentplane/history_service/testing:fixtures",
+        "//agentplane/net/peertls:config",
+        "//agentplane/policy_controller/testing:fixtures",
+        "//agentplane/policy_controller/testing:policy_controller_process",
+        "//agentplane/proto:session_pb2",
+        "//agentplane/sandboxes/testing:kubernetes",
+        "//agentplane/session_dispatcher/dispatcher:testing_client",
+        "//agentplane/session_dispatcher/testing:dispatcher_process",
+        "//agentplane/testing:kubernetes_apiserver",
+        "//agentplane/testing:native_gateway_fixtures",
+        "//testing:postgres",
+        "@pypi//protobuf",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@rules_python//python/runfiles",
+    ],
+)

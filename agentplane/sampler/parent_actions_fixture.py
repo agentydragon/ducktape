@@ -1,7 +1,6 @@
 """Real workload CLI and Actions peers for the sampler gateway process fixture."""
 
 import asyncio
-import ssl
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
@@ -14,18 +13,16 @@ from python.runfiles import Runfiles
 
 from agentplane.action_service import config_pb2
 from agentplane.action_service.catalog import EXECUTOR_KIND_BY_GROUP
-from agentplane.egress.sidecar.config_pb2 import PlatformRoute, RouteTransport
-from agentplane.egress.testing.sidecar_process import sidecar_process, sidecar_proxy
-from agentplane.env.e2e.testing.history_ingress import history_ingress
+from agentplane.egress.testing.sidecar_process import workload_cli_origin
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.identity.auth import listener_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
-from agentplane.net.peertls.config import ACTIONS_URI, EGRESS_PROXY_URI, HISTORY_SERVICE_URI, SESSION_DISPATCHER_URI
+from agentplane.net.peertls.config import ACTIONS_URI, HISTORY_SERVICE_URI, SESSION_DISPATCHER_URI
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 from agentplane.testing.go_process import GrpcHealth, go_process
 from agentplane.testing.postgres_url import go_postgres_url
-from agentplane.testing.tls import issue_workload_leaf, server_tls_context
+from agentplane.testing.tls import issue_workload_leaf
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from testing.postgres import create_temporary_database
 from util.net import listen_tcp
@@ -57,7 +54,6 @@ async def workload_actions(
 
     server_cert, server_key = leaf("server", ACTIONS_URI)
     client_cert, client_key = leaf("client", ACTIONS_URI)
-    workload_certificate = leaf("workload", sandbox.environment_runtime_identity_uri)
 
     def client_tls(uri: str) -> peertls_config_pb2.ClientTLS:
         return peertls_config_pb2.ClientTLS(
@@ -117,24 +113,16 @@ async def workload_actions(
             )
         )
         bound.socket.close()
-        proxy_tls = server_tls_context(*leaf("proxy", EGRESS_PROXY_URI))
-        proxy_tls.load_verify_locations(cafile=str(ca_file))
-        proxy_tls.verify_mode = ssl.CERT_REQUIRED
-        ingress = await stack.enter_async_context(history_ingress(target, proxy_tls=proxy_tls))
-        assert ingress.svid is not None
-        sidecar = await stack.enter_async_context(
-            sidecar_process(
-                proxy=sidecar_proxy(ingress.svid.proxy_address, ca_file=ca_file, certificate=workload_certificate),
-                platform_routes={
-                    "actions": PlatformRoute(
-                        service_prefixes=["/agentplane.action_service.ActionService/"],
-                        upstream=target,
-                        transport=RouteTransport(tls_connect=RouteTransport.TlsConnect(server_uri=ACTIONS_URI)),
-                    )
-                },
+        origin = await stack.enter_async_context(
+            workload_cli_origin(
+                ca=ca,
+                ca_file=ca_file,
+                workload_uri=sandbox.environment_runtime_identity_uri,
+                target=target,
+                server_uri=ACTIONS_URI,
+                service_prefix="/agentplane.action_service.ActionService/",
             )
         )
-        route = sidecar.platform_route_listener
 
         def install_cli() -> Path:
             destination = directory / "agentplane"
@@ -144,4 +132,4 @@ async def workload_actions(
             return destination
 
         cli = await asyncio.to_thread(install_cli)
-        yield WorkloadActions(cli, f"http://{route.host}:{route.port}")
+        yield WorkloadActions(cli, origin)

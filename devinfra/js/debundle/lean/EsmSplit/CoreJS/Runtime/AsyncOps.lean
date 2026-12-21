@@ -68,15 +68,6 @@ def runAsyncBody (call : Call W) (body : Env → List Stmt → M W Flow) (promis
       pure none
     | flow => pure (some (← Flow.functionResult flow))
 
-/-- Enter and run a local closure. An async body runs to its first `await`; its completion settles the Promise
-using the synchronous prefix rules. A deferred body never reaches here. -/
-def runLocalCall (call : Call W) (body : Env → List Stmt → M W Flow) (f : Func) (closed : Env) (this : Val)
-    (args : List Val) : M W Val :=
-  if f.kind.isAsync then
-    AsyncPrefix.invokeBody call promiseProto fun promise => do
-      runAsyncBody call body promise (← enterFunction f closed this args) f.body
-  else ordinaryCallBody (m := M W) (fun run => run) body f closed this args
-
 end CoreJS
 
 end

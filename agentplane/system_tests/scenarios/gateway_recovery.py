@@ -862,8 +862,8 @@ async def gateway_retry_exhaustion_reports_unknown_and_accepts_next_input(
             probe_cursor = await _wait_for_cell_result_in_history(deployed, session_id, cursor, "read-budget-process")
             await _wait_for_active_history_through(deployed, session_id, probe_cursor)
         assert "executor session resume retry budget exhausted" in visible, visible
-        assert "remote effect outcome is unknown" in visible, visible
-        assert "mutation was not replayed" in visible, visible
+        assert "command may still be running" in visible, visible
+        assert "command was not replayed" in visible, visible
 
         async def read_marker(
             request: ModelRequest[ResponsesRequest], call_id: str
@@ -876,9 +876,8 @@ async def gateway_retry_exhaustion_reports_unknown_and_accepts_next_input(
         request, _, probe_visible, probe_output = await read_marker(request, "probe-budget-session")
         probe_text = "\n".join(probe_output.blocks)
         if probe_text.startswith("Script failed\n") and "executor session resume retry budget exhausted" in probe_text:
-            assert "was not dispatched" in probe_text, probe_text
-            assert "previous remote outcomes remain unknown" in probe_text, probe_text
-            assert "no mutation was replayed" in probe_text, probe_text
+            assert "This command did not start" in probe_text, probe_text
+            assert "No previous command was replayed" in probe_text, probe_text
             # EndpointSlice readiness can precede the sampler's ability to connect to the
             # Runtime proxy. Prove the old probe never started a process before making a
             # fresh, read-only observation through a verified reachable Sandbox.

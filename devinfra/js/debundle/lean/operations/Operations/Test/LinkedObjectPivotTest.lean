@@ -32,7 +32,7 @@ private def deployment : IO Unit := do
   let graph ← IO.ofExcept (GraphState.init [] entry input)
   let request := Operation.move ⟨entry, "early.mjs", [0,3], .exact []⟩
   let moved ← IO.ofExcept ((graph.apply request []).mapError (·.reason))
-  let .behavioral .allOutcomes _ (.machine saved) := moved.layout.proof
+  let .behavioral (.machine saved) := moved.layout.proof
     | throw (IO.userError "expected the two-read deployment script")
   have _installed := saved.run
   let d : WindowDeployment := { window := {}, startup := {}, checkStartup := true, json := .null }
@@ -50,7 +50,7 @@ private def sequence : IO Unit := do
   let p := program [init, (1,r), (2,r), obj]
   let q := program [init, obj, (1,r), (2,r)]
   let pair ← IO.ofExcept (checkProbePair p q)
-  let .exchanged _ verdict none (.machine machine) ← IO.ofExcept (checkLinkedMove [] pair true)
+  let .exchanged _ none verdict@(.machine machine) ← IO.ofExcept (checkLinkedMove [] pair true)
     | throw (IO.userError "expected the two-read pivot to retain its script")
   checkPivotExport machine "box" 12
   let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
@@ -96,9 +96,9 @@ public def main : IO Unit := do
   let p := program [init, read, obj]
   let q := program [init, obj, read]
   let pair ← IO.ofExcept (checkProbePair p q)
-  let .exchanged _ verdict _ plan ← IO.ofExcept (checkLinkedMove [] pair true)
+  let .exchanged _ _ plan ← IO.ofExcept (checkLinkedMove [] pair true)
     | throw (IO.userError "expected an exchange")
-  unless verdict.strength == .allOutcomes && (plan.checkedFor? pair).isSome do
+  unless plan.strength == .allOutcomes && (plan.checkedFor? pair).isSome do
     throw (IO.userError "changed the allocation placement guarantee")
   let .machine machine := plan | throw (IO.userError "missing all-budget pivot proof")
   checkPivotExport machine "box" 12

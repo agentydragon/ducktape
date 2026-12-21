@@ -81,6 +81,17 @@ type Failure struct {
 	RejectionMessage      string
 }
 
+func notDispatchedGuidance(method Method) string {
+	switch method {
+	case MethodProcessStart:
+		return "This command did not start. You can submit it again once connected."
+	case MethodProcessRead:
+		return "Output unavailable. The read was not dispatched. The command may still be running. Check its effects before running it again."
+	default:
+		return "This request was not dispatched."
+	}
+}
+
 func (f *Failure) Error() string {
 	switch f.Kind {
 	case FailureTransport:
@@ -88,13 +99,24 @@ func (f *Failure) Error() string {
 		if f.IntentID != "" {
 			operation = " intent " + f.IntentID + operation
 		}
-		return fmt.Sprintf("typed execution %s %s failed%s: remote effect outcome is unknown; mutation was not replayed: %v", f.Method, f.Phase, operation, f.Cause)
+		var guidance string
+		switch f.Method {
+		case MethodProcessRead:
+			guidance = "Output interrupted. The command may still be running. The command was not replayed. Check its effects before running it again."
+		case MethodProcessStart:
+			guidance = "The command may have started. Check its effects before submitting it again. The start was not replayed."
+		case MethodInitialize:
+			guidance = "Could not confirm the executor connection."
+		default:
+			guidance = "The operation's outcome is unknown. Check its effects before retrying. It was not replayed."
+		}
+		return fmt.Sprintf("%s %s %s failed%s: %v", guidance, f.Method, f.Phase, operation, f.Cause)
 	case FailureEnvironment:
-		message := fmt.Sprintf("execution environment is %s; typed execution %s was not admitted", f.EnvironmentState, f.Method)
+		message := fmt.Sprintf("%s Execution environment is %s; %s was not admitted", notDispatchedGuidance(f.Method), f.EnvironmentState, f.Method)
 		if f.RemoteOutcome == Unknown {
 			return message + "; the existing process outcome remains unknown and was not replayed"
 		}
-		return message + "; the request was not dispatched and was not retried"
+		return message + "; the request was not retried"
 	case FailureScopeUnavailable:
 		return "cannot fence execution because the retained scope has no incarnation or Sandbox UID"
 	case FailureIncarnationFence:
@@ -103,7 +125,7 @@ func (f *Failure) Error() string {
 		}
 		return fmt.Sprintf("execution incarnation fence rejected %s before dispatch; current authorized incarnation UID is %s", f.Method, f.CurrentIncarnationUID)
 	case FailureNotDispatched:
-		return fmt.Sprintf("typed execution %s was not dispatched%s because the executor connection could not be established: %v; previous remote outcomes remain unknown and no mutation was replayed", f.Method, processDescription(f.ProcessID), f.Cause)
+		return fmt.Sprintf("%s No previous command was replayed. Could not connect for %s%s: %v", notDispatchedGuidance(f.Method), f.Method, processDescription(f.ProcessID), f.Cause)
 	case FailureRejected:
 		return fmt.Sprintf("exec-server rejected %s (%d): %s", f.Method, f.RejectionCode, f.RejectionMessage)
 	case FailureIncarnationReplaced:
