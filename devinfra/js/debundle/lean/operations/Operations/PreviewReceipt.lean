@@ -38,9 +38,9 @@ def CheckedSchedule.preview? {ps p q} (layout : CheckedSchedule ps p q) :
   match found : layout.proof with
   | .behavioral _ (.observation same) _ =>
     return .observation (by rw [found]; exact same)
-  | .behavioral level _ (plan@(.script ..)) =>
-    let ⟨same⟩ ← scriptObservation? level layout.pair plan
-    return .observation (by rw [found]; exact same)
+  -- A script only supplies positions for bounded replay. An observation
+  -- must have been checked and saved when the layout was accepted.
+  | .behavioral _ _ (.script ..) => none
   | _ =>
     let ⟨saved⟩ ← layout.checkedFor?
     return .family saved

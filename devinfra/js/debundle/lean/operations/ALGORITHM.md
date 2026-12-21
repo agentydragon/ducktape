@@ -2705,7 +2705,13 @@ schedule and its two links. When a family is available, its pre-drain equality
 implies machine agreement at the reported placement strength in the admitted
 worlds. The [publisher](Operations/Main.lean) retains that result through the
 staged decode and template reinstall. Only then does the verdict include
-`previewMachineGuarantee`. For a script at `upToStop`, the
+`previewMachineGuarantee`. [Schedule](Operations/Schedule.lean) saves the checked observation with
+the move. Preview projects that evidence without rerunning the stop rule;
+a list of positions cannot recover a missing proof. Recheck
+`machine_literal_script_test` with the family removed and
+`explicit_batch_order_test` for a preview without strict startup.
+
+At `upToStop`, the
 [unresolved import check](Operations/Projected/Stop.lean) compares observations
 at the first unsupported request even if the stopped bindings differ. Under
 the ECMAScript promise, the [WeakMap check](Operations/WeakMapMachine.lean)
