@@ -69,10 +69,17 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         ":connect_fetch",
+        ":stream_lifecycle",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@connectrpc/connect",
         "//:node_modules/vitest",
     ],
+)
+
+ts_library(
+    name = "stream_lifecycle",
+    srcs = ["stream_lifecycle.ts"],
+    tsconfig = TSCONFIG,
 )
 
 ts_library(
@@ -253,6 +260,7 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         ":connect_fetch",
+        ":stream_lifecycle",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@connectrpc/connect",
         "//agentplane/app/frontend/sessions/testing:electric_entity",
@@ -271,6 +279,19 @@ agentplane_vitest_test(
         "//:node_modules/vitest",
         "//agentplane/app:app_service_pb",
         "//agentplane/environments/v1:environment_service_pb",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "rpc_watch_test",
+    srcs = ["rpc_watch.test.ts"],
+    deps = [
+        ":connect_fetch",
+        ":rpc_watch",
+        "//:node_modules/@connectrpc/connect",
+        "//:node_modules/@connectrpc/connect-web",
+        "//:node_modules/vitest",
+        "//agentplane/app:app_service_pb",
     ],
 )
 

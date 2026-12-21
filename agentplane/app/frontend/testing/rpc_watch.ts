@@ -3,6 +3,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { vi } from "vitest";
 
 import { rpcFetch, rpcRoute, RpcStream, type RpcRoute } from "./connect_fetch";
+import { controllableStream } from "./stream_lifecycle";
 
 /** A typed watch opened by one generated server-streaming RPC fixture. */
 export interface ServedRpcWatch<M extends DescMethodServerStreaming> {
@@ -26,56 +27,23 @@ export function rpcWatchRoute<M extends DescMethodServerStreaming>(
     backend,
     method,
     (request, signal) => {
-      let controller: ReadableStreamDefaultController<MessageInitShape<M["output"]>> | undefined;
-      let dropped = false;
-      const fail = () => {
-        controller?.error(new ConnectError("test stream dropped", Code.Unavailable));
-        controller = undefined;
-      };
-      const frames = new ReadableStream<MessageInitShape<M["output"]>>({
-        start: (streamController) => {
-          controller = streamController;
-        },
-        pull: () => {
-          if (dropped) fail();
-        },
-        cancel: () => {
-          controller = undefined;
-        },
-      });
+      const stream = controllableStream<MessageInitShape<M["output"]>>(signal);
       const watch: ServedRpcWatch<M> = {
         request,
         signal,
         get dropped() {
-          return dropped;
+          return stream.dropped;
         },
-        send(frame) {
-          controller?.enqueue(frame);
-        },
-        end() {
-          controller?.close();
-          controller = undefined;
-        },
+        send: (frame) => stream.send(frame),
+        end: () => stream.end(),
         refuse(code, message) {
-          controller?.error(new ConnectError(message, code));
-          controller = undefined;
+          stream.fail(new ConnectError(message, code));
         },
-        drop() {
-          dropped = true;
-          if ((controller?.desiredSize ?? 0) > 0) fail();
-        },
+        drop: () => stream.drop(new ConnectError("test stream dropped", Code.Unavailable)),
       };
-      signal.addEventListener(
-        "abort",
-        () => {
-          controller?.error(signal.reason);
-          controller = undefined;
-        },
-        { once: true }
-      );
       served.push(watch);
       open?.(watch);
-      return new RpcStream(frames);
+      return new RpcStream(stream.stream);
     }
   );
   return { route, served };

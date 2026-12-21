@@ -4,6 +4,7 @@ import type { DescMethodServerStreaming, MessageInitShape } from "@bufbuild/prot
 import { Code, ConnectError } from "@connectrpc/connect";
 import { ELECTRIC_SCHEMAS } from "../sessions/testing/electric_entity";
 import { RpcStream } from "./connect_fetch";
+import { controllableStream } from "./stream_lifecycle";
 
 /** A real Electric HTTP shape batch: row operations followed by a completed-snapshot control. */
 export interface ElectricShapeMessage {
@@ -58,26 +59,10 @@ export function electricShape(rows: readonly ElectricShapeMessage[], handle: str
 export function electricLive(handle: string, relation?: string, signal?: AbortSignal): Response {
   const schema = ELECTRIC_SCHEMAS[relation ?? "thread_entity"];
   if (schema === undefined) throw new Error(`no Electric schema for ${relation}`);
-  let onAbort: (() => void) | undefined;
-  const removeAbortListener = () => {
-    if (onAbort !== undefined) signal?.removeEventListener("abort", onAbort);
-    onAbort = undefined;
-  };
-  const body = new ReadableStream<Uint8Array>({
-    start(controller) {
-      if (signal === undefined) return;
-      onAbort = () => {
-        removeAbortListener();
-        controller.error(new DOMException("The live Shape request was aborted", "AbortError"));
-      };
-      if (signal.aborted) onAbort();
-      else signal.addEventListener("abort", onAbort, { once: true });
-    },
-    cancel() {
-      removeAbortListener();
-    },
+  const body = controllableStream<Uint8Array>(signal);
+  return new Response(body.stream, {
+    headers: { ...shapeHeaders(handle, schema), "content-type": "text/event-stream" },
   });
-  return new Response(body, { headers: { ...shapeHeaders(handle, schema), "content-type": "text/event-stream" } });
 }
 
 interface StreamKey {
@@ -105,68 +90,41 @@ export function liveRpcWatch<M extends DescMethodServerStreaming>(
   drop = false,
   resource?: string
 ): RpcStream<WatchFrame<M>> {
-  return new RpcStream(streamBody(initial, signal, drop ? null : { method, resource, updates }, drop));
+  let published: (StreamKey & { publish: () => void }) | null = null;
+  const stream = controllableStream<WatchFrame<M>>(signal, () => {
+    if (published !== null) publishedStreams.delete(published);
+  });
+  if (!drop) {
+    published = {
+      method,
+      resource,
+      publish: () => {
+        for (const frame of updates()) stream.send(frame);
+      },
+    };
+    if (!signal?.aborted) publishedStreams.add(published);
+  }
+  for (const frame of initial) stream.send(frame);
+  if (drop) stream.drop(new ConnectError("the harness dropped this stream", Code.Unavailable));
+  return new RpcStream(stream.stream);
 }
 
 export function rpcWatch<T>(results: readonly T[], signal: AbortSignal | undefined): RpcStream<T> {
-  return new RpcStream(streamBody(results, signal, null, false));
+  return new RpcStream(watchStream(results, signal));
 }
 
 /** Emit one server-sent event and hold the connection open until the reader leaves. */
 export function eventStream(event: string, data: unknown, signal: AbortSignal | undefined): Response {
   const text = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
-  return new Response(streamBody([new TextEncoder().encode(text)], signal, null, false), {
+  return new Response(watchStream([new TextEncoder().encode(text)], signal), {
     headers: { "content-type": "text/event-stream" },
   });
 }
 
-function streamBody<T>(
-  initial: readonly T[],
-  signal: AbortSignal | undefined,
-  publication: (StreamKey & { updates: () => readonly T[] }) | null,
-  drop: boolean
-): ReadableStream<T> {
-  let dispose = (): void => {};
-  let dropping = drop;
-  return new ReadableStream<T>({
-    start(controller) {
-      const send = (messages: readonly T[]): void => {
-        for (const message of messages) controller.enqueue(message);
-      };
-      const stream =
-        publication === null
-          ? null
-          : { method: publication.method, resource: publication.resource, publish: () => send(publication.updates()) };
-      const onAbort = (): void => {
-        dispose();
-        controller.error(new DOMException("The stream request was aborted", "AbortError"));
-      };
-      dispose = (): void => {
-        signal?.removeEventListener("abort", onAbort);
-        if (stream !== null) publishedStreams.delete(stream);
-      };
-      if (signal?.aborted) {
-        onAbort();
-        return;
-      }
-      if (stream !== null) publishedStreams.add(stream);
-      signal?.addEventListener("abort", onAbort, { once: true });
-      send(initial);
-    },
-    // Called once the reader has taken what `start` sent. Erroring discards what the reader's pipe
-    // stages still hold, so the drop waits a task for them to hand those events on.
-    pull(controller) {
-      if (!dropping) return;
-      dropping = false;
-      setTimeout(() => {
-        dispose();
-        controller.error(new ConnectError("the harness dropped this stream", Code.Unavailable));
-      }, 0);
-    },
-    cancel() {
-      dispose();
-    },
-  });
+function watchStream<T>(initial: readonly T[], signal: AbortSignal | undefined): ReadableStream<T> {
+  const stream = controllableStream<T>(signal);
+  for (const frame of initial) stream.send(frame);
+  return stream.stream;
 }
 
 /**
