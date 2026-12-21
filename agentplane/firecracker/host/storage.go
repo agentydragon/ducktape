@@ -1,7 +1,6 @@
 package host
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -18,7 +17,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/agentydragon/ducktape/agentplane/firecracker/firecrackerconfig"
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -40,8 +38,8 @@ type Manifest struct {
 	PodUID     string `json:"pod_uid"`
 	SandboxUID string `json:"sandbox_uid"`
 	BootID     string `json:"boot_id"`
-	// Config is the launcher settings the checkpoint was taken under (protojson); a resume needs equal settings.
-	Config            json.RawMessage       `json:"config"`
+	// Config is the launcher settings the checkpoint was taken under (binary protobuf); a resume needs equal settings.
+	Config            []byte                `json:"config_proto"`
 	FirecrackerSHA256 string                `json:"firecracker_sha256"`
 	Generation        string                `json:"generation"`
 	Files             map[string]FileRecord `json:"files"`
@@ -239,7 +237,7 @@ func (storage *Storage) ReadManifest() (*Manifest, error) {
 		return nil, err
 	}
 	saved := &firecrackerconfig.Config{}
-	if err := protojson.Unmarshal(manifest.Config, saved); err != nil {
+	if err := proto.Unmarshal(manifest.Config, saved); err != nil {
 		return nil, fmt.Errorf("decode checkpoint configuration: %w", err)
 	}
 	if !proto.Equal(saved, storage.config) {
@@ -367,20 +365,15 @@ func (storage *Storage) Checkpoint(ctx context.Context, memory, vmstate, bootID 
 	if err != nil {
 		return nil, err
 	}
-	encoded, err := protojson.Marshal(storage.config)
+	encoded, err := proto.Marshal(storage.config)
 	if err != nil {
-		return nil, err
-	}
-	// protojson's spacing varies by design; the stored manifest is compact, so the returned one matches it.
-	var config bytes.Buffer
-	if err := json.Compact(&config, encoded); err != nil {
 		return nil, err
 	}
 	manifest := &Manifest{
 		PodUID:            storage.config.GetPodUid(),
 		SandboxUID:        storage.config.GetSandboxUid(),
 		BootID:            bootID,
-		Config:            config.Bytes(),
+		Config:            encoded,
 		FirecrackerSHA256: binaryDigest,
 		Generation:        generation,
 		Files:             files,
