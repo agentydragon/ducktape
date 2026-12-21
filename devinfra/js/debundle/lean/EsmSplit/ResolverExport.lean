@@ -70,31 +70,6 @@ structure ResolvedOwnership where
   owners : List String
   units : Array ResolvedUnit
 
-/-- Decode the ownership fields. A caller must remove fields it consumes itself. -/
-def decodeResolvedOwnership (j : Json) : Except PlacementError ResolvedOwnership := do
-  let fields ← PlacementError.lift j.getObj?
-  for (name, _) in fields.toList do
-    unless ["chunk_id", "source_sha256", "import_order", "units"].contains name do
-      key name (invalid "unexpected resolved placement field")
-  let units ← field "units" do
-    let rows ← PlacementError.lift (j.getObjVal? "units" >>= Json.getArr?)
-    rows.mapIdxM fun i unit => index i do
-      let _ ← PlacementError.lift unit.getObj?
-      let ordinal ← required unit "ordinal"
-      let ordinal ← field "ordinal" <|
-        PlacementError.lift (ordinal.getNat?.mapError fun _ => "expected a natural number")
-      let owner ← required unit "owner"
-      let owner ← if owner == .null then pure none else field "owner" do
-        some <$> PlacementError.lift (owner.getStr?.mapError fun _ => "expected a string or null")
-      return { ordinal, owner }
-  let chunk ← required j "chunk_id"
-  let chunk ← field "chunk_id" <| PlacementError.lift (chunk.getStr?.mapError fun _ => "expected a string")
-  let owners ← field "import_order" do
-    let rows ← PlacementError.lift (j.getObjVal? "import_order" >>= Json.getArr?)
-    rows.toList.zipIdx.mapM fun (owner, i) =>
-      index i (PlacementError.lift (owner.getStr?.mapError fun _ => "expected a string"))
-  return { chunk, owners, units }
-
 /-- Check ownership against the actual entry and source-unit census. -/
 def resolvedOwnershipSpec (placement : ResolvedOwnership) (chunk entry : String) (unitCount : Nat) :
     Except PlacementError ModuleAssignment := do
