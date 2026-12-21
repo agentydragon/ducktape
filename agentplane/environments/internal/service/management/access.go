@@ -3,6 +3,7 @@ package management
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -50,6 +51,7 @@ type Access struct {
 type Records interface {
 	// Reader reads the Sandboxes where the writes go.
 	Reader() client.Reader
+	WriteBinding(context.Context, *sandboxapi.Sandbox, func(context.Context) error) error
 	Create(ctx context.Context, sandbox *sandboxapi.Sandbox) error
 	WriteSpec(ctx context.Context, sandbox *sandboxapi.Sandbox, change func(*sandboxapi.SandboxSpec)) error
 	RequestDeletion(ctx context.Context, sandbox *sandboxapi.Sandbox) error
@@ -264,16 +266,18 @@ func (a *Access) SetIdentity(ctx context.Context, name, uid string, expected *id
 		if !stopped(resource) {
 			return &SandboxNotStoppedError{Name: name}
 		}
-		key := sandboxclaims.Key(resource)
 		former := resource.DeepCopy()
-		if err := a.claims.Register(ctx, auth.Identity{Name: expected.GetName(), UID: expected.GetUid()}, key); err != nil {
-			return claimError(expected.GetName(), err)
-		}
-		bound := &sandboxapi.IdentityRef{Name: expected.GetName(), UID: expected.GetUid()}
-		if err := a.records.WriteSpec(ctx, resource, func(spec *sandboxapi.SandboxSpec) { spec.Identity = bound }); err != nil {
-			// The key belongs to the Sandbox, not this request. A concurrent
-			// rebind may already have committed this exact claim, or our write
-			// may have committed despite the error. Let sync reap unused claims.
+		// Never reuse a claim when rebinding A -> B -> A. An earlier
+		// release can arrive after both writes have committed.
+		bound := &sandboxapi.IdentityRef{Name: expected.GetName(), UID: expected.GetUid(), ClaimID: rand.Text()}
+		resource.Spec.Identity = bound
+		if err := a.records.WriteBinding(ctx, resource, func(ctx context.Context) error {
+			if err := a.claims.Register(ctx, auth.Identity{Name: bound.Name, UID: bound.UID}, sandboxclaims.Key(resource)); err != nil {
+				return claimError(bound.Name, err)
+			}
+			return nil
+		}); err != nil {
+			// A commit error can be ambiguous. Sync reaps unused claims.
 			return err
 		}
 		a.releaseFormer(ctx, former, bound.UID)

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/prometheus/client_golang/prometheus"
 	coordination "k8s.io/api/coordination/v1"
@@ -75,7 +76,7 @@ func (g *writerGate) run(ctx context.Context, name string, work func(context.Con
 	defer cancel()
 	err := postgres.Transaction(drain, g.locks, sql.TxOptions{}, func(tx *sql.Tx) error {
 		var acquired bool
-		if err := tx.QueryRowContext(drain, `SELECT pg_try_advisory_xact_lock(hashtextextended($1,0))`, "agentplane/sandbox/"+g.namespace+"/"+name).Scan(&acquired); err != nil {
+		if err := tx.QueryRowContext(drain, `SELECT pg_try_advisory_xact_lock(hashtextextended($1,0))`, recordstore.WriterKey(g.namespace, name)).Scan(&acquired); err != nil {
 			return err
 		}
 		if !acquired {

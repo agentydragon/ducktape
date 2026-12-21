@@ -2,7 +2,7 @@
 // incarnation its `spec.identity` names for as long as it names it, so PolicyService refuses to delete the Identity
 // meanwhile (agentplane/policy_controller/SPEC.md, "Identity claims").
 //
-// The claim key is the Sandbox's own `namespace/name/uid`. The UID does not exist before the Sandbox does, so a create
+// The claim key is the Sandbox's own `namespace/name/uid`, plus the binding ID after a rebind. The UID does not exist before the Sandbox does, so a create
 // registers right after the Sandbox is created and deletes it again if that fails; every other bind registers before
 // the object is written.
 package sandboxclaims
@@ -69,7 +69,11 @@ func (o *Owner) SyncInterval() time.Duration { return o.interval }
 
 // Key is the claim key of one Sandbox incarnation.
 func Key(sandbox *sandboxapi.Sandbox) string {
-	return fmt.Sprintf("%s/%s/%s", sandbox.Namespace, sandbox.Name, sandbox.UID)
+	key := fmt.Sprintf("%s/%s/%s", sandbox.Namespace, sandbox.Name, sandbox.UID)
+	if ref := sandbox.Spec.Identity; ref != nil && ref.ClaimID != "" {
+		return key + "/" + ref.ClaimID
+	}
+	return key
 }
 
 // Register claims identity for key, before the Sandbox naming it is written (see the package comment for create).

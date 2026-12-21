@@ -155,6 +155,13 @@ to its live UID when writing a new binding; requests that include a UID must sti
 Identity. Reads, controller reconciliation and claim sync never recover a missing or stale pin from the
 current name, an Identity claim or a `WorkloadCredential`.
 
+Explicit rebinds append a fresh binding ID to the Sandbox claim key. An
+earlier release can only remove its own binding, even when the Identity
+changes back. The write transaction takes a shared lock against controller
+claim sync before registration and holds it until commit. During upgrades
+and rollbacks, pause rebinds until all writers and the sync leader agree
+on the binding ID format, then verify claim sync.
+
 A missing or stale pin blocks new starts. The controller keeps an already-running incarnation and its
 issued subject, while claim sync removes claims that no longer correspond to an exact live pin. To
 resume under a live Identity, stop the Environment and explicitly rebind it. Keep UID checks in rollback
