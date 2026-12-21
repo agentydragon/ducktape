@@ -58,6 +58,7 @@ agentplane_vitest_test(
         ":connection_service_client",
         ":consent",
         "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//:node_modules/vitest",
@@ -137,6 +138,7 @@ agentplane_vitest_test(
     deps = [
         ":management",
         "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//:node_modules/react-router",
@@ -144,8 +146,8 @@ agentplane_vitest_test(
         "//agentplane/app/frontend/actions/testing:harness",
         "//agentplane/app/frontend/connections/testing:fixture",
         "//agentplane/app/frontend/connections/testing:test_support",
+        "//agentplane/app/frontend/testing:network",
         "//agentplane/mcp_edge/api/connection:connection_service_pb",
-        "//agentplane/proto:code_pb",
         "//agentplane/proto:identity_pb",
     ],
 )
