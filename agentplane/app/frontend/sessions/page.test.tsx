@@ -1,13 +1,14 @@
-import { connectFetch, rpcFetch } from "../testing/connect_fetch";
-import type * as ThreadClientModule from "./client";
 // @vitest-environment happy-dom
-import { Code } from "@connectrpc/connect";
+import { rpcFetch, rpcRoute } from "../testing/connect_fetch";
+import type * as ThreadClientModule from "./client";
+import { Code, ConnectError } from "@connectrpc/connect";
 import {
   ThreadPayloadField,
   ThreadCommandOutcome,
   ThreadFeedStatus,
   FeedStatus,
   SessionSummarySchema,
+  HistoryService,
   type ThreadEntity,
 } from "../../../history_service/api/history/history_service_pb";
 import { AutosuspendBlockerSchema } from "../../../proto/environment_lifecycle_pb";
@@ -15,13 +16,14 @@ import { DurationSchema, TimestampSchema, timestampFromDate } from "@bufbuild/pr
 import { changedSandbox, readySandbox, suspendedSandbox } from "../testing/sandbox";
 import {
   EnvironmentPhase,
+  EnvironmentService,
   ReadinessSchema,
   ReadinessState,
-  EnvironmentDescriptorSchema,
   type EnvironmentDescriptor,
 } from "../../../environments/v1/environment_service_pb";
 
-import { create, toJson } from "@bufbuild/protobuf";
+import { create, fromJson, toJson, type MessageInitShape, type MessageShape } from "@bufbuild/protobuf";
+import { AppService } from "../../app_service_pb";
 import { FrontendConfigSchema, TraceSearchSchema, type LangfuseSearch, type TraceSearch } from "../../public_config_pb";
 import { TEST_REASONING_EFFORTS, testModelCatalog } from "./testing/model_catalog";
 import { act, type JSX } from "react";
@@ -36,10 +38,13 @@ import { ItemKind, RecoveryDisposition } from "../../../proto/event_pb";
 import { HarnessState, LaunchOutcome, SetupState } from "../../../proto/session_pb";
 import { HarnessAttachment_State } from "../../../harness_host/harness_host_pb";
 import {
+  BatchGetDispatchesResponse_ResultSchema,
   ListSessionDispatchesResponseSchema,
   DeliveryState,
+  SessionDispatcher,
   type Dispatch,
-  SessionSchema,
+  DispatchSchema,
+  type DispatchWorksetSchema,
   SessionStatus_Materialization,
 } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import type * as SandboxClientModule from "../sandboxes/client";
@@ -47,7 +52,6 @@ import { LANGFUSE_SEARCH_SETTINGS } from "../observability/langfuse_search_fixtu
 import { threadMetadataRoutes } from "../testing/thread_metadata";
 import * as appConfigClient from "../app_config/client";
 import {
-  dispatchFromJson,
   submitInput,
   changeModel,
   changeReasoningEffort,
@@ -83,13 +87,9 @@ import {
   type ThreadViewInit,
 } from "./testing/state";
 import { ThreadSyncContext, type ThreadState, type ThreadSync } from "./thread_sync";
-import { reconnected, serveEventStreams, ServedWatch, stubWatchFetch } from "../testing/watch";
+import { rpcWatchRoute, type ServedRpcWatch } from "../testing/rpc_watch";
 
 const COMMAND_TARGET = { environmentUid: "20000000-0000-4000-8000-000000000001" };
-const APP = "/upstream/app/agentplane.app.AppService/";
-const DISPATCHER = "/upstream/dispatcher/agentplane.runner_gateway.dispatcher.SessionDispatcher/";
-const HISTORY = "/upstream/history/agentplane.history_service.HistoryService/";
-const ENVIRONMENTS = "/upstream/environments/agentplane.environments.v1.EnvironmentService/";
 
 type ThreadView = ThreadClientModule.ThreadView;
 
@@ -141,7 +141,8 @@ let inventoryFresh = true;
 let inventoryDrops = false;
 let sharedFeed: FeedStatus = FeedStatus.ACTIVE;
 let sharedThread: ThreadViewInit = {};
-let eventStreamUrls: string[] = [];
+let inventoryWatches: ServedRpcWatch<typeof EnvironmentService.method.watchEnvironments>[];
+let mailboxWatches: ServedRpcWatch<typeof SessionDispatcher.method.watchMailboxStatus>[];
 const TRACE_SEARCH_SETTINGS: TraceSearch = create(TraceSearchSchema, {
   grafanaBaseUrl: "https://grafana.test.invalid",
   tempoDatasourceUid: "tempo-test",
@@ -150,12 +151,31 @@ const TRACE_SEARCH_SETTINGS: TraceSearch = create(TraceSearchSchema, {
 let traceSearchSettings: TraceSearch | null = TRACE_SEARCH_SETTINGS;
 let langfuseSearchSettings: LangfuseSearch | null = LANGFUSE_SEARCH_SETTINGS;
 // The Dispatcher watches the page opened, which a test answers itself.
-let dispatchWatches: ServedWatch[] = [];
+let dispatchWatches: ServedRpcWatch<typeof SessionDispatcher.method.watchDispatches>[] = [];
 let sendWorksetOnOpen: boolean;
 let threadRows: ThreadView[] | null = null;
 let noticeInboxes: Array<{ inboxId: string; sessionId: string; queued: number; unacknowledged: number }> = [];
-let deliveryRequest: (url: URL, init?: RequestInit) => Response | Promise<Response>;
-let selectedReceipts: Array<Record<string, unknown> & { commandId: string; legacyDeletion?: boolean }>;
+type AcknowledgeNoticeRequest = MessageShape<typeof AppService.method.acknowledgeCommandNotice.input>;
+type AcknowledgeNoticeResponse = MessageInitShape<typeof AppService.method.acknowledgeCommandNotice.output>;
+type BatchGetAcknowledgementsRequest = MessageShape<
+  typeof AppService.method.batchGetCommandNoticeAcknowledgements.input
+>;
+type BatchGetAcknowledgementsResponse = MessageInitShape<
+  typeof AppService.method.batchGetCommandNoticeAcknowledgements.output
+>;
+type ListAcknowledgementsRequest = MessageShape<typeof AppService.method.listCommandNoticeAcknowledgements.input>;
+type ListAcknowledgementsResponse = MessageInitShape<typeof AppService.method.listCommandNoticeAcknowledgements.output>;
+let acknowledgeNotice: (
+  request: AcknowledgeNoticeRequest
+) => AcknowledgeNoticeResponse | Promise<AcknowledgeNoticeResponse>;
+let batchGetAcknowledgements: (
+  request: BatchGetAcknowledgementsRequest,
+  signal: AbortSignal
+) => BatchGetAcknowledgementsResponse | Promise<BatchGetAcknowledgementsResponse>;
+let listAcknowledgements: (
+  request: ListAcknowledgementsRequest
+) => ListAcknowledgementsResponse | Promise<ListAcknowledgementsResponse>;
+let selectedReceipts: Array<MessageInitShape<typeof DispatchSchema> & { commandId: string; legacyDeletion?: boolean }>;
 let receiptBatchRequests: Array<{ commandIds?: string[]; sessionId?: string }>;
 
 function sharedThreadView(): ThreadView {
@@ -194,14 +214,15 @@ beforeEach(() => {
   inventoryDrops = false;
   sharedFeed = FeedStatus.ACTIVE;
   sharedThread = {};
-  eventStreamUrls = [];
   traceSearchSettings = TRACE_SEARCH_SETTINGS;
   langfuseSearchSettings = LANGFUSE_SEARCH_SETTINGS;
-  dispatchWatches = stubWatchFetch().served;
+  dispatchWatches = [];
   sendWorksetOnOpen = true;
   threadRows = null;
   noticeInboxes = [];
-  deliveryRequest = () => Response.json({ message: "route unavailable" }, { status: 404 });
+  acknowledgeNotice = () => create(AppService.method.acknowledgeCommandNotice.output);
+  batchGetAcknowledgements = () => create(AppService.method.batchGetCommandNoticeAcknowledgements.output);
+  listAcknowledgements = () => create(AppService.method.listCommandNoticeAcknowledgements.output);
   selectedReceipts = [];
   receiptBatchRequests = [];
   vi.spyOn(appConfigClient, "getFrontendConfig").mockImplementation(async () =>
@@ -218,124 +239,116 @@ beforeEach(() => {
   for (const operation of [submitInput, changeModel, changeReasoningEffort, interruptTurn]) {
     vi.mocked(operation).mockReturnValue(new Promise(() => {}));
   }
-  const served = serveEventStreams(
-    (stream) => {
-      const { pathname, search } = stream.url;
-      eventStreamUrls.push(`${pathname}${search}`);
-      if (pathname === `${DISPATCHER}WatchMailboxStatus`) {
-        const sessionId = String(stream.request.sessionId ?? "");
-        const notice = noticeInboxes.find((item) => item.sessionId === sessionId);
-        stream.send({
-          status: notice
-            ? {
-                mailbox: { sessionId: notice.sessionId, mailboxId: notice.inboxId },
-                unannouncedCount: String(notice.queued),
-                unacknowledgedCount: String(notice.queued + notice.unacknowledged),
-              }
-            : {},
+  const mailboxRoute = rpcWatchRoute("dispatcher", SessionDispatcher.method.watchMailboxStatus, (watch) => {
+    const notice = noticeInboxes.find((item) => item.sessionId === watch.request.sessionId);
+    watch.send({
+      frame: {
+        case: "status",
+        value: notice
+          ? {
+              mailbox: { sessionId: notice.sessionId, mailboxId: notice.inboxId },
+              unannouncedCount: BigInt(notice.queued),
+              unacknowledgedCount: BigInt(notice.queued + notice.unacknowledged),
+            }
+          : {},
+      },
+    });
+  });
+  const environmentRoute = rpcWatchRoute("environments", EnvironmentService.method.watchEnvironments, (watch) => {
+    if (sandboxes === null || inventoryWatches.some((previous) => previous.dropped)) return;
+    watch.send({ frame: { case: "snapshot", value: { environments: sandboxes } } });
+    watch.send({ frame: { case: "snapshotComplete", value: {} } });
+    if (!inventoryFresh || inventoryDrops) watch.drop();
+  });
+  const sessionsRoute = rpcWatchRoute("dispatcher", SessionDispatcher.method.watchSessions, (watch) => {
+    for (const [index, session] of dispatcherSnapshotSessions().entries())
+      watch.send({ frame: { case: "session", value: session }, resumeToken: `test-session-${index}` });
+    watch.send({ frame: { case: "caughtUp", value: {} }, resumeToken: "test-snapshot-token" });
+  });
+  const historicalRoute = rpcWatchRoute("dispatcher", SessionDispatcher.method.watchHistoricalThreads, (watch) => {
+    for (const row of threadRows ?? []) {
+      if (row.historical) {
+        watch.send({
+          frame: {
+            case: "thread",
+            value: { sessionId: row.metadata.threadId, archived: row.metadata.archived },
+          },
+          resumeToken: "test-historical-snapshot",
         });
-        return;
       }
-      if (sandboxes === null || reconnected(served, stream)) return;
-      stream.send({
-        snapshot: { environments: sandboxes.map((sandbox) => toJson(EnvironmentDescriptorSchema, sandbox)) },
+    }
+    watch.send({ frame: { case: "caughtUp", value: {} }, resumeToken: "test-historical-caught-up" });
+  });
+  const summariesRoute = rpcWatchRoute("history", HistoryService.method.watchSessionSummaries, (watch) => {
+    const ids = watch.request.selected?.sessionIds ?? [];
+    watch.send({
+      observation: {
+        case: "snapshot",
+        value: {
+          summaries: (threadRows ?? [sharedThreadView()])
+            .filter((row) => ids.includes(row.metadata.threadId))
+            .map((row) => create(SessionSummarySchema, row.summary)),
+        },
+      },
+    });
+  });
+  const dispatchRoute = rpcWatchRoute("dispatcher", SessionDispatcher.method.watchDispatches, (watch) => {
+    const worksetSession = watch.request.worksetSessionId;
+    if (worksetSession && sendWorksetOnOpen)
+      watch.send({
+        frame: { case: "workset", value: { sessionId: worksetSession } },
+        resumeToken: "test-workset",
       });
-      stream.send({ snapshotComplete: {} });
-      if (!inventoryFresh) stream.drop();
-      if (inventoryDrops) stream.drop();
-    },
-    undefined,
-    (path) =>
-      path === `${DISPATCHER}WatchMailboxStatus` ||
-      path === `${DISPATCHER}WatchHistoricalThreads` ||
-      path === `${ENVIRONMENTS}WatchEnvironments`
-  );
-  const sandboxFetch = globalThis.fetch;
+  });
+  dispatchWatches = dispatchRoute.served;
+  inventoryWatches = environmentRoute.served;
+  mailboxWatches = mailboxRoute.served;
+
   vi.stubGlobal(
     "fetch",
-    rpcFetch(
-      threadMetadataRoutes(
+    rpcFetch([
+      ...threadMetadataRoutes(
         () => (threadRows ?? [sharedThreadView()]).map((row) => row.metadata),
         (watch) => watch.send({ changed: {}, updatesConnected: true })
       ),
-      connectFetch((input: RequestInfo | URL, init?: RequestInit) => {
-        const url = new URL(String(input), window.location.href);
-        if (url.pathname === `${APP}ListDraftThreads`) {
-          return Promise.resolve(Response.json({ threadIds: [] }));
-        }
-        if (url.pathname === `${APP}ListThreadDrafts`) {
-          return Promise.resolve(Response.json({ accountKey: "test-operator", drafts: [] }));
-        }
-        if (url.pathname === `${APP}WriteThreadDraft`) return Promise.resolve(Response.json({}));
-        if (
-          url.pathname === `${APP}AcknowledgeCommandNotice` ||
-          url.pathname === `${APP}BatchGetCommandNoticeAcknowledgements` ||
-          url.pathname === `${APP}ListCommandNoticeAcknowledgements`
-        ) {
-          return Promise.resolve(deliveryRequest(url, init));
-        }
-        if (url.pathname === `${DISPATCHER}BatchGetDispatches`) {
-          const request = JSON.parse(String(init?.body)) as { commandIds?: string[]; sessionId?: string };
-          receiptBatchRequests.push(request);
-          const sessionId = request.sessionId ?? THREAD.metadata.threadId;
-          const results = (request.commandIds ?? []).map((commandId) => {
-            const found = selectedReceipts.find((row) => row.commandId === commandId);
-            if (!found) return { commandId, notFound: {} };
-            const { legacyDeletion, ...row } = found;
-            const receipt = { ...row, sessionId };
-            return legacyDeletion ? { commandId, legacyDeletionReceipt: receipt } : { commandId, dispatch: receipt };
+      mailboxRoute.route,
+      environmentRoute.route,
+      sessionsRoute.route,
+      historicalRoute.route,
+      summariesRoute.route,
+      dispatchRoute.route,
+      rpcRoute("app", AppService.method.listDraftThreads, () => create(AppService.method.listDraftThreads.output)),
+      rpcRoute("app", AppService.method.listThreadDrafts, () =>
+        create(AppService.method.listThreadDrafts.output, { accountKey: "test-operator" })
+      ),
+      rpcRoute("app", AppService.method.writeThreadDraft, () => create(AppService.method.writeThreadDraft.output)),
+      rpcRoute("app", AppService.method.acknowledgeCommandNotice, (request) => acknowledgeNotice(request)),
+      rpcRoute("app", AppService.method.batchGetCommandNoticeAcknowledgements, (request, signal) =>
+        batchGetAcknowledgements(request, signal)
+      ),
+      rpcRoute("app", AppService.method.listCommandNoticeAcknowledgements, (request) => listAcknowledgements(request)),
+      rpcRoute("dispatcher", SessionDispatcher.method.batchGetDispatches, (request) => {
+        receiptBatchRequests.push(request);
+        const sessionId = request.sessionId || THREAD.metadata.threadId;
+        const results = request.commandIds.map((commandId) => {
+          const found = selectedReceipts.find((row) => row.commandId === commandId);
+          if (!found)
+            return create(BatchGetDispatchesResponse_ResultSchema, {
+              commandId,
+              result: { case: "notFound", value: {} },
+            });
+          const { legacyDeletion, ...row } = found;
+          const receipt = create(DispatchSchema, { ...row, sessionId });
+          return create(BatchGetDispatchesResponse_ResultSchema, {
+            commandId,
+            result: legacyDeletion
+              ? { case: "legacyDeletionReceipt", value: receipt }
+              : { case: "dispatch", value: receipt },
           });
-          return Promise.resolve(Response.json({ results }));
-        }
-        if (new Headers(init?.headers).get("Accept") === "application/connect+json") {
-          const request = JSON.parse(String(init?.body)) as Record<string, unknown>;
-          const worksetSession = request.worksetSessionId;
-          if (url.pathname === `${DISPATCHER}WatchDispatches` && typeof worksetSession === "string") {
-            const stream = new ServedWatch(String(input), init?.signal ?? undefined, { request });
-            dispatchWatches.push(stream);
-            if (sendWorksetOnOpen) stream.send({ workset: { sessionId: worksetSession }, resumeToken: "test-workset" });
-            return Promise.resolve(stream.response);
-          }
-          if (
-            url.pathname === `${DISPATCHER}WatchSessions` ||
-            url.pathname === `${DISPATCHER}WatchHistoricalThreads` ||
-            url.pathname === `${HISTORY}WatchSessionSummaries`
-          ) {
-            const stream = new ServedWatch(String(input), init?.signal ?? undefined, { request });
-            if (url.pathname === `${DISPATCHER}WatchSessions`) {
-              for (const [index, session] of dispatcherSnapshotSessions().entries())
-                stream.send({ session: toJson(SessionSchema, session), resumeToken: `test-session-${index}` });
-              stream.send({ caughtUp: {}, resumeToken: "test-snapshot-token" });
-            } else if (url.pathname === `${DISPATCHER}WatchHistoricalThreads`) {
-              for (const row of threadRows ?? []) {
-                if (row.historical) {
-                  stream.send({
-                    thread: {
-                      sessionId: row.metadata.threadId,
-                      archived: row.metadata.archived,
-                    },
-                    resumeToken: "test-historical-snapshot",
-                  });
-                }
-              }
-              stream.send({ caughtUp: {}, resumeToken: "test-historical-caught-up" });
-            } else {
-              const selected = request.selected as { sessionIds?: string[] } | undefined;
-              const ids = selected?.sessionIds ?? [];
-              stream.send({
-                snapshot: {
-                  summaries: (threadRows ?? [sharedThreadView()])
-                    .filter((row) => ids.includes(row.metadata.threadId))
-                    .map((row) => toJson(SessionSummarySchema, create(SessionSummarySchema, row.summary))),
-                },
-              });
-            }
-            return Promise.resolve(stream.response);
-          }
-        }
-        return sandboxFetch(input, init);
-      })
-    )
+        });
+        return create(SessionDispatcher.method.batchGetDispatches.output, { results });
+      }),
+    ])
   );
 });
 
@@ -609,13 +622,12 @@ it("counts down from the controller deadline on the UI clock without reconnectin
   const container = await render();
   const hint = container.querySelector(".agentplane-composer-autosuspend");
   expect(hint?.textContent).toBe("Sandbox autosuspends in ~12m");
-  const inventoryStreams = () => eventStreamUrls.filter((url) => url.startsWith("/upstream/environments/"));
-  const streams = inventoryStreams().length;
+  const streams = inventoryWatches.length;
 
   await act(async () => vi.advanceTimersByTimeAsync(60_000));
 
   expect(hint?.textContent).toBe("Sandbox autosuspends in ~11m");
-  expect(inventoryStreams()).toHaveLength(streams);
+  expect(inventoryWatches).toHaveLength(streams);
   expect(hint?.getAttribute("title")).toContain("Next suspension attempt: 2026-01-01T12:12:00.000Z");
 });
 
@@ -654,7 +666,8 @@ it("explains every runner blocker and links sessions outside the loaded thread l
     }),
   ];
   const container = await render();
-  const streams = eventStreamUrls.length;
+  const inventories = inventoryWatches.length;
+  const mailboxes = mailboxWatches.length;
   const hint = container.querySelector(".agentplane-composer-autosuspend");
   expect(hint?.textContent).toBe("Sandbox in active use by Session 00000000 · Details");
   expect(hint?.querySelector("a")?.getAttribute("href")).toBe(`/threads/${unlistedSession}`);
@@ -668,7 +681,8 @@ it("explains every runner blocker and links sessions outside the loaded thread l
     THREAD.metadata.name
   );
   expect(details?.querySelector(`a[href="/threads/${unlistedSession}"]`)?.textContent).toBe("Session 00000000");
-  expect(eventStreamUrls).toHaveLength(streams);
+  expect(inventoryWatches).toHaveLength(inventories);
+  expect(mailboxWatches).toHaveLength(mailboxes);
 });
 
 it.each([null, "2026-01-01T12:12:00Z"])(
@@ -1232,7 +1246,7 @@ it("keeps one sandbox inventory stream mounted across thread route remounts", as
   const view = await mountWithTopbar(page());
   await view.rerender(page(threadState(), { mountKey: "next-thread" }));
 
-  expect(eventStreamUrls.filter((url) => url === `${ENVIRONMENTS}WatchEnvironments`)).toHaveLength(1);
+  expect(inventoryWatches).toHaveLength(1);
 });
 
 it("mounts the thread from the live snapshot without fetching its metadata again", async () => {
@@ -1405,12 +1419,12 @@ async function admit(_threadId: string, commandId: string, text: string): Promis
     commandId,
     operation: { case: "submitInput", value: { text } },
   });
-  return dispatchFromJson({
+  return create(DispatchSchema, {
     commandId,
     sessionId: THREAD.metadata.threadId,
     ...COMMAND_TARGET,
-    state: "DELIVERY_STATE_RUNNER_ADMITTED",
-    admission: toJson(EventEntrySchema, admission(command)),
+    state: DeliveryState.RUNNER_ADMITTED,
+    admission: admission(command),
   });
 }
 
@@ -1487,14 +1501,13 @@ it.each([
   const queued = message("queued-by-dispatcher");
   new LocalCommands(THREAD.metadata.threadId).remember(queued);
   vi.mocked(submitInput).mockResolvedValue(
-    dispatchFromJson({
+    create(DispatchSchema, {
       commandId: queued.commandId,
       sessionId: THREAD.metadata.threadId,
       ...COMMAND_TARGET,
-      state: "DELIVERY_STATE_QUEUED_IN_DISPATCHER",
+      state: DeliveryState.QUEUED_IN_DISPATCHER,
       reason,
-      updatedAt: "2026-10-14T12:00:00Z",
-      admission: null,
+      updatedAt: fromJson(TimestampSchema, "2026-10-14T12:00:00Z"),
     })
   );
   const container = await render();
@@ -1512,14 +1525,13 @@ it("shows the cause when a send-triggered Sandbox wake misses its deadline", asy
   const failed = message("wake-deadline");
   new LocalCommands(THREAD.metadata.threadId).remember(failed);
   const reason = "wake_deadline_expired: Ready=False/Unschedulable: 0/2 nodes are available: PVC is not bound";
-  const dispatch = dispatchFromJson({
+  const dispatch = create(DispatchSchema, {
     commandId: failed.commandId,
     sessionId: THREAD.metadata.threadId,
     ...COMMAND_TARGET,
-    state: "DELIVERY_STATE_FAILED",
+    state: DeliveryState.FAILED,
     reason,
-    updatedAt: "2026-10-14T12:00:00Z",
-    admission: null,
+    updatedAt: fromJson(TimestampSchema, "2026-10-14T12:00:00Z"),
   });
   vi.mocked(submitInput).mockResolvedValue(dispatch);
 
@@ -1534,46 +1546,59 @@ it("shows the cause when a send-triggered Sandbox wake misses its deadline", asy
   expect(buttonIn(row, "Cancel")).toBeUndefined();
 });
 
-function dispatchReceipt(commandId: string, state: string, reason: string, updatedAt: string) {
-  return dispatchFromJson({
+function dispatchReceipt(
+  commandId: string,
+  state: DeliveryState,
+  reason: string | undefined,
+  updatedAt: string
+): Dispatch {
+  return create(DispatchSchema, {
     commandId,
     sessionId: THREAD.metadata.threadId,
     ...COMMAND_TARGET,
     state,
     reason,
-    updatedAt,
-    admission: null,
+    updatedAt: fromJson(TimestampSchema, updatedAt),
   });
 }
 
-// A Dispatch as the watch carries it: proto-JSON leaves out what is unset, such as a reason or admission.
-function dispatchRow(commandId: string, state: string, reason: string | undefined, updatedAt: string) {
-  return { commandId, sessionId: THREAD.metadata.threadId, ...COMMAND_TARGET, state, reason, updatedAt };
-}
-
-async function openedWatch(): Promise<ServedWatch> {
+async function openedWatch(): Promise<ServedRpcWatch<typeof SessionDispatcher.method.watchDispatches>> {
   return vi.waitFor(() => {
-    const watch = dispatchWatches.find(
-      ({ request }) => (request.filter as Record<string, unknown> | undefined)?.commandIds
-    );
+    const watch = dispatchWatches.find(({ request }) => request.filter?.commandIds.length);
     if (!watch) throw new Error("No command-ID Dispatcher watch");
     return watch;
   });
 }
 
-// What the Dispatcher holds, then the frame that says the watch has it all.
-async function sendDispatches(rows: object[]): Promise<void> {
-  const watch = await openedWatch();
-  await act(async () => {
-    for (const [index, dispatch] of rows.entries()) watch.send({ dispatch, resumeToken: `page-dispatch-${index}` });
-    watch.send({ caughtUp: {}, resumeToken: "page-dispatch-checkpoint" });
+function worksetFrame({
+  workset,
+  resumeToken,
+}: {
+  workset: MessageInitShape<typeof DispatchWorksetSchema>;
+  resumeToken: string;
+}) {
+  return create(SessionDispatcher.method.watchDispatches.output, {
+    frame: { case: "workset", value: workset },
+    resumeToken,
   });
 }
 
-function selectedWorksetWatch(previous?: ServedWatch): Promise<ServedWatch> {
+// What the Dispatcher holds, then the frame that says the watch has it all.
+async function sendDispatches(rows: Dispatch[]): Promise<void> {
+  const watch = await openedWatch();
+  await act(async () => {
+    for (const [index, dispatch] of rows.entries())
+      watch.send({ frame: { case: "dispatch", value: dispatch }, resumeToken: `page-dispatch-${index}` });
+    watch.send({ frame: { case: "caughtUp", value: {} }, resumeToken: "page-dispatch-checkpoint" });
+  });
+}
+
+function selectedWorksetWatch(
+  previous?: ServedRpcWatch<typeof SessionDispatcher.method.watchDispatches>
+): Promise<ServedRpcWatch<typeof SessionDispatcher.method.watchDispatches>> {
   return vi.waitFor(() => {
     const watch = dispatchWatches.find(
-      ({ request, signal }) => request.worksetSessionId === THREAD.metadata.threadId && !signal?.aborted
+      ({ request, signal }) => request.worksetSessionId === THREAD.metadata.threadId && !signal.aborted
     );
     if (!watch || watch === previous) throw new Error("No Session workset watch");
     return watch;
@@ -1592,25 +1617,27 @@ it("shows Dispatcher delivery before History materializes and keeps one watch wh
   const { container, rerender } = await mountWithTopbar(page({ window: null, error: null }));
   const watch = await selectedWorksetWatch();
   await act(async () =>
-    watch.send({
-      workset: {
-        sessionId: THREAD.metadata.threadId,
-        active: [
-          {
-            commandId: "pre-history",
-            operation: "OPERATION_SUBMIT_INPUT",
-            state: "DELIVERY_STATE_QUEUED_IN_DISPATCHER",
-          },
-        ],
-      },
-      resumeToken: "pre-history",
-    })
+    watch.send(
+      worksetFrame({
+        workset: {
+          sessionId: THREAD.metadata.threadId,
+          active: [
+            {
+              commandId: "pre-history",
+              operation: Operation.SUBMIT_INPUT,
+              state: DeliveryState.QUEUED_IN_DISPATCHER,
+            },
+          ],
+        },
+        resumeToken: "pre-history",
+      })
+    )
   );
   expect(container.textContent).toContain("Loading thread…");
   expect(container.textContent).toContain("Queued in Dispatcher · waiting for runner");
   await rerender(page());
   expect(container.textContent).toContain("Queued in Dispatcher · waiting for runner");
-  expect(dispatchWatches.filter(({ request }) => request.worksetSessionId !== undefined)).toEqual([watch]);
+  expect(dispatchWatches.filter(({ request }) => request.worksetSessionId !== "")).toEqual([watch]);
 });
 
 it("discards the old workset when a Session becomes unavailable and is selected again", async () => {
@@ -1620,18 +1647,18 @@ it("discards the old workset when a Session becomes unavailable and is selected 
   }
   const { container, rerender } = await mountReact(<WorksetProbe sessionId={THREAD.metadata.threadId} />);
   const first = await selectedWorksetWatch();
-  await showIssues(first, issueReceipt("same-session", "1", "First workset"));
+  await showIssues(first, issueReceipt("same-session", 1n, "First workset"));
   expect(container.textContent).toBe("First workset");
 
   await rerender(<WorksetProbe sessionId={null} />);
-  expect(first.signal?.aborted).toBe(true);
+  expect(first.signal.aborted).toBe(true);
   expect(container.textContent).toBe("no current workset");
   sendWorksetOnOpen = false;
   await rerender(<WorksetProbe sessionId={THREAD.metadata.threadId} />);
   const next = await selectedWorksetWatch(first);
-  expect(next.request.resumeToken).toBeUndefined();
+  expect(next.request.resumeToken).toBe("");
   expect(container.textContent).toBe("no current workset");
-  await showIssues(next, issueReceipt("same-session", "2", "Second workset"));
+  await showIssues(next, issueReceipt("same-session", 2n, "Second workset"));
   expect(container.textContent).toBe("Second workset");
 });
 
@@ -1666,11 +1693,11 @@ it("releases verified originals from the live thread owner without recovering dr
   selectedReceipts = [
     {
       commandId: command.commandId,
-      operation: "OPERATION_SUBMIT_INPUT",
-      state: "DELIVERY_STATE_QUEUED_IN_DISPATCHER",
-      receiptVersion: "31",
+      operation: Operation.SUBMIT_INPUT,
+      state: DeliveryState.QUEUED_IN_DISPATCHER,
+      receiptVersion: 31n,
       environmentUid: "sandbox-uid",
-      command: toJson(CommandSchema, command),
+      command,
     },
   ];
   vi.mocked(listSessionDispatches).mockResolvedValue(create(ListSessionDispatchesResponseSchema));
@@ -1678,7 +1705,7 @@ it("releases verified originals from the live thread owner without recovering dr
   await act(async () => buttonIn(container, "Delivery history")!.click());
   const watch = await selectedWorksetWatch();
   expect(receiptBatchRequests).toEqual([]);
-  await act(async () => watch.send({ workset: { sessionId }, resumeToken: "1" }));
+  await act(async () => watch.send(worksetFrame({ workset: { sessionId }, resumeToken: "1" })));
   await vi.waitFor(() =>
     expect(new LocalCommands(sessionId).getSnapshot().commands.map((value) => value.command.commandId)).toEqual([
       draft.commandId,
@@ -1706,49 +1733,51 @@ it("shows server delivery for a fresh browser and defers to settled History", as
   const watch = await selectedWorksetWatch();
   expect(watch.request.filter).toBeUndefined();
   await act(async () => {
-    watch.send({
-      workset: {
-        sessionId: THREAD.metadata.threadId,
-        active: [
-          {
-            commandId: "remote-message",
-            operation: "OPERATION_SUBMIT_INPUT",
-            state: "DELIVERY_STATE_QUEUED_IN_DISPATCHER",
-          },
-          {
-            commandId: "remote-interrupt",
-            operation: "OPERATION_INTERRUPT_TURN",
-            state: "DELIVERY_STATE_DELIVERING_TO_RUNNER",
-          },
-        ],
-        recentIssues: [
-          {
-            commandId: "remote-model",
-            operation: "OPERATION_CHANGE_MODEL",
-            state: "DELIVERY_STATE_UNKNOWN",
-            journalAdmitted: true,
-            reason: "Runner closed before confirming the effect",
-          },
-          {
-            commandId: settled.entityId,
-            operation: "OPERATION_CHANGE_MODEL",
-            state: "DELIVERY_STATE_UNKNOWN",
-            reason: "Intermediate delivery receipt",
-          },
-        ],
-        recentAdmittedOrCancelled: [
-          {
-            commandId: "remote-effort",
-            operation: "OPERATION_CHANGE_REASONING_EFFORT",
-            state: "DELIVERY_STATE_RUNNER_ADMITTED",
-          },
-        ],
-        moreActiveAvailable: true,
-        moreRecentIssuesAvailable: true,
-        moreRecentAdmittedOrCancelledAvailable: true,
-      },
-      resumeToken: "initial-workset",
-    });
+    watch.send(
+      worksetFrame({
+        workset: {
+          sessionId: THREAD.metadata.threadId,
+          active: [
+            {
+              commandId: "remote-message",
+              operation: Operation.SUBMIT_INPUT,
+              state: DeliveryState.QUEUED_IN_DISPATCHER,
+            },
+            {
+              commandId: "remote-interrupt",
+              operation: Operation.INTERRUPT_TURN,
+              state: DeliveryState.DELIVERING_TO_RUNNER,
+            },
+          ],
+          recentIssues: [
+            {
+              commandId: "remote-model",
+              operation: Operation.CHANGE_MODEL,
+              state: DeliveryState.UNKNOWN,
+              journalAdmitted: true,
+              reason: "Runner closed before confirming the effect",
+            },
+            {
+              commandId: settled.entityId,
+              operation: Operation.CHANGE_MODEL,
+              state: DeliveryState.UNKNOWN,
+              reason: "Intermediate delivery receipt",
+            },
+          ],
+          recentAdmittedOrCancelled: [
+            {
+              commandId: "remote-effort",
+              operation: Operation.CHANGE_REASONING_EFFORT,
+              state: DeliveryState.RUNNER_ADMITTED,
+            },
+          ],
+          moreActiveAvailable: true,
+          moreRecentIssuesAvailable: true,
+          moreRecentAdmittedOrCancelledAvailable: true,
+        },
+        resumeToken: "initial-workset",
+      })
+    );
   });
   expect(container.querySelector('[aria-label="Dispatcher delivery"]')).toBeNull();
   for (const [id, status] of [
@@ -1769,8 +1798,6 @@ it("shows server delivery for a fresh browser and defers to settled History", as
 });
 
 it("keeps one History bubble for an unresolved receipt across dismissal and a newer revision", async () => {
-  deliveryRequest = (url) =>
-    Response.json(url.pathname.endsWith("/BatchGetCommandNoticeAcknowledgements") ? { acknowledgements: [] } : {});
   const input = entity({
     case: "command",
     value: { operation: Operation.SUBMIT_INPUT, outcome: ThreadCommandOutcome.PENDING },
@@ -1779,9 +1806,9 @@ it("keeps one History bubble for an unresolved receipt across dismissal and a ne
   const { container, rerender } = await mountWithTopbar(page({ window: null, error: null }));
   const watch = await selectedWorksetWatch();
   const issue = {
-    ...issueReceipt(input.entityId, "32", "Runner outcome could not be confirmed"),
-    operation: "OPERATION_SUBMIT_INPUT",
-    state: "DELIVERY_STATE_UNKNOWN",
+    ...issueReceipt(input.entityId, 32n, "Runner outcome could not be confirmed"),
+    operation: Operation.SUBMIT_INPUT,
+    state: DeliveryState.UNKNOWN,
     journalAdmitted: true,
   };
   await showIssues(watch, issue);
@@ -1793,7 +1820,7 @@ it("keeps one History bubble for an unresolved receipt across dismissal and a ne
   await act(async () => buttonIn(rows()[0], "Dismiss")!.click());
   expect(rows()).toHaveLength(1);
   expect(rows()[0].textContent).not.toContain(issue.reason);
-  await showIssues(watch, { ...issue, receiptVersion: "33", reason: "A later uncertain outcome" });
+  await showIssues(watch, { ...issue, receiptVersion: 33n, reason: "A later uncertain outcome" });
   expect(rows()).toHaveLength(1);
   expect((await openDeliveryDetails(rows()[0])).textContent).toContain("A later uncertain outcome");
 });
@@ -1807,8 +1834,8 @@ it("shows the Dispatcher input when an unspecified History command has no render
   const container = await render(threadState({ rows: [viewState(), command] }));
   const watch = await selectedWorksetWatch();
   await showIssues(watch, {
-    ...issueReceipt(command.entityId, "12"),
-    operation: "OPERATION_SUBMIT_INPUT",
+    ...issueReceipt(command.entityId, 12n),
+    operation: Operation.SUBMIT_INPUT,
   });
   expect(container.querySelectorAll(`[data-command-id="${command.entityId}"]`)).toHaveLength(1);
 });
@@ -1819,19 +1846,21 @@ it("leaves a locally retained command with its existing browser row", async () =
   const container = await render();
   const watch = await selectedWorksetWatch();
   await act(async () => {
-    watch.send({
-      workset: {
-        sessionId: THREAD.metadata.threadId,
-        active: [
-          {
-            commandId: local.commandId,
-            operation: "OPERATION_SUBMIT_INPUT",
-            state: "DELIVERY_STATE_QUEUED_IN_DISPATCHER",
-          },
-        ],
-      },
-      resumeToken: "matching",
-    });
+    watch.send(
+      worksetFrame({
+        workset: {
+          sessionId: THREAD.metadata.threadId,
+          active: [
+            {
+              commandId: local.commandId,
+              operation: Operation.SUBMIT_INPUT,
+              state: DeliveryState.QUEUED_IN_DISPATCHER,
+            },
+          ],
+        },
+        resumeToken: "matching",
+      })
+    );
   });
   expect(pendingRow(container, local.commandId)).not.toBeNull();
   expect(container.querySelectorAll(`[data-command-id="${local.commandId}"]`)).toHaveLength(1);
@@ -1840,36 +1869,43 @@ it("leaves a locally retained command with its existing browser row", async () =
 
 const ISSUE_TIMESTAMP = "2026-11-20T12:00:00.123456Z";
 
-function issueReceipt(commandId: string, receiptVersion: string, reason = "Delivery refused") {
+function issueReceipt(commandId: string, receiptVersion: bigint, reason = "Delivery refused") {
   return {
     commandId,
     receiptVersion,
     reason,
-    operation: "OPERATION_SUBMIT_INPUT",
-    state: "DELIVERY_STATE_FAILED",
-    updatedAt: ISSUE_TIMESTAMP,
+    operation: Operation.SUBMIT_INPUT,
+    state: DeliveryState.FAILED,
+    updatedAt: fromJson(TimestampSchema, ISSUE_TIMESTAMP),
   };
 }
 
-async function showIssues(watch: ServedWatch, ...recentIssues: Array<ReturnType<typeof issueReceipt>>) {
+async function showIssues(
+  watch: ServedRpcWatch<typeof SessionDispatcher.method.watchDispatches>,
+  ...recentIssues: Array<ReturnType<typeof issueReceipt>>
+) {
   await act(async () => {
-    watch.send({ workset: { sessionId: THREAD.metadata.threadId, recentIssues }, resumeToken: "delivery-issues" });
+    watch.send(
+      worksetFrame({
+        workset: { sessionId: THREAD.metadata.threadId, recentIssues },
+        resumeToken: "delivery-issues",
+      })
+    );
   });
 }
 
 it("acknowledges only the exact revision, including a matching local notice, and preserves the local command", async () => {
   const local = message("local-acknowledged");
-  const first = issueReceipt(local.commandId, "9007199254740993");
-  const newer = issueReceipt(local.commandId, "9007199254740994", "Dispatcher found a new problem");
+  const first = issueReceipt(local.commandId, 9007199254740993n);
+  const newer = issueReceipt(local.commandId, 9007199254740994n, "Dispatcher found a new problem");
   selectedReceipts = [first];
   const store = new LocalCommands(THREAD.metadata.threadId);
   store.remember(local);
-  store.updateDispatch(local.commandId, dispatchFromJson({ ...first, sessionId: THREAD.metadata.threadId }));
-  const writes: unknown[] = [];
-  deliveryRequest = (url, init) => {
-    if (url.pathname.endsWith("/BatchGetCommandNoticeAcknowledgements")) return Response.json({ acknowledgements: [] });
-    writes.push(JSON.parse(String(init?.body)));
-    return Response.json({});
+  store.updateDispatch(local.commandId, create(DispatchSchema, { ...first, sessionId: THREAD.metadata.threadId }));
+  const writes: AcknowledgeNoticeRequest[] = [];
+  acknowledgeNotice = (request) => {
+    writes.push(request);
+    return {};
   };
   const container = await render();
   const watch = await selectedWorksetWatch();
@@ -1878,8 +1914,8 @@ it("acknowledges only the exact revision, including a matching local notice, and
   expect(localRow).not.toBeNull();
   expect(container.querySelectorAll(`[data-command-id="${local.commandId}"]`)).toHaveLength(1);
   await act(async () => buttonIn(localRow!, "Dismiss")!.click());
-  expect(writes).toEqual([
-    { threadId: THREAD.metadata.threadId, notice: { commandId: local.commandId, receiptVersion: "9007199254740993" } },
+  expect(writes).toMatchObject([
+    { threadId: THREAD.metadata.threadId, notice: { commandId: local.commandId, receiptVersion: 9007199254740993n } },
   ]);
   expect(container.querySelector(`[data-command-id="${local.commandId}"]`)).toBeNull();
   expect(new LocalCommands(THREAD.metadata.threadId).getSnapshot().commands).toHaveLength(1);
@@ -1901,25 +1937,24 @@ it("reconciles an old synthetic missing receipt by exact ID and original content
     store.remember(command);
     store.updateDispatch(
       command.commandId,
-      dispatchFromJson({
+      create(DispatchSchema, {
         commandId: command.commandId,
         sessionId: THREAD.metadata.threadId,
-        state: "DELIVERY_STATE_UNKNOWN",
+        state: DeliveryState.UNKNOWN,
         reason: "sandbox_deleted",
       })
     );
   }
   const exact = {
-    ...issueReceipt(local.commandId, "91", "Runner could not apply this operation"),
-    operation: "OPERATION_SUBMIT_INPUT",
-    state: "DELIVERY_STATE_UNKNOWN",
+    ...issueReceipt(local.commandId, 91n, "Runner could not apply this operation"),
+    operation: Operation.SUBMIT_INPUT,
+    state: DeliveryState.UNKNOWN,
   };
-  selectedReceipts = [{ ...exact, command: toJson(CommandSchema, local) }];
-  const writes: unknown[] = [];
-  deliveryRequest = (url, init) => {
-    if (url.pathname.endsWith("/BatchGetCommandNoticeAcknowledgements")) return Response.json({ acknowledgements: [] });
-    writes.push(JSON.parse(String(init?.body)));
-    return Response.json({});
+  selectedReceipts = [{ ...exact, command: local }];
+  const writes: AcknowledgeNoticeRequest[] = [];
+  acknowledgeNotice = (request) => {
+    writes.push(request);
+    return {};
   };
   const container = await render();
   const watch = await selectedWorksetWatch();
@@ -1928,8 +1963,8 @@ it("reconciles an old synthetic missing receipt by exact ID and original content
   const bubble = pendingRow(container, local.commandId);
   expect((await openDeliveryDetails(bubble)).textContent).toContain(exact.reason);
   await act(async () => buttonIn(bubble, "Dismiss")!.click());
-  expect(writes).toEqual([
-    { threadId: THREAD.metadata.threadId, notice: { commandId: local.commandId, receiptVersion: "91" } },
+  expect(writes).toMatchObject([
+    { threadId: THREAD.metadata.threadId, notice: { commandId: local.commandId, receiptVersion: 91n } },
   ]);
   expect(container.querySelector(`[data-command-id="${local.commandId}"]`)).toBeNull();
   const unmatched = pendingRow(container, unrelated.commandId);
@@ -1942,12 +1977,14 @@ it("reconciles an old synthetic missing receipt by exact ID and original content
 
 it("keeps a saved local failure with no authoritative receipt for acknowledgement", async () => {
   const local = message("unverified-saved-issue");
-  const receipt = issueReceipt(local.commandId, "51", "Saved local failure");
+  const receipt = issueReceipt(local.commandId, 51n, "Saved local failure");
   const store = new LocalCommands(THREAD.metadata.threadId);
   store.remember(local);
-  store.updateDispatch(local.commandId, dispatchFromJson({ ...receipt, sessionId: THREAD.metadata.threadId }));
-  const request = vi.fn(() => Response.json({ acknowledgements: [{ notice: receipt }] }));
-  deliveryRequest = request;
+  store.updateDispatch(local.commandId, create(DispatchSchema, { ...receipt, sessionId: THREAD.metadata.threadId }));
+  const request = vi.fn(() => ({
+    acknowledgements: [{ notice: { commandId: receipt.commandId, receiptVersion: receipt.receiptVersion } }],
+  }));
+  batchGetAcknowledgements = request;
   const container = await render();
   const row = pendingRow(container, local.commandId);
   expect((await openDeliveryDetails(row)).textContent).toContain(receipt.reason);
@@ -1960,16 +1997,18 @@ it("bounds exact lookup and shared acknowledgement batches when a browser has ov
   const store = new LocalCommands(THREAD.metadata.threadId);
   for (let index = 1; index <= 105; index++) {
     const command = message(`saved-issue-${index}`);
-    const receipt = issueReceipt(command.commandId, String(index));
+    const receipt = issueReceipt(command.commandId, BigInt(index));
     selectedReceipts.push(receipt);
     store.remember(command);
-    store.updateDispatch(command.commandId, dispatchFromJson({ ...receipt, sessionId: THREAD.metadata.threadId }));
+    store.updateDispatch(
+      command.commandId,
+      create(DispatchSchema, { ...receipt, sessionId: THREAD.metadata.threadId })
+    );
   }
   const appBatchSizes: number[] = [];
-  deliveryRequest = (_url, init) => {
-    const { notices } = JSON.parse(String(init?.body));
+  batchGetAcknowledgements = ({ notices }) => {
     appBatchSizes.push(notices.length);
-    return Response.json({ acknowledgements: notices.map((notice: object) => ({ notice })) });
+    return { acknowledgements: notices.map((notice) => ({ notice })) };
   };
   const container = await render();
   const largeBatches = receiptBatchRequests.map((request) => request.commandIds?.length ?? 0);
@@ -1980,10 +2019,14 @@ it("bounds exact lookup and shared acknowledgement batches when a browser has ov
 });
 
 it("keeps unseen delivery issues visible when acknowledgement reads or writes fail", async () => {
-  deliveryRequest = () => Response.json({ message: "temporarily unavailable" }, { status: 503 });
+  const unavailable = () => {
+    throw new ConnectError("temporarily unavailable", Code.Unavailable);
+  };
+  batchGetAcknowledgements = unavailable;
+  acknowledgeNotice = unavailable;
   const container = await render();
   const watch = await selectedWorksetWatch();
-  await showIssues(watch, issueReceipt("keep-unseen", "41"));
+  await showIssues(watch, issueReceipt("keep-unseen", 41n));
   const row = pendingRow(container, "keep-unseen");
   expect(row.textContent).toContain("Delivery failed");
   expect(container.textContent).toContain("Could not load acknowledgements.");
@@ -1993,26 +2036,25 @@ it("keeps unseen delivery issues visible when acknowledgement reads or writes fa
 });
 
 it.each(["conversation", "archive"])("shares an exact acknowledgement from the %s across both views", async (from) => {
-  const issue = issueReceipt("shared-issue", "41", "Current delivery failure");
+  const issue = issueReceipt("shared-issue", 41n, "Current delivery failure");
   vi.mocked(listSessionDispatches).mockResolvedValue(
     create(ListSessionDispatchesResponseSchema, {
-      dispatches: [dispatchFromJson({ ...issue, sessionId: THREAD.metadata.threadId })],
+      dispatches: [create(DispatchSchema, { ...issue, sessionId: THREAD.metadata.threadId })],
     })
   );
   const writes = vi.fn();
   const lookups = vi.fn();
-  let finishLookup!: (response: Response) => void;
-  const olderResponse = new Promise<Response>((resolve) => {
+  let finishLookup!: (response: BatchGetAcknowledgementsResponse) => void;
+  const olderResponse = new Promise<BatchGetAcknowledgementsResponse>((resolve) => {
     finishLookup = resolve;
   });
-  deliveryRequest = (url, init) => {
-    const body = JSON.parse(String(init?.body));
-    if (url.pathname.endsWith("/BatchGetCommandNoticeAcknowledgements")) {
-      lookups(body.notices);
-      return lookups.mock.calls.length === 1 ? olderResponse : Response.json({ acknowledgements: [] });
-    }
-    writes(body.notice);
-    return Response.json({});
+  batchGetAcknowledgements = ({ notices }) => {
+    lookups(notices);
+    return lookups.mock.calls.length === 1 ? olderResponse : { acknowledgements: [] };
+  };
+  acknowledgeNotice = ({ notice }) => {
+    writes(notice);
+    return {};
   };
 
   const container = await render({ window: null, error: null });
@@ -2026,15 +2068,15 @@ it.each(["conversation", "archive"])("shares an exact acknowledgement from the %
   expect(dialog.textContent).toContain(issue.reason);
   if (from === "archive") await act(async () => buttonIn(dialog, "Dismiss")!.click());
   const exact = { commandId: issue.commandId, receiptVersion: issue.receiptVersion };
-  expect(writes.mock.calls).toEqual([[exact]]);
-  expect(lookups.mock.calls).toEqual([[[exact]]]);
+  expect(writes.mock.calls).toMatchObject([[exact]]);
+  expect(lookups.mock.calls).toMatchObject([[[exact]]]);
   expect(dialog.textContent).toContain("Acknowledged");
   expect(buttonIn(dialog, "Dismiss")).toBeUndefined();
   expect(row.isConnected).toBe(false);
 
-  await act(async () => finishLookup(Response.json({ acknowledgements: [] })));
+  await act(async () => finishLookup({ acknowledgements: [] }));
   expect(buttonIn(dialog, "Dismiss")).toBeUndefined();
-  await showIssues(watch, issueReceipt(issue.commandId, "42", "A newer delivery failure"));
+  await showIssues(watch, issueReceipt(issue.commandId, 42n, "A newer delivery failure"));
   const newerRow = pendingRow(container, issue.commandId);
   expect(newerRow.textContent).toContain("Delivery failed");
   expect(buttonIn(newerRow, "Dismiss")).toBeDefined();
@@ -2042,43 +2084,40 @@ it.each(["conversation", "archive"])("shares an exact acknowledgement from the %
 });
 
 it("keeps older issues actionable after every recent issue is acknowledged", async () => {
-  const collection = APP;
   const recent = Array.from({ length: 20 }, (_, index) =>
-    issueReceipt(`recent-${index}`, String(200 + index), "Already acknowledged")
+    issueReceipt(`recent-${index}`, BigInt(200 + index), "Already acknowledged")
   );
-  const prior = issueReceipt("older-receipt", "9007199254740993", "Older failure still needs attention");
-  const retainedRow = dispatchFromJson({ ...prior, sessionId: THREAD.metadata.threadId });
+  const prior = issueReceipt("older-receipt", 9007199254740993n, "Older failure still needs attention");
+  const retainedRow = create(DispatchSchema, { ...prior, sessionId: THREAD.metadata.threadId });
   vi.mocked(listSessionDispatches).mockImplementation(async (_, options) =>
     create(ListSessionDispatchesResponseSchema, {
       dispatches: options?.pageToken ? [retainedRow] : [],
       nextPageToken: options?.pageToken ? "" : "oldest",
     })
   );
-  const writes: unknown[] = [];
+  const writes: AcknowledgeNoticeRequest[] = [];
   const acknowledged = new Map(recent.map(({ commandId, receiptVersion }) => [commandId, receiptVersion]));
-  deliveryRequest = (url, init) => {
-    const body = JSON.parse(String(init?.body));
-    if (url.pathname === `${collection}BatchGetCommandNoticeAcknowledgements`)
-      return Response.json({
-        acknowledgements: body.notices
-          .filter(
-            ({ commandId, receiptVersion }: { commandId: string; receiptVersion: string }) =>
-              acknowledged.get(commandId) === receiptVersion
-          )
-          .map((notice: object) => ({ notice })),
-      });
-    expect(url.pathname).toBe(`${collection}AcknowledgeCommandNotice`);
-    writes.push(body);
-    acknowledged.set(body.notice.commandId, body.notice.receiptVersion);
-    return Response.json({});
+  batchGetAcknowledgements = ({ notices }) => ({
+    acknowledgements: notices
+      .filter(({ commandId, receiptVersion }) => acknowledged.get(commandId) === receiptVersion)
+      .map((notice) => ({ notice })),
+  });
+  acknowledgeNotice = (request) => {
+    const { notice } = request;
+    if (notice?.receiptVersion === undefined) throw new Error("Expected a receipt revision");
+    writes.push(request);
+    acknowledged.set(notice.commandId, notice.receiptVersion);
+    return {};
   };
   const container = await render();
   const watch = await selectedWorksetWatch();
   await act(async () => {
-    watch.send({
-      workset: { sessionId: THREAD.metadata.threadId, recentIssues: recent, moreRecentIssuesAvailable: true },
-      resumeToken: "clipped-workset",
-    });
+    watch.send(
+      worksetFrame({
+        workset: { sessionId: THREAD.metadata.threadId, recentIssues: recent, moreRecentIssuesAvailable: true },
+        resumeToken: "clipped-workset",
+      })
+    );
   });
   expect(container.textContent).not.toContain("Already acknowledged");
   expect(new LocalCommands(THREAD.metadata.threadId).getSnapshot().commands).toHaveLength(0);
@@ -2087,7 +2126,7 @@ it("keeps older issues actionable after every recent issue is acknowledged", asy
   await act(async () => buttonIn(dialog, "Older")!.click());
   expect(dialog.textContent).toContain(prior.reason);
   await act(async () => buttonIn(dialog, "Dismiss")!.click());
-  expect(writes).toEqual([
+  expect(writes).toMatchObject([
     {
       threadId: THREAD.metadata.threadId,
       notice: { commandId: prior.commandId, receiptVersion: prior.receiptVersion },
@@ -2100,23 +2139,22 @@ it("keeps older issues actionable after every recent issue is acknowledged", asy
 
 it("refreshes saved receipts and dismissals on return to the tab and ignores the superseded lookup", async () => {
   const local = message("saved-while-away");
-  const issue = issueReceipt(local.commandId, "9007199254740993");
+  const issue = issueReceipt(local.commandId, 9007199254740993n);
   const store = new LocalCommands(THREAD.metadata.threadId);
   store.remember(local);
-  store.updateDispatch(local.commandId, dispatchFromJson({ ...issue, sessionId: THREAD.metadata.threadId }));
+  store.updateDispatch(local.commandId, create(DispatchSchema, { ...issue, sessionId: THREAD.metadata.threadId }));
   selectedReceipts = [issue];
   const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
-  let finishFirst!: (response: Response) => void;
+  let failFirst!: (error: ConnectError) => void;
   let firstSignal: AbortSignal | undefined;
-  deliveryRequest = (_url, init) => {
+  batchGetAcknowledgements = ({ notices }, signal) => {
     if (!firstSignal) {
-      firstSignal = init?.signal ?? undefined;
-      return new Promise((resolve) => {
-        finishFirst = resolve;
+      firstSignal = signal;
+      return new Promise<never>((_, reject) => {
+        failFirst = reject;
       });
     }
-    const { notices } = JSON.parse(String(init?.body));
-    return Response.json({ acknowledgements: [{ notice: notices[0] }] });
+    return { acknowledgements: [{ notice: notices[0] }] };
   };
 
   const container = await render();
@@ -2134,19 +2172,18 @@ it("refreshes saved receipts and dismissals on return to the tab and ignores the
   expect(firstSignal?.aborted).toBe(true);
   expect(receiptBatchRequests).toHaveLength(2);
   expect(row.isConnected).toBe(false);
-  await act(async () => finishFirst(Response.json({ message: "late failure" }, { status: 503 })));
+  await act(async () => failFirst(new ConnectError("late failure", Code.Unavailable)));
   expect(container.textContent).not.toContain("Could not load acknowledgements.");
   expect(container.querySelector('[data-command-id="saved-while-away"]')).toBeNull();
 });
 
 it("keeps a newer receipt visible when its acknowledgement lookup fails", async () => {
-  const earlier = issueReceipt("fresh-revision", "40", "Earlier failure");
-  const newer = issueReceipt(earlier.commandId, "41", "A new delivery problem");
-  deliveryRequest = (_url, init) => {
-    const { notices } = JSON.parse(String(init?.body));
+  const earlier = issueReceipt("fresh-revision", 40n, "Earlier failure");
+  const newer = issueReceipt(earlier.commandId, 41n, "A new delivery problem");
+  batchGetAcknowledgements = ({ notices }) => {
     if (notices[0].receiptVersion === newer.receiptVersion)
-      return Response.json({ message: "temporarily unavailable" }, { status: 503 });
-    return Response.json({ acknowledgements: [{ notice: notices[0] }] });
+      throw new ConnectError("temporarily unavailable", Code.Unavailable);
+    return { acknowledgements: [{ notice: notices[0] }] };
   };
   const container = await render();
   const watch = await selectedWorksetWatch();
@@ -2158,43 +2195,39 @@ it("keeps a newer receipt visible when its acknowledgement lookup fails", async 
 });
 
 it("ignores an obsolete acknowledgement batch after the same Dispatcher issue advances", async () => {
-  const old = issueReceipt("new-revision", "123");
-  let finishOld: ((value: Response) => void) | undefined;
+  const old = issueReceipt("new-revision", 123n);
+  let finishOld: ((value: BatchGetAcknowledgementsResponse) => void) | undefined;
   const batchSizes: number[] = [];
-  deliveryRequest = (_url, init) => {
-    const { notices } = JSON.parse(String(init?.body));
+  batchGetAcknowledgements = ({ notices }) => {
     batchSizes.push(notices.length);
-    if (notices.some((notice: { receiptVersion: string }) => notice.receiptVersion === "123")) {
-      return new Promise((resolve) => {
+    if (notices.some((notice) => notice.receiptVersion === 123n)) {
+      return new Promise<BatchGetAcknowledgementsResponse>((resolve) => {
         finishOld = resolve;
       });
     }
-    return Response.json({ acknowledgements: [] });
+    return { acknowledgements: [] };
   };
   const container = await render();
   const watch = await selectedWorksetWatch();
   await showIssues(watch, old);
-  await showIssues(watch, issueReceipt(old.commandId, "124", "Current issue"));
+  await showIssues(watch, issueReceipt(old.commandId, 124n, "Current issue"));
   await act(async () =>
-    finishOld?.(Response.json({ acknowledgements: [{ notice: { commandId: old.commandId, receiptVersion: "123" } }] }))
+    finishOld?.({ acknowledgements: [{ notice: { commandId: old.commandId, receiptVersion: 123n } }] })
   );
   expect((await openDeliveryDetails(pendingRow(container, old.commandId))).textContent).toContain("Current issue");
   expect(batchSizes).toEqual([1, 1]);
 });
 
 it("revisits paginated acknowledgements on a fresh browser while History is unavailable", async () => {
-  const issue = issueReceipt("persisted-issue", "51");
+  const issue = issueReceipt("persisted-issue", 51n);
   const acknowledgedIssue = {
     notice: { commandId: issue.commandId, receiptVersion: issue.receiptVersion },
-    acknowledgedAt: ISSUE_TIMESTAMP,
+    acknowledgedAt: fromJson(TimestampSchema, ISSUE_TIMESTAMP),
   };
   const seenPages: string[] = [];
   vi.mocked(listSessionDispatches).mockResolvedValue(create(ListSessionDispatchesResponseSchema));
-  deliveryRequest = (url, init) => {
-    if (url.pathname.endsWith("/BatchGetCommandNoticeAcknowledgements"))
-      return Response.json({ acknowledgements: [acknowledgedIssue] });
-    expect(url.pathname).toBe(`${APP}ListCommandNoticeAcknowledgements`);
-    const request = JSON.parse(String(init?.body)) as { pageSize?: number; pageToken?: string };
+  batchGetAcknowledgements = () => ({ acknowledgements: [acknowledgedIssue] });
+  listAcknowledgements = (request) => {
     expect(request.pageSize).toBe(25);
     const token = request.pageToken ?? "";
     seenPages.push(token);
@@ -2203,11 +2236,11 @@ it("revisits paginated acknowledgements on a fresh browser while History is unav
       page === 1 && index === 0
         ? acknowledgedIssue
         : {
-            notice: { commandId: `page-${page}-notice-${index}`, receiptVersion: String(page * 100 + index + 1) },
-            acknowledgedAt: ISSUE_TIMESTAMP,
+            notice: { commandId: `page-${page}-notice-${index}`, receiptVersion: BigInt(page * 100 + index + 1) },
+            acknowledgedAt: fromJson(TimestampSchema, ISSUE_TIMESTAMP),
           }
     );
-    return Response.json({ acknowledgements, ...(page < 5 && { nextPageToken: String(page + 1) }) });
+    return { acknowledgements, nextPageToken: page < 5 ? String(page + 1) : undefined };
   };
   const container = await render({ window: null, error: null });
   const watch = await selectedWorksetWatch();
@@ -2235,24 +2268,26 @@ it("revisits paginated acknowledgements on a fresh browser while History is unav
 it("reads a full legacy reason by command ID and retains the view across expired coverage", async () => {
   const container = await render();
   const watch = await selectedWorksetWatch();
-  const updatedAt = "2026-11-20T12:00:00Z";
+  const updatedAt = fromJson(TimestampSchema, "2026-11-20T12:00:00Z");
   const reason = "Sandbox was deleted while the receipt was still pending.";
   const row = {
     commandId: "legacy-dispatch",
-    operation: "OPERATION_SUBMIT_INPUT",
-    state: "DELIVERY_STATE_UNKNOWN",
+    operation: Operation.SUBMIT_INPUT,
+    state: DeliveryState.UNKNOWN,
     updatedAt,
-    receiptVersion: "71",
+    receiptVersion: 71n,
   };
   selectedReceipts = [{ ...row, legacyDeletion: true, reason }];
   await act(async () => {
-    watch.send({
-      workset: {
-        sessionId: THREAD.metadata.threadId,
-        recentIssues: [{ ...row, reason: "Sandbox was deleted", reasonTruncated: true }],
-      },
-      resumeToken: "legacy-workset",
-    });
+    watch.send(
+      worksetFrame({
+        workset: {
+          sessionId: THREAD.metadata.threadId,
+          recentIssues: [{ ...row, reason: "Sandbox was deleted", reasonTruncated: true }],
+        },
+        resumeToken: "legacy-workset",
+      })
+    );
   });
   const panel = await openDeliveryDetails(pendingRow(container, row.commandId));
   await act(async () => buttonIn(panel, "Show full reason")?.click());
@@ -2264,8 +2299,10 @@ it("reads a full legacy reason by command ID and retains the view across expired
   expect(panel.textContent).toContain(reason);
   await act(async () => window.dispatchEvent(new Event("online")));
   const replacement = await selectedWorksetWatch(watch);
-  expect(replacement.request.resumeToken).toBeUndefined();
-  await act(async () => replacement.send({ workset: { sessionId: THREAD.metadata.threadId }, resumeToken: "fresh" }));
+  expect(replacement.request.resumeToken).toBe("");
+  await act(async () =>
+    replacement.send(worksetFrame({ workset: { sessionId: THREAD.metadata.threadId }, resumeToken: "fresh" }))
+  );
   expect(container.textContent).not.toContain(reason);
   expect(container.textContent).not.toContain("while reconnecting");
   expect(container.textContent).toContain("Some earlier delivery receipts may have expired.");
@@ -2276,7 +2313,7 @@ it("replaces a queued Dispatcher receipt with the failure its stream reports", a
   new LocalCommands(THREAD.metadata.threadId).remember(waiting);
   const queued = dispatchReceipt(
     waiting.commandId,
-    "DELIVERY_STATE_QUEUED_IN_DISPATCHER",
+    DeliveryState.QUEUED_IN_DISPATCHER,
     "sandbox_not_ready",
     "2026-10-17T12:26:30Z"
   );
@@ -2285,9 +2322,9 @@ it("replaces a queued Dispatcher receipt with the failure its stream reports", a
   const container = await render();
   expect(progressLabel(container, waiting.commandId)).toBe("Sandbox is not ready; message is queued");
   await sendDispatches([
-    dispatchRow(
+    dispatchReceipt(
       waiting.commandId,
-      "DELIVERY_STATE_FAILED",
+      DeliveryState.FAILED,
       "runner NotFound: no rollout found for thread id",
       "2026-10-17T12:26:35Z"
     ),
@@ -2303,7 +2340,7 @@ it("follows the dispatches of queued commands only until they settle", async () 
   new LocalCommands(THREAD.metadata.threadId).remember(waiting);
   const queued = dispatchReceipt(
     waiting.commandId,
-    "DELIVERY_STATE_QUEUED_IN_DISPATCHER",
+    DeliveryState.QUEUED_IN_DISPATCHER,
     "sandbox_not_ready",
     "2026-10-17T12:26:30Z"
   );
@@ -2311,24 +2348,19 @@ it("follows the dispatches of queued commands only until they settle", async () 
 
   await render();
   const watch = await openedWatch();
-  expect((watch.request.filter as { commandIds?: string[] }).commandIds).toEqual([waiting.commandId]);
+  expect(watch.request.filter?.commandIds).toEqual([waiting.commandId]);
   await sendDispatches([
-    dispatchRow(waiting.commandId, "DELIVERY_STATE_RUNNER_ADMITTED", undefined, "2026-10-17T12:26:45Z"),
+    dispatchReceipt(waiting.commandId, DeliveryState.RUNNER_ADMITTED, undefined, "2026-10-17T12:26:45Z"),
   ]);
 
-  await vi.waitFor(() => expect(watch.signal?.aborted).toBe(true));
+  await vi.waitFor(() => expect(watch.signal.aborted).toBe(true));
 });
 
 it("keeps a missing Dispatcher receipt unconfirmed, as after Sandbox deletion", async () => {
   const waiting = message("row-deleted-with-sandbox");
   new LocalCommands(THREAD.metadata.threadId).remember(waiting);
   vi.mocked(submitInput).mockResolvedValue(
-    dispatchReceipt(
-      waiting.commandId,
-      "DELIVERY_STATE_QUEUED_IN_DISPATCHER",
-      "sandbox_not_ready",
-      "2026-10-17T12:26:30Z"
-    )
+    dispatchReceipt(waiting.commandId, DeliveryState.QUEUED_IN_DISPATCHER, "sandbox_not_ready", "2026-10-17T12:26:30Z")
   );
 
   const container = await render();
@@ -2412,12 +2444,12 @@ it("checks an ambiguous submission against the stored command without resending 
     })
   );
   vi.mocked(getDispatch).mockResolvedValue(
-    dispatchFromJson({
+    create(DispatchSchema, {
       commandId: "hung",
       sessionId: THREAD.metadata.threadId,
       ...COMMAND_TARGET,
-      command: toJson(CommandSchema, message("hung")),
-      state: "DELIVERY_STATE_RUNNER_ADMITTED",
+      command: message("hung"),
+      state: DeliveryState.RUNNER_ADMITTED,
     })
   );
   const container = await render();
@@ -2470,19 +2502,19 @@ it("keeps authored input when reconnect cannot recover its receipt", async () =>
 
 it.each([
   ["missing payload", undefined],
-  ["conflicting payload", { commandId: "uncertain", submitInput: { text: "different authored text" } }],
+  ["conflicting payload", message("uncertain", "different authored text")],
 ])("keeps an attempted command after reload with a %s", async (_label, returnedCommand) => {
   const store = new LocalCommands(THREAD.metadata.threadId);
   const command = message("uncertain");
   store.remember(command);
   expect(store.markAttempted(command.commandId)).toBe(true);
   vi.mocked(getDispatch).mockResolvedValue(
-    dispatchFromJson({
+    create(DispatchSchema, {
       commandId: command.commandId,
       sessionId: THREAD.metadata.threadId,
       ...COMMAND_TARGET,
       ...(returnedCommand ? { command: returnedCommand } : {}),
-      state: "DELIVERY_STATE_RUNNER_ADMITTED",
+      state: DeliveryState.RUNNER_ADMITTED,
     })
   );
   const container = await render();
@@ -2671,13 +2703,12 @@ it.each([
 it.each([Operation.SUBMIT_INPUT, Operation.CHANGE_MODEL])(
   "hides the exact dismissed History failure for %s across reloads",
   async (operation) => {
-    const stored: { commandId: string; outcomeCursor: string }[] = [];
-    deliveryRequest = (url, init) => {
-      if (url.pathname.endsWith("/BatchGetCommandNoticeAcknowledgements")) {
-        return Response.json({ acknowledgements: stored.map((notice) => ({ notice })) });
-      }
-      stored.push(JSON.parse(String(init?.body)).notice);
-      return Response.json({});
+    const stored: BatchGetAcknowledgementsRequest["notices"] = [];
+    batchGetAcknowledgements = () => ({ acknowledgements: stored.map((notice) => ({ notice })) });
+    acknowledgeNotice = ({ notice }) => {
+      if (!notice) throw new Error("Expected a notice");
+      stored.push(notice);
+      return {};
     };
     const state = (outcomeCursor: bigint) =>
       threadState({
@@ -2692,7 +2723,7 @@ it.each([Operation.SUBMIT_INPUT, Operation.CHANGE_MODEL])(
     const before = await render(state(37n));
     const row = pendingRow(before, "test-entity");
     await act(async () => buttonIn(row, "Dismiss")!.click());
-    expect(stored).toEqual([{ commandId: "test-entity", outcomeCursor: "37" }]);
+    expect(stored).toMatchObject([{ commandId: "test-entity", outcomeCursor: 37n }]);
     expect(row.isConnected).toBe(false);
 
     const reopened = await render(state(37n));
@@ -2968,7 +2999,7 @@ it("reads an older original on a fresh Session page while the History window is 
     })
   );
   vi.mocked(getDispatch).mockResolvedValue({
-    ...dispatchReceipt("older", "DELIVERY_STATE_UNKNOWN", old.reason, "2026-01-01T00:00:00Z"),
+    ...dispatchReceipt("older", DeliveryState.UNKNOWN, old.reason, "2026-01-01T00:00:00Z"),
     ...old,
     command: message("older"),
   });

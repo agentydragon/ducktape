@@ -15,10 +15,11 @@ import { VolumesPage } from "./volumes";
 import { SandboxesLiveProvider } from "./live";
 import { deletable, SuspendResume } from "./lifecycle";
 import { sandboxSummary } from "./sandbox_status";
-import { clone, create, toJson } from "@bufbuild/protobuf";
+import { clone, create } from "@bufbuild/protobuf";
 import { DurationSchema } from "@bufbuild/protobuf/wkt";
 import { readySandbox, testSandbox } from "../testing/sandbox";
 import {
+  EnvironmentService,
   VolumeSchema,
   EnvironmentResourceSummarySchema,
   ResourceStatus,
@@ -28,7 +29,9 @@ import {
   type EnvironmentDescriptor,
 } from "../../../environments/v1/environment_service_pb";
 
-import { latestOn, serveEventStreams } from "../testing/watch";
+import { PolicyService } from "../../../policy/v1/policy_service_pb";
+import { rpcFetch } from "../testing/connect_fetch";
+import { rpcWatchRoute } from "../testing/rpc_watch";
 
 const liveSandboxData: { snapshot: { environments: EnvironmentDescriptor[] } | null } = {
   snapshot: { environments: [] },
@@ -59,28 +62,21 @@ const UNSET_DEFAULTS: NewSandboxDefaults = create(NewSandboxDefaultsSchema);
 
 async function render(newSandboxDefaults: NewSandboxDefaults = UNSET_DEFAULTS, identityNames: string[] = []) {
   vi.spyOn(sandboxClient, "listRuntimeAssignments").mockResolvedValue({ items: [] });
-  const watches = serveEventStreams(
-    (stream) => {
-      if (stream.url.pathname === "/upstream/policy/agentplane.policy.v1.PolicyService/WatchIdentities") {
-        stream.send({ snapshot: { identities: identityNames.map((name) => ({ identity: { name, uid: name } })) } });
-        stream.send({ snapshotComplete: {} });
-      } else if (liveSandboxData.snapshot !== null) {
-        stream.send({
-          snapshot: {
-            environments: liveSandboxData.snapshot.environments.map((sandbox) =>
-              toJson(EnvironmentDescriptorSchema, sandbox)
-            ),
-          },
-        });
-        stream.send({ snapshotComplete: {} });
-      }
-    },
-    undefined,
-    new Set([
-      "/upstream/environments/agentplane.environments.v1.EnvironmentService/WatchEnvironments",
-      "/upstream/policy/agentplane.policy.v1.PolicyService/WatchIdentities",
-    ])
-  );
+  const identities = rpcWatchRoute("policy", PolicyService.method.watchIdentities, (watch) => {
+    watch.send({
+      frame: {
+        case: "snapshot",
+        value: { identities: identityNames.map((name) => ({ identity: { name, uid: name } })) },
+      },
+    });
+    watch.send({ frame: { case: "snapshotComplete", value: {} } });
+  });
+  const inventory = rpcWatchRoute("environments", EnvironmentService.method.watchEnvironments, (watch) => {
+    if (!liveSandboxData.snapshot) return;
+    watch.send({ frame: { case: "snapshot", value: liveSandboxData.snapshot } });
+    watch.send({ frame: { case: "snapshotComplete", value: {} } });
+  });
+  vi.stubGlobal("fetch", rpcFetch([identities.route, inventory.route]));
   const onOpen = vi.fn();
   const preset = create(SandboxPresetSchema, {
     name: "test-preset",
@@ -112,7 +108,7 @@ async function render(newSandboxDefaults: NewSandboxDefaults = UNSET_DEFAULTS, i
     </MemoryRouter>
   );
   await choose(container, "Launch preset", "Test preset");
-  return { container, onOpen, watches };
+  return { container, onOpen, identities: identities.served, inventory: inventory.served };
 }
 
 function input(container: HTMLElement, label: string): HTMLInputElement {
@@ -293,13 +289,16 @@ it("allows explicitly choosing a retained identity with its current grants", asy
 });
 
 it("requires choosing an existing Identity again after its name is reused", async () => {
-  const { container, watches } = await render(UNSET_DEFAULTS, ["retained"]);
+  const { container, identities } = await render(UNSET_DEFAULTS, ["retained"]);
   const identityInput = input(container, "Identity name");
   await type(identityInput, "retained");
   const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New sandbox")!;
   expect(button.disabled).toBe(false);
-  const identityWatch = latestOn(watches, "/upstream/policy/agentplane.policy.v1.PolicyService/WatchIdentities");
-  await act(async () => identityWatch.send({ upsert: { identity: { name: "retained", uid: "replacement-uid" } } }));
+  await act(async () =>
+    identities
+      .at(-1)!
+      .send({ frame: { case: "upsert", value: { identity: { name: "retained", uid: "replacement-uid" } } } })
+  );
   expect(button.disabled).toBe(true);
   expect(container.textContent).toContain("Choose the current Identity again.");
 
@@ -506,16 +505,15 @@ it("requires a sample of the pressured resource before declaring recovery", () =
 
 it("retains Sandbox rows but fences their controls until the replacement inventory completes", async () => {
   liveSandboxData.snapshot = null;
-  const { container, watches } = await render();
-  const inventory = () =>
-    latestOn(watches, "/upstream/environments/agentplane.environments.v1.EnvironmentService/WatchEnvironments");
+  const { container, inventory: watches } = await render();
+  const inventory = () => watches.at(-1)!;
   const button = () => container.querySelector<HTMLButtonElement>('button[aria-label="Suspend"]');
   const snapshot = (name: string, uid: string) => ({
-    snapshot: { environments: [toJson(EnvironmentDescriptorSchema, readySandbox(name, uid))] },
+    frame: { case: "snapshot" as const, value: { environments: [readySandbox(name, uid)] } },
   });
   await act(async () => {
     inventory().send(snapshot("original", "u1"));
-    inventory().send({ snapshotComplete: {} });
+    inventory().send({ frame: { case: "snapshotComplete", value: {} } });
   });
   expect(button()?.disabled).toBe(false);
   vi.useFakeTimers();
@@ -529,7 +527,11 @@ it("retains Sandbox rows but fences their controls until the replacement invento
     expect(container.textContent).toContain("original");
     expect(container.textContent).not.toContain("replacement");
     expect(button()?.disabled).toBe(true);
-    await act(async () => inventory().send({ removed: { namespace: "agentplane-test", name: "original", uid: "u1" } }));
+    await act(async () =>
+      inventory().send({
+        frame: { case: "removed", value: { uid: "u1" } },
+      })
+    );
     expect(container.textContent).toContain("original");
     expect(button()?.disabled).toBe(true);
     await act(async () => {
@@ -537,7 +539,7 @@ it("retains Sandbox rows but fences their controls until the replacement invento
     });
     await act(async () => {
       inventory().send(snapshot("replacement", "u2"));
-      inventory().send({ snapshotComplete: {} });
+      inventory().send({ frame: { case: "snapshotComplete", value: {} } });
     });
     expect(container.textContent).toContain("replacement");
     expect(container.textContent).not.toContain("original");

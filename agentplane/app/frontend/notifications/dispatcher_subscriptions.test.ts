@@ -1,10 +1,14 @@
 // @vitest-environment happy-dom
 import { create } from "@bufbuild/protobuf";
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
+import { Code } from "@connectrpc/connect";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { MailboxSubscriptionSchema } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
-import { stubWatchFetch } from "../testing/watch";
+import {
+  MailboxSubscriptionSchema,
+  SessionDispatcher,
+} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import { stubRpcWatchFetch } from "../testing/rpc_watch";
 import {
   dispatcherSubscriptionState,
   followDispatcherSubscriptions,
@@ -19,7 +23,7 @@ afterEach(() => {
 
 it("upserts by subscription and resumes after the last version", async () => {
   vi.useFakeTimers();
-  const fetch = stubWatchFetch();
+  const { served } = stubRpcWatchFetch("dispatcher", SessionDispatcher.method.watchSubscriptions);
   const rows = new Map<string, bigint>();
   const none = vi.fn();
   const stop = followDispatcherSubscriptions(
@@ -30,16 +34,13 @@ it("upserts by subscription and resumes after the last version", async () => {
   );
   try {
     await vi.advanceTimersByTimeAsync(0);
-    const first = fetch.served[0]!;
+    const first = served[0]!;
     expect(first.request.sessionId).toBe("session/one");
-    expect(first.url.pathname).toBe(
-      "/upstream/dispatcher/agentplane.runner_gateway.dispatcher.SessionDispatcher/WatchSubscriptions"
-    );
-    expect(first.request.afterVersion).toBeUndefined();
-    first.send({ upsert: { subscriptionId: "a", version: "1" } });
-    first.send({ upsert: { subscriptionId: "b", version: "2" } });
-    first.send({ caughtUp: {} });
-    first.send({ upsert: { subscriptionId: "a", version: "3" } });
+    expect(first.request.afterVersion).toBe(0n);
+    first.send({ frame: { case: "upsert", value: { subscriptionId: "a", version: 1n } } });
+    first.send({ frame: { case: "upsert", value: { subscriptionId: "b", version: 2n } } });
+    first.send({ frame: { case: "caughtUp", value: {} } });
+    first.send({ frame: { case: "upsert", value: { subscriptionId: "a", version: 3n } } });
     first.end();
     await vi.advanceTimersByTimeAsync(1_000);
     expect(rows).toEqual(
@@ -48,7 +49,7 @@ it("upserts by subscription and resumes after the last version", async () => {
         ["b", 2n],
       ])
     );
-    expect(fetch.served[1]!.request.afterVersion).toBe("3");
+    expect(served[1]!.request.afterVersion).toBe(3n);
     expect(none).not.toHaveBeenCalled();
   } finally {
     stop();
@@ -56,12 +57,12 @@ it("upserts by subscription and resumes after the last version", async () => {
 });
 
 it.each([
-  [14, 0],
-  [5, 1],
-  [9, 1],
+  [Code.Unavailable, 0],
+  [Code.NotFound, 1],
+  [Code.FailedPrecondition, 1],
 ])("handles subscription stream error %i", async (code, calls) => {
   vi.useFakeTimers();
-  const fetch = stubWatchFetch();
+  const { served } = stubRpcWatchFetch("dispatcher", SessionDispatcher.method.watchSubscriptions);
   const none = vi.fn();
   const stop = followDispatcherSubscriptions(
     "session",
@@ -71,11 +72,11 @@ it.each([
   );
   try {
     await vi.advanceTimersByTimeAsync(0);
-    fetch.served[0]!.refuse(code, "stream failed");
-    fetch.served[0]!.end();
+    served[0]!.refuse(code, "stream failed");
+    served[0]!.end();
     await vi.advanceTimersByTimeAsync(1_000);
     expect(none).toHaveBeenCalledTimes(calls);
-    expect(fetch.served[1]!.request.afterVersion).toBeUndefined();
+    expect(served[1]!.request.afterVersion).toBe(0n);
   } finally {
     stop();
   }

@@ -45,6 +45,7 @@ agentplane_vitest_test(
         "//:node_modules/vitest",
         "//agentplane/action_service/api/web_push:web_push_service_pb",
         "//agentplane/app/frontend/testing:connect_fetch",
+        "//agentplane/app/frontend/testing:rpc_watch",
         "//util/frontend:react_test_utils",
     ],
 )

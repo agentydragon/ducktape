@@ -232,8 +232,10 @@ agentplane_vitest_test(
     srcs = ["session_dispatcher_client.test.ts"],
     deps = [
         ":session_dispatcher_client",
+        "//:node_modules/@connectrpc/connect",
         "//:node_modules/vitest",
-        "//agentplane/app/frontend/testing:watch",
+        "//agentplane/app/frontend/testing:rpc_watch",
+        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
     ],
 )
 

@@ -1,12 +1,12 @@
+// @vitest-environment happy-dom
 import { appActionRendering } from "../actions/rendering/index";
 import { ActionRenderingContext } from "../actions/rendering/dispatch";
 import type * as ThreadClientModule from "../sessions/client";
-// @vitest-environment happy-dom
-import { create, toJson } from "@bufbuild/protobuf";
+import type { MessageInitShape } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import {
   EnvironmentPhase,
-  EnvironmentDescriptorSchema,
+  EnvironmentService,
   OperatingMode,
   type EnvironmentDescriptor,
 } from "../../../environments/v1/environment_service_pb";
@@ -14,21 +14,25 @@ import {
 import { changedSandbox, readySandbox, type SandboxChanges } from "../testing/sandbox";
 import { type JSX, act } from "react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { cleanupMounted, renderWithMantine } from "../../../../util/frontend/testing/react";
 
-import { connectFetch, rpcFetch } from "../testing/connect_fetch";
-import { threadMetadataRoutes } from "../testing/thread_metadata";
-import { FeedStatus, SessionSummarySchema } from "../../../history_service/api/history/history_service_pb";
-import { SessionSchema } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import { rpcRoute, rpcFetch } from "../testing/connect_fetch";
+import { AppService } from "../../app_service_pb";
+import { Code, ConnectError } from "@connectrpc/connect";
+import { FeedStatus, HistoryService } from "../../../history_service/api/history/history_service_pb";
+import {
+  SessionDispatcher,
+  DeliveryState,
+} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { HarnessAttachment_State } from "../../../harness_host/harness_host_pb";
-import { HarnessState, LaunchOutcome, SetupState } from "../../../proto/session_pb";
+import { HarnessState, LaunchOutcome, SetupState, Harness } from "../../../proto/session_pb";
 import { RoutedThreadsLiveProvider } from "../sessions/live";
 import { SandboxesLiveProvider } from "../sandboxes/live";
 import { Sidebar } from "./sidebar";
 import { threadViewRecorder } from "../sessions/thread_view_recorder";
 import { ConnectionIndicator, DEGRADED_AFTER_MS } from "../transport/stream_status";
-import { latestOn, reconnected, ServedWatch, serveEventStreams } from "../testing/watch";
+import { rpcWatchRoute, type ServedRpcWatch } from "../testing/rpc_watch";
 import {
   environmentDownSession,
   observedHostedSession,
@@ -38,18 +42,19 @@ import {
 
 type ThreadView = ThreadClientModule.ThreadView;
 
-const DISPATCHER = "/upstream/dispatcher/agentplane.runner_gateway.dispatcher.SessionDispatcher/";
-const HISTORY = "/upstream/history/agentplane.history_service.HistoryService/";
-const ENVIRONMENTS = "/upstream/environments/agentplane.environments.v1.EnvironmentService/";
-
-const fetchMock = vi.hoisted(() => {
-  const fetch = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>();
-  vi.stubGlobal("fetch", fetch);
-  return fetch;
-});
-
+const dispatcher = SessionDispatcher.method;
+type SubscriptionList = MessageInitShape<typeof dispatcher.listSubscriptions.output>;
+const listSubscriptions = vi.fn<() => Promise<SubscriptionList>>(async () => ({ subscriptions: [] }));
+const archiveSession = vi.fn((_request: MessageInitShape<typeof dispatcher.archiveSession.input>) => ({}));
+const acknowledgeMailbox = vi.fn(() => ({}));
+const listModels = vi.fn(() => ({
+  models: [],
+  harnesses: [
+    { harness: Harness.CLAUDE, models: [] },
+    { harness: Harness.CODEX, models: [] },
+  ],
+}));
 let container: HTMLDivElement;
-beforeEach(() => vi.stubGlobal("fetch", fetchMock));
 afterEach(async () => {
   await cleanupMounted();
   vi.useRealTimers();
@@ -103,17 +108,13 @@ function LocationProbe(): JSX.Element {
   return <div data-testid="location">{location.pathname}</div>;
 }
 
-/** The server's end of the streams on one path: it writes down the latest connection. */
-interface ThreadWatchEnd {
-  served: ServedWatch[];
-  pathname: string;
-}
-
+type ThreadWatchEnd = ServedRpcWatch<typeof AppService.method.watchThreadMetadata>[];
+type InventoryWatches = ServedRpcWatch<typeof EnvironmentService.method.watchEnvironments>[];
 let listedThreads: ThreadView[] = [];
-let sessionWatches: ServedWatch[] = [];
+let sessionWatches: ServedRpcWatch<typeof dispatcher.watchSessions>[] = [];
 
 async function pushThreadChange(stream: ThreadWatchEnd, connected = true): Promise<void> {
-  await act(async () => latestOn(stream.served, stream.pathname).send({ changed: {}, updatesConnected: connected }));
+  await act(async () => stream.at(-1)!.send({ changed: {}, updatesConnected: connected }));
 }
 
 async function pushSessionChange(session: NonNullable<ThreadViewInit["session"]>): Promise<void> {
@@ -125,22 +126,22 @@ async function pushSessionChange(session: NonNullable<ThreadViewInit["session"]>
   }).session;
   if (!updated) throw new Error("Expected Dispatcher Session activity");
   await act(async () => {
-    latestOn(sessionWatches, `${DISPATCHER}WatchSessions`).send({
-      session: toJson(SessionSchema, updated),
+    sessionWatches.at(-1)!.send({
+      frame: { case: "session", value: updated },
       resumeToken: "pushed-session",
     });
   });
 }
 
 async function pushSandboxChanges(
-  stream: { served: ServedWatch[]; pathname: string },
+  stream: InventoryWatches,
   upserts: EnvironmentDescriptor[],
   removed: EnvironmentDescriptor[] = []
 ): Promise<void> {
   await act(async () => {
-    const watch = latestOn(stream.served, stream.pathname);
-    for (const row of upserts) watch.send({ upsert: toJson(EnvironmentDescriptorSchema, row) });
-    for (const row of removed) watch.send({ removed: { uid: row.uid } });
+    const watch = stream.at(-1)!;
+    for (const row of upserts) watch.send({ frame: { case: "upsert", value: row } });
+    for (const row of removed) watch.send({ frame: { case: "removed", value: { uid: row.uid } } });
   });
 }
 
@@ -157,7 +158,7 @@ async function render(
         queued?: number;
         unacknowledged?: number;
         /** The delivery state of the latest notice, as the Dispatcher names it. */
-        noticeState?: string;
+        noticeState?: DeliveryState;
         eligibleAt?: string;
         error?: string;
       }
@@ -167,127 +168,82 @@ async function render(
   onOpenSettings: ReturnType<typeof vi.fn>;
   onClose: ReturnType<typeof vi.fn>;
   stream: ThreadWatchEnd;
-  sandboxStream: { served: ServedWatch[]; pathname: string };
+  sandboxStream: InventoryWatches;
   noticeSessionIds: string[];
 }> {
   const noticeSessionIds: string[] = [];
-  const threadServed: ServedWatch[] = [];
-  sessionWatches = threadServed;
-  const served = serveEventStreams(
-    (stream) => {
-      const { pathname } = stream.url;
-      if (pathname === `${DISPATCHER}WatchMailboxStatus`) {
-        const session = String(stream.request.sessionId ?? "");
-        noticeSessionIds.push(session);
-        const notice = options.notices?.[session];
-        stream.send({
-          status: notice
-            ? {
-                mailbox: { sessionId: session, mailboxId: session },
-                unannouncedCount: String(notice.queued ?? 0),
-                unacknowledgedCount: String((notice.queued ?? 0) + (notice.unacknowledged ?? 0)),
-                ...(notice.eligibleAt && { noticeDueAt: notice.eligibleAt }),
-                ...(notice.noticeState && {
-                  latestNotice: { throughCursor: "1", state: notice.noticeState, reason: notice.error ?? "" },
-                }),
-              }
-            : {},
-        });
-        return;
-      }
-      if (reconnected(served, stream)) return;
-      if (pathname === `${ENVIRONMENTS}WatchEnvironments`) {
-        stream.send({
-          snapshot: {
-            environments: Object.values(sandboxes).map((sandbox) => toJson(EnvironmentDescriptorSchema, sandbox)),
-          },
-        });
-        stream.send({ snapshotComplete: {} });
-        return;
-      }
-      throw new Error(`Unexpected event stream route: ${pathname}`);
-    },
-    undefined,
-    (path) => path === `${DISPATCHER}WatchMailboxStatus` || path === `${ENVIRONMENTS}WatchEnvironments`
-  );
   listedThreads = threads;
-  const eventFetch = globalThis.fetch;
+  const mailboxes = rpcWatchRoute("dispatcher", dispatcher.watchMailboxStatus, (watch) => {
+    const session = watch.request.sessionId;
+    noticeSessionIds.push(session);
+    const notice = options.notices?.[session];
+    watch.send({
+      frame: {
+        case: "status",
+        value: notice
+          ? {
+              mailbox: { sessionId: session, mailboxId: session },
+              unannouncedCount: BigInt(notice.queued ?? 0),
+              unacknowledgedCount: BigInt((notice.queued ?? 0) + (notice.unacknowledged ?? 0)),
+              noticeDueAt: notice.eligibleAt ? timestampFromDate(new Date(notice.eligibleAt)) : undefined,
+              latestNotice: notice.noticeState
+                ? { throughCursor: 1n, state: notice.noticeState, reason: notice.error ?? "" }
+                : undefined,
+            }
+          : {},
+      },
+    });
+  });
+  const inventory = rpcWatchRoute("environments", EnvironmentService.method.watchEnvironments, (watch) => {
+    if (inventory.served.some((previous) => previous.dropped)) return;
+    watch.send({ frame: { case: "snapshot", value: { environments: Object.values(sandboxes) } } });
+    watch.send({ frame: { case: "snapshotComplete", value: {} } });
+  });
+  const metadata = rpcWatchRoute("app", AppService.method.watchThreadMetadata, (watch) => {
+    if (!metadata.served.some((previous) => previous.dropped)) watch.send({ changed: {}, updatesConnected: true });
+  });
+  const sessions = rpcWatchRoute("dispatcher", dispatcher.watchSessions, (watch) => {
+    for (const [index, candidate] of listedThreads.entries()) {
+      if (candidate.session)
+        watch.send({ frame: { case: "session", value: candidate.session }, resumeToken: `test-session-${index}` });
+    }
+    watch.send({ frame: { case: "caughtUp", value: {} }, resumeToken: "test-snapshot-token" });
+  });
+  sessionWatches = sessions.served;
+  const historical = rpcWatchRoute("dispatcher", dispatcher.watchHistoricalThreads, (watch) => {
+    watch.send({ frame: { case: "caughtUp", value: {} }, resumeToken: "test-historical-token" });
+  });
+  const summaries = rpcWatchRoute("history", HistoryService.method.watchSessionSummaries, (watch) => {
+    const ids = watch.request.selected?.sessionIds ?? [];
+    watch.send({
+      observation: {
+        case: "snapshot",
+        value: {
+          summaries: listedThreads.filter((row) => ids.includes(row.metadata.threadId)).map((row) => row.summary),
+        },
+      },
+    });
+  });
   vi.stubGlobal(
     "fetch",
-    rpcFetch(
-      threadMetadataRoutes(
-        () => listedThreads.map((row) => row.metadata),
-        (watch) => {
-          threadServed.push(watch);
-          if (!reconnected(threadServed, watch)) watch.send({ changed: {}, updatesConnected: true });
-        }
-      ),
-      connectFetch((input: RequestInfo | URL, init?: RequestInit) => {
-        const url = new URL(String(input), "http://test");
-        if (url.pathname === `${ENVIRONMENTS}BatchGetEnvironmentResourceSummaries` && init?.method === "POST")
-          return Promise.resolve(Response.json({ items: [] }));
-        if (new Headers(init?.headers).get("Accept") === "application/connect+json") {
-          const request = JSON.parse(String(init?.body)) as Record<string, unknown>;
-          if (
-            url.pathname === `${DISPATCHER}WatchSessions` ||
-            url.pathname === `${DISPATCHER}WatchHistoricalThreads` ||
-            url.pathname === `${HISTORY}WatchSessionSummaries`
-          ) {
-            const watch = new ServedWatch(String(input), init?.signal ?? undefined, { request });
-            threadServed.push(watch);
-            if (!reconnected(threadServed, watch)) {
-              if (url.pathname === `${DISPATCHER}WatchSessions`) {
-                for (const [index, candidate] of listedThreads.entries()) {
-                  if (candidate.session)
-                    watch.send({
-                      session: toJson(SessionSchema, candidate.session),
-                      resumeToken: `test-session-${index}`,
-                    });
-                }
-                watch.send({ caughtUp: {}, resumeToken: "test-snapshot-token" });
-              } else if (url.pathname === `${DISPATCHER}WatchHistoricalThreads`) {
-                watch.send({ caughtUp: {}, resumeToken: "test-historical-token" });
-              } else {
-                const selected = request.selected as { sessionIds?: string[] } | undefined;
-                const ids = selected?.sessionIds ?? [];
-                watch.send({
-                  snapshot: {
-                    summaries: listedThreads
-                      .filter((row) => ids.includes(row.metadata.threadId))
-                      .map((row) => toJson(SessionSummarySchema, create(SessionSummarySchema, row.summary))),
-                  },
-                });
-              }
-            }
-            return Promise.resolve(watch.response);
-          }
-        }
-        return eventFetch(input, init);
-      })
-    )
+    rpcFetch([
+      mailboxes.route,
+      inventory.route,
+      metadata.route,
+      sessions.route,
+      historical.route,
+      summaries.route,
+      rpcRoute("app", AppService.method.listThreadMetadata, () => ({
+        threads: listedThreads.map((row) => row.metadata),
+      })),
+      rpcRoute("environments", EnvironmentService.method.batchGetEnvironmentResourceSummaries, () => ({ items: [] })),
+      rpcRoute("app", AppService.method.listModels, listModels),
+      rpcRoute("dispatcher", dispatcher.archiveSession, archiveSession),
+      rpcRoute("dispatcher", dispatcher.unarchiveSession, () => ({})),
+      rpcRoute("dispatcher", dispatcher.listSubscriptions, listSubscriptions),
+      rpcRoute("dispatcher", dispatcher.acknowledgeMailbox, acknowledgeMailbox),
+    ])
   );
-  fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
-    const request = input instanceof Request ? input : new Request(new URL(String(input), "http://test"), init);
-    const url = new URL(request.url);
-    if (url.pathname === "/upstream/app/agentplane.app.AppService/ListModels") {
-      return Promise.resolve(
-        Response.json({
-          models: [],
-          harnesses: [
-            { harness: "HARNESS_CLAUDE", models: [] },
-            { harness: "HARNESS_CODEX", models: [] },
-          ],
-        })
-      );
-    }
-    if (url.pathname === `${DISPATCHER}ArchiveSession` || url.pathname === `${DISPATCHER}UnarchiveSession`) {
-      return Promise.resolve(new Response(null, { status: 204 }));
-    }
-    if (url.pathname === `${DISPATCHER}ListSubscriptions`) {
-      return Promise.resolve(Response.json({ subscriptions: [] }));
-    }
-    throw new Error(`Unexpected request: ${request.method} ${url.pathname}`);
-  });
   const onOpenSettings = vi.fn();
   const onClose = vi.fn();
   container = await renderWithMantine(
@@ -313,11 +269,8 @@ async function render(
   return {
     onOpenSettings,
     onClose,
-    stream: {
-      served: threadServed,
-      pathname: "/upstream/app/agentplane.app.AppService/WatchThreadMetadata",
-    },
-    sandboxStream: { served, pathname: `${ENVIRONMENTS}WatchEnvironments` },
+    stream: metadata.served,
+    sandboxStream: inventory.served,
     noticeSessionIds,
   };
 }
@@ -371,7 +324,9 @@ it("applies pushed renames and Sandbox state without marking a suspended harness
   expect(container.querySelector(".agentplane-thread-list-state-icon[data-status='suspended']")).not.toBeNull();
   expect(container.querySelectorAll(".agentplane-thread-status-indicator[data-status='idle']")).toHaveLength(0);
   expect(container.textContent).toContain("test-threadless");
-  expect(fetchMock).not.toHaveBeenCalled();
+  expect(listModels).not.toHaveBeenCalled();
+  expect(listSubscriptions).not.toHaveBeenCalled();
+  expect(archiveSession).not.toHaveBeenCalled();
 
   await pushSandboxChanges(sandboxStream, [], [sandbox("test-sandbox"), sandbox("test-threadless")]);
   expect(container.querySelector('a[href="/sandboxes/test-sandbox"]')).toBeNull();
@@ -381,11 +336,9 @@ it("applies pushed renames and Sandbox state without marking a suspended harness
 
 it("labels the last complete Sandbox inventory through partial and rejected replays", async () => {
   vi.useFakeTimers();
-  const {
-    sandboxStream: { served, pathname },
-  } = await render([], { original: sandbox("original") });
+  const { sandboxStream: served } = await render([], { original: sandbox("original") });
   const mark = () => container.querySelector("button.agentplane-thread-list-state-icon")?.getAttribute("aria-label");
-  const first = latestOn(served, pathname);
+  const first = served.at(-1)!;
   const label = mark();
   expect(label).toMatch(/^Sandbox status: /);
   await act(async () => first.drop());
@@ -394,20 +347,20 @@ it("labels the last complete Sandbox inventory through partial and rejected repl
   await act(async () => {
     await vi.advanceTimersByTimeAsync(5000);
   });
-  const partial = latestOn(served, pathname);
-  const snapshot = { snapshot: { environments: [toJson(EnvironmentDescriptorSchema, sandbox("replacement"))] } };
+  const partial = served.at(-1)!;
+  const snapshot = { frame: { case: "snapshot" as const, value: { environments: [sandbox("replacement")] } } };
   await act(async () => partial.send(snapshot));
   expect(mark()).toBe(stale);
   expect(container.textContent).not.toContain("replacement");
-  await act(async () => partial.send({ removed: { uid: sandbox("original").uid } }));
+  await act(async () => partial.send({ frame: { case: "removed", value: { uid: sandbox("original").uid } } }));
   expect(mark()).toBe(stale);
   await act(async () => {
     await vi.advanceTimersByTimeAsync(5000);
   });
-  const complete = latestOn(served, pathname);
+  const complete = served.at(-1)!;
   await act(async () => {
     complete.send(snapshot);
-    complete.send({ snapshotComplete: {} });
+    complete.send({ frame: { case: "snapshotComplete", value: {} } });
   });
   expect(mark()).toBe(label);
   expect(container.textContent).toContain("replacement");
@@ -462,7 +415,7 @@ it("keeps Dispatcher activity live while retained History rows reconnect", async
   vi.useFakeTimers({ now: new Date(2026, 0, 1, 17, 21, 4) });
   const { stream } = await render(threads, sandboxes);
   // A drop shorter than the grace is a blip, and changes nothing on screen.
-  await act(async () => latestOn(stream.served, stream.pathname).drop());
+  await act(async () => stream.at(-1)!.drop());
   expect(container.querySelector("[data-connection]")).toBeNull();
   expect(container.querySelectorAll(".agentplane-thread-status-indicator[data-status='idle']")).toHaveLength(1);
   await act(async () => vi.advanceTimersByTime(DEGRADED_AFTER_MS));
@@ -675,13 +628,15 @@ it("ignores a late attachment lookup after selecting a different Session", async
     [sandboxThread("t-1", "First thread", "demo-a1b2"), sandboxThread("t-2", "Second thread", "demo-a1b2")],
     { "demo-a1b2": sandbox("demo-a1b2") }
   );
-  let finish!: (value: Response) => void;
-  fetchMock.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+  let finish!: (value: SubscriptionList) => void;
+  listSubscriptions.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
   await act(async () => row("First thread").click());
   expect(location()).toBe("/");
   await act(async () => row("Second thread").click());
   await act(async () => {
-    finish(Response.json({ subscriptions: [{ source: { threads: { threadId: "late" } }, accepted: true }] }));
+    finish({
+      subscriptions: [{ source: { provider: { case: "threads", value: { threadId: "late" } } }, accepted: true }],
+    });
   });
   expect(location()).toBe("/threads/t-2");
 });
@@ -718,19 +673,7 @@ it("hides archived threads until the switch is toggled, and archives a thread fr
   const archiveButton = container.querySelector('button[aria-label="Archive Active thread"]');
   if (!(archiveButton instanceof HTMLButtonElement)) throw new Error("missing archive button");
   await act(async () => archiveButton.click());
-  const archiveCall = fetchMock.mock.calls.find(
-    ([input, init]) =>
-      new URL((input instanceof Request ? input : new Request(new URL(String(input), "http://test"), init)).url)
-        .pathname === `${DISPATCHER}ArchiveSession`
-  );
-  expect(archiveCall).toBeDefined();
-  if (!archiveCall) throw new Error("missing archive request");
-  const archiveRequest =
-    archiveCall[0] instanceof Request
-      ? archiveCall[0]
-      : new Request(new URL(String(archiveCall[0]), "http://test"), archiveCall[1]);
-  expect(archiveRequest.method).toBe("POST");
-  expect(await archiveRequest.json()).toEqual({ sessionId: "t-1" });
+  expect(archiveSession.mock.calls[0]?.[0].sessionId).toBe("t-1");
 });
 
 it("grows the window a page at a time and narrows it to a search", async () => {
@@ -837,12 +780,7 @@ it.each([
   if (!(archiveButton instanceof HTMLButtonElement)) throw new Error("missing archive button");
   expect(archiveButton.disabled).toBe(false);
   await act(async () => archiveButton.click());
-  const archiveCall = fetchMock.mock.calls.find(
-    ([input, init]) =>
-      new URL((input instanceof Request ? input : new Request(new URL(String(input), "http://test"), init)).url)
-        .pathname === `${DISPATCHER}ArchiveSession`
-  );
-  expect(archiveCall).toBeDefined();
+  expect(archiveSession.mock.calls[0]?.[0].sessionId).toBe("t-1");
 });
 
 it.each([
@@ -875,7 +813,9 @@ it.each([
 
 it("keeps the last snapshot when archiving fails and reports the error", async () => {
   await render([sandboxThread("t-1", "Keep this thread", "demo")], { demo: sandbox("demo") });
-  fetchMock.mockResolvedValueOnce(Response.json({ detail: "Archive unavailable" }, { status: 503 }));
+  archiveSession.mockImplementationOnce(() => {
+    throw new ConnectError("Archive unavailable", Code.Unavailable);
+  });
   const archiveButton = container.querySelector('button[aria-label="Archive Keep this thread"]');
   if (!(archiveButton instanceof HTMLButtonElement)) throw new Error("missing archive button");
   await act(async () => archiveButton.click());
@@ -1070,13 +1010,13 @@ it("counts each listed thread's unprocessed notifications and flags failed deliv
         unacknowledged: 1,
         eligibleAt: "2026-01-01T00:05:00Z",
       },
-      "00000000-0000-4000-8000-000000000002": { unacknowledged: 1, noticeState: "DELIVERY_STATE_RUNNER_ADMITTED" },
+      "00000000-0000-4000-8000-000000000002": { unacknowledged: 1, noticeState: DeliveryState.RUNNER_ADMITTED },
       "00000000-0000-4000-8000-000000000003": {
         queued: 1,
-        noticeState: "DELIVERY_STATE_FAILED",
+        noticeState: DeliveryState.FAILED,
         error: "runner unreachable",
       },
-      "00000000-0000-4000-8000-000000000004": { noticeState: "DELIVERY_STATE_RUNNER_ADMITTED" },
+      "00000000-0000-4000-8000-000000000004": { noticeState: DeliveryState.RUNNER_ADMITTED },
     },
   });
   await act(async () => {});
@@ -1091,9 +1031,5 @@ it("counts each listed thread's unprocessed notifications and flags failed deliv
   expect(badge("Delivery-failed thread")).toEqual(["error", "1"]);
   expect(badge("Empty-inbox thread")).toBeUndefined();
   // Viewing the list sends nothing back: only the agent acknowledges its inbox.
-  expect(
-    fetchMock.mock.calls.map(
-      ([input]) => new URL(input instanceof Request ? input.url : String(input), "http://test").pathname
-    )
-  ).not.toContain(`${DISPATCHER}AcknowledgeMailbox`);
+  expect(acknowledgeMailbox).not.toHaveBeenCalled();
 });
