@@ -89,7 +89,27 @@ private def asymmetricCut : IO Unit := do
     let .ok () right := Machine.runProgram World.probe [] 64 y | throw (IO.userError "candidate failed")
     unless (StateMatch.probe left right).isSome do throw (IO.userError "cut changed state")
 
+/-- The large permutation and the two allocations share a single input
+cell. A dependency inside the second interval must still be checked. -/
+private def mixedIntervals : IO Unit := do
+  let start : List (Nat × Stmt) := [(0,.decl .const "flag" (.bool true)),
+    (1,.ite (.var "flag") (.expr (.num 1)) (.expr (.num 2))), (2,.decl .const "seed" (.num 7))]
+  let copies := (List.range 128).map fun i => (i+5,Stmt.decl .const s!"copy{i}" (.var "seed"))
+  let a := (3,Stmt.decl .const "a" (.arr [.var "seed"]))
+  let program := fun tail => Program.mk "entry" [⟨"entry",[],start ++ tail,[("b","b")]⟩]
+  for name in ["seed","a"] do
+    let b := (4,Stmt.decl .const "b" (.arr [.var name]))
+    let p := program (copies ++ [a,b])
+    let q := program (copies.reverse ++ [b,a])
+    for (x,y) in [(p,q),(q,p)] do
+      let pair ← IO.ofExcept (checkProbePair x y)
+      let exact := match checkLinkedMove [] pair true with
+        | .ok (.exchanged _ _ none (.machine _)) => true
+        | _ => false
+      unless exact == (name == "seed") do throw (IO.userError "incorrect mixed allocation dependency")
+
 public def main : IO Unit := do
+  mixedIntervals
   asymmetricCut
   reachedBindings
   let member := Expr.get (.var "r") (.str "x")

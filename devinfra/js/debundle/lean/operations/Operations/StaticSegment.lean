@@ -28,10 +28,10 @@ theorem Segment.machine {us vs} (cert : Segment us vs Facts.empty) : EqualRuns u
   fun _ n => funext fun s => cert.run s (Facts.begin s) n
 
 def segment? (us vs : List LinkedUnit) (f := Facts.empty)
-    (inventory : Option Schedule.Inventory := Schedule.inventory? us vs) :
+    (inventory : Option Schedule.Inventory := Schedule.inventory? us vs)
+    (path : Analysis f us := analyze f none us) :
     Option (PLift (Segment us vs f)) := do
   let ⟨x,ok⟩ ← inventory
-  let path := analyze f none us
   let .isTrue len := (inferInstance : Decidable (x.sourceKeys.size = path.actions.length)) | none
   let ⟨row,src⟩ := table path.actions x.sourceKeys.size len
   let effect := fun i => (row i).effect

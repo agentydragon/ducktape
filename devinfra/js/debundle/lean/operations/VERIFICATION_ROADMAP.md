@@ -106,6 +106,11 @@ path and its fixtures when changing schedule selection or staged verification:
   traces against the same machine. The CLI guard tolerates absent runners;
   verify their absence across dependencies and IR as well.
 
+**Mixed intervals.** `record_prefix_test` checks the installed machine
+family for a reversal followed by two independent allocations, then makes
+one array depend on the other. Check both orientations, the exchange
+report in `certified_startup_test` and `joint_decision_axioms_test`.
+
 **Prefix alignment.** `record_prefix_test` reaches an opaque statement at
 different positions and checks that a one-sided completion remains pending
 on both sides. `machine_family_test` and `machine_literal_script_test`
