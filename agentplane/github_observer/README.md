@@ -564,7 +564,7 @@ LEFT JOIN github_delivery d ON d.position = q.oldest_position;
 If the oldest position stops advancing, look for `GitHub receipt processing failed`.
 A persistent failure blocks later receipts. Fix the cause and let the worker retry.
 Redelivering a pending ID only confirms the duplicate. To roll back to the previous
-queue-capable image, keep `github.app.async_receipts: true` and migration 40 in place.
+queue-capable image, keep `github.app.async_receipts: true` and the existing database schema.
 After the replicas come up, verify that the oldest position advances if work is pending.
 
 ### Dispatcher watches
