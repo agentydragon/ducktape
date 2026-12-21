@@ -238,3 +238,60 @@ agentplane_vitest_test(
 )
 
 check_vitest_specs()
+
+ts_library(
+    name = "environments_client",
+    srcs = ["environments_client.ts"],
+    tsconfig = "//agentplane/app/frontend:tsconfig",
+    deps = [
+        ":connect",
+        "//:node_modules/@connectrpc/connect",
+        "//agentplane/environments/v1:environment_service_pb",
+    ],
+)
+
+ts_library(
+    name = "policy_client",
+    srcs = ["policy_client.ts"],
+    tsconfig = "//agentplane/app/frontend:tsconfig",
+    deps = [
+        ":connect",
+        "//:node_modules/@connectrpc/connect",
+        "//agentplane/policy/v1:policy_service_pb",
+    ],
+)
+
+ts_library(
+    name = "connections_client",
+    srcs = ["connections_client.ts"],
+    tsconfig = "//agentplane/app/frontend:tsconfig",
+    deps = [
+        ":connect",
+        "//:node_modules/@connectrpc/connect",
+        "//agentplane/mcp_edge/api/connection:connection_service_pb",
+    ],
+)
+
+ts_library(
+    name = "egress_client",
+    srcs = ["egress_client.ts"],
+    tsconfig = "//agentplane/app/frontend:tsconfig",
+    deps = [
+        ":connect",
+        "//:node_modules/@connectrpc/connect",
+        "//agentplane/egress/api/admin:egress_admin_pb",
+    ],
+)
+
+ts_library(
+    name = "actions_client",
+    srcs = ["actions_client.ts"],
+    tsconfig = "//agentplane/app/frontend:tsconfig",
+    deps = [
+        ":client",
+        ":connect",
+        "//:node_modules/@connectrpc/connect",
+        "//agentplane/action_service/api/contracts:action_service_pb",
+        "//agentplane/action_service/api/contracts:operator_action_service_pb",
+    ],
+)

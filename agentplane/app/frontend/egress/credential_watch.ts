@@ -1,6 +1,7 @@
+import { egress } from "../transport/egress_client";
 import { useMemo } from "react";
 
-import { EgressAdmin, type CredentialSnapshot } from "../../../egress/api/admin/egress_admin_pb";
+import { type CredentialSnapshot } from "../../../egress/api/admin/egress_admin_pb";
 import type { Credential } from "../../../egress/api/rules/egress_rules_pb";
 import {
   useWatchCollection,
@@ -8,9 +9,7 @@ import {
   type CollectionFrame,
   type CollectionWatchHandlers,
 } from "../transport/watch_collection";
-import { binaryClient, followConnect } from "../transport/connect";
-
-const egress = binaryClient(EgressAdmin, "/upstream/egress");
+import { followConnect } from "../transport/connect";
 
 type CredentialIdentity = Pick<Credential, "name" | "uid">;
 type CredentialFrame = CollectionFrame<Credential, CredentialSnapshot, CredentialIdentity>;

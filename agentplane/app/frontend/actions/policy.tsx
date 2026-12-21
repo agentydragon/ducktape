@@ -1,15 +1,12 @@
+import { actions } from "../transport/actions_client";
 import { Alert, Box, Stack, Table, Text, Title } from "@mantine/core";
 import { type JSX, useMemo } from "react";
 
-import {
-  ActionService,
-  type CallerActionPolicy,
-  type EffectivePolicy,
-} from "../../../action_service/api/contracts/action_service_pb";
+import { type CallerActionPolicy, type EffectivePolicy } from "../../../action_service/api/contracts/action_service_pb";
 import { CodeBlock } from "../../../../util/frontend/code_block";
 import { useWatchValue, type ValueWatchHandlers } from "../transport/watch_value";
 import { useOptionalStreamStatus } from "../transport/stream_status";
-import { binaryClient, followConnect } from "../transport/connect";
+import { followConnect } from "../transport/connect";
 
 /** The Action Service's own auto-approval policy, in evaluation order. */
 export function ActionPolicySection({
@@ -121,23 +118,20 @@ export function ActionPolicyWatch({
   const follow = useMemo(() => {
     if (!key) return null;
     return (handlers: ValueWatchHandlers<CallerActionPolicy>) =>
-      followConnect(
-        (options) => binaryClient(ActionService, "/upstream/actions").watchActionPolicy({ identityUid: uid }, options),
-        {
-          onOpen: handlers.onOpen,
-          onFrame: ({ actionPolicy: policy }) => {
-            if (
-              !policy ||
-              policy.subject ||
-              policy.identity?.uid !== uid ||
-              (policy.identity.name && policy.identity.name !== name)
-            )
-              throw new Error("Action Service returned a different subject");
-            handlers.onValue(policy);
-          },
-          onConnection: handlers.onConnection,
-        }
-      );
+      followConnect((options) => actions.watchActionPolicy({ identityUid: uid }, options), {
+        onOpen: handlers.onOpen,
+        onFrame: ({ actionPolicy: policy }) => {
+          if (
+            !policy ||
+            policy.subject ||
+            policy.identity?.uid !== uid ||
+            (policy.identity.name && policy.identity.name !== name)
+          )
+            throw new Error("Action Service returned a different subject");
+          handlers.onValue(policy);
+        },
+        onConnection: handlers.onConnection,
+      });
   }, [key, name, uid]);
   const { value: policy, connection } = useWatchValue(follow, false, key);
   useOptionalStreamStatus(`Action policy for ${name}`, key ? connection : null);

@@ -1,14 +1,13 @@
+import { policy } from "../transport/policy_client";
 import { fromJson } from "@bufbuild/protobuf";
 import { TimestampSchema } from "@bufbuild/protobuf/wkt";
 import { ConnectError } from "@connectrpc/connect";
-import { PolicyService, type Identity } from "../../../policy/v1/policy_service_pb";
+import { type Identity } from "../../../policy/v1/policy_service_pb";
 import { PreconditionFailureSchema } from "../../../../google/rpc/error_details_pb";
-import { binaryClient } from "../transport/connect";
 import { displayableError } from "../transport/client";
 
 /** The kinds of object whose reference to an identity blocks its delete. */
 const REFERENCE_KINDS = ["PolicyBinding", "WorkloadCredential"] as const;
-const policy = binaryClient(PolicyService, "/upstream/policy");
 
 /** An object naming an identity: a PolicyBinding by name, a WorkloadCredential as `namespace/name`. */
 export interface Reference {

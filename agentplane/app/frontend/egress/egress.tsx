@@ -1,8 +1,9 @@
+import { egress } from "../transport/egress_client";
 import { Badge, Button, SegmentedControl, Stack, Table, Text, Title, Tooltip } from "@mantine/core";
 import { type JSX, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 
-import { EgressAdmin, type Decision } from "../../../egress/api/admin/egress_admin_pb";
+import { type Decision } from "../../../egress/api/admin/egress_admin_pb";
 import type { Identity } from "../../../proto/identity_pb";
 import { TimeAgo } from "../ui/time_ago";
 import { decisionAt, decisionOutcome, decisionReason, type DecisionGroup, groupDecisions } from "./decision_groups";
@@ -12,7 +13,7 @@ import {
   type CollectionWatchHandlers,
   type DeltaCollectionFrame,
 } from "../transport/watch_collection";
-import { binaryClient, followConnect } from "../transport/connect";
+import { followConnect } from "../transport/connect";
 import { type StreamConnection } from "../transport/stream_reader";
 import { useStreamStatus } from "../transport/stream_status";
 
@@ -22,7 +23,6 @@ const GROUPS_PARAM = "decision_groups";
 const EVERY_REQUEST_PARAM = "every_request";
 /** Requests listed under an open group before "Show all". */
 const MEMBERS_SHOWN = 50;
-const egress = binaryClient(EgressAdmin, "/upstream/egress");
 
 const DECISIONS: Pick<CollectionConfig<Decision, never>, "kind" | "key"> = {
   kind: "Egress decision",

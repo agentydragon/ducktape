@@ -88,7 +88,7 @@ ts_library(
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@connectrpc/connect",
         "//agentplane/app/frontend/transport:client",
-        "//agentplane/app/frontend/transport:connect",
+        "//agentplane/app/frontend/transport:policy_client",
         "//agentplane/policy/v1:policy_service_pb",
         "//google/rpc:error_details_pb",
     ],

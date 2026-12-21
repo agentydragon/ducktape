@@ -1,16 +1,12 @@
+import { operatorActions } from "../../transport/actions_client";
 import { fetchWithLogin, type Fetcher } from "../../transport/client";
 import { required } from "../../transport/response_fields";
 import type { StreamConnection } from "../../transport/stream_reader";
-import { binaryClient, followConnect } from "../../transport/connect";
+import { followConnect } from "../../transport/connect";
 import {
-  OperatorActionService,
   type McpServerLinkage,
   type WatchMcpServersResponse,
 } from "../../../../action_service/api/contracts/operator_action_service_pb";
-
-const ACTION_FACADE = "/upstream/actions";
-const operatorActions = (fetcher: Fetcher = fetchWithLogin) =>
-  binaryClient(OperatorActionService, ACTION_FACADE, fetcher);
 
 export async function startMcpLinkage(
   serverId: string,

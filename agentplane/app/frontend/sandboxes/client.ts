@@ -1,14 +1,13 @@
+import { environments } from "../transport/environments_client";
 import { create } from "@bufbuild/protobuf";
 import { DurationSchema } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError } from "@connectrpc/connect";
 
-import { binaryClient } from "../transport/connect";
 import { createIdentity, deleteIdentity, grantIdentityPolicyBinding } from "../identities/client";
 import type { Identity } from "../../../proto/identity_pb";
 import {
   type GetEnvironmentResourcesResponse,
   type EnvironmentResourceSummary,
-  EnvironmentService,
   type Volume,
   type CreateVolumeRequest,
   type CreateEnvironmentRequest,
@@ -157,8 +156,6 @@ export async function setEnvironmentIdleSuspend(target: EnvironmentRef, seconds:
     idleSuspendAfter: seconds === null ? undefined : create(DurationSchema, { seconds: BigInt(seconds) }),
   });
 }
-
-const environments = binaryClient(EnvironmentService, "/upstream/environments");
 
 function isDefiniteRefusal(error: unknown): error is ConnectError {
   if (!(error instanceof ConnectError)) return false;
