@@ -20,7 +20,7 @@ import {
   type EnvironmentDescriptor,
 } from "../../../environments/v1/environment_service_pb";
 
-import { create, fromJson, toJson, type MessageInitShape, type MessageShape } from "@bufbuild/protobuf";
+import { create, fromJson, toBinary, type MessageInitShape, type MessageShape } from "@bufbuild/protobuf";
 import { AppService } from "../../app_service_pb";
 import { FrontendConfigSchema, TraceSearchSchema, type LangfuseSearch, type TraceSearch } from "../../public_config_pb";
 import { TEST_REASONING_EFFORTS, testModelCatalog } from "./testing/model_catalog";
@@ -31,6 +31,7 @@ import { cleanupMounted, mountReact, renderWithMantine } from "../../../../util/
 import { mountWithTopbar } from "../testing/topbar";
 
 import { CommandSchema, Operation, type Command } from "../../../proto/command_pb";
+import { base64Encode } from "@bufbuild/protobuf/wire";
 import { EventEntrySchema, type EventEntry } from "../../../proto/event_log_pb";
 import { ItemKind, RecoveryDisposition } from "../../../proto/event_pb";
 import { HarnessState, LaunchOutcome, SetupState } from "../../../proto/session_pb";
@@ -1435,13 +1436,13 @@ function retry(container: HTMLDivElement, commandId: string): HTMLButtonElement 
 it("does not send a retained command whose admission it already holds", async () => {
   const store = new LocalCommands(THREAD.metadata.threadId);
   const command = message("retained-admitted");
-  // Older tabs saved bare admission evidence before commands returned a Dispatch.
+  // Admission alone suffices to suppress replay.
   localStorage.setItem(
     `agentplane.pending-v2:${encodeURIComponent(THREAD.metadata.threadId)}:${command.commandId}`,
     JSON.stringify({
       command,
       submittedAt: 1,
-      admission: toJson(EventEntrySchema, admission(command)),
+      admission: base64Encode(toBinary(EventEntrySchema, admission(command))),
     })
   );
   // Its unadmitted sibling being sent shows the mount's delivery ran.
