@@ -3,17 +3,17 @@ import { afterEach, expect, it, vi } from "vitest";
 import { deferred } from "../../../../util/frontend/testing/deferred";
 import { AppService } from "../../app_service_pb";
 import { rpcFetch } from "./connect_fetch";
-import { ledger, routes, rpcRoute, UNANSWERED } from "./fetch_mock";
+import { clearRoutes, ledger, registerRoutes, rpcRoute, UNANSWERED } from "./fetch_mock";
 
 afterEach(() => {
-  routes.length = 0;
+  clearRoutes();
 });
 
 it("tracks each fetch until its handler resolves or rejects, even for identical URLs", async () => {
   const first = deferred<Response>();
   const second = deferred<Response>();
   const handle = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
-  routes.push({ path: "/rpc", handle });
+  registerRoutes({ path: "/rpc", handle });
   const a = window.fetch("/rpc", { method: "POST" });
   const b = window.fetch("/rpc", { method: "POST" });
   expect(ledger.pending).toEqual(["POST /rpc", "POST /rpc"]);
@@ -31,7 +31,7 @@ it("lets an explicitly unanswered command stay open without settling a sibling o
     started.resolve();
     return UNANSWERED;
   });
-  routes.push(route);
+  registerRoutes(route);
   const abort = new AbortController();
   const call = window.fetch(route.path, {
     method: "POST",
@@ -42,7 +42,7 @@ it("lets an explicitly unanswered command stay open without settling a sibling o
   await started.promise;
   await vi.waitFor(() => expect(ledger.pending).toEqual([]));
   const other = deferred<Response>();
-  routes.push({ path: "/other", handle: () => other.promise });
+  registerRoutes({ path: "/other", handle: () => other.promise });
   const sibling = window.fetch("/other", { method: "POST" });
   abort.abort();
   await Promise.allSettled([call]);
@@ -64,4 +64,18 @@ it("matches only exact POST paths and leaves unmatched request bodies for fallba
   expect(await (await fetch(new Request("http://test/rpc/other", { method: "POST", body: "other" }))).text()).toBe(
     "fallback other"
   );
+});
+
+it("rejects duplicate RPC paths even when their handlers differ", () => {
+  const method = AppService.method.listThreadMetadata;
+  const route = rpcRoute(method, () => ({}));
+  registerRoutes(route);
+  expect(() => registerRoutes(rpcRoute(method, () => ({ nextPageToken: "other" })))).toThrow(
+    `Duplicate fixture route: POST ${route.path}`
+  );
+});
+
+it("distinguishes HTTP verbs but rejects duplicate patterns", () => {
+  registerRoutes(["GET", /^\/sync$/, () => "read"], ["POST", /^\/sync$/, () => "write"]);
+  expect(() => registerRoutes(["GET", /^\/sync$/, () => "duplicate"])).toThrow("Duplicate fixture route: GET");
 });

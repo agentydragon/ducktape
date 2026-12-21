@@ -16,7 +16,20 @@ export type Route =
       ) => unknown,
     ];
 
-export const routes: Route[] = [];
+const routes = new Map<string, Route>();
+
+/** Fail at setup if a fixture would silently shadow an existing handler. */
+export function registerRoutes(...entries: Route[]): void {
+  for (const route of entries) {
+    const key = Array.isArray(route) ? `${route[0]} ${route[1]}` : `POST ${route.path}`;
+    if (routes.has(key)) throw new Error(`Duplicate fixture route: ${key}`);
+    routes.set(key, route);
+  }
+}
+
+export function clearRoutes(): void {
+  routes.clear();
+}
 
 interface Ledger {
   pending: string[];
@@ -38,7 +51,7 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
     ledger.pending.splice(ledger.pending.indexOf(key), 1);
   };
   try {
-    for (const route of routes) {
+    for (const route of routes.values()) {
       if (!Array.isArray(route)) {
         const response = dispatch(route, settle);
         if (response) return await response;
