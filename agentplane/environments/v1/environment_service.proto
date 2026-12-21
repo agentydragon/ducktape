@@ -483,6 +483,8 @@ message EnvironmentConfiguration {
   repeated string inbox_tags = 10;
   // Desired running state. False is a requested stop, which automatic wake never overrides.
   bool running = 11;
+  // Independently managed state Volume, when configured.
+  string harness_store_uid = 12;
 }
 
 message EnvironmentObservedState {
