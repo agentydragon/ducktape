@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   remove: vi.fn(),
   check: vi.fn(),
   grant: vi.fn(),
+  revoke: vi.fn(),
 }));
 vi.mock("../sandboxes/live", () => ({
   useRequiredSandboxesLive: () => ({ snapshot: [] }),
@@ -26,6 +27,8 @@ vi.mock("./client", () => ({
   deleteIdentity: mocks.remove,
   checkIdentityDelete: mocks.check,
   grantIdentityPolicyBinding: mocks.grant,
+  revokeIdentityPolicyBinding: mocks.revoke,
+  revokeSandboxPolicyBinding: mocks.revoke,
 }));
 let container: HTMLDivElement;
 afterEach(async () => {
@@ -35,8 +38,7 @@ afterEach(async () => {
 });
 
 it("revokes an Identity-owned grant using its exact Identity and binding UIDs", async () => {
-  const fetchMock = vi.fn().mockResolvedValue(new Response("", { status: 200 }));
-  vi.stubGlobal("fetch", fetchMock);
+  mocks.revoke.mockResolvedValue(undefined);
   await render(identity("shared"));
   const tab = [...container.querySelectorAll("button")].find((item) => item.textContent === "Bindings");
   if (!tab) throw new Error("no Bindings tab");
@@ -45,10 +47,7 @@ it("revokes an Identity-owned grant using its exact Identity and binding UIDs", 
   const revoke = container.querySelector<HTMLButtonElement>('[aria-label="Revoke own-launch"]');
   if (!revoke) throw new Error("no revoke button");
   await act(async () => revoke.click());
-  expect(fetchMock).toHaveBeenCalledWith(
-    "/upstream/policy/v1/identity-uids/uid-shared/policy-bindings/uid-own-launch",
-    expect.objectContaining({ method: "DELETE" })
-  );
+  expect(mocks.revoke).toHaveBeenCalledWith("uid-shared", "uid-own-launch");
 });
 
 function identity(name: string, labels: Record<string, string> = {}): Identity {

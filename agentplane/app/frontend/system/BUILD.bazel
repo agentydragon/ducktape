@@ -50,6 +50,7 @@ agentplane_vitest_test(
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/vitest",
         "//agentplane/app:app_service_pb",
+        "//agentplane/app/frontend/testing:connect_fetch",
     ],
 )
 

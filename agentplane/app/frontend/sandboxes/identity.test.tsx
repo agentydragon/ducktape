@@ -1,12 +1,12 @@
 // @vitest-environment happy-dom
 import { create } from "@bufbuild/protobuf";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { act } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { cleanupMounted, mountWithMantine } from "../../../../util/frontend/testing/react";
 
 import { EnvironmentDescriptorSchema } from "../../../environments/v1/environment_service_pb";
-import { HttpError } from "../transport/client";
 import { EnvironmentIdentity } from "./identity";
 
 const calls = vi.hoisted(() => ({
@@ -63,10 +63,7 @@ it("shows the requested identity and checked credential without a running change
 it("warns before a stopped change and preserves an admission refusal after the stop state changes", async () => {
   calls.get.mockResolvedValue(null);
   calls.set.mockRejectedValueOnce(
-    new HttpError(new Response(null, { status: 400 }), {
-      code: 9,
-      message: "spec.identity changes only while nothing runs",
-    })
+    new ConnectError("spec.identity changes only while nothing runs", Code.FailedPrecondition)
   );
   const { container, rerender } = await mountWithMantine(<EnvironmentIdentity sandbox={sandbox(true)} />);
   await selectNext(container);

@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import { getFrontendConfig, getSandboxForm, listModels, listSandboxPresets } from "./client";
 import { Harness } from "../../../proto/session_pb";
+import { connectFetch } from "../testing/connect_fetch";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -11,74 +12,70 @@ afterEach(() => {
 
 it("decodes the generated AppService ProtoJSON responses", async () => {
   const paths: string[] = [];
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (input: RequestInfo | URL) => {
-      const url = new URL(input instanceof Request ? input.url : String(input), "http://agentplane.test");
-      const path = url.pathname;
-      paths.push(path + url.search);
-      if (path.endsWith("/models")) {
-        return Response.json({
-          futureCatalogField: true,
-          grouping: { groups: [{ id: "local", displayName: "Local", models: ["model-a"] }] },
-          models: [
-            { futureModelField: 42, model: "model-a", displayName: "Model A", reasoningEfforts: ["low", "high"] },
-          ],
-          harnesses: [
-            { harness: "HARNESS_CODEX", models: ["model-a"] },
-            { harness: "HARNESS_CLAUDE", models: [] },
-          ],
-        });
-      }
-      if (path.endsWith("/frontend-config")) {
-        return Response.json({
-          frontendConfig: {
-            traceSearch: {
-              grafanaBaseUrl: "https://grafana.example.test/",
-              tempoDatasourceUid: "fixture-tempo",
-              deploymentEnvironment: "fixture",
-            },
-            langfuseSearch: {
-              baseUrl: "https://langfuse.example.test/",
-              projectId: "fixture-project",
-              sandboxIdentityMetadataKey: "identity",
-              sandboxIdentityUidMetadataKey: "identity_uid",
-            },
-          },
-        });
-      }
-      if (path.endsWith("/sandbox-form")) {
-        return Response.json({
-          policySets: ["alpha", "zeta"],
-          newSandboxDefaults: { wakeOnSend: true, idleSuspendAfter: "900s" },
-        });
-      }
+  const fetch = vi.fn(async (input: RequestInfo | URL) => {
+    const url = new URL(input instanceof Request ? input.url : String(input), "http://agentplane.test");
+    const path = url.pathname;
+    paths.push(path + url.search);
+    if (path.endsWith("/models")) {
       return Response.json({
-        presets: [
-          {
-            name: "work",
-            title: "Work",
-            template: "linux",
-            policySets: ["baseline"],
-            inboxTags: [],
-            threadPreset: "default",
-            bootstrap: "mkdir -p /workspace",
-          },
+        futureCatalogField: true,
+        grouping: { groups: [{ id: "local", displayName: "Local", models: ["model-a"] }] },
+        models: [{ futureModelField: 42, model: "model-a", displayName: "Model A", reasoningEfforts: ["low", "high"] }],
+        harnesses: [
+          { harness: "HARNESS_CODEX", models: ["model-a"] },
+          { harness: "HARNESS_CLAUDE", models: [] },
         ],
-        threadPresets: {
-          default: {
-            title: "Default",
-            harness: "HARNESS_CODEX",
-            model: "model-a",
-            cwd: "/workspace",
-            reasoningEffort: "medium",
-            instructions: "",
-            setupScript: "echo ready",
+      });
+    }
+    if (path.endsWith("/frontend-config")) {
+      return Response.json({
+        frontendConfig: {
+          traceSearch: {
+            grafanaBaseUrl: "https://grafana.example.test/",
+            tempoDatasourceUid: "fixture-tempo",
+            deploymentEnvironment: "fixture",
+          },
+          langfuseSearch: {
+            baseUrl: "https://langfuse.example.test/",
+            projectId: "fixture-project",
+            sandboxIdentityMetadataKey: "identity",
+            sandboxIdentityUidMetadataKey: "identity_uid",
           },
         },
       });
-    })
-  );
+    }
+    if (path.endsWith("/sandbox-form")) {
+      return Response.json({
+        policySets: ["alpha", "zeta"],
+        newSandboxDefaults: { wakeOnSend: true, idleSuspendAfter: "900s" },
+      });
+    }
+    return Response.json({
+      presets: [
+        {
+          name: "work",
+          title: "Work",
+          template: "linux",
+          policySets: ["baseline"],
+          inboxTags: [],
+          threadPreset: "default",
+          bootstrap: "mkdir -p /workspace",
+        },
+      ],
+      threadPresets: {
+        default: {
+          title: "Default",
+          harness: "HARNESS_CODEX",
+          model: "model-a",
+          cwd: "/workspace",
+          reasoningEffort: "medium",
+          instructions: "",
+          setupScript: "echo ready",
+        },
+      },
+    });
+  });
+  vi.stubGlobal("fetch", connectFetch(fetch));
 
   const catalog = await listModels();
   expect(catalog.grouping?.groups[0]).toMatchObject({ id: "local", displayName: "Local", models: ["model-a"] });
@@ -113,10 +110,7 @@ it("decodes the generated AppService ProtoJSON responses", async () => {
 });
 
 it("maps unset ProtoJSON message fields to absent optional links", async () => {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async () => Response.json({ frontendConfig: { traceSearch: null, langfuseSearch: null } }))
-  );
+  vi.stubGlobal("fetch", connectFetch(vi.fn(async () => Response.json({ frontendConfig: {} }))));
   const config = await getFrontendConfig();
   expect(config.traceSearch).toBeUndefined();
   expect(config.langfuseSearch).toBeUndefined();
@@ -130,17 +124,14 @@ it.each([
     wire: '{"presets":[{"name":"no-harness","threadPreset":"empty"}],"threadPresets":{"empty":{}}}',
   },
 ])("rejects $label that name no known harness", async ({ read, wire }) => {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async () => new Response(wire))
-  );
+  vi.stubGlobal("fetch", connectFetch(vi.fn(async () => new Response(wire))));
   await expect(read()).rejects.toThrow("unknown harness");
 });
 
 it("rejects a preset naming a ThreadPreset the response lacks", async () => {
   vi.stubGlobal(
     "fetch",
-    vi.fn(async () => new Response('{"presets":[{"name":"orphan","threadPreset":"missing"}]}'))
+    connectFetch(vi.fn(async () => Response.json({ presets: [{ name: "orphan", threadPreset: "missing" }] })))
   );
   await expect(listSandboxPresets()).rejects.toThrow("unknown ThreadPreset");
 });

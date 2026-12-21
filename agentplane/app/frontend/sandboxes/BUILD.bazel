@@ -251,6 +251,7 @@ agentplane_vitest_test(
     deps = [
         ":identity",
         "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//:node_modules/vitest",
@@ -407,7 +408,9 @@ agentplane_vitest_test(
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@connectrpc/connect",
         "//:node_modules/vitest",
+        "//agentplane/app/frontend/testing:connect_fetch",
         "//agentplane/app/frontend/testing:connect_proto",
+        "//agentplane/app/frontend/testing:watch",
         "//agentplane/environments/v1:environment_service_pb",
         "//agentplane/proto:session_pb",
     ],
