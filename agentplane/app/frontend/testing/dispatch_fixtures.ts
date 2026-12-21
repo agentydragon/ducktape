@@ -1,11 +1,14 @@
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { type Timestamp } from "@bufbuild/protobuf/wkt";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { timestampAgo } from "./clock";
 import { LocalCommands } from "../sessions/local_commands";
 import {
+  SessionDispatcher,
   DispatchSchema,
-  type DispatchWorksetSchema,
+  DispatchWorksetSchema,
   DeliveryState,
+  ListSessionDispatchesResponse_Coverage,
 } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { ThreadCommandOutcome } from "../../../history_service/api/history/history_service_pb";
 import { CommandSchema, Operation } from "../../../proto/command_pb";
@@ -13,20 +16,145 @@ import { ItemKind } from "../../../proto/event_pb";
 import { RUNNING_THREAD } from "./thread_ids";
 import { THREADS } from "./threads";
 import { command, confirmedInput, item, viewState } from "./thread_rows";
-import type { CommandNoticeRevision } from "../../app_service_pb";
+import { AppService, type CommandNoticeRevision } from "../../app_service_pb";
+import { rpcRoute, UNANSWERED } from "./fetch_mock";
+import { rpcWatch } from "./network";
+import type { RpcRoute } from "./connect_fetch";
 
-export const COMMAND_TARGET: { environmentUid: string } = {
+const COMMAND_TARGET: { environmentUid: string } = {
   environmentUid: "0f9c1d2e-0000-4000-8000-00000000a1b2",
 };
 
-export const queuedReasons: Map<string, string> = new Map();
-export const LEGACY_DISPATCH_WITH_LONG_REASON: string = "5034baaf-0000-4000-8000-000000000001";
-export const dispatchWorksets: Map<string, MessageInitShape<typeof DispatchWorksetSchema>> = new Map();
-export const dispatchDetails: Map<string, MessageInitShape<typeof DispatchSchema>> = new Map();
-export const noticeAcknowledgements: Map<
+const queuedReasons: Map<string, string> = new Map();
+const LEGACY_DISPATCH_WITH_LONG_REASON: string = "5034baaf-0000-4000-8000-000000000001";
+const dispatchWorksets: Map<string, MessageInitShape<typeof DispatchWorksetSchema>> = new Map();
+const dispatchDetails: Map<string, MessageInitShape<typeof DispatchSchema>> = new Map();
+const noticeAcknowledgements: Map<
   string,
   Array<{ notice: CommandNoticeRevision; acknowledgedAt: Timestamp }>
 > = new Map();
+
+/** RPC fixtures for command admission and Dispatcher delivery state. */
+export function commandRoutes(flags: ReadonlySet<string>): RpcRoute[] {
+  return [
+    rpcRoute(SessionDispatcher.method.batchGetDispatches, (input) => ({
+      results: input.commandIds.map((commandId) => {
+        const detail = dispatchDetails.get(commandId);
+        if (!detail || detail.sessionId !== input.sessionId)
+          return { commandId, result: { case: "notFound" as const, value: {} } };
+        const receipt = { ...detail, receiptVersion: detail.receiptVersion ?? 1n };
+        const legacy = commandId === LEGACY_DISPATCH_WITH_LONG_REASON;
+        const value = create(DispatchSchema, legacy ? receipt : { ...COMMAND_TARGET, ...receipt });
+        return {
+          commandId,
+          result: legacy ? { case: "legacyDeletionReceipt" as const, value } : { case: "dispatch" as const, value },
+        };
+      }),
+    })),
+    // These scenes seed browser-local commands with no corresponding stored records.
+    rpcRoute(SessionDispatcher.method.listSessionDispatches, ({ sessionId }) => {
+      const dispatches = [...dispatchDetails.values()]
+        .filter((row) => row.sessionId === sessionId && String(row.commandId).startsWith("4d396206-"))
+        .reverse()
+        .map((row) => {
+          const { command: _original, ...summary } = row;
+          return create(DispatchSchema, { ...COMMAND_TARGET, ...summary });
+        });
+      return { coverage: ListSessionDispatchesResponse_Coverage.RETAINED_DISPATCH_ROWS, dispatches };
+    }),
+    rpcRoute(SessionDispatcher.method.getDispatch, (input) => ({
+      dispatch: create(DispatchSchema, { ...COMMAND_TARGET, ...dispatchDetails.get(input.commandId) }),
+    })),
+    rpcRoute(AppService.method.listCommandNoticeAcknowledgements, (input) => ({
+      acknowledgements: (noticeAcknowledgements.get(input.threadId) ?? []).filter(({ notice }) =>
+        input.executionFailures ? notice.outcomeCursor !== undefined : notice.receiptVersion !== undefined
+      ),
+    })),
+    rpcRoute(AppService.method.batchGetCommandNoticeAcknowledgements, (input) => {
+      const acknowledgements = (noticeAcknowledgements.get(input.threadId) ?? []).filter(({ notice }) =>
+        input.notices.some(
+          (item) =>
+            item.commandId === notice.commandId &&
+            item.receiptVersion === notice.receiptVersion &&
+            item.outcomeCursor === notice.outcomeCursor
+        )
+      );
+      return { acknowledgements };
+    }),
+    rpcRoute(AppService.method.acknowledgeCommandNotice, (input) => {
+      if (!input.notice) throw new Error("Acknowledgement requires a notice");
+
+      noticeAcknowledgements.set(input.threadId, [
+        { notice: input.notice, acknowledgedAt: timestampAgo(0) },
+        ...(noticeAcknowledgements.get(input.threadId) ?? []),
+      ]);
+      return {};
+    }),
+    rpcRoute(SessionDispatcher.method.watchDispatches, (input, signal) => {
+      const worksetId = input.worksetSessionId;
+      if (worksetId) {
+        return rpcWatch(
+          [
+            {
+              frame: {
+                case: "workset" as const,
+                value: create(DispatchWorksetSchema, {
+                  sessionId: worksetId,
+                  ...dispatchWorksets.get(worksetId),
+                }),
+              },
+              resumeToken: "visual-workset",
+            },
+          ],
+          signal
+        );
+      }
+      if (flags.has("dispatchWatchUnavailable")) {
+        throw new ConnectError("Dispatcher temporarily unavailable", Code.Unavailable);
+      }
+      return rpcWatch(
+        [
+          ...(input.filter?.commandIds ?? []).map((commandId) => ({
+            frame: {
+              case: "dispatch" as const,
+              value: create(
+                DispatchSchema,
+                dispatchDetails.get(commandId) ?? {
+                  commandId,
+                  sessionId: input.filter?.scope.case === "sessionId" ? input.filter.scope.value : undefined,
+                  ...COMMAND_TARGET,
+                  state: DeliveryState.QUEUED_IN_DISPATCHER,
+                  reason: queuedReasons.get(commandId) ?? "sandbox_resuming",
+                  updatedAt: timestampAgo(1_000),
+                }
+              ),
+            },
+            resumeToken: `visual-dispatch-${commandId}`,
+          })),
+          { frame: { case: "caughtUp" as const, value: {} }, resumeToken: "visual-dispatch-checkpoint" },
+        ],
+        signal
+      );
+    }),
+    // No runner here admits a command, so one the page delivers on load stays unadmitted.
+    ...[
+      SessionDispatcher.method.submitInput,
+      SessionDispatcher.method.changeModel,
+      SessionDispatcher.method.changeReasoningEffort,
+      SessionDispatcher.method.interruptTurn,
+    ].map((method) =>
+      rpcRoute(method, () => {
+        if (flags.has("commandAdmissionTimedOut")) {
+          throw new ConnectError("deadline exceeded", Code.DeadlineExceeded);
+        }
+        if (flags.has("commandSubmissionRefused")) {
+          throw new ConnectError("Permission denied by Dispatcher", Code.PermissionDenied);
+        }
+        return UNANSWERED;
+      })
+    ),
+  ];
+}
 
 export function rememberInput(text: string): void {
   new LocalCommands(THREADS[2].metadata.threadId).remember(
