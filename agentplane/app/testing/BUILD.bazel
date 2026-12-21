@@ -415,3 +415,27 @@ py_library(
         "@pypi//protobuf",
     ],
 )
+
+py_library(
+    name = "connect_stream",
+    srcs = ["connect_stream.py"],
+    visibility = ["//agentplane:__subpackages__"],
+    deps = [
+        ":connect",
+        "@pypi//httpx",
+        "@pypi//protobuf",
+    ],
+)
+
+py_test(
+    name = "test_connect_stream",
+    srcs = ["test_connect_stream.py"],
+    deps = [
+        ":connect",
+        ":connect_stream",
+        "//:conftest",
+        "@pypi//httpx",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
