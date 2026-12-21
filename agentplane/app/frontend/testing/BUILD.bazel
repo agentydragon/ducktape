@@ -153,7 +153,11 @@ ts_library(
 ts_library(
     name = "visual_entry_lib",
     srcs = [
+        "action_fixtures.ts",
         "disclosure_visual.tsx",
+        "dispatch_fixtures.ts",
+        "mailbox_fixtures.ts",
+        "sandbox_fixtures.ts",
         "switch_probe.ts",
         "visual_entry.tsx",
     ],
@@ -312,7 +316,7 @@ ts_library(
     name = "clock",
     srcs = ["clock.ts"],
     tsconfig = TSCONFIG,
-    deps = [],
+    deps = ["//:node_modules/@bufbuild/protobuf"],
 )
 
 ts_library(

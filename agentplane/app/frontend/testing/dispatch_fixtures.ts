@@ -1,0 +1,290 @@
+import { create, type MessageInitShape } from "@bufbuild/protobuf";
+import { type Timestamp } from "@bufbuild/protobuf/wkt";
+import { timestampAgo } from "./clock";
+import { LocalCommands } from "../sessions/local_commands";
+import {
+  DispatchSchema,
+  type DispatchWorksetSchema,
+  DeliveryState,
+} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import { ThreadCommandOutcome } from "../../../history_service/api/history/history_service_pb";
+import { CommandSchema, Operation } from "../../../proto/command_pb";
+import { ItemKind } from "../../../proto/event_pb";
+import { RUNNING_THREAD } from "./thread_ids";
+import { THREADS } from "./threads";
+import { command, confirmedInput, item, viewState } from "./thread_rows";
+import type { CommandNoticeRevision } from "../../app_service_pb";
+
+export const COMMAND_TARGET: { environmentUid: string } = {
+  environmentUid: "0f9c1d2e-0000-4000-8000-00000000a1b2",
+};
+
+export const queuedReasons: Map<string, string> = new Map();
+export const LEGACY_DISPATCH_WITH_LONG_REASON: string = "5034baaf-0000-4000-8000-000000000001";
+export const dispatchWorksets: Map<string, MessageInitShape<typeof DispatchWorksetSchema>> = new Map();
+export const dispatchDetails: Map<string, MessageInitShape<typeof DispatchSchema>> = new Map();
+export const noticeAcknowledgements: Map<
+  string,
+  Array<{ notice: CommandNoticeRevision; acknowledgedAt: Timestamp }>
+> = new Map();
+
+export function rememberInput(text: string): void {
+  new LocalCommands(THREADS[2].metadata.threadId).remember(
+    create(CommandSchema, { commandId: "locally-retained", operation: { case: "submitInput", value: { text } } })
+  );
+}
+
+export function rememberSettledCommands(): void {
+  // A settled command shows while the browser that sent it still holds it.
+  const local = new LocalCommands(THREADS[2].metadata.threadId);
+  local.remember(
+    create(CommandSchema, {
+      commandId: "queued-model",
+      operation: { case: "changeModel", value: { model: "next-model" } },
+    })
+  );
+  local.remember(
+    create(CommandSchema, {
+      commandId: "queued-interrupt",
+      operation: { case: "interruptTurn", value: { turnId: "t2" } },
+    })
+  );
+}
+
+/** An input command the browser sent, and the state and reason the Dispatcher reports for it. */
+function rememberDispatched(
+  threadId: string,
+  commandId: string,
+  text: string,
+  { state, reason }: { state: DeliveryState; reason: string }
+): void {
+  const command = create(CommandSchema, { commandId, operation: { case: "submitInput", value: { text } } });
+  const local = new LocalCommands(threadId);
+  local.remember(command);
+  local.acknowledgeDispatch(
+    command,
+    create(DispatchSchema, {
+      commandId,
+      sessionId: threadId,
+      ...COMMAND_TARGET,
+      operation: Operation.SUBMIT_INPUT,
+      state,
+      reason,
+      updatedAt: timestampAgo(1_000),
+    })
+  );
+}
+
+export function rememberDispatch(threadId: string = RUNNING_THREAD): void {
+  rememberDispatched(threadId, "queued-dispatch", "Continue when the Sandbox is ready.", {
+    state: DeliveryState.QUEUED_IN_DISPATCHER,
+    reason: "sandbox_resuming",
+  });
+}
+
+export function dispatchWorkset(withNoticeVersions = false): void {
+  const reason =
+    "Runner connection was lost while setting the model. The Runtime recorded the command, but the Dispatcher could not obtain an outcome before the Sandbox became unavailable. A later History update may still establish the result. The last response mentioned the disconnected execution stream.";
+  const issue = {
+    commandId: LEGACY_DISPATCH_WITH_LONG_REASON,
+    operation: Operation.CHANGE_MODEL,
+    state: DeliveryState.UNKNOWN,
+    updatedAt: timestampAgo(1_000),
+    ...(withNoticeVersions ? { receiptVersion: 9007199254740993n } : {}),
+  };
+  const failed = {
+    commandId: "ef4ce91a-0000-4000-8000-000000000004",
+    operation: Operation.CHANGE_REASONING_EFFORT,
+    state: DeliveryState.FAILED,
+    reason: "Runner refused the reasoning effort change.",
+    updatedAt: timestampAgo(2_000),
+    receiptVersion: 9007199254740992n,
+  };
+  dispatchWorksets.set(RUNNING_THREAD, {
+    active: [
+      {
+        commandId: "7988d401-0000-4000-8000-000000000002",
+        operation: Operation.SUBMIT_INPUT,
+        state: DeliveryState.QUEUED_IN_DISPATCHER,
+        reason: "sandbox_resuming",
+      },
+    ],
+    recentIssues: [
+      { ...issue, journalAdmitted: true, reason: reason.slice(0, 256), reasonTruncated: true },
+      ...(withNoticeVersions ? [failed] : []),
+    ],
+    recentAdmittedOrCancelled: [
+      {
+        commandId: "2e08b63a-0000-4000-8000-000000000003",
+        operation: Operation.INTERRUPT_TURN,
+        state: DeliveryState.CANCELLED_IN_DISPATCHER,
+      },
+    ],
+    moreRecentIssuesAvailable: true,
+  });
+  dispatchDetails.set("7988d401-0000-4000-8000-000000000002", {
+    sessionId: RUNNING_THREAD,
+    commandId: "7988d401-0000-4000-8000-000000000002",
+    operation: Operation.SUBMIT_INPUT,
+    state: DeliveryState.QUEUED_IN_DISPATCHER,
+    command: {
+      commandId: "7988d401-0000-4000-8000-000000000002",
+      operation: { case: "submitInput", value: { text: "Continue when the Sandbox is ready." } },
+    },
+  });
+  dispatchDetails.set(issue.commandId, { ...issue, reason, sessionId: RUNNING_THREAD });
+  if (withNoticeVersions) dispatchDetails.set(failed.commandId, { ...failed, sessionId: RUNNING_THREAD });
+}
+
+type ThreadEntityRows = (threadId: string) => Record<string, unknown>[];
+type ThreadEntityRowsState = { threadEntityRows: ThreadEntityRows };
+
+export function outstandingCommandConversation(state: ThreadEntityRowsState): void {
+  const cannotApply = "runner FailedPrecondition: session cannot apply this operation";
+  const descriptions = [
+    { text: ".", reason: cannotApply },
+    { text: ".", reason: cannotApply },
+    { text: "continue", reason: cannotApply },
+    { text: ".", reason: "sandbox_deleted" },
+    {
+      text: ".",
+      reason:
+        "runner FailedPrecondition: selected model is no longer configured; the conversation cannot continue with this model",
+    },
+    { model: "chatgpt-sub/oai-responses/gpt-6-astra", reason: cannotApply },
+    { model: "chatgpt-sub/oai-responses/gpt-6.2-astra", reason: cannotApply },
+    { model: "chatgpt-sub/oai-responses/gpt-6.2-sol", reason: cannotApply },
+    { model: "chatgpt-sub/oai-responses/gpt-6.2-sol", reason: cannotApply },
+    {
+      model: "chatgpt-sub/oai-responses/gpt-6.2-sol",
+      reason:
+        "runner FailedPrecondition: cannot change model: the current model configuration is no longer available for compatibility checking",
+    },
+  ];
+  const issues = descriptions.map(({ text, model, reason }, index) => {
+    const commandId = `4d396206-d814-4443-8978-${String(index + 1).padStart(12, "0")}`;
+    const row = {
+      commandId,
+      operation: text === undefined ? Operation.CHANGE_MODEL : Operation.SUBMIT_INPUT,
+      state: DeliveryState.UNKNOWN,
+      reason,
+      updatedAt: timestampAgo((10 - index) * 1000),
+      receiptVersion: BigInt(index + 1),
+      journalAdmitted: index === 0,
+    };
+    dispatchDetails.set(commandId, {
+      ...row,
+      sessionId: RUNNING_THREAD,
+      command: {
+        commandId,
+        operation:
+          text === undefined ? { case: "changeModel", value: { model } } : { case: "submitInput", value: { text } },
+      },
+    });
+    return row;
+  });
+  const queuedId = "4d396206-d814-4443-8978-000000000011";
+  const projectedId = "4d396206-d814-4443-8978-000000000012";
+  const queued = {
+    commandId: queuedId,
+    operation: Operation.SUBMIT_INPUT,
+    state: DeliveryState.QUEUED_IN_DISPATCHER,
+    reason: "sandbox_resuming",
+    updatedAt: timestampAgo(500),
+  };
+  const archiveTestInput =
+    "Review the deployment once the Sandbox is ready. Include build status and the last deployment result in the report.";
+  dispatchDetails.set(queuedId, {
+    ...queued,
+    sessionId: RUNNING_THREAD,
+    command: { commandId: queuedId, operation: { case: "submitInput", value: { text: archiveTestInput } } },
+  });
+  const pendingHistoryIssue = {
+    commandId: projectedId,
+    operation: Operation.SUBMIT_INPUT,
+    state: DeliveryState.UNKNOWN,
+    reason: "Dispatcher did not receive an outcome before the runner disconnected.",
+    updatedAt: timestampAgo(12_000),
+    receiptVersion: 25n,
+    journalAdmitted: true,
+  };
+  dispatchDetails.set(projectedId, {
+    ...pendingHistoryIssue,
+    sessionId: RUNNING_THREAD,
+    command: {
+      commandId: projectedId,
+      operation: { case: "submitInput", value: { text: "Save a deployment summary." } },
+    },
+  });
+  const admissions = Array.from({ length: 7 }, (_, index) => ({
+    commandId: `ad710000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
+    operation: Operation.SUBMIT_INPUT,
+    state: DeliveryState.RUNNER_ADMITTED,
+    updatedAt: timestampAgo(15_000 + index * 1000),
+  }));
+  dispatchWorksets.set(RUNNING_THREAD, {
+    active: [queued],
+    recentIssues: [...issues, pendingHistoryIssue],
+    recentAdmittedOrCancelled: admissions,
+    moreRecentAdmittedOrCancelledAvailable: true,
+  });
+  const original = state.threadEntityRows;
+  state.threadEntityRows = (id) =>
+    id === RUNNING_THREAD
+      ? [
+          viewState(45, "turn-visual"),
+          confirmedInput(
+            34,
+            "user-earlier",
+            "user-earlier",
+            admissions.slice(0, 3).map((row) => row.commandId),
+            "Continue the repository review."
+          ),
+          item(
+            35,
+            "last-reply",
+            ItemKind.ASSISTANT_TEXT,
+            "The previous deployment is healthy. I can check the pending changes next."
+          ),
+          command(37, projectedId, Operation.SUBMIT_INPUT, ThreadCommandOutcome.PENDING, {
+            text: "Save a deployment summary.",
+          }),
+        ]
+      : original(id);
+}
+
+/** A short message puts its wake failure indicator near the right edge. */
+export function rememberShortRefusedWake(): void {
+  const commandId = "short-wake-refused";
+  const reason = "sandbox_wake_failed";
+  queuedReasons.set(commandId, reason);
+  rememberDispatched(RUNNING_THREAD, commandId, "Short", { state: DeliveryState.QUEUED_IN_DISPATCHER, reason });
+}
+
+export function rememberFailedAndUnknownDispatches(): void {
+  rememberDispatched(RUNNING_THREAD, "wake-deadline-dispatch", "Please start the Sandbox when capacity is available.", {
+    state: DeliveryState.FAILED,
+    reason: "wake_deadline_expired: Ready=False/Unschedulable: 0/2 nodes are available: PVC is not bound",
+  });
+  rememberDispatched(RUNNING_THREAD, "unknown-dispatch", "Continue when you can.", {
+    state: DeliveryState.UNKNOWN,
+    reason: "Connection to the runner closed before it returned a receipt",
+  });
+}
+
+export function savedDeliveryIssueOutsideWorkset(): void {
+  const commandId = "73343335-0000-4000-8000-000000000001";
+  const state = DeliveryState.FAILED;
+  const reason = "Dispatcher could not deliver the saved input.";
+  rememberDispatched(RUNNING_THREAD, commandId, "Please keep the original text.", { state, reason });
+  dispatchWorksets.set(RUNNING_THREAD, { moreRecentIssuesAvailable: true });
+  dispatchDetails.set(commandId, {
+    commandId,
+    sessionId: RUNNING_THREAD,
+    operation: Operation.SUBMIT_INPUT,
+    state,
+    reason,
+    updatedAt: timestampAgo(1_000),
+    receiptVersion: 9007199254740993n,
+  });
+}
