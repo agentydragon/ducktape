@@ -764,6 +764,10 @@ fuel and for publication. Observation-only exchanges do not have the required
 strength. Ordered and initial schedules still check the first tick and entry
 exports respectively.
 
+**Selector rows.** Index modules by chunk in declaration order. Each matched
+state yields at most one row. Deduplicate complete rows in discovery order;
+projecting away free names before reference narrowing can merge distinct matches.
+
 ## Validation
 
 `GraphState.replayInvariant` composes the installed baseline, source rows,

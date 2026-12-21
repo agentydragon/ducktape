@@ -365,25 +365,12 @@ private def firstDeclaration (index : Selector.Source.Index) (name : String) : O
 private def freeTargetBinding (state : Selector.Alpha.State) (name : String) : Option String :=
   (Selector.Alpha.freeBindings state).lookup name
 
-private def targetPlaceOptions (context : SourceContext) (state : Selector.Alpha.State)
-    (target : Target) : Array Selector.Resolution.Place := Id.run do
-  let some localName := target.binding | return #[]
-  let binding := match bindingInRoot state localName with
-    | some value => some value
-    | none => freeTargetBinding state localName
-  let some binding := binding | return #[]
-  let some unit := firstDeclaration context.index binding | return #[]
-  return #[{ unit, binding := some binding }]
-
-private def targetCombinations (options : Array (Array Selector.Resolution.Place)) : Array (Array Selector.Resolution.Place) := Id.run do
-  let mut rows : Array (Array Selector.Resolution.Place) := #[#[]]
-  for choices in options do
-    if choices.isEmpty then return #[]
-    let mut next := #[]
-    for row in rows do
-      for place in choices do next := next.push (row.push place)
-    rows := next
-  return rows
+private def targetPlace (context : SourceContext) (state : Selector.Alpha.State)
+    (target : Target) : Option Selector.Resolution.Place := do
+  let localName ← target.binding
+  let binding ← bindingInRoot state localName <|> freeTargetBinding state localName
+  let unit ← firstDeclaration context.index binding
+  return { unit, binding := some binding }
 
 /-- Check the aligned source, since even a bare `STMT` can match a declaration.
 The trailing gap added by normalization has no position of its own. -/
@@ -408,26 +395,30 @@ private def oneDeclaratorTemplate (template : Program) (parts : Array (Selector.
     return declaration.declarations.size == 1
   | _ => return false
 
-private def appendRowsForState (context : SourceContext) (targets : Array Target) (exports : ExportGuard)
-    (state : Selector.Alpha.State) (rows : Array Selector.Resolution.Row)
-    (claim : Option Selector.Source.SourceUnitOrdinal := none) : Except String (Array Selector.Resolution.Row) := do
+/-- Retain the first occurrence of each full row, including free names
+which may still distinguish otherwise identical places during narrowing. -/
+private structure Matches where
+  rows : Array Selector.Resolution.Row := #[]
+  seen : Std.HashSet Selector.Resolution.Row := {}
+
+private def appendMatch (context : SourceContext) (targets : Array Target) (exports : ExportGuard)
+    (state : Selector.Alpha.State) (acc : Matches)
+    (claim : Option Selector.Source.SourceUnitOrdinal := none) : Except String Matches := do
   for (name, binding) in exports.pairs do
-    if bindingInRoot state name != some binding then return rows
-  let placeRows : Array (Array Selector.Resolution.Place) := match claim with
-    | some unit => #[#[{ unit, binding := none }]]
-    | none => targetCombinations (targets.map (targetPlaceOptions context state))
-  let mut result := rows
-  for placeRow in placeRows do
-    if !exports.pairs.isEmpty then
-      for place in placeRow do
-        if let some binding := place.binding then
-          if exports.publicNames.contains binding then
-            throw s!"projected binding {binding} is public; select it by export"
-    let free := (Selector.Alpha.freeBindings state).filter fun (name, _) =>
-      !(targets.any fun target => target.binding == some name)
-    let row : Selector.Resolution.Row := { places := placeRow, free }
-    if !result.contains row then result := result.push row
-  return result
+    if bindingInRoot state name != some binding then return acc
+  let some places := (match claim with
+    | some unit => some #[({ unit, binding := none } : Selector.Resolution.Place)]
+    | none => targets.mapM (targetPlace context state)) | return acc
+  if !exports.pairs.isEmpty then
+    for place in places do
+      if let some binding := place.binding then
+        if exports.publicNames.contains binding then
+          throw s!"projected binding {binding} is public; select it by export"
+  let free := (Selector.Alpha.freeBindings state).filter fun (name, _) =>
+    !(targets.any fun target => target.binding == some name)
+  let row : Selector.Resolution.Row := { places, free }
+  if acc.seen.contains row then return acc
+  return ⟨acc.rows.push row, acc.seen.insert row⟩
 
 private def checkedPatterns (parts : Array (Selector.Align.Part Selector.Match.Pattern)) :
     Except String Unit := do
@@ -450,7 +441,7 @@ private def makeRows (context : SourceContext) (template : Program) (targets : A
     (mode : Selector.Alpha.Mode) (budget : Nat) (claim useIndex : Bool)
     (exports : ExportGuard) : Except String (Array Selector.Resolution.Row) := do
   checkedPatterns patternParts
-  let mut rows : Array Selector.Resolution.Row := #[]
+  let mut rows : Matches := {}
   let mut initial : Selector.Alpha.State := {}
   initial := { initial with free := freeNames.toList }
   if !claim && oneDeclaratorTemplate template patternParts targets then
@@ -484,14 +475,14 @@ private def makeRows (context : SourceContext) (template : Program) (targets : A
         work := work + 1
         match ← Selector.Match.matchTree itemPattern context.subjects[statementNat]! mode initial with
         | none => pure ()
-        | some state => rows ← appendRowsForState context targets exports state rows
+        | some state => rows ← appendMatch context targets exports state rows
       else
         for ordinal in matchingUnitsByStatement.getD statement #[] do
           if work >= budget then throw "selector single-declarator match budget exhausted"
           work := work + 1
           match ← Selector.Match.matchTree itemPattern context.unitSubjects[Selector.Source.SourceUnitOrdinal.toNat ordinal]! mode initial with
           | none => pure ()
-          | some state => rows ← appendRowsForState context targets exports state rows
+          | some state => rows ← appendMatch context targets exports state rows
   else
     if claim && !(patternParts.back? matches some (.item _)) then
       throw "claim_statement requires a fixed final statement"
@@ -506,8 +497,8 @@ private def makeRows (context : SourceContext) (template : Program) (targets : A
         "selector top-level alignment budget exhausted"
     for alignment in alignments do
       let unit ← if claim then some <$> claimUnit context alignment.positions else pure none
-      rows ← appendRowsForState context targets exports alignment.state rows unit
-  return rows
+      rows ← appendMatch context targets exports alignment.state rows unit
+  return rows.rows
 
 /-- A trailing local export list constrains identity, not statement position.
 Handle it before pattern projection, which erases export specifiers. -/
@@ -717,9 +708,11 @@ private def generateChunk (input : ChunkProgram) (budget : Nat) (useIndex : Bool
       pure { module with canonicalPath := some canonicalPath }
     let importOrder ← input.importOrder.mapM canonicalModulePath
     pure { input with modules, importOrder }
-  for (module, index) in input.modules.zipIdx do
-    if input.modules.take index |>.any (·.canonicalPath == module.canonicalPath) then
+  let mut paths : Std.HashSet (Option String) := {}
+  for module in input.modules do
+    if paths.contains module.canonicalPath then
       throw s!"chunk {input.chunk} repeats logical module path {module.path}"
+    paths := paths.insert module.canonicalPath
   let context ← sourceContext input.program
   let mut drafts := #[]
   let mut pins := #[]
@@ -756,9 +749,11 @@ private def generateChunk (input : ChunkProgram) (budget : Nat) (useIndex : Bool
 program and all logical module specs that refer to that source. -/
 def generate (inputs : Array ChunkProgram) (budget := 100000) (useIndex := true) :
     Except String (Array ChunkCandidates) := do
-  for (input, index) in inputs.zipIdx do
-    if inputs.take index |>.any (·.chunk == input.chunk) then
+  let mut chunks : Std.HashSet String := {}
+  for input in inputs do
+    if chunks.contains input.chunk then
       throw s!"duplicate chunk program {input.chunk}"
+    chunks := chunks.insert input.chunk
   inputs.mapM fun input => do
     let sorted := input.modules.toList.mergeSort fun a b => a.path ≤ b.path
     generateChunk { input with modules := sorted.toArray } budget useIndex

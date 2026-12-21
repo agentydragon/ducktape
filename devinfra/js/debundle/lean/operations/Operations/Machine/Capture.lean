@@ -90,12 +90,6 @@ private def walk? (ps : List HostPromise) (us vs : List LinkedUnit) (s : State W
     return ⟨.step row rest⟩
   | _ => none
 
-inductive Prefixed (ps : List HostPromise) (s : State World.probe) :
-    List LinkedUnit → List LinkedUnit → Prop where
-  | intro {pre other us vs : List LinkedUnit}
-      (ordered : MachineExchange.Ordered pre other) (walk : Walk ps us vs s pre) :
-      Prefixed ps s (pre ++ us) (other ++ vs)
-
 theorem Walk.machine {ps us vs s pre} (walk : Walk ps us vs s pre) :
     ∀ w, HostPromise.Worlds ps w → ∀ d n,
       Machine.runUnits (n+2) (pre ++ us) (linkState w d s) =
@@ -106,22 +100,6 @@ theorem Walk.machine {ps us vs s pre} (walk : Walk ps us vs s pre) :
   | @step s env x e kind i pre row _ ih =>
     let head := frame i row hw d
     exact MachinePrefix.congrCons _ (head.step (n+2) _ (CellsAgree.refl _ _) rfl) ih
-
-theorem Prefixed.machine {ps s us vs} (rows : Prefixed ps s us vs) :
-    ∀ w, HostPromise.Worlds ps w → ∀ d n,
-      Machine.runUnits (n+2) us (linkState w d s) = Machine.runUnits (n+2) vs (linkState w d s) := by
-  cases rows with
-  | intro ordered walk =>
-    intro w hw d n
-    rw [walk.machine w hw d n, MachineExchange.append, MachineExchange.append, ← ordered.runs w n]
-
-def prefixed? (ps : List HostPromise) (s : State World.probe) (us vs : List LinkedUnit) :
-    Option (PLift (Prefixed ps s us vs)) := do
-  let cut := us.length - 2
-  guard (cut > 0)
-  let ⟨ordered⟩ ← (MachineExchange.checkOrdered (us.take cut) (vs.take cut)).toOption
-  let ⟨walk⟩ ← walk? ps (us.drop cut) (vs.drop cut) s false (us.take cut)
-  return ⟨by simpa only [List.take_append_drop] using Prefixed.intro ordered walk⟩
 
 /-- Resolve the crossed declarations at the actual prefix state. -/
 def crossing? (ps : List HostPromise) (s : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
