@@ -403,7 +403,6 @@ py_test(
         "//agentplane/system_tests/driver:scripted_upstream",
         "//agentplane/system_tests/scenarios:storage",
         "//agentplane/system_tests/scenarios:suspend_resume",
-        "//agentplane/system_tests/scenarios:vm_workspace_ownership",
         "//agentplane/system_tests/vm:block_storage",
         "//agentplane/system_tests/vm:guest_logs",
         "//agentplane/system_tests/vm:pytest_plugin",
