@@ -3,7 +3,7 @@ module
 import Operations.Graph
 import Operations.Startup.Transfer
 import Operations.Machine.Compose
-import Operations.Machine.RegExp
+import Operations.Machine.Test.RegExpExchange
 import Operations.Machine.Exchange
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
 import NativeJs.Input

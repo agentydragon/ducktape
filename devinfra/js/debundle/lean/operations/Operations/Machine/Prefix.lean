@@ -155,10 +155,21 @@ private def branch? (s : State World.probe) :
         exact first.run n w hw d⟩
   | _ => none
 
+/-- Declaration instantiation already installed the function. Evaluating
+the declaration itself does not allocate a second closure. -/
+private def hoisted? (s : State World.probe) :
+    (u : LinkedUnit) → Option (MachineDeclaration.Budget s u)
+  | (id, .funDecl fn, env) =>
+    some ⟨2, {s with region := 0}, by
+      intro fuel w _ d
+      match fuel with
+      | 0 | 1 | _+2 => rfl⟩
+  | _ => none
+
 /-- Exact row laws shared by linked prefixes and whole-order composition.
 These require neither host promises nor permission to iterate a spread. -/
 def sharedRow? (s : State World.probe) (u : LinkedUnit) : Option (MachineDeclaration.Budget s u) :=
-  MachineDeclaration.scalar? s u <|>
+  hoisted? s u <|> MachineDeclaration.scalar? s u <|>
     MachineDeclaration.function? s u <|> MachineDeclaration.literalObject? s u <|>
     MachineObject.check? s u
 
@@ -184,6 +195,20 @@ def lexicalBudget? (s : State World.probe) (us : List LinkedUnit) : Option (Lexi
 def LexicalBudget.continue? {s us} (first : LexicalBudget s us) (rows : List LinkedUnit) :
     Option (LexicalBudget first.next rows first.known) :=
   lexicalRows? first.next first.known none rows
+
+private theorem Lexical.append {s initial us mid known vs t out}
+    (first : Lexical s initial us mid known) (last : Lexical mid known vs t out) :
+    Lexical s initial (us ++ vs) t out := by
+  induction first with
+  | nil => exact last
+  | cons r lex present reads value _ ih =>
+    exact .cons r lex present reads value (ih last)
+
+def LexicalBudget.extend? {s us} (first : LexicalBudget s us) (rows : List LinkedUnit) :
+    Option (LexicalBudget s (us ++ rows)) := do
+  let more ← first.continue? rows
+  return ⟨first.toPrefixBudget.extend more.toPrefixBudget, more.known,
+    first.lexical.append more.lexical⟩
 
 /-- With equal thresholds even exhaustion agrees. At and above the threshold
 compare the complete state, including the queue and allocation regions. -/

@@ -92,6 +92,7 @@ here or in the owning service's `testing/`.
   `WithActionDelegation` adds the delegation envelope.
 - [`executor`](executor/): fake generated `executorpb` client with scripted streams (completed, failed, late, gated).
 - [`eventually`](eventually/): polling assertions `Eventually`, `Within`, `PathExists`.
+- [`channeltest`](channeltest/): channel assertions `Receive`/`Closed`, with context or bounded waits.
 - [`httptransport`](httptransport/): `RoundTripperFunc`; `WatchStreams` to close selected watch response bodies.
 - [`configtest`](configtest/) isolates environment variables by prefix in `Load`. Use `WriteSettings` for a temporary
   settings file, `FileLoader` for per-case overrides and `WithoutKubernetes` to disable cluster discovery.

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -334,14 +335,14 @@ func TestWritesNotifyTheirName(t *testing.T) {
 	defer stop()
 
 	sandbox := create(t, store, "test-box")
-	if got := received(t, ctx, names, "create"); got.Name != "test-box" {
+	if got := channeltest.Receive(t, ctx, names, "create"); got.Name != "test-box" {
 		t.Fatalf("create named %v", got)
 	}
 	sandbox.Status.OperatingMode = sandboxapi.OperatingModeRunning
 	if err := store.WriteStatus(ctx, sandbox); err != nil {
 		t.Fatal(err)
 	}
-	if got := received(t, ctx, names, "status write"); got.Name != "test-box" {
+	if got := channeltest.Receive(t, ctx, names, "status write"); got.Name != "test-box" {
 		t.Fatalf("status write named %v", got)
 	}
 	// A write that changes nothing writes nothing, so the next name is the next write's.
@@ -349,19 +350,19 @@ func TestWritesNotifyTheirName(t *testing.T) {
 		t.Fatal(err)
 	}
 	create(t, store, "test-box-other")
-	if got := received(t, ctx, names, "second create"); got.Name != "test-box-other" {
+	if got := channeltest.Receive(t, ctx, names, "second create"); got.Name != "test-box-other" {
 		t.Fatalf("after a write that changed nothing, the next change named %v", got)
 	}
 	if err := store.RequestDeletion(ctx, sandbox); err != nil {
 		t.Fatal(err)
 	}
-	if got := received(t, ctx, names, "deletion request"); got.Name != "test-box" {
+	if got := channeltest.Receive(t, ctx, names, "deletion request"); got.Name != "test-box" {
 		t.Fatalf("deletion request named %v", got)
 	}
 	if err := store.Remove(ctx, sandbox); err != nil {
 		t.Fatal(err)
 	}
-	if got := received(t, ctx, names, "removal"); got.Name != "test-box" {
+	if got := channeltest.Receive(t, ctx, names, "removal"); got.Name != "test-box" {
 		t.Fatalf("removal named %v", got)
 	}
 }

@@ -8,6 +8,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/environments/testing/testscheme"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -67,18 +68,6 @@ func TestReaderServesSandboxesFromRowsAndOtherKindsFromObjects(t *testing.T) {
 	}
 }
 
-// received waits for the next value from values.
-func received[T any](t *testing.T, ctx context.Context, values <-chan T, what string) T {
-	t.Helper()
-	var value T
-	select {
-	case value = <-values:
-	case <-ctx.Done():
-		t.Fatalf("%s: %v", what, ctx.Err())
-	}
-	return value
-}
-
 func TestRowChangesWakeTheirSubscribers(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
@@ -109,21 +98,21 @@ func TestRowChangesWakeTheirSubscribers(t *testing.T) {
 	if err := store.Create(ctx, created); err != nil {
 		t.Fatal(err)
 	}
-	received(t, ctx, changed, "followed row created")
-	if got := received(t, ctx, names, "create"); got != followed {
+	channeltest.Receive(t, ctx, changed, "followed row created")
+	if got := channeltest.Receive(t, ctx, names, "create"); got != followed {
 		t.Fatalf("create named %v", got)
 	}
 	if err := store.Create(ctx, testSandbox("test-box-other", "", "test-template", "")); err != nil {
 		t.Fatal(err)
 	}
-	if got := received(t, ctx, names, "second create"); got.Name != "test-box-other" {
+	if got := channeltest.Receive(t, ctx, names, "second create"); got.Name != "test-box-other" {
 		t.Fatalf("the second create named %v", got)
 	}
 	if err := store.RequestDeletion(ctx, created); err != nil {
 		t.Fatal(err)
 	}
-	received(t, ctx, changed, "followed row's deletion")
-	if got := received(t, ctx, names, "deletion"); got != followed {
+	channeltest.Receive(t, ctx, changed, "followed row's deletion")
+	if got := channeltest.Receive(t, ctx, names, "deletion"); got != followed {
 		t.Fatalf("deletion named %v", got)
 	}
 }

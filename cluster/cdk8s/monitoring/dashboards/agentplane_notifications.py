@@ -232,8 +232,7 @@ def build_dashboard() -> dashboard.Dashboard:
         18,
         "Queued GitHub receipts",
         "short",
-        "Durable receipts waiting for publication. Each replica samples the same queue, so the chart takes the maximum. "
-        "An empty queue is normal during inline processing.",
+        "Durable receipts waiting for publication. Each replica samples the same queue, so the chart takes the maximum.",
         (f"max({_QUEUE}_depth{{{_JOB}}})", "Pending receipts"),
     )
     result.chart(
@@ -249,7 +248,7 @@ def build_dashboard() -> dashboard.Dashboard:
         "GitHub receipt queue throughput",
         "suffix: receipts/s",
         "Five-minute rates across replicas. Counts committed queue inserts and completed publications. "
-        "Excludes duplicates, empty polls and receipts processed inline.",
+        "Excludes duplicates and empty polls.",
         (f"sum(rate({_QUEUE}_enqueued_total{{{_JOB}}}[5m]))", "Enqueued"),
         (f"sum(rate({_QUEUE}_applied_total{{{_JOB}}}[5m]))", "Applied"),
     )

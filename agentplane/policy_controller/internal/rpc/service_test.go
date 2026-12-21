@@ -3,7 +3,6 @@ package rpc
 import (
 	"context"
 	"crypto/tls"
-	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"reflect"
@@ -273,17 +272,7 @@ func TestNewPolicyMethodsHaveNarrowServiceAdmission(t *testing.T) {
 	ca := transporttesting.NewCA(t)
 	for _, id := range ids {
 		files := ca.Issue(t, id)
-		pair, err := tls.LoadX509KeyPair(files.CertFile, files.KeyFile)
-		if err != nil {
-			t.Fatal(err)
-		}
-		leaf, err := x509.ParseCertificate(pair.Certificate[0])
-		if err != nil {
-			t.Fatal(err)
-		}
-		ctx := peer.NewContext(t.Context(), &peer.Peer{AuthInfo: credentials.TLSInfo{
-			State: tls.ConnectionState{PeerCertificates: []*x509.Certificate{leaf}},
-		}})
+		ctx := transporttesting.PeerContext(t, t.Context(), files)
 		for _, name := range []string{policypb.PolicyService_EnsureWorkloadRegistration_FullMethodName} {
 			_, err := methods.AdmitContext(ctx, name, time.Second)
 			if (err == nil) != (id == peertls.SandboxControllerURI || id == peertls.ActionsURI) {
@@ -915,15 +904,7 @@ func (s *bindingFrames) Send(frame *policypb.WatchPolicyBindingsResponse) error 
 func TestPolicyWatchRevalidatesServiceCertificateBeforeEachFrame(t *testing.T) {
 	ca := transporttesting.NewCA(t)
 	files := ca.Issue(t, peertls.AppURI)
-	pair, err := tls.LoadX509KeyPair(files.CertFile, files.KeyFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	leaf, err := x509.ParseCertificate(pair.Certificate[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx := peer.NewContext(t.Context(), &peer.Peer{AuthInfo: credentials.TLSInfo{State: tls.ConnectionState{PeerCertificates: []*x509.Certificate{leaf}}}})
+	ctx := transporttesting.PeerContext(t, t.Context(), files)
 	rule, err := auth.Services([]string{peertls.AppURI})
 	if err != nil {
 		t.Fatal(err)
@@ -938,7 +919,11 @@ func TestPolicyWatchRevalidatesServiceCertificateBeforeEachFrame(t *testing.T) {
 	if err := send(ctx, stream, frame); err != nil {
 		t.Fatal(err)
 	}
-	leaf.NotAfter = time.Now().Add(-time.Minute)
+	remote, ok := peer.FromContext(ctx)
+	if !ok {
+		t.Fatal("peer context missing after admission")
+	}
+	remote.AuthInfo.(credentials.TLSInfo).State.PeerCertificates[0].NotAfter = time.Now().Add(-time.Minute)
 	if err := send(ctx, stream, frame); status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("expired watch: %v", err)
 	}

@@ -80,6 +80,7 @@ go_test(
     deps = [
         "//agentplane/action_service/api/contracts:action_service_go_proto",
         "//agentplane/action_service/migrations",
+        "//agentplane/testing/channeltest",
         "//agentplane/testing/jsonassert",
         "//agentplane/testing/postgres",
         "//agentplane/testing/wakeups",

@@ -112,13 +112,13 @@ structure Block (f : Facts) (size : Nat) (seen : Std.HashSet Nat) (us : List Lin
     ReadyFor Enabled actions s
 
 def collect (f : Facts) (size : Nat) (seen : Std.HashSet Nat) :
-    (us : List LinkedUnit) → Option (Block f size seen us)
-  | [] => some ⟨[],rfl,fun _ _ _ _ _ => trivial⟩
-  | u :: us => do
-    let ⟨src,⟨law⟩⟩ ← classify? u
+    (us : List LinkedUnit) → Rows us → Option (Block f size seen us)
+  | [], .nil => some ⟨[],rfl,fun _ _ _ _ _ => trivial⟩
+  | u :: us, .cons info more => do
+    let ⟨src,⟨law⟩⟩ ← info.get
     let ⟨live⟩ ← f.initialized? src
     if ok : u.id+1 < size ∧ (src.any fun c => seen.contains c.region) = false then
-      let rest ← collect f size (seen.insert (u.id+1)) us
+      let rest ← collect f size (seen.insert (u.id+1)) us more
       return ⟨⟨u,some (footprint u src)⟩ :: rest.actions, congrArg (u :: ·) rest.units, by
         intro w entry s h eq valid
         rw [ReadyFor]

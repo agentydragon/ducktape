@@ -2569,6 +2569,7 @@ executable_test(
     deps = [
         ":operations_machine_capture",
         ":operations_property_read",
+        ":operations_schedule_capture",
         ":operations_startup_transfer",
     ],
 )
@@ -2672,7 +2673,6 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_machine_construction",
-        ":operations_machine_exchange",
         ":operations_machine_literal_budget",
         ":operations_machine_prefix",
         ":operations_machine_segments",
@@ -2684,13 +2684,17 @@ lean_proof_test(
     name = "operations_regexp_audit_axioms_test",
     modules = [
         "Operations.Machine.RegExpDirect",
+        "Operations.Machine.Test.RegExpExchange",
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineRegExp.direct_after_write",
         "EsmSplit.Approaches.Operations.MachineRegExp.directSwap_after_write",
         "EsmSplit.Approaches.Operations.MachineRegExp.directSwap?",
     ],
-    deps = [":operations_machine_regexp_direct"],
+    deps = [
+        ":operations_machine_regexp_direct",
+        ":operations_machine_test_regexp_exchange",
+    ],
 )
 
 executable_test(
@@ -2699,7 +2703,7 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_machine_compose",
-        ":operations_machine_regexp",
+        ":operations_machine_test_regexp_exchange",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
     ],
 )
@@ -2707,13 +2711,15 @@ executable_test(
 lean_proof_test(
     name = "operations_regexp_factory_audit_axioms_test",
     modules = [
-        "Operations.Machine.RegExp",
+        "Operations.Machine.Test.RegExpExchange",
     ],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineRegExp.factorySwap_after_write",
+        "EsmSplit.Approaches.Operations.MachineRegExp.factoryReader_after_write",
         "EsmSplit.Approaches.Operations.MachineRegExp.factorySwap?",
         "EsmSplit.Approaches.Operations.MachineRegExp.factoryReader?",
     ],
-    deps = [":operations_machine_regexp"],
+    deps = [":operations_machine_test_regexp_exchange"],
 )
 
 executable_test(
@@ -2722,7 +2728,7 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_machine_compose",
-        ":operations_machine_regexp",
+        ":operations_machine_test_regexp_exchange",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
     ],
 )
@@ -2731,7 +2737,10 @@ executable_test(
     name = "machine_regexp_dispatch_test",
     src = "Operations/Machine/Test/RegExpDispatchTest.lean",
     module_system = True,
-    deps = [":operations_machine_compose"],
+    deps = [
+        ":operations_machine_compose",
+        ":operations_machine_test_regexp_exchange",
+    ],
 )
 
 lean_library(
@@ -2744,7 +2753,6 @@ lean_library(
         ":operations_machine_intrinsic_budget",
         ":operations_machine_prefix",
         ":operations_machine_regexp_direct",
-        ":operations_machine_regexp_reader",
         ":operations_machine_segments",
     ],
 )
@@ -2755,8 +2763,6 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineRegExp.row?",
         "EsmSplit.Approaches.Operations.MachineRegExp.resolveFactory_after_write",
-        "EsmSplit.Approaches.Operations.MachineRegExp.factorySwap_after_write",
-        "EsmSplit.Approaches.Operations.MachineRegExp.factoryReader_after_write",
     ],
     deps = [":operations_machine_regexp"],
 )
@@ -2945,7 +2951,7 @@ lean_library(
     deps = [
         ":operations_machine_schedule",
         "//devinfra/js/debundle/lean:corejs_fragment",
-        "//devinfra/js/debundle/lean:corejs_host_promise",
+        "//devinfra/js/debundle/lean:corejs_host_write_filter",
     ],
 )
 
@@ -2967,9 +2973,9 @@ lean_library(
         ":operations_dense_decision",
         ":operations_forwarded_closure",
         ":operations_machine_call_row",
+        ":operations_machine_discard",
         ":operations_machine_prefix",
         ":operations_machine_regexp",
-        ":operations_machine_scope_check",
         ":operations_machine_string_append_placement",
         ":operations_record_rotation",
     ],
@@ -5349,7 +5355,7 @@ executable_test(
         ":operations_graph",
         ":operations_machine_compose",
         ":operations_machine_exchange",
-        ":operations_machine_regexp",
+        ":operations_machine_test_regexp_exchange",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
         "//devinfra/js/debundle/lean/native_js:input",
@@ -5357,27 +5363,28 @@ executable_test(
 )
 
 lean_library(
-    name = "operations_machine_regexp_reader",
-    testonly = False,
-    srcs = ["Operations/Machine/RegExpReader.lean"],
+    name = "operations_machine_test_regexp_exchange",
+    testonly = True,
+    srcs = ["Operations/Machine/Test/RegExpExchange.lean"],
     module_system = True,
     deps = [
+        ":operations_machine_exchange",
         ":operations_machine_object",
-        ":operations_machine_regexp_direct",
+        ":operations_machine_regexp",
     ],
 )
 
 lean_proof_test(
     name = "operations_regexp_reader_audit_axioms_test",
     modules = [
-        "Operations.Machine.RegExpReader",
+        "Operations.Machine.Test.RegExpExchange",
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineRegExp.readerSwap?",
         "EsmSplit.Approaches.Operations.MachineRegExp.directReader_after_write",
         "EsmSplit.Approaches.Operations.MachineRegExp.directReader?",
     ],
-    deps = [":operations_machine_regexp_reader"],
+    deps = [":operations_machine_test_regexp_exchange"],
 )
 
 executable_test(
@@ -5389,8 +5396,7 @@ executable_test(
         ":operations_linked_exchange",
         ":operations_machine_compose",
         ":operations_machine_exchange",
-        ":operations_machine_regexp",
-        ":operations_machine_regexp_reader",
+        ":operations_machine_test_regexp_exchange",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
         "//devinfra/js/debundle/lean/native_js:input",
@@ -5510,18 +5516,29 @@ executable_test(
 )
 
 lean_library(
+    name = "operations_machine_discard",
+    testonly = False,
+    srcs = ["Operations/Machine/Discard.lean"],
+    module_system = True,
+    deps = [":operations_machine_scope_check"],
+)
+
+lean_library(
     name = "operations_machine_literal_peer",
     testonly = False,
     srcs = ["Operations/Machine/LiteralPeer.lean"],
     module_system = True,
-    deps = [":operations_machine_read_window"],
+    deps = [
+        ":operations_machine_discard",
+        ":operations_machine_read_window",
+    ],
 )
 
 executable_test(
     name = "machine_literal_peer_test",
     src = "Operations/Machine/Test/LiteralPeerTest.lean",
     module_system = True,
-    deps = ["//devinfra/js/debundle/lean:corejs_machine"],
+    deps = [":operations_machine_statement"],
 )
 
 lean_proof_test(
@@ -5565,8 +5582,6 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineReadSequence.single",
         "EsmSplit.Approaches.Operations.MachineReadSequence.cross",
         "EsmSplit.Approaches.Operations.MachineReadSequence.crossLocal",
-        "EsmSplit.Approaches.Operations.MachineReadSequence.numberPad",
-        "EsmSplit.Approaches.Operations.MachineReadSequence.paddedDiscard",
     ],
     deps = [":operations_machine_read_sequence"],
 )
@@ -5576,7 +5591,10 @@ lean_library(
     testonly = False,
     srcs = ["Operations/Machine/MixedReads.lean"],
     module_system = True,
-    deps = [":operations_machine_read_sequence"],
+    deps = [
+        ":operations_machine_discard",
+        ":operations_machine_read_sequence",
+    ],
 )
 
 lean_proof_test(
@@ -5754,6 +5772,7 @@ lean_proof_test(
     name = "machine_region_exchange_axioms_test",
     modules = ["Operations.Machine.LiveBindings"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineLiveBindings.evidence",
         "EsmSplit.Approaches.Operations.MachineLiveBindings.regionAt?",
         "EsmSplit.Approaches.Operations.MachineLiveBindings.Facts.afterPrefix",
         "EsmSplit.Approaches.Operations.MachineLiveBindings.linkedStep?",
@@ -6473,6 +6492,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineExchange.checkSegments?",
         "EsmSplit.Approaches.Operations.MachineExchange.transfer",
         "EsmSplit.Approaches.Operations.MachineExchange.regionSegment?",
+        "EsmSplit.Approaches.Operations.MachineExchange.interval?",
         "EsmSplit.Approaches.Operations.MachineRegionExchange.exchange",
         "EsmSplit.Approaches.Operations.MachineLiveBindings.analyze",
     ],

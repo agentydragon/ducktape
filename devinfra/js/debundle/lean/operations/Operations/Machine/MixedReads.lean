@@ -1,6 +1,7 @@
 module
 
 public import Operations.Machine.ReadSequence
+public import Operations.Machine.Discard
 
 public section
 
@@ -9,18 +10,22 @@ namespace EsmSplit.Approaches.Operations.MachineMixedReads
 open CoreJS
 open MachineReadSequence (Live)
 
-/-- A discarded read of the protected address, with optional numeric padding. -/
+/-- Each discarded primitive adds its own cost to a read of the same cell. -/
 inductive Reads (c : Addr) : LinkedUnit → Prop where
   | bare (id : Nat) (x : Name) (env : Env) :
-    env.vars.lookup x = some c → Reads c (id, .expr (.var x), env)
-  | padded (id : Nat) (k : Float) (x : Name) (env : Env) :
-    env.vars.lookup x = some c → Reads c (id, .expr (.seq (.num k) (.var x)), env)
+      env.vars.lookup x = some c → Reads c (id, .expr (.var x), env)
+  | seq {id : Nat} {env : Env} {a e : Expr} {v : Val} :
+      a.literalValue? = some v → MachineScope.enters e = true →
+      Reads c (id, .expr e, env) → Reads c (id, .expr (.seq a e), env)
 
-/-- Only used for rows with a `Reads` witness. -/
+private def readCost : Expr → Nat
+  | .seq _ e => readCost e + 3
+  | _ => 4
+
 def cost (u : LinkedUnit) : Nat :=
   match u.stmt with
-  | .expr (.seq ..) => 7
-  | _ => 4
+  | .expr e => readCost e
+  | _ => 0
 
 def budget : List LinkedUnit → Nat
   | [] => 0
@@ -29,12 +34,20 @@ def budget : List LinkedUnit → Nat
 private theorem one (n : Nat) (r : Reads c u) (live : Live s c) (suffix : List LinkedUnit) :
     Machine.runUnits n (u :: suffix) s =
       if n < cost u then .fuel else Machine.runUnits n suffix {s with region := 0} := by
-  obtain ⟨v, m, cell⟩ := live
   have step : MachineReadWindow.step n u s =
       if n < cost u then .fuel else .ok .normal {s with region := 0} := by
-    cases r with
-    | bare id x env h => exact LinkedPivotRead.discard h cell id n
-    | padded id k x env h => exact MachineReadSequence.paddedDiscard h cell k id n
+    induction r generalizing n with
+    | bare id x env h =>
+      obtain ⟨v, m, cell⟩ := live
+      exact LinkedPivotRead.discard h cell id n
+    | @seq id env a e v hit enters _ ih =>
+      match n with
+      | 0 | 1 | 2 => rfl
+      | n+3 =>
+        change inRegion id (Machine.execStmt (n+3) env (.expr (.seq a e))) s =
+          if n+3 < readCost e + 3 then _ else _
+        simp only [Discard.statement hit enters, Nat.add_lt_add_iff_right]
+        exact ih n
   change ((MachineReadWindow.step n u >>= fun _ => Machine.runUnits n suffix) s) = _
   rw [M.bind_apply, step]
   by_cases h : n < cost u <;> simp only [h, ↓reduceIte]

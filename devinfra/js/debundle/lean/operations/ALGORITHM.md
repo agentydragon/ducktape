@@ -777,6 +777,23 @@ bindings after expansion.
 replaced rows by projected references. Include dependencies in both directions:
 a binding can constrain another row before itself becoming unresolved.
 
+**Mutable intrinsic reads.** Build host events in linked order, retaining possible realm
+receivers across alias copies and assignments. For a local host proof, remove
+descriptors written before that row in either schedule. Computed stores can
+invalidate every key on that receiver. For the schedule proof, remove the
+read of a displaced capture across a potential effect, including grouped
+observations. Transport the remaining proof to the original world contract.
+
+**Statement evidence.** Derive each linked binding frame at its incoming facts.
+Keep only its lazy isolation proof for the region scan. Both scans prove the
+same run equality. On failure replay positions local to the interval, extending
+a shared checkpoint through the current local prefix. Its facts hold on every
+successful run; lexical and ordinary budgets are forced separately at the
+reached state. Calls require a private reset or retained closure frame;
+a residual discarded read needs completed-prefix evidence.
+
+Hoisted function declarations have an ordinary two-transition row after declaration instantiation. RegExp supplies literal, constructor and factory rows; the oriented exchange certificates live in the test-only `Machine.Test.RegExpExchange` module. `Discard.statement` lifts an ordinary expression over a discarded primitive literal, adding three transitions per comma while retaining the exact outcome and continuation. Entry must be ordinary, since `await` can suspend first.
+
 ## Validation
 
 `GraphState.replayInvariant` composes the installed baseline, source rows,
@@ -1941,6 +1958,11 @@ An independent record such as `const empty = {};` can cross
 private window. Check the record's allocation and publication, then
 check that the prefix and class cannot reach its region. The computed
 keys and static fields still execute in their original order.
+
+An initial ambient log of primitive literals (including a closed synchronous
+wrapper) can use the deployment's throughout-initialization read promise.
+The call may still stop. Any earlier effect can replace the logger; a later
+log or one receiving nonliteral arguments remains a capture barrier.
 
 For `var MIN = Math.min` crossing the prologue, first
 [scan writes](../EsmSplit/CoreJS/Host/HostWriteFilter.lean) to the promised

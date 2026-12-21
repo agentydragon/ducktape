@@ -38,9 +38,11 @@ public def main : IO Unit := do
       | throw (IO.userError "array link")
     let _ :: body := unitsOf graph | throw (IO.userError "array prefix")
     let some slots := Schedule.inventory? body body.reverse | throw (IO.userError "array index")
-    let cert := MachineExchange.regionSegment? body body.reverse
-      (MachineLiveBindings.Facts.linked state) state.heap.size slots
-    unless cert.isOk == (source == "seed") do
+    let facts := MachineLiveBindings.Facts.linked state
+    let path := MachineLiveBindings.analyze facts none body
+    let region := MachineExchange.regionSegment? body body.reverse facts state.heap.size slots path.rows
+    let interval := MachineExchange.interval? body body.reverse facts state.heap.size slots path
+    unless region.isOk == (source == "seed") && interval.isOk == region.isOk do
       throw (IO.userError "wrong array region dependency")
   let p := Program.single [.decl .const "a" (.num 1), .decl .const "b" (.num 2),
     .decl .const "c" (.num 3), .expr (.var "a")]

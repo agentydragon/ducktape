@@ -178,9 +178,14 @@ func (g githubFixture) delivery(event string, options ...deliveryOption) githubs
 
 func (g githubFixture) ingest(t *testing.T, ingest githubstate.Ingest) bool {
 	t.Helper()
-	created, err := g.coordinator.Receive(t.Context(), ingest, false)
+	created, err := g.coordinator.Receive(t.Context(), ingest)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if created {
+		if applied, err := g.coordinator.ApplyNextReceipt(t.Context()); err != nil || !applied {
+			t.Fatalf("apply receipt = %t, %v", applied, err)
+		}
 	}
 	return created
 }
