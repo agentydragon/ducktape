@@ -67,6 +67,22 @@ record interruptions before releasing ownership. If the worker or Pod dies first
 owner settles unfinished cells from durable evidence and rejects late writes from the old owner.
 Recovery never needs a serialized JS stack, promise or timer.
 
+## Draining a separate Deployment
+
+With a shared Session store, a separate Code Mode Deployment can schedule and drain individual
+cells. For each new execution, pick a ready worker with capacity. A draining worker stops
+accepting executions, including from Sessions it already serves. Keep its control channel
+open for waits, cancellation and tool callbacks. Route these by Session, cell and worker
+generation until the sampler commits the terminal result.
+
+Cell 7 can finish on a draining worker while cell 8 from the same Session starts on a new
+replica. Once 7's result commits, the old worker can exit even if nobody has called
+`wait(7)` yet. The sampler serves that wait from storage. Only live cells and pending result
+commits hold up the drain, subject to the same deadline.
+
+New placements gradually redistribute load as cells finish. A connection pool pinned to one
+backend can defeat this, so select a worker per execution. Long-running cells stay put.
+
 ## Decisions to test
 
 1. Prototype the build example above. Kill the worker before dispatch, after dispatch and
@@ -76,7 +92,6 @@ Recovery never needs a serialized JS stack, promise or timer.
    output checkpoints, delegate store calls and report unobserved completions? Measure peak worker memory and checkpoint
    latency before choosing quotas. Decide how long to retain uncollected results and what
    `wait` reports after expiry.
-3. Measure interruptions per rollout and how long affected cells ran. If live cells must
-   routinely outlast drains, consider a separate Deployment. It needs routing to the same
-   worker, fenced reattachment and bounded buffering during disconnection. Worker replacement
-   would still require the recovery contract above.
+3. Compare interruptions per rollout, drain duration and load distribution across replicas
+   for the sidecar and separate Deployment. To keep cells alive through a sampler handoff,
+   test fenced reattachment and bounded buffering while the sampler is disconnected.
