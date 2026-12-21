@@ -146,9 +146,9 @@ def Entry.segment {n : Nat} (e : Entry c program (Machine.runUnits (n + 21))) :
     ⟨e.caller, e.result, .obj e.fn, [.obj e.addr], e.allocated, n + 8⟩, e.schedule, e.reached, ?_⟩
   let dest := Machine.Frame.declStmt e.caller .const e.result
   refine .next rfl rfl (.next rfl rfl ?_)
-  refine .next rfl (MachineSites.read_ok e.callee [.callCallee e.caller [.func e.f], dest]) ?_
+  refine .next rfl (SharedPrefix.value_ok e.callee [.callCallee e.caller [.func e.f], dest]) ?_
   refine .next rfl rfl (.next rfl rfl ?_)
-  refine .next rfl (MachineSites.read_ok e.argument
+  refine .next rfl (SharedPrefix.value_ok e.argument
     [.argHead e.caller false [], .callArgs (.obj e.fn) .undef, dest]) ?_
   exact .next rfl rfl (.next rfl rfl (.next rfl rfl .here))
 

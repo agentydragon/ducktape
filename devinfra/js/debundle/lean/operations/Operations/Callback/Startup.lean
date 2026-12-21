@@ -178,12 +178,12 @@ theorem registrationStmt (env : Env) (host arg : Name) (n : Nat) :
     Machine.run (n + 10) >>= Ret.flow?) s = _
   cases lookup : readObservedRef (.binding host) s with
   | ok fn t =>
-    simp only [M.bind_apply, MachineSites.read_ok lookup, lookup]
+    simp only [M.bind_apply, SharedPrefix.value_ok lookup, lookup]
     change ((Next.over (.argHead env false [] :: .callArgs fn .undef :: frames) <$>
       guarded (do give (.val (← readVar env arg)))) >>= Machine.run (n + 7) >>= Ret.flow?) t = _
     cases read : readVar env arg t with
     | ok value u =>
-      simp only [M.bind_apply, MachineSites.read_ok read]
+      simp only [M.bind_apply, SharedPrefix.value_ok read]
       let m := Machine.call (W := w) (n + 3) fn .undef [value]
       change ((Next.over frames <$> guarded (do give (.val (← m)))) >>=
         Machine.run (n + 3) >>= Ret.flow?) u = (m >>= fun _ => pure .normal) u

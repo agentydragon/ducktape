@@ -87,10 +87,10 @@ theorem methodStep {s : State w} (l : Lookups) {cell receiver : Addr} {v : Val} 
     let k := [Frame.declStmt l.methodEnv .const l.methodName]
     change ((Next.over (.getBase l.methodEnv (.str "next") :: k) <$>
       guarded (do give (.val (← readVar l.methodEnv l.receiver)))) >>= Machine.run (n+12) >>= Ret.flow?) t = _
-    simp only [M.bind_apply, MachineSites.read_ok read]
+    simp only [M.bind_apply, SharedPrefix.value_ok read]
     change ((Next.over k <$> guarded (do give (.val (← getProp (Machine.call (n+9))
       (.obj receiver) (.str "next"))))) >>= Machine.run (n+9) >>= Ret.flow?) t = _
-    simp only [M.bind_apply, MachineSites.read_ok get]
+    simp only [M.bind_apply, SharedPrefix.value_ok get]
     exact congrFun (MachineSites.finish l.methodEnv l.methodName v (n+6)) t
   simp only [Machine.runUnits, CoreJS.inRegion, modifyState, M.bind_apply]
   erw [expr]
@@ -158,11 +158,11 @@ theorem hoistGlobal {s t : State w} {kind : IntegerViewKind} {env : Env}
     let rhs := Expr.get (.prim .globalObject []) (.str kind.name)
     change ((Next.over [.binaryLeft env .strictEq rhs] <$> guarded (do give (.val (← readVar env saved)))) >>=
       Machine.run (n+13)) state = _
-    simp only [M.bind_apply, MachineSites.read_ok (read_linked cell)]
+    simp only [M.bind_apply, SharedPrefix.value_ok (read_linked cell)]
     let k := [Frame.binaryRight .strictEq (.obj (integerViewConstructor kind))]
     change ((Next.over k <$> guarded (do give (.val (← getProp (Machine.call (n+5))
       (.obj globalObject) (.str kind.name))))) >>= Machine.run (n+5)) state = _
-    simp only [M.bind_apply, MachineSites.read_ok (getProp_ownData (Machine.call (n+5)) record plain prop)]
+    simp only [M.bind_apply, SharedPrefix.value_ok (getProp_ownData (Machine.call (n+5)) record plain prop)]
     rfl
   exact ⟨by simpa using compare before captured,
     by simpa only [beq_eq_false_iff_ne.mpr changed] using compare after kept⟩
