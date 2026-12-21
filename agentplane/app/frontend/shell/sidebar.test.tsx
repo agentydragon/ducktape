@@ -174,7 +174,7 @@ async function render(
 }> {
   const noticeSessionIds: string[] = [];
   listedThreads = threads;
-  const mailboxes = rpcWatchRoute("dispatcher", dispatcher.watchMailboxStatus, (watch) => {
+  const mailboxes = rpcWatchRoute(dispatcher.watchMailboxStatus, (watch) => {
     const session = watch.request.sessionId;
     noticeSessionIds.push(session);
     const notice = options.notices?.[session];
@@ -195,12 +195,12 @@ async function render(
       },
     });
   });
-  const inventory = rpcWatchRoute("environments", EnvironmentService.method.watchEnvironments, (watch) => {
+  const inventory = rpcWatchRoute(EnvironmentService.method.watchEnvironments, (watch) => {
     if (inventory.served.some((previous) => previous.dropped)) return;
     watch.send({ frame: { case: "snapshot", value: { environments: Object.values(sandboxes) } } });
     watch.send({ frame: { case: "snapshotComplete", value: {} } });
   });
-  const metadata = rpcWatchRoute("app", AppService.method.watchThreadMetadata, (watch) => {
+  const metadata = rpcWatchRoute(AppService.method.watchThreadMetadata, (watch) => {
     if (!metadata.served.some((previous) => previous.dropped)) watch.send({ changed: {}, updatesConnected: true });
   });
   const threadWatches = threadListWatchRoutes(() => listedThreads);
@@ -212,15 +212,15 @@ async function render(
       inventory.route,
       metadata.route,
       ...threadWatches.routes,
-      rpcRoute("app", AppService.method.listThreadMetadata, () => ({
+      rpcRoute(AppService.method.listThreadMetadata, () => ({
         threads: listedThreads.map((row) => row.metadata),
       })),
-      rpcRoute("environments", EnvironmentService.method.batchGetEnvironmentResourceSummaries, () => ({ items: [] })),
-      rpcRoute("app", AppService.method.listModels, listModels),
-      rpcRoute("dispatcher", dispatcher.archiveSession, archiveSession),
-      rpcRoute("dispatcher", dispatcher.unarchiveSession, () => ({})),
-      rpcRoute("dispatcher", dispatcher.listSubscriptions, listSubscriptions),
-      rpcRoute("dispatcher", dispatcher.acknowledgeMailbox, acknowledgeMailbox),
+      rpcRoute(EnvironmentService.method.batchGetEnvironmentResourceSummaries, () => ({ items: [] })),
+      rpcRoute(AppService.method.listModels, listModels),
+      rpcRoute(dispatcher.archiveSession, archiveSession),
+      rpcRoute(dispatcher.unarchiveSession, () => ({})),
+      rpcRoute(dispatcher.listSubscriptions, listSubscriptions),
+      rpcRoute(dispatcher.acknowledgeMailbox, acknowledgeMailbox),
     ])
   );
   const onOpenSettings = vi.fn();

@@ -196,7 +196,7 @@ it("rejects incomplete App metadata when page tokens cycle", async () => {
   vi.stubGlobal(
     "fetch",
     rpcFetch([
-      rpcRoute("app", AppService.method.listThreadMetadata, () => {
+      rpcRoute(AppService.method.listThreadMetadata, () => {
         calls += 1;
         return create(ListThreadMetadataResponseSchema, {
           threads: calls === 1 ? [{ threadId: "first" }] : [],
@@ -323,7 +323,7 @@ it.each(["before", "after"] as const)("preserves %s archive cursors above JS int
   vi.stubGlobal(
     "fetch",
     rpcFetch([
-      rpcRoute("history", HistoryService.method.readSessionObservations, (request) => {
+      rpcRoute(HistoryService.method.readSessionObservations, (request) => {
         requests.push(request);
         const bound = direction === "before" ? request.beforeCursor! : request.afterCursor!;
         const cursors =
@@ -386,7 +386,7 @@ it.each([
     vi.stubGlobal(
       "fetch",
       rpcFetch([
-        rpcRoute("history", HistoryService.method.readSessionObservations, () =>
+        rpcRoute(HistoryService.method.readSessionObservations, () =>
           create(HistoryService.method.readSessionObservations.output, {
             lastCursor: 34n,
             observations: observations.map(({ cursor }) => ({ cursor: BigInt(cursor) })),
@@ -428,7 +428,7 @@ it.each([
   vi.stubGlobal(
     "fetch",
     rpcFetch([
-      rpcRoute("history", HistoryService.method.readSessionObservations, () =>
+      rpcRoute(HistoryService.method.readSessionObservations, () =>
         create(HistoryService.method.readSessionObservations.output, {
           lastCursor: BigInt(lastCursor),
           observations: observations.map(({ cursor }) => ({ cursor: BigInt(cursor) })),
@@ -455,15 +455,15 @@ it("reads one History event with generated requests and keeps the 64-bit cursor 
   vi.stubGlobal(
     "fetch",
     rpcFetch([
-      rpcRoute("history", HistoryService.method.getSessionSummary, (request) => {
+      rpcRoute(HistoryService.method.getSessionSummary, (request) => {
         requests.push({ method: "GetSessionSummary", request });
         return create(SessionSummarySchema, { sessionId: "test-thread", foldedThrough: cursor });
       }),
-      rpcRoute("history", HistoryService.method.readSessionObservations, (request) => {
+      rpcRoute(HistoryService.method.readSessionObservations, (request) => {
         requests.push({ method: "ReadSessionObservations", request });
         return create(HistoryService.method.readSessionObservations.output, { lastCursor: cursor });
       }),
-      rpcRoute("history", HistoryService.method.readSessionEvents, (request) => {
+      rpcRoute(HistoryService.method.readSessionEvents, (request) => {
         requests.push({ method: "ReadSessionEvents", request });
         return create(HistoryService.method.readSessionEvents.output, {
           lastCursor: cursor,
@@ -501,13 +501,11 @@ it("treats a settled History cursor as an absent observation", async () => {
   vi.stubGlobal(
     "fetch",
     rpcFetch([
-      rpcRoute("history", HistoryService.method.getSessionSummary, () =>
-        create(SessionSummarySchema, { foldedThrough: 20n })
-      ),
-      rpcRoute("history", HistoryService.method.readSessionObservations, () =>
+      rpcRoute(HistoryService.method.getSessionSummary, () => create(SessionSummarySchema, { foldedThrough: 20n })),
+      rpcRoute(HistoryService.method.readSessionObservations, () =>
         create(HistoryService.method.readSessionObservations.output, { lastCursor: 20n })
       ),
-      rpcRoute("history", HistoryService.method.readSessionEvents, () =>
+      rpcRoute(HistoryService.method.readSessionEvents, () =>
         create(HistoryService.method.readSessionEvents.output, {
           lastCursor: 20n,
           entries: [{ cursor: 11n, event: {} }],
@@ -529,14 +527,14 @@ it("passes History protobuf evidence and native frame pages through unchanged", 
   vi.stubGlobal(
     "fetch",
     rpcFetch([
-      rpcRoute("history", HistoryService.method.readEntityEvidence, (request) => {
+      rpcRoute(HistoryService.method.readEntityEvidence, (request) => {
         requests.push({ method: "ReadEntityEvidence", request });
         return create(HistoryService.method.readEntityEvidence.output, {
           observations: [{ observationCursor: 9007199254740993n, hasNative: true }],
           nextAfterCursor: 9007199254740993n,
         });
       }),
-      rpcRoute("history", HistoryService.method.readNativeFrames, (request) => {
+      rpcRoute(HistoryService.method.readNativeFrames, (request) => {
         requests.push({ method: "ReadNativeFrames", request });
         return create(HistoryService.method.readNativeFrames.output, {
           frames: [{ sourceSequence: 9007199254740994n, entry: { cursor: 9007199254740994n } }],
@@ -614,7 +612,7 @@ it.each([
   vi.stubGlobal(
     "fetch",
     rpcFetch([
-      rpcRoute("dispatcher", SessionDispatcher.method.submitInput, () => {
+      rpcRoute(SessionDispatcher.method.submitInput, () => {
         throw new ConnectError("not confirmed", code);
       }),
     ])
@@ -637,7 +635,7 @@ it.each([Code.InvalidArgument, Code.AlreadyExists, Code.PermissionDenied])(
     vi.stubGlobal(
       "fetch",
       rpcFetch([
-        rpcRoute("dispatcher", SessionDispatcher.method.submitInput, () => {
+        rpcRoute(SessionDispatcher.method.submitInput, () => {
           throw new ConnectError("refused", code);
         }),
       ])
@@ -680,19 +678,19 @@ it.each([
   vi.stubGlobal(
     "fetch",
     rpcFetch([
-      rpcRoute("dispatcher", SessionDispatcher.method.submitInput, (request) => {
+      rpcRoute(SessionDispatcher.method.submitInput, (request) => {
         requests.push({ operation: "SubmitInput", request });
         return create(SessionDispatcher.method.submitInput.output, { dispatch: queued });
       }),
-      rpcRoute("dispatcher", SessionDispatcher.method.changeModel, (request) => {
+      rpcRoute(SessionDispatcher.method.changeModel, (request) => {
         requests.push({ operation: "ChangeModel", request });
         return create(SessionDispatcher.method.changeModel.output, { dispatch: queued });
       }),
-      rpcRoute("dispatcher", SessionDispatcher.method.changeReasoningEffort, (request) => {
+      rpcRoute(SessionDispatcher.method.changeReasoningEffort, (request) => {
         requests.push({ operation: "ChangeReasoningEffort", request });
         return create(SessionDispatcher.method.changeReasoningEffort.output, { dispatch: queued });
       }),
-      rpcRoute("dispatcher", SessionDispatcher.method.interruptTurn, (request) => {
+      rpcRoute(SessionDispatcher.method.interruptTurn, (request) => {
         requests.push({ operation: "InterruptTurn", request });
         return create(SessionDispatcher.method.interruptTurn.output, { dispatch: queued });
       }),
@@ -725,11 +723,11 @@ it.each([true, false])("sends archive=%s to the Dispatcher", async (archived) =>
   vi.stubGlobal(
     "fetch",
     rpcFetch([
-      rpcRoute("dispatcher", SessionDispatcher.method.archiveSession, (request) => {
+      rpcRoute(SessionDispatcher.method.archiveSession, (request) => {
         requests.push({ method: "ArchiveSession", request });
         return create(SessionDispatcher.method.archiveSession.output, {});
       }),
-      rpcRoute("dispatcher", SessionDispatcher.method.unarchiveSession, (request) => {
+      rpcRoute(SessionDispatcher.method.unarchiveSession, (request) => {
         requests.push({ method: "UnarchiveSession", request });
         return create(SessionDispatcher.method.unarchiveSession.output, {});
       }),
@@ -746,13 +744,13 @@ it.each([true, false])("uses the historical archive route when archived=%s", asy
   vi.stubGlobal(
     "fetch",
     rpcFetch([
-      rpcRoute("dispatcher", SessionDispatcher.method.archiveHistoricalThread, (request) => {
+      rpcRoute(SessionDispatcher.method.archiveHistoricalThread, (request) => {
         requests.push({ method: "ArchiveHistoricalThread", request });
         return create(SessionDispatcher.method.archiveHistoricalThread.output, {
           thread: create(HistoricalThreadSchema, { sessionId: "thread", archived }),
         });
       }),
-      rpcRoute("dispatcher", SessionDispatcher.method.unarchiveHistoricalThread, (request) => {
+      rpcRoute(SessionDispatcher.method.unarchiveHistoricalThread, (request) => {
         requests.push({ method: "UnarchiveHistoricalThread", request });
         return create(SessionDispatcher.method.unarchiveHistoricalThread.output, {
           thread: create(HistoricalThreadSchema, { sessionId: "thread", archived }),
@@ -778,14 +776,14 @@ it.each(["close", "reopen"] as const)(
     vi.stubGlobal(
       "fetch",
       rpcFetch([
-        rpcRoute("dispatcher", SessionDispatcher.method.closeSession, (request) => {
+        rpcRoute(SessionDispatcher.method.closeSession, (request) => {
           requests.push({ method: "CloseSession", request });
           if (refused) throw new ConnectError("no", Code.InvalidArgument);
           return create(SessionDispatcher.method.closeSession.output, {
             session: create(SessionSchema, { sessionId: "thread" }),
           });
         }),
-        rpcRoute("dispatcher", SessionDispatcher.method.reopenSession, (request) => {
+        rpcRoute(SessionDispatcher.method.reopenSession, (request) => {
           requests.push({ method: "ReopenSession", request });
           if (refused) throw new ConnectError("no", Code.InvalidArgument);
           return create(SessionDispatcher.method.reopenSession.output, {
@@ -829,7 +827,7 @@ it.each([
   vi.stubGlobal(
     "fetch",
     rpcFetch([
-      rpcRoute("dispatcher", SessionDispatcher.method.submitInput, () =>
+      rpcRoute(SessionDispatcher.method.submitInput, () =>
         create(SessionDispatcher.method.submitInput.output, { dispatch: receipt })
       ),
     ])
@@ -898,7 +896,7 @@ it("reads current receipts, legacy deletion receipts, and misses in exact comman
   vi.stubGlobal(
     "fetch",
     rpcFetch([
-      rpcRoute("dispatcher", SessionDispatcher.method.batchGetDispatches, (request) => {
+      rpcRoute(SessionDispatcher.method.batchGetDispatches, (request) => {
         requests.push(request);
         return create(SessionDispatcher.method.batchGetDispatches.output, {
           results: [
@@ -987,7 +985,7 @@ it.each([
   vi.stubGlobal(
     "fetch",
     rpcFetch([
-      rpcRoute("dispatcher", SessionDispatcher.method.batchGetDispatches, () =>
+      rpcRoute(SessionDispatcher.method.batchGetDispatches, () =>
         create(SessionDispatcher.method.batchGetDispatches.output, { results: [result] })
       ),
     ])
@@ -1000,7 +998,7 @@ it("splits a receipt read when the complete batch exceeds the server's byte limi
   vi.stubGlobal(
     "fetch",
     rpcFetch([
-      rpcRoute("dispatcher", SessionDispatcher.method.batchGetDispatches, (request) => {
+      rpcRoute(SessionDispatcher.method.batchGetDispatches, (request) => {
         seen.push([...request.commandIds]);
         if (request.commandIds.length > 1)
           throw new ConnectError("Dispatch batch exceeds 4 MiB", Code.ResourceExhausted);

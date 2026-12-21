@@ -65,11 +65,11 @@ it.each(["Reconnect", "Disconnect"] as const)(
     const requests: unknown[] = [];
     installActionRpc([
       label === "Reconnect"
-        ? rpcRoute("actions", OperatorActionService.method.startMcpServerLinkage, (request) => {
+        ? rpcRoute(OperatorActionService.method.startMcpServerLinkage, (request) => {
             requests.push(request);
             return failed;
           })
-        : rpcRoute("actions", OperatorActionService.method.disconnectMcpServer, (request) => {
+        : rpcRoute(OperatorActionService.method.disconnectMcpServer, (request) => {
             requests.push(request);
             return failed;
           }),

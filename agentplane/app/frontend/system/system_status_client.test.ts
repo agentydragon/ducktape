@@ -17,7 +17,7 @@ it("decodes the generated AppService response", async () => {
   const method = AppService.method.getSystemStatus;
   const fetch = vi.fn(
     rpcFetch([
-      rpcRoute("app", method, () =>
+      rpcRoute(method, () =>
         create(method.output, {
           components: [
             {
@@ -70,9 +70,7 @@ it("decodes the generated AppService response", async () => {
 it("treats an omitted components field as an empty list", async () => {
   vi.stubGlobal(
     "fetch",
-    rpcFetch([
-      rpcRoute("app", AppService.method.getSystemStatus, () => create(AppService.method.getSystemStatus.output)),
-    ])
+    rpcFetch([rpcRoute(AppService.method.getSystemStatus, () => create(AppService.method.getSystemStatus.output))])
   );
   await expect(getSystemStatus()).resolves.toEqual([]);
 });

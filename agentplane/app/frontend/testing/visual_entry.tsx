@@ -1660,7 +1660,7 @@ const visualDrafts = new Map<string, Map<string, { revisionId: string; text: str
 const snapshotComplete = { frame: { case: "snapshotComplete", value: {} } } as const;
 const visualDraftAccount = "visual-draft-account";
 routes.push(
-  rpcRoute("app", AppService.method.listDraftThreads, () => ({
+  rpcRoute(AppService.method.listDraftThreads, () => ({
     accountKey: visualDraftAccount,
     threadIds: [...visualDrafts]
       .filter(([, drafts]) => [...drafts.values()].some((draft) => draft.text.trim()))
@@ -1668,11 +1668,11 @@ routes.push(
   }))
 );
 routes.push(
-  rpcRoute("app", AppService.method.listThreadDrafts, (input) => {
+  rpcRoute(AppService.method.listThreadDrafts, (input) => {
     if (!navigator.onLine) throw new TypeError("Offline");
     return { accountKey: visualDraftAccount, drafts: [...(visualDrafts.get(input.threadId)?.values() ?? [])] };
   }),
-  rpcRoute("app", AppService.method.writeThreadDraft, (input) => {
+  rpcRoute(AppService.method.writeThreadDraft, (input) => {
     if (!navigator.onLine) throw new TypeError("Offline");
     const { revisionId, baseRevisionId, text } = input;
     const drafts = visualDrafts.get(input.threadId) ?? new Map();
@@ -1684,7 +1684,7 @@ routes.push(
 );
 
 routes.push(
-  rpcRoute("app", AppService.method.getFrontendConfig, () => ({
+  rpcRoute(AppService.method.getFrontendConfig, () => ({
     frontendConfig: {
       authoredThreads: flags.has("authoredThreads"),
       traceSearch: {
@@ -1701,7 +1701,7 @@ routes.push(
       },
     },
   })),
-  rpcRoute("app", AppService.method.listModels, () =>
+  rpcRoute(AppService.method.listModels, () =>
     create(ListModelsResponseSchema, {
       grouping: flags.has("routeGroups")
         ? {
@@ -1736,7 +1736,7 @@ routes.push(
       ],
     })
   ),
-  rpcRoute("app", AppService.method.getJournalStats, () => ({
+  rpcRoute(AppService.method.getJournalStats, () => ({
     sampler: {
       measuredAt: timestampAgo(60000),
       sessions: 10n,
@@ -1748,7 +1748,7 @@ routes.push(
       apbUncompressedBytes: 4096n,
     },
   })),
-  rpcRoute("app", AppService.method.getSystemStatus, () => ({
+  rpcRoute(AppService.method.getSystemStatus, () => ({
     components: [
       {
         name: "Sampler",
@@ -1765,7 +1765,7 @@ routes.push(
       },
     ],
   })),
-  rpcRoute("app", AppService.method.listSandboxPresets, () => ({
+  rpcRoute(AppService.method.listSandboxPresets, () => ({
     presets: [
       {
         name: "test-coder",
@@ -1789,22 +1789,22 @@ routes.push(
       },
     },
   })),
-  rpcRoute("environments", EnvironmentService.method.listVolumes, () =>
+  rpcRoute(EnvironmentService.method.listVolumes, () =>
     create(ListVolumesResponseSchema, { volumes: retainedVolumes })
   ),
-  rpcRoute("environments", EnvironmentService.method.createVolume, (request) => {
+  rpcRoute(EnvironmentService.method.createVolume, (request) => {
     const volume = create(VolumeSchema, { request, claimUid: "created-claim", backingState: "Pending" });
     retainedVolumes.push(volume);
     return volume;
   }),
-  rpcRoute("environments", EnvironmentService.method.deleteVolume, ({ uid }) => {
+  rpcRoute(EnvironmentService.method.deleteVolume, ({ uid }) => {
     const index = retainedVolumes.findIndex((v) => v.request?.uid === uid);
     if (index === -1 || retainedVolumes[index]!.environmentUid)
       throw new ConnectError("Volume unavailable", Code.Aborted);
     retainedVolumes.splice(index, 1);
     return {};
   }),
-  rpcRoute("environments", EnvironmentService.method.listRuntimeAssignments, () => ({
+  rpcRoute(EnvironmentService.method.listRuntimeAssignments, () => ({
     items: [
       {
         environmentUid: "runtime-ready-sandbox-uid",
@@ -1820,12 +1820,12 @@ routes.push(
     ],
     nextPageToken: "",
   })),
-  rpcRoute("environments", EnvironmentService.method.listEnvironmentTemplates, () => ({ names: ["runner"] })),
-  rpcRoute("app", AppService.method.getSandboxForm, () => ({
+  rpcRoute(EnvironmentService.method.listEnvironmentTemplates, () => ({ names: ["runner"] })),
+  rpcRoute(AppService.method.getSandboxForm, () => ({
     policySets: [...TEST_CODER_POLICY_SETS, "pypi", "github-public"],
     newSandboxDefaults: { wakeOnSend: false },
   })),
-  rpcRoute("actions", ActionService.method.watchActionRequests, (_input, signal) => {
+  rpcRoute(ActionService.method.watchActionRequests, (_input, signal) => {
     return liveRpcWatch(
       ActionService.method.watchActionRequests,
       [{ frame: { case: "snapshot" as const, value: { actionRequests: [...pendingActions()] } } }, snapshotComplete],
@@ -1833,7 +1833,7 @@ routes.push(
       signal
     );
   }),
-  rpcRoute("actions", ActionService.method.watchActionGroups, (_input, signal) => {
+  rpcRoute(ActionService.method.watchActionGroups, (_input, signal) => {
     return liveRpcWatch(
       ActionService.method.watchActionGroups,
       [{ frame: { case: "snapshot" as const, value: { actionGroups: [...actionGroups()] } } }, snapshotComplete],
@@ -1841,7 +1841,7 @@ routes.push(
       signal
     );
   }),
-  rpcRoute("actions", OperatorActionService.method.watchMcpServers, (_input, signal) => {
+  rpcRoute(OperatorActionService.method.watchMcpServers, (_input, signal) => {
     return liveRpcWatch(
       OperatorActionService.method.watchMcpServers,
       [{ frame: { case: "snapshot" as const, value: { linkages: [...mcpLinkages()] } } }, snapshotComplete],
@@ -1852,10 +1852,10 @@ routes.push(
       signal
     );
   }),
-  rpcRoute("actions", ActionService.method.listActionRequests, (input) => ({
+  rpcRoute(ActionService.method.listActionRequests, (input) => ({
     actionRequests: ACTIONS.filter((request) => input.state.length === 0 || input.state.includes(request.state)),
   })),
-  rpcRoute("actions", ActionService.method.listActionRequestHistory, (input) => {
+  rpcRoute(ActionService.method.listActionRequestHistory, (input) => {
     const past = flags.has("gmailDraftHistory")
       ? [GMAIL_DRAFT_ACTION]
       : ACTIONS.filter((request) => request.state !== ActionState.DECISION_PENDING);
@@ -1875,16 +1875,16 @@ routes.push(
           });
     return page;
   }),
-  rpcRoute("actions", ActionService.method.getActionRequest, (input) => {
+  rpcRoute(ActionService.method.getActionRequest, (input) => {
     const request =
       previewAction?.id === input.requestId ? previewAction : ACTIONS.find((item) => item.id === input.requestId);
     return request ? { actionRequest: request } : fail(Code.NotFound, "Action request not found");
   }),
   ...actionIntegrationSummaryRoutes(() => actionIntegrationSummaries),
-  rpcRoute("connections", ConnectionService.method.listConnections, () => ({
+  rpcRoute(ConnectionService.method.listConnections, () => ({
     connections: [sampleConnection(), ...retiredConnectionRows()],
   })),
-  rpcRoute("connections", ConnectionService.method.listConnectionIdentities, () =>
+  rpcRoute(ConnectionService.method.listConnectionIdentities, () =>
     create(ListConnectionIdentitiesResponseSchema, {
       identities: [
         create(PrincipalIdentitySchema, { name: "personal", uid: PERSONAL_IDENTITY_UID }),
@@ -1897,15 +1897,15 @@ routes.push(
   ),
   // The Settings modal mounts all three tabs at once (Mantine keepMounted), so MCP servers and
   // Notifications fetch on mount even while the OAuth clients tab is the one shown in the shot.
-  rpcRoute("actions", ActionService.method.listActionGroups, () => {
+  rpcRoute(ActionService.method.listActionGroups, () => {
     if (flags.has("actionGroupsUnavailable")) {
       return fail(Code.Unavailable, "the Action Service did not answer: connection refused");
     }
     return { actionGroups: [...MCP_GROUPS] };
   }),
-  rpcRoute("actions", WebPushService.method.getPushConfig, () => ({})),
-  rpcRoute("actions", WebPushService.method.listPushSubscriptions, () => ({ pushSubscriptions: [] })),
-  rpcRoute("actions", WebPushService.method.watchPushSubscriptions, (_input, signal) =>
+  rpcRoute(WebPushService.method.getPushConfig, () => ({})),
+  rpcRoute(WebPushService.method.listPushSubscriptions, () => ({ pushSubscriptions: [] })),
+  rpcRoute(WebPushService.method.watchPushSubscriptions, (_input, signal) =>
     liveRpcWatch(
       WebPushService.method.watchPushSubscriptions,
       [snapshotComplete],
@@ -1927,14 +1927,14 @@ routes.push(
       signal
     )
   ),
-  rpcRoute("connections", ConnectionService.method.previewConnectionEnrollment, () => ({
+  rpcRoute(ConnectionService.method.previewConnectionEnrollment, () => ({
     clientId: "test-client-registration-5d46c4f2",
     clientName: "Test external client",
     redirectUri: "https://test-client.example/oauth/callback",
     expiresAt: timestampFromMs(NOW + 10 * 60_000),
     version: 1n,
   })),
-  rpcRoute("connections", ConnectionService.method.watchConnections, (_input, signal) =>
+  rpcRoute(ConnectionService.method.watchConnections, (_input, signal) =>
     liveRpcWatch(
       ConnectionService.method.watchConnections,
       [
@@ -1957,21 +1957,21 @@ routes.push(
       signal
     )
   ),
-  rpcRoute("connections", ConnectionService.method.decideConnectionEnrollment, () => ({
+  rpcRoute(ConnectionService.method.decideConnectionEnrollment, () => ({
     verdict: Verdict.ALLOW,
     redirectUrl: "https://idp.test/held-authorization",
   })),
-  rpcRoute("actions", OperatorActionService.method.decideActionRequest, (input) => {
+  rpcRoute(OperatorActionService.method.decideActionRequest, (input) => {
     const request = ACTIONS.find((item) => item.id === input.requestId);
     return request
       ? { actionRequest: create(ActionRequestSchema, { ...request, state: ActionState.ALLOWED, version: 2n }) }
       : fail(Code.NotFound, "Action request not found");
   }),
-  rpcRoute("environments", EnvironmentService.method.getEnvironmentResources, (input) => {
+  rpcRoute(EnvironmentService.method.getEnvironmentResources, (input) => {
     const sandbox = SANDBOXES.find((item) => item.uid === input.environmentUid);
     return sandbox ? visualResources(sandbox) : undefined;
   }),
-  rpcRoute("environments", EnvironmentService.method.batchGetEnvironmentResourceSummaries, (input) => {
+  rpcRoute(EnvironmentService.method.batchGetEnvironmentResourceSummaries, (input) => {
     const { environmentUids } = input;
     return create(BatchGetEnvironmentResourceSummariesResponseSchema, {
       items: environmentUids.map((uid) => {
@@ -1986,7 +1986,7 @@ routes.push(
       }),
     });
   }),
-  rpcRoute("environments", EnvironmentService.method.getRuntimeDiagnostics, (input) =>
+  rpcRoute(EnvironmentService.method.getRuntimeDiagnostics, (input) =>
     runtimeDiagnosticsFixture(SANDBOXES.find((item) => item.uid === input.environmentUid)!.uid, {
       environmentRuntimeBootId: "visual-runner-boot-01",
       lifecycle: acknowledgedQuiescingLifecycleFixture({
@@ -2007,7 +2007,7 @@ routes.push(
       ],
     })
   ),
-  rpcRoute("app", AppService.method.createSession, (input) => {
+  rpcRoute(AppService.method.createSession, (input) => {
     if (!queueCreateResponses) throw new Error("No queued Session Create fixture is configured");
 
     if (!input.sessionId || !input.spec) throw new Error("Create request has no Session ID or spec");
@@ -2162,7 +2162,7 @@ function retiredConnectionRows(): Connection[] {
 }
 
 routes.push(
-  rpcRoute("dispatcher", SessionDispatcher.method.batchGetDispatches, (input) => ({
+  rpcRoute(SessionDispatcher.method.batchGetDispatches, (input) => ({
     results: input.commandIds.map((commandId) => {
       const detail = dispatchDetails.get(commandId);
       if (!detail || detail.sessionId !== input.sessionId)
@@ -2177,7 +2177,7 @@ routes.push(
     }),
   })),
   // These scenes seed browser-local commands with no corresponding stored records.
-  rpcRoute("dispatcher", SessionDispatcher.method.listSessionDispatches, ({ sessionId }) => {
+  rpcRoute(SessionDispatcher.method.listSessionDispatches, ({ sessionId }) => {
     const dispatches = [...dispatchDetails.values()]
       .filter((row) => row.sessionId === sessionId && String(row.commandId).startsWith("4d396206-"))
       .reverse()
@@ -2187,15 +2187,15 @@ routes.push(
       });
     return { coverage: ListSessionDispatchesResponse_Coverage.RETAINED_DISPATCH_ROWS, dispatches };
   }),
-  rpcRoute("dispatcher", SessionDispatcher.method.getDispatch, (input) => ({
+  rpcRoute(SessionDispatcher.method.getDispatch, (input) => ({
     dispatch: create(DispatchSchema, { ...COMMAND_TARGET, ...dispatchDetails.get(input.commandId) }),
   })),
-  rpcRoute("app", AppService.method.listCommandNoticeAcknowledgements, (input) => ({
+  rpcRoute(AppService.method.listCommandNoticeAcknowledgements, (input) => ({
     acknowledgements: (noticeAcknowledgements.get(input.threadId) ?? []).filter(({ notice }) =>
       input.executionFailures ? notice.outcomeCursor !== undefined : notice.receiptVersion !== undefined
     ),
   })),
-  rpcRoute("app", AppService.method.batchGetCommandNoticeAcknowledgements, (input) => {
+  rpcRoute(AppService.method.batchGetCommandNoticeAcknowledgements, (input) => {
     const acknowledgements = (noticeAcknowledgements.get(input.threadId) ?? []).filter(({ notice }) =>
       input.notices.some(
         (item) =>
@@ -2206,7 +2206,7 @@ routes.push(
     );
     return { acknowledgements };
   }),
-  rpcRoute("app", AppService.method.acknowledgeCommandNotice, (input) => {
+  rpcRoute(AppService.method.acknowledgeCommandNotice, (input) => {
     if (!input.notice) throw new Error("Acknowledgement requires a notice");
 
     noticeAcknowledgements.set(input.threadId, [
@@ -2215,7 +2215,7 @@ routes.push(
     ]);
     return {};
   }),
-  rpcRoute("dispatcher", SessionDispatcher.method.watchDispatches, (input, signal) => {
+  rpcRoute(SessionDispatcher.method.watchDispatches, (input, signal) => {
     const worksetId = input.worksetSessionId;
     if (worksetId) {
       return rpcWatch(
@@ -2261,7 +2261,7 @@ routes.push(
       signal
     );
   }),
-  rpcRoute("history", HistoryService.method.readThreadEntities, (input) => {
+  rpcRoute(HistoryService.method.readThreadEntities, (input) => {
     const request = input;
     if (request.window.case === "keys") {
       const ids = new Set(
@@ -2359,11 +2359,11 @@ routes.push(
       return electricSubset(rows, `visual-chunks-${match[1]}-${match[2]}`, "thread_payload_chunk");
     },
   ],
-  rpcRoute("app", AppService.method.getThreadMetadata, (input) => {
+  rpcRoute(AppService.method.getThreadMetadata, (input) => {
     const thread = THREADS_WITH_SANDBOXES.find((candidate) => candidate.metadata.threadId === input.threadId);
     return thread === undefined ? fail(Code.NotFound, "thread not found") : mapThread(thread).metadata;
   }),
-  rpcRoute("app", AppService.method.listThreadMetadata, (request) => {
+  rpcRoute(AppService.method.listThreadMetadata, (request) => {
     const listed = THREADS_WITH_SANDBOXES.map(mapThread);
     const offset = Number(request.pageToken || "0");
     const limit = request.limit || 50;
@@ -2373,25 +2373,25 @@ routes.push(
       nextPageToken: offset + threads.length < listed.length ? String(offset + threads.length) : "",
     });
   }),
-  rpcRoute("history", HistoryService.method.getSessionSummary, (input) => {
+  rpcRoute(HistoryService.method.getSessionSummary, (input) => {
     const thread = THREADS_WITH_SANDBOXES.find((candidate) => candidate.metadata.threadId === input.sessionId);
     if (thread === undefined) return fail(Code.NotFound, "session not found");
     return create(SessionSummarySchema, mapThread(thread).summary);
   }),
-  rpcRoute("history", HistoryService.method.readSessionObservations, (input) => historyObservationPage(input)),
-  rpcRoute("history", HistoryService.method.readSessionEvents, (input) => {
+  rpcRoute(HistoryService.method.readSessionObservations, (input) => historyObservationPage(input)),
+  rpcRoute(HistoryService.method.readSessionEvents, (input) => {
     const after = input.afterCursor ?? 0n;
     const limit = input.limit || 128;
     const entries = archive.filter(({ cursor }) => cursor > after).slice(0, limit);
     return { lastCursor: archive.at(-1)!.cursor, entries, settlements: [], removed: [] };
   }),
-  rpcRoute("history", HistoryService.method.readEntityEvidence, (input) => {
+  rpcRoute(HistoryService.method.readEntityEvidence, (input) => {
     const request = input;
     return {
       observations: BigInt(request.afterCursor ?? "0") < 31n ? [{ observationCursor: 31n, hasNative: true }] : [],
     };
   }),
-  rpcRoute("history", HistoryService.method.readNativeFrames, (input) => {
+  rpcRoute(HistoryService.method.readNativeFrames, (input) => {
     const request = input;
     return {
       frames:
@@ -2407,7 +2407,7 @@ routes.push(
     SessionDispatcher.method.changeReasoningEffort,
     SessionDispatcher.method.interruptTurn,
   ].map((method) =>
-    rpcRoute("dispatcher", method, () => {
+    rpcRoute(method, () => {
       if (flags.has("commandAdmissionTimedOut")) {
         return fail(Code.DeadlineExceeded, "deadline exceeded");
       }
@@ -2558,7 +2558,7 @@ function historicalInventoryFrames() {
 const RETAINED_IDENTITY_RECORDS = new Map<string, string>([["ready-sandbox", "sandbox-policy-identity"]]);
 
 routes.unshift(
-  rpcRoute("dispatcher", SessionDispatcher.method.watchHistoricalThreads, (_input, signal) =>
+  rpcRoute(SessionDispatcher.method.watchHistoricalThreads, (_input, signal) =>
     liveRpcWatch(
       SessionDispatcher.method.watchHistoricalThreads,
       historicalInventoryFrames(),
@@ -2566,7 +2566,7 @@ routes.unshift(
       signal
     )
   ),
-  rpcRoute("dispatcher", SessionDispatcher.method.watchSessions, (_input, signal) =>
+  rpcRoute(SessionDispatcher.method.watchSessions, (_input, signal) =>
     liveRpcWatch(
       SessionDispatcher.method.watchSessions,
       sessionInventoryFrames(),
@@ -2575,14 +2575,14 @@ routes.unshift(
       flags.has("threadStreamDropped")
     )
   ),
-  rpcRoute("environments", EnvironmentService.method.getEnvironmentIdentityRecord, (input) => {
+  rpcRoute(EnvironmentService.method.getEnvironmentIdentityRecord, (input) => {
     const sandbox = SANDBOXES.find((item) => item.uid === input.environmentUid);
     if (!sandbox) return fail(Code.NotFound, "environment not found");
     const identityName = RETAINED_IDENTITY_RECORDS.get(sandbox.name);
     const identity = identityName ? identities.find((item) => item.identity?.name === identityName)?.identity : null;
     return identity ? { identity: { name: identity.name, uid: identity.uid } } : {};
   }),
-  rpcRoute("environments", EnvironmentService.method.setEnvironmentIdentity, (input) => {
+  rpcRoute(EnvironmentService.method.setEnvironmentIdentity, (input) => {
     const sandbox = SANDBOXES.find((item) => item.uid === input.environmentUid);
     if (!sandbox) return fail(Code.NotFound, "environment not found");
     if (sandbox.observedState?.stopStage !== "Stopped")
@@ -2610,7 +2610,7 @@ const postedMessages: { messageId: string; position: bigint; revision: bigint; b
 // Fail each Notification watch once, then leave its retries unanswered until the outage ends.
 const droppedNotificationStreams = new Set<string>();
 routes.unshift(
-  rpcRoute("dispatcher", SessionDispatcher.method.watchMailboxStatus, (input, signal) => {
+  rpcRoute(SessionDispatcher.method.watchMailboxStatus, (input, signal) => {
     const session = input.sessionId;
     if (mailboxStatusFixture(session) === undefined) return noMailbox();
     const unavailable = flags.has("notificationStatusUnavailable");
@@ -2627,7 +2627,7 @@ routes.unshift(
       drop
     );
   }),
-  rpcRoute("dispatcher", SessionDispatcher.method.watchMailbox, (input, signal) => {
+  rpcRoute(SessionDispatcher.method.watchMailbox, (input, signal) => {
     const session = input.sessionId;
     if (mailboxStatusFixture(session) === undefined) return noMailbox();
     const unavailable = flags.has("notificationStatusUnavailable");
@@ -2640,21 +2640,21 @@ routes.unshift(
       unavailable
     );
   }),
-  rpcRoute("dispatcher", SessionDispatcher.method.getSession, (input) => ({
+  rpcRoute(SessionDispatcher.method.getSession, (input) => ({
     session: {
       sessionId: input.sessionId,
       status: { activity: { kind: { case: "observed" as const, value: { sessionId: input.sessionId } } } },
     },
   })),
-  rpcRoute("dispatcher", SessionDispatcher.method.listSubscriptions, () => ({
+  rpcRoute(SessionDispatcher.method.listSubscriptions, () => ({
     subscriptions: flags.has("authoredThreads")
       ? [{ source: { provider: { case: "threads" as const, value: { threadId: "demo" } } }, accepted: true }]
       : [],
   })),
-  rpcRoute("threads", ThreadService.method.listThreads, () => ({
+  rpcRoute(ThreadService.method.listThreads, () => ({
     threads: [{ threadId: "demo", agent: { name: "public-coder" } }],
   })),
-  rpcRoute("threads", ThreadService.method.readThread, () => ({
+  rpcRoute(ThreadService.method.readThread, () => ({
     thread: { threadId: "demo", agent: { name: "public-coder" } },
     messages: [
       ...postedMessages,
@@ -2668,17 +2668,17 @@ routes.unshift(
       { messageId: "first", position: 1n, revision: 2n, body: "Compare the last **two days** of WAL growth." },
     ],
   })),
-  rpcRoute("threads", ThreadService.method.postThreadMessage, (input) => {
+  rpcRoute(ThreadService.method.postThreadMessage, (input) => {
     const text = input.body;
     const position = String(postedMessages.length + 3);
     const message = { messageId: position, position: BigInt(position), revision: 1n, body: text };
     postedMessages.unshift(message);
     return { message };
   }),
-  rpcRoute("threads", ThreadService.method.readThreadMessage, () => ({
+  rpcRoute(ThreadService.method.readThreadMessage, () => ({
     message: { messageId: "first", revision: 1n, body: "Compare the last day of WAL growth." },
   })),
-  rpcRoute("dispatcher", SessionDispatcher.method.watchSubscriptions, (input, signal) => {
+  rpcRoute(SessionDispatcher.method.watchSubscriptions, (input, signal) => {
     const frames = dispatcherSubscriptionFrames(input.sessionId);
     if (frames === undefined) return fail(Code.FailedPrecondition, "No mailbox");
     // Every fixture row has a version, so a resumed watch has caught up.
@@ -2697,7 +2697,7 @@ routes.unshift(
 );
 
 routes.unshift(
-  rpcRoute("environments", EnvironmentService.method.watchEnvironment, (input, signal) => {
+  rpcRoute(EnvironmentService.method.watchEnvironment, (input, signal) => {
     const frames = () => {
       const environment = SANDBOXES.find((item) => item.uid === input.environmentUid);
       return environment ? [{ environment }] : [];
@@ -2714,7 +2714,7 @@ routes.unshift(
 );
 
 routes.unshift(
-  rpcRoute("environments", EnvironmentService.method.watchEnvironments, (_input, signal) => {
+  rpcRoute(EnvironmentService.method.watchEnvironments, (_input, signal) => {
     const snapshot = [
       { frame: { case: "snapshot" as const, value: { environments: [...SANDBOXES] } } },
       snapshotComplete,
@@ -2739,13 +2739,13 @@ routes.unshift(
 );
 
 routes.unshift(
-  rpcRoute("environments", EnvironmentService.method.deleteEnvironment, (input) => {
+  rpcRoute(EnvironmentService.method.deleteEnvironment, (input) => {
     const sandbox = SANDBOXES.find((item) => item.uid === input.environmentUid);
     if (!sandbox) return fail(Code.Aborted, "Sandbox changed");
     // The controller removes a Sandbox asynchronously; keep it in the watch until the test advances it.
     return {};
   }),
-  rpcRoute("egress", EgressAdmin.method.watchDecisions, (input, signal) => {
+  rpcRoute(EgressAdmin.method.watchDecisions, (input, signal) => {
     const uid = input.filter?.scope.case === "identityUid" ? input.filter.scope.value : undefined;
     const identity = identities.find((item) => item.identity?.uid === uid)?.identity;
     if (!identity?.uid) {
@@ -2765,7 +2765,7 @@ routes.unshift(
           signal
         );
   }),
-  rpcRoute("egress", EgressAdmin.method.watchCredentials, (_input, signal) =>
+  rpcRoute(EgressAdmin.method.watchCredentials, (_input, signal) =>
     rpcWatch(
       [
         create(WatchCredentialsResponseSchema, {
@@ -2801,7 +2801,7 @@ routes.unshift(
       signal
     )
   ),
-  rpcRoute("policy", PolicyService.method.watchPolicyBindings, (input, signal) => {
+  rpcRoute(PolicyService.method.watchPolicyBindings, (input, signal) => {
     const subject = input.selector.case === "subject" ? input.selector.value : {};
     const identityUid = input.selector.case === "identityUid" ? input.selector.value : null;
     if (identityUid !== null && flags.has("identityBindingsUnavailable")) {
@@ -2825,7 +2825,7 @@ routes.unshift(
       signal
     );
   }),
-  rpcRoute("policy", PolicyService.method.watchIdentities, (_input, signal) => {
+  rpcRoute(PolicyService.method.watchIdentities, (_input, signal) => {
     if (flags.has("identityWatchUnavailable")) {
       return fail(Code.Unavailable, "the Policy Service identity watch is unavailable");
     }
@@ -2837,11 +2837,11 @@ routes.unshift(
       signal
     );
   }),
-  rpcRoute("policy", PolicyService.method.deleteIdentity, (input) => deleteIdentity(input.uid, input.validateOnly)),
-  rpcRoute("dispatcher", SessionDispatcher.method.listSessions, () =>
+  rpcRoute(PolicyService.method.deleteIdentity, (input) => deleteIdentity(input.uid, input.validateOnly)),
+  rpcRoute(SessionDispatcher.method.listSessions, () =>
     create(ListSessionsResponseSchema, { sessions: [...unrecordedSessions.values()] })
   ),
-  rpcRoute("policy", PolicyService.method.watchPolicySets, (_input, signal) =>
+  rpcRoute(PolicyService.method.watchPolicySets, (_input, signal) =>
     rpcWatch(
       [
         create(WatchPolicySetsResponseSchema, { frame: { case: "snapshot", value: { policySets: POLICY_SETS } } }),
@@ -2853,7 +2853,7 @@ routes.unshift(
 );
 
 routes.unshift(
-  rpcRoute("actions", ActionService.method.watchActionPolicy, (input, signal) =>
+  rpcRoute(ActionService.method.watchActionPolicy, (input, signal) =>
     rpcWatch(
       [
         actionPolicy(
@@ -2868,7 +2868,7 @@ routes.unshift(
       signal
     )
   ),
-  rpcRoute("app", AppService.method.watchThreadMetadata, (_input, signal) => {
+  rpcRoute(AppService.method.watchThreadMetadata, (_input, signal) => {
     const update = () => [
       create(WatchThreadMetadataResponseSchema, {
         changed: {},
@@ -2883,7 +2883,7 @@ routes.unshift(
       flags.has("threadStreamDropped")
     );
   }),
-  rpcRoute("history", HistoryService.method.watchSessionSummaries, (input, signal) => {
+  rpcRoute(HistoryService.method.watchSessionSummaries, (input, signal) => {
     const wanted = new Set(input.selected?.sessionIds);
     const fields = input.selected?.fieldMask?.paths ?? [];
     const frames = () =>

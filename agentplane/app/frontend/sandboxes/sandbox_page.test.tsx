@@ -287,15 +287,15 @@ async function render({
   vi.stubGlobal(
     "fetch",
     rpcFetch([
-      rpcRoute("actions", ActionService.method.watchActionPolicy, (request, signal) => {
+      rpcRoute(ActionService.method.watchActionPolicy, (request, signal) => {
         actionPolicies.push(request);
         return rpcWatch([], signal);
       }),
-      rpcRoute("egress", EgressAdmin.method.watchDecisions, (request, signal) => {
+      rpcRoute(EgressAdmin.method.watchDecisions, (request, signal) => {
         egressWatches.push({ request, signal });
         return rpcWatch([{ frame: { case: "snapshot" as const, value: { decisions: [] } } }], signal);
       }),
-      rpcRoute("app", appMethods.listModels, async () => {
+      rpcRoute(appMethods.listModels, async () => {
         if (modelCatalogResponse) return modelCatalogResponse;
         const models = [{ model: "test-model", displayName: "Test Model", reasoningEfforts: TEST_REASONING_EFFORTS }];
         const codexModels = routeNavigation
@@ -309,18 +309,18 @@ async function render({
         }
         return catalog;
       }),
-      rpcRoute("app", appMethods.getSandboxForm, () => ({
+      rpcRoute(appMethods.getSandboxForm, () => ({
         policySets: availablePolicySets,
         newSandboxDefaults: { wakeOnSend: false },
       })),
-      rpcRoute("app", appMethods.getFrontendConfig, () => ({
+      rpcRoute(appMethods.getFrontendConfig, () => ({
         frontendConfig: {
           traceSearch: traceSearchSettings ?? undefined,
           langfuseSearch: langfuseSearchSettings ?? undefined,
           headlamp: headlampSettings ?? undefined,
         },
       })),
-      rpcRoute("app", appMethods.listSandboxPresets, () => {
+      rpcRoute(appMethods.listSandboxPresets, () => {
         const preset = create(SandboxPresetSchema, {
           name: "test-preset",
           title: "Test preset",
@@ -330,25 +330,25 @@ async function render({
         const thread = create(ThreadPresetSchema, { harness: Harness.CLAUDE, ...presetDefaults });
         return { presets: [preset], threadPresets: { "test-thread-preset": thread } };
       }),
-      rpcRoute("environments", environments.getRuntimeDiagnostics, ({ environmentUid }) => {
+      rpcRoute(environments.getRuntimeDiagnostics, ({ environmentUid }) => {
         readRuntime(environmentUid);
         return runtimeDiagnostics(environmentUid);
       }),
-      rpcRoute("environments", environments.resumeEnvironment, resume),
-      rpcRoute("environments", environments.getEnvironmentIdentityRecord, readIdentity),
-      rpcRoute("app", appMethods.getThreadMetadata, readMetadata),
-      rpcRoute("history", HistoryService.method.getSessionSummary, readSummary),
-      rpcRoute("dispatcher", dispatcher.archiveSession, ({ sessionId }) => {
+      rpcRoute(environments.resumeEnvironment, resume),
+      rpcRoute(environments.getEnvironmentIdentityRecord, readIdentity),
+      rpcRoute(appMethods.getThreadMetadata, readMetadata),
+      rpcRoute(HistoryService.method.getSessionSummary, readSummary),
+      rpcRoute(dispatcher.archiveSession, ({ sessionId }) => {
         archiveRequests.push({ archive: true, sessionId });
         return {};
       }),
-      rpcRoute("dispatcher", dispatcher.unarchiveSession, ({ sessionId }) => {
+      rpcRoute(dispatcher.unarchiveSession, ({ sessionId }) => {
         archiveRequests.push({ archive: false, sessionId });
         return {};
       }),
-      rpcRoute("dispatcher", dispatcher.listSessions, listSessions),
-      rpcRoute("dispatcher", dispatcher.getSession, readSession),
-      rpcRoute("app", appMethods.createSession, createSession),
+      rpcRoute(dispatcher.listSessions, listSessions),
+      rpcRoute(dispatcher.getSession, readSession),
+      rpcRoute(appMethods.createSession, createSession),
     ])
   );
   const onOpenThread = vi.fn();
