@@ -37,10 +37,20 @@ private def ExchangeInventory.toJson (inventory : ExchangeInventory) : Lean.Json
     ("untested", Lean.toJson inventory.untested),
     ("units", Lean.toJson (inventory.units.map ScheduleUnit.toJson))]
 
+private def conflictFields (item : Option ExactProjectedSwap.BindingConflict) : List (String × Lean.Json) :=
+  item.toList.map fun h =>
+    let kind := match h.dependency with
+      | .writeRead => "write-read"
+      | .readWrite => "read-write"
+      | .writeWrite => "write-write"
+    ("bindingConflict", Lean.Json.mkObj [
+      ("earlier", Lean.toJson h.earlier), ("later", Lean.toJson h.later), ("kind", .str kind)])
+
 def AllOutcomesFailure.toJson (failure : AllOutcomesFailure) (reportExchanges := false) : Lean.Json :=
   Lean.Json.mkObj <|
     [("reason", .str failure.reason),
      ("namedUnits", .arr (failure.namedUnits.map ScheduleUnit.toJson |>.toArray))] ++
+    conflictFields failure.bindingConflict ++
     (if reportExchanges then
       failure.exchangeInventory.get.toList.map fun inventory => ("exchangeInventory", inventory.toJson)
     else [])
@@ -142,6 +152,7 @@ def ScheduleFailure.toJson (failure : ScheduleFailure) : Lean.Json :=
      ("namedUnits", .arr (failure.namedUnits.map ScheduleUnit.toJson |>.toArray)),
      ("movedUnits", .arr (failure.movedUnits.map ScheduleUnit.toJson |>.toArray)),
      ("crossedUnits", .arr (failure.crossedUnits.map ScheduleUnit.toJson |>.toArray))] ++
+    conflictFields failure.bindingConflict ++
     (if failure.candidateOrder.isEmpty then [] else
       [("candidateOrder", .arr (failure.candidateOrder.map CandidateVisit.toJson).toArray)]) ++
     (failure.regionWitness.map fun witness => [("regionWitness", regionWitnessToJson witness)]).getD [] ++

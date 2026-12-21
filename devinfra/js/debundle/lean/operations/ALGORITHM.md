@@ -2657,6 +2657,13 @@ checks which regions are exposed to the whole window.
 [Local exchanges](Operations/Host/LocalExchange.lean) use these facts to
 justify moving a row across the window.
 
+When a binding scan finds an overlap, keep the source IDs and access
+directions. A later proof can still discharge the interval. Report a
+`bindingConflict` only if replay or the completed prefix comparison refuses that same pair. An opaque row
+alone cannot establish an overlap. Both a refused move and the saved
+exact failure of a preview carry the same evidence; reporting never
+runs the checker again.
+
 The [exchange checker](Operations/Machine/Exchange.lean) folds the supplied
 positions directly into equality at a bound, on linked starts or on every
 state. Each fold reports the first failing pair and checks final captures.

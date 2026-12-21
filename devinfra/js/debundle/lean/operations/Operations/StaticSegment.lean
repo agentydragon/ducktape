@@ -32,14 +32,14 @@ private def certify? {us vs : List LinkedUnit} {P : ∀ {w}, State w → Prop}
     (law : ∀ {w}, ExchangeLaw (enabled (w := w))) (inventory : Schedule.Inventory)
     (actions : List Action) (units : execute actions = us)
     (ready : ∀ {w} (s : State w), P s → ReadyFor enabled actions s) :
-    Option (PLift (∀ {w} (s : State w), P s → ∀ n, Machine.runUnits (n+2) us s =
+    Except ScheduleIndex.Failure (PLift (∀ {w} (s : State w), P s → ∀ n, Machine.runUnits (n+2) us s =
       Machine.runUnits (n+2) vs s)) := do
   let ⟨x,ok⟩ := inventory
-  let .isTrue len := (inferInstance : Decidable (x.sourceKeys.size = actions.length)) | none
+  let .isTrue len := (inferInstance : Decidable (x.sourceKeys.size = actions.length)) | throw (.other "invalid action count")
   let ⟨row,src⟩ := table actions x.sourceKeys.size len
   let effect := fun i => (row i).effect
-  let ⟨scan⟩ ← (x.scanChecked ok effect "dependent actions").toOption
-  let ⟨ordered⟩ ← (checkOrdered (execute (x.target.map row)) vs).toOption
+  let ⟨scan⟩ ← x.scanChecked ok effect "dependent actions"
+  let ⟨ordered⟩ ← (checkOrdered (execute (x.target.map row)) vs).mapError .other
   return ⟨by
     intro w s h n
     have start := ready s h
@@ -52,20 +52,21 @@ private def certify? {us vs : List LinkedUnit} {P : ∀ {w}, State w → Prop}
 def segment? (us vs : List LinkedUnit) (f := Facts.empty)
     (inventory : Option Schedule.Inventory := Schedule.inventory? us vs)
     (path : Analysis f us := analyze f none us) :
-    Option (PLift (Segment us vs f)) := do
+    Except ScheduleIndex.Failure (PLift (Segment us vs f)) := do
+  let some slots := inventory | throw (.other "missing schedule index")
   let ⟨ok⟩ ← certify? (vs := vs) (enabled := @Action.Enabled) (P := fun s => f.Holds s)
-    bindingSwap (← inventory) path.actions path.units path.ready
+    bindingSwap slots path.actions path.units path.ready
   return ⟨⟨ok⟩⟩
 
 def regionSegment? (us vs : List LinkedUnit) (f : Facts) (size : Nat) (slots : Schedule.Inventory) := do
-  let block ← MachineRegionExchange.collect f size {} us
+  let some block := MachineRegionExchange.collect f size {} us | throw (ScheduleIndex.Failure.other "unproved region isolation")
   certify? (vs := vs) (enabled := @MachineRegionExchange.Enabled)
     (P := fun s => f.Holds s ∧ s.heap.size = size)
     MachineRegionExchange.exchange slots block.actions block.units
     (fun s h => block.ready s s h.1 h.2 (fun _ _ => id))
 
 def checkSegments? (us vs : List LinkedUnit) : Option (PLift (EqualRuns us vs)) :=
-  (segment? us vs).map fun ⟨cert⟩ => ⟨cert.machine⟩
+  (segment? us vs).toOption.map fun ⟨cert⟩ => ⟨cert.machine⟩
 
 end EsmSplit.Approaches.Operations.MachineExchange
 end

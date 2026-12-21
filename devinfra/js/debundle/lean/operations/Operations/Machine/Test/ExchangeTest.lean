@@ -522,9 +522,9 @@ public def main (args : List String) : IO Unit := do
       have _same := proof.before world [] fuel
       let .fuel := beforeJobs world [] fuel next.layout.installed
         | throw (IO.userError "the async call completed before reaching its body")
-    let some ⟨order⟩ := MachineExchange.segment? us vs
+    let .ok ⟨order⟩ := MachineExchange.segment? us vs
       | throw (IO.userError "literal order did not match the installed scopes after suspension")
-    if (MachineExchange.segment? us [c,start,a,b,last]).isSome then
+    if (MachineExchange.segment? us [c,start,a,b,last]).isOk then
       throw (IO.userError "moved a write across the start of the async function")
     have _prefix := order.machine world 0
     let some _ := transferSchedule [.ecmascript] left right 248
