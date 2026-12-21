@@ -98,9 +98,14 @@ function loadWorker(
     TextDecoder,
     TextDecoderStream,
     TextEncoder,
+    AbortController,
     URL,
     URLSearchParams,
     AbortSignal,
+    ArrayBuffer,
+    Uint8Array,
+    setTimeout,
+    clearTimeout,
     caches: { match: async () => (options.previews ? new Response() : undefined) },
     fetch: connectFetch(async (input: RequestInfo | URL, options?: RequestInit) => {
       const url = String(input);
