@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/facts"
@@ -91,6 +92,11 @@ func ReceiveTx(ctx context.Context, tx transaction.Tx, ingest Ingest, async bool
 	}
 	var projection *string
 	if async {
+		// The queue must still reject invalid SQL keys before reserving
+		// the delivery ID. Check names, however, are stored as bytes.
+		if ingest.HeadSHA != nil && strings.IndexByte(*ingest.HeadSHA, 0) >= 0 {
+			return false, false, errors.New("GitHub delivery head SHA contains NUL")
+		}
 		data, err := json.Marshal(ingest.Projection)
 		if err != nil {
 			return false, false, err
@@ -108,7 +114,6 @@ func ReceiveTx(ctx context.Context, tx transaction.Tx, ingest Ingest, async bool
 
 	// Take the statement snapshot after acquiring receiptLock so a waiting
 	// redelivery sees the previous commit. Only a new receipt can produce work.
-	// Only validate the projection and fact against downstream JSONB constraints.
 	// Keep the signed body opaque, including fields outside the projection.
 	var position int64
 	var receivedAt time.Time
@@ -117,13 +122,14 @@ func ReceiveTx(ctx context.Context, tx transaction.Tx, ingest Ingest, async bool
 		WITH prior AS (
 			SELECT position, received_at, digest FROM github_delivery WHERE app_id = $1 AND delivery_id = $2
 		), inserted AS (
-			INSERT INTO github_delivery (app_id, delivery_id, installation_id, repository_id, event, action, digest, raw_body, fact)
-			SELECT $1, $2, $3, $4, $5, $6, $7, $8::bytea, $9::text::jsonb
+			INSERT INTO github_delivery (app_id, delivery_id, installation_id, repository_id, event, action, digest, raw_body, fact, fact_json)
+			SELECT $1, $2, $3, $4, $5, $6, $7, $8::bytea, github_legacy_projection($9::json), $9::json
 			WHERE NOT EXISTS (SELECT FROM prior)
 			RETURNING position, received_at
 		), queued AS (
 			INSERT INTO github_delivery_work (delivery_position, projection)
-			SELECT position, $10::text::jsonb::json FROM inserted WHERE $10::text IS NOT NULL
+			SELECT position, CASE WHEN $5 = 'check_run' THEN $10::text::json ELSE $10::text::jsonb::json END
+			FROM inserted WHERE $10::text IS NOT NULL
 		)
 		SELECT position, received_at, digest FROM prior
 		UNION ALL
@@ -174,7 +180,7 @@ func ApplyNextTx(ctx context.Context, tx transaction.Tx) (*QueuedReceipt, error)
 	var d Ingest
 	err := tx.QueryRowContext(ctx, `
         SELECT w.delivery_position, w.projection, d.app_id, d.installation_id, d.event, d.action, d.received_at,
-            CASE WHEN d.event IN ('issue_comment', 'pull_request_review_comment') THEN d.fact END
+            CASE WHEN d.event IN ('issue_comment', 'pull_request_review_comment') THEN COALESCE(d.fact_json, d.fact::json) END
         FROM (SELECT * FROM github_delivery_work ORDER BY delivery_position LIMIT 1) w
         JOIN github_delivery d ON d.position = w.delivery_position`).Scan(&position, &raw, &d.AppID, &d.InstallationID, &d.Event, &d.Action, &at, &fact)
 	if errors.Is(err, sql.ErrNoRows) {

@@ -176,7 +176,7 @@ func (c *Coordinator) Deliveries(ctx context.Context, match Match) ([]Delivery, 
 		}
 	}
 	rows, err := c.db.QueryContext(ctx, candidate+`
-		SELECT d.position, d.app_id, d.delivery_id, d.repository_id, d.event, d.action, d.fact, d.received_at,
+		SELECT d.position, d.app_id, d.delivery_id, d.repository_id, d.event, d.action, COALESCE(d.fact_json, d.fact::json), d.received_at,
 			CASE WHEN `+providerUpdatedAt+` BETWEEN d.received_at - interval '1 day' AND d.received_at
 				THEN `+providerUpdatedAt+` END
 		FROM `+from+`

@@ -165,18 +165,18 @@ func observeGitHubPRState(ctx context.Context, tx transaction.Tx, appID, install
 	var sequence int64
 	if !baseline {
 		if err := tx.QueryRowContext(ctx, `INSERT INTO github_pr_state_event
-			(app_id, installation_id, repository_id, pull_request_number, event, payload)
-			VALUES ($1, $2, $3, $4, $5, $6::jsonb) RETURNING sequence`,
+			(app_id, installation_id, repository_id, pull_request_number, event, payload, payload_json)
+			VALUES ($1, $2, $3, $4, $5, github_legacy_projection($6::json), $6::json) RETURNING sequence`,
 			appID, installationID, repositoryID, pullRequestNumber, event, string(encoded)).Scan(&sequence); err != nil {
 			return prObservation{}, err
 		}
 	}
 	result := prObservation{changed: !baseline}
 	err = tx.QueryRowContext(ctx, `INSERT INTO github_pr_state_current
-		(app_id, installation_id, repository_id, pull_request_number, event, entity_id, last_sequence, payload)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb)
+		(app_id, installation_id, repository_id, pull_request_number, event, entity_id, last_sequence, payload, payload_json)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, github_legacy_projection($8::json), $8::json)
 		ON CONFLICT (app_id, installation_id, repository_id, pull_request_number, event, entity_id)
-		DO UPDATE SET last_sequence = EXCLUDED.last_sequence, payload = EXCLUDED.payload
+		DO UPDATE SET last_sequence = EXCLUDED.last_sequence, payload = EXCLUDED.payload, payload_json = EXCLUDED.payload_json
 		RETURNING COALESCE(action, '')`,
 		appID, installationID, repositoryID, pullRequestNumber, event, entityID, sequence, string(encoded)).Scan(&result.action)
 	return result, err

@@ -73,13 +73,13 @@ func snapshotGitHubCommitObservations(ctx context.Context, tx transaction.Tx, su
 	// Commit-status context is already the entity_key. Checks use their typed App and name,
 	// falling back to entity_key when the provider omitted an App ID.
 	_, err := tx.ExecContext(ctx, `INSERT INTO github_commit_subscription_snapshot
-		(subscription_id, app_id, installation_id, repository_id, event, sequence, payload)
-		SELECT $1, c.app_id, c.installation_id, c.repository_id, c.event, c.last_sequence, c.payload
+		(subscription_id, app_id, installation_id, repository_id, event, sequence, payload, payload_json)
+		SELECT $1, c.app_id, c.installation_id, c.repository_id, c.event, c.last_sequence, c.payload, c.payload_json
 		FROM (
 			SELECT c.*, row_number() OVER (
 				PARTITION BY c.installation_id, c.repository_id, c.event,
 					CASE WHEN c.event = 'check_run' THEN c.check_app_id END,
-					CASE WHEN c.event = 'check_run' THEN c.check_name END,
+					CASE WHEN c.event = 'check_run' THEN COALESCE(c.check_name_bytes, convert_to(c.check_name, 'UTF8')) END,
 					CASE WHEN c.event = 'status' OR c.check_app_id IS NULL
 						THEN c.entity_key END
 				ORDER BY c.provider_id DESC
@@ -108,8 +108,8 @@ func snapshotGitHubPRState(ctx context.Context, tx transaction.Tx, subscriptionI
 		return nil
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO github_pr_state_subscription_snapshot
-		(subscription_id, app_id, installation_id, repository_id, pull_request_number, event, sequence, payload)
-		SELECT $1, c.app_id, c.installation_id, c.repository_id, c.pull_request_number, c.event, c.last_sequence, c.payload
+		(subscription_id, app_id, installation_id, repository_id, pull_request_number, event, sequence, payload, payload_json)
+		SELECT $1, c.app_id, c.installation_id, c.repository_id, c.pull_request_number, c.event, c.last_sequence, c.payload, c.payload_json
 		FROM github_pr_state_current c
 		`+snapshotAccess+`
 		WHERE c.app_id = $2 AND c.installation_id = $3 AND c.repository_id = $4 AND c.pull_request_number = $5

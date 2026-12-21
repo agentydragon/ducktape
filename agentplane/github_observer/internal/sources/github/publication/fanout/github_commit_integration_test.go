@@ -101,6 +101,37 @@ func sameUUIDs(got, want []uuid.UUID) bool {
 	return slices.Equal(sortedIDs(slices.Clone(got)...), sortedIDs(slices.Clone(want)...))
 }
 
+func TestOpaqueCheckNameSurvivesPollAndSnapshot(t *testing.T) {
+	g := newGitHubFixture(t)
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
+	g.observePullRequest(t, sub, githubmodel.PullRequestObservation{BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB, State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown})
+	run := checkRunObservation(g, commitA, githubmodel.CheckRunCompleted, "success")
+	run.Name = "unit\x00test"
+	d := normalizedCheckRunDelivery(g, run)
+	d.Fact = []byte(`{"check_run":{"name":"unit\u0000test","extra":"\ud800"}}`)
+	g.ingest(t, d)
+	literal := run
+	literal.ID++
+	literal.Name = `unit\u0000test`
+	g.pollCheckRuns(t, sub.Subject, []githubmodel.CheckRun{run, literal})
+	late := g.followIn(t, "opaque-check-late", sub.Source)
+	for _, watch := range []githubSubscription{sub, late} {
+		g.reconcileSubscription(t, watch)
+		entries := commitObservationEntries(t, g.entries(t, watch.SessionID))
+		var names []string
+		for _, entry := range entries {
+			var got githubmodel.CheckRun
+			if err := json.Unmarshal(entry.Payload, &got); err != nil {
+				t.Fatal(err)
+			}
+			names = append(names, got.Name)
+		}
+		if len(names) != 2 || !slices.Contains(names, run.Name) || !slices.Contains(names, literal.Name) {
+			t.Fatalf("check names = %q", names)
+		}
+	}
+}
+
 func TestGitHubCheckRunPollWebhookDedupAndLateSnapshot(t *testing.T) {
 	for _, webhookFirst := range []bool{true, false} {
 		t.Run(map[bool]string{true: "webhook first", false: "poll first"}[webhookFirst], func(t *testing.T) {
