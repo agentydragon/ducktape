@@ -1039,6 +1039,7 @@ ts_library(
     ],
     tsconfig = TSCONFIG,
     deps = [
+        ":authored_client",
         ":client",
         ":harness_behavior",
         ":live",
@@ -1235,5 +1236,6 @@ ts_library(
         "//agentplane/app/frontend/transport:stream_status",
         "//agentplane/thread_service/api/threads:threads_pb",
         "//util/frontend:markdown",
+        "//util/frontend/transcript:virtualized_history",
     ],
 )

@@ -653,9 +653,14 @@ async def test_authored_launch(view: VisualPage, app: AgentplaneFixture) -> None
 
 async def test_authored_messenger(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_flag(Flag.AUTHORED_THREADS)
-    await app.mount_app(f"/t/demo?session={IDLE_THREAD}")
-    await expect(view.page.get_by_role("link", name="Inspect Session")).to_be_visible()
+    await app.mount_app("/")
     page = view.page
+    sidebar = page.get_by_role("navigation")
+    await sidebar.get_by_text("Idle thread", exact=True).click()
+    await expect(sidebar.locator(".agentplane-thread-list-row.current")).to_contain_text("Idle thread")
+    await expect(page.get_by_role("link", name="Inspect Session")).to_have_attribute(
+        "href", re.compile(f"/threads/{IDLE_THREAD}$")
+    )
     await expect(page.get_by_text("The spike starts", exact=False)).to_be_visible()
     await view.capture(name="authored-messenger")
     await page.get_by_role("button", name="Edited · v2").click()
@@ -668,6 +673,32 @@ async def test_authored_messenger(view: VisualPage, app: AgentplaneFixture) -> N
     await page.get_by_role("link", name="Authored Threads").click()
     await expect(page.get_by_text("public-coder · demo")).to_be_visible()
     await view.capture(name="authored-index")
+
+
+async def test_authored_follow(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.set_flag(Flag.AUTHORED_THREADS)
+    await app.mount_app(f"/t/demo?session={IDLE_THREAD}")
+    page = view.page
+    history = page.get_by_role("region", name="Thread messages")
+    composer = page.get_by_label("Message", exact=True)
+    draft = "\n\n".join(f"Observation {n}" for n in range(32))
+    await composer.fill(draft)
+    await composer.press("Shift+Enter")
+    await expect(composer).to_have_value(draft + "\n")
+    await composer.press("Enter")
+    await expect(composer).to_have_value("")
+    await expect(history.get_by_text("Observation 31", exact=True)).to_be_in_viewport()
+    await history.hover()
+    await page.mouse.wheel(0, -2000)
+    first = history.get_by_text("Compare the last", exact=False)
+    await expect(first).to_be_in_viewport()
+    await composer.fill("One more observation")
+    await composer.press("Enter")
+    await expect(composer).to_have_value("")
+    await expect(first).to_be_in_viewport()
+    await view.capture()
+    await history.get_by_role("button", name="Jump to latest").click()
+    await expect(history.get_by_text("One more observation")).to_be_in_viewport()
 
 
 if __name__ == "__main__":
