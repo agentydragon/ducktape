@@ -51,21 +51,21 @@ in `bytea` by logical Session and key. Fence writes by lease generation and enfo
 Session byte budget in the same transaction as the write. An idle Session needs no resident
 coordinator.
 
-The JS host encodes values as UTF-8 JSON to preserve today's `store()` semantics. The sampler
-returns the exact bytes without parsing them. A missing key, an empty byte sequence and the
-four bytes of `null` are distinct on the wire. The host reports a decoding error for invalid
-JSON. Future hosts must still read existing values across rolling upgrades.
+`load()` and `store()` return promises so the cell can run other callbacks during I/O.
+The JS host encodes values as UTF-8 JSON. The sampler returns the exact bytes without
+parsing them. A missing key resolves to `undefined`, stored JSON `null` resolves to `null`,
+and invalid JSON (including empty bytes) rejects the load. Database errors reject the
+corresponding promise.
 
 If cell A completes `await store("build", id)`, a subsequent `await load("build")` in cell B
 reads that value or a newer one, even on a different worker after handoff. A write succeeds
 only after commit. Interruption after commit cannot undo it, even if A never receives the
 acknowledgment. Concurrent writes to a key take effect in database order. A load followed by
-a store is not an atomic increment. Report database errors separately from missing keys.
+a store is not an atomic increment.
 
-Async calls let the cell run other callbacks during I/O. The same guarantees work with a
-blocking bridge for existing synchronous callers. Version the API if we adopt promises:
-otherwise old code could mistake a promise for a loaded value or dispatch a tool before an
-unawaited write commits. Measure per-call latency before adding a cache.
+Await a write before issuing a read or tool call that depends on it. For example, if
+`await store("build", id)` rejects, the next line won't dispatch `await tools.poll_build({ id })`.
+Starting both calls in `Promise.all()` provides no such ordering guarantee.
 
 ## Sampler to supervisor protocol
 
