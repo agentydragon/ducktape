@@ -12,7 +12,8 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/publication"
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
-	githubmodel "github.com/agentydragon/ducktape/agentplane/notifications/github/model"                    // Distinguishes GitHub-owned types from common notification model types.
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state/statetest"
+	githubmodel "github.com/agentydragon/ducktape/agentplane/notifications/github/model" // Distinguishes GitHub-owned types from common notification model types.
 
 	"github.com/google/uuid"
 )
@@ -370,8 +371,8 @@ func TestPRMatchesOnlyBaseCIWithAccessToBothRepositories(t *testing.T) {
 	g := newGitHubFixture(t)
 	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 	fork := g.fork(1000)
-	grant := g.grant(t, g.installation+1, fork)
-	g.validate(t, grant)
+	grant := statetest.Grant(t, g.state, g.app, g.installation+1, fork)
+	statetest.Validate(t, g.state, grant)
 
 	g.deliver(t, "pull_request", withAction("synchronize"), onPullRequest(7), atCommit(commitB), labelled("fork head"))
 	g.deliver(t, "check_run", withAction("completed"), inRepository(fork.ID, fork.Name), atCommit(commitB),

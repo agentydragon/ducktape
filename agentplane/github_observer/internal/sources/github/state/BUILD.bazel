@@ -64,6 +64,7 @@ go_test(
     name = "state_integration_test",
     size = "medium",
     srcs = [
+        "export_test.go",
         "fixture_integration_test.go",
         "integration_testmain_test.go",
         "reconcile_integration_test.go",
@@ -73,6 +74,7 @@ go_test(
     tags = ["requires_docker"],
     deps = [
         "//agentplane/github_observer/internal/sources/github/publication",
+        "//agentplane/github_observer/internal/sources/github/state/statetest",
         "//agentplane/github_observer/internal/transaction",
         "//agentplane/github_observer/migrations",
         "//agentplane/notifications/github/model",

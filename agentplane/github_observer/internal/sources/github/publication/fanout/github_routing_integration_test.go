@@ -8,6 +8,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/publication"
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state"
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state/statetest"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notifications/github/model"
@@ -370,10 +371,7 @@ func TestReviewNewPublishBeatsBusyDeferral(t *testing.T) {
 	g := routedFixture(t, "targeted")
 	ctx := t.Context()
 	sub := g.follow(t, g.source(githubmodel.BranchSubject{Name: "devel"}))
-	other, err := g.state.Acquire(ctx, sub.Subject)
-	if err != nil || other == nil {
-		t.Fatalf("competing refresh = %v, %v", other, err)
-	}
+	statetest.Acquire(t, g.state, sub.Subject)
 	claim := g.claimSubscription(t, sub.ID)
 	due, err := g.Store.Source(ctx, claim)
 	if err != nil || due == nil {

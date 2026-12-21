@@ -14,6 +14,7 @@ import (
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notifications/github/model" // Distinguishes GitHub-owned types from common notification model types.
 
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state/statetest"
 )
 
 func prStateObservationEntries(t *testing.T, entries []githubtesting.Entry) []githubtesting.Entry {
@@ -55,7 +56,7 @@ func (g githubFixture) pollReviews(t *testing.T, subject githubstate.SubjectKey,
 	if lease == nil {
 		t.Fatal("review refresh did not acquire after its durable deadline was advanced")
 	}
-	if err := g.state.CompleteReviews(t.Context(), *lease, g.validate(t, g.access()), reviews); err != nil {
+	if err := g.state.CompleteReviews(t.Context(), *lease, statetest.Validate(t, g.state, g.access()), reviews); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -379,12 +380,9 @@ func TestGitHubReviewLeaseIsFencedByPRChangeAndInstallationRevocation(t *testing
 				State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown,
 			})
 			key := githubstate.ReviewRefreshKey{AppID: g.app, InstallationID: g.installation, Subject: sub.Subject}
-			lease, err := g.state.Acquire(t.Context(), key)
-			if err != nil || lease == nil {
-				t.Fatalf("review lease = %v, %v", lease, err)
-			}
+			lease := statetest.Acquire(t, g.state, key)
 			test.act(t, g, sub)
-			err = g.state.CompleteReviews(t.Context(), *lease, g.validate(t, g.access()), []githubmodel.ReviewObservation{testPRReview(7003, githubmodel.ReviewApproved, commitB)})
+			err := g.state.CompleteReviews(t.Context(), *lease, statetest.Validate(t, g.state, g.access()), []githubmodel.ReviewObservation{testPRReview(7003, githubmodel.ReviewApproved, commitB)})
 			var deferred *githubstate.RefreshDeferredError
 			if !errors.As(err, &deferred) {
 				t.Fatalf("stale review success error = %v, want deferred write fence", err)

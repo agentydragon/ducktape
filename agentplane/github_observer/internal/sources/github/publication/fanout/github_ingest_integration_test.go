@@ -24,6 +24,7 @@ import (
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notifications/github/model" // Distinguishes GitHub-owned types from common notification model types.
 
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state/statetest"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
 	"github.com/google/uuid"
 )
@@ -411,7 +412,7 @@ func TestInstallationEventsInvalidateWhatWasLearnedUnderTheInstallation(t *testi
 		t.Run(event, func(t *testing.T) {
 			g := newGitHubFixture(t)
 			sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
-			g.refreshSubject(t, sub.Subject, g.validate(t, g.access()))
+			statetest.RefreshSubject(t, g.state, sub.Subject, statetest.Validate(t, g.state, g.access()))
 			// A refresh in flight holds a lease on each.
 			postgres.Exec(t, g.db, `UPDATE github_repository_access SET claim = gen_random_uuid(), claim_until = now() + interval '30 seconds' WHERE app_id = $1`, g.app)
 			postgres.Exec(t, g.db, `UPDATE github_subject SET claim = gen_random_uuid(), claim_until = now() + interval '30 seconds' WHERE repository_id = $1`, g.repository)
@@ -440,7 +441,7 @@ func TestInstallationEventsInvalidateWhatWasLearnedUnderTheInstallation(t *testi
 			}
 			// A worker can revalidate access after acknowledgement but before publication.
 			// Neither a retry from an inline replica nor queued processing may revoke it again.
-			g.validate(t, g.access())
+			statetest.Validate(t, g.state, g.access())
 			renewed := g.invalidationState(t, sub.Subject)
 			if renewed.accessValidUntil == nil {
 				t.Fatal("expected a revalidated grant")
@@ -473,26 +474,17 @@ func TestInstallationEventStopsALeaseInFlightFromRecording(t *testing.T) {
 		t.Run(event, func(t *testing.T) {
 			g := newGitHubFixture(t)
 			sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
-			access, err := g.state.Acquire(t.Context(), g.access())
-			if err != nil || access == nil {
-				t.Fatalf("lease = %v, %v", access, err)
-			}
-			subject, err := g.state.Acquire(t.Context(), sub.Subject)
-			if err != nil || subject == nil {
-				t.Fatalf("lease = %v, %v", subject, err)
-			}
+			access := statetest.Acquire(t, g.state, g.access())
+			subject := statetest.Acquire(t, g.state, sub.Subject)
 
 			g.deliver(t, event, withAction("removed"))
 
-			requireDeferred(t, g.state.CompleteAccess(t.Context(), *access, nil))
-			requireDeferred(t, g.state.CompleteSubject(t.Context(), *subject, githubstate.AccessFence{Key: g.access()}, githubstate.SubjectObservation{}))
+			statetest.RequireDeferred(t, g.state.CompleteAccess(t.Context(), *access, nil))
+			statetest.RequireDeferred(t, g.state.CompleteSubject(t.Context(), *subject, githubstate.AccessFence{Key: g.access()}, githubstate.SubjectObservation{}))
 			if _, err := g.state.Fence(t.Context(), g.access()); err == nil {
 				t.Error("the grant is valid though its refresh was refused")
 			}
-			replacement, err := g.state.Acquire(t.Context(), g.access())
-			if err != nil || replacement == nil {
-				t.Fatalf("replacement lease = %v, %v", replacement, err)
-			}
+			replacement := statetest.Acquire(t, g.state, g.access())
 			if err := g.state.CompleteAccess(t.Context(), *replacement, nil); err != nil {
 				t.Fatal(err)
 			}
