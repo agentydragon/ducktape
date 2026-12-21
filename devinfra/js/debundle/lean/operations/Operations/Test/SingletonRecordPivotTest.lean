@@ -40,8 +40,9 @@ public def main : IO Unit := do
     | throw (IO.userError "lost composed record proof")
   have _ := runs World.probe trivial [] 0
   let stale := some [0]
+  unless (MachineRoute.before? [] pair.before pair.after 0 none).isSome do throw (IO.userError "bare pair lost its proof")
   if (MachineRoute.before? [] pair.before pair.after 0 (some (.script work stale))).isSome ||
-      (MachineRoute.before? [] pair.before pair.after 0 none).isSome then
+      (MachineRoute.before? [] pair.before pair.after 0 (some (.script work (.supplied none)))).isSome then
     throw (IO.userError "accepted an absent or stale singleton record script")
   let early := (1,Stmt.expr (.var "box"))
   let bad ← IO.ofExcept (checkProbePair (program [init,early,obj]) (program [init,obj,early]))

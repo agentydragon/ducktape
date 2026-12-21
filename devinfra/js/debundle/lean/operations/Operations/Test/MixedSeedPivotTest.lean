@@ -79,7 +79,7 @@ public def main : IO Unit := do
   unless steps == some [3,2,1] && verdict.strength == .allOutcomes &&
       (plan.checkedFor? pair).isSome do throw (IO.userError "missing complete proof")
   let before (route : Option (MachineRoute p q)) := MachineRoute.before? [] pair.before pair.after 0 route
-  unless (before (some (.script work steps))).isSome && (before none).isNone &&
+  unless (before (some (.script work steps))).isSome && (before none).isSome &&
       (before (some (.script work (some [3,2])))).isNone &&
       [none, some [1], some [2,1]].all (fun script => (before (some (.script work script))).isNone) do
     throw (IO.userError "accepted a stale or absent script")

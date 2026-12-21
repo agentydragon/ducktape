@@ -2495,6 +2495,7 @@ lean_proof_test(
     name = "joint_decision_axioms_test",
     modules = ["Operations.JointDecision"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.Compose.Driver.scan",
         "EsmSplit.Approaches.Operations.Compose.Laws.scan",
         "EsmSplit.Approaches.Operations.Compose.align",
         "EsmSplit.Approaches.Operations.Compose.compareAt",
@@ -6595,8 +6596,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.checkLinkedStartup",
         "EsmSplit.Approaches.Operations.GraphState.checkSavedStartup",
         "EsmSplit.Approaches.Operations.transferSchedule",
-        "EsmSplit.Approaches.Operations.reachedFrom",
-        "EsmSplit.Approaches.Operations.reachedFrom_isSome_iff",
+        "EsmSplit.Approaches.Operations.Compose.Cuts.atFuel?",
+        "EsmSplit.Approaches.Operations.Compose.scanPair",
         "EsmSplit.Approaches.Operations.transferUnits",
     ],
     deps = [
@@ -12640,7 +12641,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.HostRotation.SameAt.append",
         "EsmSplit.Approaches.Operations.HostRotation.batch?",
-        "EsmSplit.Approaches.Operations.HostRotation.advance",
+        "EsmSplit.Approaches.Operations.HostRotation.trans",
     ],
     deps = [":operations_machine_batch"],
 )

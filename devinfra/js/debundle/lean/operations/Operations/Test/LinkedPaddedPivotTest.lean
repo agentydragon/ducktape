@@ -36,7 +36,8 @@ private def check (mixed : Bool) : IO Unit := do
   for n in [0,4] do
     unless (MachineRoute.before? [] pair.before pair.after n (some (.script work steps))).isSome do
       throw (IO.userError "missing padded caller transfer")
-  if (MachineRoute.before? [] pair.before pair.after 0 none).isSome then
+  unless (MachineRoute.before? [] pair.before pair.after 0 none).isSome do throw (IO.userError "bare pair lost its proof")
+  if (MachineRoute.before? [] pair.before pair.after 0 (some (.script work (.supplied none)))).isSome then
     throw (IO.userError "bounded route accepted a padded read without a saved script")
   for n in [3,4,6,7] do
     for (rows,ready) in [(work.left,pair.before.ready), (work.right,pair.after.ready)] do

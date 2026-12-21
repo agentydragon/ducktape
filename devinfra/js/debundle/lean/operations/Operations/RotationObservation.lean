@@ -836,8 +836,8 @@ private def completionStep? (ps : List HostPromise) (s : State World.probe) (u :
     obtain ⟨_,_,start,replay⟩ := b.proof w
     exact (replay _ ⟨fun _ _ => ⟨rfl,rfl⟩⟩ (by simp) (n+2) enough).symm.trans (start d)⟩
 
-private def completionLaws (ps : List HostPromise) (held : Std.HashSet Nat := {}) : Compose.Laws (CompletionStep ps) (Completed ps) where
-  check := fun s u => if held.contains u.id then none else completionStep? ps s u
+private def completionLaws (ps : List HostPromise) : Compose.Laws (CompletionStep ps) (Completed ps) where
+  check := completionStep? ps
   next := fun b => b.next
   empty := fun s => ⟨0,s,fun _ _ _ _ _ => rfl⟩
   prepend := fun head tail => ⟨max head.threshold tail.threshold,tail.next,by
@@ -954,49 +954,56 @@ private structure Residual (ps : List HostPromise) (s : State World.probe) (xs :
     SameAt (Machine.runUnits (n+2) xs (linkState w d s))
       (Machine.runUnits (n+2) pending (linkState w d next))
 
-private def deferRows (held : Std.HashSet Nat) (work : Prepared p q) (ps : List HostPromise) (s : State World.probe)
-    (pending : List LinkedUnit) : (xs : List LinkedUnit) → Residual ps s (pending ++ xs)
-  | [] => ⟨0,s,pending,by simp only [List.append_nil]; exact fun _ _ _ _ _ => .refl _⟩
-  | row :: tail =>
-    match (if held.contains row.id then none else commute? work ps s pending row) with
-    | none =>
-      let rest := deferRows held work ps s (pending ++ [row]) tail
-      ⟨rest.ticks,rest.next,rest.pending,by
-        simpa only [List.append_assoc,List.singleton_append] using rest.run⟩
+/-- A sufficient-bound cursor carries earlier opaque effects verbatim.
+Only a proof against every one of them can advance the current row. -/
+private def observationLaws (held : Std.HashSet Nat) (work : Prepared p q) (ps : List HostPromise) :
+    Compose.Driver (State World.probe × List LinkedUnit) (fun c xs => Residual ps c.1 (c.2 ++ xs)) where
+  stop := fun c xs => ⟨0,c.1,c.2 ++ xs,fun _ _ _ _ _ => .refl _⟩
+  step := fun (s,pending) row => do
+    if pending.isEmpty && (terminal? [row]).isSome then none
+    let step? : Option (Across ps s pending row) := do
+      guard (!held.contains row.id)
+      if empty : pending = [] then
+        let b ← completionStep? ps s row
+        return ⟨b.threshold,b.next,b.run,by
+          intro w hw d n enough
+          rw [empty,List.nil_append,cons _ row,M.bind_apply,b.run w hw d n enough]
+          exact .refl _⟩
+      commute? work ps s pending row
+    match step? with
+    | none => return ⟨(s,pending ++ [row]),fun xs tail => by
+        simpa only [List.append_assoc,List.singleton_append] using tail⟩
     | some h =>
-      let rest := deferRows held work ps h.next pending tail
-      ⟨max h.ticks rest.ticks,rest.next,rest.pending,by
-        intro w hw d n enough
-        have one := (h.move w hw d n (by omega)).bind (fun _ => Machine.runUnits (n+2) tail)
-        change SameAt
-          ((Machine.runUnits (n+2) (pending ++ [row]) >>= fun _ => Machine.runUnits (n+2) tail) (linkState w d s))
-          ((Machine.runUnits (n+2) pending >>= fun _ => Machine.runUnits (n+2) tail) (linkState w d h.next)) at one
-        rw [← MachineExchange.append, ← MachineExchange.append, List.append_assoc, List.singleton_append] at one
-        exact one.trans (rest.run w hw d n (by omega))⟩
+      return ⟨(h.next,pending),fun xs tail =>
+        ⟨max h.ticks tail.ticks,tail.next,tail.pending,by
+          intro w hw d n enough
+          have one := (h.move w hw d n (by omega)).bind (fun _ => Machine.runUnits (n+2) xs)
+          change SameAt
+            ((Machine.runUnits (n+2) (pending ++ [row]) >>= fun _ => Machine.runUnits (n+2) xs) (linkState w d s))
+            ((Machine.runUnits (n+2) pending >>= fun _ => Machine.runUnits (n+2) xs) (linkState w d h.next)) at one
+          rw [← MachineExchange.append, ← MachineExchange.append, List.append_assoc, List.singleton_append] at one
+          exact one.trans (tail.run w hw d n (by omega))⟩⟩
 
-private def residual (held : Std.HashSet Nat) (work : Prepared p q) (ps : List HostPromise)
-    (s : State World.probe) (us : List LinkedUnit) : Residual ps s us :=
-  let f := (completionLaws ps held).scan s us
-  let delayed : Residual ps f.budget.next f.rest :=
-    match f.rest with
-    | [] => ⟨0,_,[],fun _ _ _ _ _ => .refl _⟩
-    | first :: rest =>
-      if (terminal? [first]).isSome then
-        ⟨0,_,first :: rest,fun _ _ _ _ _ => .refl _⟩
-      else deferRows held work ps f.budget.next [first] rest
-  ⟨max f.budget.threshold delayed.ticks, delayed.next, delayed.pending, by
+/-- Weaken a completed exact budget without executing its rows again.
+Only the pending word can acquire further sufficient-bound evidence. -/
+private def continueAt (held : Std.HashSet Nat) (work : Prepared p q) (ps : List HostPromise)
+    {s xs} (cut : Compose.Front (Compose.Budget ps) s xs) : Residual ps s xs :=
+  let start := cut.budget.2
+  let tail : Residual ps start.next cut.rest := (observationLaws held work ps).scan (start.next,[]) cut.rest
+  ⟨max start.threshold tail.ticks,tail.next,tail.pending,by
     intro w hw d n enough
-    conv => lhs; rw [f.split, MachineExchange.append, M.bind_apply, f.budget.run w hw d n (by omega)]
-    exact delayed.run w hw d n (by omega)⟩
+    conv => lhs; rw [cut.split, MachineExchange.append, M.bind_apply,
+      start.run (n+2) w (fun _ => hw) d, ite_eq_right (by omega)]
+    exact tail.run w hw d n (by omega)⟩
 
 /-- One join for the two scans. The continuation must agree at the
 shared state; an actual terminal pair instead compares visible exits. -/
 def reordered? (work : Prepared p q) (ps : List HostPromise)
+    (cuts : Compose.Cuts ps work.pair.before.ready work.left work.right)
     (frame : ∀ s xs ys, Option (Rotation ps s xs ys)) :
     Option (Rotation ps work.pair.before.ready work.left work.right) := do
-  let s := work.pair.before.ready
-  let (l,r) ← Compose.align (fun held => residual held work ps s work.left)
-    (fun held => residual held work ps s work.right) (·.pending) (·.pending)
+  let (l,r) ← Compose.align (fun held => continueAt held work ps cuts.left)
+    (fun held => continueAt held work ps cuts.right) (·.pending) (·.pending)
     (fun xs => (terminal? xs).isSome) {} (work.left.length+1)
   let close : Option ((bound : Nat) × PLift (∀ w, HostPromise.Worlds ps w → ∀ d n, bound ≤ n+2 →
       SameAt (Machine.runUnits (n+2) l.pending (linkState w d l.next))
@@ -1156,20 +1163,44 @@ private def argumentWindow? (work : Prepared p q) (ps : List HostPromise) (ready
       rw [same, List.append_assoc, List.append_assoc]
       exact h
 
+theorem SameAt.append {n : Nat} {a b : List LinkedUnit} {start : State w}
+    (h : SameAt (Machine.runUnits n a start) (Machine.runUnits n b start)) (tail : List LinkedUnit) :
+    SameAt (Machine.runUnits n (a ++ tail) start) (Machine.runUnits n (b ++ tail) start) := by
+  rw [MachineExchange.append, MachineExchange.append]
+  exact h.bind _
+
 /-- A single retained action crosses the entire intervening word.
 The prefix is part of the obligation even when it can stop. -/
 def frameLaw? (work : Prepared p q) (ps : List HostPromise) (ready : State World.probe)
     (pre peers : List LinkedUnit) (row : LinkedUnit) :
     Option (Rotation ps ready (pre ++ (peers ++ [row])) (pre ++ row :: peers)) := do
-  if empty : pre = [] then
-    if let some ⟨site,eq⟩ := OrdinaryEnum.site? row then
-      if let some h := enumWindow? ready ps peers site then
-        return by rw [empty, ← eq]; exact h
+  if let some ⟨site,eq⟩ := OrdinaryEnum.site? row then
+    let ⟨k,⟨late⟩⟩ ← enumWindow? ready ps (pre ++ peers) site
+    let ⟨j,⟨early⟩⟩ ← enumWindow? ready ps pre site
+    return ⟨max k j,⟨by
+      intro w hw d n enough
+      have a := late w hw d n (by omega)
+      have b := (early w hw d n (by omega)).append peers
+      rw [← eq]
+      simp only [List.append_assoc,List.cons_append,List.nil_append] at a b
+      exact a.trans b.symm⟩⟩
   match hit : peers with
   | [call] =>
     if let some law := argumentWindow? work ps ready pre call row <|> computed? ready ps pre call row then
       return by rw [hit]; exact law
   | _ => pure ()
+  -- An opaque prefix need not terminate. In that case check the same
+  -- operation on each side of this crossing against its complete frame.
+  if let some late := commute? work ps ready (pre ++ peers) row then
+    if let some early := commute? work ps ready pre row then
+      if let some ⟨same⟩ := StateMatch.probe early.next late.next then
+        return ⟨max late.ticks early.ticks,⟨by
+          intro w hw d n enough
+          have a := late.move w hw d n (by omega)
+          have b := early.move w hw d n (by omega)
+          rw [same] at b
+          rw [← List.append_assoc]
+          exact insertion pre peers a b⟩⟩
   -- A frame certified at this step also proves normal completion of
   -- its supplier. Retain that evidence for every subsequent read.
   let laws := completionLaws ps

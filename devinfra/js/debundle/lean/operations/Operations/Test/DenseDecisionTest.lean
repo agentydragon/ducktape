@@ -35,6 +35,9 @@ public def main : IO Unit := do
   let discarded := (1, Stmt.expr (.arr [.str "keep"]))
   let copy := (2, Stmt.decl .const "copy" (.arr [.spreadArg (.var "table")]))
   let long := (0, Stmt.decl .const "table" (.arr (List.replicate 8 (.str "item"))))
+  let flag := (3, Stmt.decl .const "flag" (.bool true))
+  check [table, marker, copy, flag] [table, copy, marker, flag] true
+  check [flag, table, marker, copy] [flag, table, copy, marker] true
   for producer in [empty, table, long] do
     for peer in [marker, discarded] do
       check [producer, peer, copy] [producer, copy, peer] true

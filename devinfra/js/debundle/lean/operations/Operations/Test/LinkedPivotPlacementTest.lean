@@ -39,8 +39,9 @@ public def main : IO Unit := do
   let atBound (route : Option (MachineRoute p q)) := MachineRoute.before? [] pair.before pair.after 0 route
   unless (atBound (some (.script work (some [i])))).isSome do
     throw (IO.userError "saved placement did not transfer the eight-tick checkpoint")
-  if (atBound (some (.script work (some [0])))).isSome || (atBound none).isSome then
+  if (atBound (some (.script work (some [0])))).isSome || (atBound (some (.script work (.supplied none)))).isSome then
     throw (IO.userError "accepted an unrelated or missing placement script")
+  unless (atBound none).isSome do throw (IO.userError "bare pair disagreed with the saved plan")
   let compare := Compose.compareScript? work.pair.before.ready work.left
   if (compare work.right (some [i+1])).isSome || (compare work.left (some [i])).isSome then
     throw (IO.userError "accepted a stale exchange script or the wrong target")

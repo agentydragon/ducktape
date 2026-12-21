@@ -67,15 +67,12 @@ private def captures? (rotated target : List LinkedUnit) (script : List Nat) : O
       return none
     | _ => none
 
-/-- Alignment may redirect a spread operand, but only in a closed
-native array calculation. Compare all other syntax and captures by
+/-- Alignment may redirect a spread operand with native iteration. Compare all other syntax and captures by
 occurrence. This is permission to compare, never evidence that the
 resulting arrays agree: both orders must still compose to equal stores. -/
 def aligned? (ps : List HostPromise) (work : MachineFamily.Prepared p q)
     (script : List Nat) : Option (PLift (HostPromise.nativeArrayIteration ∈ ps)) := do
   let .isTrue offered := (inferInstance : Decidable (HostPromise.nativeArrayIteration ∈ ps)) | none
-  guard (MachineDenseSpread.closedSpread work.rows.before.full &&
-    MachineDenseSpread.closedSpread work.rows.after.full)
   let index := work.left.foldl (init := ({} : Std.HashMap Nat LinkedUnit)) fun m u => m.insert u.id u
   let source ← work.right.mapM fun u => index[u.id]?
   let _ ← captures? source work.right script

@@ -66,7 +66,8 @@ private def sequence : IO Unit := do
   for n in [0,4] do
     unless (MachineRoute.before? [] pair.before pair.after n (some (.script work steps))).isSome do
       throw (IO.userError "missing the bounded two-read object transfer")
-  if (MachineRoute.before? [] pair.before pair.after 4 none).isSome ||
+  unless (MachineRoute.before? [] pair.before pair.after 4 none).isSome do throw (IO.userError "bare pair lost its proof")
+  if (MachineRoute.before? [] pair.before pair.after 4 (some (.script work (.supplied none)))).isSome ||
       (MachineRoute.before? [] pair.before pair.after 4 (some (.script work (some [2])))).isSome then
     throw (IO.userError "bounded route accepted a missing or stale script")
   let compare := Compose.compareScript? pair.before.ready work.left work.right

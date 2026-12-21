@@ -176,11 +176,6 @@ private def checkReversal : IO Unit := do
   unless (before (.script work (some steps))).isSome do throw (IO.userError "refused the saved reversal")
   for bad in [none, some [], some steps.tail] do
     if (before (.script work bad)).isSome then throw (IO.userError "replaced an invalid saved script")
-  let some ⟨ready⟩ := work.initial | throw (IO.userError "changed initial state")
-  let reached := fun plan => reachedFrom work.pair work.rows ready pair.before pair.after 0
-    (Thunk.mk fun _ => plan) .empty
-  unless (reached (some steps)).isSome && (reached none).isNone do
-    throw (IO.userError "active-row fallback ignored its script")
 
 private def checkVarSeed (kind : DeclKind) : IO Unit := do
   let program := fun body => Program.mk "main" [⟨"main", [], body, []⟩]
@@ -273,7 +268,32 @@ private def checkAssignment : IO Unit := do
     if (MachineFamily.require early).isOk then
       throw (IO.userError "accepted a write before initialization")
 
+/-- Both shortest words for reversal are valid. Script provenance
+cannot excuse an unrelated swap or a redundant round trip. -/
+private def checkPlanBoundary : IO Unit := do
+  let prog := fun body => Program.mk "main" [⟨"main", [], body, []⟩]
+  let a := (0, Stmt.decl .var "a" (.num 7))
+  let b := (1, Stmt.decl .const "b" (.var "a"))
+  let t := (2, Stmt.throw (.bool true))
+  let c := (3, Stmt.decl .const "c" (.num 1))
+  let d := (4, Stmt.decl .const "d" (.num 2))
+  let x := (5, Stmt.decl .const "x" (.num 3))
+  let rev ← IO.ofExcept (checkProbePair (prog [c,d,x]) (prog [x,d,c]))
+  let work := prepare rev (OrderedMachine.scheduleRows rev)
+  for (steps,valid) in [(some [0,1,0],true), (some [1,0,1],true), (none,false), (some [],false),
+      (some [0,0,1],false), (some [0,1,2],false), (some [1,0,1,0,0],false)] do
+    for plan in [SuspendExchange.PrefixPlan.supplied steps, .generated (Thunk.mk fun _ => steps)] do
+      unless (MachineRoute.before? [] rev.before rev.after 0 (some (.script work plan))).isSome == valid do
+        throw (IO.userError s!"wrong script verdict for {repr steps}")
+  let both ← IO.ofExcept (checkProbePair (prog [a,b,t,c,d]) (prog [b,a,t,d,c]))
+  let .exchanged _ _ (some refusal) _ ← IO.ofExcept (checkLinkedMove [] both true)
+    | throw (IO.userError "expected an observable throw with an exact refusal")
+  let some inv := refusal.get.exchangeInventory.get | throw (IO.userError "missing refusal inventory")
+  unless inv.checked == 1 && inv.refusals == #[(0,1)] && inv.untested == #[(3,4)] do
+    throw (IO.userError "counted an exchange after the failed prefix")
+
 public def main (args : List String) : IO Unit := do
+  checkPlanBoundary
   checkPlacement
   checkReversal
   checkVarSeed .const

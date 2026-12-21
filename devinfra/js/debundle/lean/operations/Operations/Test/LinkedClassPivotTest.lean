@@ -32,7 +32,9 @@ public def main : IO Unit := do
   let outside ← IO.ofExcept (checkProbePair (program [seed,read,longer]) (program [seed,longer,read]))
   let .exchanged _ _ none (.machine _) ← IO.ofExcept (checkLinkedMove [] outside true)
     | throw (IO.userError "missing two-field class proof")
-  for route in [none, some (.script work (some [0]))] do
+  unless (MachineRoute.before? [] pair.before pair.after 0 none).isSome do
+    throw (IO.userError "bare class pair lost its proof")
+  for route in [some (.script work (.supplied none)), some (.script work (some [0]))] do
     if (MachineRoute.before? [] pair.before pair.after 0 route).isSome then
       throw (IO.userError "accepted a missing or stale class script")
   unless result.strength == .allOutcomes && steps == some [1] && (plan.checkedFor? pair).isSome do

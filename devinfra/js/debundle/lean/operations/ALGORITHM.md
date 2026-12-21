@@ -2564,11 +2564,16 @@ state. Each fold reports the first failing pair and checks final captures.
 The [mixed script](Operations/Machine/Test/ExchangeTest.lean) needs both
 crossings: truncating it after the alias exchange fails the final check.
 
-For bounded startup, [`reachedFrom`](Operations/Machine/BeforeJobs.lean)
-first checks both full linked prefixes, including their scopes. `afterPrefix`
-requires a suffix proof only on normal completion. At the reached state,
-binding, writer and reset proofs may run in either order; supplying rows
-still requires the footprint check. The [async alias control](Operations/Machine/Test/ExchangeTest.lean)
+For [bounded startup](Operations/Machine/BeforeJobs.lean), specialize
+the same completed prefixes to the requested fuel. Check both full
+linked scopes before using a common stop. A caller can omit the route
+and ask for a generated plan. A caller presenting a script must supply
+all its positions, even if it labels the plan generated. Check its
+length against the inversion count and apply it to the source IDs.
+For three independent declarations, both shortest reversals
+`[0,1,0]` and `[1,0,1]` are valid. Project the submitted positions onto
+the remaining rows without changing their relative order.
+The [async alias control](Operations/Machine/Test/ExchangeTest.lean)
 changes a suffix capture: at 8 steps the common prefix exhausts fuel, but
 at 256 the checker reaches the change and refuses it. An incompatible
 prefix fails even at 8 steps.
@@ -2593,29 +2598,21 @@ and the outer cell stays fixed. The normal path agrees on the full
 state for the suffix. On a throw, only observations agree: the alias may
 already have been written. This gives an up-to-stop check.
 
-For [multiple insertions](Operations/Machine/Batch.lean), pull each requested
-unit out of the remaining source rows. To move a declaration over some
-peers, compare two rotations to the front: one over the common prefix
-and the peers, the other over the prefix alone. Check isolation over
-both parts, including access through the initial linked heap. Compose
-the resulting machine observations with the untouched suffix and take
-the maximum required budget across moves. Check the final rows against
-the actual candidate before transferring the observation to both linked
-programs. This proves agreement up to a stop, even if an earlier row
-throws. In [the regression](Operations/Reached/Test/FieldsTest.lean), two
-declarations can pass independent calls. Passing `report(last)` with
-`var last = 3` would change its argument from `undefined` to `3`; the
-second rotation fails.
+The [comparison](Operations/Machine/Compose.lean) records the
+completed part of each order and its outstanding statements. A
+sufficient-bound proof can reuse that evidence and continue at the
+saved state. To evaluate a declaration past a pending effect, require
+a frame over every action it passes. Keep an unproved action pending.
+No declaration may pass `report(last)` if it changes the argument
+from `undefined` to `3`.
 
-A reference in an earlier closure can prevent that isolation. Try
-postponing the closure until after the exchange in both orders. Check
-each postponement as a move in its own right, including completion of
-the closure declaration. Then check the original move with the closure
-in the common suffix. Look through at most seven such detours. This
-allows `var first = () => last()` before `var last = () => 3` when
-the intervening code cannot reach `first`. Calling `first()` there
-prevents postponement, whether the declaration of `first` is in the
-common prefix or among the crossed statements.
+The [crossing fold](Operations/Machine/Exchange.lean) owns the
+positions, intermediate order, and first untested position. Each
+[local observation](Operations/Machine/Batch.lean) checks one specified
+pair with its actual prefix and tail. Either operand can supply the
+frame. Compose adjacent proofs by taking their maximum required fuel.
+At a disagreement in the completed prefix the rest of the permutation
+is still untested, even if a later throw hides it from a preview.
 
 Hoisted functions may already point at the moved binding before the
 first unit runs. In that case, follow incoming references and exclude
@@ -2626,27 +2623,10 @@ prefix and window against that exclusion. In the two-hop regression,
 the move even though the call site does not mention `last`.
 
 For a nested array or record, check the [allocation tree](Operations/Machine/NestedArray.lean)
-at the linked state. Replay it over the common prefix alone and over
-the prefix followed by the crossed statements. Each replay requires
-the destination region to be private. In the direct tests, reporting
-the array or record before initialization exposes this region and
-prevents the move.
-
-For `var rows = [seed.value]`, look in the common prefix for a run
-of declarations supplying the free bindings. Prove a temporary move
-of those declarations to the front in both schedules. Evaluate them
-there and check the initializer against the resulting store. Replay
-now protects the input regions as well as the destination. In
-[the test](Operations/Reached/Test/FieldsTest.lean), an independent call
-cannot change the projected property. The write `seed.value = 5`
-reaches the protected region and prevents the move.
-
-When the requested row cannot move by a declaration rule, try
-the reverse order. For `var first = 2; var second = 3; report(1)`,
-start from the candidate with the call first. Advance each declaration
-over the call, preserving their order and checking the prefix reached
-by each move. The inverse gives the requested observation. With
-`report(second)` instead, the second declaration fails isolation.
+at the reached state. For `var rows = [seed.value]`, protect the
+input regions and the destination. In [the test](Operations/Reached/Test/FieldsTest.lean),
+an independent call cannot change the projected property. The write
+`seed.value = 5` reaches the protected region and prevents the move.
 
 A regular expression literal such as `/a/g` allocates in the
 declaration's own region. Use the [literal budget](Operations/Machine/LiteralBudget.lean)

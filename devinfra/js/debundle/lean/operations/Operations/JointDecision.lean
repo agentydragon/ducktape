@@ -38,26 +38,29 @@ private def frame (changed : Option LinkedUnit) (s : State World.probe) (pre xs 
   return ⟨fun w d n => runs w n (linkState w d s) ⟨d,rfl⟩⟩
 
 /-- Check the inventory before composing the two linked orders. -/
-def derive (ps : List HostPromise) {pair : CheckedProbePair p q} (prepared : Schedule.Preparation pair) :
+def derive (ps : List HostPromise) {pair : CheckedProbePair p q} (prepared : Schedule.Preparation pair)
+    (cuts : Thunk (Option (Compose.Cuts ps prepared.work.get.pair.before.ready
+      prepared.work.get.left prepared.work.get.right))) :
     Except ExactProjectedSwap.ExchangeRefusal (Agreement ps prepared.work.get) := do
   let work := prepared.work.get
   if let some row := prepared.changed.get then
     unless (prepared.plan.get.bind (DenseDecision.aligned? ps work)).isSome do
       throw { reason := s!"unit {row.id} changed its statement or captured bindings", units := [row.id] }
-  let native := ps.contains .nativeArrayIteration &&
-    MachineDenseSpread.closedSpread work.rows.before.units && MachineDenseSpread.closedSpread work.rows.after.units
   unless prepared.compact.get.isSome do throw ("missing exchange plan" : ExactProjectedSwap.ExchangeRefusal)
-  Compose.compareAt ps work.pair.before.ready work.left work.right native 2 (frame prepared.changed.get work.pair.before.ready)
+  let some scanned := cuts.get | throw ("unmatched pending occurrences" : ExactProjectedSwap.ExchangeRefusal)
+  Compose.compareAt scanned 2 (frame prepared.changed.get work.pair.before.ready)
 
 /-- One lift checks both full schedules, including exports, the first
 machine transition and the entire suffix. The evidence, rather than
 the selected operation, determines the required domain. -/
 def exact? (ps : List HostPromise) {pair : CheckedProbePair p q} (prepared : Schedule.Preparation pair)
+    (cuts : Thunk (Option (Compose.Cuts ps prepared.work.get.pair.before.ready
+      prepared.work.get.left prepared.work.get.right)))
     (boundary : Thunk (Except ExactProjectedSwap.ExchangeRefusal
       (PLift (MachineFamily.Boundary prepared.work.get.pair)))) :
     Except ExactProjectedSwap.ExchangeRefusal (JointPlacement.Saved (fun _ => True) prepared.work.get ⊕
       JointPlacement.Saved (HostPromise.Worlds ps) prepared.work.get) := do
-  let ⟨used,⟨runs⟩⟩ ← derive ps prepared
+  let ⟨used,⟨runs⟩⟩ ← derive ps prepared cuts
   let saved ← boundary.get
   let ⟨lift⟩ ← (MachineFamily.checkedLift prepared.work.get (some saved)).mapError fun reason => {reason}
   if h : used = true then

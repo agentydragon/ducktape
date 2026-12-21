@@ -224,13 +224,16 @@ private def pivotFailure (ps : List HostPromise) {w} (ready : State w) (incoming
 private def exactRule (promises : List HostPromise) {source candidate : Program}
     (pair : CheckedProbePair source candidate) (rows : OrderedMachine.ScheduleRows pair)
     (allowInitializerSwap : Bool)
-    (prepared : Schedule.Preparation pair) (boundary : LinkCheck prepared.work.get.pair) :
+    (prepared : Schedule.Preparation pair)
+    (cuts : Thunk (Option (Compose.Cuts promises prepared.work.get.pair.before.ready
+      prepared.work.get.left prepared.work.get.right)))
+    (boundary : LinkCheck prepared.work.get.pair) :
     Except ExactProjectedSwap.ExchangeRefusal (Checked promises source candidate allowInitializerSwap) := do
   let work := prepared.work.get
   let some ⟨ready⟩ := prepared.initial.get |
     throw ({ reason := "hoisted link states differ" } : ExactProjectedSwap.ExchangeRefusal)
   if swap : allowInitializerSwap = true ∧ !work.sameOrder then
-    match ← JointDecision.exact? promises prepared boundary with
+    match ← JointDecision.exact? promises prepared cuts boundary with
     | .inl placed => return .ofMachinePlacement swap.1 placed
     | .inr placed => return .ofAdmittedPlacement swap.1 placed (.generated prepared.plan)
   return .ordered (← checkOrderedPlacement pair rows ready (!allowInitializerSwap))
@@ -252,7 +255,9 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
   let plan := prepared.plan
   let changed := prepared.changed
   let boundary := Thunk.mk fun _ => (linkCheck work.get.pair work.get.rows).get
-  let attempt := exactRule promises pair rows allowInitializerSwap prepared boundary
+  let cuts := Thunk.mk fun _ => Compose.scanPair promises work.get.pair.before.ready
+    work.get.left work.get.right (promises.contains .nativeArrayIteration)
+  let attempt := exactRule promises pair rows allowInitializerSwap prepared cuts boundary
   match attempt with
   | .ok checked => return checked
   | .error refusal => do
@@ -285,7 +290,7 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
     -- A terminal observation cannot waive scope or inventory checks.
     if initial.get.isSome && compact.get.isSome && changed.get.isNone then
       if let .ok saved := boundary.get then
-        if let some ⟨same⟩ := HostRotation.batch? work.get promises incoming then
+        if let some ⟨same⟩ := cuts.get.bind (HostRotation.batch? work.get promises) then
           return .exchanged allowed ⟨.upToStop, saved.down.exported, .observation same⟩
             (some firstFailure) (.script work.get (.generated plan))
     if !exportsMatchFrom pair.before pair.after then

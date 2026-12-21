@@ -190,8 +190,8 @@ private def batch (source : String) (ids : List Nat) (expected : Bool)
   let moves : List MoveOperation := [⟨"entry.mjs","worker.mjs",ids,.declared imports⟩]
   let plan ← IO.ofExcept ((graph.inspectBatch [] moves [("entry.mjs",["worker.mjs"])] .checked).mapError (·.reason))
   let work := MachineFamily.prepare plan.pair (OrderedMachine.scheduleRows plan.pair)
-  let incoming := Thunk.mk fun _ => IncomingRegions.prepare? work.pair.before.ready
-  if (HostRotation.batch? work [] incoming).isSome != expected then
+  let cuts := Compose.scanPair [] work.pair.before.ready work.left work.right false
+  if (cuts.bind (HostRotation.batch? work [])).isSome != expected then
     throw (IO.userError s!"unexpected machine batch verdict for {source}")
 
 private def memberAcrossArray : IO Unit := do
