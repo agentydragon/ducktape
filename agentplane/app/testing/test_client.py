@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import struct
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
@@ -22,6 +23,7 @@ from opentelemetry.trace import NonRecordingSpan, SpanContext, TraceFlags, Trace
 
 from agentplane.app.testing import history_reads as history_reads_module
 from agentplane.app.testing.client import Client
+from agentplane.app.testing.connect import procedure
 from agentplane.app.testing.history_reads import SessionEventReader
 from agentplane.app.testing.models import thread_view_from_proto_json
 from agentplane.environments.v1 import environment_service_pb2
@@ -35,6 +37,16 @@ from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispa
 # A server answers one connection per call: `(after_cursor, writer)`. Raw sockets let the tests
 # observe the exact generated-facade request and response.
 Connection = Callable[[int, asyncio.StreamWriter], Awaitable[None]]
+
+
+def _connect_frame(message: dict[str, object], flags: int = 0) -> bytes:
+    payload = json.dumps(message, separators=(",", ":")).encode()
+    return bytes([flags]) + struct.pack(">I", len(payload)) + payload
+
+
+def _connect_stream(*messages: dict[str, object], error: dict[str, object] | None = None) -> bytes:
+    end = {"metadata": {}} if error is None else {"error": error}
+    return b"".join(_connect_frame(message) for message in messages) + _connect_frame(end, flags=2)
 
 
 @pytest.mark.parametrize(
@@ -77,7 +89,7 @@ async def test_thread_projection_uses_dispatcher_membership_with_optional_metada
 
     def respond(request: httpx.Request) -> httpx.Response:
         match request.url.path:
-            case path if path == f"/upstream/dispatcher/v1/sessions/{session_id}":
+            case path if path == procedure("dispatcher", "GetSession"):
                 return httpx.Response(
                     200,
                     json={
@@ -88,9 +100,9 @@ async def test_thread_projection_uses_dispatcher_membership_with_optional_metada
                         }
                     },
                 )
-            case path if path == f"/upstream/history/v1/sessions/{session_id}/summary":
+            case path if path == procedure("history", "GetSessionSummary"):
                 return httpx.Response(200, json={"sessionId": str(session_id), "foldedThrough": "7"})
-            case path if path == f"/upstream/app/v1/threads/{session_id}":
+            case path if path == procedure("app", "GetThreadMetadata"):
                 return httpx.Response(
                     200 if has_metadata else 404,
                     json={"threadId": str(session_id), "createdAt": "2026-11-02T00:00:00Z", "name": "Test title"}
@@ -113,9 +125,9 @@ async def test_thread_projection_propagates_metadata_authorization_failure() -> 
     session_id = uuid4()
 
     def respond(request: httpx.Request) -> httpx.Response:
-        if request.url.path == f"/upstream/dispatcher/v1/sessions/{session_id}":
+        if request.url.path == procedure("dispatcher", "GetSession"):
             return httpx.Response(200, json={"session": {"sessionId": str(session_id)}})
-        if request.url.path == f"/upstream/history/v1/sessions/{session_id}/summary":
+        if request.url.path == procedure("history", "GetSessionSummary"):
             return httpx.Response(200, json={})
         return httpx.Response(403, json={"message": "denied"})
 
@@ -139,9 +151,10 @@ async def test_artifact_inventory_pages_dispatcher_sessions_without_app_metadata
 
     def respond(request: httpx.Request) -> httpx.Response:
         observed.append(request)
-        if request.url.path == "/upstream/dispatcher/v1/sessions":
-            assert request.url.params["limit"] == "100"
-            if request.url.params.get("page_token") == "next":
+        if request.url.path == procedure("dispatcher", "ListSessions"):
+            body = json.loads(request.content)
+            assert body["limit"] == 100
+            if body.get("pageToken") == "next":
                 return httpx.Response(200, json={"sessions": [session(second, "test-uid", central=True)]})
             return httpx.Response(
                 200,
@@ -150,23 +163,17 @@ async def test_artifact_inventory_pages_dispatcher_sessions_without_app_metadata
                     "nextPageToken": "next",
                 },
             )
-        if request.url.path in {
-            f"/upstream/history/v1/sessions/{first}/summary",
-            f"/upstream/history/v1/sessions/{second}/summary",
-        }:
-            return httpx.Response(200, json={})
-        if request.url.path in {
-            f"/upstream/app/v1/threads/{first}",
-            f"/upstream/app/v1/threads/{second}",
-            f"/upstream/history/v1/sessions/{pending}/summary",
-        }:
+        if request.url.path == procedure("history", "GetSessionSummary"):
+            session_id = json.loads(request.content)["sessionId"]
+            return httpx.Response(404 if session_id == pending else 200, json={})
+        if request.url.path == procedure("app", "GetThreadMetadata"):
             return httpx.Response(404, json={})
         raise AssertionError(f"unexpected request {request.url}")
 
     async with httpx.AsyncClient(base_url="https://app.test", transport=httpx.MockTransport(respond)) as http:
         views = [view async for view in Client(http).threads(sandbox_uid="test-uid")]
     assert [str(view.id) for view in views] == [first, second]
-    assert not any(request.url.path == "/upstream/app/v1/threads" for request in observed)
+    assert not any(request.url.path == procedure("app", "ListThreadMetadata") for request in observed)
 
 
 async def test_native_dispatcher_transport_avoids_operator_only_http_facade() -> None:
@@ -186,9 +193,9 @@ async def test_native_dispatcher_transport_avoids_operator_only_http_facade() ->
     dispatcher.unary.return_value = session_dispatcher_pb2.ListSessionsResponse(sessions=[session])
 
     def respond(request: httpx.Request) -> httpx.Response:
-        if request.url.path == f"/upstream/history/v1/sessions/{session_id}/summary":
+        if request.url.path == procedure("history", "GetSessionSummary"):
             return httpx.Response(200, json={})
-        if request.url.path == f"/upstream/app/v1/threads/{session_id}":
+        if request.url.path == procedure("app", "GetThreadMetadata"):
             return httpx.Response(404, json={})
         raise AssertionError(f"native client must not use the operator HTTP facade: {request.url}")
 
@@ -290,9 +297,11 @@ async def test_create_session_preserves_override_presence(
             "201 Created",
             json.dumps(
                 {
-                    "sessionId": str(session_id),
-                    "status": {"materialization": "MATERIALIZATION_WAITING"},
-                    "placement": {"environmentHosted": {"environment": {"name": "demo", "uid": sandbox_uid}}},
+                    "session": {
+                        "sessionId": str(session_id),
+                        "status": {"materialization": "MATERIALIZATION_WAITING"},
+                        "placement": {"environmentHosted": {"environment": {"name": "demo", "uid": sandbox_uid}}},
+                    }
                 }
             ).encode(),
             "application/json",
@@ -307,13 +316,14 @@ async def test_create_session_preserves_override_presence(
             setup_script=setup_script,
         )
 
-    assert observed[0].startswith(f"POST /environment-uids/{sandbox_uid}/sessions ")
+    assert observed[0].startswith(f"POST {procedure('app', 'CreateSession')} ")
     body = json.loads(observed[0].split("\r\n\r\n", 1)[1])
     assert body == {
-        "session_id": str(session_id),
-        "identity_uid": "demo-identity-uid",
+        "sessionId": str(session_id),
+        "sandboxUid": sandbox_uid,
+        "identityUid": "demo-identity-uid",
         "spec": overrides or {},
-        **({"setup_script": setup_script} if setup_script is not None else {}),
+        **({"setupScript": setup_script} if setup_script is not None else {}),
     }
 
 
@@ -420,7 +430,7 @@ async def test_runtime_diagnostics_decodes_proto_json_and_preserves_optional_and
             identity_pb2.EnvironmentTarget(name="test-sandbox", uid="sandbox-uid")
         )
 
-    assert "GET /upstream/environments/v1/environment-uids/sandbox-uid:runtime-diagnostics HTTP/1.1" in observed[0]
+    assert f"POST {procedure('environments', 'GetRuntimeDiagnostics')} HTTP/1.1" in observed[0]
     (process,) = result.processes
     assert process.pid == 9223372036854775807
     assert process.harness == session_pb2.HARNESS_CODEX
@@ -528,9 +538,12 @@ async def test_client_reads_generated_history_pages_with_the_exact_facade_route(
     assert page.last_cursor == 18446744073709551615
     assert page.entries[0].cursor == 9223372036854775808
     request = observed[0].split("\r\n", 1)[0]
-    assert request == (
-        f"GET /upstream/history/v1/sessions/{thread_id}/events?after_cursor=9223372036854775807&limit=1 HTTP/1.1"
-    )
+    assert request == f"POST {procedure('history', 'ReadSessionEvents')} HTTP/1.1"
+    assert json.loads(observed[0].split("\r\n\r\n", 1)[1]) == {
+        "sessionId": str(thread_id),
+        "afterCursor": "9223372036854775807",
+        "limit": 1,
+    }
     assert "authorization: bearer test-token\r\n" in observed[0].lower()
 
 
@@ -762,12 +775,12 @@ async def test_history_reader_preserves_native_dispatcher_refusals(code: grpc.St
 async def test_sandbox_subscription_assembles_proto_snapshot_chunks() -> None:
     async def snapshots(after: int, writer: asyncio.StreamWriter) -> None:
         del after
-        body = (
-            b'{"result":{"snapshot":{"environments":[{"name":"one","uid":"u1"}]}}}\n'
-            b'{"result":{"snapshot":{"environments":[{"name":"two","uid":"u2"}]}}}\n'
-            b'{"result":{"snapshotComplete":{}}}\n'
+        body = _connect_stream(
+            {"snapshot": {"environments": [{"name": "one", "uid": "u1"}]}},
+            {"snapshot": {"environments": [{"name": "two", "uid": "u2"}]}},
+            {"snapshotComplete": {}},
         )
-        await _respond(writer, "200 OK", body, "application/x-ndjson")
+        await _respond(writer, "200 OK", body, "application/connect+json")
 
     async with _app(snapshots) as (client, _):
         updates = client.sandbox_snapshots()
@@ -782,14 +795,16 @@ async def test_sandbox_subscription_applies_upserts_and_removals_by_uid() -> Non
         await _respond(
             writer,
             "200 OK",
-            b'{"result":{"snapshot":{"environments":[{"name":"box","uid":"old"}]}}}\n'
-            b'{"result":{"snapshotComplete":{}}}\n'
-            b'{"result":{"removed":{"uid":"old"}}}\n'
-            b'{"result":{"upsert":{"name":"box","uid":"new"}}}\n'
-            b'{"result":{"removed":{"uid":"old"}}}\n'
-            b'{"result":{"upsert":{"name":"other","uid":"u2"}}}\n'
-            b'{"result":{"removed":{"uid":"new"}}}\n',
-            "application/x-ndjson",
+            _connect_stream(
+                {"snapshot": {"environments": [{"name": "box", "uid": "old"}]}},
+                {"snapshotComplete": {}},
+                {"removed": {"uid": "old"}},
+                {"upsert": {"name": "box", "uid": "new"}},
+                {"removed": {"uid": "old"}},
+                {"upsert": {"name": "other", "uid": "u2"}},
+                {"removed": {"uid": "new"}},
+            ),
+            "application/connect+json",
         )
 
     async with _app(updates) as (client, _):
@@ -807,19 +822,20 @@ async def test_sandbox_subscription_reconnects_with_a_fresh_complete_snapshot() 
         await _respond(
             writer,
             "200 OK",
-            b'{"result":{"snapshot":{"environments":[{"name":"box","uid":"old"}]}}}\n'
-            b'{"result":{"snapshotComplete":{}}}\n'
-            b'{"error":{"code":14,"message":"reconnect for a current snapshot"}}\n',
-            "application/x-ndjson",
+            _connect_stream(
+                {"snapshot": {"environments": [{"name": "box", "uid": "old"}]}},
+                {"snapshotComplete": {}},
+                error={"code": "unavailable", "message": "reconnect for a current snapshot"},
+            ),
+            "application/connect+json",
         )
 
     async def restarted(_after: int, writer: asyncio.StreamWriter) -> None:
         await _respond(
             writer,
             "200 OK",
-            b'{"result":{"snapshot":{"environments":[{"name":"box","uid":"new"}]}}}\n'
-            b'{"result":{"snapshotComplete":{}}}\n',
-            "application/x-ndjson",
+            _connect_stream({"snapshot": {"environments": [{"name": "box", "uid": "new"}]}}, {"snapshotComplete": {}}),
+            "application/connect+json",
         )
 
     async with _app(interrupted, restarted) as (client, _):
@@ -832,7 +848,10 @@ async def test_sandbox_subscription_reconnects_with_a_fresh_complete_snapshot() 
 async def test_sandbox_subscription_does_not_reconnect_after_grpc_denial() -> None:
     async def refused(_after: int, writer: asyncio.StreamWriter) -> None:
         await _respond(
-            writer, "200 OK", b'{"error":{"code":7,"message":"permission denied"}}\n', "application/x-ndjson"
+            writer,
+            "200 OK",
+            _connect_stream(error={"code": "permission_denied", "message": "permission denied"}),
+            "application/connect+json",
         )
 
     async with _app(refused) as (client, _):
@@ -843,7 +862,7 @@ async def test_sandbox_subscription_does_not_reconnect_after_grpc_denial() -> No
 async def test_sandbox_subscription_rejects_an_update_before_initial_snapshot() -> None:
     async def early(_after: int, writer: asyncio.StreamWriter) -> None:
         await _respond(
-            writer, "200 OK", b'{"result":{"upsert":{"name":"too-early","uid":"u"}}}\n', "application/x-ndjson"
+            writer, "200 OK", _connect_stream({"upsert": {"name": "too-early", "uid": "u"}}), "application/connect+json"
         )
 
     async with _app(early) as (client, _):
@@ -886,7 +905,8 @@ async def test_get_environment_uses_the_exact_generated_route_and_uid_query() ->
     assert (environment.name, environment.uid) == ("box", "target-uid")
     assert environment.observed_state.operating_mode == environment_service_pb2.OPERATING_MODE_RUNNING
     assert environment.observed_state.readiness.state == environment_service_pb2.READINESS_STATE_READY
-    assert "GET /upstream/environments/v1/environment-uids/target-uid HTTP/1.1" in observed[0]
+    assert f"POST {procedure('environments', 'GetEnvironment')} HTTP/1.1" in observed[0]
+    assert json.loads(observed[0].split("\r\n\r\n", 1)[1]) == {"environmentUid": "target-uid"}
 
 
 async def test_create_sandbox_captures_the_exact_complete_ack_without_retrying() -> None:
@@ -904,7 +924,7 @@ async def test_create_sandbox_captures_the_exact_complete_ack_without_retrying()
     assert target == identity_pb2.EnvironmentTarget(name="box", uid=str(uid))
     assert client.opened_sandbox_uids == {uid}
     assert len(observed) == 1
-    assert "POST /upstream/environments/v1/environments HTTP/1.1" in observed[0]
+    assert f"POST {procedure('environments', 'CreateEnvironment')} HTTP/1.1" in observed[0]
 
 
 async def test_create_session_rejects_a_different_sandbox_uid() -> None:
@@ -947,11 +967,15 @@ async def test_sandbox_mutations_carry_the_expected_uid() -> None:
 
     paths_and_methods = [request.split("\r\n", 1)[0] for request in observed]
     assert paths_and_methods == [
-        f"POST /upstream/environments/v1/environment-uids/{uid}:suspend HTTP/1.1",
-        f"POST /upstream/environments/v1/environment-uids/{uid}:resume HTTP/1.1",
-        f"DELETE /upstream/environments/v1/environment-uids/{uid} HTTP/1.1",
+        f"POST {procedure('environments', 'SuspendEnvironment')} HTTP/1.1",
+        f"POST {procedure('environments', 'ResumeEnvironment')} HTTP/1.1",
+        f"POST {procedure('environments', 'DeleteEnvironment')} HTTP/1.1",
     ]
-    assert [json.loads(request.split("\r\n\r\n", 1)[1]) for request in observed[:2]] == [{}, {}]
+    assert [json.loads(request.split("\r\n\r\n", 1)[1]) for request in observed] == [
+        {"environmentUid": uid},
+        {"environmentUid": uid},
+        {"environmentUid": uid},
+    ]
 
 
 if __name__ == "__main__":
