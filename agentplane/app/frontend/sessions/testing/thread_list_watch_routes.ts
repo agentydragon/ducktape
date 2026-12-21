@@ -9,7 +9,6 @@ import type { RpcRoute } from "../../testing/connect_fetch";
 export interface ThreadListWatchRoutes {
   routes: RpcRoute[];
   sessions: ServedRpcWatch<typeof SessionDispatcher.method.watchSessions>[];
-  historical: ServedRpcWatch<typeof SessionDispatcher.method.watchHistoricalThreads>[];
   summaries: ServedRpcWatch<typeof HistoryService.method.watchSessionSummaries>[];
 }
 
@@ -19,7 +18,6 @@ export function threadListWatchRoutes(
   sources: {
     sessions?: () => readonly ThreadView[];
     historical?: () => readonly ThreadView[];
-    summaries?: () => readonly ThreadView[];
   } = {}
 ): ThreadListWatchRoutes {
   const sessions = rpcWatchRoute("dispatcher", SessionDispatcher.method.watchSessions, (watch) => {
@@ -51,7 +49,7 @@ export function threadListWatchRoutes(
       observation: {
         case: "snapshot",
         value: {
-          summaries: (sources.summaries ?? threads)()
+          summaries: threads()
             .filter((thread) => selectedIds.includes(thread.metadata.threadId))
             .map((thread) => create(SessionSummarySchema, thread.summary)),
         },
@@ -62,7 +60,6 @@ export function threadListWatchRoutes(
   return {
     routes: [sessions.route, historical.route, summaries.route],
     sessions: sessions.served,
-    historical: historical.served,
     summaries: summaries.served,
   };
 }
