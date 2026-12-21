@@ -56,10 +56,6 @@ type Dependencies struct {
 
 // Handler implements the app's Thread metadata RPCs and its typed watch stream.
 type Handler struct {
-	// The generated in-process gateway accepts the full aggregate service interface. This owner
-	// intentionally implements only Thread methods; all other RPCs stay unimplemented here and are
-	// not mounted by RegisterRoutes.
-	apppb.UnimplementedAppServiceServer
 	store      Store
 	dispatcher SessionReader
 	updates    Updates

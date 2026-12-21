@@ -66,7 +66,7 @@ not install HTTP request access logging. MCP callback failure metadata identifie
 `LinkageService.CompleteCallback` without exposing an Action Service URL, callback state, code, or
 provider error details.
 Already-admitted requests are not retrospectively cancelled by logout; revocation gates the next
-request. An Action facade watch under `/upstream/actions/v1/` is bound to the operator session row:
+request. An Action facade watch under `/upstream/actions/` is bound to the operator session row:
 deleting the row notifies every replica, and the stream ends at its own row's deletion or expiry.
 Upstream account disablement
 is not polled: the browser identity lasts until its idle or absolute deadline. In Authentik 2026.8.2's

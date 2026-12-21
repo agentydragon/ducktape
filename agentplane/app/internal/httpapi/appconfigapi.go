@@ -12,7 +12,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/app/publicconfig"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
-	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -31,7 +30,6 @@ type PolicySetNameReader interface {
 
 // AppConfigHandler serves browser-safe configuration through generated AppService routes.
 type AppConfigHandler struct {
-	apppb.UnimplementedAppServiceServer
 	config         settings.Config
 	policySetNames PolicySetNameReader
 }
@@ -42,17 +40,11 @@ func NewAppConfigHandler(config settings.Config, policySetNames PolicySetNameRea
 }
 
 // RegisterRoutes mounts the generated AppService configuration routes.
-func (h *AppConfigHandler) RegisterRoutes(server RouteRegistrar) error {
-	gateway := runtime.NewServeMux()
-	if err := apppb.RegisterAppServiceHandlerServer(context.Background(), gateway, h); err != nil {
-		return err
-	}
-	const prefix = "/upstream/app-config"
-	server.RegisterRawRoute("GET "+prefix+"/v1/models", http.StripPrefix(prefix, gateway), false)
-	server.RegisterRawRoute("GET "+prefix+"/v1/presets", http.StripPrefix(prefix, gateway), false)
-	server.RegisterRawRoute("GET "+prefix+"/v1/frontend-config", http.StripPrefix(prefix, gateway), false)
-	server.RegisterRawRoute("GET "+prefix+"/v1/sandbox-form", http.StripPrefix(prefix, gateway), false)
-	return nil
+func (h *AppConfigHandler) RegisterRoutes(server RouteRegistrar) {
+	RegisterUnary(server, apppb.AppService_ListModels_FullMethodName, h.ListModels, false)
+	RegisterUnary(server, apppb.AppService_ListSandboxPresets_FullMethodName, h.ListSandboxPresets, false)
+	RegisterUnary(server, apppb.AppService_GetFrontendConfig_FullMethodName, h.GetFrontendConfig, false)
+	RegisterUnary(server, apppb.AppService_GetSandboxForm_FullMethodName, h.GetSandboxForm, false)
 }
 
 func (h *AppConfigHandler) GetSandboxForm(ctx context.Context, _ *apppb.GetSandboxFormRequest) (*apppb.GetSandboxFormResponse, error) {

@@ -1,4 +1,4 @@
-// Package streams owns the app's raw streaming and generated backend facades and the Electric
+// Package streams owns the app's console stream, Connect procedures and the Electric
 // thread-sync relay. It consumes narrow upstream, auth, inventory and console dependencies, and
 // returns browser streams or forwarded HTTP responses. It preserves each facade's route allowlist, method and caller policy, operator
 // logout revocation, request and drain cancellation, and existing SSE and HTTP wire output. The
@@ -16,13 +16,14 @@ import (
 	"net/http"
 	"strings"
 
+	"connectrpc.com/connect"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/auth"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/federation"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/httpapi"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/httpresponse"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/sandboxes"
-	upstreamproxy "github.com/agentydragon/ducktape/agentplane/app/internal/upstream"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -30,6 +31,7 @@ import (
 )
 
 type Upstream interface {
+	ConnectProcedures() []string
 	ForwardHTTP(http.ResponseWriter, *http.Request, context.Context, string, string) error
 }
 
@@ -65,47 +67,44 @@ type Dependencies struct {
 // the caller boundary.
 func RegisterRoutes(server httpapi.RouteRegistrar, drainDone <-chan struct{}, dependencies Dependencies) {
 	routes := newStreamingRoutes(drainDone, dependencies)
-	environments := generatedFacade("Environment Service", dependencies.EnvironmentHTTP, routes.environmentFacade)
-	threads := generatedFacade("Thread facade", dependencies.ThreadsHTTP, routes.appSVIDFacade)
-	history := generatedFacade("History facade", dependencies.HistoryHTTP, routes.historyFacade)
-	policy := generatedFacade("Policy Service", dependencies.PolicyHTTP, routes.appSVIDFacade)
-	egress := generatedFacade("Egress Service", dependencies.EgressHTTP, routes.appSVIDFacade)
-	actions := generatedFacade("Action facade", dependencies.ActionHTTP, routes.operatorFacade)
-	connections := generatedFacade("Connection facade", dependencies.ConnectionHTTP, routes.operatorFacade)
-
-	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodPatch, http.MethodDelete} {
-		server.RegisterRawRoute(method+" /upstream/environments/{path...}", environments, false)
-		server.RegisterRawRoute(method+" /upstream/actions/{path...}", actions, true)
-		server.RegisterRawRoute(method+" /upstream/connections/{path...}", connections, true)
+	for _, route := range []struct {
+		prefix       string
+		upstream     Upstream
+		serve        func(http.ResponseWriter, *http.Request, Upstream)
+		operatorOnly bool
+	}{
+		{"environments", dependencies.EnvironmentHTTP, routes.callerFacade, false},
+		{"actions", dependencies.ActionHTTP, routes.operatorFacade, true},
+		{"connections", dependencies.ConnectionHTTP, routes.operatorFacade, true},
+		{"policy", dependencies.PolicyHTTP, routes.appSVIDFacade, true},
+		{"egress", dependencies.EgressHTTP, routes.appSVIDFacade, true},
+		{"threads", dependencies.ThreadsHTTP, routes.appSVIDFacade, true},
+		{"dispatcher", dependencies.DispatcherHTTP, routes.appSVIDFacade, true},
+		{"history", dependencies.HistoryHTTP, routes.historyFacade, false},
+	} {
+		if route.upstream == nil {
+			continue
+		}
+		for _, procedure := range route.upstream.ConnectProcedures() {
+			operatorOnly := route.operatorOnly
+			switch procedure {
+			case environmentpb.EnvironmentService_CreateVolume_FullMethodName,
+				environmentpb.EnvironmentService_GetVolume_FullMethodName,
+				environmentpb.EnvironmentService_ListVolumes_FullMethodName,
+				environmentpb.EnvironmentService_DeleteVolume_FullMethodName,
+				environmentpb.EnvironmentService_GetEnvironmentResources_FullMethodName,
+				environmentpb.EnvironmentService_BatchGetEnvironmentResourceSummaries_FullMethodName:
+				operatorOnly = true
+			}
+			server.RegisterRawRoute("POST /upstream/"+route.prefix+procedure, http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+				request.SetPathValue("path", strings.TrimPrefix(procedure, "/"))
+				route.serve(w, request, route.upstream)
+			}), operatorOnly)
+		}
 	}
-	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodDelete} {
-		server.RegisterRawRoute(method+" /upstream/policy/{path...}", policy, true)
-	}
-	server.RegisterRawRoute("GET /upstream/egress/{path...}", egress, true)
 	server.RegisterRawRoute("GET /environment-uids/{uid}/console/stream", http.HandlerFunc(routes.console), true)
-	for _, method := range []string{http.MethodGet, http.MethodPost} {
-		server.RegisterRawRoute(method+" /upstream/dispatcher/{path...}", http.HandlerFunc(routes.dispatcher), true)
-		server.RegisterRawRoute(method+" /upstream/threads/{path...}", threads, true)
-		server.RegisterRawRoute(method+" /upstream/history/{path...}", history, false)
-	}
 	if dependencies.Electric != nil {
 		server.RegisterRawRoute("/threads/{thread_id}/sync/{rest...}", http.HandlerFunc(routes.electric), false)
-	}
-}
-
-// The generated APIs share a path boundary. Each handler selects the caller
-// lifetime and the credentials its backend accepts.
-func generatedFacade(label string, upstream Upstream, serve func(http.ResponseWriter, *http.Request, Upstream)) http.HandlerFunc {
-	return func(w http.ResponseWriter, request *http.Request) {
-		if !upstreamproxy.GeneratedFacadeRouteAllowed(request.Method, request.PathValue("path")) {
-			httpresponse.WriteDetailError(w, http.StatusNotFound, "unknown "+strings.TrimSuffix(label, " facade")+" facade route")
-			return
-		}
-		if upstream == nil {
-			httpresponse.WriteDetailError(w, http.StatusServiceUnavailable, label+" is not configured")
-			return
-		}
-		serve(w, request, upstream)
 	}
 }
 
@@ -155,23 +154,6 @@ func (r *streamingRoutes) operatorLifetime(request *http.Request) (context.Conte
 	return ctx, cancel, nil
 }
 
-// environmentFacade forwards the generated EnvironmentService API with the app's Pod-bound
-// identity. Browser sessions stay tied to logout; bearer callers stay tied to the request.
-func (r *streamingRoutes) environmentFacade(w http.ResponseWriter, request *http.Request, upstream Upstream) {
-	path := request.PathValue("path")
-	lifetime := r.callerLifetime
-	if path == "v1/volumes" || strings.HasPrefix(path, "v1/volumes/") || path == "v1/environments:batchGetResourceSummaries" || strings.HasSuffix(path, ":resources") {
-		lifetime = r.operatorLifetime
-	}
-	ctx, cancel, err := lifetime(request)
-	if err != nil {
-		httpresponse.WriteDetailError(w, http.StatusForbidden, "operator login required")
-		return
-	}
-	defer cancel()
-	forwardUpstream(w, request, ctx, upstream, "")
-}
-
 // callerLifetime ends a browser session's stream at drain or logout, and a bearer caller's
 // stream at drain or request end.
 func (r *streamingRoutes) callerLifetime(request *http.Request) (context.Context, context.CancelFunc, error) {
@@ -194,20 +176,6 @@ func (r *streamingRoutes) electric(w http.ResponseWriter, request *http.Request)
 	r.deps.Electric.ServeHTTP(w, request.WithContext(ctx))
 }
 
-func (r *streamingRoutes) dispatcher(w http.ResponseWriter, request *http.Request) {
-	ctx, cancel, err := r.operatorLifetime(request)
-	if err != nil {
-		httpresponse.WriteDetailError(w, http.StatusForbidden, "operator login required")
-		return
-	}
-	defer cancel()
-	if r.deps.DispatcherHTTP == nil {
-		httpresponse.WriteDetailError(w, http.StatusServiceUnavailable, "Dispatcher is not configured")
-		return
-	}
-	forwardUpstream(w, request, ctx, r.deps.DispatcherHTTP, "")
-}
-
 // These backends admit the app's service SVID; the browser session bounds each stream.
 func (r *streamingRoutes) appSVIDFacade(w http.ResponseWriter, request *http.Request, upstream Upstream) {
 	ctx, cancel, err := r.operatorLifetime(request)
@@ -221,7 +189,7 @@ func (r *streamingRoutes) appSVIDFacade(w http.ResponseWriter, request *http.Req
 
 func (r *streamingRoutes) historyFacade(w http.ResponseWriter, request *http.Request, upstream Upstream) {
 	path := request.PathValue("path")
-	if request.Method == http.MethodPost && strings.HasSuffix(path, "/entities") {
+	if "/"+path == historypb.HistoryService_ReadThreadEntities_FullMethodName {
 		if session, ok := auth.SessionFromContext(request.Context()); ok && session.Login != nil {
 			// A stable storage namespace, not a credential. Base64 keeps arbitrary OIDC
 			// identifiers safe in an HTTP header.
@@ -229,6 +197,10 @@ func (r *streamingRoutes) historyFacade(w http.ResponseWriter, request *http.Req
 			w.Header().Set("Agentplane-Cache-Account", base64.RawURLEncoding.EncodeToString(account))
 		}
 	}
+	r.callerFacade(w, request, upstream)
+}
+
+func (r *streamingRoutes) callerFacade(w http.ResponseWriter, request *http.Request, upstream Upstream) {
 	ctx, cancel, err := r.callerLifetime(request)
 	if err != nil {
 		httpresponse.WriteDetailError(w, http.StatusForbidden, "operator login required")
@@ -257,7 +229,7 @@ func (r *streamingRoutes) operatorFacade(w http.ResponseWriter, request *http.Re
 	}
 	bearer, err := r.deps.Federator.Exchange(ctx, session.Row)
 	if err != nil {
-		writeFederationError(w, err)
+		writeFederationError(w, request, err)
 		return
 	}
 	forwardUpstream(w, request, ctx, upstream, bearer)
@@ -269,10 +241,23 @@ func forwardUpstream(w http.ResponseWriter, request *http.Request, ctx context.C
 	}
 }
 
-func writeFederationError(w http.ResponseWriter, err error) {
+func writeFederationError(w http.ResponseWriter, request *http.Request, err error) {
 	var federationError *federation.FederationError
 	if errors.As(err, &federationError) {
-		httpresponse.WriteJSON(w, federationError.Status, map[string]any{"detail": map[string]string{"code": federationError.Code}})
+		body := map[string]any{"detail": map[string]string{"code": federationError.Code}}
+		// A rejected exchange never reaches the RPC handler. Preserve the same public
+		// detail in a Connect error, including the end-stream envelope for a watch.
+		// Keep HTTP 401 visible to the browser's login redirect.
+		if federationError.Status != http.StatusUnauthorized {
+			code := connect.CodeUnavailable
+			if federationError.Status == http.StatusForbidden {
+				code = connect.CodePermissionDenied
+			}
+			message, _ := json.Marshal(body)
+			_ = connect.NewErrorWriter().Write(w, request, connect.NewError(code, errors.New(string(message))))
+			return
+		}
+		httpresponse.WriteJSON(w, federationError.Status, body)
 		return
 	}
 	httpresponse.WriteJSON(w, http.StatusBadGateway, map[string]any{"detail": map[string]any{"method": http.MethodPost, "url": "", "upstream_status": nil, "error_type": fmt.Sprintf("%T", err)}})

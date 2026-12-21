@@ -1,9 +1,8 @@
-import { fromJson, type JsonValue } from "@bufbuild/protobuf";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
-import { ListThreadDraftsResponseSchema, WriteThreadDraftResponseSchema } from "../../app_service_pb";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
-import { fetchJson, HttpError } from "../transport/client";
+import { appServiceClient } from "../transport/app_service_client";
 import { Listeners } from "../transport/listeners";
 import { Operation } from "../../../proto/command_pb";
 import { MAX_DISPATCH_BATCH } from "./client";
@@ -162,10 +161,6 @@ export class ComposerDrafts extends Listeners {
     }
   };
 
-  private get path(): string {
-    return `/upstream/app/v1/threads/${encodeURIComponent(this.threadId)}/drafts`;
-  }
-
   private get prefix(): string {
     return `agentplane:drafts:${this.account}:${this.threadId}:`;
   }
@@ -302,7 +297,7 @@ export class ComposerDrafts extends Listeners {
   }
 
   private async list(): Promise<void> {
-    const payload = fromJson(ListThreadDraftsResponseSchema, await fetchJson(this.path));
+    const payload = await appServiceClient.listThreadDrafts({ threadId: this.threadId });
     if (!payload.accountKey) throw new Error("Draft account unavailable");
     if (this.account && this.account !== payload.accountKey) {
       this.pending.clear();
@@ -351,29 +346,26 @@ export class ComposerDrafts extends Listeners {
   private async write(run: Edit[]): Promise<void> {
     const first = run[0];
     const last = run[run.length - 1];
-    const body: JsonValue = {
-      accountKey: this.account,
-      baseRevisionId: first.baseRevisionId,
-      text: last.text,
-      ...(run.length === 1
-        ? { revisionId: last.revisionId }
-        : { sequence: { firstRevisionId: first.revisionId, lastRevisionId: last.revisionId } }),
-    };
     let result;
     try {
-      result = fromJson(
-        WriteThreadDraftResponseSchema,
-        await fetchJson(this.path, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        })
-      );
+      result = await appServiceClient.writeThreadDraft({
+        threadId: this.threadId,
+        accountKey: this.account,
+        baseRevisionId: first.baseRevisionId,
+        text: last.text,
+        ...(run.length === 1
+          ? { revisionId: last.revisionId }
+          : { sequence: { firstRevisionId: first.revisionId, lastRevisionId: last.revisionId } }),
+      });
     } catch (error) {
-      // An old replica rejects sequences (422). An overlapping drain, including
-      // a lost response, can have saved any prefix (409). Replay the original
-      // operations so the server preserves each revision's fork decision.
-      if (run.length === 1 || !(error instanceof HttpError) || (error.status !== 422 && error.status !== 409))
+      // An old replica rejects sequences. An overlapping drain, including a lost
+      // response, can have saved any prefix. Replay the original operations so
+      // the server preserves each revision's fork decision.
+      if (
+        run.length === 1 ||
+        !(error instanceof ConnectError) ||
+        (error.code !== Code.InvalidArgument && error.code !== Code.Aborted)
+      )
         throw error;
       for (const edit of run) await this.write([edit]);
       return;

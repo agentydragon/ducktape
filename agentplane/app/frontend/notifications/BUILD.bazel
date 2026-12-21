@@ -16,9 +16,10 @@ ts_library(
     tsconfig = "//agentplane/app/frontend:tsconfig",
     deps = [
         "//:node_modules/@bufbuild/protobuf",
-        "//agentplane/app/frontend/transport:client",
+        "//:node_modules/@connectrpc/connect",
+        "//agentplane/app/frontend/transport:connect",
         "//agentplane/app/frontend/transport:session_dispatcher_client",
-        "//agentplane/app/frontend/transport:watch_stream",
+        "//agentplane/app/frontend/transport:stream_reader",
         "//agentplane/notifications/api:notifications_pb",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
     ],
@@ -59,9 +60,10 @@ ts_library(
     srcs = ["mailbox_watch.ts"],
     tsconfig = "//agentplane/app/frontend:tsconfig",
     deps = [
-        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
+        "//agentplane/app/frontend/transport:connect",
         "//agentplane/app/frontend/transport:session_dispatcher_client",
-        "//agentplane/app/frontend/transport:watch_stream",
+        "//agentplane/app/frontend/transport:stream_reader",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
     ],
 )

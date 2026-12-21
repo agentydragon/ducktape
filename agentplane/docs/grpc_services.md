@@ -123,15 +123,14 @@ follows it; code that differs converges on it.
 ## HTTP/JSON facades
 
 [Service boundaries](service_boundaries.md#http-and-grpc-boundaries) define which APIs need a
-direct HTTP endpoint. The [app's gateway registrations](../app/internal/server/facades.go)
+direct HTTP endpoint. The [app's Connect registrations](../app/internal/server/facades.go)
 connect browser routes to native gRPC backends. An HTTP annotation alone exposes no listener.
 
 - **Schema.** Put the `google.api.http` rule on the RPC. Use `GET /v1/<plural>/{id}` for reads
   and `:watch` for streams. Bind resource IDs in the path, filters
   in the query (`filter.sessionId=...`, repeated fields use repeated keys), and mutation
   payloads in the body. See [Dispatcher commands](../session_dispatcher/dispatcher/api/session/session_dispatcher.proto)
-  and [App Session creation](../app/app_service.proto) for `body: "*"` and `response_body`.
-  Add `//devinfra/go:grpc_gateway` to the proto's `go_proto_library` compilers.
+  for `body: "*"`. For direct REST endpoints, add `//devinfra/go:grpc_gateway` to the proto's `go_proto_library` compilers.
 - **Remote calls.** Pass the generated `Register<Service>HandlerFromEndpoint` to
   [the facade](../grpc/facade/facade.go). Direct facades target their own loopback listener.
   The app supplies its service SVID or the approved request-bound credential.
@@ -139,11 +138,9 @@ connect browser routes to native gRPC backends. An HTTP annotation alone exposes
   as `authorization` metadata and the backend authenticates every RPC. Transport retries
   are disabled because calls include mutations. Set a unary timeout or leave it at zero for the service's own
   bound. Streams follow the HTTP request lifetime.
-- **App-owned calls.** In-process `Register<Service>HandlerServer` bypasses gRPC interceptors.
-  Authenticate and enforce cookie CSRF in HTTP middleware. Preserve request cancellation.
-  Use the [Thread routes](../app/internal/httpapi/threads/routes.go) as a reference for
-  generated unary handlers and a typed streaming adapter. In-process registration only
-  supports unary calls.
+- **App-owned calls.** Register typed Connect-Go handlers in process, as in the
+  [Thread routes](../app/internal/httpapi/threads/routes.go). Authenticate and enforce cookie
+  CSRF in HTTP middleware. Preserve request cancellation for both unary and streaming calls.
 - **Wire form.** gRPC-Gateway returns camelCase ProtoJSON with named enum values and
   unpopulated fields. A stream emits one `{"result": <message>}` per line. A gRPC failure
   maps to an HTTP status with a code and message. To reject unknown request fields during a
@@ -151,11 +148,10 @@ connect browser routes to native gRPC backends. An HTTP annotation alone exposes
 - **Exposure.** Full-duplex `SessionJournalIngress.Push` and private `EnvironmentRuntime` use
   native gRPC. Separate operator and workload audiences into distinct services, as in
   `OperatorActionService` and `ActionService`.
-- **Browser.** For `/upstream/<service>/v1/` routes, use generated gateway handlers or typed
-  adapters over generated stubs.
-  The browser decodes ProtoJSON into protobuf-es messages from `ts_proto_library`, which for an
-  annotated proto needs the root [`//google/api`](../../google/api/BUILD.bazel) package, and follows a
-  stream with [`followWatch`](../app/frontend/transport/watch_stream.ts).
+- **Browser.** App registers Connect-Go handlers for upstream methods with HTTP annotations.
+  Use [`binaryClient` and `followConnect`](../app/frontend/transport/connect.ts) with generated
+  protobuf-es service descriptors. The [App transport guide](../app/README.md#browser-rpc-transport)
+  covers authentication, Connect procedures and deployment.
 - **Not RPCs, so hand-written HTTP:** OIDC login, callback and logout; `GET /sw.js`; the Electric shape
   proxy; the Sandbox console's WebSocket bridge; the MCP endpoint, OAuth metadata and MCP linkage
   callback; the signed GitHub webhook; LLM ingress; Prometheus metrics.

@@ -15,49 +15,26 @@ import (
 func TestForwardHTTPForwardsOnlyAllowlistedHeaders(t *testing.T) {
 	var forwarded *http.Request
 	upstream := NewHandlerUpstream(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { forwarded = r }))
-	request := httptest.NewRequest(http.MethodPatch, "/upstream/v1/items/42?dry_run=true", nil)
-	request.Header.Set("Accept", "application/json")
-	request.Header.Set("Content-Type", "application/json")
+	request := httptest.NewRequest(http.MethodPost, "/upstream/test.v1.Items/Update?dry_run=true", nil)
+	request.Header.Set("Accept", "application/proto")
+	request.Header.Set("Content-Type", "application/proto")
+	request.Header.Set("Connect-Protocol-Version", "1")
 	request.Header.Set("User-Agent", strings.Repeat("x", 301))
 	request.Header.Set("Cookie", "browser-cookie")
 	request.Header.Set("Authorization", "browser-credential")
 	request.Header.Set("X-Secret", "secret")
-	if err := upstream.ForwardHTTP(httptest.NewRecorder(), request, request.Context(), "v1/items/42", "operator-token"); err != nil {
+	if err := upstream.ForwardHTTP(httptest.NewRecorder(), request, request.Context(), "test.v1.Items/Update", "operator-token"); err != nil {
 		t.Fatal(err)
 	}
-	if forwarded.Method != http.MethodPatch || forwarded.URL.Path != "/v1/items/42" || forwarded.URL.RawQuery != "dry_run=true" {
+	if forwarded.Method != http.MethodPost || forwarded.URL.Path != "/test.v1.Items/Update" || forwarded.URL.RawQuery != "dry_run=true" {
 		t.Errorf("forwarded request = %s %s?%s", forwarded.Method, forwarded.URL.Path, forwarded.URL.RawQuery)
 	}
 	want := http.Header{
-		"Accept": {"application/json"}, "Content-Type": {"application/json"}, "User-Agent": {strings.Repeat("x", 300)},
-		"Authorization": {"Bearer operator-token"}, "Accept-Encoding": {"identity"},
+		"Accept": {"application/proto"}, "Content-Type": {"application/proto"}, "User-Agent": {strings.Repeat("x", 300)},
+		"Connect-Protocol-Version": {"1"}, "Authorization": {"Bearer operator-token"}, "Accept-Encoding": {"identity"},
 	}
 	if !reflect.DeepEqual(forwarded.Header, want) {
 		t.Errorf("forwarded headers = %v, want %v", forwarded.Header, want)
-	}
-}
-
-func TestGeneratedFacadeRouteAllowed(t *testing.T) {
-	for _, test := range []struct {
-		method string
-		path   string
-		want   bool
-	}{
-		{http.MethodGet, "v1/items", true},
-		{http.MethodPost, "v1/items:search", true},
-		{http.MethodPatch, "v1/items/42", true},
-		{http.MethodDelete, "v1/items/42", true},
-		{http.MethodPut, "v1/items/42", false},
-		{http.MethodPost, "v2/items", false},
-		{http.MethodPost, "v1/../admin", false},
-		{http.MethodPost, "v1//items", false},
-		{http.MethodPost, `v1/items\admin`, false},
-	} {
-		t.Run(test.method+"_"+test.path, func(t *testing.T) {
-			if got := GeneratedFacadeRouteAllowed(test.method, test.path); got != test.want {
-				t.Fatalf("GeneratedFacadeRouteAllowed(%q, %q) = %v, want %v", test.method, test.path, got, test.want)
-			}
-		})
 	}
 }
 

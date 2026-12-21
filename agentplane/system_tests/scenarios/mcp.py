@@ -18,8 +18,9 @@ from google.protobuf import json_format
 from more_itertools import one
 from tenacity import AsyncRetrying, stop_after_delay, wait_fixed
 
-from agentplane.action_service.api.contracts import action_service_pb2
+from agentplane.action_service.api.contracts import action_service_pb2, operator_action_service_pb2
 from agentplane.app.testing.client import Client
+from agentplane.app.testing.connect import rpc
 from agentplane.crd_group import GROUP
 from agentplane.proto import identity_pb2, session_pb2
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
@@ -67,11 +68,16 @@ async def operator_links_oauth_mcp_server(
     server_id: str,
 ) -> None:
     """Links the OAuth-protected MCP server through Dex and executes its protected tool."""
-    start_response = await operator_bff.post(
-        f"/upstream/actions/v1/operator/mcp-servers/{server_id}/linkage/start", json={"scopes": []}
+    start_response = await rpc(
+        operator_bff,
+        "operator-actions",
+        "StartMcpServerLinkage",
+        operator_action_service_pb2.StartMcpServerLinkageRequest(server_id=server_id),
     )
     assert start_response.status_code == HTTPStatus.OK, start_response.text
-    authorization_url = start_response.json()["authorizationUrl"]
+    authorization_url = json_format.Parse(
+        start_response.text, operator_action_service_pb2.StartMcpServerLinkageResponse()
+    ).authorization_url
 
     try:
         async with httpx.AsyncClient(follow_redirects=False, timeout=30) as dex_browser:

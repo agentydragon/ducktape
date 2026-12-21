@@ -1,10 +1,7 @@
-import { fromJson } from "@bufbuild/protobuf";
 import { useMemo } from "react";
 
 import {
-  WatchIdentitiesResponseSchema,
-  WatchPolicyBindingsResponseSchema,
-  WatchPolicySetsResponseSchema,
+  PolicyService,
   type Identity,
   type IdentityChunk,
   type PolicyBinding,
@@ -21,7 +18,7 @@ import {
   type CollectionWatchHandlers,
 } from "../transport/watch_collection";
 import { type StreamConnection } from "../transport/stream_reader";
-import { followWatch } from "../transport/watch_stream";
+import { binaryClient, followConnect } from "../transport/connect";
 
 /** The two independently owned resource collections shown together by the policy UI. */
 export type PolicyResources = { bindings: PolicyBinding[]; sets: PolicySet[] };
@@ -29,19 +26,7 @@ export type PolicyResources = { bindings: PolicyBinding[]; sets: PolicySet[] };
 /** Which bindings to watch: the generated request's selector, only Identity or catalog queries. */
 export type BindingSelector = Exclude<WatchPolicyBindingsRequest["selector"], { case: undefined | "subject" }>;
 
-/** The binding watch's query parameters, as gRPC-Gateway reads the request's selector. */
-function selectorQuery(selector: BindingSelector): URLSearchParams {
-  switch (selector.case) {
-    case "identityUid":
-      return new URLSearchParams({ identityUid: selector.value });
-    case "everyIdentity":
-      return new URLSearchParams({ everyIdentity: "true" });
-    case "everyBinding":
-      return new URLSearchParams({ everyBinding: "true" });
-  }
-}
-
-const BASE = "/upstream/policy/v1";
+const policy = binaryClient(PolicyService, "/upstream/policy");
 
 function policyCollectionConfig<T extends { identity?: PolicyResourceIdentity }>(
   kind: string
@@ -68,27 +53,27 @@ const bindingItems = (chunk: PolicyBindingChunk): readonly PolicyBinding[] => ch
 const policySetItems = (chunk: PolicySetChunk): readonly PolicySet[] => chunk.policySets;
 const identityItems = (chunk: IdentityChunk): readonly Identity[] => chunk.identities;
 
-function followPolicyBindings(query: string, handlers: CollectionWatchHandlers<BindingFrame>): () => void {
-  return followWatch(`${BASE}/policy-bindings:watch?${query}&includeEgressDiagnostics=true`, {
+function followPolicyBindings(selector: BindingSelector, handlers: CollectionWatchHandlers<BindingFrame>): () => void {
+  return followConnect((options) => policy.watchPolicyBindings({ selector, includeEgressDiagnostics: true }, options), {
     onOpen: handlers.onOpen,
     onConnection: handlers.onConnection,
-    onFrame: (json) => handlers.onFrame(fromJson(WatchPolicyBindingsResponseSchema, json).frame),
+    onFrame: (response) => handlers.onFrame(response.frame),
   });
 }
 
 function followPolicySets(handlers: CollectionWatchHandlers<PolicySetFrame>): () => void {
-  return followWatch(`${BASE}/policy-sets:watch`, {
+  return followConnect((options) => policy.watchPolicySets({}, options), {
     onOpen: handlers.onOpen,
     onConnection: handlers.onConnection,
-    onFrame: (json) => handlers.onFrame(fromJson(WatchPolicySetsResponseSchema, json).frame),
+    onFrame: (response) => handlers.onFrame(response.frame),
   });
 }
 
 function followIdentities(handlers: CollectionWatchHandlers<IdentityFrame>): () => void {
-  return followWatch(`${BASE}/identities:watch`, {
+  return followConnect((options) => policy.watchIdentities({}, options), {
     onOpen: handlers.onOpen,
     onConnection: handlers.onConnection,
-    onFrame: (json) => handlers.onFrame(fromJson(WatchIdentitiesResponseSchema, json).frame),
+    onFrame: (response) => handlers.onFrame(response.frame),
   });
 }
 
@@ -97,21 +82,35 @@ function connectionError(kind: string, phase: StreamConnection): string | null {
 }
 
 export function usePolicyResources(
-  selector: BindingSelector | undefined,
+  selected: BindingSelector | undefined,
   fence: string | undefined
 ): { resources: PolicyResources | null; error: string | null } {
-  const query = selector ? selectorQuery(selector).toString() : null;
-  const key = query === null ? null : `${query}\0${fence ?? ""}`;
+  const selectorCase = selected?.case;
+  const selectorValue = selected?.value;
+  const selector = useMemo((): BindingSelector | undefined => {
+    switch (selectorCase) {
+      case "identityUid":
+        return { case: selectorCase, value: String(selectorValue) };
+      case "everyIdentity":
+        return { case: selectorCase, value: Boolean(selectorValue) };
+      case "everyBinding":
+        return { case: selectorCase, value: Boolean(selectorValue) };
+      default:
+        return undefined;
+    }
+  }, [selectorCase, selectorValue]);
+  const key = selector === undefined ? null : `${selector.case}\0${selector.value}\0${fence ?? ""}`;
   const bindingFollow = useMemo(
     () =>
-      query === null
+      selector === undefined
         ? null
-        : (handlers: CollectionWatchHandlers<BindingFrame>) => followPolicyBindings(query, handlers),
-    [query]
+        : (handlers: CollectionWatchHandlers<BindingFrame>) => followPolicyBindings(selector, handlers),
+    [selector]
   );
   const setsFollow = useMemo(
-    () => (query === null ? null : (handlers: CollectionWatchHandlers<PolicySetFrame>) => followPolicySets(handlers)),
-    [query]
+    () =>
+      selector === undefined ? null : (handlers: CollectionWatchHandlers<PolicySetFrame>) => followPolicySets(handlers),
+    [selector]
   );
   const bindings = useWatchCollection(POLICY_BINDINGS_CONFIG, bindingFollow, bindingItems, true, key);
   const sets = useWatchCollection(POLICY_SETS_CONFIG, setsFollow, policySetItems, true, key);

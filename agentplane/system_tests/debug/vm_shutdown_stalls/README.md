@@ -60,8 +60,8 @@ managed TCG failures exercised different boundaries; no single runner-pool diagn
   trace shows a map-generation mismatch with incomplete fill/flush provenance.
   See [the IOTLB assertion](mixed_kvm_teardown_2026_11_17.md#pr-ci-qemu-boot-assertion-reported-by-the-teardown-gate).
 - **Suspend request cleanup.** In [development invocation `5f545d80`](https://app.buildbuddy.io/invocation/5f545d80-51a7-4573-a0a3-b059e18eb9c8),
-  the cleanup request to `/upstream/environments/v1/environments/systest/systest-vm-1:suspend`
-  received HTTP 503, then teardown reported an Identity still referenced.
+  the cleanup `EnvironmentService.SuspendEnvironment` RPC received HTTP 503, then teardown
+  reported an Identity still referenced.
   This happened before APIC probe attachment. The cause remains unexplained.
 - **Host fixture teardown.** The November 17 managed TCG guest never connected
   Runtime. Its deleting Sandbox stayed in `Quiescing`, baseline certification

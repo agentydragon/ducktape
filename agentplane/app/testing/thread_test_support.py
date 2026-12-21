@@ -3,11 +3,15 @@
 from uuid import UUID
 
 import httpx
-from google.protobuf.json_format import MessageToDict
 from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
+# Generated protobuf type stubs import the runtime descriptors.
+# gazelle:include_dep @pypi//protobuf
 from agentplane.app import app_service_pb2
+from agentplane.app.testing.connect import rpc
 from agentplane.app.testing.models import ThreadMetadata
+from agentplane.history_service.api.history import history_service_pb2
+from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
 
 
 class ThreadHTTP:
@@ -20,35 +24,54 @@ class ThreadHTTP:
             stop=stop_after_delay(15), wait=wait_fixed(0.05), retry=retry_if_exception_type(AssertionError)
         ):
             with attempt:
-                summary = await self.http.get(f"/upstream/history/v1/sessions/{thread_id}/summary")
+                summary = await rpc(
+                    self.http,
+                    "history",
+                    "GetSessionSummary",
+                    history_service_pb2.GetSessionSummaryRequest(session_id=str(thread_id)),
+                )
                 assert summary.status_code == 200, summary.text
 
     async def rename(self, thread_id: UUID, name: str) -> None:
         request = app_service_pb2.RenameThreadRequest(thread_id=str(thread_id), name=name)
-        response = await self.http.patch(f"/upstream/app/v1/threads/{thread_id}", json=MessageToDict(request))
+        response = await rpc(self.http, "app", "RenameThread", request)
         response.raise_for_status()
 
     async def archive(self, thread_id: UUID) -> None:
-        response = await self.http.post(f"/upstream/dispatcher/v1/sessions/{thread_id}:archive", json={})
+        response = await rpc(
+            self.http,
+            "dispatcher",
+            "ArchiveSession",
+            session_dispatcher_pb2.ArchiveSessionRequest(session_id=str(thread_id)),
+        )
         response.raise_for_status()
 
     async def list_threads(self, *, sandbox: str | None = None) -> list[ThreadMetadata]:
-        params = {"limit": "200"}
+        page_token = ""
         threads: list[ThreadMetadata] = []
         while True:
-            response = await self.http.get("/upstream/app/v1/threads", params=params)
+            response = await rpc(
+                self.http,
+                "app",
+                "ListThreadMetadata",
+                app_service_pb2.ListThreadMetadataRequest(limit=200, page_token=page_token),
+            )
             response.raise_for_status()
             page = response.json()
             for row in page.get("threads", []):
                 metadata = ThreadMetadata.model_validate(row)
-                summary = await self.http.get(f"/upstream/history/v1/sessions/{metadata.thread_id}/summary")
+                summary = await rpc(
+                    self.http,
+                    "history",
+                    "GetSessionSummary",
+                    history_service_pb2.GetSessionSummaryRequest(session_id=str(metadata.thread_id)),
+                )
                 if summary.status_code == httpx.codes.NOT_FOUND:
                     continue
                 summary.raise_for_status()
                 history_sandbox = summary.json().get("environmentName")
                 if sandbox is None or history_sandbox == sandbox:
                     threads.append(metadata)
-            page_token = page.get("nextPageToken")
+            page_token = page.get("nextPageToken", "")
             if not page_token:
                 return threads
-            params["page_token"] = page_token

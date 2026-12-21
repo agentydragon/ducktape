@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { StreamConnection } from "../../transport/stream_reader";
 import { disconnectMcpLinkage, followMcpLinkages, startMcpLinkage } from "./mcp_linkage_client";
 import { type ServedWatch, stubWatchFetch } from "../../testing/watch";
+import { connectFetch } from "../../testing/connect_fetch";
 import {
   McpLinkageStatus,
   McpRefreshAction,
@@ -48,7 +49,7 @@ it("starts linkage through the generated facade request and returns its authoriz
     Response.json({ authorizationUrl: "https://provider.example/authorize?state=flow" })
   );
 
-  await expect(startMcpLinkage("example docs", ["openid", "read"], fetcher)).resolves.toBe(
+  await expect(startMcpLinkage("example docs", ["openid", "read"], connectFetch(fetcher))).resolves.toBe(
     "https://provider.example/authorize?state=flow"
   );
   const [input, init] = fetcher.mock.calls[0] ?? [];
@@ -75,7 +76,7 @@ it("returns disconnect's generated linkage", async () => {
     })
   );
 
-  await expect(disconnectMcpLinkage("example", fetcher)).resolves.toEqual(
+  await expect(disconnectMcpLinkage("example", connectFetch(fetcher))).resolves.toEqual(
     create(McpServerLinkageSchema, {
       serverId: "example",
       serverUrl: "https://mcp.example.test",
@@ -171,11 +172,13 @@ it("preserves an unknown linkage enum value for presentation", async () => {
     Response.json({ linkage: { serverId: "example", serverUrl: "https://mcp.example.test", status: 91 } })
   );
 
-  expect((await disconnectMcpLinkage("example", fetcher)).status).toBe(91);
+  expect((await disconnectMcpLinkage("example", connectFetch(fetcher))).status).toBe(91);
 });
 
 it("rejects a missing disconnect linkage", async () => {
   const fetcher = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => Response.json({}));
 
-  await expect(disconnectMcpLinkage("example", fetcher)).rejects.toThrow("omitted disconnected MCP linkage");
+  await expect(disconnectMcpLinkage("example", connectFetch(fetcher))).rejects.toThrow(
+    "omitted disconnected MCP linkage"
+  );
 });

@@ -140,7 +140,7 @@ export function finishSessionCreate(
 }
 
 function normalizedPath(pathname: string): string {
-  if (/^\/environment-uids\/[^/]+\/sessions$/.test(pathname)) return "/environment-uids/{sandbox_uid}/sessions";
+  if (pathname === "/upstream/app/agentplane.app.AppService/CreateSession") return pathname;
   if (/^\/sandboxes\/[^/]+/.test(pathname)) return "/sandboxes/{name}/<route>";
   if (/^\/threads\/[^/]+(?:\/|$)/.test(pathname)) return "/threads/{thread_id}/<route>";
   if (/^\/actions\/[^/]+(?:\/|$)/.test(pathname)) return "/actions/{request_id}/<route>";

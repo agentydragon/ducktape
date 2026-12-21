@@ -183,7 +183,9 @@ py_library(
     deps = [
         "//agentplane:crd_group",
         "//agentplane/action_service/api/contracts:action_service_pb2",
+        "//agentplane/action_service/api/contracts:operator_action_service_pb2",
         "//agentplane/app/testing:client",
+        "//agentplane/app/testing:connect",
         "//agentplane/proto:identity_pb2",
         "//agentplane/proto:session_pb2",
         "//agentplane/session_dispatcher/dispatcher:testing_client",

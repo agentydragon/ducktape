@@ -2,13 +2,11 @@ package server
 
 import (
 	"context"
-	"encoding/json"
-	"net/http"
-	"net/http/httptest"
-	"slices"
-	"strings"
+	"errors"
 	"testing"
 	"time"
+
+	"connectrpc.com/connect"
 
 	"github.com/agentydragon/ducktape/agentplane/app/appconfig"
 	streamhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/streams"
@@ -26,6 +24,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
@@ -46,7 +45,7 @@ func (s *policyFacadeService) WatchPolicyBindings(request *policypb.WatchPolicyB
 	return stream.Send(&policypb.WatchPolicyBindingsResponse{Frame: &policypb.WatchPolicyBindingsResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}}})
 }
 
-// policyUpstream serves service behind the generated gateway, as the app's Policy Service facade does.
+// policyUpstream uses App's Connect proxy with the Policy Service peer credentials.
 func policyUpstream(t *testing.T, service policypb.PolicyServiceServer) streamhttp.Upstream {
 	t.Helper()
 	ca := transporttesting.NewCA(t)
@@ -74,16 +73,24 @@ func policyUpstream(t *testing.T, service policypb.PolicyServiceServer) streamht
 	}).PolicyHTTP
 }
 
-func TestGeneratedPolicyFacadeUsesAppSVIDAndSubject(t *testing.T) {
+func TestPolicyConnectFacadeUsesAppSVIDAndSubject(t *testing.T) {
 	service := &policyFacadeService{}
-	upstream := policyUpstream(t, service)
-	request := httptest.NewRequest(http.MethodGet, "/upstream/policy/v1/policy-bindings:watch?subject.namespace=agents&subject.name=alice", nil)
-	response := httptest.NewRecorder()
-	if err := upstream.ForwardHTTP(response, request, context.Background(), "v1/policy-bindings:watch", ""); err != nil {
+	server := connectTestServer(t, policyUpstream(t, service), "")
+	client := connect.NewClient[policypb.WatchPolicyBindingsRequest, policypb.WatchPolicyBindingsResponse](
+		server.Client(), server.URL+policypb.PolicyService_WatchPolicyBindings_FullMethodName,
+	)
+	var message policypb.WatchPolicyBindingsRequest
+	if err := protojson.Unmarshal([]byte(`{"subject":{"namespace":"agents","name":"alice"}}`), &message); err != nil {
 		t.Fatal(err)
 	}
-	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"snapshotComplete"`) {
-		t.Fatalf("response = %d %s", response.Code, response.Body.String())
+	request := connect.NewRequest(&message)
+	stream, err := client.CallServerStream(t.Context(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	if !stream.Receive() || stream.Msg().GetSnapshotComplete() == nil {
+		t.Fatalf("policy watch response = %v, err = %v", stream.Msg(), stream.Err())
 	}
 	if service.request.GetSubject().GetNamespace() != "agents" || service.request.GetSubject().GetName() != "alice" {
 		t.Fatalf("request = %v", service.request)
@@ -93,29 +100,37 @@ func TestGeneratedPolicyFacadeUsesAppSVIDAndSubject(t *testing.T) {
 	}
 }
 
-func TestGeneratedPolicyFacadeSelectsIdentityBindings(t *testing.T) {
+func TestPolicyConnectFacadeSelectsIdentityBindings(t *testing.T) {
 	for _, tc := range []struct {
-		query string
+		name  string
+		json  string
 		check func(*policypb.WatchPolicyBindingsRequest) bool
 	}{
-		{"identityUid=00000000-0000-4000-8000-000000000001", func(r *policypb.WatchPolicyBindingsRequest) bool {
+		{"identity uid", `{"identityUid":"00000000-0000-4000-8000-000000000001"}`, func(r *policypb.WatchPolicyBindingsRequest) bool {
 			return r.GetIdentityUid() == "00000000-0000-4000-8000-000000000001"
 		}},
-		{"everyIdentity=true", func(r *policypb.WatchPolicyBindingsRequest) bool { return r.GetEveryIdentity() }},
-		{"identityUid=00000000-0000-4000-8000-000000000001&includeEgressDiagnostics=true", func(r *policypb.WatchPolicyBindingsRequest) bool {
+		{"every identity", `{"everyIdentity":true}`, func(r *policypb.WatchPolicyBindingsRequest) bool { return r.GetEveryIdentity() }},
+		{"identity uid and diagnostics", `{"identityUid":"00000000-0000-4000-8000-000000000001","includeEgressDiagnostics":true}`, func(r *policypb.WatchPolicyBindingsRequest) bool {
 			return r.GetIdentityUid() == "00000000-0000-4000-8000-000000000001" && r.GetIncludeEgressDiagnostics()
 		}},
 	} {
-		t.Run(tc.query, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			service := &policyFacadeService{}
-			upstream := policyUpstream(t, service)
-			request := httptest.NewRequest(http.MethodGet, "/upstream/policy/v1/policy-bindings:watch?"+tc.query, nil)
-			response := httptest.NewRecorder()
-			if err := upstream.ForwardHTTP(response, request, context.Background(), "v1/policy-bindings:watch", ""); err != nil {
+			server := connectTestServer(t, policyUpstream(t, service), "")
+			client := connect.NewClient[policypb.WatchPolicyBindingsRequest, policypb.WatchPolicyBindingsResponse](
+				server.Client(), server.URL+policypb.PolicyService_WatchPolicyBindings_FullMethodName,
+			)
+			var message policypb.WatchPolicyBindingsRequest
+			if err := protojson.Unmarshal([]byte(tc.json), &message); err != nil {
 				t.Fatal(err)
 			}
-			if response.Code != http.StatusOK || !tc.check(service.request) {
-				t.Fatalf("response = %d %s, request = %v", response.Code, response.Body.String(), service.request)
+			stream, err := client.CallServerStream(t.Context(), connect.NewRequest(&message))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer stream.Close()
+			if !stream.Receive() || !tc.check(service.request) {
+				t.Fatalf("request = %v; stream error = %v", service.request, stream.Err())
 			}
 		})
 	}
@@ -140,36 +155,25 @@ func (s *identityDeleteService) DeleteIdentity(_ context.Context, request *polic
 	return nil, refusal.Err()
 }
 
-// The app's identity page reads what references the identity from this body (frontend/identities/client.ts).
-func TestGeneratedPolicyFacadeRelaysIdentityDeleteRefusal(t *testing.T) {
+func TestConnectPreservesIdentityDeleteReferences(t *testing.T) {
 	service := &identityDeleteService{}
-	upstream := policyUpstream(t, service)
-	request := httptest.NewRequest(http.MethodDelete, "/upstream/policy/v1/identity-uids/uid-1?validateOnly=true", nil)
-	response := httptest.NewRecorder()
-	if err := upstream.ForwardHTTP(response, request, context.Background(), "v1/identity-uids/uid-1", ""); err != nil {
+	server := connectTestServer(t, policyUpstream(t, service), "")
+	client := connect.NewClient[policypb.DeleteIdentityRequest, policypb.DeleteIdentityResponse](server.Client(), server.URL+policypb.PolicyService_DeleteIdentity_FullMethodName)
+	_, err := client.CallUnary(t.Context(), connect.NewRequest(&policypb.DeleteIdentityRequest{Uid: "uid-1", ValidateOnly: true}))
+	if service.request.GetUid() != "uid-1" || !service.request.GetValidateOnly() {
+		t.Fatalf("delete request = %v", service.request)
+	}
+	var refusal *connect.Error
+	if !errors.As(err, &refusal) || refusal.Code() != connect.CodeFailedPrecondition || len(refusal.Details()) != 1 {
+		t.Fatalf("unexpected refusal: %v", err)
+	}
+	detail, err := refusal.Details()[0].Value()
+	if err != nil {
 		t.Fatal(err)
 	}
-	if service.request.GetNamespace() != "" || service.request.GetName() != "" || service.request.GetUid() != "uid-1" || !service.request.GetValidateOnly() {
-		t.Fatalf("request = %v", service.request)
-	}
-	type violation struct {
-		Type    string `json:"type"`
-		Subject string `json:"subject"`
-	}
-	var body struct {
-		Code    int `json:"code"`
-		Details []struct {
-			Type       string      `json:"@type"`
-			Violations []violation `json:"violations"`
-		} `json:"details"`
-	}
-	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
-		t.Fatalf("response = %d %s: %v", response.Code, response.Body.String(), err)
-	}
-	if response.Code != http.StatusBadRequest || body.Code != int(codes.FailedPrecondition) || len(body.Details) != 1 ||
-		body.Details[0].Type != "type.googleapis.com/google.rpc.PreconditionFailure" ||
-		!slices.Equal(body.Details[0].Violations, []violation{{"PolicyBinding", "standing-grant"}, {"WorkloadCredential", "fake-workloads/standing-agent"}}) {
-		t.Fatalf("response = %d %s", response.Code, response.Body.String())
+	failure, ok := detail.(*errdetails.PreconditionFailure)
+	if !ok || len(failure.Violations) != 2 || failure.Violations[0].Subject != "standing-grant" || failure.Violations[1].Subject != "fake-workloads/standing-agent" {
+		t.Fatalf("references: %v", detail)
 	}
 }
 
@@ -192,13 +196,17 @@ func TestGeneratedEgressFacadeUsesAppSVID(t *testing.T) {
 		egresspb.RegisterEgressAdminServer(server, service)
 	})
 	upstream := appFacadesForTest(t, address, &appconfig.Settings{EgressAdminTls: tls, EgressAdminRequestTimeout: durationpb.New(time.Second)}).EgressHTTP
-	request := httptest.NewRequest(http.MethodGet, "/upstream/egress/v1/credentials:watch", nil)
-	response := httptest.NewRecorder()
-	if err := upstream.ForwardHTTP(response, request, context.Background(), "v1/credentials:watch", ""); err != nil {
+	server := connectTestServer(t, upstream, "")
+	client := connect.NewClient[egresspb.WatchCredentialsRequest, egresspb.WatchCredentialsResponse](
+		server.Client(), server.URL+egresspb.EgressAdmin_WatchCredentials_FullMethodName,
+	)
+	stream, err := client.CallServerStream(t.Context(), connect.NewRequest(&egresspb.WatchCredentialsRequest{}))
+	if err != nil {
 		t.Fatal(err)
 	}
-	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"description":"GitHub access"`) {
-		t.Fatalf("response = %d %s", response.Code, response.Body.String())
+	defer stream.Close()
+	if !stream.Receive() || len(stream.Msg().GetSnapshot().GetCredentials()) != 1 || stream.Msg().GetSnapshot().GetCredentials()[0].GetDescription() != "GitHub access" {
+		t.Fatalf("credentials = %v, stream error = %v", stream.Msg(), stream.Err())
 	}
 	if len(service.authorization) != 0 || service.clientIdentity != peertls.AppURI {
 		t.Fatalf("authorization=%v peer=%q", service.authorization, service.clientIdentity)

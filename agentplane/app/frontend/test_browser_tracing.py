@@ -14,11 +14,11 @@ from python.runfiles import Runfiles
 pytest_plugins = ("util.playwright",)
 
 ORIGIN = "https://agentplane.test:9443"
-SESSION_PATH = "/environment-uids/synthetic-sandbox-uid/sessions?private=synthetic-private-value"
-SAME_ORIGIN = ORIGIN + SESSION_PATH
+SESSION_PATH = "/upstream/app/agentplane.app.AppService/CreateSession"
+SAME_ORIGIN = ORIGIN + SESSION_PATH + "?private=synthetic-private-value"
 CROSS_ORIGIN = "https://unrelated.test/trace-probe"
 TRACE_ENDPOINT = ORIGIN + "/telemetry/v1/traces"
-SPAN_NAME = "POST /environment-uids/{sandbox_uid}/sessions"
+SPAN_NAME = f"POST {SESSION_PATH}"
 
 
 def _trace_payload(request: Request) -> ExportTraceServiceRequest:
@@ -74,7 +74,9 @@ async def test_browser_tracing_export_and_headers(page: Page) -> None:
 
     async with page.expect_request(_has_probe_span, timeout=20_000) as export:
         async with page.expect_request(lambda request: request.url == SAME_ORIGIN) as same_origin:
-            await page.evaluate("(url) => fetch(new Request(url, { method: 'POST' }))", SAME_ORIGIN)
+            await page.evaluate(
+                "(url) => fetch(new Request(url, { method: 'POST', body: 'synthetic-sandbox-uid' }))", SAME_ORIGIN
+            )
         async with page.expect_request(lambda request: request.url == CROSS_ORIGIN) as cross_origin:
             await page.evaluate("(url) => fetch(url)", CROSS_ORIGIN)
 
@@ -99,7 +101,7 @@ async def test_browser_tracing_export_and_headers(page: Page) -> None:
                 assert span.trace_id.hex() == trace_id
                 assert span.span_id.hex() == span_id
                 attributes = {item.key: item.value for item in span.attributes}
-                assert attributes["url.full"].string_value == "/environment-uids/{sandbox_uid}/sessions"
+                assert attributes["url.full"].string_value == SESSION_PATH
                 assert attributes["server.address"].string_value == ""
                 assert attributes["server.port"].int_value == 0
                 return

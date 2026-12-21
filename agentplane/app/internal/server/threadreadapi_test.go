@@ -1,12 +1,9 @@
 package server
 
 import (
-	"bufio"
+	"bytes"
 	"context"
 	"encoding/base64"
-	"encoding/json"
-	"errors"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -141,127 +138,60 @@ func (f *threadMetadataChangesFake) Subscribe(...string) (<-chan struct{}, func(
 }
 
 func TestThreadMetadataConnect(t *testing.T) {
-	fixture := testauth.New(t)
-	changes := &threadMetadataChangesFake{updates: make(chan struct{}, 1), unsubscribed: make(chan struct{})}
-	changes.connected.Store(true)
-	row := threads.Thread{ID: uuid.New(), CreatedAt: time.Now()}
-	server := newHTTPServer(fixture.Auth)
-	handler := threadhttp.NewHandler(threadhttp.Dependencies{
-		Store: &threadReadStoreFake{rows: []threads.Thread{row}}, Updates: changes, DrainDone: server.DrainDone(),
-	})
-	if err := handler.RegisterRoutes(server); err != nil {
-		t.Fatal(err)
-	}
-	httpServer := httptest.NewServer(server.Handler(fixture.Auth))
-	t.Cleanup(httpServer.Close)
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
-	base := httpServer.URL + "/upstream/app"
-	list := connect.NewClient[apppb.ListThreadMetadataRequest, apppb.ListThreadMetadataResponse](httpServer.Client(), base+apppb.AppService_ListThreadMetadata_FullMethodName)
-	watch := connect.NewClient[apppb.WatchThreadMetadataRequest, apppb.WatchThreadMetadataResponse](httpServer.Client(), base+apppb.AppService_WatchThreadMetadata_FullMethodName)
-	request := connect.NewRequest(&apppb.ListThreadMetadataRequest{})
-	if _, err := list.CallUnary(ctx, request); connect.CodeOf(err) != connect.CodeUnauthenticated {
-		t.Fatalf("unauthenticated list: %v", err)
-	}
-	fixture.Authorize(&http.Request{Header: request.Header()})
-	page, err := list.CallUnary(ctx, request)
-	if err != nil || len(page.Msg.Threads) != 1 || page.Msg.Threads[0].ThreadId != row.ID.String() {
-		t.Fatalf("list: %v, %v", page, err)
-	}
-	request.Msg.Limit = threads.MaxPage + 1
-	if _, err := list.CallUnary(ctx, request); connect.CodeOf(err) != connect.CodeInvalidArgument {
-		t.Fatalf("oversized page: %v", err)
-	}
-
-	subscribe := connect.NewRequest(&apppb.WatchThreadMetadataRequest{})
-	fixture.Authorize(&http.Request{Header: subscribe.Header()})
-	stream, err := watch.CallServerStream(ctx, subscribe)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer stream.Close()
-	for _, connected := range []bool{true, false} {
-		if !connected {
-			changes.connected.Store(false)
-			changes.updates <- struct{}{}
-		}
-		if !stream.Receive() || stream.Msg().Changed == nil || stream.Msg().UpdatesConnected != connected {
-			t.Fatalf("watch: expected connected=%t, got %v, %v", connected, stream.Msg(), stream.Err())
-		}
-	}
-	server.BeginDrain()
-	if stream.Receive() || stream.Err() != nil {
-		t.Fatalf("drained watch: %v, %v", stream.Msg(), stream.Err())
-	}
-	select {
-	case <-changes.unsubscribed:
-	case <-ctx.Done():
-		t.Fatal("watch did not unsubscribe")
-	}
-}
-
-func TestThreadMetadataWatchStreamsUpdatesAndCloses(t *testing.T) {
 	for _, stop := range []string{"cancel", "drain"} {
 		t.Run(stop, func(t *testing.T) {
 			fixture := testauth.New(t)
-			authentication := fixture.Auth
 			changes := &threadMetadataChangesFake{updates: make(chan struct{}, 1), unsubscribed: make(chan struct{})}
 			changes.connected.Store(true)
-			server := newHTTPServer(authentication)
-			threadMetadata := threadhttp.NewHandler(threadhttp.Dependencies{
-				Store: &threadReadStoreFake{}, Updates: changes, DrainDone: server.DrainDone(),
+			row := threads.Thread{ID: uuid.New(), CreatedAt: time.Now()}
+			server := newHTTPServer(fixture.Auth)
+			handler := threadhttp.NewHandler(threadhttp.Dependencies{
+				Store: &threadReadStoreFake{rows: []threads.Thread{row}}, Updates: changes, DrainDone: server.DrainDone(),
 			})
-			if err := threadMetadata.RegisterRoutes(server); err != nil {
-				t.Fatal(err)
-			}
-			httpServer := httptest.NewServer(server.Handler(authentication))
+			handler.RegisterRoutes(server)
+			httpServer := httptest.NewServer(server.Handler(fixture.Auth))
 			t.Cleanup(httpServer.Close)
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
-			request, err := http.NewRequestWithContext(ctx, http.MethodGet, httpServer.URL+"/upstream/app/v1/threads:watch", nil)
+			base := httpServer.URL + "/upstream/app"
+			list := connect.NewClient[apppb.ListThreadMetadataRequest, apppb.ListThreadMetadataResponse](httpServer.Client(), base+apppb.AppService_ListThreadMetadata_FullMethodName)
+			watch := connect.NewClient[apppb.WatchThreadMetadataRequest, apppb.WatchThreadMetadataResponse](httpServer.Client(), base+apppb.AppService_WatchThreadMetadata_FullMethodName)
+			request := connect.NewRequest(&apppb.ListThreadMetadataRequest{})
+			if _, err := list.CallUnary(ctx, request); connect.CodeOf(err) != connect.CodeUnauthenticated {
+				t.Fatalf("unauthenticated list: %v", err)
+			}
+			fixture.Authorize(&http.Request{Header: request.Header()})
+			page, err := list.CallUnary(ctx, request)
+			if err != nil || len(page.Msg.Threads) != 1 || page.Msg.Threads[0].ThreadId != row.ID.String() {
+				t.Fatalf("list: %v, %v", page, err)
+			}
+			request.Msg.Limit = threads.MaxPage + 1
+			if _, err := list.CallUnary(ctx, request); connect.CodeOf(err) != connect.CodeInvalidArgument {
+				t.Fatalf("oversized page: %v", err)
+			}
+
+			subscribe := connect.NewRequest(&apppb.WatchThreadMetadataRequest{})
+			fixture.Authorize(&http.Request{Header: subscribe.Header()})
+			stream, err := watch.CallServerStream(ctx, subscribe)
 			if err != nil {
 				t.Fatal(err)
 			}
-			fixture.Authorize(request)
-			request.Header.Set("Accept", "application/x-ndjson")
-			response, err := http.DefaultClient.Do(request)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer response.Body.Close()
-			if response.StatusCode != http.StatusOK {
-				t.Fatalf("watch status = %d", response.StatusCode)
-			}
-			lines := bufio.NewReader(response.Body)
-			readFrame := func(wantConnected bool) {
-				t.Helper()
-				line, err := lines.ReadBytes('\n')
-				if err != nil {
-					t.Fatal(err)
+			defer stream.Close()
+			for i, connected := range []bool{true, false, true} {
+				if i > 0 {
+					changes.connected.Store(connected)
+					changes.updates <- struct{}{}
 				}
-				var frame struct {
-					Result struct {
-						Changed          json.RawMessage `json:"changed"`
-						UpdatesConnected bool            `json:"updatesConnected"`
-					} `json:"result"`
-				}
-				if err := json.Unmarshal(line, &frame); err != nil || string(frame.Result.Changed) != "{}" || frame.Result.UpdatesConnected != wantConnected {
-					t.Fatalf("frame %s: %v", line, err)
+				if !stream.Receive() || stream.Msg().Changed == nil || stream.Msg().UpdatesConnected != connected {
+					t.Fatalf("watch: expected connected=%t, got %v, %v", connected, stream.Msg(), stream.Err())
 				}
 			}
-			readFrame(true)
-			changes.connected.Store(false)
-			changes.updates <- struct{}{}
-			readFrame(false)
-			changes.connected.Store(true)
-			changes.updates <- struct{}{}
-			readFrame(true)
 			if stop == "cancel" {
 				cancel()
 			} else {
 				server.BeginDrain()
-				if _, err := lines.ReadByte(); !errors.Is(err, io.EOF) {
-					t.Fatalf("drained watch returned %v, want EOF", err)
+				if stream.Receive() || stream.Err() != nil {
+					t.Fatalf("drained watch: %v, %v", stream.Msg(), stream.Err())
 				}
 			}
 			select {
@@ -286,22 +216,24 @@ func TestThreadRenameWithoutHistorySession(t *testing.T) {
 	}
 }
 
-func TestThreadMutationGateway(t *testing.T) {
+func TestThreadMutationConnect(t *testing.T) {
 	id := uuid.New()
 	store := &threadReadStoreFake{rows: []threads.Thread{{ID: id, CreatedAt: time.Now()}}}
 	fixture := testauth.New(t)
 	authentication := fixture.Auth
 	server := newHTTPServer(authentication)
 	threadMetadata := threadhttp.NewHandler(threadhttp.Dependencies{Store: store})
-	if err := threadMetadata.RegisterRoutes(server); err != nil {
-		t.Fatal(err)
-	}
+	threadMetadata.RegisterRoutes(server)
 	handler := server.Handler(authentication)
-	path := "/upstream/app/v1/threads/" + id.String()
-	call := func(method, path, body string, authorized bool) *httptest.ResponseRecorder {
+	call := func(name *string, authorized bool) *httptest.ResponseRecorder {
 		t.Helper()
-		req := httptest.NewRequest(method, path, strings.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
+		data, err := proto.Marshal(&apppb.RenameThreadRequest{ThreadId: id.String(), Name: name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(http.MethodPost, "/upstream/app"+apppb.AppService_RenameThread_FullMethodName, bytes.NewReader(data))
+		req.Header.Set("Content-Type", "application/proto")
+		req.Header.Set("Connect-Protocol-Version", "1")
 		if authorized {
 			fixture.Authorize(req)
 		}
@@ -309,27 +241,24 @@ func TestThreadMutationGateway(t *testing.T) {
 		handler.ServeHTTP(response, req)
 		return response
 	}
-	response := call(http.MethodPatch, path, `{"name":"  title  "}`, false)
+	response := call(proto.String("  title  "), false)
 	if response.Code != http.StatusUnauthorized {
 		t.Fatalf("unauthorized rename: %d %s", response.Code, response.Body.String())
 	}
-	response = call(http.MethodPatch, path, `{"name":"  title  "}`, true)
+	response = call(proto.String("  title  "), true)
 	if response.Code != http.StatusOK {
 		t.Fatalf("rename: %d %s", response.Code, response.Body.String())
 	}
-	var metadata struct {
-		ThreadID string `json:"threadId"`
-		Name     string `json:"name"`
-	}
-	if err := json.Unmarshal(response.Body.Bytes(), &metadata); err != nil || metadata.ThreadID != id.String() || metadata.Name != "title" {
+	var metadata apppb.ThreadMetadata
+	if err := proto.Unmarshal(response.Body.Bytes(), &metadata); err != nil || metadata.GetThreadId() != id.String() || metadata.GetName() != "title" {
 		t.Fatalf("renamed metadata = %s: %v", response.Body.String(), err)
 	}
-	response = call(http.MethodPatch, path, `{}`, true)
+	response = call(nil, true)
 	if response.Code != http.StatusOK || store.rows[0].Name != nil {
 		t.Fatalf("clear name: %d %s", response.Code, response.Body.String())
 	}
-	response = call(http.MethodPatch, path, `{"name":"`+strings.Repeat("x", 201)+`"}`, true)
-	if response.Code != http.StatusUnprocessableEntity {
+	response = call(proto.String(strings.Repeat("x", 201)), true)
+	if response.Code != http.StatusBadRequest {
 		t.Fatalf("overlong rename: %d %s", response.Code, response.Body.String())
 	}
 }
@@ -376,18 +305,18 @@ func TestDraftAndNoticeScope(t *testing.T) {
 	}
 }
 
-func TestNoticeAcknowledgementGatewayRequiresBrowserLogin(t *testing.T) {
+func TestOperatorPreferencesRequireBrowserLogin(t *testing.T) {
 	fixture := testauth.New(t)
 	server := newHTTPServer(fixture.Auth)
 	h := threadhttp.NewHandler(threadhttp.Dependencies{})
-	if err := h.RegisterRoutes(server); err != nil {
-		t.Fatal(err)
-	}
+	h.RegisterRoutes(server)
 	handler := server.Handler(fixture.Auth)
-	path := "/upstream/app/v1/threads/" + uuid.NewString() + "/notice-acknowledgements"
-	for _, req := range []struct{ method, path string }{{"GET", path}, {"POST", path}, {"POST", path + ":batchGet"}} {
+	for _, procedure := range []string{
+		apppb.AppService_AcknowledgeCommandNotice_FullMethodName, apppb.AppService_ListCommandNoticeAcknowledgements_FullMethodName, apppb.AppService_BatchGetCommandNoticeAcknowledgements_FullMethodName,
+		apppb.AppService_ListDraftThreads_FullMethodName, apppb.AppService_ListThreadDrafts_FullMethodName, apppb.AppService_WriteThreadDraft_FullMethodName,
+	} {
 		for _, authorized := range []bool{false, true} {
-			r := httptest.NewRequest(req.method, req.path, nil)
+			r := httptest.NewRequest(http.MethodPost, "/upstream/app"+procedure, nil)
 			want := http.StatusUnauthorized
 			if authorized {
 				fixture.Authorize(r)
@@ -396,7 +325,7 @@ func TestNoticeAcknowledgementGatewayRequiresBrowserLogin(t *testing.T) {
 			rec := httptest.NewRecorder()
 			handler.ServeHTTP(rec, r)
 			if rec.Code != want {
-				t.Fatalf("%s %s: %d, want %d", req.method, req.path, rec.Code, want)
+				t.Fatalf("%s %s: %d, want %d", http.MethodPost, "/upstream/app"+procedure, rec.Code, want)
 			}
 		}
 	}

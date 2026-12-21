@@ -9,8 +9,9 @@ from uuid import UUID
 
 import httpx
 import pytest_bazel
-from google.protobuf.json_format import MessageToDict, ParseDict
+from google.protobuf.json_format import ParseDict
 
+from agentplane.app.testing.connect import rpc
 from agentplane.app.testing.history import SessionHistory
 from agentplane.app.testing.replication_process import SandboxesAccess, app_process
 from agentplane.app.testing.replication_source import SANDBOX, SESSION, ReplicationSource
@@ -186,10 +187,12 @@ async def _cross_replica_sync(
         ) as client_two,
     ):
         path = f"/threads/{thread}/sync"
-        response = await client_one.post(
-            f"/upstream/history/v1/sessions/{thread}/entities",
-            json=MessageToDict(
-                history_service_pb2.ReadThreadEntitiesRequest(range=history_service_pb2.EntityRange(limit=1))
+        response = await rpc(
+            client_one,
+            "history",
+            "ReadThreadEntities",
+            history_service_pb2.ReadThreadEntitiesRequest(
+                session_id=str(thread), range=history_service_pb2.EntityRange(limit=1)
             ),
         )
         response.raise_for_status()

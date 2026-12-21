@@ -1,8 +1,9 @@
 import { Alert, Anchor, Button, Group, Select, Stack, Text, Title } from "@mantine/core";
 import { type JSX, useEffect, useMemo, useState } from "react";
+import { ConnectError } from "@connectrpc/connect";
 
 import type { EnvironmentDescriptor } from "../../../environments/v1/environment_service_pb";
-import { displayableError, HttpError } from "../transport/client";
+import { displayableError } from "../transport/client";
 import { useIdentities } from "../policy/watch";
 import { type EnvironmentRef, getEnvironmentIdentityRecord, setEnvironmentIdentity } from "./client";
 
@@ -10,15 +11,7 @@ import { type EnvironmentRef, getEnvironmentIdentityRecord, setEnvironmentIdenti
 const UNVERIFIED_BINDING = "unverified";
 
 function apiMessage(reason: unknown): string {
-  if (
-    reason instanceof HttpError &&
-    typeof reason.body === "object" &&
-    reason.body !== null &&
-    "message" in reason.body &&
-    typeof reason.body.message === "string"
-  ) {
-    return reason.body.message;
-  }
+  if (reason instanceof ConnectError && reason.rawMessage) return reason.rawMessage;
   return displayableError(reason);
 }
 

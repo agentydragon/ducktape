@@ -36,7 +36,11 @@ async def _create_agent(client: Client, *, sandbox_uid: str = "00000000-0000-400
 
 
 def _create_error(status: int) -> httpx.HTTPStatusError:
-    request = httpx.Request("POST", "https://app.test.invalid/environment-uids/test-sandbox-uid/sessions")
+    request = httpx.Request(
+        "POST",
+        "https://app.test.invalid/upstream/app/agentplane.app.AppService/CreateSession",
+        headers={"Connect-Protocol-Version": "1"},
+    )
     return httpx.HTTPStatusError("open refused", request=request, response=httpx.Response(status, request=request))
 
 
@@ -66,7 +70,7 @@ async def test_agent_create_retries_unavailable_without_creating_another_session
     client.wait_for_thread_projection.assert_awaited_once_with(first.args[0], timeout_s=RUNNER_ANSWERS_SECONDS)
 
 
-@pytest.mark.parametrize("status", [409, 500, 502])
+@pytest.mark.parametrize("status", [400, 409, 500, 502])
 async def test_create_refusals_and_other_server_failures_are_not_retried(status: int) -> None:
     client = create_autospec(Client, instance=True)
     error = _create_error(status)

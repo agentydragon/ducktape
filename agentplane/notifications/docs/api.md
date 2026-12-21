@@ -9,7 +9,7 @@ defines the shared source and status messages. Setup and configuration belong in
 
 Agents use `agentplane notifications`, which calls the Dispatcher over gRPC with the Runner SVID.
 The App reads subscription lifecycle and source diagnostics through the same Dispatcher stream
-at `/upstream/dispatcher/v1/sessions/{session_id}/subscriptions:watch?include_provider_status=true`.
+using `SessionDispatcher.WatchSubscriptions` over Connect with `include_provider_status` set.
 
 Use the last subscription version as the list cursor. The caller-chosen creation key is scoped
 to the Session. Repeating a creation request with the same key returns the original subscription

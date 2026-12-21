@@ -145,6 +145,10 @@ import {
 } from "../../../mcp_edge/api/connection/connection_service_pb";
 import { OwnerReferenceSchema } from "../../../proto/kubernetes_pb";
 import {
+  CreateVolumeRequestSchema,
+  DeleteVolumeRequestSchema,
+  ListVolumesResponseSchema,
+  VolumeSchema,
   EnvironmentPhase,
   EnvironmentDescriptorSchema,
   GetEnvironmentResourcesResponseSchema,
@@ -1511,32 +1515,34 @@ type Flag =
   | "mcpHealthChanged"
   | "identityWatchUnavailable"
   | "identityBindingsUnavailable";
-const retainedVolumes = [
-  {
-    request: {
-      uid: "98f6fba0-f271-4533-a721-b15667023ab1",
-      purpose: "Workspace",
-      storageClass: "hdd",
-      capacityBytes: "107374182400",
-      layout: "DirectoryTree",
+const retainedVolumes = create(ListVolumesResponseSchema, {
+  volumes: [
+    {
+      request: {
+        uid: "98f6fba0-f271-4533-a721-b15667023ab1",
+        purpose: "Workspace",
+        storageClass: "hdd",
+        capacityBytes: 107374182400n,
+        layout: "DirectoryTree",
+      },
+      claimUid: "claim-1",
+      backingState: "Bound",
     },
-    claimUid: "claim-1",
-    backingState: "Bound",
-  },
-  {
-    request: {
-      uid: "de124a9d-f271-4533-a721-b15667023ab2",
-      purpose: "HarnessStore",
-      storageClass: "ssd",
-      capacityBytes: "10737418240",
-      layout: "DirectoryTree",
+    {
+      request: {
+        uid: "de124a9d-f271-4533-a721-b15667023ab2",
+        purpose: "HarnessStore",
+        storageClass: "ssd",
+        capacityBytes: 10737418240n,
+        layout: "DirectoryTree",
+      },
+      claimUid: "claim-2",
+      backingState: "Bound",
+      environmentName: "ready-sandbox",
+      environmentUid: "ready-sandbox-uid",
     },
-    claimUid: "claim-2",
-    backingState: "Bound",
-    environmentName: "ready-sandbox",
-    environmentUid: "ready-sandbox-uid",
-  },
-];
+  ],
+}).volumes;
 
 const flags = new Set<Flag>();
 
@@ -1758,20 +1764,34 @@ routes.push(
     }),
   ],
   [
-    "GET",
-    /^\/upstream\/environments\/v1\/volumes$/,
-    () => ({
-      volumes: retainedVolumes,
-    }),
+    "POST",
+    /^\/upstream\/environments\/agentplane\.environments\.v1\.EnvironmentService\/ListVolumes$/,
+    () =>
+      connectProtoResponse(
+        toBinary(ListVolumesResponseSchema, create(ListVolumesResponseSchema, { volumes: retainedVolumes }))
+      ),
   ],
   [
-    "DELETE",
-    /^\/upstream\/environments\/v1\/volumes\/([0-9a-f-]+)$/,
-    (match) => {
-      const index = retainedVolumes.findIndex((v) => v.request.uid === match[1]);
+    "POST",
+    /^\/upstream\/environments\/agentplane\.environments\.v1\.EnvironmentService\/CreateVolume$/,
+    (_match, _query, _signal, _body, binaryBody) => {
+      if (!binaryBody) throw new Error("CreateVolume requires a binary protobuf request");
+      const request = fromBinary(CreateVolumeRequestSchema, binaryBody);
+      const volume = create(VolumeSchema, { request, claimUid: "created-claim", backingState: "Pending" });
+      retainedVolumes.push(volume);
+      return connectProtoResponse(toBinary(VolumeSchema, volume));
+    },
+  ],
+  [
+    "POST",
+    /^\/upstream\/environments\/agentplane\.environments\.v1\.EnvironmentService\/DeleteVolume$/,
+    (_match, _query, _signal, _body, binaryBody) => {
+      if (!binaryBody) throw new Error("DeleteVolume requires a binary protobuf request");
+      const { uid } = fromBinary(DeleteVolumeRequestSchema, binaryBody);
+      const index = retainedVolumes.findIndex((v) => v.request?.uid === uid);
       if (index === -1 || retainedVolumes[index]!.environmentUid) return new Response(null, { status: 409 });
       retainedVolumes.splice(index, 1);
-      return {};
+      return connectProtoResponse(new Uint8Array());
     },
   ],
   [

@@ -13,7 +13,7 @@ difference, the runner's and the app's share, since the model's leg alone varies
 sync proxy (`agentplane/app/internal/electricproxy/electric.go`), each stage timed from sending its first request to
 reading its last body:
 
-- `scope`: `POST /upstream/history/v1/sessions/{id}/entities`, the projection epoch every shape request names.
+- `scope`: the unary `HistoryService.ReadThreadEntities` call, which returns the projection epoch every shape request names.
 - `entity_shape`: the thread's entity shape, opened from now; Electric creates it here, or finds it.
 - `tail`: the tail, view-state and pending-command subsets of that shape, sent together as the
   browser sends them before it shows the thread.
@@ -41,11 +41,12 @@ from uuid import UUID
 
 import httpx
 import pytest_bazel
-from google.protobuf.json_format import MessageToDict, ParseDict
+from google.protobuf.json_format import ParseDict
 from more_itertools import one
 from pydantic import BaseModel, Field
 
 from agentplane.app.testing.client import REQUEST_SECONDS, Client
+from agentplane.app.testing.connect import rpc
 from agentplane.app.testing.models import SUBSET_ROW_LIMIT, SubsetRequest
 from agentplane.history_service.api.history import history_service_pb2
 from agentplane.history_service.testing.protojson import thread_entity_from_record
@@ -208,10 +209,12 @@ async def _open_thread(http: httpx.AsyncClient, thread_id: UUID) -> ThreadOpen:
     seconds: dict[Stage, float] = {}
     sync = f"/threads/{thread_id}/sync"
     with _timed(seconds, Stage.SCOPE):
-        response = await http.post(
-            f"/upstream/history/v1/sessions/{thread_id}/entities",
-            json=MessageToDict(
-                history_service_pb2.ReadThreadEntitiesRequest(range=history_service_pb2.EntityRange(limit=1))
+        response = await rpc(
+            http,
+            "history",
+            "ReadThreadEntities",
+            history_service_pb2.ReadThreadEntitiesRequest(
+                session_id=str(thread_id), range=history_service_pb2.EntityRange(limit=1)
             ),
         )
         response.raise_for_status()

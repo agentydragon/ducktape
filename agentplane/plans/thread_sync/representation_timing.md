@@ -19,15 +19,12 @@ using a changing row count as the reader's position. This is a pattern to adapt,
 History already implements Kubernetes' snapshot or watch semantics.
 
 In Agentplane, History could own generated protobuf page and watch RPCs, called over native gRPC
-by the app. The app already exposes generated HTTP/ProtoJSON facades, and
-[`followWatch`](../../app/frontend/transport/watch_stream.ts) consumes their newline-delimited
-server streams. History's existing [`FollowSession`](../../history_service/README.md#read-and-follow-one-session)
-is a resumable raw-event gRPC stream, useful prior art; it is not yet the proposed journal-view
-contract and has no generated browser facade today. A protobuf message schema and gRPC server
-stream do not require a custom binary
-browser protocol. [Connect for Web](https://connectrpc.com/docs/web/getting-started/) is another
-standard protobuf browser transport with server streaming, but switching the existing app boundary
-would be a separate decision; browsers do not generally offer client-streaming fetch.
+by the app. The app already exposes binary Connect RPCs, and
+[`followConnect`](../../app/frontend/transport/connect.ts) consumes their server streams.
+History's existing [`FollowSession`](../../history_service/README.md#read-and-follow-one-session)
+is a resumable raw-event gRPC stream. It has no browser binding today. The proposed journal view
+can use the same [Connect for Web](https://connectrpc.com/docs/web/getting-started/) transport
+as the rest of the browser RPCs.
 
 The client can use established state-management machinery as well. Agentplane already uses
 [TanStack Query's infinite queries](https://tanstack.com/query/latest/docs/framework/react/guides/infinite-queries)

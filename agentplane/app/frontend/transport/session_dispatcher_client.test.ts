@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { sessionDispatcherClient } from "./session_dispatcher_client";
+import { followSessions, followHistoricalThreads } from "./session_dispatcher_client";
 import { stubWatchFetch } from "../testing/watch";
 
 let fetchMock: ReturnType<typeof stubWatchFetch>;
@@ -22,7 +22,7 @@ afterEach(() => {
 });
 
 function follow(watch: "watchSessions" | "watchHistoricalThreads" = "watchSessions"): void {
-  stop = sessionDispatcherClient[watch]({
+  stop = (watch === "watchSessions" ? followSessions : followHistoricalThreads)({
     onOpen: opened,
     onFrame: applied,
     onConnection: () => undefined,
@@ -55,19 +55,12 @@ it("resumes from the last applied token and keeps partial snapshots across disco
   expect(fetchMock.served[2]!.url.searchParams.get("resume_token")).toBe("test-caught-up-token");
 });
 
-it.each(["http", "stream"])("clears a token rejected with INVALID_ARGUMENT over %s", async (mode) => {
+it("clears a resume token rejected with INVALID_ARGUMENT", async () => {
   follow();
   await settle();
   fetchMock.served[0]!.send({ caughtUp: {}, resumeToken: "test-rejected-token" });
   await settle();
-  if (mode === "http") {
-    fetchMock.fetch.mockResolvedValueOnce(
-      Response.json({ code: 3, message: "test token scope changed" }, { status: 400 })
-    );
-    fetchMock.served[0]!.end();
-  } else {
-    fetchMock.served[0]!.write('{"error":{"code":3,"message":"test token scope changed"}}\n');
-  }
+  fetchMock.served[0]!.write('{"error":{"code":3,"message":"test token scope changed"}}\n');
   await vi.advanceTimersByTimeAsync(3_000);
   const latest = fetchMock.served.at(-1)!;
   expect(latest.url.searchParams.get("resume_token")).toBe("");

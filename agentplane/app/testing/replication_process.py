@@ -480,14 +480,19 @@ class BrowserProxy:
         path = scope["path"]
         request_id = uuid4().hex
         self._record(request_id, path, "received")
-        if path == "/upstream/actions/v1/action-requests:watch":
+        if path == "/upstream/actions/agentplane.action_service.ActionService/WatchActionRequests":
             await send(
-                {"type": "http.response.start", "status": 200, "headers": [(b"content-type", b"application/x-ndjson")]}
+                {
+                    "type": "http.response.start",
+                    "status": 200,
+                    "headers": [(b"content-type", b"application/connect+proto")],
+                }
             )
             await send(
                 {
                     "type": "http.response.body",
-                    "body": b'{"result":{"snapshot":{"actionRequests":[]}}}\n{"result":{"snapshotComplete":{}}}\n',
+                    # Recorded binary Connect messages for an empty snapshot and snapshot_complete.
+                    "body": bytes.fromhex("00 00000002 0a00 00 00000002 1200"),
                     "more_body": True,
                 }
             )
@@ -530,8 +535,8 @@ class BrowserProxy:
                 if key.lower() not in (b"transfer-encoding", b"connection")
             ]
             streaming = response.headers.get("content-type", "").startswith(
-                ("text/event-stream", "application/x-ndjson", "application/connect+proto")
-            ) or (path.endswith(":watch") and response.is_success)
+                ("text/event-stream", "application/connect+json", "application/connect+proto")
+            )
             selected = self.gate is not None and path.endswith("/sync/entities")
             started = False
             if streaming and not selected:

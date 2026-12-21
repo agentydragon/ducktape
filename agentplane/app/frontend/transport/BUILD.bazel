@@ -30,7 +30,6 @@ ts_library(
     deps = [
         ":operator_login",
         ":parsed_json",
-        "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@connectrpc/connect",
     ],
 )
@@ -39,7 +38,11 @@ ts_library(
     name = "app_service_client",
     srcs = ["app_service_client.ts"],
     tsconfig = "//agentplane/app/frontend:tsconfig",
-    deps = [":client"],
+    deps = [
+        ":connect",
+        "//:node_modules/@connectrpc/connect",
+        "//agentplane/app:app_service_pb",
+    ],
 )
 
 agentplane_vitest_test(
@@ -94,6 +97,7 @@ ts_library(
     tsconfig = "//agentplane/app/frontend:tsconfig",
     deps = [
         ":client",
+        ":stream_reader",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@connectrpc/connect",
         "//:node_modules/@connectrpc/connect-web",
@@ -105,9 +109,9 @@ ts_library(
     srcs = ["thread_metadata.ts"],
     tsconfig = "//agentplane/app/frontend:tsconfig",
     deps = [
+        ":app_service_client",
         ":connect",
         ":stream_reader",
-        "//:node_modules/@connectrpc/connect",
         "//agentplane/app:app_service_pb",
     ],
 )
@@ -165,29 +169,6 @@ agentplane_vitest_test(
 )
 
 ts_library(
-    name = "watch_stream",
-    srcs = ["watch_stream.ts"],
-    tsconfig = "//agentplane/app/frontend:tsconfig",
-    deps = [
-        ":stream_reader",
-        "//:node_modules/@bufbuild/protobuf",
-        "//:node_modules/zod",
-    ],
-)
-
-agentplane_vitest_test(
-    name = "watch_stream_test",
-    srcs = ["watch_stream.test.ts"],
-    deps = [
-        ":client",
-        ":stream_reader",
-        ":watch_stream",
-        "//:node_modules/vitest",
-        "//agentplane/app/frontend/testing:watch",
-    ],
-)
-
-ts_library(
     name = "stream_status",
     srcs = ["stream_status.tsx"],
     tsconfig = "//agentplane/app/frontend:tsconfig",
@@ -222,14 +203,26 @@ ts_library(
 )
 
 ts_library(
+    name = "history_service_client",
+    srcs = ["history_service_client.ts"],
+    tsconfig = "//agentplane/app/frontend:tsconfig",
+    deps = [
+        ":connect",
+        ":stream_reader",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
+        "//agentplane/history_service/api/history:history_service_pb",
+    ],
+)
+
+ts_library(
     name = "session_dispatcher_client",
     srcs = ["session_dispatcher_client.ts"],
     tsconfig = "//agentplane/app/frontend:tsconfig",
     deps = [
-        ":client",
         ":connect",
-        ":watch_stream",
-        "//:node_modules/@bufbuild/protobuf",
+        ":stream_reader",
+        "//:node_modules/@connectrpc/connect",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
     ],
 )

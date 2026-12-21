@@ -15,6 +15,7 @@ import { timestampText } from "../transport/response_fields";
 import { actionCaller } from "./presentation";
 import { listActionRequests } from "./client";
 import { ActionRequests, stateLabel } from "./requests";
+import { connectFetch } from "../testing/connect_fetch";
 import {
   ACTION_REQUEST_WATCH,
   TestNdjsonWatch,
@@ -103,7 +104,10 @@ describe("ActionRequests", () => {
     const response = toJson(ActionRequestSchema, row);
 
     await expect(
-      listActionRequests(undefined, async () => Response.json({ actionRequests: [response] }))
+      listActionRequests(
+        undefined,
+        connectFetch(async () => Response.json({ actionRequests: [response] }))
+      )
     ).rejects.toThrow(`The Action Service returned an Identity caller without a ${field}.`);
   });
 
@@ -114,10 +118,13 @@ describe("ActionRequests", () => {
       { actionRequests: [toJson(ActionRequestSchema, rows[1])] },
     ];
     const cursors: Array<string | null> = [];
-    const listed = await listActionRequests(ActionState.DECISION_PENDING, async (input) => {
-      cursors.push(new URL(String(input), "https://test.invalid").searchParams.get("cursor"));
-      return Response.json(pages[cursors.length - 1]);
-    });
+    const listed = await listActionRequests(
+      ActionState.DECISION_PENDING,
+      connectFetch(async (input) => {
+        cursors.push(new URL(String(input), "https://test.invalid").searchParams.get("cursor"));
+        return Response.json(pages[cursors.length - 1]);
+      })
+    );
     expect(listed.map((row) => row.id)).toEqual(rows.map((row) => row.id));
     expect(cursors).toEqual([null, "fake-cursor"]);
   });
@@ -128,7 +135,10 @@ describe("ActionRequests", () => {
     const response = toJson(ActionRequestSchema, row);
 
     await expect(
-      listActionRequests(undefined, async () => Response.json({ actionRequests: [response] }))
+      listActionRequests(
+        undefined,
+        connectFetch(async () => Response.json({ actionRequests: [response] }))
+      )
     ).rejects.toThrow("The Action Service returned an ActionRequest with multiple callers.");
   });
 

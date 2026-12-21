@@ -1,5 +1,6 @@
 # gazelle:resolve py agentplane.policy.v1.policy_service_pb2 //agentplane/policy/v1:policy_service_pb2
 # gazelle:resolve py agentplane.policy.v1.policy_service_pb2_grpc //agentplane/policy/v1:policy_service_pb2_grpc
+# gazelle:resolve py agentplane.app.app_service_pb2 //agentplane/app:app_service_pb2
 load("@aspect_rules_ts//ts:proto.bzl", "ts_proto_library")
 load("@io_bazel_rules_go//proto:def.bzl", "go_proto_library")
 load("@protobuf//bazel:proto_library.bzl", "proto_library")
@@ -24,7 +25,6 @@ proto_library(
         "//agentplane/proto:session_proto",
         "//agentplane/sandboxes/runtimeconfig:catalog_proto",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_proto",
-        "@googleapis//google/api:annotations_proto",
         "@protobuf//:empty_proto",
         "@protobuf//:struct_proto",
         "@protobuf//:timestamp_proto",
@@ -36,7 +36,6 @@ go_proto_library(
     compilers = [
         "@io_bazel_rules_go//proto:go_proto",
         "@io_bazel_rules_go//proto:go_grpc_v2",
-        "//devinfra/go:grpc_gateway",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/app/appservicepb",
     proto = ":app_service_proto",
@@ -46,7 +45,6 @@ go_proto_library(
         "//agentplane/proto:session_go_proto",
         "//agentplane/sandboxes/runtimeconfig:catalog_go_proto",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
-        "@org_golang_google_genproto_googleapis_api//annotations",
     ],
 )
 
@@ -61,7 +59,6 @@ ts_proto_library(
         "//agentplane/proto:session_pb",
         "//agentplane/sandboxes/runtimeconfig:catalog_pb",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
-        "//google/api:annotations_pb",
     ],
 )
 
@@ -177,6 +174,7 @@ py_test(
         "//agentplane/action_service/api/contracts:operator_action_service_pb2",
         "//agentplane/app:config_pb2",
         "//agentplane/app/testing:browser_certificate",
+        "//agentplane/app/testing:connect",
         "//agentplane/app/testing:http2_proxy",
         "//agentplane/app/testing:replication_process",
         "//agentplane/identity/auth:listener_pb2",
@@ -224,6 +222,8 @@ py_test(
     deps = [
         "//:conftest",
         "//agentplane/action_service/api/contracts:action_service_pb2",
+        "//agentplane/app/testing:connect",
+        "//agentplane/app/testing:connect_stream",
         "//agentplane/app/testing:fake_action_service",
         "//agentplane/app/testing:integration_fixtures",
         "//agentplane/app/testing:replication_process",
@@ -247,6 +247,8 @@ py_test(
     deps = [
         "//:conftest",
         "//agentplane:sandbox_resource",
+        "//agentplane/app/testing:connect",
+        "//agentplane/app/testing:connect_stream",
         "//agentplane/app/testing:integration_fixtures",
         "//agentplane/app/testing:replication_process",
         "//agentplane/environments/v1:environment_service_pb2",
@@ -270,6 +272,8 @@ py_test(
     shard_count = 2,
     deps = [
         "//:conftest",
+        "//agentplane/app/testing:connect",
+        "//agentplane/app/testing:connect_stream",
         "//agentplane/app/testing:integration_fixtures",
         "//agentplane/app/testing:peer_tls",
         "//agentplane/app/testing:replication_process",
@@ -309,6 +313,7 @@ runtime_integration_test(
     deps = [
         "//:conftest",
         "//agentplane/app/testing:client",
+        "//agentplane/app/testing:connect",
         "//agentplane/app/testing:history",
         "//agentplane/app/testing:history_reads",
         "//agentplane/app/testing:integration_fixtures",
@@ -388,6 +393,8 @@ py_test(
     requires_docker = True,
     deps = [
         "//:conftest",
+        "//agentplane/app/testing:connect",
+        "//agentplane/app/testing:connect_stream",
         "//agentplane/app/testing:egress_proxy",
         "//agentplane/app/testing:history",
         "//agentplane/app/testing:integration_fixtures",
@@ -446,6 +453,7 @@ py_test(
     requires_docker = True,
     deps = [
         "//:conftest",
+        "//agentplane/app/testing:connect",
         "//agentplane/app/testing:history",
         "//agentplane/app/testing:integration_fixtures",
         "//agentplane/app/testing:replication_process",
@@ -468,6 +476,7 @@ py_test(
     requires_docker = True,
     deps = [
         "//:conftest",
+        "//agentplane/app/testing:connect",
         "//agentplane/app/testing:history",
         "//agentplane/app/testing:integration_fixtures",
         "//agentplane/app/testing:replication_process",
@@ -600,9 +609,12 @@ runtime_integration_test(
     exec_properties = POSTGRES_IMAGE_EXEC_PROPERTIES,
     deps = [
         "//:conftest",
+        "//agentplane/app:app_service_pb2",
         "//agentplane/app/testing:client",
+        "//agentplane/app/testing:connect",
         "//agentplane/app/testing:integration_fixtures",
         "//agentplane/env/e2e/testing:process",
+        "//agentplane/history_service/api/history:history_service_pb2",
         "//agentplane/proto:session_pb2",
         "//agentplane/sandboxes/testing:kubernetes",
         "//agentplane/session_dispatcher/dispatcher:testing_client",

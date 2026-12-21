@@ -76,7 +76,7 @@ a complete history. The new-environment identity picker awaits the open creation
 
 List membership, creation order, materialization and required Environment state come from the
 Dispatcher Session watch, including Sessions not yet recorded in History. The browser uses the
-operator-authenticated `/upstream/dispatcher/v1/sessions:watch` proxy and the generated
+operator-authenticated `SessionDispatcher.WatchSessions` Connect stream and the generated
 SessionDispatcher protobuf-es messages. Each browser stream has its own upstream watch. An empty
 token supplies the snapshot and `CaughtUp`; there is no ListSessions bootstrap. The browser retains
 its inventory and in-memory resume token across reconnects, advancing the token only after applying
@@ -301,7 +301,7 @@ RAM or filesystem space inside a guest disk.
 
 ## Runtime diagnostics
 
-The Status tab reads the generated EnvironmentService diagnostics facade through the authenticated
+The Status tab reads the EnvironmentService diagnostics RPCs through the authenticated
 app. It requires matching namespace/name/UID, a workload incarnation, an observation timestamp and
 a Runtime boot ID before displaying a snapshot. Missing or mismatched evidence is unavailable.
 
@@ -311,6 +311,8 @@ controller's first unmet barrier and its resource/process identity, available ad
 journal seal identity, acknowledgement cursor, and surfaced lifecycle error. When progress belongs
 to an older generation, it is labeled as last progress and its blocker and error are withheld.
 
+The browser uses binary Connect to list, create and delete retained volumes. It follows the
+server's volume UID cursor through all pages and never retries mutations over JSON.
 The new Sandbox form fetches retained volumes automatically on open and after volume creation.
 Workspace and harness store pickers share the inventory. A failed read offers a retry without
 blocking launches using template defaults. The Volumes page (/volumes) lists all retained volumes,

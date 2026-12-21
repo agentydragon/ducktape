@@ -17,7 +17,11 @@ import httpx
 from bs4 import BeautifulSoup
 from pydantic import BaseModel, ConfigDict, SecretStr
 
+# Generated protobuf type stubs import the runtime descriptors.
+# gazelle:include_dep @pypi//protobuf
+from agentplane.action_service.api.contracts import action_service_pb2
 from agentplane.app.oidc import INSECURE_COOKIE, SECURE_COOKIE
+from agentplane.app.testing.connect import rpc
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.tracing import tracer
 
@@ -41,13 +45,8 @@ class LoginBlockedError(Exception):
 
 
 def _is_action_not_found(payload: object) -> bool:
-    """The Go facade uses google.rpc.Code; the Python BFF uses FastAPI's detail envelope."""
-    if not isinstance(payload, dict):
-        return False
-    if payload.get("code") == 5:
-        return True
-    detail = payload.get("detail")
-    return isinstance(detail, dict) and detail.get("code") == "NOT_FOUND"
+    """Connect encodes gRPC status names in its JSON error response."""
+    return isinstance(payload, dict) and payload.get("code") == "not_found"
 
 
 async def verify_action_federation(http: httpx.AsyncClient) -> None:
@@ -58,7 +57,12 @@ async def verify_action_federation(http: httpx.AsyncClient) -> None:
         with tracer.start_as_current_span(
             "system_test.operator_login.action_federation", record_exception=False, set_status_on_exception=False
         ):
-            response = await http.get(f"/upstream/actions/v1/action-requests/{request_id}")
+            response = await rpc(
+                http,
+                "actions",
+                "GetActionRequest",
+                action_service_pb2.GetActionRequestRequest(request_id=str(request_id)),
+            )
             failure = response.json()
             if response.status_code == HTTPStatus.NOT_FOUND and _is_action_not_found(failure):
                 return
@@ -66,7 +70,7 @@ async def verify_action_federation(http: httpx.AsyncClient) -> None:
         # Malformed responses and transport exceptions may contain private auth material.
         pass
     raise LoginBlockedError(
-        "BLOCKED: BFF Action federation preflight refused; verify dedicated operator target identity"
+        "BLOCKED: Connect Action federation preflight refused; verify dedicated operator target identity"
     ) from None
 
 

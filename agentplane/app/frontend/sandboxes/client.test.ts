@@ -1,8 +1,19 @@
-import { create } from "@bufbuild/protobuf";
+// @vitest-environment happy-dom
+import { connectProtoResponse } from "../testing/connect_proto";
+import { connectFetch } from "../testing/connect_fetch";
+import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { EnvironmentRuntimeLifecycleBlockerKind, EnvironmentRuntimeLifecycleMode } from "../../../proto/session_pb";
-import { CreateEnvironmentRequestSchema, RuntimeAdmission } from "../../../environments/v1/environment_service_pb";
+import {
+  CreateEnvironmentRequestSchema,
+  RuntimeAdmission,
+  CreateVolumeRequestSchema,
+  DeleteVolumeRequestSchema,
+  ListVolumesRequestSchema,
+  ListVolumesResponseSchema,
+  VolumeSchema,
+} from "../../../environments/v1/environment_service_pb";
 
 import {
   launchEnvironment,
@@ -11,6 +22,8 @@ import {
   suspendEnvironment,
   deleteEnvironment,
   deleteVolume,
+  createVolume,
+  listVolumes,
   getEnvironmentIdentityRecord,
   setEnvironmentIdentity,
   setEnvironmentIdleSuspend,
@@ -19,14 +32,52 @@ import {
 
 afterEach(() => vi.unstubAllGlobals());
 
-it("deletes only the requested retained volume by UID", async () => {
-  const fetchMock = vi.fn().mockResolvedValue(Response.json({}));
-  vi.stubGlobal("fetch", fetchMock);
-  await deleteVolume("98f6fba0-f271-4533-a721-b15667023ab1");
-  expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
-    "/upstream/environments/v1/volumes/98f6fba0-f271-4533-a721-b15667023ab1",
-    { method: "DELETE" }
+it("pages through retained volumes and sends mutations once over binary Connect", async () => {
+  const volume = create(CreateVolumeRequestSchema, {
+    uid: "98f6fba0-f271-4533-a721-b15667023ab1",
+    purpose: "Workspace",
+    storageClass: "ssd",
+    layout: "DirectoryTree",
+    capacityBytes: 9007199254740993n,
+  });
+  const created = create(VolumeSchema, { request: volume, claimUid: "pinned" });
+  const first = create(ListVolumesResponseSchema, { volumes: [created], nextAfterUid: volume.uid });
+  const second = create(ListVolumesResponseSchema, { volumes: [{ claimUid: "second" }] });
+  const fetchMock = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(connectProtoResponse(toBinary(VolumeSchema, created)))
+    .mockResolvedValueOnce(connectProtoResponse(toBinary(ListVolumesResponseSchema, first)))
+    .mockResolvedValueOnce(connectProtoResponse(toBinary(ListVolumesResponseSchema, second)))
+    .mockResolvedValueOnce(connectProtoResponse(new Uint8Array()));
+  vi.stubGlobal("fetch", connectFetch(fetchMock));
+  expect(await createVolume(volume)).toEqual(created);
+  expect((await listVolumes()).map((v) => v.claimUid)).toEqual(["pinned", "second"]);
+  await deleteVolume(volume.uid);
+
+  const requests = fetchMock.mock.calls.map(([input, init]) => new Request(input, init));
+  const prefix = "/upstream/environments/agentplane.environments.v1.EnvironmentService/";
+  expect(requests.map((request) => new URL(request.url).pathname)).toEqual(
+    ["CreateVolume", "ListVolumes", "ListVolumes", "DeleteVolume"].map((method) => prefix + method)
   );
+  for (const request of requests) {
+    expect(request.method).toBe("POST");
+    expect(request.headers.get("content-type")).toBe("application/proto");
+    expect(request.headers.get("Connect-Protocol-Version")).toBe("1");
+  }
+  const bodies = await Promise.all(requests.map(async (request) => new Uint8Array(await request.arrayBuffer())));
+  expect(fromBinary(CreateVolumeRequestSchema, bodies[0]!)).toEqual(volume);
+  expect(fromBinary(ListVolumesRequestSchema, bodies[1]!).afterUid).toBe("");
+  expect(fromBinary(ListVolumesRequestSchema, bodies[2]!).afterUid).toBe(volume.uid);
+  expect(fromBinary(DeleteVolumeRequestSchema, bodies[3]!).uid).toBe(volume.uid);
+});
+
+it("surfaces an unconfirmed deletion without replaying it over JSON", async () => {
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValue(Response.json({ code: "unavailable", message: "PVC still terminating" }, { status: 503 }));
+  vi.stubGlobal("fetch", connectFetch(fetchMock));
+  await expect(deleteVolume("volume-a")).rejects.toMatchObject({ rawMessage: "PVC still terminating" });
+  expect(fetchMock).toHaveBeenCalledOnce();
 });
 
 it("launches through the operator APIs with the exact picked PolicySets and Identity", async () => {
@@ -43,7 +94,7 @@ it("launches through the operator APIs with the exact picked PolicySets and Iden
     )
     .mockResolvedValueOnce(Response.json({ binding: {} }))
     .mockResolvedValueOnce(Response.json({ name: "launched", uid: "sandbox-uid" }));
-  vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal("fetch", connectFetch(fetchMock));
 
   await expect(launchEnvironment(request, request.name, ["test-basic", "test-packages"])).resolves.toEqual({
     name: "launched",
@@ -83,7 +134,7 @@ it("leaves the Identity when the Environment create outcome is uncertain", async
     )
     .mockResolvedValueOnce(Response.json({ binding: {} }))
     .mockResolvedValueOnce(Response.json({ code: 4, message: "unknown result" }, { status: 504 }));
-  vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal("fetch", connectFetch(fetchMock));
 
   await expect(launchEnvironment(request, request.name, ["test-basic"])).rejects.toMatchObject({ code: 4 });
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
@@ -107,7 +158,7 @@ it.each([408, 429])("keeps the Identity after an Environment create response wit
     )
     .mockResolvedValueOnce(Response.json({ binding: {} }))
     .mockResolvedValueOnce(Response.json({ code: 4, message: "unknown result" }, { status }));
-  vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal("fetch", connectFetch(fetchMock));
 
   await expect(launchEnvironment(request, request.name, ["test-basic"])).rejects.toMatchObject({ code: 4 });
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
@@ -130,7 +181,7 @@ it("deletes the Identity after a definite Environment create refusal", async () 
     .mockResolvedValueOnce(Response.json({ binding: {} }))
     .mockResolvedValueOnce(Response.json({ code: 3, message: "invalid request" }, { status: 400 }))
     .mockResolvedValueOnce(Response.json({}));
-  vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal("fetch", connectFetch(fetchMock));
 
   await expect(launchEnvironment(request, request.name, ["test-basic"])).rejects.toMatchObject({ code: 3 });
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
@@ -155,7 +206,7 @@ it("sends the generated exact target through the EnvironmentService facade", asy
     )
     .mockResolvedValueOnce(Response.json({}))
     .mockResolvedValueOnce(Response.json({}));
-  vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal("fetch", connectFetch(fetchMock));
   await suspendEnvironment(target);
   await resumeSandbox(target);
   await setEnvironmentIdleSuspend(target, 90);
@@ -179,7 +230,7 @@ it("reads the current credential and patches an exact stopped Environment identi
     .mockResolvedValueOnce(Response.json({ identity: { name: "prior", uid: "prior-uid" } }))
     .mockResolvedValueOnce(Response.json({}))
     .mockResolvedValueOnce(Response.json({}));
-  vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal("fetch", connectFetch(fetchMock));
   await expect(getEnvironmentIdentityRecord(exact)).resolves.toBe("prior");
   await setEnvironmentIdentity(exact, { name: "next", uid: "next-uid" });
   await setEnvironmentIdentity(exact, null);
@@ -219,7 +270,7 @@ it("reads exact-target Runtime diagnostics and preserves lifecycle cursors", asy
       },
     })
   );
-  vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal("fetch", connectFetch(fetchMock));
 
   const statusTarget = { name: "test", uid: "sandbox-uid" };
   const status = await getRuntimeDiagnostics(statusTarget);
@@ -246,14 +297,16 @@ it.each([
 ])("refuses mismatched or incomplete Runtime evidence: $label", async ({ label, ...invalid }) => {
   vi.stubGlobal(
     "fetch",
-    vi.fn().mockResolvedValue(
-      Response.json({
-        environmentUid: "sandbox-uid",
-        incarnationUid: "fixture-incarnation",
-        observedAt: "2026-01-01T00:00:00Z",
-        status: { environmentRuntimeBootId: "fixture-boot" },
-        ...invalid,
-      })
+    connectFetch(
+      vi.fn().mockResolvedValue(
+        Response.json({
+          environmentUid: "sandbox-uid",
+          incarnationUid: "fixture-incarnation",
+          observedAt: "2026-01-01T00:00:00Z",
+          status: { environmentRuntimeBootId: "fixture-boot" },
+          ...invalid,
+        })
+      )
     )
   );
   await expect(getRuntimeDiagnostics({ name: "test", uid: "sandbox-uid" }), label).rejects.toThrow();
@@ -261,7 +314,7 @@ it.each([
 
 it("requires the Environment UID before requesting diagnostics", async () => {
   const fetchMock = vi.fn();
-  vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal("fetch", connectFetch(fetchMock));
   await expect(getRuntimeDiagnostics({ name: "test", uid: "" })).rejects.toThrow();
   expect(fetchMock).not.toHaveBeenCalled();
 });
@@ -271,11 +324,14 @@ it("keeps proxy and backend diagnostics failures readable", async () => {
     .fn()
     .mockResolvedValueOnce(Response.json({ detail: "Runner is unavailable" }, { status: 503 }))
     .mockResolvedValueOnce(Response.json({ code: 14, message: "Runner is unavailable" }, { status: 503 }));
-  vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal("fetch", connectFetch(fetchMock));
 
   const statusTarget = { name: "test", uid: "sandbox-uid" };
-  await expect(getRuntimeDiagnostics(statusTarget)).rejects.toMatchObject({ status: 503 });
-  await expect(getRuntimeDiagnostics(statusTarget)).rejects.toMatchObject({ status: 503, code: 14 });
+  await expect(getRuntimeDiagnostics(statusTarget)).rejects.toMatchObject({ code: 14 });
+  await expect(getRuntimeDiagnostics(statusTarget)).rejects.toMatchObject({
+    code: 14,
+    rawMessage: "Runner is unavailable",
+  });
 });
 
 it("reads the complete Runtime assignment inventory across tokenized pages", async () => {
@@ -317,7 +373,7 @@ it("reads the complete Runtime assignment inventory across tokenized pages", asy
         nextPageToken: "",
       })
     );
-  vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal("fetch", connectFetch(fetchMock));
 
   const { items: assignments } = await listRuntimeAssignments();
 
@@ -332,7 +388,7 @@ it("reads the complete Runtime assignment inventory across tokenized pages", asy
 
 it("stops when the Runtime assignment page token repeats", async () => {
   const fetchMock = vi.fn(() => Promise.resolve(Response.json({ items: [], nextPageToken: "same" })));
-  vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal("fetch", connectFetch(fetchMock));
 
   await expect(listRuntimeAssignments()).rejects.toThrow("repeated a Runtime assignment page token");
   expect(fetchMock).toHaveBeenCalledTimes(2);

@@ -1,5 +1,5 @@
 // Package sessions owns browser Session creation routes. It consumes the current Sandbox identity
-// and narrow Session, Environment and Thread dependencies, and emits generated AppService ProtoJSON
+// and narrow Session, Environment and Thread dependencies, and emits generated AppService
 // responses. The caller registrar enforces browser authentication; the Dispatcher owns durable
 // Session delivery, and the threads package owns Thread metadata.
 package sessions
@@ -57,10 +57,6 @@ type Dependencies struct {
 
 // Handler implements the Session browser operation.
 type Handler struct {
-	// The generated in-process gateway accepts the full aggregate service interface. This owner
-	// intentionally implements only Session methods; all other RPCs stay unimplemented here and are
-	// not mounted by RegisterRoutes.
-	apppb.UnimplementedAppServiceServer
 	sandboxPresets map[string]*publicconfig.SandboxPreset
 	threadPresets  map[string]*publicconfig.ThreadPreset
 	environments   EnvironmentReader

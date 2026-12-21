@@ -2,13 +2,11 @@ package httpapi
 
 import (
 	"context"
-	"net/http"
 
 	"github.com/agentydragon/ducktape/agentplane/app/internal/journalcache"
 
 	apppb "github.com/agentydragon/ducktape/agentplane/app/appservicepb"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/status"
-	gatewayruntime "github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
 	"google.golang.org/grpc/codes"
 	grpcstatus "google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -16,7 +14,6 @@ import (
 
 // SystemStatusHandler serves app dependency health through its generated AppService route.
 type SystemStatusHandler struct {
-	apppb.UnimplementedAppServiceServer
 	systemStatus *status.Checker
 	stats        *journalcache.Cache
 }
@@ -27,14 +24,9 @@ func NewSystemStatusHandler(systemStatus *status.Checker, stats *journalcache.Ca
 }
 
 // RegisterRoutes mounts the generated AppService system-status route.
-func (h *SystemStatusHandler) RegisterRoutes(server RouteRegistrar) error {
-	mux := gatewayruntime.NewServeMux()
-	if err := apppb.RegisterAppServiceHandlerServer(context.Background(), mux, h); err != nil {
-		return err
-	}
-	server.RegisterRawRoute("GET /upstream/app/v1/system/status", http.StripPrefix("/upstream/app", mux), false)
-	server.RegisterRawRoute("GET /upstream/app/v1/system/journal-stats", http.StripPrefix("/upstream/app", mux), false)
-	return nil
+func (h *SystemStatusHandler) RegisterRoutes(server RouteRegistrar) {
+	RegisterUnary(server, apppb.AppService_GetSystemStatus_FullMethodName, h.GetSystemStatus, false)
+	RegisterUnary(server, apppb.AppService_GetJournalStats_FullMethodName, h.GetJournalStats, false)
 }
 
 func (h *SystemStatusHandler) GetJournalStats(context.Context, *apppb.GetJournalStatsRequest) (*apppb.GetJournalStatsResponse, error) {

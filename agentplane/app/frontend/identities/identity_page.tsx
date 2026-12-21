@@ -18,8 +18,8 @@ import { ConfirmIdentityDelete } from "./delete";
 import { identityOrigin } from "./origin";
 import { identityBindings, type IdentityBindings } from "./references";
 import { AccountsReached, OriginBadge } from "./summary";
-import { grantIdentityPolicyBinding } from "./client";
-import { displayableError, fetchText } from "../transport/client";
+import { grantIdentityPolicyBinding, revokeIdentityPolicyBinding, revokeSandboxPolicyBinding } from "./client";
+import { displayableError } from "../transport/client";
 import { IDENTITY_UID_LABEL } from "../policy/metadata";
 
 function ManageBindings({
@@ -57,9 +57,9 @@ function ManageBindings({
     const owner = sandboxOwner(binding);
     const uid = owner ? owner.uid : id.uid;
     if (!uid) return;
-    const path = `/${owner ? "sandbox-uids" : "identity-uids"}/${encodeURIComponent(uid)}/policy-bindings/${encodeURIComponent(binding.identity.uid)}`;
     try {
-      await fetchText(`/upstream/policy/v1${path}`, { method: "DELETE" });
+      if (owner) await revokeSandboxPolicyBinding(uid, binding.identity.uid);
+      else await revokeIdentityPolicyBinding(uid, binding.identity.uid);
       setError(null);
     } catch (failure) {
       setError(displayableError(failure));

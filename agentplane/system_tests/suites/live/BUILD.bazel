@@ -86,6 +86,7 @@ py_test(
         ":conftest",
         "//:conftest",
         "//agentplane/app/testing:client",
+        "//agentplane/app/testing:connect",
         "//agentplane/app/testing:models",
         "//agentplane/history_service/api/history:history_service_pb2",
         "//agentplane/history_service/testing:protojson",

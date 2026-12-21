@@ -17,12 +17,11 @@ ts_library(
     srcs = ["mcp_linkage_client.ts"],
     tsconfig = TSCONFIG,
     deps = [
-        "//:node_modules/@bufbuild/protobuf",
         "//agentplane/action_service/api/contracts:operator_action_service_pb",
         "//agentplane/app/frontend/transport:client",
+        "//agentplane/app/frontend/transport:connect",
         "//agentplane/app/frontend/transport:response_fields",
         "//agentplane/app/frontend/transport:stream_reader",
-        "//agentplane/app/frontend/transport:watch_stream",
     ],
 )
 
@@ -35,6 +34,7 @@ agentplane_vitest_test(
         "//:node_modules/@types/react",
         "//:node_modules/vitest",
         "//agentplane/action_service/api/contracts:operator_action_service_pb",
+        "//agentplane/app/frontend/testing:connect_fetch",
         "//agentplane/app/frontend/testing:watch",
         "//agentplane/app/frontend/transport:stream_reader",
     ],

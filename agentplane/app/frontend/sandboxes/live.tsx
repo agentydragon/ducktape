@@ -1,10 +1,8 @@
 import type { EnvironmentRef } from "./client";
 import { ResourceWarningsProvider } from "./resources";
-import { fromJson } from "@bufbuild/protobuf";
 import { createContext, type JSX, type ReactNode, useContext, useMemo } from "react";
 import {
-  WatchEnvironmentsResponseSchema,
-  WatchEnvironmentResponseSchema,
+  EnvironmentService,
   type EnvironmentChunk,
   type EnvironmentDescriptor,
   type EnvironmentRemoval,
@@ -16,15 +14,13 @@ import {
   type CollectionWatchHandlers,
 } from "../transport/watch_collection";
 import { useWatchValue, type ValueWatchHandlers } from "../transport/watch_value";
-import { followWatch } from "../transport/watch_stream";
+import { binaryClient, followConnect } from "../transport/connect";
 import { type StreamConnection } from "../transport/stream_reader";
 import { useStreamStatus } from "../transport/stream_status";
 
 import { type Live } from "../transport/live";
 
-export function liveSandboxesUrl(): string {
-  return "/upstream/environments/v1/environments:watch";
-}
+const environments = binaryClient(EnvironmentService, "/upstream/environments");
 
 type EnvironmentFrame = CollectionFrame<EnvironmentDescriptor, EnvironmentChunk, EnvironmentRemoval>;
 
@@ -40,9 +36,9 @@ const environmentItems = (chunk: EnvironmentChunk): readonly EnvironmentDescript
 const SandboxesLiveContext = createContext<Live<EnvironmentDescriptor[]> | null>(null);
 
 function followInventory(handlers: CollectionWatchHandlers<EnvironmentFrame>): () => void {
-  return followWatch(liveSandboxesUrl(), {
+  return followConnect((options) => environments.watchEnvironments({}, options), {
     ...handlers,
-    onFrame: (result) => handlers.onFrame(fromJson(WatchEnvironmentsResponseSchema, result).frame),
+    onFrame: ({ frame }) => handlers.onFrame(frame),
   });
 }
 
@@ -94,12 +90,10 @@ export function useEnvironmentWatch(target: EnvironmentRef | undefined): {
   const identity = name && uid ? `${name}\0${uid}` : null;
   const follow = useMemo(() => {
     if (identity === null) return null;
-    const url = `/upstream/environments/v1/environment-uids/${encodeURIComponent(uid!)}:watch`;
     return (handlers: ValueWatchHandlers<EnvironmentDescriptor>) =>
-      followWatch(url, {
+      followConnect((options) => environments.watchEnvironment({ environmentUid: uid! }, options), {
         onOpen: handlers.onOpen,
-        onFrame: (result) => {
-          const environment = fromJson(WatchEnvironmentResponseSchema, result).environment;
+        onFrame: ({ environment }) => {
           if (!environment || environment.name !== name || environment.uid !== uid)
             throw new Error("EnvironmentService returned a different target");
           handlers.onValue(environment);

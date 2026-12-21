@@ -320,10 +320,10 @@ async function render(
       return Promise.resolve(Response.json({}));
     }
     if (/^\/upstream\/app\/v1\/threads\/[^/]+$/.test(path)) {
-      return Promise.resolve(Response.json({ detail: "not found" }, { status: 404 }));
+      return Promise.resolve(Response.json({ code: 5, message: "not found" }, { status: 404 }));
     }
     if (/^\/upstream\/history\/v1\/sessions\/[^/]+\/summary$/.test(path)) {
-      return Promise.resolve(Response.json({ detail: "not found" }, { status: 404 }));
+      return Promise.resolve(Response.json({ code: 5, message: "not found" }, { status: 404 }));
     }
     if (/^\/upstream\/dispatcher\/v1\/sessions\/[^/]+:(un)?archive$/.test(path)) return threadActions(request);
     if (path === "/upstream/dispatcher/v1/sessions") return sessions(request);
@@ -1169,7 +1169,7 @@ function lostCreate(): Mock<(request: Request) => Promise<Response>> {
   return vi.fn((request: Request) =>
     Promise.resolve(
       request.method === "GET"
-        ? Response.json({ detail: "no Session" }, { status: 404 })
+        ? Response.json({ code: 5, message: "no Session" }, { status: 404 })
         : Response.json({ detail: "connection lost" }, { status: 503 })
     )
   );

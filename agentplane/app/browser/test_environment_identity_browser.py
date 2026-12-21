@@ -5,8 +5,10 @@ from typing import cast
 import pytest_bazel
 from playwright.async_api import expect
 
+from agentplane.app.testing.connect import procedure
 from agentplane.app.testing.replication_process import GatewayAccess
 from agentplane.app.testing.thread_browser import BrowserApp
+from agentplane.environments.v1 import environment_service_pb2
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from testing.frontend_visual.capture import VisualPage
 
@@ -33,20 +35,26 @@ async def test_environment_identity_change_obeys_real_gateway_and_the_stopped_st
             return cast(
                 dict[str, object],
                 await page.evaluate(
-                    """async ({uid, identityUid}) => {
-                  const response = await fetch(`/upstream/environments/v1/environment-uids/${uid}:identity`, {
-                    method: 'PATCH', headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({actingIdentityUid: identityUid})
+                    """async ({path, uid, identityUid}) => {
+                  const response = await fetch(path, {
+                    method: 'POST', headers: {
+                      'Content-Type': 'application/json', 'Connect-Protocol-Version': '1'
+                    },
+                    body: JSON.stringify({environmentUid: uid, actingIdentityUid: identityUid})
                   });
                   return {status: response.status, body: await response.json()};
                 }""",
-                    {"uid": sandbox.uid, "identityUid": identity.identity.uid},
+                    {
+                        "path": procedure("environments", "SetEnvironmentIdentity"),
+                        "uid": sandbox.uid,
+                        "identityUid": identity.identity.uid,
+                    },
                 ),
             )
 
         refused = await change()
         assert refused["status"] == 400
-        assert cast(dict[str, object], refused["body"])["code"] == 9  # FAILED_PRECONDITION
+        assert cast(dict[str, object], refused["body"])["code"] == "failed_precondition"
         assert (await sandbox.sandbox())["spec"]["identity"] == {"name": initial_identity}
 
         await sandbox.patch_sandbox_status({"stopStage": "Stopped"})
@@ -56,12 +64,15 @@ async def test_environment_identity_change_obeys_real_gateway_and_the_stopped_st
         await page.get_by_role("option", name="browser-identity").click()
         await expect(panel.get_by_text("The next identity can read anything earlier agents left")).to_be_visible()
         async with page.expect_request(
-            lambda request: request.method == "PATCH" and request.url.endswith(":identity")
+            lambda request: request.method == "POST" and request.url.endswith("/SetEnvironmentIdentity")
         ) as patch:
             await panel.get_by_role("button", name="Change identity").click()
-        payload = (await patch.value).post_data_json
-        assert isinstance(payload, dict)
-        assert payload == {"actingIdentityUid": identity.identity.uid}
+        payload = environment_service_pb2.SetEnvironmentIdentityRequest.FromString(
+            (await patch.value).post_data_buffer or b""
+        )
+        assert payload == environment_service_pb2.SetEnvironmentIdentityRequest(
+            environment_uid=sandbox.uid, acting_identity_uid=identity.identity.uid
+        )
         await expect(panel.get_by_text("Current: browser-identity")).to_be_visible()
         assert (await sandbox.sandbox())["spec"]["identity"] == {"name": "browser-identity"}
 

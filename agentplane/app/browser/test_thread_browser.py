@@ -10,6 +10,7 @@ import re
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID, uuid4
@@ -18,6 +19,7 @@ import grpc
 import pytest
 import pytest_bazel
 from google.protobuf import json_format
+from kubernetes_asyncio import client as k8s_client
 from playwright.async_api import (
     APIResponse,
     Locator,
@@ -31,6 +33,7 @@ from playwright.async_api import (
 from python.runfiles import Runfiles
 from sqlalchemy import func, select, update
 
+from agentplane.app import app_service_pb2
 from agentplane.app.frontend.testing.history_interactions import (
     frames,
     holding_still,
@@ -40,6 +43,7 @@ from agentplane.app.frontend.testing.history_interactions import (
     wheel,
 )
 from agentplane.app.testing import thread_view_marks
+from agentplane.app.testing.connect import procedure, rpc
 from agentplane.app.testing.history import SessionHistory
 from agentplane.app.testing.history_requests import older_page_bound
 from agentplane.app.testing.http2_proxy import Ingress
@@ -101,10 +105,18 @@ async def route_once(page: Page, url: str, handler: Callable[[Route], Awaitable[
     await page.route(url, first)
 
 
-def dispatched_command_id(body: str) -> str:
-    """The command whose Dispatch the generated HTTP receipt carries."""
-    value = json.loads(body)
-    return json_format.ParseDict(value["dispatch"], session_dispatcher_pb2.Dispatch()).command_id
+DISPATCHER = "**/upstream/dispatcher/agentplane.runner_gateway.dispatcher.SessionDispatcher/"
+HISTORY = "**/upstream/history/agentplane.history_service.HistoryService/"
+
+
+def dispatched_command_id(body: bytes) -> str:
+    return session_dispatcher_pb2.SubmitInputResponse.FromString(body).dispatch.command_id
+
+
+def reads_thread(request: Request, thread: UUID) -> bool:
+    return request.url.endswith("/ReadThreadEntities") and history_service_pb2.ReadThreadEntitiesRequest.FromString(
+        request.post_data_buffer or b""
+    ).session_id == str(thread)
 
 
 @pytest.fixture
@@ -114,6 +126,53 @@ async def review_thread_browser(
     # The wrapper exists before the shared session logs in or navigates.
     async with thread_browser_session(review_view.page) as browser:
         yield browser
+
+
+async def test_retained_volume_lifecycle_over_binary_connect(
+    browser_app: BrowserApp, page: Page, sandbox: SandboxCluster
+) -> None:
+    prefix = "**/upstream/environments/agentplane.environments.v1.EnvironmentService/"
+
+    def check_binary(response: Response) -> None:
+        assert response.ok, response.status
+        assert response.request.method == "POST"
+        assert response.request.headers["content-type"] == "application/proto"
+        assert response.headers["content-type"] == "application/proto"
+
+    async with browser_app as (app, ingress):
+        await app.login(page)
+        async with page.expect_response(prefix + "ListVolumes") as listing:
+            await page.goto(f"{ingress.url}/#/sandboxes")
+        check_binary(await listing.value)
+        await page.get_by_text("Create a retained volume", exact=True).click()
+        await page.get_by_label("Storage class", exact=True).fill("test-storage")
+        async with page.expect_response(prefix + "CreateVolume") as creating:
+            await page.get_by_role("button", name="Create volume", exact=True).click()
+        check_binary(await creating.value)
+
+        await page.goto(f"{ingress.url}/#/volumes")
+        row = page.get_by_role("row").filter(has_text="test-storage")
+        await row.get_by_role("button", name="Delete volume").click()
+        async with page.expect_response(prefix + "DeleteVolume") as deleting:
+            await page.get_by_role("dialog").get_by_role("button", name="Delete volume", exact=True).click()
+        # The test API server adds PVC protection but runs no controller to release an unused claim.
+        result = await deleting.value
+        assert result.status == 503
+        assert (await result.json())["code"] == "unavailable"
+        retry = row.get_by_role("button", name="Retry deleting volume")
+        await expect(retry).to_be_visible()
+        core = k8s_client.CoreV1Api(sandbox.server.api)
+        (claim,) = (await core.list_namespaced_persistent_volume_claim(sandbox.namespace)).items
+        assert claim.metadata.deletion_timestamp is not None
+        assert claim.spec.storage_class_name == "test-storage"
+        claim.metadata.finalizers.remove("kubernetes.io/pvc-protection")
+        await core.replace_namespaced_persistent_volume_claim(claim.metadata.name, sandbox.namespace, claim)
+
+        await retry.click()
+        async with page.expect_response(prefix + "DeleteVolume") as retrying:
+            await page.get_by_role("dialog").get_by_role("button", name="Delete volume", exact=True).click()
+        check_binary(await retrying.value)
+        await expect(page.get_by_text("No retained volumes.", exact=True)).to_be_visible()
 
 
 async def test_archived_thread_page_survives_deleted_sandbox_and_reload(
@@ -250,7 +309,7 @@ async def test_switching_threads_starts_at_each_threads_tail(page: Page, navigat
         await page.mouse.wheel(0, -10_000)
     await expect(page.get_by_text("Thread 0 message 40", exact=True)).to_be_visible()
     for number in (1, 0):
-        async with page.expect_request(f"**/upstream/history/v1/sessions/{threads[number]}/entities"):
+        async with page.expect_request(partial(reads_thread, thread=threads[number])):
             await page.locator(".agentplane-thread-list-row-name", has_text=f"Test navigation thread {number}").click()
         await expect(page.get_by_role("textbox", name="Thread name", exact=True)).to_have_value(
             f"Test navigation thread {number}"
@@ -442,7 +501,7 @@ async def test_returning_to_a_thread_reads_only_what_changed_while_the_reader_wa
     page.on("request", record)
 
     async def open_thread(number: int) -> None:
-        async with page.expect_request(f"**/upstream/history/v1/sessions/{threads[number]}/entities"):
+        async with page.expect_request(partial(reads_thread, thread=threads[number])):
             await page.locator(".agentplane-thread-list-row-name", has_text=f"Test navigation thread {number}").click()
 
     region = page.get_by_role("region", name="Thread history", exact=True)
@@ -502,7 +561,7 @@ async def test_returning_to_a_thread_reads_only_what_changed_while_the_reader_wa
         await resume_scope.wait()
         await route.continue_()
 
-    await route_once(page, f"**/upstream/history/v1/sessions/{threads[0]}/entities", hold_scope)
+    await route_once(page, HISTORY + "ReadThreadEntities", hold_scope)
     await open_thread(0)
     catchup = page.get_by_text("Showing saved messages. Checking for updates…", exact=True)
     try:
@@ -542,14 +601,18 @@ async def test_projection_epoch_replacement_retires_old_requests_and_preserves_d
     draft = message_composer(page)
     await draft.fill("Draft survives projection replacement")
     previous = await page.request.post(
-        f"{thread_browser.ingress.url}/upstream/history/v1/sessions/{thread}/entities",
-        data=json_format.MessageToDict(
-            history_service_pb2.ReadThreadEntitiesRequest(range=history_service_pb2.EntityRange(limit=1))
-        ),
-        headers={"Origin": thread_browser.ingress.url},
+        f"{thread_browser.ingress.url}{procedure('history', 'ReadThreadEntities')}",
+        data=history_service_pb2.ReadThreadEntitiesRequest(
+            session_id=str(thread), range=history_service_pb2.EntityRange(limit=1)
+        ).SerializeToString(),
+        headers={
+            "Origin": thread_browser.ingress.url,
+            "Content-Type": "application/proto",
+            "Connect-Protocol-Version": "1",
+        },
     )
     assert previous.ok
-    old_scope = json_format.ParseDict(await previous.json(), history_service_pb2.ReadThreadEntitiesResponse())
+    old_scope = history_service_pb2.ReadThreadEntitiesResponse.FromString(await previous.body())
     assert old_scope.projection_epoch
     ready = asyncio.Event()
     release = asyncio.Event()
@@ -573,7 +636,7 @@ async def test_projection_epoch_replacement_retires_old_requests_and_preserves_d
         finally:
             finished.set()
 
-    await page.route("**/entity-evidence", hold_old_evidence)
+    await page.route(HISTORY + "ReadEntityEvidence", hold_old_evidence)
     try:
         await click_evidence(page.locator('[data-thread-anchor="3"]'))
         async with asyncio.timeout(15):
@@ -639,7 +702,7 @@ async def test_projection_epoch_replacement_retires_old_requests_and_preserves_d
         if ready.is_set():
             async with asyncio.timeout(15):
                 await finished.wait()
-        await page.unroute("**/entity-evidence", hold_old_evidence)
+        await page.unroute(HISTORY + "ReadEntityEvidence", hold_old_evidence)
 
 
 async def test_projected_browser_streams_runner_events_and_loads_evidence_lazily(
@@ -739,7 +802,7 @@ async def test_projected_browser_streams_runner_events_and_loads_evidence_lazily
 
         source.append(event_pb2.Event(text_delta=event_pb2.TextDelta(item_id="first", text=" and streamed suffix")))
         await expect(page.get_by_text("Projected browser prefix and streamed suffix", exact=True)).to_be_visible()
-        assert not any("/evidence" in url for url in requests)
+        assert not any("/ReadEntityEvidence" in url for url in requests)
         first_card = page.locator(f'[data-thread-anchor="{first.cursor}"]')
         await click_evidence(first_card)
         frame_summary = first_card.locator(
@@ -805,7 +868,7 @@ async def test_projected_browser_streams_runner_events_and_loads_evidence_lazily
 
         await page.reload()
         await expect(page.get_by_text("Projected browser prefix and streamed suffix", exact=True)).to_have_count(1)
-        assert not any(urlsplit(url).path.startswith(f"/threads/{thread}/events") for url in requests)
+        assert not any(url.endswith("/ReadSessionEvents") for url in requests)
         assert await page.evaluate(
             """() => performance.getEntriesByType('resource').some(
                 entry => entry.name.includes('/sync/entities?') && entry.nextHopProtocol === 'h2')"""
@@ -850,15 +913,19 @@ async def test_chronological_debug_is_lazy_paged_and_keeps_the_thread(
 ) -> None:
     thread_browser = review_thread_browser
     page, source = thread_browser.page, thread_browser.source
-    requests: list[str] = []
-    page.on("request", lambda request: requests.append(request.url))
+    requests: list[Request] = []
+
+    def record_request(request: Request) -> None:
+        requests.append(request)
+
+    page.on("request", record_request)
 
     def event_read_requested_after(cursor: int) -> bool:
         return any(
-            (request := urlsplit(url)).path.endswith("/events")
-            and parse_qs(request.query).get("after_cursor") == [str(cursor - 1)]
-            and parse_qs(request.query).get("limit") == ["1"]
-            for url in requests
+            query.after_cursor == cursor - 1 and query.limit == 1
+            for request in requests
+            if request.url.endswith("/ReadSessionEvents")
+            for query in [history_service_pb2.ReadSessionEventsRequest.FromString(request.post_data_buffer or b"")]
         )
 
     for index in range(65):
@@ -872,7 +939,7 @@ async def test_chronological_debug_is_lazy_paged_and_keeps_the_thread(
     await expect(page.get_by_text("Test retained prefix and debug ready", exact=True)).to_be_visible()
     draft = message_composer(page)
     await draft.fill("Draft survives debug inspection")
-    assert not any("/observations" in url for url in requests)
+    assert not any(request.url.endswith("/ReadSessionObservations") for request in requests)
     await open_debug_history(page)
     dialog = page.get_by_role("dialog", name="Chronological debug")
     observations = dialog.locator("[data-debug-observation]")
@@ -882,7 +949,7 @@ async def test_chronological_debug_is_lazy_paged_and_keeps_the_thread(
     # The listing carries identity only, no payloads: opening the drawer must not wait on transferring
     # and parsing a page of raw entries the reader did not ask to see.
     assert await dialog.locator("pre").count() == 0
-    assert not any(urlsplit(url).path.endswith("/events") for url in requests)
+    assert not any(request.url.endswith("/ReadSessionEvents") for request in requests)
     for entry in (source.entries[-4], stderr, checkpoint, last):
         record = dialog.locator(f'[data-debug-observation="{entry.cursor}"]')
         await record.locator(".ui-disclosure-summary").click()
@@ -916,7 +983,10 @@ async def test_chronological_debug_is_lazy_paged_and_keeps_the_thread(
     await click_evidence(card)
     await card.get_by_role("button", name="Inspect chronological context").first.click()
     await expect(observations.last).to_have_attribute("data-debug-observation", "3")
-    assert parse_qs(urlsplit([url for url in requests if "/observations" in url][-1]).query)["before_cursor"] == ["4"]
+    latest = next(request for request in reversed(requests) if request.url.endswith("/ReadSessionObservations"))
+    assert (
+        history_service_pb2.ReadSessionObservationsRequest.FromString(latest.post_data_buffer or b"").before_cursor == 4
+    )
     await dialog.get_by_role("button", name="Latest observations", exact=True).click()
     await expect(observations.last).to_have_attribute("data-debug-observation", str(last.cursor))
     await page.keyboard.press("Escape")
@@ -939,12 +1009,14 @@ async def test_chronological_debug_is_lazy_paged_and_keeps_the_thread(
         finally:
             response_finished.set()
 
-    await page.route("**/observations?*", hold_debug_response)
+    await page.route(HISTORY + "ReadSessionObservations", hold_debug_response)
     try:
         await open_debug_history(page)
         async with asyncio.timeout(10):
             await response_ready.wait()
-        async with page.expect_event("requestfailed", predicate=lambda request: "/observations" in request.url):
+        async with page.expect_event(
+            "requestfailed", predicate=lambda request: request.url.endswith("/ReadSessionObservations")
+        ):
             await page.keyboard.press("Escape")
             release_response.set()
         async with asyncio.timeout(10):
@@ -954,7 +1026,7 @@ async def test_chronological_debug_is_lazy_paged_and_keeps_the_thread(
         await expect(draft).to_have_value("Draft survives debug inspection")
     finally:
         release_response.set()
-        await page.unroute("**/observations?*", hold_debug_response)
+        await page.unroute(HISTORY + "ReadSessionObservations", hold_debug_response)
 
 
 async def test_browser_replays_streams_and_reloads_one_exact_thread(thread_browser: ThreadBrowser) -> None:
@@ -1011,10 +1083,10 @@ async def test_composer_drafts_fork_across_tabs_and_restore_offline(thread_brows
     await thread_browser.start_replay()
     composer = message_composer(page)
     drafts = page.get_by_role("button", name=re.compile(r"^Drafts"))
-    path = "**/upstream/app/v1/threads/*/drafts"
+    path = "**/upstream/app/agentplane.app.AppService/{ListThreadDrafts,WriteThreadDraft}"
 
     def saved(response: Response) -> bool:
-        return response.request.method == "POST" and response.url.endswith("/drafts") and response.ok
+        return response.request.method == "POST" and response.url.endswith("/WriteThreadDraft") and response.ok
 
     await expect(drafts).to_be_visible()
     async with page.expect_response(saved):
@@ -1069,10 +1141,9 @@ async def test_composer_drafts_fork_across_tabs_and_restore_offline(thread_brows
         await second.unroute(path)
         async with second.expect_response(saved) as synced:
             await second.evaluate("window.dispatchEvent(new Event('online'))")
-        body = (await synced.value).request.post_data_json
-        assert isinstance(body, dict)
-        assert "sequence" in body
-        assert body["text"] == "Independent edit in the second tab"
+        body = app_service_pb2.WriteThreadDraftRequest.FromString((await synced.value).request.post_data_buffer or b"")
+        assert body.HasField("sequence")
+        assert body.text == "Independent edit in the second tab"
         await expect(second.get_by_text("Saved as a separate draft", exact=True)).to_be_visible()
         await expect(second_drafts).to_have_accessible_name("Drafts (1)")
         await expect(composer).to_have_value("Online edit in the first tab")
@@ -1094,7 +1165,7 @@ async def test_history_updates_do_not_reload_thread_metadata(thread_browser: Thr
         path = urlsplit(request.url).path
         if path in (
             "/upstream/app/agentplane.app.AppService/ListThreadMetadata",
-            "/upstream/history/v1/sessions:batchGetSummaries",
+            "/upstream/history/agentplane.history_service.HistoryService/BatchGetSessionSummaries",
         ):
             reads.append(path)
 
@@ -1174,43 +1245,45 @@ async def test_archive_closes_session_and_historical_threads_keep_archive_state(
             exact=True,
         )
     ).to_be_visible()
-    response = await thread_browser.store.http.get(f"/upstream/dispatcher/v1/sessions/{thread_id}")
+    response = await rpc(thread_browser.store.http, "dispatcher", "GetSession", {"sessionId": str(thread_id)})
     response.raise_for_status()
     session = response.json()["session"]
     assert session["status"]["archived"] is True
     assert session["status"]["admission"] == "ADMISSION_CLOSED"
 
-    rejected = await thread_browser.store.http.post(
-        f"/upstream/dispatcher/v1/sessions/{thread_id}:submitInput",
-        json={"commandId": str(uuid4()), "text": "Test archived input"},
+    rejected = await rpc(
+        thread_browser.store.http,
+        "dispatcher",
+        "SubmitInput",
+        {"sessionId": str(thread_id), "commandId": str(uuid4()), "text": "Test archived input"},
     )
     assert rejected.status_code == 400, rejected.text
-    reopen_while_archived = await thread_browser.store.http.post(
-        f"/upstream/dispatcher/v1/sessions/{thread_id}:reopen", json={}
+    reopen_while_archived = await rpc(
+        thread_browser.store.http, "dispatcher", "ReopenSession", {"sessionId": str(thread_id)}
     )
     assert reopen_while_archived.status_code == 400, reopen_while_archived.text
 
     async with page.expect_response(
-        lambda response: response.request.method == "POST" and response.url.endswith(f"/sessions/{thread_id}:unarchive")
+        lambda response: response.request.method == "POST" and response.url.endswith("/UnarchiveSession")
     ) as unarchive_response:
         await sidebar.get_by_role("button", name="Unarchive Browser thread", exact=True).click()
     assert (await unarchive_response.value).status == 200
-    session_response = await thread_browser.store.http.get(f"/upstream/dispatcher/v1/sessions/{thread_id}")
+    session_response = await rpc(thread_browser.store.http, "dispatcher", "GetSession", {"sessionId": str(thread_id)})
     session_response.raise_for_status()
     session = session_response.json()["session"]
-    assert session["status"]["archived"] is False
+    assert session["status"].get("archived", False) is False
     assert session["status"]["admission"] == "ADMISSION_CLOSED"
-    reopened = await thread_browser.store.http.post(f"/upstream/dispatcher/v1/sessions/{thread_id}:reopen", json={})
+    reopened = await rpc(thread_browser.store.http, "dispatcher", "ReopenSession", {"sessionId": str(thread_id)})
     assert reopened.status_code == 200, reopened.text
     session = reopened.json()["session"]
-    assert session["status"]["archived"] is False
+    assert session["status"].get("archived", False) is False
     assert session["status"]["admission"] == "ADMISSION_OPEN"
 
     historical_id = await thread_browser.event_logs.seed(SANDBOX, str(uuid4()))
     await thread_browser.history.record(historical_id, source.entries, attached=source.attached)
     await thread_browser.store.rename(historical_id, "Test historical thread")
-    archive_historical = await thread_browser.store.http.post(
-        f"/upstream/dispatcher/v1/historicalThreads/{historical_id}:archive", json={}
+    archive_historical = await rpc(
+        thread_browser.store.http, "dispatcher", "ArchiveHistoricalThread", {"sessionId": str(historical_id)}
     )
     assert archive_historical.status_code == 200, archive_historical.text
     assert archive_historical.json()["thread"] == {"sessionId": str(historical_id), "archived": True}
@@ -1225,14 +1298,17 @@ async def test_archive_closes_session_and_historical_threads_keep_archive_state(
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
     await expect(sidebar.get_by_role("button", name="Unarchive Test historical thread", exact=True)).to_be_visible()
     async with page.expect_response(
-        lambda response: (
-            response.request.method == "POST" and response.url.endswith(f"/historicalThreads/{historical_id}:unarchive")
-        )
+        lambda response: response.request.method == "POST" and response.url.endswith("/UnarchiveHistoricalThread")
     ) as historical_unarchive_response:
         await sidebar.get_by_role("button", name="Unarchive Test historical thread", exact=True).click()
     historical_unarchive = await historical_unarchive_response.value
     assert historical_unarchive.status == 200
-    assert (await historical_unarchive.json())["thread"]["archived"] is False
+    assert (
+        session_dispatcher_pb2.UnarchiveHistoricalThreadResponse.FromString(
+            await historical_unarchive.body()
+        ).thread.archived
+        is False
+    )
 
     historical_threads = await session_dispatcher.unary(
         session_dispatcher.stub.ListHistoricalThreads, session_dispatcher_pb2.ListHistoricalThreadsRequest(limit=100)
@@ -1526,7 +1602,7 @@ async def test_a_reader_can_scroll_up_through_an_unsent_message_taller_than_the_
         lost.put_nowait(route.request)
         await route.abort()
 
-    await route_once(page, "**/upstream/dispatcher/v1/sessions/*:submitInput", lose_request)
+    await route_once(page, DISPATCHER + "SubmitInput", lose_request)
     composer = message_composer(page)
     await composer.fill("\n".join(f"Test unsent line {number}" for number in range(100)))
     await composer.press("Enter")
@@ -2071,7 +2147,7 @@ async def test_browser_sends_a_command_and_transitions_its_message_to_confirmed_
     await expect(composer).to_have_value("")
     await page.reload()
     await page.get_by_role("button", name="More", exact=True).click()
-    procedure = "**/upstream/dispatcher/agentplane.runner_gateway.dispatcher.SessionDispatcher/ListSessionDispatches"
+    procedure = DISPATCHER + "ListSessionDispatches"
     async with page.expect_response(procedure) as listing:
         await page.get_by_role("menuitem", name="Delivery history", exact=True).click()
     response = await listing.value
@@ -2081,7 +2157,7 @@ async def test_browser_sends_a_command_and_transitions_its_message_to_confirmed_
     assert response.headers["content-type"] == "application/proto"
     history = page.get_by_role("dialog", name="Delivery history")
     await expect(history.get_by_text(command.command_id, exact=True)).to_be_visible()
-    async with page.expect_response(f"**/upstream/dispatcher/v1/dispatches/{command.command_id}") as read:
+    async with page.expect_response(DISPATCHER + "GetDispatch") as read:
         await history.get_by_role("button", name="Show original command").click()
     assert (await read.value).ok
     await expect(history.get_by_text(command.submit_input.text, exact=True)).to_be_visible()
@@ -2119,11 +2195,11 @@ async def test_transferred_commands_show_unknown_and_queued_delivery_after_reloa
         for text in originals:
             composer = message_composer(page)
             await composer.fill(text)
-            async with page.expect_response("**/upstream/dispatcher/v1/sessions/*:submitInput") as sent:
+            async with page.expect_response(DISPATCHER + "SubmitInput") as sent:
                 await composer.press("Enter")
             receipt = await sent.value
             assert receipt.ok
-            ids.append(dispatched_command_id(await receipt.text()))
+            ids.append(dispatched_command_id(await receipt.body()))
         async with asyncio.timeout(15):
             assert await attempted.get() == ids[0]
         # No History event or admission has confirmed either command. Only protected Dispatcher originals can own them.
@@ -2155,10 +2231,10 @@ async def test_transferred_commands_show_unknown_and_queued_delivery_after_reloa
 
 
 def _posted_input(request: Request) -> command_pb2.Command:
-    assert request.post_data is not None
-    body = json.loads(request.post_data)
-    assert set(body) == {"commandId", "text"}
-    return command_pb2.Command(command_id=body["commandId"], submit_input=command_pb2.SubmitInput(text=body["text"]))
+    assert request.post_data_buffer is not None
+    body = session_dispatcher_pb2.SubmitInputRequest.FromString(request.post_data_buffer)
+    assert body.session_id
+    return command_pb2.Command(command_id=body.command_id, submit_input=command_pb2.SubmitInput(text=body.text))
 
 
 async def test_reload_redelivers_an_unsaved_command_with_its_original_identity(thread_browser: ThreadBrowser) -> None:
@@ -2171,13 +2247,13 @@ async def test_reload_redelivers_an_unsaved_command_with_its_original_identity(t
         intercepted.put_nowait(route.request)
         await route.abort()
 
-    await route_once(page, "**/upstream/dispatcher/v1/sessions/*:submitInput", lose_request)
+    await route_once(page, DISPATCHER + "SubmitInput", lose_request)
     await message_composer(page).fill("Test input retained across an unsent request")
     # History can render before the thread accepts commands. Clicking waits for Send to be enabled.
     await page.get_by_role("button", name="Send", exact=True).click()
     async with asyncio.timeout(15):
         original = await intercepted.get()
-    assert original.post_data is not None
+    assert original.post_data_buffer is not None
     command = _posted_input(original)
     assert command.command_id
     assert command.submit_input.text == "Test input retained across an unsent request"
@@ -2188,9 +2264,9 @@ async def test_reload_redelivers_an_unsaved_command_with_its_original_identity(t
     async with page.expect_request(original.url) as redelivered:
         await page.reload()
     redelivery = await redelivered.value
-    assert redelivery.post_data is not None
+    assert redelivery.post_data_buffer is not None
     assert _posted_input(redelivery) == command
-    assert json.loads(redelivery.post_data) == json.loads(original.post_data)
+    assert redelivery.post_data_buffer == original.post_data_buffer
     async with asyncio.timeout(15):
         assert await source.runner.commands.get() == command
     await expect_pending_message_bubble(page, command.submit_input.text)
@@ -2238,7 +2314,7 @@ async def held_submit_reply(page: Page) -> AsyncIterator[tuple[asyncio.Queue[API
         finally:
             reply_finished.set()
 
-    await route_once(page, "**/upstream/dispatcher/v1/sessions/*:submitInput", hold_reply)
+    await route_once(page, DISPATCHER + "SubmitInput", hold_reply)
     try:
         yield replies, drop_reply
     finally:
@@ -2261,7 +2337,7 @@ async def test_streamed_admission_survives_a_lost_http_reply_and_reload(thread_b
             response = await replies.get()
             command = await source.runner.commands.get()
         assert response.status == 200
-        assert dispatched_command_id(await response.text()) == command.command_id
+        assert dispatched_command_id(await response.body()) == command.command_id
         (thread,) = await thread_browser.store.list_threads(sandbox=SANDBOX)
         await expect_pending_message_bubble(page, command.submit_input.text)
         archived = await expect_archived_events(thread_browser.event_logs, thread.id, source.entries)
@@ -2287,7 +2363,7 @@ async def test_lost_runner_receipt_reconciles_from_thread_without_retry(thread_b
         receipts.put_nowait(receipt)
         await route.fulfill(status=504, content_type="application/json", body='{"detail":"outcome uncertain"}')
 
-    await route_once(page, "**/upstream/dispatcher/v1/sessions/*:submitInput", lose_receipt)
+    await route_once(page, DISPATCHER + "SubmitInput", lose_receipt)
     composer = message_composer(page)
     await composer.fill("Test late admission from feed")
     await composer.press("Enter")
@@ -2295,7 +2371,7 @@ async def test_lost_runner_receipt_reconciles_from_thread_without_retry(thread_b
         receipt = await receipts.get()
         original = await source.runner.commands.get()
     assert receipt.status == 200
-    assert dispatched_command_id(await receipt.text()) == original.command_id
+    assert dispatched_command_id(await receipt.body()) == original.command_id
     (thread,) = await thread_browser.store.list_threads(sandbox=SANDBOX)
     archived = await expect_archived_events(thread_browser.event_logs, thread.id, source.entries)
     assert any(entry.event.command_admitted.command == original for entry in archived)
@@ -2312,15 +2388,15 @@ async def test_unconfirmed_command_retries_with_same_identity_then_reconciles(th
     await thread_browser.start_replay()
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
     requests: asyncio.Queue[command_pb2.Command] = asyncio.Queue()
-    submitted_bodies: list[dict[str, object]] = []
+    submitted_bodies: list[bytes] = []
 
     async def lose_receipt(route: Route) -> None:
-        assert route.request.post_data is not None
-        submitted_bodies.append(json.loads(route.request.post_data))
+        assert route.request.post_data_buffer is not None
+        submitted_bodies.append(route.request.post_data_buffer)
         requests.put_nowait(_posted_input(route.request))
         await route.fulfill(status=504, content_type="application/json", body='{"detail":"outcome uncertain"}')
 
-    await route_once(page, "**/upstream/dispatcher/v1/sessions/*:submitInput", lose_receipt)
+    await route_once(page, DISPATCHER + "SubmitInput", lose_receipt)
     try:
         composer = message_composer(page)
         await composer.fill("Test uncertain admission")
@@ -2334,12 +2410,12 @@ async def test_unconfirmed_command_retries_with_same_identity_then_reconciles(th
         await expect(bubble.locator('[data-stage="failed"]')).to_have_count(0)
         await expect(bubble.get_by_role("button", name="Retry", exact=True)).to_be_visible()
 
-        async with page.expect_request("**/upstream/dispatcher/v1/sessions/*:submitInput") as retried:
+        async with page.expect_request(DISPATCHER + "SubmitInput") as retried:
             await bubble.get_by_role("button", name="Retry", exact=True).click()
         retry = await retried.value
-        assert retry.post_data is not None
+        assert retry.post_data_buffer is not None
         assert _posted_input(retry) == original
-        assert json.loads(retry.post_data) == submitted_bodies[0]
+        assert retry.post_data_buffer == submitted_bodies[0]
         async with asyncio.timeout(15):
             assert await source.runner.commands.get() == original
         await expect_pending_message_bubble(page, original.submit_input.text)
@@ -2382,7 +2458,7 @@ async def test_unobserved_committed_admission_reconciles_once_after_reload(threa
     async def unavailable_batch(route: Route) -> None:
         await route.fulfill(status=503)
 
-    await page.route("**/upstream/dispatcher/v1/sessions/*/dispatches:batchGet?*", unavailable_batch)
+    await page.route(DISPATCHER + "BatchGetDispatches", unavailable_batch)
     async with held_submit_reply(page) as (replies, drop_reply):
         composer = message_composer(page)
         await composer.fill("Test input whose admission neither browser channel observed")
@@ -2392,7 +2468,7 @@ async def test_unobserved_committed_admission_reconciles_once_after_reload(threa
             command = await source.runner.commands.get()
             assert (await app.replay_held()).cursor >= 5
         assert response.status == 200
-        assert dispatched_command_id(await response.text()) == command.command_id
+        assert dispatched_command_id(await response.body()) == command.command_id
         admission = source.entries[4]
         assert admission.event.command_admitted.command == command
         (thread,) = await thread_browser.store.list_threads(sandbox=SANDBOX)
@@ -2408,14 +2484,11 @@ async def test_unobserved_committed_admission_reconciles_once_after_reload(threa
         await expect(page.locator('.transcript-user-bubble[data-message-phase="local"]')).to_have_count(1)
 
         # Reload reads the durable Dispatch while History replay is still held.
-        async with page.expect_response(f"**/upstream/dispatcher/v1/dispatches/{command.command_id}") as checked:
+        async with page.expect_response(DISPATCHER + "GetDispatch") as checked:
             await page.reload()
         receipt = await checked.value
         assert receipt.status == 200
-        assert (
-            json_format.ParseDict((await receipt.json())["dispatch"], session_dispatcher_pb2.Dispatch()).command
-            == command
-        )
+        assert session_dispatcher_pb2.GetDispatchResponse.FromString(await receipt.body()).dispatch.command == command
         async with asyncio.timeout(15):
             assert (await app.replay_held()).cursor >= 5
         await expect(pending.locator("[data-command-id]")).to_have_attribute("data-command-id", command.command_id)
@@ -2451,13 +2524,13 @@ async def test_http_admission_ahead_of_replay_does_not_skip_earlier_events(threa
 
     composer = message_composer(page)
     await composer.fill("Test input admitted ahead of the browser prefix")
-    async with page.expect_response(lambda response: response.url.endswith(":submitInput")) as replied:
+    async with page.expect_response(lambda response: response.url.endswith("/SubmitInput")) as replied:
         await composer.press("Enter")
     response = await replied.value
     async with asyncio.timeout(15):
         command = await source.runner.commands.get()
     assert response.status == 200
-    assert dispatched_command_id(await response.text()) == command.command_id
+    assert dispatched_command_id(await response.body()) == command.command_id
     assert source.entries[6].event.command_admitted.command == command
     (thread,) = await thread_browser.store.list_threads(sandbox=SANDBOX)
     await expect_archived_events(thread_browser.event_logs, thread.id, source.entries)
@@ -2488,7 +2561,7 @@ async def test_electric_reconnects_unconfirmed_command_without_reloading(thread_
     submissions: list[Request] = []
 
     def record_submission(request: Request) -> None:
-        if request.url.endswith(":submitInput"):
+        if request.url.endswith("/SubmitInput"):
             submissions.append(request)
 
     page.on("request", record_submission)
@@ -2502,7 +2575,7 @@ async def test_electric_reconnects_unconfirmed_command_without_reloading(thread_
                 command = await source.runner.commands.get()
                 assert (await app.replay_held()).cursor >= 5
             assert response.status == 200
-            assert dispatched_command_id(await response.text()) == command.command_id
+            assert dispatched_command_id(await response.body()) == command.command_id
             assert source.entries[4].event.command_admitted.command == command
             async with page.expect_event("requestfailed", predicate=lambda request: request.url == response.url):
                 drop_reply.set()

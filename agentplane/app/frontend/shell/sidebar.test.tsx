@@ -17,6 +17,7 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanupMounted, renderWithMantine } from "../../../../util/frontend/testing/react";
 
+import { connectFetch } from "../testing/connect_fetch";
 import { threadMetadataListResponse, threadMetadataWatch } from "../testing/thread_metadata";
 import { FeedStatus, SessionSummarySchema } from "../../../history_service/api/history/history_service_pb";
 import { SessionSchema } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
@@ -210,54 +211,63 @@ async function render(
   );
   listedThreads = threads;
   const eventFetch = globalThis.fetch;
-  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = new URL(String(input), "http://test");
-    if (url.pathname === "/upstream/app/agentplane.app.AppService/ListThreadMetadata" && init?.method === "POST") {
-      return Promise.resolve(threadMetadataListResponse(listedThreads.map((row) => row.metadata)));
-    }
-    if (url.pathname === "/upstream/app/agentplane.app.AppService/WatchThreadMetadata" && init?.method === "POST") {
-      const watch = threadMetadataWatch(String(input), init.signal ?? undefined);
-      threadServed.push(watch);
-      if (!reconnected(threadServed, watch)) watch.send({ changed: {}, updatesConnected: true });
-      return Promise.resolve(watch.response);
-    }
-    if (url.pathname === "/upstream/environments/v1/environments:batchGetResourceSummaries" && init?.method === "POST")
-      return Promise.resolve(Response.json({ items: [] }));
-    if (new Headers(init?.headers).get("Accept") === "application/x-ndjson") {
-      if (
-        url.pathname === "/upstream/dispatcher/v1/sessions:watch" ||
-        url.pathname === "/upstream/dispatcher/v1/historicalThreads:watch" ||
-        url.pathname === "/upstream/history/v1/session-summaries:watch"
-      ) {
-        const watch = new ServedWatch(String(input), init?.signal ?? undefined);
+  vi.stubGlobal(
+    "fetch",
+    connectFetch((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), "http://test");
+      if (url.pathname === "/upstream/app/agentplane.app.AppService/ListThreadMetadata" && init?.method === "POST") {
+        return Promise.resolve(threadMetadataListResponse(listedThreads.map((row) => row.metadata)));
+      }
+      if (url.pathname === "/upstream/app/agentplane.app.AppService/WatchThreadMetadata" && init?.method === "POST") {
+        const watch = threadMetadataWatch(String(input), init.signal ?? undefined);
         threadServed.push(watch);
-        if (!reconnected(threadServed, watch)) {
-          if (url.pathname === "/upstream/dispatcher/v1/sessions:watch") {
-            for (const [index, candidate] of listedThreads.entries()) {
-              if (candidate.session)
-                watch.send({ session: toJson(SessionSchema, candidate.session), resumeToken: `test-session-${index}` });
-            }
-            watch.send({ caughtUp: {}, resumeToken: "test-snapshot-token" });
-          } else if (url.pathname === "/upstream/dispatcher/v1/historicalThreads:watch") {
-            watch.send({ caughtUp: {}, resumeToken: "test-historical-token" });
-          } else {
-            const ids = url.searchParams.getAll("selected.session_ids");
-            watch.send({
-              snapshot: {
-                summaries: listedThreads
-                  .filter((row) => ids.includes(row.metadata.threadId))
-                  .map((row) => toJson(SessionSummarySchema, create(SessionSummarySchema, row.summary))),
-              },
-            });
-          }
-        }
+        if (!reconnected(threadServed, watch)) watch.send({ changed: {}, updatesConnected: true });
         return Promise.resolve(watch.response);
       }
-    }
-    return eventFetch(input, init);
-  });
+      if (
+        url.pathname === "/upstream/environments/v1/environments:batchGetResourceSummaries" &&
+        init?.method === "POST"
+      )
+        return Promise.resolve(Response.json({ items: [] }));
+      if (new Headers(init?.headers).get("Accept") === "application/x-ndjson") {
+        if (
+          url.pathname === "/upstream/dispatcher/v1/sessions:watch" ||
+          url.pathname === "/upstream/dispatcher/v1/historicalThreads:watch" ||
+          url.pathname === "/upstream/history/v1/session-summaries:watch"
+        ) {
+          const watch = new ServedWatch(String(input), init?.signal ?? undefined);
+          threadServed.push(watch);
+          if (!reconnected(threadServed, watch)) {
+            if (url.pathname === "/upstream/dispatcher/v1/sessions:watch") {
+              for (const [index, candidate] of listedThreads.entries()) {
+                if (candidate.session)
+                  watch.send({
+                    session: toJson(SessionSchema, candidate.session),
+                    resumeToken: `test-session-${index}`,
+                  });
+              }
+              watch.send({ caughtUp: {}, resumeToken: "test-snapshot-token" });
+            } else if (url.pathname === "/upstream/dispatcher/v1/historicalThreads:watch") {
+              watch.send({ caughtUp: {}, resumeToken: "test-historical-token" });
+            } else {
+              const ids = url.searchParams.getAll("selected.session_ids");
+              watch.send({
+                snapshot: {
+                  summaries: listedThreads
+                    .filter((row) => ids.includes(row.metadata.threadId))
+                    .map((row) => toJson(SessionSummarySchema, create(SessionSummarySchema, row.summary))),
+                },
+              });
+            }
+          }
+          return Promise.resolve(watch.response);
+        }
+      }
+      return eventFetch(input, init);
+    })
+  );
   fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
-    const request = input instanceof Request ? input : new Request(input, init);
+    const request = input instanceof Request ? input : new Request(new URL(String(input), "http://test"), init);
     const url = new URL(request.url);
     if (url.pathname === "/upstream/app-config/v1/models") {
       return Promise.resolve(
@@ -710,13 +720,16 @@ it("hides archived threads until the switch is toggled, and archives a thread fr
   await act(async () => archiveButton.click());
   const archiveCall = fetchMock.mock.calls.find(
     ([input, init]) =>
-      new URL((input instanceof Request ? input : new Request(input, init)).url).pathname ===
-      "/upstream/dispatcher/v1/sessions/t-1:archive"
+      new URL((input instanceof Request ? input : new Request(new URL(String(input), "http://test"), init)).url)
+        .pathname === "/upstream/dispatcher/v1/sessions/t-1:archive"
   );
   expect(archiveCall).toBeDefined();
   if (!archiveCall) throw new Error("missing archive request");
   expect(
-    (archiveCall[0] instanceof Request ? archiveCall[0] : new Request(archiveCall[0], archiveCall[1])).method
+    (archiveCall[0] instanceof Request
+      ? archiveCall[0]
+      : new Request(new URL(String(archiveCall[0]), "http://test"), archiveCall[1])
+    ).method
   ).toBe("POST");
 });
 
@@ -826,8 +839,8 @@ it.each([
   await act(async () => archiveButton.click());
   const archiveCall = fetchMock.mock.calls.find(
     ([input, init]) =>
-      new URL((input instanceof Request ? input : new Request(input, init)).url).pathname ===
-      "/upstream/dispatcher/v1/sessions/t-1:archive"
+      new URL((input instanceof Request ? input : new Request(new URL(String(input), "http://test"), init)).url)
+        .pathname === "/upstream/dispatcher/v1/sessions/t-1:archive"
   );
   expect(archiveCall).toBeDefined();
 });
@@ -1081,6 +1094,9 @@ it("counts each listed thread's unprocessed notifications and flags failed deliv
   expect(badge("Empty-inbox thread")).toBeUndefined();
   // Viewing the list sends nothing back: only the agent acknowledges its inbox.
   expect(
-    fetchMock.mock.calls.map(([input, init]) => (input instanceof Request ? input : new Request(input, init)).method)
+    fetchMock.mock.calls.map(
+      ([input, init]) =>
+        (input instanceof Request ? input : new Request(new URL(String(input), "http://test"), init)).method
+    )
   ).not.toContain("POST");
 });

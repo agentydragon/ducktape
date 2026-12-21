@@ -274,8 +274,8 @@ Also here:
 - `sidecar/config.proto`: the relay's settings schema, with its protovalidate rules. cdk8s builds each Sandbox
   template's shared listener and per-service routes as these messages; `sidecar_config.py` and `platform_routes.py`
   hold the shared paths, ports and environment variable name.
-- `../app/internal/httpapi/streams/routes.go`: the integration app's authenticated Egress HTTP facade
-  for the generated Egress API.
+- `../app/internal/httpapi/streams/routes.go`: the integration app's authenticated Connect routes
+  for Egress watches.
 - `testing/`: the throwaway CAs and process launchers `test_proxy.py` runs the built binaries with.
   It drives the real binaries against envtest API servers (<../testing/kubernetes_apiserver.py>) and
   a PostgreSQL container; the package tests beside the code cover the decision itself.

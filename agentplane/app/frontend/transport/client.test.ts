@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from "vitest";
 
-import { fetchText, fetchWithLogin } from "./client";
+import { fetchWithLogin, HttpError } from "./client";
 import { restoreRouteAfterLogin } from "./operator_login";
 
 afterEach(() => {
@@ -10,13 +10,12 @@ afterEach(() => {
 });
 
 it.each([
-  { wire: '{"code":10,"message":"changed"}', body: { code: 10, message: "changed" }, code: 10 },
-  { wire: '{"error":{"code":11,"message":"expired"}}', body: { error: { code: 11, message: "expired" } }, code: 11 },
-  { wire: "gateway unavailable", body: "gateway unavailable", code: undefined },
-  { wire: "null", body: null, code: undefined },
-])("fetchText throws a non-2xx answer with its JSON body, or its text: $wire", async ({ wire, body, code }) => {
-  const fetcher = vi.fn(async () => new Response(wire, { status: 409 }));
-  await expect(fetchText("/__test/conflict", undefined, fetcher)).rejects.toMatchObject({ status: 409, code, body });
+  { wire: '{"detail":"unavailable"}', body: { detail: "unavailable" } },
+  { wire: "gateway unavailable", body: "gateway unavailable" },
+  { wire: "null", body: null },
+])("preserves an HTTP stream refusal as JSON or text: $wire", async ({ wire, body }) => {
+  const response = new Response(wire, { status: 503 });
+  await expect(HttpError.fromResponse(response)).resolves.toMatchObject({ status: 503, body });
 });
 
 it("on a 401 sends the browser to log in once and never hands the response back to the page", async () => {
@@ -32,8 +31,8 @@ it("on a 401 sends the browser to log in once and never hands the response back 
     })
   );
   const unauthorized = [
-    fetchWithLogin("/upstream/actions/v1/action-groups"),
-    fetchWithLogin("/upstream/actions/v1/action-requests:watch"),
+    fetchWithLogin("/upstream/actions/agentplane.action_service.ActionService/ListActionGroups"),
+    fetchWithLogin("/upstream/actions/agentplane.action_service.ActionService/WatchActionRequests"),
   ];
   // The same pipeline one request later, minus the redirect: had either 401 been handed back to
   // the page, it would have settled before this does.

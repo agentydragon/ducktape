@@ -48,11 +48,8 @@ restoring it for rollback requires its accepting image before callers are retarg
 
 `EnvironmentService.GetRuntimeDiagnostics` is a native gRPC read for the exact App service SVID
 (`spiffe://agentplane/app`), which enforces operator authorization at its browser boundary. The App
-exposes its generated HTTP mapping through its authenticated facade at
-`GET /upstream/environments/v1/environment-uids/{uid}:runtime-diagnostics`.
-That facade uses the App's existing EnvironmentService connection; the Controller does not add an
-HTTP listener. The route ships with the App's generated gateway; the EnvironmentService RPC is
-already served by the backend. Other service roles, workload Identities, bearer credentials and
+serves this procedure over Connect and forwards it on its existing EnvironmentService connection.
+The Controller needs no HTTP listener. Other service roles, workload Identities, bearer credentials and
 delegated envelopes grant no backend access. No new settings or manifest grants are needed. The
 request names an exact Environment namespace/name/UID. Environments reads the Sandbox uncached
 before and after the Runtime call; same-name replacement is `NOT_FOUND`, and a changed workload

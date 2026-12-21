@@ -12,7 +12,6 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 import pytest_bazel
-from google.protobuf.json_format import ParseDict
 from playwright.async_api import CDPSession, Page, Request, Route, TimeoutError as PlaywrightTimeoutError, expect
 
 from agentplane.app.frontend.testing.history_interactions import frames
@@ -68,18 +67,16 @@ async def _scopes(requests: list[Request]) -> list[history_service_pb2.ReadThrea
     """Generated History scope reads, independent of the Electric row-window requests."""
     scopes = []
     for request in requests:
-        if "/upstream/history/v1/sessions/" in request.url and request.url.endswith("/entities"):
+        if request.url.endswith("/ReadThreadEntities"):
             assert request.method == "POST"
-            post_data = request.post_data_json
-            assert isinstance(post_data, dict)
-            query = ParseDict(post_data, history_service_pb2.ReadThreadEntitiesRequest())
+            query = history_service_pb2.ReadThreadEntitiesRequest.FromString(request.post_data_buffer or b"")
             assert query.HasField("range")
             assert query.range.limit == 1
             response = await request.response()
             # A reload or disconnect can abort an in-flight read before it has a response.
             if response is not None:
                 assert response.ok
-                scopes.append(ParseDict(await response.json(), history_service_pb2.ReadThreadEntitiesResponse()))
+                scopes.append(history_service_pb2.ReadThreadEntitiesResponse.FromString(await response.body()))
     return scopes
 
 

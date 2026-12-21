@@ -245,9 +245,7 @@ has been deleted.
 
 EnvironmentService handlers, management and views live in [internal/service](internal/service/README.md).
 
-Runtime process and lifecycle evidence is available through the App-only
-`EnvironmentService.GetRuntimeDiagnostics` RPC and the App's authenticated generated facade at
-`GET /upstream/environments/v1/environment-uids/{uid}:runtime-diagnostics`.
-The App reads this RPC over its existing EnvironmentService connection and App service SVID; the
-Controller adds no HTTP listener. The route ships with the App's generated gateway; the backend RPC
-already exists. See the [diagnostic contract](SPEC.md#live-runtime-diagnostics).
+The browser reads runtime process and lifecycle evidence via
+`EnvironmentService.GetRuntimeDiagnostics` over Connect. App forwards the request over its
+existing gRPC connection with the App service SVID. The Controller needs no HTTP listener.
+See the [diagnostic contract](SPEC.md#live-runtime-diagnostics).

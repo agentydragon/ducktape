@@ -1,4 +1,4 @@
-// Package upstream forwards app requests to backend services and generated facades.
+// Package upstream forwards app requests to backend services and Connect handlers.
 package upstream
 
 import (
@@ -26,15 +26,15 @@ type UpstreamProxy struct {
 	baseURL   *url.URL
 }
 
-// HandlerUpstream relays a request to an in-process generated HTTP facade, which carries it to its
+// HandlerUpstream relays a request to an in-process Connect handler, which carries it to its
 // gRPC target without an HTTP hop. Only Accept, Content-Type, Connect-Protocol-Version and User-Agent
 // pass through. Browser credentials and cookies never reach the handler. Responses expose only
-// Content-Type from the generated handler and force the app's cache and buffering headers.
+// Content-Type from the Connect handler and force the app's cache and buffering headers.
 type HandlerUpstream struct {
 	handler http.Handler
 }
 
-// NewHandlerUpstream creates an adapter for a generated HTTP facade handler.
+// NewHandlerUpstream creates an adapter for a Connect handler.
 func NewHandlerUpstream(handler http.Handler) *HandlerUpstream {
 	return &HandlerUpstream{handler: handler}
 }
@@ -50,10 +50,10 @@ func (p *HandlerUpstream) ForwardHTTP(
 	bearer string,
 ) error {
 	if p == nil || p.handler == nil {
-		return errors.New("generated facade handler is not configured")
+		return errors.New("Connect handler is not configured")
 	}
 	if request == nil || request.URL == nil {
-		return errors.New("generated facade request is not configured")
+		return errors.New("Connect request is not configured")
 	}
 	forwarded := request.Clone(ctx)
 	forwarded.URL.Path = "/" + strings.TrimLeft(path, "/")
@@ -75,7 +75,11 @@ func (p *HandlerUpstream) ForwardHTTP(
 		forwarded.Header.Set("Authorization", "Bearer "+bearer)
 	}
 	forwarded.Header.Set("Accept-Encoding", "identity")
-	p.handler.ServeHTTP(newFacadeResponseWriter(w), forwarded)
+	response := newFacadeResponseWriter(w)
+	p.handler.ServeHTTP(response, forwarded)
+	// A zero-byte protobuf reply can return without calling Write or WriteHeader.
+	// Commit its filtered headers just as net/http commits an implicit 200 on return.
+	response.WriteHeader(http.StatusOK)
 	return nil
 }
 
@@ -239,22 +243,6 @@ func (w relayWriter) WriteHeader(statusCode int) {
 	if strings.HasPrefix(contentType, "text/event-stream") || strings.HasPrefix(contentType, "application/x-ndjson") {
 		_ = http.NewResponseController(w.ResponseWriter).Flush()
 	}
-}
-
-// GeneratedFacadeRouteAllowed keeps operator proxy calls within a versioned, read/write facade.
-func GeneratedFacadeRouteAllowed(method, path string) bool {
-	if method != http.MethodGet && method != http.MethodPost && method != http.MethodPatch && method != http.MethodDelete {
-		return false
-	}
-	if !strings.HasPrefix(path, "v1/") || strings.Contains(path, `\`) {
-		return false
-	}
-	for _, segment := range strings.Split(path, "/") {
-		if segment == "" || segment == "." || segment == ".." {
-			return false
-		}
-	}
-	return true
 }
 
 func proxyTransport(client *http.Client) http.RoundTripper {

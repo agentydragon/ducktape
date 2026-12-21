@@ -33,8 +33,11 @@ py_library(
     srcs = ["thread_test_support.py"],
     visibility = ["//agentplane/app:__subpackages__"],
     deps = [
+        ":connect",
         ":models",
         "//agentplane/app:app_service_pb2",
+        "//agentplane/history_service/api/history:history_service_pb2",
+        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
         "@pypi//httpx",
         "@pypi//protobuf",
         "@pypi//tenacity",
@@ -221,6 +224,8 @@ py_library(
         "//agentplane/system_tests:__subpackages__",
     ],
     deps = [
+        ":connect",
+        ":connect_stream",
         ":models",
         "//agentplane/app:app_service_pb2",
         "//agentplane/environments/testing:environment_inventory",
@@ -266,6 +271,8 @@ py_test(
     srcs = ["test_client.py"],
     deps = [
         ":client",
+        ":connect",
+        ":connect_stream",
         ":history_reads",
         ":models",
         "//:conftest",
@@ -403,5 +410,39 @@ py_library(
         "//agentplane/testing:tls",
         "@pypi//grpcio",
         "@pypi//protobuf",
+    ],
+)
+
+py_library(
+    name = "connect",
+    srcs = ["connect.py"],
+    visibility = ["//agentplane:__subpackages__"],
+    deps = [
+        "@pypi//httpx",
+        "@pypi//protobuf",
+    ],
+)
+
+py_library(
+    name = "connect_stream",
+    srcs = ["connect_stream.py"],
+    visibility = ["//agentplane:__subpackages__"],
+    deps = [
+        ":connect",
+        "@pypi//httpx",
+        "@pypi//protobuf",
+    ],
+)
+
+py_test(
+    name = "test_connect_stream",
+    srcs = ["test_connect_stream.py"],
+    deps = [
+        ":connect",
+        ":connect_stream",
+        "//:conftest",
+        "@pypi//httpx",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
     ],
 )

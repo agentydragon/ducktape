@@ -1,7 +1,5 @@
-import { fromJson } from "@bufbuild/protobuf";
 import { createContext, type ReactNode, type JSX, useContext, useEffect, useMemo, useSyncExternalStore } from "react";
-import { ListDraftThreadsResponseSchema } from "../../app_service_pb";
-import { fetchJson } from "../transport/client";
+import { appServiceClient } from "../transport/app_service_client";
 import { Listeners } from "../transport/listeners";
 
 type Observation = { account: string; any: boolean; other: boolean; pending: boolean };
@@ -52,10 +50,7 @@ class DraftPresence extends Listeners {
       busy = true;
       const before = new Map(this.observations);
       try {
-        const summary = fromJson(
-          ListDraftThreadsResponseSchema,
-          await fetchJson("/upstream/app/v1/draft-threads", { signal: controller.signal })
-        );
+        const summary = await appServiceClient.listDraftThreads({}, { signal: controller.signal });
         if (controller.signal.aborted || !summary.accountKey) return;
         this.setAccount(summary.accountKey);
         this.remote = new Set(summary.threadIds);
