@@ -773,6 +773,10 @@ Private helper expansion extends the pins, reclassifies references and replays
 guards against the saved source. Require the original targets, ordinals and
 bindings after expansion.
 
+**Incremental replay.** After a wave, solve just the components connected to
+replaced rows by projected references. Include dependencies in both directions:
+a binding can constrain another row before itself becoming unresolved.
+
 ## Validation
 
 `GraphState.replayInvariant` composes the installed baseline, source rows,
