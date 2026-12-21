@@ -2591,6 +2591,16 @@ versus [3,909 ms](https://app.buildbuddy.io/invocation/66ce30f6-3d8b-4919-a602-c
 with pair replay. Both obtained all-outcomes. These single samples exclude
 linking; the regression checks the certificate, not the wall clock.
 
+[JointDecision](Operations/JointDecision.lean) closes the outstanding
+occurrences at rank boundaries. When the first k source rows have ranks
+at most k, no inversion crosses that cut. Check the actual slices and
+compose their equations with `join`. Each interval inherits the facts
+proved after the source prefix. Its dependency proof discharges every
+inversion together; only unresolved intervals need individual frame laws.
+For example, swapping two allocations after a 128-copy reversal requires
+one allocation proof. A dependency in that pair still fails. The report
+appends untested pairs from later intervals only on demand.
+
 The [exchange checker](Operations/Machine/Exchange.lean) folds the supplied
 positions directly into equality at a bound, on linked starts or on every
 state. Each fold reports the first failing pair and checks final captures.
