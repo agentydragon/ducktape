@@ -18,6 +18,12 @@ DESKTOP_AND_MOBILE = pytest.mark.parametrize("viewport", [DESKTOP, MOBILE], ids=
 MOBILE_ONLY = pytest.mark.parametrize("viewport", [MOBILE], ids=["mobile"])
 
 
+def action_presentation_contract(group: str, name: str) -> str:
+    if group == "grocy_sf":
+        return f"grocy.{name}"
+    return f"{group}.{name}" if group in {"gmail", "github", "tana", "google_calendar"} else ""
+
+
 def routed_width(viewport: Viewport) -> int:
     """Width after the desktop sidebar and before the page gutters; phones use the full width."""
     # shell/sidebar.tsx hides the desktop sidebar at 560px; touch capability does not affect geometry.
