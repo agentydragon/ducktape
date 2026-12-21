@@ -194,6 +194,10 @@ pool limit (at least one worker) and a separate pool of that size plus one for
 transaction-scoped advisory locks. The extra slot is for Identity claim sync.
 The locks serialize ordinary handoff per name. PostgreSQL releases a lock when
 its transaction or connection ends. An external call can still finish afterward.
+The controller rechecks the Sandbox revision after registration inspection.
+Credential changes then require the observed registration UID and revision,
+or absence for a new record. Upgrade PolicyService before the controller;
+older servers ignore the revision preconditions. Roll back in reverse order.
 
 Each Sandbox-owned Kubernetes create first reserves a unique attempt in
 `sandbox_child_create`. Recovery checks the live child's Sandbox UID and attempt.

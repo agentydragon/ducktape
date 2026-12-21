@@ -138,7 +138,7 @@ func (s *Service) InspectWorkloadRegistration(ctx context.Context, request *poli
 		return nil, status.Error(codes.NotFound, "owned workload registration not found")
 	}
 	response := &policypb.InspectWorkloadRegistrationResponse{
-		RecordUid: string(view.UID), CredentialId: view.CredentialID,
+		ResourceVersion: view.ResourceVersion, RecordUid: string(view.UID), CredentialId: view.CredentialID,
 		RequestedPodUid: string(view.RequestedPodUID), Deleting: view.Deleting,
 	}
 	if view.Subject.Name != "" {
@@ -201,8 +201,10 @@ func (s *Service) EnsureWorkloadRegistration(ctx context.Context, request *polic
 	if err != nil {
 		return nil, unavailable(ctx, err)
 	}
+	resolved.ExpectedVersion = request.GetExpectedResourceVersion()
 	credential, err := requester.ForRecords(records).Ensure(ctx, requester.Request{
-		Owner: resolved, Subject: requester.Identity{Name: subject.GetName(), UID: types.UID(subject.GetUid())},
+		RequireAbsent: request.GetRequireAbsent(),
+		Owner:         resolved, Subject: requester.Identity{Name: subject.GetName(), UID: types.UID(subject.GetUid())},
 		Binding: binding, ExpectedCredentialID: request.GetExpectedCredentialId(),
 		RequireExisting: binding != nil, WaitForGC: true,
 	})
@@ -280,7 +282,11 @@ func (s *Service) RevokeWorkloadRegistration(ctx context.Context, request *polic
 	if err != nil {
 		return nil, unavailable(ctx, err)
 	}
+	resolved.ExpectedVersion = request.GetExpectedResourceVersion()
 	if err := requester.ForRecords(records).Revoke(ctx, resolved); err != nil {
+		if errors.Is(err, requester.ErrRecordChanged) {
+			return nil, status.Error(codes.Aborted, "workload registration changed")
+		}
 		return nil, unavailable(ctx, err)
 	}
 	return &policypb.RevokeWorkloadRegistrationResponse{}, nil
