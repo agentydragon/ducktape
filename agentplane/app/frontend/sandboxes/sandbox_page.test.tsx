@@ -874,6 +874,19 @@ async function postedBody(sessions: Mock<(request: Request) => Promise<Response>
   return await posted.clone().json();
 }
 
+it("keeps a model selected when the Sandbox loses its preset after the catalog loads", async () => {
+  await render(async () => Response.json({ sessions: [] }));
+  await act(async () => newThread().click());
+  expect(labeledInput("Model").value).toBe("Test Model");
+
+  const updated = clone(EnvironmentDescriptorSchema, readySandbox);
+  updated.configuration!.preset = undefined;
+  inventory.snapshot = [updated];
+  await rerender();
+  expect(labeledInput("Model").value).toBe("Test Model");
+  expect(createThreadButton().disabled).toBe(false);
+});
+
 it("preserves a Sandbox reasoning default through model loading and submits it on later Thread launch", async () => {
   presetDefaults = { harness: Harness.CLAUDE, model: "test-model", reasoningEffort: "high" };
   const sessions = vi.fn<(request: Request) => Promise<Response>>((request) =>
