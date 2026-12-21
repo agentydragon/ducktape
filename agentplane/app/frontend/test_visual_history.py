@@ -968,6 +968,10 @@ async def test_outstanding_command_conversation(view: VisualPage, app: Agentplan
     label = archive.get_by_text("Change model to chatgpt-sub/oai-responses/gpt-6-astra · Outcome unknown", exact=True)
     await expect(label).to_be_visible()
     await view.page.mouse.move(0, 0)
+    # The menu click can leave the pointer over the newly opened ScrollArea. Mantine
+    # delays hiding its hover scrollbar after pointer exit.
+    scrollbar = archive.locator('[data-mantine-scrollbar][data-state="visible"]')
+    await expect(scrollbar).to_be_hidden()
     await view.capture(name="delivery_history_with_original_excerpts", target=archive)
     queued_receipt = archive.locator('[data-receipt-id="4d396206-d814-4443-8978-000000000011"]')
     await queued_receipt.get_by_role("button", name="Show original command").click()
