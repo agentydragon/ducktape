@@ -19,14 +19,23 @@ type ChildCreate struct {
 }
 
 func (s *Store) BeginChildCreate(ctx context.Context, sb *sandboxapi.Sandbox, op ChildCreate) error {
-	// Check the version under a row lock. A concurrent stop or delete must
-	// either precede this reservation or encounter it during teardown.
-	var id uuid.UUID
-	err := s.db.QueryRowContext(ctx, `INSERT INTO sandbox_child_create (sandbox_uid,attempt,kind,name)
+	// Invalidate observations made before the reservation, even if the
+	// caller loses its lock before the next status write. Otherwise a pass
+	// that saw no Pod can unbind a newer Pod's credential after inspecting it.
+	var version string
+	err := s.db.QueryRowContext(ctx, `WITH reserved AS (
+ INSERT INTO sandbox_child_create (sandbox_uid,attempt,kind,name)
  SELECT uid,$3,$4,$5 FROM sandbox_record WHERE uid=$1 AND resource_version=$2 FOR UPDATE
- ON CONFLICT DO NOTHING RETURNING attempt`, sb.UID, sb.ResourceVersion, op.Attempt, op.Kind, op.Name).Scan(&id)
+ ON CONFLICT DO NOTHING RETURNING sandbox_uid
+ )
+ UPDATE sandbox_record s SET resource_version=GREATEST(nextval('sandbox_record_version'),s.resource_version+1)
+ FROM reserved WHERE s.uid=reserved.sandbox_uid RETURNING s.resource_version::text`,
+		sb.UID, sb.ResourceVersion, op.Attempt, op.Kind, op.Name).Scan(&version)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrChanged
+	}
+	if err == nil {
+		sb.ResourceVersion = version
 	}
 	return err
 }
