@@ -196,6 +196,20 @@ def LexicalBudget.continue? {s us} (first : LexicalBudget s us) (rows : List Lin
     Option (LexicalBudget first.next rows first.known) :=
   lexicalRows? first.next first.known none rows
 
+private theorem Lexical.append {s initial us mid known vs t out}
+    (first : Lexical s initial us mid known) (last : Lexical mid known vs t out) :
+    Lexical s initial (us ++ vs) t out := by
+  induction first with
+  | nil => exact last
+  | cons r lex present reads value _ ih =>
+    exact .cons r lex present reads value (ih last)
+
+def LexicalBudget.extend? {s us} (first : LexicalBudget s us) (rows : List LinkedUnit) :
+    Option (LexicalBudget s (us ++ rows)) := do
+  let more ← first.continue? rows
+  return ⟨first.toPrefixBudget.extend more.toPrefixBudget, more.known,
+    first.lexical.append more.lexical⟩
+
 /-- With equal thresholds even exhaustion agrees. At and above the threshold
 compare the complete state, including the queue and allocation regions. -/
 def compareBudgets? {worlds} {s : State World.probe} {us vs : List LinkedUnit}

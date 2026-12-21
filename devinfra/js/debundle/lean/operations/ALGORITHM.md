@@ -782,11 +782,13 @@ aliased captures on both schedules. When an effect can cross a capture, remove
 its property read from the effective premises, including grouped observations.
 Transport the remaining proof to the original world contract.
 
-**Statement evidence.** Each linked occurrence provides a binding frame at
-incoming facts, a lazy region proof and an ordinary budget at a reached state.
-Interval scans consume the same linked rows. Either scan justifies the same
-run equality; if both fail, replay the prescribed adjacent exchanges using
-their own prefix states. Keep the binding conflict for diagnostics.
+**Statement evidence.** Derive each linked binding frame at its incoming facts.
+Keep only its lazy isolation proof for the region scan. Both scans prove the
+same run equality. On failure replay positions local to the interval, extending
+a shared checkpoint through the current local prefix. Its facts hold on every
+successful run; lexical and ordinary budgets are forced separately at the
+reached state. Calls require a private reset or retained closure frame;
+a residual discarded read needs completed-prefix evidence.
 
 Hoisted function declarations have an ordinary two-transition row after declaration instantiation. RegExp supplies literal, constructor and factory rows; the oriented exchange certificates live in the test-only `Machine.Test.RegExpExchange` module. `Discard.statement` lifts an ordinary expression over a discarded primitive literal, adding three transitions per comma while retaining the exact outcome and continuation. Entry must be ordinary, since `await` can suspend first.
 
