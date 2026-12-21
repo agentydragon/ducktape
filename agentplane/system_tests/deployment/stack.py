@@ -298,7 +298,9 @@ def _baseline_evidence(
 @tracer.start_as_current_span("system_test.stack.baseline.clean")
 def _no_sandboxes_left(k3s: K3s, fixture: rendered_fixture.RenderedFixture) -> None:
     """Refuse to recycle a fixture whose Environments database still holds a Sandbox."""
-    sandboxes = json.loads(k3s.kubectl("-n", fixture.namespace, *records_command(fixture.namespace)))
+    sandboxes = json.loads(
+        k3s.kubectl("-n", fixture.namespace, *records_command(fixture.namespace, shared=fixture.shared_control_plane))
+    )
     if sandboxes:
         raise RuntimeError(f"fixture left {len(sandboxes)} Sandboxes; refusing to recycle it")
 
@@ -550,7 +552,10 @@ def running_stack(
             cleanup.callback(k3s.report_storage, "final")
             cleanup.enter_context(k3s.sample_working_sets())
             cluster = Cluster(
-                kubeconfig=k3s.kubeconfig, namespace=fixture.namespace, kubectl_command=(str(k3s.binary), "kubectl")
+                kubeconfig=k3s.kubeconfig,
+                namespace=fixture.namespace,
+                kubectl_command=(str(k3s.binary), "kubectl"),
+                shared_control_plane=fixture.shared_control_plane,
             )
 
             def remove_work() -> None:

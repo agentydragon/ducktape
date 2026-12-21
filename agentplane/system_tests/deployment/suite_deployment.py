@@ -79,6 +79,8 @@ def render(
         env = replace(env, embed_environment_controller=True)
     chart = fixture_chart.new_chart(env)
     databases = list(fixture_chart.BACKEND_DATABASES)
+    if embedded_controller:
+        databases.remove(Database.ENVIRONMENTS)
     if not include_history_and_notifications:
         databases.remove(Database.HISTORY)
         databases.remove(Database.NOTIFICATIONS)
@@ -88,7 +90,9 @@ def render(
         databases.append(Database.MCP_EDGE)
     if include_central_sampler:
         databases.append(Database.CENTRAL_SAMPLER)
-    fixture_database.add_database(chart, namespace=env.namespace, databases=databases)
+    fixture_database.add_database(
+        chart, namespace=env.namespace, databases=databases, shared_control_plane=embedded_controller
+    )
     fixture_chart.add_fixture_pki(chart, env, **asdict(PLACEHOLDERS))
     if not include_app:
         fixture_chart.add_native_test_client(chart, env)

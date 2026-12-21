@@ -901,6 +901,13 @@ async def _wakes_only_opted_in_sandbox(
                 assert waking.configuration.running
                 await snapshot(peer, 1)
                 assert (await environment.get_environment(target_handle)).actions.wake_generation == 1
+                # Both replicas saw the queued work. The shared transaction charges only the winning wake.
+                debits = f"""
+                    SELECT wake_generation FROM public.wake_attempt WHERE sandbox_uid='{uid}'
+                    UNION ALL
+                    SELECT wake_generation FROM public.service_wake_attempt WHERE sandbox_uid='{uid}'
+                """
+                assert (await cluster.kubectl(*psql_command(DATABASE, debits))).strip() == "1"
                 evidence["wake_generation"] = waking.actions.wake_generation
                 path.write_text(json.dumps(evidence, indent=2) + "\n")
 
@@ -1048,8 +1055,8 @@ async def _wakes_only_opted_in_sandbox(
 
 
 async def _sandbox_owner(cluster: Cluster, name: str) -> str:
-    query = f"SELECT controller_owner FROM sandbox_record WHERE name='{name}' AND controller_until>clock_timestamp()"
-    return (await cluster.kubectl(*psql_command("environments", query))).strip()
+    query = f"SELECT controller_owner FROM environment_records.sandbox_record WHERE name='{name}' AND controller_until>clock_timestamp()"
+    return (await cluster.kubectl(*psql_command(DATABASE, query))).strip()
 
 
 async def controller_succession(cluster: Cluster) -> None:
@@ -1116,28 +1123,28 @@ BEGIN
     IF TG_OP='DELETE' THEN RETURN OLD; END IF;
     RETURN NEW;
 END $$;
-CREATE TRIGGER test_hold_controller BEFORE {event} ON {table}
+CREATE TRIGGER test_hold_controller BEFORE {event} ON environment_records.{table}
 FOR EACH ROW EXECUTE FUNCTION test_hold_controller('{name}');
 -- Force the two initial claims onto different processes without choosing
 -- a winner or writing ownership ourselves. All renewals run normally.
 CREATE FUNCTION test_split_owners() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     IF NEW.name=TG_ARGV[0] || '-other' AND OLD.controller_owner IS NULL
-       AND NEW.controller_owner=(SELECT controller_owner FROM sandbox_record WHERE name=TG_ARGV[0]) THEN
+       AND NEW.controller_owner=(SELECT controller_owner FROM environment_records.sandbox_record WHERE name=TG_ARGV[0]) THEN
         RETURN NULL;
     END IF;
     RETURN NEW;
 END $$;
-CREATE TRIGGER test_split_owners BEFORE UPDATE OF controller_owner ON sandbox_record
+CREATE TRIGGER test_split_owners BEFORE UPDATE OF controller_owner ON environment_records.sandbox_record
 FOR EACH ROW EXECUTE FUNCTION test_split_owners('{name}');
 SELECT pg_advisory_lock(16422, 2);
 SELECT 'test-gate-held';
 """
     release = f"""
 SELECT pg_advisory_unlock(16422, 2);
-DROP TRIGGER IF EXISTS test_split_owners ON sandbox_record;
+DROP TRIGGER IF EXISTS test_split_owners ON environment_records.sandbox_record;
 DROP FUNCTION IF EXISTS test_split_owners();
-DROP TRIGGER IF EXISTS test_hold_controller ON {table};
+DROP TRIGGER IF EXISTS test_hold_controller ON environment_records.{table};
 DROP FUNCTION IF EXISTS test_hold_controller();
 """
     async with scenario_identity(cluster, name, list(LAUNCH_DEFAULT_POLICY_SETS)) as identity:
@@ -1147,7 +1154,7 @@ DROP FUNCTION IF EXISTS test_hold_controller();
                 name=sandbox, template=POD_TEMPLATE, acting_identity_uid=identity["uid"]
             )
 
-        async with _held_database_gate(cluster, "environments", setup, release):
+        async with _held_database_gate(cluster, DATABASE, setup, release):
             async with native_environment_client(cluster) as environment:
                 target = await environment.create_environment(request(name))
                 if phase in ("quiesce", "remove"):
@@ -1160,7 +1167,7 @@ DROP FUNCTION IF EXISTS test_hold_controller();
                 query = "SELECT EXISTS (SELECT FROM pg_locks WHERE locktype='advisory' AND classid=16422 AND objid=2 AND NOT granted)"
                 async for attempt in AsyncRetrying(wait=wait_fixed(0.2), retry=retry_if_exception_type(AssertionError)):
                     with attempt:
-                        assert (await cluster.kubectl(*psql_command("environments", query))).strip() == "t"
+                        assert (await cluster.kubectl(*psql_command(DATABASE, query))).strip() == "t"
             previous = await _sandbox_owner(cluster, name)
             assert previous.startswith(WORKLOAD + "-")
             starting = phase in ("create", "bind")

@@ -142,6 +142,7 @@ class RenderedFixture(BaseModel):
     backend: Backend
     runtime: SandboxRuntime
     central_sampler: bool = False
+    shared_control_plane: bool = False
     namespace: str
     app_origin: str | None
     browser_services: list[BrowserService]

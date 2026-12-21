@@ -153,7 +153,7 @@ async def capture_cleanup_diagnostics(
 
         persist()
         commands = {
-            "sandbox_record": records_command(cluster.namespace, name),
+            "sandbox_record": records_command(cluster.namespace, name, shared=cluster.shared_control_plane),
             "pod": ("get", "pod", name, "-o", "json"),
             "environment_runtime_log": (
                 "logs",
