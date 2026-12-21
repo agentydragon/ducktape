@@ -757,6 +757,13 @@ Report duplicate pins alongside other selector errors.
 snapshot of settled bindings. Replay the ready entries, settle the modified
 entities once, then revisit only the waiting entries.
 
+**Exact exchange startup.** [Exchange transfer](Operations/Exchange/Transfer.lean)
+projects a family for all budgets from a machine or conditional exchange.
+[Startup](Operations/Startup/Transfer.lean) uses that same family at reference
+fuel and for publication. Observation-only exchanges do not have the required
+strength. Ordered and initial schedules still check the first tick and entry
+exports respectively.
+
 ## Validation
 
 `GraphState.replayInvariant` composes the installed baseline, source rows,

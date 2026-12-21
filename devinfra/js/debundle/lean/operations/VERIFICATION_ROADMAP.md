@@ -477,6 +477,11 @@ keeps the separate case of two declarations sharing one `var` binding.
 checks a delayed dependency alongside a failed replay, ambiguous anchors
 and repeat entries. Keep the indexed/exhaustive candidate comparison.
 
+Audit `ExchangePlan.family`, `ExchangePlan.checkedFor?_iff` and
+`publicationFamily_behavioral` with `operations_startup_transfer_axioms_test`.
+Exercise both sides of the strength check with `mixed_seed_pivot_test` and
+`projected_stop_test`; `machine_literal_script_test` checks bounded replay.
+
 ## Recheck after a change
 
 For prefix composition run `operations_shared_prefix_test`,
