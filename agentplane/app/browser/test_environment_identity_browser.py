@@ -5,6 +5,7 @@ from typing import cast
 import pytest_bazel
 from playwright.async_api import expect
 
+from agentplane.app.testing.connect import procedure
 from agentplane.app.testing.replication_process import GatewayAccess
 from agentplane.app.testing.thread_browser import BrowserApp
 from agentplane.environments.v1 import environment_service_pb2
@@ -34,20 +35,26 @@ async def test_environment_identity_change_obeys_real_gateway_and_the_stopped_st
             return cast(
                 dict[str, object],
                 await page.evaluate(
-                    """async ({uid, identityUid}) => {
-                  const response = await fetch(`/upstream/environments/v1/environment-uids/${uid}:identity`, {
-                    method: 'PATCH', headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({actingIdentityUid: identityUid})
+                    """async ({path, uid, identityUid}) => {
+                  const response = await fetch(path, {
+                    method: 'POST', headers: {
+                      'Content-Type': 'application/json', 'Connect-Protocol-Version': '1'
+                    },
+                    body: JSON.stringify({environmentUid: uid, actingIdentityUid: identityUid})
                   });
                   return {status: response.status, body: await response.json()};
                 }""",
-                    {"uid": sandbox.uid, "identityUid": identity.identity.uid},
+                    {
+                        "path": procedure("environments", "SetEnvironmentIdentity"),
+                        "uid": sandbox.uid,
+                        "identityUid": identity.identity.uid,
+                    },
                 ),
             )
 
         refused = await change()
         assert refused["status"] == 400
-        assert cast(dict[str, object], refused["body"])["code"] == 9  # FAILED_PRECONDITION
+        assert cast(dict[str, object], refused["body"])["code"] == "failed_precondition"
         assert (await sandbox.sandbox())["spec"]["identity"] == {"name": initial_identity}
 
         await sandbox.patch_sandbox_status({"stopStage": "Stopped"})

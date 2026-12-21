@@ -23,6 +23,7 @@ py_test(
     deps = [
         ":conftest",
         "//:conftest",
+        "//agentplane/app/testing:connect",
         "//agentplane/app/testing:replication_process",
         "//agentplane/app/testing:thread_browser",
         "//agentplane/environments/v1:environment_service_pb2",

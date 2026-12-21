@@ -1,5 +1,6 @@
 # gazelle:resolve py agentplane.policy.v1.policy_service_pb2 //agentplane/policy/v1:policy_service_pb2
 # gazelle:resolve py agentplane.policy.v1.policy_service_pb2_grpc //agentplane/policy/v1:policy_service_pb2_grpc
+# gazelle:resolve py agentplane.app.app_service_pb2 //agentplane/app:app_service_pb2
 load("@aspect_rules_ts//ts:proto.bzl", "ts_proto_library")
 load("@io_bazel_rules_go//proto:def.bzl", "go_proto_library")
 load("@protobuf//bazel:proto_library.bzl", "proto_library")
@@ -221,6 +222,8 @@ py_test(
     deps = [
         "//:conftest",
         "//agentplane/action_service/api/contracts:action_service_pb2",
+        "//agentplane/app/testing:connect",
+        "//agentplane/app/testing:connect_stream",
         "//agentplane/app/testing:fake_action_service",
         "//agentplane/app/testing:integration_fixtures",
         "//agentplane/app/testing:replication_process",
@@ -450,6 +453,7 @@ py_test(
     requires_docker = True,
     deps = [
         "//:conftest",
+        "//agentplane/app/testing:connect",
         "//agentplane/app/testing:history",
         "//agentplane/app/testing:integration_fixtures",
         "//agentplane/app/testing:replication_process",
@@ -472,6 +476,7 @@ py_test(
     requires_docker = True,
     deps = [
         "//:conftest",
+        "//agentplane/app/testing:connect",
         "//agentplane/app/testing:history",
         "//agentplane/app/testing:integration_fixtures",
         "//agentplane/app/testing:replication_process",
@@ -604,9 +609,12 @@ runtime_integration_test(
     exec_properties = POSTGRES_IMAGE_EXEC_PROPERTIES,
     deps = [
         "//:conftest",
+        "//agentplane/app:app_service_pb2",
         "//agentplane/app/testing:client",
+        "//agentplane/app/testing:connect",
         "//agentplane/app/testing:integration_fixtures",
         "//agentplane/env/e2e/testing:process",
+        "//agentplane/history_service/api/history:history_service_pb2",
         "//agentplane/proto:session_pb2",
         "//agentplane/sandboxes/testing:kubernetes",
         "//agentplane/session_dispatcher/dispatcher:testing_client",
