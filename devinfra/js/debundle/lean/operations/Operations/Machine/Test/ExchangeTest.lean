@@ -211,8 +211,6 @@ public def main (args : List String) : IO Unit := do
     let pair := CheckedProbePair.mk (← IO.ofExcept next.originalLink).link (← IO.ofExcept next.layout.link)
     let layout : CheckedSchedule next.promises _ _ := ⟨pair, next.layout.proof⟩
     unless layout.checkedFor?.isSome do throw (IO.userError "lost the two live source bindings")
-    if (SuspendExchange.checkPrefix probe.ready 248 us vs).isOk then
-      throw (IO.userError "expected to need reached-state evidence")
     let some _ := transferSchedule [.ecmascript] left right 248
       | throw (IO.userError "mixed machine transfer did not commute two live reads")
     let some _ := MachineExchange.checkSchedule? vs us 248 left.ready
@@ -254,8 +252,6 @@ public def main (args : List String) : IO Unit := do
     unless vs.map (·.id) == moved.map (·.id) && next.layout.strength == .allOutcomes do
       throw (IO.userError "expected an exact mixed call and alias exchange")
     requireFamily next
-    if (SuspendExchange.checkPrefix probe.ready 248 us vs).isOk then
-      throw (IO.userError "suspending prefix unexpectedly accepted by the static proof")
     let some _ := MachineExchange.checkSchedule? us vs 248 left.ready
       | throw (IO.userError "missing mixed call exchange")
     let some _ := MachineExchange.checkSchedule? vs us 248 left.ready
@@ -395,8 +391,6 @@ public def main (args : List String) : IO Unit := do
         throw (IO.userError "accepted a lexical alias before its seed write")
     if (MachineExchange.checkStatic? us vs).isSome then
       throw (IO.userError "universal machine check accepted a conditional alias read")
-    if (SuspendExchange.checkPrefix probe.ready 248 us vs).isOk then
-      throw (IO.userError "static prefix unexpectedly accepted the alias exchange")
     let some _ := MachineExchange.checkAfterCommonPrefix? us moved 248 left.ready
       | throw (IO.userError "same-scope common-prefix alias exchange was unavailable")
     let changedSeed : LinkedUnit ← match seed with

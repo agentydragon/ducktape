@@ -1,6 +1,5 @@
 module
 
-public import Operations.SuspendedPrefix
 public import Operations.Ordered.Machine
 public import Operations.Graph.Realization
 
