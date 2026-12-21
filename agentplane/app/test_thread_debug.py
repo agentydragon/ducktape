@@ -106,10 +106,7 @@ async def test_lazy_scoped_evidence_and_native_expansion(
         first = await rpc(client, "history", "ReadEntityEvidence", evidence_request(limit=2), headers=operator_auth)
         assert first.status_code == 200, first.text
         assert first.json() == {
-            "observations": [
-                {"observationCursor": "4", "hasNative": True},
-                {"observationCursor": "5", "hasNative": False},
-            ],
+            "observations": [{"observationCursor": "4", "hasNative": True}, {"observationCursor": "5"}],
             "nextAfterCursor": "5",
         }
         remaining = await rpc(
@@ -132,12 +129,12 @@ async def test_lazy_scoped_evidence_and_native_expansion(
             frames_request(observation_cursor=8, after_sequence=7),
             headers=operator_auth,
         )
-        assert missing.json()["frames"] == [{"sourceSequence": str(unavailable_sequence), "entry": None}]
+        assert missing.json()["frames"] == [{"sourceSequence": str(unavailable_sequence)}]
         assert "nextAfterSequence" not in missing.json()
         empty = await rpc(
             client, "history", "ReadNativeFrames", frames_request(observation_cursor=5), headers=operator_auth
         )
-        assert empty.json()["frames"] == []
+        assert empty.json().get("frames", []) == []
         wrong_entity = await rpc(
             client,
             "history",
@@ -159,7 +156,7 @@ async def test_lazy_scoped_evidence_and_native_expansion(
             evidence_request(entity=entity_key(history_service_pb2.THREAD_ENTITY_KIND_LIFECYCLE, "2")),
             headers=operator_auth,
         )
-        assert lifecycle.json() == {"observations": [{"observationCursor": "2", "hasNative": False}]}
+        assert lifecycle.json() == {"observations": [{"observationCursor": "2"}]}
         for limit in (0, 201):
             response = await rpc(
                 client, "history", "ReadEntityEvidence", evidence_request(limit=limit), headers=operator_auth
@@ -203,7 +200,7 @@ async def test_lazy_scoped_evidence_and_native_expansion(
         empty_archive = await rpc(
             client, "history", "ReadSessionObservations", observations_request(before_cursor=1), headers=operator_auth
         )
-        assert "observations" not in empty_archive.json() or empty_archive.json()["observations"] == []
+        assert empty_archive.json().get("observations", []) == []
         invalid_bounds: tuple[dict[str, object], ...] = (
             {"sessionId": str(thread), "beforeCursor": "7", "afterCursor": "3"},
             {"sessionId": str(thread), "beforeCursor": "-1"},
