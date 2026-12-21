@@ -1,4 +1,5 @@
 import type { RpcRoute } from "./connect_fetch";
+
 export { rpcRoute, UNANSWERED } from "./connect_fetch";
 
 /** Connect methods match exact paths. Ordinary HTTP routes may capture path parameters. */
