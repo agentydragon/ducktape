@@ -109,7 +109,7 @@ owner. A shared, exported, reassigned or multiply declared helper stays out.
 Self-recursion is harmless; mutually dependent unclaimed groups stay put. -/
 private def addHelpers (files : GraphInput) (file : String) (specs : Array SelectorCandidates.ModuleSpec)
     (hits : List Matched) (index : Std.HashMap String (List Nat)) (taken : Std.HashSet Nat) :
-    Option (Array SelectorCandidates.ModuleSpec) := Id.run do
+    Option SelectorCandidates.ExtraPins := Id.run do
   unless specs.any (·.spec.privateHelpers) do return none
   let some (source, _, _) := files.files.find? (·.1.name == file) | return none
   let direct := pins specs
@@ -169,9 +169,7 @@ private def addHelpers (files : GraphInput) (file : String) (specs : Array Selec
     let member : Member := { name := none, binding := { name, kind := some .function_declaration } }
     extra := extra.insert owner (member :: extra.getD owner [])
   if extra.isEmpty then return none
-  return some (specs.map fun m =>
-    let additions := (extra.getD (m.canonicalPath.getD m.path) []).reverse.toArray
-    { m with spec := { m.spec with members := m.spec.members ++ additions } })
+  return some extra
 
 /-- Resolve public names against the original chunk's decoded ESM interface.
 The local spelling goes through the ordinary pin and coverage checks. -/
@@ -199,25 +197,27 @@ private def exportPins (files : GraphInput) (file : String) (input : SelectorCan
 abbrev Stage := Array SelectorCandidates.ModuleSpec × Placement × Receipt
 
 private def originalStage (files : GraphInput) (file : String) (input : SelectorCandidates.ChunkProgram) :
-    Except SelectorRefusal Stage := do
+    Except SelectorRefusal (Stage × SelectorOutput.Prepared) := do
   let modules ← exportPins files file input
-  let (placement, receipt) ← resolveChunkWithDiagnostics {input with modules}
-  return (modules, placement, receipt)
+  let prepared ← (SelectorOutput.prepare {input with modules}).mapError fun reason => { reason }
+  let (placement, receipt) ← resolvePrepared prepared
+  return ((modules, placement, receipt), prepared)
 
 /-- The resolver's first decisions, before adding any private helper pins. -/
 def originalClaims (files : GraphInput) (file : String) (input : SelectorCandidates.ChunkProgram) :
     Except SelectorRefusal (Std.HashSet Nat) := do
-  let (modules, _, receipt) ← originalStage files file input
-  return claimed (declarations files file) (pins modules) receipt.hits
+  let result ← originalStage files file input
+  return claimed (declarations files file) (pins result.1.1) result.1.2.2.hits
 
 def resolveStages (files : GraphInput) (file : String) (input : SelectorCandidates.ChunkProgram) :
     Except SelectorRefusal (Stage × {v // originalClaims files file input = .ok v}) := do
   let base ← (match eq : originalStage files file input with
     | .error why => .error why
     | .ok v => Except.ok (α := {v // originalStage files file input = .ok v}) ⟨v, eq⟩)
-  let authored := base.val.1
-  let placement := base.val.2.1
-  let receipt := base.val.2.2
+  let authored := base.val.1.1
+  let placement := base.val.1.2.1
+  let receipt := base.val.1.2.2
+  let prepared := base.val.2
   let index := declarations files file
   let taken := claimed index (pins authored) receipt.hits
   let saved : {v // originalClaims files file input = .ok v} :=
@@ -225,9 +225,10 @@ def resolveStages (files : GraphInput) (file : String) (input : SelectorCandidat
       unfold originalClaims
       rw [base.property]
       rfl⟩
-  let some modules := addHelpers files file authored receipt.hits index taken |
+  let some extra := addHelpers files file authored receipt.hits index taken |
     return ((authored, placement, receipt), saved)
-  let (expanded, finalReceipt) ← resolveChunkWithDiagnostics { input with modules }
+  let modules := SelectorCandidates.withPins authored extra
+  let (expanded, finalReceipt) ← resolvePrepared prepared extra
   let positions := fun (r : Receipt) => r.hits.map fun h => (h.target, h.ordinal, h.binding)
   unless positions receipt == positions finalReceipt do
     throw { reason := "private helpers changed an authored selector" }

@@ -161,9 +161,19 @@ private structure BindingClaim where
   selectorPreview : Option String
   deriving Inhabited
 
+abbrev Prepared := { p : PreparedChunk // ∃ input, prepareChunk input = .ok p }
+
+def prepare (input : ChunkProgram) : Except String Prepared := do
+  match h : prepareChunk input with
+  | .error why => throw why
+  | .ok p => return ⟨p, input, h⟩
+
+def Generated (chunk : ChunkCandidates) : Prop :=
+  ∃ p : Prepared, ∃ extra, p.val.classify extra = .ok chunk
+
 private structure SettledChunk where
   candidates : ChunkCandidates
-  generated : ∃ input chunks, generate #[input] = .ok chunks ∧ chunks[0]? = some candidates
+  generated : Generated candidates
   sourceSha256 : String
   sourceEntities : Array Selector.Resolution.Entity
   sourceResults : Array Selector.Resolution.Result
@@ -306,15 +316,11 @@ private def rejectDuplicateBindingClaims (settled : SettledChunk) : Except Selec
       throw { reason, selectorFailure := report.failureDiagnosticsJson? }
     | _ => throw { reason := "internal error: duplicate claim diagnostic has the wrong outcome" }
 
-private def settleChunk (input : ChunkProgram) : Except String SettledChunk := do
-  let ⟨chunks, generated⟩ ← (show Except String { cs // generate #[input] = .ok cs } from
-    match generate #[input] with
-    | .ok cs => .ok ⟨cs, rfl⟩
+private def settlePrepared (p : Prepared) (extra : ExtraPins) : Except String SettledChunk := do
+  let ⟨candidates, generated⟩ ← (show Except String { c // p.val.classify extra = .ok c } from
+    match p.val.classify extra with
+    | .ok c => .ok ⟨c, rfl⟩
     | .error why => .error why)
-  let ⟨candidates, first⟩ ← (show Except String { c // chunks[0]? = some c } from
-    match chunks[0]? with
-    | some c => .ok ⟨c, rfl⟩
-    | none => .error "selector candidate generation returned no chunk")
   let sourceSha256 ← match candidates.sourceSha256 with
     | some digest => pure digest
     | none => throw s!"chunk {candidates.chunk} has no source fingerprint"
@@ -336,7 +342,7 @@ private def settleChunk (input : ChunkProgram) : Except String SettledChunk := d
     (sourceChoices.toArray ++ pins.toArray)
   return {
     candidates
-    generated := ⟨input, chunks, generated, first⟩
+    generated := ⟨p, extra, generated⟩
     sourceSha256
     sourceEntities
     sourceResults
@@ -351,7 +357,7 @@ duplicate binding claim is included as a Rust-shaped outcome row here; callers
 that need executable placement must use `resolveOutput` or `resolveChunk`,
 which reject that same report before returning placement. -/
 def resolveReport (input : ChunkProgram) : Except String Selector.Export.OutcomeReport := do
-  let settled ← settleChunk input
+  let settled ← settlePrepared (← prepare input) {}
   outcomesWith settled (← duplicateClaims settled)
 
 private def exportPlacement (settled : SettledChunk) : Except String Selector.Export.Placement :=
@@ -376,7 +382,7 @@ private def exportPlacementWithDiagnostics (settled : SettledChunk) :
 `sourceSha256` is required because placements must fingerprint the exact bytes
 that produced the parsed program. -/
 def resolveOutput (input : ChunkProgram) : Except String Selector.Export.Output := do
-  let settled ← settleChunk input
+  let settled ← settlePrepared (← prepare input) {}
   (rejectDuplicateBindingClaims settled).mapError (·.reason)
   let outcomes ← Selector.Export.outcomeReport settled.candidates.program settled.candidates.sourceIndex
     settled.table settled.infos
@@ -494,7 +500,7 @@ structure Receipt where
   /-- The routing policy of the same generated chunk that supplied the selector decisions. -/
   mode : UnassignedMode
   settled : ∃ chunk entities results,
-    (∃ input chunks, generate #[input] = .ok chunks ∧ chunks[0]? = some chunk) ∧
+    Generated chunk ∧
     chunk.chunk = chunkId ∧ chunk.program.sourceText = source ∧ chunk.mode = mode ∧
     settleWithEntities chunk = .ok (entities, results) ∧
     Projected chunk.entities.toList entities.toList results.toList hits
@@ -502,9 +508,9 @@ structure Receipt where
 /-- Resolve placement while retaining selector outcomes for the Operations
 rejection boundary. The ordinary placement APIs project this back to the
 existing reason string. -/
-def resolveChunkWithDiagnostics (input : ChunkProgram) :
+def resolvePrepared (p : Prepared) (extra : ExtraPins := {}) :
     Except SelectorRefusal (EsmSplit.Approaches.Operations.Resolved.Placement × Receipt) := do
-  let settled ← (settleChunk input).mapError fun reason => { reason }
+  let settled ← (settlePrepared p extra).mapError fun reason => { reason }
   rejectDuplicateBindingClaims settled
   let placement ← exportPlacementWithDiagnostics settled
   let ⟨hits, projected⟩ ← (projectSaved settled.candidates.entities.toList settled.sourceEntities.toList
@@ -512,6 +518,10 @@ def resolveChunkWithDiagnostics (input : ChunkProgram) :
   return (EsmSplit.Approaches.Operations.Resolved.Placement.fromSelector placement,
     ⟨hits, settled.candidates.chunk, settled.candidates.program.sourceText, settled.candidates.mode,
       settled.candidates, _, _, settled.generated, rfl, rfl, rfl, settled.resolved, projected⟩)
+
+def resolveChunkWithDiagnostics (input : ChunkProgram) :
+    Except SelectorRefusal (EsmSplit.Approaches.Operations.Resolved.Placement × Receipt) := do
+  resolvePrepared (← (prepare input).mapError fun reason => { reason })
 
 /-- Return a typed placement suitable for direct move construction. -/
 def resolveChunk (input : ChunkProgram) :
