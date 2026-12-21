@@ -269,11 +269,12 @@ func startController(t *testing.T, ns string) controllerFixture {
 		t.Fatal(err)
 	}
 	r := &Reconciler{
-		Claims:     sandboxclaims.Disabled(),
-		Kube:       NewKubernetesBackend(mgr.GetClient(), mgr.GetAPIReader(), false, rows),
-		Quiescer:   noSessions{},
-		Identities: policy.View(),
-		States:     NewRuntimeStates(nil, time.Now), Now: time.Now,
+		Claims:         sandboxclaims.Disabled(),
+		Kube:           NewKubernetesBackend(mgr.GetClient(), mgr.GetAPIReader(), false, rows),
+		RepairInterval: 2 * time.Second,
+		Quiescer:       noSessions{},
+		Identities:     policy.View(),
+		States:         NewRuntimeStates(nil, time.Now), Now: time.Now,
 		Rows: rows, Namespace: ns, Templates: rows,
 	}
 	r.Credentials = policy.WorkloadLifecycle(t)
@@ -383,6 +384,11 @@ func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 			if err := objects.Get(ctx, otherKey, &corev1.Pod{}); !apierrors.IsNotFound(err) {
 				t.Fatalf("foreign child allowed a Pod: %v", err)
 			}
+			// No deletion event for an object outside the cache selector.
+			if err := objects.Delete(ctx, test.foreign); err != nil {
+				t.Fatal(err)
+			}
+			eventually.Eventually(t, "repair after unlabelled conflict clears", func() bool { return objects.Get(ctx, otherKey, &corev1.Pod{}) == nil })
 		})
 	}
 	t.Run("template-change-enqueues-sandbox", func(t *testing.T) {

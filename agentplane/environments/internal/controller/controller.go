@@ -29,6 +29,7 @@ import (
 	kubevirtv1 "kubevirt.io/api/core/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller"
 	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
@@ -57,7 +58,9 @@ const (
 //
 // +kubebuilder:object:generate=false
 type Reconciler struct {
-	WithWriter func(context.Context, func(context.Context) error) error
+	Workers        int
+	RepairInterval time.Duration
+	WithWriter     func(context.Context, string, func(context.Context) error) error
 	// CheckLeader reads the election lease directly. Standalone reconcilers without election use the context.
 	CheckLeader func(context.Context) error
 	Kube        KubernetesBackend
@@ -141,16 +144,16 @@ func previouslyPublishedRuntimeIncarnation(sandbox *sandboxapi.Sandbox, w worklo
 		previous.Name == incarnation.Name && previous.UID == string(incarnation.UID)
 }
 
-func (r *Reconciler) withWriter(ctx context.Context, work func(context.Context) error) error {
+func (r *Reconciler) withWriter(ctx context.Context, name string, work func(context.Context) error) error {
 	if r.WithWriter == nil {
 		return work(ctx)
 	}
-	return r.WithWriter(ctx, work)
+	return r.WithWriter(ctx, name, work)
 }
 
 func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl.Result, error) {
 	var result ctrl.Result
-	err := r.withWriter(ctx, func(ctx context.Context) error {
+	err := r.withWriter(ctx, req.Name, func(ctx context.Context) error {
 		var err error
 		result, err = r.reconcile(ctx, req)
 		return err
@@ -980,7 +983,7 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		}
 		return sandboxOfLabel(ctx, &pod)
 	})
-	setup := ctrl.NewControllerManagedBy(mgr).Named("sandbox").
+	setup := ctrl.NewControllerManagedBy(mgr).Named("sandbox").WithOptions(controller.Options{MaxConcurrentReconciles: r.Workers}).
 		WatchesRawSource(r.rowChanges()).
 		Watches(&corev1.ConfigMap{}, bySandboxLabel).
 		// A virt-launcher Pod is its VMI's, not the Sandbox's, so Pods map back by the label.

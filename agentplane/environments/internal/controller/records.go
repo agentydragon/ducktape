@@ -2,6 +2,16 @@ package sandboxcontroller
 
 import (
 	"context"
+	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/environments/reference"
+	"github.com/prometheus/client_golang/prometheus"
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/util/wait"
+	kubevirtv1 "kubevirt.io/api/core/v1"
+	"sigs.k8s.io/controller-runtime/pkg/metrics"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/sethvargo/go-retry"
@@ -46,13 +56,64 @@ func (r *Reconciler) rowChanges() source.Source {
 				}); err != nil {
 					return // Every failure is retried, so only ctx ending stops it: the manager is stopping.
 				}
+				if err := r.auditChildren(ctx); err != nil {
+					ctrl.LoggerFrom(ctx).Error(err, "Sandbox orphan audit incomplete")
+				}
+				// Repair a dropped event or a resolved conflict outside our cache selector.
+				interval := r.RepairInterval
+				if interval <= 0 {
+					interval = quiesceDeadline
+				}
 				select {
 				case <-ctx.Done():
 					return
 				case <-reconnected:
+				case <-time.After(wait.Jitter(interval, 0.2)):
 				}
 			}
 		}()
 		return nil
 	})
+}
+
+var orphanChildren = prometheus.NewGauge(prometheus.GaugeOpts{Name: "agentplane_sandbox_orphan_children", Help: "UID-labelled children with no corresponding Sandbox at the last completed audit."})
+
+func init() { metrics.Registry.MustRegister(orphanChildren) }
+
+// Report drift, never infer authority to delete from a missing parent.
+func (r *Reconciler) auditChildren(ctx context.Context) error {
+	kinds := []client.ObjectList{&corev1.PodList{}, &corev1.ConfigMapList{}, &corev1.PersistentVolumeClaimList{}}
+	if r.Kube.kubeVirt {
+		kinds = append(kinds, &kubevirtv1.VirtualMachineList{}, &kubevirtv1.VirtualMachineInstanceList{})
+	}
+	var children []client.Object
+	for _, list := range kinds {
+		if err := r.Kube.uncached.List(ctx, list, client.InNamespace(r.Namespace), client.HasLabels{reference.SandboxUIDLabel}); err != nil {
+			return err
+		}
+		if err := meta.EachListItem(list, func(child runtime.Object) error {
+			children = append(children, child.(client.Object))
+			return nil
+		}); err != nil {
+			return err
+		}
+	}
+	rows, _, err := r.Rows.List(ctx, r.Namespace, "", 0)
+	if err != nil {
+		return err
+	}
+	live := make(map[string]bool, len(rows))
+	for i := range rows {
+		live[string(rows[i].UID)] = true
+	}
+	var orphans int
+	for _, child := range children {
+		uid := child.GetLabels()[reference.SandboxUIDLabel]
+		if !live[uid] {
+			orphans++
+			ctrl.LoggerFrom(ctx).Info("Sandbox child without recorded parent", "sandboxUID", uid, "child", client.ObjectKeyFromObject(child), "childUID", child.GetUID())
+		}
+	}
+	orphanChildren.Set(float64(orphans))
+	return nil
 }

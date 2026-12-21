@@ -1,6 +1,8 @@
 package controlplane
 
 import (
+	"context"
+	"errors"
 	"os"
 	"testing"
 
@@ -102,5 +104,65 @@ func TestConfiguredHarnessNamesRoundTripThroughEnvironmentService(t *testing.T) 
 	harness := sessionpb.Harness(harnessValue)
 	if harness != sessionpb.Harness_HARNESS_CLAUDE {
 		t.Fatalf("discovery harness decoded to %s", harness)
+	}
+}
+
+func TestScopedWriterHandoff(t *testing.T) {
+	_, db := recordstoretesting.Listening(t)
+	c := clientfake.NewClientBuilder().Build()
+	current := "old"
+	gate := func(id string) *writerGate {
+		return &writerGate{reader: c, writer: c, namespace: "test", locks: db, leader: func(ctx context.Context) error {
+			if current != id {
+				return errors.New("lost election")
+			}
+			return ctx.Err()
+		}}
+	}
+	old, next := gate("old"), gate("next")
+	forbidden := func(context.Context) error { t.Fatal("overlapping or stale writer"); return nil }
+	pass := func(ctx context.Context) error { return ctx.Err() }
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	if err := old.run(ctx, "one", func(drain context.Context) error {
+		current = "next"
+		cancel()
+		if next.run(t.Context(), "one", forbidden) == nil {
+			t.Fatal("successor admitted before drain")
+		}
+		if err := next.run(t.Context(), "two", pass); err != nil {
+			t.Fatalf("unrelated key blocked: %v", err)
+		}
+		return drain.Err()
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if old.run(t.Context(), "one", forbidden) == nil {
+		t.Fatal("stale writer admitted")
+	}
+	if err := next.run(t.Context(), "one", func(context.Context) error { return context.DeadlineExceeded }); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal(err)
+	}
+	if err := next.run(t.Context(), "one", pass); err != nil {
+		t.Fatal(err)
+	}
+	// Kill only our lock connection in this test's isolated PostgreSQL
+	// database. The server must release the transaction even when the
+	// controller cannot send COMMIT or ROLLBACK.
+	err := next.run(t.Context(), "one", func(ctx context.Context) error {
+		var killed bool
+		if err := db.QueryRowContext(ctx, `SELECT pg_terminate_backend(pid, 5000)
+		FROM pg_locks WHERE locktype='advisory' AND granted AND objsubid=1
+		AND database=(SELECT oid FROM pg_database WHERE datname=current_database())
+		AND (classid::bigint<<32 | objid::bigint)=hashtextextended('agentplane/sandbox/test/one',0)`).Scan(&killed); err != nil || !killed {
+			t.Fatalf("terminating lock connection: %v", err)
+		}
+		return nil
+	})
+	if err == nil {
+		t.Fatal("transaction survived connection loss")
+	}
+	if err := next.run(t.Context(), "one", pass); err != nil {
+		t.Fatalf("lost connection stranded Sandbox: %v", err)
 	}
 }

@@ -118,14 +118,6 @@ def _normalize_delivery_state(dispatch: pb.Dispatch) -> None:
 async def _held_delivery_settlement(cluster: Cluster, command: str) -> AsyncIterator[None]:
     # The test gates the real post-admission settlement; no serving-image fault switch is needed.
     command = str(UUID(command))
-    process = await asyncio.create_subprocess_exec(
-        *cluster.command(*psql_command(DATABASE)),
-        stdin=asyncio.subprocess.PIPE,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-    )
-    assert process.stdin is not None
-    assert process.stdout is not None
     setup = f"""
 CREATE FUNCTION test_hold_delivery_settlement() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
@@ -137,23 +129,36 @@ END $$;
 CREATE TRIGGER test_hold_delivery_settlement BEFORE UPDATE ON dispatch
 FOR EACH ROW EXECUTE FUNCTION test_hold_delivery_settlement('{command}');
 SELECT pg_advisory_lock(16422, 1);
-SELECT 'test-settlement-held';
+SELECT 'test-gate-held';
 """
+    release = "SELECT pg_advisory_unlock(16422, 1);\nDROP TRIGGER IF EXISTS test_hold_delivery_settlement ON dispatch;\nDROP FUNCTION IF EXISTS test_hold_delivery_settlement();\n"
+    async with _held_database_gate(cluster, DATABASE, setup, release):
+        yield
+
+
+@asynccontextmanager
+async def _held_database_gate(cluster: Cluster, database: str, setup: str, release: str) -> AsyncIterator[None]:
+    process = await asyncio.create_subprocess_exec(
+        *cluster.command(*psql_command(database)),
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    assert process.stdin is not None
+    assert process.stdout is not None
     try:
         process.stdin.write(setup.encode())
         await process.stdin.drain()
         async with asyncio.timeout(30):
             while True:
                 line = await process.stdout.readline()
-                assert line, "test settlement gate exited before acquiring its lock"
-                if line.strip() == b"test-settlement-held":
+                assert line, "database gate exited before acquiring its lock"
+                if line.strip() == b"test-gate-held":
                     break
         yield
     finally:
         if process.returncode is None:
-            process.stdin.write(
-                b"SELECT pg_advisory_unlock(16422, 1);\nDROP TRIGGER IF EXISTS test_hold_delivery_settlement ON dispatch;\nDROP FUNCTION IF EXISTS test_hold_delivery_settlement();\n"
-            )
+            process.stdin.write(release.encode())
             await process.stdin.drain()
             try:
                 _, stderr = await asyncio.wait_for(process.communicate(), timeout=30)
@@ -1080,3 +1085,73 @@ async def controller_succession(cluster: Cluster) -> None:
         await continuity()
         async with native_environment_client(cluster) as environment:
             await delete_sandbox(environment, target)
+
+
+async def controller_mid_pass_crash(cluster: Cluster, crictl_command: tuple[str, ...], phase: str) -> None:
+    """Stop the leader during a real database write, without a serving-image fault switch."""
+    name = f"crash-{uuid4().hex[:8]}"
+    # Each trigger is scoped to one row. Other Environments should still reconcile.
+    table, event, condition = {
+        "create": ("sandbox_child_create", "DELETE", "OLD.kind='Pod'"),
+        "bind": ("sandbox_record", "UPDATE", "NEW.object #>> '{status,runnerCredential,podUid}' IS NOT NULL"),
+        "quiesce": ("sandbox_record", "UPDATE", "NEW.object #>> '{status,quiescedIncarnation}' IS NOT NULL"),
+        "remove": ("sandbox_record", "DELETE", "true"),
+    }[phase]
+    setup = f"""
+CREATE FUNCTION test_hold_controller() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF OLD.name=TG_ARGV[0] AND ({condition}) THEN
+        PERFORM pg_advisory_xact_lock(16422, 2);
+    END IF;
+    IF TG_OP='DELETE' THEN RETURN OLD; END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER test_hold_controller BEFORE {event} ON {table}
+FOR EACH ROW EXECUTE FUNCTION test_hold_controller('{name}');
+SELECT pg_advisory_lock(16422, 2);
+SELECT 'test-gate-held';
+"""
+    release = f"""
+SELECT pg_advisory_unlock(16422, 2);
+DROP TRIGGER IF EXISTS test_hold_controller ON {table};
+DROP FUNCTION IF EXISTS test_hold_controller();
+"""
+    async with scenario_identity(cluster, name, list(LAUNCH_DEFAULT_POLICY_SETS)) as identity:
+
+        def request(sandbox: str) -> environments_pb.CreateEnvironmentRequest:
+            return environments_pb.CreateEnvironmentRequest(
+                name=sandbox, template=POD_TEMPLATE, acting_identity_uid=identity["uid"]
+            )
+
+        async with _held_database_gate(cluster, "environments", setup, release):
+            async with native_environment_client(cluster) as environment:
+                target = await environment.create_environment(request(name))
+                if phase in ("quiesce", "remove"):
+                    await environment.wait_for_environment(target, is_ready, timeout_s=BOUND_SECONDS)
+                    await environment.suspend_environment(target)
+                if phase == "remove":
+                    await environment.wait_for_environment(target, is_stopped, timeout_s=BOUND_SECONDS)
+                    await environment.delete_environment(target)
+            async with asyncio.timeout(BOUND_SECONDS):
+                query = "SELECT EXISTS (SELECT FROM pg_locks WHERE locktype='advisory' AND classid=16422 AND objid=2 AND NOT granted)"
+                async for attempt in AsyncRetrying(wait=wait_fixed(0.2), retry=retry_if_exception_type(AssertionError)):
+                    with attempt:
+                        assert (await cluster.kubectl(*psql_command("environments", query))).strip() == "t"
+            starting = phase in ("create", "bind")
+            pod_uid = (await cluster.get_object("pod", name))["metadata"]["uid"] if starting else None
+            uid = (await cluster.get_object("deployment", WORKLOAD))["metadata"]["uid"]
+            async with (
+                _replace_original_with_peer(cluster, uid, {}, crictl_command=crictl_command),
+                native_environment_client(cluster) as environment,
+            ):
+                other = await environment.create_environment(request(f"{name}-other"))
+                await environment.wait_for_environment(other, is_ready, timeout_s=BOUND_SECONDS)
+        async with native_environment_client(cluster) as environment:
+            if starting:
+                ready = await environment.wait_for_environment(target, is_ready, timeout_s=BOUND_SECONDS)
+                assert ready.observed_state.runtime_incarnation_uid == pod_uid
+            if phase == "remove":
+                await environment.wait_for_environment_removal(target, timeout_s=BOUND_SECONDS)
+            else:
+                await delete_sandbox(environment, target)
+            await delete_sandbox(environment, other)

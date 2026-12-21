@@ -156,18 +156,30 @@ one invariant at a time, starting with wake versus teardown. Keep the external A
 
 ### Controller election handoff
 
-Before enabling a second fleet, roll **all** contenders to the writer-gated
-build. Check that the controller Lease holder has a fleet prefix and that the
-agentplane-sandbox-writer Lease returns to an empty holder between passes.
-Keep both fleets on the same records database and election namespace. Check a
-running Sandbox UID and Runtime incarnation across transfer and rollback,
-then exercise creation, idle suspension and wake. Roll back to gated standalone
-replicas and API-only Sessions if the new fleet cannot reconcile.
+Both fleets must use the same records database, schema and election namespace.
+Deploy child-create receipts first. Before enabling scoped writers, check there
+is no pending create and that the legacy `agentplane-sandbox-writer` Lease is
+empty between passes. The first scoped writer takes the empty marker by CAS
+and leaves `scoped-writers-v1` there to exclude old binaries. This is a permanent
+protocol stamp. If an older replica takes leadership after the switch, finish
+the roll to a scoped image to restore reconciliation.
 
-A crash during a pass or an unconfirmed drain can leave the writer Lease
-occupied. Election expiry alone is **not** evidence of drain. Stop contenders,
-confirm the named process is gone and outstanding Kubernetes, database and
-Runtime operations have settled, and inspect the affected records and children.
-Only then clear holderIdentity with an update conditional on the inspected
-resourceVersion and holder, and restore one fleet. Never delete the marker or
-automate takeover on a timer.
+A legacy process ID in the marker means a legacy pass may still be active.
+Election expiry alone is **not** proof of drain. Stop contenders, confirm the
+process is gone and wait for outstanding Kubernetes, database and Runtime
+operations to settle. Inspect records and children before clearing the holder
+conditional on both resourceVersion and holder. Never delete the Lease.
+
+For a stuck scoped create, inspect `sandbox_child_create` in the Environments
+schema, including `started_at`, attempt, name and Sandbox UID. The controller
+automatically resolves the receipt when the live object carries the matching
+Sandbox UID and create-attempt annotation. If absent, investigate the API
+server outcome. Only after stopping writers and proving the POST cannot still
+land may an operator remove that exact UID and attempt. Preserve any unknown
+storage and Firecracker checkpoints for manual inspection.
+
+To roll back across the protocol boundary, stop scoped contenders, confirm all
+passes and external requests have drained and resolve all pending creates.
+Conditionally clear the protocol stamp as above, then restore one legacy fleet.
+Keep migration 18. Check the elected holder, a running Sandbox UID and Runtime
+incarnation, new Sandbox creation, suspension and wake after any transfer.
