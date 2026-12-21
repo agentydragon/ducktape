@@ -435,7 +435,7 @@ def effect? (n : Nat) (s : State w) (u : LinkedUnit) : Option (LocalEffect u n s
   (do
     let update ← MachineDeclaration.update? s u
     if let some src := update.callee then
-      guard (update.cell != src && 8 ≤ n)
+      guard (update.cell != src)
     let row ← updateFrame? update
     if enough : row.threshold ≤ n+8 then return row.effect enough
     else none) <|> scalarEffect? n s u

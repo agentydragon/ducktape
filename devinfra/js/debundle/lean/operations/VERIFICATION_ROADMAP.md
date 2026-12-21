@@ -165,6 +165,10 @@ requires the all-budget family across a fresh allocation alone and with
 another declaration. Moving the read before `copy` must fail and the
 machine must throw a ReferenceError.
 
+**Saved calls.** [SharedPrefixTest](Operations/Test/SharedPrefixTest.lean)
+checks the call frame and bounded exchange from 12 through 16 ticks,
+including the first successful execution at 13.
+
 **Exchange order.** `record_prefix_test` compares the indexed insertion
 runs with the reference word on all 24 orders of four mixed declarations,
 in both directions, with and without a prefix offset. Project the saved

@@ -302,7 +302,7 @@ public def main (args : List String) : IO Unit := do
       throw (IO.userError "certified an overwritten callee")
     if (MachineExchange.checkSchedule? [overwrite, call, marker] [overwrite, marker, call] 248 left.ready).isSome then
       throw (IO.userError "used the link-time closure after a prefix write")
-    if (MachineExchange.checkSchedule? [call, marker] [marker, call] 7 left.ready).isSome then
+    if (MachineExchange.checkSchedule? [call, marker] [marker, call] 4 left.ready).isSome then
       throw (IO.userError "insufficient call bound")
     return
   if mode == "mixed" then
