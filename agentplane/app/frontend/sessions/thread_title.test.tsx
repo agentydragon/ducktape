@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { create, toJson, type MessageShape } from "@bufbuild/protobuf";
+import { create, type MessageShape } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -67,10 +67,6 @@ async function press(input: HTMLInputElement, key: string): Promise<void> {
   });
 }
 
-function renames(): unknown[] {
-  return renameRequests.map((request) => toJson(RenameThreadRequestSchema, request));
-}
-
 it("waits for the thread before taking typing, with the thread id as its placeholder", async () => {
   const { input } = await render(null);
 
@@ -86,7 +82,9 @@ it("commits the trimmed name on Enter", async () => {
   await type(input, "  Test typed name  ");
   await press(input, "Enter");
 
-  expect(renames()).toEqual([{ threadId: THREAD.metadata.threadId, name: "Test typed name" }]);
+  expect(renameRequests).toEqual([
+    create(RenameThreadRequestSchema, { threadId: THREAD.metadata.threadId, name: "Test typed name" }),
+  ]);
   expect(onRenamed).toHaveBeenCalledWith(
     expect.objectContaining({ threadId: THREAD.metadata.threadId, name: "Test typed name" })
   );
@@ -100,7 +98,7 @@ it("puts the stored name back on Escape and sends nothing", async () => {
   expect(input.value).toBe("Test stored name");
   await act(async () => input.blur());
 
-  expect(renames()).toEqual([]);
+  expect(renameRequests).toEqual([]);
 });
 
 it("sends nothing when the committed name is the stored one", async () => {
@@ -109,7 +107,7 @@ it("sends nothing when the committed name is the stored one", async () => {
   await type(input, " Test stored name ");
   await press(input, "Enter");
 
-  expect(renames()).toEqual([]);
+  expect(renameRequests).toEqual([]);
 });
 
 it("keeps historical Thread names read only", async () => {
@@ -125,7 +123,7 @@ it("keeps historical Thread names read only", async () => {
   await type(input, "Changed name");
   await press(input, "Enter");
 
-  expect(renames()).toEqual([]);
+  expect(renameRequests).toEqual([]);
 });
 
 it("clears the name when a blank one is committed by moving away", async () => {
@@ -134,7 +132,7 @@ it("clears the name when a blank one is committed by moving away", async () => {
   await type(input, "   ");
   await act(async () => input.blur());
 
-  expect(renames()).toEqual([{ threadId: THREAD.metadata.threadId }]);
+  expect(renameRequests).toEqual([create(RenameThreadRequestSchema, { threadId: THREAD.metadata.threadId })]);
   expect(onRenamed).toHaveBeenCalledWith(expect.objectContaining({ threadId: THREAD.metadata.threadId }));
   expect(onRenamed.mock.calls[0]?.[0].name).toBeUndefined();
 });
