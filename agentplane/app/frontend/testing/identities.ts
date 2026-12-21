@@ -1,3 +1,5 @@
+import { Code, ConnectError } from "@connectrpc/connect";
+import { PreconditionFailureSchema } from "../../../../google/rpc/error_details_pb";
 import {
   IdentitySchema,
   PolicyBindingSchema,
@@ -94,23 +96,24 @@ const identityCredentials = [
  * The Policy Service's DeleteIdentity: its Flux, unowned-binding and credential refusals, then garbage collection.
  * `validateOnly` runs the same refusals and deletes nothing.
  */
-export function deleteIdentity(uid: string, validateOnly: boolean): unknown {
+export function deleteIdentity(uid: string, validateOnly: boolean): Record<string, never> {
   const identity = identities.find((item) => item.identity?.uid === uid);
-  if (!identity?.identity) return Response.json({ code: 5, message: "Identity not found" }, { status: 404 });
+  if (!identity?.identity) throw new ConnectError("Identity not found", Code.NotFound);
   const name = identity.identity.name;
   if ("kustomize.toolkit.fluxcd.io/name" in identity.labels)
-    return Response.json({ code: 9, message: "Identity is managed by Flux" }, { status: 400 });
+    throw new ConnectError("Identity is managed by Flux", Code.FailedPrecondition);
   const owned = (binding: PolicyBinding): boolean => !!uid && binding.labels[IDENTITY_UID_LABEL] === uid;
   const referencing = identityBindings.filter((binding) => binding.subjectIdentityUid === uid && !owned(binding));
   const credentials = identityCredentials.filter((item) => item.identity === name);
   if (referencing.length || credentials.length)
-    return Response.json(
-      {
-        code: 9,
-        message: "Identity is named by PolicyBindings it does not own or WorkloadCredentials",
-        details: [
-          {
-            "@type": "type.googleapis.com/google.rpc.PreconditionFailure",
+    throw new ConnectError(
+      "Identity is named by PolicyBindings it does not own or WorkloadCredentials",
+      Code.FailedPrecondition,
+      undefined,
+      [
+        {
+          desc: PreconditionFailureSchema,
+          value: {
             violations: [
               ...referencing.map((binding) => ({
                 type: "PolicyBinding",
@@ -124,9 +127,8 @@ export function deleteIdentity(uid: string, validateOnly: boolean): unknown {
               })),
             ],
           },
-        ],
-      },
-      { status: 400 }
+        },
+      ]
     );
   if (validateOnly) return {};
   identities = identities.filter((item) => item !== identity);

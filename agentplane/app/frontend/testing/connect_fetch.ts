@@ -1,7 +1,9 @@
 /** Serve generated messages and recorded ProtoJSON through Connect’s binary HTTP handlers. */
 import {
   fromJson,
+  create,
   isMessage,
+  type MessageInitShape,
   type MessageShape,
   toJson,
   type DescMethod,
@@ -81,9 +83,9 @@ function fixtureError(value: unknown, status: number): ConnectError {
   );
 }
 
-/** A controllable stream of ProtoJSON messages. Connect owns framing and terminal status. */
-export class RpcStream extends Response {
-  constructor(readonly frames: ReadableStream<unknown>) {
+/** A controllable stream of response messages. Connect owns framing and terminal status. */
+export class RpcStream<T = unknown> extends Response {
+  constructor(readonly frames: ReadableStream<T>) {
     super(null);
   }
 }
@@ -95,17 +97,24 @@ export function connectFetch(fetcher: typeof fetch): typeof fetch {
     const method = methods.get(url.pathname.split("/").slice(3).join("/"));
     // Fixture fetchers can delegate to another stub with an already decoded request.
     if (!method || typeof init?.body === "string") return fetcher(input, init);
-    return rpcHandler(method, (message) => {
-      return fetcher(url.pathname, {
-        method: "POST",
-        signal: init?.signal,
-        headers: {
-          "Content-Type": "application/json",
-          Accept: method.methodKind === "server_streaming" ? "application/connect+json" : "application/json",
-        },
-        body: JSON.stringify(toJson(method.input, message)),
-      });
-    })(new Request(url, init));
+    return rpcHandler(
+      method,
+      (message) => {
+        return fetcher(url.pathname, {
+          method: "POST",
+          signal: init?.signal,
+          headers: {
+            "Content-Type": "application/json",
+            Accept: method.methodKind === "server_streaming" ? "application/connect+json" : "application/json",
+          },
+          body: JSON.stringify(toJson(method.input, message)),
+        });
+      },
+      (value) =>
+        isMessage(value, method.output)
+          ? value
+          : fromJson(method.output, value as JsonValue, { ignoreUnknownFields: true })
+    )(new Request(url, init));
   };
 }
 
@@ -117,11 +126,18 @@ export interface RpcRoute {
 /** Leave the RPC pending until the caller aborts it. */
 export const UNANSWERED: unique symbol = Symbol("unanswered");
 
-/** Visual fixtures receive generated requests and can return messages or recorded ProtoJSON. */
+type Reply<M extends DescMethod> =
+  | (M["methodKind"] extends "server_streaming"
+      ? RpcStream<MessageInitShape<M["output"]>>
+      : MessageInitShape<M["output"]>)
+  | typeof UNANSWERED
+  | undefined;
+
+/** The method determines both the request and the reply, including each watch frame. */
 export function rpcRoute<M extends DescMethod>(
   backend: string,
   method: M,
-  answer: (request: MessageShape<M["input"]>, signal: AbortSignal) => unknown
+  answer: (request: MessageShape<M["input"]>, signal: AbortSignal) => Reply<M> | Promise<Reply<M>>
 ): RpcRoute {
   return {
     path: `/upstream/${backend}/${method.parent.typeName}/${method.name}`,
@@ -131,7 +147,8 @@ export function rpcRoute<M extends DescMethod>(
 
 function rpcHandler(
   method: DescMethod,
-  answer: (message: Message, signal: AbortSignal) => unknown
+  answer: (message: Message, signal: AbortSignal) => unknown,
+  decode: (value: unknown) => Message = (value) => create(method.output, value as Message)
 ): RpcRoute["handle"] {
   const router = createConnectRouter({ grpc: false, grpcWeb: false });
   const respond = async (message: Message, context: HandlerContext) => {
@@ -159,10 +176,6 @@ function rpcHandler(
     const text = await response.text();
     return text ? (JSON.parse(text) as unknown) : {};
   };
-  const decode = (value: unknown) =>
-    isMessage(value, method.output)
-      ? value
-      : fromJson(method.output, value as JsonValue, { ignoreUnknownFields: true });
   if (method.methodKind === "unary") {
     router.rpc(method as DescMethodUnary, async (request: Message, context: HandlerContext) => {
       const response = await respond(request, context);

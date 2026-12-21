@@ -92,17 +92,17 @@ export function publishStreams(pathSuffix: string): void {
 }
 
 /** A live Connect watch: snapshot frames first, then delta frames when a fixture publishes. */
-export function liveRpcWatch(
+export function liveRpcWatch<T, U>(
   path: string,
-  initial: readonly unknown[],
-  updates: () => readonly unknown[],
+  initial: readonly T[],
+  updates: () => readonly U[],
   signal: AbortSignal | undefined,
   drop = false
-): RpcStream {
-  return new RpcStream(streamBody(initial, signal, drop ? null : { path, updates }, drop));
+): RpcStream<T | U> {
+  return new RpcStream(streamBody<T | U>(initial, signal, drop ? null : { path, updates }, drop));
 }
 
-export function rpcWatch(results: readonly unknown[], signal: AbortSignal | undefined): RpcStream {
+export function rpcWatch<T>(results: readonly T[], signal: AbortSignal | undefined): RpcStream<T> {
   return new RpcStream(streamBody(results, signal, null, false));
 }
 

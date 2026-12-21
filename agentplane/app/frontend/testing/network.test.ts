@@ -6,7 +6,7 @@ import { createConnectTransport } from "@connectrpc/connect-web";
 import { AppService, ListThreadMetadataRequestSchema, ListThreadMetadataResponseSchema } from "../../app_service_pb";
 import { rpcRoute } from "./connect_fetch";
 import { expect, it } from "vitest";
-import { liveRpcWatch, publishStreams } from "./network";
+import { liveRpcWatch, publishStreams, rpcWatch } from "./network";
 
 it("publishes deltas only to matching live watches and removes canceled readers", async () => {
   const updates: string[] = [];
@@ -72,4 +72,33 @@ it("preserves unknown protobuf fields through a visual RPC in both directions", 
   const page = await client.listThreadMetadata(request);
   expect(page.nextPageToken).toBe("page");
   expect(page.$unknown).toEqual(request.$unknown);
+});
+
+it("serves the selected method’s typed watch frames", async () => {
+  const route = rpcRoute("app", AppService.method.watchThreadMetadata, (_, signal) =>
+    liveRpcWatch("watch", [{ updatesConnected: true, changed: {} }], () => [], signal)
+  );
+  const client = createClient(
+    AppService,
+    createConnectTransport({
+      baseUrl: "http://test/upstream/app",
+      useBinaryFormat: true,
+      fetch: (input, init) => route.handle(new Request(input, init)),
+    })
+  );
+  const watch = client.watchThreadMetadata({})[Symbol.asyncIterator]();
+  try {
+    expect((await watch.next()).value).toMatchObject({ updatesConnected: true, changed: {} });
+  } finally {
+    await watch.return?.();
+  }
+
+  // The following callbacks must fail type checking.
+  // @ts-expect-error A page token must be a string.
+  rpcRoute("app", AppService.method.listThreadMetadata, () => ({ nextPageToken: 42 }));
+  // @ts-expect-error A server stream must return a stream of frames.
+  rpcRoute("app", AppService.method.watchThreadMetadata, () => ({ changed: {} }));
+  const frames = rpcWatch([{ updatesConnected: "yes" }], undefined);
+  // @ts-expect-error Each frame must match WatchThreadMetadataResponse.
+  rpcRoute("app", AppService.method.watchThreadMetadata, () => frames);
 });

@@ -189,6 +189,7 @@ ts_library(
         ":threads",
         ":visual_rollouts",
         "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
         "//:node_modules/@mantine/core",
         "//:node_modules/@tanstack/react-query",
         "//:node_modules/@types/react",
@@ -202,7 +203,6 @@ ts_library(
         "//agentplane/app:app_service_pb",
         "//agentplane/app:public_config_pb",
         "//agentplane/app/frontend/actions:action_client",
-        "//agentplane/app/frontend/actions/testing:proto_fixtures",
         "//agentplane/app/frontend/actions/testing:visual_fixtures",
         "//agentplane/app/frontend/connections/testing:fixture",
         "//agentplane/app/frontend/egress:decision_fixture",
@@ -344,9 +344,11 @@ ts_library(
         ":clock",
         ":policies",
         "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
         "//agentplane/app/frontend/connections/testing:fixture",
         "//agentplane/app/frontend/policy:metadata",
         "//agentplane/policy/v1:policy_service_pb",
+        "//google/rpc:error_details_pb",
     ],
 )
 
