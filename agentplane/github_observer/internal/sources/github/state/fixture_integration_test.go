@@ -1,4 +1,4 @@
-package state
+package state_test
 
 import (
 	"crypto/sha256"
@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/publication"
+	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state"
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state/statetest"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notifications/github/model" // Distinguishes GitHub-owned types from common notification model types.
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
@@ -29,91 +31,51 @@ var commitA = strings.Repeat("a", 40)
 // no subscription, destination, or dependency on the subscription store.
 type fixture struct {
 	db                            *sql.DB
-	state                         *State
+	state                         *githubstate.State
 	app, installation, repository int64
 }
 
 func newFixture(t *testing.T) fixture {
 	t.Helper()
 	db := postgres.Open(t, integrationDatabase.Clone(t))
-	g := fixture{db: db, state: New(db, transaction.New(db), testFreshness, protosettings.Backoff{Initial: 5 * time.Second, Max: 5 * time.Second, Multiplier: 1, MaxAttempts: 1}, publication.Adapter{}), app: 1, installation: 2, repository: 3}
+	g := fixture{db: db, state: githubstate.New(db, transaction.New(db), testFreshness, protosettings.Backoff{Initial: 5 * time.Second, Max: 5 * time.Second, Multiplier: 1, MaxAttempts: 1}, publication.Adapter{}), app: 1, installation: 2, repository: 3}
 	if err := g.state.Grant(t.Context(), g.access(), testRepositoryName); err != nil {
 		t.Fatal(err)
 	}
 	return g
 }
 
-func (g fixture) access() AccessKey {
-	return AccessKey{AppID: g.app, InstallationID: g.installation, RepositoryID: g.repository}
+func (g fixture) access() githubstate.AccessKey {
+	return githubstate.AccessKey{AppID: g.app, InstallationID: g.installation, RepositoryID: g.repository}
 }
 
-func (g fixture) subject(t *testing.T, number int64) SubjectKey {
+func (g fixture) subject(t *testing.T, number int64) githubstate.SubjectKey {
 	t.Helper()
-	key := SubjectKey{RepositoryID: g.repository, Kind: "pull_request", Key: fmt.Sprint(number)}
+	key := githubstate.SubjectKey{RepositoryID: g.repository, Kind: "pull_request", Key: fmt.Sprint(number)}
 	postgres.Exec(t, g.db, `INSERT INTO github_subject (repository_id, kind, subject_key, generation)
 		VALUES ($1, $2, $3, 0) ON CONFLICT DO NOTHING`, key.RepositoryID, key.Kind, key.Key)
 	return key
 }
 
-func (g fixture) status(t *testing.T, subject SubjectKey) Status {
+func (g fixture) status(t *testing.T, subject githubstate.SubjectKey) githubstate.Status {
 	t.Helper()
-	status, err := LoadStatus(t.Context(), g.db, g.app, g.installation, subject)
+	status, err := githubstate.LoadStatus(t.Context(), g.db, g.app, g.installation, subject)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return status
 }
 
-func (g fixture) validate(t *testing.T, key AccessKey) AccessFence {
-	t.Helper()
-	lease, err := g.state.Acquire(t.Context(), key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if lease != nil {
-		if err := g.state.CompleteAccess(t.Context(), *lease, nil); err != nil {
-			t.Fatal(err)
-		}
-	}
-	fence, err := g.state.Fence(t.Context(), key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return fence
-}
-
-func (g fixture) refreshSubject(t *testing.T, subject SubjectKey, base AccessFence) {
-	t.Helper()
-	lease, err := g.state.Acquire(t.Context(), subject)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if lease != nil {
-		if err := g.state.CompleteSubject(t.Context(), *lease, base, SubjectObservation{}); err != nil {
-			t.Fatal(err)
-		}
-	}
-}
-
 func (g fixture) fork(offset int64) githubmodel.Repository {
 	return githubmodel.Repository{ID: g.repository + offset, Name: forkName}
-}
-
-func (g fixture) grant(t *testing.T, installation int64, repository githubmodel.Repository) AccessKey {
-	t.Helper()
-	key := AccessKey{AppID: g.app, InstallationID: installation, RepositoryID: repository.ID}
-	if err := g.state.Grant(t.Context(), key, repository.Name); err != nil {
-		t.Fatal(err)
-	}
-	return key
 }
 
 func (g fixture) invalidateInstallation(t *testing.T) {
 	t.Helper()
 	payload := []byte(`{"action":"suspend"}`)
 	digest := sha256.Sum256(append([]byte("installation\x00"), payload...))
-	err := g.state.runner.Run(t.Context(), func(tx transaction.Tx) error {
-		created, _, err := ReceiveTx(t.Context(), tx, Ingest{
+	err := transaction.New(g.db).Run(t.Context(), func(tx transaction.Tx) error {
+		created, _, err := githubstate.ReceiveTx(t.Context(), tx, githubstate.Ingest{
 			AppID: g.app, InstallationID: g.installation, DeliveryID: uuid.New(),
 			Event: "installation", Digest: digest[:], Payload: payload,
 		}, false)
@@ -127,20 +89,11 @@ func (g fixture) invalidateInstallation(t *testing.T) {
 	}
 }
 
-func requireDeferred(t *testing.T, err error) *RefreshDeferredError {
-	t.Helper()
-	var deferred *RefreshDeferredError
-	if !errors.As(err, &deferred) {
-		t.Fatalf("error = %v, want *RefreshDeferredError", err)
-	}
-	return deferred
-}
-
-func requireDeferredAcquire(t *testing.T, g fixture, key RefreshKey) *RefreshDeferredError {
+func requireDeferredAcquire(t *testing.T, g fixture, key githubstate.RefreshKey) *githubstate.RefreshDeferredError {
 	t.Helper()
 	lease, err := g.state.Acquire(t.Context(), key)
 	if lease != nil {
 		t.Fatalf("got lease %+v, want it deferred", lease)
 	}
-	return requireDeferred(t, err)
+	return statetest.RequireDeferred(t, err)
 }

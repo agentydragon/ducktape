@@ -4,6 +4,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state/statetest"
+
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 
@@ -18,10 +20,7 @@ func TestSharedFailuresAreProjectedWithoutBeingCopiedIntoSubscriptions(t *testin
 	g := newGitHubFixture(t)
 	source := g.source(githubmodel.PullRequestSubject{Number: 7})
 	first, second := g.follow(t, source), g.follow(t, source)
-	lease, err := g.state.Acquire(t.Context(), g.access())
-	if err != nil || lease == nil {
-		t.Fatalf("lease = %v, %v", lease, err)
-	}
+	lease := statetest.Acquire(t, g.state, g.access())
 	if _, err := g.state.Fail(t.Context(), *lease, model.FailureRateLimited, "limited", protosettings.Fixed(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
@@ -50,10 +49,7 @@ func TestSharedFailuresAreProjectedWithoutBeingCopiedIntoSubscriptions(t *testin
 func TestRepositoryRenamePreservesSubscriptionSource(t *testing.T) {
 	g := newGitHubFixture(t)
 	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
-	lease, err := g.state.Acquire(t.Context(), g.access())
-	if err != nil || lease == nil {
-		t.Fatalf("lease = %v, %v", lease, err)
-	}
+	lease := statetest.Acquire(t, g.state, g.access())
 	renamed := "test-owner/renamed"
 	if err := g.state.CompleteAccess(t.Context(), *lease, &renamed); err != nil {
 		t.Fatal(err)
@@ -69,10 +65,8 @@ func TestSharedRefreshDoesNotChangeSubscriptionOrMailbox(t *testing.T) {
 		t.Run(map[bool]string{false: "failure", true: "success"}[success], func(t *testing.T) {
 			g := newGitHubFixture(t)
 			sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
-			lease, err := g.state.Acquire(t.Context(), g.access())
-			if err != nil || lease == nil {
-				t.Fatalf("lease = %v, %v", lease, err)
-			}
+			lease := statetest.Acquire(t, g.state, g.access())
+			var err error
 			if success {
 				err = g.state.CompleteAccess(t.Context(), *lease, nil)
 			} else {

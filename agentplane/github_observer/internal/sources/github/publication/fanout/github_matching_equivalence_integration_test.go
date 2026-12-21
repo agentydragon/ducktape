@@ -11,6 +11,7 @@ import (
 
 	githubfilters "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/filters"
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state"
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state/statetest"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notifications/github/model"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -145,10 +146,10 @@ func TestSubjectFirstDeliveryPagesMatchDeliveryFirstQuery(t *testing.T) {
 	g.deliver(t, "issue_comment", withAction("created"), onPullRequest(7), labelled("before follow"))
 
 	const secondInstallation = 22
-	secondBaseGrant := g.grant(t, secondInstallation, model.Repository{ID: g.repository, Name: testRepositoryName})
+	secondBaseGrant := statetest.Grant(t, g.state, g.app, secondInstallation, model.Repository{ID: g.repository, Name: testRepositoryName})
 	fork := g.fork(1000)
 	const forkInstallation = 23
-	forkGrant := g.grant(t, forkInstallation, fork)
+	forkGrant := statetest.Grant(t, g.state, g.app, forkInstallation, fork)
 	subject := model.PullRequestSubject{Number: 7}
 	source := g.source(subject,
 		model.EventFilter{Event: model.EventIssueComment, Actions: []string{"created"}},
@@ -158,15 +159,15 @@ func TestSubjectFirstDeliveryPagesMatchDeliveryFirstQuery(t *testing.T) {
 	sub := g.follow(t, source)
 	g.addRevision(t, sub.Subject, commitA)
 
-	g.validate(t, secondBaseGrant)
-	g.validate(t, forkGrant)
+	statetest.Validate(t, g.state, secondBaseGrant)
+	statetest.Validate(t, g.state, forkGrant)
 
 	match := Match{
 		SubscriptionID: sub.ID,
 		Subject:        sub.Subject,
 		Filters:        sub.Source.Filters(),
 		Observations:   sub.Source.CommitObservationSelection(),
-		Fence:          g.validate(t, g.access()),
+		Fence:          statetest.Validate(t, g.state, g.access()),
 	}
 
 	// A growing population of receipts unrelated to the subject exercises the query at scale without a
@@ -258,7 +259,7 @@ func TestSubjectFirstDeliveryPagesPreserveCommitObservationSuppression(t *testin
 		Subject:        sub.Subject,
 		Filters:        sub.Source.Filters(),
 		Observations:   sub.Source.CommitObservationSelection(),
-		Fence:          g.validate(t, g.access()),
+		Fence:          statetest.Validate(t, g.state, g.access()),
 	}
 	want, err := deliveryFirstPage(t.Context(), g.coordinator, match)
 	if err != nil {
