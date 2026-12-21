@@ -419,17 +419,6 @@ func TestGeneratedConnectionFacadeUsesFederatedBearer(t *testing.T) {
 	}
 }
 
-func connectTestServer(t *testing.T, upstream streamhttp.Upstream, bearer string) *httptest.Server {
-	t.Helper()
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if err := upstream.ForwardHTTP(w, r, r.Context(), strings.TrimPrefix(r.URL.Path, "/"), bearer); err != nil {
-			t.Error(err)
-		}
-	}))
-	t.Cleanup(server.Close)
-	return server
-}
-
 func TestDispatcherConnectStream(t *testing.T) {
 	backend := grpc.NewServer()
 	dispatcherpb.RegisterSessionDispatcherServer(backend, &generatedMetadataDispatcherService{})

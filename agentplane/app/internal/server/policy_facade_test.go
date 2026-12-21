@@ -3,12 +3,15 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"connectrpc.com/connect"
 
 	"github.com/agentydragon/ducktape/agentplane/app/appconfig"
 	streamhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/streams"
@@ -138,6 +141,24 @@ func (s *identityDeleteService) DeleteIdentity(_ context.Context, request *polic
 		return nil, err
 	}
 	return nil, refusal.Err()
+}
+
+func TestConnectPreservesIdentityDeleteReferences(t *testing.T) {
+	server := connectTestServer(t, policyUpstream(t, &identityDeleteService{}), "")
+	client := connect.NewClient[policypb.DeleteIdentityRequest, policypb.DeleteIdentityResponse](server.Client(), server.URL+policypb.PolicyService_DeleteIdentity_FullMethodName)
+	_, err := client.CallUnary(t.Context(), connect.NewRequest(&policypb.DeleteIdentityRequest{Uid: "uid-1", ValidateOnly: true}))
+	var refusal *connect.Error
+	if !errors.As(err, &refusal) || refusal.Code() != connect.CodeFailedPrecondition || len(refusal.Details()) != 1 {
+		t.Fatalf("unexpected refusal: %v", err)
+	}
+	detail, err := refusal.Details()[0].Value()
+	if err != nil {
+		t.Fatal(err)
+	}
+	failure, ok := detail.(*errdetails.PreconditionFailure)
+	if !ok || len(failure.Violations) != 2 || failure.Violations[0].Subject != "standing-grant" || failure.Violations[1].Subject != "fake-workloads/standing-agent" {
+		t.Fatalf("references: %v", detail)
+	}
 }
 
 // The app's identity page reads what references the identity from this body (frontend/identities/client.ts).

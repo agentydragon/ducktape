@@ -28,7 +28,15 @@ func AppServiceGatewayError(_ context.Context, _ *runtime.ServeMux, _ runtime.Ma
 // ConnectError preserves gRPC status codes and public messages across the browser boundary.
 func ConnectError(err error) error {
 	st := status.Convert(err)
-	return connect.NewError(connect.Code(st.Code()), errors.New(st.Message()))
+	result := connect.NewError(connect.Code(st.Code()), errors.New(st.Message()))
+	// Pass packed Any values through even if App does not link the detail's schema.
+	for _, packed := range st.Proto().GetDetails() {
+		detail, err := connect.NewErrorDetail(packed)
+		if err == nil {
+			result.AddDetail(detail)
+		}
+	}
+	return result
 }
 
 // RegisterUnary adapts a typed RPC to the browser's Connect protocol.
