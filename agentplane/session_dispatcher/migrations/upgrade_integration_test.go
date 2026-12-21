@@ -5,7 +5,9 @@ import (
 	"strings"
 	"testing"
 
+	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	"google.golang.org/protobuf/proto"
 )
 
 const gooseTable = "runner_gateway_dispatcher_goose_version"
@@ -57,3 +59,34 @@ const (
 		"identity":{"name":"recorded","uid":"00000000-0000-4000-8000-000000000001"},
 		"action":{"RequestID":"00000000-0000-4000-8000-000000000002","ExecutionID":"00000000-0000-4000-8000-000000000003"}}`
 )
+
+func TestIndexRetainedContinuations(t *testing.T) {
+	ctx := t.Context()
+	db := openMigrationDatabase(t)
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `CREATE TABLE public.session(session_id text PRIMARY KEY,native_continuation bytea)`); err != nil {
+		t.Fatal(err)
+	}
+	const id = "00000000-0000-4000-8000-000000000123"
+	raw, err := proto.Marshal(&harnesshostpb.NativeContinuation{HarnessStoreUid: id, NativeSessionId: "private"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO public.session SELECT n::text,$1 FROM generate_series(1,257) n`, raw); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO public.session VALUES ('central',NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := indexHarnessStores(ctx, tx); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM public.session WHERE (harness_store_uid=$1 AND native_continuation=$2) OR (session_id='central' AND harness_store_uid IS NULL)`, id, raw).Scan(&n); err != nil || n != 258 {
+		t.Fatalf("rows=%d: %v", n, err)
+	}
+}

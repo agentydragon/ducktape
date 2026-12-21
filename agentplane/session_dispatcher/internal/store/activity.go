@@ -237,7 +237,7 @@ func writeHostActivity(ctx context.Context, tx *sql.Tx, owner ActivityOwner, upd
 					if err != nil {
 						return err
 					}
-					if _, err := tx.ExecContext(ctx, `UPDATE session SET native_continuation=$2 WHERE session_id=$1`, row.id, data); err != nil {
+					if _, err := tx.ExecContext(ctx, `UPDATE session SET native_continuation=$2,harness_store_uid=$3 WHERE session_id=$1`, row.id, data, uid); err != nil {
 						return err
 					}
 				}

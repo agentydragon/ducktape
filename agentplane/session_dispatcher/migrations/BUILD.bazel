@@ -15,7 +15,13 @@ go_library(
         "//agentplane/action_service/session_dispatcher:__pkg__",
         "//agentplane/session_dispatcher:__subpackages__",
     ],
-    deps = ["//agentplane/postgres/migrate"],
+    deps = [
+        "//agentplane/harness_host:harness_host_go_proto",
+        "//agentplane/postgres/migrate",
+        "@com_github_google_uuid//:uuid",
+        "@com_github_pressly_goose_v3//:goose",
+        "@org_golang_google_protobuf//proto",
+    ],
 )
 
 go_test(
@@ -27,6 +33,7 @@ go_test(
     embed = [":migrations"],
     tags = ["requires_docker"],
     deps = [
+        "//agentplane/harness_host:harness_host_go_proto",
         "//agentplane/proto:session_go_proto",
         "//agentplane/session_dispatcher/internal/store",
         "//agentplane/testing/postgres",
