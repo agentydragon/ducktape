@@ -369,22 +369,6 @@ func (g githubFixture) reconcile(t *testing.T, claim subscriptionstore.Claim, su
 	return g.record(t, claim, g.prepare(t, sub))
 }
 
-// labels are the labels of the entries' payloads.
-func labels(t *testing.T, entries []githubtesting.Entry) []string {
-	t.Helper()
-	var got []string
-	for _, entry := range entries {
-		var payload struct {
-			Label string `json:"label"`
-		}
-		if err := json.Unmarshal(entry.Payload, &payload); err != nil {
-			t.Fatal(err)
-		}
-		got = append(got, payload.Label)
-	}
-	return got
-}
-
 // delivered is the labels of what was appended to the Session's mailbox.
 func (g githubFixture) delivered(t *testing.T) []string {
 	t.Helper()

@@ -4,12 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import datetime
 from types import TracebackType
 from typing import Any, Literal
 from uuid import uuid4
 
-from google.protobuf.json_format import MessageToDict
 from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
 from agentplane.action_service.api.contracts import action_service_pb2
@@ -18,7 +17,7 @@ from agentplane.environments.v1 import environment_service_pb2
 from agentplane.policy.v1 import policy_service_pb2
 from agentplane.system_tests.driver.cleanup import finish_cleanup
 from agentplane.system_tests.driver.cluster import Cluster
-from agentplane.system_tests.driver.policy_service import policy_client, policy_manager_client
+from agentplane.system_tests.driver.policy_service import policy_manager_client
 from agentplane.system_tests.driver.tracing import tracer
 
 # Allow the Action Service to reconnect and publish a complete effective-policy snapshot.
@@ -29,20 +28,6 @@ type PolicyKind = Literal["set", "binding", "credential"]
 
 class PolicyObjectNotReadyError(Exception):
     """The Action Service has not yet resolved the expected binding and sets."""
-
-
-class PolicyBindingPresentError(Exception):
-    """The binding, or the Action Service's view of it, is still there."""
-
-
-def policy_sync_attempts(pending: type[PolicyObjectNotReadyError] | type[PolicyBindingPresentError]) -> AsyncRetrying:
-    """Retry only the condition the caller is waiting for. Surface RPC failures immediately."""
-    return AsyncRetrying(
-        stop=stop_after_delay(POLICY_SYNC_SECONDS),
-        wait=wait_fixed(1),
-        retry=retry_if_exception_type(pending),
-        reraise=True,
-    )
 
 
 @dataclass
@@ -134,23 +119,6 @@ class PolicyObjects:
             raise LookupError(f"PolicyBinding/{name} is missing")
         return found
 
-    async def ensure_basic_binding(self, sandbox: environment_service_pb2.EnvironmentDescriptor) -> list[str]:
-        async with policy_client(self.cluster) as client:
-            if not sandbox.identity_uid:
-                raise ValueError("Sandbox Identity UID is required to watch its PolicyBindings")
-            bindings = await client.bindings_for_identity(sandbox.identity_uid)
-        basic_uid = (await self.get_policy_set("basic")).identity.uid
-        names = [
-            binding.identity.name
-            for binding in bindings
-            if any(ref.uid == basic_uid and ref.name in ("", "basic") for ref in binding.spec.policy_set_refs)
-        ]
-        if not names:
-            names = [
-                await self.create_binding(f"{sandbox.name}-delegation-basic", sandbox=sandbox, policy_sets=["basic"])
-            ]
-        return names
-
     async def bind(
         self, sandbox: environment_service_pb2.EnvironmentDescriptor, name: str, auto_approve: list[dict[str, Any]]
     ) -> tuple[str, str]:
@@ -161,21 +129,6 @@ class PolicyObjects:
             f"{sandbox.name}-{name}-{suffix}", sandbox=sandbox, policy_sets=[set_name]
         )
         return set_name, binding_name
-
-    async def expire_binding(self, name: str) -> None:
-        """Set the binding's expiry in the past and wait for the sweeper to remove it."""
-        past = (datetime.now(UTC) - timedelta(minutes=1)).isoformat().replace("+00:00", "Z")
-        async with policy_manager_client(self.cluster) as manager:
-            binding = await manager.get_policy_binding(name)
-            if binding is None:
-                return
-            await manager.update_policy_binding(
-                name, binding.identity.uid, {**MessageToDict(binding.spec), "expiresAt": past}
-            )
-            async for attempt in policy_sync_attempts(PolicyBindingPresentError):
-                with attempt:
-                    if await manager.get_policy_binding(name) is not None:
-                        raise PolicyBindingPresentError(f"PolicyBinding/{name}")
 
     async def wait_ready(self, name: str, condition_type: str) -> None:
         """Wait until the named condition is True for the binding's current generation."""
@@ -192,7 +145,12 @@ class PolicyObjects:
     ) -> None:
         """Wait until the Action Service's current view resolves each expected binding and PolicySet."""
         with tracer.start_as_current_span("system_test.effective_action_policy"):
-            async for attempt in policy_sync_attempts(PolicyObjectNotReadyError):
+            async for attempt in AsyncRetrying(
+                stop=stop_after_delay(POLICY_SYNC_SECONDS),
+                wait=wait_fixed(1),
+                retry=retry_if_exception_type(PolicyObjectNotReadyError),
+                reraise=True,
+            ):
                 with attempt:
                     policy = await read_policy()
                     if not policy.synced:
