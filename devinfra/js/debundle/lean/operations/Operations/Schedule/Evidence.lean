@@ -88,6 +88,7 @@ structure ExchangeInventory where
 structure AllOutcomesFailure where
   reason : String
   namedUnits : List ScheduleUnit
+  bindingConflict : Option ExactProjectedSwap.BindingConflict := none
   exchangeInventory : Thunk (Option ExchangeInventory) := Thunk.mk fun _ => none
 
 /-- Preserve the original reason and locations. The optional inventory
@@ -95,6 +96,7 @@ describes the saved stop; computing it cannot change the verdict. -/
 def AllOutcomesFailure.ofExchange (refusal : ExactProjectedSwap.ExchangeRefusal)
     (locate : Nat → ScheduleUnit) (total : Thunk (Option Nat)) : AllOutcomesFailure :=
   { reason := refusal.reason
+    bindingConflict := refusal.bindingConflict
     namedUnits := refusal.units.eraseDups.map locate
     exchangeInventory := Thunk.mk fun _ => do
       let stop ← refusal.exchange
@@ -108,6 +110,7 @@ def AllOutcomesFailure.ofExchange (refusal : ExactProjectedSwap.ExchangeRefusal)
 /-- A linked-schedule obligation and the units it would move across. -/
 structure ScheduleFailure where
   obligation : String
+  bindingConflict : Option ExactProjectedSwap.BindingConflict := none
   exactExchange : String
   namedUnits : List ScheduleUnit
   movedUnits : List ScheduleUnit

@@ -270,7 +270,7 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
       -- Locate the crossed unit without attributing the refusal to its operation.
       let (reason, failure) := explainScheduleFailure source candidate before after (ids ++ crossed.toList)
         why obligation exactExchange obligationCode regionWitness scheduleDifference
-      { reason, units := ids.eraseDups, scheduleFailure := some failure }
+      { reason, units := ids.eraseDups, scheduleFailure := some {failure with bindingConflict := refusal.bindingConflict} }
     let .isTrue allowed := (inferInstance : Decidable (allowInitializerSwap = true)) |
       throw (located refusal.units exact exact exact (scheduleDifference := refusal.scheduleDifference))
     if let some (id, crossed) := throwingAdvance? promises before after then
@@ -297,6 +297,8 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
         if let .ok b := EntryExports.resolve candidate.entry pair.after.linked then
           let why := EntryExports.mismatch a b
           throw (located refusal.units s!"{exact}; {why}" why exact)
+    if refusal.bindingConflict.isSome then
+      throw (located refusal.units exact exact exact)
     let pivot := pivotFailure promises pair.before.ready incoming before after
     throw (located refusal.units s!"{exact}; {pivot.reason}" pivot.reason exact
       (StructuralRefusal.reasonCode pivot) (StructuralRefusal.regionWitness? pivot)
