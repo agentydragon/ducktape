@@ -5,10 +5,10 @@ import { afterEach, expect, it, vi } from "vitest";
 import { deferred } from "../../../../util/frontend/testing/deferred";
 import { AppService } from "../../app_service_pb";
 import { rpcFetch, RpcStream } from "./connect_fetch";
-import { ledger, routes, rpcRoute, UNANSWERED } from "./fetch_mock";
+import { clearRoutes, ledger, registerRoutes, rpcRoute, UNANSWERED } from "./fetch_mock";
 
 afterEach(() => {
-  routes.length = 0;
+  clearRoutes();
   ledger.violations.length = 0;
 });
 
@@ -16,7 +16,7 @@ it("tracks each fetch until its handler resolves or rejects, even for identical 
   const first = deferred<Response>();
   const second = deferred<Response>();
   const handle = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
-  routes.push({ path: "/rpc", handle });
+  registerRoutes({ path: "/rpc", handle });
   const a = window.fetch("/rpc", { method: "POST" });
   const b = window.fetch("/rpc", { method: "POST" });
   expect(ledger.pending).toEqual(["POST /rpc", "POST /rpc"]);
@@ -35,7 +35,7 @@ it("lets an explicitly unanswered command stay open without settling a sibling o
     started.resolve();
     return UNANSWERED;
   });
-  routes.push(route);
+  registerRoutes(route);
   const abort = new AbortController();
   const call = window.fetch(route.path, {
     method: "POST",
@@ -46,7 +46,7 @@ it("lets an explicitly unanswered command stay open without settling a sibling o
   await started.promise;
   await vi.waitFor(() => expect(ledger.pending).toEqual([]));
   const other = deferred<Response>();
-  routes.push({ path: "/other", handle: () => other.promise });
+  registerRoutes({ path: "/other", handle: () => other.promise });
   const sibling = window.fetch("/other", { method: "POST" });
   abort.abort();
   await Promise.allSettled([call]);
@@ -84,7 +84,7 @@ it("reports a broken unary fixture even when the client catches the RPC error", 
   const route = rpcRoute(AppService.method.listThreadMetadata, () => {
     throw new Error("invalid fixture");
   });
-  routes.push(route);
+  registerRoutes(route);
   await expect(client.listThreadMetadata({})).rejects.toMatchObject({ code: Code.Internal });
   expect(ledger.violations).toEqual([`fixture failed for POST ${route.path}: Error: invalid fixture`]);
 });
@@ -101,18 +101,32 @@ it("reports failures from a watch body after fetch has settled", async () => {
         })
       )
   );
-  routes.push(route);
+  registerRoutes(route);
   const watch = client.watchThreadMetadata({})[Symbol.asyncIterator]();
   await expect(watch.next()).rejects.toMatchObject({ code: Code.Internal });
   expect(ledger.violations).toEqual([`fixture failed for POST ${route.path}: Error: bad frame`]);
 });
 
 it("allows intentional service errors", async () => {
-  routes.push(
+  registerRoutes(
     rpcRoute(AppService.method.listThreadMetadata, () => {
       throw new ConnectError("offline", Code.Unavailable);
     })
   );
   await expect(client.listThreadMetadata({})).rejects.toMatchObject({ code: Code.Unavailable });
   expect(ledger.violations).toEqual([]);
+});
+
+it("rejects duplicate RPC paths even when their handlers differ", () => {
+  const method = AppService.method.listThreadMetadata;
+  const route = rpcRoute(method, () => ({}));
+  registerRoutes(route);
+  expect(() => registerRoutes(rpcRoute(method, () => ({ nextPageToken: "other" })))).toThrow(
+    `Duplicate fixture route: POST ${route.path}`
+  );
+});
+
+it("distinguishes HTTP verbs but rejects duplicate patterns", () => {
+  registerRoutes(["GET", /^\/sync$/, () => "read"], ["POST", /^\/sync$/, () => "write"]);
+  expect(() => registerRoutes(["GET", /^\/sync$/, () => "duplicate"])).toThrow("Duplicate fixture route: GET");
 });

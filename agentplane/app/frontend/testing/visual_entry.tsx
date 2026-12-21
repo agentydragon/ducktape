@@ -1,5 +1,5 @@
 import "./switch_probe";
-import { rpcRoute, routes, UNANSWERED } from "./fetch_mock";
+import { registerRoutes, rpcRoute, UNANSWERED } from "./fetch_mock";
 import { ThreadService } from "../../../thread_service/api/threads/threads_pb";
 import { WebPushService } from "../../../action_service/api/web_push/web_push_service_pb";
 
@@ -466,15 +466,13 @@ const flags = new Set<Flag>();
 const visualDrafts = new Map<string, Map<string, { revisionId: string; text: string; updatedAt: Timestamp }>>();
 const snapshotComplete = { frame: { case: "snapshotComplete", value: {} } } as const;
 const visualDraftAccount = "visual-draft-account";
-routes.push(
+registerRoutes(
   rpcRoute(AppService.method.listDraftThreads, () => ({
     accountKey: visualDraftAccount,
     threadIds: [...visualDrafts]
       .filter(([, drafts]) => [...drafts.values()].some((draft) => draft.text.trim()))
       .map(([id]) => id),
-  }))
-);
-routes.push(
+  })),
   rpcRoute(AppService.method.listThreadDrafts, (input) => {
     if (!navigator.onLine) return fail(Code.Unavailable, "Offline");
     return { accountKey: visualDraftAccount, drafts: [...(visualDrafts.get(input.threadId)?.values() ?? [])] };
@@ -487,10 +485,7 @@ routes.push(
     if (text) drafts.set(revisionId, { revisionId, text, updatedAt: timestampFromDate(new Date()) });
     visualDrafts.set(input.threadId, drafts);
     return { separated };
-  })
-);
-
-routes.push(
+  }),
   rpcRoute(AppService.method.getFrontendConfig, () => ({
     frontendConfig: {
       authoredThreads: flags.has("authoredThreads"),
@@ -895,7 +890,7 @@ function retiredConnectionRows(): Connection[] {
   ];
 }
 
-routes.push(
+registerRoutes(
   rpcRoute(SessionDispatcher.method.batchGetDispatches, (input) => ({
     results: input.commandIds.map((commandId) => {
       const detail = dispatchDetails.get(commandId);
@@ -1229,7 +1224,7 @@ function historicalInventoryFrames() {
 }
 
 // The current WorkloadCredential record is independent of a Sandbox's configured Identity.
-routes.unshift(
+registerRoutes(
   rpcRoute(SessionDispatcher.method.watchHistoricalThreads, (_input, signal) =>
     liveRpcWatch(
       SessionDispatcher.method.watchHistoricalThreads,
@@ -1281,7 +1276,7 @@ routes.unshift(
 const postedMessages: { messageId: string; position: bigint; revision: bigint; body: string }[] = [];
 // Fail each Notification watch once, then leave its retries unanswered until the outage ends.
 const droppedNotificationStreams = new Set<string>();
-routes.unshift(
+registerRoutes(
   rpcRoute(SessionDispatcher.method.watchMailboxStatus, (input, signal) => {
     const session = input.sessionId;
     if (mailboxStatusFixture(session, flags.has("notificationExtraEntry")) === undefined) return noMailbox();
@@ -1365,10 +1360,7 @@ routes.unshift(
     "GET",
     /^\/environment-uids\/[^/]+\/console\/stream$/,
     (_match, _query, signal) => eventStream("output", btoa("guest console output\r\n"), signal),
-  ]
-);
-
-routes.unshift(
+  ],
   rpcRoute(EnvironmentService.method.watchEnvironment, (input, signal) => {
     const frames = () => {
       const environment = SANDBOXES.find((item) => item.uid === input.environmentUid);
@@ -1382,10 +1374,7 @@ routes.unshift(
       flags.has("watchStale"),
       input.environmentUid
     );
-  })
-);
-
-routes.unshift(
+  }),
   rpcRoute(EnvironmentService.method.watchEnvironments, (_input, signal) => {
     const snapshot = [
       { frame: { case: "snapshot" as const, value: { environments: [...SANDBOXES] } } },
@@ -1407,10 +1396,7 @@ routes.unshift(
       signal,
       flags.has("inventoryStreamDropped") || flags.has("watchStale")
     );
-  })
-);
-
-routes.unshift(
+  }),
   rpcRoute(EnvironmentService.method.deleteEnvironment, (input) => {
     const sandbox = SANDBOXES.find((item) => item.uid === input.environmentUid);
     if (!sandbox) return fail(Code.Aborted, "Sandbox changed");
@@ -1524,7 +1510,7 @@ routes.unshift(
   )
 );
 
-routes.unshift(
+registerRoutes(
   rpcRoute(ActionService.method.watchActionPolicy, (input, signal) =>
     rpcWatch(
       [

@@ -1,4 +1,4 @@
-import { routes } from "../../testing/fetch_mock";
+import { registerRoutes } from "../../testing/fetch_mock";
 import "@mantine/core/styles.css";
 
 import type { JsonValue } from "@bufbuild/protobuf";
@@ -22,7 +22,7 @@ export function installActionVisuals(registry: ActionRegistry): void {
   let pending: ActionRequest | undefined;
   let receipt: ActionRequest | undefined;
   let integrationSummaries: Record<string, JsonValue> | null = null;
-  routes.push(...actionIntegrationSummaryRoutes(() => integrationSummaries));
+  registerRoutes(...actionIntegrationSummaryRoutes(() => integrationSummaries));
 
   Object.assign(window, {
     agentplaneVisual: {
