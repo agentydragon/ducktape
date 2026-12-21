@@ -486,6 +486,10 @@ private def allocation? (ps : List HostPromise) (s : State World.probe) (peers :
   if let some plan := MachineNestedArray.planOn? keep s row <|> MachineDerived.planOn? keep s row then
     return ← planWindow? ps s peers row plan (by simp) (by simp)
   let .isTrue mem := (inferInstance : Decidable (HostPromise.nativeArrayIteration ∈ ps)) | none
+  -- GetIterator reads both @@iterator and next. A receiver reached
+  -- through a property lookup can alias the prototype even if its
+  -- binding is independent of the source array.
+  guard (!peers.any (mayStoreKey "next"))
   let ⟨native⟩ ← nativeArrayIteration? s
   let plan ← MachinePathArray.planOn? true keep s row
   planWindow? ps s peers row plan (fun _ => native) (fun _ => mem)

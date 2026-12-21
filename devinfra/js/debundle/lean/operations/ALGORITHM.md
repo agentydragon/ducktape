@@ -2309,7 +2309,12 @@ The hook can change `events` if it has no path from there into a protected
 region.
 Check the native iterator and its `next` method, and require the
 native array iteration promise to seal both prototype descriptors
-across the hook. Reserve enough machine steps for every index and
+across the hook. A crossed store to `next` through an unresolved
+receiver can replace the iterator method even when it cannot reach
+the source array. Decline that frame for a matching or unknown key.
+The [iterator controls](initializer_effects_test.mjs) replace the
+descriptor through an alias and require a schedule refusal before
+startup. Reserve enough machine steps for every index and
 the final iterator result. A returning call therefore gives the same
 array contents; a stop can omit the private allocation.
 
