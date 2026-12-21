@@ -98,7 +98,7 @@ import {
   WatchCredentialsResponseSchema,
   WatchDecisionsResponseSchema,
 } from "../../../egress/api/admin/egress_admin_pb";
-import { type Timestamp, timestampFromDate, timestampFromMs } from "@bufbuild/protobuf/wkt";
+import { timestampFromDate, timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { SubjectSchema } from "../../../policy/api/v1alpha1/policy_types_pb";
 import { IdentitySchema as PrincipalIdentitySchema, ServiceAccountSchema } from "../../../proto/identity_pb";
 import {
@@ -199,6 +199,7 @@ import {
   mailboxStatusFrames,
   setRetainedMailbox,
 } from "./mailbox_fixtures";
+import { draftRoutes } from "./draft_fixtures";
 import {
   COMMAND_TARGET,
   LEGACY_DISPATCH_WITH_LONG_REASON,
@@ -461,31 +462,9 @@ const retainedVolumes = create(ListVolumesResponseSchema, {
 
 const flags = new Set<Flag>();
 
-// Only what a page still asks for: the sandboxes, their bindings and their threads arrive on the
-// live streams above.
-const visualDrafts = new Map<string, Map<string, { revisionId: string; text: string; updatedAt: Timestamp }>>();
 const snapshotComplete = { frame: { case: "snapshotComplete", value: {} } } as const;
-const visualDraftAccount = "visual-draft-account";
 registerRoutes(
-  rpcRoute(AppService.method.listDraftThreads, () => ({
-    accountKey: visualDraftAccount,
-    threadIds: [...visualDrafts]
-      .filter(([, drafts]) => [...drafts.values()].some((draft) => draft.text.trim()))
-      .map(([id]) => id),
-  })),
-  rpcRoute(AppService.method.listThreadDrafts, (input) => {
-    if (!navigator.onLine) return fail(Code.Unavailable, "Offline");
-    return { accountKey: visualDraftAccount, drafts: [...(visualDrafts.get(input.threadId)?.values() ?? [])] };
-  }),
-  rpcRoute(AppService.method.writeThreadDraft, (input) => {
-    if (!navigator.onLine) return fail(Code.Unavailable, "Offline");
-    const { revisionId, baseRevisionId, text } = input;
-    const drafts = visualDrafts.get(input.threadId) ?? new Map();
-    const separated = !!baseRevisionId && !drafts.delete(baseRevisionId);
-    if (text) drafts.set(revisionId, { revisionId, text, updatedAt: timestampFromDate(new Date()) });
-    visualDrafts.set(input.threadId, drafts);
-    return { separated };
-  }),
+  ...draftRoutes,
   rpcRoute(AppService.method.getFrontendConfig, () => ({
     frontendConfig: {
       authoredThreads: flags.has("authoredThreads"),
