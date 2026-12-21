@@ -153,7 +153,8 @@ function AppRoutes(): JSX.Element {
     () => ({ title: titleNode, actions: actionsNode }),
     [titleNode, actionsNode]
   );
-  const fullBleed = threadRoute !== null;
+  const authoredRoute = useMatch("/t/:id");
+  const fullBleed = threadRoute !== null || authoredRoute !== null;
   const routes = (
     <Routes>
       <Route path="/" element={<Home />} />

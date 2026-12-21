@@ -273,6 +273,9 @@ async function render(
     if (/^\/upstream\/dispatcher\/v1\/sessions\/[^/]+:(un)?archive$/.test(url.pathname)) {
       return Promise.resolve(new Response(null, { status: 204 }));
     }
+    if (/^\/upstream\/dispatcher\/v1\/sessions\/[^/]+\/subscriptions$/.test(url.pathname)) {
+      return Promise.resolve(Response.json({ subscriptions: [] }));
+    }
     throw new Error(`Unexpected request: ${request.method} ${url.pathname}`);
   });
   const onOpenSettings = vi.fn();
@@ -655,6 +658,22 @@ it("opens the stable Thread route and highlights that Thread", async () => {
 
   await act(async () => row("First thread").click());
   expect(location()).toBe("/threads/t-1");
+});
+
+it("ignores a late attachment lookup after selecting a different Session", async () => {
+  await render(
+    [sandboxThread("t-1", "First thread", "demo-a1b2"), sandboxThread("t-2", "Second thread", "demo-a1b2")],
+    { "demo-a1b2": sandbox("demo-a1b2") }
+  );
+  let finish!: (value: Response) => void;
+  fetchMock.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+  await act(async () => row("First thread").click());
+  expect(location()).toBe("/");
+  await act(async () => row("Second thread").click());
+  await act(async () => {
+    finish(Response.json({ subscriptions: [{ source: { threads: { threadId: "late" } }, accepted: true }] }));
+  });
+  expect(location()).toBe("/threads/t-2");
 });
 
 it("hides archived threads until the switch is toggled, and archives a thread from its row action", async () => {

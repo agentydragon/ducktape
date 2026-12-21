@@ -6,10 +6,11 @@ import { SandboxStatusTrigger } from "../sandboxes/status_tooltip";
 import { ActionIcon, Button, Switch, Text, TextInput, Tooltip } from "@mantine/core";
 import type { EnvironmentDescriptor } from "../../../environments/v1/environment_service_pb";
 import { IconArchive, IconArchiveOff, IconFingerprint, IconHistory, IconSearch } from "../ui/icons";
-import { type JSX, useState } from "react";
-import { Link, useMatch, useNavigate } from "react-router";
+import { type JSX, useLayoutEffect, useRef, useState } from "react";
+import { Link, useLocation, useMatch, useNavigate } from "react-router";
 
 import { type ThreadView, archiveThread } from "./client";
+import { attachedID, attachments, currentAttachment, pendingThread, threadPath } from "./authored_client";
 import { displayableError } from "../transport/client";
 import { harnessLabel } from "./model_catalog";
 import { attachedHarness } from "./harness_behavior";
@@ -265,7 +266,11 @@ export function ThreadList({
   onNavigate: () => void;
 }): JSX.Element {
   const navigate = useNavigate();
+  const location = useLocation();
+  const opening = useRef<AbortController | null>(null);
+  useLayoutEffect(() => () => opening.current?.abort(), [location]);
   const threadRoute = useMatch("/threads/:threadId");
+  const authoredRoute = useMatch("/t/:id");
   const sandboxRoute = useMatch("/sandboxes/:name");
   const live = useRequiredThreadsLive();
   const sandboxesLive = useRequiredSandboxesLive();
@@ -275,7 +280,8 @@ export function ThreadList({
   const [error, setError] = useState<string | null>(null);
 
   const threads = data?.threads ?? [];
-  const current = threadRoute?.params.threadId ?? null;
+  const current =
+    threadRoute?.params.threadId ?? (authoredRoute ? new URLSearchParams(location.search).get("session") : null);
   const groups = groupThreads(
     threads,
     Object.fromEntries((sandboxesLive.snapshot ?? []).map((sandbox) => [sandbox.name, sandbox])),
@@ -297,9 +303,24 @@ export function ThreadList({
     }
   }
 
-  function openThread(thread: ThreadView): void {
+  async function openThread(thread: ThreadView): Promise<void> {
     onNavigate();
-    void navigate(`/threads/${encodeURIComponent(thread.metadata.threadId)}`);
+    opening.current?.abort();
+    opening.current = new AbortController();
+    const { signal } = opening.current;
+    const session = thread.metadata.threadId;
+    let id = sessionStorage.getItem(pendingThread(session));
+    if (!id && !thread.historical) {
+      try {
+        const item = currentAttachment(
+          await attachments(session, AbortSignal.any([signal, AbortSignal.timeout(5000)]))
+        );
+        if (item) id = attachedID(item) ?? null;
+      } catch {
+        // The transcript remains available when Dispatcher can't list subscriptions.
+      }
+    }
+    if (!signal.aborted) void navigate(id ? threadPath(id, session) : `/threads/${encodeURIComponent(session)}`);
   }
 
   return (
@@ -338,7 +359,7 @@ export function ThreadList({
           detailed={detailed}
           notices={notices}
           onNavigate={onNavigate}
-          onOpen={openThread}
+          onOpen={(thread) => void openThread(thread)}
           onToggleArchived={(thread) => void toggleArchived(thread)}
         />
       ))}

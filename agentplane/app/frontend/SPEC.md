@@ -9,7 +9,12 @@ and subscription setup. A tab remembers navigation IDs, never the setup script o
 The messenger at `/t/:id` reads authored messages directly. Its title links to `/t`. Only the author
 can edit a message; earlier revisions remain readable. A failed send keeps the draft and retry key
 until the draft changes. Session activity and Interrupt require a matching subscription.
-Inspect Session opens `/threads/:sessionId`, where Back to Thread uses Dispatcher subscriptions.
+Selecting a Session in the sidebar or on the home page opens its attached Thread by default.
+Without a current attachment, or if lookup fails, it opens the transcript. Inspect Session
+opens `/threads/:sessionId`, where Back to Thread uses Dispatcher subscriptions.
+Enter sends the message or saves an edit; Shift+Enter inserts a newline. The messenger opens at
+the latest message and follows new messages until the reader scrolls up. Scrolling to the bottom
+or choosing Jump to latest resumes following.
 Disabling the launch option leaves these links available.
 
 ## Agent messages

@@ -2766,6 +2766,7 @@ routes.unshift(
   ]
 );
 
+const postedMessages: JsonValue[] = [];
 // Fail each Notification watch once, then leave its retries unanswered until the outage ends.
 const droppedNotificationStreams = new Set<string>();
 routes.unshift(
@@ -2832,6 +2833,7 @@ routes.unshift(
     () => ({
       thread: { threadId: "demo", agent: { name: "public-coder" } },
       messages: [
+        ...postedMessages,
         {
           messageId: "second",
           position: "2",
@@ -2842,6 +2844,17 @@ routes.unshift(
         { messageId: "first", position: "1", revision: "2", body: "Compare the last **two days** of WAL growth." },
       ],
     }),
+  ],
+  [
+    "POST",
+    /^\/upstream\/threads\/v1\/threads\/demo\/messages$/,
+    (_match, _query, _signal, body) => {
+      const { body: text } = JSON.parse(body ?? "{}") as { body: string };
+      const position = String(postedMessages.length + 3);
+      const message = { messageId: position, position, revision: "1", body: text };
+      postedMessages.unshift(message);
+      return { message };
+    },
   ],
   [
     "GET",
