@@ -14,7 +14,7 @@ import {
   type DecideConnectionEnrollmentResponse,
 } from "../../../mcp_edge/api/connection/connection_service_pb";
 import { IdentitySchema } from "../../../proto/identity_pb";
-import { answerConnectionFacade, mountConnectionService, type Sent } from "./testing/test_support";
+import { answerConnectionRPCs, mountConnectionService, type Sent } from "./testing/test_support";
 import { ConnectionConsent } from "./consent";
 import type { ConsentPreview } from "./connection_service_client";
 import { sampleConnection } from "./testing/fixture";
@@ -42,7 +42,7 @@ const CONNECTIONS = `${CONNECTION_SERVICE}ListConnections`;
 /** Answers the preview with `previewed` and a decision with `decided`; a `Response` answers as an
  * HTTP failure. */
 function serve(previewed: ConsentPreview | Response, decided?: DecideConnectionEnrollmentResponse | Response): Sent[] {
-  return answerConnectionFacade(({ path }) => {
+  return answerConnectionRPCs(({ path }) => {
     if (path === PREVIEW) {
       if (previewed instanceof Response) return previewed;
       return toJson(PreviewConnectionEnrollmentResponseSchema, previewed.enrollment);

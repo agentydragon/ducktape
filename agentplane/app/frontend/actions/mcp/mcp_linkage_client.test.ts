@@ -45,7 +45,7 @@ async function settle(): Promise<void> {
   await vi.advanceTimersByTimeAsync(0);
 }
 
-it("starts linkage through the generated facade request and returns its authorization URL", async () => {
+it("starts linkage through Connect and returns its authorization URL", async () => {
   const fetcher = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
     Response.json({ authorizationUrl: "https://provider.example/authorize?state=flow" })
   );

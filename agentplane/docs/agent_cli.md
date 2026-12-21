@@ -400,7 +400,7 @@ The generated client calls `ActionService.GetActionRequest` for one receipt,
 `ActionService.ListActionRequests` for key lookup and pages, and `ActionService.WatchActionRequest` for
 waiting. The watch starts with the current receipt, emits changes until `WatchUntil` holds, and ends
 when the client deadline expires. A failed watch can be reopened by request ID without missing a state
-change. The proto is the source for the gRPC API and its HTTP/JSON facade
+change. The CLI uses the generated gRPC API
 ([Action Service spec](../action_service/SPEC.md), [proto](../action_service/api/contracts/action_service.proto)).
 
 At the Go service cutover, refresh the runner image/CLI in every existing Sandbox before it resumes.

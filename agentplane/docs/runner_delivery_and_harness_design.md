@@ -85,21 +85,20 @@ The [service database inventory](system_overview.md#database-inventory) and
 
 ## API transports and agent workflows
 
-**Approved (operator, 2026-10-15); adopted one service and interface at a time.** Use gRPC for
-internal service APIs, a gRPC-Gateway-generated HTTP/JSON facade over the protobuf contracts, and an
-ergonomic CLI for agent workflows; no hand-authored HTTP API beside a gRPC service. Watches and waits
-are the facade's newline-delimited JSON server streams, including terminal stream-error envelopes,
-not SSE. Full-duplex connections stay native gRPC. Resume cursors, reconnection and retention remain
-application contracts, not guarantees supplied by the facade. The facade contract is in
-[gRPC services](grpc_services.md#httpjson-facades). Keep authentication and authorization, stable
-errors, streaming and reconnect, wait deadlines and cancellation behavior consistent across the
-facade and CLI; a transport conversion must not weaken a service's existing permission checks.
+The browser uses binary Connect for unary calls and server streams. The app calls backend
+services over native gRPC. The CLI calls those services directly with generated clients.
+MCP Edge also serves a [direct HTTP API](../mcp_edge/README.md) using gRPC-Gateway.
+See [service boundaries](service_boundaries.md#http-and-grpc-boundaries) for the current contract.
 
-Rejected for the facade:
+Resume cursors, reconnection and retention remain application responsibilities. Preserve
+authorization, error status, wait deadlines and cancellation across transports.
 
-- **Connect:** RPC-shaped URLs and binary-enveloped streams that `curl` and `jq` cannot read, and a
-  second agent-facing path beside gRPC-Gateway. The parked PRs (#7079, #7083) saw an open stream
-  yield no frames ([transport experiments](thread_view_sync.md#transport-experiments)).
+The original October 2026 design chose gRPC-Gateway for browser calls too. The following
+alternatives were considered at that time.
+
+- **Connect:** The early experiments (#7079, #7083) saw an open stream yield no frames
+  ([transport experiments](thread_view_sync.md#transport-experiments)). The app now uses
+  Connect-Go and Connect-Web for browser RPCs.
 - **gRPC-Web through Envoy:** a translation hop in production and in browser acceptance (same
   experiments).
 - **Envoy `grpc_json_transcoder`:** a service's HTTP API would live in cluster edge config; the facade
@@ -110,7 +109,7 @@ Rejected for the facade:
 Agent tooling should support both concise commands and composable JSON for listing Action groups and
 Actions, inspecting an Action schema, reading the authenticated caller's own Action status/results,
 waiting for completion, and subscribing to or cancelling GitHub PR notifications. The
-[`agentplane` CLI](agent_cli.md) uses each service's generated client and HTTP facade as appropriate.
+[`agentplane` CLI](agent_cli.md) uses generated gRPC clients.
 
 ## Harness process, store and Session identity
 
