@@ -11,6 +11,35 @@ and [Operations](Operations) for the production checker. When retiring an
 item, record the shared law, its actual callers and a regression test in
 the [engineering log](ENGINEERING_LOG.md). A standalone lemma does not retire it.
 
+## What the executable imports
+
+Run `python3 devinfra/js/debundle/lean/operations/proof_inventory.py --list`
+from the repository root. Omit `--list` for totals. The inventory follows
+explicit Operations imports from `Operations.Main`, then groups the
+remaining sources by their first matching row below. It counts source
+lines, including comments, not binary size or runtime calls.
+
+| Scope                         | Modules | Example                                  |
+| ----------------------------- | ------: | ---------------------------------------- |
+| CLI import closure            |     176 | `Operations.Schedule`                    |
+| Test, fixture or example path |     217 | `Operations.Machine.Test.ProjectionTest` |
+| Direct proof audit root       |     187 | `Operations.Arithmetic.Frame`            |
+| Dependency of an audit        |       3 | `Operations.Initializer.Readback`        |
+| Support imported by tests     |       6 | `Operations.Registration.Controls`       |
+
+The audit roots come from the literal `modules` lists of `lean_proof_test`
+in this package and its parent. For example, the parent audits
+`Operations.OrderPreservingSplit`. The counts describe the current
+checkout and can change as imports move. An unclassified module appears
+as `other` and needs a caller search before removal.
+
+`Operations.Reached.CallGuard` has its own audit. `Operations.IntrinsicMove`
+and `Operations.Host.ExchangeWriter` have independent tests as well.
+These checks establish properties of those APIs; to claim a CLI route,
+follow the checker from the entry point and exercise its acceptance and
+refusal paths. Keep independent oracles and negative controls even when
+they are outside the CLI closure.
+
 ## Binding identity and lifetime
 
 - **B1. Shadowing.** `Runtime/GlobalReference.resolveGlobal` and
