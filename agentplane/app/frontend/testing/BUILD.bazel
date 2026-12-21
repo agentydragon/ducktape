@@ -76,6 +76,18 @@ ts_library(
 )
 
 ts_library(
+    name = "rpc_watch",
+    srcs = ["rpc_watch.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":connect_fetch",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
+        "//:node_modules/vitest",
+    ],
+)
+
+ts_library(
     name = "watch",
     srcs = ["watch.ts"],
     tsconfig = TSCONFIG,
