@@ -41,11 +41,7 @@ def _environment_service(server_uri: str = SANDBOX_CONTROLLER_URI, client_uri: s
     }
 
 
-_KUBERNETES: dict[str, Any] = {
-    "subject_namespaces": ["test-policies"],
-    "accounts_namespace": "test-accounts",
-    "environment_service": _environment_service(),
-}
+_KUBERNETES: dict[str, Any] = {"environment_service": _environment_service()}
 
 
 def _settings(**overrides: Any) -> config_pb2.Settings:
