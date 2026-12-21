@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -27,13 +26,13 @@ func TestOperatorStreamsAndProxyRoutesRejectWorkloadTokens(t *testing.T) {
 	authentication := testauth.New(t)
 	server := newHTTPServer(authentication.Auth)
 	const procedure = "/test.v1.Service/Call"
-	upstream := func() *streamTestUpstream { return &streamTestUpstream{procedures: []string{procedure}} }
+	upstream := streamhttp.Upstream{procedure: nil}
 	streamhttp.RegisterRoutes(server, server.DrainDone(), streamhttp.Dependencies{
-		DispatcherHTTP: upstream(),
-		ActionHTTP:     upstream(),
-		ConnectionHTTP: upstream(),
-		EgressHTTP:     upstream(),
-		PolicyHTTP:     upstream(),
+		DispatcherHTTP: upstream,
+		ActionHTTP:     upstream,
+		ConnectionHTTP: upstream,
+		EgressHTTP:     upstream,
+		PolicyHTTP:     upstream,
 	})
 	for _, route := range []struct{ method, path string }{
 		{http.MethodGet, "/environment-uids/demo/console/stream"},
@@ -60,8 +59,8 @@ func TestHistoryFacadeRequiresAnAuthenticatedCaller(t *testing.T) {
 	server := newHTTPServer(authentication.Auth)
 	var gotPath, gotBearer string
 	const procedure = "/test.history.v1.Service/Call"
-	upstream := &streamTestUpstream{procedures: []string{procedure}, forward: func(w http.ResponseWriter, _ *http.Request, _ context.Context, path, bearer string) error {
-		gotPath, gotBearer = path, bearer
+	upstream := streamhttp.Upstream{procedure: func(w http.ResponseWriter, request *http.Request, _ context.Context, bearer string) error {
+		gotPath, gotBearer = request.URL.Path, bearer
 		w.Header().Set("Content-Type", "application/proto")
 		w.WriteHeader(http.StatusOK)
 		_, err := io.WriteString(w, "history bytes")
@@ -85,7 +84,7 @@ func TestHistoryFacadeRequiresAnAuthenticatedCaller(t *testing.T) {
 	if response.Code != http.StatusOK || response.Body.String() != "history bytes" {
 		t.Fatalf("authenticated History facade response = %d %q", response.Code, response.Body.String())
 	}
-	if gotPath != strings.TrimPrefix(procedure, "/") || gotBearer != "" {
+	if gotPath != path || gotBearer != "" {
 		t.Fatalf("History upstream path/bearer = %q/%q", gotPath, gotBearer)
 	}
 }
@@ -177,7 +176,7 @@ func TestDispatcherFacadeRequiresOperatorSession(t *testing.T) {
 	server := newHTTPServer(authentication.Auth)
 	forwarded := 0
 	const procedure = "/test.dispatcher.v1.Service/Call"
-	upstream := &streamTestUpstream{procedures: []string{procedure}, forward: func(w http.ResponseWriter, _ *http.Request, _ context.Context, _, _ string) error {
+	upstream := streamhttp.Upstream{procedure: func(w http.ResponseWriter, _ *http.Request, _ context.Context, _ string) error {
 		forwarded++
 		w.WriteHeader(http.StatusAccepted)
 		return nil
@@ -205,17 +204,6 @@ func TestDispatcherFacadeRequiresOperatorSession(t *testing.T) {
 	if forwarded != 0 {
 		t.Fatalf("unauthenticated request reached Dispatcher %d times", forwarded)
 	}
-}
-
-type streamTestUpstream struct {
-	procedures []string
-	forward    func(http.ResponseWriter, *http.Request, context.Context, string, string) error
-}
-
-func (f *streamTestUpstream) ConnectProcedures() []string { return f.procedures }
-
-func (f *streamTestUpstream) ForwardHTTP(w http.ResponseWriter, request *http.Request, ctx context.Context, path, bearer string) error {
-	return f.forward(w, request, ctx, path, bearer)
 }
 
 func TestEnvironmentConnectRoutesRejectLegacyAndRestrictVolumeOperations(t *testing.T) {
@@ -257,11 +245,8 @@ func TestEnvironmentConnectRoutesForwardCallerRequests(t *testing.T) {
 	fixture := testauth.New(t)
 	server := newHTTPServer(fixture.Auth)
 	var gotPath, gotMethod, gotQuery string
-	upstream := &streamTestUpstream{procedures: []string{
-		"/test.environment.v1.EnvironmentService/GetEnvironment",
-		"/test.environment.v1.EnvironmentService/WatchEnvironments",
-	}, forward: func(w http.ResponseWriter, request *http.Request, _ context.Context, path, bearer string) error {
-		gotPath, gotMethod, gotQuery = path, request.Method, request.URL.RawQuery
+	upstream := streamhttp.Upstream{"/test.environment.v1.EnvironmentService/GetEnvironment": func(w http.ResponseWriter, request *http.Request, _ context.Context, bearer string) error {
+		gotPath, gotMethod, gotQuery = request.URL.Path, request.Method, request.URL.RawQuery
 		if bearer != "" {
 			t.Fatalf("unexpected forwarded bearer: %q", bearer)
 		}
@@ -286,7 +271,7 @@ func TestEnvironmentConnectRoutesForwardCallerRequests(t *testing.T) {
 	fixture.Authorize(request)
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
-	if response.Code != http.StatusOK || gotPath != strings.TrimPrefix(procedure, "/") || gotMethod != http.MethodPost || gotQuery != "field=one" {
+	if response.Code != http.StatusOK || gotPath != path || gotMethod != http.MethodPost || gotQuery != "field=one" {
 		t.Fatalf("Connect caller response = %d, forwarded %s %s?%s", response.Code, gotMethod, gotPath, gotQuery)
 	}
 
@@ -305,7 +290,7 @@ func TestEnvironmentGetCancelsUpstreamWithRequest(t *testing.T) {
 	started := make(chan context.Context, 1)
 	canceled := make(chan error, 1)
 	const procedure = "/test.environment.v1.EnvironmentService/GetEnvironment"
-	upstream := &streamTestUpstream{procedures: []string{procedure}, forward: func(_ http.ResponseWriter, _ *http.Request, ctx context.Context, _, _ string) error {
+	upstream := streamhttp.Upstream{procedure: func(_ http.ResponseWriter, _ *http.Request, ctx context.Context, _ string) error {
 		started <- ctx
 		<-ctx.Done()
 		canceled <- ctx.Err()

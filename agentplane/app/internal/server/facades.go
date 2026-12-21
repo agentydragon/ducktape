@@ -118,16 +118,9 @@ func configureFacades(ctx context.Context, c settings.Config, streams *streamhtt
 	return nil
 }
 
-type browserFacade struct {
-	*upstreamproxy.HandlerUpstream
-	procedures []string
-}
-
-func (f *browserFacade) ConnectProcedures() []string { return f.procedures }
-
 // Each service group shares one backend connection. Only the operator exchange
 // may supply authorization metadata. Mutations must never be retried implicitly.
-func newFacade(ctx context.Context, target string, timeout time.Duration, tls *peertls.ClientTLS, services ...*grpc.ServiceDesc) (*browserFacade, error) {
+func newFacade(ctx context.Context, target string, timeout time.Duration, tls *peertls.ClientTLS, services ...*grpc.ServiceDesc) (streamhttp.Upstream, error) {
 	if timeout < 0 {
 		return nil, fmt.Errorf("unary timeout must not be negative")
 	}
@@ -143,19 +136,18 @@ func newFacade(ctx context.Context, target string, timeout time.Duration, tls *p
 	if err != nil {
 		return nil, err
 	}
-	mux := http.NewServeMux()
-	f := &browserFacade{HandlerUpstream: upstreamproxy.NewHandlerUpstream(mux)}
+	handlers := make(streamhttp.Upstream)
 	for _, service := range services {
-		if err := f.registerService(mux, conn, service); err != nil {
+		if err := registerService(handlers, conn, service); err != nil {
 			_ = conn.Close()
 			return nil, err
 		}
 	}
 	context.AfterFunc(ctx, func() { _ = conn.Close() })
-	return f, nil
+	return handlers, nil
 }
 
-func (f *browserFacade) registerService(mux *http.ServeMux, conn *grpc.ClientConn, service *grpc.ServiceDesc) error {
+func registerService(handlers streamhttp.Upstream, conn *grpc.ClientConn, service *grpc.ServiceDesc) error {
 	desc, err := protoregistry.GlobalFiles.FindDescriptorByName(protoreflect.FullName(service.ServiceName))
 	if err != nil {
 		return err
@@ -171,8 +163,7 @@ func (f *browserFacade) registerService(mux *http.ServeMux, conn *grpc.ClientCon
 			return fmt.Errorf("unsupported client stream %s", method.FullName())
 		}
 		procedure := "/" + service.ServiceName + "/" + string(method.Name())
-		mux.Handle("POST "+procedure, connectProxy(conn, procedure, method))
-		f.procedures = append(f.procedures, procedure)
+		handlers[procedure] = upstreamproxy.NewHandlerUpstream(connectProxy(conn, procedure, method)).ForwardHTTP
 	}
 	return nil
 }

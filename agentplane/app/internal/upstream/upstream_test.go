@@ -23,10 +23,10 @@ func TestForwardHTTPForwardsOnlyAllowlistedHeaders(t *testing.T) {
 	request.Header.Set("Cookie", "browser-cookie")
 	request.Header.Set("Authorization", "browser-credential")
 	request.Header.Set("X-Secret", "secret")
-	if err := upstream.ForwardHTTP(httptest.NewRecorder(), request, request.Context(), "test.v1.Items/Update", "operator-token"); err != nil {
+	if err := upstream.ForwardHTTP(httptest.NewRecorder(), request, request.Context(), "operator-token"); err != nil {
 		t.Fatal(err)
 	}
-	if forwarded.Method != http.MethodPost || forwarded.URL.Path != "/test.v1.Items/Update" || forwarded.URL.RawQuery != "dry_run=true" {
+	if forwarded.Method != http.MethodPost || forwarded.URL.Path != request.URL.Path || forwarded.URL.RawQuery != "dry_run=true" {
 		t.Errorf("forwarded request = %s %s?%s", forwarded.Method, forwarded.URL.Path, forwarded.URL.RawQuery)
 	}
 	want := http.Header{

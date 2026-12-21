@@ -39,14 +39,13 @@ func NewHandlerUpstream(handler http.Handler) *HandlerUpstream {
 	return &HandlerUpstream{handler: handler}
 }
 
-// ForwardHTTP strips the public facade prefix and forwards the
+// ForwardHTTP forwards the
 // request-bound bearer as Authorization. The handler receives the caller's context so disconnect,
 // session end and server drain cancel its gRPC call.
 func (p *HandlerUpstream) ForwardHTTP(
 	w http.ResponseWriter,
 	request *http.Request,
 	ctx context.Context,
-	path string,
 	bearer string,
 ) error {
 	if p == nil || p.handler == nil {
@@ -56,11 +55,6 @@ func (p *HandlerUpstream) ForwardHTTP(
 		return errors.New("Connect request is not configured")
 	}
 	forwarded := request.Clone(ctx)
-	forwarded.URL.Path = "/" + strings.TrimLeft(path, "/")
-	forwarded.URL.RawPath = ""
-	forwarded.URL.RawQuery = request.URL.RawQuery
-	forwarded.URL.Fragment = ""
-	forwarded.RequestURI = ""
 	forwarded.Header = make(http.Header)
 	for _, name := range []string{"Accept", "Content-Type", "Connect-Protocol-Version", "User-Agent"} {
 		value := request.Header.Get(name)
