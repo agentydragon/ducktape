@@ -140,21 +140,6 @@ private def lexicalRows? (s : State World.probe) (known : List Addr) (prev : Opt
       exact rest.lexical⟩
   | _ :: _ => none
 
-/-- A binary, conditional or own-property read depends on the bindings in the reached
-state. Its derivation supplies the exact cost for every world and display. -/
-def computed? (s : State World.probe) :
-    (u : LinkedUnit) → Option (MachineDeclaration.Budget s u)
-  | (id, .decl kind x e, env) => do
-    let ⟨dest, bound, access⟩ ← MachineProjection.destination? s env x kind
-    let rhs ← MachineProjection.derive? (fun _ => True) [] s env e
-    return ⟨rhs.cost + 3, {s.assign dest rhs.value with region := 0}, by
-      intro fuel w _ d
-      have read := rhs.derivation.replay (s := {linkState w d s with region := id+1})
-        (by simp [StableIntrinsic.Worlds]) (fun _ _ => rfl) (fun _ _ => rfl)
-      exact MachineProjection.Reads.declarationBudget (s := linkState w d s) (id := id)
-        read bound access.live fuel⟩
-  | _ => none
-
 /-- Use the closure and captured cells at the point of the call. -/
 def constantCall? (s : State World.probe) :
     (u : LinkedUnit) → Option (MachineDeclaration.Budget s u)
@@ -184,9 +169,10 @@ private def branch? (s : State World.probe) :
 /-- Exact row laws shared by linked prefixes and whole-order composition.
 These require neither host promises nor permission to iterate a spread. -/
 def sharedRow? (s : State World.probe) (u : LinkedUnit) : Option (MachineDeclaration.Budget s u) :=
-  MachineDeclaration.varLiteral? s u <|> MachineDeclaration.scalar? s u <|>
+  (MachineDeclaration.update? s u).map (·.budget) <|>
+    (if u.stmt matches .expr .. then MachineDeclaration.scalar? s u else none) <|>
     MachineDeclaration.function? s u <|> MachineDeclaration.literalObject? s u <|>
-    MachineObject.check? s u <|> computed? s u <|> constantCall? s u
+    MachineObject.check? s u <|> constantCall? s u
 
 def ordinary? (nativeSpread : Bool) (s : State World.probe) (u : LinkedUnit) :
     Option (MachineDeclaration.Budget s u) :=

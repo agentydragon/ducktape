@@ -1,5 +1,6 @@
 module
 
+public import Operations.Machine.Projection
 public import Operations.Machine.StringAppend
 public import Operations.SharedPrefix
 
@@ -17,6 +18,40 @@ structure BudgetFor (worlds : World → Prop) (s : State World.probe) (u : Linke
     if fuel < threshold then .fuel else .ok .normal (linkState w d next)
 
 abbrev Budget := BudgetFor (fun _ => True)
+
+/-- One reached binding update, reusable at any display and world.
+A lexical initialization need not read its destination. PutValue on a
+var does: preserve that permission when replaying at another state. -/
+structure Update (s : State u) (row : LinkedUnit) where
+  cell : Addr
+  value : Val
+  reads : List Addr
+  threshold : Nat
+  replay : ∀ {w} (t : State w), MachineProjection.Preserves s reads t →
+    (∀ a, t.objAt a = s.objAt a) → ∀ fuel,
+      inRegion row.id (Machine.execStmt fuel row.env row.stmt) t =
+        if fuel < threshold then .fuel else .ok .normal {t.assign cell value with region := 0}
+
+def Update.budget {s : State World.probe} {row} (x : Update s row) : Budget s row :=
+  ⟨x.threshold, {s.assign x.cell x.value with region := 0}, fun fuel w _ d =>
+    x.replay (linkState w d s) (fun _ _ => rfl) (fun _ => rfl) fuel⟩
+
+def update? (s : State u) : (row : LinkedUnit) → Option (Update s row)
+  | (id, .decl kind x e, env) => do
+    let ⟨dest, bound, access⟩ ← MachineProjection.destination? s env x kind
+    let rhs ← MachineProjection.derive? (fun _ => True) [] s env e
+    let reads := if kind == .var then dest :: rhs.cells else rhs.cells
+    return ⟨dest, rhs.value, reads, rhs.cost + 3, by
+      intro w t agree heap fuel
+      have live : kind = .var → ∃ old, t.cellAt dest = some ⟨some old,true⟩ := by
+        intro var
+        rw [agree dest (by simp [reads,var])]
+        exact access.live var
+      have read := rhs.derivation.replay (s := {t with region := id+1})
+        (by simp [StableIntrinsic.Worlds]) (fun c h => agree c (by unfold reads; split <;> simp [h]))
+        (fun a _ => heap a)
+      exact MachineProjection.Reads.declarationBudget (s := t) (id := id) read bound live fuel⟩
+  | _ => none
 
 /-- Keep the realized write as proof data, so an ordinary scalar budget
 does not allocate a second description of the row. -/

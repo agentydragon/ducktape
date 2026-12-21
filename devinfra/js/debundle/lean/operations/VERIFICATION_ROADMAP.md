@@ -119,6 +119,12 @@ family for a reversal followed by two independent allocations, then makes
 one array depend on the other. Check both orientations, the exchange
 report in `certified_startup_test` and `joint_decision_axioms_test`.
 
+**Binding updates.** Run `operations_effect_bridge_test` on the alias of
+a fresh object and a read through the alias. Moving the read across the
+alias initializer must fail. Check `operations_shared_prefix_axioms_test`
+and `operations_machine_exchange_axioms_test` for the projections to
+the prefix budget and the exchange frame.
+
 **Exchange order.** `record_prefix_test` compares the indexed insertion
 runs with the reference word on all 24 orders of four mixed declarations,
 in both directions, with and without a prefix offset. Project the saved

@@ -38,6 +38,21 @@ private def checkVarLiteral : IO Unit := do
   let .ok () reached := Machine.runUnits 48 [a] s | throw <| IO.userError "const prefix"
   require (MachineExchange.effect? 40 reached invalid).isNone "immutable destination"
 
+private def checkObjectFlow : IO Unit := do
+  let p := Program.single [.decl .const "box" (.obj [.init (.str "key") (.num 7)]),
+    .decl .const "copy" (.var "box"), .decl .const "value" (.get (.var "copy") (.str "key"))]
+  let .ok linked s := link p (initialState World.probe p.regions []) | throw (IO.userError "object link")
+  let [box,copy,read] := unitsOf linked | throw (IO.userError "object rows")
+  let some made := MachinePrefix.sharedRow? s box | throw (IO.userError "object initializer")
+  let some alias := MachineExchange.effect? 0 made.next copy | throw (IO.userError "object alias")
+  let some next := MachinePrefix.sharedRow? made.next copy | throw (IO.userError "copy")
+  let some field := MachineDeclaration.update? next.next read | throw (IO.userError "own data read")
+  require (field.reads == [alias.cell] && field.value == .num 7) "wrong property source"
+  require (MachineExchange.effect? 0 next.next read).isSome "missing property frame"
+  require (MachineExchange.effect? 0 made.next read).isNone "read the receiver before its initialization"
+  require (MachineExchange.checkSchedule? [copy,read] [read,copy] 40 made.next).isNone
+    "crossed the receiver's initialization"
+
 private def checkLexicalWriters : IO Unit := do
   let p := Program.single [
     .decl .const "seed" (.num 7),
@@ -133,6 +148,7 @@ private def checkCapture : IO Unit := do
 def main : IO Unit := do
   checkCapture
   checkVarLiteral
+  checkObjectFlow
   checkLexicalWriters
   checkLexicalScript
   let p := Program.single [

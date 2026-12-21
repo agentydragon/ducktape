@@ -2619,6 +2619,14 @@ n rows even for a reversal. Replay requests one position at a time. Its
 cost still depends on the crossings actually checked and their prefixes.
 A caller requesting all remaining pairs can force a quadratic report.
 
+The [binding update](Operations/Machine/Declaration.lean) derives the
+threshold, value, destination and read cells of an initializer in the
+reached store. GetValue on a name and OrdinaryGet on an own data path
+reuse the expression proof. PutValue on a var adds its mutable destination
+to the reads. The prefix consumes the resulting budget. The exchange
+proof also checks that any copied object is reachable from a read cell.
+Replay requires agreement on those cells and on the observed heap.
+
 The [exchange checker](Operations/Machine/Exchange.lean) folds the supplied
 positions directly into equality at a bound, on linked starts or on every
 state. Each fold reports the first failing pair and checks final captures.
