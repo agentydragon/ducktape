@@ -111,7 +111,8 @@ keep a cluster case only for the part of the contract that crosses these boundar
   policy on a live Pod, call the Dispatcher with a workload SVID, and exchange messages
   between two distinct Sandbox identities. The preset case checks suspension removes
   the Pod. Credential renewal, instruction compaction, shared context and idle resume
-  exercise replacement; the binding case checks the live workload's lifecycle authority.
+  exercise replacement. The [dispatcher CLI component test](../session_dispatcher/test_workload_cli.py)
+  covers listing, creation authority and receipt replay after grant removal with a registered workload SVID.
 - [Platform](suites/test_pod_platform.py): present wrong-issuer leaves at deployed listeners,
   exercise CLI and command-box SVIDs, delete a cert-manager Secret, prune a workload
   and revoke one Sandbox's access to a shared Kubernetes account. [Storage](suites/test_pod_storage.py)

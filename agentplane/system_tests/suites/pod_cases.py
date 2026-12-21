@@ -14,7 +14,6 @@ from agentplane.system_tests.driver.offered_models import models_offered_for
 from agentplane.system_tests.driver.sandbox import POD_TEMPLATE
 from agentplane.system_tests.scenarios import (
     agent_messaging,
-    dispatcher_workload,
     egress,
     launch_presets,
     runner_credentials,
@@ -48,15 +47,6 @@ async def the_model_call_itself_goes_through_the_proxy(worker: Worker) -> None:
             lambda harness, model: egress.the_model_call_itself_goes_through_the_proxy(
                 worker.cluster, case.client, worker.dispatcher, case.sandbox, harness, model, worker.scripted
             ),
-        )
-
-
-async def sandbox_cli_reaches_the_dispatcher_with_its_workload_svid(worker: Worker) -> None:
-    async with worker.fresh_sandboxes() as case:
-        harness = session_pb2.HARNESS_CODEX
-        models = await models_offered_for(case.client, [harness])
-        await dispatcher_workload.sandbox_cli_denies_create_but_lists_its_identity_session(
-            worker.cluster, case.client, worker.dispatcher, case.sandboxes, harness, models[harness], worker.scripted
         )
 
 
@@ -108,25 +98,14 @@ async def operator_resumes_an_idle_pod_without_granting_its_identity_lifecycle_c
         )
 
 
-async def an_identity_creates_a_native_session_only_with_an_explicit_binding_grant(worker: Worker) -> None:
-    async with worker.fresh_sandboxes() as case:
-        await suspend_resume.an_identity_creates_a_native_session_only_with_an_explicit_binding_grant(
-            worker.cluster, case.client, worker.dispatcher, case.sandboxes, worker.scripted
-        )
-
-
 SCENARIOS = (
     pytest.param(the_model_call_itself_goes_through_the_proxy, marks=pytest.mark.scripted_model),
     pytest.param(
         operator_resumes_an_idle_pod_without_granting_its_identity_lifecycle_control,
         marks=[pytest.mark.scripted_model, pytest.mark.case_timeout(600)],
     ),
-    pytest.param(
-        an_identity_creates_a_native_session_only_with_an_explicit_binding_grant, marks=pytest.mark.scripted_model
-    ),
     pytest.param(an_agent_messages_another_which_reads_and_acknowledges_it, marks=pytest.mark.scripted_model),
     pytest.param(a_policy_granted_after_the_sandbox_is_running_takes_effect, marks=pytest.mark.scripted_model),
-    pytest.param(sandbox_cli_reaches_the_dispatcher_with_its_workload_svid, marks=pytest.mark.scripted_model),
     pytest.param(a_preset_launches_an_initialized_editable_codex_thread, marks=pytest.mark.scripted_model),
     pytest.param(
         pod_mtls_session_survives_replacement_and_keeps_history,

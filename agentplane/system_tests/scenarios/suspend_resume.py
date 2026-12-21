@@ -38,12 +38,10 @@ from agentplane.system_tests.driver.agent import (
 from agentplane.system_tests.driver.app_sandbox import wait_until_running
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.executor import Executor
-from agentplane.system_tests.driver.identity import sandbox_identity
 from agentplane.system_tests.driver.offered_models import models_offered_for
 from agentplane.system_tests.driver.policy_objects import PolicyObjects
 from agentplane.system_tests.driver.sandbox import POD_TEMPLATE, Sandboxes
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
-from agentplane.system_tests.driver.session_spec import environment_session_spec
 from agentplane.system_tests.driver.tracing import tracer
 from agentplane.testing.codex_model import CodexModel
 from agentplane.testing.scripted_model import Text
@@ -145,13 +143,7 @@ async def _wait_until_idle_suspended_without_pod(
 
 @asynccontextmanager
 async def _environment_grant(
-    cluster: Cluster,
-    *,
-    name: str,
-    target: EnvironmentRef,
-    identity_name: str,
-    operation: str,
-    create_uid: str | None = None,
+    cluster: Cluster, *, name: str, target: EnvironmentRef, identity_name: str, operation: str
 ) -> AsyncIterator[None]:
     """Grant one operation on the fixture's exact Environment to its bound Identity."""
     rules: list[dict[str, Any]] = [
@@ -161,8 +153,6 @@ async def _environment_grant(
             "environments": [{"sandbox": {"uid": target.uid}, "boundIdentity": {"self": True}}],
         }
     ]
-    if create_uid is not None:
-        rules.append({"type": "session_access", "operations": ["create"], "targetIdentity": {"uid": create_uid}})
     async with PolicyObjects(cluster=cluster) as policies:
         await policies.create_set(name, rules)
         binding = await policies.create_identity_binding(name, identity_name=identity_name, policy_sets=[name])
@@ -294,94 +284,6 @@ async def operator_resumes_an_idle_pod_without_granting_its_identity_lifecycle_c
                 "fresh_exec_output": [
                     output for output in fresh_turn.tool_outputs if "EXPLICIT_RESUME_EXEC_OK" in output
                 ],
-            },
-            indent=2,
-        )
-        + "\n"
-    )
-
-
-async def an_identity_creates_a_native_session_only_with_an_explicit_binding_grant(
-    cluster: Cluster,
-    client: Client,
-    dispatcher: SessionDispatcherClient,
-    sandbox: Sandboxes,
-    scripted: ScriptedUpstream,
-) -> None:
-    """Workload SVID admission requires a grant and retains the exact creation receipt."""
-    view = await sandbox(f"systest-bind-session-{uuid4().hex[:8]}", template=POD_TEMPLATE)
-    assert view.identity_name
-    assert view.kubernetes_diagnostics.HasField("pod")
-    target = view
-    harness = session_pb2.HARNESS_CODEX
-    model_name = (await models_offered_for(client, [harness]))[harness]
-    agent = await Agent.create(
-        client, dispatcher, sandbox=view, harness=harness, model=model_name, cwd=WORKING_DIRECTORY
-    )
-    model = scripted.model(view.kubernetes_diagnostics.pod.name, harness)
-    session_id = str(uuid4())
-    spec = environment_session_spec(target.name, target.uid, harness=harness, model=model_name, cwd=WORKING_DIRECTORY)
-    identity = await sandbox_identity(cluster, view)
-    command = shlex.join(
-        [
-            CLI,
-            "--json",
-            "session-dispatcher",
-            "create",
-            session_id,
-            "--sandbox",
-            target.name,
-            "--sandbox-uid",
-            target.uid,
-            "--identity",
-            identity.name,
-            "--identity-uid",
-            identity.uid,
-            "--spec",
-            json.dumps(MessageToDict(spec)),
-        ]
-    )
-
-    async def create() -> dict[str, Any]:
-        turn = await model.run_shell(agent.run, command + " || true")
-        output = "\n".join(turn.tool_outputs)
-        start = output.find("{")
-        assert start >= 0, turn.transcript
-        result, _ = json.JSONDecoder().raw_decode(output[start:])
-        assert isinstance(result, dict), turn.transcript
-        return result
-
-    denied = await create()
-    assert denied["error"]["code"] == "PERMISSION_DENIED", denied
-    async with _environment_grant(
-        cluster,
-        name=f"{target.name}-bind",
-        target=target,
-        identity_name=view.identity_name,
-        operation="bind_session",
-        create_uid=identity.uid,
-    ):
-        created = await create()
-        assert "error" not in created, created
-        # Read with the privileged fixture, independently checking the actual persisted principal.
-        retained = await dispatcher.get_session(session_id)
-        assert retained.identity.name == view.identity_name, retained
-        assert retained.identity.uid, retained
-        assert retained.placement == spec.placement, retained
-        assert created["sessionId"] == session_id, created
-        assert created["identity"] == MessageToDict(retained.identity), created
-    recovered = await create()
-    assert "error" not in recovered, recovered
-    assert recovered["sessionId"] == session_id, recovered
-    assert recovered["identity"] == created["identity"], (created, recovered)
-    assert recovered["createdAt"] == created["createdAt"], (created, recovered)
-    (undeclared_outputs_dir() / "identity-bind-session.json").write_text(
-        json.dumps(
-            {
-                "target": MessageToDict(target, preserving_proto_field_name=True),
-                "denied_without_grant": denied,
-                "created": created,
-                "recovered_after_grant_removal": recovered,
             },
             indent=2,
         )
