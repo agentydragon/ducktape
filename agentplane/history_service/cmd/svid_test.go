@@ -194,12 +194,6 @@ func newPolicyFixture(t *testing.T) *policyservicetesting.Fixture {
 	return policy
 }
 
-// testIdentities is the current PolicyService view of Identities in testPolicyNamespace.
-func testIdentities(t *testing.T) identityView {
-	t.Helper()
-	return newPolicyFixture(t).View()
-}
-
 // gatedIdentities becomes current when current closes.
 type gatedIdentities struct {
 	identityView
