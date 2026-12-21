@@ -364,10 +364,12 @@ async def install_cache_probe(page: Page) -> None:
 async def _reload_from_checkpoint(page: Page, thread: str, ingress: Ingress) -> None:
     checkpoint = await page.wait_for_function("thread => window.cacheProbe.checkpoint(thread)", arg=thread)
     position = await checkpoint.json_value()
-    async with page.expect_request(f"**/threads/{thread}/sync/entities?*") as log:
+    # Filtered subset POSTs can reach the same endpoint before the log resumes.
+    async with page.expect_request(
+        lambda request: request.method == "GET" and f"/threads/{thread}/sync/entities?" in request.url
+    ) as log:
         await page.goto(f"{ingress.url}/#/threads/{thread}", wait_until="domcontentloaded")
     request = await log.value
-    assert request.method == "GET"
     query = parse_qs(urlsplit(request.url).query)
     assert query["handle"] == [position["handle"]]
     assert query["offset"] == [position["offset"]]
