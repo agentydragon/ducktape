@@ -143,7 +143,7 @@ function fixtureError(value: unknown, status: number): ConnectError {
   return new ConnectError(error?.message ?? body?.detail ?? String(value), error?.code ?? codeFromHttpStatus(status));
 }
 
-function watchResponse(method: DescMethod, body: ReadableStream<Uint8Array>): Response {
+function watchResponse(method: DescMethod, body: ReadableStream<Uint8Array<ArrayBuffer>>): Response {
   const end = createEndStreamSerialization({});
   const finish = (error?: ConnectError) =>
     encodeEnvelope(endStreamFlag, end.serialize({ metadata: new Headers(), error }));
