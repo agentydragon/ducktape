@@ -9,46 +9,46 @@ import "agentplane/proto/command.proto";
 import "agentplane/proto/event.proto";
 import "agentplane/proto/event_log.proto";
 import "agentplane/proto/session.proto";
-import "google/api/annotations.proto";
+import "agentplane/proto/browser_access.proto";
 import "google/protobuf/empty.proto";
 import "google/protobuf/field_mask.proto";
 import "google/protobuf/timestamp.proto";
 
 service HistoryService {
   rpc ReadSessionEvents(ReadSessionEventsRequest) returns (ReadSessionEventsResponse) {
-    option (google.api.http) = {get: "/v1/sessions/{session_id}/events"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   // Reads committed raw entries, optionally continuing as new entries commit.
   rpc FollowSession(FollowSessionRequest) returns (stream FollowSessionResponse);
   rpc ReadSessionObservations(ReadSessionObservationsRequest) returns (ReadSessionObservationsResponse) {
-    option (google.api.http) = {get: "/v1/sessions/{session_id}/observations"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   // Newest first by `first_event_at`, Sessions with nothing folded yet ahead of the rest.
   rpc GetSessionSummary(GetSessionSummaryRequest) returns (SessionSummary) {
-    option (google.api.http) = {get: "/v1/sessions/{session_id}/summary"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   // The named Sessions' summaries, in no particular order; a Session with no history is left out.
   rpc BatchGetSessionSummaries(BatchGetSessionSummariesRequest) returns (BatchGetSessionSummariesResponse) {
-    option (google.api.http) = {post: "/v1/sessions:batchGetSummaries" body: "*"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   // Fails with FAILED_PRECONDITION when the caller's projection epoch is no longer current.
   rpc ReadThreadEntities(ReadThreadEntitiesRequest) returns (ReadThreadEntitiesResponse) {
-    option (google.api.http) = {post: "/v1/sessions/{session_id}/entities" body: "*"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   // The observations an entity was folded from, and the native harness frames behind each.
   rpc ReadEntityEvidence(ReadEntityEvidenceRequest) returns (ReadEntityEvidenceResponse) {
-    option (google.api.http) = {post: "/v1/sessions/{session_id}/entity-evidence" body: "*"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   rpc ReadNativeFrames(ReadNativeFramesRequest) returns (ReadNativeFramesResponse) {
-    option (google.api.http) = {post: "/v1/sessions/{session_id}/native-frames" body: "*"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   // Visible Sessions in ascending Session ID order, including deleted environments.
   rpc FindSessions(FindSessionsRequest) returns (FindSessionsResponse) {
-    option (google.api.http) = {get: "/v1/sessions:find"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   // Watches either change notifications or a bounded set of selected summaries.
   rpc WatchSessionSummaries(WatchSessionSummariesRequest) returns (stream WatchSessionSummariesResponse) {
-    option (google.api.http) = {get: "/v1/session-summaries:watch"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
 }
 

@@ -2,25 +2,19 @@ package dispatcher
 
 import (
 	"context"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
-	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
-	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
 	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
-	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
-	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"k8s.io/apimachinery/pkg/util/sets"
 )
 
@@ -121,10 +115,10 @@ func TestDispatchWorksetTracksDeliveryAndLegacyCoverage(t *testing.T) {
 	}
 }
 
-func TestDispatchWorksetGeneratedFacadeReportsEachBound(t *testing.T) {
-	const sessionID = "workset-http-session"
+func TestDispatchWorksetRPCReportsEachBound(t *testing.T) {
+	const sessionID = "workset-rpc-session"
 	queueStore, databaseURL := testStoreWithURL(t, 2048)
-	if _, err := enqueueWithSession(t, queueStore, t.Context(), sessionID, "workset-http-sandbox", sandboxUID, input("head", "large payload omitted")); err != nil {
+	if _, err := enqueueWithSession(t, queueStore, t.Context(), sessionID, "workset-rpc-sandbox", sandboxUID, input("head", "large payload omitted")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := queueStore.DB.ExecContext(t.Context(), `INSERT INTO dispatch
@@ -138,28 +132,21 @@ func TestDispatchWorksetGeneratedFacadeReportsEachBound(t *testing.T) {
 	}
 	hub := testwakeups.NewHub(t, databaseURL, store.NotifyChannel)
 	service := &Service{Store: queueStore, Hub: hub, WatchLease: time.Minute, DispatcherServices: sets.New(peertls.AppURI)}
-	rule, err := auth.Services([]string{peertls.AppURI})
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	client := appDispatcherClient(t, service)
+	stream, err := client.WatchDispatches(ctx, &dispatcherpb.WatchDispatchesRequest{WorksetSessionId: sessionID})
 	if err != nil {
 		t.Fatal(err)
 	}
-	connection := grpcmethods.ServeTLSWithTimeout(t, 0, peertls.SessionDispatcherURI, Methods(rule), func(server *grpc.Server) {
-		dispatcherpb.RegisterSessionDispatcherServer(server, service)
-	}, peertls.AppURI)
-	client := dispatcherpb.NewSessionDispatcherClient(grpcmethods.AsCaller(connection, peertls.AppURI))
-	mux := runtime.NewServeMux()
-	if err := dispatcherpb.RegisterSessionDispatcherHandlerClient(t.Context(), mux, client); err != nil {
-		t.Fatal(err)
-	}
-	server := httptest.NewServer(mux)
-	t.Cleanup(server.Close)
-	httpClient := &http.Client{Timeout: 10 * time.Second}
-	response, err := httpClient.Get(server.URL + "/v1/dispatches:watch?worksetSessionId=" + sessionID)
+	frame, err := stream.Recv()
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer response.Body.Close()
-	frame := &dispatcherpb.WatchDispatchesResponse{}
-	wire := grpcstream.Gateway(t, response).Read(frame)
+	wire, err := proto.Marshal(frame)
+	if err != nil {
+		t.Fatal(err)
+	}
 	result := frame.GetWorkset()
 	if frame.GetResumeToken() == "" || result.GetSessionId() != sessionID || len(result.GetActive()) != 1024 ||
 		!result.GetMoreActiveAvailable() || len(result.GetRecentIssues()) != 20 || !result.GetMoreRecentIssuesAvailable() ||
@@ -176,14 +163,16 @@ func TestDispatchWorksetGeneratedFacadeReportsEachBound(t *testing.T) {
 		result.GetActive()[0].GetReasonTruncated() || strings.Contains(string(wire), "large payload omitted") {
 		t.Fatal("workset delivered unbounded reason or authored payload")
 	}
-	for _, query := range []string{"", "?worksetSessionId=" + sessionID + "&filter.sessionId=" + sessionID} {
-		rejected, err := httpClient.Get(server.URL + "/v1/dispatches:watch" + query)
-		if err != nil {
-			t.Fatal(err)
+	for _, request := range []*dispatcherpb.WatchDispatchesRequest{
+		{},
+		{WorksetSessionId: sessionID, Filter: &dispatcherpb.DispatchFilter{Scope: &dispatcherpb.DispatchFilter_SessionId{SessionId: sessionID}}},
+	} {
+		rejected, err := client.WatchDispatches(ctx, request)
+		if err == nil {
+			_, err = rejected.Recv()
 		}
-		rejected.Body.Close()
-		if rejected.StatusCode != http.StatusBadRequest {
-			t.Fatalf("invalid filter %q returned HTTP %d", query, rejected.StatusCode)
+		if status.Code(err) != codes.InvalidArgument {
+			t.Fatalf("invalid filter %v: got %v, want InvalidArgument", request, err)
 		}
 	}
 }

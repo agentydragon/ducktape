@@ -3,8 +3,6 @@ package dispatcher
 import (
 	"context"
 	"errors"
-	"net/http"
-	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -20,14 +18,11 @@ import (
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
-	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
-	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/proto"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/sets"
 )
@@ -299,12 +294,11 @@ func TestIdentityWorkloadMessagesASessionOnlyWithItsGrant(t *testing.T) {
 	}
 }
 
-// The operator app follows a mailbox over the generated JSON facade, not a handwritten route.
-func TestMailboxWatchesAreServedByTheGeneratedJSONFacade(t *testing.T) {
+func TestMailboxWatchesAsApp(t *testing.T) {
 	queueStore, databaseURL := testStoreWithURL(t, 5)
 	hub := testwakeups.NewHub(t, databaseURL, store.MailboxNotifyChannel, store.NotifyChannel)
-	const session = "test-facade-mailbox-session"
-	if _, err := createSession(queueStore, admitted(t), session, "test-facade-mailbox-environment", sandboxUID, &sessionpb.SessionSpec{}, nil); err != nil {
+	const session = "test-app-mailbox-session"
+	if _, err := createSession(queueStore, admitted(t), session, "test-app-mailbox-environment", sandboxUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := queueStore.AppendMailboxEvent(t.Context(), session, store.MailboxEvent{
@@ -316,35 +310,28 @@ func TestMailboxWatchesAreServedByTheGeneratedJSONFacade(t *testing.T) {
 		Store: queueStore, Hub: hub, WatchLease: time.Minute, DispatcherServices: sets.New(peertls.AppURI),
 		MailboxNoticeDebounce: store.NoticeDebounce{Quiet: time.Hour, MaxWait: 2 * time.Hour},
 	}
-	rule, err := auth.Services([]string{peertls.AppURI})
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	client := appDispatcherClient(t, service)
+	entries, err := client.WatchMailbox(ctx, &dispatcherpb.WatchMailboxRequest{SessionId: session})
 	if err != nil {
 		t.Fatal(err)
 	}
-	connection := grpcmethods.ServeTLSWithTimeout(t, 0, peertls.SessionDispatcherURI, Methods(rule), func(server *grpc.Server) {
-		dispatcherpb.RegisterSessionDispatcherServer(server, service)
-	}, peertls.AppURI)
-	mux := runtime.NewServeMux()
-	if err := dispatcherpb.RegisterSessionDispatcherHandlerClient(t.Context(), mux, dispatcherpb.NewSessionDispatcherClient(grpcmethods.AsCaller(connection, peertls.AppURI))); err != nil {
+	entry, err := entries.Recv()
+	if err != nil {
 		t.Fatal(err)
 	}
-	httpServer := httptest.NewServer(mux)
-	t.Cleanup(httpServer.Close)
-	firstFrame := func(path string, frame proto.Message) {
-		t.Helper()
-		response, err := (&http.Client{Timeout: 10 * time.Second}).Get(httpServer.URL + path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer response.Body.Close()
-		grpcstream.Gateway(t, response).Read(frame)
-	}
-	entry := &dispatcherpb.WatchMailboxResponse{}
-	firstFrame("/v1/sessions/"+session+"/mailbox/entries:watch?after_cursor=0", entry)
 	if entry.GetEntry().GetEvent().GetSourceEventKey() != "delivery-1" || string(entry.GetEntry().GetEvent().GetPayload()) != "payload" {
 		t.Fatalf("entries frame: %v", entry)
 	}
-	current := &dispatcherpb.WatchMailboxStatusResponse{}
-	firstFrame("/v1/sessions/"+session+"/mailbox/status:watch", current)
+	statuses, err := client.WatchMailboxStatus(ctx, &dispatcherpb.WatchMailboxStatusRequest{SessionId: session})
+	if err != nil {
+		t.Fatal(err)
+	}
+	current, err := statuses.Recv()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if current.GetStatus().GetMailbox().GetLastCursor() != 1 || current.GetStatus().GetUnannouncedCount() != 1 {
 		t.Fatalf("status frame: %v", current)
 	}

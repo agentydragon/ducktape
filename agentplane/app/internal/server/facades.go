@@ -23,9 +23,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	browseraccesspb "github.com/agentydragon/ducktape/agentplane/proto/browseraccesspb"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	threadspb "github.com/agentydragon/ducktape/agentplane/thread_service/api/threads/threadspb"
-	"google.golang.org/genproto/googleapis/api/annotations"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/protobuf/proto"
@@ -155,15 +155,23 @@ func registerService(handlers streamhttp.Upstream, conn *grpc.ClientConn, servic
 	methods := desc.(protoreflect.ServiceDescriptor).Methods()
 	for i := 0; i < methods.Len(); i++ {
 		method := methods.Get(i)
-		// Native-only RPCs (including host control streams) must never be browser routes.
-		if !proto.HasExtension(method.Options(), annotations.E_Http) {
+		// Native-only RPCs (including host control streams) remain private unless their
+		// method option explicitly grants browser access.
+		if !proto.HasExtension(method.Options(), browseraccesspb.E_BrowserAccess) {
+			continue
+		}
+		access, ok := proto.GetExtension(method.Options(), browseraccesspb.E_BrowserAccess).(browseraccesspb.BrowserAccess)
+		if !ok || (access != browseraccesspb.BrowserAccess_BROWSER_ACCESS_CALLER && access != browseraccesspb.BrowserAccess_BROWSER_ACCESS_OPERATOR) {
 			continue
 		}
 		if method.IsStreamingClient() {
 			return fmt.Errorf("unsupported client stream %s", method.FullName())
 		}
 		procedure := "/" + service.ServiceName + "/" + string(method.Name())
-		handlers[procedure] = upstreamproxy.NewHandlerUpstream(connectProxy(conn, procedure, method)).ForwardHTTP
+		handlers[procedure] = streamhttp.ConnectProcedure{
+			Forward:      upstreamproxy.NewHandlerUpstream(connectProxy(conn, procedure, method)).ForwardHTTP,
+			OperatorOnly: access == browseraccesspb.BrowserAccess_BROWSER_ACCESS_OPERATOR,
+		}
 	}
 	return nil
 }

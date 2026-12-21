@@ -29,10 +29,15 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// Upstream binds each advertised Connect procedure to its in-process handler.
-type Upstream map[string]Forwarder
+// Upstream binds each advertised Connect procedure to its in-process handler and browser access.
+type Upstream map[string]ConnectProcedure
 
 type Forwarder func(http.ResponseWriter, *http.Request, context.Context, string) error
+
+type ConnectProcedure struct {
+	Forward      Forwarder
+	OperatorOnly bool
+}
 
 type SandboxInventory interface {
 	GetEnvironment(context.Context, *environmentpb.GetEnvironmentRequest, ...grpc.CallOption) (*environmentpb.EnvironmentDescriptor, error)
@@ -67,37 +72,26 @@ type Dependencies struct {
 func RegisterRoutes(server httpapi.RouteRegistrar, drainDone <-chan struct{}, dependencies Dependencies) {
 	routes := newStreamingRoutes(drainDone, dependencies)
 	for _, route := range []struct {
-		prefix       string
-		upstream     Upstream
-		serve        func(http.ResponseWriter, *http.Request, Forwarder)
-		operatorOnly bool
+		prefix   string
+		upstream Upstream
+		serve    func(http.ResponseWriter, *http.Request, Forwarder)
 	}{
-		{"environments", dependencies.EnvironmentHTTP, routes.callerFacade, false},
-		{"actions", dependencies.ActionHTTP, routes.operatorFacade, true},
-		{"connections", dependencies.ConnectionHTTP, routes.operatorFacade, true},
-		{"policy", dependencies.PolicyHTTP, routes.appSVIDFacade, true},
-		{"egress", dependencies.EgressHTTP, routes.appSVIDFacade, true},
-		{"threads", dependencies.ThreadsHTTP, routes.appSVIDFacade, true},
-		{"dispatcher", dependencies.DispatcherHTTP, routes.appSVIDFacade, true},
-		{"history", dependencies.HistoryHTTP, routes.callerFacade, false},
+		{"environments", dependencies.EnvironmentHTTP, routes.callerFacade},
+		{"actions", dependencies.ActionHTTP, routes.operatorFacade},
+		{"connections", dependencies.ConnectionHTTP, routes.operatorFacade},
+		{"policy", dependencies.PolicyHTTP, routes.appSVIDFacade},
+		{"egress", dependencies.EgressHTTP, routes.appSVIDFacade},
+		{"threads", dependencies.ThreadsHTTP, routes.appSVIDFacade},
+		{"dispatcher", dependencies.DispatcherHTTP, routes.appSVIDFacade},
+		{"history", dependencies.HistoryHTTP, routes.callerFacade},
 	} {
-		for procedure, forward := range route.upstream {
-			operatorOnly := route.operatorOnly
-			switch procedure {
-			case environmentpb.EnvironmentService_CreateVolume_FullMethodName,
-				environmentpb.EnvironmentService_GetVolume_FullMethodName,
-				environmentpb.EnvironmentService_ListVolumes_FullMethodName,
-				environmentpb.EnvironmentService_DeleteVolume_FullMethodName,
-				environmentpb.EnvironmentService_GetEnvironmentResources_FullMethodName,
-				environmentpb.EnvironmentService_BatchGetEnvironmentResourceSummaries_FullMethodName:
-				operatorOnly = true
-			}
+		for procedure, binding := range route.upstream {
 			server.RegisterRawRoute("POST /upstream/"+route.prefix+procedure, http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
 				if procedure == historypb.HistoryService_ReadThreadEntities_FullMethodName {
 					setCacheAccount(w, request)
 				}
-				route.serve(w, request, forward)
-			}), operatorOnly)
+				route.serve(w, request, binding.Forward)
+			}), binding.OperatorOnly)
 		}
 	}
 	server.RegisterRawRoute("GET /environment-uids/{uid}/console/stream", http.HandlerFunc(routes.console), true)

@@ -16,7 +16,9 @@ func TestPolicyRoutesAreConnectOnlyAndCallerProtected(t *testing.T) {
 		t.Fatal(err)
 	}
 	server := newHTTPServer(authentication)
-	streamhttp.RegisterRoutes(server, server.DrainDone(), streamhttp.Dependencies{PolicyHTTP: streamhttp.Upstream{policypb.PolicyService_WatchPolicyBindings_FullMethodName: nil}})
+	streamhttp.RegisterRoutes(server, server.DrainDone(), streamhttp.Dependencies{PolicyHTTP: streamhttp.Upstream{
+		policypb.PolicyService_WatchPolicyBindings_FullMethodName: {OperatorOnly: true},
+	}})
 	handler := server.Handler(authentication)
 
 	for _, request := range []struct {

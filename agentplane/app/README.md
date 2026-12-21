@@ -55,7 +55,9 @@ framing, final status and cancellation. App links Connect-Go into the existing s
 The [cluster HTTPRoute](../../cluster/cdk8s/agentplane/app.py) already sends these paths to App.
 
 App handles its own `AppService` methods in process. For upstream services it registers Connect
-procedures only for methods with a `google.api.http` binding. Each upstream uses a native
+procedures only for methods that opt in with [`browser_access`](../proto/browser_access.proto).
+Use `BROWSER_ACCESS_CALLER` for authenticated callers or `BROWSER_ACCESS_OPERATOR` to require
+an operator session. Omitted or private methods have no browser route. Each upstream uses a native
 gRPC connection with App credentials and a deadline for unary calls. Streams end on client
 disconnect, logout or drain. Actions and Connections receive an exchanged operator bearer.
 Electric shape sync, console SSE, authentication and OAuth callbacks keep their own protocols.

@@ -11,7 +11,7 @@ import "agentplane/proto/event_log.proto";
 import "agentplane/proto/identity.proto";
 import "agentplane/proto/environment_lifecycle.proto";
 import "agentplane/proto/session.proto";
-import "google/api/annotations.proto";
+import "agentplane/proto/browser_access.proto";
 import "google/protobuf/timestamp.proto";
 import "google/protobuf/empty.proto";
 
@@ -26,11 +26,11 @@ service SessionDispatcher {
   rpc CreateSubscription(agentplane.notification_service.CreateSubscriptionRequest) returns (MailboxSubscription) {}
   // Operator-only launch helper for the authored Thread trial.
   rpc SetupThreadSubscription(SetupThreadSubscriptionRequest) returns (SetupThreadSubscriptionResponse) {
-    option (google.api.http) = {post: "/v1/sessions/{session_id}/subscriptions:setupThread" body: "*"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // List and watch also admit Dispatcher service callers: read-only, creation keys omitted.
   rpc ListSubscriptions(ListSubscriptionsRequest) returns (ListSubscriptionsResponse) {
-    option (google.api.http) = {get: "/v1/sessions/{session_id}/subscriptions"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc GetSubscription(GetSubscriptionRequest) returns (MailboxSubscription) {}
   rpc RenewSubscription(RenewSubscriptionRequest) returns (MailboxSubscription) {}
@@ -39,21 +39,21 @@ service SessionDispatcher {
   // then follow changes. Intermediate states can coalesce. Resume after the
   // last version received on lease expiry (EOF) or transport failure.
   rpc WatchSubscriptions(WatchSubscriptionsRequest) returns (stream WatchSubscriptionsResponse) {
-    option (google.api.http) = {get: "/v1/sessions/{session_id}/subscriptions:watch"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
   rpc SubmitInput(SubmitInputRequest) returns (SubmitInputResponse) {
-    option (google.api.http) = {post: "/v1/sessions/{session_id}:submitInput" body: "*"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc ChangeModel(ChangeModelRequest) returns (ChangeModelResponse) {
-    option (google.api.http) = {post: "/v1/sessions/{session_id}:changeModel" body: "*"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc ChangeReasoningEffort(ChangeReasoningEffortRequest) returns (ChangeReasoningEffortResponse) {
-    option (google.api.http) = {post: "/v1/sessions/{session_id}:changeReasoningEffort" body: "*"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // The exact turn is checked at Runtime admission, including after delayed delivery.
   rpc InterruptTurn(InterruptTurnRequest) returns (InterruptTurnResponse) {
-    option (google.api.http) = {post: "/v1/sessions/{session_id}:interruptTurn" body: "*"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // The app or an Identity with control access can close admission. A closed Session
   // refuses new commands, mailbox appends and mailbox acknowledgements with `FAILED_PRECONDITION`, and
@@ -62,21 +62,21 @@ service SessionDispatcher {
   // turn the Session is running, if its activity shows one. Mailbox reads and watches keep working.
   // Closing a closed Session changes nothing.
   rpc CloseSession(CloseSessionRequest) returns (CloseSessionResponse) {
-    option (google.api.http) = {post: "/v1/sessions/{session_id}:close" body: "*"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // Reopens the Session's admission, for the app only. Held commands resume delivery in their
   // original order, inbox notices resume, and the `SESSION_CLOSED` blockers clear. Reopening an open
   // Session changes nothing. It refuses when the required Environment was deleted.
   rpc ReopenSession(ReopenSessionRequest) returns (ReopenSessionResponse) {
-    option (google.api.http) = {post: "/v1/sessions/{session_id}:reopen" body: "*"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // Archive atomically closes admission and marks the Session archived. Unarchive leaves it closed.
   // Only the app may archive or unarchive. Reopen refuses an archived Session.
   rpc ArchiveSession(ArchiveSessionRequest) returns (ArchiveSessionResponse) {
-    option (google.api.http) = {post: "/v1/sessions/{session_id}:archive" body: "*"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc UnarchiveSession(UnarchiveSessionRequest) returns (UnarchiveSessionResponse) {
-    option (google.api.http) = {post: "/v1/sessions/{session_id}:unarchive" body: "*"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // Stores the request and answers with the Session in waiting materialization; creation is delivered once the Sandbox is `Ready`, before any
   // command for the Session. The selected placement must include its exact Sandbox UID; a missing Sandbox fails
@@ -85,65 +85,65 @@ service SessionDispatcher {
   // Identity and request answers with the same Session;
   // conflicting requests under that ID fail `ALREADY_EXISTS`.
   rpc CreateSession(CreateSessionRequest) returns (CreateSessionResponse) {
-    option (google.api.http) = {post: "/v1/sessions" body: "*"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // Retry with the same generation and exact destination after an uncertain response.
   rpc AttachSession(AttachSessionRequest) returns (AttachSessionResponse) {
-    option (google.api.http) = {post: "/v1/sessions/{session_id}:attach" body: "*"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc GetSession(GetSessionRequest) returns (GetSessionResponse) {
-    option (google.api.http) = {get: "/v1/sessions/{session_id}"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // Discovers current Sessions, including waiting and failed materialization.
   // Uses retained owner authority and does not contact the environment or History.
   rpc ListSessions(ListSessionsRequest) returns (ListSessionsResponse) {
-    option (google.api.http) = {get: "/v1/sessions"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // Current Sessions, then changed current records; the scope is ListSessions' retained owner scope.
   rpc WatchSessions(WatchSessionsRequest) returns (stream WatchSessionsResponse) {
-    option (google.api.http) = {get: "/v1/sessions:watch"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // App-only historical catalog. These UUIDs have no executable Session. Archive creates
   // the record if missing and returns ALREADY_EXISTS for an ID owned by a Session.
   rpc ArchiveHistoricalThread(ArchiveHistoricalThreadRequest) returns (ArchiveHistoricalThreadResponse) {
-    option (google.api.http) = {post: "/v1/historicalThreads/{session_id}:archive" body: "*"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // Unarchive keeps the record in this catalog. A missing historical record returns NOT_FOUND.
   rpc UnarchiveHistoricalThread(UnarchiveHistoricalThreadRequest) returns (UnarchiveHistoricalThreadResponse) {
-    option (google.api.http) = {post: "/v1/historicalThreads/{session_id}:unarchive" body: "*"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc ListHistoricalThreads(ListHistoricalThreadsRequest) returns (ListHistoricalThreadsResponse) {
-    option (google.api.http) = {get: "/v1/historicalThreads"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc WatchHistoricalThreads(WatchHistoricalThreadsRequest) returns (stream WatchHistoricalThreadsResponse) {
-    option (google.api.http) = {get: "/v1/historicalThreads:watch"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc GetDispatch(GetDispatchRequest) returns (GetDispatchResponse) {
-    option (google.api.http) = {get: "/v1/dispatches/{command_id}"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // Ordered full receipts for 1-16 command IDs in one authorized retained Session.
   // Live rows take precedence. A legacy deletion receipt has no original command; missing evidence may have expired.
   rpc BatchGetDispatches(BatchGetDispatchesRequest) returns (BatchGetDispatchesResponse) {
-    option (google.api.http) = {get: "/v1/sessions/{session_id}/dispatches:batchGet"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // Current and retained deleted Dispatches of a Session or Sandbox, followed by versioned changes.
   // CaughtUp checkpoints may repeat; every frame carries a resumable position. No token requests
   // a fresh snapshot. Expired deletion coverage returns OUT_OF_RANGE: surface the loss and resync.
   rpc WatchDispatches(WatchDispatchesRequest) returns (stream WatchDispatchesResponse) {
-    option (google.api.http) = {get: "/v1/dispatches:watch"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc ListDispatches(ListDispatchesRequest) returns (ListDispatchesResponse) {
-    option (google.api.http) = {get: "/v1/dispatches"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // Discover retained command rows, newest submission first. Read each page with current
   // Session authority. A physical deletion during traversal can require a fresh first page.
   rpc ListSessionDispatches(ListSessionDispatchesRequest) returns (ListSessionDispatchesResponse) {
-    option (google.api.http) = {get: "/v1/sessions/{session_id}/dispatches"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // Only before possible forwarding. QUEUED alone is insufficient: a lost reply or recovery
   // can requeue an attempted command. Such cancellation fails FAILED_PRECONDITION.
   rpc CancelDispatch(CancelDispatchRequest) returns (CancelDispatchResponse) {
-    option (google.api.http) = {post: "/v1/dispatches/{command_id}:cancel" body: "*"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // Report safe diagnostic fields for an accepted assignment.
   rpc ReportProviderStatus(agentplane.notification_service.Subscription) returns (ReportProviderStatusResponse) {}
@@ -164,7 +164,7 @@ service SessionDispatcher {
   // Entries after `after_cursor` in cursor order, then new ones; the stream ends with
   // `reconnect_required` when its lease expires. Reconnect from the last cursor received.
   rpc WatchMailbox(WatchMailboxRequest) returns (stream WatchMailboxResponse) {
-    option (google.api.http) = {get: "/v1/sessions/{session_id}/mailbox/entries:watch"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // Advances the acknowledged cursor; an older cursor changes nothing. A cursor beyond the
   // last entry fails `OUT_OF_RANGE`.
@@ -173,7 +173,7 @@ service SessionDispatcher {
   // diagnostics: entries come from `WatchMailbox`. The stream ends with `reconnect_required` when
   // its lease expires.
   rpc WatchMailboxStatus(WatchMailboxStatusRequest) returns (stream WatchMailboxStatusResponse) {
-    option (google.api.http) = {get: "/v1/sessions/{session_id}/mailbox/status:watch"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // The mailbox's current status, as `WatchMailboxStatus` sends it. Session owner scope.
   rpc GetMailboxStatus(GetMailboxStatusRequest) returns (GetMailboxStatusResponse) {}

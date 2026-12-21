@@ -12,28 +12,28 @@ import (
 	"testing"
 	"time"
 
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	pb "github.com/agentydragon/ducktape/agentplane/mcp_edge/api/connection/connection_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/emptypb"
 )
 
-// dispatcher records what its servicer received over gRPC and answers from canned Dispatches.
-type dispatcher struct {
-	dispatcherpb.UnimplementedSessionDispatcherServer
+// Exercise the gateway with the Connection Service, which still serves HTTP.
+type connections struct {
+	pb.UnimplementedConnectionServiceServer
 	mu            sync.Mutex
 	authorization []string
-	filter        *dispatcherpb.DispatchFilter
-	submitted     *dispatcherpb.SubmitInputRequest
-	cancelled     string
+	submitted     *pb.UpdateConnectionRequest
+	unbound       string
 	blockUnary    bool
 	watchStarted  chan struct{}
 	watchCanceled chan struct{}
 }
 
-func (d *dispatcher) GetDispatch(ctx context.Context, request *dispatcherpb.GetDispatchRequest) (*dispatcherpb.GetDispatchResponse, error) {
+func (d *connections) GetConnection(ctx context.Context, request *pb.GetConnectionRequest) (*pb.GetConnectionResponse, error) {
 	d.mu.Lock()
 	d.authorization = metadata.ValueFromIncomingContext(ctx, "authorization")
 	d.mu.Unlock()
@@ -41,43 +41,36 @@ func (d *dispatcher) GetDispatch(ctx context.Context, request *dispatcherpb.GetD
 		<-ctx.Done()
 		return nil, status.FromContextError(ctx.Err()).Err()
 	}
-	if request.GetCommandId() == "missing" {
-		return nil, status.Error(codes.NotFound, "dispatch not found")
+	if request.GetConnectionId() == "missing" {
+		return nil, status.Error(codes.NotFound, "connection not found")
 	}
-	return &dispatcherpb.GetDispatchResponse{Dispatch: &dispatcherpb.Dispatch{
-		CommandId: request.GetCommandId(), State: dispatcherpb.DeliveryState_DELIVERY_STATE_RUNNER_ADMITTED,
-	}}, nil
+	return &pb.GetConnectionResponse{Connection: &pb.Connection{Id: request.GetConnectionId(), DisplayName: "test"}}, nil
 }
 
-func (d *dispatcher) SubmitInput(_ context.Context, request *dispatcherpb.SubmitInputRequest) (*dispatcherpb.SubmitInputResponse, error) {
+func (d *connections) UpdateConnection(_ context.Context, request *pb.UpdateConnectionRequest) (*pb.UpdateConnectionResponse, error) {
 	d.mu.Lock()
 	d.submitted = request
 	d.mu.Unlock()
-	return &dispatcherpb.SubmitInputResponse{Dispatch: &dispatcherpb.Dispatch{
-		CommandId: request.GetCommandId(), State: dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER,
-	}}, nil
+	return &pb.UpdateConnectionResponse{Connection: &pb.Connection{Id: request.GetConnectionId(), DisplayName: request.GetDisplayName()}}, nil
 }
 
-func (d *dispatcher) CancelDispatch(_ context.Context, request *dispatcherpb.CancelDispatchRequest) (*dispatcherpb.CancelDispatchResponse, error) {
+func (d *connections) UnbindConnection(_ context.Context, request *pb.UnbindConnectionRequest) (*pb.UnbindConnectionResponse, error) {
 	d.mu.Lock()
-	d.cancelled = request.GetCommandId()
+	d.unbound = request.GetConnectionId()
 	d.mu.Unlock()
-	return &dispatcherpb.CancelDispatchResponse{Dispatch: &dispatcherpb.Dispatch{CommandId: request.GetCommandId()}}, nil
+	return &pb.UnbindConnectionResponse{}, nil
 }
 
-func (d *dispatcher) WatchDispatches(request *dispatcherpb.WatchDispatchesRequest, stream grpc.ServerStreamingServer[dispatcherpb.WatchDispatchesResponse]) error {
-	d.mu.Lock()
-	d.filter = request.GetFilter()
-	d.mu.Unlock()
+func (d *connections) WatchConnections(_ *pb.WatchConnectionsRequest, stream grpc.ServerStreamingServer[pb.WatchConnectionsResponse]) error {
 	if d.watchStarted != nil {
 		close(d.watchStarted)
 		<-stream.Context().Done()
 		close(d.watchCanceled)
 		return status.FromContextError(stream.Context().Err()).Err()
 	}
-	for _, frame := range []*dispatcherpb.WatchDispatchesResponse{
-		{Frame: &dispatcherpb.WatchDispatchesResponse_Dispatch{Dispatch: &dispatcherpb.Dispatch{CommandId: "command-a"}}},
-		{Frame: &dispatcherpb.WatchDispatchesResponse_CaughtUp{CaughtUp: &dispatcherpb.CaughtUp{}}},
+	for _, frame := range []*pb.WatchConnectionsResponse{
+		{Frame: &pb.WatchConnectionsResponse_Upsert{Upsert: &pb.Connection{Id: "connection-a"}}},
+		{Frame: &pb.WatchConnectionsResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}}},
 	} {
 		if err := stream.Send(frame); err != nil {
 			return err
@@ -86,19 +79,19 @@ func (d *dispatcher) WatchDispatches(request *dispatcherpb.WatchDispatchesReques
 	return nil
 }
 
-func serve(t *testing.T) (*dispatcher, string) {
+func serve(t *testing.T) (*connections, string) {
 	t.Helper()
-	return serveWithUnaryTimeout(t, 0, &dispatcher{})
+	return serveWithUnaryTimeout(t, 0, &connections{})
 }
 
-func serveWithUnaryTimeout(t *testing.T, unaryTimeout time.Duration, servicer *dispatcher) (*dispatcher, string) {
+func serveWithUnaryTimeout(t *testing.T, unaryTimeout time.Duration, servicer *connections) (*connections, string) {
 	t.Helper()
 	serverAddr := grpcserver.ServeRegistered(t, func(server *grpc.Server) {
-		dispatcherpb.RegisterSessionDispatcherServer(server, servicer)
+		pb.RegisterConnectionServiceServer(server, servicer)
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	handler, err := NewHandler(ctx, serverAddr, unaryTimeout, dispatcherpb.RegisterSessionDispatcherHandlerFromEndpoint)
+	handler, err := NewHandler(ctx, serverAddr, unaryTimeout, pb.RegisterConnectionServiceHandlerFromEndpoint)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,8 +101,8 @@ func serveWithUnaryTimeout(t *testing.T, unaryTimeout time.Duration, servicer *d
 }
 
 func TestUnaryTimeoutReturnsGatewayTimeout(t *testing.T) {
-	_, facade := serveWithUnaryTimeout(t, 50*time.Millisecond, &dispatcher{blockUnary: true})
-	response := get(t, facade+"/v1/dispatches/command-1", "Bearer token-1")
+	_, facade := serveWithUnaryTimeout(t, 50*time.Millisecond, &connections{blockUnary: true})
+	response := get(t, facade+"/v1/operator/connections/connection-1", "Bearer token-1")
 	if response.StatusCode != http.StatusGatewayTimeout {
 		t.Fatalf("status = %d, want %d", response.StatusCode, http.StatusGatewayTimeout)
 	}
@@ -117,11 +110,11 @@ func TestUnaryTimeoutReturnsGatewayTimeout(t *testing.T) {
 
 func TestUnaryTimeoutDoesNotBoundStreamAndRequestCancellationStillDoes(t *testing.T) {
 	const unaryTimeout = 50 * time.Millisecond
-	servicer := &dispatcher{watchStarted: make(chan struct{}), watchCanceled: make(chan struct{})}
+	servicer := &connections{watchStarted: make(chan struct{}), watchCanceled: make(chan struct{})}
 	_, facade := serveWithUnaryTimeout(t, unaryTimeout, servicer)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, facade+"/v1/dispatches:watch", nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, facade+"/v1/operator/connections:watch", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,17 +178,17 @@ func send(t *testing.T, method, url, authorization, body string) *http.Response 
 
 func TestUnaryCallForwardsBearerAndAnswersJSON(t *testing.T) {
 	servicer, facade := serve(t)
-	response := get(t, facade+"/v1/dispatches/command-1", "Bearer token-1")
+	response := get(t, facade+"/v1/operator/connections/connection-1", "Bearer token-1")
 	var body struct {
-		Dispatch struct {
-			CommandID string `json:"commandId"`
-			State     string `json:"state"`
-		} `json:"dispatch"`
+		Connection struct {
+			ID          string
+			DisplayName string
+		}
 	}
 	if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
 		t.Fatal(err)
 	}
-	if response.StatusCode != http.StatusOK || body.Dispatch.CommandID != "command-1" || body.Dispatch.State != "DELIVERY_STATE_RUNNER_ADMITTED" {
+	if response.StatusCode != http.StatusOK || body.Connection.ID != "connection-1" || body.Connection.DisplayName != "test" {
 		t.Fatalf("status %d, body %+v", response.StatusCode, body)
 	}
 	servicer.mu.Lock()
@@ -207,7 +200,7 @@ func TestUnaryCallForwardsBearerAndAnswersJSON(t *testing.T) {
 
 func TestGRPCStatusBecomesHTTPStatus(t *testing.T) {
 	_, facade := serve(t)
-	response := get(t, facade+"/v1/dispatches/missing", "Bearer token-1")
+	response := get(t, facade+"/v1/operator/connections/missing", "Bearer token-1")
 	var body struct {
 		Code int `json:"code"`
 	}
@@ -220,8 +213,8 @@ func TestGRPCStatusBecomesHTTPStatus(t *testing.T) {
 }
 
 func TestServerStreamAnswersOneResultObjectPerLine(t *testing.T) {
-	servicer, facade := serve(t)
-	response := get(t, facade+"/v1/dispatches:watch?filter.sessionId=session-1&filter.commandIds=command-a&filter.commandIds=command-b", "Bearer token-1")
+	_, facade := serve(t)
+	response := get(t, facade+"/v1/operator/connections:watch", "Bearer token-1")
 	var frames []map[string]map[string]any
 	lines := bufio.NewScanner(response.Body)
 	for lines.Scan() {
@@ -237,57 +230,52 @@ func TestServerStreamAnswersOneResultObjectPerLine(t *testing.T) {
 	if len(frames) != 2 {
 		t.Fatalf("frames %v", frames)
 	}
-	dispatch, _ := frames[0]["result"]["dispatch"].(map[string]any)
-	if dispatch["commandId"] != "command-a" {
+	upsert, _ := frames[0]["result"]["upsert"].(map[string]any)
+	if upsert["id"] != "connection-a" {
 		t.Fatalf("first frame %v", frames[0])
 	}
-	if _, caughtUp := frames[1]["result"]["caughtUp"]; !caughtUp {
+	if _, snapshotComplete := frames[1]["result"]["snapshotComplete"]; !snapshotComplete {
 		t.Fatalf("second frame %v", frames[1])
-	}
-	servicer.mu.Lock()
-	defer servicer.mu.Unlock()
-	if servicer.filter.GetSessionId() != "session-1" || !slices.Equal(servicer.filter.GetCommandIds(), []string{"command-a", "command-b"}) {
-		t.Fatalf("servicer saw filter %v", servicer.filter)
 	}
 }
 
-func TestCommandTakesSessionFromPathAndRestFromBody(t *testing.T) {
+func TestUpdateTakesConnectionFromPathAndRestFromBody(t *testing.T) {
 	servicer, facade := serve(t)
-	response := send(t, http.MethodPost, facade+"/v1/sessions/session-1:submitInput", "Bearer token-1",
-		`{"commandId": "command-1", "text": "hello"}`)
+	response := send(t, http.MethodPatch, facade+"/v1/operator/connections/connection-1", "Bearer token-1",
+		`{"expectedVersion": "3", "displayName": "hello"}`)
 	var body struct {
-		Dispatch struct{ State string } `json:"dispatch"`
+		Connection struct{ DisplayName string }
 	}
 	if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
 		t.Fatal(err)
 	}
-	if response.StatusCode != http.StatusOK || body.Dispatch.State != "DELIVERY_STATE_QUEUED_IN_DISPATCHER" {
+	if response.StatusCode != http.StatusOK || body.Connection.DisplayName != "hello" {
 		t.Fatalf("status %d, body %+v", response.StatusCode, body)
 	}
 	servicer.mu.Lock()
 	defer servicer.mu.Unlock()
-	if got := servicer.submitted; got.GetSessionId() != "session-1" || got.GetCommandId() != "command-1" || got.GetText() != "hello" {
+	if got := servicer.submitted; got.GetExpectedVersion() != 3 || got.GetConnectionId() != "connection-1" || got.GetDisplayName() != "hello" {
 		t.Fatalf("servicer saw %v", got)
 	}
 }
 
-func TestCommandWithOnlyAPathParameterTakesAnEmptyBody(t *testing.T) {
+func TestUnbindAcceptsAnEmptyBody(t *testing.T) {
 	servicer, facade := serve(t)
-	response := send(t, http.MethodPost, facade+"/v1/dispatches/command-2:cancel", "Bearer token-1", "{}")
+	response := send(t, http.MethodPost, facade+"/v1/operator/connections/connection-2/unbind", "Bearer token-1", "{}")
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("status %d", response.StatusCode)
 	}
 	servicer.mu.Lock()
 	defer servicer.mu.Unlock()
-	if servicer.cancelled != "command-2" {
-		t.Fatalf("servicer cancelled %q", servicer.cancelled)
+	if servicer.unbound != "connection-2" {
+		t.Fatalf("servicer unbound %q", servicer.unbound)
 	}
 }
 
-func TestCommandRejectsTrailingJSONBeforeCallingServicer(t *testing.T) {
+func TestUpdateRejectsTrailingJSONBeforeCallingServicer(t *testing.T) {
 	servicer, facade := serve(t)
-	response := send(t, http.MethodPost, facade+"/v1/sessions/session-1:submitInput", "Bearer token-1",
-		`{"commandId": "command-1", "text": "hello"} {}`)
+	response := send(t, http.MethodPatch, facade+"/v1/operator/connections/connection-1", "Bearer token-1",
+		`{"expectedVersion": "3", "displayName": "hello"} {}`)
 	if response.StatusCode != http.StatusBadRequest {
 		t.Fatalf("status %d, want %d", response.StatusCode, http.StatusBadRequest)
 	}

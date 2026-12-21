@@ -55,9 +55,9 @@ authorization still run on every RPC; the app neither replaces that authority no
 session into a backend dependency.
 
 A service does not acquire an HTTP facade merely because it serves gRPC. A facade needs an explicit
-direct HTTP-client contract independent of the browser app. The Notifications workload API uses gRPC;
-its HTTP annotations select the methods exposed through Connect, while `agentplane notifications` calls gRPC.
-Actions and Connections retain their direct HTTP APIs. Agents and automation can use the Notifications CLI
+direct HTTP-client contract independent of the browser app. The [`browser_access` method option](../proto/browser_access.proto)
+selects which RPCs the App exposes through Connect. The browser uses Dispatcher methods for
+mailboxes and subscriptions. The `agentplane notifications` CLI uses native gRPC. Agents and automation can use the Notifications CLI
 while the app is unavailable; the app remains a separate browser boundary and does not become a dependency
 for workload access.
 

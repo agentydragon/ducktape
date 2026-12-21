@@ -8,6 +8,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/app/appconfig"
 	streamhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/streams"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/settings"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
@@ -52,15 +53,60 @@ func appMTLSPeer(t *testing.T, serverURI string, serve func(*grpc.Server)) (stri
 func connectTestServer(t *testing.T, upstream streamhttp.Upstream, bearer string) *httptest.Server {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		forward, ok := upstream[r.URL.Path]
+		procedure, ok := upstream[r.URL.Path]
 		if !ok {
 			http.NotFound(w, r)
 			return
 		}
-		if err := forward(w, r, r.Context(), bearer); err != nil {
+		if err := procedure.Forward(w, r, r.Context(), bearer); err != nil {
 			t.Error(err)
 		}
 	}))
 	t.Cleanup(server.Close)
 	return server
+}
+
+func TestEnvironmentFacadeUsesExplicitBrowserAccessOptions(t *testing.T) {
+	upstream, err := newFacade(t.Context(), "127.0.0.1:1", 0, nil, &environmentpb.EnvironmentService_ServiceDesc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]bool{
+		environmentpb.EnvironmentService_ListEnvironmentTemplates_FullMethodName:             false,
+		environmentpb.EnvironmentService_CreateEnvironment_FullMethodName:                    false,
+		environmentpb.EnvironmentService_ListEnvironments_FullMethodName:                     false,
+		environmentpb.EnvironmentService_WatchEnvironments_FullMethodName:                    false,
+		environmentpb.EnvironmentService_GetEnvironment_FullMethodName:                       false,
+		environmentpb.EnvironmentService_GetEnvironmentByName_FullMethodName:                 false,
+		environmentpb.EnvironmentService_GetRuntimeDiagnostics_FullMethodName:                false,
+		environmentpb.EnvironmentService_GetEnvironmentResources_FullMethodName:              true,
+		environmentpb.EnvironmentService_BatchGetEnvironmentResourceSummaries_FullMethodName: true,
+		environmentpb.EnvironmentService_GetEnvironmentIdentityRecord_FullMethodName:         false,
+		environmentpb.EnvironmentService_WatchEnvironment_FullMethodName:                     false,
+		environmentpb.EnvironmentService_ListRuntimeAssignments_FullMethodName:               false,
+		environmentpb.EnvironmentService_GetRuntimeAssignment_FullMethodName:                 false,
+		environmentpb.EnvironmentService_WatchRuntimeAssignments_FullMethodName:              false,
+		environmentpb.EnvironmentService_ResumeEnvironment_FullMethodName:                    false,
+		environmentpb.EnvironmentService_SuspendEnvironment_FullMethodName:                   false,
+		environmentpb.EnvironmentService_DeleteEnvironment_FullMethodName:                    false,
+		environmentpb.EnvironmentService_SetEnvironmentWakeOnSend_FullMethodName:             false,
+		environmentpb.EnvironmentService_SetEnvironmentIdleSuspend_FullMethodName:            false,
+		environmentpb.EnvironmentService_SetEnvironmentIdentity_FullMethodName:               false,
+		environmentpb.EnvironmentService_CreateVolume_FullMethodName:                         true,
+		environmentpb.EnvironmentService_GetVolume_FullMethodName:                            true,
+		environmentpb.EnvironmentService_ListVolumes_FullMethodName:                          true,
+		environmentpb.EnvironmentService_DeleteVolume_FullMethodName:                         true,
+	}
+	if len(upstream) != len(want) {
+		t.Fatalf("browser procedures = %d, want %d", len(upstream), len(want))
+	}
+	for procedure, operatorOnly := range want {
+		got, ok := upstream[procedure]
+		if !ok || got.OperatorOnly != operatorOnly || got.Forward == nil {
+			t.Errorf("procedure %s = %+v, present=%t; want operatorOnly=%t", procedure, got, ok, operatorOnly)
+		}
+	}
+	if _, ok := upstream[environmentpb.EnvironmentService_WakeEnvironment_FullMethodName]; ok {
+		t.Fatal("native-only WakeEnvironment is exposed without a browser access option")
+	}
 }
