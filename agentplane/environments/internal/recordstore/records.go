@@ -98,11 +98,25 @@ func (s *Store) ClaimController(ctx context.Context, sb *sandboxapi.Sandbox, hol
 	return true, nil
 }
 
-// CheckController verifies ownership and the exact lifecycle decision at
-// the same database instant, using the database clock even on a different replica.
-func (s *Store) CheckController(ctx context.Context, sb *sandboxapi.Sandbox, holder string) (bool, error) {
-	var ok bool
-	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM sandbox_record
- WHERE uid=$1 AND resource_version=$2 AND controller_owner=$3 AND controller_until>clock_timestamp())`, sb.UID, sb.ResourceVersion, holder).Scan(&ok)
-	return ok, err
+// ReleaseController expires only this process's claims after a clean drain.
+// Keep the owner so an expired row never looks like a pre-ownership row.
+func (s *Store) ReleaseController(ctx context.Context, holder string) error {
+	_, err := s.db.ExecContext(ctx, `WITH released AS (
+ UPDATE sandbox_record SET controller_until=clock_timestamp()
+ WHERE controller_owner=$1 AND controller_until>clock_timestamp()
+ RETURNING namespace,name
+ ) SELECT pg_notify($2, namespace || '/' || name) FROM released`, holder, Channel)
+	return err
+}
+
+// CheckController checks the holder and revision at the same database instant.
+// Only an unchanged row that has never been claimed can use legacy election.
+func (s *Store) CheckController(ctx context.Context, sb *sandboxapi.Sandbox, holder string) (owned, legacy bool, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT
+ COALESCE(controller_owner=$3 AND controller_until>clock_timestamp(),false), controller_owner IS NULL
+ FROM sandbox_record WHERE uid=$1 AND resource_version=$2`, sb.UID, sb.ResourceVersion, holder).Scan(&owned, &legacy)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, false, nil
+	}
+	return owned, legacy, err
 }

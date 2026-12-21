@@ -224,6 +224,11 @@ func (c Config) run(ctx context.Context, fleet string) error {
 	if ownership != nil {
 		reconciler.Owner = lock.Identity()
 		reconciler.OwnershipDuration = ownership.AsDuration()
+	} else if s.GetLifecycleGatewayTarget() != "" {
+		// Bridge for old settings: keep election, but make its winner
+		// participate in the same ownership protocol as a rolling peer.
+		reconciler.Owner = lock.Identity()
+		reconciler.OwnershipDuration = 3 * writerTimeout
 	}
 	if err := reconciler.SetupWithManager(mgr); err != nil {
 		return err
@@ -250,7 +255,19 @@ func (c Config) run(ctx context.Context, fleet string) error {
 	if err := mgr.AddReadyzCheck("serving", ready); err != nil {
 		return err
 	}
-	return mgr.Start(ctx)
+	if err := mgr.Start(ctx); err != nil {
+		// Shutdown wasn't clean. Let outstanding claims expire.
+		return err
+	}
+	if reconciler.Owner != "" {
+		// The manager has stopped admission and drained its workers.
+		release, cancel := context.WithTimeout(context.WithoutCancel(ctx), drain-writerTimeout)
+		defer cancel()
+		if err := records.ReleaseController(release, reconciler.Owner); err != nil {
+			ctrl.Log.Error(err, "Sandbox claims will expire after shutdown")
+		}
+	}
+	return nil
 }
 
 // servesKubeVirt is whether the cluster serves the VirtualMachine API this controller watches.

@@ -984,4 +984,28 @@ func TestSandboxOwnerTakeover(t *testing.T) {
 	check(codes.FailedPrecondition)
 	f.Holder = "second"
 	check(codes.OK)
+
+	// A replica still participating in Kubernetes election must honor a
+	// distributed peer, but never fall back to election for an expired claim.
+	a.distributed = false
+	if err := rows.ReleaseController(ctx, "first"); err != nil {
+		t.Fatal(err)
+	}
+	check(codes.OK)
+	changed, stop, err := rows.SubscribeName(client.ObjectKeyFromObject(sb))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stop()
+	if err := rows.ReleaseController(ctx, "second"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-changed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no wakeup on controller drain")
+	}
+	check(codes.FailedPrecondition)
+	claim("third", true)
+	check(codes.FailedPrecondition)
 }

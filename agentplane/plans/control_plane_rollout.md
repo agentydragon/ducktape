@@ -166,13 +166,18 @@ Once the last compatibility build has drained, remove the obsolete
 `agentplane-sandbox-writer` Lease if present. Earlier scoped builds may
 recreate the marker during a roll; current builds ignore it.
 
-**Optional per-Sandbox ownership.** Leave
-`environment_service.sandbox_ownership_duration` unset for Kubernetes election.
-To trial distributed reconciliation, first deploy migration 19 and compatible
-binaries everywhere, with `lifecycle_gateway_target` configured. Do not mix
-election modes: stop all controller contenders and drain outstanding calls
-before setting the duration consistently on every replica (for example,
-`120s`, longer than two 45-second passes). Older binaries ignore this field.
+**Rolling handoff.** Deploy the bridge release everywhere first, with
+`lifecycle_gateway_target` configured and `environment_service.sandbox_ownership_duration`
+unset. The elected controller now claims rows too. Confirm migration 19,
+that every replica runs the bridge or newer and that the active controller
+owns Sandbox rows. A binary that only supports opt-in ownership is too old:
+without the setting it would ignore another replica's claims.
+
+Now roll out a duration (for example, `120s`, longer than two 45-second
+passes). This removes election from admission. Both generations check the
+same database holder, even if a lifecycle call lands on a different replica.
+On clean shutdown a drained controller expires its claims and wakes peers;
+after a crash peers must wait for expiry.
 
 In distributed mode the first replica to claim a Sandbox owns its observations
 and renews on reconciliation, requeuing within one third of the duration.
@@ -184,8 +189,7 @@ namespace. Ownership is sticky; adding a replica does not rebalance live rows.
 Before wider use, stop one owner during a pass in a test fleet. Confirm
 unrelated owners keep making progress, the expired row gets a new owner,
 late control requests fail and a fresh authenticated observation restores
-the route. To roll back, stop all contenders, wait for ownership to expire,
-unset the duration everywhere and restart with election. Keep migration 19.
+the route. Roll back to the bridge by removing the duration. Keep migration 19. For older binaries, first stop all contenders and drain outstanding work.
 
 For a stuck scoped create, inspect `sandbox_child_create` in the Environments
 schema, including `started_at`, attempt, name and Sandbox UID. The controller

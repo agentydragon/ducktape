@@ -438,15 +438,15 @@ func (a *lifecycleAuthority) Check(ctx context.Context, f *environmentruntimepb.
 	default:
 		return nil, status.Error(codes.InvalidArgument, "unknown lifecycle operation")
 	}
-	if a.distributed {
-		ok, err := a.records.CheckController(ctx, sb, f.Holder)
-		if err != nil {
-			return nil, status.Error(codes.Unavailable, "cannot verify Sandbox owner")
-		}
-		if !ok {
-			return nil, status.Error(codes.FailedPrecondition, "Sandbox ownership changed or expired")
-		}
+	owned, legacy, err := a.records.CheckController(ctx, sb, f.Holder)
+	if err != nil {
+		return nil, status.Error(codes.Unavailable, "cannot verify Sandbox owner")
+	}
+	if owned {
 		return &environmentruntimepb.LifecycleAuthorityCheckResponse{}, nil
+	}
+	if a.distributed || !legacy {
+		return nil, status.Error(codes.FailedPrecondition, "Sandbox ownership changed or expired")
 	}
 	var lease coordinationv1.Lease
 	key.Name = "agentplane-sandbox-controller"

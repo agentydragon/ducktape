@@ -196,9 +196,10 @@ has been deleted.
 
 ## Reconciliation and handoff
 
-By default the elected leader admits independent Sandbox names concurrently.
+With a lifecycle gateway, even the elected controller claims each Sandbox
+in PostgreSQL. After a clean drain it expires its claims and wakes peers.
 See [controller election handoff](../plans/control_plane_rollout.md#controller-election-handoff)
-for the opt-in mode where each Sandbox has a separate observation owner. It uses half the record
+for enabling all replicas to reconcile. Each replica uses half the record
 pool limit (at least one worker) and a separate pool of that size plus one for
 transaction-scoped advisory locks. The extra slot is for Identity claim sync.
 The locks serialize ordinary handoff per name. PostgreSQL releases a lock when
