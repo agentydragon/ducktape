@@ -473,6 +473,10 @@ anonymous collision, two named groups claiming one declaration and duplicate
 pins alongside an unmatched template. `operations_selector_output_test`
 keeps the separate case of two declarations sharing one `var` binding.
 
+**Deferred replay.** `//devinfra/js/debundle/lean/selectors:deferred_test`
+checks a delayed dependency alongside a failed replay, ambiguous anchors
+and repeat entries. Keep the indexed/exhaustive candidate comparison.
+
 ## Recheck after a change
 
 For prefix composition run `operations_shared_prefix_test`,

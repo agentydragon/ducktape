@@ -753,6 +753,10 @@ gets the shared witness: ordered claimants, ordinal, statement index and
 bindings. Register only noncolliding claims for duplicate ownership.
 Report duplicate pins alongside other selector errors.
 
+**Deferred anchors.** Partition pending selectors in order against one
+snapshot of settled bindings. Replay the ready entries, settle the modified
+entities once, then revisit only the waiting entries.
+
 ## Validation
 
 `GraphState.replayInvariant` composes the installed baseline, source rows,
