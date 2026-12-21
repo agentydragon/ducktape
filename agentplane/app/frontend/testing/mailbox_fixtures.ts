@@ -14,8 +14,8 @@ import {
   DeliveryStateSchema,
   MailboxEntrySchema,
   MailboxNoticeWait,
-  MailboxStatusSchema,
-  MailboxSubscriptionSchema,
+  type MailboxStatusSchema,
+  type MailboxSubscriptionSchema,
   SessionDispatcher,
 } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { SourceFailureKind, type SubscriptionSchema } from "../../../notifications/api/notifications_pb";

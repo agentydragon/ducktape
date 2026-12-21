@@ -28,7 +28,6 @@ import { THREADS, THREADS_WITH_SANDBOXES } from "./threads";
 import {
   CONVERSATION_SOURCE,
   collapsibleCommandRows,
-  command,
   commandProgressRows,
   confirmedInput,
   failedRows,
