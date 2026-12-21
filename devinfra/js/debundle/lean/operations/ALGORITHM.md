@@ -2725,6 +2725,13 @@ result can supply evidence. For instance an insertion can save a checkpoint
 family while reporting up-to-stop; strict startup still requires all-outcomes
 and publishing files additionally requires the whole machine family.
 
+[Joint composition](Operations/JointDecision.lean) consumes the same
+changed-unit check and compact plan as replay. Only a verified suffix
+lets it use the plan on the active slices. Standalone `Compose.inferRuns?`
+still checks raw rows itself. Recheck `record_prefix_test` for a changed
+capture, `machine_literal_script_test` for stale positions and
+`joint_decision_axioms_test` for the installed family.
+
 The [capture guard](Operations/Schedule/Capture.lean) unions capture IDs
 from both linked orders before comparing intervals. This keeps the barrier
 even if only one order discovers a receiver alias before the read.

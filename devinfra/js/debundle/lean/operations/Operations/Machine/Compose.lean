@@ -78,16 +78,23 @@ def prefix? (ps : List HostPromise) (s : State World.probe) : (us : List LinkedU
 
 /-- Compare both submitted orders in the intersection of the domains
 required by their steps. No prefix replay is needed to infer this domain. -/
-def inferRuns? (ps : List HostPromise) (s : State World.probe) (us vs : List LinkedUnit) :
+def compareOrders? (ps : List HostPromise) (s : State World.probe) (us vs : List LinkedUnit) :
     Option ((used : Bool) × PLift (∀ w, Domain ps used w → ∀ d fuel,
       Machine.runUnits fuel us (linkState w d s) = Machine.runUnits fuel vs (linkState w d s))) := do
-  guard (unmatchedUnitIds us vs).isEmpty
-  let _ ← ExchangeScript.planFor us vs
   let ⟨a,l⟩ ← prefix? ps s us
   let ⟨b,r⟩ ← prefix? ps s vs
   let ⟨_, runs⟩ ← MachinePrefix.compareBudgets? (worlds := Domain ps (a || b))
     (restrictPrefix l (fun h => by simp [h])) (restrictPrefix r (fun h => by simp [h]))
   return ⟨a || b, ⟨runs⟩⟩
+
+/-- Standalone callers supply raw rows, so check captures and multiplicities
+here. The layout checker has already prepared both checks. -/
+def inferRuns? (ps : List HostPromise) (s : State World.probe) (us vs : List LinkedUnit) :
+    Option ((used : Bool) × PLift (∀ w, Domain ps used w → ∀ d fuel,
+      Machine.runUnits fuel us (linkState w d s) = Machine.runUnits fuel vs (linkState w d s))) := do
+  guard (unmatchedUnitIds us vs).isEmpty
+  let _ ← ExchangeScript.planFor us vs
+  compareOrders? ps s us vs
 
 def compareFor? {worlds : World → Prop} (ps : List HostPromise)
     (admit : ∀ w, worlds w → HostPromise.Worlds ps w)

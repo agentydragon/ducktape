@@ -274,13 +274,14 @@ functions and export cells. Once those are installed, only the non-inert
 schedule needs to be compared. The initializer rule checks every adjacent
 exchange against the actual linked prefix. -/
 private def checkExactExchange (promises : List HostPromise) {source candidate : Program}
-    (work : MachineFamily.Prepared source candidate)
-    (plan : Thunk (Option (List Nat)))
-    (boundary : LinkCheck work.pair) {allowInitializerSwap : Bool} (swap : allowInitializerSwap = true) :
+    {pair : CheckedProbePair source candidate} (prepared : Schedule.Preparation pair)
+    (boundary : LinkCheck prepared.work.get.pair) {allowInitializerSwap : Bool} (swap : allowInitializerSwap = true) :
     Except ExactProjectedSwap.ExchangeRefusal (Checked promises source candidate allowInitializerSwap) := do
+  let work := prepared.work.get
+  let plan := prepared.plan
   let pair := work.pair
   let savedBoundary := Thunk.mk fun _ => boundary.get.toOption
-  if let some proof := JointDecision.exact? promises work savedBoundary then
+  if let some proof := JointDecision.exact? promises prepared savedBoundary then
     match proof with
     | .inl placed => return .ofMachinePlacement swap placed
     | .inr placed => return .ofAdmittedPlacement swap placed (.generated plan)
@@ -428,7 +429,7 @@ private def exactRule (promises : List HostPromise) {source candidate : Program}
   if swap : allowInitializerSwap = true ∧ !work.sameOrder then
     if let some row := prepared.changed.get then
       throw { reason := s!"unit {row.id} changed its statement or captured bindings", units := [row.id] }
-    return ← checkExactExchange promises work prepared.plan boundary swap.1
+    return ← checkExactExchange promises prepared boundary swap.1
   return .ordered (← checkOrderedPlacement pair rows ready (!allowInitializerSwap))
 
 /-- Prove the move by exact adjacent exchanges when possible. Otherwise run
