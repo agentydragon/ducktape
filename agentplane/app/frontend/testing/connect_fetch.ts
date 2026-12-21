@@ -77,7 +77,8 @@ function fixtureRequest(
   signal: AbortSignal | null | undefined
 ): [string, RequestInit] {
   const message = fromBinary(method.input, data);
-  const json = toJson(method.input, message) as JsonObject;
+  const useProtoFieldName = method === AppService.method.createSession;
+  const json = toJson(method.input, message, { useProtoFieldName }) as JsonObject;
   const binding = getOption(method, http);
   const rule =
     binding.additionalBindings.find(
@@ -89,7 +90,7 @@ function fixtureRequest(
   const verb = rule.pattern.case;
   if (!verb || typeof rule.pattern.value !== "string") throw new Error("Missing HTTP binding for " + method.name);
   const path = rule.pattern.value.replace(/\{(\w+)\}/g, (_, field: string) => {
-    const key = method.input.fields.find((f) => f.name === field)!.jsonName;
+    const key = useProtoFieldName ? field : method.input.fields.find((f) => f.name === field)!.jsonName;
     const id = String(json[key] ?? "");
     delete json[key];
     return encodeURIComponent(id);
