@@ -2797,9 +2797,31 @@ String append uses the same reached-state step as scalar assignment.
 Function and retained closure initialization supply separate steps. The
 comparison is symmetric and checks the writable text cell in each order.
 
-[Local calls](Operations/Machine/CallRow.lean) contribute the resolved
-callee's cost, writes and post-state. Each order resolves the next call
-against its own intermediate store. A call need not be the last swap.
+[Arithmetic initializers](Operations/Arithmetic/Placement.lean) and
+[local calls](Operations/Machine/CallRow.lean) use the same
+[expression derivation](Operations/Machine/Projection.lean). Unary minus
+on a Number keeps the operand's reads and costs two additional transitions.
+For [ApplyStringOrNumericBinaryOperator](https://tc39.es/ecma262/#sec-applystringornumericbinaryoperator),
+[`binop_arithmetic`](../EsmSplit/CoreJS/Runtime/Operators.lean) removes the
+host classifier only for non-comparison operators. Require a successful
+operation and exclude addition that could call user code. String addition
+therefore works both in a writable initializer and in a return expression.
+
+[ArgumentListEvaluation](https://tc39.es/ecma262/#sec-runtime-semantics-argumentlistevaluation)
+starts after saving the callee. The [call budget](Operations/Machine/Initializer.lean)
+charges one tick for an empty list or the operand cost plus four for an
+single argument. The checker requires a primitive value. Keep the
+[ordered calls](Operations/Test/MoveTest.lean) that pass a function as an
+argument: a handler can observe which result cell was initialized first.
+Spread would require iterator evidence.
+[Function entry](Operations/SingleArgumentCall.lean) receives the derived
+value, even when the parameter shadows an outer name. Resume in the store
+returned by the call. Each order resolves the callee and operands anew.
+
+Run `corpus_arithmetic_test` for the [strict layouts](fixtures/cli/arithmetic_primitives/),
+including the earlier snapshot and three uninitialized reads. Audit the
+argument, call and schedule proofs with `operations_shared_prefix_axioms_test`,
+`single_argument_call_axioms_test` and `joint_decision_axioms_test`.
 
 RegExp construction uses the same reached-state fold. Constructor and
 factory rows carry their admitted-world budget and check the live callee;

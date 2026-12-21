@@ -31,6 +31,11 @@ Run each group with `bbr test //devinfra/js/debundle/lean/operations:corpus_<gro
    stays 42, the snapshot stays 10, and the assignment and final balance are
    both 15. Moving the write ahead of the snapshot changes that read;
    extracting the binding without its writer leaves an assignment to an import.
+   The [primitive layouts](fixtures/cli/arithmetic_primitives/) exercise
+   signed zero, string assignment and calls with a computed NaN or a
+   string. Advancing the write across a snapshot changes its value.
+   An earlier argument, negation or captured read can hit the temporal
+   dead zone.
 4. [functions](corpus_functions_test.mjs): Swap two independent function
    owners and run the caller from the entry or a third module. After
    `reverse()`, `run(4)` must change from 10 to 6. Calls can cross module
@@ -88,11 +93,3 @@ Run each group with `bbr test //devinfra/js/debundle/lean/operations:corpus_<gro
     The [mutable control](fixtures/cli/bindings_initialized/mutable.mjs) must
     refuse: the original write succeeds. The [proof](../SPEC.md#acceptance)
     covers the isolated literal assignment, not an arbitrary right-hand side.
-
-## Safe layouts still to certify
-
-Replay the [four independent initializers](debug/plain_clients/known_numeric/README.md).
-Move the binding and calculation together. Preserve negative zero, string
-concatenation, a NaN argument and a string argument. For each new row law,
-change the independent marker to observe a dependency and require refusal
-when advancing the initializer would change the result.

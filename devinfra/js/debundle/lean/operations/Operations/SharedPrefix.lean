@@ -216,7 +216,7 @@ theorem Callee.step {ready : State u} {env f} (c : Callee ready env f) {s : Stat
   have read := c.summary.derivation.read (s := active) (by simp [StableIntrinsic.Worlds])
     (fun a mem => same a (List.mem_cons_of_mem _ mem))
   have run := callBudget (s := active) (cost := c.summary.cost+6) (by omega)
-    c.linked ((same _ List.mem_cons_self).trans c.cell)
+    c.linked ((same _ List.mem_cons_self).trans c.cell) .empty
     (returnCall obj c.plain c.code c.argsFree c.targetFree read) x fuel
   dsimp only [active] at run
   simp only [CoreJS.inRegion, modifyState, M.bind_apply, run, initVar, target]

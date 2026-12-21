@@ -1,6 +1,6 @@
 module
 
-import Operations.NumericCall
+import Operations.SingleArgumentCall
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 
@@ -18,10 +18,10 @@ public def main : IO Unit := do
     let [_, init] := unitsOf mods | throw (IO.userError "missing initializer")
     let .ok callee _ := readVar init.env "advance" ready | throw (IO.userError "missing closure")
     let shadow := param == "calls"
-    if !shadow && (NumericCall.check? ready callee 21).isSome then
+    if !shadow && (SingleArgumentCall.check? ready callee (.num 21)).isSome then
       throw (IO.userError "accepted an uninitialized increment")
     let .ok () reached := Machine.runUnits 8 [init] ready | throw (IO.userError "lost initializer")
-    let accepted := NumericCall.check? reached callee 21
+    let accepted := SingleArgumentCall.check? reached callee (.num 21)
     if !shadow && kind == .const then
       if accepted.isSome then throw (IO.userError "accepted an immutable increment")
       continue

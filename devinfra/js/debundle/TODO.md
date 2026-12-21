@@ -34,11 +34,11 @@ and [proof map](lean/PROOF_MAP.md) identify the checks to extend.
    aliases. Trace [which assumptions the checker can still use](lean/plans/design_review.md#c-world-interface).
    Require the actual changed lookup, a justified independent proof or
    refusal. The current syntax filter alone cannot settle this question.
-3. **Extend the shared initializer rules.** The [four small layouts](lean/operations/debug/plain_clients/known_numeric/README.md)
-   still fail strict checking. Start with the string assignment, then the
-   primitive conversions and calls. Prove the row at its reached state,
-   reuse it across different neighbors and compare the actual exports,
-   including `-0` and `NaN`. Preserve the unsafe refusals.
+3. **Extend initializer coverage from real refusals.** The [four primitive layouts](lean/operations/fixtures/cli/arithmetic_primitives/)
+   now guard number and string operations, calls and writes. Use the next
+   missing expression from a complete input to extend the [shared proof](lean/operations/ALGORITHM.md#composition-of-exact-rows).
+   Check the reached operands in each order and pair the split with an
+   unsafe control.
 4. **Certify the full editor.** [Excalidraw](lean/integration/excalidraw/README.md#browser-smoke)
    has two independent blockers. Check Window property membership against a
    browser, then follow the next source stop. Separately isolate the first

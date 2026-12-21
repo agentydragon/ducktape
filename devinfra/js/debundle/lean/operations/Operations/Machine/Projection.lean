@@ -267,13 +267,13 @@ private def conditional {yes no : Expr} (test : Projection s env a) {chosen : Bo
 closed reads valid in every admitted world. Only the selected arm is visited. -/
 private structure Algebra (P : Expr → Type) where
   leaf : (e : Expr) → Option (P e)
-  string : ∀ {a}, P a → Option (P (.unary .toString a))
+  unary : ∀ {a}, (op : UnOp) → P a → Option (P (.unary op a))
   binary : ∀ {a b}, (op : BinOp) → P a → P b → Option (P (.binary op a b))
   select : ∀ {test}, P test → (yes no : Expr) →
     Option ((chosen : Bool) × (P (if chosen then yes else no) → P (.cond test yes no)))
 
 private def fold {P : Expr → Type} (alg : Algebra P) : (e : Expr) → Option (P e)
-  | .unary .toString arg => do alg.string (← fold alg arg)
+  | .unary op arg => do alg.unary op (← fold alg arg)
   | .binary op left right => do alg.binary op (← fold alg left) (← fold alg right)
   | .cond test yes no => do
     match ← alg.select (← fold alg test) yes no with
@@ -291,6 +291,8 @@ inductive Derivation (entries : List StableIntrinsic) (ready : State u) (env : E
       Derivation entries ready env (.var name) v [src] 1
   | direct {d : StableIntrinsic} (mem : d ∈ entries) (read : d.DirectRead) :
       Derivation entries ready env d.readExpr d.property.value.val [] 7
+  | negate {a n cells i} (operand : Derivation entries ready env a (.num n) cells i) :
+      Derivation entries ready env (.unary .neg a) (.num (-n)) cells (i+2)
   | binary {a b x y op v l r i j} (left : Derivation entries ready env a x l i)
       (right : Derivation entries ready env b y r j)
       (ok : ∀ w, StableIntrinsic.Worlds entries w → ∀ call : Call w, applyBinary call op x y = pure v) :
@@ -315,6 +317,10 @@ theorem Derivation.read {entries e cells cost} {ready : State u} (h : Derivation
       simp only [readVar, linked, M.bind_apply, getState, (same src (by simp)).trans live]
       rfl)
   | direct mem direct => exact Evaluates.intrinsic (hw _ mem) direct
+  | negate _ ih =>
+    intro k n
+    rw [show ∀ i, n + (i + 2) = n + 1 + i + 1 from fun i => by omega]
+    exact ih same (.unaryOperand .neg :: k) (n+1)
   | binary _ _ ok left right =>
     exact Reads.binary (left fun a ha => same a (List.mem_append_left _ ha))
       (right fun a ha => same a (List.mem_append_right _ ha))
@@ -349,18 +355,18 @@ private theorem uniformTruth {v : Val} {chosen : Bool} (hit : toBoolean v = .ok 
 private def reachedBinary {entries : List StableIntrinsic} {ready : State u} (op : BinOp)
     (left : Intrinsic entries ready env a) (right : Intrinsic entries ready env b) :
     Option (Intrinsic entries ready env (.binary op a b)) := do
-  if direct : objectAddition op left.value right.value = false then
-    match hit : binop op left.value right.value with
-    | .ok (.num result) =>
-      have ok (w : World) (call : Call w) :
-          applyBinary call op left.value right.value = pure (.num result) := by
-        simp only [applyBinary, direct, Bool.false_eq_true, ↓reduceIte, binop_numericResult hit]
-        rfl
-      return ⟨.num result, left.cost + right.cost + 3,
-        left.usesHost || right.usesHost, left.cells ++ right.cells,
-        .binary left.derivation right.derivation (fun w _ => ok w)⟩
-    | _ => none
-  else none
+  let .isTrue arith := decEq op.comparison false | none
+  let .isTrue direct := decEq (objectAddition op left.value right.value) false | none
+  match hit : binop op left.value right.value with
+  | .ok result =>
+    have ok (w : World) (call : Call w) :
+        applyBinary call op left.value right.value = pure result := by
+      simp only [applyBinary, direct, Bool.false_eq_true, ↓reduceIte, binop_arithmetic arith, hit]
+      rfl
+    return ⟨result, left.cost + right.cost + 3,
+      left.usesHost || right.usesHost, left.cells ++ right.cells,
+      .binary left.derivation right.derivation (fun w _ => ok w)⟩
+  | .error _ => none
 
 /-- Record host use only for leaves visited by the fold. A closed literal
 can be the independent peer of a descriptor-dependent expression. -/
@@ -368,7 +374,10 @@ def intrinsic? (entries : List StableIntrinsic) (ready : State u) (env : Env) (e
     Option (Intrinsic entries ready env e) :=
   fold (P := Intrinsic entries ready env) {
     leaf := reachedLeaf entries ready env
-    string := fun _ => none
+    unary := fun op p => do
+      match which : op, hit : p.value with
+      | .neg, .num n => return ⟨.num (-n), p.cost+2, p.usesHost, p.cells, by rw [which]; exact .negate (hit ▸ p.derivation)⟩
+      | _, _ => none
     binary := reachedBinary
     select := fun test _yes _no => do
       match hit : toBoolean test.value with
@@ -393,11 +402,11 @@ private def projectLeaf (contract : Contract w) (s : State w) (env : Env) (e : E
 def project (contract : Contract w) (s : State w) (env : Env) : (e : Expr) → Option (Projection s env e) :=
   fold (P := Projection s env) {
     leaf := projectLeaf contract s env
-    string := fun p => do
-      match h : p.value with
-      | .str text => return ⟨p.cells, .str text, p.cost + 2, fun t agree heap =>
-          Reads.toString (h ▸ p.replay t agree heap)⟩
-      | _ => none
+    unary := fun op p => do
+      match which : op, h : p.value with
+      | .toString, .str text => return ⟨p.cells, .str text, p.cost + 2, fun t agree heap =>
+          by rw [which]; exact Reads.toString (h ▸ p.replay t agree heap)⟩
+      | _, _ => none
     binary := binary?
     select := fun test _yes _no => do
       match hit : toBoolean test.value w.hostObject with

@@ -13,7 +13,8 @@ open CoreJS CoreJS.LinkedBehavior
 /-- Limit operand tracking to the grammar covered by the frame proof.
 The machine derivation checks each operation and supplies its cost. -/
 @[expose] def supported : Expr → Bool
-  | .num _ | .var _ => true
+  | .num _ | .str _ | .var _ => true
+  | .unary _ a => supported a
   | .binary _ a b => supported a && supported b
   | _ => false
 

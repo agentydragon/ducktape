@@ -42,3 +42,36 @@ test("leaving the assignment behind would write to an imported balance", () => {
   const { verdict } = runSpec(fixture, { config: "split.yaml", flags, expected: 1 });
   assert.match(verdict.reason, /assignment to imported binding/);
 });
+
+for (const [name, expected] of [
+  ["negative_zero", [-0, 11]],
+  ["string_assignment", [42, "11"]],
+  ["nan_argument", [13, NaN]],
+  ["string_argument", [13, "88"]],
+]) {
+  test(`initialize ${name} before an independent marker`, async () => {
+    const { entry, importOutput } = runSpec("arithmetic_primitives", { entry: name + ".mjs", flags });
+    for (const { marker, moved } of [await import(entry), await importOutput()]) {
+      assert.deepEqual([marker, moved], expected);
+    }
+    const values = await importOutput("main/values.mjs");
+    assert.deepEqual(values.moved, expected[1]);
+  });
+}
+
+for (const [name, effect] of [
+  ["snapshot", "the marker would see the concatenation instead of the original string"],
+  ["early_argument", "the argument would read an uninitialized marker"],
+  ["early_negation", "negation would read an uninitialized marker"],
+  ["early_capture", "the return expression would read an uninitialized marker"],
+]) {
+  test(`refuse a split where ${effect}`, () => {
+    const { verdict } = runSpec("arithmetic_primitives", {
+      entry: name + ".mjs",
+      config: name === "snapshot" ? "config.yaml" : "backedge.yaml",
+      flags,
+      expected: 1,
+    });
+    assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
+  });
+}

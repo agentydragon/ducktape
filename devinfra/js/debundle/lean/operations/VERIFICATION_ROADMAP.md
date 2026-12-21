@@ -274,7 +274,7 @@ Only normal startup at 128 ticks permits promotion. Check that neither
 the one-tick run nor the redirected import leaves a destination.
 
 **Separate conservative refusals from changed effects.** See the
-[safe layout backlog](FEATURE_LADDER.md#safe-layouts-still-to-certify).
+[feature ladder](FEATURE_LADDER.md#coverage).
 For `const initial = 1`, move only `function write() { initial = 3; }`
 and export both. A call after initialization must throw `TypeError`
 and leave 1. With `let`, the original write succeeds and leaves 3.
