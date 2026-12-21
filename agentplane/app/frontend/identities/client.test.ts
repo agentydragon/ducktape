@@ -15,13 +15,14 @@ function answer(response: Response): ReturnType<typeof vi.fn> {
 }
 
 it.each([
-  ["deletes", deleteIdentity, { case: "deleted" }, ""],
-  ["dry-runs", checkIdentityDelete, { case: "allowed" }, "?validateOnly=true"],
-] as const)("%s the exact incarnation through the generated facade route", async (_, call, outcome, query) => {
+  ["deletes", deleteIdentity, { case: "deleted" }, false],
+  ["dry-runs", checkIdentityDelete, { case: "allowed" }, true],
+] as const)("%s the exact incarnation through the generated facade route", async (_, call, outcome, validateOnly) => {
   const fetch = answer(Response.json({}));
   expect(await call(identity)).toEqual(outcome);
-  expect(fetch).toHaveBeenCalledWith(`/upstream/policy/v1/identity-uids/uid-1${query}`, {
-    method: "DELETE",
+  expect(fetch).toHaveBeenCalledWith("/upstream/policy/agentplane.policy.v1.PolicyService/DeleteIdentity", {
+    method: "POST",
+    body: JSON.stringify({ uid: "uid-1", ...(validateOnly ? { validateOnly } : {}) }),
     headers: expect.objectContaining({ Accept: "application/json" }),
     signal: expect.any(AbortSignal),
   });

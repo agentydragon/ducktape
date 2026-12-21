@@ -27,7 +27,7 @@ it("applies credential snapshots and UID-fenced changes, then clears on disconne
   vi.useFakeTimers();
   const watches = stubWatchFetch().served;
   const { container, unmount } = await mountReact(<Host />);
-  const watch = latestOn(watches, "/upstream/egress/v1/credentials:watch");
+  const watch = latestOn(watches, "/upstream/egress/agentplane.egress.EgressAdmin/WatchCredentials");
   await act(async () => {
     watch.send({ snapshot: { credentials: [{ name: "github", uid: "old", description: "first" }] } });
     await vi.advanceTimersByTimeAsync(0);

@@ -16,7 +16,7 @@ it("decodes the generated AppService ProtoJSON responses", async () => {
     const url = new URL(input instanceof Request ? input.url : String(input), "http://agentplane.test");
     const path = url.pathname;
     paths.push(path + url.search);
-    if (path.endsWith("/models")) {
+    if (path.endsWith("/ListModels")) {
       return Response.json({
         futureCatalogField: true,
         grouping: { groups: [{ id: "local", displayName: "Local", models: ["model-a"] }] },
@@ -27,7 +27,7 @@ it("decodes the generated AppService ProtoJSON responses", async () => {
         ],
       });
     }
-    if (path.endsWith("/frontend-config")) {
+    if (path.endsWith("/GetFrontendConfig")) {
       return Response.json({
         frontendConfig: {
           traceSearch: {
@@ -44,7 +44,7 @@ it("decodes the generated AppService ProtoJSON responses", async () => {
         },
       });
     }
-    if (path.endsWith("/sandbox-form")) {
+    if (path.endsWith("/GetSandboxForm")) {
       return Response.json({
         policySets: ["alpha", "zeta"],
         newSandboxDefaults: { wakeOnSend: true, idleSuspendAfter: "900s" },
@@ -102,10 +102,10 @@ it("decodes the generated AppService ProtoJSON responses", async () => {
   expect(form.policySets).toEqual(["alpha", "zeta"]);
   expect(form.newSandboxDefaults.idleSuspendAfter?.seconds).toBe(900n);
   expect(paths).toEqual([
-    "/upstream/app-config/v1/models",
-    "/upstream/app-config/v1/frontend-config",
-    "/upstream/app-config/v1/presets",
-    "/upstream/app-config/v1/sandbox-form",
+    "/upstream/app/agentplane.app.AppService/ListModels",
+    "/upstream/app/agentplane.app.AppService/GetFrontendConfig",
+    "/upstream/app/agentplane.app.AppService/ListSandboxPresets",
+    "/upstream/app/agentplane.app.AppService/GetSandboxForm",
   ]);
 });
 

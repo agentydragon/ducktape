@@ -71,7 +71,6 @@ ts_library(
         "//agentplane/policy/v1:policy_service_pb",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
         "//agentplane/thread_service/api/threads:threads_pb",
-        "//google/api:annotations_pb",
         "//google/rpc:error_details_pb",
     ],
 )
@@ -83,6 +82,7 @@ ts_library(
     deps = [
         ":connect_fetch",
         ":connect_proto",
+        "//:node_modules/@connectrpc/connect",
         "//:node_modules/vitest",
     ],
 )
@@ -199,6 +199,7 @@ ts_library(
         "//agentplane/action_service/api/contracts:execution_profile_mode_pb",
         "//agentplane/action_service/api/contracts:executor_kind_pb",
         "//agentplane/action_service/api/contracts:operator_action_service_pb",
+        "//agentplane/action_service/api/web_push:web_push_service_pb",
         "//agentplane/app:app_service_pb",
         "//agentplane/app:public_config_pb",
         "//agentplane/app/frontend/actions:action_client",
@@ -242,6 +243,8 @@ ts_library(
         "//agentplane/proto:identity_pb",
         "//agentplane/proto:kubernetes_pb",
         "//agentplane/proto:session_pb",
+        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+        "//agentplane/thread_service/api/threads:threads_pb",
         "//util/frontend:clamped_block",
         "//util/frontend:disclosure",
         "//util/frontend/transcript:history_sizes",
@@ -261,6 +264,7 @@ ts_library(
     srcs = ["network.ts"],
     tsconfig = TSCONFIG,
     deps = [
+        ":connect_fetch",
         ":connect_proto",
         "//agentplane/app/frontend/sessions/testing:electric_entity",
     ],
@@ -279,7 +283,10 @@ ts_library(
     name = "fetch_mock",
     srcs = ["fetch_mock.ts"],
     tsconfig = TSCONFIG,
-    deps = [":connect_fetch"],
+    deps = [
+        ":connect_fetch",
+        "//:node_modules/@bufbuild/protobuf",
+    ],
 )
 
 ts_library(

@@ -6,7 +6,7 @@ import {
   ReadinessState,
 } from "../../../environments/v1/environment_service_pb";
 import { clone, create, toJson, type MessageInitShape } from "@bufbuild/protobuf";
-import { HarnessModelOffersSchema, GetFrontendConfigResponseSchema, ThreadMetadataSchema } from "../../app_service_pb";
+import { HarnessModelOffersSchema, GetFrontendConfigResponseSchema } from "../../app_service_pb";
 import {
   FrontendConfigSchema,
   SandboxPresetSchema,
@@ -17,7 +17,7 @@ import {
   type LangfuseSearch,
   type TraceSearch,
 } from "../../public_config_pb";
-import { FeedStatus, SessionSummarySchema } from "../../../history_service/api/history/history_service_pb";
+import { FeedStatus } from "../../../history_service/api/history/history_service_pb";
 import {
   EgressBindingDiagnosticsSchema,
   IdentitySchema,
@@ -164,8 +164,8 @@ const readyStatus = readySandbox.kubernetesDiagnostics!.recordStatus;
 
 let container: HTMLDivElement;
 let rerender: () => Promise<void> = async () => {};
-const ACTION_POLICY_WATCH = "/upstream/actions/v1/action-policy:watch";
-const EGRESS_WATCH = "/upstream/egress/v1/decisions:watch";
+const ACTION_POLICY_WATCH = "/upstream/actions/agentplane.action_service.ActionService/WatchActionPolicy";
+const EGRESS_WATCH = "/upstream/egress/agentplane.egress.EgressAdmin/WatchDecisions";
 let watches: ServedWatch[] = [];
 type ThreadPresetInit = MessageInitShape<typeof ThreadPresetSchema>;
 const DEFAULT_PRESET_DEFAULTS: ThreadPresetInit = {
@@ -269,7 +269,7 @@ async function render(
   fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
     const request = requestFromFetchInput(input, init);
     const path = new URL(request.url).pathname;
-    if (path === "/upstream/app-config/v1/models") {
+    if (path === "/upstream/app/agentplane.app.AppService/ListModels") {
       if (modelCatalogResponse) return modelCatalogResponse;
       const models = [{ model: "test-model", displayName: "Test Model", reasoningEfforts: TEST_REASONING_EFFORTS }];
       const codexModels = routeNavigation
@@ -283,12 +283,12 @@ async function render(
       }
       return Promise.resolve(Response.json(testModelCatalogProtoJSON(catalog)));
     }
-    if (path === "/upstream/app-config/v1/sandbox-form") {
+    if (path === "/upstream/app/agentplane.app.AppService/GetSandboxForm") {
       return Promise.resolve(
         Response.json({ policySets: availablePolicySets, newSandboxDefaults: { wakeOnSend: false } })
       );
     }
-    if (path === "/upstream/app-config/v1/frontend-config") {
+    if (path === "/upstream/app/agentplane.app.AppService/GetFrontendConfig") {
       return Promise.resolve(
         Response.json(
           toJson(
@@ -304,7 +304,7 @@ async function render(
         )
       );
     }
-    if (path === "/upstream/app-config/v1/presets") {
+    if (path === "/upstream/app/agentplane.app.AppService/ListSandboxPresets") {
       const preset = create(SandboxPresetSchema, {
         name: "test-preset",
         title: "Test preset",
@@ -314,34 +314,26 @@ async function render(
       const thread = create(ThreadPresetSchema, { harness: Harness.CLAUDE, ...presetDefaults });
       return Promise.resolve(Response.json(testSandboxPresetsProtoJSON([preset], { "test-thread-preset": thread })));
     }
-    const diagnostics = path.match(/^\/upstream\/environments\/v1\/environment-uids\/([^/]+):runtime-diagnostics$/);
-    if (diagnostics) return runtimeDiagnostics(decodeURIComponent(diagnostics[1]));
-    if (/^\/upstream\/environments\/v1\/environment-uids\/[^/]+:identity-record$/.test(path)) {
+    if (path === "/upstream/environments/agentplane.environments.v1.EnvironmentService/GetRuntimeDiagnostics")
+      return runtimeDiagnostics(JSON.parse(String(init?.body)).environmentUid);
+    if (path === "/upstream/environments/agentplane.environments.v1.EnvironmentService/GetEnvironmentIdentityRecord")
       return Promise.resolve(Response.json({}));
-    }
-    if (/^\/upstream\/app\/v1\/threads\/[^/]+$/.test(path)) {
+    if (
+      path === "/upstream/app/agentplane.app.AppService/GetThreadMetadata" ||
+      path === "/upstream/history/agentplane.history_service.HistoryService/GetSessionSummary"
+    )
       return Promise.resolve(Response.json({ code: 5, message: "not found" }, { status: 404 }));
-    }
-    if (/^\/upstream\/history\/v1\/sessions\/[^/]+\/summary$/.test(path)) {
-      return Promise.resolve(Response.json({ code: 5, message: "not found" }, { status: 404 }));
-    }
-    if (/^\/upstream\/dispatcher\/v1\/sessions\/[^/]+:(un)?archive$/.test(path)) return threadActions(request);
-    if (path === "/upstream/dispatcher/v1/sessions") return sessions(request);
-    if (/^\/upstream\/dispatcher\/v1\/sessions\/[^/]+$/.test(path)) return sessions(request);
-    const threadPath = /^\/threads\/([^/]+)$/.exec(path);
-    if (threadPath && request.method === "GET") {
-      const threads = Array.isArray(live.snapshot.threads) ? live.snapshot.threads : [];
-      const found = threads.find((thread) => thread.metadata.threadId === threadPath[1]);
-      return Promise.resolve(
-        found
-          ? Response.json({
-              metadata: toJson(ThreadMetadataSchema, found.metadata),
-              summary: toJson(SessionSummarySchema, create(SessionSummarySchema, found.summary)),
-            })
-          : Response.json({ detail: "not found" }, { status: 404 })
-      );
-    }
-    if (/^\/environment-uids\/[^/]+\/sessions/.test(path)) return sessions(request);
+    if (
+      path === "/upstream/dispatcher/agentplane.runner_gateway.dispatcher.SessionDispatcher/ArchiveSession" ||
+      path === "/upstream/dispatcher/agentplane.runner_gateway.dispatcher.SessionDispatcher/UnarchiveSession"
+    )
+      return threadActions(request);
+    if (
+      path === "/upstream/dispatcher/agentplane.runner_gateway.dispatcher.SessionDispatcher/ListSessions" ||
+      path === "/upstream/dispatcher/agentplane.runner_gateway.dispatcher.SessionDispatcher/GetSession" ||
+      path === "/upstream/app/agentplane.app.AppService/CreateSession"
+    )
+      return sessions(request);
     throw new Error(`Unexpected request: ${request.method} ${path}`);
   });
   const onOpenThread = vi.fn();
@@ -421,7 +413,7 @@ it("does not join an old detail frame to a same-name replacement", async () => {
   mutableSnapshot.sandbox_uid = "00000000-0000-4000-8000-000000000099";
   live.snapshot.thread_snapshot_uid = mutableSnapshot.sandbox_uid;
   live.snapshot.threads = [threadView({ metadata: { threadId: "old-thread", name: "Old incarnation thread" } })];
-  await render(async () => Response.json([]));
+  await render(async () => Response.json({ sessions: [] }));
   expect(container.textContent).not.toContain("Old incarnation thread");
   expect(container.textContent).not.toContain("There is no sandbox startup-test any more.");
   expect(container.querySelector('[aria-label="Sandbox status: Ready"]')).not.toBeNull();
@@ -434,7 +426,7 @@ it("does not use an incomplete target as an environment identity", async () => {
   readySandbox.uid = "";
   live.snapshot.threads = [threadView({ metadata: { threadId: "old-thread", name: "Old incarnation thread" } })];
   try {
-    await render(async () => Response.json([]));
+    await render(async () => Response.json({ sessions: [] }));
     expect(container.textContent).not.toContain("Old incarnation thread");
     expect(createThreadButton().disabled).toBe(true);
   } finally {
@@ -443,12 +435,12 @@ it("does not use an incomplete target as an environment identity", async () => {
 });
 
 it("watches and labels policy bindings for the selected Identity", async () => {
-  await render(async () => Response.json([]));
+  await render(async () => Response.json({ sessions: [] }));
   await act(async () => tab("Identity").click());
 
   const actionPolicy = watches.find((stream) => stream.url.pathname === ACTION_POLICY_WATCH)!;
-  expect(actionPolicy.url.searchParams.get("identity.name")).toBeNull();
-  expect(actionPolicy.url.searchParams.get("identityUid")).toBe("test-identity-uid");
+  expect(actionPolicy.request.identity).toBeUndefined();
+  expect(actionPolicy.request.identityUid).toBe("test-identity-uid");
   expect(policyWatch.selector).toEqual({ case: "identityUid", value: "test-identity-uid" });
   expect(policyWatch.fence).toBe(`${readySandbox.uid}\0${policyIdentity.identity!.uid}`);
   expect(container.textContent).toContain("No binding names this identity.");
@@ -481,7 +473,7 @@ it("shows all Identity grants without Sandbox revocation controls", async () => 
       ],
     })
   );
-  await render(async () => Response.json([]));
+  await render(async () => Response.json({ sessions: [] }));
   await act(async () => tab("Identity").click());
 
   expect(container.querySelector('[aria-label="Revoke local-grant"]')).toBeNull();
@@ -502,7 +494,7 @@ it("does not fall back to a ServiceAccount when the bound Identity is missing", 
     account: { namespace: "agentplane", name: "stale-fallback" },
     uid: "stale-fallback-uid",
   });
-  await render(async () => Response.json([]));
+  await render(async () => Response.json({ sessions: [] }));
   await act(async () => tab("Identity").click());
 
   expect(policyWatch.selector).toBeUndefined();
@@ -515,7 +507,7 @@ it("does not show a same-name replacement's bindings or Action rules", async () 
   policyWatch.identities = [
     create(IdentitySchema, { identity: { namespace: "policies", name: "test-identity", uid: "successor" } }),
   ];
-  await render(async () => Response.json([]));
+  await render(async () => Response.json({ sessions: [] }));
   await act(async () => tab("Identity").click());
   expect(policyWatch.selector).toBeUndefined();
   expect(watches.some((stream) => stream.url.pathname === ACTION_POLICY_WATCH)).toBe(false);
@@ -528,7 +520,7 @@ it("uses the Sandbox's exact Identity UID for egress, even if its name has been 
     create(IdentitySchema, { identity: { namespace: "policies", name: "test-identity", uid: replacedUid } }),
   ];
   readySandbox.identityUid = undefined;
-  await render(async () => Response.json([]));
+  await render(async () => Response.json({ sessions: [] }));
   await act(async () => tab("Egress log").click());
   const egressWatches = () => watches.filter((stream) => stream.url.pathname === EGRESS_WATCH);
   expect(container.textContent).toContain("The egress log requires a verified Sandbox Identity binding.");
@@ -537,12 +529,12 @@ it("uses the Sandbox's exact Identity UID for egress, even if its name has been 
   readySandbox.identityUid = "test-identity-uid";
   await rerender();
   expect(egressWatches()).toHaveLength(1);
-  expect(egressWatches()[0]?.url.searchParams.get("filter.identityUid")).toBe("test-identity-uid");
+  expect(egressWatches()[0]?.request.filter).toEqual({ identityUid: "test-identity-uid" });
 
   readySandbox.identityUid = replacedUid;
   await rerender();
   expect(egressWatches()[0]?.signal?.aborted).toBe(true);
-  expect(egressWatches()[1]?.url.searchParams.get("filter.identityUid")).toBe(replacedUid);
+  expect(egressWatches()[1]?.request.filter).toEqual({ identityUid: replacedUid });
 });
 
 it("skips both policy watches even with a legacy execution account when no Identity is bound", async () => {
@@ -551,7 +543,7 @@ it("skips both policy watches even with a legacy execution account when no Ident
     account: { namespace: "agentplane", name: "legacy-sandbox" },
     uid: "legacy-account-uid",
   });
-  await render(async () => Response.json([]));
+  await render(async () => Response.json({ sessions: [] }));
   await act(async () => tab("Identity").click());
 
   expect(policyWatch.selector).toBeUndefined();
@@ -563,7 +555,7 @@ it("explains when the Sandbox has neither an Identity nor a legacy execution acc
   readySandbox.identityName = undefined;
   readySandbox.executionAccount = undefined;
   policyWatch.identities = [];
-  await render(async () => Response.json([]));
+  await render(async () => Response.json({ sessions: [] }));
   await act(async () => tab("Identity").click());
 
   expect(policyWatch.selector).toBeUndefined();
@@ -572,7 +564,7 @@ it("explains when the Sandbox has neither an Identity nor a legacy execution acc
 });
 
 it("resets the creation form when navigating directly between sandbox routes", async () => {
-  await render(async () => Response.json([]), undefined, false, true);
+  await render(async () => Response.json({ sessions: [] }), undefined, false, true);
   await act(async () => newThread().click());
   await choose("Harness", "Codex");
   expect(labeledInput("Model").value).toBe("Codex Model");
@@ -598,7 +590,7 @@ it("resets the creation form when navigating directly between sandbox routes", a
 });
 
 it("shows runner process and lifecycle diagnostics", async () => {
-  await render(async () => Response.json([]));
+  await render(async () => Response.json({ sessions: [] }));
   await act(async () => tab("Status").click());
   await vi.waitFor(() => expect(container.textContent).toContain("boot-visual-001"));
   expect(container.textContent).toContain("Snapshot read");
@@ -613,14 +605,14 @@ it("shows runner process and lifecycle diagnostics", async () => {
 });
 
 it("does not show a fabricated ServiceAccount row in Status", async () => {
-  await render(async () => Response.json([]));
+  await render(async () => Response.json({ sessions: [] }));
   await act(async () => tab("Status").click());
 
   expect(container.querySelector('[aria-label="ServiceAccount"]')).toBeNull();
 });
 
 it("saves the wake policy from the Status tab", async () => {
-  await render(async () => Response.json([]));
+  await render(async () => Response.json({ sessions: [] }));
   await act(async () => tab("Status").click());
   const patch = vi.spyOn(sandboxClient, "setEnvironmentWakeOnSend").mockResolvedValue(undefined);
   try {
@@ -651,7 +643,7 @@ function headlampLink(text: string): HTMLAnchorElement | undefined {
 }
 
 it("links the Pod and Node on the Pod row of the Status tab into Headlamp", async () => {
-  await render(async () => Response.json([]));
+  await render(async () => Response.json({ sessions: [] }));
   await act(async () => Promise.resolve());
   await act(async () => tab("Status").click());
 
@@ -675,7 +667,7 @@ it("links a VM Sandbox's VirtualMachine and VirtualMachineInstance on the Pod ro
     },
   ] as typeof owners;
   try {
-    await render(async () => Response.json([]));
+    await render(async () => Response.json({ sessions: [] }));
     await act(async () => Promise.resolve());
     await act(async () => tab("Status").click());
 
@@ -690,7 +682,7 @@ it("links a VM Sandbox's VirtualMachine and VirtualMachineInstance on the Pod ro
 
 it("shows no Headlamp links on the Status tab when Headlamp is unconfigured", async () => {
   headlampSettings = null;
-  await render(async () => Response.json([]));
+  await render(async () => Response.json({ sessions: [] }));
   await act(async () => Promise.resolve());
   await act(async () => tab("Status").click());
 
@@ -706,7 +698,7 @@ it("opens the Kubernetes status items that have an unmet condition and no others
     ...readyPod!,
     status: { phase: "Running", conditions: [{ type: "Ready", status: "True", reason: "TestAllMet" }] },
   };
-  await render(async () => Response.json([]));
+  await render(async () => Response.json({ sessions: [] }));
   await act(async () => tab("Status").click());
 
   expect(kubernetesItem("Sandbox conditions").getAttribute("aria-expanded")).toBe("true");
@@ -736,7 +728,7 @@ it("refreshes the runner snapshot and replaces old process and Session details",
     ],
   });
   await render(
-    async () => Response.json([]),
+    async () => Response.json({ sessions: [] }),
     undefined,
     false,
     false,
@@ -787,7 +779,7 @@ it("reports suspended Runtime diagnostics without a read or wake request", async
   readySandbox.observedState!.operatingMode = OperatingMode.SUSPENDED;
   readySandbox.observedState!.phase = EnvironmentPhase.SUSPENDED;
   readySandbox.kubernetesDiagnostics!.pod = undefined;
-  await render(async () => Response.json([]));
+  await render(async () => Response.json({ sessions: [] }));
   await act(async () => tab("Status").click());
   await vi.waitFor(() =>
     expect(container.textContent).toContain("Runtime diagnostics are unavailable until it is running")
@@ -797,15 +789,18 @@ it("reports suspended Runtime diagnostics without a read or wake request", async
     return [request.method, new URL(request.url).pathname];
   });
   expect(paths).not.toContainEqual([
-    "GET",
-    `/upstream/environments/v1/environment-uids/${readySandbox.uid}:runtime-diagnostics`,
+    "POST",
+    "/upstream/environments/agentplane.environments.v1.EnvironmentService/GetRuntimeDiagnostics",
   ]);
-  expect(paths).not.toContainEqual(["POST", "/sandboxes/startup-test/resume"]);
+  expect(paths).not.toContainEqual([
+    "POST",
+    "/upstream/environments/agentplane.environments.v1.EnvironmentService/ResumeEnvironment",
+  ]);
 });
 
 it("reports backend Runtime diagnostics failures as unavailable", async () => {
   await render(
-    async () => Response.json([]),
+    async () => Response.json({ sessions: [] }),
     undefined,
     false,
     false,
@@ -821,7 +816,7 @@ it("keeps Runtime diagnostics on screen, in place, while a phase change re-reads
   let reads = 0;
   let finishReread: (() => void) | undefined;
   await render(
-    async () => Response.json([]),
+    async () => Response.json({ sessions: [] }),
     undefined,
     false,
     false,
@@ -851,12 +846,12 @@ it("keeps Runtime diagnostics on screen, in place, while a phase change re-reads
 });
 
 it("reads the identity record once per incarnation, not on every status update", async () => {
-  await render(async () => Response.json([]));
+  await render(async () => Response.json({ sessions: [] }));
   await act(async () => tab("Status").click());
   await vi.waitFor(() => expect(container.textContent).toContain("At last check"));
   const recordReads = () =>
     fetchMock.mock.calls.filter(([input, init]) =>
-      new URL(requestFromFetchInput(input, init).url).pathname.endsWith(":identity-record")
+      new URL(requestFromFetchInput(input, init).url).pathname.endsWith("/GetEnvironmentIdentityRecord")
     ).length;
   expect(recordReads()).toBe(1);
 
@@ -869,9 +864,12 @@ it("reads the identity record once per incarnation, not on every status update",
   expect(recordReads()).toBe(1);
 });
 
+function isCreate(request: Request): boolean {
+  return new URL(request.url).pathname.endsWith("/CreateSession");
+}
 /** The JSON body of the first POST the page made to the sessions endpoint. */
 async function postedBody(sessions: Mock<(request: Request) => Promise<Response>>) {
-  const posted = sessions.mock.calls.find(([request]) => request.method === "POST")?.[0];
+  const posted = sessions.mock.calls.find(([request]) => isCreate(request))?.[0];
   if (posted === undefined) throw new Error("no POST reached the sessions endpoint");
   return await posted.clone().json();
 }
@@ -879,7 +877,9 @@ async function postedBody(sessions: Mock<(request: Request) => Promise<Response>
 it("preserves a Sandbox reasoning default through model loading and submits it on later Thread launch", async () => {
   presetDefaults = { harness: Harness.CLAUDE, model: "test-model", reasoningEffort: "high" };
   const sessions = vi.fn<(request: Request) => Promise<Response>>((request) =>
-    Promise.resolve(request.method === "GET" ? Response.json([]) : Response.json({ detail: "stop" }, { status: 422 }))
+    Promise.resolve(
+      !isCreate(request) ? Response.json({ sessions: [] }) : Response.json({ detail: "stop" }, { status: 422 })
+    )
   );
   await render(sessions);
   expect(labeledInput("Reasoning effort").value).toBe("high");
@@ -918,16 +918,18 @@ it("uses the configured preset working directory template and setup script for l
     setupScript: "printf 'ready\\n'",
   };
   const sessions = vi.fn<(request: Request) => Promise<Response>>((request) =>
-    Promise.resolve(request.method === "GET" ? Response.json([]) : Response.json({ detail: "stop" }, { status: 422 }))
+    Promise.resolve(
+      !isCreate(request) ? Response.json({ sessions: [] }) : Response.json({ detail: "stop" }, { status: 422 })
+    )
   );
   await render(sessions);
   await submitNewThread();
   const body = await postedBody(sessions);
   expect(body.spec.cwd).toBe("/state/custom/{session_id}/work");
-  expect(body.session_id).toMatch(/^[0-9a-f-]{36}$/);
-  expect(body.sandbox_uid).toBeUndefined();
-  expect(body.identity_uid).toBe("test-identity-uid");
-  expect(body.setup_script).toBe("printf 'ready\\n'");
+  expect(body.sessionId).toMatch(/^[0-9a-f-]{36}$/);
+  expect(body.sandboxUid).toBe(readySandbox.uid);
+  expect(body.identityUid).toBe("test-identity-uid");
+  expect(body.setupScript).toBe("printf 'ready\\n'");
 });
 
 it("uses observed Dispatcher setup activity in the Thread status", async () => {
@@ -978,7 +980,9 @@ it("uses observed Dispatcher setup activity in the Thread status", async () => {
 it("lets a later Thread override the preset reasoning default locally", async () => {
   presetDefaults = { harness: Harness.CLAUDE, model: "test-model", reasoningEffort: "high" };
   const sessions = vi.fn<(request: Request) => Promise<Response>>((request) =>
-    Promise.resolve(request.method === "GET" ? Response.json([]) : Response.json({ detail: "stop" }, { status: 422 }))
+    Promise.resolve(
+      !isCreate(request) ? Response.json({ sessions: [] }) : Response.json({ detail: "stop" }, { status: 422 })
+    )
   );
   await render(sessions);
   await choose("Reasoning effort", "medium");
@@ -1002,7 +1006,7 @@ function menuItem(text: string): HTMLElement {
 
 async function openSandboxActionsMenuForTraceSearch(): Promise<HTMLButtonElement> {
   live.snapshot.threads = [threadView({ metadata: { threadId: "existing-session" } })];
-  await render(async () => Response.json([]));
+  await render(async () => Response.json({ sessions: [] }));
   await act(async () => Promise.resolve());
 
   const button = container.querySelector<HTMLButtonElement>('[aria-label="More Sandbox actions"]');
@@ -1125,7 +1129,7 @@ it("shows creation progress, prevents duplicate clicks, and does not retry faile
     fail = resolve;
   });
   const sessions = vi.fn<(request: Request) => Promise<Response>>((request) =>
-    request.method === "GET" ? Promise.resolve(Response.json([])) : pending
+    !isCreate(request) ? Promise.resolve(Response.json({ sessions: [] })) : pending
   );
   const onOpenThread = await render(sessions);
   await submitNewThread();
@@ -1133,7 +1137,7 @@ it("shows creation progress, prevents duplicate clicks, and does not retry faile
   expect(createThreadButton().disabled).toBe(true);
   expect((await createThreadTooltip())?.textContent).toContain("A thread is being created");
   await act(async () => createThreadButton().click());
-  expect(sessions.mock.calls.filter(([request]) => request.method === "POST")).toHaveLength(1);
+  expect(sessions.mock.calls.filter(([request]) => isCreate(request))).toHaveLength(1);
   await act(async () =>
     fail(Response.json({ title: "Unprocessable Entity", status: 422, detail: "session refused" }, { status: 422 }))
   );
@@ -1150,7 +1154,7 @@ it("explains model catalog loading and an empty catalog on the disabled create b
   modelCatalogResponse = new Promise((resolve) => {
     deliverCatalog = resolve;
   });
-  await render(async () => Response.json([]));
+  await render(async () => Response.json({ sessions: [] }));
   await act(async () => newThread().click());
   expect(createThreadButton().disabled).toBe(true);
   expect((await createThreadTooltip())?.textContent).toContain("Waiting for the model catalog");
@@ -1168,7 +1172,7 @@ function button(label: string): HTMLButtonElement {
 function lostCreate(): Mock<(request: Request) => Promise<Response>> {
   return vi.fn((request: Request) =>
     Promise.resolve(
-      request.method === "GET"
+      !isCreate(request)
         ? Response.json({ code: 5, message: "no Session" }, { status: 404 })
         : Response.json({ detail: "connection lost" }, { status: 503 })
     )
@@ -1180,15 +1184,15 @@ it("does not retry a Create the placement owner has not reported", async () => {
   const onOpenThread = await render(sessions);
   await submitNewThread();
   const first = await postedBody(sessions);
-  expect(sessionStorage.getItem("agentplane:pending-create:startup-test")).toBe(first.session_id);
+  expect(sessionStorage.getItem("agentplane:pending-create:startup-test")).toBe(first.sessionId);
   await act(async () => button("Check Session status").click());
   expect(onOpenThread).not.toHaveBeenCalled();
   expect(container.textContent).toContain("No runner Thread or Session is visible yet");
-  expect(sessions.mock.calls.filter(([request]) => request.method === "POST")).toHaveLength(1);
+  expect(sessions.mock.calls.filter(([request]) => isCreate(request))).toHaveLength(1);
   const paths = fetchMock.mock.calls.map(([input, init]) => new URL(requestFromFetchInput(input, init).url).pathname);
-  expect(paths).toContain(`/upstream/app/v1/threads/${first.session_id}`);
-  expect(paths).toContain(`/upstream/history/v1/sessions/${first.session_id}/summary`);
-  expect(paths).toContain(`/upstream/dispatcher/v1/sessions/${first.session_id}`);
+  expect(paths).toContain("/upstream/app/agentplane.app.AppService/GetThreadMetadata");
+  expect(paths).toContain("/upstream/history/agentplane.history_service.HistoryService/GetSessionSummary");
+  expect(paths).toContain("/upstream/dispatcher/agentplane.runner_gateway.dispatcher.SessionDispatcher/GetSession");
 });
 
 it("recovers a lost Create from its Thread without sending a second Create", async () => {
@@ -1196,31 +1200,33 @@ it("recovers a lost Create from its Thread without sending a second Create", asy
   const onOpenThread = await render(sessions);
   await submitNewThread();
   const first = await postedBody(sessions);
-  live.snapshot.threads = [threadView({ metadata: { threadId: first.session_id } })];
+  live.snapshot.threads = [threadView({ metadata: { threadId: first.sessionId } })];
   await act(async () => button("Check Session status").click());
-  expect(onOpenThread).toHaveBeenCalledWith(first.session_id);
-  expect(sessions.mock.calls.filter(([request]) => request.method === "POST")).toHaveLength(1);
+  expect(onOpenThread).toHaveBeenCalledWith(first.sessionId);
+  expect(sessions.mock.calls.filter(([request]) => isCreate(request))).toHaveLength(1);
   expect(sessionStorage.getItem("agentplane:pending-create:startup-test")).toBeNull();
 });
 
 it("resolves an accepted Session from the live matching Thread projection exactly once", async () => {
   const sessions = vi.fn<(request: Request) => Promise<Response>>(async (request) => {
-    if (request.method === "GET") return Response.json([]);
-    const { session_id: sessionId } = await request.clone().json();
+    if (!isCreate(request)) return Response.json({ sessions: [] });
+    const { sessionId } = await request.clone().json();
     return Response.json({
-      sessionId,
-      placement: {
-        environmentHosted: {
-          environment: { name: "startup-test", uid: readySandbox.uid },
-          harness: "HARNESS_CODEX",
+      session: {
+        sessionId,
+        placement: {
+          environmentHosted: {
+            environment: { name: "startup-test", uid: readySandbox.uid },
+            harness: "HARNESS_CODEX",
+          },
         },
+        status: { materialization: "MATERIALIZATION_WAITING", reason: "waiting for owner" },
       },
-      status: { materialization: "MATERIALIZATION_WAITING", reason: "waiting for owner" },
     });
   });
   const onOpenThread = await render(sessions);
   await submitNewThread();
-  const sessionId = (await postedBody(sessions)).session_id as string;
+  const sessionId = (await postedBody(sessions)).sessionId as string;
   expect(container.textContent).toContain("Waiting for the placement owner");
   expect(onOpenThread).not.toHaveBeenCalled();
 
@@ -1229,7 +1235,7 @@ it("resolves an accepted Session from the live matching Thread projection exactl
   expect(onOpenThread).toHaveBeenCalledTimes(1);
   expect(onOpenThread).toHaveBeenCalledWith(sessionId);
   expect(sessionStorage.getItem("agentplane:pending-create:startup-test")).toBeNull();
-  expect(sessions.mock.calls.filter(([request]) => request.method === "POST")).toHaveLength(1);
+  expect(sessions.mock.calls.filter(([request]) => isCreate(request))).toHaveLength(1);
 
   await rerender();
   expect(onOpenThread).toHaveBeenCalledTimes(1);
@@ -1241,7 +1247,9 @@ it("resumes a persisted pending Session when its matching Thread is already proj
   live.snapshot.threads = [threadView({ metadata: { threadId: sessionId } })];
   const sessions = vi.fn<(request: Request) => Promise<Response>>((request) =>
     Promise.resolve(
-      request.method === "GET" ? Response.json([]) : Response.json({ detail: "unexpected POST" }, { status: 500 })
+      !isCreate(request)
+        ? Response.json({ sessions: [] })
+        : Response.json({ detail: "unexpected POST" }, { status: 500 })
     )
   );
 
@@ -1249,7 +1257,7 @@ it("resumes a persisted pending Session when its matching Thread is already proj
   await vi.waitFor(() => expect(onOpenThread).toHaveBeenCalledWith(sessionId));
   expect(onOpenThread).toHaveBeenCalledTimes(1);
   expect(sessionStorage.getItem("agentplane:pending-create:startup-test")).toBeNull();
-  expect(sessions.mock.calls.filter(([request]) => request.method === "POST")).toHaveLength(0);
+  expect(sessions.mock.calls.filter(([request]) => isCreate(request))).toHaveLength(0);
 });
 
 it("does not resolve a pending Session from an unrelated Thread or clear it on manual navigation", async () => {
@@ -1258,7 +1266,7 @@ it("does not resolve a pending Session from an unrelated Thread or clear it on m
   sessionStorage.setItem("agentplane:pending-create:startup-test", sessionId);
   live.snapshot.threads = [threadView({ metadata: { threadId: otherSessionId } })];
   const onOpenThread = await render(async (request) =>
-    Response.json(request.method === "GET" ? [{ sessionId: otherSessionId }] : { detail: "unexpected POST" })
+    Response.json(!isCreate(request) ? { sessions: [{ sessionId: otherSessionId }] } : { detail: "unexpected POST" })
   );
 
   expect(onOpenThread).not.toHaveBeenCalled();
@@ -1279,14 +1287,14 @@ it("reload retains only the Session ID, never the Create spec or bootstrap", asy
   const original = await postedBody(sessions);
   expect(original.spec).toBeDefined();
   expect(sessionStorage.length).toBe(1);
-  expect(sessionStorage.getItem("agentplane:pending-create:startup-test")).toBe(original.session_id);
+  expect(sessionStorage.getItem("agentplane:pending-create:startup-test")).toBe(original.sessionId);
   await cleanupMounted();
   await render(sessions);
-  expect(container.textContent).toContain(original.session_id);
+  expect(container.textContent).toContain(original.sessionId);
   expect(createThreadButton().disabled).toBe(true);
   expect(button("Forget attempt; Session creation may still complete")).toBeTruthy();
   await act(async () => button("Check Session status").click());
-  expect(sessions.mock.calls.filter(([request]) => request.method === "POST")).toHaveLength(1);
+  expect(sessions.mock.calls.filter(([request]) => isCreate(request))).toHaveLength(1);
   await act(async () => button("Forget attempt").click());
   expect(sessionStorage.getItem("agentplane:pending-create:startup-test")).toBeNull();
   expect(createThreadButton().disabled).toBe(false);
@@ -1295,24 +1303,26 @@ it("reload retains only the Session ID, never the Create spec or bootstrap", asy
 it("opens the client-minted Session ID returned by CreateSession", async () => {
   let publicId = "";
   const sessions = vi.fn<(request: Request) => Promise<Response>>(async (request) => {
-    if (request.method === "GET") return Response.json([]);
-    publicId = (await request.clone().json()).session_id;
+    if (!isCreate(request)) return Response.json({ sessions: [] });
+    publicId = (await request.clone().json()).sessionId;
     live.snapshot.threads = [threadView({ metadata: { threadId: publicId } })];
     return Response.json({
-      sessionId: publicId,
-      placement: {
-        environmentHosted: {
-          environment: { name: "startup-test", uid: readySandbox.uid },
-          harness: "HARNESS_CODEX",
+      session: {
+        sessionId: publicId,
+        placement: {
+          environmentHosted: {
+            environment: { name: "startup-test", uid: readySandbox.uid },
+            harness: "HARNESS_CODEX",
+          },
         },
+        status: { materialization: "MATERIALIZATION_ACCEPTED" },
       },
-      status: { materialization: "MATERIALIZATION_ACCEPTED" },
     });
   });
   const onOpenThread = await render(sessions);
   await submitNewThread();
   expect(onOpenThread).toHaveBeenCalledWith(publicId);
-  expect((await postedBody(sessions)).session_id).toBe(publicId);
+  expect((await postedBody(sessions)).sessionId).toBe(publicId);
   expect(sessionStorage.getItem("agentplane:pending-create:startup-test")).toBeNull();
 });
 
@@ -1320,7 +1330,7 @@ it("hides an archived Thread by default, reveals it via Show archived, and unarc
   live.snapshot.threads = [threadView({ metadata: { threadId: "existing-session", archived: true } })];
   const archiveRequests: Request[] = [];
   await render(
-    async () => Response.json([{ sessionId: "existing-session" }]),
+    async () => Response.json({ sessions: [{ sessionId: "existing-session" }] }),
     async (request) => {
       archiveRequests.push(request);
       return new Response(null, { status: 204 });
@@ -1339,7 +1349,7 @@ it("hides an archived Thread by default, reveals it via Show archived, and unarc
   await act(async () => menuItem("Unarchive").click());
 
   expect(archiveRequests.map((request) => [request.method, new URL(request.url).pathname])).toEqual([
-    ["POST", "/upstream/dispatcher/v1/sessions/existing-session:unarchive"],
+    ["POST", "/upstream/dispatcher/agentplane.runner_gateway.dispatcher.SessionDispatcher/UnarchiveSession"],
   ]);
 });
 
@@ -1368,7 +1378,7 @@ it("allows archiving an idle Thread while its harness is running", async () => {
   expect((archiveItem as HTMLButtonElement).disabled).toBe(false);
   await act(async () => archiveItem.click());
   expect(archiveRequests.map((request) => [request.method, new URL(request.url).pathname])).toEqual([
-    ["POST", "/upstream/dispatcher/v1/sessions/existing-session:archive"],
+    ["POST", "/upstream/dispatcher/agentplane.runner_gateway.dispatcher.SessionDispatcher/ArchiveSession"],
   ]);
 });
 
@@ -1411,20 +1421,22 @@ it("defaults new threads to an offered harness while retaining existing Claude t
   live.snapshot.threads = [threadView({ metadata: { threadId: "old-session", name: "Existing Claude" } })];
   presetDefaults = { harness: Harness.CODEX, model: "test-model" };
   const sessions = vi.fn<(request: Request) => Promise<Response>>(async (request) =>
-    request.method === "GET"
-      ? Response.json([
-          {
-            sessionId: "old-session",
-            spec: {
-              placement: {
-                environmentHosted: {
-                  environment: { name: readySandbox.name, uid: readySandbox.uid },
-                  harness: "HARNESS_CLAUDE",
+    !isCreate(request)
+      ? Response.json({
+          sessions: [
+            {
+              sessionId: "old-session",
+              spec: {
+                placement: {
+                  environmentHosted: {
+                    environment: { name: readySandbox.name, uid: readySandbox.uid },
+                    harness: "HARNESS_CLAUDE",
+                  },
                 },
               },
             },
-          },
-        ])
+          ],
+        })
       : Response.json({ detail: "Launch recorded" }, { status: 503 })
   );
   await render(sessions, undefined, true);
@@ -1449,14 +1461,14 @@ it("defaults new threads to an offered harness while retaining existing Claude t
 
 it("keeps lifecycle controls when History Thread summaries are unavailable", async () => {
   live.snapshot.threads = { kind: "unavailable", code: "UNAUTHENTICATED" };
-  await render(async () => Response.json([]));
+  await render(async () => Response.json({ sessions: [] }));
   expect(container.querySelector('[aria-label="Suspend"]')).not.toBeNull();
   expect(container.querySelector('[aria-label="More Sandbox actions"]')).not.toBeNull();
   expect(container.textContent).toContain("History Thread summaries are unavailable (UNAUTHENTICATED)");
 });
 
 it("keeps the creation form closed until asked, and keeps what was entered when it is closed again", async () => {
-  await render(async () => Response.json([]));
+  await render(async () => Response.json({ sessions: [] }));
   expect(newThread().getAttribute("aria-expanded")).toBe("false");
   await act(async () => newThread().click());
   expect(newThread().getAttribute("aria-expanded")).toBe("true");
@@ -1470,7 +1482,7 @@ it("keeps the creation form closed until asked, and keeps what was entered when 
 
 it("preserves the new Thread draft when switching Sandbox tabs", async () => {
   presetDefaults = { ...DEFAULT_PRESET_DEFAULTS, reasoningEffort: "high" };
-  await render(async () => Response.json([]));
+  await render(async () => Response.json({ sessions: [] }));
   await act(async () => newThread().click());
   expect(labeledInput("Reasoning effort").value).toBe("high");
   await choose("Reasoning effort", "medium");
@@ -1613,7 +1625,7 @@ it("keeps Dispatcher activity current while History Thread updates are not being
   ];
   mutableSnapshot.updates_connected = false;
   try {
-    await render(async () => Response.json([]));
+    await render(async () => Response.json({ sessions: [] }));
     expect(sessionStatus("Quiet thread")).toBe("Harness attached · ready for input");
   } finally {
     mutableSnapshot.updates_connected = true;
@@ -1623,7 +1635,7 @@ it("keeps Dispatcher activity current while History Thread updates are not being
 it("does not show a previous incarnation's Threads after same-name Sandbox replacement", async () => {
   live.snapshot.thread_snapshot_uid = readySandbox.uid;
   live.snapshot.threads = [threadView({ metadata: { threadId: "old-session", name: "Old Thread" } })];
-  await render(async () => Response.json([]));
+  await render(async () => Response.json({ sessions: [] }));
   expect(container.textContent).toContain("Old Thread");
   await act(async () => {
     readySandbox.uid = "00000000-0000-4000-8000-000000000099";
@@ -1648,5 +1660,5 @@ it("launches a configured central sampler while preserving the native offerings"
   expect(body.spec.placement.centralSamplerV1).toEqual({
     executorEnvironment: { name: readySandbox.name, uid: readySandbox.uid },
   });
-  expect(body.setup_script).toBe("echo executor-setup");
+  expect(body.setupScript).toBe("echo executor-setup");
 });

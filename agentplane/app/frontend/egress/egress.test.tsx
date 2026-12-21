@@ -27,8 +27,8 @@ it("reads exact Identity snapshots, clears on disconnect, and cancels for a same
       </MantineProvider>
     );
   await act(async () => render("first"));
-  expect(Object.fromEntries(fetch.served[0]!.url.searchParams)).toEqual({
-    "filter.identityUid": "first",
+  expect(fetch.served[0]!.request).toEqual({
+    filter: { identityUid: "first" },
   });
   expect(container.textContent).toContain("across all Sandboxes using this incarnation");
   await act(async () =>
@@ -72,8 +72,8 @@ it("reads exact Identity snapshots, clears on disconnect, and cancels for a same
   expect(container.textContent).toContain("unavailable");
   await act(async () => render("second"));
   expect(fetch.served[0]?.signal?.aborted).toBe(true);
-  expect(Object.fromEntries(fetch.served[1]!.url.searchParams)).toEqual({
-    "filter.identityUid": "second",
+  expect(fetch.served[1]!.request).toEqual({
+    filter: { identityUid: "second" },
   });
   await act(async () => fetch.served[1]?.send({ snapshot: { decisions: [] } }));
   expect(container.textContent).toContain("No decisions yet.");

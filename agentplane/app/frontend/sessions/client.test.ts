@@ -312,8 +312,8 @@ it.each(["before", "after"] as const)("preserves %s archive cursors above JS int
     connectFetch((input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init);
       requests.push(request);
-      const url = new URL(request.url);
-      const bound = BigInt(url.searchParams.get(`${direction}_cursor`) ?? "0");
+      const body = JSON.parse(String(init?.body)) as Record<string, string>;
+      const bound = BigInt(body[`${direction}Cursor`]!);
       const cursors =
         direction === "before"
           ? Array.from({ length: 30 }, (_, index) => (bound - 30n + BigInt(index)).toString())
@@ -337,9 +337,12 @@ it.each(["before", "after"] as const)("preserves %s archive cursors above JS int
   );
   expect(requests).toHaveLength(1);
   const url = new URL(requests[0]!.url);
-  expect(url.pathname).toBe("/upstream/history/v1/sessions/test-thread/observations");
-  expect(url.searchParams.get(`${direction}_cursor`)).toBe("9007199254740993");
-  expect(url.searchParams.get("limit")).toBe("30");
+  expect(url.pathname).toBe("/upstream/history/agentplane.history_service.HistoryService/ReadSessionObservations");
+  expect(await requests[0]!.json()).toEqual({
+    sessionId: "test-thread",
+    [`${direction}Cursor`]: "9007199254740993",
+    limit: 30,
+  });
 });
 
 it.each([
@@ -433,10 +436,10 @@ it("reads one History event with generated requests and keeps the 64-bit cursor 
       const request = new Request(input, init);
       requests.push(request);
       const path = new URL(request.url).pathname;
-      if (path.endsWith("/summary")) {
+      if (path.endsWith("/GetSessionSummary")) {
         return Promise.resolve(Response.json({ sessionId: "test-thread", foldedThrough: cursor }));
       }
-      if (path.endsWith("/observations")) {
+      if (path.endsWith("/ReadSessionObservations")) {
         return Promise.resolve(Response.json({ lastCursor: cursor, observations: [], settled: [] }));
       }
       return Promise.resolve(
@@ -463,13 +466,15 @@ it("reads one History event with generated requests and keeps the 64-bit cursor 
     entries: [{ cursor: BigInt(cursor) }],
   });
   expect(requests.map((request) => new URL(request.url).pathname)).toEqual([
-    "/upstream/history/v1/sessions/test-thread/summary",
-    "/upstream/history/v1/sessions/test-thread/observations",
-    "/upstream/history/v1/sessions/test-thread/events",
+    "/upstream/history/agentplane.history_service.HistoryService/GetSessionSummary",
+    "/upstream/history/agentplane.history_service.HistoryService/ReadSessionObservations",
+    "/upstream/history/agentplane.history_service.HistoryService/ReadSessionEvents",
   ]);
-  const eventUrl = new URL(requests[2]!.url);
-  expect(eventUrl.searchParams.get("after_cursor")).toBe("9007199254740992");
-  expect(eventUrl.searchParams.get("limit")).toBe("1");
+  expect(await requests[2]!.json()).toMatchObject({
+    sessionId: "test-thread",
+    afterCursor: "9007199254740992",
+    limit: 1,
+  });
 });
 
 it("treats a settled History cursor as an absent observation", async () => {
@@ -478,8 +483,8 @@ it("treats a settled History cursor as an absent observation", async () => {
     connectFetch((input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init);
       const path = new URL(request.url).pathname;
-      if (path.endsWith("/summary")) return Promise.resolve(Response.json({ foldedThrough: 20 }));
-      if (path.endsWith("/observations")) {
+      if (path.endsWith("/GetSessionSummary")) return Promise.resolve(Response.json({ foldedThrough: 20 }));
+      if (path.endsWith("/ReadSessionObservations")) {
         return Promise.resolve(Response.json({ lastCursor: 20, observations: [], settled: [] }));
       }
       return Promise.resolve(
@@ -508,7 +513,7 @@ it("passes History protobuf evidence and native frame pages through unchanged", 
       const request = new Request(input, init);
       requests.push(request);
       return Promise.resolve(
-        request.url.includes("entity-evidence")
+        request.url.endsWith("/ReadEntityEvidence")
           ? Response.json({
               observations: [{ observationCursor: "9007199254740993", hasNative: true }],
               nextAfterCursor: "9007199254740993",
@@ -552,13 +557,13 @@ it("passes History protobuf evidence and native frame pages through unchanged", 
   });
 
   for (const [request, route] of [
-    [requests[0]!, "/upstream/history/v1/sessions/session-id/entity-evidence"],
-    [requests[1]!, "/upstream/history/v1/sessions/session-id/native-frames"],
+    [requests[0]!, "/upstream/history/agentplane.history_service.HistoryService/ReadEntityEvidence"],
+    [requests[1]!, "/upstream/history/agentplane.history_service.HistoryService/ReadNativeFrames"],
   ] as const) {
     expect(request.method).toBe("POST");
     expect(new URL(request.url).pathname).toBe(route);
     const body = await request.clone().json();
-    expect(body).not.toHaveProperty("sessionId");
+    expect(body.sessionId).toBe("session-id");
     expect(body).toMatchObject({
       projectionEpoch: "history-v1",
       limit: 30,
@@ -608,22 +613,22 @@ it.each([
 
 it.each([
   {
-    operation: "submitInput",
+    operation: "SubmitInput",
     fields: { text: input.text },
     call: () => submitInput("thread", input.commandId, input.text),
   },
   {
-    operation: "changeModel",
+    operation: "ChangeModel",
     fields: { model: "vendor/model" },
     call: () => changeModel("thread", input.commandId, "vendor/model"),
   },
   {
-    operation: "changeReasoningEffort",
+    operation: "ChangeReasoningEffort",
     fields: { effort: "high" },
     call: () => changeReasoningEffort("thread", input.commandId, "high"),
   },
   {
-    operation: "interruptTurn",
+    operation: "InterruptTurn",
     fields: { turnId: "turn-id" },
     call: () => interruptTurn("thread", input.commandId, "turn-id"),
   },
@@ -656,9 +661,12 @@ it.each([
   });
   expect(result.admission).toBeUndefined();
   expect(requests).toHaveLength(1);
-  expect(new URL(requests[0]!.url).pathname).toBe(`/upstream/dispatcher/v1/sessions/thread:${operation}`);
+  expect(new URL(requests[0]!.url).pathname).toBe(
+    `/upstream/dispatcher/agentplane.runner_gateway.dispatcher.SessionDispatcher/${operation}`
+  );
   expect(requests[0]!.method).toBe("POST");
   expect(await requests[0]!.json()).toEqual({
+    sessionId: "thread",
     commandId: input.commandId,
     ...fields,
   });
@@ -675,8 +683,9 @@ it.each([true, false])("sends archive=%s to the Dispatcher", async (archived) =>
   );
   await archiveThread("thread", archived);
   expect(new URL(requests[0]!.url).pathname).toBe(
-    `/upstream/dispatcher/v1/sessions/thread:${archived ? "archive" : "unarchive"}`
+    `/upstream/dispatcher/agentplane.runner_gateway.dispatcher.SessionDispatcher/${archived ? "Archive" : "Unarchive"}Session`
   );
+  expect(await requests[0]!.json()).toEqual({ sessionId: "thread" });
 });
 
 it.each([true, false])("uses the historical archive route when archived=%s", async (archived) => {
@@ -690,8 +699,9 @@ it.each([true, false])("uses the historical archive route when archived=%s", asy
   );
   const result = await archiveThread("thread", archived, true);
   expect(new URL(requests[0]!.url).pathname).toBe(
-    `/upstream/dispatcher/v1/historicalThreads/thread:${archived ? "archive" : "unarchive"}`
+    `/upstream/dispatcher/agentplane.runner_gateway.dispatcher.SessionDispatcher/${archived ? "Archive" : "Unarchive"}HistoricalThread`
   );
+  expect(await requests[0]!.json()).toEqual({ sessionId: "thread" });
   expect(result).toMatchObject({ sessionId: "thread", archived });
 });
 
@@ -710,7 +720,10 @@ it.each(["close", "reopen"] as const)(
       })
     );
     await setSessionAdmission("thread", action);
-    expect(new URL(requests[0]!.url).pathname).toBe(`/upstream/dispatcher/v1/sessions/thread:${action}`);
+    expect(new URL(requests[0]!.url).pathname).toBe(
+      `/upstream/dispatcher/agentplane.runner_gateway.dispatcher.SessionDispatcher/${action === "close" ? "CloseSession" : "ReopenSession"}`
+    );
+    expect(await requests[0]!.json()).toEqual({ sessionId: "thread" });
     expect(requests[0]!.method).toBe("POST");
     status = 400;
     await expect(setSessionAdmission("thread", action)).rejects.toThrow(`Session ${action} refused`);
@@ -762,8 +775,10 @@ it("retries the same Session command and payload after a lost transport reply", 
   }
   expect(requests).toHaveLength(2);
   for (const request of requests) {
-    expect(new URL(request.url).pathname).toBe("/upstream/dispatcher/v1/sessions/thread:submitInput");
-    expect(await request.json()).toEqual(input);
+    expect(new URL(request.url).pathname).toBe(
+      "/upstream/dispatcher/agentplane.runner_gateway.dispatcher.SessionDispatcher/SubmitInput"
+    );
+    expect(await request.json()).toEqual({ sessionId: "thread", ...input });
   }
 });
 
@@ -791,10 +806,12 @@ const legacyReceipt = {
 it("reads current receipts, legacy deletion receipts, and misses in exact command ID order", async () => {
   const ids = ["current", "legacy", "missing"];
   const current = { ...legacyReceipt, commandId: "current", environmentUid: "sandbox-id" };
-  const fetch = vi.fn((input: RequestInfo | URL) => {
+  const fetch = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), window.location.href);
-    expect(url.pathname).toBe(`/upstream/dispatcher/v1/sessions/${batchSessionId}/dispatches:batchGet`);
-    expect(url.searchParams.getAll("commandIds")).toEqual(ids);
+    expect(url.pathname).toBe(
+      "/upstream/dispatcher/agentplane.runner_gateway.dispatcher.SessionDispatcher/BatchGetDispatches"
+    );
+    expect(JSON.parse(String(init?.body))).toEqual({ sessionId: batchSessionId, commandIds: ids });
     return Promise.resolve(
       Response.json({
         results: [
@@ -849,8 +866,8 @@ it("splits a receipt read when the complete batch exceeds the server's byte limi
   const seen: string[][] = [];
   vi.stubGlobal(
     "fetch",
-    connectFetch((input: RequestInfo | URL) => {
-      const ids = new URL(String(input), window.location.href).searchParams.getAll("commandIds");
+    connectFetch((_input, init) => {
+      const { commandIds: ids } = JSON.parse(String(init?.body)) as { commandIds: string[] };
       seen.push(ids);
       return Promise.resolve(
         ids.length > 1

@@ -31,8 +31,11 @@ it("upserts by subscription and resumes after the last version", async () => {
   try {
     await vi.advanceTimersByTimeAsync(0);
     const first = fetch.served[0]!;
-    expect(first.url.pathname).toBe("/upstream/dispatcher/v1/sessions/session%2Fone/subscriptions:watch");
-    expect(first.url.searchParams.get("after_version")).toBe("0");
+    expect(first.request.sessionId).toBe("session/one");
+    expect(first.url.pathname).toBe(
+      "/upstream/dispatcher/agentplane.runner_gateway.dispatcher.SessionDispatcher/WatchSubscriptions"
+    );
+    expect(first.request.afterVersion).toBeUndefined();
     first.send({ upsert: { subscriptionId: "a", version: "1" } });
     first.send({ upsert: { subscriptionId: "b", version: "2" } });
     first.send({ caughtUp: {} });
@@ -45,7 +48,7 @@ it("upserts by subscription and resumes after the last version", async () => {
         ["b", 2n],
       ])
     );
-    expect(fetch.served[1]!.url.searchParams.get("after_version")).toBe("3");
+    expect(fetch.served[1]!.request.afterVersion).toBe("3");
     expect(none).not.toHaveBeenCalled();
   } finally {
     stop();
@@ -68,11 +71,11 @@ it.each([
   );
   try {
     await vi.advanceTimersByTimeAsync(0);
-    fetch.served[0]!.write(JSON.stringify({ error: { code, message: "stream failed" } }) + "\n");
+    fetch.served[0]!.refuse(code, "stream failed");
     fetch.served[0]!.end();
     await vi.advanceTimersByTimeAsync(1_000);
     expect(none).toHaveBeenCalledTimes(calls);
-    expect(fetch.served[1]!.url.searchParams.get("after_version")).toBe("0");
+    expect(fetch.served[1]!.request.afterVersion).toBeUndefined();
   } finally {
     stop();
   }
