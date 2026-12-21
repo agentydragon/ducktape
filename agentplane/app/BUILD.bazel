@@ -243,6 +243,8 @@ py_test(
     deps = [
         "//:conftest",
         "//agentplane:sandbox_resource",
+        "//agentplane/app/testing:connect",
+        "//agentplane/app/testing:connect_stream",
         "//agentplane/app/testing:integration_fixtures",
         "//agentplane/app/testing:replication_process",
         "//agentplane/environments/v1:environment_service_pb2",
@@ -266,6 +268,8 @@ py_test(
     shard_count = 2,
     deps = [
         "//:conftest",
+        "//agentplane/app/testing:connect",
+        "//agentplane/app/testing:connect_stream",
         "//agentplane/app/testing:integration_fixtures",
         "//agentplane/app/testing:peer_tls",
         "//agentplane/app/testing:replication_process",
@@ -305,6 +309,7 @@ runtime_integration_test(
     deps = [
         "//:conftest",
         "//agentplane/app/testing:client",
+        "//agentplane/app/testing:connect",
         "//agentplane/app/testing:history",
         "//agentplane/app/testing:history_reads",
         "//agentplane/app/testing:integration_fixtures",
@@ -384,6 +389,8 @@ py_test(
     requires_docker = True,
     deps = [
         "//:conftest",
+        "//agentplane/app/testing:connect",
+        "//agentplane/app/testing:connect_stream",
         "//agentplane/app/testing:egress_proxy",
         "//agentplane/app/testing:history",
         "//agentplane/app/testing:integration_fixtures",
