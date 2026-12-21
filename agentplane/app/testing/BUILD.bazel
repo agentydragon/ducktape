@@ -405,3 +405,13 @@ py_library(
         "@pypi//protobuf",
     ],
 )
+
+py_library(
+    name = "connect",
+    srcs = ["connect.py"],
+    visibility = ["//agentplane:__subpackages__"],
+    deps = [
+        "@pypi//httpx",
+        "@pypi//protobuf",
+    ],
+)
