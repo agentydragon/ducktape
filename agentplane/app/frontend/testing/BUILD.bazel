@@ -71,7 +71,6 @@ ts_library(
         "//agentplane/policy/v1:policy_service_pb",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
         "//agentplane/thread_service/api/threads:threads_pb",
-        "//google/rpc:error_details_pb",
     ],
 )
 
@@ -81,7 +80,6 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         ":connect_fetch",
-        ":connect_proto",
         "//:node_modules/@connectrpc/connect",
         "//:node_modules/vitest",
     ],
@@ -91,7 +89,6 @@ ts_library(
     name = "connect_proto",
     srcs = ["connect_proto.ts"],
     tsconfig = TSCONFIG,
-    deps = ["//:node_modules/@connectrpc/connect"],
 )
 
 ts_library(
@@ -99,7 +96,7 @@ ts_library(
     srcs = ["thread_metadata.ts"],
     tsconfig = TSCONFIG,
     deps = [
-        ":connect_proto",
+        ":connect_fetch",
         ":watch",
         "//:node_modules/@bufbuild/protobuf",
         "//agentplane/app:app_service_pb",

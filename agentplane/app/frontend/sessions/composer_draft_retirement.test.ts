@@ -1,22 +1,23 @@
 // @vitest-environment happy-dom
 
-import { connectFetch } from "../testing/connect_fetch";
+import { EmptySchema } from "@bufbuild/protobuf/wkt";
+import { create } from "@bufbuild/protobuf";
+import { AppService, type WriteThreadDraftRequest } from "../../app_service_pb";
+import {
+  SessionDispatcher,
+  DeliveryState,
+} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import { Operation } from "../../../proto/command_pb";
+import { rpcRoute, rpcFetch } from "../testing/connect_fetch";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { Code } from "@connectrpc/connect";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { ComposerDrafts } from "./composer_drafts";
 
-type Write = { baseRevisionId: string; text: string } & (
-  | { revisionId: string; sequence?: never }
-  | { sequence: { firstRevisionId: string; lastRevisionId: string }; revisionId?: never }
-);
-
 const threadId = "test-thread";
-const APP = "/upstream/app/agentplane.app.AppService/";
-const DISPATCHER = "/upstream/dispatcher/agentplane.runner_gateway.dispatcher.SessionDispatcher/";
 let drafts: Map<string, string>;
 let receipts: Map<string, string>;
 let refuseWrites: boolean;
-let writes: Write[];
+let writes: WriteThreadDraftRequest[];
 let rejectSequenceCode: Code | undefined;
 let loseResponse: boolean;
 
@@ -32,48 +33,46 @@ beforeEach(() => {
   loseResponse = false;
   vi.stubGlobal(
     "fetch",
-    connectFetch((input: RequestInfo | URL, init?: RequestInit) => {
-      const url = new URL(String(input), window.location.href);
-      if (url.pathname === `${DISPATCHER}BatchGetDispatches`) {
-        const request = JSON.parse(String(init?.body)) as { commandIds?: string[] };
-        const results = (request.commandIds ?? []).map((commandId) => {
-          const text = receipts.get(commandId);
-          if (text === undefined) return { commandId, notFound: {} };
-          return {
-            commandId,
-            dispatch: {
+    rpcFetch([
+      rpcRoute("dispatcher", SessionDispatcher.method.batchGetDispatches, ({ commandIds }) =>
+        create(SessionDispatcher.method.batchGetDispatches.output, {
+          results: commandIds.map((commandId) => {
+            const text = receipts.get(commandId);
+            if (text === undefined)
+              return { commandId, result: { case: "notFound" as const, value: create(EmptySchema) } };
+            return {
               commandId,
-              sessionId: threadId,
-              state: "DELIVERY_STATE_QUEUED_IN_DISPATCHER",
-              operation: "OPERATION_SUBMIT_INPUT",
-              receiptVersion: "1",
-              command: { commandId, submitInput: { text } },
-            },
-          };
-        });
-        return Promise.resolve(Response.json({ results }));
-      }
-      if (url.pathname === `${APP}ListThreadDrafts`) {
-        return Promise.resolve(
-          Response.json({
-            accountKey: "test-operator",
-            drafts: [...drafts].map(([revisionId, text]) => ({ revisionId, text })),
-          })
-        );
-      }
-      if (url.pathname !== `${APP}WriteThreadDraft`) throw new Error("Unexpected request");
-      {
-        const edit = { baseRevisionId: "", text: "", ...JSON.parse(String(init?.body)) } as Write;
+              result: {
+                case: "dispatch" as const,
+                value: {
+                  commandId,
+                  sessionId: threadId,
+                  state: DeliveryState.QUEUED_IN_DISPATCHER,
+                  operation: Operation.SUBMIT_INPUT,
+                  receiptVersion: 1n,
+                  command: { commandId, operation: { case: "submitInput" as const, value: { text } } },
+                },
+              },
+            };
+          }),
+        })
+      ),
+      rpcRoute("app", AppService.method.listThreadDrafts, () =>
+        create(AppService.method.listThreadDrafts.output, {
+          accountKey: "test-operator",
+          drafts: [...drafts].map(([revisionId, text]) => ({ revisionId, text })),
+        })
+      ),
+      rpcRoute("app", AppService.method.writeThreadDraft, (edit) => {
         writes.push(edit);
-        if (refuseWrites) return Promise.resolve(Response.json({ code: 9 }, { status: 400 }));
-        if (edit.sequence && rejectSequenceCode)
-          return Promise.resolve(Response.json({ code: rejectSequenceCode }, { status: 400 }));
+        if (refuseWrites) throw new ConnectError("write refused", Code.FailedPrecondition);
+        if (edit.sequence && rejectSequenceCode) throw new ConnectError("sequence refused", rejectSequenceCode);
         drafts.delete(edit.baseRevisionId);
-        if (edit.text) drafts.set(edit.sequence?.lastRevisionId ?? edit.revisionId!, edit.text);
-        if (loseResponse) return Promise.reject(new TypeError("connection lost after commit"));
-        return Promise.resolve(Response.json({}));
-      }
-    })
+        if (edit.text) drafts.set(edit.sequence?.lastRevisionId ?? edit.revisionId, edit.text);
+        if (loseResponse) throw new TypeError("connection lost after commit");
+        return create(AppService.method.writeThreadDraft.output);
+      }),
+    ])
   );
 });
 
@@ -164,7 +163,7 @@ it("persists each keystroke and posts only the final text while a sibling pins t
       text: last.text,
     },
   ]);
-  expect(writes[0]).not.toHaveProperty("revisionId");
+  expect(writes[0]!.revisionId).toBe("");
   expect(store.getSnapshot().pendingSync).toBeNull();
   expect(sibling.getSnapshot().editor).toEqual(middle);
   sibling.change("fork");

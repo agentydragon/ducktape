@@ -8,14 +8,12 @@ import {
   type DescMethodUnary,
   type DescMethodServerStreaming,
   type DescService,
-  type JsonObject,
   type JsonValue,
   type Message,
 } from "@bufbuild/protobuf";
 import { Code, ConnectError, createConnectRouter, type HandlerContext } from "@connectrpc/connect";
 import { createFetchHandler } from "@connectrpc/connect/protocol";
 import { codeFromHttpStatus } from "@connectrpc/connect/protocol-connect";
-import { PreconditionFailureSchema } from "../../../../google/rpc/error_details_pb";
 import { AppService } from "../../app_service_pb";
 import { ActionService } from "../../../action_service/api/contracts/action_service_pb";
 import { OperatorActionService } from "../../../action_service/api/contracts/operator_action_service_pb";
@@ -45,39 +43,19 @@ const methods = new Map<string, DescMethod>();
 for (const service of services) {
   for (const method of service.methods) methods.set(service.typeName + "/" + method.name, method);
 }
-// These fixtures already speak Connect directly.
-for (const method of [
-  AppService.method.listThreadMetadata,
-  AppService.method.watchThreadMetadata,
-  SessionDispatcher.method.listSessionDispatches,
-  EnvironmentService.method.listVolumes,
-  EnvironmentService.method.createVolume,
-  EnvironmentService.method.deleteVolume,
-]) {
-  methods.delete(method.parent.typeName + "/" + method.name);
-}
 
 function fixtureError(value: unknown, status: number): ConnectError {
   const body = value as {
     code?: number;
     message?: string;
     detail?: JsonValue;
-    details?: JsonObject[];
     error?: { code?: number; message?: string };
   };
   const error = body?.error ?? body;
-  const details = body?.details
-    ?.filter((detail) => detail["@type"] === "type.googleapis.com/google.rpc.PreconditionFailure")
-    .map((detail) => ({
-      desc: PreconditionFailureSchema,
-      value: fromJson(PreconditionFailureSchema, detail, { ignoreUnknownFields: true }),
-    }));
   return new ConnectError(
     error?.message ??
       (typeof body?.detail === "string" ? body.detail : typeof value === "string" ? value : JSON.stringify(value)),
-    error?.code ?? codeFromHttpStatus(status),
-    undefined,
-    details
+    error?.code ?? codeFromHttpStatus(status)
   );
 }
 

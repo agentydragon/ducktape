@@ -1,27 +1,25 @@
-import { create, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
-import {
-  ListThreadMetadataResponseSchema,
-  WatchThreadMetadataResponseSchema,
-  type ThreadMetadata,
-} from "../../app_service_pb";
-import { connectProtoResponse } from "./connect_proto";
+import { create, type MessageInitShape } from "@bufbuild/protobuf";
+import { AppService, type ThreadMetadata, type WatchThreadMetadataResponse } from "../../app_service_pb";
+import { rpcRoute, type RpcRoute, RpcStream } from "./connect_fetch";
 import { ServedWatch } from "./watch";
 
-/** Encode the unary AppService list response used by the real Connect-Web client. */
-export function threadMetadataListResponse(threads: readonly ThreadMetadata[]): Response {
-  return connectProtoResponse(
-    toBinary(ListThreadMetadataResponseSchema, create(ListThreadMetadataResponseSchema, { threads: [...threads] }))
+export function threadMetadataRoutes(
+  list: (path: string) => ThreadMetadata[],
+  open: (watch: ServedWatch) => void
+): RpcRoute[] {
+  const methods = AppService.method;
+  const listing: RpcRoute = rpcRoute("app", methods.listThreadMetadata, () =>
+    create(methods.listThreadMetadata.output, { threads: list(listing.path) })
   );
-}
-
-/** An open Connect-Web watch that tests can send updates to or drop to exercise reconnects. */
-export function threadMetadataWatch(url: string, signal: AbortSignal | undefined): ServedWatch {
-  return new ServedWatch(url, signal, {
-    contentType: "application/connect+proto",
-    encodeMessage: (message) =>
-      toBinary(
-        WatchThreadMetadataResponseSchema,
-        create(WatchThreadMetadataResponseSchema, message as MessageInitShape<typeof WatchThreadMetadataResponseSchema>)
-      ),
+  const watching: RpcRoute = rpcRoute("app", methods.watchThreadMetadata, (_, signal) => {
+    const schema = methods.watchThreadMetadata.output;
+    const watch = new ServedWatch(watching.path, signal, {
+      request: {},
+      decodeMessage: (message) => create(schema, message as MessageInitShape<typeof schema>),
+    });
+    open(watch);
+    if (!(watch.response instanceof RpcStream)) throw new Error("Expected an RPC watch");
+    return new RpcStream(watch.response.frames as ReadableStream<WatchThreadMetadataResponse>);
   });
+  return [listing, watching];
 }

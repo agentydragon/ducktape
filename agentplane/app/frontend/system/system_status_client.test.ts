@@ -1,38 +1,42 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from "vitest";
 
-import { timestampDate } from "@bufbuild/protobuf/wkt";
+import { create } from "@bufbuild/protobuf";
+import { timestampDate, timestampFromDate } from "@bufbuild/protobuf/wkt";
 
-import { SystemComponentState } from "../../app_service_pb";
+import { AppService, SystemComponentState } from "../../app_service_pb";
 import { getSystemStatus } from "./system_status_client";
-import { connectFetch } from "../testing/connect_fetch";
+import { rpcFetch, rpcRoute } from "../testing/connect_fetch";
 
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
-it("decodes the generated AppService ProtoJSON response", async () => {
-  const paths: string[] = [];
-  const fetch = vi.fn(async (input: RequestInfo | URL) => {
-    paths.push(new URL(input instanceof Request ? input.url : String(input), "http://agentplane.test").pathname);
-    return Response.json({
-      components: [
-        {
-          name: "Healthy component",
-          state: "SYSTEM_COMPONENT_STATE_OK",
-          checkedAt: "2026-01-01T00:00:00Z",
-        },
-        {
-          name: "Down component",
-          state: "SYSTEM_COMPONENT_STATE_DOWN",
-          detail: "UNAVAILABLE: fixture connection refused",
-          checkedAt: "2026-01-01T00:00:00Z",
-        },
-      ],
-    });
-  });
-  vi.stubGlobal("fetch", connectFetch(fetch));
+it("decodes the generated AppService response", async () => {
+  const method = AppService.method.getSystemStatus;
+  const fetch = vi.fn(
+    rpcFetch([
+      rpcRoute("app", method, () =>
+        create(method.output, {
+          components: [
+            {
+              name: "Healthy component",
+              state: SystemComponentState.OK,
+              checkedAt: timestampFromDate(new Date("2026-01-01T00:00:00Z")),
+            },
+            {
+              name: "Down component",
+              state: SystemComponentState.DOWN,
+              detail: "UNAVAILABLE: fixture connection refused",
+              checkedAt: timestampFromDate(new Date("2026-01-01T00:00:00Z")),
+            },
+          ],
+        })
+      ),
+    ])
+  );
+  vi.stubGlobal("fetch", fetch);
 
   const components = await getSystemStatus();
   expect(
@@ -56,10 +60,19 @@ it("decodes the generated AppService ProtoJSON response", async () => {
       checkedAt: new Date("2026-01-01T00:00:00Z"),
     },
   ]);
-  expect(paths).toEqual(["/upstream/app/agentplane.app.AppService/GetSystemStatus"]);
+  expect(
+    fetch.mock.calls.map(
+      ([input]) => new URL(input instanceof Request ? input.url : String(input), "http://test").pathname
+    )
+  ).toEqual(["/upstream/app/agentplane.app.AppService/GetSystemStatus"]);
 });
 
 it("treats an omitted components field as an empty list", async () => {
-  vi.stubGlobal("fetch", connectFetch(vi.fn(async () => Response.json({}))));
+  vi.stubGlobal(
+    "fetch",
+    rpcFetch([
+      rpcRoute("app", AppService.method.getSystemStatus, () => create(AppService.method.getSystemStatus.output)),
+    ])
+  );
   await expect(getSystemStatus()).resolves.toEqual([]);
 });

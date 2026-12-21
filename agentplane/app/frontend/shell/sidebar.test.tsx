@@ -17,8 +17,8 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanupMounted, renderWithMantine } from "../../../../util/frontend/testing/react";
 
-import { connectFetch } from "../testing/connect_fetch";
-import { threadMetadataListResponse, threadMetadataWatch } from "../testing/thread_metadata";
+import { connectFetch, rpcFetch } from "../testing/connect_fetch";
+import { threadMetadataRoutes } from "../testing/thread_metadata";
 import { FeedStatus, SessionSummarySchema } from "../../../history_service/api/history/history_service_pb";
 import { SessionSchema } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { HarnessAttachment_State } from "../../../harness_host/harness_host_pb";
@@ -214,57 +214,57 @@ async function render(
   const eventFetch = globalThis.fetch;
   vi.stubGlobal(
     "fetch",
-    connectFetch((input: RequestInfo | URL, init?: RequestInit) => {
-      const url = new URL(String(input), "http://test");
-      if (url.pathname === "/upstream/app/agentplane.app.AppService/ListThreadMetadata" && init?.method === "POST") {
-        return Promise.resolve(threadMetadataListResponse(listedThreads.map((row) => row.metadata)));
-      }
-      if (url.pathname === "/upstream/app/agentplane.app.AppService/WatchThreadMetadata" && init?.method === "POST") {
-        const watch = threadMetadataWatch(String(input), init.signal ?? undefined);
-        threadServed.push(watch);
-        if (!reconnected(threadServed, watch)) watch.send({ changed: {}, updatesConnected: true });
-        return Promise.resolve(watch.response);
-      }
-      if (url.pathname === `${ENVIRONMENTS}BatchGetEnvironmentResourceSummaries` && init?.method === "POST")
-        return Promise.resolve(Response.json({ items: [] }));
-      if (new Headers(init?.headers).get("Accept") === "application/connect+json") {
-        const request = JSON.parse(String(init?.body)) as Record<string, unknown>;
-        if (
-          url.pathname === `${DISPATCHER}WatchSessions` ||
-          url.pathname === `${DISPATCHER}WatchHistoricalThreads` ||
-          url.pathname === `${HISTORY}WatchSessionSummaries`
-        ) {
-          const watch = new ServedWatch(String(input), init?.signal ?? undefined, { request });
+    rpcFetch(
+      threadMetadataRoutes(
+        () => listedThreads.map((row) => row.metadata),
+        (watch) => {
           threadServed.push(watch);
-          if (!reconnected(threadServed, watch)) {
-            if (url.pathname === `${DISPATCHER}WatchSessions`) {
-              for (const [index, candidate] of listedThreads.entries()) {
-                if (candidate.session)
-                  watch.send({
-                    session: toJson(SessionSchema, candidate.session),
-                    resumeToken: `test-session-${index}`,
-                  });
-              }
-              watch.send({ caughtUp: {}, resumeToken: "test-snapshot-token" });
-            } else if (url.pathname === `${DISPATCHER}WatchHistoricalThreads`) {
-              watch.send({ caughtUp: {}, resumeToken: "test-historical-token" });
-            } else {
-              const selected = request.selected as { sessionIds?: string[] } | undefined;
-              const ids = selected?.sessionIds ?? [];
-              watch.send({
-                snapshot: {
-                  summaries: listedThreads
-                    .filter((row) => ids.includes(row.metadata.threadId))
-                    .map((row) => toJson(SessionSummarySchema, create(SessionSummarySchema, row.summary))),
-                },
-              });
-            }
-          }
-          return Promise.resolve(watch.response);
+          if (!reconnected(threadServed, watch)) watch.send({ changed: {}, updatesConnected: true });
         }
-      }
-      return eventFetch(input, init);
-    })
+      ),
+      connectFetch((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input), "http://test");
+        if (url.pathname === `${ENVIRONMENTS}BatchGetEnvironmentResourceSummaries` && init?.method === "POST")
+          return Promise.resolve(Response.json({ items: [] }));
+        if (new Headers(init?.headers).get("Accept") === "application/connect+json") {
+          const request = JSON.parse(String(init?.body)) as Record<string, unknown>;
+          if (
+            url.pathname === `${DISPATCHER}WatchSessions` ||
+            url.pathname === `${DISPATCHER}WatchHistoricalThreads` ||
+            url.pathname === `${HISTORY}WatchSessionSummaries`
+          ) {
+            const watch = new ServedWatch(String(input), init?.signal ?? undefined, { request });
+            threadServed.push(watch);
+            if (!reconnected(threadServed, watch)) {
+              if (url.pathname === `${DISPATCHER}WatchSessions`) {
+                for (const [index, candidate] of listedThreads.entries()) {
+                  if (candidate.session)
+                    watch.send({
+                      session: toJson(SessionSchema, candidate.session),
+                      resumeToken: `test-session-${index}`,
+                    });
+                }
+                watch.send({ caughtUp: {}, resumeToken: "test-snapshot-token" });
+              } else if (url.pathname === `${DISPATCHER}WatchHistoricalThreads`) {
+                watch.send({ caughtUp: {}, resumeToken: "test-historical-token" });
+              } else {
+                const selected = request.selected as { sessionIds?: string[] } | undefined;
+                const ids = selected?.sessionIds ?? [];
+                watch.send({
+                  snapshot: {
+                    summaries: listedThreads
+                      .filter((row) => ids.includes(row.metadata.threadId))
+                      .map((row) => toJson(SessionSummarySchema, create(SessionSummarySchema, row.summary))),
+                  },
+                });
+              }
+            }
+            return Promise.resolve(watch.response);
+          }
+        }
+        return eventFetch(input, init);
+      })
+    )
   );
   fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
     const request = input instanceof Request ? input : new Request(new URL(String(input), "http://test"), init);
@@ -467,7 +467,7 @@ it("keeps Dispatcher activity live while retained History rows reconnect", async
   expect(container.querySelectorAll(".agentplane-thread-status-indicator[data-status='idle']")).toHaveLength(1);
   await act(async () => vi.advanceTimersByTime(DEGRADED_AFTER_MS));
   expect(container.querySelector('[data-connection="degraded"]')?.getAttribute("aria-label")).toMatch(
-    /^Threads: reconnecting since 5 s ago \(.+\) · attempt 1 · test stream dropped$/
+    /^Threads: reconnecting since 5 s ago \(.+\) · attempt 1 · \[unavailable\] test stream dropped$/
   );
   expect(container.textContent).toContain("Retained thread");
   expect(container.querySelectorAll(".agentplane-thread-status-indicator[data-status='idle']")).toHaveLength(1);
