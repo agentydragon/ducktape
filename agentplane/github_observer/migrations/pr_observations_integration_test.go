@@ -36,7 +36,7 @@ func TestPRObservationMigrationBackfillsAndTracksLegacyPayloadWriters(t *testing
 			appID, installID, repositoryID, observation.event, observation.payload)
 	}
 
-	if err := Up(t.Context(), db); err != nil {
+	if err := migratetest.Through(t, schema, 59).Up(t.Context(), db); err != nil {
 		t.Fatal("upgrade with legacy observation rows:", err)
 	}
 	assertApplied(t, db, 42)

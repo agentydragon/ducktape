@@ -237,7 +237,7 @@ func TestZeroPayloadRetentionStoresOnlyTheFactAndStillDeduplicates(t *testing.T)
 	var bodyIsNull bool
 	var fact []byte
 	if err := r.db.QueryRowContext(t.Context(), `
-		SELECT raw_body IS NULL, fact FROM github_delivery WHERE app_id = $1 AND delivery_id = $2`,
+		SELECT raw_body IS NULL, fact_json FROM github_delivery WHERE app_id = $1 AND delivery_id = $2`,
 		testAppID, d.id).Scan(&bodyIsNull, &fact); err != nil {
 		t.Fatal(err)
 	}

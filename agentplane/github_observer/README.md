@@ -113,15 +113,21 @@ transaction, rechecks for missing destinations on each table and leaves committe
 place on cancellation or lock timeout. Rerun the call after an interruption or any return to
 legacy writers. Check old and new subscriptions, redelivery, expiry and snapshot reads.
 
-**Finish in two subsequent rolling releases.** Do not drop columns while this binary is deployed.
+**Reader cutover (60–62).** Upgrade only after every writer is on version 59 and the call above
+has completed successfully in each environment. The new binary reads and writes only the new
+document columns. Migration 60 mirrors writes for replicas still on 59 and enforces the copy
+invariants for new rows. Migration 61 validates existing rows without blocking ordinary writes.
+If validation finds missing documents, keep the version 59 replicas serving, rerun the copy and
+retry startup. Do not roll back to a version before 59.
 
-1. After the copy succeeds and legacy writers are gone, build replacement expiry and matching
-   indexes concurrently, validate non-null document constraints online, and move all queries
-   (including branch matching and cleanup) to the new columns. Maintain the legacy projections
-   with temporary triggers for the duration of this rollout. Keep the new column names stable.
-2. Verify every replica uses only the new columns and the rollback window has closed. In a short
-   transaction switch typed projections to the new inputs, drop the copy procedure, compatibility
-   triggers and legacy columns. After this step roll back only to the new-column reader.
+Migration 62 builds the replacement expiry and matching indexes concurrently. For large databases
+the three `CREATE INDEX CONCURRENTLY` statements in
+[migration 62](migrations/notifications/00062_document_indexes.sql) can also be run individually
+in autocommit after the copy and before the rollout to keep index builds outside the startup budget.
+
+Verify snapshot reads, redelivery and expiry on the new replicas. Once all environments have
+upgraded and the rollback window has closed, a separate migration can switch the typed projections
+to the new inputs and drop the copy procedure, compatibility triggers and legacy columns.
 
 The CLI reads the Session from `AGENTPLANE_SESSION_ID` or `--session ID`. For an older central
 Session whose prompt names `AGENTPLANE_DESTINATION`, pass `--session ID` or open a new Session.

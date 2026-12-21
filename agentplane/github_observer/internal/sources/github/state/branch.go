@@ -106,7 +106,7 @@ func observeBranch(ctx context.Context, tx transaction.Tx, subject SubjectKey, a
 		var seen bool
 		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM github_delivery
 			WHERE app_id = $1 AND repository_id = $2 AND installation_id = $3 AND event = 'push'
-			AND received_at >= $4 AND fact->>'ref' = $5 AND fact->>'after' = $6)`,
+			AND received_at >= $4 AND github_legacy_projection(fact_json)->>'ref' = $5 AND github_legacy_projection(fact_json)->>'after' = $6)`,
 			access.AppID, subject.RepositoryID, access.InstallationID, previousCheck.Time, "refs/heads/"+subject.Key, after).Scan(&seen); err != nil {
 			return nil, err
 		}
