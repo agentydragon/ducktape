@@ -213,7 +213,7 @@ def analyze (f : Facts) (prev : Option ScopeIndex) : (us : List LinkedUnit) → 
         exact tail.holds (a.advance h first) last⟩
 
 
-private def Facts.initialized? (f : Facts) (src : Option Addr) :
+def Facts.initialized? (f : Facts) (src : Option Addr) :
     Option (PLift (∀ {w} (s : State w), f.Holds s → MachineRegionExchange.Initialized src s)) := do
   match hit : src with
   | none => return ⟨by simp [MachineRegionExchange.Initialized, hit]⟩
@@ -251,8 +251,10 @@ can read the same earlier cell, including across intervening writes. -/
 def regionAt? (ready : State World.probe) (pre : List LinkedUnit) (path : Analysis (Facts.linked ready) pre)
     (a b : LinkedUnit) :
     Option (PLift (PairAt (fun w s => ∃ d, s = linkState w d ready) pre a b)) := do
-  let ⟨src,⟨left⟩⟩ ← MachineRegionExchange.row? b.id a
-  let ⟨dst,⟨right⟩⟩ ← MachineRegionExchange.row? a.id b
+  let ⟨src,⟨left⟩⟩ ← MachineRegionExchange.classify? a
+  let ⟨dst,⟨right⟩⟩ ← MachineRegionExchange.classify? b
+  let .isTrue l := decEq (src.map Addr.region == some (b.id+1)) false | none
+  let .isTrue r := decEq (dst.map Addr.region == some (a.id+1)) false | none
   let ⟨one⟩ ← path.final.initialized? src
   let ⟨two⟩ ← path.final.initialized? dst
   if ok : a.id ≠ b.id ∧ a.id+1 < ready.heap.size ∧ b.id+1 < ready.heap.size then
@@ -261,7 +263,8 @@ def regionAt? (ready : State World.probe) (pre : List LinkedUnit) (path : Analys
       have h := path.holds (Facts.afterPrefix (pre := []) (fuel := 0) start rfl) ran
       obtain ⟨d,rfl⟩ := start
       have size : mid.heap.size = ready.heap.size := (MachineRegionExchange.prefixStore ran).1
-      exact MachineRegionExchange.commute (left w) (right w) ok.1 mid
+      exact MachineRegionExchange.commute (left w _ (by rintro c rfl; simpa using l))
+        (right w _ (by rintro c rfl; simpa using r)) ok.1 mid
         (size ▸ ok.2.1) (size ▸ ok.2.2) _ (one mid h) (two mid h)⟩
   else none
 

@@ -22,9 +22,20 @@ structure Action where
 @[expose] def Action.Enabled (a : Action) (s : State w) : Prop :=
   ∀ fx, a.effect = some fx → ∃ x : Framed a.unit s, fx = access x.reads x.cell
 
-@[expose] def Ready : List Action → State w → Prop
+@[expose] def ReadyFor (enabled : Action → State w → Prop) : List Action → State w → Prop
   | [], _ => True
-  | a :: xs, s => a.Enabled s ∧ ∀ n t, Machine.runUnits n [a.unit] s = .ok () t → Ready xs t
+  | a :: xs, s => enabled a s ∧ ∀ n t, Machine.runUnits n [a.unit] s = .ok () t → ReadyFor enabled xs t
+
+abbrev Ready {w : World} := ReadyFor (w := w) Action.Enabled
+
+/-- Every effect vocabulary must justify moving an independent pair
+and preserve the preconditions of all subsequent rows. -/
+abbrev ExchangeLaw (enabled : Action → State w → Prop) :=
+  ∀ {a b : Action} {tail : List Action} {s : State w},
+    ScheduleFrontier.Independent a.effect b.effect →
+    ReadyFor enabled (a :: b :: tail) s →
+    ReadyFor enabled (b :: a :: tail) s ∧ ∀ fuel,
+      Machine.runUnits fuel [a.unit,b.unit] s = Machine.runUnits fuel [b.unit,a.unit] s
 
 private theorem apart {a b : LinkedUnit} {s t : State w} (x : Framed a s) (y : Framed b t)
     (free : ScheduleFrontier.Independent (some (access x.reads x.cell)) (some (access y.reads y.cell))) :
@@ -55,16 +66,16 @@ private theorem after {a : LinkedUnit} {s : State w} (x : Framed a s) {xs}
     (good : ∀ n t, Machine.runUnits n [a] s = .ok () t → Ready xs t) : Ready xs (post x) :=
   good x.threshold _ (by rw [x.ran, ite_eq_right (Nat.lt_irrefl _)])
 
-private theorem swap {a b : Action} {tail} {s : State w}
+theorem bindingSwap {a b : Action} {tail} {s : State w}
     (free : ScheduleFrontier.Independent a.effect b.effect)
     (start : Ready (a :: b :: tail) s) :
     Ready (b :: a :: tail) s ∧ ∀ fuel,
       Machine.runUnits fuel [a.unit,b.unit] s = Machine.runUnits fuel [b.unit,a.unit] s := by
-  rw [Ready] at start
+  rw [Ready,ReadyFor] at start
   obtain ⟨l,r,hl,hr,sep⟩ := free
   obtain ⟨x,rfl⟩ := start.1 l hl
   have more := after x start.2
-  rw [Ready] at more
+  rw [Ready,ReadyFor] at more
   obtain ⟨y,rfl⟩ := more.1 r hr
   have sep := apart x y ⟨_,_,rfl,rfl,sep⟩
   let y' := y.rebase (t := s) (fun c mem =>
@@ -72,14 +83,14 @@ private theorem swap {a b : Action} {tail} {s : State w}
   let x' := x.rebase (t := post y') (fun c mem =>
     s.cellAt_assign_other y.cell y.value c (fun eq => sep.2.1 (eq ▸ mem))) rfl
   refine ⟨?_, x.commute y' sep⟩
-  rw [Ready]
+  rw [Ready,ReadyFor]
   refine ⟨fun fx eq => ⟨y', Option.some.inj (eq.symm.trans hr)⟩, ?_⟩
   intro n t done
   rw [y'.ran] at done
   split at done
   · contradiction
   cases done
-  rw [Ready]
+  rw [ReadyFor]
   refine ⟨fun fx eq => ⟨x', Option.some.inj (eq.symm.trans hl)⟩, ?_⟩
   intro n t done
   rw [x'.ran] at done
@@ -96,10 +107,12 @@ private theorem swap {a b : Action} {tail} {s : State w}
 
 @[expose] def execute (xs : List Action) := xs.map Action.unit
 
-private theorem move (a b : Action) (tail : List Action)
+variable {enabled : Action → State w → Prop}
+
+private theorem move (swap : ExchangeLaw enabled) (a b : Action) (tail : List Action)
     (free : ScheduleFrontier.Independent a.effect b.effect)
-    (pre : List Action) {s : State w} (start : Ready (pre ++ a :: b :: tail) s) :
-    Ready (pre ++ b :: a :: tail) s ∧ ∀ fuel,
+    (pre : List Action) {s : State w} (start : ReadyFor enabled (pre ++ a :: b :: tail) s) :
+    ReadyFor enabled (pre ++ b :: a :: tail) s ∧ ∀ fuel,
       Machine.runUnits fuel (execute (pre ++ a :: b :: tail)) s =
       Machine.runUnits fuel (execute (pre ++ b :: a :: tail)) s := by
   induction pre generalizing s with
@@ -110,8 +123,8 @@ private theorem move (a b : Action) (tail : List Action)
       Machine.runUnits n ([b.unit,a.unit] ++ execute tail) s
     rw [append, append, M.bind_apply, M.bind_apply, comm]
   | cons c pre ih =>
-    rw [List.cons_append, Ready] at start
-    rw [List.cons_append, Ready]
+    rw [List.cons_append, ReadyFor] at start
+    rw [List.cons_append, ReadyFor]
     refine ⟨⟨start.1,fun n t h => (ih (start.2 n t h)).1⟩,fun n => ?_⟩
     change Machine.runUnits n ([c.unit] ++ execute (pre ++ a :: b :: tail)) s =
       Machine.runUnits n ([c.unit] ++ execute (pre ++ b :: a :: tail)) s
@@ -122,12 +135,12 @@ private theorem move (a b : Action) (tail : List Action)
 
 /-- The same proof that keeps every action enabled at the new prefix
 transfers the full machine result. No runtime inversion enumeration. -/
-theorem transfer {x : ScheduleIndex} (valid : x.check = true) (row : Nat → Action)
+theorem transfer (swap : ExchangeLaw enabled) {x : ScheduleIndex} (valid : x.check = true) (row : Nat → Action)
     (scan : ScheduleFrontier.scan (fun i => (row i).effect) x.rank {} x.source = true)
-    {s : State w} (start : Ready (x.source.map row) s) :
+    {s : State w} (start : ReadyFor enabled (x.source.map row) s) :
     ∀ fuel, Machine.runUnits fuel (execute (x.source.map row)) s =
       Machine.runUnits fuel (execute (x.target.map row)) s := by
-  let P := fun ids : List Nat => Ready (ids.map row) s ∧ ∀ fuel,
+  let P := fun ids : List Nat => ReadyFor enabled (ids.map row) s ∧ ∀ fuel,
     Machine.runUnits fuel (execute (x.source.map row)) s =
       Machine.runUnits fuel (execute (ids.map row)) s
   have cov := ScheduleIndex.coverage valid
@@ -135,7 +148,7 @@ theorem transfer {x : ScheduleIndex} (valid : x.check = true) (row : Nat → Act
   intro pre i j tail _ free
   simp only [P, List.map_append, List.map_cons]
   rintro ⟨ready, runs⟩
-  obtain ⟨good,eq⟩ := move (row i) (row j) (tail.map row) free (pre.map row) ready
+  obtain ⟨good,eq⟩ := move swap (row i) (row j) (tail.map row) free (pre.map row) ready
   exact ⟨good, fun n => (runs n).trans (eq n)⟩
 
 end EsmSplit.Approaches.Operations.MachineExchange

@@ -95,6 +95,9 @@ private def certify (laws : Laws s R) (index : Schedule.Inventory)
     (path : Analysis facts a) : Except ExactProjectedSwap.ExchangeRefusal (R (pre.get ++ a) (pre.get ++ b)) := do
   if let some ⟨cert⟩ := MachineExchange.segment? a b facts (some index) path then
     return laws.lift fun w d n => MachineExchange.afterPrefix _ _ _ _ _ fun t h => cert.run t (valid w d n t h) n
+  if let some ⟨cert⟩ := MachineExchange.regionSegment? a b facts s.heap.size index then
+    return laws.lift fun w d n => MachineExchange.afterPrefix _ _ _ _ _ fun t h =>
+      cert t ⟨valid w d n t h, (MachineRegionExchange.prefixStore h).1⟩ n
   replay laws (pre.get ++ a) (pre.get ++ b) (index.plan pre.get.length)
 
 private def intervals (laws : Laws s R) : List Nat → (pre : Thunk (List LinkedUnit)) →
