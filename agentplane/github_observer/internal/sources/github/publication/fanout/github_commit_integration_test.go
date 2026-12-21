@@ -466,7 +466,7 @@ func TestGitHubCommitObservationRetentionKeepsCurrentAndMailboxCopies(t *testing
 	g.ingest(t, normalizedCheckRunDelivery(g, checkRunObservation(g, commitB, githubmodel.CheckRunCompleted, "success")))
 	cutoff := time.Now().Add(-24 * time.Hour)
 	postgres.Exec(t, g.db, `UPDATE github_commit_event SET created_at = $2 WHERE app_id = $1`, g.app, cutoff.Add(-time.Hour))
-	postgres.Exec(t, g.db, `UPDATE github_commit_current SET payload = jsonb_set(payload, '{observedAt}', to_jsonb($2::timestamptz)) WHERE app_id = $1`, g.app, cutoff.Add(-time.Hour))
+	postgres.Exec(t, g.db, `UPDATE github_commit_current SET payload = jsonb_set(payload::jsonb, '{observedAt}', to_jsonb($2::timestamptz)) WHERE app_id = $1`, g.app, cutoff.Add(-time.Hour))
 	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_commit_current WHERE app_id = $1 AND observed_at = $2`, g.app, cutoff.Add(-time.Hour)); got != 2 {
 		t.Fatalf("typed current retention timestamps = %d, want two", got)
 	}
@@ -558,8 +558,8 @@ func TestCommitObservationsContinueFromLegacyCurrentPayloads(t *testing.T) {
 	// Older current rows carry the aggregate field names. A retry must leave
 	// those rows and the original transition identities alone.
 	postgres.Exec(t, g.db, `UPDATE github_commit_current SET payload = CASE event
-		WHEN 'check_run' THEN (payload - 'appId') || jsonb_build_object('checkAppId', payload->'appId')
-		WHEN 'status' THEN (payload - 'context' - 'sha' - 'state') || jsonb_build_object(
+		WHEN 'check_run' THEN (payload::jsonb - 'appId') || jsonb_build_object('checkAppId', payload->'appId')
+		WHEN 'status' THEN (payload::jsonb - 'context' - 'sha' - 'state') || jsonb_build_object(
 			'name', payload->'context', 'headSha', payload->'sha', 'status', payload->'state')
 		END WHERE app_id = $1`, g.app)
 	run.DetailsURL = "https://checks.example/changed"
@@ -568,7 +568,7 @@ func TestCommitObservationsContinueFromLegacyCurrentPayloads(t *testing.T) {
 	retry.State = githubmodel.CommitStatusFailure
 	g.ingest(t, normalizedCommitStatusDelivery(g, retry))
 	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_commit_current
-		WHERE app_id = $1 AND (payload ? 'checkAppId' OR payload ? 'headSha' AND event = 'status')`, g.app); got != 2 {
+		WHERE app_id = $1 AND (payload::jsonb ? 'checkAppId' OR payload::jsonb ? 'headSha' AND event = 'status')`, g.app); got != 2 {
 		t.Fatalf("unchanged legacy payloads = %d, want two", got)
 	}
 
@@ -582,7 +582,7 @@ func TestCommitObservationsContinueFromLegacyCurrentPayloads(t *testing.T) {
 		t.Errorf("commit events = %d, want two initial facts and two transitions", got)
 	}
 	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_commit_current c
-		JOIN github_commit_event e ON e.sequence = c.last_sequence AND e.payload = c.payload
+		JOIN github_commit_event e ON e.sequence = c.last_sequence AND e.payload::text = c.payload::text
 		WHERE c.app_id = $1 AND ((c.event = 'check_run' AND c.check_conclusion = 'failure')
 			OR (c.event = 'status' AND c.provider_id = 52 AND c.commit_state = 'success'))`, g.app); got != 2 {
 		t.Errorf("current rows matching their new transitions = %d, want two", got)

@@ -98,7 +98,7 @@ func TestPRObservationMigrationBackfillsAndTracksLegacyPayloadWriters(t *testing
 	if legacyEventAction != "reopened" {
 		t.Fatalf("legacy event action = %q, want reopened", legacyEventAction)
 	}
-	postgres.Exec(t, db, `UPDATE github_pr_state_current SET payload = jsonb_set(payload, '{state}', '"MERGED"'::jsonb)
+	postgres.Exec(t, db, `UPDATE github_pr_state_current SET payload = jsonb_set(payload::jsonb, '{state}', '"MERGED"'::jsonb)
 		WHERE pull_request_number = 8 AND event = 'pull_request'`)
 	if err := db.QueryRowContext(t.Context(), `SELECT pr_state, action FROM github_pr_state_current
 		WHERE pull_request_number = 8 AND event = 'pull_request'`).Scan(&oldState, &oldAction); err != nil {

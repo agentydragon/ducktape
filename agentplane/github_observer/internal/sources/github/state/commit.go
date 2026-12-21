@@ -104,7 +104,7 @@ func observeGitHubCommitFact(ctx context.Context, tx transaction.Tx, appID, inst
 		// the raw action, but do not regress current state or emit it twice.
 		skip = `(($13::bigint > 0 AND poll_through_position >= $13) OR (provider_id = $8
 			AND check_app_id IS NOT DISTINCT FROM $9
-			AND COALESCE(check_name_bytes, convert_to(check_name, 'UTF8')) IS NOT DISTINCT FROM $10::bytea
+			AND check_name IS NOT DISTINCT FROM $10::bytea
 			AND check_status IS NOT DISTINCT FROM $11
 			AND check_conclusion IS NOT DISTINCT FROM $12))`
 		name = []byte(checkRun.Name)
@@ -125,21 +125,21 @@ func observeGitHubCommitFact(ctx context.Context, tx transaction.Tx, appID, inst
 		nameSQL = "$10::bytea"
 	}
 	result, err := tx.ExecContext(ctx, `WITH appended AS (
-		INSERT INTO github_commit_event (app_id, installation_id, repository_id, head_sha, event, payload, payload_json)
-		SELECT $1, $2, $3, $4::varchar, $5::varchar, github_legacy_projection($7::json), $7::json
+		INSERT INTO github_commit_event (app_id, installation_id, repository_id, head_sha, event, payload)
+		SELECT $1, $2, $3, $4::varchar, $5::varchar, $7::json
 		WHERE NOT EXISTS (
 			SELECT 1 FROM github_commit_current
 			WHERE app_id = $1 AND installation_id = $2 AND repository_id = $3 AND head_sha = $4::varchar
 				AND event = $5::varchar AND entity_key = $6::varchar AND `+skip+`
 		)
-		RETURNING app_id, installation_id, repository_id, head_sha, event, sequence, payload, payload_json
+		RETURNING app_id, installation_id, repository_id, head_sha, event, sequence, payload
 	)
 	INSERT INTO github_commit_current
-		(app_id, installation_id, repository_id, head_sha, event, entity_key, last_sequence, payload, payload_json, check_name_bytes)
-		SELECT app_id, installation_id, repository_id, head_sha, event, $6::varchar, sequence, payload, payload_json, `+nameSQL+` FROM appended
+		(app_id, installation_id, repository_id, head_sha, event, entity_key, last_sequence, payload, check_name)
+		SELECT app_id, installation_id, repository_id, head_sha, event, $6::varchar, sequence, payload, `+nameSQL+` FROM appended
 		ON CONFLICT (app_id, installation_id, repository_id, head_sha, event, entity_key) DO UPDATE SET
 			last_sequence = EXCLUDED.last_sequence, payload = EXCLUDED.payload,
-			payload_json = EXCLUDED.payload_json, check_name_bytes = EXCLUDED.check_name_bytes`,
+			check_name = EXCLUDED.check_name`,
 		args...)
 	if err != nil {
 		return false, err

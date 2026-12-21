@@ -43,7 +43,7 @@ func (g githubFixture) storedDelivery(t *testing.T, app int64, deliveryID uuid.U
 	var stored storedDelivery
 	var position int64
 	if err := g.db.QueryRowContext(t.Context(), `
-		SELECT position, installation_id, repository_id, event, action, head_sha, encode(digest, 'hex'), COALESCE(raw_body, convert_to(payload::text, 'UTF8'))
+		SELECT position, installation_id, repository_id, event, action, head_sha, encode(digest, 'hex'), raw_body
 		FROM github_delivery WHERE app_id = $1 AND delivery_id = $2`, app, deliveryID).
 		Scan(&position, &stored.installation, &stored.repository, &stored.event, &stored.action, &stored.headSHA, &stored.digest, &stored.payload); err != nil {
 		t.Fatal(err)
@@ -221,7 +221,7 @@ func TestLegacyReceiptIsSkippedButRetainedThroughBodyExpiry(t *testing.T) {
 		`{"action":"created","repository":{"id":%d,"full_name":%q,"private":true},"issue":{"number":7,"title":"Question","pull_request":{"url":"https://github.test/pr/7"}},"comment":{"id":99,"body":"original comment text","html_url":"https://github.test/comment/99","user":{"id":3,"login":"alice","email":"omit"}},"private_data":"omit"}`,
 		g.repository, testRepositoryName,
 	))
-	postgres.Exec(t, g.db, `UPDATE github_delivery SET raw_body = NULL, payload = $2::jsonb, fact = 'null'::jsonb WHERE app_id = $1 AND delivery_id = $3`,
+	postgres.Exec(t, g.db, `UPDATE github_delivery SET raw_body = convert_to($2::text, 'UTF8'), fact = 'null'::jsonb WHERE app_id = $1 AND delivery_id = $3`,
 		g.app, string(raw), ingest.DeliveryID)
 	var originalPosition int64
 	var originalDigest []byte
@@ -241,7 +241,7 @@ func TestLegacyReceiptIsSkippedButRetainedThroughBodyExpiry(t *testing.T) {
 	var fact, retainedBody, digest []byte
 	var position int64
 	if err := g.db.QueryRowContext(t.Context(), `
-		SELECT position, fact, payload, digest FROM github_delivery WHERE app_id = $1 AND delivery_id = $2`,
+		SELECT position, fact, raw_body, digest FROM github_delivery WHERE app_id = $1 AND delivery_id = $2`,
 		g.app, ingest.DeliveryID).Scan(&position, &fact, &retainedBody, &digest); err != nil {
 		t.Fatal(err)
 	}
@@ -266,7 +266,7 @@ func TestLegacyReceiptIsSkippedButRetainedThroughBodyExpiry(t *testing.T) {
 	var cleanupPosition int64
 	var cleanupDigest []byte
 	var retainedFact []byte
-	if err := g.db.QueryRowContext(t.Context(), `SELECT position, digest, payload IS NULL, fact FROM github_delivery WHERE position = $1`, position).
+	if err := g.db.QueryRowContext(t.Context(), `SELECT position, digest, raw_body IS NULL, fact FROM github_delivery WHERE position = $1`, position).
 		Scan(&cleanupPosition, &cleanupDigest, &bodyExpired, &retainedFact); err != nil {
 		t.Fatal(err)
 	}
@@ -735,8 +735,8 @@ func (g githubFixture) pythonStored(t *testing.T, ingest githubstate.Ingest) {
 		postgres.Exec(t, g.db, `INSERT INTO github_repository (repository_id, full_name) VALUES ($1, $2) ON CONFLICT DO NOTHING`, ingest.Repository.ID, ingest.Repository.Name)
 	}
 	postgres.Exec(t, g.db, `
-		INSERT INTO github_delivery (app_id, delivery_id, installation_id, repository_id, event, action, head_sha, digest, payload, fact)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10::jsonb)`,
+		INSERT INTO github_delivery (app_id, delivery_id, installation_id, repository_id, event, action, head_sha, digest, raw_body, fact)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, convert_to($9::text, 'UTF8'), $10::json)`,
 		ingest.AppID, ingest.DeliveryID, ingest.InstallationID, repository, ingest.Event, ingest.Action, ingest.HeadSHA, ingest.Digest,
 		string(ingest.Payload), string(fact))
 }
@@ -817,8 +817,8 @@ func TestGitHubRetentionBoundsEachDeletionBatch(t *testing.T) {
 	g := newGitHubFixture(t)
 	seed := g.deliver(t, "issue_comment", withAction("created"), onPullRequest(7))
 	postgres.Exec(t, g.db, `INSERT INTO github_delivery
-		(app_id, delivery_id, installation_id, event, digest, payload, fact, received_at)
-		SELECT app_id, gen_random_uuid(), installation_id, event, digest, payload, fact, now() - interval '8 days'
+		(app_id, delivery_id, installation_id, event, digest, raw_body, fact, received_at)
+		SELECT app_id, gen_random_uuid(), installation_id, event, digest, raw_body, fact, now() - interval '8 days'
 		FROM github_delivery CROSS JOIN generate_series(1,$2::int) WHERE delivery_id = $1`, seed.DeliveryID, retentionPageSize+1)
 	cutoff := time.Now().Add(-7 * 24 * time.Hour)
 	if err := g.coordinator.Cleanup(t.Context(), cutoff); err != nil {
@@ -854,7 +854,7 @@ func TestPendingReceiptsKeepCreationBoundaryAndOrderAcrossRoll(t *testing.T) {
 	if err := g.coordinator.CleanupPayloads(t.Context(), cutoff); err != nil {
 		t.Fatal(err)
 	}
-	if got := postgres.Count(t, g.db, "SELECT count(*) FROM github_delivery WHERE app_id = $1 AND payload IS NULL AND raw_body IS NULL", g.app); got != 2 {
+	if got := postgres.Count(t, g.db, "SELECT count(*) FROM github_delivery WHERE app_id = $1 AND raw_body IS NULL", g.app); got != 2 {
 		t.Fatalf("pending receipts with expired bodies = %d, want both", got)
 	}
 	// Both receipts are past the same cutoff. Each publication releases just
@@ -897,7 +897,7 @@ func TestQueuedPRCommentMarkersUseCompactFacts(t *testing.T) {
 		if err != nil || !created {
 			t.Fatalf("receipt: %v, %v", created, err)
 		}
-		postgres.Exec(t, g.db, `UPDATE github_delivery SET payload=NULL, raw_body=NULL`)
+		postgres.Exec(t, g.db, `UPDATE github_delivery SET raw_body=NULL`)
 		if applied, err := g.coordinator.applyNext(t.Context()); err != nil || !applied {
 			t.Fatalf("apply: %v, %v", applied, err)
 		}

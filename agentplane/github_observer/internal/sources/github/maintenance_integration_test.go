@@ -31,7 +31,7 @@ func TestCleanupUsesConfiguredGitHubRetentionWithoutEnablingProvider(t *testing.
 	maintenance := Maintenance{Fanout: h.provider.fanout, Retention: retainFor(3*time.Hour, 3*time.Hour)}
 	repositoryID := seedMergeabilityHistory(t, h)
 	postgres.Exec(h.t, h.db, `INSERT INTO github_delivery
-		(app_id, delivery_id, installation_id, event, digest, payload, fact, received_at)
+		(app_id, delivery_id, installation_id, event, digest, raw_body, fact, received_at)
 		VALUES (42, '00000000-0000-0000-0000-000000000001', 42, 'issue_comment', 'digest', '{}', '{}', now() - interval '4 hours'),
 		(42, '00000000-0000-0000-0000-000000000002', 42, 'issue_comment', 'digest', '{}', '{}', now() - interval '2 hours')`)
 	if err := maintenance.Cleanup(t.Context()); err != nil {
@@ -58,7 +58,7 @@ func TestPayloadRetentionExpiresBodiesBeforeFactReceipts(t *testing.T) {
 	repositoryID := seedMergeabilityHistory(t, h)
 	maintenance := Maintenance{Fanout: h.provider.fanout, Retention: retainFor(7*time.Hour, 3*time.Hour)}
 	postgres.Exec(h.t, h.db, `INSERT INTO github_delivery
-		(app_id, delivery_id, installation_id, repository_id, event, digest, payload, fact, received_at)
+		(app_id, delivery_id, installation_id, repository_id, event, digest, raw_body, fact, received_at)
 		VALUES
 		(44, '00000000-0000-0000-0000-000000000041', 44, $1, 'issue_comment', 'old-digest', '{"comment":"archive"}', '{"action":"created"}', now() - interval '4 hours'),
 		(44, '00000000-0000-0000-0000-000000000042', 44, $1, 'issue_comment', 'new-digest', '{"comment":"recent"}', '{"action":"created"}', now() - interval '2 hours')`, repositoryID)
@@ -67,7 +67,7 @@ func TestPayloadRetentionExpiresBodiesBeforeFactReceipts(t *testing.T) {
 	}
 	var oldBodyExpired bool
 	var oldFact []byte
-	if err := h.db.QueryRowContext(t.Context(), `SELECT payload IS NULL, fact FROM github_delivery WHERE app_id = 44 AND delivery_id = '00000000-0000-0000-0000-000000000041'`).
+	if err := h.db.QueryRowContext(t.Context(), `SELECT raw_body IS NULL, fact FROM github_delivery WHERE app_id = 44 AND delivery_id = '00000000-0000-0000-0000-000000000041'`).
 		Scan(&oldBodyExpired, &oldFact); err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestPayloadRetentionExpiresBodiesBeforeFactReceipts(t *testing.T) {
 		t.Fatalf("old body expired = %v, fact = %s", oldBodyExpired, oldFact)
 	}
 	var recentBodyPresent bool
-	if err := h.db.QueryRowContext(t.Context(), `SELECT payload IS NOT NULL FROM github_delivery WHERE app_id = 44 AND delivery_id = '00000000-0000-0000-0000-000000000042'`).
+	if err := h.db.QueryRowContext(t.Context(), `SELECT raw_body IS NOT NULL FROM github_delivery WHERE app_id = 44 AND delivery_id = '00000000-0000-0000-0000-000000000042'`).
 		Scan(&recentBodyPresent); err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestInfiniteGitHubRetentionKeepsRawReceiptsAndMergeabilityHistory(t *testin
 	repositoryID := seedMergeabilityHistory(t, h)
 	h.follow(pullRequestSource(7))
 	postgres.Exec(h.t, h.db, `INSERT INTO github_delivery
-		(app_id, delivery_id, installation_id, event, digest, payload, fact, received_at)
+		(app_id, delivery_id, installation_id, event, digest, raw_body, fact, received_at)
 		VALUES (43, '00000000-0000-0000-0000-000000000003', 43, 'issue_comment', 'digest', '{}', '{}', now() - interval '4000 days')`)
 	if err := maintenance.Cleanup(t.Context()); err != nil {
 		t.Fatal(err)

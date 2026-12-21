@@ -126,7 +126,7 @@ func TestCommitObservationMigrationBackfillsAndSupportsOldWriters(t *testing.T) 
 	if got := postgres.Count(t, db, `SELECT count(*) FROM github_commit_event WHERE event = 'check_run' AND check_status = 'completed'`); got != 1 {
 		t.Fatalf("backfilled completed event projections = %d, want one", got)
 	}
-	if got := postgres.Count(t, db, `SELECT count(*) FROM github_commit_current WHERE payload = $1::jsonb`, checkPayload); got != 1 {
+	if got := postgres.Count(t, db, `SELECT count(*) FROM github_commit_current WHERE payload::jsonb = $1::jsonb`, checkPayload); got != 1 {
 		t.Fatalf("migration changed opaque check-run payload count to %d", got)
 	}
 
@@ -144,10 +144,10 @@ func TestCommitObservationMigrationBackfillsAndSupportsOldWriters(t *testing.T) 
 	if got := postgres.Count(t, db, `SELECT count(*) FROM github_commit_event WHERE event = 'check_run' AND check_status = 'completed'`); got != 2 {
 		t.Fatalf("old-writer event projection rows = %d, want two", got)
 	}
-	postgres.Exec(t, db, `UPDATE github_commit_current SET payload = (payload - 'appId') || jsonb_build_object('checkAppId', payload->'appId')
+	postgres.Exec(t, db, `UPDATE github_commit_current SET payload = (payload::jsonb - 'appId') || jsonb_build_object('checkAppId', payload->'appId')
 		WHERE entity_key = '14'`)
 	if got := postgres.Count(t, db, `SELECT count(*) FROM github_commit_current
-		WHERE entity_key = '14' AND check_app_id = 702 AND payload ? 'checkAppId'`); got != 1 {
+		WHERE entity_key = '14' AND check_app_id = 702 AND payload::jsonb ? 'checkAppId'`); got != 1 {
 		t.Fatalf("old-writer update projection rows = %d", got)
 	}
 }
@@ -423,5 +423,42 @@ func TestCommentActivationSkipsMixedWriterHistory(t *testing.T) {
 	if got := postgres.Count(t, db, `SELECT count(*) FROM subscription WHERE id=$1 AND github_start_position=42
         AND github_comments_since > '2020-01-01' AND github_comments_since <= now()`, id); got != 1 {
 		t.Fatal("activation must advance the comment boundary and preserve the raw delivery cursor")
+	}
+}
+
+func TestDocumentCutoverResumesWithoutRestoringExpiredBodies(t *testing.T) {
+	db := cloneDatabase(t)
+	migratetest.UpTo(t, db, schema, 56)
+	postgres.Exec(t, db, `INSERT INTO github_delivery
+		(app_id, delivery_id, installation_id, event, digest, payload, fact)
+		SELECT 1, gen_random_uuid(), 2, 'check_run', 'original',
+			CASE WHEN i % 2 = 0 THEN jsonb_build_object('id', i) END, jsonb_build_object('id', i)
+		FROM generate_series(1, 601) i`)
+	postgres.Exec(t, db, "CREATE SEQUENCE stop_copy MAXVALUE 500")
+	postgres.Exec(t, db, `CREATE FUNCTION interrupt_copy() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN PERFORM nextval('stop_copy'); RETURN NEW; END $$`)
+	postgres.Exec(t, db, `CREATE TRIGGER interrupt_copy BEFORE UPDATE ON github_delivery
+		FOR EACH ROW EXECUTE FUNCTION interrupt_copy()`)
+	if err := Up(t.Context(), db); err == nil || !strings.Contains(err.Error(), "stop_copy") {
+		t.Fatalf("expected interruption during second batch, got %v", err)
+	}
+	if n := postgres.Count(t, db, "SELECT count(*) FROM github_delivery WHERE fact_json IS NOT NULL"); n != 500 {
+		t.Fatalf("copied %d receipts before interruption", n)
+	}
+	postgres.Exec(t, db, "DROP TRIGGER interrupt_copy ON github_delivery")
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	if n := postgres.Count(t, db, `SELECT count(*) FROM github_delivery
+		WHERE digest = 'original' AND (fact->>'id')::int = position
+			AND (raw_body IS NULL) = (position % 2 = 1)
+			AND (raw_body IS NULL OR convert_from(raw_body, 'UTF8')::jsonb = fact::jsonb)`); n != 601 {
+		t.Fatalf("preserved %d of 601 receipts", n)
+	}
+	if n := postgres.Count(t, db, `SELECT count(*) FROM information_schema.columns
+		WHERE table_schema = current_schema() AND table_name LIKE 'github_%'
+			AND (column_name IN ('payload_json', 'fact_json', 'check_name_bytes')
+				OR table_name = 'github_delivery' AND column_name = 'payload')`); n != 0 {
+		t.Fatalf("%d duplicate storage columns after cutover", n)
 	}
 }

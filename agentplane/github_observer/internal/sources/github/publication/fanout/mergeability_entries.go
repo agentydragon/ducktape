@@ -49,7 +49,7 @@ func (r *Recording) readMergeability(ctx context.Context, tx transaction.Tx, sou
 	if err != nil {
 		return page{}, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT sequence, COALESCE(payload_json, payload::json) FROM github_mergeability_event
+	rows, err := tx.QueryContext(ctx, `SELECT sequence, payload FROM github_mergeability_event
 		WHERE app_id = $1 AND installation_id = $2 AND repository_id = $3 AND pull_request_number = $4
 			AND sequence > $5 ORDER BY sequence LIMIT $6`,
 		access.AppID, access.InstallationID, subject.RepositoryID, number, after, githubmodel.DeliveryPageSize)

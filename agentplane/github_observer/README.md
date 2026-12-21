@@ -91,12 +91,25 @@ The startup probe waits for initialization. For migration-only startup, pass `--
 Serving needs a PostgreSQL database and a Dispatcher endpoint with client TLS. Verify an Action
 subscription through a newly opened harness after rollout.
 
-Replicas use the environment's rolling profile: existing replicas keep accepting webhooks and serving requests
-while replacements apply migrations and start, so every migration must stay compatible with both old and new
-writers (expand–migrate–contract; [migration contract](../postgres/migrate/README.md)). A migration that drops
-what the previous image reads needs the `Recreate` hold of
-[staging data preservation](../docs/staging_data_preservation.md) until serving replicas run and pass their
-checks on the new schema.
+**Document cutover (57–60).** The observer temporarily uses `Recreate`. Before updating the image,
+verify that the strategy is in place and take a restorable backup with writers stopped. Keep old
+replicas off the database throughout the upgrade, including retries. Allow for webhook downtime;
+check for failed deliveries and redeliver them after recovery.
+
+Retention can be indefinite. [Migration 59](migrations/notifications/00059_copy_documents.sql)
+copies documents in transactions of 500 rows. Allow disk space for the copied data, indexes and WAL.
+Old bodies are the UTF-8 rendering of the retained JSONB; original signed bytes cannot be recovered.
+Digests stay intact and expired bodies stay absent. New receipts store the signed bytes directly.
+If startup times out, rerun `--migrate-only` with the new image while writers remain stopped.
+Each committed batch survives a retry. Individual index builds and the final validation must fit
+the migration budget; rehearse on a restored backup before scheduling the outage.
+
+[Migration 60](migrations/notifications/00060_cutover.sql) validates and swaps the columns in
+one transaction. Verify Goose version 60, receipt counts, an existing watch, webhook redelivery
+and snapshot reads before lifting the [writer hold](../docs/staging_data_preservation.md) in each
+environment. The previous binary cannot serve on this schema. Restore the backup only before
+accepting new writes; afterwards use a forward repair. Resume the normal rolling profile in a
+follow-up after all environments pass these checks.
 
 The CLI reads the Session from `AGENTPLANE_SESSION_ID` or `--session ID`. For an older central
 Session whose prompt names `AGENTPLANE_DESTINATION`, pass `--session ID` or open a new Session.

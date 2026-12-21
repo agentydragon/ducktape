@@ -82,7 +82,7 @@ func deliveryFirstPage(ctx context.Context, c *Coordinator, match Match) ([]Deli
 				THEN `+providerUpdatedAt+` END
 		FROM github_delivery d
 		WHERE d.app_id = `+args.Add(access.AppID)+`
-			AND d.fact <> 'null'::jsonb
+			AND json_typeof(d.fact) <> 'null'
 			AND d.repository_id = `+args.Add(access.RepositoryID)+` AND d.installation_id = `+args.Add(access.InstallationID)+`
 			AND (`+strings.Join(selected, " OR ")+`)
 			AND (`+about+`)

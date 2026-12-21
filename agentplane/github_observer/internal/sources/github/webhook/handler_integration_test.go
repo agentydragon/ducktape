@@ -237,7 +237,7 @@ func TestZeroPayloadRetentionStoresOnlyTheFactAndStillDeduplicates(t *testing.T)
 	var bodyIsNull bool
 	var fact []byte
 	if err := r.db.QueryRowContext(t.Context(), `
-		SELECT payload IS NULL AND raw_body IS NULL, fact FROM github_delivery WHERE app_id = $1 AND delivery_id = $2`,
+		SELECT raw_body IS NULL, fact FROM github_delivery WHERE app_id = $1 AND delivery_id = $2`,
 		testAppID, d.id).Scan(&bodyIsNull, &fact); err != nil {
 		t.Fatal(err)
 	}
@@ -692,7 +692,7 @@ func TestReceiptDoesNotWaitForReconciliation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if postgres.Count(t, db, `SELECT count(*) FROM github_delivery_work w JOIN github_delivery d ON d.position=w.delivery_position WHERE payload IS NULL AND raw_body IS NULL AND delivery_id=$1`, d.id) != 1 {
+	if postgres.Count(t, db, `SELECT count(*) FROM github_delivery_work w JOIN github_delivery d ON d.position=w.delivery_position WHERE raw_body IS NULL AND delivery_id=$1`, d.id) != 1 {
 		t.Fatal("missing pending receipt without raw payload")
 	}
 }

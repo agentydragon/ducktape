@@ -58,14 +58,14 @@ type Delivery struct {
 // providerUpdatedAt picks the object whose updated_at an event carries. Push and ref events have none: a head
 // commit's timestamp is its author's clock.
 const providerUpdatedAt = `(CASE d.event
-		WHEN 'pull_request' THEN d.fact #>> '{pull_request,updated_at}'
-		WHEN 'issue_comment' THEN d.fact #>> '{comment,updated_at}'
-		WHEN 'pull_request_review_comment' THEN d.fact #>> '{comment,updated_at}'
-		WHEN 'issues' THEN d.fact #>> '{issue,updated_at}'
-		WHEN 'check_run' THEN d.fact #>> '{check_run,updated_at}'
-		WHEN 'check_suite' THEN d.fact #>> '{check_suite,updated_at}'
-		WHEN 'workflow_run' THEN d.fact #>> '{workflow_run,updated_at}'
-		WHEN 'status' THEN d.fact ->> 'updated_at'
+		WHEN 'pull_request' THEN github_metadata(d.fact) #>> '{pull_request,updated_at}'
+		WHEN 'issue_comment' THEN github_metadata(d.fact) #>> '{comment,updated_at}'
+		WHEN 'pull_request_review_comment' THEN github_metadata(d.fact) #>> '{comment,updated_at}'
+		WHEN 'issues' THEN github_metadata(d.fact) #>> '{issue,updated_at}'
+		WHEN 'check_run' THEN github_metadata(d.fact) #>> '{check_run,updated_at}'
+		WHEN 'check_suite' THEN github_metadata(d.fact) #>> '{check_suite,updated_at}'
+		WHEN 'workflow_run' THEN github_metadata(d.fact) #>> '{workflow_run,updated_at}'
+		WHEN 'status' THEN github_metadata(d.fact) ->> 'updated_at'
 	END)::timestamptz`
 
 // Deliveries returns the next compact-fact deliveries, by position, that the subscription is owed and has not
@@ -176,12 +176,12 @@ func (c *Coordinator) Deliveries(ctx context.Context, match Match) ([]Delivery, 
 		}
 	}
 	rows, err := c.db.QueryContext(ctx, candidate+`
-		SELECT d.position, d.app_id, d.delivery_id, d.repository_id, d.event, d.action, COALESCE(d.fact_json, d.fact::json), d.received_at,
+		SELECT d.position, d.app_id, d.delivery_id, d.repository_id, d.event, d.action, d.fact, d.received_at,
 			CASE WHEN `+providerUpdatedAt+` BETWEEN d.received_at - interval '1 day' AND d.received_at
 				THEN `+providerUpdatedAt+` END
 		FROM `+from+`
 		WHERE d.app_id = $5
-			AND d.fact <> 'null'::jsonb
+			AND json_typeof(d.fact) <> 'null'
 			AND d.repository_id = $1 AND d.installation_id = $6
 			AND (`+strings.Join(selected, " OR ")+`)
 			`+excludeNormalizedCommit+`
