@@ -489,7 +489,7 @@ theorem perform_has {r R cells A} (away : Away r R A) (root : A (.obj objectProt
           reachFrame_pure r R cells A (Told.value w) trivial
 
 /-- A property read either returns a reachable data value or invokes a reachable getter. -/
-private theorem reachFrame_getOrdinaryFrom {r R cells A} (away : Away r R A) (call : Call W)
+theorem reachFrame_getOrdinaryFrom {r R cells A} (away : Away r R A) (call : Call W)
     (framed :
       ∀ f base, SafeVal A f → SafeVal A base → ReachFrame G r R cells A (SafeVal A) (call f base []))
     {a} (ha : A (.obj a)) (base : Val) (hb : SafeVal A base) (key : PropertyKey) :
@@ -1707,7 +1707,7 @@ theorem perform_set {r R cells A} (away : Away r R A) (call : Call W)
         (reachFrame_setProp away call framed o k v ho hv).bind fun _ _ =>
           reachFrame_pure r R cells A (Told.value (.prim .undef)) trivial
 
-private theorem safe_arg {A : HeapNode → Prop} {args : List Val} (safe : ∀ x ∈ args, SafeVal A x)
+theorem safe_arg {A : HeapNode → Prop} {args : List Val} (safe : ∀ x ∈ args, SafeVal A x)
     (i : Nat) : SafeVal A (args.getD i .undef) := by
   rw [List.getD_eq_getElem?_getD]
   cases h : args[i]? with

@@ -52,13 +52,6 @@ theorem reachFrame_prim_log {r R cells A} (call : Call W) (args : List Val) :
     · exact rest
   · exact rest
 
-private theorem safe_arg {A : HeapNode → Prop} {args : List Val} (safe : ∀ x ∈ args, SafeVal A x)
-    (i : Nat) : SafeVal A (args.getD i .undef) := by
-  rw [List.getD_eq_getElem?_getD]
-  cases h : args[i]? with
-  | none => exact fun _ hn => by cases hn
-  | some x => exact safe x (List.mem_of_getElem? h)
-
 private theorem reachFrame_concatSpreadable {r R cells A} (away : Away r R A) (call : Call W)
     (hf : CallFramed G r R cells A call) (root : A (.obj objectProto)) (arrayRoot : A (.obj arrayProto))
     (intrinsic : ∀ i, A (.obj ⟨0, i⟩))
