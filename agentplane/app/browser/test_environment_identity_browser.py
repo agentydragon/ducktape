@@ -74,7 +74,10 @@ async def test_environment_identity_change_obeys_real_gateway_and_the_stopped_st
             environment_uid=sandbox.uid, acting_identity_uid=identity.identity.uid
         )
         await expect(panel.get_by_text("Current: browser-identity")).to_be_visible()
-        assert (await sandbox.sandbox())["spec"]["identity"] == {"name": "browser-identity"}
+        binding = (await sandbox.sandbox())["spec"]["identity"]
+        assert binding["name"] == "browser-identity"
+        assert isinstance(binding["claimID"], str)
+        assert binding["claimID"]
 
 
 if __name__ == "__main__":

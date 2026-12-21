@@ -51,7 +51,7 @@ func TestConcurrentRebindDoesNotReleaseWinningClaim(t *testing.T) {
 	resource := rebindable(t, rows, identities["former"])
 	desired := &identitypb.Identity{Name: "next", Uid: identities["next"].UID}
 	calls := 0
-	records := faultyRecords{Records: rows.records(), beforeWriteSpec: func(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
+	records := bindingRace{Records: rows.records(), before: func(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
 		calls++
 		if calls == 1 {
 			return winner.SetIdentity(ctx, resource.Name, string(resource.UID), desired)
@@ -185,7 +185,7 @@ func TestSetIdentityRegistersBeforeTheWriteAndReleasesTheFormerClaimAfterIt(t *t
 		t.Fatal(err)
 	}
 	got := fake.Claims()
-	if len(got) != 1 || got[0].Identity != next || got[0].Key != key {
+	if len(got) != 1 || got[0].Identity != next || got[0].Key != sandboxclaims.Key(rows.read(t, resource.Name)) {
 		t.Fatalf("claims = %+v, want only the next Identity's", got)
 	}
 	if stored := rows.read(t, "rebind"); stored.Spec.Identity.Name != "next" {
@@ -228,7 +228,7 @@ func TestRebindingANameOnlyRecordDoesNotRecoverItsFormerClaim(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if got := fake.Claims(); len(got) != 1 || got[0].Identity != next || got[0].Key != key {
+	if got := fake.Claims(); len(got) != 1 || got[0].Identity != next || got[0].Key != sandboxclaims.Key(rows.read(t, resource.Name)) {
 		t.Fatalf("claims after exact-pin sync = %+v, want only the new Identity", got)
 	}
 }
@@ -299,5 +299,55 @@ func TestSetIdentityRefusesARunningSandbox(t *testing.T) {
 	}
 	if got := fake.Claims(); len(got) != 0 {
 		t.Fatalf("a refused change registered claims %+v", got)
+	}
+}
+
+type bindingRace struct {
+	Records
+	before func(context.Context, *sandboxapi.Sandbox) error
+	after  func() error
+}
+
+func (r bindingRace) WriteBinding(ctx context.Context, sb *sandboxapi.Sandbox, register func(context.Context) error) error {
+	if r.before != nil {
+		if err := r.before(ctx, sb); err != nil {
+			return err
+		}
+	}
+	if err := r.Records.WriteBinding(ctx, sb, register); err != nil {
+		return err
+	}
+	if r.after != nil {
+		return r.after()
+	}
+	return nil
+}
+
+func TestDelayedReleaseCannotRemoveReboundClaim(t *testing.T) {
+	other, rows, fake, ids := claimingAccess(t, "former", "next")
+	former, next := ids["former"], ids["next"]
+	sb := rebindable(t, rows, former)
+	if err := fake.Register(t.Context(), former, sandboxclaims.Key(sb)); err != nil {
+		t.Fatal(err)
+	}
+	owner, err := sandboxclaims.New(fake, 5*time.Second, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	records := bindingRace{Records: rows.records(), after: func() error {
+		return other.SetIdentity(t.Context(), sb.Name, string(sb.UID), &identitypb.Identity{Name: former.Name, Uid: former.UID})
+	}}
+	a, err := New(namespace, records, other.identities, owner, other.actor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = a.SetIdentity(t.Context(), sb.Name, string(sb.UID), &identitypb.Identity{Name: next.Name, Uid: next.UID}); err != nil {
+		t.Fatal(err)
+	}
+	if !rows.read(t, sb.Name).Spec.Identity.Matches(former.Name, former.UID) {
+		t.Fatal("unexpected final binding")
+	}
+	if fake.DeleteIdentity(former) == nil {
+		t.Fatal("both rebinds succeeded, active identity was deletable")
 	}
 }

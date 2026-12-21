@@ -40,6 +40,24 @@ func (r Records) WriteSpec(ctx context.Context, sandbox *sandboxapi.Sandbox, cha
 	return apiError(sandbox, r.Store.writeSpec(ctx, sandbox, r.WakeDebit))
 }
 
+// WriterKey uses the empty name for namespace-wide claim sync.
+func WriterKey(namespace, name string) string { return "agentplane/sandbox/" + namespace + "/" + name }
+
+// WriteBinding excludes a concurrent claim sync from the start of registration
+// until the new key is visible to its list. Independent binds can overlap.
+func (r Records) WriteBinding(ctx context.Context, sandbox *sandboxapi.Sandbox, register func(context.Context) error) error {
+	return apiError(sandbox, r.Store.writeSpec(ctx, sandbox, func(ctx context.Context, tx *sql.Tx) error {
+		var acquired bool
+		if err := tx.QueryRowContext(ctx, `SELECT pg_try_advisory_xact_lock_shared(hashtextextended($1,0))`, WriterKey(sandbox.Namespace, "")).Scan(&acquired); err != nil {
+			return err
+		}
+		if !acquired {
+			return ErrChanged
+		}
+		return register(ctx)
+	}))
+}
+
 // RequestDeletion marks the record sandbox was read as deleted. The controller tears the Sandbox down, then removes
 // it.
 func (r Records) RequestDeletion(ctx context.Context, sandbox *sandboxapi.Sandbox) error {

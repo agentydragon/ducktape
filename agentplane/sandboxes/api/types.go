@@ -51,6 +51,8 @@ type SandboxSpec struct {
 type IdentityRef struct {
 	Name string `json:"name"`
 	UID  string `json:"-"`
+	// ClaimID distinguishes successive explicit bindings to the same Identity.
+	ClaimID string `json:"claimID,omitempty"`
 }
 
 // Matches reports whether the reference identifies this exact incarnation.
