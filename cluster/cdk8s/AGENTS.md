@@ -309,6 +309,31 @@ whose object is gone or now passes.
   so its generated `Terraform` class renders v1alpha2
   (`//cluster/cdk8s:test_tofu_controller_release`).
 
+## Outbound TLS from a workload
+
+**`py_oci_image` runs on `debian_trixie_slim`: no system CA bundle.** A client that verifies
+against the system store fails with `CERTIFICATE_VERIFY_FAILED` (seen: `plaid-spend`
+`/auth/login` 500). It surfaces at first use, not at rollout; probes stay green.
+
+- **Needs the bundle:** `httpx2` (`truststore`; FastMCP 4, and `util/oidc_login.py` — every
+  OIDC-login service), stdlib `ssl`/`urllib`/`aiohttp`, `git`/`curl`, libpq `verify-full`.
+- **Does not:** `httpx`, `requests`, `urllib3` (Plaid SDK), `boto3`, `kubernetes_asyncio`
+  (own roots); Go on `distroless_static` (ships a bundle). Details:
+  <../../docs/distroless_ca_certificates.md>.
+- **trust-manager `Bundle` `public-web-pki`** (`cert_manager/cluster_ca.py`) puts the
+  ConfigMap in every namespace but mounts nothing: each workload mounts it itself, via
+  <public_web_pki.py>.
+  - `cdk8s_plus_34` workload: `"SSL_CERT_FILE": EnvValue.from_value(public_web_pki.CA_FILE)`
+    plus `public_web_pki.mount(chart, container)` (<ha_mcp.py>, <agentplane/app.py>).
+  - Raw `k8s.*`: `public_web_pki.VOLUME`, `VOLUME_MOUNT`, `SSL_CERT_FILE`
+    (<airlock.py>, <study_casino/app.py>).
+  - Git over HTTPS also needs `GIT_SSL_CAINFO=public_web_pki.CA_FILE` (<cpap_sync.py>).
+- **Add it whenever the container, or a library it imports, makes such a call**, including
+  login-only paths and CronJobs. Adding a new consumer of `httpx2`/`oidc_login`/FastMCP auth
+  means checking every Deployment that runs the image.
+- Verify after rollout: exercise the login/sync path and grep logs for
+  `CERTIFICATE_VERIFY_FAILED`. Rendered manifests prove only the mount.
+
 ## Typed constructs over raw dicts
 
 Never build a resource or field value as a raw dict when a typed alternative exists; a raw

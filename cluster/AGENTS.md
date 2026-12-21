@@ -69,6 +69,9 @@ minting fresh values for fields you can't recover (i.e. rotate).
   with the owning service. See [agent RBAC architecture](docs/agent_rbac.md#architecture).
 - CiliumNetworkPolicy for Gateway API backends: <docs/cilium_network_policy.md>.
   Postmortems: <docs/lessons_learned/>.
+- Python images have no system CA bundle: a workload making system-trust HTTPS calls (OIDC
+  login, FastMCP auth, git) mounts `public-web-pki`. See
+  <cdk8s/AGENTS.md#outbound-tls-from-a-workload>.
 
 ## Container Images
 
