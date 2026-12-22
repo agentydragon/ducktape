@@ -2,6 +2,7 @@ package migrations
 
 import (
 	"testing"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/postgres/background"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -27,7 +28,8 @@ func TestEventBlockMetadataClassifiesBlocksStoredWithoutIt(t *testing.T) {
 		Table:      Background.Table,
 		Migrations: []background.Migration{background.New("event_block_metadata", eventBlockMetadata(2))},
 	}
-	if err := paged.RequireFinished("event_block_metadata")(t.Context(), db); err != nil {
+	options := background.Options{Lease: time.Minute, LockTimeout: time.Second, Poll: time.Second, MaxRetainedWAL: 1 << 30}
+	if err := paged.RequireFinished("event_block_metadata", options)(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
 	if n := postgres.Count(t, db, `SELECT count(*) FROM session_event_block WHERE block_format='apb_v1' AND uncompressed_bytes=16`); n != 2 {

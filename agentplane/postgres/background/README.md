@@ -36,14 +36,16 @@ var Background = background.Set{
 // Release N:
 goose.NewGoMigration(41, &goose.GoFunc{RunTx: Background.CreateTable}, nil)
 goose.NewGoMigration(42, &goose.GoFunc{RunTx: Background.Enqueue("<name>")}, nil)
-// A later release, before relying on the result:
-goose.NewGoMigration(45, &goose.GoFunc{RunDB: Background.RequireFinished("<name>")}, nil)
+// A later release, before relying on the result. Pass the serving Runner's options.
+goose.NewGoMigration(45, &goose.GoFunc{RunDB: Background.RequireFinished("<name>", options)}, nil)
 ```
 
 ## Writing a batch
 
 - **Cursor.** Use a unique, ordered key, usually the primary key. Composite keys and random UUIDs work:
-  insertion order doesn't matter. The cursor is stored as JSON. Every Agentplane table has a primary key
+  insertion order doesn't matter. Advance strictly on each page. Returning the same non-null JSON cursor
+  rolls back the batch and records an error. The batch must enforce ordering itself; the runner can't detect
+  backward moves or longer cycles. Every Agentplane table has a primary key
   except `environments.environment_template_create_key` and `session_dispatcher.sandbox_activity_watch`.
 - **Page by key first, then filter.** Select the next keys after the cursor, then change the rows among them
   that still need it. Filtering inside the keyset query can scan far past one batch when few rows remain.
@@ -62,17 +64,17 @@ A change to every row of a big table takes two releases.
 1. **Expand, release N.** Goose adds the new column or table, adds any trigger that covers older writers,
    and enqueues the migration. Release N's writers fill both shapes, and its readers accept both.
 2. **Backfill.** The Runner fills the remaining rows while release N serves.
-3. **Contract, release N+1.** Goose runs `Set.RequireFinished(name)`, then the steps that rely on the result:
+3. **Contract, release N+1.** Goose runs `Set.RequireFinished(name, options)`, then the steps that rely on the result:
    constraints that trust the backfill, drops and renames.
 
-- **Older writers.** A pass sees each row once. A row that an older release writes in the old shape after the
-  cursor passed it stays unconverted, unless a trigger covers it. For example, a trigger can clear the new
-  value when an older writer changes the old one. If correctness needs every older writer gone, enqueue the
-  migration in a later release, after release N's rollout has finished.
-- **`RequireFinished`** finishes any remaining work inline, within the startup migration deadline. A fresh
-  database, which applies every version in one startup, passes at once. When much work is left, startup
-  fails with the migration's pass, row count and last error. The previous release keeps serving and running
-  the migration, and the failed attempt's committed batches remain.
+- **Older writers.** A trigger must populate the new representation on every old-format insert or update,
+  including writes behind the cursor. Clearing a value alone is unsafe: the pass may never revisit the row.
+  If the trigger cannot keep both representations correct, wait until the old writers are gone to enqueue
+  the migration. If an earlier pass already ran, enqueue a separate repair pass before contracting.
+- **`RequireFinished`** returns immediately for a completed migration. Otherwise startup uses the same
+  replication checks and batch and pass delays as the serving Runner, within the migration deadline.
+  A replication pause, competing lease or timeout blocks the contract step. Committed batches remain
+  available for the previous release to resume. A fresh database normally finishes in one empty batch.
 - **Hold the schema still.** Between enqueuing a migration and `RequireFinished`, don't alter the tables its
   batch reads or writes.
 - **Ordering.** Goose always runs first, because it enqueues. Background migrations run in registration
