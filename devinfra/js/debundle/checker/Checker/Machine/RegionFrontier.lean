@@ -1,5 +1,6 @@
 module
 
+import Checker.Machine.Declaration
 public import Checker.Machine.Frontier
 public import Checker.Machine.LiveBindings
 
@@ -165,6 +166,36 @@ private def fromBinding {f : Facts} {size seen entry} :
     else none
   | _, _ => none
 
+/-- An anonymous closure without a prototype allocates one object. Its
+captures are addresses, so it needs no values from the common prefix. -/
+private def fromClosure {f : Facts} {size seen entry} :
+    (u : LinkedUnit) → Option (LocalRow f u size seen entry)
+  | (id, .decl .var x (.func fn), env) => do
+    let ⟨dst,bound⟩ ← (env.vars.lookup x).attach
+    if ok : dst.region = id+1 ∧ id+1 < size ∧ f.mutableAt dst = true ∧
+        fn.self = false ∧ fn.kind.hasOwnPrototype = false then
+      return ⟨[], fun _ _ _ n => MachineRegion.declaration (MachineRegion.Operand.func fn)
+        (fun c h => by rw [bound] at h; cases h; exact ok.1) .var n, by
+        intro w s held eq _
+        obtain ⟨old, live⟩ := Facts.writable held ok.2.2.1
+        have fits : id+1 < s.heap.size := eq.symm ▸ ok.2.1
+        have made : ∃ v t, makeFunc env fn fn.display {s with region := id+1} = .ok v t ∧
+            t.cellAt dst = some ⟨some old,true⟩ := by
+          simp only [makeFunc, selfScope, initSelf, ok.2.2.2.1, ok.2.2.2.2, Bool.false_eq_true,
+            ↓reduceIte, pure_bind]
+          rw [M.bind_apply]
+          simp only [alloc, Array.getElem?_eq_getElem fits]
+          refine ⟨_,_,rfl,?_⟩
+          exact live
+        obtain ⟨v,t,created,cell⟩ := made
+        have step := SharedPrefix.varWrite (s := s) (id := id) bound cell 2
+          (MachineDeclaration.functionTwo created .var x 2)
+        refine ⟨4,{t.assign dst v with region := 0},?_⟩
+        rw [Machine.runUnits, M.bind_apply, step, ite_eq_right (Nat.lt_irrefl _)]
+        rfl⟩
+    else none
+  | _ => none
+
 private def fromRegion {f : Facts} {u : LinkedUnit} {size seen entry}
     (info : Evidence f u) : Option (LocalRow f u size seen entry) := do
   let ⟨src,⟨law⟩⟩ ← info.region.get
@@ -184,7 +215,8 @@ def collect (f : Facts) (size : Nat) (seen : Std.HashMap Nat Facts) :
     {current : Facts} → (us : List LinkedUnit) → Rows current us → Option (Block f current size seen us)
   | _, [], .nil => some ⟨[],rfl,fun _ _ _ _ => trivial⟩
   | current, u :: us, .cons (next := next) info advance more => do
-    let some row := (info.binding.bind (fromBinding (size := size) (seen := seen) (entry := f) u)) <|> fromRegion info
+    let some row := (info.binding.bind (fromBinding (size := size) (seen := seen) (entry := f) u)) <|>
+        fromClosure u <|> fromRegion info
       | do
         -- Keep the precise cell scan if it can certify a row we cannot lift.
         if info.binding.isSome then none else
