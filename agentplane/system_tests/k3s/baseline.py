@@ -312,6 +312,9 @@ class K3s:
         if os.environ.get("AGENTPLANE_K3S_REQUIRE_KVM") == "1":
             _prepare_docker_namespaces()
         _reset_previous_stack(self.data_dir)
+        # A recycled work directory can still contain the previous server's credentials.
+        # Bootstrap must wait for this server to write its own kubeconfig before probing.
+        self.kubeconfig.unlink(missing_ok=True)
         _shadow_kernel_sysctls()
         if database_in_memory:
             # Control-plane commits must not share the bulk guest-disk write queue.
