@@ -30,10 +30,9 @@ and that a missing reply can be investigated from the recorded activity.
 
 ## First use
 
-In **New Session**, select a central sampler and check **Start with an authored Thread
-(experimental)**. The hint says "Only messages you and the agent post appear here. Inspect Session
-shows the agent's work." Default off. A deployment flag in `app/public_config.proto` controls
-whether to offer new opt-ins; disabling it preserves existing attachments and links.
+In **New Session**, select a central sampler. When the deployment flag in `app/public_config.proto`
+is enabled, **Start with an authored Thread (experimental)** is checked by default. Clear it to
+launch a standalone Session. Disabling the flag preserves existing attachments and links.
 
 Create opens the empty messenger at `/t/:threadId`. Give it a Threads list with last post previews
 and a link from the corresponding Session. Today's `/threads/:threadId` actually addresses a

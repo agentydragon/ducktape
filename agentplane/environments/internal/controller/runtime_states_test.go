@@ -40,7 +40,7 @@ func startControlledRuntimeStates(t *testing.T, sandbox *sandboxapi.Sandbox, pod
 
 func runtimeStateResponse(attempt *runtimeStateWatchAttempt, bootID string) *environmentruntimepb.WatchStateResponse {
 	return &environmentruntimepb.WatchStateResponse{
-		SandboxUid: attempt.target.EnvironmentUID, IncarnationUid: attempt.target.IncarnationUID, EnvironmentRuntimeBootId: bootID,
+		EnvironmentUid: attempt.target.EnvironmentUID, IncarnationUid: attempt.target.IncarnationUID, EnvironmentRuntimeBootId: bootID,
 		Facts: &environmentruntimestatepb.EnvironmentRuntimeFacts{
 			Bootstrap: environmentruntimestatepb.EnvironmentRuntimeFacts_BOOTSTRAP_SUCCEEDED,
 			IdleSince: timestamppb.New(time.Now().Add(-time.Hour)),
@@ -99,7 +99,7 @@ func TestRuntimeStatesRejectsInvalidResponseWithoutPublishing(t *testing.T) {
 		defer stop()
 		attempt := <-watcher.calls
 		for _, mutate := range []func(*environmentruntimepb.WatchStateResponse){
-			func(r *environmentruntimepb.WatchStateResponse) { r.SandboxUid = "another-sandbox" },
+			func(r *environmentruntimepb.WatchStateResponse) { r.EnvironmentUid = "another-sandbox" },
 			func(r *environmentruntimepb.WatchStateResponse) { r.IncarnationUid = "old-pod" },
 			func(r *environmentruntimepb.WatchStateResponse) { r.EnvironmentRuntimeBootId = "" },
 			func(r *environmentruntimepb.WatchStateResponse) { r.Facts = nil },

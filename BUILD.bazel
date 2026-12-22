@@ -24,6 +24,7 @@
 # gazelle:resolve py agentplane.net.peertls.config_pb2 //agentplane/net/peertls:config_pb2
 # gazelle:resolve py agentplane.github_observer.config_pb2 //agentplane/github_observer:config_pb2
 # gazelle:resolve py agentplane.policy_controller.config_pb2 //agentplane/policy_controller:config_pb2
+# gazelle:resolve py agentplane.postgres.background.runner_pb2 //agentplane/postgres/background:runner_pb2
 # gazelle:resolve py agentplane.sampler.config_pb2 //agentplane/sampler:config_pb2
 # gazelle:resolve py agentplane.sandboxes.runtimeconfig.catalog_pb2 //agentplane/sandboxes/runtimeconfig:catalog_pb2
 # gazelle:resolve py agentplane.thread_service.config_pb2 //agentplane/thread_service:config_pb2
@@ -57,7 +58,7 @@
 # gazelle:python_manifest_file_name devinfra/gazelle_python.yaml
 # The codebase pattern is one py_library per .py file, with py_binary targets hand-written
 # (main_module, no srcs) and named off the module stems so Gazelle never manages them.
-# Enforced by patches/rules_python_gazelle_ducktape.patch, which replaced a
+# Enforced by third_party/rules_python_gazelle_plugin/ducktape.patch, which replaced a
 # `map_kind py_binary py_library` directive here: Gazelle applies map_kind to existing
 # hand-written py_binary rules too, rewriting their kind.
 #

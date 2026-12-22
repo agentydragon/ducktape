@@ -92,7 +92,7 @@ func (r *queueRuntime) WatchState(request *environmentruntimepb.WatchStateReques
 	defer ticker.Stop()
 	for {
 		if err := stream.Send(&environmentruntimepb.WatchStateResponse{
-			SandboxUid: request.SandboxUid, IncarnationUid: request.IncarnationUid,
+			EnvironmentUid: request.EnvironmentUid, IncarnationUid: request.IncarnationUid,
 			EnvironmentRuntimeBootId: r.bootID,
 			Facts:                    &environmentruntimestatepb.EnvironmentRuntimeFacts{},
 		}); err != nil {

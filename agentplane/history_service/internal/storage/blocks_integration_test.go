@@ -246,7 +246,7 @@ func TestCorruptPackedContentOrIndexFailsBodyRead(t *testing.T) {
 			batch = append(batch, nativeEntry(cursor, "frame"))
 		}
 		appendEntries(t, store, id, batch...)
-		if _, err := store.db.ExecContext(t.Context(), corrupt, id, []byte("invalid gzip")); err != nil {
+		if _, err := store.db.ExecContext(t.Context(), corrupt, id, []byte("APB\x01\x00\x00\x00\x09invalid")); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := store.ReadPage(t.Context(), id, 0, 128); err == nil {

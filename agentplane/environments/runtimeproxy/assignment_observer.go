@@ -266,7 +266,7 @@ func (o *AssignmentObserver) observe(ctx context.Context, assignment *environmen
 	}
 	defer conn.Close()
 	watch, err := environmentruntimepb.NewEnvironmentRuntimeClient(conn).WatchState(ctx, &environmentruntimepb.WatchStateRequest{
-		SandboxUid: assignment.GetEnvironmentUid(), IncarnationUid: assignment.GetIncarnationUid(),
+		EnvironmentUid: assignment.GetEnvironmentUid(), IncarnationUid: assignment.GetIncarnationUid(),
 	})
 	if err != nil {
 		return err
@@ -287,7 +287,7 @@ func (o *AssignmentObserver) observe(ctx context.Context, assignment *environmen
 			if err := o.config.RunnerSecurity.AuthorizePeer(watch.Context(), assignment.GetExpectedPeerUri()); err != nil {
 				return status.Error(codes.Unauthenticated, "Environment Runtime certificate is no longer valid")
 			}
-			if response.GetEnvironmentRuntimeBootId() == "" || response.GetSandboxUid() != assignment.GetEnvironmentUid() || response.GetIncarnationUid() != assignment.GetIncarnationUid() {
+			if response.GetEnvironmentRuntimeBootId() == "" || response.GetEnvironmentUid() != assignment.GetEnvironmentUid() || response.GetIncarnationUid() != assignment.GetIncarnationUid() {
 				return status.Error(codes.InvalidArgument, "Environment Runtime state has invalid identity")
 			}
 			if observedBootID != "" && observedBootID != response.GetEnvironmentRuntimeBootId() {
@@ -449,7 +449,7 @@ func (p *gatewayLifecycle) Observe(req *environmentruntimepb.ObserveBoundRuntime
 	ctx, cancel := context.WithCancel(stream.Context())
 	defer cancel()
 	watch, err := c.runtime.WatchState(ctx, &environmentruntimepb.WatchStateRequest{
-		SandboxUid: req.EnvironmentUid, IncarnationUid: req.IncarnationUid,
+		EnvironmentUid: req.EnvironmentUid, IncarnationUid: req.IncarnationUid,
 	})
 	if err != nil {
 		return err
@@ -460,7 +460,7 @@ func (p *gatewayLifecycle) Observe(req *environmentruntimepb.ObserveBoundRuntime
 			if err != nil {
 				return err
 			}
-			if current != c || frame.GetSandboxUid() != req.EnvironmentUid || frame.GetIncarnationUid() != req.IncarnationUid ||
+			if current != c || frame.GetEnvironmentUid() != req.EnvironmentUid || frame.GetIncarnationUid() != req.IncarnationUid ||
 				frame.GetEnvironmentRuntimeBootId() != req.BootId || frame.GetFacts() == nil {
 				return status.Error(codes.Aborted, "Runtime observation changed")
 			}

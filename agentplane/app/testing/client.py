@@ -11,18 +11,19 @@ import time
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
 from http import HTTPStatus
-from typing import Any, Self
+from typing import Self
 from uuid import UUID
 
 import grpc
 import httpx
-from google.protobuf.json_format import ParseDict
+from google.protobuf.json_format import MessageToDict
+from google.protobuf.message import Message
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 from tenacity import AsyncRetrying, retry_if_exception, stop_after_delay, wait_fixed
 
 from agentplane.app import app_service_pb2
-from agentplane.app.testing.connect import rpc
-from agentplane.app.testing.connect_stream import ConnectStreamError, results, rpc_stream
+from agentplane.app.testing.connect import procedure
+from agentplane.app.testing.connect_stream import ConnectStreamError, data_frames, rpc_stream
 from agentplane.app.testing.models import ThreadView, thread_view_from_proto_json
 from agentplane.environments.testing.environment_inventory import EnvironmentInventory
 from agentplane.environments.testing.environment_ref import EnvironmentRef
@@ -89,14 +90,26 @@ class Client:
     async def _inject_trace_context(request: httpx.Request) -> None:
         TraceContextTextMapPropagator().inject(request.headers)
 
-    async def _rpc(self, service: str, method: str, request: Any = None) -> Any:
-        response = await rpc(self._http, service, method, request)
+    async def _rpc(self, service: str, method: str, request: Message) -> bytes:
+        response = await self._http.post(
+            procedure(service, method),
+            content=request.SerializeToString(),
+            headers={
+                "Connect-Protocol-Version": "1",
+                "Content-Type": "application/proto",
+                "Accept": "application/proto",
+            },
+        )
         response.raise_for_status()
-        return response.json() if response.content else None
+        return response.content
 
     async def models(self) -> ModelCatalog:
         """Which models each harness may be opened with, as this deployment is configured."""
-        response = await self._rpc("app", "ListModels", app_service_pb2.ListModelsRequest())
+        response = MessageToDict(
+            app_service_pb2.ListModelsResponse.FromString(
+                await self._rpc("app", "ListModels", app_service_pb2.ListModelsRequest())
+            )
+        )
         grouping = response.get("grouping") or {}
         return ModelCatalog.model_validate(
             {
@@ -118,15 +131,14 @@ class Client:
 
     async def presets(self) -> app_service_pb2.ListSandboxPresetsResponse:
         response = await self._rpc("app", "ListSandboxPresets", app_service_pb2.ListSandboxPresetsRequest())
-        return ParseDict(response, app_service_pb2.ListSandboxPresetsResponse())
+        return app_service_pb2.ListSandboxPresetsResponse.FromString(response)
 
     async def create_sandbox(
         self, spec: environment_service_pb2.CreateEnvironmentRequest
     ) -> identity_pb2.EnvironmentTarget:
         """Create once and return the exact incarnation acknowledged by the app."""
-        created = ParseDict(
-            await self._rpc("environments", "CreateEnvironment", spec),
-            environment_service_pb2.CreateEnvironmentResponse(),
+        created = environment_service_pb2.CreateEnvironmentResponse.FromString(
+            await self._rpc("environments", "CreateEnvironment", spec)
         )
         if created.name != spec.name or not created.uid:
             raise RuntimeError("EnvironmentService returned an invalid created target")
@@ -140,16 +152,15 @@ class Client:
             "GetEnvironment",
             environment_service_pb2.GetEnvironmentRequest(environment_uid=self._environment_uid(target)),
         )
-        return ParseDict(response, environment_service_pb2.EnvironmentDescriptor())
+        return environment_service_pb2.EnvironmentDescriptor.FromString(response)
 
     async def runtime_diagnostics(self, target: EnvironmentRef) -> session_pb2.EnvironmentRuntimeStatus:
-        response = ParseDict(
+        response = environment_service_pb2.GetRuntimeDiagnosticsResponse.FromString(
             await self._rpc(
                 "environments",
                 "GetRuntimeDiagnostics",
                 environment_service_pb2.GetRuntimeDiagnosticsRequest(environment_uid=self._environment_uid(target)),
-            ),
-            environment_service_pb2.GetRuntimeDiagnosticsResponse(),
+            )
         )
         if (
             response.environment_uid != target.uid
@@ -171,12 +182,13 @@ class Client:
                 "environments",
                 "WatchEnvironments",
                 environment_service_pb2.WatchEnvironmentsRequest(),
+                binary=True,
                 timeout=httpx.Timeout(REQUEST_SECONDS, read=None),
             ) as response:
                 response.raise_for_status()
                 try:
-                    async for result in results(response):
-                        frame = ParseDict(result, environment_service_pb2.WatchEnvironmentsResponse())
+                    async for result in data_frames(response):
+                        frame = environment_service_pb2.WatchEnvironmentsResponse.FromString(result)
                         if (environments := inventory.apply(frame)) is not None:
                             yield environments
                 except ConnectStreamError as error:
@@ -189,13 +201,11 @@ class Client:
             await asyncio.sleep(RECONNECT_PAUSE_SECONDS)
 
     async def suspend_sandbox(self, target: EnvironmentRef) -> None:
-        response = await rpc(
-            self._http,
+        await self._rpc(
             "environments",
             "SuspendEnvironment",
             environment_service_pb2.SuspendEnvironmentRequest(environment_uid=self._environment_uid(target)),
         )
-        response.raise_for_status()
 
     async def resume_sandbox(self, target: EnvironmentRef) -> environment_service_pb2.ResumeEnvironmentResponse:
         data = await self._rpc(
@@ -203,7 +213,7 @@ class Client:
             "ResumeEnvironment",
             environment_service_pb2.ResumeEnvironmentRequest(environment_uid=self._environment_uid(target)),
         )
-        response = ParseDict(data, environment_service_pb2.ResumeEnvironmentResponse())
+        response = environment_service_pb2.ResumeEnvironmentResponse.FromString(data)
         if response.environment_uid != target.uid or response.outcome not in (
             environment_service_pb2.RESUME_OUTCOME_REQUESTED,
             environment_service_pb2.RESUME_OUTCOME_ALREADY_RUNNING,
@@ -212,13 +222,11 @@ class Client:
         return response
 
     async def delete_sandbox(self, target: EnvironmentRef) -> None:
-        response = await rpc(
-            self._http,
+        await self._rpc(
             "environments",
             "DeleteEnvironment",
             environment_service_pb2.DeleteEnvironmentRequest(environment_uid=self._environment_uid(target)),
         )
-        response.raise_for_status()
 
     @staticmethod
     def _environment_uid(target: EnvironmentRef) -> str:
@@ -262,12 +270,12 @@ class Client:
         if not sandbox_uid or not identity_uid:
             raise ValueError("Sandbox and Identity UIDs are required")
         body = app_service_pb2.CreateSessionRequest(
-            session_id=str(session_id), sandbox_uid=sandbox_uid, identity_uid=identity_uid, spec=overrides or {}
+            session_id=str(session_id), environment_uid=sandbox_uid, identity_uid=identity_uid, spec=overrides or {}
         )
         if setup_script is not None:
             body.setup_script.string_value = setup_script
         answered = await self._rpc("app", "CreateSession", body)
-        response = ParseDict(answered, app_service_pb2.CreateSessionResponse())
+        response = app_service_pb2.CreateSessionResponse.FromString(answered)
         session = response.session
         match session.placement.WhichOneof("kind"):
             case "environment_hosted":
@@ -346,9 +354,8 @@ class Client:
             if self._dispatcher is not None:
                 page = await self._dispatcher.unary(self._dispatcher.stub.ListSessions, request)
             else:
-                page = ParseDict(
-                    await self._rpc("dispatcher", "ListSessions", request),
-                    session_dispatcher_pb2.ListSessionsResponse(),
+                page = session_dispatcher_pb2.ListSessionsResponse.FromString(
+                    await self._rpc("dispatcher", "ListSessions", request)
                 )
             for session in page.sessions:
                 placement = session.placement
@@ -373,11 +380,10 @@ class Client:
         """Use an injected native test transport or an operator's Connect handler."""
         if self._dispatcher is not None:
             return await self._dispatcher.get_session(str(session_id))
-        response = ParseDict(
+        response = session_dispatcher_pb2.GetSessionResponse.FromString(
             await self._rpc(
                 "dispatcher", "GetSession", session_dispatcher_pb2.GetSessionRequest(session_id=str(session_id))
-            ),
-            session_dispatcher_pb2.GetSessionResponse(),
+            )
         )
         return response.session
 
@@ -387,12 +393,22 @@ class Client:
 
     async def _thread(self, session: session_dispatcher_pb2.Session) -> ThreadView:
         thread_id = session.session_id
-        summary = await self._rpc(
-            "history", "GetSessionSummary", history_service_pb2.GetSessionSummaryRequest(session_id=str(thread_id))
+        summary = MessageToDict(
+            history_service_pb2.SessionSummary.FromString(
+                await self._rpc(
+                    "history",
+                    "GetSessionSummary",
+                    history_service_pb2.GetSessionSummaryRequest(session_id=str(thread_id)),
+                )
+            )
         )
         try:
-            metadata = await self._rpc(
-                "app", "GetThreadMetadata", app_service_pb2.GetThreadMetadataRequest(thread_id=str(thread_id))
+            metadata = MessageToDict(
+                app_service_pb2.ThreadMetadata.FromString(
+                    await self._rpc(
+                        "app", "GetThreadMetadata", app_service_pb2.GetThreadMetadataRequest(thread_id=str(thread_id))
+                    )
+                )
             )
         except httpx.HTTPStatusError as error:
             if error.response.status_code != HTTPStatus.NOT_FOUND:
@@ -414,11 +430,11 @@ class Client:
                 session_id=str(thread_id), after_cursor=after_cursor, limit=limit
             ),
         )
-        return ParseDict(data, history_service_pb2.ReadSessionEventsResponse())
+        return history_service_pb2.ReadSessionEventsResponse.FromString(data)
 
     async def session_summary(self, thread_id: UUID) -> history_service_pb2.SessionSummary:
         """Read History's raw commit and feed state, without substituting the folded Thread view."""
         data = await self._rpc(
             "history", "GetSessionSummary", history_service_pb2.GetSessionSummaryRequest(session_id=str(thread_id))
         )
-        return ParseDict(data, history_service_pb2.SessionSummary())
+        return history_service_pb2.SessionSummary.FromString(data)

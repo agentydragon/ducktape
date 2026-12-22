@@ -50,17 +50,13 @@
       with the `WIRE_JSON` rules against `devel`, since settings files are keyed by field name. Needs
       `buf` in the repository first.
 
-- [ ] Remove remaining ProtoJSON persistence. Track each writer together with its readers. Use
+- [ ] Remove remaining ProtoJSON persistence ([cutover tasks](plans/task_dag.md#stored-data-cutovers)). Track each writer together with its readers. Use
       [background migrations](postgres/background/README.md) for growing tables and keep old
       readers working until the backfill and rollout are complete.
   - Actions: decide retention for legacy typed results in `action_execution.result` before
     retiring those rows and their reader. New typed results use `result_proto`. Keep caller and MCP JSON opaque.
-  - Environments: decide whether the control plane database should own create receipts before
-    replacing the Sandbox annotation. Preserve atomic creation, identity fencing and retry semantics.
-  - Runtime: retire the controller's `launch.json` write and the Runtime's JSON fallback only
-    after all Pod and VM images understand `launch.pb` and all launch volumes supply it.
-    Update the guest contracts, launch arguments and `launch.json.harness-store-uid` lookup together.
-  - Dispatcher: decide the inbox representation before changing cancellation events with embedded Sources.
+  - Environments: [move create receipts and Sandbox fields to typed storage](plans/task_dag.md#typed-environment-storage).
+  - Runtime: [switch launch arguments and retire the separate HarnessStore pin](plans/task_dag.md#runtime-launch-compatibility).
   - Sampler: decide how to encode Action receipts in BoundaryRecord evidence while retaining
     correlation and fragment ordering. See `recordActionReceipt` in
     `sampler/internal/residentruntime/session/codemode_actions.go` and `sampler/internal/sessionstore/evidence.go`.
@@ -68,18 +64,17 @@
 - [ ] Finish renaming Sandbox to Environment. Reference an Environment by bare `environment_uid`;
       carry a name only for an explicit search by name. Agentplane has one namespace, so drop
       namespace fields. Keep tag numbers (binary is tag-based), but find name-keyed JSON first:
-      stored Action arguments, frontend↔`app` ProtoJSON, CLI output, MCP input schemas. Stage
+      stored Action arguments, App SessionSpec overrides, CLI output, MCP input schemas. Stage
       each as expand → readers → contract, as in #24908/#24918/#24919 and #25110/#25111/#25112.
       Remaining:
-  - Runtime and app protos: `sandbox_uid` in `env/runtime/control/environment_runtime.proto`
-    and `env/runtime/execution/executor.proto` (`SandboxIncarnationChanged`); `sandbox_uid` in
-    `app/app_service.proto`; `sandbox_identity{,_uid}_metadata_key` in `app/public_config.proto`.
+  - [Runtime and app consumers](plans/environment_uid_consumers.md): `sandbox_uid` in
+    `env/runtime/execution/executor.proto` (`SandboxIncarnationChanged`); `sandbox_identity{,_uid}_metadata_key` in `app/public_config.proto`.
   - RPCs and messages named for Sandbox: `RevokeSandboxPolicyBinding` and
     `PutSandboxLauncherGrant` (`policy/v1/policy_service.proto`); `ListSandboxPresets`,
     `GetSandboxForm`, `SandboxPreset` and `NewSandboxDefaults` (`app/`); `SandboxDestination`
     (`proto/identity.proto`).
   - Dispatcher columns: `mailbox_entry.sender_sandbox{,_uid}` and the `sandbox_name`/`sandbox_uid`
-    columns (`session_dispatcher/migrations/dispatcher/00042_baseline.sql`). Rename them in new
+    columns ([baseline](session_dispatcher/migrations/dispatcher/00056_baseline.sql)). Rename them in new
     migrations that old and new replicas can both run against.
   - Decide where History gets Environment names, so `ExactEnvironment.name`
     (`proto/session.proto`) can go and the sampler executor shrinks to a UID. Proposal: History

@@ -1,6 +1,14 @@
 # Original home: packages/excalidraw/element/cropElement.ts
 source_matches:
   - match: |
+      var DECLARATORS_BEFORE,
+        MINIMAL_CROP_SIZE = 10,
+        cropElement = (element, handle, width, height, ratio, x, y) => { STMT_LIST; },
+        recomputeOrigin = (element, width, height, handle, origin) => { STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings: [cropElement, recomputeOrigin]
+
+  - match: |
       var selected = (element, natural = !1) => {
         let crop = element.crop;
         if (!crop) return null;
@@ -55,3 +63,4 @@ imports:
   - module: packages/math/vector
   - module: packages/math/point
   - module: packages/excalidraw/element/bounds
+  - module: packages/math/utils

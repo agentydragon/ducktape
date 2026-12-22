@@ -4652,7 +4652,8 @@ The gate is a decision not yet made or a track not started; nothing here is disp
 
 **Future; operator, 2026-11-12: revisit after the source moves.** Inventory Agentplane-owned
 `.proto` package declarations against their filesystem locations, including the History read API.
-Decide a consistent naming scheme and document deliberate exceptions; moving a file does not by itself require a wire rename.
+Operator, 2026-12-22: for now, no version in package names or directories. Decide the rest of the scheme and document deliberate exceptions;
+moving a file does not by itself require a wire rename.
 A package rename changes fully qualified message and service names, including gRPC method paths and
 `Any` type URLs, even if field numbers stay the same. Before each proposed migration, inventory
 clients, persisted or queued payloads, descriptors, reflection, authorization rules and mixed-version
@@ -4704,6 +4705,73 @@ Preserve the continuity gates for changes to the combined deployment.
   remain recoverable, and what restore evidence is required before retirement?
   Keep it inaccessible until those requirements are settled. Physical deletion
   needs a separate decision and does not block code cleanup.
+
+### Stored data cutovers
+
+Use the [migration census](migration_census.md) to check remaining rows. Record counts alongside
+the serving and rollback revisions; a Goose version alone does not establish format coverage.
+
+Session inbox content is outside the ProtoJSON migration. Agents read these messages directly,
+including natural-language mail, provider events and Dispatcher cancellation notices with embedded
+Sources. Keep existing payloads readable in their current formats. Whether to keep JSON or introduce
+a typed envelope with a free-text option is a separate mail design decision. Internal subscription
+state and routing metadata remain in scope.
+
+- **HISTORY_BLOCK_METADATA** (Goose 42 enqueues the scan). Wait for
+  `event_block_metadata` to finish, then gate the schema change with `RequireFinished`.
+  Verify format and size coverage before requiring both columns. Count each encoding separately
+  before removing a decoder.
+- **ACTION_RESULT_RETENTION** (decision needed). Choose whether to convert old typed replies or
+  expire them under an explicit retention policy. Prefer conversion where replay fidelity can
+  be verified. Preserve arbitrary tool JSON. Retire the typed JSON fallback only after the
+  selected policy covers every historical method.
+- **SAMPLER_RECEIPT_ENCODING** (design needed). Define binary Action receipts in BoundaryRecord
+  evidence. Prove reconstruction across the switch preserves correlation and fragment ordering.
+
+### Typed Environment storage
+
+Keep the existing Environment UIDs and the [control plane continuity checks](control_plane_rollout.md).
+The [record granularity decision](#environment_record_granularity--reconsider-the-environment-records-granularity)
+addresses which resources have independent lifetimes and can proceed separately.
+
+```mermaid
+flowchart LR
+    ENVIRONMENT_TYPED_ROLLOUT[Roll out typed writes] -->|before switching readers| ENVIRONMENT_TYPED_READS[Switch readers]
+    ENVIRONMENT_TYPED_READS -->|after rollback readers retire| ENVIRONMENT_OBJECT_RETIRE[Remove the JSON object]
+```
+
+- **ENVIRONMENT_TYPED_ROLLOUT** (catch-up pending). [#27260](https://github.com/agentydragon/ducktape/pull/27260)
+  added Goose 20–21 and dual writes. A legacy create followed by a dual writer's update
+  can have a complete spec but no binary receipt. After object-only writers retire,
+  run [Goose 22](../environments/README.md#typed-environment-fields). Check lifecycle coverage,
+  caller, initial Identity UID and decoded request equivalence. Measure controller write latency
+  during the roll. If an object-only writer returns, repeat the catch-up in a new migration.
+- **ENVIRONMENT_TYPED_READS** (prototype in progress; production switch waits for rollout).
+  Move Environments, create retries and Dispatcher admission to typed reads. Verify UID-only
+  Identity binding, rejection of stale Runtime observations and recovery after a lost create reply.
+  Exercise deletion racing both admission and wake, including the lock wait and query cost.
+  [Draft #27268](https://github.com/agentydragon/ducktape/pull/27268) probes the read under the
+  parent lock; [draft #27253](https://github.com/agentydragon/ducktape/pull/27253) covers caller defaults.
+- **ENVIRONMENT_OBJECT_RETIRE** (blocked on typed reads). Once all serving and rollback binaries
+  work without `sandbox_record.object`, remove the JSON writer, fallback readers, invalidation
+  trigger and object column. Verify upgrade, restart and retry against the contracted schema.
+
+### Runtime launch compatibility
+
+Runtime PR status from GitHub, 2026-12-22 08:30 UTC.
+
+These tasks can proceed independently. A runner can accept a literal path before it reads the
+HarnessStore UID from the binary payload.
+
+- **RUNTIME_LAUNCH_PB_PATH** (waiting on image compatibility). Verify supported Pod, KubeVirt and
+  Firecracker images boot with `--launch-file .../launch.pb` and a binary-only launch volume.
+  Switch Pod and guest commands, then remove the `launch.json` argument alias once deployed and
+  rollback commands no longer use it. [Runtime configuration](../env/runtime/docs/config.md)
+- **RUNTIME_LAUNCH_PIN_RETIRE** (dual publication in review,
+  [#27267](https://github.com/agentydragon/ducktape/pull/27267)). Verify binary-only and legacy
+  pins during mixed rollout and reject conflicting pins. Once all writers supply the binary UID
+  and supported readers including rollback images consume it, remove the
+  `launch.json.harness-store-uid` file and fallback. Verify the same volume stays pinned on restart.
 
 ### Existing Go layout work
 

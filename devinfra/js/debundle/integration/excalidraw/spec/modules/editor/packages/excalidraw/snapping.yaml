@@ -1,6 +1,40 @@
 # Upstream owner: packages/excalidraw/snapping.ts (Excalidraw v0.18.1).
 source_matches:
   - match: |
+      var DECLARATORS_BEFORE,
+        getElementsCorners = EXPR,
+        getReferenceElements = EXPR,
+        getVisibleGaps = EXPR,
+        getGapSnaps = AST_CONTAINS_STRING("center_horizontal"),
+        getReferenceSnapPoints = EXPR,
+        getPointSnaps = EXPR,
+        snapDraggedElements = EXPR,
+        round = EXPR,
+        dedupePoints = EXPR,
+        createPointSnapLines = EXPR,
+        dedupeGapSnapLines = EXPR,
+        createGapSnapLines = EXPR,
+        snapResizingElements = EXPR,
+        snapNewElement = EXPR,
+        getSnapLinesAtPointer = EXPR,
+        DECLARATORS_AFTER;
+    bindings:
+      [
+        getElementsCorners,
+        getVisibleGaps,
+        getGapSnaps,
+        getReferenceSnapPoints,
+        snapDraggedElements,
+        { local: round, name: roundSnapCoordinate },
+        createPointSnapLines,
+        dedupeGapSnapLines,
+        createGapSnapLines,
+        snapResizingElements,
+        snapNewElement,
+        getSnapLinesAtPointer,
+      ]
+
+  - match: |
       var DECLARATORS_BEFORE = null,
         SNAP_DISTANCE = 8,
         VISIBLE_GAPS_LIMIT_PER_AXIS = 99999,
@@ -82,3 +116,7 @@ imports:
   - module: packages/excalidraw/element/typechecks
   - module: packages/excalidraw/scene/selection
   - chunk: editor
+  - module: packages/math/point
+  - module: packages/math/range
+  - module: packages/excalidraw/keys
+  - module: packages/excalidraw/element/bounds

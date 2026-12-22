@@ -341,6 +341,7 @@ py_library(
         "//agentplane/identity/auth:delegation_pb2",
         "//agentplane/net/peertls:config",
         "//agentplane/net/peertls:config_pb2",
+        "//agentplane/postgres/background:runner_pb2",
         "//cluster/cdk8s:cilium",
         "//cluster/cdk8s:config_format",
         "//cluster/cdk8s:node_scheduling",

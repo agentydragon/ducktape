@@ -17,10 +17,12 @@ bbr test //devinfra/js/debundle/cli:equivalence_only_test //devinfra/js/debundle
 ```
 
 The Excalidraw test varies only the placement requests on the complete bundle.
-The first 43 editor and 12 main owners plus 29 other owners move 811 units.
-Requesting all editor owners and no main owners exposes the exchange of
-units 3420 and 3421. The full 399-owner request hits a module-location check
-in main. Each run saves its verdict in the test outputs.
+All 112 editor owners, 12 main owners and 29 other owners publish 1,667 units.
+The editor-only regression leaves main intact and publishes 1,655 units across
+141 owners. Requesting all 392 owners fails the module-location check in main.
+Keeping the location-sensitive vendors and their importers in main leaves
+195 main placements and exposes a Math.min capture. Each run saves its verdict
+in the test outputs.
 
 The reference below and tests for the previous CLI describe the baseline.
 Startup, preview and host configuration options are unavailable on this branch.

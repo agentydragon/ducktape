@@ -58,6 +58,7 @@ source_matches:
 
 # Initialize Scene before installing the transform handles.
 imports:
+  - module: packages/excalidraw/element/sizehelpers
   - module: packages/excalidraw/scene/scene
   - module: packages/excalidraw/constants
   - module: packages/math/point

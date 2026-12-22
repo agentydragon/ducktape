@@ -52,6 +52,7 @@ source_matches:
 
 # Preserve the renderer's paths cache construction before the heading arrays.
 imports:
+  - module: packages/excalidraw/scene/comparisons
   - module: packages/excalidraw/renderer/renderelement
   - module: packages/excalidraw/element/utils
   - module: packages/math/angle

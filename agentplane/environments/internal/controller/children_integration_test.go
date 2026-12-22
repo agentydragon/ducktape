@@ -345,13 +345,14 @@ func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 	if err := objects.Get(ctx, launchKey, &launch); err != nil {
 		t.Fatal(err)
 	}
-	wantLaunch := launch.Data[LaunchFile]
-	launch.Data = map[string]string{LaunchFile: "wrong", "unrelated": "keep"}
+	wantLaunch := launch.BinaryData[LaunchFile]
+	launch.BinaryData[LaunchFile] = []byte("wrong")
+	launch.Data = map[string]string{"unrelated": "keep"}
 	if err := objects.Update(ctx, &launch); err != nil {
 		t.Fatal(err)
 	}
 	eventually.Eventually(t, "the launch ConfigMap to be repaired", func() bool {
-		return objects.Get(ctx, launchKey, &launch) == nil && launch.Data[LaunchFile] == wantLaunch && launch.Data["unrelated"] == "keep"
+		return objects.Get(ctx, launchKey, &launch) == nil && slices.Equal(launch.BinaryData[LaunchFile], wantLaunch) && launch.Data["unrelated"] == "keep"
 	})
 	version := launch.ResourceVersion
 	if blocked, err := r.Kube.ensureLaunch(ctx, sandbox); blocked != nil || err != nil {
@@ -365,7 +366,7 @@ func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 		t.Fatal(err)
 	}
 	eventually.Eventually(t, "the launch ConfigMap to be recreated", func() bool {
-		return objects.Get(ctx, launchKey, &launch) == nil && launch.UID != deletedUID && launch.Data[LaunchFile] == wantLaunch
+		return objects.Get(ctx, launchKey, &launch) == nil && launch.UID != deletedUID && slices.Equal(launch.BinaryData[LaunchFile], wantLaunch)
 	})
 	for _, test := range []struct {
 		name, reason string

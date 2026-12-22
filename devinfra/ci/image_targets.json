@@ -256,7 +256,7 @@
     },
     "agentplane-sessions": {
       "target": "//agentplane/session_dispatcher:image",
-      "test": "//agentplane/session_dispatcher/...",
+      "test": "//agentplane/controlplane/... //agentplane/session_dispatcher/... //agentplane/environments/...",
       "registries": ["gitlab"]
     },
     "agentplane-runner-disk": {

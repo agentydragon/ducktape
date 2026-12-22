@@ -1,6 +1,16 @@
 # Original home: packages/excalidraw/clipboard.ts
 source_matches:
   - match: |
+      var DECLARATORS_BEFORE,
+        readSystemClipboard = EXPR,
+        parseClipboardEventTextData = EXPR,
+        parseClipboard = EXPR,
+        copyBlobToClipboardAsPng = EXPR,
+        copyTextToSystemClipboard = AST_CONTAINS_STRING("Failed to setData on clipboardEvent"),
+        DECLARATORS_AFTER;
+    bindings: [readSystemClipboard]
+
+  - match: |
       var selected = (contents) => !!([
         types.excalidraw, types.excalidrawClipboard, types.excalidrawClipboardWithAPI
       ].includes(contents?.type) && Array.isArray(contents.elements));
@@ -80,3 +90,5 @@ imports:
   - module: packages/excalidraw/element/newelement
   - module: packages/excalidraw/frame
   - module: packages/excalidraw/element/mutateelement
+  - module: packages/excalidraw/errors
+  - module: packages/excalidraw/data/blob

@@ -390,7 +390,7 @@ another transport. No per-Sandbox control Service is created.
 ## Launch
 
 - Every Sandbox gets a ConfigMap `<sandbox>-launch`, owned by it, holding its namespace, name, UID
-  and `spec.bootstrap` as `launch.json`. A Pod mounts it read-only into its `environment-runtime` container; a VM
+  and `spec.bootstrap` as `launch.pb`. A Pod mounts it read-only into its `environment-runtime` container; a VM
   gets it as a virtio disk of serial `agentplane-launch`. A template without a `runner` container,
   or that defines the launch volume itself, starts nothing.
 - A changed `spec.bootstrap` reaches the Sandbox's next incarnation only.

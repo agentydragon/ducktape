@@ -44,6 +44,8 @@ from cluster.cdk8s.gitlab import image_automation
 _ELECTRIC_ROLE = "electric"
 _HTTP_BODY_MONITOR_ROLE = "http_body_monitor"
 _SAMPLER_WAL_METRICS_CONFIG_MAP = "postgres-sampler-wal-queries"
+# PostgreSQL invalidates a replication slot that retains more WAL than this.
+MAX_SLOT_WAL_KEEP_BYTES = 16 << 30
 
 
 def postgres(env: Environment) -> cnpg.PostgresRef:
@@ -172,7 +174,7 @@ class Db(Construct):
             )
 
         postgresql_parameters = {
-            "max_slot_wal_keep_size": "16GB",
+            "max_slot_wal_keep_size": f"{MAX_SLOT_WAL_KEEP_BYTES >> 30}GB",
             "max_connections": "300",
             # Capture the blocker before the sampler's journal deadline. Keep bind values out
             # of both successful statement logs and error reports.
@@ -241,7 +243,13 @@ class Db(Construct):
             # Every service Deployment's pools and LISTEN connections, summed at full overflow over
             # its replicas plus a rollout's surge Pod, exceed the default 100; a rejected connection
             # fails requests and can stop background loops such as the History Service fold.
-            postgresql=ClusterSpecPostgresql(parameters=postgresql_parameters, extensions=[pg_squeeze.EXTENSION]),
+            postgresql=ClusterSpecPostgresql(
+                parameters=postgresql_parameters,
+                extensions=[pg_squeeze.EXTENSION],
+                # Read only at server start: CNPG applies a change with a rolling restart and adds
+                # pg_stat_statements itself.
+                shared_preload_libraries=[pg_squeeze.NAME],
+            ),
             custom_queries_config_map=custom_queries,
             initdb=cnpg.same_owner_initdb("app"),
             wal_archive=props.wal_archive,
@@ -293,5 +301,11 @@ class Db(Construct):
                 ),
                 extensions=[
                     DatabaseSpecExtensions(name="pg_stat_statements", ensure=DatabaseSpecExtensionsEnsure.PRESENT)
-                ],
+                ]
+                # The journal tables pg_squeeze rewrites live in these databases.
+                + (
+                    [DatabaseSpecExtensions(name=pg_squeeze.NAME, ensure=DatabaseSpecExtensionsEnsure.PRESENT)]
+                    if role in {Database.CENTRAL_SAMPLER, Database.HISTORY}
+                    else []
+                ),
             )

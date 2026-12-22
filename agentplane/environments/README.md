@@ -128,6 +128,40 @@ a deleted Sandbox's row once its teardown ends; it is woken by row notices and r
 the LISTEN connection returns. Rows have no admission, so EnvironmentService checks what the CRD did: an
 Identity changes only while nothing runs.
 
+### Typed Environment fields
+
+Goose 20 adds typed tables alongside `sandbox_record`. Goose 21 projects the current
+inventory under row locks. Create retries check the caller, initial Identity UID and
+binary request in `environment_create_receipt` by Environment UID. New launches omit
+the legacy annotation. A missing or malformed binary receipt denies retries. Other reads still use the original object.
+Existing UIDs, version checks, controller ownership, assignments and volume
+reservations stay on their existing keys. Dispatcher still locks the parent for admission.
+
+A write to the object invalidates its dependent fields in that transaction. New writers
+replace them after the final volume binding or status change. A legacy writer leaves a
+gap instead of a stale projection. Rolling back the service is safe while the object
+remains authoritative. After all writers have rolled, check for gaps:
+
+```sql
+SELECT r.uid FROM sandbox_record r
+LEFT JOIN environment_spec s ON s.environment_uid = r.uid
+LEFT JOIN environment_lifecycle l ON l.environment_uid = r.uid
+WHERE s.environment_uid IS NULL OR l.environment_uid IS NULL;
+```
+
+The query cannot detect missing receipts. A new writer can update the spec of a
+legacy create without copying its receipt. Deploy Goose 22 after object-only writers
+retire. It locks the live inventory, fills projection gaps and checks each binary
+receipt against the original caller, initial Identity UID and decoded request.
+It copies missing retryable receipts and fails the transaction on disagreement.
+Unrecognized legacy receipts alone never authorize a retry.
+
+If an object-only writer returns after Goose 22, repeat the catch-up in a new
+migration before switching readers. Validate live Runtime observations separately;
+readiness expires and cannot be recovered from an old condition. Retire the invalidation
+trigger and object writer only after all readers, including Dispatcher and rollback
+images, use the typed fields.
+
 ### Runtime assignment storage
 
 Migration 16 makes `runtime_assignment` the only stored copy. Updates still take the

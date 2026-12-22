@@ -1,5 +1,14 @@
 source_matches:
   - match: |
+      var DECLARATORS_BEFORE,
+        renderLinkIcon = AST_CONTAINS_STRING("elementLink"),
+        _renderStaticScene = EXPR,
+        renderStaticSceneThrottled = throttle(ARGS),
+        renderStaticScene = EXPR,
+        DECLARATORS_AFTER;
+    bindings: [renderStaticScene]
+
+  - match: |
       var ANYTHING = ANYTHING,
         GridLineColor = { Bold: "#dddddd", Regular: "#e5e5e5" },
         ANYTHING = ANYTHING;
@@ -45,6 +54,7 @@ source_matches:
     bindings: [renderLinkIcon, _renderStaticScene, renderStaticSceneThrottled]
 
 imports:
+  - module: packages/excalidraw/element/elementlink
   - module: packages/excalidraw/renderer/helpers
   - module: packages/excalidraw/components/hyperlink/helpers
   - module: packages/excalidraw/constants
@@ -54,5 +64,5 @@ imports:
   - module: packages/excalidraw/element/bounds
   - module: packages/excalidraw/element/textelement
   - module: packages/excalidraw/frame
-  - module: packages/excalidraw/element/elementlink
   - chunk: editor
+  - module: packages/excalidraw/renderer/renderelement

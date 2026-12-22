@@ -47,7 +47,7 @@ func startDirectExecutionTestClient(t *testing.T, r *Runtime, incarnation string
 	bindTestIncarnation(t, runtimeClient, r.config.Launch.GetSandbox().GetUid(), incarnation)
 	watchCtx, stopWatch := context.WithCancel(ctx)
 	watch, err := runtimeClient.WatchState(watchCtx, &environmentruntimepb.WatchStateRequest{
-		SandboxUid: r.config.Launch.GetSandbox().GetUid(), IncarnationUid: incarnation,
+		EnvironmentUid: r.config.Launch.GetSandbox().GetUid(), IncarnationUid: incarnation,
 	})
 	if err != nil {
 		stopWatch()
@@ -92,7 +92,7 @@ func (h *directExecutionTestClient) replaceWatch(incarnation string) error {
 	}
 	watchCtx, stopWatch := context.WithCancel(h.ctx)
 	watch, err := h.runtime.WatchState(watchCtx, &environmentruntimepb.WatchStateRequest{
-		SandboxUid: h.identity.GetUid(), IncarnationUid: incarnation,
+		EnvironmentUid: h.identity.GetUid(), IncarnationUid: incarnation,
 	})
 	if err != nil {
 		stopWatch()
@@ -463,7 +463,7 @@ func TestPassiveWatchCancellationPreservesAdmittedExecution(t *testing.T) {
 	watchCtx, cancelWatch := context.WithCancel(client.ctx)
 	defer cancelWatch()
 	watch, err := client.runtime.WatchState(watchCtx, &environmentruntimepb.WatchStateRequest{
-		SandboxUid: client.identity.GetUid(), IncarnationUid: client.incarnation, ObserveOnly: true,
+		EnvironmentUid: client.identity.GetUid(), IncarnationUid: client.incarnation, ObserveOnly: true,
 	})
 	if err != nil {
 		t.Fatal(err)

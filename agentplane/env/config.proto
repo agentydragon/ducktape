@@ -1,6 +1,6 @@
 // Environment Runtime's file contracts, shared by Pod and VM provisioning. cdk8s renders `Configuration`, the
 // template's policy (/run/agentplane/config/environment-runtime.json); the Sandbox controller writes `Launch`, the
-// Sandbox's identity (/run/agentplane/sandbox/launch.json). Address, URL and arithmetic budget checks live in
+// Sandbox's identity (/run/agentplane/sandbox/launch.pb). Address, URL and arithmetic budget checks live in
 // agentplane/env/configuration.
 // Renaming or removing a field breaks files written for the other release: add the new field, move writers, then remove the old one.
 edition = "2023";
@@ -456,13 +456,15 @@ message DebugCheckpoint {
   ];
 }
 
-// The Sandbox controller's per-Sandbox launch file. It keeps protobuf's JSON names (`scopeRuntimeState`).
+// The Sandbox controller's binary per-Sandbox launch file.
 message Launch {
   Sandbox sandbox = 1 [(buf.validate.field).required = true];
   // Scope the Runtime's state to this Sandbox's UID.
   bool scope_runtime_state = 2;
   // Runs once before the Sandbox's first Session.
   string bootstrap = 3 [(buf.validate.field).string.min_len = 1];
+  // Pin the independent HarnessStore volume across Runtime restarts.
+  string harness_store_uid = 4;
 }
 
 message Sandbox {

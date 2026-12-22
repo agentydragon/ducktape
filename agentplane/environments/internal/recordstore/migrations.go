@@ -6,6 +6,7 @@ import (
 	"embed"
 
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
+	"github.com/pressly/goose/v3"
 )
 
 //go:embed migrations/*.sql
@@ -13,6 +14,10 @@ var scripts embed.FS
 
 // Table and LockID are part of the deployed database; see migrate.Schema.
 var schema = migrate.Schema{
+	GoMigrations: []*goose.Migration{
+		goose.NewGoMigration(21, &goose.GoFunc{RunTx: backfillEnvironments}, nil),
+		goose.NewGoMigration(22, &goose.GoFunc{RunTx: catchUpEnvironments}, nil),
+	},
 	Files: scripts, Dir: "migrations", Table: "environments_goose_version", LockID: 0x454E_5653,
 }
 

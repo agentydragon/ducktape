@@ -239,7 +239,7 @@ message CreateSessionRequest {
   reserved "name", "identity_name";
   // Caller-minted UUID; reconcile an uncertain outcome with this identity, never a fresh opening.
   string session_id = 2;
-  string sandbox_uid = 3;
+  string environment_uid = 3;
   // Partial SessionSpec ProtoJSON, validated strictly against that generated message. A Struct
   // retains supplied keys, including zero, empty and null values that clear preset defaults.
   // A plain SessionSpec would lose scalar presence and optional scalars would lose explicit null.

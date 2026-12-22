@@ -36,7 +36,18 @@ source_matches:
       };
     bindings:
       - elementPartiallyOverlapsWithOrContainsBBox
+  - match: |
+      var elementsOverlappingBBox = ({elements, bounds, type, errorMargin = 0}) => { STMT_LIST; };
+    bindings: [elementsOverlappingBBox]
+
+# Frame enters this module before clipboard. Keep all seven helpers pending
+# while clipboard reaches collision, then initialize them together before bbox.
 imports:
+  - module: packages/utils/export
+  - module: packages/excalidraw/clipboard
   - module: packages/math/point
   - module: packages/math/range
   - module: packages/excalidraw/element/typechecks
+  - module: packages/utils/collision
+  - module: packages/excalidraw/utils
+  - module: packages/excalidraw/element/bounds

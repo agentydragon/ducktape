@@ -136,6 +136,12 @@ shapes. The schema change itself is still a new migration; the migrate step fail
 schema and models differ. Root
 `AGENTS.md` § Changes (user-authored data) and `STYLE.md` § General (roll-safety) still bind.
 
+Staging is the only Agentplane instance. Check the actual stored data and live readers and
+writers, including running sandboxes. Once no legacy data remains and no live process needs
+or produces the old format, delete its readers, writers, compatibility fields and obsolete
+columns. Use a new migration for schema changes. Do not retain compatibility for hypothetical
+deployments or rollback images. If the inventory is unclear, ask before discarding data.
+
 ## Preserve staging data during service extractions
 
 Exception to the above: when state ownership moves between services, preserve data by default —

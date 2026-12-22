@@ -59,7 +59,9 @@ func ownerID(id uuid.NullUUID) *uuid.UUID {
 	return &id.UUID
 }
 
-func policyRecord(row sqlcdb.PolicyObject, err error) (PolicyRecord, error) {
+// Read the same fields for every lookup, excluding write-only projections.
+func policyRecord[T sqlcdb.PolicyByNameRow | sqlcdb.PolicyByUIDRow | sqlcdb.PoliciesRow | sqlcdb.CreatedPolicyRow](result T, err error) (PolicyRecord, error) {
+	row := sqlcdb.PolicyByNameRow(result)
 	p := PolicyRecord{Kind: PolicyKind(row.Kind), Name: row.Name, UID: row.UID, Revision: row.Revision, Object: row.Object, IdentityOwned: row.IdentityOwned}
 	if row.IdentityUID != nil {
 		p.IdentityUID = uuid.NullUUID{UUID: *row.IdentityUID, Valid: true}

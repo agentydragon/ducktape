@@ -131,11 +131,11 @@ func (s *Server) Listen(executor executorpb.ExecutorServer) (net.Listener, *grpc
 }
 
 func (s *Server) directWatchContext(req *environmentruntimepb.WatchStateRequest, parent context.Context) (*watch, error) {
-	if req == nil || req.SandboxUid == "" || req.IncarnationUid == "" {
-		return nil, status.Error(codes.InvalidArgument, "sandbox UID and incarnation UID are required")
+	if req == nil || req.EnvironmentUid == "" || req.IncarnationUid == "" {
+		return nil, status.Error(codes.InvalidArgument, "environment UID and incarnation UID are required")
 	}
-	if req.SandboxUid != s.config.SandboxUID {
-		return nil, status.Error(codes.PermissionDenied, "watch request names another Sandbox")
+	if req.EnvironmentUid != s.config.SandboxUID {
+		return nil, status.Error(codes.PermissionDenied, "watch request names another Environment")
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -146,7 +146,7 @@ func (s *Server) directWatchContext(req *environmentruntimepb.WatchStateRequest,
 		return nil, status.Error(codes.FailedPrecondition, "Gateway watch cannot replace the Runtime incarnation")
 	}
 	ctx, cancel := context.WithCancel(parent)
-	return &watch{ctx: ctx, cancel: cancel, sandboxUID: req.SandboxUid, incarnationUID: req.IncarnationUid}, nil
+	return &watch{ctx: ctx, cancel: cancel, sandboxUID: req.EnvironmentUid, incarnationUID: req.IncarnationUid}, nil
 }
 
 // Authorize checks the authenticated peer and fencing metadata for a direct
@@ -274,8 +274,8 @@ func (s *Server) WatchState(
 				resources = s.resources.latest()
 			}
 			return &environmentruntimepb.WatchStateResponse{
-				Resources:  resources,
-				SandboxUid: current.sandboxUID, IncarnationUid: current.incarnationUID,
+				Resources:      resources,
+				EnvironmentUid: current.sandboxUID, IncarnationUid: current.incarnationUID,
 				EnvironmentRuntimeBootId: s.config.BootID, Facts: facts,
 			}, nil
 		},
@@ -286,14 +286,14 @@ func (s *Server) WatchState(
 // Passive watches own only their stream context. In particular, finishing one
 // cannot cancel incarnation-bound admission or Executor work.
 func (s *Server) passiveWatchContext(req *environmentruntimepb.WatchStateRequest, parent context.Context) (*watch, error) {
-	if req.SandboxUid == "" || req.IncarnationUid == "" {
-		return nil, status.Error(codes.InvalidArgument, "observe-only watch requires sandbox UID and incarnation UID")
+	if req.EnvironmentUid == "" || req.IncarnationUid == "" {
+		return nil, status.Error(codes.InvalidArgument, "observe-only watch requires environment UID and incarnation UID")
 	}
-	if req.SandboxUid != s.config.SandboxUID {
-		return nil, status.Error(codes.PermissionDenied, "watch request names another Sandbox")
+	if req.EnvironmentUid != s.config.SandboxUID {
+		return nil, status.Error(codes.PermissionDenied, "watch request names another Environment")
 	}
 	ctx, cancel := context.WithCancel(parent)
-	return &watch{ctx: ctx, cancel: cancel, sandboxUID: req.SandboxUid, incarnationUID: req.IncarnationUid}, nil
+	return &watch{ctx: ctx, cancel: cancel, sandboxUID: req.EnvironmentUid, incarnationUID: req.IncarnationUid}, nil
 }
 
 func (s *Server) authorizeControllerPeer(ctx context.Context) error {

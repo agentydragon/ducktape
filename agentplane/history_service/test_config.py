@@ -5,10 +5,12 @@ from collections.abc import Callable
 import protovalidate
 import pytest
 import pytest_bazel
+from google.protobuf.duration_pb2 import Duration
 
 from agentplane.history_service import config_pb2
 from agentplane.identity.auth import listener_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2
+from agentplane.postgres.background import runner_pb2
 
 
 def _settings() -> config_pb2.Settings:
@@ -33,6 +35,15 @@ def _settings() -> config_pb2.Settings:
             commit_entry_limit=128,
             commit_byte_limit=1 << 20,
             frame_queue_limit=16,
+        ),
+        background_migrations=runner_pb2.Runner(
+            lease=Duration(seconds=60),
+            lock_timeout=Duration(seconds=1),
+            batch_delay=Duration(),
+            pass_delay=Duration(),
+            poll=Duration(seconds=1),
+            max_retained_wal_bytes=1 << 30,
+            status_interval=Duration(seconds=1),
         ),
     )
 
@@ -68,6 +79,10 @@ def _listener_without_spiffe(settings: config_pb2.Settings) -> None:
     settings.rpc.ClearField("spiffe")
 
 
+def _lock_timeout_outlasting_lease(settings: config_pb2.Settings) -> None:
+    settings.background_migrations.lock_timeout.seconds = 60
+
+
 @pytest.mark.parametrize(
     "change",
     [
@@ -75,6 +90,7 @@ def _listener_without_spiffe(settings: config_pb2.Settings) -> None:
         pytest.param(_policy_service_as_app, id="policy service as another caller"),
         pytest.param(_agent_reader, id="agent identity as reader service"),
         pytest.param(_listener_without_spiffe, id="listener without spiffe"),
+        pytest.param(_lock_timeout_outlasting_lease, id="lock timeout outlasting lease"),
     ],
 )
 def test_invalid_settings(change: Callable[[config_pb2.Settings], None]) -> None:

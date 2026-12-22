@@ -5,4 +5,5 @@ source_matches:
     bindings:
       - showSelectedShapeActions
 imports:
+  - module: packages/excalidraw/element/dragelements
   - module: packages/excalidraw/scene/selection

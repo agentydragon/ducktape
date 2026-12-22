@@ -559,7 +559,7 @@ func TestEventBlockInventoryCountsInvalidSeparately(t *testing.T) {
 	for _, session := range []uuid.UUID{id, opened(t, store)} {
 		if _, err := store.db.ExecContext(t.Context(), `INSERT INTO session_event_block
  (session_id,first_cursor,last_cursor,kind,cursors,sizes,payload)
- SELECT $1,c,c,$2,ARRAY[c],'{9}','\x41' FROM generate_series(1,$3::bigint) c`, session, historypb.EventKind_EVENT_KIND_NATIVE, perSession); err != nil {
+ SELECT $1,c,c,$2,ARRAY[c],'{9}','\x4150420100000009' FROM generate_series(1,$3::bigint) c`, session, historypb.EventKind_EVENT_KIND_NATIVE, perSession); err != nil {
 			t.Fatal(err)
 		}
 	}

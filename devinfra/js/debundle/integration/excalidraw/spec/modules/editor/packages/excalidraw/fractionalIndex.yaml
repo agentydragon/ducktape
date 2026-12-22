@@ -1,6 +1,12 @@
 # Original home: packages/excalidraw/fractionalIndex.ts (Excalidraw v0.18.1).
 source_matches:
   - match: |
+      var DECLARATORS_BEFORE,
+        validateFractionalIndices = AST_CONTAINS_STRING("Additional reconciliation context:"),
+        DECLARATORS_AFTER;
+    bindings: [validateFractionalIndices]
+
+  - match: |
       var orderByFractionalIndex = elements=>elements.sort((a,b)=>isOrderedElement(a)&&isOrderedElement(b)?a.index<b.index?-1:a.index>b.index?1:a.id<b.id?-1:1:1);
     bindings: [orderByFractionalIndex]
 
@@ -34,3 +40,7 @@ imports:
   - module: vendor/fractional-indexing/src/index
   - module: packages/excalidraw/element/mutateelement
   - chunk: editor
+  - module: packages/excalidraw/errors
+  - module: packages/excalidraw/utils
+  - module: packages/excalidraw/element/typechecks
+  - module: packages/excalidraw/element/textelement

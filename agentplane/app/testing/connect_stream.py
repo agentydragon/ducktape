@@ -1,4 +1,4 @@
-"""Connect JSON server streams for tests using an authenticated HTTPX client."""
+"""Connect server streams for tests using an authenticated HTTPX client."""
 
 from __future__ import annotations
 
@@ -26,29 +26,45 @@ class ConnectStreamError(RuntimeError):
 
 def encode_frame(message: Mapping[str, object], flags: int = 0) -> bytes:
     payload = json.dumps(message, separators=(",", ":")).encode()
+    return frame(payload, flags)
+
+
+def frame(payload: bytes, flags: int = 0) -> bytes:
     return bytes([flags]) + struct.pack(">I", len(payload)) + payload
 
 
 @asynccontextmanager
 async def rpc_stream(
-    client: httpx.AsyncClient, service: str, method: str, payload: dict[str, Any] | Message | None = None, **kwargs: Any
+    client: httpx.AsyncClient,
+    service: str,
+    method: str,
+    payload: dict[str, Any] | Message | None = None,
+    *,
+    binary: bool = False,
+    **kwargs: Any,
 ) -> AsyncIterator[httpx.Response]:
-    """Open a Connect JSON server stream.
-
-    Connect uses five-byte framed JSON messages for server streams. This helper only opens the
-    HTTP request; use ``results`` to decode its data frames and terminal error.
-    """
+    """Open a framed server stream. EndStream always uses JSON."""
     headers = httpx.Headers(kwargs.pop("headers", None))
     headers["Connect-Protocol-Version"] = "1"
-    headers["Content-Type"] = "application/connect+json"
-    headers["Accept"] = "application/connect+json"
-    body = MessageToDict(payload) if isinstance(payload, Message) else payload or {}
-    framed = encode_frame(body)
+    if binary:
+        if not isinstance(payload, Message):
+            raise TypeError("Binary streams require a protobuf request")
+        headers["Content-Type"] = "application/connect+proto"
+        framed = frame(payload.SerializeToString())
+    else:
+        headers["Content-Type"] = "application/connect+json"
+        framed = encode_frame(MessageToDict(payload) if isinstance(payload, Message) else payload or {})
+    headers["Accept"] = headers["Content-Type"]
     async with client.stream("POST", procedure(service, method), content=framed, headers=headers, **kwargs) as response:
         yield response
 
 
 async def results(response: httpx.Response) -> AsyncGenerator[dict[str, Any]]:
+    async for data in data_frames(response):
+        yield json.loads(data)
+
+
+async def data_frames(response: httpx.Response) -> AsyncGenerator[bytes]:
     """Yield Connect data frames and raise for an error in the EndStream frame."""
     pending = bytearray()
     ended = False
@@ -61,10 +77,10 @@ async def results(response: httpx.Response) -> AsyncGenerator[dict[str, Any]]:
                 break
             data = bytes(pending[5 : 5 + length])
             del pending[: 5 + length]
-            message = json.loads(data)
             if flags == 0:
-                yield message
+                yield data
             elif flags == 2:
+                message = json.loads(data)
                 if "error" in message:
                     raise ConnectStreamError(message["error"])
                 ended = True

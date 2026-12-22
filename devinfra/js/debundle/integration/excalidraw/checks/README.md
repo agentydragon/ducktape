@@ -66,12 +66,26 @@ describes the proof obligations for retained module metadata and bare imports.
 
 ## Active spec and deferred placements
 
-On [`d920bb76b7`](https://github.com/agentydragon/ducktape/commit/d920bb76b717bdb9bb12b3355d87491e82617c07),
-the [placement pin](operations_accepted_placements.json) lists 399 chunk/owner
-entries and 2,947 distinct (chunk, unit) pairs across nine chunks. The editor
-accounts for 1,656 units and main for 1,161. These counts measure the requested
-placements. A recovery rate also needs an inventory of retained, misplaced,
-generated and unattributed implementations.
+The [placement pin](operations_accepted_placements.json) lists 392 destinations
+and 2,816 units across nine chunks. Run
+`bbr test //devinfra/js/debundle/integration/excalidraw/checks:editor_all_outcomes_test`
+to require all-outcomes equivalence for all 141 non-main destinations, with
+the original main chunk and no host promises. The test checks the same pin
+as publication, excluding only the 251 main placements.
+
+In the editor, 1,525 units move to 112 destinations. The only executable
+units left in the entry are 871–1126. Keep this range contiguous:
+`WorkerPool.create` compares its own `import.meta.url`, and the private
+dependency chain runs from `Fonts` through `ExcalidrawFontFace` and the
+subset loaders to `WorkerPool`. Moving a consumer alone would add an export
+to the entry. The font descriptors initialize between the worker probe and
+the Fonts class; extracting them alone moved them ahead of the probe.
+The two measurement helpers after the class can move to `fonts/Fonts.ts`.
+
+The graph uses ordering imports as well as binding imports. In particular,
+the generated PNG interop runs before Pako, while the three `data/image.ts`
+functions run after `data/encode.ts`. The two groups are at opposite ends of
+the editor chunk.
 
 - [Chromium](browser_smoke_test.py) draws a rectangle with the split editor and checks Undo.
 - [Default publication refused](https://app.buildbuddy.io/invocation/3795bae1-d8fb-45ad-9bd1-61578951295d)

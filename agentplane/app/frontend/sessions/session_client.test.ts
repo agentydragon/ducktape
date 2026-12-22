@@ -62,7 +62,7 @@ it.each([undefined, null, "", "setup"])(
     const request = fromBinary(CreateSessionRequestSchema, init.body);
     expect(request).toMatchObject({
       sessionId: id,
-      sandboxUid: target.uid,
+      environmentUid: target.uid,
       identityUid: "test-identity-uid",
       spec: {
         placement: {

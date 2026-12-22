@@ -218,6 +218,7 @@ function AutosuspendHint({
 }
 
 interface ThreadConversationProps {
+  showInput: boolean;
   drafts: ThreadComposerProps["drafts"];
   threadId: string;
   thread: ThreadView;
@@ -234,6 +235,7 @@ interface ThreadConversationProps {
 }
 
 function ConversationBody({
+  showInput,
   threadId,
   drafts,
   thread,
@@ -582,6 +584,7 @@ function ConversationBody({
           </Text>
         )}
         <ThreadComposer
+          showInput={showInput}
           drafts={drafts}
           canSend={canSend}
           running={running}
@@ -751,7 +754,7 @@ export function ThreadConversation(props: ThreadConversationProps): JSX.Element 
           items={inlineDispatches(delivery)}
           onOpenDeliveryHistory={onOpenDeliveryHistory}
         />
-        <DraftOnlyComposer drafts={drafts} />
+        {props.showInput && <DraftOnlyComposer drafts={drafts} />}
       </>
     );
   }

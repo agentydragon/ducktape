@@ -24,6 +24,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	browseraccesspb "github.com/agentydragon/ducktape/agentplane/proto/browseraccesspb"
+	"github.com/agentydragon/ducktape/agentplane/proto/migrationspb"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	threadspb "github.com/agentydragon/ducktape/agentplane/thread_service/api/threads/threadspb"
 	"google.golang.org/grpc"
@@ -85,7 +86,7 @@ func configureFacades(ctx context.Context, c settings.Config, streams *streamhtt
 			name: "History Service", upstream: &streams.HistoryHTTP, target: s.GetHistoryServiceTarget(),
 			timeout:  c.HistoryServiceRequestTimeout(),
 			tls:      peertls.ClientTLSFromConfig(s.GetHistoryServiceTls()),
-			services: []*grpc.ServiceDesc{&historypb.HistoryService_ServiceDesc},
+			services: []*grpc.ServiceDesc{&historypb.HistoryService_ServiceDesc, &migrationspb.MigrationService_ServiceDesc},
 		},
 		{
 			name: "Egress", upstream: &streams.EgressHTTP, serviceURL: s.GetEgressAdminUrl(),

@@ -16,7 +16,8 @@ The expiry sweep uses `binding_expires_at`, which writers derive from the JSON d
 PolicySet reference keyed by UID. Preserve reference order and distinguish a missing target
 from a same-name replacement. Keep free-form condition messages out of the expiry and
 authorization queries. Verify upgrade, expiry and deletion behavior before retiring duplicate
-JSON fields and the old-writer projection trigger.
+JSON fields. Goose 32 removes the old expiry trigger. Drop `binding_projection_supplied`
+after all replicas use the new queries.
 
 ## Running
 
