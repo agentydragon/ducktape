@@ -1699,7 +1699,6 @@ async def test_input_yields_a_running_cell_and_joins_the_turn(
         assert steer.outcome == sampler_pb2.COMMAND_OUTCOME_APPLIED
 
 
-
 async def test_model_change_during_a_turn_applies_at_its_next_step(
     database_url: str, endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path
 ) -> None:
@@ -1712,7 +1711,9 @@ async def test_model_change_during_a_turn_applies_at_its_next_step(
             assert exchange.request.body["model"] == "test-model"
             # Admitted while the step samples; it waits for the step's tool result.
             await change_model(stub, session_id=request.session_id, command_id="switch", model="second-model")
-            await exchange.send(*response_stream([CustomToolCall("tool", "exec", "text(42)")], model="test-model").events)
+            await exchange.send(
+                *response_stream([CustomToolCall("tool", "exec", "text(42)")], model="test-model").events
+            )
         async with await endpoint.next() as exchange:
             body = exchange.request.body
             assert body["model"] == "second-model"
@@ -1726,6 +1727,7 @@ async def test_model_change_during_a_turn_applies_at_its_next_step(
         entries = await store.events(request.session_id, 0, limit=10000)
         started = [entry.event.turn_started.turn_id for entry in entries if entry.event.HasField("turn_started")]
         assert started == ["turn"]
+
 
 if __name__ == "__main__":
     pytest_bazel.main()
