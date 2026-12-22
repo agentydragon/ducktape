@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -153,12 +154,16 @@ func (f *Fixture) RegisterStandingWorkload(t *testing.T, identity auth.Identity,
 }
 
 // RegisterWorkload stores a new registration with record's metadata and spec, as a requester's request would, then
-// record's status, as the issuer would report it. It sets record's UID to the stored one.
+// record's status, as the issuer would report it. It sets record's UID to the stored one. A record without labels
+// is held by a test standing workload declaration.
 func (f *Fixture) RegisterWorkload(t *testing.T, record *workloadapi.WorkloadCredential) {
 	t.Helper()
 	status := record.Status
 	created := record.DeepCopy()
 	created.UID, created.Generation, created.Status = types.UID(uuid.NewString()), 1, workloadapi.WorkloadCredentialStatus{}
+	if len(created.Labels) == 0 {
+		created.Labels = map[string]string{requester.UnownedLabel: "true", identitystore.StandingWorkloadLabel: "test-declaration-uid"}
+	}
 	if _, err := f.records.CreateWorkloadRegistration(t.Context(), f.registrationEpoch(t), created); err != nil {
 		t.Fatalf("register workload %s/%s: %v", record.Namespace, record.Name, err)
 	}
@@ -174,6 +179,10 @@ func (f *Fixture) ReportWorkload(t *testing.T, namespace, name string, status wo
 	t.Helper()
 	row := f.registration(t, namespace, name)
 	status.ObservedGeneration = row.Record.Generation
+	status.Conditions = slices.Clone(status.Conditions)
+	for i := range status.Conditions {
+		status.Conditions[i].ObservedGeneration = row.Record.Generation
+	}
 	if err := f.records.ReportWorkloadRegistration(t.Context(), f.registrationEpoch(t), namespace, name, row.Version, status); err != nil {
 		t.Fatalf("report workload %s/%s: %v", namespace, name, err)
 	}
