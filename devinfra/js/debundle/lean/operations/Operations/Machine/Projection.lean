@@ -281,6 +281,7 @@ private def fold {P : Expr → Type} (alg : Algebra P) : (e : Expr) → Option (
 the operand's footprint. Clients transporting that footprint do not need
 to classify individual operators. -/
 inductive Unary : UnOp → Val → Val → Prop where
+  | pos (n : Float) : Unary .pos (.num n) (.num n)
   | neg (n : Float) : Unary .neg (.num n) (.num (-n))
   | not (b : Bool) : Unary .not (.bool b) (.bool (!b))
 
@@ -399,6 +400,7 @@ def derive? (stable : Addr → Prop) [DecidablePred stable] (entries : List Stab
     leaf := reachedLeaf stable entries ready env
     unary := fun op p => do
       match which : op, hit : p.value with
+      | .pos, .num n => return ⟨.num n, p.cost+2, p.usesHost, p.cells, by rw [which]; exact .unary (hit ▸ p.derivation) (.pos n)⟩
       | .neg, .num n => return ⟨.num (-n), p.cost+2, p.usesHost, p.cells, by rw [which]; exact .unary (hit ▸ p.derivation) (.neg n)⟩
       | .not, .bool b =>
         return ⟨.bool (!b), p.cost+2, p.usesHost, p.cells, by rw [which]; exact .unary (hit ▸ p.derivation) (.not b)⟩
