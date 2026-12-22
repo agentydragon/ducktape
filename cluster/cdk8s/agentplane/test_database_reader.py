@@ -11,7 +11,7 @@ from psycopg import sql
 
 from cluster.cdk8s.agentplane.database_reader import grant_sql
 from cluster.cdk8s.agentplane.reader_tables import READER_TABLES
-from cluster.cdk8s.agentplane.service_database import READER_ROLE, SHADOW_ROLE, Database, role_secret_name
+from cluster.cdk8s.agentplane.service_database import READER_ROLE, Database, role_secret_name
 from cluster.cdk8s.testing.manifests import find_resource
 from util.db_url import render_postgresql_url
 
@@ -51,20 +51,13 @@ def grant_connections(empty_postgres_url: str) -> Iterator[tuple[psycopg.Connect
         yield owner, reader
 
 
-def test_retired_record_database_access(staging_manifests: list[dict[str, Any]]) -> None:
-    cluster = find_resource(staging_manifests, "Cluster", "postgres")
-    for name in (SHADOW_ROLE, Database.ENVIRONMENTS):
-        role = one(role for role in cluster["spec"]["managed"]["roles"] if role["name"] == name)
-        assert role["ensure"] == "absent"
-    assert find_resource(staging_manifests, "Database", Database.ENVIRONMENTS)["spec"]["ensure"] == "absent"
-    assert not any(
-        doc["metadata"]["name"] in {Database.ENVIRONMENTS.secret_name, "database-reader-grants-environments"}
-        for doc in staging_manifests
-    )
+def test_environment_records_are_granted_in_the_session_dispatcher_database(
+    staging_manifests: list[dict[str, Any]],
+) -> None:
     job = find_resource(staging_manifests, "Job", "database-reader-grants-session-dispatcher")
     script = one(one(job["spec"]["template"]["spec"]["containers"])["args"])
-    assert grant_sql(READER_TABLES[Database.ENVIRONMENTS], schema="environment_records") in script
-    assert not any(doc["metadata"]["name"] == "environment-shadow" for doc in staging_manifests)
+    assert "sandbox_record" in READER_TABLES.environment_records
+    assert grant_sql(READER_TABLES.environment_records, schema="environment_records") in script
 
 
 def test_staging_database_reader_role(staging_manifests: list[dict[str, Any]]) -> None:
@@ -98,13 +91,12 @@ def test_staging_database_reader_role(staging_manifests: list[dict[str, Any]]) -
         (Database.SESSION_DISPATCHER, "session", set()),
         (Database.CENTRAL_SAMPLER, "sampler_session", set()),
         (Database.POLICY, "identity", set()),
-        (Database.ENVIRONMENTS, "sandbox_record", set()),
     ],
 )
 def test_reader_tables_cover_service_data_and_exclude_credentials(
     database: Database, reviewed_table: str, credential_tables: set[str]
 ) -> None:
-    allowed = READER_TABLES[database]
+    allowed = READER_TABLES.public[database]
     assert reviewed_table in allowed
     assert credential_tables.isdisjoint(allowed)
 
