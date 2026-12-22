@@ -76,7 +76,7 @@ import {
   WatchPolicySetsResponseSchema,
 } from "../../../policy/v1/policy_service_pb";
 import { EgressAdmin, WatchDecisionsResponseSchema } from "../../../egress/api/admin/egress_admin_pb";
-import { SubjectSchema } from "../../../policy/api/v1alpha1/policy_types_pb";
+import { SubjectSchema } from "../../../policy/api/resourcev1/policy_types_pb";
 import { ConnectionService } from "../../../mcp_edge/api/connection/connection_service_pb";
 import {
   EnvironmentService,

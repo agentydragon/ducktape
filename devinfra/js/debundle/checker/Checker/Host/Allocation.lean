@@ -137,11 +137,20 @@ private def exposed? (s : State World.probe) (peers : List LinkedUnit) : Option 
       out.insert src ((out.getD src {}).insert dst)
   return incomingRegionClosure edges 0
 
+/-- Reject impossible initializers before scanning the store and peers.
+Include the scalar and projection cases of MachineNestedArray.element?,
+even at the root. MachinePathArray also starts with an array. -/
+private def allocationCandidate : Expr → Bool
+  | .arr .. | .obj .. | .func .. | .derived _ _ (.var _) [] _ => true
+  | .var .. | .get .. | .unary .. | .binary .. | .cond .. => true
+  | e => e.literalValue?.isSome
+
 /-- All ordinary allocations, including nested arrays and objects, use
 the same reached-state proof regardless of the number of peers. -/
 def allocation? (ps : List HostPromise) (s : State World.probe) (peers : List LinkedUnit)
     (row : LinkedUnit) : Option (Advances ps s peers row) := do
-  let .decl .. := row.stmt | none
+  let .decl _ _ init := row.stmt | none
+  guard (allocationCandidate init)
   let exposed ← exposed? s peers
   let keep := fun g => g ∉ exposed
   if let some plan := MachineNestedArray.planOn? keep s row <|> MachineDerived.planOn? keep s row then

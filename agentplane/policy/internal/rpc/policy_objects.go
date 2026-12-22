@@ -2,7 +2,6 @@ package rpc
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -33,15 +32,11 @@ func recordObject[O policyObject](object O, kind identitystore.PolicyKind) (iden
 	if err != nil {
 		return identitystore.PolicyRecord{}, fmt.Errorf("invalid %s %q UID: %w", kind, object.GetName(), err)
 	}
-	doc, err := marshalPolicy(object)
-	if err != nil {
-		return identitystore.PolicyRecord{}, err
-	}
 	stored, err := StoredPolicy(object)
 	if err != nil {
 		return identitystore.PolicyRecord{}, fmt.Errorf("store %s %q: %w", kind, object.GetName(), err)
 	}
-	return identitystore.PolicyRecord{Kind: kind, Name: object.GetName(), UID: uid, Object: doc, Proto: stored}, nil
+	return identitystore.PolicyRecord{Kind: kind, Name: object.GetName(), UID: uid, Proto: stored}, nil
 }
 
 // StoredPolicy is the records.proto message of object. Metadata that it cannot carry is refused,
@@ -193,79 +188,6 @@ func storedGrant(annotations map[string]string) (*recordspb.KeyedRequest, error)
 		return nil, errors.New("binding annotations other than a keyed grant have no stored form")
 	}
 	return &recordspb.KeyedRequest{IdempotencyKey: key, RequestDigest: digest}, nil
-}
-
-// Admission accepts names, but the JSON types used for new grant specs
-// cannot carry them. Keep resource metadata and status in their API types.
-type storedPin struct {
-	UID uuid.UUID `json:"uid"`
-}
-
-type storedSubject struct {
-	Namespace string     `json:"namespace,omitempty"`
-	Name      string     `json:"name,omitempty"`
-	Identity  *storedPin `json:"identity,omitempty"`
-}
-
-type storedBindingSpec struct {
-	Subject       storedSubject `json:"subject"`
-	ExpiresAt     *metav1.Time  `json:"expiresAt,omitempty"`
-	PolicySetRefs []storedPin   `json:"policySetRefs"`
-}
-
-type storedBinding struct {
-	metav1.TypeMeta   `json:",inline"`
-	metav1.ObjectMeta `json:"metadata,omitempty"`
-	Spec              storedBindingSpec `json:"spec"`
-	Status            policyapi.Status  `json:"status,omitempty"`
-}
-
-func checkedPin(name, raw string) (storedPin, error) {
-	uid, err := parseRecordUID(raw)
-	if err != nil || name != "" || raw != uid.String() {
-		return storedPin{}, fmt.Errorf("expected a canonical UID-only grant reference")
-	}
-	return storedPin{UID: uid}, nil
-}
-
-func storedPins(refs []policyapi.SetReference) ([]storedPin, error) {
-	if len(refs) == 0 {
-		return nil, fmt.Errorf("grant requires at least one pinned set")
-	}
-	pins := make([]storedPin, len(refs))
-	for i, ref := range refs {
-		pin, err := checkedPin(ref.Name, ref.UID)
-		if err != nil {
-			return nil, fmt.Errorf("set reference %d: %w", i, err)
-		}
-		pins[i] = pin
-	}
-	return pins, nil
-}
-
-func marshalPolicy(object policyObject) ([]byte, error) {
-	switch obj := object.(type) {
-	case *policyapi.PolicyBinding:
-		pins, err := storedPins(obj.Spec.PolicySetRefs)
-		if err != nil {
-			return nil, err
-		}
-		subject := obj.Spec.Subject
-		dst := storedSubject{Namespace: subject.Namespace, Name: subject.Name}
-		if id := subject.Identity; id != nil {
-			pin, err := checkedPin(id.Name, id.UID)
-			if err != nil {
-				return nil, err
-			}
-			dst.Identity = &pin
-		}
-		return json.Marshal(storedBinding{
-			TypeMeta: obj.TypeMeta, ObjectMeta: obj.ObjectMeta, Status: obj.Status,
-			Spec: storedBindingSpec{Subject: dst, ExpiresAt: obj.Spec.ExpiresAt, PolicySetRefs: pins},
-		})
-	default:
-		return json.Marshal(object)
-	}
 }
 
 func decodeRecords[T any, O interface {

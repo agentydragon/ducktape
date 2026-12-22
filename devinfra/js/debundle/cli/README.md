@@ -159,6 +159,9 @@ browser behavior.
 
 This mode requires file output, full lowering and an atomic request without
 host promises or deployment settings. It rejects weaker proofs before publishing.
+If the final schedule fails the exact check, see `refusal.scheduleFailure`
+for the failed exchange and its source locations. Pass `--report-exchanges`
+to try the weaker observation too and get its exchange inventory when available.
 
 ### Placement preview
 

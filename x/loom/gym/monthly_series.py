@@ -1,8 +1,7 @@
 """Monthly historical series for series-derived tasks, read from the augur-evidence checkout.
 
-The repo vendors no market data: the augur-evidence scraper maintains raw
-upstream files in the private augur-evidence Forgejo repo, and the shared
-`finance/evidence` loaders parse them into typed monthly levels. Loom adapts
+The shared `finance/evidence` loaders read the scraper's raw files from
+the private checkout and parse them into typed monthly levels. Loom adapts
 those to per-month dicts, trims to its history window, drops the partial
 current month, and validates known-history values at load — so a bad scrape
 or format drift fails loudly instead of poisoning task outcomes.

@@ -7,7 +7,7 @@ import { createRoot } from "react-dom/client";
 import { expect, it } from "vitest";
 
 import { CredentialSchema, Target_Method, type Credential } from "../../../egress/api/rules/egress_rules_pb";
-import { RuleSchema, type Rule } from "../../../policy/api/v1alpha1/policy_types_pb";
+import { RuleSchema, type Rule } from "../../../policy/api/resourcev1/policy_types_pb";
 import { PolicyRulePreview, PolicyRuleRenderer, policyRuleTitle } from "./rule_renderer";
 
 async function mountRules(

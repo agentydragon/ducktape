@@ -6,6 +6,7 @@ public import Checker.Discover
 import Checker.Graph.SourceIndex
 public import Checker.Resolved
 public import Checker.Selector.Candidates
+import Checker.Selector.Comments
 public import Checker.Selector.Coverage
 public import Checker.Selector.Output
 public import Checker.Selector.Readback
@@ -13,6 +14,7 @@ public import Checker.Selector.Realization
 public import Checker.Selector.Resolution
 public import Checker.Selector.SpecTree
 public import Checker.Receipt
+public import Checker.Registration.Selected
 import Hash.Sha256.Fast
 import Hash.Sha256.Hex
 public import EsmSplit.ModuleFiles
@@ -288,7 +290,9 @@ def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out
   unless boundSources.Nodup do throw (IO.userError "multiple authored chunks are bound to the same module")
   let files ← timedStage "discover" fun _ => discover entry deps root standIns boundSources
     (CoreJS.HostPromise.importMetaAbsentKeys promises) emptyMap guarantees.frameMap.isSome guarantees.deployment.profile
-  let files := { files with repeatSelections := true }
+  -- SelectorReadback.execute checks the entire placement as one batch.
+  -- Subsequent display renames preserve its layout.
+  let files := { files with repeatSelections := true, exactAt := if guarantees.exactFinal then 1 else 0 }
   let fromSelector {α : Type} (r : Except SelectorOutput.SelectorRefusal α) : IO α := do
     match r with
     | .ok x => return x

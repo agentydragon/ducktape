@@ -73,6 +73,11 @@ class EnvironmentServiceClient:
         self._require_target(target)
         return target
 
+    async def find_environment(self, name: str) -> environment_service_pb2.EnvironmentDescriptor | None:
+        """Broad inventory includes deleting Environments that GetEnvironmentByName hides."""
+        async with aclosing(self.environment_snapshots()) as snapshots:
+            return next((item for item in await anext(snapshots) if item.name == name), None)
+
     async def get_environment(self, target: EnvironmentRef) -> environment_service_pb2.EnvironmentDescriptor:
         requested = self._copy_target(target)
         descriptor = await self.unary(

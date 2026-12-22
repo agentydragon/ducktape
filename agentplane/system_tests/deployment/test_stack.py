@@ -293,6 +293,43 @@ def test_enabled_image_import_profiles_cancel_incomplete_on_short_fixture_failur
         assert metadata["complete"] is False
 
 
+@pytest.mark.parametrize("drain_fails", [False, True])
+def test_sampler_drain_precedes_workload_namespace_deletion(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fixture: rendered_fixture.RenderedFixture, drain_fails: bool
+) -> None:
+    fixture.objects.append({"kind": "Deployment", "metadata": {"name": "central-sampler", "namespace": NAMESPACE}})
+    node = baseline.K3s(tmp_path, tmp_path / "unused-binary")
+    order: list[str] = []
+
+    def kubectl(*args: str, **kwargs: object) -> str:
+        if args[:2] == ("get", "pv"):
+            return '{"items": []}'
+        if args[:2] == ("get", "namespace"):
+            return ""
+        assert args[:4] == ("-n", NAMESPACE, "delete", "deployment/central-sampler")
+        assert "--cascade=foreground" in args
+        assert "--wait=true" in args
+        order.append("sampler")
+        if drain_fails:
+            raise RuntimeError("Sampler drain timed out")
+        return ""
+
+    def delete_namespaces(_node: baseline.K3s, names: list[str], *, optional: bool = False) -> None:
+        assert (names == ["monitoring"]) == optional
+        order.append("collector" if optional else "workloads")
+
+    monkeypatch.setattr(node, "kubectl", kubectl)
+    monkeypatch.setattr(stack, "_delete_namespaces", delete_namespaces)
+    monkeypatch.setattr(stack, "_clean_cluster_resources", lambda *_: None)
+    if drain_fails:
+        with pytest.raises(RuntimeError, match="Sampler drain timed out"):
+            stack._baseline_clean(node, fixture)
+        assert order == ["sampler"]
+    else:
+        stack._baseline_clean(node, fixture)
+        assert order == ["sampler", "workloads", "collector"]
+
+
 def test_stuck_namespace_reports_finalizers_even_when_object_query_fails(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -32,9 +32,7 @@ transaction that writes the referring record. A supplied UID must match the live
 Retrying a keyed create returns the original record. Missing Identities and unknown
 UID-only targets reject the write. A missing or empty stored UID grants nothing.
 
-Complete the [migration 20 backfill](README.md#policy-reference-uid-backfill) before
-rolling out readers that require pins. A matching ownership label cannot substitute
-for an Identity subject UID.
+A matching ownership label cannot substitute for an Identity subject UID.
 
 PolicyService stores only the UID of a PolicyBinding's subject Identity and
 each ordered PolicySet reference. Creation can resolve names under the writer
@@ -42,14 +40,12 @@ lock. Missing targets fail admission. On update, supply the UIDs returned by
 PolicyService. Any supplied names must match those UIDs.
 
 PolicyService uses field 5 for ordered references and reserves former fields 2
-and 4. Crossplane declarations can still specify names and lookup policy. Follow
-the [rollout checks](README.md#retiring-the-old-set-fields) before switching writers
-and [check the stored references](README.md#uid-only-policybindings) afterward.
+and 4. Crossplane declarations can still specify names and lookup policy.
 
 ### Where names still matter
 
-PolicyService accepts names in requests. The RPC writer encodes admitted Identity
-subjects and ordered set references as `storedPin` values with only a UUID. The
+PolicyService accepts names in requests. The store refuses a binding unless its
+Identity subject and ordered set references are pins with only a canonical UUID. The
 wire types still carry names so admission can validate them and readers can reject
 unexpected named pins. A well-formed UID can become stale after a deletion.
 Readers skip that reference; a replacement needs a new pin.

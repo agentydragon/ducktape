@@ -442,6 +442,8 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
     sessions_env = {entry["name"]: entry for entry in container["env"]}
     assert "AGENTPLANE_SESSIONS_CONFIG_FILE" in sessions_env
     sessions_config = mounted_settings.sessions(docs)
+    assert sessions_config["identity_claims"] == "enabled"
+    assert sessions_config["identity_claim_sync_interval"] == sessions_config["identity_claim_timeout"] == "5s"
     sessions_tls_mount = one(
         mount for mount in container["volumeMounts"] if mount["name"] == "sessions-client-workload-tls"
     )

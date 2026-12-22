@@ -421,6 +421,7 @@ py_test(
         "//agentplane/app/testing:replication_process",
         "//agentplane/app/testing:thread_test_support",
         "//agentplane/controlplane/environments/testing/sandboxcluster:sandbox_namespace",
+        "//agentplane/controlplane/environments/v1:environment_service_pb2",
         "//agentplane/controlplane/session_dispatcher/dispatcher:testing_client",
         "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
         "//agentplane/controlplane/session_dispatcher/testing:dispatcher_process",

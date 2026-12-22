@@ -1,6 +1,6 @@
 module
 
-public import Checker.Ordered.Delivery
+public import Checker.Callback.Startup
 
 open Debundle.Request
 
@@ -242,14 +242,6 @@ theorem integrated
   refine ⟨⟨_, output, src, dest, perm, lookup_mem v.argument, c.exported⟩, ?_⟩
   intro n
   exact ⟨v.observe [] n, v.output _ n⟩
-
-theorem published {keepGoing}
-    (log : OrderedDelivery.Accepted ps entry input requests existing keepGoing state)
-    (v : Pair state spec second) (read : state.Readback false actual) :
-    OrderedDelivery.PublishedLog ps entry input requests existing keepGoing state actual v.Comparison := by
-  intro strict
-  obtain ⟨initial, initialized, accepted⟩ := log strict
-  exact ⟨initial, initialized, accepted, integrated initialized accepted v read⟩
 
 end Debundle.Checker.SecondSite
 

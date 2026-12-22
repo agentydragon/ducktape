@@ -78,13 +78,13 @@ workers and queued reservations, so duplicate reservations make it a proxy,
 not a distinct task count ([#15568](https://github.com/agentydragon/ducktape/issues/15568)).
 Scale-up has no stabilization delay and adds at most four members per minute.
 Scale-down stabilizes for 15 minutes and removes at most one per five minutes.
-While a requested member is booting, unregistered or missing metrics, KEDA holds
-the requested size and alerts if the condition persists. Missing pool metrics
-also hold the current count. Flux initializes `spec.replicas` to KEDA's minimum
+A missing worker report blocks scale-down. Demand on reporting workers can still
+drive scale-up while another member boots or registers. Missing pool metrics
+hold the current count. Flux initializes `spec.replicas` to KEDA's minimum
 of two for the KubeVirt scale subresource, then ignores HPA changes to that field.
 
 The dashboard also plots a shadow recommendation, `buildbuddy_kvm:shadow_target_workers`.
-Mimir evaluates it against the required KubeVirt suite's four CPUs, 7 GiB of
+Mimir evaluates it against the required KubeVirt suite's four CPUs, 5 GiB of
 RAM and 30 GiB of available work-disk space on the same healthy worker. A local
 reservation holds the desired count if a worker has room, or proposes one more
 VM otherwise, up to eight. Empty queues propose the number of busy workers with
@@ -95,7 +95,9 @@ reservation can represent a smaller action or duplicate an action already runnin
 
 The executor advertises four CPUs and 7 GiB, leaving 1 GiB for the guest. Each
 KVM suite declares its scheduling estimates. The required Agentplane VM suite
-uses four CPUs, 7 GiB of memory and 30 GiB of free disk. BuildBuddy parses the
+uses four CPUs, 5 GiB of memory and 30 GiB of free disk. Firecracker requests
+the same CPU and memory with 20 GiB of free disk. Paused runners share a
+2 GiB memory limit per worker. BuildBuddy parses the
 suite's `EstimatedFreeDiskBytes=30GB` in binary units. These allocations and
 the one-task limit stay independent of the image pin. The
 [worker comparison](https://agentydragon.github.io/ducktape/latency/#worker-image-comparison)

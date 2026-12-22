@@ -357,6 +357,27 @@ def _baseline_clean(k3s: K3s, fixture: rendered_fixture.RenderedFixture) -> None
         for item in json.loads(k3s.kubectl("get", "pv", "-o", "json"))["items"]
         if item.get("spec", {}).get("claimRef", {}).get("namespace") in namespaces
     ]
+    sampler_name = "central-sampler"
+    if any(
+        doc["kind"] == "Deployment"
+        and doc["metadata"].get("namespace") == fixture.namespace
+        and doc["metadata"]["name"] == sampler_name
+        for doc in fixture.objects
+    ):
+        # Sampler still reads live work and releases Session ownership during drain.
+        # Keep PostgreSQL and its service peers available until its Pods have exited.
+        with tracer.start_as_current_span("system_test.stack.sampler.drain"):
+            k3s.kubectl(
+                "-n",
+                fixture.namespace,
+                "delete",
+                f"deployment/{sampler_name}",
+                "--cascade=foreground",
+                "--ignore-not-found=true",
+                "--wait=true",
+                "--timeout=60s",
+                timeout=65,
+            )
     _delete_namespaces(k3s, namespaces)
     # Keep the collector available until all workload Pods have stopped. Its
     # Service and EndpointSlice can then drain alongside cluster resource cleanup.

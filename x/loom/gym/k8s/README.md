@@ -15,10 +15,13 @@ The `docker-ci-client` mTLS Secret is issued straight into `claude-sandbox` by
 cert-manager (`cluster/parked/docker-ci/certificates.yaml`) and mounted by the
 Job — no manual create-secret step. The client private key never leaves the cluster.
 
-**The cluster eval is parked.** To run it again, restore `docker-ci` on OVH and
-[restore the Wayback cache](../../wayback/cache/README.md#publish-the-image-for-revival). The Job requires the
-cert-manager `docker-ci-client` Secret and the reflected `litellm-master-key`
-and `claude-forgejo-credentials` Secrets in `claude-sandbox`.
+**The cluster eval is parked.** Restore [docker-ci](../../../../cluster/parked/docker-ci/README.md)
+on OVH and [the Wayback cache](../../wayback/cache/README.md#publish-the-image-for-revival).
+Check that `claude-sandbox` has the `docker-ci-client` and `litellm-master-key`
+Secrets. The [Job](eval-job.yaml) still names `claude-forgejo-credentials`.
+Before applying it, replace both evidence Secret references with a read-only
+GitLab credential for the [Augur evidence checkout](../../../../finance/evidence/checkout.py).
+These are Git credentials, separate from image pulls.
 
 ## Publish images for a cluster eval
 

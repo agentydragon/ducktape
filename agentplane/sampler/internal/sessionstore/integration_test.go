@@ -2787,6 +2787,13 @@ func TestCommandTransactionsRequireTheOwnersSession(t *testing.T) {
 	}
 }
 
+func admitEffortChange(t *testing.T, store *Store, sessionID, commandID, effort string) {
+	t.Helper()
+	if _, err := store.Admit(t.Context(), sessionID, &commandpb.Command{CommandId: commandID, Operation: &commandpb.Command_ChangeReasoningEffort{ChangeReasoningEffort: &commandpb.ChangeReasoningEffort{Effort: effort}}}, "fixture-account", nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func admitModelChange(t *testing.T, store *Store, sessionID, commandID, model string) {
 	t.Helper()
 	if _, err := store.Admit(t.Context(), sessionID, &commandpb.Command{CommandId: commandID, Operation: &commandpb.Command_ChangeModel{ChangeModel: &commandpb.ChangeModel{Model: model}}}, "fixture-account", nil); err != nil {
@@ -2812,16 +2819,16 @@ func TestSteeringJoinsTheActiveTurnOnceInAdmissionOrder(t *testing.T) {
 		t.Fatalf("model change alone found=%v err=%v", found, err)
 	}
 	steering := []userInput{{"steer-a", "steering text"}, {"steer-b", "another message"}}
-	for _, input := range steering {
-		admitInput(t, store, session.ID, input.commandID, input.text)
-	}
+	admitInput(t, store, session.ID, steering[0].commandID, steering[0].text)
+	admitEffortChange(t, store, session.ID, "effort", "high")
+	admitInput(t, store, session.ID, steering[1].commandID, steering[1].text)
 	if found, err := store.HasSteeringInput(t.Context(), owner, session.ID); err != nil || !found {
 		t.Fatalf("input behind a model change during a running cell found=%v err=%v", found, err)
 	}
-	if _, err := store.Admit(t.Context(), session.ID, &commandpb.Command{CommandId: "effort", Operation: &commandpb.Command_ChangeReasoningEffort{ChangeReasoningEffort: &commandpb.ChangeReasoningEffort{Effort: "high"}}}, "fixture-account", nil); err != nil {
+	if _, err := store.Admit(t.Context(), session.ID, &commandpb.Command{CommandId: "compact", Operation: &commandpb.Command_Compact{Compact: &commandpb.Compact{}}}, "fixture-account", nil); err != nil {
 		t.Fatal(err)
 	}
-	admitInput(t, store, session.ID, "after-effort", "next turn text")
+	admitInput(t, store, session.ID, "after-compact", "next turn text")
 	if drained, err := store.DrainSteeringCommands(t.Context(), owner, session.ID); err != nil || drained {
 		t.Fatalf("drain during a running cell=%v err=%v", drained, err)
 	}
@@ -2833,13 +2840,13 @@ func TestSteeringJoinsTheActiveTurnOnceInAdmissionOrder(t *testing.T) {
 	}
 	// Input admitted behind another kind of command waits for a later turn, and nothing drains twice.
 	if found, err := store.HasSteeringInput(t.Context(), owner, session.ID); err != nil || found {
-		t.Fatalf("input behind an effort change found=%v err=%v", found, err)
+		t.Fatalf("input behind a compaction found=%v err=%v", found, err)
 	}
 	if drained, err := store.DrainSteeringCommands(t.Context(), owner, session.ID); err != nil || drained {
 		t.Fatalf("second drain=%v err=%v", drained, err)
 	}
 	if changed, err := store.GetSession(t.Context(), session.ID, ""); err != nil || changed.Model != "fixture-model-2" ||
-		changed.ActiveTurn == nil || *changed.ActiveTurn != "turn-1" {
+		changed.Effort != "high" || changed.ActiveTurn == nil || *changed.ActiveTurn != "turn-1" {
 		t.Fatalf("session after steering=%+v err=%v", changed, err)
 	}
 	conversation, err := store.Read(t.Context(), owner)
@@ -2864,11 +2871,12 @@ func TestSteeringJoinsTheActiveTurnOnceInAdmissionOrder(t *testing.T) {
 		}
 	}
 	for id, want := range map[string]samplerpb.CommandOutcome{
-		"model":        samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED,
-		"steer-a":      samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED,
-		"steer-b":      samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED,
-		"effort":       samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED,
-		"after-effort": samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED,
+		"model":         samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED,
+		"steer-a":       samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED,
+		"effort":        samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED,
+		"steer-b":       samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED,
+		"compact":       samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED,
+		"after-compact": samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED,
 	} {
 		response, err := store.GetCommand(t.Context(), session.ID, id)
 		if err != nil || response.Outcome != want {
@@ -2893,21 +2901,66 @@ func TestSteeringJoinsTheActiveTurnOnceInAdmissionOrder(t *testing.T) {
 			}
 			applied = append(applied, changed.GetCommandId())
 		}
+		if changed := entry.GetEvent().GetReasoningEffortChanged(); changed != nil {
+			if changed.GetPreviousEffort() != session.Effort || changed.GetEffort() != "high" {
+				t.Fatalf("effort change event=%v", changed)
+			}
+			applied = append(applied, changed.GetCommandId())
+		}
 		if turn := entry.GetEvent().GetTurnStarted(); turn != nil && turn.GetTurnId() != "turn-1" {
 			t.Fatalf("steering started its own turn: %v", turn)
 		}
 	}
-	if want := []string{"turn-1", "model", "steer-a", "steer-b"}; !slices.Equal(applied, want) {
+	if want := []string{"turn-1", "model", "steer-a", "effort", "steer-b"}; !slices.Equal(applied, want) {
 		t.Fatalf("applied commands=%v, want %v", applied, want)
 	}
 	if err := store.FinishCommand(t.Context(), owner, session.ID, "turn-1", "done"); err != nil {
 		t.Fatal(err)
 	}
-	if command, err := store.NextCommand(t.Context(), owner, session.ID); err != nil || command.ID != "effort" {
-		t.Fatalf("next command=%v err=%v, want effort", command, err)
+	if command, err := store.NextCommand(t.Context(), owner, session.ID); err != nil || command.ID != "compact" {
+		t.Fatalf("next command=%v err=%v, want compact", command, err)
 	}
-	if command, err := store.NextCommand(t.Context(), owner, session.ID); err != nil || command.ID != "after-effort" {
-		t.Fatalf("next command=%v err=%v, want after-effort as a new turn", command, err)
+	if err := store.FinishCommand(t.Context(), owner, session.ID, "compact", TurnDone); err != nil {
+		t.Fatal(err)
+	}
+	if command, err := store.NextCommand(t.Context(), owner, session.ID); err != nil || command.ID != "after-compact" {
+		t.Fatalf("next command=%v err=%v, want after-compact as a new turn", command, err)
+	}
+}
+
+// A turn that ends at this step has no next request for an effort change to join: it applies after the turn,
+// and holds the input behind it for a later turn.
+func TestEffortChangeWaitsForTheTurnToEndWhenNoStepFollows(t *testing.T) {
+	ctx := t.Context()
+	store, session, owner := claimedSession(t)
+	admitInput(t, store, session.ID, "turn", "start")
+	if command, err := store.NextCommand(ctx, owner, session.ID); err != nil || command.ID != "turn" {
+		t.Fatalf("turn command=%v err=%v", command, err)
+	}
+	sampling, _, err := store.Begin(ctx, owner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer, err := responses.Message("assistant", "done")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Finish(ctx, owner, sampling, map[string]any{"id": "response"}, testsupport.NativeResponsesRecords(t, answer), nil); err != nil {
+		t.Fatal(err)
+	}
+	admitEffortChange(t, store, session.ID, "effort", "high")
+	admitInput(t, store, session.ID, "after", "next turn text")
+	if drained, err := store.DrainSteeringCommands(ctx, owner, session.ID); err != nil || drained {
+		t.Fatalf("drain at the end of a turn=%v err=%v", drained, err)
+	}
+	if err := store.FinishCommand(ctx, owner, session.ID, "turn", TurnDone); err != nil {
+		t.Fatal(err)
+	}
+	if command, err := store.NextCommand(ctx, owner, session.ID); err != nil || command.ID != "effort" || command.Outcome != samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED {
+		t.Fatalf("next command=%v err=%v, want the applied effort change", command, err)
+	}
+	if command, err := store.NextCommand(ctx, owner, session.ID); err != nil || command.ID != "after" {
+		t.Fatalf("next command=%v err=%v, want after as a new turn", command, err)
 	}
 }
 

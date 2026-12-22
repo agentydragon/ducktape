@@ -4,17 +4,13 @@ let
   inherit (pkgs) lib;
 
   claudeModule = import ../claude_code/default.nix {
-    config.programs.claude-code = {
-      additionalDirectories = [ ];
-      extraAllowedReadDirs = [ ];
-      extraAllowedWebFetchDomains = [ ];
-    };
+    config = { };
     inherit lib pkgs;
     pkgsUnstable = { };
     claude-plugins-official = { };
     sharedSkillsArgs = { };
   };
-  permissions = claudeModule.config.programs.claude-code.settings.permissions;
+  permissions = claudeModule.programs.claude-code.settings.permissions;
   permissionsJson = pkgs.writeText "claude-settings-permissions.json" (builtins.toJSON permissions);
 in
 pkgs.runCommand "claude-code-permissions"

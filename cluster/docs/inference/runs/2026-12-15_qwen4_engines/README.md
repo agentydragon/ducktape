@@ -120,9 +120,9 @@ Upstream reported `tool_calls` with invalid JSON. Both reported a complete
 call when stopped on the outer `</tool_call>`. These induced failures say
 little about the frequency of malformed output in normal conversations.
 
-Agentplane [checks the finish reason](../../../../../agentplane/sampler/providers/chatcompletions/stream.go#L274-L306)
-and [validates the arguments](../../../../../agentplane/sampler/providers/chatcompletions/context.go#L230)
-before dispatch. Both a length finish and the upstream invalid JSON become
+At the time of the run, Agentplane [checked the finish reason](https://github.com/agentydragon/ducktape/blob/78e195d867/agentplane/sampler/providers/chatcompletions/stream.go#L274-L306)
+and [validated the arguments](https://github.com/agentydragon/ducktape/blob/78e195d867/agentplane/sampler/providers/chatcompletions/context.go#L228-L232)
+before dispatch. Both a length finish and the upstream invalid JSON became
 transient errors. A syntax check cannot detect a shortened program inside
 a valid JSON string.
 

@@ -591,6 +591,20 @@ Keep `writable_intrinsic_snapshot_test` for writes hidden behind local calls.
 
 ## Recheck after a change
 
+For callback publication, `registration_config_axioms_test` checks
+`SecondSite.published` and its caller `Checked.published`. Run it with
+`second_site_axioms_test`, `ordered_delivery_axioms_test` and
+`callback_startup_axioms_test` in the checker package. In the CLI package,
+`ordered_second_site_test` compares the files from strict and pinned replay
+and rejects a pin that includes the refused rename.
+
+For the final equivalence check, run `authored_spec_test` (located
+exchange refusal versus an explicit exchange report) and `host_profile_test`
+(a weak intermediate layout followed by restored order). Audit
+`checkMoveNaming` with `checker_graph_readback_trace_axioms_test` and the
+accepted replay with `selector_readback_axioms_test` and
+`graph_realization_axioms_test`.
+
 For ordered segment certification run `checker_static_segment_test` and
 `ordered_local_read_test`. Check that a pausing initializer requires equal
 environments even after a row that allows different scopes. Audit
@@ -614,9 +628,19 @@ inside allocations in `reached_fields_test`. Audit the heap frame in
 `machine_path_array_axioms_test`, `machine_nested_array_axioms_test` and
 `rotation_observation_axioms_test`.
 
+When extending an allocation planner, include any new initializer roots
+in `HostRotation.allocationCandidate`. Recheck `reached_fields_test` for
+independent and conflicting property reads and `record_rotation_test`
+for host-dependent moves.
+
 For physical publication run `keep_going_test` (refused then accepted rename and strict replay),
 `operations_graph_realization_test` (stale physical spelling), `authored_spec_test` and
 `certified_startup_test`. See the [proof map](../PROOF_MAP.md).
+
+For the authored publication boundary, run `selector_registration_test`,
+`spec_comments_test` and `registration_config_axioms_test`. The
+`operation_log_no_selector_publication_test` checks that shared publication
+can compile independently of selector resolution and realization.
 
 For request changes, check `Operation.parseLog` and `Operation.checkEntry` before
 `GraphState.apply`. Run `:operation_log_no_checker_test` in this package to

@@ -1277,6 +1277,7 @@ flowchart LR
     SAMPLER_RESPONSES_WS_LANES[Unscheduled: evaluate WebSocket lanes and forks]
     SAMPLER_RESPONSES_WS_LANES -. a forked lane could carry it .-> CENTRAL_SAMPLER_BACKGROUND_COMPACTION
     SAMPLER_ANTHROPIC_INCREMENTAL_INPUT[In progress: send only new messages on Anthropic routes]
+    SAMPLER_ANTHROPIC_MIDTURN_EFFORT[Unscheduled: Anthropic effort changes at the next tool-result step]
     SAMPLER_LANGFUSE_COVERAGE_DESIGN[Decision, unscheduled: Langfuse for calls LiteLLM does not trace]
     LITELLM_WS_FRAME_METADATA[Unscheduled: upstream per-frame metadata for LiteLLM WebSocket turns]
     LITELLM_WS_FRAME_METADATA -. one answer for WebSocket steps .-> SAMPLER_LANGFUSE_COVERAGE_DESIGN
@@ -1652,6 +1653,30 @@ compaction.
 **Exit.** Compare the request bytes for a streamed tool exchange with full history and with only the
 new messages. Check signed thinking, tool pairing and a full resend when the provider loses the
 thread.
+
+### `SAMPLER_ANTHROPIC_MIDTURN_EFFORT` — apply Anthropic effort changes at the next tool-result step
+
+**Unscheduled (operator, 2026-12-22: keep current behavior, look for better).** A mid-turn
+`ChangeReasoningEffort` joins the turn's next step ([SPEC](../sampler/SPEC.md)). On Anthropic
+`per_message_effort` routes the appended `role: system` control takes effect only at the next user input:
+"The new level starts at a `user` turn with new input [...] A turn that holds only `tool_result` blocks
+doesn't count as new input" ([per-message effort](https://platform.claude.com/docs/en/build-with-claude/effort-per-message)).
+OpenAI routes already use the new effort on the next request. Options:
+
+1. **Note on the tool-result step:** add a short text block (e.g. "Reasoning effort is now high.") so the
+   message is no longer tool-result-only. Inferred from the quoted wording, untested. Append-only, so the
+   prompt cache and message threads survive; the model sees the note. Small: Anthropic context plus a test.
+2. **Top-level switch:** set `output_config.effort` on the next request, which the
+   [effort page](https://platform.claude.com/docs/en/build-with-claude/effort) documents ("set the new value
+   on the next request"; silent on tool loops). Costs: invalidates message cache blocks, and tool/system
+   cache on some models ([prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching));
+   restarts the message thread (`output_config` is in the continuation digest); steers Fable 5.1 less reliably;
+   needs a rule for returning to the launch effort that the sampler pins today.
+
+**Exit.** A live check settles option 1; the API reports no effective level. On a staging Anthropic route, run
+the same tool loop with a mid-turn change from `low` to `max` (adaptive thinking), with and without the note,
+a few runs each, and compare thinking output on the step after the tool result. Ship option 1 if the note
+moves it, else record the result here and choose between option 2 and closing.
 
 ### `SAMPLER_LANGFUSE_COVERAGE_DESIGN` — trace the Sampler calls LiteLLM does not
 
@@ -4165,9 +4190,7 @@ and otherwise use uid as the canonical identifier". Names stay unique among live
 and serve lookup and display. Stored references and requests between services carry UIDs. The
 [review inventory](service_and_storage_boundaries.md#where-a-name-is-the-durable-reference) lists
 the name references to switch, one PR each. Environment references (templates, acting Identity,
-caller checks) and the policy catalog's pins have moved; the
-[policy rollback boundary](../policy/README.md#removing-stored-projections) is recorded
-with the Policy Controller. Remaining:
+caller checks) and the policy catalog's pins have moved. Remaining:
 
 - **Policy targets:** review [typed Environment selectors](permissions.md#environment-permissions)
   versus retaining the current implicit conjunction. Prefer explicit combined variants.

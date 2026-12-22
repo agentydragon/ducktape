@@ -184,7 +184,7 @@ beside them, labelled not disk I/O. The patch below is what would split those ro
 ### Upstream PR: per-collection request and byte counters on the volume server
 
 Everything below comes from reading `master` on 2026-12-19; nothing was built or run.
-Our pin is `chrislusf/seaweedfs:4.58` (`cluster/cdk8s/seaweedfs/cluster.py`); re-read the
+Our pin is `chrislusf/seaweedfs:4.59` (`cluster/cdk8s/seaweedfs/cluster.py`); re-read the
 code at the tag you branch from, since line numbers will have moved.
 
 Design (additive; existing metrics and their label sets stay untouched):
@@ -221,7 +221,7 @@ Work items:
 - [ ] Search upstream for an existing issue or PR first. GitHub search timed out from this
       machine on 2026-12-19, so this is unchecked. Also search for `request_total` consumers
       in the repo (shipped Grafana dashboards, metrics docs) to update alongside.
-- [ ] Fork, branch from the `4.58` tag (or `master` if the maintainers prefer), read
+- [ ] Fork, branch from the `4.59` tag (or `master` if the maintainers prefer), read
       `CONTRIBUTING`/PR template, find how existing `weed/server` handler tests are
       written, and follow that pattern.
 - [ ] Open an issue with this design and the evidence below before the PR, since it adds a

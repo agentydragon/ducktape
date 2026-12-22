@@ -112,6 +112,11 @@ structure ReportSink extends CheckContext where
   frameMap : Option (IO.Ref (Option Json)) := none
   reportExchanges : Bool
 
+/-- An explicit exchange report can use a weaker proof to explain a failed
+equivalence check. Otherwise only the final all-outcomes proof is useful. -/
+def ReportSink.exactFinal (sink : ReportSink) : Bool :=
+  sink.goal == .equivalence && !sink.reportExchanges
+
 private def CheckContext.worldName (context : CheckContext) : String :=
   if context.callback.isSome then "callback-registration"
   else if context.deployment.json?.isSome then "deployment" else "reference"

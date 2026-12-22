@@ -48,7 +48,9 @@ class History:
         """Bind the Session to the test writer unless a writer already pushed it."""
         if await self._writer(session_id) is not None:
             return
-        writer = WRITER if sandbox_name is None else ServiceAccountRef(namespace=WRITER.namespace, name=sandbox_name)
+        writer = self.service.default_writer
+        if sandbox_name is not None:
+            writer = ServiceAccountRef(namespace=writer.namespace, name=sandbox_name)
         if sandbox_name is not None and sandbox_namespace is not None:
             writer = await self._associate_writer_with_sandbox(writer, sandbox_name, sandbox_namespace)
         self._writers[session_id] = writer
@@ -58,7 +60,8 @@ class History:
         self, writer: ServiceAccountRef, sandbox_name: str, sandbox_namespace: str
     ) -> ServiceAccountRef:
         """Give scripted writers the live Sandbox identity when a fixture Sandbox exists."""
-        if await self.service.policy_controllers.sandbox_records.get(sandbox_namespace, sandbox_name) is None:
+        site = await self.service.writer_site(sandbox_namespace)
+        if await site.find(sandbox_name) is None:
             return writer
         writer = ServiceAccountRef(namespace=sandbox_namespace, name=sandbox_name)
         await self.service.writer_channel_credentials(writer)

@@ -14,6 +14,7 @@ go_binary(
         "//agentplane/controlplane/environments:config_go_proto",
         "//agentplane/controlplane/environments/internal/controller",
         "//agentplane/controlplane/environments/internal/recordstore",
+        "//agentplane/controlplane/environments/internal/runtimecontrol",
         "//agentplane/controlplane/environments/internal/sandboxclaims",
         "//agentplane/controlplane/environments/internal/serving",
         "//agentplane/controlplane/environments/sandboxapi",

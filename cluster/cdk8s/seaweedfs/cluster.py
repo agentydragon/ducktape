@@ -144,7 +144,7 @@ def _volume_topology(
 ) -> SeaweedSpecVolumeTopology:
     return SeaweedSpecVolumeTopology(
         liveness_probe=liveness_probe,
-        # Match the SeaweedFS 4.58 Helm chart's readiness interval. Operator 1.0.46
+        # Match the SeaweedFS 4.59 Helm chart's readiness interval. Operator 1.0.46
         # defaults to 90s, leaving SSD servers waiting over a minute after first heartbeat.
         readiness_probe=SeaweedSpecVolumeTopologyReadinessProbe(period_seconds=15),
         replicas=1,  # endpoints.volume_service_fqdn names this one server's Service.
@@ -348,7 +348,7 @@ def seaweed(scope: Construct) -> Seaweed:
             # breaking gRPC changes (only additions to filer_pb / master_pb / iam_pb), and
             # split-brain prevention via persistent ClusterID is single-master-friendly
             # (auto-generates on first start).
-            image="chrislusf/seaweedfs:4.58",
+            image="chrislusf/seaweedfs:4.59",
             volume_server_disk_count=1,
             master=SeaweedSpecMaster(
                 # 3-instance raft, spread across kimsufi hosts. Quorum 2/3 -> cluster survives

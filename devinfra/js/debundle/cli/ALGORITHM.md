@@ -1576,6 +1576,12 @@ rejected this log. [CallbackRequest](../checker/Checker/Callback/Request.lean) r
 the child move and the existing modules' rows; [pin](../checker/Checker/Ordered/Delivery.lean)
 matches the accepted positions against that batch followed by the rename.
 Strict replay applies those operations unchanged before comparing decoded files.
+[SecondSite.integrated](../checker/Checker/SecondSite.lean) proves the
+two-site comparison from graph initialization, successful application and
+readback. [SecondSite.published](../checker/Checker/Registration/Config.lean)
+extracts the first two facts from an accepted strict log. Keeping that step
+with `Checked.published` lets the two-site proof and log replay compile
+independently.
 
 ### Request order at the two boundaries
 
@@ -2518,6 +2524,18 @@ reached state. A call can use a supplier that already ran, or one whose
 completion and independence are certified in its pending prefix.
 Two terminal runs may instead agree on the observable exit, including
 queued callbacks. Keep the exact refusal with this weaker observation.
+
+For `--equivalence-only`, only the final layout needs all outcomes.
+`SelectorReadback.execute` submits one atomic batch; an operation log
+can restore source order after an intermediate exchange. The CLI sets
+`GraphInput.exactAt` to the number of moves and batches (one for the
+authored batch). Each accepted layout decrements the count. Renames
+preserve the layout. At one, `checkMoveNaming` skips `HostRotation.batch?`
+after an exact failure and reports the located schedule refusal instead
+of claiming a weaker guarantee. With `--report-exchanges`, keep the
+observation and its exchange inventory for diagnostics. The publication
+gate independently requires an unconditional all-outcomes machine proof.
+
 The [script fixture](../checker/Checker/Machine/Test/LiteralScriptTest.lean)
 checks that a list of moves alone cannot supply preview evidence.
 
@@ -2526,6 +2544,12 @@ successful operation. [Publication](Cli/Application/PublishGraph.lean)
 keeps the selected tree, reinstallation and preview evidence tied to one
 decode. The [staging fixtures](../checker/Checker/Graph/Test/Staging.lean) reprint
 every part and use the same verifier with no imported writer allowed.
+The [authored entry](Cli/Application/RunAuthored.lean) supplies
+[selector-derived comments](../checker/Checker/Selector/Comments.lean)
+and proves [registration against the selected files](../checker/Checker/Registration/Selected.lean).
+The common publisher receives comment text by source position. The log entry
+uses the registration witnesses from the [checked configuration](../checker/Checker/Registration/Config.lean).
+
 Recheck `graph_realization_axioms_test`, `keep_going_test`,
 `operations_graph_retained_reply_test` and `registration_frame_test`.
 
@@ -2924,6 +2948,13 @@ at the reached state. For `var rows = [seed.value]`, protect the
 input regions and the destination. In [the test](../checker/Checker/Reached/Test/FieldsTest.lean),
 an independent call cannot change the projected property. The write
 `seed.value = 5` reaches the protected region and prevents the move.
+
+Before building the [allocation frame](../checker/Checker/Host/Allocation.lean),
+check the declaration's initializer. A call such as `make()` cannot start
+any of the three plans, so skip the store and capture scans. Keep scalar
+and projection roots such as `seed.value` as well as functions, arrays,
+objects and supported derived classes. This filter can only reject a row;
+the planner still checks the entire initializer at the reached state.
 
 For the allocation frame, start with region zero, the crossed rows'
 regions and their captured references. Follow outgoing references in the

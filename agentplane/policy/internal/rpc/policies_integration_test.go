@@ -1,7 +1,6 @@
 package rpc
 
 import (
-	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -856,44 +855,5 @@ func TestRetiredSetFieldsStayReserved(t *testing.T) {
 	}
 	if refs := binding.Fields().ByName("policy_set_refs"); refs == nil || refs.Number() != 5 {
 		t.Error("policy_set_refs must remain field 5")
-	}
-}
-
-func TestStoredBindingPins(t *testing.T) {
-	uid := uuid.NewString()
-	id := &policyapi.IdentityRef{UID: uuid.NewString()}
-	binding := &policyapi.PolicyBinding{ObjectMeta: newPolicyMeta("test", "binding")}
-	binding.Spec.Subject.Identity = id
-	binding.Spec.ExpiresAt = &binding.CreationTimestamp
-	for _, refs := range [][]policyapi.SetReference{
-		nil,
-		{{}},
-		{{UID: uuid.Nil.String()}},
-		{{UID: "malformed"}},
-		{{Name: "read"}},
-		{{UID: uid}, {Name: "other", UID: uuid.NewString()}},
-	} {
-		binding.Spec.PolicySetRefs = refs
-		if _, err := marshalPolicy(binding); err == nil {
-			t.Fatalf("%T accepted invalid references: %+v", binding, refs)
-		}
-
-	}
-	refs := []policyapi.SetReference{{UID: uid}, {UID: uuid.NewString()}, {UID: uid}}
-	binding.Spec.PolicySetRefs = refs
-	for _, invalid := range []*policyapi.IdentityRef{{}, {UID: uuid.Nil.String()}, {Name: "old", UID: id.UID}} {
-		binding.Spec.Subject.Identity = invalid
-		if _, err := marshalPolicy(binding); err == nil {
-			t.Fatalf("accepted invalid subject: %+v", invalid)
-		}
-	}
-	binding.Spec.Subject.Identity = id
-	want, err := json.Marshal(binding)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := marshalPolicy(binding)
-	if err != nil || string(got) != string(want) {
-		t.Fatalf("%T storage format changed: got %s, %v; want %s", binding, got, err, want)
 	}
 }

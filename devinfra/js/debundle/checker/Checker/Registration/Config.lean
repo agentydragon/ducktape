@@ -1,15 +1,29 @@
 module
 
+public import Checker.Ordered.Delivery
 public import Checker.SecondSite
-public import Checker.Selector.Realization
 
 open Debundle.Request
 
 @[expose] public section
 
-namespace Debundle.Checker.RegistrationConfig
-
 open CoreJS CoreJS.LinkedBehavior
+
+namespace Debundle.Checker.SecondSite
+
+theorem published {state : GraphState} {spec : CallbackStartup.Spec} {second : Name}
+    {ps : List HostPromise} {entry : String} {input : GraphInput} {existing : List String}
+    {requests : List Operation} {actual : Except String Program} {keepGoing}
+    (log : OrderedDelivery.Accepted ps entry input requests existing keepGoing state)
+    (v : Pair state spec second) (read : state.Readback false actual) :
+    OrderedDelivery.PublishedLog ps entry input requests existing keepGoing state actual v.Comparison := by
+  intro strict
+  obtain ⟨initial, initialized, accepted⟩ := log strict
+  exact ⟨initial, initialized, accepted, integrated initialized accepted v read⟩
+
+end Debundle.Checker.SecondSite
+
+namespace Debundle.Checker.RegistrationConfig
 
 structure Config extends CallbackStartup.Config where
   second : Option String
@@ -148,47 +162,6 @@ def Checked.checkShared (v : Checked state config) : Except String (PLift v.Shar
   | one _ single =>
     exact if h : state.startupDisplay = [(single.evidence.checked.scalar, single.evidence.checked.printed)] then
       .ok ⟨h⟩ else .error "registration display differs from accepted selector edits"
-
-open SelectorReadback SelectorRealization
-
-variable {input : GraphInput} {initial : GraphState} {existing : List String} {enabled : Bool}
-  {scan : Facts} {run : Selection initial existing} {plan : Plan run scan enabled}
-
-/-- The same reinstalled candidate has a certified machine startup and
-satisfies the registration contract at that very display. -/
-def Checked.Registered (v : Checked state config) (candidate : Program) : Prop :=
-  match v with
-  | .one _ single => ∀ n bits, single.Observed candidate state.startupDisplay n bits
-  | .pair .. => False
-
-structure Selected (expected : Option (List Nat))
-    (plan : Plan run scan enabled) (config : Config) (actual : Except String Program) : Prop where
-  pinned : expected = none
-  installed : reinstall actual plan.names.state.templates =
-    .ok plan.names.state.layout.installed
-  startup : MatchedStartup plan.names.state.promises plan.names.state.installed
-    plan.names.state.layout.installed plan.names.state.startupDisplay
-  registration : ∃ v : Checked plan.names.state config,
-    v.Output actual ∧ v.Registered plan.names.state.layout.installed
-
-theorem selected {sources tree actual expected}
-    (staged : Staged (input := input) sources run plan tree actual)
-    (full : input.standIns = [])
-    (pinned : expected = none)
-    (matched : MatchedStartup plan.names.state.promises plan.names.state.installed
-      plan.names.state.layout.installed plan.names.state.startupDisplay)
-    (v : Checked plan.names.state config) (shared : v.Shared) :
-    Selected expected plan config actual := by
-  have read := (staged.files full).readback (placementOnly := false) (fun _ => matched)
-  have observed := v.readback read
-  refine ⟨pinned, read.installed, matched, v, observed, ?_⟩
-  cases v with
-  | pair => exact False.elim shared
-  | one _ single =>
-    change plan.names.state.startupDisplay =
-      [(single.evidence.checked.scalar, single.evidence.checked.printed)] at shared
-    simp only [Checked.Registered, shared]
-    exact observed _ read.installed
 
 end Debundle.Checker.RegistrationConfig
 

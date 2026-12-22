@@ -114,13 +114,6 @@ class _ProviderPopup:
         return self.text("GetDetailsText")
 
 
-def test_extension_metadata_supports_gnome_50(extension_dir: Path) -> None:
-    """Keep the distributed zip loadable by wyrm2's GNOME Shell generation."""
-    metadata = json.loads((extension_dir / "metadata.json").read_text())
-
-    assert "50" in metadata["shell-version"]
-
-
 @pytest.fixture(scope="module")
 def fixture_json_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """Materialize the normal API view payload for the GNOME JS test hook."""

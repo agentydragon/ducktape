@@ -19,6 +19,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentsconfig"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/runtimecontrol"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxclaims"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/serving"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
@@ -143,7 +144,7 @@ func run(ctx context.Context, _ *sql.DB, _ *component.Policy, ready chan<- servi
 		settings.Rpc = nil
 	}
 	reconcile := os.Getenv("ENVIRONMENTS_TEST_RECONCILE") == "1"
-	if reconcile {
+	if reconcile || (len(callers) == 1 && callers[0] == peertls.SandboxControllerURI) {
 		settings.TemplateWriters = callers
 	}
 	server, err := serving.New(settings, namespace, config, scheme, policyClient, identities, sandboxclaims.Disabled(), registrations, records, nil)
@@ -167,12 +168,33 @@ func run(ctx context.Context, _ *sql.DB, _ *component.Policy, ready chan<- servi
 	if err != nil {
 		return err
 	}
+	owner := rand.Text()
+	states := sandboxcontroller.NewRuntimeStates(nil, time.Now)
+	if target := os.Getenv("ENVIRONMENTS_TEST_LIFECYCLE_GATEWAY"); target != "" {
+		tls := peertls.Config{
+			CAFile: os.Getenv("ENVIRONMENTS_TEST_CA"), CertFile: os.Getenv("ENVIRONMENTS_TEST_CERT"), KeyFile: os.Getenv("ENVIRONMENTS_TEST_KEY"),
+		}
+		gateway, err := runtimecontrol.NewLifecycleGateway(target, &peertls.ClientTLS{
+			ServerURI: peertls.RuntimeProxyURI, ClientURI: peertls.SandboxControllerURI,
+			CAFile: tls.CAFile, CertFile: tls.CertFile, KeyFile: tls.KeyFile,
+		}, owner)
+		if err != nil {
+			return err
+		}
+		defer gateway.Close()
+		states = sandboxcontroller.NewRuntimeStates(runtimecontrol.RuntimeWatcher{
+			Gateway: gateway, Security: peertls.Security{Mode: peertls.MutualTLS, TLS: &tls},
+		}, time.Now)
+		if err := mgr.Add(states); err != nil {
+			return err
+		}
+	}
 	r := &sandboxcontroller.Reconciler{
 		Kube:      sandboxcontroller.NewKubernetesBackend(mgr.GetClient(), mgr.GetAPIReader(), false, records),
 		Namespace: namespace, Rows: records, Templates: records, Now: time.Now,
-		Ownership: sandboxcontroller.Ownership{Holder: rand.Text(), Duration: settings.GetSandboxOwnershipDuration().AsDuration()},
+		Ownership: sandboxcontroller.Ownership{Holder: owner, Duration: settings.GetSandboxOwnershipDuration().AsDuration()},
 		Claims:    sandboxclaims.Disabled(), Identities: identities, Credentials: registrations,
-		RepairInterval: 2 * time.Second, States: sandboxcontroller.NewRuntimeStates(nil, time.Now), Quiescer: noSessions{},
+		RepairInterval: 2 * time.Second, States: states, Quiescer: noSessions{},
 	}
 	if err := r.SetupWithManager(mgr); err != nil {
 		return err

@@ -34,7 +34,8 @@ from agentplane.app.testing.replication_source import (
     add_replication_source,
 )
 from agentplane.app.testing.thread_test_support import ThreadHTTP
-from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster, SandboxSite
+from agentplane.controlplane.environments.testing.controller_site import SandboxSite
+from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
 from agentplane.controlplane.session_dispatcher.client import SandboxControlClient
 from agentplane.controlplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import (
@@ -47,7 +48,6 @@ from agentplane.history_service.testing.electric_service import (
     BrowserPostgres,
     ElectricService,
     browser_electric_service,
-    browser_postgres_server,
 )
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.history_service.testing.history import History
@@ -274,12 +274,6 @@ class ThreadBrowser:
         """Release the history copy and wait until the browser applies its current projection."""
         self.opened.replay.set()
         await expect_projected_cursor(self.page, self.source.entries[-1].cursor)
-
-
-@pytest.fixture(scope="session")
-def thread_browser_postgres() -> Iterator[BrowserPostgres]:
-    with browser_postgres_server() as postgres:
-        yield postgres
 
 
 @pytest.fixture

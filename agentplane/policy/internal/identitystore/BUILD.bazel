@@ -26,8 +26,8 @@ go_library(
     deps = [
         "//agentplane/canonicaluuid",
         "//agentplane/identity/credentials/registration",
+        "//agentplane/policy/api/resourcev1:policy_types_go_proto",
         "//agentplane/policy/api/v1alpha1",
-        "//agentplane/policy/api/v1alpha1:policy_types_go_proto",
         "//agentplane/policy/internal/identitystore/records:records_go_proto",
         "//agentplane/policy/internal/sqlcdb",
         "//agentplane/policy/resolution",
@@ -46,13 +46,23 @@ go_library(
 )
 
 go_test(
+    name = "policies_test",
+    srcs = ["policies_test.go"],
+    embed = [":identitystore"],
+    deps = [
+        "//agentplane/policy/api/resourcev1:policy_types_go_proto",
+        "//agentplane/policy/internal/identitystore/records:records_go_proto",
+        "@com_github_google_uuid//:uuid",
+    ],
+)
+
+go_test(
     name = "store_integration_test",
     size = "medium",
     srcs = [
         "claims_integration_test.go",
         "identities_integration_test.go",
         "integration_testmain_test.go",
-        "record_backfill_integration_test.go",
         "singleton_integration_test.go",
         "store_integration_test.go",
         "workload_registrations_integration_test.go",
@@ -61,15 +71,15 @@ go_test(
     tags = ["requires_docker"],
     deps = [
         "//agentplane/identity/credentials/registration",
+        "//agentplane/policy/api/resourcev1:policy_types_go_proto",
         "//agentplane/policy/internal/identitystore/records:records_go_proto",
-        "//agentplane/postgres/migrate",
         "//agentplane/testing/channeltest",
         "//agentplane/testing/postgres",
         "@com_github_google_uuid//:uuid",
         "@com_github_lib_pq//:pq",
         "@io_k8s_apimachinery//pkg/types",
-        "@org_golang_google_protobuf//encoding/prototext",
         "@org_golang_google_protobuf//proto",
+        "@org_golang_google_protobuf//types/known/timestamppb",
     ],
 )
 
