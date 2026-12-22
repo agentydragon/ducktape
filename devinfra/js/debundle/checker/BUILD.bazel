@@ -4370,6 +4370,7 @@ lean_proof_test(
     modules = ["Checker.RotationObservation"],
     required_theorems = [
         "Debundle.Checker.HostRotation.firstArgument",
+        "Debundle.Checker.HostRotation.peerIndex_eq",
         "Debundle.Checker.HostRotation.window",
         "Debundle.Checker.HostRotation.frameLaw?",
         "Debundle.Checker.HostRotation.reordered?",

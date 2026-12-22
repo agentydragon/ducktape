@@ -2958,8 +2958,12 @@ an independent call cannot change the projected property. The write
 In [host crossing](../checker/Checker/Host/Crossing.lean), check the
 declaration before scanning the heap for isolation. If either check
 fails, try the reading rule. Check its operand and execution budget before
-testing closure of the peer regions. Each successful rule still needs its
-own frame at the reached state.
+testing closure of the peer regions. For this window, index region zero
+and the peers' regions once. Check the peers' captures and scope support
+first. Only then scan the heap edges using the same set.
+`peerIndex_eq` shows that membership agrees with the list predicate
+used by the frame proof. Each successful rule still needs its own frame at
+the reached state.
 
 Before building the [allocation frame](../checker/Checker/Host/Allocation.lean),
 check the declaration's initializer. A call such as `make()` cannot start
