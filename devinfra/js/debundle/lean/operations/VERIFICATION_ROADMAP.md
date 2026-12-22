@@ -123,6 +123,11 @@ family for a reversal followed by two independent allocations, then makes
 one array depend on the other. Check both orientations, the exchange
 report in `certified_startup_test` and `joint_decision_axioms_test`.
 
+**Own data writes.** Run `//devinfra/js/debundle/lean:guarded_property_write_axioms_test`
+for the existing writable property and the separate absent-key rule.
+Run `//devinfra/js/debundle/lean:writable_global_axioms_test` for assignment
+to an ordinary writable global and the saved-value comparison.
+
 **Binding updates.** Run `operations_effect_bridge_test` on the alias of
 a fresh object and a read through the alias. Moving the read across the
 alias initializer must fail. Check `operations_shared_prefix_axioms_test`

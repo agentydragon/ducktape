@@ -2,7 +2,7 @@ module
 
 public import EsmSplit.CoreJS.Machine.MachineExpression
 public import EsmSplit.CoreJS.Footprint.Frame
-public import EsmSplit.CoreJS.OwnDataRead
+public import EsmSplit.CoreJS.GuardedPropertyWrite
 public import EsmSplit.CoreJS.Host.HostProfile
 public import EsmSplit.CoreJS.Runtime.GlobalReference
 public import EsmSplit.CoreJS.Runtime.ECMAScript.SpecRealm.HeapMap
@@ -134,19 +134,6 @@ theorem initialIdentity (W : World) (env : Env) (regions : Nat) (display : Displ
     rw [eq, handleRight] at handleLeft
     exact Option.some.inj handleLeft.symm
 
-private def replace (key : String) (value : Val) (o : Obj) : Obj :=
-  {o with props := setOwn o.props (.str key) (.data value true false true)}
-
-private theorem lookupField {s : State W} {o : Obj} {old : Val} (key : String)
-    (record : s.objAt globalObject = some o) (plain : o.proxy = none)
-    (field : o.props.lookup (.str key) = some (.data old true false true)) :
-    lookupProp globalObject (.str key) s = .ok (some (.data old true false true)) s := by
-  have enough := State.objectCount_pos_of_objAt record
-  cases count : s.objectCount with
-  | zero => simp [count] at enough
-  | succ n => simp [lookupProp, proxyLookup, hostConstructorLookup, hostConstructorLookupStep,
-      count, findOnPrototype, proxyLookupStep, plain, findProp, record, propertyAt, field]
-
 /-- For a present binding the lowering agrees with CoreJS's resolved global
 object reference. No complete snapshot is assumed for other names. For
 PutValue, this condition is checked in the state after the RHS. -/
@@ -158,41 +145,12 @@ theorem objectReference {s : State W} {o : Obj} {old : Val}
     Evaluates s env (.get (.prim .globalObject []) (.str key)) 7 old s ∧
     writeGlobal call key (.object globalObject) v s =
       setProp call (.obj globalObject) (.str key) v s := by
-  have found := lookupField key record plain field
+  have found := lookupProp_ownData key record plain field
   refine ⟨?_, read key env record plain field, ?_⟩
   · rw [readGlobal, M.bind_apply, found]
     exact getProp_ownData call record plain field
   · rw [writeGlobal, M.bind_apply, found]
     rfl
-
-/-- Assignment to an existing ordinary writable global keeps the descriptor
-flags and uses the usual write guard. -/
-private theorem store {s : State W} {o : Obj} {old : Val} (key : String) (v : Val) (call : Call W)
-    (record : s.objAt globalObject = some o) (plain : o.proxy = none)
-    (ordinary : o.array = false) (noView : o.integerView = none)
-    (field : o.props.lookup (.str key) = some (.data old true false true)) :
-    setProp call (.obj globalObject) (.str key) v s =
-      writeObj globalObject (replace key v) s := by
-  have lookup := lookupField key record plain field
-  have inspect : inspectProxyLookup globalObject (.str key) s = .ok none s := by
-    cases found : proxyLookup s globalObject (.str key) with
-    | none => simp [inspectProxyLookup, found]
-    | some proxy => simp [lookupProp, found, unknown] at lookup
-  have direct : inspectProxy (.obj globalObject) s = .ok none s := by
-    simp [inspectProxy, State.proxyOf, record, plain]
-  have get : getNonProxyObj globalObject s = .ok o s := by
-    simp [getNonProxyObj, record, plain]
-  simp only [setProp, M.bind_apply, show toKey (.str key) s = .ok (.str key) s from rfl,
-    direct, get, noView]
-  rw [setFromWith, setFromWithFuel.eq_1, setFromWithOutcomeFuel.eq_1]
-  simp only [M.bind_apply, inspect, direct, ordinarySetOutcome, lookup, setOnReceiverOutcome,
-    get, field, ordinarySetWithOwnDescriptorReceiver, defineOwnForSet, defineOwnWith, ordinary, ownIndexWrite, noView,
-    Option.isSome_none, Option.isNone_some, Option.getD_some, Bool.and_false, Bool.false_and,
-    Bool.false_eq_true, ↓reduceIte]
-  change ((writeObj globalObject (replace key v) >>= fun _ => pure SetOutcome.applied) >>=
-    SetOutcome.requireSuccess) s = _
-  simp only [M.bind_apply]
-  cases writeObj globalObject (replace key v) s <;> rfl
 
 private theorem lookup_setOwn (props : List (PropertyKey × Property)) (key : PropertyKey) (p : Property) :
     (setOwn props key p).lookup key = some p := by
@@ -224,19 +182,19 @@ theorem overwrite {s mid : State W} {o : Obj} {old v : Val}
       Evaluates t env (.get (.prim .globalObject []) (.str key)) 7 v t ∧
       t.cells = mid.cells ∧
       ∀ a, a ≠ globalObject → t.objAt a = mid.objAt a := by
-  let f := Obj.withWrite (replace key v)
+  let f := Obj.withWrite (Obj.replaceData key v false true)
   let t := {mid with heap := mid.heap.modify globalObject.region (·.modify globalObject.index f)}
   have write : modifyObj globalObject f mid = .ok () t := rfl
   have put (call : Call W) : setProp call (.obj globalObject) (.str key) v mid = .ok () t := by
-    rw [store _ _ _ record plain ordinary noView field]
+    rw [setProp_ownWritable _ _ _ record plain ordinary noView field]
     have ne : globalObject ≠ objectProto := by decide
     simp [writeObj, unsealed, State.rootWriteViolation, ne, modifyObj, t, f]
-  refine ⟨t, ?_, read key env (modifyObj_self record write) (by simp [f, replace, plain]) ?_,
+  refine ⟨t, ?_, read key env (modifyObj_self record write) (by simp [f, Obj.replaceData, plain]) ?_,
     rfl, objAt_modify _ _ _⟩
   · rw [show cost + 10 = 3 + cost + 7 by omega]
     exact Evaluates.assignMember (x := .obj globalObject) (i := 3) (fun _ _ => rfl) evaluated
       (fun n => put (Machine.call n))
-  · simp [f, replace, lookup_setOwn]
+  · simp [f, Obj.replaceData, lookup_setOwn]
 
 /-- After [PutValue](https://tc39.es/ecma262/#sec-putvalue), compare the
 saved value with the actual RHS value. Keep the result of strict equality,
