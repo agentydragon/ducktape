@@ -1138,6 +1138,17 @@ rows. The terminal check compares statements and captures.
 rejects a target that replaces the constructor with its padded literal even
 when the requested swap is valid.
 
+**Computed RegExp patterns.** The direct constructor exchange certifies a
+string literal argument and a narrow concatenation of two primitive string
+literals, such as `new RegExp("^" + "x$")`. The concatenation proof evaluates
+both literals and applies string addition in the current state; the constructor
+still needs its explicit effective `RegExp` read. The linked-unit
+`RegExpAuditTest` checks the exchange under that premise with a literal marker and
+keeps a throwing function-call argument refused. Template substitutions and
+identifier reads remain unsupported: adding those shapes needs an argument
+evaluation proof at each reached state and must not infer stable globals or
+substitute equal allocation budgets for that proof.
+
 **Reached calls (test only).** At a checked cut, [call effects](../checker/Checker/Reached/CallEffects.lean)
 turn frontier independence into a pair exchange for a nullary reader
 and a lexical peer, or a captured counter writer and a literal marker.
@@ -3189,6 +3200,21 @@ argument, call and schedule proofs with `operations_shared_prefix_axioms_test`,
 RegExp construction uses the same reached-state fold. Constructor and
 factory rows carry their admitted-world budget and check the live callee;
 no schedule pattern chooses between pairs and triples.
+
+The direct constructor rule also accepts an argument formed by adding two
+string literals. Its proof evaluates both operands in the unchanged store,
+proves their primitive-string concatenation, and then applies the same
+admitted `RegExp` constructor law. Calls, substitutions and identifier reads
+remain outside the rule. This narrow all-outcomes proof is separate from the
+private-literal rotation below: general initializer crossings compare visible
+exits and may provide only up-to-stop equivalence.
+
+The rule is reachable from the graph API: `GraphState.apply` checks the
+installed schedule through `checkLinkedMove`, whose machine prefix dispatch
+uses `Statement.step?` and `MachineRegExp.row?`. The graph regression keeps the
+effective ECMAScript constructor premise, accepts the static addition at
+all-outcomes strength, and refuses moving a marker ahead of a call that reads
+it before initialization.
 
 Descriptor reads enter the same fold through their checked derivation.
 Each order folds once. Each step records whether it required a host premise.

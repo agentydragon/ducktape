@@ -48,6 +48,24 @@ private def directOrMarker? (ps : List HostPromise) (native : NativeRead ps) (s 
       change Write ps s _ false b.next
       rw [post]
       exact .scalar r value⟩
+  | (id, .decl .const x (.str text), env) => do
+    let r ← SharedPrefix.resolve? env x (.str text)
+    guard (s.cellAt r.dest == some ⟨none, false⟩)
+    let ⟨b, realized⟩ ← MachineDeclaration.lexicalBudget? s id (kind := .const) (by decide) r
+    return ⟨⟨b.threshold, b.next, fun fuel w _ => b.run fuel w trivial⟩, false, by
+      obtain ⟨_, v, value, post⟩ := realized
+      have valueText : v = .str text := by
+        cases source : r.source with
+        | literal literal hit =>
+          rw [source] at value
+          change literal = v at value
+          have literalText : .str text = literal := by
+            simpa only [Expr.literalValue?, Option.some.injEq] using hit
+          exact Eq.symm (literalText.trans value)
+      subst v
+      change Write ps s _ false b.next
+      rw [post]
+      exact .text r value⟩
   | u => directWith? ps native s u
 
 private def pair? (ps : List HostPromise) (native : NativeRead ps)
