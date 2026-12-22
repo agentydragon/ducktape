@@ -108,7 +108,7 @@ func openDatabaseWithApplicationName(ctx context.Context, databaseURL string, co
 
 // run serves on the configured addresses, authenticating workload certificates through PolicyService.
 func run(ctx context.Context, c config) error {
-	if err := migrate.Run(ctx, c.databaseURL, migrations.Up, migrate.WithMigrationTimeout(c.migrationTimeout())); err != nil {
+	if err := migrate.Run(ctx, c.databaseURL, migrations.Schema(background.OptionsFromConfig(c.settings.GetBackgroundMigrations())).Up, migrate.WithMigrationTimeout(c.migrationTimeout())); err != nil {
 		return err
 	}
 	rpcListener, err := netlistener.Open(c.settings.GetRpc().GetListenAddress())
@@ -267,7 +267,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 	options = append(options, grpc.Creds(security))
 	server := grpc.NewServer(options...)
 	statspb.RegisterJournalStatsServiceServer(server, journalstats.History(readDB))
-	schemaVersions, err := migrations.Schema.Provider(readDB)
+	schemaVersions, err := migrations.Schema(background.OptionsFromConfig(c.settings.GetBackgroundMigrations())).Provider(readDB)
 	if err != nil {
 		return fmt.Errorf("configure History migration status: %w", err)
 	}
@@ -396,7 +396,7 @@ func main() {
 		os.Exit(2)
 	}
 	if slices.Contains(os.Args[1:], "--migrate-only") {
-		_, err = migrate.RunOnly(ctx, os.Args[1:], databaseURLKey, migrations.Up,
+		_, err = migrate.RunOnly(ctx, os.Args[1:], databaseURLKey, migrations.Schema(background.OptionsFromConfig(c.settings.GetBackgroundMigrations())).Up,
 			migrate.WithMigrationTimeout(c.migrationTimeout()))
 		if err != nil {
 			slog.Error("History Service migration failed", "error", err)
