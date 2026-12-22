@@ -188,25 +188,104 @@ theorem sourceArray {env : Env} {x : Name} {es : List Expr} {id peer : Nat} {dst
     rw [M.bind_apply,run,← M.bind_apply,OrderedMachine.sparseValues]
     exact ok
 
-/-- A fresh ordinary object accepts the first data property independently
-of the host and the store left by the preceding rows. -/
-private theorem putFirst {s : State w} {a : Addr} {key : String} {v : Val}
-    (fresh : s.objAt a = some {proto := some objectProto, props := []}) (own : a.region ≠ 0) :
-    ∃ t, createData a (.str key) v s = .ok () t := by
-  have get : getNonProxyObj a s = .ok {proto := some objectProto, props := []} s := by
-    simp [getNonProxyObj, fresh]
-  simp only [createData, defineOwn, defineOwnWith, M.bind_apply, get, writeObj_of_region own]
-  exact ⟨_, rfl⟩
+/-- Each own property of this new ordinary object was introduced by
+CreateDataPropertyOrThrow. A duplicate key replaces a configurable
+property; its earlier initializer was still evaluated. -/
+private def Ordinary (ps : List (PropertyKey × Property)) : Prop :=
+  ∀ e ∈ ps, ∃ v, e.2 = .data v true true true
 
-private theorem oneField {env : Env} {x : Name} {rhs : Expr} {key : String} {text : JSString}
-    {id peer : Nat} {dst : Addr} (decoded : text.toString? = some key)
-    (src : SharedPrefix.Source env rhs) (bound : env.vars.lookup x = some dst) (own : dst.region = id+1)
-    (away : ∀ c ∈ src.reads, c.region ≠ peer+1) :
-    Row w (id,.decl .const x (.obj [.init (.str text) rhs]),env) peer src.reads := by
+private theorem Ordinary.set {ps} (ok : Ordinary ps) (k : PropertyKey) (v : Val) :
+    Ordinary (setOwn ps k (.data v true true true)) := by
+  intro e mem
+  unfold setOwn at mem
+  split at mem
+  · obtain ⟨⟨key,p⟩,h,rfl⟩ := List.mem_map.mp mem
+    by_cases same : (key == k) = true
+    · exact ⟨v, by simp [same]⟩
+    · simpa [same] using ok (key,p) h
+  · rcases List.mem_append.mp mem with h | h
+    · exact ok e h
+    · simp only [List.mem_singleton] at h
+      exact ⟨v,by subst e; rfl⟩
+
+private theorem Ordinary.get {ps} (ok : Ordinary ps) {k p} (hit : ps.lookup k = some p) :
+    ∃ v, p = .data v true true true := by
+  induction ps with
+  | nil => contradiction
+  | cons hd tail ih =>
+    obtain ⟨key,q⟩ := hd
+    simp only [List.lookup] at hit
+    split at hit
+    · cases hit; exact ok (key,p) List.mem_cons_self
+    · exact ih (fun e h => ok e (List.mem_cons_of_mem _ h)) hit
+
+private def Fresh (s : State w) (a : Addr) : Prop :=
+  ∃ ps, s.objAt a = some {proto := some objectProto, props := ps} ∧ Ordinary ps
+
+private theorem putData {s : State w} {a : Addr} (fresh : Fresh s a) (own : a.region ≠ 0)
+    (key : String) (v : Val) :
+    ∃ t, createData a (.str key) v s = .ok () t ∧ Fresh t a ∧ t.cells = s.cells := by
+  obtain ⟨ps,obj,ok⟩ := fresh
+  let o : Obj := {proto := some objectProto, props := ps}
+  have get : getNonProxyObj a s = .ok o s := by simp [getNonProxyObj, obj, o]
+  have desc : applyDesc (ps.lookup (.str key))
+      {value := some v, writable := some true, enumerable := some true, configurable := some true} =
+      .ok (some (.data v true true true)) := by
+    cases hit : ps.lookup (.str key) with
+    | none => rfl
+    | some p =>
+      obtain ⟨_,rfl⟩ := ok.get hit
+      rfl
+  let f := fun x : Obj => {x with props := setOwn x.props (.str key) (.data v true true true)}
+  let t := {s with heap := s.heap.modify a.region (·.modify a.index (Obj.withWrite f))}
+  refine ⟨t,?_,⟨_,?_,ok.set (.str key) v⟩,rfl⟩
+  · simp only [createData, defineOwn, defineOwnWith, M.bind_apply, get, o, desc, writeObj_of_region own]
+    rfl
+  · have update : t.objAt a = (s.objAt a).map (Obj.withWrite f) := by
+      simp only [t, State.objAt, Array.getElem?_modify, ↓reduceIte]
+      cases s.heap[a.region]? <;> simp [Array.getElem?_modify]
+    rw [update, obj]
+    rfl
+
+private structure RecordInputs (env : Env) (ps : List PropDef) where
+  reads : List Addr
+  frame : ∀ {w r} {R : Addr → Prop}, (∀ c ∈ reads, R c) → MachineRegion.Fields w r R env ps
+  run : ∀ {w} (s : State w) (a : Addr), a.region ≠ 0 → Fresh s a → Initialized reads s →
+    ∃ t, ∀ n k, Machine.run (n+6*ps.length+2) (.props env a ps, .objectDone a :: k) s =
+      Machine.run n (.ret (.val (.obj a)), k) t
+
+private def fields? (env : Env) : (ps : List PropDef) → Option (RecordInputs env ps)
+  | [] => some ⟨[], fun _ => MachineRegion.Fields.nil, fun s _ _ _ _ => ⟨s,fun _ _ => rfl⟩⟩
+  | .init (.str text) rhs :: ps => do
+    let ⟨key,decoded⟩ ← text.toString?.attach
+    let src ← SharedPrefix.resolveSource? env rhs
+    let tail ← fields? env ps
+    return ⟨src.reads ++ tail.reads, by
+      intro w r R seen
+      exact MachineRegion.Fields.init (MachineRegion.Operand.literal (v := .str text) rfl)
+        (sourceOperand src (fun c mem => seen c (List.mem_append_left _ mem)))
+        (tail.frame (fun c mem => seen c (List.mem_append_right _ mem))), by
+      intro w s a own fresh live
+      obtain ⟨v,head⟩ := sourceRead (s := s) src (fun c mem => live c (List.mem_append_left _ mem))
+      obtain ⟨mid,wrote,next,cells⟩ := putData fresh own key v
+      have kept : Initialized tail.reads mid := by
+        intro c mem
+        simp only [State.cellAt,cells]
+        exact live c (List.mem_append_right _ mem)
+      obtain ⟨t,rest⟩ := tail.run mid a own next kept
+      refine ⟨t,?_⟩
+      intro n k
+      rw [List.length_cons, MachineObject.initStep decoded head wrote, ite_eq_right (by omega),
+        show n+6*(ps.length+1)+2-(1+5) = n+6*ps.length+2 by omega, rest]⟩
+  | _ => none
+
+private theorem record {env : Env} {x : Name} {ps : List PropDef}
+    {id peer : Nat} {dst : Addr} (fields : RecordInputs env ps)
+    (bound : env.vars.lookup x = some dst) (own : dst.region = id+1)
+    (away : ∀ c ∈ fields.reads, c.region ≠ peer+1) :
+    Row w (id,.decl .const x (.obj ps),env) peer fields.reads := by
   refine ⟨away, fun n => MachineRegion.declaration
-    (MachineRegion.Operand.record (MachineRegion.Fields.init
-      (MachineRegion.Operand.literal (v := .str text) rfl)
-      (sourceOperand src away) MachineRegion.Fields.nil))
+    (MachineRegion.Operand.record (fields.frame away))
     (fun c h => by rw [bound] at h; cases h; exact own) _ n, ?_⟩
   intro n s live fits
   let start := {s with region := id+1}
@@ -215,24 +294,22 @@ private theorem oneField {env : Env} {x : Name} {rhs : Expr} {key : String} {tex
     simp only [alloc, Array.getElem?_eq_getElem available]
     exact ⟨_, _, rfl⟩
   have nz : a.region ≠ 0 := by rw [alloc_region made]; exact Nat.succ_ne_zero _
-  have kept : Initialized src.reads t := by
+  have kept : Initialized fields.reads t := by
     unfold alloc at made
     split at made
     · cases made; exact live
     · cases made
-  obtain ⟨v, read⟩ := sourceRead src kept
-  obtain ⟨u, wrote⟩ := putFirst (key := key) (v := v) (alloc_objAt made) nz
-  have run : ∃ t, Machine.execStmt (n+10+2) env (.decl .const x (.obj [.init (.str text) rhs]))
+  obtain ⟨u,read⟩ := fields.run t a nz ⟨[],alloc_objAt made,by simp [Ordinary]⟩ kept
+  have run : ∃ t, Machine.execStmt (n+2+6*ps.length+2+2) env (.decl .const x (.obj ps))
       start = .ok .normal t := by
     rw [MachineObject.objectRun made]
-    simp only [M.bind_apply, MachineObject.initStep decoded read wrote,
-      ite_eq_right (show ¬n+10 < 1+5 by omega), show n+10-(1+5) = n+4 by omega]
+    simp only [M.bind_apply, read]
     change ∃ t, ((Next.over [] <$> guarded (do
       initVar env x (.obj a)
       give (.flow .normal))) >>= Machine.run (n+1) >>= Ret.flow?) u = .ok .normal t
     simp only [initVar, bound]
     exact ⟨_, rfl⟩
-  obtain ⟨u, ok⟩ := run
+  obtain ⟨_,ok⟩ := run
   exact ⟨_, _, _, by omega, inRegion_of ok⟩
 
 abbrev Isolated (u : LinkedUnit) (src : List Addr) :=
@@ -245,10 +322,9 @@ def classify? : (u : LinkedUnit) → Option ((src : List Addr) × PLift (Isolate
     let ⟨dst,bound⟩ ← (env.vars.lookup x).attach
     if own : dst.region = id+1 then
       match shape : e with
-      | .obj [.init (.str text) rhs] =>
-        let ⟨_, decoded⟩ ← text.toString?.attach
-        let src ← SharedPrefix.resolveSource? env rhs
-        return ⟨src.reads, ⟨fun _ _ away => shape ▸ oneField decoded src bound own away⟩⟩
+      | .obj ps =>
+        let fields ← fields? env ps
+        return ⟨fields.reads, ⟨fun _ _ away => shape ▸ record fields bound own away⟩⟩
       | .arr es =>
         let items ← inputs? env es
         return ⟨items.reads, ⟨fun _ _ away => shape ▸ sourceArray items bound own away none⟩⟩

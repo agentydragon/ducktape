@@ -2724,11 +2724,15 @@ transitions, with one for the empty tail. Allocate only after the last
 read. Dense and sparse arrays share this proof; the sparse frame keeps
 the original elisions. Spread arguments need an iteration proof.
 
-A copy can supply a later array element or single data property even
-across other allocations. The [row proof](Operations/Machine/RegionExchange.lean)
-uses the same linked source for a scalar and a property value. In
-`{x: y}`, PropertyDefinitionEvaluation reads `y` after allocation.
-The allocation changes only the heap, so the source cell remains initialized.
+For PropertyDefinitionEvaluation the [row proof](Operations/Machine/RegionExchange.lean)
+allocates a fresh ordinary object before reading the property values.
+Each string key and its literal or binding value take six transitions
+through CreateDataPropertyOrThrow. Every earlier property is configurable,
+so another definition of the same key succeeds. Keep the earlier read in
+the footprint even when the later definition replaces its value. Neither
+allocation nor property creation changes the source cells.
+
+A copy can supply a later array element or property across other allocations.
 Each region proof carries a list of linked source addresses. Both the
 pair check and the scan require **every** read to be initialized and
 outside the peer's write region. A repeated address can occur more than
