@@ -16,6 +16,7 @@ from agentplane.sampler.testing import (
     SESSION_ID,
     Endpoint,
     change_model,
+    change_reasoning_effort,
     create_request,
     service,
     submit_input,
@@ -156,6 +157,53 @@ async def test_anthropic_group_switch_replays_signed_window(
             assert [m["content"] for m in body["messages"] if m["role"] == "assistant"] == [expected]
             await exchange.send(*end_turn_events("msg_recalled"))
         await wait_for_command(store, SESSION_ID, "recall", sampler_pb2.COMMAND_OUTCOME_APPLIED)
+
+
+async def test_anthropic_effort_change_during_a_turn_joins_its_next_step(
+    database_url: str, endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path
+) -> None:
+    native_config(config).models[ROUTE].anthropic_messages.per_message_effort = True
+    async with service(config, database_url) as stub:
+        request = create_request(tmp_path)
+        request.session_id = SESSION_ID
+        request.spec.model = ROUTE
+        request.spec.reasoning_effort = "low"
+        await stub.harness_host.CreateSession(request, timeout=10)
+        await submit_input(stub, session_id=SESSION_ID, command_id="turn", text="Use the tool.")
+        async with await endpoint.next() as exchange:
+            # Admitted while the step samples; it joins after the step's tool result.
+            await change_reasoning_effort(stub, session_id=SESSION_ID, command_id="raise", effort="high")
+            await exchange.send(
+                message_start("msg_tool"),
+                anthropic_event(
+                    "content_block_start",
+                    index=0,
+                    content_block={"type": "tool_use", "id": "call_tool", "name": "exec", "input": {}},
+                ),
+                anthropic_event(
+                    "content_block_delta",
+                    index=0,
+                    delta={"type": "input_json_delta", "partial_json": '{"code":"text(42)"}'},
+                ),
+                anthropic_event("content_block_stop", index=0),
+                anthropic_event("message_delta", delta={"stop_reason": "tool_use"}, usage={"output_tokens": 4}),
+                anthropic_event("message_stop"),
+            )
+        async with await endpoint.next() as exchange:
+            body = exchange.request.body
+            assert body["output_config"] == {"effort": "low"}
+            *_, result, control = body["messages"]
+            assert result["role"] == "user"
+            assert any(block.get("tool_use_id") == "call_tool" for block in result["content"])
+            assert control == {"role": "system", "content": [], "output_config": {"effort": "high"}}
+            # The turn ends at this step, so a change admitted now applies after it.
+            await change_reasoning_effort(stub, session_id=SESSION_ID, command_id="lower", effort="low")
+            await exchange.send(*end_turn_events("msg_done"))
+        assert (
+            await turn_completed(stub, SESSION_ID, "turn", timeout_s=TIMEOUT_SECONDS)
+        ).status == event_pb2.TURN_STATUS_COMPLETED
+        await wait_for_command(store, SESSION_ID, "raise", sampler_pb2.COMMAND_OUTCOME_APPLIED)
+        await wait_for_command(store, SESSION_ID, "lower", sampler_pb2.COMMAND_OUTCOME_APPLIED)
 
 
 @pytest.mark.parametrize("operation", ["partial_exec", "failed_compaction"])

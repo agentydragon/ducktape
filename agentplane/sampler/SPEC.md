@@ -114,11 +114,13 @@ after the previous step's tool outputs and queued `notify()` outputs, the queued
 commands at the head of the queue join the turn in admission order. Each becomes a user message in
 the conversation, a `HarnessUserMessageConfirmed` with the active turn's ID and an `APPLIED`
 command outcome, in one transaction, so it is recorded exactly once. A turn whose model just
-answered continues instead of ending. Queued `ChangeModel` commands join at the same step, in admission
-order with the input (see [model changes](#model-changes)). Input admitted behind another kind of
-command waits for a later turn, and a pending interrupt of the turn takes precedence. While the model waits on a running
+answered continues instead of ending. Queued `ChangeModel` and `ChangeReasoningEffort` commands join at
+the same step, in admission order with the input (see [model changes](#model-changes)), so the next
+sampling request uses the new model and effort. An effort change joins only a step that samples again: when
+the turn would end there, it applies after the turn, and commands behind it wait. Input admitted behind
+another kind of command waits for a later turn, and a pending interrupt of the turn takes precedence. While the model waits on a running
 `exec` or `wait` observation, queued input asks the host to yield it (`operation/yield`) so the cell
-keeps running and the model reads the input at once. As in Codex, `yield-observation` is offered as an
+keeps running and the model reads the input at once; a model or effort change alone does not. As in Codex, `yield-observation` is offered as an
 optional capability and used only when the host acknowledges it; otherwise the input waits for the
 observation to return. **Deviation:** Codex also cuts an in-flight provider stream for new input; the sampler
 lets the sampling request finish, because a cut stream leaves its intent uncertain. Codex keeps
@@ -592,7 +594,9 @@ iterations. Context estimates include input, cache-creation, cache-read and outp
 
 With `per_message_effort`, the launch `output_config.effort` stays fixed. Applying an effort command
 stores an inline `role: system`, empty-content output-config control, enabled with
-`mid-conversation-output-config-2026-07-01`. Binding validation uses
+`mid-conversation-output-config-2026-07-01`. Anthropic applies the new level from the next user message
+with new input; a step that sends only tool results keeps the earlier level, so a change during a turn
+takes effect at the turn's next steering input or at the next turn. Binding validation uses
 `thinking-binding-controls-2026-08-01`. Strict `exec` schemas and `eager_input_streaming` are per-tool
 settings; host-side XOR, type and numeric validation remains authoritative before dispatch.
 
