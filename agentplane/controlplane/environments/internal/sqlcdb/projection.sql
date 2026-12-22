@@ -78,25 +78,12 @@ INSERT INTO environment_owned_claim (
     $4, $5, $6
 );
 
--- name: LockUnprojectedEnvironments :many
-SELECT r.uid,r.object FROM sandbox_record r
- WHERE NOT EXISTS (SELECT FROM environment_spec e WHERE e.environment_uid=r.uid)
- ORDER BY r.uid FOR UPDATE OF r;
-
--- name: LockEnvironmentInventory :many
-SELECT uid, object FROM sandbox_record ORDER BY uid FOR UPDATE;
-
 -- name: HasEnvironmentLifecycle :one
 SELECT EXISTS (SELECT FROM environment_lifecycle WHERE environment_uid = $1);
 
 -- name: GetEnvironmentReceipt :one
 SELECT creator_spiffe_id, initial_identity_uid, request_proto
 FROM environment_create_receipt WHERE environment_uid = $1;
-
--- name: RetireCreateAnnotation :exec
-UPDATE sandbox_record SET object = sqlc.arg(object),
-    resource_version = GREATEST(nextval('sandbox_record_version'), resource_version + 1)
-WHERE uid = sqlc.arg(uid);
 
 -- name: ProjectDetails :exec
 INSERT INTO environment_record_details (environment_uid, details_proto) VALUES ($1, $2);

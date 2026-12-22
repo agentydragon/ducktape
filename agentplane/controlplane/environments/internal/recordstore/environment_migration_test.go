@@ -243,7 +243,7 @@ func TestTypedWriteUpgradeRejectsDrift(t *testing.T) {
 	}
 }
 
-func TestTypedReadsIgnoreObject(t *testing.T) {
+func TestTypedReadsAfterObjectRemoval(t *testing.T) {
 	ctx := t.Context()
 	store := openMigrated(t)
 	s := testSandbox("typed", "", "template", "")
@@ -260,10 +260,9 @@ func TestTypedReadsIgnoreObject(t *testing.T) {
 	if err := store.WriteStatus(ctx, s); err != nil {
 		t.Fatal(err)
 	}
-	// Simulate an unreadable object with the typed snapshot still intact.
-	postgres.Exec(t, store.db, `ALTER TABLE sandbox_record DISABLE TRIGGER invalidate_environment_spec;
- UPDATE sandbox_record SET object='false';
- ALTER TABLE sandbox_record ENABLE TRIGGER invalidate_environment_spec`)
+	if got := postgres.Count(t, store.db, `SELECT count(*) FROM pg_attribute WHERE attrelid='sandbox_record'::regclass AND attname='object' AND NOT attisdropped`); got != 0 {
+		t.Fatal("legacy object column still present")
+	}
 	check := func(got *sandboxapi.Sandbox) {
 		t.Helper()
 		if ok, err := sameRecord(s, got); err != nil || !ok || got.UID != s.UID || got.ResourceVersion != s.ResourceVersion {

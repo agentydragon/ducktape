@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/createintent"
+	legacy "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/legacy"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
@@ -20,7 +21,7 @@ import (
 // writes on the transaction's connection.
 func backfillEnvironments(ctx context.Context, tx *sql.Tx) error {
 	q := sqlcdb.New(tx)
-	rows, err := q.LockUnprojectedEnvironments(ctx)
+	rows, err := legacy.New(tx).LockUnprojectedEnvironments(ctx)
 	if err != nil {
 		return err
 	}
@@ -70,7 +71,7 @@ func projectReceipt(ctx context.Context, q *sqlcdb.Queries, s *sandboxapi.Sandbo
 // writer can restore the spec of a legacy create without writing its receipt.
 func catchUpEnvironments(ctx context.Context, tx *sql.Tx) error {
 	q := sqlcdb.New(tx)
-	rows, err := q.LockEnvironmentInventory(ctx)
+	rows, err := legacy.New(tx).LockEnvironmentInventory(ctx)
 	if err != nil {
 		return err
 	}
@@ -121,7 +122,7 @@ func checkReceipt(ctx context.Context, q *sqlcdb.Queries, s *sandboxapi.Sandbox,
 // Run after annotation writers retire. Never grant retry rights during cleanup.
 func removeCreateAnnotations(ctx context.Context, tx *sql.Tx) error {
 	q := sqlcdb.New(tx)
-	rows, err := q.LockEnvironmentInventory(ctx)
+	rows, err := legacy.New(tx).LockEnvironmentInventory(ctx)
 	if err != nil {
 		return err
 	}
@@ -144,7 +145,7 @@ func removeCreateAnnotations(ctx context.Context, tx *sql.Tx) error {
 		if err != nil {
 			return err
 		}
-		if err := q.RetireCreateAnnotation(ctx, object, row.UID); err != nil {
+		if err := legacy.New(tx).RetireCreateAnnotation(ctx, object, row.UID); err != nil {
 			return err
 		}
 		// Updating object invalidates the spec and its children.

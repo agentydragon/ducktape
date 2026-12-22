@@ -25,6 +25,7 @@ go_library(
     deps = [
         "//agentplane/controlplane/environments/internal/createintent",
         "//agentplane/controlplane/environments/internal/recordstore/details:details_go_proto",
+        "//agentplane/controlplane/environments/internal/recordstore/legacy",
         "//agentplane/controlplane/environments/internal/sqlcdb",
         "//agentplane/controlplane/environments/observedstate",
         "//agentplane/controlplane/environments/reference",
@@ -91,4 +92,13 @@ sqlc_migrations(
     srcs = glob(["migrations/*.sql"]),
     probe_table = "environment_template",
     visibility = ["//agentplane/controlplane/environments/internal/sqlcdb:__pkg__"],
+)
+
+filegroup(
+    name = "legacy_schema",
+    srcs = [
+        "migrations/00017_baseline.sql",
+        "migrations/00020_environment_fields.sql",
+    ],
+    visibility = ["//agentplane/controlplane/environments/internal/recordstore/legacy:__pkg__"],
 )
