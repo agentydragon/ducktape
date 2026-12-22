@@ -106,6 +106,18 @@ private def promised : IO Unit := do
 private def binary (reached : State World.probe) (env : Env) (scaled : Expr) : IO Unit := do
   let some peer := env.vars.lookup "label" | throw (IO.userError "missing peer")
   let some source := env.vars.lookup "spacing" | throw (IO.userError "missing spacing")
+  let plus := Expr.unary .pos (.var "spacing")
+  let some positive := MachineProjection.intrinsic? [] reached env plus
+    | throw (IO.userError "unary plus on a reached number")
+  unless positive.cells == [source] && positive.cost == 3 && positive.value == .num 3 do
+    throw (IO.userError "numeric identity lost its read, value or machine cost")
+  let .fuel := Machine.run positive.cost (.expr env plus, []) reached
+    | throw (IO.userError "unary plus completed early")
+  let .ok (.val v) _ := Machine.run (positive.cost+1) (.expr env plus, []) reached
+    | throw (IO.userError "unary plus exceeded its budget")
+  unless v == positive.value do throw (IO.userError "wrong unary plus result")
+  if (MachineProjection.intrinsic? [] reached env (.unary .pos (.var "alias"))).isSome then
+    throw (IO.userError "unary plus assumed object conversion was numeric identity")
   let some projected := MachineProjection.project .empty reached env scaled | throw (IO.userError "projection")
   let some stable := MachineWriter.stable? peer reached env scaled | throw (IO.userError "writer")
   let some scalar := MachineExchange.Scalar.check? reached (.binary .mul (.num 2) (.num 3))

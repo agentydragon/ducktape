@@ -3020,8 +3020,11 @@ comparison is symmetric and checks the writable text cell in each order.
 
 [Arithmetic initializers](Operations/Arithmetic/Placement.lean) and
 [local calls](Operations/Machine/CallRow.lean) use the same
-[expression derivation](Operations/Machine/Projection.lean). Unary minus
-on a Number keeps the operand's reads and costs two additional transitions.
+[expression derivation](Operations/Machine/Projection.lean). [Unary plus](https://tc39.es/ecma262/#sec-unary-plus-operator)
+and minus on a reached Number keep the operand's reads and cost two
+additional transitions. For plus, ToNumber returns the same Number. The
+rule requires a Number before conversion: it cannot skip an object's
+conversion hook or turn a BigInt type error into normal completion.
 For [ApplyStringOrNumericBinaryOperator](https://tc39.es/ecma262/#sec-applystringornumericbinaryoperator),
 [`binop_arithmetic`](../EsmSplit/CoreJS/Runtime/Operators.lean) removes the
 host classifier only for non-comparison operators. Require a successful
