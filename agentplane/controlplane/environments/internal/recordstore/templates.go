@@ -130,15 +130,61 @@ func (s *Store) TemplateCreatedBy(ctx context.Context, name string, key Template
 	}))
 }
 
+func templateFields(name string, uid uuid.UUID, spec *templatespec.SandboxTemplateSpec) (sqlcdb.WriteTemplateParams, error) {
+	state := &spec.StateVolume
+	row := sqlcdb.WriteTemplateParams{Name: name, UID: uid, StateName: state.Name, StateLayout: string(state.Layout.Type)}
+	if state.Layout.Filesystem != "" {
+		row.StateFilesystem = &state.Layout.Filesystem
+	}
+	var err error
+	if row.StateClaim, err = json.Marshal(state.Claim); err != nil {
+		return row, err
+	}
+	if w := spec.WorkspaceVolume; w != nil {
+		layout := string(w.Layout.Type)
+		row.WorkspaceName = &w.Name
+		row.WorkspaceLayout = &layout
+		if w.Layout.Filesystem != "" {
+			row.WorkspaceFilesystem = &w.Layout.Filesystem
+		}
+		if row.WorkspaceClaim, err = json.Marshal(w.Claim); err != nil {
+			return row, err
+		}
+	}
+	switch {
+	case spec.Pod != nil && spec.VM == nil && spec.Firecracker == nil:
+		row.Backend = "pod"
+		row.Pod, err = json.Marshal(spec.Pod)
+	case spec.VM != nil && spec.Pod == nil && spec.Firecracker == nil:
+		row.Backend = "vm"
+		row.Vm, err = json.Marshal(spec.VM)
+	case spec.Firecracker != nil && spec.Pod == nil && spec.VM == nil:
+		fc := spec.Firecracker
+		row.Backend = "firecracker"
+		row.Pod, err = json.Marshal(fc.Pod)
+		row.BootImage = &fc.BootImage
+		row.RunnerImage = &fc.RunnerImage
+		row.VcpuCount = sql.NullInt32{Int32: fc.VCPUCount, Valid: true}
+		row.MemoryMib = sql.NullInt64{Int64: fc.MemoryMiB, Valid: true}
+	default:
+		return row, fmt.Errorf("template %q must have exactly one backend", name)
+	}
+	return row, err
+}
+
 // CreateTemplate stores a new template under a fresh UID. With a key, a retry of the same create returns the
 // template it made; a different spec under the key, or a key whose template is gone, is ErrTemplateExists.
 func (s *Store) CreateTemplate(ctx context.Context, name string, spec *templatespec.SandboxTemplateSpec, key *TemplateCreateKey) (created Template, err error) {
-	encoded, err := json.Marshal(spec)
-	if err != nil {
-		return created, err
+	var digest string
+	if key != nil {
+		// Keep matching receipts made before the typed store.
+		encoded, err := json.Marshal(spec)
+		if err != nil {
+			return created, err
+		}
+		sum := sha256.Sum256(encoded)
+		digest = hex.EncodeToString(sum[:])
 	}
-	sum := sha256.Sum256(encoded)
-	digest := hex.EncodeToString(sum[:])
 	err = s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
 		if key != nil {
 			past, found, err := createdByKey(ctx, q, name, *key, digest)
@@ -148,11 +194,11 @@ func (s *Store) CreateTemplate(ctx context.Context, name string, spec *templates
 			}
 		}
 		created = Template{Name: name, UID: uuid.New(), Spec: *spec}
-		result, err := q.InsertTemplate(ctx, name, created.UID, encoded)
+		row, err := templateFields(name, created.UID, spec)
 		if err != nil {
 			return err
 		}
-		inserted := result
+		inserted, err := q.WriteTemplate(ctx, row)
 		if err != nil {
 			return err
 		}
@@ -216,7 +262,7 @@ func createdByKey(ctx context.Context, q *sqlcdb.Queries, name string, key Templ
 
 // UpdateTemplate replaces the spec of the template of this name and UID.
 func (s *Store) UpdateTemplate(ctx context.Context, name string, uid uuid.UUID, spec *templatespec.SandboxTemplateSpec) (Template, error) {
-	encoded, err := json.Marshal(spec)
+	row, err := templateFields(name, uid, spec)
 	if err != nil {
 		return Template{}, err
 	}
@@ -224,7 +270,8 @@ func (s *Store) UpdateTemplate(ctx context.Context, name string, uid uuid.UUID, 
 		if err := lockTemplate(ctx, q, name, uid); err != nil {
 			return err
 		}
-		if err := q.UpdateTemplate(ctx, name, encoded); err != nil {
+		row.ReplaceExisting = true
+		if _, err := q.WriteTemplate(ctx, row); err != nil {
 			return err
 		}
 		return postgres.Notify(ctx, tx, TemplateChannel, name)
