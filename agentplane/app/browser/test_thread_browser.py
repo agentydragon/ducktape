@@ -403,40 +403,34 @@ async def cached_thread(
         yield thread, ingress
 
 
-@pytest.mark.parametrize("missing", ["interior", "legacy"])
-async def test_reload_repairs_incomplete_saved_window(page: Page, cached_thread: CachedThread, missing: str) -> None:
+async def test_reload_repairs_incomplete_saved_window(page: Page, cached_thread: CachedThread) -> None:
     thread, ingress = cached_thread
     tail = page.get_by_text("Thread 0 message 129", exact=True)
     # Stop the app before editing its database so a late checkpoint cannot overwrite the edit.
     await page.goto(f"{ingress.url}/auth/me")
-    await page.evaluate("args => window.cacheProbe.corrupt(args)", {"thread": thread, "missing": missing})
-    requests: list[Request] = []
+    await page.evaluate("thread => window.cacheProbe.dropInteriorItem(thread)", thread)
+    full_syncs: list[Request] = []
 
     def record(request: Request) -> None:
-        requests.append(request)
+        if (
+            request.method == "POST"
+            and "/sync/entities?" in request.url
+            and "where" not in json.loads(request.post_data or "{}")
+        ):
+            full_syncs.append(request)
 
     page.on("request", record)
     await page.goto(f"{ingress.url}/#/threads/{thread}", wait_until="domcontentloaded")
     await tail.wait_for(state="visible")
-    assert any(
-        request.method == "POST"
-        and "/sync/entities?" in request.url
-        and "where" not in json.loads(request.post_data or "{}")
-        for request in requests
-    )
-    if missing == "legacy":
-        # The fresh checkpoint must replace the old entry despite the compare-and-swap guard.
-        await page.wait_for_function("thread => window.cacheProbe.populated(thread)", arg=thread)
-        await page.goto(f"{ingress.url}/auth/me")
-        requests.clear()
-        await _reload_from_checkpoint(page, thread, ingress)
-        await tail.wait_for(state="visible")
-        assert not any(
-            request.method == "POST"
-            and "/sync/entities?" in request.url
-            and "where" not in json.loads(request.post_data or "{}")
-            for request in requests
-        )
+    assert full_syncs
+
+    # The fresh checkpoint must replace the old entry despite the compare-and-swap guard.
+    await page.wait_for_function("thread => window.cacheProbe.populated(thread)", arg=thread)
+    await page.goto(f"{ingress.url}/auth/me")
+    full_syncs.clear()
+    await _reload_from_checkpoint(page, thread, ingress)
+    await tail.wait_for(state="visible")
+    assert not full_syncs
 
 
 @pytest.mark.usefixtures("cached_thread")

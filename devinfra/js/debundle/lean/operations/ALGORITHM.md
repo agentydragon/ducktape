@@ -2748,6 +2748,37 @@ a guarded `writeObj`, including the object’s enumeration revision.
 The [global binding case](../EsmSplit/CoreJS/WritableGlobal.lean)
 discharges the guard with its own unsealed-global premise.
 
+For an expression statement `base.x = rhs`, the [reached row](Operations/Machine/OwnWrite.lean)
+evaluates the receiver before the RHS and calls PutValue on that saved
+object. Both operands must have read-only derivations at the current cut.
+Require a non-root receiver, no proxy, array or integer view, and an
+existing writable own data property. The machine uses the two operand
+costs plus seven transitions for assignment and three for statement
+entry, discard and return. Prove exhaustion just below that boundary and
+normal completion at it. Fuel monotonicity covers every other budget.
+
+The [linked pair comparison](Operations/LinkedExchange.lean) resolves
+the receiver and RHS again at each position in each order. Compare both
+the threshold and the full final state, including heap and binding values.
+For `alias = obj`, a read of `obj.y` can therefore move across
+`alias.x = 2` even though a read of `obj.x` may change. The static
+scan still treats such a write as a barrier.
+
+The [property frame](Operations/Machine/PropertyFrame.lean) records the
+binding cells and resolved (object address, String key) pairs used by
+a row. Follow literal member chains one receiver at a time, including
+the base and RHS of a write. Retain the destination permission for a
+`var` assignment and the writable descriptor for a property assignment.
+Agreement on these reads suffices for the same threshold and update at
+a different store. A collision between resource keys only adds ordering.
+
+The [patch proof](Operations/Machine/PropertyPatch.lean) requires one
+matching descriptor on an ordinary receiver. With an existing writable
+data property, the guarded machine write equals a map changing only
+the value. It preserves key order, attributes and the enumeration
+revision. Two such maps on distinct keys commute even on one receiver.
+An insertion could change enumeration order and needs a separate law.
+
 A [retained call](Operations/Machine/Declaration.lean) produces the same
 update as a nonallocating declaration. It reads the callee cell and the
 cells reached through the closure. The heap premise is equality of the
