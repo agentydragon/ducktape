@@ -37,6 +37,12 @@ inputs:
       post-run output download to the GitHub runner is separate.
     required: false
     default: ""
+  download_outputs:
+    description: >
+      Set to "false" with a build command when the caller fetches its own outputs
+      from the build event stream. Use script mode to bypass bb's post-run download.
+    required: false
+    default: "true"
   script:
     description: >
       Shell script to run on the BB runner instead of a single Bazel command.
@@ -116,6 +122,7 @@ runs:
       shell: bash
       env:
         INPUT_ARGS: ${{ inputs.args }}
+        INPUT_DOWNLOAD_OUTPUTS: ${{ inputs.download_outputs }}
         INPUT_SCRIPT: ${{ inputs.script }}
         INPUT_ENV_OVERRIDES: ${{ inputs.env_overrides }}
         INPUT_RUNNER_CONTAINER_IMAGE: ${{ inputs.runner_container_image }}
@@ -197,13 +204,20 @@ runs:
         else
           # shellcheck disable=SC2206 # word-splitting on $INPUT_ARGS is intended
           INPUT_ARGS_ARRAY=($INPUT_ARGS)
-          BB_REMOTE_COMMAND+=(
+          BAZEL_ARGS=(
             "${INPUT_ARGS_ARRAY[0]}"
             --config=rbe
             --config=ci
             --remote_default_exec_properties="container-image=docker://${RBE_CONTAINER_IMAGE}"
             "${INPUT_ARGS_ARRAY[@]:1}"
           )
+          if [[ "$INPUT_DOWNLOAD_OUTPUTS" == false ]]; then
+            [[ "${BAZEL_ARGS[0]}" == build ]] || { echo "::error::download_outputs=false requires build"; exit 1; }
+            printf -v build_script '%q ' bazelisk "${BAZEL_ARGS[@]}"
+            BB_REMOTE_COMMAND+=(--script="$build_script")
+          else
+            BB_REMOTE_COMMAND+=("${BAZEL_ARGS[@]}")
+          fi
         fi
 
         set +e

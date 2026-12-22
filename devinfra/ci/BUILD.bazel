@@ -178,14 +178,7 @@ py_library(
         "//skills:skills_registry.json",
     ],
     visibility = ["//:__subpackages__"],
-    deps = ["//devinfra/buildbuddy/ci:bes"],
-)
-
-py_library(
-    name = "nix_artifact_overrides",
-    srcs = ["nix_artifact_overrides.py"],
     deps = [
-        ":release_assets",
         "//devinfra/buildbuddy:cli",
         "//devinfra/buildbuddy/ci:bes",
     ],
@@ -333,10 +326,9 @@ py_test(
 )
 
 py_test(
-    name = "test_nix_artifact_overrides",
-    srcs = ["test_nix_artifact_overrides.py"],
+    name = "test_fetch_assets",
+    srcs = ["test_fetch_assets.py"],
     deps = [
-        ":nix_artifact_overrides",
         ":release_assets",
         "//devinfra/buildbuddy:cli",
         "//devinfra/buildbuddy/ci:bes",
