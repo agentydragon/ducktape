@@ -62,7 +62,6 @@ const RPC_BACKENDS: Readonly<Record<string, string>> = {
   "agentplane.environments.v1.EnvironmentService": "environments",
   "agentplane.history_service.HistoryService": "history",
   "agentplane.mcp_edge.ConnectionService": "connections",
-  "agentplane.migrations.MigrationService": "history",
   "agentplane.policy.v1.PolicyService": "policy",
   "agentplane.runner_gateway.dispatcher.SessionDispatcher": "dispatcher",
   "agentplane.thread_service.api.threads.ThreadService": "threads",
@@ -70,14 +69,19 @@ const RPC_BACKENDS: Readonly<Record<string, string>> = {
 
 function backendFor(method: DescMethod): string {
   const backend = RPC_BACKENDS[method.parent.typeName];
-  if (backend === undefined) throw new Error(`No test backend for generated service ${method.parent.typeName}`);
+  if (backend === undefined)
+    throw new Error(`No single test backend for generated service ${method.parent.typeName}; name its backend`);
   return backend;
 }
 
-/** The method determines both the request and the reply, including each watch frame. */
+/**
+ * The method determines both the request and the reply, including each watch frame. A service several backends
+ * serve, such as MigrationService, takes its `backend`.
+ */
 export function rpcRoute<M extends DescMethod>(
   method: M,
-  answer: (request: MessageShape<M["input"]>, signal: AbortSignal) => Reply<M> | Promise<Reply<M>>
+  answer: (request: MessageShape<M["input"]>, signal: AbortSignal) => Reply<M> | Promise<Reply<M>>,
+  backend: string = backendFor(method)
 ): RpcRoute {
   const router = createConnectRouter({ grpc: false, grpcWeb: false });
   const respond = async (message: Message, context: HandlerContext) => {
@@ -123,7 +127,7 @@ export function rpcRoute<M extends DescMethod>(
   } else throw new Error("Unsupported fixture " + method.name);
   const handler = router.handlers[0]!;
   return {
-    path: `/upstream/${backendFor(method)}/${method.parent.typeName}/${method.name}`,
+    path: `/upstream/${backend}/${method.parent.typeName}/${method.name}`,
     handle: async (request, observer) => {
       const response = createFetchHandler((req) => {
         if (observer) req.contextValues = createContextValues().set(observerKey, observer);

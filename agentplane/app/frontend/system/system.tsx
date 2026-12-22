@@ -3,7 +3,7 @@ import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { type JSX, type ReactNode, useEffect, useId, useState } from "react";
 
 import { displayableError } from "../transport/client";
-import { followHistoryMigrations } from "../transport/history_migrations_client";
+import { followMigrations, type MigrationsBackend } from "../transport/migrations_client";
 import { useStreamStatus } from "../transport/stream_status";
 import { useWatchValue, type ValueWatchHandlers } from "../transport/watch_value";
 import { getJournalStats, getSystemStatus, type CheckedComponentStatus } from "./system_status_client";
@@ -154,7 +154,7 @@ function ServiceDetails({
           <StateBadge state={component.state} />
         </Group>
         <JournalStorage store={store} journal={journal} />
-        {store === "history" && <HistoryMigrations />}
+        <Migrations backend={store} />
       </Stack>
     </Paper>
   );
@@ -274,17 +274,28 @@ function JournalStorage({
   );
 }
 
-const followMigrations = (handlers: ValueWatchHandlers<WatchMigrationsResponse>): (() => void) =>
-  followHistoryMigrations({
-    onOpen: handlers.onOpen,
-    onFrame: handlers.onValue,
-    onConnection: handlers.onConnection,
-  });
+const SERVICE_NAMES: Record<MigrationsBackend, string> = { history: "History", sampler: "Sampler" };
 
-/** History's schema version and background migrations, from History's own watch. */
-function HistoryMigrations(): JSX.Element {
-  const { value: status, connection } = useWatchValue(followMigrations);
-  useStreamStatus("History migrations", connection);
+type MigrationsFollow = (handlers: ValueWatchHandlers<WatchMigrationsResponse>) => () => void;
+const followOf =
+  (backend: MigrationsBackend): MigrationsFollow =>
+  (handlers) =>
+    followMigrations(backend, {
+      onOpen: handlers.onOpen,
+      onFrame: handlers.onValue,
+      onConnection: handlers.onConnection,
+    });
+// One stable follow per service, so a re-render keeps its watch.
+const FOLLOWS: Record<MigrationsBackend, MigrationsFollow> = {
+  history: followOf("history"),
+  sampler: followOf("sampler"),
+};
+
+/** A service's schema version and background migrations, from that service's own watch. */
+function Migrations({ backend }: { backend: MigrationsBackend }): JSX.Element {
+  const service = SERVICE_NAMES[backend];
+  const { value: status, connection } = useWatchValue(FOLLOWS[backend]);
+  useStreamStatus(`${service} migrations`, connection);
   let body: ReactNode;
   if (status === null)
     body =
@@ -297,14 +308,14 @@ function HistoryMigrations(): JSX.Element {
           Waiting for migration status…
         </Text>
       );
-  else if (connection.phase === "live") body = <MigrationStatus status={status} />;
+  else if (connection.phase === "live") body = <MigrationStatus service={service} status={status} />;
   else
     body = (
       <Box opacity={0.65}>
         <Text size="sm" role="status">
           Last seen migration status. Waiting for an update…
         </Text>
-        <MigrationStatus status={status} />
+        <MigrationStatus service={service} status={status} />
       </Box>
     );
   return (
@@ -317,13 +328,13 @@ function HistoryMigrations(): JSX.Element {
   );
 }
 
-function MigrationStatus({ status }: { status: WatchMigrationsResponse }): JSX.Element {
+function MigrationStatus({ service, status }: { service: string; status: WatchMigrationsResponse }): JSX.Element {
   const { schemaVersion: applied, knownSchemaVersion: known } = status;
   return (
     <Stack gap={4}>
       <Text size="sm">
         Schema version {applied.toLocaleString()}
-        {applied > known && `, newer than the ${known.toLocaleString()} this History replica knows`}
+        {applied > known && `, newer than the ${known.toLocaleString()} this ${service} replica knows`}
         {applied < known && ` of ${known.toLocaleString()}`}
       </Text>
       {status.pause !== undefined && (
@@ -336,7 +347,7 @@ function MigrationStatus({ status }: { status: WatchMigrationsResponse }): JSX.E
           No background migrations
         </Text>
       ) : (
-        <Table horizontalSpacing="xs" aria-label="History background migrations">
+        <Table horizontalSpacing="xs" aria-label={`${service} background migrations`}>
           <Table.Thead>
             <Table.Tr>
               {["Migration", "State", "Rows updated", "Position"].map((h) => (

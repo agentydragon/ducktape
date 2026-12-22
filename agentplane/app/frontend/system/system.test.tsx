@@ -15,17 +15,23 @@ import {
   SystemComponentStatusSchema,
 } from "../../app_service_pb";
 import { MigrationService } from "../../../proto/migrations_pb";
-import { stubRpcWatchFetch, type ServedRpcWatch } from "../testing/rpc_watch";
+import { rpcFetch } from "../testing/connect_fetch";
+import { rpcWatchRoute, type ServedRpcWatch } from "../testing/rpc_watch";
 import type { CheckedComponentStatus } from "./system_status_client";
 import * as systemStatusClient from "./system_status_client";
 import { SystemStatus } from "./system";
 
 const mounted: Array<{ root: ReturnType<typeof createRoot>; container: HTMLDivElement }> = [];
 let migrationWatches: ServedRpcWatch<typeof MigrationService.method.watchMigrations>[];
+let samplerMigrationWatches: ServedRpcWatch<typeof MigrationService.method.watchMigrations>[];
 beforeEach(() => {
   vi.useFakeTimers();
   vi.spyOn(systemStatusClient, "getJournalStats").mockResolvedValue(create(GetJournalStatsResponseSchema));
-  migrationWatches = stubRpcWatchFetch(MigrationService.method.watchMigrations).served;
+  const history = rpcWatchRoute(MigrationService.method.watchMigrations, undefined, "history");
+  const sampler = rpcWatchRoute(MigrationService.method.watchMigrations, undefined, "sampler");
+  vi.stubGlobal("fetch", rpcFetch([history.route, sampler.route]));
+  migrationWatches = history.served;
+  samplerMigrationWatches = sampler.served;
 });
 afterEach(async () => {
   for (const { root, container } of mounted.splice(0)) {
@@ -146,8 +152,8 @@ it("keeps APB sizes, unknown metadata, and a missing store distinct", async () =
 
 const HISTORY: CheckedComponentStatus = { ...HEALTHY, name: "History", journalStore: JournalStore.HISTORY };
 
-function migrationsOf(container: HTMLElement): HTMLElement {
-  const heading = [...sectionOf(container, HISTORY.name).querySelectorAll("h3")].find(
+function migrationsOf(container: HTMLElement, service = HISTORY.name): HTMLElement {
+  const heading = [...sectionOf(container, service).querySelectorAll("h3")].find(
     (h3) => h3.textContent === "Migrations"
   );
   if (!(heading?.parentElement instanceof HTMLElement)) throw new Error("no Migrations section");
@@ -232,4 +238,24 @@ it("says why there is no status when the first watch is refused", async () => {
   await act(async () => migrationWatches[0]?.refuse(Code.Unavailable, "test history unavailable"));
   const alert = migrationsOf(view).querySelector('[role="alert"]');
   expect(alert?.textContent).toContain("test history unavailable");
+});
+
+it("shows Sampler's migrations from Sampler's own watch, in Sampler's section", async () => {
+  const sampler: CheckedComponentStatus = { ...HEALTHY, name: "Sampler", journalStore: JournalStore.SAMPLER };
+  answer([HISTORY, sampler]);
+  const view = await render();
+  await act(async () =>
+    samplerMigrationWatches[0]?.send({
+      schemaVersion: 7n,
+      knownSchemaVersion: 7n,
+      backgroundMigrations: [
+        { name: "test_sampler_rewrite", pass: 1, rowsDone: 12n, state: { case: "running", value: {} } },
+      ],
+    })
+  );
+  const section = migrationsOf(view, sampler.name);
+  const table = section.querySelector('table[aria-label="Sampler background migrations"]') as HTMLElement;
+  expect(rowOf(table, "test_sampler_rewrite").textContent).toContain("Running");
+  expect(migrationsOf(view).textContent).toContain("Waiting for migration status");
+  expect(migrationsOf(view).textContent).not.toContain("test_sampler_rewrite");
 });

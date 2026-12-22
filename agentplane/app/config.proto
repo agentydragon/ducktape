@@ -103,7 +103,7 @@ message Settings {
   FrontendConfig frontend_config = 9;
   agentplane.net.peertls.ClientTLS egress_admin_tls = 10;
   agentplane.net.peertls.ClientTLS session_dispatcher_tls = 11;
-  // The Central Sampler's journal statistics and health; omit when the environment runs none.
+  // The Central Sampler's journal statistics, health and migration status; omit when the environment runs none.
   SamplerStatsPeer sampler_stats = 12;
   agentplane.net.peertls.ClientTLS history_service_tls = 13;
   agentplane.net.peertls.ClientTLS actions_tls = 15;
@@ -268,7 +268,7 @@ message EnvironmentServicePeer {
   reserved request_timeout_s;
 }
 
-// The Central Sampler's journal statistics and health, reached with the app SVID.
+// The Central Sampler's journal statistics, health and migration status, reached with the app SVID.
 message SamplerStatsPeer {
   option (buf.validate.message).cel = {
     id: "sampler_stats.server_uri"

@@ -109,6 +109,13 @@ func configureFacades(ctx context.Context, c settings.Config, streams *streamhtt
 		}
 		*service.upstream = handler
 	}
+	if peer := s.GetSamplerStats(); peer != nil {
+		handler, err := newFacade(ctx, peer.GetTarget(), 10*time.Second, peertls.ClientTLSFromConfig(peer.GetTls()), &migrationspb.MigrationService_ServiceDesc)
+		if err != nil {
+			return fmt.Errorf("configure Sampler facade: %w", err)
+		}
+		streams.SamplerHTTP = handler
+	}
 	if peer := s.GetThreadService(); peer != nil {
 		handler, err := newFacade(ctx, peer.GetTarget(), 20*time.Second, peertls.ClientTLSFromConfig(peer.GetTls()), &threadspb.ThreadService_ServiceDesc)
 		if err != nil {

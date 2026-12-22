@@ -61,6 +61,7 @@ type Dependencies struct {
 	ConnectionHTTP   Upstream
 	ThreadsHTTP      Upstream
 	HistoryHTTP      Upstream
+	SamplerHTTP      Upstream
 	// Electric is the thread-sync shape relay; nil leaves thread sync unrouted.
 	Electric http.Handler
 	Console  *sandboxes.ConsoleConnector
@@ -84,6 +85,7 @@ func RegisterRoutes(server httpapi.RouteRegistrar, drainDone <-chan struct{}, de
 		{"threads", dependencies.ThreadsHTTP, routes.appSVIDFacade},
 		{"dispatcher", dependencies.DispatcherHTTP, routes.appSVIDFacade},
 		{"history", dependencies.HistoryHTTP, routes.callerFacade},
+		{"sampler", dependencies.SamplerHTTP, routes.appSVIDFacade},
 	} {
 		for procedure, binding := range route.upstream {
 			server.RegisterRawRoute("POST /upstream/"+route.prefix+procedure, http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {

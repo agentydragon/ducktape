@@ -19,7 +19,8 @@ export interface ServedRpcWatch<M extends DescMethodServerStreaming> {
 /** Build one typed Connect watch route and expose the requests and frames it serves. */
 export function rpcWatchRoute<M extends DescMethodServerStreaming>(
   method: M,
-  open?: (watch: ServedRpcWatch<M>) => void
+  open?: (watch: ServedRpcWatch<M>) => void,
+  backend?: string
 ): { route: RpcRoute; served: ServedRpcWatch<M>[] } {
   const served: ServedRpcWatch<M>[] = [];
   const route = rpcRoute<DescMethodServerStreaming & { input: M["input"]; output: M["output"] }>(
@@ -42,7 +43,8 @@ export function rpcWatchRoute<M extends DescMethodServerStreaming>(
       served.push(watch);
       open?.(watch);
       return new RpcStream(stream.stream);
-    }
+    },
+    backend
   );
   return { route, served };
 }

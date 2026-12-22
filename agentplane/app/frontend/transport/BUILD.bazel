@@ -224,8 +224,8 @@ ts_library(
 )
 
 ts_library(
-    name = "history_migrations_client",
-    srcs = ["history_migrations_client.ts"],
+    name = "migrations_client",
+    srcs = ["migrations_client.ts"],
     tsconfig = "//agentplane/app/frontend:tsconfig",
     deps = [
         ":connect",
