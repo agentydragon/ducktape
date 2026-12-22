@@ -82,11 +82,7 @@ const testWorkloadIssuer = "test-workload-issuer"
 // RPCs, for owners' tests that serve no RPC.
 func (f *Fixture) WorkloadLifecycle(t *testing.T) requester.Lifecycle {
 	t.Helper()
-	records, err := policyrpc.OpenPostgresIssuerRecords(t.Context(), f.records)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return requester.ForRecords(records)
+	return requester.ForRecords(policyrpc.IssuerRecords(f.records))
 }
 
 // ProvisionWorkloads runs the Policy Controller's workload provisioner once over the fixture's registrations in
@@ -99,11 +95,7 @@ func (f *Fixture) ProvisionWorkloads(t *testing.T, objects client.Client, namesp
 }
 
 func (f *Fixture) provision(ctx context.Context, objects client.Client, namespace string) error {
-	records, err := policyrpc.OpenPostgresIssuerRecords(ctx, f.records)
-	if err != nil {
-		return err
-	}
-	return workloadprovisioner.ReconcileOnce(ctx, records, []string{namespace}, objects, objects, testWorkloadIssuer)
+	return workloadprovisioner.ReconcileOnce(ctx, policyrpc.IssuerRecords(f.records), []string{namespace}, objects, objects, testWorkloadIssuer)
 }
 
 // WorkloadProvisioner is the Policy Controller's workload provisioner over the fixture's registrations in namespace,
@@ -116,10 +108,7 @@ func (f *Fixture) WorkloadProvisioner(t *testing.T, objects client.Client, reade
 		t.Fatal(err)
 	}
 	t.Cleanup(unsubscribe)
-	open := func(ctx context.Context) (workloadprovisioner.AuthorityRecords, error) {
-		return policyrpc.OpenPostgresIssuerRecords(ctx, f.records)
-	}
-	driver, err := workloadprovisioner.NewDriver(open, time.Second, changes, []string{namespace}, objects, reader, testWorkloadIssuer)
+	driver, err := workloadprovisioner.NewDriver(policyrpc.IssuerRecords(f.records), time.Second, changes, []string{namespace}, objects, reader, testWorkloadIssuer)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +153,7 @@ func (f *Fixture) RegisterWorkload(t *testing.T, record *workloadapi.WorkloadCre
 	if len(created.Labels) == 0 {
 		created.Labels = map[string]string{requester.UnownedLabel: "true", identitystore.StandingWorkloadLabel: "test-declaration-uid"}
 	}
-	if _, err := f.records.CreateWorkloadRegistration(t.Context(), f.registrationEpoch(t), created); err != nil {
+	if _, err := f.records.CreateWorkloadRegistration(t.Context(), created); err != nil {
 		t.Fatalf("register workload %s/%s: %v", record.Namespace, record.Name, err)
 	}
 	record.UID, record.Generation = created.UID, created.Generation
@@ -183,7 +172,7 @@ func (f *Fixture) ReportWorkload(t *testing.T, namespace, name string, status wo
 	for i := range status.Conditions {
 		status.Conditions[i].ObservedGeneration = row.Record.Generation
 	}
-	if err := f.records.ReportWorkloadRegistration(t.Context(), f.registrationEpoch(t), namespace, name, row.Version, status); err != nil {
+	if err := f.records.ReportWorkloadRegistration(t.Context(), namespace, name, row.Version, status); err != nil {
 		t.Fatalf("report workload %s/%s: %v", namespace, name, err)
 	}
 }
@@ -191,7 +180,7 @@ func (f *Fixture) ReportWorkload(t *testing.T, namespace, name string, status wo
 // RevokeWorkload revokes the current registration of namespace/name, as deleting its owner would.
 func (f *Fixture) RevokeWorkload(t *testing.T, namespace, name string) {
 	t.Helper()
-	if err := f.records.RevokeWorkloadRegistration(t.Context(), f.registrationEpoch(t), f.registration(t, namespace, name).Version); err != nil {
+	if err := f.records.RevokeWorkloadRegistration(t.Context(), f.registration(t, namespace, name).Version); err != nil {
 		t.Fatalf("revoke workload %s/%s: %v", namespace, name, err)
 	}
 }
@@ -211,28 +200,11 @@ func (f *Fixture) registration(t *testing.T, namespace, name string) identitysto
 	return row
 }
 
-func (f *Fixture) registrationEpoch(t *testing.T) int64 {
-	t.Helper()
-	authority, err := f.records.RegistrationAuthority(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	return authority.Epoch
-}
-
-// startRegistrations moves an opened store to PostgreSQL registrations, as the Policy Controller's start does.
-func startRegistrations(t *testing.T, store *identitystore.Store) {
-	t.Helper()
-	if err := store.StartPostgresWorkloadRegistrations(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // UpdateWorkload replaces the spec of the current registration of namespace/name, as its requester would. Leaving
 // an accepted binding clears the issued credential.
 func (f *Fixture) UpdateWorkload(t *testing.T, namespace, name string, spec workloadapi.WorkloadCredentialSpec) {
 	t.Helper()
-	if err := f.records.UpdateWorkloadRegistration(t.Context(), f.registrationEpoch(t), namespace, name, f.registration(t, namespace, name).Version, spec); err != nil {
+	if err := f.records.UpdateWorkloadRegistration(t.Context(), namespace, name, f.registration(t, namespace, name).Version, spec); err != nil {
 		t.Fatalf("update workload %s/%s: %v", namespace, name, err)
 	}
 }

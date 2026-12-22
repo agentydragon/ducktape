@@ -54,18 +54,15 @@ func TestWorkloadRegistrationRebindingAndRevocationAreFenced(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.StartPostgresWorkloadRegistrations(ctx); err != nil {
-		t.Fatal(err)
-	}
 	old := fixtureRegistration(t, "replaced", firstUID, subject.UID.String(), true)
 	issued := old.Status
 	old.Generation, old.Status = 1, workloadapi.WorkloadCredentialStatus{}
-	created, err := store.CreateWorkloadRegistration(ctx, 2, old)
+	created, err := store.CreateWorkloadRegistration(ctx, old)
 	if err != nil {
 		t.Fatal(err)
 	}
 	issued.ObservedGeneration, issued.Conditions[0].ObservedGeneration = 1, 1
-	if err := store.ReportWorkloadRegistration(ctx, 2, old.Namespace, old.Name, created, issued); err != nil {
+	if err := store.ReportWorkloadRegistration(ctx, old.Namespace, old.Name, created, issued); err != nil {
 		t.Fatal(err)
 	}
 	read := func(name string) Registration {
@@ -79,37 +76,30 @@ func TestWorkloadRegistrationRebindingAndRevocationAreFenced(t *testing.T) {
 	before := read(old.Name)
 	unbound := *old.Spec.DeepCopy()
 	unbound.Binding, unbound.Pod = nil, nil
-	if err := store.UpdateWorkloadRegistration(ctx, 2, old.Namespace, old.Name, before.Version, unbound); err != nil {
+	if err := store.UpdateWorkloadRegistration(ctx, old.Namespace, old.Name, before.Version, unbound); err != nil {
 		t.Fatal(err)
 	}
 	after := read(old.Name)
-	if err := store.UpdateWorkloadRegistration(ctx, 2, old.Namespace, old.Name, after.Version, old.Spec); err != nil {
+	if err := store.UpdateWorkloadRegistration(ctx, old.Namespace, old.Name, after.Version, old.Spec); err != nil {
 		t.Fatal(err)
 	}
 	rebound := read(old.Name)
 	if rebound.Record.Status.URI != "" || rebound.Record.Status.AcceptedBinding != nil {
 		t.Fatal("restoring the spec brought the old credential back")
 	}
-	if err := store.ReportWorkloadRegistration(ctx, 2, old.Namespace, old.Name, before.Version, issued); !errors.Is(err, ErrRegistrationChanged) {
+	if err := store.ReportWorkloadRegistration(ctx, old.Namespace, old.Name, before.Version, issued); !errors.Is(err, ErrRegistrationChanged) {
 		t.Fatalf("stale issuer write: %v", err)
 	}
 	replay := *issued.DeepCopy()
 	replay.ObservedGeneration, replay.Conditions[0].ObservedGeneration = rebound.Record.Generation, rebound.Record.Generation
-	if err := store.ReportWorkloadRegistration(ctx, 2, old.Namespace, old.Name, rebound.Version, replay); !errors.Is(err, ErrRegistrationExists) {
+	if err := store.ReportWorkloadRegistration(ctx, old.Namespace, old.Name, rebound.Version, replay); !errors.Is(err, ErrRegistrationExists) {
 		t.Fatalf("old URI was reissued: %v", err)
 	}
-	if err := store.RevokeWorkloadRegistration(ctx, 2, rebound.Version); err != nil {
+	if err := store.RevokeWorkloadRegistration(ctx, rebound.Version); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.WorkloadRegistration(ctx, old.Namespace, old.Name); !errors.Is(err, ErrRegistrationNotFound) {
 		t.Fatalf("revoked registration still served: %v", err)
-	}
-	unexpectedWrite := func() error {
-		t.Error("a stale epoch reached the Kubernetes provisioning mutation")
-		return nil
-	}
-	if err := store.WithPostgresWorkloadAuthority(ctx, 1, unexpectedWrite); !errors.Is(err, ErrRegistrationFenced) {
-		t.Fatalf("stale epoch was permitted to provision: %v", err)
 	}
 }
 
@@ -120,19 +110,16 @@ func TestWorkloadRegistrationAndIdentityDeletionAreFencedTogether(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.StartPostgresWorkloadRegistrations(ctx); err != nil {
-		t.Fatal(err)
-	}
 	unpinned := fixtureRegistration(t, "unpinned", secondUID, "", false)
 	unpinned.Generation = 1
 	unpinned.Status = workloadapi.WorkloadCredentialStatus{}
-	if _, err := store.CreateWorkloadRegistration(ctx, 2, unpinned); err == nil {
+	if _, err := store.CreateWorkloadRegistration(ctx, unpinned); err == nil {
 		t.Fatal("created a name-only workload registration")
 	}
 	record := fixtureRegistration(t, "standing", firstUID, subject.UID.String(), false)
 	record.Generation = 1
 	record.Status = workloadapi.WorkloadCredentialStatus{}
-	version, err := store.CreateWorkloadRegistration(ctx, 2, record)
+	version, err := store.CreateWorkloadRegistration(ctx, record)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +130,7 @@ func TestWorkloadRegistrationAndIdentityDeletionAreFencedTogether(t *testing.T) 
 			t.Fatalf("Identity deletion with a pinned registration = %v", err)
 		}
 	}
-	if err := store.RevokeWorkloadRegistration(ctx, 2, version); err != nil {
+	if err := store.RevokeWorkloadRegistration(ctx, version); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.Delete(ctx, subject.Name, subject.UID, false); err != nil {
@@ -151,18 +138,18 @@ func TestWorkloadRegistrationAndIdentityDeletionAreFencedTogether(t *testing.T) 
 	}
 	record.UID = secondUID
 	record.Spec.Subject.Identity.UID = types.UID(subject.UID.String())
-	if _, err := store.CreateWorkloadRegistration(ctx, 2, record); !errors.Is(err, ErrNotFound) {
+	if _, err := store.CreateWorkloadRegistration(ctx, record); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("registered a deleted subject: %v", err)
 	}
 	next, err := store.Create(ctx, subject.Name, "successor", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.CreateWorkloadRegistration(ctx, 2, record); !errors.Is(err, ErrChanged) {
+	if _, err := store.CreateWorkloadRegistration(ctx, record); !errors.Is(err, ErrChanged) {
 		t.Fatalf("successor inherited a stale pin: %v", err)
 	}
 	record.Spec.Subject.Identity.UID = types.UID(next.UID.String())
-	if _, err := store.CreateWorkloadRegistration(ctx, 2, record); err != nil {
+	if _, err := store.CreateWorkloadRegistration(ctx, record); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -176,8 +163,8 @@ func TestRevokedRegistrationHistoryMayKeepANullIdentityUID(t *testing.T) {
 	}
 	uid := uuid.New()
 	if _, err := store.db.ExecContext(ctx, `INSERT INTO workload_registration
-		(namespace, name, uid, revoked, subject_identity_name, subject_identity_uid, object)
-		VALUES ('workloads', 'revoked-history', $1, true, $2, NULL, '{}'::json)`, uid, subject.Name); err != nil {
+		(namespace, name, uid, revoked, subject_identity_name, subject_identity_uid)
+		VALUES ('workloads', 'revoked-history', $1, true, $2, NULL)`, uid, subject.Name); err != nil {
 		t.Fatalf("insert revoked history with its prior NULL pin: %v", err)
 	}
 	if _, err := store.Delete(ctx, subject.Name, subject.UID, false); err != nil {
@@ -193,7 +180,7 @@ func TestRevokedRegistrationHistoryMayKeepANullIdentityUID(t *testing.T) {
 	}
 }
 
-func TestFreshPostgresRegistrationsStartEmptyAndWakeTheProvisioner(t *testing.T) {
+func TestARegistrationWakesTheProvisioner(t *testing.T) {
 	store := openMigrated(t)
 	ctx := t.Context()
 	if err := store.Listen(ctx); err != nil {
@@ -204,14 +191,6 @@ func TestFreshPostgresRegistrationsStartEmptyAndWakeTheProvisioner(t *testing.T)
 		t.Fatal(err)
 	}
 	defer unsubscribe()
-	for range 2 {
-		if err := store.StartPostgresWorkloadRegistrations(ctx); err != nil {
-			t.Fatal(err)
-		}
-		if state, err := store.RegistrationAuthority(ctx); err != nil || state != (RegistrationAuthority{Phase: "postgres", Epoch: 2}) {
-			t.Fatalf("fresh start selected %+v, %v", state, err)
-		}
-	}
 	subject, err := store.Create(ctx, "agent", "test", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -223,7 +202,7 @@ func TestFreshPostgresRegistrationsStartEmptyAndWakeTheProvisioner(t *testing.T)
 	case <-changes:
 	default:
 	}
-	if _, err := store.CreateWorkloadRegistration(ctx, 2, record); err != nil {
+	if _, err := store.CreateWorkloadRegistration(ctx, record); err != nil {
 		t.Fatal(err)
 	}
 	channeltest.ReceiveWithin(t, 30*time.Second, changes, "provisioner wakeup after registration")
@@ -236,19 +215,16 @@ func TestIssuerStatusReadsBackAndPinsTheSubject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.StartPostgresWorkloadRegistrations(ctx); err != nil {
-		t.Fatal(err)
-	}
 	record := fixtureRegistration(t, "pinned", firstUID, subject.UID.String(), true)
 	issued := record.Status
 	record.Generation, record.Status = 1, workloadapi.WorkloadCredentialStatus{}
-	registered, err := store.CreateWorkloadRegistration(ctx, 2, record)
+	registered, err := store.CreateWorkloadRegistration(ctx, record)
 	if err != nil {
 		t.Fatal(err)
 	}
 	issued.ObservedGeneration, issued.Conditions[0].ObservedGeneration = 1, 1
 	issued.Conditions[0].Message = "test issued message"
-	if err := store.ReportWorkloadRegistration(ctx, 2, record.Namespace, record.Name, registered, issued); err != nil {
+	if err := store.ReportWorkloadRegistration(ctx, record.Namespace, record.Name, registered, issued); err != nil {
 		t.Fatal(err)
 	}
 	got, err := store.WorkloadRegistration(ctx, record.Namespace, record.Name)

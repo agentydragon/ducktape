@@ -23,14 +23,7 @@ var (
 	ErrRegistrationNotFound = errors.New("workload registration not found")
 	ErrRegistrationChanged  = errors.New("workload registration changed")
 	ErrRegistrationExists   = errors.New("workload registration already exists")
-	ErrRegistrationFenced   = errors.New("workload registration authority is fenced")
 )
-
-type RegistrationAuthority struct {
-	Phase          string
-	Epoch          int64
-	SourceRevision string
-}
 
 // RegistrationVersion fences both a record incarnation and all its spec/status writes.
 type RegistrationVersion struct {
@@ -43,43 +36,10 @@ type Registration struct {
 	Record  *workloadapi.WorkloadCredential
 }
 
-// WorkloadRegistration performs an uncached read. A paused authority or a SQL error is never
-// indistinguishable from NotFound. Serving code must not fall back to Kubernetes on these errors.
+// WorkloadRegistration performs an uncached read. A SQL error is never indistinguishable from
+// NotFound.
 func (s *Store) WorkloadRegistration(ctx context.Context, namespace, name string) (Registration, error) {
-	return s.WorkloadRegistrationAt(ctx, 0, namespace, name)
-}
-
-func (s *Store) WorkloadRegistrationAt(ctx context.Context, epoch int64, namespace, name string) (Registration, error) {
-	var row Registration
-	err := postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
-		if _, err := registrationAuthority(ctx, tx, "postgres", epoch); err != nil {
-			return err
-		}
-		var err error
-		row, err = readRegistration(ctx, tx, namespace, name)
-		return err
-	})
-	return row, err
-}
-
-func (s *Store) RegistrationAuthority(ctx context.Context) (RegistrationAuthority, error) {
-	var state RegistrationAuthority
-	authorityRow, err := sqlcdb.New(s.db).Authority(ctx)
-	state.Phase, state.Epoch, state.SourceRevision = authorityRow.Phase, authorityRow.Epoch, authorityRow.SourceRevision
-	return state, err
-}
-
-func registrationAuthority(ctx context.Context, tx *sql.Tx, phase string, epoch int64) (RegistrationAuthority, error) {
-	var state RegistrationAuthority
-	lockAuthorityRow, err := sqlcdb.New(tx).LockAuthority(ctx)
-	state.Phase, state.Epoch, state.SourceRevision = lockAuthorityRow.Phase, lockAuthorityRow.Epoch, lockAuthorityRow.SourceRevision
-	if err != nil {
-		return state, err
-	}
-	if state.Phase != phase || (epoch != 0 && state.Epoch != epoch) {
-		return state, ErrRegistrationFenced
-	}
-	return state, nil
+	return decodeRegistration(sqlcdb.New(s.db).ReadRegistration(ctx, namespace, name))
 }
 
 func readRegistration(ctx context.Context, tx *sql.Tx, namespace, name string) (Registration, error) {
@@ -143,13 +103,13 @@ func insertRegistration(ctx context.Context, tx *sql.Tx, record *workloadapi.Wor
 
 // CreateWorkloadRegistration creates an unissued registration with a newly allocated UID. Owner and
 // subject authorization belongs to the authenticated writer API, before using this store.
-func (s *Store) CreateWorkloadRegistration(ctx context.Context, epoch int64, record *workloadapi.WorkloadCredential) (RegistrationVersion, error) {
+func (s *Store) CreateWorkloadRegistration(ctx context.Context, record *workloadapi.WorkloadCredential) (RegistrationVersion, error) {
 	var version RegistrationVersion
 	if record == nil || record.Generation != 1 || !record.DeletionTimestamp.IsZero() ||
 		!equality.Semantic.DeepEqual(record.Status, workloadapi.WorkloadCredentialStatus{}) {
 		return version, errors.New("new workload registration must be unissued")
 	}
-	err := s.withRegistrationWriter(ctx, epoch, func(tx *sql.Tx) error {
+	err := s.withRegistrationWriter(ctx, func(tx *sql.Tx) error {
 		if err := requireRegistrationSubject(ctx, tx, record.Spec.Subject); err != nil {
 			return err
 		}
@@ -162,8 +122,8 @@ func (s *Store) CreateWorkloadRegistration(ctx context.Context, epoch int64, rec
 
 // UpdateWorkloadRegistration changes only spec. Once an accepted binding is left, clear its
 // acceptance and credential ID atomically, so returning to the old binding cannot revive its leaf.
-func (s *Store) UpdateWorkloadRegistration(ctx context.Context, epoch int64, namespace, name string, expected RegistrationVersion, spec workloadapi.WorkloadCredentialSpec) error {
-	return s.changeRegistration(ctx, epoch, namespace, name, expected, func(tx *sql.Tx, record *workloadapi.WorkloadCredential) error {
+func (s *Store) UpdateWorkloadRegistration(ctx context.Context, namespace, name string, expected RegistrationVersion, spec workloadapi.WorkloadCredentialSpec) error {
+	return s.changeRegistration(ctx, namespace, name, expected, func(tx *sql.Tx, record *workloadapi.WorkloadCredential) error {
 		old := record.Spec
 		bindingChanged := !equality.Semantic.DeepEqual(old.Binding, spec.Binding)
 		if !equality.Semantic.DeepEqual(old.Subject, spec.Subject) && (!bindingChanged || spec.Binding == nil) {
@@ -194,8 +154,8 @@ func invalidateRegistration(record *workloadapi.WorkloadCredential) {
 }
 
 // ReportWorkloadRegistration writes only issuer status, fenced to the exact record version it read.
-func (s *Store) ReportWorkloadRegistration(ctx context.Context, epoch int64, namespace, name string, expected RegistrationVersion, status workloadapi.WorkloadCredentialStatus) error {
-	return s.changeRegistration(ctx, epoch, namespace, name, expected, func(_ *sql.Tx, record *workloadapi.WorkloadCredential) error {
+func (s *Store) ReportWorkloadRegistration(ctx context.Context, namespace, name string, expected RegistrationVersion, status workloadapi.WorkloadCredentialStatus) error {
+	return s.changeRegistration(ctx, namespace, name, expected, func(_ *sql.Tx, record *workloadapi.WorkloadCredential) error {
 		if status.ObservedGeneration != record.Generation ||
 			(status.AcceptedBinding != nil && !equality.Semantic.DeepEqual(record.Spec.Binding, status.AcceptedBinding)) {
 			return ErrRegistrationChanged
@@ -205,25 +165,19 @@ func (s *Store) ReportWorkloadRegistration(ctx context.Context, epoch int64, nam
 	})
 }
 
-func (s *Store) withRegistrationWriter(ctx context.Context, epoch int64, fn func(*sql.Tx) error) error {
-	if epoch <= 0 {
-		return ErrRegistrationFenced
-	}
+func (s *Store) withRegistrationWriter(ctx context.Context, fn func(*sql.Tx) error) error {
 	return postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
 		// Match Delete's lock order, so resolving a subject and registering it is atomic
 		// with respect to the registration-guarded Identity delete.
 		if err := sqlcdb.New(tx).LockIdentityRevision(ctx); err != nil {
 			return err
 		}
-		if _, err := registrationAuthority(ctx, tx, "postgres", epoch); err != nil {
-			return err
-		}
 		return fn(tx)
 	})
 }
 
-func (s *Store) changeRegistration(ctx context.Context, epoch int64, namespace, name string, expected RegistrationVersion, change func(*sql.Tx, *workloadapi.WorkloadCredential) error) error {
-	return s.withRegistrationWriter(ctx, epoch, func(tx *sql.Tx) error {
+func (s *Store) changeRegistration(ctx context.Context, namespace, name string, expected RegistrationVersion, change func(*sql.Tx, *workloadapi.WorkloadCredential) error) error {
+	return s.withRegistrationWriter(ctx, func(tx *sql.Tx) error {
 		current, err := readRegistration(ctx, tx, namespace, name)
 		if err != nil {
 			return err
@@ -262,41 +216,13 @@ func (s *Store) changeRegistration(ctx context.Context, epoch int64, namespace, 
 	})
 }
 
-func (s *Store) RevokeWorkloadRegistration(ctx context.Context, epoch int64, expected RegistrationVersion) error {
-	return s.withRegistrationWriter(ctx, epoch, func(tx *sql.Tx) error {
+func (s *Store) RevokeWorkloadRegistration(ctx context.Context, expected RegistrationVersion) error {
+	return s.withRegistrationWriter(ctx, func(tx *sql.Tx) error {
 		result, err := sqlcdb.New(tx).RevokeRegistration(ctx, expected.UID, expected.Revision)
 		if err := checkRegistrationWrite(result, err); err != nil {
 			return err
 		}
 		return postgres.Notify(ctx, tx, RegistrationsChannel, "")
-	})
-}
-
-// StartPostgresWorkloadRegistrations makes PostgreSQL authoritative with no imported records: the
-// existing native registrations are abandoned, and their workloads must request new ones. It is
-// idempotent, and refuses a store that already holds registrations from another authority path.
-func (s *Store) StartPostgresWorkloadRegistrations(ctx context.Context) error {
-	return postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
-		phase, err := sqlcdb.New(tx).LockPhase(ctx)
-		if err != nil {
-			return err
-		}
-		switch phase {
-		case "postgres":
-			return nil
-		case "kubernetes":
-		default:
-			return ErrRegistrationFenced
-		}
-		var rows int64
-		rows, err = sqlcdb.New(tx).CountRegistrations(ctx)
-		if err != nil {
-			return err
-		}
-		if rows != 0 {
-			return fmt.Errorf("a Kubernetes-authoritative registration store already holds %d rows", rows)
-		}
-		return sqlcdb.New(tx).ActivateAuthority(ctx)
 	})
 }
 
@@ -355,44 +281,19 @@ func refuseRegistrationReferences(ctx context.Context, tx *sql.Tx, name string, 
 	return nil
 }
 
-// WithPostgresWorkloadAuthority fences one Kubernetes provisioning mutation to the authority epoch
-// it read. The callback must not read or write the registration store.
-func (s *Store) WithPostgresWorkloadAuthority(ctx context.Context, epoch int64, operation func() error) error {
-	if epoch <= 0 {
-		return ErrRegistrationFenced
-	}
-	return postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
-		if _, err := registrationAuthority(ctx, tx, "postgres", epoch); err != nil {
-			return err
-		}
-		return operation()
-	})
-}
-
 // WorkloadRegistrationInventory is an uncached view for issuance and cleanup in one namespace.
-// It uses the same authority epoch as the issuer's point reads and CAS writes.
-func (s *Store) WorkloadRegistrationInventory(ctx context.Context, epoch int64, namespace string) ([]Registration, error) {
-	var result []Registration
-	err := postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
-		if _, err := registrationAuthority(ctx, tx, "postgres", epoch); err != nil {
-			return err
-		}
-		rows, err := sqlcdb.New(tx).Registrations(ctx, namespace)
-		if err != nil {
-			return err
-		}
-
-		for _, saved := range rows {
-			row, err := decodeRegistration(saved, nil)
-			if err != nil {
-				return err
-			}
-			result = append(result, row)
-		}
-		return nil
-	})
+func (s *Store) WorkloadRegistrationInventory(ctx context.Context, namespace string) ([]Registration, error) {
+	rows, err := sqlcdb.New(s.db).Registrations(ctx, namespace)
 	if err != nil {
 		return nil, err
+	}
+	result := make([]Registration, 0, len(rows))
+	for _, saved := range rows {
+		row, err := decodeRegistration(saved, nil)
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, row)
 	}
 	return result, nil
 }

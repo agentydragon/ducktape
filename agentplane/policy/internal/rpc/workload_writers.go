@@ -125,10 +125,7 @@ func (s *Service) InspectWorkloadRegistration(ctx context.Context, request *poli
 	if err != nil {
 		return nil, err
 	}
-	records, err := s.workloadRecords(ctx)
-	if err != nil {
-		return nil, unavailable(ctx, err)
-	}
+	records := postgresRegistrations{s.policies}
 	record, err := records.Get(ctx, types.NamespacedName{Namespace: resolved.Namespace, Name: resolved.Name})
 	if err != nil && !apierrors.IsNotFound(err) {
 		return nil, unavailable(ctx, err)
@@ -197,10 +194,7 @@ func (s *Service) EnsureWorkloadRegistration(ctx context.Context, request *polic
 	if err != nil {
 		return nil, err
 	}
-	records, err := s.workloadRecords(ctx)
-	if err != nil {
-		return nil, unavailable(ctx, err)
-	}
+	records := postgresRegistrations{s.policies}
 	resolved.ExpectedVersion = request.GetExpectedResourceVersion()
 	credential, err := requester.ForRecords(records).Ensure(ctx, requester.Request{
 		RequireAbsent: request.GetRequireAbsent(),
@@ -278,10 +272,7 @@ func (s *Service) RevokeWorkloadRegistration(ctx context.Context, request *polic
 	if err != nil {
 		return nil, err
 	}
-	records, err := s.workloadRecords(ctx)
-	if err != nil {
-		return nil, unavailable(ctx, err)
-	}
+	records := postgresRegistrations{s.policies}
 	resolved.ExpectedVersion = request.GetExpectedResourceVersion()
 	if err := requester.ForRecords(records).Revoke(ctx, resolved); err != nil {
 		if errors.Is(err, requester.ErrRecordChanged) {
@@ -312,10 +303,7 @@ func (s *Service) RevokeActionBoxWorkloadRegistration(
 	}
 	resolved.ExpectedPodUID = types.UID(request.GetPodUid())
 	resolved.ExpectedCredentialID = request.GetCredentialId()
-	records, err := s.workloadRecords(ctx)
-	if err != nil {
-		return nil, unavailable(ctx, err)
-	}
+	records := postgresRegistrations{s.policies}
 	if err := requester.ForRecords(records).Revoke(ctx, resolved); err != nil {
 		if errors.Is(err, requester.ErrRecordChanged) || apierrors.IsConflict(err) {
 			return nil, status.Error(codes.Aborted, "workload registration changed before box revocation")

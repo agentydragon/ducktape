@@ -1,9 +1,3 @@
--- name: Authority :one
-SELECT phase, epoch, source_revision FROM workload_registration_authority;
-
--- name: LockAuthority :one
-SELECT phase, epoch, source_revision FROM workload_registration_authority  FOR SHARE;
-
 -- name: ReadRegistration :one
 SELECT * FROM workload_registration
 WHERE namespace=$1 AND name=$2 AND NOT revoked;
@@ -36,15 +30,6 @@ WHERE uid = @uid AND revision = @revision AND NOT revoked;
 -- name: RevokeRegistration :execrows
 UPDATE workload_registration SET revoked=true, revision=revision+1
 WHERE uid=$1 AND revision=$2 AND NOT revoked;
-
--- name: LockPhase :one
-SELECT phase FROM workload_registration_authority FOR UPDATE;
-
--- name: CountRegistrations :one
-SELECT count(*) FROM workload_registration;
-
--- name: ActivateAuthority :exec
-UPDATE workload_registration_authority SET phase='postgres', epoch=epoch+1, source_revision='';
 
 -- name: RegistrationNames :many
 SELECT (namespace || '/' || name)::text AS qualified_name FROM workload_registration

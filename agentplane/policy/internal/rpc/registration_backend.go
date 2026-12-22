@@ -7,7 +7,6 @@ import (
 	"strconv"
 
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
-	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
 	"github.com/google/uuid"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -20,33 +19,11 @@ var registrationResource = schema.GroupResource{
 	Group: workloadapi.SchemeGroupVersion.Group, Resource: "workloadcredentials",
 }
 
-// workloadRecords pins one registration operation to the active PostgreSQL authority epoch.
-func (s *Service) workloadRecords(ctx context.Context) (requester.Records, error) {
-	records, err := openPostgresRegistrations(ctx, s.policies)
-	if err != nil {
-		return nil, err
-	}
-	return records, nil
-}
-
-func openPostgresRegistrations(ctx context.Context, store *identitystore.Store) (postgresRegistrations, error) {
-	authority, err := store.RegistrationAuthority(ctx)
-	if err != nil {
-		return postgresRegistrations{}, err
-	}
-	if authority.Phase != "postgres" {
-		return postgresRegistrations{}, identitystore.ErrRegistrationFenced
-	}
-	return postgresRegistrations{store, authority.Epoch}, nil
-}
-
-type postgresRegistrations struct {
-	store *identitystore.Store
-	epoch int64
-}
+// postgresRegistrations is the requester's view of the registration store.
+type postgresRegistrations struct{ store *identitystore.Store }
 
 func (p postgresRegistrations) Get(ctx context.Context, key types.NamespacedName) (*workloadapi.WorkloadCredential, error) {
-	row, err := p.store.WorkloadRegistrationAt(ctx, p.epoch, key.Namespace, key.Name)
+	row, err := p.store.WorkloadRegistration(ctx, key.Namespace, key.Name)
 	if err != nil {
 		return nil, registrationError(key.Name, err)
 	}
@@ -56,7 +33,7 @@ func (p postgresRegistrations) Get(ctx context.Context, key types.NamespacedName
 
 func (p postgresRegistrations) Create(ctx context.Context, record *workloadapi.WorkloadCredential) error {
 	record.UID, record.Generation = types.UID(uuid.NewString()), 1
-	version, err := p.store.CreateWorkloadRegistration(ctx, p.epoch, record)
+	version, err := p.store.CreateWorkloadRegistration(ctx, record)
 	if err != nil {
 		return registrationError(record.Name, err)
 	}
@@ -69,7 +46,7 @@ func (p postgresRegistrations) Update(ctx context.Context, record *workloadapi.W
 	if err != nil {
 		return err
 	}
-	return registrationError(record.Name, p.store.UpdateWorkloadRegistration(ctx, p.epoch, record.Namespace, record.Name, expected, record.Spec))
+	return registrationError(record.Name, p.store.UpdateWorkloadRegistration(ctx, record.Namespace, record.Name, expected, record.Spec))
 }
 
 func (p postgresRegistrations) Delete(ctx context.Context, record *workloadapi.WorkloadCredential) error {
@@ -77,7 +54,7 @@ func (p postgresRegistrations) Delete(ctx context.Context, record *workloadapi.W
 	if err != nil {
 		return err
 	}
-	return registrationError(record.Name, p.store.RevokeWorkloadRegistration(ctx, p.epoch, expected))
+	return registrationError(record.Name, p.store.RevokeWorkloadRegistration(ctx, expected))
 }
 
 func registrationVersion(record *workloadapi.WorkloadCredential) (identitystore.RegistrationVersion, error) {
@@ -117,11 +94,7 @@ func (r workloadRecordReader) Get(ctx context.Context, key client.ObjectKey, out
 	if !ok {
 		return fmt.Errorf("invalid workload registration lookup type %T", out)
 	}
-	records, err := r.service.workloadRecords(ctx)
-	if err != nil {
-		return err
-	}
-	record, err := records.Get(ctx, key)
+	record, err := (postgresRegistrations{r.service.policies}).Get(ctx, key)
 	if err != nil {
 		return err
 	}

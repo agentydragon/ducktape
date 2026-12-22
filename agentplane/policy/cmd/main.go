@@ -99,9 +99,6 @@ func run(c config) error {
 	if err := store.Listen(ctx); err != nil {
 		return err
 	}
-	if err := store.StartPostgresWorkloadRegistrations(ctx); err != nil {
-		return fmt.Errorf("start PostgreSQL workload registrations: %w", err)
-	}
 	registrationChanges, unsubscribe, err := store.SubscribeRegistrations()
 	if err != nil {
 		return err
@@ -243,10 +240,7 @@ func setupKubernetes(
 		return nil, err
 	}
 	if issuance != nil {
-		open := func(ctx context.Context) (workloadprovisioner.AuthorityRecords, error) {
-			return policyrpc.OpenPostgresIssuerRecords(ctx, store)
-		}
-		provisioner, err := workloadprovisioner.NewDriver(open, sweepInterval, registrationChanges, issuance.GetNamespaces(), mgr.GetClient(), mgr.GetAPIReader(), issuance.GetIssuer())
+		provisioner, err := workloadprovisioner.NewDriver(policyrpc.IssuerRecords(store), sweepInterval, registrationChanges, issuance.GetNamespaces(), mgr.GetClient(), mgr.GetAPIReader(), issuance.GetIssuer())
 		if err != nil {
 			return nil, err
 		}

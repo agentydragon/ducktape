@@ -69,7 +69,6 @@ func openRecords(t *testing.T, databaseURL string) *identitystore.Store {
 	if err := store.Listen(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	startRegistrations(t, store)
 	return store
 }
 
