@@ -216,6 +216,9 @@ Sampler reconstructs provider requests from the saved context and request recipe
 For Responses, Chat Completions and Anthropic Messages, the journal records the HTTP response
 status and provider request ID, parsed events, usage and outcomes. It omits raw HTTP bodies,
 SSE framing and incomplete transport reads. This also applies to retries and compaction.
+Response objects in events and results are kept as summaries; the request fields they echo and
+the terminal `output` array are dropped. Full bodies are the proxy's record
+([provider recording](../docs/adr_provider_recording.md)).
 An attempt's `correlation_id` links its dispatch, events and result.
 
 Historical `provider_wire/received` records retain their cursors and fragment digests after

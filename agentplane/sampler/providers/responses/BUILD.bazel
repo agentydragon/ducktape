@@ -27,6 +27,7 @@ go_library(
     ],
     deps = [
         "//agentplane/proto:event_go_proto",
+        "//agentplane/responsesummary",
         "//agentplane/sampler/internal/content",
         "//agentplane/sampler/internal/continuation",
         "//agentplane/sampler/internal/jsonwire",
