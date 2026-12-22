@@ -2940,8 +2940,10 @@ objects and supported derived classes. This filter can only reject a row;
 the planner still checks the entire initializer at the reached state.
 
 For the allocation frame, start with region zero, the crossed rows'
-regions and their captured references. Follow outgoing references in the
-reached store. The complement is the proposed private heap. Check closure,
+regions and their captured references. Follow outgoing references from
+each visited region's objects and bindings once. A cycle ends at an
+already visited region. This avoids indexing the entire store and then
+inverting that index. The complement is the proposed private heap. Check closure,
 queued roots, the destination and all operand reads before using that
 frame. This replaces the separate masks for a single call and a group.
 A call can see an unrelated earlier write without gaining access to the

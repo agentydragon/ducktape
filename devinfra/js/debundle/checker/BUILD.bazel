@@ -4307,6 +4307,7 @@ lean_library(
         ":checker_machine_null_receiver",
         ":checker_machine_path_array",
         "//devinfra/js/debundle:corejs_host_write_filter",
+        "//devinfra/js/debundle:corejs_reachability",
     ],
 )
 
