@@ -313,12 +313,18 @@ func compose(f *envconfig.Configuration, launchPath string) (Resolved, map[strin
 	if err := loadLaunch(launchPath, launch); err != nil {
 		return Resolved{}, nil, fmt.Errorf("invalid Sandbox launch file: %w", err)
 	}
-	var harnessStoreUID string
+	harnessStoreUID := launch.GetHarnessStoreUid()
+	if launch.HarnessStoreUid != nil && !canonicaluuid.Valid(harnessStoreUID) {
+		return Resolved{}, nil, errors.New("invalid launch HarnessStore Volume UID")
+	}
 	// The controller keeps the original sidecar key during the runner rollout.
 	storeUID, err := os.ReadFile(strings.TrimSuffix(binaryLaunchPath(launchPath), ".pb") + ".json.harness-store-uid")
 	if err == nil {
 		if !canonicaluuid.Valid(string(storeUID)) {
 			return Resolved{}, nil, errors.New("invalid HarnessStore Volume UID")
+		}
+		if harnessStoreUID != "" && harnessStoreUID != string(storeUID) {
+			return Resolved{}, nil, errors.New("HarnessStore Volume UID disagrees with launch file")
 		}
 		harnessStoreUID = string(storeUID)
 	} else if !errors.Is(err, os.ErrNotExist) {

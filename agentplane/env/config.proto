@@ -463,6 +463,8 @@ message Launch {
   bool scope_runtime_state = 2;
   // Runs once before the Sandbox's first Session.
   string bootstrap = 3 [(buf.validate.field).string.min_len = 1];
+  // Pin the independent HarnessStore volume across Runtime restarts.
+  string harness_store_uid = 4;
 }
 
 message Sandbox {

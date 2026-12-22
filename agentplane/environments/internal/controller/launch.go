@@ -46,14 +46,15 @@ func (r *KubernetesBackend) ensureLaunch(ctx context.Context, sandbox *sandboxap
 	if sandbox.Spec.Bootstrap != "" {
 		file.Bootstrap = proto.String(sandbox.Spec.Bootstrap)
 	}
-	binary, err := proto.MarshalOptions{Deterministic: true}.Marshal(file)
-	if err != nil {
-		return nil, err
-	}
 	// Keep the UID key stable for runners mounted before the controller rolls.
 	data := map[string]string{}
 	if uid := sandbox.Spec.HarnessStoreUID; uid != "" {
+		file.HarnessStoreUid = proto.String(uid)
 		data["launch.json.harness-store-uid"] = uid
+	}
+	binary, err := proto.MarshalOptions{Deterministic: true}.Marshal(file)
+	if err != nil {
+		return nil, err
 	}
 	return r.applyOwned(ctx, sandbox,
 		corev1ac.ConfigMap(LaunchConfigMapName(sandbox.Name), sandbox.Namespace).

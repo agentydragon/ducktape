@@ -123,8 +123,8 @@ func TestLaunchPublishesHarnessStorePin(t *testing.T) {
 	if waiting, err := r.Kube.ensureLaunch(t.Context(), box); err != nil || waiting != nil {
 		t.Fatalf("launch: %v, %v", waiting, err)
 	}
-	cm, _ := getLaunch(t, c)
-	if cm == nil || cm.Data["launch.json.harness-store-uid"] != box.Spec.HarnessStoreUID {
+	cm, launch := getLaunch(t, c)
+	if cm == nil || launch.GetHarnessStoreUid() != box.Spec.HarnessStoreUID || cm.Data["launch.json.harness-store-uid"] != box.Spec.HarnessStoreUID {
 		t.Fatal("missing store pin")
 	}
 }
