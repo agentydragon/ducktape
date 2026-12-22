@@ -4652,7 +4652,8 @@ The gate is a decision not yet made or a track not started; nothing here is disp
 
 **Future; operator, 2026-11-12: revisit after the source moves.** Inventory Agentplane-owned
 `.proto` package declarations against their filesystem locations, including the History read API.
-Decide a consistent naming scheme and document deliberate exceptions; moving a file does not by itself require a wire rename.
+Operator, 2026-12-22: for now, no version in package names or directories. Decide the rest of the scheme and document deliberate exceptions;
+moving a file does not by itself require a wire rename.
 A package rename changes fully qualified message and service names, including gRPC method paths and
 `Any` type URLs, even if field numbers stay the same. Before each proposed migration, inventory
 clients, persisted or queued payloads, descriptors, reflection, authorization rules and mixed-version
@@ -4708,7 +4709,7 @@ Preserve the continuity gates for changes to the combined deployment.
 ### Stored data cutovers
 
 Use the [migration census](migration_census.md) to check remaining rows. Record counts alongside
-the serving and rollback revisions; a Goose version alone does not establish format coverage.
+the serving staging revisions. Retire a format when no retained data or live consumer needs it.
 
 Session inbox content is outside the ProtoJSON migration. Agents read these messages directly,
 including natural-language mail, provider events and Dispatcher cancellation notices with embedded
@@ -4716,14 +4717,18 @@ Sources. Keep existing payloads readable in their current formats. Whether to ke
 a typed envelope with a free-text option is a separate mail design decision. Internal subscription
 state and routing metadata remain in scope.
 
-- **HISTORY_BLOCK_METADATA** (Goose 42 enqueues the scan). Wait for
-  `event_block_metadata` to finish, then gate the schema change with `RequireFinished`.
-  Verify format and size coverage before requiring both columns. Count each encoding separately
-  before removing a decoder.
-- **ACTION_RESULT_RETENTION** (decision needed). Choose whether to convert old typed replies or
-  expire them under an explicit retention policy. Prefer conversion where replay fidelity can
-  be verified. Preserve arbitrary tool JSON. Retire the typed JSON fallback only after the
-  selected policy covers every historical method.
+Status from the staging inventory and GitHub, 2026-12-22 11:21 UTC:
+
+- **ACTION_RESULT_AUDIT** (Threads verifier in [#27304](https://github.com/agentydragon/ducktape/pull/27304)).
+  Map each historical method to its response type and field selection. Compare the original
+  JSON with binary replay for Threads, Sessions, History and Environments. Include methods
+  with no new calls. Report ambiguous cases before changing them.
+- **ACTION_RESULT_BACKFILL** (per method after verification). Convert verified replies in
+  bounded batches and check replay. Retire typed JSON reads once all historical methods
+  are accounted for. Preserve opaque tool JSON.
+- **POLICY_EXPIRY_COLUMN** ([draft #27296](https://github.com/agentydragon/ducktape/pull/27296)).
+  Wait for every Policy Controller to run the Goose 32 queries before dropping
+  `binding_projection_supplied`. Older queries still reference it.
 - **SAMPLER_RECEIPT_ENCODING** (design needed). Define binary Action receipts in BoundaryRecord
   evidence. Prove reconstruction across the switch preserves correlation and fragment ordering.
 
@@ -4733,44 +4738,35 @@ Keep the existing Environment UIDs and the [control plane continuity checks](con
 The [record granularity decision](#environment_record_granularity--reconsider-the-environment-records-granularity)
 addresses which resources have independent lifetimes and can proceed separately.
 
-```mermaid
-flowchart LR
-    ENVIRONMENT_TYPED_ROLLOUT[Roll out typed writes] -->|before switching readers| ENVIRONMENT_TYPED_READS[Switch readers]
-    ENVIRONMENT_TYPED_READS -->|after rollback readers retire| ENVIRONMENT_OBJECT_RETIRE[Remove the JSON object]
-```
-
-- **ENVIRONMENT_TYPED_ROLLOUT** (catch-up pending). [#27260](https://github.com/agentydragon/ducktape/pull/27260)
-  added Goose 20–21 and dual writes. A legacy create followed by a dual writer's update
-  can have a complete spec but no binary receipt. After object-only writers retire,
-  run [Goose 22](../environments/README.md#typed-environment-fields). Check lifecycle coverage,
-  caller, initial Identity UID and decoded request equivalence. Measure controller write latency
-  during the roll. If an object-only writer returns, repeat the catch-up in a new migration.
-- **ENVIRONMENT_TYPED_READS** (prototype in progress; production switch waits for rollout).
-  Move Environments, create retries and Dispatcher admission to typed reads. Verify UID-only
-  Identity binding, rejection of stale Runtime observations and recovery after a lost create reply.
+- **ENVIRONMENT_CREATE_ANNOTATIONS** ([draft #27293](https://github.com/agentydragon/ducktape/pull/27293)).
+  Wait for all Sessions replicas to use the binary-only writer from
+  [#27287](https://github.com/agentydragon/ducktape/pull/27287). Verify both pins and the
+  decoded request under lock before deleting each annotation. Check retry after a lost reply.
+- **ENVIRONMENT_TYPED_READS** (prototype). Before switching production reads, check
+  [spec and lifecycle coverage](migration_census.md#environments-and-dispatcher-session_dispatcher)
+  and confirm no object-only writers remain. If one returns, repeat the
+  [receipt catch-up](../environments/README.md#typed-environment-fields) in a new migration.
+  Monitor controller write latency. Move Environments and Dispatcher admission
+  to typed reads. Verify UID-only Identity binding and rejection of stale Runtime observations.
   Exercise deletion racing both admission and wake, including the lock wait and query cost.
   [Draft #27268](https://github.com/agentydragon/ducktape/pull/27268) probes the read under the
   parent lock; [draft #27253](https://github.com/agentydragon/ducktape/pull/27253) covers caller defaults.
-- **ENVIRONMENT_OBJECT_RETIRE** (blocked on typed reads). Once all serving and rollback binaries
+- **ENVIRONMENT_OBJECT_RETIRE** (blocked on typed reads). Once all staging readers
   work without `sandbox_record.object`, remove the JSON writer, fallback readers, invalidation
   trigger and object column. Verify upgrade, restart and retry against the contracted schema.
 
 ### Runtime launch compatibility
 
-Runtime PR status from GitHub, 2026-12-22 08:30 UTC.
+Both running staging sandboxes still used the legacy launch path on 2026-12-22 at
+11:17 UTC. Check the actual Pod and guest commands and mounted files before removal.
+[Runtime configuration](../env/runtime/docs/config.md)
 
-These tasks can proceed independently. A runner can accept a literal path before it reads the
-HarnessStore UID from the binary payload.
-
-- **RUNTIME_LAUNCH_PB_PATH** (waiting on image compatibility). Verify supported Pod, KubeVirt and
-  Firecracker images boot with `--launch-file .../launch.pb` and a binary-only launch volume.
-  Switch Pod and guest commands, then remove the `launch.json` argument alias once deployed and
-  rollback commands no longer use it. [Runtime configuration](../env/runtime/docs/config.md)
-- **RUNTIME_LAUNCH_PIN_RETIRE** (dual publication in review,
-  [#27267](https://github.com/agentydragon/ducktape/pull/27267)). Verify binary-only and legacy
-  pins during mixed rollout and reject conflicting pins. Once all writers supply the binary UID
-  and supported readers including rollback images consume it, remove the
-  `launch.json.harness-store-uid` file and fallback. Verify the same volume stays pinned on restart.
+- **RUNTIME_LAUNCH_PB_PATH** (waiting on readers). Verify Pod, KubeVirt and Firecracker
+  boot with `--launch-file .../launch.pb` and a binary-only volume. Switch commands and
+  remove the argument alias once no staging command uses `launch.json`.
+- **RUNTIME_LAUNCH_PIN_RETIRE** (waiting on readers). Once all writers supply the binary
+  HarnessStore UID and all live readers consume it, remove `launch.json.harness-store-uid`
+  and its fallback. Verify the same volume stays pinned on restart.
 
 ### Existing Go layout work
 

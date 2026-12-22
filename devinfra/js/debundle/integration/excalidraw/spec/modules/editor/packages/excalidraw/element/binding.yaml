@@ -1,6 +1,67 @@
 # Upstream owner: packages/excalidraw/element/binding.ts (Excalidraw v0.18.1)
 source_matches:
   - match: |
+      var DECLARATORS_BEFORE,
+        getGlobalFixedPoints = EXPR,
+        getArrowLocalFixedPoints = (element, elementsMap) => { let [start, end] = EXPR; return [editor.pointFromAbsoluteCoords(ARGS), editor.pointFromAbsoluteCoords(ARGS)]; },
+        DECLARATORS_AFTER;
+    bindings: [getGlobalFixedPoints, getArrowLocalFixedPoints]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        bindOrUnbindLinearElement = EXPR,
+        bindOrUnbindLinearElementEdge = EXPR,
+        getOriginalBindingIfStillCloseOfLinearElementEdge = EXPR,
+        getOriginalBindingsIfStillCloseToArrowEnds = EXPR,
+        getBindingStrategyForDraggingArrowEndpoints = EXPR,
+        getBindingStrategyForDraggingArrowOrJoints = EXPR,
+        bindOrUnbindLinearElements = EXPR,
+        getSuggestedBindingsForArrows = EXPR,
+        maybeBindLinearElement = EXPR,
+        normalizePointBinding = EXPR,
+        bindLinearElement = EXPR,
+        isLinearElementSimpleAndAlreadyBoundOnOppositeEdge = EXPR,
+        isLinearElementSimpleAndAlreadyBound = EXPR,
+        isLinearElementSimple = EXPR,
+        unbindLinearElement = EXPR,
+        getHoveredElementForBinding = EXPR,
+        getElementAtPositionForBinding = EXPR,
+        getAllElementsAtPositionForBinding = EXPR,
+        calculateFocusAndGap = EXPR,
+        updateBoundElements = EXPR,
+        doesNeedUpdate = EXPR,
+        getSimultaneouslyUpdatedElementIds = EXPR,
+        getHeadingForElbowArrowSnap = EXPR,
+        getDistanceForBinding = EXPR,
+        bindPointToSnapToElementOutline = EXPR,
+        headingToMidBindPoint = EXPR,
+        avoidRectangularCorner = EXPR,
+        snapToMid = EXPR,
+        updateBoundPoint = EXPR,
+        calculateFixedPointForElbowArrowBinding = EXPR,
+        maybeCalculateNewGapWhenScaling = EXPR,
+        getElligibleElementForBindingElement = EXPR,
+        getLinearElementEdgeCoors = EXPR,
+        fixBindingsAfterDuplication = AST_CONTAINS_STRING("duplicatesServeAsOld"),
+        DECLARATORS_AFTER;
+    bindings:
+      [
+        bindOrUnbindLinearElement,
+        bindOrUnbindLinearElementEdge,
+        getOriginalBindingIfStillCloseOfLinearElementEdge,
+        getOriginalBindingsIfStillCloseToArrowEnds,
+        getBindingStrategyForDraggingArrowEndpoints,
+        getBindingStrategyForDraggingArrowOrJoints,
+        bindOrUnbindLinearElements,
+        getSuggestedBindingsForArrows,
+        bindLinearElement,
+        updateBoundElements,
+        bindPointToSnapToElementOutline,
+        updateBoundPoint,
+        getElligibleElementForBindingElement,
+      ]
+
+  - match: |
       var shouldEnableBindingForPointerEvent = event => !event[EXPR.CTRL_OR_CMD];
     bindings:
       - shouldEnableBindingForPointerEvent
@@ -261,3 +322,6 @@ imports:
   - module: packages/excalidraw/element/linearelementeditor
   - module: packages/excalidraw/element/mutateelement
   - chunk: editor
+  - module: packages/excalidraw/element/collision
+  - module: packages/excalidraw/keys
+  - module: packages/excalidraw/element/textelement

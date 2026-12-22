@@ -13,7 +13,7 @@ tree. Add `-- -mode=diff` to check a change to the generator itself.
 
 The BCR-pinned `rules_python_gazelle_plugin` uses the official tree-sitter Go and
 Python parsers. It runs in per-file generation mode with
-<../../patches/rules_python_gazelle_ducktape.patch> applied:
+<../../third_party/rules_python_gazelle_plugin/ducktape.patch> applied:
 
 1. The patch keeps a `py_library` for every `.py` file in per-file mode. Upstream
    splits files containing `if __name__ == "__main__"` into `py_binary`

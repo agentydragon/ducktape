@@ -7,7 +7,7 @@ bazel_dep(name = "aspect_rules_py", version = "1.13.0")
 single_version_override(
     module_name = "aspect_rules_py",
     patch_strip = 1,
-    patches = ["//patches:aspect_rules_py_image_layer_tags.patch"],
+    patches = ["//third_party/aspect_rules_py:image_layer_tags.patch"],
 )
 
 # Container images (rules_oci)

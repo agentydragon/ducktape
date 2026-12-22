@@ -1,0 +1,25 @@
+# Upstream owner: packages/excalidraw/errors.ts (v0.18.1)
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null, CanvasError = AST_CONTAINS_STRING("CANVAS_ERROR"), DECLARATORS_AFTER = null;
+    bindings: [CanvasError]
+  - match: |
+      var DECLARATORS_BEFORE = null, AbortError = AST_CONTAINS_STRING("Request Aborted"), DECLARATORS_AFTER = null;
+    bindings: [AbortError]
+  - match: |
+      var DECLARATORS_BEFORE = null, ImageSceneDataError = AST_CONTAINS_STRING("IMAGE_SCENE_DATA_ERROR"), DECLARATORS_AFTER = null;
+    bindings: [ImageSceneDataError]
+  - match: |
+      var DECLARATORS_BEFORE = null, InvalidFractionalIndexError = AST_CONTAINS_STRING("ELEMENT_HAS_INVALID_INDEX"), DECLARATORS_AFTER = null;
+    bindings: [InvalidFractionalIndexError]
+  - match: |
+      var DECLARATORS_BEFORE = null, WorkerUrlNotDefinedError = AST_CONTAINS_STRING("WORKER_URL_NOT_DEFINED"), DECLARATORS_AFTER = null;
+    bindings: [WorkerUrlNotDefinedError]
+  - match: |
+      var DECLARATORS_BEFORE = null, WorkerInTheMainChunkError = AST_CONTAINS_STRING("WORKER_IN_THE_MAIN_CHUNK"), DECLARATORS_AFTER = null;
+    bindings: [WorkerInTheMainChunkError]
+  - match: |
+      var DECLARATORS_BEFORE = null, ExcalidrawError = AST_CONTAINS_STRING("ExcalidrawError"), DECLARATORS_AFTER = null;
+    bindings: [ExcalidrawError]
+imports:
+  - chunk: package_runtime

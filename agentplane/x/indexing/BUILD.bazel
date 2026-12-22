@@ -109,7 +109,7 @@ py_library(
         ":chunking",
         ":content",
         ":embedder",
-        "//agentplane/indexing:vector_type",
+        ":vector_type",
         "@pypi//sqlalchemy",
     ],
 )
@@ -226,6 +226,13 @@ py_library(
     srcs = ["openai_embedder.py"],
     tags = ["manual"],
     deps = ["@pypi//openai"],
+)
+
+py_library(
+    name = "vector_type",
+    srcs = ["vector_type.py"],
+    tags = ["manual"],
+    deps = ["@pypi//sqlalchemy"],
 )
 
 py_test(

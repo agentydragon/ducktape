@@ -10,6 +10,7 @@ source_matches:
 
 # Evaluate the restore closures before the export adapters capture them.
 imports:
+  - module: packages/excalidraw/clipboard
   - module: packages/excalidraw/data/restore
   - module: packages/excalidraw/appstate
   - module: packages/excalidraw/scene/export

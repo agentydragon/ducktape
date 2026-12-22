@@ -42,3 +42,4 @@ imports:
   - module: packages/excalidraw/element/bounds
   - module: packages/excalidraw/renderer/renderelement
   - chunk: editor
+  - module: packages/excalidraw/element/collision

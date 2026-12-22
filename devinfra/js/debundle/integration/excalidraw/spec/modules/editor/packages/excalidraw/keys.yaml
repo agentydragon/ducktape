@@ -1,0 +1,30 @@
+# Upstream owner: packages/excalidraw/keys.ts (v0.18.1)
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE,
+        CODES = AST_CONTAINS_STRING("NumpadSubtract"),
+        KEYS = EXPR,
+        KeyCodeMap = EXPR,
+        isLatinChar = EXPR,
+        matchKey = EXPR,
+        isArrowKey = EXPR,
+        shouldResizeFromCenter = EXPR,
+        shouldMaintainAspectRatio = EXPR,
+        shouldRotateWithDiscreteAngle = EXPR,
+        DECLARATORS_AFTER;
+    bindings:
+      [
+        CODES,
+        KEYS,
+        KeyCodeMap,
+        isLatinChar,
+        matchKey,
+        isArrowKey,
+        shouldResizeFromCenter,
+        shouldMaintainAspectRatio,
+        shouldRotateWithDiscreteAngle,
+      ]
+
+imports:
+  - module: packages/excalidraw/element/collision
+  - module: packages/excalidraw/constants

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
@@ -16,14 +15,16 @@ import httpx
 import pytest
 import pytest_bazel
 import tenacity
-from google.protobuf.json_format import ParseError
+from google.protobuf.json_format import MessageToDict, ParseDict
+from google.protobuf.message import DecodeError
 from opentelemetry import trace
 from opentelemetry.trace import NonRecordingSpan, SpanContext, TraceFlags, TraceState
 
+from agentplane.app import app_service_pb2
 from agentplane.app.testing import history_reads as history_reads_module
 from agentplane.app.testing.client import Client
 from agentplane.app.testing.connect import procedure
-from agentplane.app.testing.connect_stream import encode_frame
+from agentplane.app.testing.connect_stream import encode_frame, frame
 from agentplane.app.testing.history_reads import SessionEventReader
 from agentplane.app.testing.models import thread_view_from_proto_json
 from agentplane.environments.v1 import environment_service_pb2
@@ -41,7 +42,10 @@ Connection = Callable[[int, asyncio.StreamWriter], Awaitable[None]]
 
 def _connect_stream(*messages: dict[str, object], error: dict[str, object] | None = None) -> bytes:
     end = {"metadata": {}} if error is None else {"error": error}
-    return b"".join(encode_frame(message) for message in messages) + encode_frame(end, flags=2)
+    return b"".join(
+        frame(ParseDict(message, environment_service_pb2.WatchEnvironmentsResponse()).SerializeToString())
+        for message in messages
+    ) + encode_frame(end, flags=2)
 
 
 @pytest.mark.parametrize(
@@ -87,22 +91,36 @@ async def test_thread_projection_uses_dispatcher_membership_with_optional_metada
             case path if path == procedure("dispatcher", "GetSession"):
                 return httpx.Response(
                     200,
-                    json={
-                        "session": {
-                            "sessionId": str(session_id),
-                            "createdAt": "2026-11-01T00:00:00Z",
-                            "status": {"archived": True, "admission": "ADMISSION_CLOSED"},
-                        }
-                    },
+                    content=ParseDict(
+                        {
+                            "session": {
+                                "sessionId": str(session_id),
+                                "createdAt": "2026-11-01T00:00:00Z",
+                                "status": {"archived": True, "admission": "ADMISSION_CLOSED"},
+                            }
+                        },
+                        session_dispatcher_pb2.GetSessionResponse(),
+                    ).SerializeToString(),
+                    headers={"Content-Type": "application/proto"},
                 )
             case path if path == procedure("history", "GetSessionSummary"):
-                return httpx.Response(200, json={"sessionId": str(session_id), "foldedThrough": "7"})
+                return httpx.Response(
+                    200,
+                    content=ParseDict(
+                        {"sessionId": str(session_id), "foldedThrough": "7"}, history_service_pb2.SessionSummary()
+                    ).SerializeToString(),
+                    headers={"Content-Type": "application/proto"},
+                )
             case path if path == procedure("app", "GetThreadMetadata"):
                 return httpx.Response(
                     200 if has_metadata else 404,
-                    json={"threadId": str(session_id), "createdAt": "2026-11-02T00:00:00Z", "name": "Test title"}
-                    if has_metadata
-                    else {},
+                    content=ParseDict(
+                        {"threadId": str(session_id), "createdAt": "2026-11-02T00:00:00Z", "name": "Test title"}
+                        if has_metadata
+                        else {},
+                        app_service_pb2.ThreadMetadata(),
+                    ).SerializeToString(),
+                    headers={"Content-Type": "application/proto"},
                 )
             case _:
                 raise AssertionError(f"unexpected request {request.url}")
@@ -121,9 +139,15 @@ async def test_thread_projection_propagates_metadata_authorization_failure() -> 
 
     def respond(request: httpx.Request) -> httpx.Response:
         if request.url.path == procedure("dispatcher", "GetSession"):
-            return httpx.Response(200, json={"session": {"sessionId": str(session_id)}})
+            return httpx.Response(
+                200,
+                content=ParseDict(
+                    {"session": {"sessionId": str(session_id)}}, session_dispatcher_pb2.GetSessionResponse()
+                ).SerializeToString(),
+                headers={"Content-Type": "application/proto"},
+            )
         if request.url.path == procedure("history", "GetSessionSummary"):
-            return httpx.Response(200, json={})
+            return httpx.Response(200, content=b"", headers={"Content-Type": "application/proto"})
         return httpx.Response(403, json={"message": "denied"})
 
     async with httpx.AsyncClient(base_url="https://app.test", transport=httpx.MockTransport(respond)) as http:
@@ -147,20 +171,37 @@ async def test_artifact_inventory_pages_dispatcher_sessions_without_app_metadata
     def respond(request: httpx.Request) -> httpx.Response:
         observed.append(request)
         if request.url.path == procedure("dispatcher", "ListSessions"):
-            body = json.loads(request.content)
+            body = MessageToDict(session_dispatcher_pb2.ListSessionsRequest.FromString(request.content))
             assert body["limit"] == 100
             if body.get("pageToken") == "next":
-                return httpx.Response(200, json={"sessions": [session(second, "test-uid", central=True)]})
+                return httpx.Response(
+                    200,
+                    content=ParseDict(
+                        {"sessions": [session(second, "test-uid", central=True)]},
+                        session_dispatcher_pb2.ListSessionsResponse(),
+                    ).SerializeToString(),
+                    headers={"Content-Type": "application/proto"},
+                )
             return httpx.Response(
                 200,
-                json={
-                    "sessions": [session(first, "test-uid"), session(pending, "test-uid"), session(other, "other-uid")],
-                    "nextPageToken": "next",
-                },
+                content=ParseDict(
+                    {
+                        "sessions": [
+                            session(first, "test-uid"),
+                            session(pending, "test-uid"),
+                            session(other, "other-uid"),
+                        ],
+                        "nextPageToken": "next",
+                    },
+                    session_dispatcher_pb2.ListSessionsResponse(),
+                ).SerializeToString(),
+                headers={"Content-Type": "application/proto"},
             )
         if request.url.path == procedure("history", "GetSessionSummary"):
-            session_id = json.loads(request.content)["sessionId"]
-            return httpx.Response(404 if session_id == pending else 200, json={})
+            session_id = history_service_pb2.GetSessionSummaryRequest.FromString(request.content).session_id
+            return httpx.Response(
+                404 if session_id == pending else 200, content=b"", headers={"Content-Type": "application/proto"}
+            )
         if request.url.path == procedure("app", "GetThreadMetadata"):
             return httpx.Response(404, json={})
         raise AssertionError(f"unexpected request {request.url}")
@@ -189,7 +230,7 @@ async def test_native_dispatcher_transport_avoids_operator_only_http_facade() ->
 
     def respond(request: httpx.Request) -> httpx.Response:
         if request.url.path == procedure("history", "GetSessionSummary"):
-            return httpx.Response(200, json={})
+            return httpx.Response(200, content=b"", headers={"Content-Type": "application/proto"})
         if request.url.path == procedure("app", "GetThreadMetadata"):
             return httpx.Response(404, json={})
         raise AssertionError(f"native client must not use the operator HTTP facade: {request.url}")
@@ -213,7 +254,7 @@ async def _respond(
 
 @asynccontextmanager
 async def _app(
-    *connections: Connection, port: int = 0, requests: list[str] | None = None
+    *connections: Connection, port: int = 0, requests: list[tuple[str, bytes]] | None = None
 ) -> AsyncIterator[tuple[Client, asyncio.Server]]:
     remaining = list(connections)
 
@@ -229,8 +270,8 @@ async def _app(
                 ),
                 0,
             )
-            body = (await reader.readexactly(length)).decode() if length else ""
-            requests.append(request + body)
+            body = await reader.readexactly(length)
+            requests.append((request, body))
         after = int(parse_qs(urlsplit(request_target).query).get("after_cursor", ["0"])[0])
         try:
             await remaining.pop(0)(after, writer)
@@ -244,10 +285,15 @@ async def _app(
 
 
 async def test_client_propagates_active_trace_context() -> None:
-    observed: list[str] = []
+    observed: list[tuple[str, bytes]] = []
 
     async def accepted(_after: int, writer: asyncio.StreamWriter) -> None:
-        await _respond(writer, "200 OK", b'{"presets":[]}', "application/json")
+        await _respond(
+            writer,
+            "200 OK",
+            ParseDict({"presets": []}, app_service_pb2.ListSandboxPresetsResponse()).SerializeToString(),
+            "application/proto",
+        )
 
     span_context = SpanContext(
         trace_id=0x1234567890ABCDEF1234567890ABCDEF,
@@ -259,7 +305,7 @@ async def test_client_propagates_active_trace_context() -> None:
     with trace.use_span(NonRecordingSpan(span_context)):
         async with _app(accepted, requests=observed) as (client, _):
             await client.presets()
-    assert "traceparent: 00-1234567890abcdef1234567890abcdef-1234567890abcdef-01\r\n" in observed[0].lower()
+    assert "traceparent: 00-1234567890abcdef1234567890abcdef-1234567890abcdef-01\r\n" in observed[0][0].lower()
 
 
 async def test_client_uses_the_callers_authentication_and_lifetime() -> None:
@@ -267,7 +313,7 @@ async def test_client_uses_the_callers_authentication_and_lifetime() -> None:
 
     def respond(request: httpx.Request) -> httpx.Response:
         observed.append(request)
-        return httpx.Response(200, json={"presets": []})
+        return httpx.Response(200, content=b"", headers={"Content-Type": "application/proto"})
 
     async with httpx.AsyncClient(
         base_url="https://app.test", cookies={"operator": "cookie-token"}, transport=httpx.MockTransport(respond)
@@ -283,23 +329,24 @@ async def test_client_uses_the_callers_authentication_and_lifetime() -> None:
 async def test_create_session_preserves_override_presence(
     overrides: dict[str, object] | None, setup_script: str | None
 ) -> None:
-    observed: list[str] = []
+    observed: list[tuple[str, bytes]] = []
     session_id, sandbox_uid = uuid4(), str(uuid4())
 
     async def opened(_after: int, writer: asyncio.StreamWriter) -> None:
         await _respond(
             writer,
             "200 OK",
-            json.dumps(
+            ParseDict(
                 {
                     "session": {
                         "sessionId": str(session_id),
                         "status": {"materialization": "MATERIALIZATION_WAITING"},
                         "placement": {"environmentHosted": {"environment": {"name": "demo", "uid": sandbox_uid}}},
                     }
-                }
-            ).encode(),
-            "application/json",
+                },
+                app_service_pb2.CreateSessionResponse(),
+            ).SerializeToString(),
+            "application/proto",
         )
 
     async with _app(opened, requests=observed) as (client, _):
@@ -311,37 +358,39 @@ async def test_create_session_preserves_override_presence(
             setup_script=setup_script,
         )
 
-    assert observed[0].startswith(f"POST {procedure('app', 'CreateSession')} ")
-    body = json.loads(observed[0].split("\r\n\r\n", 1)[1])
+    assert observed[0][0].startswith(f"POST {procedure('app', 'CreateSession')} ")
+    assert "content-type: application/proto\r\n" in observed[0][0].lower()
+    body = MessageToDict(app_service_pb2.CreateSessionRequest.FromString(observed[0][1]))
     assert body == {
         "sessionId": str(session_id),
-        "sandboxUid": sandbox_uid,
+        "environmentUid": sandbox_uid,
         "identityUid": "demo-identity-uid",
         "spec": overrides or {},
         **({"setupScript": setup_script} if setup_script is not None else {}),
     }
 
 
-async def test_app_config_client_decodes_generated_proto_json() -> None:
+async def test_app_config_client_decodes_generated_protobuf() -> None:
     async def models(_after: int, writer: asyncio.StreamWriter) -> None:
         await _respond(
             writer,
             "200 OK",
-            json.dumps(
+            ParseDict(
                 {
                     "grouping": {"groups": [{"id": "local", "displayName": "Local", "models": ["model-a"]}]},
                     "models": [{"model": "model-a", "displayName": "Model A", "reasoningEfforts": ["low"]}],
                     "harnesses": [{"harness": "HARNESS_CODEX", "models": ["model-a"]}],
-                }
-            ).encode(),
-            "application/json",
+                },
+                app_service_pb2.ListModelsResponse(),
+            ).SerializeToString(),
+            "application/proto",
         )
 
     async def presets(_after: int, writer: asyncio.StreamWriter) -> None:
         await _respond(
             writer,
             "200 OK",
-            json.dumps(
+            ParseDict(
                 {
                     "presets": [
                         {
@@ -365,9 +414,10 @@ async def test_app_config_client_decodes_generated_proto_json() -> None:
                             "setupScript": "",
                         }
                     },
-                }
-            ).encode(),
-            "application/json",
+                },
+                app_service_pb2.ListSandboxPresetsResponse(),
+            ).SerializeToString(),
+            "application/proto",
         )
 
     async with _app(models, presets) as (client, _):
@@ -384,12 +434,12 @@ async def test_app_config_client_decodes_generated_proto_json() -> None:
     assert not thread.HasField("reasoning_effort")
 
 
-async def test_runtime_diagnostics_decodes_proto_json_and_preserves_optional_and_64_bit_fields() -> None:
+async def test_runtime_diagnostics_decodes_protobuf_and_preserves_optional_and_64_bit_fields() -> None:
     async def status(_after: int, writer: asyncio.StreamWriter) -> None:
         await _respond(
             writer,
             "200 OK",
-            json.dumps(
+            ParseDict(
                 {
                     "environmentUid": "sandbox-uid",
                     "incarnationUid": "fixture-incarnation",
@@ -414,39 +464,35 @@ async def test_runtime_diagnostics_decodes_proto_json_and_preserves_optional_and
                             "stage": "ENVIRONMENT_RUNTIME_LIFECYCLE_STAGE_RUNNING",
                         },
                     },
-                }
-            ).encode(),
-            "application/json",
+                },
+                environment_service_pb2.GetRuntimeDiagnosticsResponse(),
+            ).SerializeToString(),
+            "application/proto",
         )
 
-    observed: list[str] = []
+    observed: list[tuple[str, bytes]] = []
     async with _app(status, requests=observed) as (client, _):
         result = await client.runtime_diagnostics(
             identity_pb2.EnvironmentTarget(name="test-sandbox", uid="sandbox-uid")
         )
 
-    assert f"POST {procedure('environments', 'GetRuntimeDiagnostics')} HTTP/1.1" in observed[0]
+    assert f"POST {procedure('environments', 'GetRuntimeDiagnostics')} HTTP/1.1" in observed[0][0]
     (process,) = result.processes
     assert process.pid == 9223372036854775807
     assert process.harness == session_pb2.HARNESS_CODEX
     assert process.state == 99
     assert list(process.assigned_session_ids) == ["session-1"]
-    assert "authorization: bearer test-token\r\n" in observed[0].lower()
+    assert "authorization: bearer test-token\r\n" in observed[0][0].lower()
     assert result.lifecycle.desired_generation == 18446744073709551615
     assert result.lifecycle.progress_generation == 9223372036854775808
 
 
-async def test_runtime_diagnostics_rejects_unknown_proto_json_fields() -> None:
+async def test_runtime_diagnostics_rejects_malformed_protobuf() -> None:
     async def status(_after: int, writer: asyncio.StreamWriter) -> None:
-        await _respond(
-            writer,
-            "200 OK",
-            b'{"status":{"environment_runtime_boot_id":"boot-1","new_field":true}}',
-            "application/json",
-        )
+        await _respond(writer, "200 OK", b"\x80", "application/proto")
 
     async with _app(status) as (client, _):
-        with pytest.raises(ParseError, match="new_field"):
+        with pytest.raises(DecodeError):
             await client.runtime_diagnostics(identity_pb2.EnvironmentTarget(name="test-sandbox", uid="sandbox-uid"))
 
 
@@ -466,16 +512,17 @@ async def test_runtime_diagnostics_refuses_mismatched_or_incomplete_evidence(inv
         await _respond(
             writer,
             "200 OK",
-            json.dumps(
+            ParseDict(
                 {
                     "environmentUid": "sandbox-uid",
                     "incarnationUid": "fixture-incarnation",
                     "observedAt": "2026-01-01T00:00:00Z",
                     "status": {"environmentRuntimeBootId": "boot-1"},
                     **invalid,
-                }
-            ).encode(),
-            "application/json",
+                },
+                environment_service_pb2.GetRuntimeDiagnosticsResponse(),
+            ).SerializeToString(),
+            "application/proto",
         )
 
     async with _app(status) as (client, _):
@@ -519,12 +566,18 @@ def test_covered_cursor_rejects_an_unreported_gap() -> None:
 
 
 async def test_client_reads_generated_history_pages_with_the_exact_facade_route() -> None:
-    observed: list[str] = []
+    observed: list[tuple[str, bytes]] = []
     thread_id = uuid4()
 
     async def history(_after: int, writer: asyncio.StreamWriter) -> None:
         await _respond(
-            writer, "200 OK", b'{"lastCursor":"18446744073709551615","entries":[{"cursor":"9223372036854775808"}]}'
+            writer,
+            "200 OK",
+            ParseDict(
+                {"lastCursor": "18446744073709551615", "entries": [{"cursor": "9223372036854775808"}]},
+                history_service_pb2.ReadSessionEventsResponse(),
+            ).SerializeToString(),
+            "application/proto",
         )
 
     async with _app(history, requests=observed) as (client, _):
@@ -532,21 +585,28 @@ async def test_client_reads_generated_history_pages_with_the_exact_facade_route(
 
     assert page.last_cursor == 18446744073709551615
     assert page.entries[0].cursor == 9223372036854775808
-    request = observed[0].split("\r\n", 1)[0]
+    request = observed[0][0].split("\r\n", 1)[0]
     assert request == f"POST {procedure('history', 'ReadSessionEvents')} HTTP/1.1"
-    assert json.loads(observed[0].split("\r\n\r\n", 1)[1]) == {
+    assert MessageToDict(history_service_pb2.ReadSessionEventsRequest.FromString(observed[0][1])) == {
         "sessionId": str(thread_id),
         "afterCursor": "9223372036854775807",
         "limit": 1,
     }
-    assert "authorization: bearer test-token\r\n" in observed[0].lower()
+    assert "authorization: bearer test-token\r\n" in observed[0][0].lower()
 
 
 async def test_client_reads_raw_summary_cursors_without_collapsing_folded_and_committed() -> None:
     thread_id = uuid4()
 
     async def summary(_after: int, writer: asyncio.StreamWriter) -> None:
-        await _respond(writer, "200 OK", b'{"committedCursor":"22","foldedThrough":"19"}')
+        await _respond(
+            writer,
+            "200 OK",
+            ParseDict(
+                {"committedCursor": "22", "foldedThrough": "19"}, history_service_pb2.SessionSummary()
+            ).SerializeToString(),
+            "application/proto",
+        )
 
     async with _app(summary) as (client, _):
         result = await client.session_summary(thread_id)
@@ -666,7 +726,7 @@ async def test_history_reader_retries_proxy_outage_but_not_real_authorization_re
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(history_reads_module, "RECONNECT_PAUSE_SECONDS", 0)
-    requests: list[str] = []
+    requests: list[tuple[str, bytes]] = []
 
     async def unavailable(_after: int, writer: asyncio.StreamWriter) -> None:
         await _respond(writer, "503 Service Unavailable")
@@ -675,7 +735,12 @@ async def test_history_reader_retries_proxy_outage_but_not_real_authorization_re
         await _respond(writer, "403 Forbidden", b"Access denied\r\n", "text/plain")
 
     async def healthy(_after: int, writer: asyncio.StreamWriter) -> None:
-        await _respond(writer, "200 OK", b'{"lastCursor":"0"}')
+        await _respond(
+            writer,
+            "200 OK",
+            ParseDict({"lastCursor": "0"}, history_service_pb2.ReadSessionEventsResponse()).SerializeToString(),
+            "application/proto",
+        )
 
     async with _app(unavailable, proxy_denied, healthy, requests=requests) as (client, _):
         assert await SessionEventReader(client, uuid4()).read_page() == []
@@ -775,7 +840,7 @@ async def test_sandbox_subscription_assembles_proto_snapshot_chunks() -> None:
             {"snapshot": {"environments": [{"name": "two", "uid": "u2"}]}},
             {"snapshotComplete": {}},
         )
-        await _respond(writer, "200 OK", body, "application/connect+json")
+        await _respond(writer, "200 OK", body, "application/connect+proto")
 
     async with _app(snapshots) as (client, _):
         updates = client.sandbox_snapshots()
@@ -799,7 +864,7 @@ async def test_sandbox_subscription_applies_upserts_and_removals_by_uid() -> Non
                 {"upsert": {"name": "other", "uid": "u2"}},
                 {"removed": {"uid": "new"}},
             ),
-            "application/connect+json",
+            "application/connect+proto",
         )
 
     async with _app(updates) as (client, _):
@@ -822,7 +887,7 @@ async def test_sandbox_subscription_reconnects_with_a_fresh_complete_snapshot() 
                 {"snapshotComplete": {}},
                 error={"code": "unavailable", "message": "reconnect for a current snapshot"},
             ),
-            "application/connect+json",
+            "application/connect+proto",
         )
 
     async def restarted(_after: int, writer: asyncio.StreamWriter) -> None:
@@ -830,7 +895,7 @@ async def test_sandbox_subscription_reconnects_with_a_fresh_complete_snapshot() 
             writer,
             "200 OK",
             _connect_stream({"snapshot": {"environments": [{"name": "box", "uid": "new"}]}}, {"snapshotComplete": {}}),
-            "application/connect+json",
+            "application/connect+proto",
         )
 
     async with _app(interrupted, restarted) as (client, _):
@@ -846,7 +911,7 @@ async def test_sandbox_subscription_does_not_reconnect_after_grpc_denial() -> No
             writer,
             "200 OK",
             _connect_stream(error={"code": "permission_denied", "message": "permission denied"}),
-            "application/connect+json",
+            "application/connect+proto",
         )
 
     async with _app(refused) as (client, _):
@@ -857,7 +922,10 @@ async def test_sandbox_subscription_does_not_reconnect_after_grpc_denial() -> No
 async def test_sandbox_subscription_rejects_an_update_before_initial_snapshot() -> None:
     async def early(_after: int, writer: asyncio.StreamWriter) -> None:
         await _respond(
-            writer, "200 OK", _connect_stream({"upsert": {"name": "too-early", "uid": "u"}}), "application/connect+json"
+            writer,
+            "200 OK",
+            _connect_stream({"upsert": {"name": "too-early", "uid": "u"}}),
+            "application/connect+proto",
         )
 
     async with _app(early) as (client, _):
@@ -882,16 +950,24 @@ async def test_sandbox_subscription_does_not_retry_any_authorization_refusal(sta
 
 
 async def test_get_environment_uses_the_exact_generated_route_and_uid_query() -> None:
-    observed: list[str] = []
+    observed: list[tuple[str, bytes]] = []
 
     async def descriptor(_after: int, writer: asyncio.StreamWriter) -> None:
         await _respond(
             writer,
             "200 OK",
-            b'{"name":"box","uid":"target-uid",'
-            b'"observedState":{"operatingMode":"OPERATING_MODE_RUNNING",'
-            b'"readiness":{"state":"READINESS_STATE_READY"}}}',
-            "application/json",
+            ParseDict(
+                {
+                    "name": "box",
+                    "uid": "target-uid",
+                    "observedState": {
+                        "operatingMode": "OPERATING_MODE_RUNNING",
+                        "readiness": {"state": "READINESS_STATE_READY"},
+                    },
+                },
+                environment_service_pb2.EnvironmentDescriptor(),
+            ).SerializeToString(),
+            "application/proto",
         )
 
     async with _app(descriptor, requests=observed) as (client, _):
@@ -900,16 +976,25 @@ async def test_get_environment_uses_the_exact_generated_route_and_uid_query() ->
     assert (environment.name, environment.uid) == ("box", "target-uid")
     assert environment.observed_state.operating_mode == environment_service_pb2.OPERATING_MODE_RUNNING
     assert environment.observed_state.readiness.state == environment_service_pb2.READINESS_STATE_READY
-    assert f"POST {procedure('environments', 'GetEnvironment')} HTTP/1.1" in observed[0]
-    assert json.loads(observed[0].split("\r\n\r\n", 1)[1]) == {"environmentUid": "target-uid"}
+    assert f"POST {procedure('environments', 'GetEnvironment')} HTTP/1.1" in observed[0][0]
+    assert MessageToDict(environment_service_pb2.GetEnvironmentRequest.FromString(observed[0][1])) == {
+        "environmentUid": "target-uid"
+    }
 
 
 async def test_create_sandbox_captures_the_exact_complete_ack_without_retrying() -> None:
-    observed: list[str] = []
+    observed: list[tuple[str, bytes]] = []
     uid = "opaque-sandbox-uid"
 
     async def created(_after: int, writer: asyncio.StreamWriter) -> None:
-        await _respond(writer, "200 OK", json.dumps({"name": "box", "uid": str(uid)}).encode(), "application/json")
+        await _respond(
+            writer,
+            "200 OK",
+            ParseDict(
+                {"name": "box", "uid": str(uid)}, environment_service_pb2.CreateEnvironmentResponse()
+            ).SerializeToString(),
+            "application/proto",
+        )
 
     async with _app(created, requests=observed) as (client, _):
         target = await client.create_sandbox(
@@ -919,7 +1004,7 @@ async def test_create_sandbox_captures_the_exact_complete_ack_without_retrying()
     assert target == identity_pb2.EnvironmentTarget(name="box", uid=str(uid))
     assert client.opened_sandbox_uids == {uid}
     assert len(observed) == 1
-    assert f"POST {procedure('environments', 'CreateEnvironment')} HTTP/1.1" in observed[0]
+    assert f"POST {procedure('environments', 'CreateEnvironment')} HTTP/1.1" in observed[0][0]
 
 
 async def test_create_session_rejects_a_different_sandbox_uid() -> None:
@@ -927,8 +1012,15 @@ async def test_create_session_rejects_a_different_sandbox_uid() -> None:
         await _respond(
             writer,
             "200 OK",
-            b'{"session":{"placement":{"environmentHosted":{"environment":{"name":"box","uid":"different-uid"}}}}}',
-            "application/json",
+            ParseDict(
+                {
+                    "session": {
+                        "placement": {"environmentHosted": {"environment": {"name": "box", "uid": "different-uid"}}}
+                    }
+                },
+                app_service_pb2.CreateSessionResponse(),
+            ).SerializeToString(),
+            "application/proto",
         )
 
     async with _app(opened) as (client, _):
@@ -938,17 +1030,22 @@ async def test_create_session_rejects_a_different_sandbox_uid() -> None:
 
 
 async def test_sandbox_mutations_carry_the_expected_uid() -> None:
-    observed: list[str] = []
+    observed: list[tuple[str, bytes]] = []
     uid = str(uuid4())
 
     target = identity_pb2.EnvironmentTarget(name="box", uid=uid)
 
     async def accepted(_after: int, writer: asyncio.StreamWriter) -> None:
-        await _respond(writer, "200 OK", b"{}", "application/json")
+        await _respond(writer, "200 OK", b"", "application/proto")
 
     async def resumed(_after: int, writer: asyncio.StreamWriter) -> None:
         body = {"environmentUid": uid, "outcome": "RESUME_OUTCOME_REQUESTED", "wakeGeneration": "8"}
-        await _respond(writer, "200 OK", json.dumps(body).encode(), "application/json")
+        await _respond(
+            writer,
+            "200 OK",
+            ParseDict(body, environment_service_pb2.ResumeEnvironmentResponse()).SerializeToString(),
+            "application/proto",
+        )
 
     async with _app(accepted, resumed, accepted, requests=observed) as (client, _):
         await client.suspend_sandbox(target)
@@ -960,17 +1057,15 @@ async def test_sandbox_mutations_carry_the_expected_uid() -> None:
     assert response.HasField("wake_generation")
     assert response.wake_generation == 8
 
-    paths_and_methods = [request.split("\r\n", 1)[0] for request in observed]
+    paths_and_methods = [request.split("\r\n", 1)[0] for request, _ in observed]
     assert paths_and_methods == [
         f"POST {procedure('environments', 'SuspendEnvironment')} HTTP/1.1",
         f"POST {procedure('environments', 'ResumeEnvironment')} HTTP/1.1",
         f"POST {procedure('environments', 'DeleteEnvironment')} HTTP/1.1",
     ]
-    assert [json.loads(request.split("\r\n\r\n", 1)[1]) for request in observed] == [
-        {"environmentUid": uid},
-        {"environmentUid": uid},
-        {"environmentUid": uid},
-    ]
+    assert environment_service_pb2.SuspendEnvironmentRequest.FromString(observed[0][1]).environment_uid == uid
+    assert environment_service_pb2.ResumeEnvironmentRequest.FromString(observed[1][1]).environment_uid == uid
+    assert environment_service_pb2.DeleteEnvironmentRequest.FromString(observed[2][1]).environment_uid == uid
 
 
 if __name__ == "__main__":

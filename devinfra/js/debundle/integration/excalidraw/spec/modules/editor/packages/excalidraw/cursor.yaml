@@ -1,6 +1,12 @@
 # Upstream owner: packages/excalidraw/cursor.ts (Excalidraw v0.18.1)
 source_matches:
   - match: |
+      var DECLARATORS_BEFORE,
+        setCursorForShape = AST_CONTAINS_STRING("), auto"),
+        DECLARATORS_AFTER;
+    bindings: [setCursorForShape]
+
+  - match: |
       var resetCursor = canvas => { canvas && (canvas.style.cursor = ""); };
     bindings:
       - resetCursor
@@ -57,3 +63,4 @@ imports:
   - module: packages/excalidraw/element/textelement
   - module: vendor/open-color/open-color
   - module: packages/excalidraw/constants
+  - module: packages/excalidraw/appstate

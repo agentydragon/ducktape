@@ -49,6 +49,7 @@ source_matches:
 # Enter the cycle through the points consumers so they evaluate after the
 # renderer allocates its WeakMap and the points helpers initialize.
 imports:
+  - module: packages/excalidraw/element/heading
   - module: packages/excalidraw/element/resizeelements
   - module: packages/excalidraw/data/restore
   - module: packages/excalidraw/points
@@ -59,6 +60,6 @@ imports:
   - module: packages/math/point
   - module: packages/excalidraw/utils
   - module: packages/excalidraw/element/typechecks
-  - module: packages/excalidraw/element/heading
   - module: packages/excalidraw/element/bounds
   - chunk: editor
+  - module: packages/excalidraw/shapes

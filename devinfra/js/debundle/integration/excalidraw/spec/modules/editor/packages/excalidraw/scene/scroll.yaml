@@ -1,6 +1,12 @@
 # Upstream owner: packages/excalidraw/scene/scroll.ts
 source_matches:
   - match: |
+      var DECLARATORS_BEFORE,
+        calculateScrollCenter = (elements, appState) => { if (EXPR) return {scrollX:0,scrollY:0}; STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings: [calculateScrollCenter]
+
+  - match: |
       var isOutsideViewPort = (appState, cords) => {
         let [x1, y1, x2, y2] = cords,
           { x: viewportX1, y: viewportY1 } = sceneCoordsToViewportCoords({sceneX: x1, sceneY: y1}, appState),
@@ -28,3 +34,5 @@ source_matches:
 imports:
   - module: packages/excalidraw/element/binding
   - module: packages/excalidraw/utils
+  - module: packages/excalidraw/element/bounds
+  - module: packages/excalidraw/element/index

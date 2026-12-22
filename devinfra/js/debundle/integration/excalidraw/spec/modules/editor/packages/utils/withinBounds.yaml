@@ -43,6 +43,7 @@ source_matches:
 # Frame enters this module before clipboard. Keep all seven helpers pending
 # while clipboard reaches collision, then initialize them together before bbox.
 imports:
+  - module: packages/utils/export
   - module: packages/excalidraw/clipboard
   - module: packages/math/point
   - module: packages/math/range
