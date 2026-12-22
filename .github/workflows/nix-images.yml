@@ -33,6 +33,7 @@ on:
       - "cpap/gateway/**"
       - "devinfra/buildbuddy/kvm/worker/**"
       - "devinfra/buildbuddy/kvm/x/nixos_worker/**"
+      - "devinfra/ci/image_registry.py"
       - "devinfra/ci/nix_images.json"
       - "devinfra/ci/nix_images.py"
       - "devinfra/ci/pr_mergeability.py"

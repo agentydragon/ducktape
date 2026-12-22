@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -34,18 +35,29 @@ def test_smoke_scripts_are_image_inputs() -> None:
             ), image.attr
 
 
-def test_out_paths_shows_nix_eval_error(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    ("tool", "lookup"),
+    [
+        ("nix", lambda: nix_images.out_paths(["test-image"])),
+        ("skopeo", lambda: nix_images.already_published((None, "sha256:local"), "registry.invalid/test")),
+    ],
+)
+def test_lookup_errors_reach_ci(
+    tool: str,
+    lookup: Callable[[], object],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
 ) -> None:
-    nix = tmp_path / "nix"
-    nix.write_text(f"#!{sys.executable}\nimport sys\nsys.exit('error: image evaluation failed')\n")
-    nix.chmod(0o755)
+    executable = tmp_path / tool
+    executable.write_text(f"#!{sys.executable}\nimport sys\nsys.exit('{tool}: lookup failed')\n")
+    executable.chmod(0o755)
     monkeypatch.setenv("PATH", str(tmp_path), prepend=os.pathsep)
 
     with pytest.raises(subprocess.CalledProcessError):
-        nix_images.out_paths(["test-image"])
+        lookup()
 
-    assert capfd.readouterr().err == "error: image evaluation failed\n"
+    assert capfd.readouterr().err == f"{tool}: lookup failed\n"
 
 
 def test_build_only_marks_images_that_pass_smoke(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
