@@ -177,8 +177,9 @@ class HistoryService(Construct):
                 batch_delay=Duration(nanos=500_000_000),
                 pass_delay=Duration(seconds=60),
                 poll=Duration(seconds=30),
-                # Half the slot limit, so Electric's slot keeps room to catch up after a pause.
-                max_retained_wal_bytes=database.MAX_SLOT_WAL_KEEP_BYTES // 2,
+                # Well under the slot limit, so a lagging slot keeps room to catch up after a pause, and at most
+                # 1 GiB, above Electric's usual lag of up to a few hundred MB.
+                max_retained_wal_bytes=min(database.MAX_SLOT_WAL_KEEP_BYTES // 2, 1 << 30),
             ),
         )
         config = SettingsFile(
