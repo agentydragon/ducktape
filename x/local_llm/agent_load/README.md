@@ -11,13 +11,24 @@ then checks that decode recovers. Written to tune Basalt on Wyrm2; results live 
   anonymous plus shared memory.
 - `run.sh LABEL IMAGE [basalt serve flags...]`: starts the candidate in Docker on both GPUs with the
   production pod's memory limits, runs both, and keeps requests, samples, server and engine logs and
-  cgroup memory events in `results/LABEL`. Scale the production `basalt` Deployment to zero first
-  (suspend the `ollama` Flux Kustomization so it stays down).
+  cgroup memory events in `results/LABEL`.
 - `summarize.py results/*`: decode classified by what the other agent did during it (nothing, decoding,
   or reading a prompt), steady-phase and recovery decode, burst throughput, peak RAM and lowest free VRAM.
 
+Set `BASALT_IMAGE` to the full GitLab image reference from the
+[Basalt build](../../../.github/workflows/basalt-image.yml) or combine the
+Basalt `name` and `newTag` in the [Flux pins](../../../cluster/k8s/ollama/image-pins/kustomization.yaml)
+with a colon. Verify the image is available on Wyrm2 before interrupting service.
+
+Both [production backends](../../../cluster/cdk8s/ollama/README.md#switching-between-basalt-and-tabbyapi)
+reserve both GPUs. Let active generations finish, suspend the `ollama` Flux
+Kustomization and scale the active Deployment to zero. Wait for the GPUs to
+be free. The script removes its container on a normal exit. Check that it is gone
+even if the run failed, resume reconciliation and verify that the selected
+backend can complete a tool turn.
+
 ```sh
-DRAFTER=mtp ./run.sh split4 git.allegedly.works/ducktape-ci/basalt:<tag> --gpu 0,1 --gpu-mode split --max-running 4 --ple-io ram
+DRAFTER=mtp ./run.sh split4 "${BASALT_IMAGE:?set the full image reference}" --gpu 0,1 --gpu-mode split --max-running 4 --ple-io ram
 python3 summarize.py results/split4
 ```
 

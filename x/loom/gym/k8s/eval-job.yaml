@@ -2,7 +2,7 @@
 # claude-sandbox; the driver orchestrates Inspect-AI docker-compose sandboxes on
 # the in-cluster docker-ci DinD over mTLS, and the contestant/proxy containers
 # reach the wayback cache via its in-cluster ClusterIP (no public gateway, so no
-# Envoy 60s cap). See README.md for the create-secret + apply + fetch-results flow.
+# Envoy 60s cap). See README.md for prerequisites, including the retired evidence Secret.
 apiVersion: batch/v1
 kind: Job
 metadata:
