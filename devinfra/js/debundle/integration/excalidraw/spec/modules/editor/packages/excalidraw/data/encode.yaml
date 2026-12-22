@@ -43,6 +43,9 @@ source_matches:
         encode = EXPR, decode = AST_CONTAINS_STRING("bstring"), DECLARATORS_AFTER;
     bindings: [base64ToString, decode]
 
+# Upstream encode imports encryption, which imports blob. Encryption is
+# tree-shaken here. Enter blob before its element barrel so that the cycle
+# finishes Scene before evaluating the blob helpers.
 imports:
-  - module: packages/excalidraw/element/index
+  - module: packages/excalidraw/data/blob
   - module: vendor/pako/dist/pako.esm

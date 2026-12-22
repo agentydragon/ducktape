@@ -141,7 +141,7 @@ source_matches:
     bindings: [getElementsOverlappingFrame]
 
 imports:
-  - module: packages/excalidraw/clipboard
+  - module: packages/utils/withinbounds
   - module: packages/excalidraw/element/textelement
   - module: packages/math/point
   - module: packages/excalidraw/utils
@@ -149,7 +149,6 @@ imports:
   - module: packages/excalidraw/element/bounds
   - module: packages/excalidraw/groups
   - module: packages/utils/bbox
-  - module: packages/utils/withinbounds/overlap
   - module: packages/excalidraw/scene/selection
   - module: packages/excalidraw/element/mutateelement
   - chunk: editor

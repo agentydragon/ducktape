@@ -508,12 +508,7 @@
   {
     "chunk": "editor",
     "owner": "packages/utils/withinbounds",
-    "units": [1638, 1639, 1640, 1641, 1642, 1643]
-  },
-  {
-    "chunk": "editor",
-    "owner": "packages/utils/withinbounds/overlap",
-    "units": [1644]
+    "units": [1638, 1639, 1640, 1641, 1642, 1643, 1644]
   },
   {
     "chunk": "editor",

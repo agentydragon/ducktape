@@ -45,6 +45,7 @@ source_matches:
     bindings: [renderLinkIcon, _renderStaticScene, renderStaticSceneThrottled]
 
 imports:
+  - module: packages/excalidraw/element/elementlink
   - module: packages/excalidraw/renderer/helpers
   - module: packages/excalidraw/components/hyperlink/helpers
   - module: packages/excalidraw/constants
@@ -54,5 +55,4 @@ imports:
   - module: packages/excalidraw/element/bounds
   - module: packages/excalidraw/element/textelement
   - module: packages/excalidraw/frame
-  - module: packages/excalidraw/element/elementlink
   - chunk: editor

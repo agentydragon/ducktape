@@ -25,6 +25,10 @@ source_matches:
         clearElementsForDatabase = elements => _clearElements(elements),
         clearElementsForExport = elements => _clearElements(elements), DECLARATORS_AFTER;
     bindings: [isNonDeletedElement, clearElementsForDatabase, clearElementsForExport]
+# Ordering edges for the barrel re-exports. Keep the later helpers pending
+# while the editor entry visits them: unwind through sizeHelpers, transformHandles,
+# resizeTest, dragElements and showSelectedShapeActions in bundle order.
 imports:
+  - module: packages/excalidraw/element/showselectedshapeactions
   - module: packages/excalidraw/element/sizehelpers
   - module: packages/excalidraw/element/typechecks

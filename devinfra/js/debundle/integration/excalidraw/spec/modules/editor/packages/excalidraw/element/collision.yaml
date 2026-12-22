@@ -69,7 +69,6 @@ imports:
   - module: packages/excalidraw/element/typechecks
   - module: packages/utils/withinbounds
   - module: packages/excalidraw/element/bounds
-  - module: packages/utils/withinbounds/overlap
   - module: packages/math/point
   - module: packages/math/line
   - module: packages/math/segment
