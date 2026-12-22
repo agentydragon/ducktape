@@ -2,6 +2,36 @@
 
 [PR #22125](https://github.com/agentydragon/ducktape/pull/22125) restored successful module evaluation for bazel-diff 81.1.0 on 5 December 2026. The warm pass went from 37 Bazel commands to six. Recent slow selections still contain cold repository work. Keep the runner-local `MODULE.bazel.lock` cache. The matched GitHub experiment below found 1–2 s of required-job improvement from tracking the file.
 
+## 22 December 2026 — reuse the base query within a PR run
+
+For edits to existing Go, Lean, Markdown, Python and TypeScript sources, including TSX,
+run both hash commands with `--partialGraph` and give the second command the first
+command's `--baseHashes`. The base is still the verified first parent of the synthetic
+merge. Both files live in the same temporary directory and expire together. bazel-diff
+can reject derivation and run a full query, for example when a module input changes.
+
+Two hosted cProfile replays compared the original driver with these flags using the
+same merge commits and runner-local lockfile cache. Times cover selection through the
+final test query. They exclude test and build execution, queueing and GitHub overhead.
+The first run on each runner took 54–57 s and is excluded from the warm comparison.
+Ranges show repeated measurements on the same runner.
+
+| Replay                                                                              | Build targets | Tests |  Full (s) | Partial (s) |
+| ----------------------------------------------------------------------------------- | ------------: | ----: | --------: | ----------: |
+| [#27397](https://app.buildbuddy.io/invocation/38f4d5b6-03c8-4aa5-8f98-193f08bed8b8) |             3 |     2 |      19.3 |   13.3–13.4 |
+| #27395                                                                              |            13 |     4 | 18.9–19.3 |   13.0–13.3 |
+| #27404                                                                              |            29 |    21 |      18.9 |        12.9 |
+| [#27402](https://app.buildbuddy.io/invocation/5dccf032-86cc-444b-a989-37f6c4b923f7) |         1,605 |   623 |      21.2 |   14.8–15.4 |
+| #27349                                                                              |           158 |    23 |      22.0 |        16.1 |
+| #27391                                                                              |            30 |    15 |      25.4 |        14.5 |
+| #27411 (BUILD edit)                                                                 |           965 |   420 |      21.9 |        23.0 |
+
+Sorted raw affected labels, filtered build targets and test labels matched in every
+pair. The BUILD edit forced another query and still paid for recording recipes
+(43 MB per file versus 14 MB). Keep the regular two-query path for mixed, structural
+and unclassified changes. Graph-wide inputs retain the full sweep. Use
+`git diff --no-renames` so the old path of a renamed manifest also participates.
+
 ## 5 December 2026 follow-up
 
 On exact Agentplane changes [#22262](https://app.buildbuddy.io/invocation/c59aee94-ced6-46ff-9880-4c3f543eccf6) and
