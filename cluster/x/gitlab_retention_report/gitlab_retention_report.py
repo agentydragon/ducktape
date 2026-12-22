@@ -1,10 +1,4 @@
-"""Read-only Forgejo image retention report; never installs rules or deletes data.
-
-Package/blob accounting comes from a repeatable-read PostgreSQL snapshot. This
-depends on Forgejo's package schema, not its public API. Only dated devel tags of
-the selected owner are candidates; all other versions, including OCI digest
-records and in-progress uploads, retain their blob references.
-"""
+"""Read-only GitLab container registry retention report."""
 
 from __future__ import annotations
 
@@ -19,7 +13,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-_REGISTRY_PREFIX = re.escape("git.allegedly.works/")
+_REGISTRY_PREFIX = re.escape("registry-gitlab.allegedly.works/")
 _DATED_TAG_SUFFIX = r"[0-9]{14}-[0-9a-f]{7}"
 _DIGEST = r"sha256:[0-9a-f]{64}"
 TAG = re.compile("devel-" + _DATED_TAG_SUFFIX)
@@ -30,7 +24,6 @@ SHAPES = (
     ("digest", re.compile(_DIGEST)),
     ("bare-hash", re.compile(r"[0-9a-f]{7,40}")),
     ("latest", re.compile(r"latest")),
-    ("upload-session", re.compile(r"_upload")),
 )
 # Git grep -E and log -G use the same ERE-compatible fragments as the scanner.
 TOKEN = re.compile(f"{TAG.pattern}|{_DIGEST}")
@@ -48,15 +41,21 @@ BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
 SET LOCAL statement_timeout = '30s';
 SELECT json_build_object(
   'captured_at', current_timestamp,
-  'versions', (SELECT json_agg(json_build_object(
-    'id', v.id, 'owner', u.name, 'name', p.name, 'type', p.type,
-    'version', v.version, 'created', v.created_unix,
-    'internal', v.is_internal OR p.is_internal))
-    FROM package_version v JOIN package p ON p.id = v.package_id
-    JOIN "user" u ON u.id = p.owner_id),
-  'files', (SELECT json_agg(json_build_array(version_id, blob_id, is_lead)) FROM package_file),
-  'blobs', (SELECT json_agg(json_build_object(
-    'id', id, 'size', size, 'sha256', hash_sha256)) FROM package_blob)
+  'tags', (SELECT json_agg(json_build_object(
+    'id', t.id, 'image', r.path, 'version', t.name, 'manifest', t.manifest_id,
+    'created', extract(epoch FROM greatest(t.created_at, t.updated_at)),
+    'last_pulled', extract(epoch FROM t.last_pulled_at)))
+    FROM tags t JOIN repositories r ON r.id = t.repository_id),
+  'manifests', (SELECT json_agg(json_build_array(
+    m.id, r.path, encode(m.digest, 'hex'), m.subject_id))
+    FROM manifests m JOIN repositories r ON r.id = m.repository_id),
+  'children', (SELECT json_agg(json_build_array(parent_id, child_id)) FROM manifest_references),
+  'files', (SELECT json_agg(json_build_array(f.manifest_id, b.id)) FROM (
+    SELECT manifest_id, digest FROM layers
+    UNION ALL
+    SELECT id, configuration_blob_digest FROM manifests WHERE configuration_blob_digest IS NOT NULL
+  ) f LEFT JOIN blobs b ON b.digest = f.digest),
+  'blobs', (SELECT json_agg(json_build_array(id, size)) FROM blobs)
 );
 COMMIT;
 """
@@ -121,7 +120,6 @@ def scan_repo(spec: str, rollback_days: int, protection: Protection) -> dict[str
     return {
         "path": repo,
         "revision": sha,
-        "origin": run(["git", "-C", repo, "remote", "get-url", "origin"]).strip(),
         "shallow": run(["git", "-C", repo, "rev-parse", "--is-shallow-repository"]).strip() == "true",
     }
 
@@ -146,43 +144,80 @@ def classify_shape(version: str) -> str:
 
 
 def make_report(
-    snapshot: dict[str, Any], protection: Protection, *, owner: str, keep: int, days: int, now: datetime
+    snapshot: dict[str, Any], protection: Protection, *, project: str, keep: int, days: int, now: datetime
 ) -> dict[str, Any]:
-    versions = {v["id"]: v for v in snapshot["versions"] or []}
-    blobs = {b["id"]: b for b in snapshot["blobs"] or []}
+    blobs: dict[int, int] = dict(snapshot["blobs"] or [])
+    manifests = {}
+    children: dict[int, set[int]] = defaultdict(set)
+    for mid, image, digest, subject in snapshot["manifests"] or []:
+        # GitLab prefixes the SHA-256 bytes with a one-byte algorithm identifier.
+        if mid in manifests or not re.fullmatch("01[0-9a-f]{64}", digest):
+            raise ValueError(f"Duplicate manifest ID or unsupported digest for {mid}")
+        manifests[mid] = (image, "sha256:" + digest[2:])
+        if subject is not None:
+            children[mid].add(subject)
+    for parent, child in snapshot["children"] or []:
+        children[parent].add(child)
+    if any(mid not in manifests for parent, refs in children.items() for mid in (parent, *refs)):
+        raise ValueError("Unknown manifest in registry references")
+    files: dict[int, set[int]] = defaultdict(set)
+    for mid, blob in snapshot["files"] or []:
+        if mid not in manifests or blob not in blobs:
+            raise ValueError(f"Unknown manifest or blob: {mid}, {blob}")
+        files[mid].add(blob)
+
+    def descendants(roots: set[int]) -> set[int]:
+        seen: set[int] = set()
+        pending = roots.copy()
+        while pending:
+            mid = pending.pop()
+            seen.add(mid)
+            pending.update(children[mid] - seen)
+        return seen
+
+    versions = {t["id"]: t for t in snapshot["tags"] or []}
+    if len(versions) != len(snapshot["tags"] or []):
+        raise ValueError("Duplicate tag ID")
+    groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
     blob_refs: dict[int, set[int]] = defaultdict(set)
     version_blobs: dict[int, set[int]] = defaultdict(set)
     digests: dict[int, set[str]] = defaultdict(set)
-    for version_id, blob_id, lead in snapshot["files"] or []:
-        blob_refs[blob_id].add(version_id)
-        version_blobs[version_id].add(blob_id)
-        if lead:
-            digests[version_id].add(f"sha256:{blobs[blob_id]['sha256']}")
-    groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for version in versions.values():
-        groups[f"{version['owner']}/{version['name']}"].append(version)
+    reachable: set[int] = set()
+    for tag_id, tag in versions.items():
+        groups[tag["image"]].append(tag)
+        seen = descendants({tag["manifest"]})
+        for mid in seen:
+            image, digest = manifests[mid]
+            if image != tag["image"]:
+                raise ValueError(f"Manifest {mid} belongs to another repository")
+            digests[tag_id].add(digest)
+            version_blobs[tag_id].update(files[mid])
+        reachable.update(seen)
+        for blob in version_blobs[tag_id]:
+            blob_refs[blob].add(tag_id)
+
+    # Independently retained digest-only manifests can still pin a tagged
+    # subtree. Walk descendants even when another tag reaches them too.
+    retained = descendants(manifests.keys() - reachable)
+    pinned = {blob for mid in retained for blob in files[mid]}
     candidates: set[int] = set()
-    out_of_policy_members: dict[tuple[str, str, str, bool], set[int]] = defaultdict(set)
+    out_of_policy_members: dict[tuple[str, str], set[int]] = defaultdict(set)
     details = []
     recent_cutoff = (now - timedelta(days=days)).timestamp()
     for image, group in sorted(groups.items()):
-        public = sorted((v for v in group if not v["internal"]), key=lambda v: (v["created"], v["id"]), reverse=True)
-        newest = {v["id"] for v in public[:keep]}
+        ordered = sorted(group, key=lambda v: (v["created"], v["id"]), reverse=True)
+        newest = {v["id"] for v in ordered[:keep]}
         for v in group:
             reasons: set[str] = set()
-            if v["owner"] != owner or v["type"] != "container":
+            if image != project and not image.startswith(project + "/"):
                 reasons.add("outside-scope")
-            if v["internal"]:
-                reasons.add("internal")
             if not TAG.fullmatch(v["version"]):
                 reasons.add("not-dated-devel-tag")
-            # Only permanent exclusions belong in the out-of-policy inventory.
             if reasons:
-                group_key = (v["owner"], v["type"], classify_shape(v["version"]), v["internal"])
-                out_of_policy_members[group_key].add(v["id"])
+                out_of_policy_members[image, classify_shape(v["version"])].add(v["id"])
             if v["id"] in newest:
                 reasons.add("newest-N")
-            if v["created"] >= recent_cutoff:
+            if max(v["created"], v.get("last_pulled") or 0) >= recent_cutoff:
                 reasons.add("recent")
             reasons.update(protection.tokens.get(v["version"], set()))
             reasons.update(protection.references.get(f"{image}:{v['version']}", set()))
@@ -198,51 +233,48 @@ def make_report(
                     "candidate": not reasons,
                     "reasons": sorted(reasons),
                     "digests": sorted(digests[v["id"]]),
-                    "referenced_bytes": sum(blobs[b]["size"] for b in version_blobs[v["id"]]),
+                    "referenced_bytes": sum(blobs[b] for b in version_blobs[v["id"]]),
                 }
             )
-    reclaimable = {b for b, refs in blob_refs.items() if refs and refs <= candidates}
+    reclaimable = {b for b, refs in blob_refs.items() if b not in pinned and refs <= candidates}
     out_of_policy = []
-    for (g_owner, g_type, shape, internal), ids in sorted(out_of_policy_members.items()):
+    for (image, shape), ids in sorted(out_of_policy_members.items()):
         group_blobs = set().union(*(version_blobs[i] for i in ids))
         out_of_policy.append(
             {
-                "owner": g_owner,
-                "type": g_type,
+                "image": image,
                 "shape": shape,
-                "internal": internal,
                 "versions": len(ids),
-                "packages": len({versions[i]["name"] for i in ids}),
-                "unique_referenced_bytes": sum(blobs[b]["size"] for b in group_blobs),
-                "exclusive_bytes": sum(blobs[b]["size"] for b in group_blobs if blob_refs[b] <= ids),
+                "unique_referenced_bytes": sum(blobs[b] for b in group_blobs),
+                "exclusive_bytes": sum(blobs[b] for b in group_blobs if b not in pinned and blob_refs[b] <= ids),
                 "examples": sorted({versions[i]["version"] for i in ids})[:3],
             }
         )
-    unreferenced = set(blobs) - blob_refs.keys()
+    unreferenced = set(blobs) - blob_refs.keys() - pinned
     images = []
     for image, group in sorted(groups.items()):
         selected = {v["id"] for v in group} & candidates
         image_blobs = set().union(*(version_blobs[v["id"]] for v in group))
-        freed_alone = {b for b in image_blobs if blob_refs[b] and blob_refs[b] <= selected}
+        freed_alone = {b for b in image_blobs if b not in pinned and blob_refs[b] <= selected}
         images.append(
             {
                 "image": image,
                 "versions": len(group),
                 "candidates": len(selected),
-                "unique_referenced_bytes": sum(blobs[b]["size"] for b in image_blobs),
-                "reclaimable_alone_bytes": sum(blobs[b]["size"] for b in freed_alone),
+                "unique_referenced_bytes": sum(blobs[b] for b in image_blobs),
+                "reclaimable_alone_bytes": sum(blobs[b] for b in freed_alone),
             }
         )
     return {
         "captured_at": snapshot["captured_at"],
-        "policy": {"owner": owner, "keep_newest": keep, "min_age_days": days},
+        "policy": {"project": project, "keep_newest": keep, "min_age_days": days},
         "summary": {
             "images": len(groups),
             "versions": len(versions),
             "candidate_versions": len(candidates),
-            "package_blob_bytes": sum(b["size"] for b in blobs.values()),
-            "candidate_unique_blob_bytes": sum(blobs[b]["size"] for b in reclaimable),
-            "already_unreferenced_blob_bytes": sum(blobs[b]["size"] for b in unreferenced),
+            "registry_blob_bytes": sum(blobs.values()),
+            "candidate_unique_blob_bytes": sum(blobs[b] for b in reclaimable),
+            "already_unreferenced_blob_bytes": sum(blobs[b] for b in unreferenced),
             "already_unreferenced_blobs": len(unreferenced),
         },
         "images": images,
@@ -258,21 +290,21 @@ def gib(size: int) -> str:
 def markdown(report: dict[str, Any]) -> str:
     s, policy = report["summary"], report["policy"]
     lines = [
-        "# Forgejo retention report",
+        "# GitLab retention report",
         "",
         f"Snapshot: {report['captured_at']}. Read-only; no deletions or rules installed.",
         "",
-        f"Hypothetical policy: `{policy['owner']}` dated `devel-*` container tags only; keep newest "
+        f"Hypothetical policy: `{policy['project']}` dated `devel-*` container tags only; keep newest "
         f"{policy['keep_newest']} per image and versions under {policy['min_age_days']} days, plus known references.",
         "",
         f"- {s['images']} images; {s['versions']} versions; {s['candidate_versions']} candidate versions.",
-        f"- Package blobs: {gib(s['package_blob_bytes'])} GiB logical.",
+        f"- Registry blobs: {gib(s['registry_blob_bytes'])} GiB logical.",
         f"- Blobs referenced exclusively by candidates: {gib(s['candidate_unique_blob_bytes'])} GiB logical.",
         f"- Already unreferenced: {gib(s['already_unreferenced_blob_bytes'])} GiB "
         f"({s['already_unreferenced_blobs']} blobs).",
         "",
-        "These bytes are deduplicated across all owners and package types. They exclude LFS, attachments, "
-        "Actions artifacts/logs, storage replication, and SeaweedFS volume garbage. They are database-accounted "
+        "These bytes are deduplicated across registry repositories. They exclude manifests, uploads, "
+        "CI artifacts/logs, storage replication, and SeaweedFS volume garbage. They are database-accounted "
         "logical bytes, not a measurement of immediately recoverable disk space.",
         "",
         "## Coverage and limitations",
@@ -280,7 +312,7 @@ def markdown(report: dict[str, Any]) -> str:
         "- All listed live workload kinds were read cluster-wide, including dormant templates and old ReplicaSets.",
         "- Git scans use committed revisions; local uncommitted files and unlisted repositories are excluded.",
         "- Split tag fields are protected conservatively wherever a dated tag or digest appears, including docs/tests.",
-        "- Internal records, digest-named versions, non-devel tags and other owners are retained; see `Versions outside the policy`.",
+        "- Untagged roots, non-devel tags and other projects are retained; see `Versions outside the policy`.",
         "- Source, cluster and registry reads are separate snapshots. This is not authorization to delete.",
         "- External consumers and custom workload kinds beyond the listed kinds may add protection requirements.",
         "",
@@ -318,13 +350,13 @@ def markdown(report: dict[str, Any]) -> str:
         "Never candidates, whatever their age. `Exclusive` bytes are held only by that group; "
         "`Referenced` bytes may also be held by other groups. `UNRECOGNIZED` matches no known tag scheme.",
         "",
-        "| Owner | Type | Shape | Internal | Packages | Versions | Exclusive (GiB) | Referenced (GiB) | Examples |",
-        "| --- | --- | --- | --- | ---: | ---: | ---: | ---: | --- |",
+        "| Image | Shape | Versions | Exclusive (GiB) | Referenced (GiB) | Examples |",
+        "| --- | --- | ---: | ---: | ---: | ---: | --- |",
     ]
     for g in sorted(report["out_of_policy"], key=lambda g: (g["shape"] == "unrecognized", -g["exclusive_bytes"])):
         shape = "**UNRECOGNIZED**" if g["shape"] == "unrecognized" else g["shape"]
         lines.append(
-            f"| {g['owner']} | {g['type']} | {shape} | {g['internal']} | {g['packages']} | {g['versions']} "
+            f"| `{g['image']}` | {shape} | {g['versions']} "
             f"| {gib(g['exclusive_bytes'])} | {gib(g['unique_referenced_bytes'])} "
             f"| {', '.join(f'`{e}`' for e in g['examples'])} |"
         )
@@ -353,7 +385,7 @@ def markdown(report: dict[str, Any]) -> str:
     for version in report["versions"]:
         references = [r for r in version["reasons"] if r.startswith(("git:", "live:", "rollback:"))]
         if (
-            version["owner"] == policy["owner"]
+            "outside-scope" not in version["reasons"]
             and TAG.fullmatch(version["version"])
             and references
             and "recent" not in version["reasons"]
@@ -364,10 +396,10 @@ def markdown(report: dict[str, Any]) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--db-pod", required=True, help="Forgejo CNPG pod; local postgres peer authentication")
-    parser.add_argument("--namespace", default="forgejo")
-    parser.add_argument("--database", default="forgejo")
-    parser.add_argument("--owner", default="ducktape-ci")
+    parser.add_argument("--db-pod", required=True, help="GitLab CNPG pod; local postgres peer authentication")
+    parser.add_argument("--namespace", default="gitlab")
+    parser.add_argument("--database", default="registry")
+    parser.add_argument("--project", default="agentydragon/ducktape")
     parser.add_argument(
         "--repo", action="append", required=True, help="Git checkout PATH[=REV]; repeat for each desired/applied source"
     )
@@ -380,7 +412,7 @@ def main() -> None:
         parser.error("retention parameters must be nonnegative")
     now = datetime.now(UTC)
     sources = json.loads(run(["kubectl", "get", "gitrepositories.source.toolkit.fluxcd.io", "-A", "-o", "json"]))
-    print("Reading Forgejo package/blob snapshot...", file=sys.stderr)
+    print("Reading GitLab registry snapshot...", file=sys.stderr)
     snapshot = json.loads(
         run(
             [
@@ -415,7 +447,9 @@ def main() -> None:
     print("Reading live workload references and Flux sources...", file=sys.stderr)
     workloads = json.loads(run(["kubectl", "get", WORKLOADS, "-A", "-o", "json"]))
     counts = scan_workloads(workloads, protection)
-    report = make_report(snapshot, protection, owner=args.owner, keep=args.keep_newest, days=args.min_age_days, now=now)
+    report = make_report(
+        snapshot, protection, project=args.project, keep=args.keep_newest, days=args.min_age_days, now=now
+    )
     scanned_revisions = {repo["revision"] for repo in repos}
     report.update(
         {
