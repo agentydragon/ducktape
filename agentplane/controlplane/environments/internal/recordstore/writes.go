@@ -62,17 +62,12 @@ func (s *Store) create(ctx context.Context, sandbox *sandboxapi.Sandbox, default
 			},
 			Spec: *sandbox.Spec.DeepCopy(),
 		}
-		object, err := record(created)
-		if err != nil {
-			return err
-		}
 		var templateUID string
 		identityName, identityUID := identityColumns(created)
 		insertSandboxRow, err := q.InsertSandbox(ctx, sqlcdb.InsertSandboxParams{
 			UID:          string(created.UID),
 			Namespace:    created.Namespace,
 			Name:         created.Name,
-			Object:       object,
 			TemplateName: created.Spec.Template,
 			IdentityName: identityName,
 			IdentityUID:  identityUID,
@@ -200,21 +195,12 @@ func (s *Store) write(
 		if generational {
 			next.Generation++
 		}
-		object, err := record(next)
-		if err != nil {
-			return err
-		}
 		identityName, identityUID := identityColumns(next)
-		next.ResourceVersion, err = q.UpdateSandbox(ctx, sqlcdb.UpdateSandboxParams{
-			UID:          string(next.UID),
-			Object:       object,
-			IdentityName: identityName,
-			IdentityUID:  identityUID,
-		})
+		next.ResourceVersion, err = q.UpdateSandbox(ctx, identityName, identityUID, string(next.UID))
 		if err != nil {
 			return err
 		}
-		if err := projectCurrent(ctx, q, next); err != nil {
+		if err := ReplaceFields(ctx, tx, next); err != nil {
 			return err
 		}
 		*sandbox = *next

@@ -4,7 +4,6 @@ package recordstoretesting
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -74,13 +73,6 @@ func Record(t *testing.T, db *sql.DB, sandbox *sandboxapi.Sandbox) {
 	if sandbox.UID == "" {
 		sandbox.UID = types.UID(uuid.NewString())
 	}
-	stored := sandbox.DeepCopy()
-	stored.ResourceVersion = ""
-	stored.Status.RuntimeAssignment = nil
-	object, err := json.Marshal(stored)
-	if err != nil {
-		t.Fatal(err)
-	}
 	var identityName, identityUID string
 	if ref := sandbox.Spec.Identity; ref != nil && ref.UID != "" {
 		identityName, identityUID = ref.Name, ref.UID
@@ -94,15 +86,18 @@ func Record(t *testing.T, db *sql.DB, sandbox *sandboxapi.Sandbox) {
 		t.Fatal(err)
 	}
 	if err := tx.QueryRowContext(t.Context(), `INSERT INTO sandbox_record
-		(uid, namespace, name, object, resource_version, template_uid, acting_identity_name, acting_identity_uid)
-		VALUES ($1, $2, $3, $4, COALESCE(NULLIF($5, '')::bigint, nextval('sandbox_record_version')),
-			NULLIF($6, '')::uuid, NULLIF($7, ''), NULLIF($8, '')::uuid)
+		(uid, namespace, name, resource_version, template_uid, acting_identity_name, acting_identity_uid)
+		VALUES ($1, $2, $3, COALESCE(NULLIF($4, '')::bigint, nextval('sandbox_record_version')),
+			NULLIF($5, '')::uuid, NULLIF($6, ''), NULLIF($7, '')::uuid)
 		ON CONFLICT (namespace, name)
-		DO UPDATE SET uid = EXCLUDED.uid, object = EXCLUDED.object, resource_version = EXCLUDED.resource_version,
+		DO UPDATE SET uid = EXCLUDED.uid, resource_version = EXCLUDED.resource_version,
 			template_uid = CASE WHEN sandbox_record.uid = EXCLUDED.uid THEN sandbox_record.template_uid ELSE EXCLUDED.template_uid END,
 			acting_identity_name = EXCLUDED.acting_identity_name, acting_identity_uid = EXCLUDED.acting_identity_uid
 		RETURNING resource_version::text`,
-		sandbox.UID, sandbox.Namespace, sandbox.Name, object, sandbox.ResourceVersion, sandbox.Spec.TemplateUID, identityName, identityUID).Scan(&sandbox.ResourceVersion); err != nil {
+		sandbox.UID, sandbox.Namespace, sandbox.Name, sandbox.ResourceVersion, sandbox.Spec.TemplateUID, identityName, identityUID).Scan(&sandbox.ResourceVersion); err != nil {
+		t.Fatal(err)
+	}
+	if err := recordstore.ReplaceFields(t.Context(), tx, sandbox); err != nil {
 		t.Fatal(err)
 	}
 	if a := sandbox.Status.RuntimeAssignment; a != nil {
@@ -127,8 +122,8 @@ func Forget(t *testing.T, db *sql.DB, name types.NamespacedName) {
 		RETURNING resource_version::text`, name.Namespace, name.Name)
 }
 
-// RefuseWrites makes db refuse each change of a Sandbox's row to an object satisfying condition, an SQL boolean
-// expression over NEW.object, until allow is called. The writer gets an error Refused recognizes.
+// RefuseWrites fails the write after all dependent fields have been inserted.
+// The SQL condition can inspect the new fields via NEW.environment_uid.
 func RefuseWrites(t *testing.T, db *sql.DB, condition string) (allow func()) {
 	t.Helper()
 	if _, err := db.ExecContext(t.Context(), `CREATE FUNCTION refuse_sandbox_record_write() RETURNS trigger
@@ -139,13 +134,13 @@ func RefuseWrites(t *testing.T, db *sql.DB, condition string) (allow func()) {
 			END IF;
 			RETURN NEW;
 		END $$;
-		CREATE TRIGGER refuse_sandbox_record_write BEFORE UPDATE ON sandbox_record
+		CREATE TRIGGER refuse_sandbox_record_write AFTER INSERT ON environment_record_details
 			FOR EACH ROW EXECUTE FUNCTION refuse_sandbox_record_write()`); err != nil {
 		t.Fatal(err)
 	}
 	return func() {
 		t.Helper()
-		if _, err := db.ExecContext(t.Context(), `DROP TRIGGER refuse_sandbox_record_write ON sandbox_record;
+		if _, err := db.ExecContext(t.Context(), `DROP TRIGGER refuse_sandbox_record_write ON environment_record_details;
 			DROP FUNCTION refuse_sandbox_record_write()`); err != nil {
 			t.Fatal(err)
 		}
@@ -190,17 +185,20 @@ func notifyAndCommit(t *testing.T, tx *sql.Tx, key string) {
 // is left as after a change committed while its listener was down: only the connection change tells it to read again.
 func ChangeWithLostNotice(t *testing.T, db *sql.DB, sandbox *sandboxapi.Sandbox) {
 	t.Helper()
-	stored := sandbox.DeepCopy()
-	stored.ResourceVersion = ""
-	stored.Status.RuntimeAssignment = nil
-	object, err := json.Marshal(stored)
+	tx, err := db.BeginTx(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.QueryRowContext(t.Context(), `UPDATE sandbox_record SET object = $1, resource_version = nextval('sandbox_record_version')
-		WHERE namespace = $2 AND name = $3 RETURNING resource_version::text`,
-		object, sandbox.Namespace, sandbox.Name).Scan(&sandbox.ResourceVersion); err != nil {
-		t.Fatalf("change the Sandbox's row: %v", err)
+	defer func() { _ = tx.Rollback() }()
+	if err := tx.QueryRowContext(t.Context(), `UPDATE sandbox_record SET resource_version = nextval('sandbox_record_version')
+		WHERE uid = $1 RETURNING resource_version::text`, sandbox.UID).Scan(&sandbox.ResourceVersion); err != nil {
+		t.Fatal(err)
+	}
+	if err := recordstore.ReplaceFields(t.Context(), tx, sandbox); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
 	}
 	// The listener's last statement is its LISTEN unless something pinged it (Store.Ready).
 	var terminated int

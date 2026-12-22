@@ -40,8 +40,6 @@ RETURNING c.namespace,c.name,c.claim_uid;
 INSERT INTO environment_volume (uid,sandbox_uid,purpose,layout,filesystem,storage_class,capacity_bytes)
 VALUES ($1,$2,$3,$4,$5,$6,$7);
 
--- name: SetObject :exec
-UPDATE sandbox_record SET object=$2 WHERE uid=$1;
 
 -- name: AllocationStarted :one
 SELECT allocation_started_at IS NOT NULL OR allocation_uncertain

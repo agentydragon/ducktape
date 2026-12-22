@@ -18,6 +18,17 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 )
 
+// ReplaceFields replaces a locked parent’s spec and all dependent rows in the
+// same transaction. The creation receipt and Runtime assignment belong to the
+// parent itself and survive the cascade.
+func ReplaceFields(ctx context.Context, tx *sql.Tx, s *sandboxapi.Sandbox) error {
+	q := sqlcdb.New(tx)
+	if err := q.ClearEnvironmentFields(ctx, string(s.UID)); err != nil {
+		return err
+	}
+	return projectCurrent(ctx, q, s)
+}
+
 func projectCurrent(ctx context.Context, q *sqlcdb.Queries, s *sandboxapi.Sandbox) error {
 	if err := projectEnvironment(ctx, q, s); err != nil {
 		return err
@@ -89,7 +100,7 @@ func timestamp(t *time.Time) *metav1.Time {
 }
 
 func typedSandbox(row sqlcdb.ReadEnvironmentsRow) (*sandboxapi.Sandbox, error) {
-	if !row.SpecGeneration.Valid || !row.StopAcknowledged.Valid {
+	if row.DetailsProto == nil || !row.SpecGeneration.Valid || !row.StopAcknowledged.Valid {
 		return nil, fmt.Errorf("environment %s has incomplete projections", row.UID)
 	}
 	var d detailspb.RecordDetails
@@ -197,6 +208,16 @@ func typedSandbox(row sqlcdb.ReadEnvironmentsRow) (*sandboxapi.Sandbox, error) {
 // Verify that every reconstructed record matches what the old reader served
 // before committing the small live inventory.
 func backfillDetails(ctx context.Context, tx *sql.Tx) error {
+	return checkInventory(ctx, tx, true)
+}
+
+// Recheck the committed projections, without repairing them, before allowing
+// the first typed-only writer. An incomplete inventory must stop the rollout.
+func verifyDetails(ctx context.Context, tx *sql.Tx) error {
+	return checkInventory(ctx, tx, false)
+}
+
+func checkInventory(ctx context.Context, tx *sql.Tx, backfill bool) error {
 	q := sqlcdb.New(tx)
 	rows, err := q.LockEnvironmentInventory(ctx)
 	if err != nil {
@@ -210,8 +231,10 @@ func backfillDetails(ctx context.Context, tx *sql.Tx) error {
 		if string(old.UID) != row.UID {
 			return fmt.Errorf("environment %s: inconsistent UID", row.UID)
 		}
-		if err := projectDetails(ctx, q, &old); err != nil {
-			return err
+		if backfill {
+			if err := projectDetails(ctx, q, &old); err != nil {
+				return err
+			}
 		}
 		current, err := readEnvironment(ctx, q, types.NamespacedName{Namespace: old.Namespace, Name: old.Name})
 		if err != nil {

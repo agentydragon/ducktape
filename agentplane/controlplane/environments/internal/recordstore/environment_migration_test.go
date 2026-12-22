@@ -48,19 +48,15 @@ func TestEnvironmentFieldsUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	first.Spec.Running = false
-	raw, err := json.Marshal(first)
-	if err != nil {
-		t.Fatal(err)
-	}
-	postgres.Exec(t, db, "UPDATE sandbox_record SET object=$2,resource_version=resource_version+1 WHERE uid=$1", first.UID, raw)
-	if got := postgres.Count(t, db, "SELECT count(*) FROM environment_inbox_tag"); got != 798 {
-		t.Fatalf("legacy update: %d tags", got)
-	}
 	next := get(t, store, first)
+	next.Spec.Running = false
+	next.Spec.InboxTags = nil
 	next.Spec.WakeGeneration++
 	if err := store.WriteSpec(ctx, next); err != nil {
 		t.Fatal(err)
+	}
+	if got := postgres.Count(t, db, "SELECT count(*) FROM environment_inbox_tag"); got != 798 {
+		t.Fatalf("typed update left %d tags", got)
 	}
 	if got := postgres.Count(t, db, "SELECT count(*) FROM environment_spec WHERE NOT desired_running AND wake_generation=1"); got != 1 {
 		t.Fatalf("updated %d", got)
@@ -233,6 +229,17 @@ func TestRecordDetailsRejectDivergentProjection(t *testing.T) {
 	}
 	if got := postgres.Count(t, db, "SELECT count(*) FROM environment_record_details"); got != 0 {
 		t.Fatalf("partially migrated %d records", got)
+	}
+}
+
+func TestTypedWriteUpgradeRejectsDrift(t *testing.T) {
+	db := postgres.Open(t, integrationDatabase.Clone(t))
+	migratetest.UpTo(t, db, schema, 19)
+	first := seedLegacyInventory(t, db, 2)
+	migratetest.UpTo(t, db, schema, 25)
+	postgres.Exec(t, db, "UPDATE environment_spec SET desired_running=NOT desired_running WHERE environment_uid=$1", first.UID)
+	if err := Up(t.Context(), db); err == nil || !strings.Contains(err.Error(), "typed record differs") {
+		t.Fatalf("mismatch: %v", err)
 	}
 }
 

@@ -622,7 +622,7 @@ func TestVMChildWriteSurvivesFailedCredentialStatusWrite(t *testing.T) {
 				}
 				issueCredential(t, r, sandboxKey)
 			}
-			allow := refuseRecordWrites(t, r, fmt.Sprintf(`NEW.object->'status'->'runnerCredential'->>'lastVmiUid' = '%s'`, vmi.UID))
+			allow := refuseRecordWrites(t, r, fmt.Sprintf(`EXISTS (SELECT FROM environment_runner_credential WHERE environment_uid=NEW.environment_uid AND last_vmi_uid='%s')`, vmi.UID))
 			if _, err := r.Reconcile(ctx, request); !recordstoretesting.Refused(err) {
 				t.Fatalf("status update = %v, want the refusal", err)
 			}

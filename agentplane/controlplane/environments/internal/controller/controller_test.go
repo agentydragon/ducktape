@@ -1580,7 +1580,7 @@ func TestFailedQuiesceWaitsAcrossNoStageEventsAndControllerRestart(t *testing.T)
 func TestFailedQuiesceAttemptStatusWriteDoesNotCallRuntime(t *testing.T) {
 	r, c := runningWithRuntime(t)
 	setRunning(t, r, false)
-	refuseRecordWrites(t, r, `NEW.object->'status'->'quiesceAttempt' IS NOT NULL`)
+	refuseRecordWrites(t, r, `EXISTS (SELECT FROM environment_lifecycle WHERE environment_uid=NEW.environment_uid AND quiesce_target_uid IS NOT NULL)`)
 	if _, err := r.Reconcile(context.Background(), request); !recordstoretesting.Refused(err) {
 		t.Fatalf("attempt status write error = %v, want the refusal", err)
 	}

@@ -117,16 +117,22 @@ func recorded(t *testing.T, db *sql.DB, uid types.UID) *sandboxapi.Sandbox {
 	return &sandbox
 }
 
-// put inserts sandbox's row with the Sandbox's own UID and resource version, as the record mirror wrote rows before
-// the rows became the records.
+// put preserves the exact UID and revision required by fencing tests.
 func put(t *testing.T, store *Store, sandbox *sandboxapi.Sandbox) {
 	t.Helper()
-	object, err := json.Marshal(sandbox)
+	tx, err := store.db.BeginTx(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.db.ExecContext(t.Context(), `INSERT INTO sandbox_record (uid, namespace, name, object, resource_version)
-		VALUES ($1, $2, $3, $4, $5)`, sandbox.UID, sandbox.Namespace, sandbox.Name, object, sandbox.ResourceVersion); err != nil {
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(t.Context(), `INSERT INTO sandbox_record (uid, namespace, name, resource_version)
+		VALUES ($1, $2, $3, $4)`, sandbox.UID, sandbox.Namespace, sandbox.Name, sandbox.ResourceVersion); err != nil {
+		t.Fatal(err)
+	}
+	if err := ReplaceFields(t.Context(), tx, sandbox); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -1099,14 +1099,19 @@ async def controller_mid_pass_crash(cluster: Cluster, crictl_command: tuple[str,
     # Each trigger is scoped to one row. Other Environments should still reconcile.
     table, event, condition = {
         "create": ("sandbox_child_create", "DELETE", "OLD.kind='Pod'"),
-        "bind": ("sandbox_record", "UPDATE", "NEW.object #>> '{status,runnerCredential,podUid}' IS NOT NULL"),
-        "quiesce": ("sandbox_record", "UPDATE", "NEW.object #>> '{status,quiescedIncarnation}' IS NOT NULL"),
+        "bind": ("environment_runner_credential", "INSERT", "NEW.pod_uid IS NOT NULL"),
+        "quiesce": ("environment_lifecycle", "INSERT", "NEW.quiesced_incarnation_uid IS NOT NULL"),
         "remove": ("sandbox_record", "DELETE", "true"),
     }[phase]
+    owner_name = (
+        "(SELECT name FROM environment_records.sandbox_record WHERE uid=NEW.environment_uid)"
+        if event == "INSERT"
+        else "OLD.name"
+    )
     setup = f"""
 CREATE FUNCTION test_hold_controller() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-    IF OLD.name=TG_ARGV[0] AND ({condition}) THEN
+    IF {owner_name}=TG_ARGV[0] AND ({condition}) THEN
         PERFORM pg_advisory_xact_lock(16422, 2);
     END IF;
     IF TG_OP='DELETE' THEN RETURN OLD; END IF;

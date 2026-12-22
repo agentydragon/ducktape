@@ -140,14 +140,7 @@ func readEnvironment(ctx context.Context, q *sqlcdb.Queries, name types.Namespac
 }
 
 func decodeRow(row sqlcdb.ReadEnvironmentsRow) (*sandboxapi.Sandbox, error) {
-	var sandbox *sandboxapi.Sandbox
-	var err error
-	if row.DetailsProto == nil {
-		// An older replica may have replaced the projection during rollout.
-		sandbox, err = decode(row.Object, row.ResourceVersion, row.TemplateUID, row.ActingIdentityName, row.ActingIdentityUID)
-	} else {
-		sandbox, err = typedSandbox(row)
-	}
+	sandbox, err := typedSandbox(row)
 	if err != nil {
 		return nil, err
 	}
@@ -188,8 +181,7 @@ func (s *Store) List(ctx context.Context, namespace, after string, limit int64) 
 
 func key(namespace, name string) string { return namespace + "/" + name }
 
-// record is the stored form of sandbox: its object with its kind, without its resource version, which has a column,
-// or its field ownership, which nothing reads.
+// record normalizes the values for equality checks, excluding separately compared fields.
 func record(sandbox *sandboxapi.Sandbox) ([]byte, error) {
 	stored := sandbox.DeepCopy()
 	stored.ResourceVersion = ""
@@ -197,19 +189,6 @@ func record(sandbox *sandboxapi.Sandbox) ([]byte, error) {
 	stored.Status.RuntimeAssignment = nil
 	stored.SetGroupVersionKind(sandboxapi.GroupVersion.WithKind(reference.SandboxKind))
 	return json.Marshal(stored)
-}
-
-func decode(object []byte, version, templateUID, identityName, identityUID string) (*sandboxapi.Sandbox, error) {
-	var sandbox sandboxapi.Sandbox
-	if err := json.Unmarshal(object, &sandbox); err != nil {
-		return nil, fmt.Errorf("decode a recorded Sandbox: %w", err)
-	}
-	sandbox.ResourceVersion = version
-	sandbox.Spec.TemplateUID = templateUID
-	if sandbox.Spec.Identity != nil && sandbox.Spec.Identity.Name == identityName {
-		sandbox.Spec.Identity.UID = identityUID
-	}
-	return &sandbox, nil
 }
 
 // NameByUID resolves a live record; a UID that is not a UUID names none. Callers must still check the UID at use.
