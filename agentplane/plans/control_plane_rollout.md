@@ -6,6 +6,19 @@ and elects the reconciler. Runtime Gateway deploys independently. The record mov
 and resumed an existing Session. Both legacy database roles lost login access.
 Keep the frozen source pending the [retention decision](task_dag.md#control-plane-migration).
 
+**Wake and admission.** The [control plane](../controlplane/README.md) now
+commits the wake generation and budget debit in one transaction (#27122).
+Admission locks the Environment row to reject teardown even before Dispatcher
+cleanup (#27132). Existing owners can still settle in-flight work.
+
+The [record store test](../environments/internal/recordstore/writes_integration_test.go)
+checks that a failed wake cannot spend budget. The
+[Dispatcher scenario](../system_tests/scenarios/dispatcher.py) verifies a single
+debit across both budget tables for generation 1. For a staging spot check,
+queue a send to a dedicated suspended Environment with automatic wake enabled.
+Verify one generation increase, one debit for that generation and one delivered
+command. Stop on a mismatch and inspect the receipt before sending anything else.
+
 The numbered steps below describe the historical transition from three deployments
 and two databases. Use the [published schema notes](environment_database.md) for
 current ownership. The continuity checks still apply to subsequent changes.

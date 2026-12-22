@@ -4700,13 +4700,10 @@ the log. Verify the History Service and Electric reconnect with no data movement
 Staging completed the [management, controller and database handoffs](control_plane_rollout.md).
 Preserve the continuity gates for changes to the combined deployment.
 
-- **CP_WAKE** (ready): #26823 serializes budget reservation with teardown. Move wake
-  admission behind an in-process interface and commit the debit with the generation
-  change. Race deletion and duplicate requests; verify authorization and one debit
-  per admitted generation. Keep external calls outside the transaction.
-- **CP_DATABASE_RETENTION** (operator decision): keep the frozen source inaccessible
-  until retention and restore requirements are settled. Physical deletion needs a
-  separate decision and does not block code cleanup.
+- **CP_DATABASE_RETENTION** (operator decision): how long must the frozen source
+  remain recoverable, and what restore evidence is required before retirement?
+  Keep it inaccessible until those requirements are settled. Physical deletion
+  needs a separate decision and does not block code cleanup.
 
 ### Existing Go layout work
 
