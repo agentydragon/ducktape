@@ -11,6 +11,7 @@ go_library(
     deps = [
         "//agentplane/controlplane/environments/internal/recordstore",
         "//agentplane/controlplane/environments/sandboxapi",
+        "//agentplane/identity/credentials/registration",
         "//agentplane/identity/credentials/requester",
         "@io_k8s_api//core/v1:core",
         "@io_kubevirt_api//core/v1:core",
@@ -22,9 +23,8 @@ go_test(
     srcs = ["decision_test.go"],
     embed = [":runtimecredentials"],
     deps = [
-        "//agentplane/controlplane/environments/reference",
         "//agentplane/controlplane/environments/sandboxapi",
-        "//agentplane/identity/credentials/api/v1alpha1",
+        "//agentplane/identity/credentials/registration",
         "//agentplane/identity/credentials/requester",
         "@io_k8s_api//core/v1:core",
         "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",

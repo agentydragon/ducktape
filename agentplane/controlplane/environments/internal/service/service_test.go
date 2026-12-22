@@ -21,6 +21,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -386,7 +387,7 @@ func TestIdentityRecordIsOnlyTheCurrentSandboxsRegistration(t *testing.T) {
 				identity := policy.CreateIdentityAndWait(t, test.identity)
 				if _, err := policy.WorkloadLifecycle(t).Ensure(t.Context(), requester.Request{
 					Owner:   requester.ForSandbox(discoveryNamespace, sandboxName, types.UID(test.holder)),
-					Subject: requester.Identity{Name: identity.Name, UID: types.UID(identity.UID)},
+					Subject: registration.Identity{Name: identity.Name, UID: types.UID(identity.UID)},
 				}); err != nil {
 					t.Fatal(err)
 				}

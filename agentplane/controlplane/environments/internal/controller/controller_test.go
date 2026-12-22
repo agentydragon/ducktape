@@ -21,7 +21,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 	"github.com/google/uuid"
@@ -1083,8 +1083,8 @@ func TestDeletionSealsThenRemovesPodThenStateVolume(t *testing.T) {
 	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
 	reconcileOnce(t, r)
 	connect(t, r, string(getPod(t, c).UID))
-	if record := policyOf(t, r).Workload(t, namespace, sandboxName); record.Labels[reference.SandboxUIDLabel] != sandboxUID {
-		t.Fatalf("the running Sandbox's registration = %v, want one held by its UID label", record)
+	if record := policyOf(t, r).Workload(t, namespace, sandboxName); record.Holder != (registration.Environment{Name: sandboxName, UID: types.UID(sandboxUID)}) {
+		t.Fatalf("the running Sandbox's registration = %+v, want one held by the Sandbox", record)
 	}
 	r.Quiescer.(*fakeQuiescer).err = errors.New("Environment Runtime unreachable")
 	deleteSandbox(t, r)
@@ -1629,7 +1629,7 @@ func TestQuiesceAttemptDoesNotThrottleANewRuntimeIncarnationDuringDeletion(t *te
 	if err := c.Create(context.Background(), replacement); err != nil {
 		t.Fatal(err)
 	}
-	requestIssued(t, r, sandbox, requester.Pod{Name: replacement.Name, UID: replacement.UID})
+	requestIssued(t, r, sandbox, registration.Pod{Name: replacement.Name, UID: replacement.UID})
 	publishSnapshot(t, r, "uid-next", EnvironmentRuntimeFacts{})
 	reconcileOnce(t, r)
 	if quiescer.calls != 1 {
@@ -1819,7 +1819,7 @@ func TestStaleEmptyWorkloadCannotUnbindSuccessor(t *testing.T) {
 		}
 		pod := getPod(t, c)
 		rec := readRecord(t, r, prior)
-		if rec.Spec.Binding == nil || rec.Spec.Binding.PodUID != pod.UID {
+		if registration.IncarnationOf(rec.Binding) != (registration.PodIncarnation{UID: pod.UID}) {
 			t.Errorf("old empty workload reset successor binding with Pod %s live", pod.UID)
 		}
 		return nil

@@ -1414,7 +1414,7 @@ Most of these come from Kubernetes, where namespace and name are an object's key
    [`UID_CANONICAL_REFERENCES`](task_dag.md#uid_canonical_references--use-uids-as-canonical-references-and-names-for-lookup).
    A different UID requires replacing the declaration so an existing credential cannot authenticate
    as the replacement.
-   [Reader matching](../policy/reader/index.go) · [`IdentitySubject`](../identity/credentials/api/v1alpha1/types.go)
+   [Reader matching](../policy/reader/index.go) · [`registration.Identity`](../identity/credentials/registration/registration.go)
 5. **Historical attribution.** The exact Identity filter excludes legacy egress decisions
    without a UID. The name filter can span incarnations. Mail pins the sender Identity and
    may also carry the sender Sandbox name and UID. Keep missing provenance distinguishable.

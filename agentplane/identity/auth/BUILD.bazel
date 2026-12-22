@@ -56,7 +56,7 @@ go_test(
         ":listener_go_proto",
         "//agentplane/identity/auth/listener",
         "//agentplane/identity/auth/testing",
-        "//agentplane/identity/credentials/api/v1alpha1",
+        "//agentplane/identity/credentials/registration",
         "//agentplane/identity/credentials/resolver",
         "//agentplane/net/peertls",
         "//agentplane/net/peertls/testing",

@@ -9,11 +9,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 	corev1 "k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
@@ -97,18 +96,18 @@ func assertNoAccount(t *testing.T, c client.Client) {
 	}
 }
 
-func recordSubject(t *testing.T, r *Reconciler) workloadapi.Subject {
+func recordSubject(t *testing.T, r *Reconciler) registration.Identity {
 	t.Helper()
-	return readRecord(t, r, getSandbox(t, r)).Spec.Subject
+	return readRecord(t, r, getSandbox(t, r)).Subject
 }
 
 // registerAs registers the Sandbox's workload as acting as identity, bound to binding, as an earlier start under that
 // Identity left it.
-func registerAs(t *testing.T, r *Reconciler, sandbox *sandboxapi.Sandbox, identity auth.Identity, binding requester.Binding) {
+func registerAs(t *testing.T, r *Reconciler, sandbox *sandboxapi.Sandbox, identity auth.Identity, binding registration.Binding) {
 	t.Helper()
 	if _, err := r.Credentials.Ensure(t.Context(), requester.Request{
 		Owner:   runtimecredentials.Owner(sandbox),
-		Subject: requester.Identity{Name: identity.Name, UID: types.UID(identity.UID)},
+		Subject: registration.Identity{Name: identity.Name, UID: types.UID(identity.UID)},
 		Binding: binding,
 	}); err != nil {
 		t.Fatal(err)
@@ -158,8 +157,8 @@ func TestASandboxActingAsALiveIdentityRunsOnTheDefaultAccountWithItsCredential(t
 			pod.Spec.ServiceAccountName, pod.Spec.AutomountServiceAccountToken)
 	}
 	assertNoAccount(t, c)
-	want := workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: "test-agent", UID: types.UID(defaultIdentityOf(t, r).UID)}}
-	if subject := recordSubject(t, r); !equality.Semantic.DeepEqual(subject, want) {
+	want := registration.Identity{Name: "test-agent", UID: types.UID(defaultIdentityOf(t, r).UID)}
+	if subject := recordSubject(t, r); subject != want {
 		t.Errorf("WorkloadCredential subject = %+v, want %+v", subject, want)
 	}
 }
@@ -187,9 +186,9 @@ func TestSandboxRevokesACredentialOfAnotherIdentityBeforeStart(t *testing.T) {
 func TestRunningSandboxReplacesACredentialOfAnotherIdentityWithoutRetargeting(t *testing.T) {
 	r, _ := newIdentityReconciler(t, "test-agent")
 	sandbox := getSandbox(t, r)
-	earlier := requester.Pod{Name: sandboxName, UID: "earlier-pod-uid"}
+	earlier := registration.Pod{Name: sandboxName, UID: "earlier-pod-uid"}
 	registerAs(t, r, sandbox, policyOf(t, r).CreateIdentityAndWait(t, "other-agent"), earlier)
-	before := readRecord(t, r, sandbox).Spec
+	before := readRecord(t, r, sandbox)
 
 	requests, err := r.runtimeCredentialRequests(context.Background(), sandbox)
 	if err != nil {
@@ -199,7 +198,7 @@ func TestRunningSandboxReplacesACredentialOfAnotherIdentityWithoutRetargeting(t 
 	if err != nil || !changed || pending != nil {
 		t.Fatalf("RequestIncarnation = changed %v, pending %v, error %v; want changed with no request", changed, pending, err)
 	}
-	if after := readRecord(t, r, sandbox).Spec; !equality.Semantic.DeepEqual(after, before) {
+	if after := readRecord(t, r, sandbox); after.Subject != before.Subject || !registration.SameBinding(after.Binding, before.Binding) {
 		t.Errorf("the registration was retargeted in place: before %+v, after %+v", before, after)
 	}
 }
@@ -228,7 +227,7 @@ func TestARunningPodWithAnUnpinnedIdentityIsNotRetargetedAndCannotRestart(t *tes
 	if current := getPod(t, c); current == nil || current.UID != pod.UID {
 		t.Fatalf("Pod = %v, want the running incarnation kept despite same-name replacement", current)
 	}
-	if subject := recordSubject(t, r); subject.Identity == nil || subject.Identity.UID != types.UID(identity.UID) {
+	if subject := recordSubject(t, r); subject.UID != types.UID(identity.UID) {
 		t.Errorf("WorkloadCredential subject = %+v, want the incarnation's own", subject)
 	}
 
@@ -264,7 +263,7 @@ func TestAPodActingAsAnIdentityItsSandboxNoLongerNamesIsReplaced(t *testing.T) {
 	if replacement := getPod(t, c); replacement == nil {
 		t.Fatalf("no replacement Pod: %s", runningReason(t, r))
 	}
-	if subject := recordSubject(t, r); subject.Identity == nil || subject.Identity.UID != types.UID(other.UID) {
+	if subject := recordSubject(t, r); subject.UID != types.UID(other.UID) {
 		t.Errorf("WorkloadCredential subject = %+v, want the newly named identity", subject)
 	}
 }

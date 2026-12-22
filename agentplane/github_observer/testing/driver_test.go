@@ -25,7 +25,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/github_observer/observerconfig"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
@@ -41,7 +41,6 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 )
 
@@ -265,18 +264,11 @@ func localProcessOwner(t *testing.T, namespace, uri string) model.Identity {
 	}
 	policy := processPolicy(t, processPostgres(t).URL, namespace)
 	identity := policy.CreateIdentityAndWait(t, id.Name)
-	binding := &workloadapi.Binding{PodUID: "notification-process-pod"}
-	workload := &workloadapi.WorkloadCredential{
-		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: id.Name},
-		Spec: workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{
-			Identity: &workloadapi.IdentitySubject{Name: identity.Name, UID: types.UID(identity.UID)},
-		}, Binding: binding, Pod: &workloadapi.PodRef{Name: "notification-process", UID: binding.PodUID}},
-		Status: workloadapi.WorkloadCredentialStatus{
-			CredentialID: id.CredentialID, URI: uri,
-			AcceptedBinding: binding,
-		},
-	}
-	policy.RegisterWorkload(t, workload)
+	binding := registration.Pod{Name: "notification-process", UID: "notification-process-pod"}
+	policy.RegisterWorkload(t, &registration.Registration{
+		Namespace: namespace, Name: id.Name, Subject: registration.Identity{Name: identity.Name, UID: types.UID(identity.UID)}, Binding: binding,
+		Status: registration.Status{CredentialID: id.CredentialID, Accepted: binding.Incarnation()},
+	})
 	return model.Identity{Name: identity.Name, UID: identity.UID}
 }
 

@@ -20,7 +20,6 @@ go_binary(
         "//agentplane/controlplane/session_dispatcher/migrations",
         "//agentplane/identity/auth:delegation_go_proto",
         "//agentplane/identity/auth:listener_go_proto",
-        "//agentplane/identity/credentials/api/v1alpha1",
         "//agentplane/identity/credentials/requester",
         "//agentplane/net/peertls",
         "//agentplane/net/peertls:config_go_proto",

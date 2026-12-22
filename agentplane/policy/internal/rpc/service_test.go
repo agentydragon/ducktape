@@ -15,9 +15,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/issuer"
-	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
@@ -91,8 +90,8 @@ func newTestServiceWithRoles(t *testing.T, readers, writers []string, claimOwner
 			// Identities are seeded in PostgreSQL, not represented as Kubernetes objects.
 		case *sandboxRecord:
 			environments.record(object)
-		case *workloadapi.WorkloadCredential:
-			if ref := object.Spec.Subject.Identity; ref != nil && ref.UID == types.UID("uid-"+ref.Name) && seeded[ref.Name] != "" {
+		case *registration.Registration:
+			if ref := &object.Subject; ref.UID == types.UID("uid-"+ref.Name) && seeded[ref.Name] != "" {
 				ref.UID = seeded[ref.Name]
 			}
 			seedRegistration(t, store, object)
@@ -116,38 +115,48 @@ func newTestServiceWithRoles(t *testing.T, readers, writers []string, claimOwner
 	return service, methods, &serviceState{policies: store, environments: environments}
 }
 
-// testStandingLabels hold a registration for a standing workload declaration no test declares.
-var testStandingLabels = map[string]string{requester.UnownedLabel: "true", identitystore.StandingWorkloadLabel: "test-other-declaration-uid"}
+// testStandingHolder holds a registration for a standing workload declaration no test declares.
+var testStandingHolder = registration.Standing{DeclarationUID: "test-other-declaration-uid"}
 
-// seedRegistration stores record as PolicyService's writers leave it: created unissued with a fresh UID unless it
-// names one, then given its issuer status, if any.
-func seedRegistration(t *testing.T, store *identitystore.Store, record *workloadapi.WorkloadCredential) {
+// seedRegistration stores record as PolicyService's writers leave it: created unissued, then given its issuer
+// status, if any. It sets record to what is stored.
+func seedRegistration(t *testing.T, store *identitystore.Store, record *registration.Registration) {
 	t.Helper()
 	ctx := t.Context()
-	if record.UID == "" {
-		record.UID = types.UID(uuid.NewString())
-	}
 	issued := record.Status
-	record.Generation, record.Status = 1, workloadapi.WorkloadCredentialStatus{}
-	version, err := store.CreateWorkloadRegistration(ctx, record)
+	created := *record
+	created.Status = registration.Status{}
+	stored, err := store.CreateWorkloadRegistration(ctx, created)
 	if err != nil {
 		t.Fatalf("seed registration %s/%s: %v", record.Namespace, record.Name, err)
 	}
-	if reflect.DeepEqual(issued, workloadapi.WorkloadCredentialStatus{}) {
-		return
+	if issued != (registration.Status{}) {
+		issued.ObservedGeneration = stored.Generation
+		if err := store.ReportWorkloadRegistration(ctx, stored, issued); err != nil {
+			t.Fatalf("seed registration status %s/%s: %v", record.Namespace, record.Name, err)
+		}
+		if stored, err = store.WorkloadRegistration(ctx, record.Namespace, record.Name); err != nil {
+			t.Fatal(err)
+		}
 	}
-	issued.ObservedGeneration = 1
-	if err := store.ReportWorkloadRegistration(ctx, record.Namespace, record.Name, version, issued); err != nil {
-		t.Fatalf("seed registration status %s/%s: %v", record.Namespace, record.Name, err)
+	*record = stored
+}
+
+// registrationURI is the URI of record's issued credential.
+func registrationURI(t *testing.T, record registration.Registration) string {
+	t.Helper()
+	uri, err := record.URI()
+	if err != nil {
+		t.Fatal(err)
 	}
-	record.Status = issued
+	return uri
 }
 
 // liveRegistration reports whether namespace/name has a live registration.
 func liveRegistration(t *testing.T, store *identitystore.Store, namespace, name string) bool {
 	t.Helper()
 	_, err := store.WorkloadRegistration(t.Context(), namespace, name)
-	if errors.Is(err, identitystore.ErrRegistrationNotFound) {
+	if errors.Is(err, registration.ErrNotFound) {
 		return false
 	}
 	if err != nil {
@@ -644,12 +653,10 @@ func identityBinding(name, identity string) *policyapi.PolicyBinding {
 	return bound
 }
 
-func identityCredential(namespace, name string, identity *identitySeed) *workloadapi.WorkloadCredential {
-	return &workloadapi.WorkloadCredential{
-		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name, Labels: testStandingLabels},
-		Spec: workloadapi.WorkloadCredentialSpec{
-			Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: identity.Name, UID: types.UID(identity.UID)}},
-		},
+func identityCredential(namespace, name string, identity *identitySeed) *registration.Registration {
+	return &registration.Registration{
+		Namespace: namespace, Name: name, Holder: testStandingHolder,
+		Subject: registration.Identity{Name: identity.Name, UID: types.UID(identity.UID)},
 	}
 }
 
@@ -799,9 +806,8 @@ func TestWorkloadRegistrationRequiresIdentityUID(t *testing.T) {
 	identity := testIdentity("credentialed-identity")
 	api, state := fixture(t, identity)
 	credential := identityCredential("fake-workloads", "standing-agent", identity)
-	credential.Spec.Subject.Identity.UID = ""
-	credential.UID, credential.Generation = types.UID(uuid.NewString()), 1
-	if _, err := state.policies.CreateWorkloadRegistration(t.Context(), credential); err == nil {
+	credential.Subject.UID = ""
+	if _, err := state.policies.CreateWorkloadRegistration(t.Context(), *credential); err == nil {
 		t.Fatal("created a name-only workload registration")
 	}
 	if _, err := api["app"].DeleteIdentity(testContext(t), &policypb.DeleteIdentityRequest{
@@ -1005,34 +1011,15 @@ func TestWorkloadWritersUseLiveOwnerAndFenceActionRevocation(t *testing.T) {
 	const newUID = "00000000-0000-0000-0000-000000000012"
 	const sandboxUID = "00000000-0000-0000-0000-000000000013"
 	const boxCredential = "0123456789abcdef0123456789abcdef"
-	box := &workloadapi.WorkloadCredential{
-		ObjectMeta: metav1.ObjectMeta{
-			Namespace: "fake-workloads", Name: "agent-box", UID: newUID,
-			Labels: map[string]string{
-				"sandbox-actions.agentplane.allegedly.works/caller-identity": "agent",
-				"agentplane.allegedly.works/unowned-workload-credential":     "true",
-			},
-		},
-		Spec: workloadapi.WorkloadCredentialSpec{
-			Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: "agent"}},
-			Binding: &workloadapi.Binding{PodUID: "box-pod"},
-			Pod:     &workloadapi.PodRef{Name: "agent-box", UID: "box-pod"},
-		},
-		Status: workloadapi.WorkloadCredentialStatus{
-			CredentialID: boxCredential, URI: "spiffe://agentplane/fake-workloads/agent-box/" + boxCredential,
-		},
-	}
 	sandbox := &sandboxRecord{namespace: "policies", name: "agent", uid: sandboxUID, identity: "agent"}
 	service, _, state := newTestService(t, nil, nil, subject, sandbox)
-	standing := &workloadapi.WorkloadCredential{
-		ObjectMeta: metav1.ObjectMeta{Namespace: "policies", Name: "standing", UID: oldUID, Labels: testStandingLabels},
-		Spec: workloadapi.WorkloadCredentialSpec{
-			Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: subject.Name, UID: types.UID(subject.UID)}},
-		},
-	}
+	subjectIdentity := registration.Identity{Name: subject.Name, UID: types.UID(subject.UID)}
+	standing := &registration.Registration{Namespace: "policies", Name: "standing", Holder: testStandingHolder, Subject: subjectIdentity}
 	seedRegistration(t, state.policies, standing)
-	box.Labels["sandbox-actions.agentplane.allegedly.works/caller-identity-uid"] = subject.UID
-	box.Spec.Subject.Identity.UID = types.UID(subject.UID)
+	box := &registration.Registration{
+		Namespace: "fake-workloads", Name: "agent-box", Holder: registration.ActionBox{Caller: subjectIdentity}, Subject: subjectIdentity,
+		Binding: registration.Pod{Name: "agent-box", UID: "box-pod"}, Status: registration.Status{CredentialID: boxCredential},
+	}
 	seedRegistration(t, state.policies, box)
 	if err := service.ConfigureWorkloadWriters(WorkloadWriterNamespaces{Sandboxes: []string{"policies"}, Actions: []string{"fake-workloads"}, Standing: []string{"policies"}}); err != nil {
 		t.Fatal(err)
@@ -1105,7 +1092,7 @@ func TestWorkloadWritersUseLiveOwnerAndFenceActionRevocation(t *testing.T) {
 	if !liveRegistration(t, state.policies, box.Namespace, box.Name) {
 		t.Fatal("old revoke revoked the successor")
 	}
-	revoke.RecordUid = newUID
+	revoke.RecordUid = box.UID.String()
 	wrongPod := proto.CloneOf(revoke)
 	wrongPod.PodUid = "different-pod"
 	if _, err := boxes.RevokeActionBoxWorkloadRegistration(ctx, wrongPod); status.Code(err) != codes.Aborted {
@@ -1145,13 +1132,11 @@ func TestWorkloadWritersUseLiveOwnerAndFenceActionRevocation(t *testing.T) {
 	if _, err := standingWriter.EnsureStandingWorkloadRegistration(ctx, standingRequest); err != nil {
 		t.Fatal(err)
 	}
-	row, err := state.policies.WorkloadRegistration(ctx, standing.Namespace, "new-standing")
+	newStanding, err := state.policies.WorkloadRegistration(ctx, standing.Namespace, "new-standing")
 	if err != nil {
 		t.Fatal(err)
 	}
-	newStanding := row.Record
-	if string(newStanding.Spec.Subject.Identity.UID) != subject.UID || newStanding.Spec.Subject.Identity.Name != subject.Name ||
-		newStanding.Spec.Binding != nil || newStanding.Labels[identitystore.StandingWorkloadLabel] != sandboxUID {
+	if newStanding.Subject != subjectIdentity || newStanding.Binding != nil || newStanding.Holder != (registration.Standing{DeclarationUID: sandboxUID}) {
 		t.Fatalf("standing registration missing pin or provenance: %+v", newStanding)
 	}
 	standingRequest.RecordUid = newUID
@@ -1160,20 +1145,20 @@ func TestWorkloadWritersUseLiveOwnerAndFenceActionRevocation(t *testing.T) {
 	standingRequest.RecordUid = ""
 	standingRequest.IdentityUid = subject.UID
 	view, err := standingWriter.GetStandingWorkloadRegistration(ctx, standingRequest.Owner)
-	if err != nil || view.GetIdentityUid() != subject.UID || view.GetRegistration().GetUid() != string(newStanding.UID) {
+	if err != nil || view.GetIdentityUid() != subject.UID || view.GetRegistration().GetUid() != newStanding.UID.String() {
 		t.Fatalf("pinned registration view: %v, %v", view, err)
 	}
 	pinned, err := state.policies.WorkloadRegistration(ctx, standing.Namespace, "new-standing")
-	if err != nil || pinned.Record.Generation != 1 || pinned.Record.Spec.Subject.Identity.UID != types.UID(subject.UID) {
-		t.Fatalf("registration lost its Identity UID pin: %+v, %v", pinned.Record, err)
+	if err != nil || pinned.Generation != 1 || pinned.Subject != subjectIdentity {
+		t.Fatalf("registration lost its Identity UID pin: %+v, %v", pinned, err)
 	}
 	_, err = standingWriter.RevokeStandingWorkloadRegistration(ctx, &policypb.RevokeStandingWorkloadRegistrationRequest{
-		Owner: standingRequest.Owner, RecordUid: string(newStanding.UID),
+		Owner: standingRequest.Owner, RecordUid: newStanding.UID.String(),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	standingRequest.RecordUid = string(newStanding.UID)
+	standingRequest.RecordUid = newStanding.UID.String()
 	_, err = standingWriter.EnsureStandingWorkloadRegistration(ctx, standingRequest)
 	wantCode(t, "stale update cannot recreate a revoked registration", err, codes.Aborted)
 }
@@ -1182,19 +1167,14 @@ func TestWorkloadReaderNamespacesFenceRegistrationLookup(t *testing.T) {
 	namespaces := []string{"policies", "standing-workloads", "runner-workloads"}
 	subject := &identitySeed{Identity: auth.Identity{Name: "agent"}}
 	_, _, state := newTestService(t, nil, nil, subject)
-	makeRecord := func(namespace, name, identityName string) *workloadapi.WorkloadCredential {
-		const id = "0123456789abcdef0123456789abcdef"
-		return &workloadapi.WorkloadCredential{
-			ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name, Labels: testStandingLabels},
-			Spec: workloadapi.WorkloadCredentialSpec{
-				Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: identityName, UID: types.UID(subject.UID)}},
-			},
-			Status: workloadapi.WorkloadCredentialStatus{
-				URI: "spiffe://agentplane/" + namespace + "/" + name + "/" + id, CredentialID: id,
-			},
+	makeRecord := func(namespace, name, identityName string) *registration.Registration {
+		return &registration.Registration{
+			Namespace: namespace, Name: name, Holder: testStandingHolder,
+			Subject: registration.Identity{Name: identityName, UID: types.UID(subject.UID)},
+			Status:  registration.Status{CredentialID: "0123456789abcdef0123456789abcdef"},
 		}
 	}
-	var records []*workloadapi.WorkloadCredential
+	var records []*registration.Registration
 	for _, namespace := range namespaces {
 		record := makeRecord(namespace, "standing", subject.Name)
 		records = append(records, record)
@@ -1220,7 +1200,7 @@ func TestWorkloadReaderNamespacesFenceRegistrationLookup(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			uri := records[0].Status.URI
+			uri := registrationURI(t, *records[0])
 			conn := grpcmethods.ServeTLSWithTimeout(t, time.Second, peertls.PolicyControllerURI, methods, func(s *grpc.Server) {
 				policypb.RegisterPolicyServiceServer(s, server)
 			}, peertls.EgressProxyURI, peertls.LLMIngressURI, peertls.ActionsURI, peertls.GitHubObserverURI, peertls.AppURI, uri)
@@ -1234,17 +1214,17 @@ func TestWorkloadReaderNamespacesFenceRegistrationLookup(t *testing.T) {
 				}
 			}
 			resolve(peertls.LLMIngressURI, uri, codes.OK)
-			resolve(peertls.LLMIngressURI, records[1].Status.URI, codes.PermissionDenied)
+			resolve(peertls.LLMIngressURI, registrationURI(t, *records[1]), codes.PermissionDenied)
 			resolve(peertls.GitHubObserverURI, uri, codes.OK)
-			resolve(peertls.GitHubObserverURI, records[1].Status.URI, codes.PermissionDenied)
-			resolve(peertls.GitHubObserverURI, records[2].Status.URI, codes.PermissionDenied)
+			resolve(peertls.GitHubObserverURI, registrationURI(t, *records[1]), codes.PermissionDenied)
+			resolve(peertls.GitHubObserverURI, registrationURI(t, *records[2]), codes.PermissionDenied)
 			resolve(peertls.ActionsURI, uri, codes.PermissionDenied)
-			resolve(peertls.ActionsURI, records[1].Status.URI, codes.OK)
+			resolve(peertls.ActionsURI, registrationURI(t, *records[1]), codes.OK)
 			resolve(peertls.AppURI, uri, codes.PermissionDenied)
 			resolve(uri, uri, codes.Unauthenticated)
-			resolve(peertls.LLMIngressURI, makeRecord("unknown", "standing", subject.Name).Status.URI, codes.NotFound)
+			resolve(peertls.LLMIngressURI, registrationURI(t, *makeRecord("unknown", "standing", subject.Name)), codes.NotFound)
 			for _, record := range records {
-				resolve(peertls.EgressProxyURI, record.Status.URI, codes.OK)
+				resolve(peertls.EgressProxyURI, registrationURI(t, *record), codes.OK)
 			}
 		})
 	}
@@ -1270,15 +1250,9 @@ func TestIssuerMintsAndCollectsRegistrations(t *testing.T) {
 	ctx := testContext(t)
 	key := types.NamespacedName{Namespace: namespace, Name: "new-from-database"}
 	records := IssuerRecords(server.policies)
-	record := &workloadapi.WorkloadCredential{
-		ObjectMeta: metav1.ObjectMeta{Namespace: key.Namespace, Name: key.Name, Labels: map[string]string{
-			"agentplane.allegedly.works/unowned-workload-credential":         "true",
-			"sandbox-actions.agentplane.allegedly.works/caller-identity":     subject.Name,
-			"sandbox-actions.agentplane.allegedly.works/caller-identity-uid": subject.UID,
-		}},
-		Spec: workloadapi.WorkloadCredentialSpec{
-			Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: subject.Name, UID: types.UID(subject.UID)}},
-		},
+	subjectIdentity := registration.Identity{Name: subject.Name, UID: types.UID(subject.UID)}
+	record := registration.Registration{
+		Namespace: key.Namespace, Name: key.Name, Holder: registration.ActionBox{Caller: subjectIdentity}, Subject: subjectIdentity,
 	}
 	if err := records.Create(ctx, record); err != nil {
 		t.Fatal(err)
@@ -1288,18 +1262,18 @@ func TestIssuerMintsAndCollectsRegistrations(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	issued, err := records.Get(ctx, key)
-	if err != nil || issued.Status.CredentialID == "" || issued.Status.URI == "" || issued.Status.SecretName == "" {
+	issued, err := records.Get(ctx, key.Namespace, key.Name)
+	if err != nil || issued.Status.CredentialID == "" || issued.Status.SecretName == "" {
 		t.Fatalf("database registration has no credential: %v, %v", issued, err)
 	}
 	inspect := &policypb.InspectWorkloadRegistrationRequest{
 		Owner: &policypb.WorkloadRegistrationOwner{Namespace: namespace, Name: key.Name, Subject: &identitypb.Identity{
 			Name: subject.Name, Uid: subject.UID,
 		}},
-		ExpectedRecordUid: string(record.UID),
+		ExpectedRecordUid: issued.UID.String(),
 	}
 	view, err := actions.InspectWorkloadRegistration(ctx, inspect)
-	if err != nil || view.GetRecordUid() != string(record.UID) || view.GetCredentialId() != issued.Status.CredentialID {
+	if err != nil || view.GetRecordUid() != issued.UID.String() || view.GetCredentialId() != issued.Status.CredentialID {
 		t.Fatalf("owner did not see issued database registration: %v, %v", view, err)
 	}
 	_, err = proxy.InspectWorkloadRegistration(ctx, inspect)
@@ -1313,18 +1287,18 @@ func TestIssuerMintsAndCollectsRegistrations(t *testing.T) {
 	if err := kube.Get(ctx, certKey, certificate); err != nil {
 		t.Fatal(err)
 	}
-	if len(certificate.GetOwnerReferences()) != 0 || certificate.GetAnnotations()[issuer.RegistrationOwnerAnnotation] != string(issued.UID) {
+	if len(certificate.GetOwnerReferences()) != 0 || certificate.GetAnnotations()[issuer.RegistrationOwnerAnnotation] != issued.UID.String() {
 		t.Fatal("Certificate has an owner reference or lost registration provenance")
 	}
 	revoke := &policypb.RevokeActionBoxWorkloadRegistrationRequest{
-		Owner: inspect.Owner, RecordUid: string(issued.UID), PodUid: "box-pod",
+		Owner: inspect.Owner, RecordUid: issued.UID.String(), PodUid: "box-pod",
 		CredentialId: issued.Status.CredentialID,
 	}
 	wrongCredential := proto.CloneOf(revoke)
 	wrongCredential.CredentialId = "stale-box-credential"
 	_, err = actions.RevokeActionBoxWorkloadRegistration(ctx, wrongCredential)
 	wantCode(t, "stale database box credential is fenced", err, codes.Aborted)
-	if kept, err := records.Get(ctx, key); err != nil || kept.UID != issued.UID {
+	if kept, err := records.Get(ctx, key.Namespace, key.Name); err != nil || kept.UID != issued.UID {
 		t.Fatalf("mismatched database revoke changed the registration: %v, %v", kept, err)
 	}
 	if _, err := proxy.RevokeActionBoxWorkloadRegistration(ctx, revoke); status.Code(err) != codes.PermissionDenied {

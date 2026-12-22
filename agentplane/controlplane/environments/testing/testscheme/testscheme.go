@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"k8s.io/apimachinery/pkg/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	kubevirtv1 "kubevirt.io/api/core/v1"
@@ -16,7 +15,7 @@ func New(t testing.TB) *runtime.Scheme {
 	t.Helper()
 	scheme := runtime.NewScheme()
 	for _, add := range []func(*runtime.Scheme) error{
-		clientgoscheme.AddToScheme, sandboxapi.AddToScheme, workloadapi.AddToScheme, kubevirtv1.AddToScheme,
+		clientgoscheme.AddToScheme, sandboxapi.AddToScheme, kubevirtv1.AddToScheme,
 	} {
 		if err := add(scheme); err != nil {
 			t.Fatal(err)

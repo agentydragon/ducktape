@@ -7,6 +7,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	corev1 "k8s.io/api/core/v1"
 	kubevirtv1 "kubevirt.io/api/core/v1"
@@ -109,7 +110,7 @@ func (r Requests) ensurePod(ctx context.Context, sandbox *sandboxapi.Sandbox, w 
 	if bound.PodUID != "" && bound.PodUID != string(pod.UID) {
 		return ReplacePod{Message: fmt.Sprintf("Pod %s is not the incarnation this Sandbox accepted", pod.Name)}, nil
 	}
-	issued, changed, pending, err := r.RequestIncarnation(ctx, sandbox, requester.Pod{Name: pod.Name, UID: pod.UID})
+	issued, changed, pending, err := r.RequestIncarnation(ctx, sandbox, registration.Pod{Name: pod.Name, UID: pod.UID})
 	if err != nil {
 		return nil, err
 	}
@@ -159,9 +160,9 @@ func (r Requests) ensureVM(ctx context.Context, sandbox *sandboxapi.Sandbox, w W
 	if acceptedVMI != "" && acceptedVMI != string(vmi.UID) {
 		return RotateVMI{Message: fmt.Sprintf("VMI %s was replaced; its credential is being rotated", vmi.Name)}, nil
 	}
-	binding := requester.VMI{UID: vmi.UID}
+	binding := registration.VMI{UID: vmi.UID}
 	if w.Launcher != nil {
-		binding.Launcher = &requester.Pod{Name: w.Launcher.Name, UID: w.Launcher.UID}
+		binding.Launcher = &registration.Pod{Name: w.Launcher.Name, UID: w.Launcher.UID}
 	}
 	issued, changed, pending, err := r.RequestIncarnation(ctx, sandbox, binding)
 	if err != nil {

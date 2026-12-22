@@ -325,8 +325,7 @@ func TestTheServiceRunsASandboxGroupsActions(t *testing.T) {
 	if err != nil || len(pods.Items) != 1 || pods.Items[0].Spec.ServiceAccountName != "default" {
 		t.Fatalf("the namespace holds %v, %v; want one box using the tokenless default account", pods, err)
 	}
-	if subject := policy.Workload(t, namespace, pods.Items[0].Name).Spec.Subject.Identity; subject == nil ||
-		subject.Name != live.Name || subject.UID != types.UID(live.UID) {
+	if subject := policy.Workload(t, namespace, pods.Items[0].Name).Subject; subject.Name != live.Name || subject.UID != types.UID(live.UID) {
 		t.Fatalf("the box's registration names %+v; want the caller's exact Identity incarnation", subject)
 	}
 }

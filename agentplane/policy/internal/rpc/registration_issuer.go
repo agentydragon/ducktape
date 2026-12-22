@@ -2,9 +2,8 @@ package rpc
 
 import (
 	"context"
-	"strconv"
 
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
 )
 
@@ -12,25 +11,12 @@ import (
 // credential IDs or status.
 type postgresIssuerRecords struct{ postgresRegistrations }
 
-func (p postgresIssuerRecords) List(ctx context.Context, namespace string) ([]workloadapi.WorkloadCredential, error) {
-	rows, err := p.store.WorkloadRegistrationInventory(ctx, namespace)
-	if err != nil {
-		return nil, err
-	}
-	records := make([]workloadapi.WorkloadCredential, 0, len(rows))
-	for _, row := range rows {
-		row.Record.ResourceVersion = strconv.FormatInt(row.Version.Revision, 10)
-		records = append(records, *row.Record)
-	}
-	return records, nil
+func (p postgresIssuerRecords) List(ctx context.Context, namespace string) ([]registration.Registration, error) {
+	return p.store.WorkloadRegistrationInventory(ctx, namespace)
 }
 
-func (p postgresIssuerRecords) UpdateStatus(ctx context.Context, record *workloadapi.WorkloadCredential, status workloadapi.WorkloadCredentialStatus) error {
-	expected, err := registrationVersion(record)
-	if err != nil {
-		return err
-	}
-	return registrationError(record.Name, p.store.ReportWorkloadRegistration(ctx, record.Namespace, record.Name, expected, status))
+func (p postgresIssuerRecords) Report(ctx context.Context, record registration.Registration, status registration.Status) error {
+	return p.store.ReportWorkloadRegistration(ctx, record, status)
 }
 
 // IssuerRecords is the local provisioner's view of the registration store. It also serves

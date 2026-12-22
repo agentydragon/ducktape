@@ -3,24 +3,16 @@ package identitystore
 import (
 	"errors"
 	"fmt"
-	"maps"
 
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/reference"
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
-	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
-	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/sqlcdb"
 	"github.com/google/uuid"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 )
 
-// StandingWorkloadLabel names the standing workload declaration that holds a registration.
-const StandingWorkloadLabel = "agentplane.allegedly.works/standing-workload-declaration-uid"
-
-// registrationColumns is a live registration in its typed columns. The record's labels name
-// exactly one holder: a Sandbox, an Action box's caller, or a standing workload declaration.
+// registrationColumns is a live registration in its typed columns. Exactly one holder's columns
+// are set: an Environment's, an Action box caller's, or a standing workload declaration's.
 type registrationColumns struct {
 	generation                                  int64
 	environmentName, environmentUID             *string
@@ -52,117 +44,106 @@ func value[T any](pointer *T) T {
 	return *pointer
 }
 
-func columnsOf(record *workloadapi.WorkloadCredential) (registrationColumns, error) {
-	columns := registrationColumns{generation: record.Generation}
-	if err := columns.setHolder(record.Labels); err != nil {
-		return columns, err
+func columnsOf(record registration.Registration) (registrationColumns, error) {
+	if record.Namespace == "" || record.Name == "" || len(record.Name) > 200 || record.UID == uuid.Nil || record.Generation < 1 {
+		return registrationColumns{}, errors.New("invalid workload registration metadata")
 	}
-	subject := record.Spec.Subject.Identity
-	if subject == nil || subject.Name == "" {
+	columns := registrationColumns{generation: record.Generation}
+	switch holder := record.Holder.(type) {
+	case registration.Environment:
+		if holder.Name == "" || holder.UID == "" {
+			return columns, errors.New("an Environment holder needs its name and UID")
+		}
+		columns.environmentName, columns.environmentUID = new(holder.Name), new(string(holder.UID))
+	case registration.ActionBox:
+		if holder.Caller.Name == "" || holder.Caller.UID == "" {
+			return columns, errors.New("an Action box holder needs its caller's name and UID")
+		}
+		columns.actionBoxIdentityName, columns.actionBoxIdentityUID = new(holder.Caller.Name), new(string(holder.Caller.UID))
+	case registration.Standing:
+		if holder.DeclarationUID == "" {
+			return columns, errors.New("a standing holder needs its declaration UID")
+		}
+		columns.standingDeclarationUID = new(string(holder.DeclarationUID))
+	default:
+		return columns, fmt.Errorf("unknown workload registration holder %T", record.Holder)
+	}
+	if record.Subject.Name == "" {
 		return columns, errors.New("registration must name an Identity")
 	}
-	if subject.UID == "" {
+	if record.Subject.UID == "" {
 		return columns, errors.New("registration must pin an Identity UID")
 	}
-	uid, err := canonicaluuid.ParseCanonical(string(subject.UID))
+	uid, err := canonicaluuid.ParseCanonical(string(record.Subject.UID))
 	if err != nil {
 		return columns, errors.New("invalid workload registration subject UID")
 	}
-	columns.subjectName, columns.subjectUID = subject.Name, uid
-	if err := columns.setBinding(record.Spec); err != nil {
+	columns.subjectName, columns.subjectUID = record.Subject.Name, uid
+	if err := columns.setBinding(record.Binding); err != nil {
 		return columns, err
 	}
 	return columns, columns.setStatus(record)
 }
 
-func (c *registrationColumns) setHolder(labels map[string]string) error {
-	holder := maps.Clone(labels)
-	take := func(key string) *string {
-		value, ok := holder[key]
-		delete(holder, key)
-		if !ok {
-			return nil
-		}
-		return &value
-	}
-	if unowned := take(requester.UnownedLabel); unowned == nil {
-		c.environmentName, c.environmentUID = take(reference.SandboxLabel), take(reference.SandboxUIDLabel)
-	} else if *unowned != "true" {
-		return fmt.Errorf("label %s must be true", requester.UnownedLabel)
-	} else if c.standingDeclarationUID = take(StandingWorkloadLabel); c.standingDeclarationUID == nil {
-		c.actionBoxIdentityName, c.actionBoxIdentityUID = take(requester.ActionBoxIdentityLabel), take(requester.ActionBoxIdentityUIDLabel)
-	}
-	if len(holder) != 0 {
-		return fmt.Errorf("workload registration labels %v name no single holder", labels)
-	}
-	return nil
-}
-
-func (c *registrationColumns) setBinding(spec workloadapi.WorkloadCredentialSpec) error {
-	if pod := spec.Pod; pod != nil {
+func (c *registrationColumns) setBinding(binding registration.Binding) error {
+	pod := func(pod registration.Pod) error {
 		if pod.Name == "" || pod.UID == "" {
 			return errors.New("a registration's Pod needs its name and UID")
 		}
-		c.podName, c.podUID = &pod.Name, optional(string(pod.UID))
+		c.podName, c.podUID = new(pod.Name), new(string(pod.UID))
+		return nil
 	}
-	switch binding := spec.Binding; {
-	case binding == nil:
-		if spec.Pod != nil {
-			return errors.New("a registration names a Pod only with a binding")
+	switch binding := binding.(type) {
+	case nil:
+		return nil
+	case registration.Pod:
+		return pod(binding)
+	case registration.VMI:
+		if binding.UID == "" {
+			return errors.New("a VMI binding needs its UID")
 		}
-	case binding.VMIUID != "" && binding.PodUID == "":
-		c.vmiUID = optional(string(binding.VMIUID))
-	case binding.PodUID != "" && binding.VMIUID == "":
-		if spec.Pod == nil || spec.Pod.UID != binding.PodUID {
-			return errors.New("a Pod binding names its own Pod")
+		c.vmiUID = new(string(binding.UID))
+		if binding.Launcher == nil {
+			return nil
 		}
+		return pod(*binding.Launcher)
 	default:
-		return errors.New("a binding names exactly one Pod or VMI")
+		return fmt.Errorf("unknown workload registration binding %T", binding)
 	}
-	return nil
 }
 
-func (c *registrationColumns) setStatus(record *workloadapi.WorkloadCredential) error {
+func (c *registrationColumns) setStatus(record registration.Registration) error {
 	status := record.Status
-	if status.URI != "" || status.CredentialID != "" {
-		uri, err := workloadid.ID{Namespace: record.Namespace, Name: record.Name, CredentialID: status.CredentialID}.URI()
-		if err != nil || status.URI != uri {
-			return errors.New("workload registration status has an inconsistent credential ID and URI")
+	if status.CredentialID != "" {
+		if _, err := record.URI(); err != nil {
+			return fmt.Errorf("workload registration status: %w", err)
 		}
 	}
 	c.observedGeneration, c.credentialID, c.secretName = optional(status.ObservedGeneration), optional(status.CredentialID), optional(status.SecretName)
-	if accepted := status.AcceptedBinding; accepted != nil {
-		if (accepted.PodUID == "") == (accepted.VMIUID == "") {
-			return errors.New("an accepted binding names exactly one Pod or VMI")
-		}
-		c.acceptedPodUID, c.acceptedVMIUID = optional(string(accepted.PodUID)), optional(string(accepted.VMIUID))
-	}
-	switch len(status.Conditions) {
-	case 0:
-		return nil
-	case 1:
+	switch accepted := status.Accepted.(type) {
+	case nil:
+	case registration.PodIncarnation:
+		c.acceptedPodUID = optional(string(accepted.UID))
+	case registration.VMIIncarnation:
+		c.acceptedVMIUID = optional(string(accepted.UID))
 	default:
-		return errors.New("a registration reports only its Ready condition")
+		return fmt.Errorf("unknown accepted incarnation %T", accepted)
 	}
-	ready := status.Conditions[0]
-	if ready.Type != workloadapi.ConditionReady || ready.Reason == "" || ready.ObservedGeneration != status.ObservedGeneration ||
-		(ready.Status != metav1.ConditionTrue && ready.Status != metav1.ConditionFalse) {
-		return fmt.Errorf("unsupported registration condition %+v", ready)
+	if status.Accepted != nil && c.acceptedPodUID == nil && c.acceptedVMIUID == nil {
+		return errors.New("an accepted incarnation needs its UID")
 	}
-	c.ready, c.readyReason, c.readyMessage = new(ready.Status == metav1.ConditionTrue), &ready.Reason, &ready.Message
+	if ready := status.Ready; ready != nil {
+		if ready.Reason == "" {
+			return errors.New("a registration's Ready condition needs a reason")
+		}
+		c.ready, c.readyReason, c.readyMessage = new(ready.True), new(ready.Reason), new(ready.Message)
+	}
 	return nil
 }
 
-func (c registrationColumns) sameHolder(other registrationColumns) bool {
-	return value(c.environmentName) == value(other.environmentName) && value(c.environmentUID) == value(other.environmentUID) &&
-		value(c.actionBoxIdentityName) == value(other.actionBoxIdentityName) &&
-		value(c.actionBoxIdentityUID) == value(other.actionBoxIdentityUID) &&
-		value(c.standingDeclarationUID) == value(other.standingDeclarationUID)
-}
-
-func (c registrationColumns) insert(namespace, name string, uid uuid.UUID) sqlcdb.InsertRegistrationParams {
+func (c registrationColumns) insert(record registration.Registration) sqlcdb.InsertRegistrationParams {
 	return sqlcdb.InsertRegistrationParams{
-		Namespace: namespace, Name: name, UID: uid, Generation: &c.generation,
+		Namespace: record.Namespace, Name: record.Name, UID: record.UID, Generation: &c.generation,
 		EnvironmentName: c.environmentName, EnvironmentUID: c.environmentUID,
 		ActionBoxIdentityName: c.actionBoxIdentityName, ActionBoxIdentityUID: c.actionBoxIdentityUID,
 		StandingDeclarationUID: c.standingDeclarationUID,
@@ -171,9 +152,10 @@ func (c registrationColumns) insert(namespace, name string, uid uuid.UUID) sqlcd
 	}
 }
 
-func (c registrationColumns) update(expected RegistrationVersion) sqlcdb.UpdateRegistrationParams {
+// update writes the columns over the registration uid, if it is still at revision.
+func (c registrationColumns) update(uid uuid.UUID, revision int64) sqlcdb.UpdateRegistrationParams {
 	return sqlcdb.UpdateRegistrationParams{
-		UID: expected.UID, Revision: expected.Revision, Generation: &c.generation,
+		UID: uid, Revision: revision, Generation: &c.generation,
 		SubjectIdentityName: c.subjectName, SubjectIdentityUID: &c.subjectUID,
 		VmiUID: c.vmiUID, PodName: c.podName, PodUID: c.podUID,
 		ObservedGeneration: c.observedGeneration, CredentialID: c.credentialID, SecretName: c.secretName,
@@ -182,60 +164,44 @@ func (c registrationColumns) update(expected RegistrationVersion) sqlcdb.UpdateR
 	}
 }
 
-func recordOf(row sqlcdb.WorkloadRegistration) (*workloadapi.WorkloadCredential, error) {
+func recordOf(row sqlcdb.WorkloadRegistration) (registration.Registration, error) {
 	if row.Generation == nil || row.SubjectIdentityUID == nil {
-		return nil, fmt.Errorf("workload registration %s/%s has no typed form", row.Namespace, row.Name)
+		return registration.Registration{}, fmt.Errorf("workload registration %s/%s has no typed form", row.Namespace, row.Name)
 	}
-	record := &workloadapi.WorkloadCredential{
-		ObjectMeta: metav1.ObjectMeta{Namespace: row.Namespace, Name: row.Name, UID: types.UID(row.UID.String()), Generation: *row.Generation},
-		Spec: workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{
-			Name: row.SubjectIdentityName, UID: types.UID(row.SubjectIdentityUID.String()),
-		}}},
+	record := registration.Registration{
+		Namespace: row.Namespace, Name: row.Name, UID: row.UID, Revision: row.Revision, Generation: *row.Generation,
+		Subject: registration.Identity{Name: row.SubjectIdentityName, UID: types.UID(row.SubjectIdentityUID.String())},
 	}
 	switch {
 	case row.EnvironmentUID != nil:
-		record.Labels = map[string]string{reference.SandboxLabel: value(row.EnvironmentName), reference.SandboxUIDLabel: *row.EnvironmentUID}
+		record.Holder = registration.Environment{Name: value(row.EnvironmentName), UID: types.UID(*row.EnvironmentUID)}
 	case row.ActionBoxIdentityUID != nil:
-		record.Labels = map[string]string{
-			requester.UnownedLabel: "true", requester.ActionBoxIdentityLabel: value(row.ActionBoxIdentityName),
-			requester.ActionBoxIdentityUIDLabel: *row.ActionBoxIdentityUID,
-		}
+		record.Holder = registration.ActionBox{Caller: registration.Identity{Name: value(row.ActionBoxIdentityName), UID: types.UID(*row.ActionBoxIdentityUID)}}
+	case row.StandingDeclarationUID != nil:
+		record.Holder = registration.Standing{DeclarationUID: types.UID(*row.StandingDeclarationUID)}
 	default:
-		record.Labels = map[string]string{requester.UnownedLabel: "true", StandingWorkloadLabel: value(row.StandingDeclarationUID)}
+		return registration.Registration{}, fmt.Errorf("workload registration %s/%s names no holder", row.Namespace, row.Name)
 	}
+	var pod *registration.Pod
 	if row.PodUID != nil {
-		record.Spec.Pod = &workloadapi.PodRef{Name: value(row.PodName), UID: types.UID(*row.PodUID)}
+		pod = &registration.Pod{Name: value(row.PodName), UID: types.UID(*row.PodUID)}
 	}
 	switch {
 	case row.VmiUID != nil:
-		record.Spec.Binding = &workloadapi.Binding{VMIUID: types.UID(*row.VmiUID)}
-	case row.PodUID != nil:
-		record.Spec.Binding = &workloadapi.Binding{PodUID: types.UID(*row.PodUID)}
+		record.Binding = registration.VMI{UID: types.UID(*row.VmiUID), Launcher: pod}
+	case pod != nil:
+		record.Binding = *pod
 	}
 	status := &record.Status
 	status.ObservedGeneration, status.CredentialID, status.SecretName = value(row.ObservedGeneration), value(row.CredentialID), value(row.SecretName)
-	if status.CredentialID != "" {
-		uri, err := workloadid.ID{Namespace: row.Namespace, Name: row.Name, CredentialID: status.CredentialID}.URI()
-		if err != nil {
-			return nil, fmt.Errorf("workload registration %s/%s: %w", row.Namespace, row.Name, err)
-		}
-		status.URI = uri
-	}
 	switch {
 	case row.AcceptedVmiUID != nil:
-		status.AcceptedBinding = &workloadapi.Binding{VMIUID: types.UID(*row.AcceptedVmiUID)}
+		status.Accepted = registration.VMIIncarnation{UID: types.UID(*row.AcceptedVmiUID)}
 	case row.AcceptedPodUID != nil:
-		status.AcceptedBinding = &workloadapi.Binding{PodUID: types.UID(*row.AcceptedPodUID)}
+		status.Accepted = registration.PodIncarnation{UID: types.UID(*row.AcceptedPodUID)}
 	}
 	if row.Ready != nil {
-		ready := metav1.Condition{
-			Type: workloadapi.ConditionReady, Status: metav1.ConditionFalse, Reason: value(row.ReadyReason), Message: value(row.ReadyMessage),
-			ObservedGeneration: status.ObservedGeneration,
-		}
-		if *row.Ready {
-			ready.Status = metav1.ConditionTrue
-		}
-		status.Conditions = []metav1.Condition{ready}
+		status.Ready = &registration.Condition{True: *row.Ready, Reason: value(row.ReadyReason), Message: value(row.ReadyMessage)}
 	}
 	return record, nil
 }

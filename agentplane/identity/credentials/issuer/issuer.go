@@ -8,17 +8,15 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	corev1 "k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/api/meta"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/selection"
@@ -37,12 +35,13 @@ const (
 )
 
 // Registrations is the issuer's view of registration metadata. Certificates and Secrets always
-// go through the Kubernetes client. UpdateStatus must compare both the UID and version of the
-// supplied observation, and reject stale writes with Conflict.
+// go through the Kubernetes client.
 type Registrations interface {
-	Get(ctx context.Context, key types.NamespacedName) (*workloadapi.WorkloadCredential, error)
-	List(ctx context.Context, namespace string) ([]workloadapi.WorkloadCredential, error)
-	UpdateStatus(ctx context.Context, record *workloadapi.WorkloadCredential, status workloadapi.WorkloadCredentialStatus) error
+	Get(ctx context.Context, namespace, name string) (registration.Registration, error)
+	List(ctx context.Context, namespace string) ([]registration.Registration, error)
+	// Report writes status if record is still the revision it names, and returns
+	// registration.ErrChanged otherwise.
+	Report(ctx context.Context, record registration.Registration, status registration.Status) error
 }
 
 // Reconciler provisions Certificates for PolicyService's registrations. Its caller drives it: a
@@ -57,70 +56,62 @@ type Reconciler struct {
 	Issuer string
 }
 
-// outcome is the Ready condition a reconcile ends with.
-type outcome struct {
-	ready           bool
-	reason, message string
-}
-
 func (r *Reconciler) Reconcile(ctx context.Context, request ctrl.Request) (ctrl.Result, error) {
-	record, err := r.Registrations.Get(ctx, request.NamespacedName)
-	if apierrors.IsNotFound(err) {
+	record, err := r.Registrations.Get(ctx, request.Namespace, request.Name)
+	if errors.Is(err, registration.ErrNotFound) {
 		return r.sweep(ctx, request.Namespace)
 	} else if err != nil {
 		return ctrl.Result{}, err
 	}
-	if !record.DeletionTimestamp.IsZero() {
-		return ctrl.Result{}, nil
-	}
-	status := *record.Status.DeepCopy()
+	status := record.Status
+	bound := registration.IncarnationOf(record.Binding)
 	// A credential ID lives exactly as long as the binding it was accepted for.
-	if !validCredentialID(status.CredentialID) || (status.AcceptedBinding != nil && !sameBinding(record.Spec.Binding, status.AcceptedBinding)) {
+	if !validCredentialID(status.CredentialID) || (status.Accepted != nil && status.Accepted != bound) {
 		id, err := newCredentialID()
 		if err != nil {
 			return ctrl.Result{}, err
 		}
-		status.CredentialID, status.AcceptedBinding = id, nil
+		status.CredentialID, status.Accepted = id, nil
 	}
 	// The first binding after a fresh ID accepts it: the incarnation was started with it.
-	if status.AcceptedBinding == nil && record.Spec.Binding != nil {
-		status.AcceptedBinding = record.Spec.Binding.DeepCopy()
+	if status.Accepted == nil {
+		status.Accepted = bound
 	}
 	uri, err := workloadid.ID{Namespace: record.Namespace, Name: record.Name, CredentialID: status.CredentialID}.URI()
 	if err != nil {
-		return ctrl.Result{}, fmt.Errorf("WorkloadCredential %s: %w", request.NamespacedName, err)
+		return ctrl.Result{}, fmt.Errorf("workload registration %s: %w", request.NamespacedName, err)
 	}
-	status.URI, status.SecretName = uri, secretName(record, status.CredentialID)
+	status.SecretName = secretName(record, status.CredentialID)
 	status.ObservedGeneration = record.Generation
 	// Record a fresh ID before its Certificate exists, so no issued certificate carries an ID the
 	// status does not.
-	if status.CredentialID != record.Status.CredentialID || !sameBinding(status.AcceptedBinding, record.Status.AcceptedBinding) {
-		meta.SetStatusCondition(&status.Conditions, condition(record, outcome{reason: "CertificatePending", message: "a credential ID was issued"}))
+	if status.CredentialID != record.Status.CredentialID || status.Accepted != record.Status.Accepted {
+		status.Ready = &registration.Condition{Reason: "CertificatePending", Message: "a credential ID was issued"}
 		return r.writeStatus(ctx, record, status, ctrl.Result{})
 	}
 
-	result, err := r.ensureCertificate(ctx, record, status)
+	ready, err := r.ensureCertificate(ctx, record, status, uri)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
 	requeue := ctrl.Result{}
-	if !result.ready {
+	if !ready.True {
 		requeue.RequeueAfter = retry
 	} else if pending, err := r.deleteSuperseded(ctx, record, status.SecretName); err != nil {
 		return ctrl.Result{}, err
 	} else if pending {
 		requeue.RequeueAfter = retry
 	}
-	meta.SetStatusCondition(&status.Conditions, condition(record, result))
+	status.Ready = &ready
 	return r.writeStatus(ctx, record, status, requeue)
 }
 
-func (r *Reconciler) writeStatus(ctx context.Context, record *workloadapi.WorkloadCredential, status workloadapi.WorkloadCredentialStatus, result ctrl.Result) (ctrl.Result, error) {
-	if equality.Semantic.DeepEqual(record.Status, status) {
+func (r *Reconciler) writeStatus(ctx context.Context, record registration.Registration, status registration.Status, result ctrl.Result) (ctrl.Result, error) {
+	if sameStatus(record.Status, status) {
 		return result, nil
 	}
-	if err := r.Registrations.UpdateStatus(ctx, record, status); err != nil {
-		if apierrors.IsConflict(err) {
+	if err := r.Registrations.Report(ctx, record, status); err != nil {
+		if errors.Is(err, registration.ErrChanged) {
 			return ctrl.Result{Requeue: true}, nil
 		}
 		return ctrl.Result{}, err
@@ -128,84 +119,80 @@ func (r *Reconciler) writeStatus(ctx context.Context, record *workloadapi.Worklo
 	return result, nil
 }
 
-func condition(record *workloadapi.WorkloadCredential, result outcome) metav1.Condition {
-	status := metav1.ConditionFalse
-	if result.ready {
-		status = metav1.ConditionTrue
-	}
-	return metav1.Condition{
-		Type: workloadapi.ConditionReady, Status: status, Reason: result.reason, Message: result.message,
-		ObservedGeneration: record.Generation,
-	}
+func sameStatus(a, b registration.Status) bool {
+	readyA, readyB := a.Ready, b.Ready
+	a.Ready, b.Ready = nil, nil
+	return a == b && (readyA == nil) == (readyB == nil) && (readyA == nil || *readyA == *readyB)
 }
 
 // The Secret belongs to the credential ID, including while its first Pod binding is accepted.
-// An initially unbound record of no Sandbox's, a standing workload's, gets the stable name its
+// An initially unbound record of no Environment's, a standing workload's, gets the stable name its
 // Deployment needs; rotating its ID later always selects a fresh name, even when the binding was cleared.
-func secretName(record *workloadapi.WorkloadCredential, id string) string {
+func secretName(record registration.Registration, id string) string {
 	if id == record.Status.CredentialID && record.Status.SecretName != "" {
 		return record.Status.SecretName
 	}
-	if _, _, isSandbox := record.Sandbox(); record.Status.CredentialID == "" && record.Status.SecretName == "" && !isSandbox && record.Spec.Binding == nil {
+	if _, environment := record.Holder.(registration.Environment); record.Status.CredentialID == "" && record.Status.SecretName == "" && !environment && record.Binding == nil {
 		return "svid-" + record.Name
 	}
 	return "svid-" + record.Name + "-" + id
 }
 
-func (r *Reconciler) ensureCertificate(ctx context.Context, record *workloadapi.WorkloadCredential, status workloadapi.WorkloadCredentialStatus) (outcome, error) {
+// ensureCertificate has cert-manager issue status's credential, and reports the Ready condition.
+func (r *Reconciler) ensureCertificate(ctx context.Context, record registration.Registration, status registration.Status, uri string) (registration.Condition, error) {
 	name := status.SecretName
-	desired := certificateObject(record, r.Issuer, name, status.URI, status.CredentialID)
+	desired := certificateObject(record, r.Issuer, name, uri, status.CredentialID)
 	current := NewCertificate()
 	err := r.Client.Get(ctx, types.NamespacedName{Namespace: record.Namespace, Name: name}, current)
 	if apierrors.IsNotFound(err) {
 		if err := r.Client.Create(ctx, desired); err != nil && !apierrors.IsAlreadyExists(err) {
-			return outcome{}, fmt.Errorf("create Certificate %s/%s: %w", record.Namespace, name, err)
+			return registration.Condition{}, fmt.Errorf("create Certificate %s/%s: %w", record.Namespace, name, err)
 		}
-		return outcome{reason: "CertificatePending", message: fmt.Sprintf("Certificate %s is waiting for cert-manager", name)}, nil
+		return registration.Condition{Reason: "CertificatePending", Message: fmt.Sprintf("Certificate %s is waiting for cert-manager", name)}, nil
 	}
 	if err != nil {
-		return outcome{}, err
+		return registration.Condition{}, err
 	}
 	if !current.GetDeletionTimestamp().IsZero() {
-		return outcome{reason: "CertificatePending", message: fmt.Sprintf("Certificate %s is being deleted", name)}, nil
+		return registration.Condition{Reason: "CertificatePending", Message: fmt.Sprintf("Certificate %s is being deleted", name)}, nil
 	}
 	if !r.ownsCertificate(current, record) {
-		return outcome{reason: "CertificateConflict", message: fmt.Sprintf("Certificate %s is not this record's", name)}, nil
+		return registration.Condition{Reason: "CertificateConflict", Message: fmt.Sprintf("Certificate %s is not this record's", name)}, nil
 	}
 	currentSpec, _, err := unstructured.NestedMap(current.Object, "spec")
 	if err != nil {
-		return outcome{}, err
+		return registration.Condition{}, err
 	}
 	desiredSpec, _, _ := unstructured.NestedMap(desired.Object, "spec")
 	if !certificateSpecMatches(currentSpec, desiredSpec) {
-		return outcome{reason: "CertificateIdentityConflict", message: fmt.Sprintf("Certificate %s does not carry this record's identity", name)}, nil
+		return registration.Condition{Reason: "CertificateIdentityConflict", Message: fmt.Sprintf("Certificate %s does not carry this record's identity", name)}, nil
 	}
 	if !certificateReady(current) {
-		return outcome{reason: "CertificatePending", message: fmt.Sprintf("Certificate %s is not Ready", name)}, nil
+		return registration.Condition{Reason: "CertificatePending", Message: fmt.Sprintf("Certificate %s is not Ready", name)}, nil
 	}
 	var secret corev1.Secret
 	if err := r.APIReader.Get(ctx, types.NamespacedName{Namespace: record.Namespace, Name: name}, &secret); apierrors.IsNotFound(err) {
-		return outcome{reason: "CertificateSecretPending", message: fmt.Sprintf("Secret %s is not available yet", name)}, nil
+		return registration.Condition{Reason: "CertificateSecretPending", Message: fmt.Sprintf("Secret %s is not available yet", name)}, nil
 	} else if err != nil {
-		return outcome{}, err
+		return registration.Condition{}, err
 	}
-	if secret.Annotations[certificateNameAnnotation] != name || secret.Labels[RecordUIDLabel] != string(record.UID) ||
+	if secret.Annotations[certificateNameAnnotation] != name || secret.Labels[RecordUIDLabel] != record.UID.String() ||
 		secret.Labels[CredentialIDLabel] != status.CredentialID || secret.Type != corev1.SecretTypeTLS {
-		return outcome{reason: "CertificateSecretPending", message: fmt.Sprintf("Secret %s is not yet cert-manager's Secret for this credential", name)}, nil
+		return registration.Condition{Reason: "CertificateSecretPending", Message: fmt.Sprintf("Secret %s is not yet cert-manager's Secret for this credential", name)}, nil
 	}
 	for _, key := range []string{corev1.TLSCertKey, corev1.TLSPrivateKeyKey} {
 		if len(secret.Data[key]) == 0 {
-			return outcome{reason: "CertificateSecretPending", message: fmt.Sprintf("Secret %s is missing %s", name, key)}, nil
+			return registration.Condition{Reason: "CertificateSecretPending", Message: fmt.Sprintf("Secret %s is missing %s", name, key)}, nil
 		}
 	}
-	return outcome{ready: true, reason: "Issued", message: fmt.Sprintf("Secret %s holds credential %s", name, status.CredentialID)}, nil
+	return registration.Condition{True: true, Reason: "Issued", Message: fmt.Sprintf("Secret %s holds credential %s", name, status.CredentialID)}, nil
 }
 
 // deleteSuperseded removes the record's earlier generations once the current one is issued:
 // Certificates first, then each Secret whose Certificate is gone or going. It reports whether any
 // remain.
-func (r *Reconciler) deleteSuperseded(ctx context.Context, record *workloadapi.WorkloadCredential, keep string) (bool, error) {
-	byRecord := client.MatchingLabels{RecordUIDLabel: string(record.UID)}
+func (r *Reconciler) deleteSuperseded(ctx context.Context, record registration.Registration, keep string) (bool, error) {
+	byRecord := client.MatchingLabels{RecordUIDLabel: record.UID.String()}
 	certificates := &unstructured.UnstructuredList{}
 	certificates.SetGroupVersionKind(certificateListGVK)
 	if err := r.APIReader.List(ctx, certificates, client.InNamespace(record.Namespace), byRecord); err != nil {
@@ -250,9 +237,9 @@ func (r *Reconciler) sweep(ctx context.Context, namespace string) (ctrl.Result, 
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	live := map[types.UID]bool{}
+	live := map[string]bool{}
 	for _, record := range records {
-		live[record.UID] = true
+		live[record.UID.String()] = true
 	}
 	issued, err := labels.NewRequirement(RecordUIDLabel, selection.Exists, nil)
 	if err != nil {
@@ -265,7 +252,7 @@ func (r *Reconciler) sweep(ctx context.Context, namespace string) (ctrl.Result, 
 	pending := false
 	for i := range secrets.Items {
 		secret := &secrets.Items[i]
-		if live[types.UID(secret.Labels[RecordUIDLabel])] {
+		if live[secret.Labels[RecordUIDLabel]] {
 			continue
 		}
 		certificate := NewCertificate()
@@ -300,10 +287,6 @@ func (r *Reconciler) deleteIssuedSecret(ctx context.Context, secret *corev1.Secr
 		return err
 	}
 	return nil
-}
-
-func sameBinding(a, b *workloadapi.Binding) bool {
-	return (a == nil) == (b == nil) && (a == nil || *a == *b)
 }
 
 func newCredentialID() (string, error) {

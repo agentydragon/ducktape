@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/reference"
 	egressadminpb "github.com/agentydragon/ducktape/agentplane/egress/api/admin/egress_adminpb"
 	egressrulespb "github.com/agentydragon/ducktape/agentplane/egress/api/rules/egress_rulespb"
 	"github.com/agentydragon/ducktape/agentplane/egress/egressconfig"
@@ -25,7 +24,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -394,16 +393,11 @@ func testWorkloads(t *testing.T) rulesWorkloads {
 	}
 	policies := policyservice.New(t, testPolicyNS, peertls.SessionsURI)
 	testAgent := policies.CreateIdentityAndWait(t, "test-agent")
-	pod := &workloadapi.Binding{PodUID: "00000000-0000-4000-8000-000000000001"}
-	record := &workloadapi.WorkloadCredential{
-		ObjectMeta: metav1.ObjectMeta{Namespace: "test-ns", Name: "test-sandbox", Labels: map[string]string{
-			reference.SandboxLabel: "test-sandbox", reference.SandboxUIDLabel: "00000000-0000-4000-8000-000000000002",
-		}},
-		Spec: workloadapi.WorkloadCredentialSpec{
-			Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: testAgent.Name, UID: types.UID(testAgent.UID)}}, Binding: pod,
-			Pod: &workloadapi.PodRef{Name: "runner", UID: pod.PodUID},
-		},
-		Status: workloadapi.WorkloadCredentialStatus{CredentialID: runnerCredentialID, URI: uri, AcceptedBinding: pod},
+	pod := registration.Pod{Name: "runner", UID: "00000000-0000-4000-8000-000000000001"}
+	record := &registration.Registration{
+		Namespace: "test-ns", Name: "test-sandbox", Holder: registration.Environment{Name: "test-sandbox", UID: "00000000-0000-4000-8000-000000000002"},
+		Subject: registration.Identity{Name: testAgent.Name, UID: types.UID(testAgent.UID)}, Binding: pod,
+		Status: registration.Status{CredentialID: runnerCredentialID, Accepted: pod.Incarnation()},
 	}
 	policies.RegisterWorkload(t, record)
 	agentURI := policies.RegisterStandingWorkload(t, testAgent, workloadid.ID{

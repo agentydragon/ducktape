@@ -5,162 +5,124 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-
-	"github.com/agentydragon/ducktape/agentplane/policy/internal/sqlcdb"
+	"reflect"
 
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
+	"github.com/agentydragon/ducktape/agentplane/policy/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
-	"k8s.io/apimachinery/pkg/api/equality"
 )
 
 // RegistrationsChannel is notified when a registration row changes, so the provisioner issues
 // without waiting for its sweep.
 const RegistrationsChannel = "workload_registration_changes"
 
-var (
-	ErrRegistrationNotFound = errors.New("workload registration not found")
-	ErrRegistrationChanged  = errors.New("workload registration changed")
-	ErrRegistrationExists   = errors.New("workload registration already exists")
-)
-
-// RegistrationVersion fences both a record incarnation and all its spec/status writes.
-type RegistrationVersion struct {
-	UID      uuid.UUID
-	Revision int64
-}
-
-type Registration struct {
-	Version RegistrationVersion
-	Record  *workloadapi.WorkloadCredential
-}
-
 // WorkloadRegistration performs an uncached read. A SQL error is never indistinguishable from
-// NotFound.
-func (s *Store) WorkloadRegistration(ctx context.Context, namespace, name string) (Registration, error) {
+// registration.ErrNotFound.
+func (s *Store) WorkloadRegistration(ctx context.Context, namespace, name string) (registration.Registration, error) {
 	return decodeRegistration(sqlcdb.New(s.db).ReadRegistration(ctx, namespace, name))
 }
 
-func readRegistration(ctx context.Context, tx *sql.Tx, namespace, name string) (Registration, error) {
+func readRegistration(ctx context.Context, tx *sql.Tx, namespace, name string) (registration.Registration, error) {
 	return decodeRegistration(sqlcdb.New(tx).ReadRegistration(ctx, namespace, name))
 }
 
-func decodeRegistration(row sqlcdb.WorkloadRegistration, err error) (Registration, error) {
+func decodeRegistration(row sqlcdb.WorkloadRegistration, err error) (registration.Registration, error) {
 	if errors.Is(err, sql.ErrNoRows) {
-		return Registration{}, ErrRegistrationNotFound
+		return registration.Registration{}, registration.ErrNotFound
 	}
 	if err != nil {
-		return Registration{}, err
+		return registration.Registration{}, err
 	}
-	record, err := recordOf(row)
-	return Registration{Version: RegistrationVersion{UID: row.UID, Revision: row.Revision}, Record: record}, err
+	return recordOf(row)
 }
 
-func registrationColumnsOf(record *workloadapi.WorkloadCredential) (uuid.UUID, registrationColumns, error) {
-	if record == nil || record.Namespace == "" || record.Name == "" || len(record.Name) > 200 || record.Generation < 1 {
-		return uuid.Nil, registrationColumns{}, errors.New("invalid workload registration metadata")
+// rememberRegistrationURI refuses a URI any registration was ever issued before.
+func rememberRegistrationURI(ctx context.Context, tx *sql.Tx, record registration.Registration) error {
+	uri, err := record.URI()
+	if err != nil {
+		return err
 	}
-	uid, err := uuid.Parse(string(record.UID))
-	if err != nil || uid == uuid.Nil {
-		return uuid.Nil, registrationColumns{}, errors.New("invalid workload registration UID")
-	}
-	columns, err := columnsOf(record)
-	return uid, columns, err
-}
-
-func rememberRegistrationURI(ctx context.Context, tx *sql.Tx, uri string, uid uuid.UUID) error {
-	if uri == "" {
-		return nil
-	}
-	result, err := sqlcdb.New(tx).InsertIssue(ctx, uri, uid)
+	result, err := sqlcdb.New(tx).InsertIssue(ctx, uri, record.UID)
 	if err != nil {
 		return err
 	}
 	if result == 0 {
-		return ErrRegistrationExists
+		return registration.ErrExists
 	}
 	return nil
 }
 
-func insertRegistration(ctx context.Context, tx *sql.Tx, record *workloadapi.WorkloadCredential) (RegistrationVersion, error) {
-	uid, columns, err := registrationColumnsOf(record)
+// CreateWorkloadRegistration creates an unissued registration with a newly allocated UID, and
+// returns it as stored. Owner and subject authorization belongs to the authenticated writer API,
+// before using this store.
+func (s *Store) CreateWorkloadRegistration(ctx context.Context, record registration.Registration) (registration.Registration, error) {
+	if record.Status != (registration.Status{}) {
+		return registration.Registration{}, errors.New("new workload registration must be unissued")
+	}
+	record.UID, record.Revision, record.Generation = uuid.New(), 1, 1
+	columns, err := columnsOf(record)
 	if err != nil {
-		return RegistrationVersion{}, err
+		return registration.Registration{}, err
 	}
-	result, err := sqlcdb.New(tx).InsertRegistration(ctx, columns.insert(record.Namespace, record.Name, uid))
-	if err != nil {
-		return RegistrationVersion{}, err
-	}
-	if result == 0 {
-		return RegistrationVersion{}, ErrRegistrationExists
-	}
-	if err := rememberRegistrationURI(ctx, tx, record.Status.URI, uid); err != nil {
-		return RegistrationVersion{}, err
-	}
-	return RegistrationVersion{UID: uid, Revision: 1}, postgres.Notify(ctx, tx, RegistrationsChannel, "")
-}
-
-// CreateWorkloadRegistration creates an unissued registration with a newly allocated UID. Owner and
-// subject authorization belongs to the authenticated writer API, before using this store.
-func (s *Store) CreateWorkloadRegistration(ctx context.Context, record *workloadapi.WorkloadCredential) (RegistrationVersion, error) {
-	var version RegistrationVersion
-	if record == nil || record.Generation != 1 || !record.DeletionTimestamp.IsZero() ||
-		!equality.Semantic.DeepEqual(record.Status, workloadapi.WorkloadCredentialStatus{}) {
-		return version, errors.New("new workload registration must be unissued")
-	}
-	err := s.withRegistrationWriter(ctx, func(tx *sql.Tx) error {
-		if err := requireRegistrationSubject(ctx, tx, record.Spec.Subject); err != nil {
+	err = s.withRegistrationWriter(ctx, func(tx *sql.Tx) error {
+		if err := requireRegistrationSubject(ctx, tx, record.Subject); err != nil {
 			return err
 		}
-		var err error
-		version, err = insertRegistration(ctx, tx, record)
-		return err
+		result, err := sqlcdb.New(tx).InsertRegistration(ctx, columns.insert(record))
+		if err != nil {
+			return err
+		}
+		if result == 0 {
+			return registration.ErrExists
+		}
+		return postgres.Notify(ctx, tx, RegistrationsChannel, "")
 	})
-	return version, err
+	if err != nil {
+		return registration.Registration{}, err
+	}
+	return record, nil
 }
 
-// UpdateWorkloadRegistration changes only spec. Once an accepted binding is left, clear its
-// acceptance and credential ID atomically, so returning to the old binding cannot revive its leaf.
-func (s *Store) UpdateWorkloadRegistration(ctx context.Context, namespace, name string, expected RegistrationVersion, spec workloadapi.WorkloadCredentialSpec) error {
-	return s.changeRegistration(ctx, namespace, name, expected, func(tx *sql.Tx, record *workloadapi.WorkloadCredential) error {
-		old := record.Spec
-		bindingChanged := !equality.Semantic.DeepEqual(old.Binding, spec.Binding)
-		if !equality.Semantic.DeepEqual(old.Subject, spec.Subject) && (!bindingChanged || spec.Binding == nil) {
+// UpdateWorkloadRegistration writes record's subject and binding. Once an accepted binding is left,
+// it clears the acceptance and credential ID atomically, so returning to the old binding cannot
+// revive its leaf.
+func (s *Store) UpdateWorkloadRegistration(ctx context.Context, record registration.Registration) error {
+	return s.changeRegistration(ctx, record, func(tx *sql.Tx, current *registration.Registration) error {
+		bound := registration.IncarnationOf(record.Binding)
+		rebound := registration.IncarnationOf(current.Binding) != bound
+		if current.Subject != record.Subject && (!rebound || record.Binding == nil) {
 			return errors.New("subject changes only with a new binding")
 		}
-		if old.Pod != nil && spec.Pod != nil && !equality.Semantic.DeepEqual(old.Pod, spec.Pod) && !bindingChanged {
+		if from, to := registration.CallerPod(current.Binding), registration.CallerPod(record.Binding); from != nil && to != nil && *from != *to && !rebound {
 			return errors.New("pod changes only with a new binding")
 		}
-		if equality.Semantic.DeepEqual(old, spec) {
+		if current.Subject == record.Subject && registration.SameBinding(current.Binding, record.Binding) {
 			return nil
 		}
-		if err := requireRegistrationSubject(ctx, tx, spec.Subject); err != nil {
+		if err := requireRegistrationSubject(ctx, tx, record.Subject); err != nil {
 			return err
 		}
-		record.Spec = spec
-		record.Generation++
-		if accepted := record.Status.AcceptedBinding; accepted != nil && !equality.Semantic.DeepEqual(accepted, spec.Binding) {
-			invalidateRegistration(record)
+		current.Subject, current.Binding = record.Subject, record.Binding
+		current.Generation++
+		if accepted := current.Status.Accepted; accepted != nil && accepted != bound {
+			// The old Secret name remains a provisioning hint: it stops a rotated ownerless
+			// Action box from reusing the stable Secret name used only for a first issuance.
+			current.Status = registration.Status{SecretName: current.Status.SecretName}
 		}
 		return nil
 	})
 }
 
-// The old Secret name remains a provisioning hint: it stops a rotated ownerless
-// Action box from reusing the stable Secret name used only for a first issuance.
-func invalidateRegistration(record *workloadapi.WorkloadCredential) {
-	record.Status = workloadapi.WorkloadCredentialStatus{SecretName: record.Status.SecretName}
-}
-
-// ReportWorkloadRegistration writes only issuer status, fenced to the exact record version it read.
-func (s *Store) ReportWorkloadRegistration(ctx context.Context, namespace, name string, expected RegistrationVersion, status workloadapi.WorkloadCredentialStatus) error {
-	return s.changeRegistration(ctx, namespace, name, expected, func(_ *sql.Tx, record *workloadapi.WorkloadCredential) error {
-		if status.ObservedGeneration != record.Generation ||
-			(status.AcceptedBinding != nil && !equality.Semantic.DeepEqual(record.Spec.Binding, status.AcceptedBinding)) {
-			return ErrRegistrationChanged
+// ReportWorkloadRegistration writes only issuer status, fenced to the exact record revision it read.
+func (s *Store) ReportWorkloadRegistration(ctx context.Context, record registration.Registration, status registration.Status) error {
+	return s.changeRegistration(ctx, record, func(_ *sql.Tx, current *registration.Registration) error {
+		if status.ObservedGeneration != current.Generation ||
+			(status.Accepted != nil && status.Accepted != registration.IncarnationOf(current.Binding)) {
+			return registration.ErrChanged
 		}
-		record.Status = status
+		current.Status = status
 		return nil
 	})
 }
@@ -176,39 +138,34 @@ func (s *Store) withRegistrationWriter(ctx context.Context, fn func(*sql.Tx) err
 	})
 }
 
-func (s *Store) changeRegistration(ctx context.Context, namespace, name string, expected RegistrationVersion, change func(*sql.Tx, *workloadapi.WorkloadCredential) error) error {
+// changeRegistration applies change to the registration expected names, if it is still that
+// revision. Neither change touches the holder.
+func (s *Store) changeRegistration(ctx context.Context, expected registration.Registration, change func(*sql.Tx, *registration.Registration) error) error {
 	return s.withRegistrationWriter(ctx, func(tx *sql.Tx) error {
-		current, err := readRegistration(ctx, tx, namespace, name)
+		current, err := readRegistration(ctx, tx, expected.Namespace, expected.Name)
 		if err != nil {
 			return err
 		}
-		if current.Version != expected {
-			return ErrRegistrationChanged
+		if current.UID != expected.UID || current.Revision != expected.Revision {
+			return registration.ErrChanged
 		}
-		old := current.Record.DeepCopy()
-		if err := change(tx, current.Record); err != nil {
+		old := current
+		if err := change(tx, &current); err != nil {
 			return err
 		}
-		if equality.Semantic.DeepEqual(old, current.Record) {
+		if reflect.DeepEqual(old, current) {
 			return nil
 		}
-		_, before, err := registrationColumnsOf(old)
+		columns, err := columnsOf(current)
 		if err != nil {
 			return err
 		}
-		uid, columns, err := registrationColumnsOf(current.Record)
-		if err != nil {
-			return err
-		}
-		if !columns.sameHolder(before) {
-			return errors.New("a workload registration's holder never changes")
-		}
-		result, err := sqlcdb.New(tx).UpdateRegistration(ctx, columns.update(expected))
+		result, err := sqlcdb.New(tx).UpdateRegistration(ctx, columns.update(current.UID, current.Revision))
 		if err := checkRegistrationWrite(result, err); err != nil {
 			return err
 		}
-		if old.Status.URI != current.Record.Status.URI {
-			if err := rememberRegistrationURI(ctx, tx, current.Record.Status.URI, uid); err != nil {
+		if id := current.Status.CredentialID; id != "" && id != old.Status.CredentialID {
+			if err := rememberRegistrationURI(ctx, tx, current); err != nil {
 				return err
 			}
 		}
@@ -216,9 +173,9 @@ func (s *Store) changeRegistration(ctx context.Context, namespace, name string, 
 	})
 }
 
-func (s *Store) RevokeWorkloadRegistration(ctx context.Context, expected RegistrationVersion) error {
+func (s *Store) RevokeWorkloadRegistration(ctx context.Context, record registration.Registration) error {
 	return s.withRegistrationWriter(ctx, func(tx *sql.Tx) error {
-		result, err := sqlcdb.New(tx).RevokeRegistration(ctx, expected.UID, expected.Revision)
+		result, err := sqlcdb.New(tx).RevokeRegistration(ctx, record.UID, record.Revision)
 		if err := checkRegistrationWrite(result, err); err != nil {
 			return err
 		}
@@ -240,20 +197,20 @@ func checkRegistrationWrite(result int64, err error) error {
 		return err
 	}
 	if result != 1 {
-		return ErrRegistrationChanged
+		return registration.ErrChanged
 	}
 	return err
 }
 
-func requireRegistrationSubject(ctx context.Context, tx *sql.Tx, subject workloadapi.Subject) error {
-	if subject.Identity == nil || subject.Identity.Name == "" || subject.Identity.UID == "" {
+func requireRegistrationSubject(ctx context.Context, tx *sql.Tx, subject registration.Identity) error {
+	if subject.Name == "" || subject.UID == "" {
 		return errors.New("registration must pin an Identity")
 	}
-	uid, err := canonicaluuid.ParseCanonical(string(subject.Identity.UID))
+	uid, err := canonicaluuid.ParseCanonical(string(subject.UID))
 	if err != nil {
 		return errors.New("invalid workload registration subject UID")
 	}
-	row, err := lock(ctx, tx, subject.Identity.Name)
+	row, err := lock(ctx, tx, subject.Name)
 	if err != nil {
 		return err
 	}
@@ -282,18 +239,18 @@ func refuseRegistrationReferences(ctx context.Context, tx *sql.Tx, name string, 
 }
 
 // WorkloadRegistrationInventory is an uncached view for issuance and cleanup in one namespace.
-func (s *Store) WorkloadRegistrationInventory(ctx context.Context, namespace string) ([]Registration, error) {
+func (s *Store) WorkloadRegistrationInventory(ctx context.Context, namespace string) ([]registration.Registration, error) {
 	rows, err := sqlcdb.New(s.db).Registrations(ctx, namespace)
 	if err != nil {
 		return nil, err
 	}
-	result := make([]Registration, 0, len(rows))
+	result := make([]registration.Registration, 0, len(rows))
 	for _, saved := range rows {
-		row, err := decodeRegistration(saved, nil)
+		record, err := recordOf(saved)
 		if err != nil {
 			return nil, err
 		}
-		result = append(result, row)
+		result = append(result, record)
 	}
 	return result, nil
 }

@@ -3,8 +3,8 @@ package issuer
 import (
 	"testing"
 
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
+	"github.com/google/uuid"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 )
@@ -12,7 +12,7 @@ import (
 // cert-manager's webhook defaults fields of a Certificate the issuer wrote; anything that could give
 // its Secret another identity or key policy is a mismatch.
 func TestCertificateSpecMatchesCertManagerDefaults(t *testing.T) {
-	record := &workloadapi.WorkloadCredential{ObjectMeta: metav1.ObjectMeta{Namespace: "test-workloads", Name: "test-agent", UID: "record-uid"}}
+	record := registration.Registration{Namespace: "test-workloads", Name: "test-agent", UID: uuid.MustParse("00000000-0000-4000-8000-0000000000b1")}
 	const uri = "spiffe://agentplane/test-workloads/test-agent/0123456789abcdef0123456789abcdef"
 	expected, _, err := unstructured.NestedMap(certificateObject(record, "test-workload-issuer", "svid-test", uri, "0123456789abcdef0123456789abcdef").Object, "spec")
 	if err != nil {
@@ -60,7 +60,7 @@ func TestCertificateSpecMatchesCertManagerDefaults(t *testing.T) {
 func TestSecretNameSurvivesImportAndDoesNotReuseAnInvalidatedBoxSecret(t *testing.T) {
 	const oldID = "0123456789abcdef0123456789abcdef"
 	const nextID = "1123456789abcdef0123456789abcdef"
-	record := &workloadapi.WorkloadCredential{ObjectMeta: metav1.ObjectMeta{Name: "box"}}
+	record := registration.Registration{Name: "box", Holder: registration.ActionBox{Caller: registration.Identity{Name: "test-agent", UID: "test-agent-uid"}}}
 	if got := secretName(record, oldID); got != "svid-box" {
 		t.Fatalf("initial Secret name = %q", got)
 	}

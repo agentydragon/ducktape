@@ -7,7 +7,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/runtimecredentials"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
-	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -55,7 +55,7 @@ func (r *Reconciler) readIdentity(sandbox *sandboxapi.Sandbox) (runtimecredentia
 	case !found || !ref.Matches(identity.Name, identity.UID):
 		return runtimecredentials.MissingIdentity{}, nil
 	}
-	return runtimecredentials.LiveIdentity{Identity: requester.Identity{Name: identity.Name, UID: types.UID(identity.UID)}}, nil
+	return runtimecredentials.LiveIdentity{Identity: registration.Identity{Name: identity.Name, UID: types.UID(identity.UID)}}, nil
 }
 
 // owned is the metadata of an object named after the Sandbox and labeled with it.

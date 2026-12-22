@@ -9,7 +9,6 @@ go_library(
     visibility = ["//agentplane/controlplane/environments:__subpackages__"],
     deps = [
         "//agentplane/controlplane/environments/sandboxapi",
-        "//agentplane/identity/credentials/api/v1alpha1",
         "@io_k8s_apimachinery//pkg/runtime",
         "@io_k8s_client_go//kubernetes/scheme",
         "@io_kubevirt_api//core/v1:core",
