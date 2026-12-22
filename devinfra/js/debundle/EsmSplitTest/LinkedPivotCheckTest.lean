@@ -44,6 +44,17 @@ private def linkedUnit (id : Nat) (stmt : Stmt := sameStmt) (vars : List (Name �
     [linkedUnit 4 sameStmt [("dependency", ⟨0, 1⟩)]] ==
   some (.scopeBinding 0 4 "dependency")
 
+-- A short exchange reads the first binding even when a later one differs.
+-- A larger capture set in the second row still reports the first changed name.
+private def shadow (cell : Nat) := linkedUnit 4 sameStmt
+  [("dependency", ⟨0, 1⟩), ("dependency", ⟨0, cell⟩)]
+private def callRow (cell : Nat) := linkedUnit 5
+  (.decl .const "value" (.call (.var "callee") [.var "argument"]))
+  [("callee", ⟨0, cell⟩), ("argument", ⟨0, cell⟩)]
+
+#guard firstLinkedScheduleDifference [shadow 2, callRow 3] [shadow 4, callRow 5] ==
+  some (.scopeBinding 1 5 "callee")
+
 -- After an agreeing row, a changed receiver precedes both a changed home
 -- object and a missing capture; an extra tail row must not mask that mismatch.
 #guard firstLinkedScheduleDifference [linkedUnit 4, linkedUnit 5, linkedUnit 6]

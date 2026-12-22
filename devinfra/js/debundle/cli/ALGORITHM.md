@@ -2509,6 +2509,11 @@ For exact agreement the two prefixes must have equal exhaustion thresholds
 and successor states. Check the remaining crossings at that successor.
 A static segment certifies independent writes together. Other crossings
 need a proof at every state reachable through their preceding actions.
+[Unit matching](../EsmSplit/CoreJS/Equivalence/UnitMatch.lean)
+checks syntax and captured cells first. A single row or adjacent exchange
+can use direct binding lookups for up to two free names per statement.
+Longer schedules and larger capture sets use scope indexes, which subsequent
+rows reuse while their bindings stay equal.
 The [lift](../checker/Checker/Machine/Schedule.lean) checks the suffix, first tick
 and empty schedules before saving an all-budget proof.
 

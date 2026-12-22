@@ -22,27 +22,42 @@ private theorem isModuleReceiver_eq {v : Val} (h : isModuleReceiver v = true) : 
     | rfl
     | contradiction
 
-private def compareUnit (position : Nat) (u v : LinkedUnit) (iu iv : ScopeIndex)
-    (hu : iu.vars = u.env.vars) (hv : iv.vars = v.env.vars) :
-    Except (Thunk LinkedScheduleDifference) (PLift (SameUnit u v)) := do
+private structure BindingDiff (u v : LinkedUnit) where
+  indices : Option (ScopeIndex × ScopeIndex)
+  diff : Name → Bool
+  correct : ∀ x, diff x = true ↔ u.env.vars.lookup x ≠ v.env.vars.lookup x
+
+@[inline] private def compareWith (position : Nat) (u v : LinkedUnit) (prepare : List Name → BindingDiff u v) :
+    Except (Thunk LinkedScheduleDifference) (PLift (SameUnit u v) × Option (ScopeIndex × ScopeIndex)) := do
   let .isTrue tag := (inferInstance : Decidable (u.id = v.id))
     | throw (Thunk.mk fun _ => .unitOrder position u.id v.id)
   let some ⟨st⟩ := SyntaxMatch.stmtEq u.stmt v.stmt
     | throw (Thunk.mk fun _ => .statement position u.id)
   if receiver : isModuleReceiver u.env.this && isModuleReceiver v.env.this then
     if home : u.env.home == v.env.home then
-      match names : u.stmt.free.find? (fun x => iu.map[x]? != iv.map[x]?) with
+      let free := u.stmt.free
+      let ⟨indices, diff, correct⟩ := prepare free
+      match names : free.find? diff with
       | some x => throw (Thunk.mk fun _ => .scopeBinding position u.id x)
       | none =>
         have both : isModuleReceiver u.env.this = true ∧ isModuleReceiver v.env.this = true := by
           simpa only [Bool.and_eq_true] using receiver
-        return ⟨tag, st, ⟨(isModuleReceiver_eq both.1).trans (isModuleReceiver_eq both.2).symm,
-          beq_iff_eq.1 home, fun x hx => by
-            rw [← hu, ← hv, ← iu.exact, ← iv.exact]
-            exact Classical.byContradiction fun different =>
-              List.find?_eq_none.mp names x hx (bne_iff_ne.mpr different)⟩⟩
+        return (⟨tag, st, ⟨(isModuleReceiver_eq both.1).trans (isModuleReceiver_eq both.2).symm,
+          beq_iff_eq.1 home, fun x hx => Classical.byContradiction fun different =>
+            List.find?_eq_none.mp names x hx ((correct x).mpr different)⟩⟩, indices)
     else throw (Thunk.mk fun _ => .homeObject position u.id)
   else throw (Thunk.mk fun _ => .receiver position u.id)
+
+@[inline] private def indexedDiff (u v : LinkedUnit) (iu iv : ScopeIndex)
+    (hu : iu.vars = u.env.vars) (hv : iv.vars = v.env.vars) : BindingDiff u v :=
+  ⟨some (iu, iv), fun x => iu.map[x]? != iv.map[x]?, fun x => by
+    rw [← hu, ← hv, ← iu.exact, ← iv.exact]
+    exact bne_iff_ne⟩
+
+private def compareUnit (position : Nat) (u v : LinkedUnit) (iu iv : ScopeIndex)
+    (hu : iu.vars = u.env.vars) (hv : iv.vars = v.env.vars) :
+    Except (Thunk LinkedScheduleDifference) (PLift (SameUnit u v)) :=
+  (compareWith position u v fun _ => indexedDiff u v iu iv hu hv).map Prod.fst
 
 private def compareUnitsFrom (position : Nat) (cu cv : Option ScopeIndex) :
     (u v : List LinkedUnit) → Except (Thunk LinkedScheduleDifference) (PLift (SameUnits u v))
@@ -55,11 +70,30 @@ private def compareUnitsFrom (position : Nat) (cu cv : Option ScopeIndex) :
     return ⟨.cons head.down tail.down⟩
   | xs, ys => .error (Thunk.mk fun _ => .unitCount (position + xs.length) (position + ys.length))
 
-/-- One indexed walk proves agreement or identifies the first mismatch. Only a
+/-- A single row or adjacent exchange can read just one or two names in a
+scope with thousands of bindings. Bound the direct reads and switch to
+the indexed walk as soon as a row needs an index. -/
+private def compareShort (position : Nat) :
+    (u v : List LinkedUnit) → Except (Thunk LinkedScheduleDifference) (PLift (SameUnits u v))
+  | x :: xs, y :: ys => do
+    let (head, indices) ← compareWith position x y fun free =>
+      if (free.drop 2).isEmpty then
+        ⟨none, fun n => x.env.vars.lookup n != y.env.vars.lookup n, fun _ => bne_iff_ne⟩
+      else
+        let ⟨iu, hu⟩ := ScopeIndex.of x.env.vars none
+        let ⟨iv, hv⟩ := ScopeIndex.of y.env.vars none
+        indexedDiff x y iu iv hu hv
+    let tail ← match indices with
+      | some (iu, iv) => compareUnitsFrom (position + 1) (some iu) (some iv) xs ys
+      | none => compareShort (position + 1) xs ys
+    return ⟨.cons head.down tail.down⟩
+  | xs, ys => compareUnitsFrom position none none xs ys
+
+/-- One walk proves agreement or identifies the first mismatch. Only a
 diagnostic caller needs to count the remaining rows on a length mismatch. -/
 def compareUnits (u v : List LinkedUnit) :
     Except (Thunk LinkedScheduleDifference) (PLift (SameUnits u v)) :=
-  compareUnitsFrom 0 none none u v
+  if (u.drop 2).isEmpty then compareShort 0 u v else compareUnitsFrom 0 none none u v
 
 def sameUnits? (u v : List LinkedUnit) : Option (PLift (SameUnits u v)) :=
   (compareUnits u v).toOption

@@ -595,6 +595,10 @@ For callback publication, `registration_config_axioms_test` checks
 `ordered_second_site_test` compares the files from strict and pinned replay
 and rejects a pin that includes the refused rename.
 
+Run `//devinfra/js/debundle:linked_pivot_check_test` for unit matching.
+Check shadowed bindings and the first mismatched capture across direct
+and indexed lookups in a two-row schedule.
+
 For prefix composition run `operations_shared_prefix_test`,
 `operations_shared_prefix_axioms_test` and `exchanged_export_read_test`.
 Check the saved callee at its actual machine threshold and the suspended
