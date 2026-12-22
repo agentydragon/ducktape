@@ -57,7 +57,6 @@
     retiring those rows and their reader. New typed results use `result_proto`. Keep caller and MCP JSON opaque.
   - Environments: [move create receipts and Sandbox fields to typed storage](plans/task_dag.md#typed-environment-storage).
   - Runtime: [switch launch arguments and retire the separate HarnessStore pin](plans/task_dag.md#runtime-launch-compatibility).
-  - Dispatcher: decide the inbox representation before changing cancellation events with embedded Sources.
   - Sampler: decide how to encode Action receipts in BoundaryRecord evidence while retaining
     correlation and fragment ordering. See `recordActionReceipt` in
     `sampler/internal/residentruntime/session/codemode_actions.go` and `sampler/internal/sessionstore/evidence.go`.

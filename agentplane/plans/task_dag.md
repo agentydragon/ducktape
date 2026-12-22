@@ -4710,6 +4710,12 @@ Preserve the continuity gates for changes to the combined deployment.
 Use the [migration census](migration_census.md) to check remaining rows. Record counts alongside
 the serving and rollback revisions; a Goose version alone does not establish format coverage.
 
+Session inbox content is outside the ProtoJSON migration. Agents read these messages directly,
+including natural-language mail, provider events and Dispatcher cancellation notices with embedded
+Sources. Keep existing payloads readable in their current formats. Whether to keep JSON or introduce
+a typed envelope with a free-text option is a separate mail design decision. Internal subscription
+state and routing metadata remain in scope.
+
 - **HISTORY_BLOCK_METADATA** (Goose 42 enqueues the scan). Wait for
   `event_block_metadata` to finish, then gate the schema change with `RequireFinished`.
   Verify format and size coverage before requiring both columns. Count each encoding separately
@@ -4718,8 +4724,6 @@ the serving and rollback revisions; a Goose version alone does not establish for
   expire them under an explicit retention policy. Prefer conversion where replay fidelity can
   be verified. Preserve arbitrary tool JSON. Retire the typed JSON fallback only after the
   selected policy covers every historical method.
-- **DISPATCHER_CANCEL_ENCODING** (design needed). Define the inbox representation for cancellation
-  events with embedded Sources. Upgrade consumers before writers and replay both generations.
 - **SAMPLER_RECEIPT_ENCODING** (design needed). Define binary Action receipts in BoundaryRecord
   evidence. Prove reconstruction across the switch preserves correlation and fragment ordering.
 
