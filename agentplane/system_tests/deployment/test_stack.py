@@ -39,6 +39,32 @@ def test_runner_disk_can_import_during_startup_unless_a_deployment_mounts_it() -
     assert not stack._pod_template_images(objects) - stack._deployment_images(objects)
 
 
+def test_firecracker_defers_container_images_but_keeps_guest_disks_before_deployments() -> None:
+    def template(boot: str, runner: str, containers: list[str]) -> dict[str, Any]:
+        return {
+            "kind": "EnvironmentTemplate",
+            "spec": {
+                "forProvider": {
+                    "firecracker": {
+                        "bootImage": boot,
+                        "runnerImage": runner,
+                        "pod": {
+                            "spec": {
+                                "containers": [{"image": name} for name in containers],
+                                "initContainers": [{"image": "relay"}],
+                                "volumes": [{"image": {"reference": "image-volume"}}],
+                            }
+                        },
+                    }
+                }
+            },
+        }
+
+    first = template("boot", "runner", ["launcher", "shared-disk"])
+    second = template("shared-disk", "other-runner", ["launcher"])
+    assert stack._firecracker_container_images([first, second]) == {"launcher", "relay"}
+
+
 @pytest.fixture
 def fixture() -> rendered_fixture.RenderedFixture:
     return rendered_fixture.RenderedFixture(
