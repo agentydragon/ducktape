@@ -2761,8 +2761,7 @@ The [linked pair comparison](../checker/Checker/LinkedExchange.lean) resolves
 the receiver and RHS again at each position in each order. Compare both
 the threshold and the full final state, including heap and binding values.
 For `alias = obj`, a read of `obj.y` can therefore move across
-`alias.x = 2` even though a read of `obj.x` may change. The static
-scan still treats such a write as a barrier.
+`alias.x = 2` even though a read of `obj.x` may change.
 
 The [property frame](../checker/Checker/Machine/PropertyFrame.lean) records the
 binding cells and resolved (object address, String key) pairs used by
@@ -2778,6 +2777,17 @@ data property, the guarded machine write equals a map changing only
 the value. It preserves key order, attributes and the enumeration
 revision. Two such maps on distinct keys commute even on one receiver.
 An insertion could change enumeration order and needs a separate law.
+
+For a nontrivial interval containing a literal member assignment,
+[the interval driver](../checker/Checker/JointDecision.lean) tries the common
+prefix’s ordinary budget. If it succeeds, build [one frame per source
+row](../checker/Checker/Machine/PropertyFrontier.lean) at its reached state.
+Run the existing [rank scan](../checker/Checker/StaticSegment.lean) on binding
+and property keys together. Disjoint patches preserve each other’s reads
+in both directions. The exchange proof covers all fuel bounds and
+leaves the same state for the tail. A successful scan needs no adjacent
+replay. If the prefix or a frame is unavailable or a dependency crosses,
+retain the existing interval and local proofs.
 
 A [retained call](../checker/Checker/Machine/Declaration.lean) produces the same
 update as a nonallocating declaration. It reads the callee cell and the

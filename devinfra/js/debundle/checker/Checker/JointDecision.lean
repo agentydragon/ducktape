@@ -124,15 +124,29 @@ private def certify (laws : Laws s R) (index : Schedule.Inventory)
     (pre : Thunk (List LinkedUnit)) (a b : List LinkedUnit) (facts : Facts)
     (valid : ∀ w d n mid, Machine.runUnits (n+2) pre.get (linkState w d s) = .ok () mid → facts.Holds mid)
     (path : Analysis facts a) : Except ExactProjectedSwap.ExchangeRefusal (R (pre.get ++ a) (pre.get ++ b)) := do
+  let cut : LinkedCut s pre.get := ⟨facts, by
+    rintro w n _ ⟨d,rfl⟩ mid ran
+    exact valid w d n mid ran⟩
+  let base := Thunk.mk fun _ => LinkedExchange.checkpoint cut
+  -- Fixed points need no concrete store. Inside a nontrivial closed
+  -- interval, try to summarize all rows before constructing a swap word.
+  if index.val.rank 0 != 1 && a.any (fun u => match u.stmt with
+      | .expr (.assign (.member _ (.str (.text _))) _) => true
+      | _ => false) then
+    if let some reached := base.get.ordinary.get then
+      if let .ok ⟨cert⟩ := MachineExchange.propertyInterval? a b reached.next index then
+        return laws.lift fun w d n => MachineExchange.afterPrefix _ _ _ _ _ fun t h => by
+          rw [reached.run (n+2) w trivial d] at h
+          split at h
+          · contradiction
+          cases h
+          exact cert w d n
   match MachineExchange.interval? a b facts s.heap.size index path with
   | .ok ⟨cert⟩ =>
     return laws.lift fun w d n => MachineExchange.afterPrefix _ _ _ _ _ fun t h =>
       cert t (valid w d n t h) (MachineRegionExchange.prefixStore h).1 n
   | .error failed =>
-    let cut : LinkedCut s pre.get := ⟨facts, by
-      rintro w n _ ⟨d,rfl⟩ mid ran
-      exact valid w d n mid ran⟩
-    (replayFrom laws (LinkedExchange.checkpoint cut) a b (index.plan 0)).mapError (explain failed)
+    (replayFrom laws base.get a b (index.plan 0)).mapError (explain failed)
 
 private def intervals (laws : Laws s R) : List Nat → (pre : Thunk (List LinkedUnit)) →
     (xs ys : List LinkedUnit) → (facts : Facts) →

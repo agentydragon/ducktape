@@ -4689,11 +4689,33 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "checker_machine_property_frontier",
+    testonly = False,
+    srcs = ["Checker/Machine/PropertyFrontier.lean"],
+    module_system = True,
+    deps = [
+        ":checker_machine_frontier",
+        ":checker_machine_property_frame",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_property_frontier_axioms_test",
+    modules = ["Checker.Machine.PropertyFrontier"],
+    required_theorems = [
+        "Debundle.Checker.MachineProperty.exchange",
+        "Debundle.Checker.MachineProperty.collect",
+    ],
+    deps = [":checker_machine_property_frontier"],
+)
+
+lean_library(
     name = "checker_static_segment",
     testonly = False,
     srcs = ["Checker/StaticSegment.lean"],
     module_system = True,
     deps = [
+        ":checker_machine_property_frontier",
         ":checker_machine_region_frontier",
         ":checker_schedule_prepare",
     ],
@@ -4706,10 +4728,18 @@ lean_proof_test(
         "Debundle.Checker.MachineExchange.checkSegments?",
         "Debundle.Checker.MachineExchange.transfer",
         "Debundle.Checker.MachineExchange.interval?",
+        "Debundle.Checker.MachineExchange.propertyInterval?",
         "Debundle.Checker.MachineRegionExchange.exchange",
         "Debundle.Checker.MachineLiveBindings.analyze",
     ],
     deps = [":checker_static_segment"],
+)
+
+executable_test(
+    name = "checker_property_scan_test",
+    src = "Checker/Test/PropertyScanTest.lean",
+    module_system = True,
+    deps = [":checker_joint_decision"],
 )
 
 executable_test(
