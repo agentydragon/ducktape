@@ -309,12 +309,12 @@ async def wait_for_command(
 ) -> CommandSnapshot:
     """Poll the command until it records `outcome`."""
 
-    async def read_command() -> CommandSnapshot:
-        command = await store.get_command(session_id, command_id)
-        assert command.outcome == outcome, f"{command_id=} {outcome=} {command=}"
-        return command
-
-    return await assertion_attempts(timeout=timeout_s, interval=0.05, reraise=True)(read_command)
+    async for attempt in assertion_attempts(timeout=timeout_s, interval=0.05, reraise=True):
+        with attempt:
+            command = await store.get_command(session_id, command_id)
+            assert command.outcome == outcome, f"{command_id=} {outcome=} {command=}"
+            return command
+    raise AssertionError("No command read attempted")
 
 
 @dataclass
