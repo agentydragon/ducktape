@@ -59,7 +59,7 @@ func svidConfig(t *testing.T, ca *peertlstesting.CA) config {
 			BackgroundMigrations: &backgroundconfig.Runner{
 				Lease: durationpb.New(time.Minute), LockTimeout: durationpb.New(time.Second),
 				BatchDelay: durationpb.New(0), PassDelay: durationpb.New(0), Poll: durationpb.New(time.Second),
-				MaxRetainedWalBytes: proto.Int64(1 << 30),
+				MaxRetainedWalBytes: proto.Int64(1 << 30), StatusInterval: durationpb.New(time.Second),
 			},
 		},
 	}

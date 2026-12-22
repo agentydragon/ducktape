@@ -21,7 +21,8 @@ import (
 //go:embed history/*.sql
 var scripts embed.FS
 
-var schema = migrate.Schema{
+// Schema is the History database's Goose migrations.
+var Schema = migrate.Schema{
 	GoMigrations: []*goose.Migration{
 		goose.NewGoMigration(38, &goose.GoFunc{RunTx: binaryAttachments}, nil),
 		goose.NewGoMigration(39, &goose.GoFunc{RunTx: binaryEntities}, nil),
@@ -32,7 +33,7 @@ var schema = migrate.Schema{
 }
 
 // Up applies the service-owned migrations before runtime startup.
-func Up(ctx context.Context, db *sql.DB) error { return schema.Up(ctx, db) }
+func Up(ctx context.Context, db *sql.DB) error { return Schema.Up(ctx, db) }
 
 // Attached reserved field 9. A retired principal cannot establish an execution
 // identity. Strip only that field so unrelated schema mismatches still fail.

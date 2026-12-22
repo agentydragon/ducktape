@@ -309,3 +309,44 @@ func TestEnqueueRefusesUnregisteredMigration(t *testing.T) {
 		t.Fatal("enqueued an unregistered migration")
 	}
 }
+
+func TestStatusReportsEachMigrationsState(t *testing.T) {
+	admin, db := clone(t)
+	var calls []*itemCursor
+	set := testSet(New("failing", upperItems(10, &calls)), New("running", upperItems(10, &calls)),
+		New("finished", upperItems(10, &calls)))
+	for _, name := range []string{"finished", "running", "failing"} {
+		enqueue(t, admin, set, name)
+	}
+	// Enqueued by a newer release, so this Set does not register it.
+	testpostgres.Exec(t, admin, `INSERT INTO `+testTable+` (name, cursor) VALUES ('unregistered', '{"id": 7}')`)
+	testpostgres.Exec(t, admin, `UPDATE `+testTable+` SET last_error = 'batch failed' WHERE name = 'failing'`)
+	testpostgres.Exec(t, admin, `UPDATE `+testTable+` SET finished_at = '2026-01-02T03:04:05Z', rows_done = 3
+		WHERE name = 'finished'`)
+	if _, _, err := set.driver(db, set.Migrations[1], time.Minute, time.Second).acquire(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := set.Status(t.Context(), db, testOptions.MaxRetainedWAL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []MigrationStatus{
+		{Name: "failing", Pass: 1, State: Failing{Error: "batch failed"}},
+		{Name: "running", Pass: 1, State: Running{}},
+		{Name: "finished", Pass: 1, RowsDone: 3, State: Finished{At: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}},
+		{Name: "unregistered", Pass: 1, Cursor: []byte(`{"id": 7}`), State: Waiting{}},
+	}
+	if got.Pause != nil || len(got.Migrations) != len(want) {
+		t.Fatalf("status %+v, want no pause and %+v", got, want)
+	}
+	for i, m := range got.Migrations {
+		finished, isFinished := m.State.(Finished)
+		wantFinished, wantIsFinished := want[i].State.(Finished)
+		sameState := m.State == want[i].State || isFinished && wantIsFinished && finished.At.Equal(wantFinished.At)
+		if m.Name != want[i].Name || m.Pass != want[i].Pass || m.RowsDone != want[i].RowsDone ||
+			string(m.Cursor) != string(want[i].Cursor) || !sameState {
+			t.Errorf("migration %d is %+v, want %+v", i, m, want[i])
+		}
+	}
+}

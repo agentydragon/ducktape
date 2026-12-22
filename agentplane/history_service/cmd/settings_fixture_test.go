@@ -20,7 +20,7 @@ const policyServiceFile = `policy_service:
     client_uri: spiffe://agentplane/history-ingress
 `
 
-const backgroundMigrationsFile = `background_migrations: {lease: 60s, lock_timeout: 1s, batch_delay: 0s, pass_delay: 0s, poll: 1s, max_retained_wal_bytes: 1073741824}
+const backgroundMigrationsFile = `background_migrations: {lease: 60s, lock_timeout: 1s, batch_delay: 0s, pass_delay: 0s, poll: 1s, max_retained_wal_bytes: 1073741824, status_interval: 1s}
 `
 
 const requiredTail = backgroundMigrationsFile + `ingress:

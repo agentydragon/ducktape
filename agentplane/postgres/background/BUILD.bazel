@@ -10,6 +10,7 @@ go_library(
     srcs = [
         "background.go",
         "runner.go",
+        "status.go",
     ],
     embedsrcs = ["table.sql"],
     importpath = "github.com/agentydragon/ducktape/agentplane/postgres/background",

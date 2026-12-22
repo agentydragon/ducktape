@@ -43,6 +43,7 @@ def _settings() -> config_pb2.Settings:
             pass_delay=Duration(),
             poll=Duration(seconds=1),
             max_retained_wal_bytes=1 << 30,
+            status_interval=Duration(seconds=1),
         ),
     )
 
