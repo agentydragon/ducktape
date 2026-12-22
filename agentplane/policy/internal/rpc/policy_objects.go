@@ -110,8 +110,8 @@ func DecodePolicy(record identitystore.PolicyRecord, namespace string, out polic
 				idempotencyKeyAnnotation: grant.GetIdempotencyKey(), requestDigestAnnotation: grant.GetRequestDigest(),
 			}
 		}
-		*obj = policyapi.PolicyBinding{ObjectMeta: meta}
-		err = errors.Join(resourceproto.Decode(stored.GetSpec(), &obj.Spec), resourceproto.Decode(stored.GetStatus(), &obj.Status))
+		*obj = policyapi.PolicyBinding{ObjectMeta: meta, Status: apiStatus(stored.GetStatus())}
+		err = resourceproto.Decode(stored.GetSpec(), &obj.Spec)
 	case *policyapi.PolicySet:
 		stored, ok := record.Proto.(*recordspb.PolicySet)
 		if !ok {
@@ -135,6 +135,26 @@ func DecodePolicy(record identitystore.PolicyRecord, namespace string, out polic
 		return fmt.Errorf("decode %s %q: %w", record.Kind, record.Name, err)
 	}
 	return nil
+}
+
+// apiStatus copies a stored binding status field by field: resourceproto.Decode cannot, since
+// protojson writes the int64 observedGeneration as a JSON string, which encoding/json refuses.
+func apiStatus(stored *resourcepb.Status) policyapi.Status {
+	var out policyapi.Status
+	for _, condition := range stored.GetConditions() {
+		decoded := metav1.Condition{
+			Type: condition.GetType(), Status: metav1.ConditionStatus(condition.GetStatus()),
+			ObservedGeneration: condition.GetObservedGeneration(), Reason: condition.GetReason(), Message: condition.GetMessage(),
+		}
+		if at := condition.GetLastTransitionTime(); at != nil {
+			decoded.LastTransitionTime = metav1.Unix(at.GetSeconds(), int64(at.GetNanos()))
+		}
+		out.Conditions = append(out.Conditions, decoded)
+	}
+	for _, role := range stored.GetMissingRoles() {
+		out.MissingRoles = append(out.MissingRoles, policyapi.MissingRole{Namespace: role.GetNamespace(), Kind: role.GetKind(), Name: role.GetName()})
+	}
+	return out
 }
 
 func apiOwnerReferences(refs []*kubernetespb.OwnerReference) []metav1.OwnerReference {

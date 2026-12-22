@@ -22,10 +22,10 @@ The other directories are PolicyService's API and the client libraries other ser
 [Review on #23566](https://github.com/agentydragon/ducktape/pull/23566#issuecomment-7646948321)
 raised whether the binding document should remain the source of truth for fields the database
 needs to enforce. Today `policy_object` stores `identity_uid` and `identity_owned` in columns.
-The expiry sweep uses `binding_expires_at`, which writers derive from the JSON document. Writers
-also store the record as an `identitystore/records/records.proto` message in `record`. Goose
-migration 38 fills it for rows written before, and fails startup on a stored field the message
-cannot carry. No reader uses `record` yet.
+The expiry sweep uses `binding_expires_at`, which writers derive from the JSON document. Reads use
+`record`, an `identitystore/records/records.proto` message; writes still store the JSON beside it
+for older replicas during a roll. Goose migration 38 filled `record` for rows written before it
+existed.
 
 **TODO** Evaluate a binding table with typed subject and expiry fields and a child row per
 PolicySet reference keyed by UID. Preserve reference order and distinguish a missing target
