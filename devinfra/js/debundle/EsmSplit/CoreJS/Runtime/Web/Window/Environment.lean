@@ -34,7 +34,6 @@ def ClipboardFeatures.has (f : ClipboardFeatures) : String → String → Option
   | "clipboard", "readText" => if f.available then f.readText else none
   | "clipboard", "writeText" => if f.available then f.writeText else none
   | "clipboard", "write" => if f.available then f.write else none
-  | "window", "ClipboardItem" => f.item
   | "HTMLCanvasElement.prototype", "toBlob" => f.toBlob
   | _, _ => none
 
@@ -96,13 +95,50 @@ theorem HostPremises.numericWindowGlobal {p : HostPremises} {w : World} {key : S
     rw [read s]
     rfl
 
-def WindowEnvironment.premises (env : WindowEnvironment) : HostPremises where
-  typeofBindings := env.workerType.toList.map fun tag => ("Worker", tag)
-  refs :=
-    (env.topWindow.toList.flatMap fun top => WindowEnvironment.globalRead "top" (.identity top)) ++
-    (env.devicePixelRatioBits.toList.flatMap fun bits => WindowEnvironment.globalRead "devicePixelRatio" (.number bits)) ++
-    (if env.outsideEvent then [(.property "window" "event", .undef)] else []) ++
-    (if env.clipboard.any (·.available) then [(.property "navigator" "clipboard", .identity "clipboard")] else [])
+/-- A HasProperty answer carries its deployment path for conflict diagnostics.
+It supplies neither a Get nor a stable-read premise. -/
+structure WindowProbe where
+  key : String
+  present : Bool
+  source : String
+
+/-- Window-specific overlay. Mutable slots remain owned by the underlying
+startup world; fixed observations must never shadow their operations. -/
+structure WindowContract where
+  stable : HostPremises
+  probes : List WindowProbe
+
+/-- Keep the first source for diagnostics. Validation requires every other
+source for that key to agree, so order cannot select a different answer. -/
+def WindowContract.index (c : WindowContract) : Std.HashMap String WindowProbe :=
+  c.probes.foldr (fun p acc => acc.insert p.key p) {}
+
+def WindowContract.validate (c : WindowContract) : Except String Unit := do
+  let byKey := c.index
+  for probe in c.probes do
+    if let some other := byKey[probe.key]? then
+      unless other.present == probe.present do
+        throw s!"{probe.source}: conflicts with {other.source}"
+
+def WindowContract.claims (c : WindowContract) (key : String) : Bool :=
+  c.probes.any (·.key == key) || (c.stable.refs.lookup (.property "window" key)).isSome ||
+    (c.stable.refs.lookup (.binding key)).isSome || (c.stable.typeofBindings.lookup key).isSome
+
+def WindowEnvironment.contract (env : WindowEnvironment) : WindowContract where
+  stable := {
+    typeofBindings := env.workerType.toList.map fun tag => ("Worker", tag)
+    refs :=
+      (env.topWindow.toList.flatMap fun top => WindowEnvironment.globalRead "top" (.identity top)) ++
+      (env.devicePixelRatioBits.toList.flatMap fun bits => WindowEnvironment.globalRead "devicePixelRatio" (.number bits)) ++
+      (if env.outsideEvent then [(.property "window" "event", .undef)] else []) ++
+      (if env.clipboard.any (·.available) then [(.property "navigator" "clipboard", .identity "clipboard")] else []) }
+  probes :=
+    (env.topWindow.toList.map fun _ => ⟨"top", true, "features.topLevel"⟩) ++
+    (env.openFilePicker.toList.map fun b => ⟨"showOpenFilePicker", b, "features.openFilePicker"⟩) ++
+    ((env.clipboard.bind (·.item)).toList.map fun b => ⟨"ClipboardItem", b, "features.clipboard.item"⟩) ++
+    (env.windowPresence.map fun (key, b) => ⟨key, b, s!"features.windowPresence.{key}"⟩)
+
+def WindowEnvironment.premises (env : WindowEnvironment) : HostPremises := env.contract.stable
 
 def WindowEnvironment.text (env : WindowEnvironment) : String → String → Option String
   | "location", "origin" => env.origin
@@ -110,11 +146,28 @@ def WindowEnvironment.text (env : WindowEnvironment) : String → String → Opt
   | "navigator", "userAgent" => env.navigator.userAgent
   | _, _ => none
 
+/-- Fixed presence answers override only HasProperty on the Window identity.
+The underlying world owns all unclaimed operations, including mutable slots. -/
+def WindowContract.specialize (c : WindowContract) (base : World) : World :=
+  let byKey := c.index
+  c.stable.specialize { base with
+    hostInObject := fun owner => base.hostInObject owner || (owner == "window" && !c.probes.isEmpty)
+    hostIn := fun owner key s =>
+      if owner == "window" then
+        match byKey[key]? with
+        | some probe => some (probe.present, s)
+        | none => base.hostIn owner key s
+      else base.hostIn owner key s }
+
+theorem WindowContract.satisfied_specialize (c : WindowContract) (base : World) :
+    c.stable.Satisfied (c.specialize base) :=
+  c.stable.satisfied_specialize _
+
 /-- Supply the recorded Window, Navigator and clipboard observations to any
 executable world. String-valued reads and property presence are separate host
 operations; neither a missing observation nor a false presence produces a value. -/
 def WindowEnvironment.specialize (env : WindowEnvironment) (base : World) : World :=
-  env.premises.specialize { base with
+  env.contract.specialize { base with
     hostObject := fun name => (base.hostObject name).orElse fun _ => do
       guard ((env.topWindow.any fun top => name == top || name == "window") ||
         (name == "clipboard" && env.clipboard.any (·.available)))
@@ -123,23 +176,15 @@ def WindowEnvironment.specialize (env : WindowEnvironment) (base : World) : Worl
       ((env.text owner key).map fun v => (WVal.prim (.str v), s)).orElse fun _ =>
         base.hostGetValue owner key s
     hostInObject := fun owner => base.hostInObject owner ||
-      (owner == "window" && env.topWindow.isSome) ||
-      (owner == "window" && !env.windowPresence.isEmpty) ||
-      (owner == "window" && env.openFilePicker.isSome) ||
       (env.clipboard.isSome && ["window", "navigator", "HTMLCanvasElement.prototype"].contains owner) ||
       (owner == "clipboard" && env.clipboard.any (·.available))
     hostIn := fun owner key s =>
-      if owner == "window" && key == "top" && env.topWindow.isSome then some (true, s)
-      else
-        let observed := if owner == "window" && key == "showOpenFilePicker" then env.openFilePicker
-          else env.clipboard.bind (·.has owner key)
-        (observed.map (·, s)).orElse fun _ =>
-          ((if owner == "window" then env.windowPresence.lookup key else none).map (·, s)).orElse fun _ =>
-            base.hostIn owner key s }
+      let observed := env.clipboard.bind (·.has owner key)
+      (observed.map (·, s)).orElse fun _ => base.hostIn owner key s }
 
 theorem WindowEnvironment.satisfied_specialize (env : WindowEnvironment) (base : World) :
     env.premises.Satisfied (env.specialize base) :=
-  env.premises.satisfied_specialize _
+  env.contract.satisfied_specialize _
 
 end CoreJS
 

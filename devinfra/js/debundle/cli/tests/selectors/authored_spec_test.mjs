@@ -859,6 +859,7 @@ test("a Window expando is a global property that globalThis, window and self sha
   writeFileSync(entry, declarations + writes);
   for (const [name, extra, promise, reason] of [
     ["presence", { features: { windowPresence: { _config: false } } }, [], /window\._config is also a fixed/],
+    ["interface", { dom: { windowInterfaces: ["_config"] } }, [], /window\._config is also a fixed/],
     ["undefined-global", { startup: { undefinedGlobals: ["_config"] } }, [], /window\._config is also a fixed/],
     ["promise", {}, ["--host-promise", "window-property-undefined:_config"], /window\._config is an expando/],
   ]) {

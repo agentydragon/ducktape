@@ -49,6 +49,20 @@ def main : IO Unit := do
     hostIn := fun owner key s =>
       if owner == "window" && key == "testFeature" then some (true, s) else none
     hostInObject := (· == "window") }
+  let probes : List WindowProbe := [⟨"optional", false, "first"⟩, ⟨"optional", false, "second"⟩,
+    ⟨"other", true, "third"⟩]
+  for rows in [probes, probes.reverse] do
+    let contract : WindowContract := ⟨{}, rows⟩
+    let .ok () := contract.validate | throw (IO.userError "matching probes conflicted")
+    let w := contract.specialize base
+    unless (w.hostIn "window" "optional" w.init).map Prod.fst == some false &&
+        (w.hostIn "window" "other" w.init).map Prod.fst == some true &&
+        (w.hostIn "document" "optional" w.init).isNone &&
+        (read w (.property "window" "other")).isNone &&
+        (w.hostIn "window" "testFeature" w.init).map Prod.fst == some true do
+      throw (IO.userError "Window probe changed an unrelated operation")
+    let conflict := { contract with probes := ⟨"optional", true, "fourth"⟩ :: rows }
+    let .error _ := conflict.validate | throw (IO.userError "contradictory Window probes accepted")
   let features : ClipboardFeatures := { available := false, readText := some false, toBlob := some true }
   let env : WindowEnvironment := {
     topWindow := some "parentWindow"
