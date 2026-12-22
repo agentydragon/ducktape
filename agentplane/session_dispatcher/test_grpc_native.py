@@ -2,7 +2,7 @@
 
 import asyncio
 import shlex
-from collections.abc import AsyncIterator, Callable
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -19,10 +19,9 @@ from agentplane.env.e2e.testing.process import RunningRunner
 from agentplane.env.runtime.execution import executor_pb2, executor_pb2_grpc
 from agentplane.grpc.calls import ServiceError, dial
 from agentplane.harness_host import harness_host_pb2
+from agentplane.history_service.testing.fixtures import workload_policy_controllers
 from agentplane.history_service.testing.go_service import wait_for_history_session, wait_for_history_snapshot
 from agentplane.net.peertls.config import APP_URI, GATEWAY_SESSIONS_URI, HISTORY_SERVICE_URI
-from agentplane.policy_controller.testing.fixtures import run_policy_controllers
-from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
 from agentplane.proto import command_pb2, event_log_pb2, session_pb2
 from agentplane.proto.identity_pb2 import Identity, SandboxDestination
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
@@ -33,29 +32,13 @@ from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherP
 from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from agentplane.testing.scripted_model import ScriptedModel, Text
-from testing.postgres import DatabaseNames
 
 # gazelle:include_dep @pypi//protobuf
 # gazelle:include_dep //agentplane/session_dispatcher:runner_client_fixtures
 pytest_plugins = ("agentplane.session_dispatcher.runner_client_fixtures",)
 
 
-@pytest.fixture
-async def policy_controllers(
-    api_server: KubernetesApiServer,
-    tmp_path: Path,
-    postgres_admin_url: str,
-    database_names: DatabaseNames,
-    history_certificate_crd: None,
-) -> AsyncIterator[PolicyControllers]:
-    async with run_policy_controllers(
-        api_server,
-        tmp_path,
-        postgres_admin_url,
-        database_names,
-        workload_readers=frozenset({GATEWAY_SESSIONS_URI, HISTORY_SERVICE_URI}),
-    ) as controllers:
-        yield controllers
+policy_controllers = workload_policy_controllers(GATEWAY_SESSIONS_URI, HISTORY_SERVICE_URI)
 
 
 @pytest.fixture

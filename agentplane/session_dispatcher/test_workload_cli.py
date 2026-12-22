@@ -13,15 +13,13 @@ from google.protobuf.json_format import MessageToDict, MessageToJson
 from python.runfiles import Runfiles
 
 from agentplane.egress.testing.sidecar_process import workload_cli_origin
+from agentplane.history_service.testing.fixtures import workload_policy_controllers
 from agentplane.net.peertls.config import GATEWAY_SESSIONS_URI, SESSION_DISPATCHER_URI
-from agentplane.policy_controller.testing.fixtures import run_policy_controllers
-from agentplane.policy_controller.testing.policy_controller_process import POLICY_MANAGER_URI, PolicyControllers
+from agentplane.policy_controller.testing.policy_controller_process import POLICY_MANAGER_URI
 from agentplane.proto import session_pb2
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
-from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
-from testing.postgres import DatabaseNames
 
 # gazelle:include_dep //agentplane/testing:native_gateway_fixtures
 # gazelle:include_dep //agentplane/history_service/testing:fixtures
@@ -29,18 +27,7 @@ from testing.postgres import DatabaseNames
 pytest_plugins = ("agentplane.testing.native_gateway_fixtures", "agentplane.history_service.testing.fixtures")
 
 
-@pytest.fixture
-async def policy_controllers(
-    api_server: KubernetesApiServer,
-    tmp_path: Path,
-    postgres_admin_url: str,
-    database_names: DatabaseNames,
-    history_certificate_crd: None,
-) -> AsyncIterator[PolicyControllers]:
-    async with run_policy_controllers(
-        api_server, tmp_path, postgres_admin_url, database_names, workload_readers=frozenset({GATEWAY_SESSIONS_URI})
-    ) as controllers:
-        yield controllers
+policy_controllers = workload_policy_controllers(GATEWAY_SESSIONS_URI)
 
 
 @pytest.fixture

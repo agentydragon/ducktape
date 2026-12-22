@@ -277,7 +277,6 @@ runtime_integration_test(
         "//agentplane/native/testing:model_endpoint",
         "//agentplane/net/peertls:config",
         "//agentplane/net/peertls:config_pb2",
-        "//agentplane/policy_controller/testing:fixtures",
         "//agentplane/policy_controller/testing:policy_controller_process",
         "//agentplane/proto:event_log_pb2",
         "//agentplane/proto:event_pb2",
