@@ -66,6 +66,11 @@ support overlapping old/new writers or have an explicitly reviewed writer cutove
 See the [migration contract](postgres/migrate/README.md) for timeouts, baseline adoption and
 the Runner's SQLite journal.
 
+A data change whose run time grows with a table's row count is a
+[background migration](postgres/background/README.md), never a startup one. Startup migrations
+change schema and small tables only. Changing every row of a table over about 1 GiB takes two
+releases: expand and enqueue, then `RequireFinished` and contract.
+
 ### Persisted data
 
 Prefer typed columns for fields SQL uses. When storing a protobuf message, use binary protobuf
@@ -124,8 +129,11 @@ Agentplane has only a staging tier, so its deployed state is disposable (agentpl
 only; another component's is not unless its own `AGENTS.md` says so). A schema, CRD or wire change
 need not keep existing rows, custom resources or messages readable: change the shape and
 delete/recreate whatever no longer parses. No migration, tolerant reader or compatibility field to
-carry old data, and no staged rollout to avoid a disagreement window. The schema change itself is
-still a new migration; the migrate step fails the rollout when schema and models differ. Root
+carry old data, and no staged rollout to avoid a disagreement window. **Exception:** to keep the rows
+of a table over about 1 GiB through a shape change, follow the background migration
+[release sequence](postgres/background/README.md#release-sequence); its first release reads both
+shapes. The schema change itself is still a new migration; the migrate step fails the rollout when
+schema and models differ. Root
 `AGENTS.md` § Changes (user-authored data) and `STYLE.md` § General (roll-safety) still bind.
 
 ## Preserve staging data during service extractions

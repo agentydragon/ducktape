@@ -1,0 +1,269 @@
+package background
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/postgres"
+	"github.com/agentydragon/ducktape/agentplane/postgres/lease"
+	testpostgres "github.com/agentydragon/ducktape/agentplane/testing/postgres"
+)
+
+type itemCursor struct {
+	ID int64 `json:"id"`
+}
+
+// upperItems fills test_item.converted from value, pageSize keys per batch, and records the cursor of each call.
+func upperItems(pageSize int, calls *[]*itemCursor) Batch[itemCursor] {
+	return func(ctx context.Context, tx *sql.Tx, after *itemCursor) (Step[itemCursor], error) {
+		*calls = append(*calls, after)
+		var start int64
+		if after != nil {
+			start = after.ID
+		}
+		var last sql.NullInt64
+		var step Step[itemCursor]
+		// The page is fixed before filtering, so a sparse remainder cannot stretch one batch over the table.
+		err := tx.QueryRowContext(ctx, `
+			WITH page AS MATERIALIZED (
+				SELECT id FROM test_item WHERE id > $1 ORDER BY id LIMIT $2
+			), pending AS MATERIALIZED (
+				SELECT i.id FROM test_item i JOIN page USING (id) WHERE i.converted IS NULL
+			), ready AS MATERIALIZED (
+				SELECT i.id FROM test_item i JOIN pending USING (id) FOR UPDATE OF i SKIP LOCKED
+			), updated AS (
+				UPDATE test_item i SET converted = upper(i.value) FROM ready WHERE i.id = ready.id RETURNING i.id
+			)
+			SELECT (SELECT max(id) FROM page), (SELECT count(*) FROM updated),
+				(SELECT count(*) FROM pending) - (SELECT count(*) FROM updated)`, start, pageSize,
+		).Scan(&last, &step.Rows, &step.Skipped)
+		if last.Valid {
+			step.Next = &itemCursor{ID: last.Int64}
+		}
+		return step, err
+	}
+}
+
+func testSet(migrations ...Migration) Set { return Set{Table: testTable, Migrations: migrations} }
+
+var testOptions = Options{
+	Lease: time.Minute, LockTimeout: time.Second, Poll: time.Second, MaxRetainedWAL: 1 << 40,
+}
+
+func insertItems(t *testing.T, db *sql.DB, count int) {
+	t.Helper()
+	testpostgres.Exec(t, db, `INSERT INTO test_item (id, value) SELECT n, 'item ' || n FROM generate_series(1, $1) AS n`, count)
+}
+
+func enqueue(t *testing.T, db *sql.DB, set Set, name string) {
+	t.Helper()
+	if err := postgres.Transaction(t.Context(), db, sql.TxOptions{}, func(tx *sql.Tx) error {
+		return set.Enqueue(name)(t.Context(), tx)
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type progress struct {
+	pass             int
+	rowsDone         int64
+	cursor           sql.NullString
+	finished         bool
+	converted, total int
+}
+
+func readProgress(t *testing.T, db *sql.DB, name string) progress {
+	t.Helper()
+	var p progress
+	if err := db.QueryRowContext(t.Context(), `SELECT pass, rows_done, cursor::text, finished_at IS NOT NULL,
+			(SELECT count(*) FILTER (WHERE converted IS NOT NULL) FROM test_item), (SELECT count(*) FROM test_item)
+		FROM `+testTable+` WHERE name = $1`, name).Scan(&p.pass, &p.rowsDone, &p.cursor, &p.finished, &p.converted, &p.total); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestRunnerResumesAfterInterruption(t *testing.T) {
+	admin, db := clone(t)
+	insertItems(t, admin, 25)
+	ctx, stop := context.WithCancel(t.Context())
+	var calls []*itemCursor
+	batch := upperItems(10, &calls)
+	interrupted := New("upper", func(ctx context.Context, tx *sql.Tx, after *itemCursor) (Step[itemCursor], error) {
+		if len(calls) == 2 {
+			stop() // the replica stops during its third batch
+		}
+		return batch(ctx, tx, after)
+	})
+	set := testSet(interrupted)
+	enqueue(t, admin, set, "upper")
+	runner, err := set.Runner(db, testOptions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if finished, err := runner.runNext(ctx); finished || err != nil {
+		t.Fatalf("interrupted run finished=%t err=%v", finished, err)
+	}
+	if got := readProgress(t, db, "upper"); got.rowsDone != 20 || got.converted != 20 || got.cursor.String != `{"id":20}` || got.finished {
+		t.Fatalf("after interruption: %+v", got)
+	}
+
+	calls = nil
+	resumed := testSet(New("upper", upperItems(10, &calls)))
+	runner, err = resumed.Runner(db, testOptions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if finished, err := runner.runNext(t.Context()); !finished || err != nil {
+		t.Fatalf("resumed run finished=%t err=%v", finished, err)
+	}
+	if calls[0] == nil || calls[0].ID != 20 {
+		t.Fatalf("resumed at %+v, want after id 20", calls[0])
+	}
+	if got := readProgress(t, db, "upper"); got.rowsDone != 25 || got.converted != 25 || got.pass != 1 || !got.finished {
+		t.Fatalf("after resuming: %+v", got)
+	}
+}
+
+func TestLockedRowsTakeAnotherPass(t *testing.T) {
+	admin, db := clone(t)
+	insertItems(t, admin, 5)
+	var calls []*itemCursor
+	set := testSet(New("upper", upperItems(10, &calls)))
+	enqueue(t, admin, set, "upper")
+	locker, err := admin.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer locker.Rollback()
+	if _, err := locker.ExecContext(t.Context(), `SELECT * FROM test_item WHERE id = 3 FOR UPDATE`); err != nil {
+		t.Fatal(err)
+	}
+	d := set.driver(db, set.Migrations[0], time.Minute, time.Second)
+	held, _, err := d.acquire(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result outcome
+	for !result.passEnded {
+		if result, err = d.batch(t.Context(), &held); err != nil {
+			t.Fatal(err)
+		}
+		if result.finished {
+			t.Fatal("finished while a row was locked")
+		}
+	}
+	if got := readProgress(t, db, "upper"); got.pass != 2 || got.converted != 4 || got.cursor.Valid {
+		t.Fatalf("after the first pass: %+v", got)
+	}
+	if err := locker.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	for !result.finished {
+		if result, err = d.batch(t.Context(), &held); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := readProgress(t, db, "upper"); got.pass != 2 || got.converted != 5 || got.rowsDone != 5 {
+		t.Fatalf("after the second pass: %+v", got)
+	}
+}
+
+func TestRequireFinished(t *testing.T) {
+	t.Run("finishes the remaining work inline", func(t *testing.T) {
+		admin, db := clone(t)
+		insertItems(t, admin, 25)
+		var calls []*itemCursor
+		set := testSet(New("upper", upperItems(10, &calls)))
+		enqueue(t, admin, set, "upper")
+		if err := set.RequireFinished("upper")(t.Context(), db); err != nil {
+			t.Fatal(err)
+		}
+		if got := readProgress(t, db, "upper"); got.converted != 25 || !got.finished {
+			t.Fatalf("after RequireFinished: %+v", got)
+		}
+		ran := len(calls)
+		if err := set.RequireFinished("upper")(t.Context(), db); err != nil || len(calls) != ran {
+			t.Fatalf("finished migration rerun: err=%v, %d more batches", err, len(calls)-ran)
+		}
+	})
+	t.Run("refuses while another replica runs it", func(t *testing.T) {
+		admin, db := clone(t)
+		var calls []*itemCursor
+		set := testSet(New("upper", upperItems(10, &calls)))
+		enqueue(t, admin, set, "upper")
+		if _, _, err := set.driver(db, set.Migrations[0], time.Minute, time.Second).acquire(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		var held *lease.HeldError
+		if err := set.RequireFinished("upper")(t.Context(), db); !errors.As(err, &held) {
+			t.Fatalf("got %v, want a held lease", err)
+		}
+	})
+	t.Run("refuses a migration no release enqueued", func(t *testing.T) {
+		_, db := clone(t)
+		var calls []*itemCursor
+		set := testSet(New("upper", upperItems(10, &calls)))
+		if err := set.RequireFinished("upper")(t.Context(), db); !errors.Is(err, ErrNotEnqueued) {
+			t.Fatalf("got %v, want ErrNotEnqueued", err)
+		}
+	})
+}
+
+func TestMigrationsRunInRegistrationOrder(t *testing.T) {
+	admin, db := clone(t)
+	insertItems(t, admin, 5)
+	var first, second []*itemCursor
+	set := testSet(New("first", upperItems(10, &first)), New("second", upperItems(10, &second)))
+	enqueue(t, admin, set, "second")
+	enqueue(t, admin, set, "first")
+	runner, err := set.Runner(db, testOptions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if finished, err := runner.runNext(t.Context()); !finished || err != nil {
+		t.Fatalf("finished=%t err=%v", finished, err)
+	}
+	if len(first) == 0 || len(second) != 0 {
+		t.Fatalf("first ran %d batches and second %d, want only first", len(first), len(second))
+	}
+	if finished, err := runner.runNext(t.Context()); !finished || err != nil || len(second) == 0 {
+		t.Fatalf("second: finished=%t err=%v after %d batches", finished, err, len(second))
+	}
+}
+
+func TestRunnerPausesWhileSlotRetainsWAL(t *testing.T) {
+	admin, db := clone(t)
+	runner, err := testSet().Runner(db, Options{
+		Lease: time.Minute, LockTimeout: time.Second, Poll: time.Second, MaxRetainedWAL: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if paused, err := runner.pause(t.Context()); paused || err != nil {
+		t.Fatalf("paused=%t err=%v without a slot", paused, err)
+	}
+	testpostgres.Exec(t, admin, `SELECT pg_create_physical_replication_slot('test_background_pause', true)`)
+	t.Cleanup(func() {
+		if _, err := admin.Exec(`SELECT pg_drop_replication_slot('test_background_pause')`); err != nil {
+			t.Error(err)
+		}
+	})
+	insertItems(t, admin, 1) // advances WAL past the slot's restart point
+	if paused, err := runner.pause(t.Context()); !paused || err != nil {
+		t.Fatalf("paused=%t err=%v with retained WAL", paused, err)
+	}
+}
+
+func TestEnqueueRefusesUnregisteredMigration(t *testing.T) {
+	admin, _ := clone(t)
+	err := postgres.Transaction(t.Context(), admin, sql.TxOptions{}, func(tx *sql.Tx) error {
+		return testSet().Enqueue("unregistered")(t.Context(), tx)
+	})
+	if err == nil {
+		t.Fatal("enqueued an unregistered migration")
+	}
+}

@@ -1,0 +1,89 @@
+# Background migrations
+
+A background migration changes existing rows after the service is serving, in short batches that resume
+after a restart. Use one for any data change whose run time grows with the row count of a table that grows,
+such as journals, Thread projections and receipts. [Startup migrations](../migrate/README.md) then stay
+size-independent: they add or drop columns, tables, triggers and `NOT VALID` constraints, and change small
+tables. A row loop at startup holds its locks for the whole attempt and loses all progress when it hits the
+deadline.
+
+## How it runs
+
+- A service declares one `Set` per database: its table and its migrations, each made with
+  `background.New(name, batch)`. Migrations run one at a time, in registration order, across all replicas.
+  Append new ones at the end. A name is stored in the database; never reuse one for different work.
+- Goose migrations create the table once with `Set.CreateTable` and enqueue each migration with
+  `Set.Enqueue(name)`.
+- The serving binary starts `Set.Runner(db, options).Run(ctx)` once it serves, on every replica. The
+  migration row's lease lets one replica run batches at a time. `Options` are required service settings.
+- Each batch renews the lease, then commits its changes and its new cursor in one transaction. A restart
+  resumes after the last commit.
+- A pass ends when a batch returns no next cursor. If the pass skipped rows, for example locked ones,
+  another pass starts after `PassDelay`. Otherwise the migration is finished.
+- The Runner waits `BatchDelay` between batches. It pauses while any replication slot retains more than
+  `MaxRetainedWAL` bytes, so a backfill can't invalidate Electric's logical slot or a replica's slot. A
+  failed batch records `last_error` and is retried after `Poll`.
+
+```go
+var Background = background.Set{
+	Table:      "<service>_background_migration",
+	Migrations: []background.Migration{background.New("<name>", batch)},
+}
+
+// Release N:
+goose.NewGoMigration(41, &goose.GoFunc{RunTx: Background.CreateTable}, nil)
+goose.NewGoMigration(42, &goose.GoFunc{RunTx: Background.Enqueue("<name>")}, nil)
+// A later release, before relying on the result:
+goose.NewGoMigration(45, &goose.GoFunc{RunDB: Background.RequireFinished("<name>")}, nil)
+```
+
+## Writing a batch
+
+- **Cursor.** Use a unique, ordered key, usually the primary key. Composite keys and random UUIDs work:
+  insertion order doesn't matter. The cursor is stored as JSON. Every Agentplane table has a primary key
+  except `environments.environment_template_create_key` and `session_dispatcher.sandbox_activity_watch`.
+- **Page by key first, then filter.** Select the next keys after the cursor, then change the rows among them
+  that still need it. Filtering inside the keyset query can scan far past one batch when few rows remain.
+- **Never carry a `ctid` across transactions.** An update moves the row.
+- **Don't wait on serving writers.** Lock with `FOR UPDATE SKIP LOCKED` and report the skipped rows, which
+  makes the Runner take another pass. Every other lock wait is bounded by `LockTimeout`.
+- **Bound each batch** to about 1,000 rows or a few MB.
+- **Make repeats harmless.** Later passes revisit rows that earlier passes changed.
+- **Take the service's own locks** where its serving code needs them for these rows, such as a per-Session
+  writer lock.
+
+## Release sequence
+
+A change to every row of a big table takes two releases.
+
+1. **Expand, release N.** Goose adds the new column or table, adds any trigger that covers older writers,
+   and enqueues the migration. Release N's writers fill both shapes, and its readers accept both.
+2. **Backfill.** The Runner fills the remaining rows while release N serves.
+3. **Contract, release N+1.** Goose runs `Set.RequireFinished(name)`, then the steps that rely on the result:
+   constraints that trust the backfill, drops and renames.
+
+- **Older writers.** A pass sees each row once. A row that an older release writes in the old shape after the
+  cursor passed it stays unconverted, unless a trigger covers it. For example, a trigger can clear the new
+  value when an older writer changes the old one. If correctness needs every older writer gone, enqueue the
+  migration in a later release, after release N's rollout has finished.
+- **`RequireFinished`** finishes any remaining work inline, within the startup migration deadline. A fresh
+  database, which applies every version in one startup, passes at once. When much work is left, startup
+  fails with the migration's pass, row count and last error. The previous release keeps serving and running
+  the migration, and the failed attempt's committed batches remain.
+- **Hold the schema still.** Between enqueuing a migration and `RequireFinished`, don't alter the tables its
+  batch reads or writes.
+- **Ordering.** Goose always runs first, because it enqueues. Background migrations run in registration
+  order. A Goose step that must wait for background work goes in the next release, after `RequireFinished`.
+
+## Squashes
+
+A service can squash its startup migrations once each of its background migrations is finished and the
+release that requires it is deployed. The squash removes those migrations' registrations and
+`RequireFinished` calls. Their finished rows may stay; the Runner ignores names it doesn't register.
+
+## Observing
+
+- The `Set.Table` row has `pass`, `rows_done`, `pass_skipped`, `cursor`, `finished_at`, `last_error` and the
+  lease columns.
+- Logs carry `background_migration`: progress once a minute, pass ends, completion, pauses and failures.
+- In `pg_stat_activity`, a batch's `application_name` is `background_migration.<name>`.
