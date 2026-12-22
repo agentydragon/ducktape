@@ -208,7 +208,7 @@ func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, live *li
 		// input waits for the prepared provider step (including retries) to settle; cutting that
 		// step to prepare a new steering context remains a separate scheduling change.
 		if state.CommandsQueued || complete {
-			steered, err := r.store.DrainSteeringInput(ctx, owner, session.ID)
+			steered, err := r.store.DrainSteeringCommands(ctx, owner, session.ID)
 			if err != nil {
 				return "", err
 			}

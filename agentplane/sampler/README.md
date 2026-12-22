@@ -672,8 +672,9 @@ The Haku preset uses the central sampler for Qwen; existing sessions keep their 
 model contracts and Codex metadata remain available for existing sessions.
 
 Staging combines Agentplane-owned compatibility policy with shared model reasoning metadata.
-A model change always preserves the API. An idle, settled ChatGPT Responses Lite Session can
-switch between models on the same Agentplane ingress connection with the same tool encoding.
+A model change always preserves the API. A ChatGPT Responses Lite Session can switch between models
+on the same Agentplane ingress connection with the same tool encoding; during a turn, the switch
+applies at the turn's next step.
 This includes model routes removed from configuration when retained provider requests establish
 the matching contract. The sampler replays the active conversation window, including any opaque
 compaction, and leaves the provider to handle incompatible reasoning.

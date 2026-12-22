@@ -1547,7 +1547,7 @@ func TestReadAdvanceSamplingInputs(t *testing.T) {
 	check("turn", false, false)
 	admitInput(t, store, session.ID, "steer", "next")
 	check("turn", false, true)
-	if drained, err := store.DrainSteeringInput(ctx, owner, session.ID); err != nil || !drained {
+	if drained, err := store.DrainSteeringCommands(ctx, owner, session.ID); err != nil || !drained {
 		t.Fatalf("drained=%t err=%v", drained, err)
 	}
 	check("turn", false, false)

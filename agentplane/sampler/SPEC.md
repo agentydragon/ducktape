@@ -114,8 +114,9 @@ after the previous step's tool outputs and queued `notify()` outputs, the queued
 commands at the head of the queue join the turn in admission order. Each becomes a user message in
 the conversation, a `HarnessUserMessageConfirmed` with the active turn's ID and an `APPLIED`
 command outcome, in one transaction, so it is recorded exactly once. A turn whose model just
-answered continues instead of ending. Input admitted behind another kind of command waits for a later
-turn, and a pending interrupt of the turn takes precedence. While the model waits on a running
+answered continues instead of ending. Queued `ChangeModel` commands join at the same step, in admission
+order with the input (see [model changes](#model-changes)). Input admitted behind another kind of
+command waits for a later turn, and a pending interrupt of the turn takes precedence. While the model waits on a running
 `exec` or `wait` observation, queued input asks the host to yield it (`operation/yield`) so the cell
 keeps running and the model reads the input at once. As in Codex, `yield-observation` is offered as an
 optional capability and used only when the host acknowledges it; otherwise the input waits for the
@@ -419,11 +420,10 @@ Model changes preserve the Session's API and current reasoning effort. Aliases f
 connection, provider model, dialect, exec encoding and provider continuation settings remain
 eligible.
 
-An idle and settled Session can switch between ChatGPT subscription Responses Lite models on the
+A Session can switch between ChatGPT subscription Responses Lite models on the
 same Agentplane ingress connection and tool encoding. Retained sampling and compaction requests
 must match the endpoint, account, API and history projection. This evidence also covers removed
-routes. The switch requires settled tool calls and no pending or queued work. A message queued
-after the switch uses the selected replacement. The sampler sends the active conversation window
+routes. A message queued after the switch uses the selected replacement. The sampler sends the active conversation window
 unchanged, including any opaque compaction, and preserves the full transcript. The provider may
 omit incompatible reasoning, as documented in
 [OpenAI's Responses reasoning guide](https://developers.openai.com/api/docs/guides/reasoning#reasoning-item-removal-across-requests).
@@ -434,14 +434,24 @@ model can consume the context windows produced by every other member, including 
 reasoning, tool calls and results, and compaction. All members must use one API shape.
 Responses Lite and Standard count as distinct shapes. The sampler rejects a mixed group at startup.
 
-Chat Completions, Responses and Anthropic Messages support switching between group members in a settled Session.
+Chat Completions, Responses and Anthropic Messages support switching between group members.
 Both routes must share their connection, exec encoding and dialect or chat compaction settings.
 Each recorded sampling and compaction request must also match the endpoint and history projection and come
 from a compatible provider model; Chat Completions history is not exempt, since replayed reasoning text is model-specific. The ChatGPT subscription policy
-above also recognizes historical subscription models. The switch requires no active or queued work.
-A subsequent input uses the replacement model and the existing conversation window.
+above also recognizes historical subscription models. A subsequent input uses the replacement model
+and the existing conversation window.
 
-A removed route can be replaced by a group member when every recorded request came from that group, under the
+A switch applies only when every tool call has its result and no provider or executor intent is
+unresolved. An idle Session must be settled at admission. A switch admitted while an input turn runs
+waits in the queue and joins the turn at its next step: after the step's tool results are recorded,
+before the next sampling request, which uses the replacement. That request sends the active window in
+full, since the previous route's provider continuation does not carry over. A switch behind other
+queued commands applies when the queue reaches it. Until then the Session can still sample on its
+current model and on models named by earlier queued switches, so the target must accept their history
+under the same rules. A switch that reaches the head of the queue while tool calls are still unresolved
+fails.
+
+An idle Session on a removed route can switch to a group member when every recorded request came from that group, under the
 same checks; a Session with no recorded request cannot leave a removed route. Other route changes
 require the original continuation contract. The sampler declines incompatible switches with
 `FAILED_PRECONDITION`.

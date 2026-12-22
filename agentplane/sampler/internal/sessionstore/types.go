@@ -63,6 +63,12 @@ func (c *Conversation) TurnComplete() bool {
 	return c.Transcript.TurnComplete()
 }
 
+// SettledForModelChange reports whether a model change can apply: no unresolved intent, and every tool
+// call in the loaded transcript and model-visible context has its result.
+func (c *Conversation) SettledForModelChange() bool {
+	return c.Pending == nil && c.Transcript.CheckSettled() == nil && c.Context().CheckSettled() == nil
+}
+
 func (c *Conversation) Context() protocol.Context {
 	if c.ActiveContext == nil {
 		return c.Transcript

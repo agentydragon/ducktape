@@ -12,6 +12,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -55,9 +56,9 @@ func (s *Store) NextCommand(ctx context.Context, owner Owner, sessionID string) 
 		if err := proto.Unmarshal(next.Payload, payload); err != nil {
 			return err
 		}
-		// Polls, active commands and Session-only changes don't use the transcript.
+		// Polls, active commands and other Session-only changes don't use the transcript.
 		changesContext := payload.GetSubmitInput() != nil || payload.GetChangeReasoningEffort() != nil
-		if changesContext {
+		if changesContext || payload.GetChangeModel() != nil {
 			if err := loadConversationItems(ctx, tx, conversation); err != nil {
 				return err
 			}
@@ -92,15 +93,23 @@ func (s *Store) NextCommand(ctx context.Context, owner Owner, sessionID string) 
 				return err
 			}
 		case payload.GetChangeModel() != nil:
-			previous := session.Model
-			session.Model = payload.GetChangeModel().GetModel()
-			next.Outcome = samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED
-			if err := setCommandOutcome(ctx, tx, sessionID, next.ID, next.Outcome, nil); err != nil {
-				return err
+			// Admission checks settled work only for an idle Session; a change queued behind other
+			// work is checked here, when it applies.
+			if !conversation.SettledForModelChange() {
+				next.Outcome = samplerpb.CommandOutcome_COMMAND_OUTCOME_FAILED
+				reason := "cannot change model while the conversation has unfinished work"
+				if err := setCommandOutcome(ctx, tx, sessionID, next.ID, next.Outcome, &reason); err != nil {
+					return err
+				}
+				if _, err := s.appendEvent(ctx, tx, session, &eventpb.Event{Observation: &eventpb.Event_CommandFailed{
+					CommandFailed: &eventpb.CommandFailed{CommandId: next.ID, Reason: reason},
+				}}); err != nil {
+					return err
+				}
+				break
 			}
-			if _, err := s.appendEvent(ctx, tx, session, &eventpb.Event{Observation: &eventpb.Event_ModelChanged{
-				ModelChanged: &eventpb.ModelChanged{CommandId: next.ID, PreviousModel: previous, Model: session.Model},
-			}}); err != nil {
+			next.Outcome = samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED
+			if err := s.applyModelChange(ctx, tx, session, next.ID, payload.GetChangeModel().GetModel()); err != nil {
 				return err
 			}
 		case payload.GetChangeReasoningEffort() != nil:
@@ -159,10 +168,20 @@ func (input userInput) confirmation(turnID string) *eventpb.Event {
 	}}
 }
 
-// steeringInputs returns the queued SubmitInput commands at the head of the session's queue, in
-// admission order, that can join its active input turn. Other queued commands keep their order: input
-// admitted after one waits for a later turn. A pending interrupt of the turn takes precedence.
-func steeringInputs(ctx context.Context, tx *sql.Tx, conversation *Conversation, session *Session) ([]userInput, error) {
+// steeringCommand is a queued command that joins the active input turn: user input or a model change.
+type steeringCommand struct {
+	id      string
+	payload *commandpb.Command
+}
+
+func steers(payload *commandpb.Command) bool {
+	return payload.GetSubmitInput() != nil || payload.GetChangeModel() != nil
+}
+
+// steeringCommands returns the queued SubmitInput and ChangeModel commands at the head of the session's
+// queue, in admission order, that can join its active input turn. Other queued commands keep their order:
+// commands admitted after one wait for a later turn. A pending interrupt of the turn takes precedence.
+func steeringCommands(ctx context.Context, tx *sql.Tx, conversation *Conversation, session *Session) ([]steeringCommand, error) {
 	if session.ActiveTurn == nil || session.ActiveCommand == nil || *session.ActiveCommand != *session.ActiveTurn {
 		return nil, nil
 	}
@@ -179,7 +198,7 @@ func steeringInputs(ctx context.Context, tx *sql.Tx, conversation *Conversation,
 		return nil, err
 	}
 	defer rows.Close()
-	var inputs []userInput
+	var commands []steeringCommand
 	for rows.Next() {
 		command, err := scanCommand(rows)
 		if err != nil {
@@ -192,17 +211,19 @@ func steeringInputs(ctx context.Context, tx *sql.Tx, conversation *Conversation,
 		if err := proto.Unmarshal(command.Payload, payload); err != nil {
 			return nil, err
 		}
-		if payload.GetSubmitInput() == nil {
+		if !steers(payload) {
 			break
 		}
-		inputs = append(inputs, userInput{commandID: command.ID, text: payload.GetSubmitInput().GetText()})
+		commands = append(commands, steeringCommand{id: command.ID, payload: payload})
 	}
-	return inputs, rows.Err()
+	return commands, rows.Err()
 }
 
-// HasSteeringInput snapshots the live owner, active turn, pending interrupt and first queued command
-// in one statement. A running cell's unresolved intent does not hide input, so foreground observation
-// can yield. The result is advisory; DrainSteeringInput rechecks and applies under the write lock.
+// HasSteeringInput snapshots the live owner, active turn, pending interrupt and queued commands in one
+// statement, and reports whether the steering commands at the head of the queue include input. A running
+// cell's unresolved intent does not hide input, so foreground observation can yield; a model change
+// alone gives the model nothing new to read. The result is advisory; DrainSteeringCommands rechecks and
+// applies under the write lock.
 func (s *Store) HasSteeringInput(ctx context.Context, owner Owner, sessionID string) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
@@ -211,15 +232,15 @@ func (s *Store) HasSteeringInput(ctx context.Context, owner Owner, sessionID str
 		return false, err
 	}
 	var ownerActive, sessionExists bool
-	var wire []byte
+	var queued pq.ByteaArray
 	err = s.db.QueryRowContext(ctx, `SELECT
 		COALESCE(c.owner=$2 AND c.generation=$3 AND c.lease_until>clock_timestamp(),FALSE),
 		s.id IS NOT NULL,
-		head.payload
+		head.payloads
 		FROM sampler_conversation c
 		LEFT JOIN sampler_session s ON s.conversation_id=c.id AND s.id=$4
 		LEFT JOIN LATERAL (
-			SELECT queued.payload FROM sampler_command queued
+			SELECT array_agg(queued.payload ORDER BY queued.admission) AS payloads FROM sampler_command queued
 			WHERE s.active_turn IS NOT NULL AND s.active_command=s.active_turn
 				AND queued.session_id=s.id
 				AND queued.outcome=$5
@@ -229,10 +250,9 @@ func (s *Store) HasSteeringInput(ctx context.Context, owner Owner, sessionID str
 					WHERE pending_interrupt.conversation_id=c.id AND pending_interrupt.generation=c.generation
 						AND pending_interrupt.target_turn=s.active_turn AND pending_interrupt.result_json IS NULL
 				)
-			ORDER BY queued.admission LIMIT 1
 		) head ON TRUE
 		WHERE c.id=$1`, owner.ConversationID, lease.Holder, lease.Generation, sessionID,
-		int32(samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED)).Scan(&ownerActive, &sessionExists, &wire)
+		int32(samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED)).Scan(&ownerActive, &sessionExists, &queued)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, &LostOwnershipError{Reason: "conversation no longer exists"}
 	}
@@ -245,40 +265,59 @@ func (s *Store) HasSteeringInput(ctx context.Context, owner Owner, sessionID str
 	if !sessionExists {
 		return false, protocol.ErrMissing
 	}
-	if wire == nil {
-		return false, nil
+	for _, wire := range queued {
+		payload := &commandpb.Command{}
+		if err := proto.Unmarshal(wire, payload); err != nil {
+			return false, err
+		}
+		if !steers(payload) {
+			break
+		}
+		if payload.GetSubmitInput() != nil {
+			return true, nil
+		}
 	}
-	payload := &commandpb.Command{}
-	if err := proto.Unmarshal(wire, payload); err != nil {
-		return false, err
-	}
-	return payload.GetSubmitInput() != nil, nil
+	return false, nil
 }
 
-// DrainSteeringInput records queued user input into the active turn and applies its commands.
+// DrainSteeringCommands applies the queued steering commands to the active turn: it records user input and
+// switches the model for the turn's next step.
 //
 // Codex rust-v0.162.1 core/src/session/turn.rs run_turn: input submitted while a turn runs is
 // pending input, recorded at the start of the next sampling step; pending input also keeps a turn
 // that would otherwise end sampling.
-func (s *Store) DrainSteeringInput(ctx context.Context, owner Owner, sessionID string) (bool, error) {
+func (s *Store) DrainSteeringCommands(ctx context.Context, owner Owner, sessionID string) (bool, error) {
 	var updated *Conversation
-	err := s.transaction(ctx, "sampler.drain_steering_input", func(ctx context.Context, tx *sql.Tx) error {
+	var applied bool
+	err := s.transaction(ctx, "sampler.drain_steering_commands", func(ctx context.Context, tx *sql.Tx) error {
 		conversation, session, err := lockCommandSession(ctx, tx, owner, sessionID)
 		if err != nil {
 			return err
 		}
-		// Input joins only at a step boundary, never between an intent and its outcome.
+		// Steering joins only at a step boundary, never between an intent and its outcome.
 		if conversation.Pending != nil {
 			return nil
 		}
-		inputs, err := steeringInputs(ctx, tx, conversation, session)
-		if err != nil || len(inputs) == 0 {
+		commands, err := steeringCommands(ctx, tx, conversation, session)
+		if err != nil || len(commands) == 0 {
 			return err
 		}
 		if err := loadConversationItems(ctx, tx, conversation); err != nil {
 			return err
 		}
-		for _, input := range inputs {
+		for _, command := range commands {
+			if model := command.payload.GetChangeModel(); model != nil {
+				// An unsettled change waits for NextCommand, which fails it if the work is still unfinished.
+				if !conversation.SettledForModelChange() {
+					break
+				}
+				if err := s.applyModelChange(ctx, tx, session, command.id, model.GetModel()); err != nil {
+					return err
+				}
+				applied = true
+				continue
+			}
+			input := userInput{commandID: command.id, text: command.payload.GetSubmitInput().GetText()}
 			if err := conversation.appendUserCommand(input.commandID, input.text); err != nil {
 				return err
 			}
@@ -288,17 +327,39 @@ func (s *Store) DrainSteeringInput(ctx context.Context, owner Owner, sessionID s
 			if _, err := s.appendEvent(ctx, tx, session, input.confirmation(*session.ActiveTurn)); err != nil {
 				return err
 			}
+			applied = true
+			updated = conversation
 		}
-		updated = conversation
-		if err := s.updateConversation(ctx, tx, conversation); err != nil {
-			return err
+		if !applied {
+			return nil
+		}
+		if updated != nil {
+			if err := s.updateConversation(ctx, tx, conversation); err != nil {
+				return err
+			}
 		}
 		return persistSession(ctx, tx, session)
 	})
-	if err == nil && updated != nil {
+	if err != nil {
+		return false, err
+	}
+	if updated != nil {
 		s.publishTurnCheckpoint(ctx, updated, "steering")
 	}
-	return updated != nil, err
+	return applied, nil
+}
+
+// applyModelChange switches the Session's model for its next provider request.
+func (s *Store) applyModelChange(ctx context.Context, tx *sql.Tx, session *Session, commandID, model string) error {
+	previous := session.Model
+	session.Model = model
+	if err := setCommandOutcome(ctx, tx, session.ID, commandID, samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED, nil); err != nil {
+		return err
+	}
+	_, err := s.appendEvent(ctx, tx, session, &eventpb.Event{Observation: &eventpb.Event_ModelChanged{
+		ModelChanged: &eventpb.ModelChanged{CommandId: commandID, PreviousModel: previous, Model: model},
+	}})
+	return err
 }
 
 const (

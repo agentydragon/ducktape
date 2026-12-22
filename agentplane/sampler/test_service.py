@@ -1003,9 +1003,6 @@ async def test_chat_completions_tool_round_trip(
         }
 
         async with await endpoint.next() as exchange:
-            with pytest.raises(grpc.aio.AioRpcError) as rejected:
-                await change_model(stub, session_id=request.session_id, command_id="active-switch", model="replacement")
-            assert rejected.value.code() == grpc.StatusCode.FAILED_PRECONDITION
             initial = exchange.request.body
             assert initial["model"] == "chat-test-model"
             assert initial["reasoning_effort"] == "medium"
@@ -1701,6 +1698,34 @@ async def test_input_yields_a_running_cell_and_joins_the_turn(
         steer = await store.get_command(request.session_id, "steer")
         assert steer.outcome == sampler_pb2.COMMAND_OUTCOME_APPLIED
 
+
+
+async def test_model_change_during_a_turn_applies_at_its_next_step(
+    database_url: str, endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path
+) -> None:
+    config.context_compatibility_route_groups["fixture"].routes.extend(["test-model", "second-model"])
+    request = create_request(tmp_path)
+    async with service(config, database_url) as stub:
+        await stub.harness_host.CreateSession(request, timeout=10)
+        await submit_input(stub, session_id=request.session_id, command_id="turn", text="Use the tool.")
+        async with await endpoint.next() as exchange:
+            assert exchange.request.body["model"] == "test-model"
+            # Admitted while the step samples; it waits for the step's tool result.
+            await change_model(stub, session_id=request.session_id, command_id="switch", model="second-model")
+            await exchange.send(*response_stream([CustomToolCall("tool", "exec", "text(42)")], model="test-model").events)
+        async with await endpoint.next() as exchange:
+            body = exchange.request.body
+            assert body["model"] == "second-model"
+            (call_id, parts) = tool_outputs(body)[-1]
+            assert call_id == "tool"
+            assert any("42" in part for part in parts)
+            await exchange.send(*response_stream([Message("Done.")], model="second-model").events)
+        assert (await turn_completed(stub, request.session_id, "turn")).status == event_pb2.TURN_STATUS_COMPLETED
+        switch = await store.get_command(request.session_id, "switch")
+        assert switch.outcome == sampler_pb2.COMMAND_OUTCOME_APPLIED
+        entries = await store.events(request.session_id, 0, limit=10000)
+        started = [entry.event.turn_started.turn_id for entry in entries if entry.event.HasField("turn_started")]
+        assert started == ["turn"]
 
 if __name__ == "__main__":
     pytest_bazel.main()

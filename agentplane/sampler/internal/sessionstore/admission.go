@@ -30,8 +30,11 @@ type AdmissionState struct {
 	Session           *Session
 	Conversation      *Conversation
 	HasQueuedCommands bool
-	LoadConversation  func() (*Conversation, error)
-	ProviderRoutes    func() ([]ProviderRequest, error)
+	// InterimModels are the models the Session can sample on before this command applies: its applied
+	// model, then each queued model change's.
+	InterimModels    []string
+	LoadConversation func() (*Conversation, error)
+	ProviderRoutes   func() ([]ProviderRequest, error)
 }
 
 func (s *Store) Admit(ctx context.Context, id string, command *commandpb.Command, ownerKey string, validate func(AdmissionState) error) (*eventlogpb.EventEntry, error) {
@@ -78,6 +81,7 @@ func (s *Store) Admit(ctx context.Context, id string, command *commandpb.Command
 			// Validate against the state after earlier commands, under the admission lock.
 			projected := *session
 			hasQueuedCommands := false
+			interimModels := []string{session.Model}
 			rows, err := tx.QueryContext(ctx, `SELECT payload FROM sampler_command
                 WHERE session_id=$1 AND outcome=$2 ORDER BY admission`, id,
 				int32(samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED))
@@ -97,6 +101,7 @@ func (s *Store) Admit(ctx context.Context, id string, command *commandpb.Command
 				}
 				if model := queued.GetChangeModel(); model != nil {
 					projected.Model = model.GetModel()
+					interimModels = append(interimModels, projected.Model)
 				}
 				if effort := queued.GetChangeReasoningEffort(); effort != nil {
 					projected.Effort = effort.GetEffort()
@@ -120,6 +125,7 @@ func (s *Store) Admit(ctx context.Context, id string, command *commandpb.Command
 				Session:           &projected,
 				Conversation:      conversation,
 				HasQueuedCommands: hasQueuedCommands,
+				InterimModels:     interimModels,
 				LoadConversation:  loadConversation,
 				ProviderRoutes: func() ([]ProviderRequest, error) {
 					return providerRoutes(ctx, tx, conversation.ID)
