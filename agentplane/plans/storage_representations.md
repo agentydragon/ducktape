@@ -745,10 +745,10 @@ final copies were 35% of Sampler journal block bytes and the `response.created` 
 
 Sampler's `response_summary_*` [background migrations](../sampler/README.md#provider-http-diagnostics)
 rewrite its journal entries and `sampler_intent.result_json` to the writer's summary bytes, and
-leave failure evidence and multi-fragment records whole. Remaining: the same rewrite for History's
-`session_event_block` and `session_event` with `responsesummary.Record`, so the two stores stay
-comparable; a count of the multi-fragment records left whole; then `VACUUM FULL` of
-`sampler_event_block` when staging is idle.
+leave failure evidence and multi-fragment records whole. History's `response_summary_{rows,blocks}`
+apply the same `responsesummary.Record` to `session_event` and `session_event_block`, so the two
+stores stay comparable. Remaining: run both, count the multi-fragment records left whole, then
+`VACUUM FULL` of `sampler_event_block` when staging is idle.
 
 Test [commit readback](../sampler/internal/sessionstore/provider_recovery.go) after a lost
 reply. A completed attempt must stay distinguishable from pending work. Check sampling and

@@ -95,6 +95,14 @@ and returns only the digest reference from every read path. The `BoundaryRecord`
 cursor, media type and other parsed event metadata. History does not retain a second body copy or
 apply a body retention window.
 
+Other boundary records are stored as the Sampler sent them. The `response_summary_{rows,blocks}`
+background migrations rewrite whole provider response objects stored before the Sampler kept
+[summaries](../docs/adr_provider_recording.md), with the rewrite the Sampler applies to its own
+journal, so both journals keep the same payloads. They walk Sessions in id order. A batch ends
+before a Session whose lock is held rather than skipping it, since a skip costs another pass over
+every Session. It waits up to `lock_timeout` only when that Session comes first. Don't repack
+during the block pass: a block merged across the cursor keeps its whole objects.
+
 An admitted Push stream does not retain writer authority for its lifetime. Before binding or
 reopening a journal, each durable entry batch or attached-snapshot write, and the final seal write,
 History revalidates the original proof through shared workload authentication and requires the same

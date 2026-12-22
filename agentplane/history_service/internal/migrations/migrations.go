@@ -31,6 +31,8 @@ func Schema(options background.Options) migrate.Schema {
 			goose.NewGoMigration(41, &goose.GoFunc{RunTx: Background.CreateTable}, nil),
 			goose.NewGoMigration(42, &goose.GoFunc{RunTx: Background.Enqueue("event_block_metadata")}, nil),
 			goose.NewGoMigration(43, &goose.GoFunc{RunDB: Background.RequireFinished("event_block_metadata", options)}, nil),
+			goose.NewGoMigration(46, &goose.GoFunc{RunTx: Background.Enqueue("response_summary_rows")}, nil),
+			goose.NewGoMigration(47, &goose.GoFunc{RunTx: Background.Enqueue("response_summary_blocks")}, nil),
 		},
 		Files: scripts, Dir: "history", Table: "history_service_goose_version", LockID: 0x4849_5354,
 	}

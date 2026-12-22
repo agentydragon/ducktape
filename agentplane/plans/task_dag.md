@@ -2852,8 +2852,8 @@ completed intents separately from their diagnostic payloads.
 ### `SAMPLER_RESULT_DEDUP` — rewrite stored provider responses to summaries
 
 **Decided December 22** ([provider recording](../docs/adr_provider_recording.md)); new writes keep
-summaries. Remaining: run Sampler's [background rewrite](storage_representations.md#minimize-completed-results)
-of existing rows, add History's, then `VACUUM FULL` of `sampler_event_block`. Keep failed,
+summaries. Remaining: run the Sampler and History [background rewrites](storage_representations.md#minimize-completed-results)
+of existing rows, then `VACUUM FULL` of `sampler_event_block`. Keep failed,
 interrupted and unknown outcomes distinct.
 
 ### `SAMPLER_CONTEXT_RETENTION` — measure what Sampler still needs after compaction
