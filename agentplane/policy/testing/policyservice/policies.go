@@ -1,7 +1,6 @@
 package policyservice
 
 import (
-	"encoding/json"
 	"errors"
 	"testing"
 
@@ -57,15 +56,11 @@ func (f *Fixture) seedLegacyBinding(t *testing.T, name string, wire *resourcepb.
 			}
 			binding.Spec.PolicySetRefs[i] = policyapi.SetReference{UID: set.UID.String()}
 		}
-		data, err := json.Marshal(binding)
-		if err != nil {
-			return err
-		}
 		stored, err := rpc.StoredPolicy(binding)
 		if err != nil {
 			return err
 		}
-		return tx.Insert(&identitystore.PolicyRecord{Kind: identitystore.Binding, Name: name, UID: uid, Object: data, Proto: stored})
+		return tx.Insert(&identitystore.PolicyRecord{Kind: identitystore.Binding, Name: name, UID: uid, Proto: stored})
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -1,0 +1,70 @@
+package identitystore
+
+import (
+	"testing"
+
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
+	"github.com/google/uuid"
+)
+
+const (
+	identityUID = "11111111-1111-4111-8111-111111111111"
+	setUID      = "22222222-2222-4222-8222-222222222222"
+)
+
+func serviceAccountBinding() *recordspb.PolicyBinding {
+	return &recordspb.PolicyBinding{Generation: 1, Spec: &resourcepb.PolicyBindingSpec{
+		Subject:       &resourcepb.Subject{Namespace: "tools", Name: "account"},
+		PolicySetRefs: []*resourcepb.SetReference{{Uid: setUID}},
+	}}
+}
+
+func identityBinding() PolicyRecord {
+	binding := serviceAccountBinding()
+	binding.Spec.Subject = &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: identityUID}}
+	return PolicyRecord{
+		Kind: Binding, Name: "binding", Proto: binding,
+		IdentityUID: uuid.NullUUID{UUID: uuid.MustParse(identityUID), Valid: true},
+	}
+}
+
+func TestBindingWritesNeedUIDPins(t *testing.T) {
+	for _, accepted := range []PolicyRecord{
+		{Kind: Binding, Name: "binding", Proto: serviceAccountBinding()},
+		identityBinding(),
+	} {
+		if _, err := accepted.checkBinding(); err != nil {
+			t.Errorf("checkBinding(%v) = %v", accepted.Proto, err)
+		}
+	}
+	for name, edit := range map[string]func(*PolicyRecord, *resourcepb.PolicyBindingSpec){
+		"no set":    func(_ *PolicyRecord, spec *resourcepb.PolicyBindingSpec) { spec.PolicySetRefs = nil },
+		"named set": func(_ *PolicyRecord, spec *resourcepb.PolicyBindingSpec) { spec.PolicySetRefs[0].Name = "base" },
+		"zero set UID": func(_ *PolicyRecord, spec *resourcepb.PolicyBindingSpec) {
+			spec.PolicySetRefs[0].Uid = uuid.Nil.String()
+		},
+		"uppercase UID": func(_ *PolicyRecord, spec *resourcepb.PolicyBindingSpec) {
+			spec.PolicySetRefs[0].Uid = "2222222A-2222-4222-8222-222222222222"
+		},
+		"named identity":   func(_ *PolicyRecord, spec *resourcepb.PolicyBindingSpec) { spec.Subject.Identity.Name = "agent" },
+		"other identity":   func(_ *PolicyRecord, spec *resourcepb.PolicyBindingSpec) { spec.Subject.Identity.Uid = setUID },
+		"identity and SA":  func(_ *PolicyRecord, spec *resourcepb.PolicyBindingSpec) { spec.Subject.Name = "account" },
+		"unowned identity": func(record *PolicyRecord, _ *resourcepb.PolicyBindingSpec) { record.IdentityUID = uuid.NullUUID{} },
+		"SA and owner": func(_ *PolicyRecord, spec *resourcepb.PolicyBindingSpec) {
+			spec.Subject = &resourcepb.Subject{Namespace: "tools", Name: "account"}
+		},
+		"no SA namespace": func(record *PolicyRecord, spec *resourcepb.PolicyBindingSpec) {
+			record.IdentityUID, spec.Subject = uuid.NullUUID{}, &resourcepb.Subject{Name: "account"}
+		},
+		"retired condition": func(record *PolicyRecord, _ *resourcepb.PolicyBindingSpec) {
+			record.Proto.(*recordspb.PolicyBinding).Status = &resourcepb.Status{Conditions: []*resourcepb.Condition{{Type: "EgressReady"}}}
+		},
+	} {
+		record := identityBinding()
+		edit(&record, record.Proto.(*recordspb.PolicyBinding).Spec)
+		if _, err := record.checkBinding(); err == nil {
+			t.Errorf("%s: stored %v", name, record.Proto)
+		}
+	}
+}

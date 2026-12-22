@@ -4165,9 +4165,7 @@ and otherwise use uid as the canonical identifier". Names stay unique among live
 and serve lookup and display. Stored references and requests between services carry UIDs. The
 [review inventory](service_and_storage_boundaries.md#where-a-name-is-the-durable-reference) lists
 the name references to switch, one PR each. Environment references (templates, acting Identity,
-caller checks) and the policy catalog's pins have moved; the
-[policy rollback boundary](../policy/README.md#removing-stored-projections) is recorded
-with the Policy Controller. Remaining:
+caller checks) and the policy catalog's pins have moved. Remaining:
 
 - **Policy targets:** review [typed Environment selectors](permissions.md#environment-permissions)
   versus retaining the current implicit conjunction. Prefer explicit combined variants.
