@@ -22,7 +22,9 @@ The other directories are PolicyService's API and the client libraries other ser
 [Review on #23566](https://github.com/agentydragon/ducktape/pull/23566#issuecomment-7646948321)
 raised whether the binding document should remain the source of truth for fields the database
 needs to enforce. Today `policy_object` stores `identity_uid` and `identity_owned` in columns.
-The expiry sweep uses `binding_expires_at`, which writers derive from the JSON document.
+The expiry sweep uses `binding_expires_at`, which writers derive from the JSON document. Writers
+also store the record as an `identitystore/records/records.proto` message in `record`, which no
+reader uses until every row has one.
 
 **TODO** Evaluate a binding table with typed subject and expiry fields and a child row per
 PolicySet reference keyed by UID. Preserve reference order and distinguish a missing target

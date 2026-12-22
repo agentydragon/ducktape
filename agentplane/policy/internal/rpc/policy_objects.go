@@ -6,8 +6,13 @@ import (
 	"errors"
 	"fmt"
 
+	egressapi "github.com/agentydragon/ducktape/agentplane/egress/api/v1alpha1"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
+	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	kubernetespb "github.com/agentydragon/ducktape/agentplane/proto/kubernetes"
 	"github.com/agentydragon/ducktape/agentplane/proto/resourceproto"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
@@ -27,7 +32,83 @@ func recordObject[O policyObject](object O, kind identitystore.PolicyKind) (iden
 		return identitystore.PolicyRecord{}, fmt.Errorf("invalid %s %q UID: %w", kind, object.GetName(), err)
 	}
 	doc, err := marshalPolicy(object)
-	return identitystore.PolicyRecord{Kind: kind, Name: object.GetName(), UID: uid, Object: doc}, err
+	if err != nil {
+		return identitystore.PolicyRecord{}, err
+	}
+	stored, err := storedPolicy(object)
+	if err != nil {
+		return identitystore.PolicyRecord{}, fmt.Errorf("store %s %q: %w", kind, object.GetName(), err)
+	}
+	return identitystore.PolicyRecord{Kind: kind, Name: object.GetName(), UID: uid, Object: doc, Proto: stored}, nil
+}
+
+// storedPolicy is the records.proto message of object. Metadata that it cannot carry is refused,
+// so no write keeps a fact in the JSON alone.
+func storedPolicy(object policyObject) (proto.Message, error) {
+	if len(object.GetFinalizers()) != 0 || object.GetDeletionTimestamp() != nil || len(object.GetManagedFields()) != 0 {
+		return nil, errors.New("finalizers, deletion timestamps and managed fields have no stored form")
+	}
+	owners := ownerReferences(object.GetOwnerReferences())
+	if _, binding := object.(*policyapi.PolicyBinding); !binding && (len(object.GetLabels()) != 0 || len(object.GetAnnotations()) != 0) {
+		return nil, errors.New("only PolicyBindings store labels and annotations")
+	}
+	switch obj := object.(type) {
+	case *policyapi.PolicyBinding:
+		grant, err := storedGrant(obj.Annotations)
+		if err != nil {
+			return nil, err
+		}
+		spec, err := resourceproto.Encode(obj.Spec, &resourcepb.PolicyBindingSpec{})
+		if err != nil {
+			return nil, err
+		}
+		state, err := resourceproto.Encode(obj.Status, &resourcepb.Status{})
+		if err != nil {
+			return nil, err
+		}
+		return &recordspb.PolicyBinding{
+			Generation: obj.Generation, Labels: obj.Labels, OwnerReferences: owners,
+			Spec: spec, Status: state, Grant: grant,
+		}, nil
+	case *policyapi.PolicySet:
+		spec, err := resourceproto.Encode(obj.Spec, &resourcepb.PolicySetSpec{})
+		if err != nil {
+			return nil, err
+		}
+		return &recordspb.PolicySet{Generation: obj.Generation, OwnerReferences: owners, Spec: spec}, nil
+	case *egressapi.EgressCredential:
+		spec, err := resourceproto.Encode(obj.Spec, &policypb.EgressCredentialSpec{})
+		if err != nil {
+			return nil, err
+		}
+		return &recordspb.EgressCredential{Generation: obj.Generation, OwnerReferences: owners, Spec: spec}, nil
+	default:
+		return nil, fmt.Errorf("%T is not a policy record", object)
+	}
+}
+
+func ownerReferences(refs []metav1.OwnerReference) []*kubernetespb.OwnerReference {
+	var owners []*kubernetespb.OwnerReference
+	for _, owner := range refs {
+		owners = append(owners, &kubernetespb.OwnerReference{
+			ApiVersion: owner.APIVersion, Kind: owner.Kind, Name: owner.Name, Uid: string(owner.UID),
+			Controller: owner.Controller != nil && *owner.Controller,
+		})
+	}
+	return owners
+}
+
+// storedGrant reads the idempotency record of a keyed GrantIdentityPolicyBinding, the only
+// annotations a binding carries.
+func storedGrant(annotations map[string]string) (*recordspb.KeyedRequest, error) {
+	if len(annotations) == 0 {
+		return nil, nil
+	}
+	key, digest := annotations[idempotencyKeyAnnotation], annotations[requestDigestAnnotation]
+	if len(annotations) != 2 || key == "" || digest == "" {
+		return nil, errors.New("binding annotations other than a keyed grant have no stored form")
+	}
+	return &recordspb.KeyedRequest{IdempotencyKey: key, RequestDigest: digest}, nil
 }
 
 // Admission accepts names, but the JSON types used for new grant specs

@@ -16,7 +16,6 @@ import (
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
-	kubernetespb "github.com/agentydragon/ducktape/agentplane/proto/kubernetes"
 	"github.com/agentydragon/ducktape/agentplane/proto/resourceproto"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -250,11 +249,10 @@ func bindingMessage(obj *policyapi.PolicyBinding) (*policypb.PolicyBinding, erro
 	if err != nil {
 		return nil, err
 	}
-	result := &policypb.PolicyBinding{Identity: identity(obj.ObjectMeta), Generation: obj.Generation, Labels: obj.Labels, Spec: spec, Status: state, ResourceVersion: obj.ResourceVersion}
-	for _, owner := range obj.OwnerReferences {
-		result.OwnerReferences = append(result.OwnerReferences, &kubernetespb.OwnerReference{ApiVersion: owner.APIVersion, Kind: owner.Kind, Name: owner.Name, Uid: string(owner.UID), Controller: owner.Controller != nil && *owner.Controller})
-	}
-	return result, nil
+	return &policypb.PolicyBinding{
+		Identity: identity(obj.ObjectMeta), Generation: obj.Generation, Labels: obj.Labels,
+		OwnerReferences: ownerReferences(obj.OwnerReferences), Spec: spec, Status: state, ResourceVersion: obj.ResourceVersion,
+	}, nil
 }
 
 func bindingMessageWithRecord(record identitystore.PolicyRecord, obj *policyapi.PolicyBinding) (*policypb.PolicyBinding, error) {

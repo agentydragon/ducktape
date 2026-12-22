@@ -25,12 +25,14 @@ import (
 type policyFixture struct {
 	operator, provider, actions, proxy, sandboxController policypb.PolicyServiceClient
 	store                                                 *identitystore.Store
+	database                                              string
 }
 
 // openPolicyFixture serves PolicyService, with EnvironmentService describing sandboxes.
 func openPolicyFixture(t *testing.T, sandboxes ...*sandboxRecord) policyFixture {
 	t.Helper()
-	store := openListeningStore(t, integrationDatabase.Clone(t))
+	database := integrationDatabase.Clone(t)
+	store := openListeningStore(t, database)
 	readers := []string{
 		peertls.AppURI, peertls.CrossplaneProviderAgentplaneURI, peertls.ActionsURI, peertls.EgressProxyURI,
 		peertls.SandboxControllerURI,
@@ -53,7 +55,7 @@ func openPolicyFixture(t *testing.T, sandboxes ...*sandboxRecord) policyFixture 
 	return policyFixture{
 		operator: newClient(peertls.AppURI), provider: newClient(peertls.CrossplaneProviderAgentplaneURI),
 		actions: newClient(peertls.ActionsURI), proxy: newClient(peertls.EgressProxyURI),
-		sandboxController: newClient(peertls.SandboxControllerURI), store: store,
+		sandboxController: newClient(peertls.SandboxControllerURI), store: store, database: database,
 	}
 }
 
