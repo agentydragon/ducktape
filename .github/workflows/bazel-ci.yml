@@ -217,7 +217,7 @@ jobs:
             --remote-outcome "${REMOTE_OUTCOME:-cancelled}"
 
       - name: Upload BuildBuddy linkage
-        if: always() && steps.source.outcome == 'success'
+        if: always() && steps.bb-remote.outputs.linkage_json_path != ''
         uses: actions/upload-artifact@v7
         with:
           name: bazel-ci-linkage-${{ github.run_id }}-${{ github.run_attempt }}
