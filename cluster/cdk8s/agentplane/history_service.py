@@ -21,6 +21,7 @@ from agentplane.net.peertls.config import (
     POLICY_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
 )
+from agentplane.postgres.background import runner_pb2
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import cilium, node_scheduling
 from cluster.cdk8s.agentplane import (
@@ -170,6 +171,15 @@ class HistoryService(Construct):
             fold_interval=Duration(seconds=2),
             native_frame_read_batch_size=200,
             watch_lease=Duration(seconds=300),
+            background_migrations=runner_pb2.Runner(
+                lease=Duration(seconds=60),
+                lock_timeout=Duration(seconds=1),
+                batch_delay=Duration(nanos=500_000_000),
+                pass_delay=Duration(seconds=60),
+                poll=Duration(seconds=30),
+                # Half the slot limit, so Electric's slot keeps room to catch up after a pause.
+                max_retained_wal_bytes=database.MAX_SLOT_WAL_KEEP_BYTES // 2,
+            ),
         )
         config = SettingsFile(
             self,

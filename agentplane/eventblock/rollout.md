@@ -51,8 +51,9 @@ The byte count is the size of the uncompressed codec input, including framing.
 It comes from the block header (APB v1) or the single gzip member's trailer.
 These fields describe the encoding; replay still verifies its contents.
 
-Existing rows initially have NULL metadata. Run [the metadata backfill](backfill_metadata.sql)
-on each primary with psql autocommit enabled. It updates at most 128 blocks per
+Existing rows initially have NULL metadata. History classifies them with its `event_block_metadata`
+[background migration](../postgres/background/README.md). For Sampler, run [the metadata backfill](backfill_metadata.sql)
+on the primary with psql autocommit enabled. It updates at most 128 blocks per
 transaction and skips locked rows. Rerun until there are no NULL formats.
 The backfill neither re-encodes payloads nor requires an idle writer.
 

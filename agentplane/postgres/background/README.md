@@ -14,8 +14,9 @@ deadline.
   Append new ones at the end. A name is stored in the database; never reuse one for different work.
 - Goose migrations create the table once with `Set.CreateTable` and enqueue each migration with
   `Set.Enqueue(name)`.
-- The serving binary starts `Set.Runner(db, options).Run(ctx)` once it serves, on every replica. The
-  migration row's lease lets one replica run batches at a time. `Options` are required service settings.
+- The serving binary starts `Set.Runner(db, options).Run(ctx)` once it serves, on every replica, on a pool
+  of its own. The migration row's lease lets one replica run batches at a time. `Options` are required
+  service settings: a required [`Runner`](runner.proto) field read with `OptionsFromConfig`.
 - Each batch renews the lease, then commits its changes and its new cursor in one transaction. A restart
   resumes after the last commit.
 - A pass ends when a batch returns no next cursor. If the pass skipped rows, for example locked ones,

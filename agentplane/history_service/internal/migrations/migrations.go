@@ -25,6 +25,8 @@ var schema = migrate.Schema{
 	GoMigrations: []*goose.Migration{
 		goose.NewGoMigration(38, &goose.GoFunc{RunTx: binaryAttachments}, nil),
 		goose.NewGoMigration(39, &goose.GoFunc{RunTx: binaryEntities}, nil),
+		goose.NewGoMigration(41, &goose.GoFunc{RunTx: Background.CreateTable}, nil),
+		goose.NewGoMigration(42, &goose.GoFunc{RunTx: Background.Enqueue("event_block_metadata")}, nil),
 	},
 	Files: scripts, Dir: "history", Table: "history_service_goose_version", LockID: 0x4849_5354,
 }

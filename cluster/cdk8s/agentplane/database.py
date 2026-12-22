@@ -44,6 +44,8 @@ from cluster.cdk8s.gitlab import image_automation
 _ELECTRIC_ROLE = "electric"
 _HTTP_BODY_MONITOR_ROLE = "http_body_monitor"
 _SAMPLER_WAL_METRICS_CONFIG_MAP = "postgres-sampler-wal-queries"
+# PostgreSQL invalidates a replication slot that retains more WAL than this.
+MAX_SLOT_WAL_KEEP_BYTES = 16 << 30
 
 
 def postgres(env: Environment) -> cnpg.PostgresRef:
@@ -172,7 +174,7 @@ class Db(Construct):
             )
 
         postgresql_parameters = {
-            "max_slot_wal_keep_size": "16GB",
+            "max_slot_wal_keep_size": f"{MAX_SLOT_WAL_KEEP_BYTES >> 30}GB",
             "max_connections": "300",
             # Capture the blocker before the sampler's journal deadline. Keep bind values out
             # of both successful statement logs and error reports.
