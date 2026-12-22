@@ -887,11 +887,14 @@ async def test_projected_browser_streams_runner_events_and_loads_evidence_lazily
         reads_before_disconnect = len(successful_body_reads)
         await page.context.set_offline(True)
         await ingress.drop_connections()
-        source.append(event_pb2.Event(text_delta=event_pb2.TextDelta(item_id="first", text=" after reconnect")))
-        await history_service.folded(thread, source.entries[-1].cursor)
+        delta = source.append(event_pb2.Event(text_delta=event_pb2.TextDelta(item_id="first", text=" after reconnect")))
+        await history_service.folded(thread, delta.cursor)
         # Whether or not the delta beat the drop, nothing shown is withdrawn.
         await expect(page.get_by_text("Projected browser prefix and streamed suffix", exact=False)).to_have_count(1)
         await page.context.set_offline(False)
+        # History folded the delta while offline. Wait for Electric to catch up in the browser
+        # before starting the assertion timeout for the rendered payload.
+        await expect_projected_cursor(page, delta.cursor)
         await expect(
             page.get_by_text("Projected browser prefix and streamed suffix after reconnect", exact=True)
         ).to_have_count(1)
