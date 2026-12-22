@@ -12,7 +12,7 @@ from cryptography import x509
 
 from agentplane.env.runtime.control import environment_runtime_pb2
 from agentplane.net.peertls import config_pb2
-from agentplane.net.peertls.config import GATEWAY_RUNTIME_PROXY_URI
+from agentplane.net.peertls.config import GATEWAY_RUNTIME_PROXY_URI, SANDBOX_CONTROLLER_URI
 from agentplane.proto import environment_runtime_state_pb2
 
 # gazelle:include_dep @pypi//protobuf
@@ -20,7 +20,7 @@ from agentplane.proto import environment_runtime_state_pb2
 _WATCH_INTERVAL_S = 5
 
 
-def _proxy_peer_uri(context: grpc.aio.ServicerContext) -> str | None:
+def _peer_uri(context: grpc.aio.ServicerContext) -> str | None:
     certificates = tuple(context.auth_context().get("x509_pem_cert", ()))
     if len(certificates) != 1:
         return None
@@ -44,8 +44,9 @@ class _WatchStateInterceptor(grpc.aio.ServerInterceptor):
         async def watch_state(
             request: environment_runtime_pb2.WatchStateRequest, context: grpc.aio.ServicerContext
         ) -> AsyncIterator[environment_runtime_pb2.WatchStateResponse]:
-            if _proxy_peer_uri(context) != GATEWAY_RUNTIME_PROXY_URI:
-                await context.abort(grpc.StatusCode.PERMISSION_DENIED, "peer is not the Runtime proxy")
+            peer = _peer_uri(context)
+            if peer != GATEWAY_RUNTIME_PROXY_URI and not (peer == SANDBOX_CONTROLLER_URI and request.observe_only):
+                await context.abort(grpc.StatusCode.PERMISSION_DENIED, "unauthorized Runtime observer")
             if not request.environment_uid or not request.incarnation_uid:
                 await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Sandbox and incarnation are required")
             response = environment_runtime_pb2.WatchStateResponse(
