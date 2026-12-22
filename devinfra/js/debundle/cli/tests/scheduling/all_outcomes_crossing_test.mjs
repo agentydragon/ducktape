@@ -263,3 +263,22 @@ test("reading the function value during initialization still depends on the firs
   const verdict = strictRefusal([entry, ops, out]);
   assert.match(verdict.allOutcomesFailure?.reason ?? verdict.reason, /cannot exchange units 1 and 2\b/);
 });
+
+test("a literal array and a closure can exchange after an opaque call", () => {
+  const { entry, ops, out } = split(
+    'document.foo(); var cursors = ["ns", "nesw", "ew", "nwse"], name = file => file.name; export { cursors, name };',
+    [0, 2],
+    movedLeaf
+  );
+  assert.equal(placement([entry, ops, out]).guarantee, "all-outcomes");
+});
+
+test("array elements that read a preceding assignment must stay after it", () => {
+  const { entry, ops, out } = split(
+    "document.foo(); var a = x => x, b = [a]; export { a, b };",
+    [0, 2],
+    movedReadingEntry
+  );
+  const verdict = strictRefusal([entry, ops, out]);
+  assert.match(verdict.allOutcomesFailure?.reason ?? verdict.reason, /cannot exchange units 1 and 2\b/);
+});
