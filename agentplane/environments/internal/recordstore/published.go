@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/url"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sqlcdb"
+
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 )
 
@@ -24,8 +26,8 @@ func scopedURL(raw, name string) (string, error) {
 
 // PublishedURL resolves only a committed publication. Imports are never served.
 func PublishedURL(ctx context.Context, db *sql.DB, raw string) (string, error) {
-	var published bool
-	if err := db.QueryRowContext(ctx, "SELECT to_regnamespace('environment_records') IS NOT NULL").Scan(&published); err != nil || !published {
+	published, err := sqlcdb.New(db).RecordsPublished(ctx)
+	if err != nil || !published {
 		return "", err
 	}
 	return scopedURL(raw, "environment_records")

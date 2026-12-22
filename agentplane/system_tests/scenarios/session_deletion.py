@@ -204,24 +204,22 @@ async def _retain_quiesced_pod(cluster: Cluster, name: str, uid: str, artifact: 
             )
 
 
-async def _read_sealed_history(
+async def _read_recovered_history(
     history: history_service_pb2_grpc.HistoryServiceAsyncStub, session: str
-) -> tuple[int, set[str], set[str]]:
+) -> tuple[int, dict[str, int], set[str]]:
     cursor = 0
-    commands: set[str] = set()
+    commands: dict[str, int] = {}
     completed_turns: set[str] = set()
     while True:
         page = await history.ReadSessionEvents(
             history_service_pb2.ReadSessionEventsRequest(session_id=session, after_cursor=cursor, limit=1000),
             timeout=15,
         )
-        assert page.feed_state.HasField("sealed")
-        assert page.feed_state.sealed.cursor == page.last_cursor
-        commands.update(
-            entry.event.command_admitted.command.command_id
-            for entry in page.entries
-            if entry.event.HasField("command_admitted")
-        )
+        for entry in page.entries:
+            if entry.event.HasField("command_admitted"):
+                command = entry.event.command_admitted.command.command_id
+                assert command not in commands
+                commands[command] = entry.origin.placement_generation
         completed_turns.update(
             entry.event.turn_completed.turn_id for entry in page.entries if entry.event.HasField("turn_completed")
         )
@@ -308,17 +306,6 @@ async def deployed_session_command_cannot_cross_deletion(
                 server_name=f"runtime-gateway.{cluster.namespace}.svc.cluster.local",
             )
         )
-        history_target = await stack.enter_async_context(forward(cluster, "service/history-service"))
-        history_channel = await stack.enter_async_context(
-            dial(
-                history_target,
-                channel_credentials=app.channel_credentials,
-                server_name=f"history-service.{cluster.namespace}.svc.cluster.local",
-            )
-        )
-        history: history_service_pb2_grpc.HistoryServiceAsyncStub = history_service_pb2_grpc.HistoryServiceStub(
-            history_channel
-        )
         dispatcher: session_dispatcher_pb2_grpc.SessionDispatcherAsyncStub = (
             session_dispatcher_pb2_grpc.SessionDispatcherStub(channel)
         )
@@ -369,6 +356,26 @@ async def deployed_session_command_cannot_cross_deletion(
             raise
         evidence["active_turn_before_deletion"] = turn_id
         persist()
+
+        # Stop History before the first turn completes. Wait for the Pod to
+        # disappear so even a previously established Push cannot flush the seal.
+        deployment = await cluster.get_object("deployment", "history-service")
+        replicas = int(deployment["spec"].get("replicas", 1))
+        assert replicas > 0
+
+        async def restart_history() -> None:
+            await cluster.kubectl("scale", "deployment/history-service", f"--replicas={replicas}")
+            await cluster.wait_for_rollout("deployment/history-service")
+
+        outage = await stack.enter_async_context(AsyncExitStack())
+        outage.push_async_callback(restart_history)
+        selector = ",".join(f"{key}={value}" for key, value in deployment["spec"]["selector"]["matchLabels"].items())
+        await cluster.kubectl("scale", "deployment/history-service", "--replicas=0")
+        async for attempt in AsyncRetrying(
+            stop=stop_after_delay(90), wait=wait_fixed(0.5), retry=retry_if_exception_type(AssertionError)
+        ):
+            with attempt:
+                assert not await cluster.kubectl("get", "pods", "-l", selector, "-o", "name")
 
         sources = await container_mount_sources(crictl_command, cluster, incarnation["name"], artifact)
         gate = sources["/state"] / "deletion-test-admission"
@@ -440,10 +447,6 @@ async def deployed_session_command_cannot_cross_deletion(
                 pod = json.loads(await cluster.kubectl("get", "pod", incarnation["name"], "-o", "json"))
                 assert pod["metadata"]["uid"] == incarnation["uid"]
                 assert not pod["metadata"].get("deletionTimestamp")
-                before = await _read_sealed_history(history, session)
-                assert positive in before[1]
-                assert delayed not in before[1]
-                assert turn_id in before[2]
                 assert not (gate / "result").exists()
                 evidence["quiesced_before_release"] = {"sandbox_uid": uid, "status": quiesced_status}
                 persist()
@@ -469,9 +472,6 @@ async def deployed_session_command_cannot_cross_deletion(
                     grpc.StatusCode.UNAVAILABLE,
                     grpc.StatusCode.CANCELLED,
                 }, refused.value
-                assert await _read_sealed_history(history, session) == before
-                evidence["sealed_cursor_unchanged"] = before[0]
-                persist()
         except Exception as error:
             await capture_without_masking(error, capture_runtime)
             raise
@@ -603,6 +603,28 @@ async def deployed_session_command_cannot_cross_deletion(
         context = "\n".join(request.user_texts)
         assert "Keep this test turn active until deletion." in context
         assert context.count("Continue the retained conversation.") == 1
+        await outage.aclose()
+        history_target = await stack.enter_async_context(forward(cluster, "service/history-service"))
+        history_channel = await stack.enter_async_context(
+            dial(
+                history_target,
+                channel_credentials=app.channel_credentials,
+                server_name=f"history-service.{cluster.namespace}.svc.cluster.local",
+            )
+        )
+        history: history_service_pb2_grpc.HistoryServiceAsyncStub = history_service_pb2_grpc.HistoryServiceStub(
+            history_channel
+        )
+        async for attempt in AsyncRetrying(
+            stop=stop_after_delay(120), wait=wait_fixed(1), retry=retry_if_exception_type(AssertionError)
+        ):
+            with attempt:
+                cursor, commands, completed = await _read_recovered_history(history, session)
+                assert commands.get(positive) == attach.expected_generation
+                assert commands.get(held) == attach.expected_generation + 1
+                assert delayed not in commands
+                assert turn_id in completed
+        evidence["recovered_history_cursor"] = cursor
         for closed_id in (session, replacement_session):
             await dispatcher.CloseSession(session_dispatcher_pb2.CloseSessionRequest(session_id=closed_id), timeout=15)
         evidence.update({"replacement_uid": replacement, "stale_uid_result": "NOT_FOUND", "passed": True})

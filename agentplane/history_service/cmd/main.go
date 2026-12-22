@@ -17,6 +17,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	"github.com/agentydragon/ducktape/agentplane/policy/sessionaccess"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
@@ -269,7 +272,24 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 	session_ingresspb.RegisterSamplerJournalRetentionServer(server, &ingress.SamplerJournalRetention{
 		History: ingressHistory, RequestTimeout: c.requestTimeout(), AllowProtect: ingressSettings.GetAllowSamplerProtection(),
 	})
+	var placement dispatcherpb.JournalAuthorizationClient
+	if cfg := c.settings.GetJournalPlacement(); cfg != nil {
+		tls := peertls.ClientTLSFromConfig(cfg.GetTls())
+		if tls == nil || tls.ServerURI != peertls.SessionDispatcherURI {
+			return fmt.Errorf("journal placement requires Dispatcher TLS")
+		}
+		if err := tls.ValidateCaller(peertls.HistoryIngressURI); err != nil {
+			return err
+		}
+		conn, err := svidclient.Dial(cfg.GetTarget(), c.requestTimeout(), tls)
+		if err != nil {
+			return err
+		}
+		defer conn.Close()
+		placement = dispatcherpb.NewJournalAuthorizationClient(conn)
+	}
 	session_ingresspb.RegisterSessionJournalIngressServer(server, &ingress.Service{
+		Placement:           placement,
 		History:             ingressHistory,
 		CommitEntryLimit:    int(ingressSettings.GetCommitEntryLimit()),
 		CommitByteLimit:     int(ingressSettings.GetCommitByteLimit()),

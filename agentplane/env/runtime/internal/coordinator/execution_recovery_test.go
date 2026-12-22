@@ -58,6 +58,20 @@ func (h *controllerExecutionHandle) stopRequested() bool {
 	return h.expected
 }
 
+type uncertainExecutionHandle struct {
+	calls atomic.Int32
+	err   error
+}
+
+func (*uncertainExecutionHandle) Executor() executorpb.ExecutorServer {
+	return &executorpb.UnimplementedExecutorServer{}
+}
+
+func (h *uncertainExecutionHandle) StopAndFence(context.Context) error {
+	h.calls.Add(1)
+	return h.err
+}
+
 func newExecutionControllerRuntime(t *testing.T, start func(context.Context, Config, string) (executionHandle, error), parents ...func(executionParent) executionParent) *Runtime {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -102,6 +116,23 @@ func newExecutionControllerRuntime(t *testing.T, start func(context.Context, Con
 		r.lifecycleWorkers.Wait()
 	})
 	return r
+}
+
+// newTrackedExecutionRuntime reports every generation's handle for recovery assertions.
+func newTrackedExecutionRuntime(t *testing.T, buffer int, makeHandle func(int32) *controllerExecutionHandle) (*Runtime, *atomic.Int32, <-chan *controllerExecutionHandle) {
+	t.Helper()
+	if makeHandle == nil {
+		makeHandle = func(int32) *controllerExecutionHandle { return newControllerExecutionHandle(nil) }
+	}
+	starts := &atomic.Int32{}
+	started := make(chan *controllerExecutionHandle, buffer)
+	r := newExecutionControllerRuntime(t, func(context.Context, Config, string) (executionHandle, error) {
+		generation := starts.Add(1)
+		handle := makeHandle(generation)
+		started <- handle
+		return handle, nil
+	})
+	return r, starts, started
 }
 
 func waitExecutionStatus(t *testing.T, r *Runtime, condition func(executionStatus) bool) executionStatus {
@@ -156,18 +187,14 @@ func holdCancelableFence() (func(context.Context) error, <-chan struct{}, func()
 }
 
 func TestExecutionControllerFencesBeforeReplacementAndDoesNotReplay(t *testing.T) {
-	var starts atomic.Int32
-	started := make(chan *controllerExecutionHandle, 3)
 	stop, fenceEntered, releaseFence := holdCancelableFence()
 	defer releaseFence()
-	r := newExecutionControllerRuntime(t, func(context.Context, Config, string) (executionHandle, error) {
-		count := starts.Add(1)
+	r, starts, started := newTrackedExecutionRuntime(t, 3, func(generation int32) *controllerExecutionHandle {
 		handle := newControllerExecutionHandle(nil)
-		if count == 1 {
+		if generation == 1 {
 			handle.stop = stop
 		}
-		started <- handle
-		return handle, nil
+		return handle
 	})
 	if err := r.startExecutionForUID(t.Context(), "incarnation"); err != nil {
 		t.Fatal(err)
@@ -195,13 +222,8 @@ func TestExecutionControllerFencesBeforeReplacementAndDoesNotReplay(t *testing.T
 
 func TestExecutionControllerFailedFenceIsTerminal(t *testing.T) {
 	fenceErr := errors.New("executor cgroup still populated")
-	var starts atomic.Int32
-	started := make(chan *controllerExecutionHandle, 1)
-	r := newExecutionControllerRuntime(t, func(context.Context, Config, string) (executionHandle, error) {
-		starts.Add(1)
-		handle := newControllerExecutionHandle(func(context.Context) error { return fenceErr })
-		started <- handle
-		return handle, nil
+	r, starts, started := newTrackedExecutionRuntime(t, 1, func(int32) *controllerExecutionHandle {
+		return newControllerExecutionHandle(func(context.Context) error { return fenceErr })
 	})
 	if err := r.startExecutionForUID(t.Context(), "incarnation"); err != nil {
 		t.Fatal(err)
@@ -320,15 +342,10 @@ func TestExecutionControllerRetainsRejectedLiveStartHandle(t *testing.T) {
 }
 
 func TestExecutionControllerStopSuppressesRecoveryAndJoinsCanceledWait(t *testing.T) {
-	started := make(chan *controllerExecutionHandle, 2)
 	stop, fenceEntered, releaseFence := holdCancelableFence()
 	defer releaseFence()
-	var starts atomic.Int32
-	r := newExecutionControllerRuntime(t, func(context.Context, Config, string) (executionHandle, error) {
-		starts.Add(1)
-		handle := newControllerExecutionHandle(stop)
-		started <- handle
-		return handle, nil
+	r, starts, started := newTrackedExecutionRuntime(t, 2, func(int32) *controllerExecutionHandle {
+		return newControllerExecutionHandle(stop)
 	})
 	if err := r.startExecutionForUID(t.Context(), "incarnation"); err != nil {
 		t.Fatal(err)
@@ -422,14 +439,7 @@ func TestFencedExecutionLossRestartsAPIForSameIncarnation(t *testing.T) {
 }
 
 func TestExecutionControllerLossDuringQuiesceDoesNotRestart(t *testing.T) {
-	var starts atomic.Int32
-	started := make(chan *controllerExecutionHandle, 2)
-	r := newExecutionControllerRuntime(t, func(context.Context, Config, string) (executionHandle, error) {
-		starts.Add(1)
-		handle := newControllerExecutionHandle(nil)
-		started <- handle
-		return handle, nil
-	})
+	r, starts, started := newTrackedExecutionRuntime(t, 2, nil)
 	if err := r.startExecutionForUID(t.Context(), "incarnation"); err != nil {
 		t.Fatal(err)
 	}
@@ -612,14 +622,7 @@ func TestExecutionControllerDoesNotPublishStaleSameUIDStart(t *testing.T) {
 }
 
 func TestExecutionLossRecoversWhileRunningPreparationClosesSessionAdmission(t *testing.T) {
-	var starts atomic.Int32
-	handles := make(chan *controllerExecutionHandle, 2)
-	r := newExecutionControllerRuntime(t, func(context.Context, Config, string) (executionHandle, error) {
-		starts.Add(1)
-		handle := newControllerExecutionHandle(nil)
-		handles <- handle
-		return handle, nil
-	})
+	r, starts, handles := newTrackedExecutionRuntime(t, 2, nil)
 	if err := r.startExecutionForUID(t.Context(), "incarnation"); err != nil {
 		t.Fatal(err)
 	}
@@ -638,14 +641,7 @@ func TestExecutionLossRecoversWhileRunningPreparationClosesSessionAdmission(t *t
 }
 
 func TestDurableQuiesceSealRevokesExecutionRecoveryBeforeDesiredPublication(t *testing.T) {
-	var starts atomic.Int32
-	handles := make(chan *controllerExecutionHandle, 2)
-	r := newExecutionControllerRuntime(t, func(context.Context, Config, string) (executionHandle, error) {
-		starts.Add(1)
-		handle := newControllerExecutionHandle(nil)
-		handles <- handle
-		return handle, nil
-	})
+	r, starts, handles := newTrackedExecutionRuntime(t, 2, nil)
 	if err := r.startExecutionForUID(t.Context(), "incarnation"); err != nil {
 		t.Fatal(err)
 	}

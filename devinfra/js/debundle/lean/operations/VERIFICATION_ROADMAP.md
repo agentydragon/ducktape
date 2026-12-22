@@ -202,7 +202,15 @@ and the direction. The [route comparison](https://app.buildbuddy.io/invocation/d
 at `625474c8` ran the linked, lexical and ordinary checks independently:
 all three accepted the same 112 cases and refused the other 272. Check
 redirected destinations separately: both orders can finish with different
-values. Run `lexical_production_test` for publication and refusal.
+values. The [linked cut](Operations/LinkedExchange.lean) now uses
+`MachineLiveBindings.linkedAt?` directly for copies. Audit that caller in
+`operations_lexical_exchange_axioms_test` and `Framed.commute` in
+`operations_machine_exchange_axioms_test`. Run `lexical_production_test` for
+publication and refusal. For unary plus, move the conversion of an
+earlier Number past a copy, then make the conversion read that copy.
+`operations_machine_projection_test` checks the read, transition count
+and object case. Audit `MachineProjection.Evidence.replay` with
+`operations_machine_projection_axioms_test`.
 
 **Binding frontier.** Run `record_prefix_test` on both directions of
 an alias exchange after a conditional, with and without an unrelated
@@ -213,7 +221,16 @@ with an array and a literal. `machine_region_exchange_axioms_test` checks
 both the region law and its application to the shared facts.
 `operations_static_segment_test` checks 256
 shared reads in reverse directly through the scan and refuses a reversed
-read/write dependency. Audit `operations_static_segment_axioms_test`,
+read/write dependency. In its [mixed case](Operations/Test/StaticSegmentTest.lean)
+compare the interval verdict with machine execution for every permutation
+of a copy, a record, a mutable marker and an array. Put the read in either
+the array element or the data property. In each group all 24 orders must
+pass with a shared seed. Make the allocation read the copy and only the
+12 orders preserving that dependency may pass. The [original scan](https://app.buildbuddy.io/invocation/c114ccac-7dbc-4385-9d4e-d5a91980e480)
+accepted only the original order in each array group with a constant marker.
+Place an independent allocation between the copy and the read. Test
+inversions on both sides of an opaque expression and refuse a crossing.
+Audit `operations_static_segment_axioms_test`,
 `operations_schedule_index_axioms_test`, `operations_schedule_frontier_axioms_test`
 and `joint_decision_axioms_test`. Keep the explicit-script controls in
 `machine_exchange_test` and `machine_literal_script_test`.

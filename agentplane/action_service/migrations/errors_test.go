@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrate/migratetest"
+
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
@@ -97,11 +99,7 @@ func TestUnnamedStoredKindsReadAsUnknown(t *testing.T) {
 func TestConvertExecutionErrors(t *testing.T) {
 	for _, raw := range []string{"null", `{"kind":"rejected","message":"no","grpc_code":"FAILED_PRECONDITION","resume_eligibility":{}}`} {
 		db := cloneDatabase(t)
-		previous := schema
-		previous.GoMigrations = nil
-		if err := previous.Up(t.Context(), db); err != nil {
-			t.Fatal(err)
-		}
+		migratetest.UpTo(t, db, schema, 25)
 		seed(t, db)
 		postgres.Exec(t, db, `INSERT INTO action_execution(id,request_id,state,created_at,error)
  SELECT '00000000-0000-0000-0000-000000000002',id,'failed',now(),$1 FROM action_request`, raw)

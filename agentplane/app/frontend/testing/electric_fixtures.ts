@@ -3,10 +3,11 @@ import { electricLive, electricShape, electricSubset } from "./network";
 import { CONVERSATION_EPOCH } from "./thread_fixture";
 import { payloadBodies } from "./thread_rows";
 
-/** Encode the database-facing Electric row, including PostgreSQL JSONB and bool columns. */
+/** Encode the database-facing Electric row, including PostgreSQL bytea and bool columns. */
 function electricEntity(row: Record<string, unknown>): Record<string, unknown> {
   const value = { ...row };
-  value.state = JSON.stringify(value.state);
+  const state = value.state as Uint8Array;
+  value.state = "\\x" + Array.from(state, (b) => b.toString(16).padStart(2, "0")).join("");
   value.pending = String(value.pending);
   return value;
 }

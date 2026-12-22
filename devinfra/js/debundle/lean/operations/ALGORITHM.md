@@ -787,12 +787,19 @@ read of a displaced capture across a potential effect, including grouped
 observations. Transport the remaining proof to the original world contract.
 
 **Statement evidence.** Derive each linked binding frame at its incoming facts.
-Keep only its lazy isolation proof for the region scan. Both scans prove the
-same run equality. On failure replay positions local to the interval, extending
+Retain the advance law and a lazy isolation proof with each row.
+[Choose the resource keys](Operations/StaticSegment.lean) before scanning
+the permutation. Use cell keys for binding frames alone. In a mixed
+interval, use the containing region for **every** read and write. A cell
+access then conflicts with a write to its whole region. Keep unsupported
+actions as barriers and restart the facts there. If a binding cannot be
+lifted to its own region, retain the cell scan with allocation barriers.
+Scan the ranks once. On failure replay positions local to the interval, extending
 a shared checkpoint through the current local prefix. Its facts hold on every
-successful run; lexical and ordinary budgets are forced separately at the
-reached state. Calls require a private reset or retained closure frame;
-a residual discarded read needs completed-prefix evidence.
+successful run. Compute an ordinary execution budget at the reached state
+only when neither the binding nor the region proof suffices. Calls require
+a private reset or retained closure frame; a residual discarded read needs
+completed-prefix evidence.
 
 Hoisted function declarations have an ordinary two-transition row after declaration instantiation. RegExp supplies literal, constructor and factory rows; the oriented exchange certificates live in the test-only `Machine.Test.RegExpExchange` module. `Discard.statement` lifts an ordinary expression over a discarded primitive literal, adding three transitions per comma while retaining the exact outcome and continuation. Entry must be ordinary, since `await` can suspend first.
 
@@ -1728,13 +1735,17 @@ the supplied script. A call initializing a binding needs a private reset
 or a retained-call proof. The prefix scan checks discarded binding
 reads against their actual suppliers (`linked_class_pivot_test` and
 `linked_pivot_placement_test`). Other pairs can use live bindings, distinct
-regions or lexical effects. When those laws do not apply, compare both
-prefixes through the pair at every machine budget. The thresholds and
-the complete stores must agree. The ordinary and lexical checks each
-evaluate the common prefix once per crossing. Both orders start from
-its successor state. The lexical check also carries the prefix's certified
-writers, never a guess based on which cells happen to be live. Each
-order's completion threshold includes the cost of the common prefix.
+regions or direct comparison. The same
+[frame](Operations/Machine/LiveBindings.lean) supplies the interval and
+local checks for a literal or binding copy. Resolve reads before recording
+the destination. A lexical source needs a writer in the checked prefix;
+an initialized mutable cell can also be justified by the linked store.
+On every successful execution of that prefix, the frame can read the
+actual value from the resulting state. Two independent frames commute at
+every budget. This avoids evaluating the prefix again just to reconstruct
+its writers. If independence fails, the ordinary machine check can still
+compare both orders from the common successor. It requires equal thresholds
+(including the prefix) and complete states.
 Recheck `operations_effect_bridge_test` for missing and aliased writers.
 
 For example, a string append can cross
@@ -2696,13 +2707,25 @@ domain. The observation and exact folds consume this same step. Local
 suppliers also require a proof of isolation; the budget cannot prove it.
 
 The [region proof](Operations/Machine/RegionFrontier.lean) instantiates
-the same dependency scan as binding writes. Summarize each isolated
-allocation by its own region and the region of any required source cell.
-Disjoint writes preserve both the region table size and the other row's
-source initialization. Successful steps at different budgets also succeed
-at their maximum, so the swapped pair reaches the same state for its tail.
-A read from an already written region needs more precise evidence and
-leaves this scan.
+the same dependency scan as binding writes. Each row must show locality
+and successful execution at some budget at its original position. For
+a binding use the operand and destination frame plus the binding proof
+of completion (including writability for `var`). For an allocation use
+the local row proof with its initialized source and region size checks.
+Transfer both successful steps across the swap. Monotonicity then
+leaves two possibilities at each budget: success with the same state
+or exhaustion. Locality transfers success in both directions at that
+budget, so exhaustion also coincides.
+
+A copy can supply a later array element or single data property even
+across other allocations. The [row proof](Operations/Machine/RegionExchange.lean)
+uses the same linked source for a scalar and a property value. In
+`{x: y}`, PropertyDefinitionEvaluation reads `y` after allocation.
+The allocation changes only the heap, so the source cell remains initialized.
+For each read, use the binding facts immediately after the last writer
+to the source region, or the entry facts if there is no writer. Later
+writes to other regions preserve that cell. The rank check still keeps
+writers ahead of their readers.
 
 A [retained call](Operations/Machine/Declaration.lean) produces the same
 update as a nonallocating declaration. It reads the callee cell and the
@@ -2987,7 +3010,7 @@ supplied positions once each. Recheck `record_prefix_test` and
 The [prefix checker](Operations/Machine/Prefix.lean) and whole-order
 composition both call `sharedRow?` for scalar writes, functions, objects,
 computed reads and constant calls. Each receives the reached store.
-Spread iteration, certified lexical writers and host assumptions still
+Spread iteration, binding initialization and host assumptions still
 belong to their respective callers. Recheck `reached_fields_test` for
 a dependent read, `dense_redirect_test` for a changed operand and
 `record_rotation_test` for a missing host premise.
@@ -3015,8 +3038,11 @@ comparison is symmetric and checks the writable text cell in each order.
 
 [Arithmetic initializers](Operations/Arithmetic/Placement.lean) and
 [local calls](Operations/Machine/CallRow.lean) use the same
-[expression derivation](Operations/Machine/Projection.lean). Unary minus
-on a Number keeps the operand's reads and costs two additional transitions.
+[expression derivation](Operations/Machine/Projection.lean). [Unary plus](https://tc39.es/ecma262/#sec-unary-plus-operator)
+and minus on a reached Number keep the operand's reads and cost two
+additional transitions. For plus, ToNumber returns the same Number. The
+rule requires a Number before conversion: it cannot skip an object's
+conversion hook or turn a BigInt type error into normal completion.
 For [ApplyStringOrNumericBinaryOperator](https://tc39.es/ecma262/#sec-applystringornumericbinaryoperator),
 [`binop_arithmetic`](../EsmSplit/CoreJS/Runtime/Operators.lean) removes the
 host classifier only for non-comparison operators. Require a successful

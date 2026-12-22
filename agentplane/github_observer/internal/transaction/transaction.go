@@ -6,6 +6,8 @@ import (
 	"database/sql"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
+
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
@@ -18,9 +20,12 @@ type Runner struct {
 
 func New(db *sql.DB) *Runner { return &Runner{db: db} }
 
+type executor interface{ sqlcdb.DBTX }
+
 // Tx grants SQL access to the current transaction without exposing its lifecycle or database.
 type Tx struct {
-	tx    *sql.Tx
+	Queries *sqlcdb.Queries
+	executor
 	state *runState
 }
 
@@ -30,18 +35,6 @@ type runState struct {
 	prRowsChanged   int64
 	wakeSelected    int64
 	wakeRescheduled int64
-}
-
-func (tx Tx) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
-	return tx.tx.ExecContext(ctx, query, args...)
-}
-
-func (tx Tx) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
-	return tx.tx.QueryContext(ctx, query, args...)
-}
-
-func (tx Tx) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
-	return tx.tx.QueryRowContext(ctx, query, args...)
 }
 
 func (r *Runner) Run(ctx context.Context, f func(Tx) error) error {
@@ -61,7 +54,7 @@ func (r *Runner) RunNamed(ctx context.Context, operation Operation, f func(Tx) e
 	var callbackFailed bool
 	err := postgres.NamedTransaction(ctx, r.db, sql.TxOptions{}, operation.String(), func(raw *sql.Tx) error {
 		setup = time.Since(started)
-		callbackErr := f(Tx{tx: raw, state: state})
+		callbackErr := f(Tx{Queries: sqlcdb.New(raw), executor: raw, state: state})
 		callbackFailed = callbackErr != nil
 		return callbackErr
 	})

@@ -26,6 +26,7 @@ go_library(
         "//agentplane/github_observer/internal/sources/github/facts",
         "//agentplane/github_observer/internal/sources/github/publication",
         "//agentplane/github_observer/internal/sources/github/storagecodec",
+        "//agentplane/github_observer/internal/sqlcdb",
         "//agentplane/github_observer/internal/transaction",
         "//agentplane/notifications/github/model",
         "//agentplane/notifications/model",

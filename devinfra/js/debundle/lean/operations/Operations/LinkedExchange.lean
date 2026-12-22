@@ -1,6 +1,5 @@
 module
 
-public import Operations.EffectBridge
 public import Operations.KeptCrossing
 public import Operations.Machine.Prefix
 public import Operations.Machine.LiveBindings
@@ -28,44 +27,15 @@ only if a pair needs them. Both orders extend the same reached state. -/
 structure Checkpoint (ready : State World.probe) (pre : List LinkedUnit) where
   cut : LinkedCut ready pre
   ordinary : Thunk (Option (MachinePrefix.PrefixBudget ready pre))
-  lexical : Thunk (Option (MachinePrefix.LexicalBudget ready pre))
 
 def checkpoint {ready pre} (cut : LinkedCut ready pre) : Checkpoint ready pre :=
-  ⟨cut, Thunk.mk fun _ => MachinePrefix.prefixBudget? ready pre false,
-    Thunk.mk fun _ => MachinePrefix.lexicalBudget? ready pre⟩
+  ⟨cut, Thunk.mk fun _ => MachinePrefix.prefixBudget? ready pre false⟩
 
 def Checkpoint.extend {ready pre} (base : Checkpoint ready pre) (us : List LinkedUnit)
     (path : Analysis base.cut.facts us) : Checkpoint ready (pre ++ us) :=
   ⟨base.cut.extend us path, Thunk.mk fun _ => do
     let start ← base.ordinary.get
-    return start.extend (← MachinePrefix.prefixBudget? start.next us false),
-   Thunk.mk fun _ => do
-    let start ← base.lexical.get
-    start.extend? us⟩
-
-/-- Resolve both declarations on the linked cells. Check that their
-inputs are initialized in the actual prefix and compare both machine
-budgets. A successful prefix exposes the same pair obligation used by
-the other linked steps. -/
-private def lexicalAt? {ready pre} (base : Checkpoint ready pre) :
-    (a b : LinkedUnit) → Option (PLift (PairAt (fun w s => ∃ d, s = linkState w d ready) pre a b))
-  | (i, .decl k x e, env), (j, .decl l y f, scope) => do
-    let a : LinkedUnit := (i, .decl k x e, env)
-    let b : LinkedUnit := (j, .decl l y f, scope)
-    guard (k != .var && l != .var)
-    let left ← EffectBridge.derive? a.stmt
-    let right ← EffectBridge.derive? b.stmt
-    let u ← SharedPrefix.resolve? env x e
-    let v ← SharedPrefix.resolve? scope y f
-    let _ ← EffectBridge.check? [left,right] 0 1 a b u.dest v.dest u.source.reads v.source.reads
-    let start ← base.lexical.get
-    let ab ← start.continue? [a,b]
-    let ba ← start.continue? [b,a]
-    compareAt? start.toPrefixBudget ab.toPrefixBudget ba.toPrefixBudget
-  | _, _ => none
-
-def lexical? (ready : State World.probe) (pre : List LinkedUnit) :=
-  lexicalAt? (checkpoint (linkedCut ready pre))
+    return start.extend (← MachinePrefix.prefixBudget? start.next us false)⟩
 
 def prefixPair? {ready pre} (base : Checkpoint ready pre) (a b : LinkedUnit) :
     Option (PLift (PairAt (fun w s => ∃ d, s = linkState w d ready) pre a b)) := do
@@ -101,7 +71,7 @@ def stepAt? {ready pre} (base : Checkpoint ready pre) (a b : LinkedUnit) :
   | .frame, _ | _, .frame => reset? ready pre a b <|> KeptCrossing.step? ready pre a b
   | .completed, _ | _, .completed => none
   | .ordinary, .ordinary =>
-    linkedAt? base.cut a b <|> lexicalAt? base a b <|> prefixPair? base a b
+    linkedAt? base.cut a b <|> prefixPair? base a b
 
 def step? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :=
   stepAt? (checkpoint (linkedCut ready pre)) a b

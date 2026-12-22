@@ -1,6 +1,6 @@
 /** The rows and bodies a reader holds of one thread epoch, and how it moves through them. */
 import { FetchError, isChangeMessage, type Message, type Row } from "@electric-sql/client";
-import { fromJson, toJson } from "@bufbuild/protobuf";
+import { fromBinary, toBinary } from "@bufbuild/protobuf";
 import { displayableError } from "../../transport/client";
 import type { ThreadCache, SavedWindow } from "../thread_cache";
 import { backoff, type StreamConnection } from "../../transport/stream_reader";
@@ -110,7 +110,7 @@ export class EpochWindow extends Listeners {
     this.#through = scope.throughCursor;
     this.#onGone = onGone;
     if (saved) {
-      for (const [key, json] of saved.rows) this.#rows.set(key, fromJson(ThreadEntitySchema, json));
+      for (const [key, bytes] of saved.rows) this.#rows.set(key, fromBinary(ThreadEntitySchema, bytes));
       this.#lowest = saved.lowest === null ? null : BigInt(saved.lowest);
       const indices = [...this.#rows.values()].map((row) => row.entityIndex);
       this.#highest = saved.highest === null ? null : BigInt(saved.highest);
@@ -433,7 +433,7 @@ export class EpochWindow extends Listeners {
         lowest: this.#lowest?.toString() ?? null,
         highest: this.#highest?.toString() ?? null,
         exhausted: this.#exhausted,
-        rows: [...this.#rows].map(([key, row]) => [key, toJson(ThreadEntitySchema, row)]),
+        rows: [...this.#rows].map(([key, row]) => [key, toBinary(ThreadEntitySchema, row)]),
       });
     } finally {
       this.#saving = false;

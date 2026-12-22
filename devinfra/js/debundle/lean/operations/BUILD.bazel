@@ -5731,7 +5731,6 @@ lean_library(
     srcs = ["Operations/LinkedExchange.lean"],
     module_system = True,
     deps = [
-        ":operations_effect_bridge",
         ":operations_kept_crossing",
         ":operations_machine_live_bindings",
         ":operations_machine_prefix",
@@ -6491,7 +6490,6 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineExchange.checkSegments?",
         "EsmSplit.Approaches.Operations.MachineExchange.transfer",
-        "EsmSplit.Approaches.Operations.MachineExchange.regionSegment?",
         "EsmSplit.Approaches.Operations.MachineExchange.interval?",
         "EsmSplit.Approaches.Operations.MachineRegionExchange.exchange",
         "EsmSplit.Approaches.Operations.MachineLiveBindings.analyze",
@@ -11201,14 +11199,13 @@ lean_proof_test(
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.LinkedExchange.prefixPair?",
-        "EsmSplit.Approaches.Operations.LinkedExchange.lexical?",
+        "EsmSplit.Approaches.Operations.LinkedExchange.stepAt?",
         "EsmSplit.Approaches.Operations.MachineDeclaration.lexicalBudget?",
         "EsmSplit.Approaches.Operations.MachinePrefix.PrefixBudgetFor.prepend",
         "EsmSplit.Approaches.Operations.MachinePrefix.compareBudgets?",
         "EsmSplit.Approaches.Operations.MachinePrefix.congrCons",
         "EsmSplit.Approaches.Operations.MachinePrefix.pair",
         "EsmSplit.Approaches.Operations.MachinePrefix.prefixBudgetFor?",
-        "EsmSplit.Approaches.Operations.MachinePrefix.lexicalBudget?",
     ],
     deps = [
         ":operations_linked_exchange",

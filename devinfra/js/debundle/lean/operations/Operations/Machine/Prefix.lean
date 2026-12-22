@@ -41,24 +41,6 @@ def PrefixBudgetFor.extend {worlds ready pre} (start : PrefixBudgetFor worlds re
       rw [tail.run fuel w hw d]
       simp only [show (fuel < max start.threshold tail.threshold) ↔ fuel < tail.threshold by omega]⟩
 
-/-- Each lexical read is supplied by a previous write, and its value
-comes from the actual intermediate state. -/
-inductive Lexical : State World.probe → List Addr → List LinkedUnit → State World.probe → List Addr → Prop where
-  | nil (s : State World.probe) (known : List Addr) : Lexical s known [] s known
-  | cons {s : State World.probe} {known : List Addr} {id : Nat} {kind : DeclKind}
-      {x : Name} {e : Expr} {env : Env} {us : List LinkedUnit} {next : State World.probe}
-      {out : List Addr} {v : Val} (r : SharedPrefix.ResolvedWrite env x e)
-      (lex : kind ≠ .var) (present : (s.cellAt r.dest).isSome = true)
-      (reads : ∀ a ∈ r.source.reads, a ∈ known)
-      (value : SharedPrefix.Source.Value s r.source v)
-      (tail : Lexical {s.assign r.dest v with region := 0} (r.dest :: known) us next out) :
-      Lexical s known ((id, .decl kind x e, env) :: us) next out
-
-structure LexicalBudget (s : State World.probe) (us : List LinkedUnit) (initial : List Addr := [])
-    extends toPrefixBudget : PrefixBudgetFor (fun _ => True) s us where
-  known : List Addr
-  lexical : Lexical s initial us next known
-
 @[expose] def PrefixBudgetFor.empty {worlds} (s : State World.probe) : PrefixBudgetFor worlds s [] :=
   ⟨0, s, by intro fuel w _ d; rw [ite_eq_right (Nat.not_lt_zero fuel)]; rfl⟩
 
@@ -108,38 +90,6 @@ def prefixBudgetFor? {worlds : World → Prop}
     let first ← row s u
     return .prepend first (← prefixBudgetFor? row first.next us)
 
-/-- Keep direct lookup for one or two bindings. Build an index only when
-the next row shares this scope; reuse it while the bindings stay equal. -/
-private def lexicalIndex? (env : Env) (prev : Option ScopeIndex) (rest : List LinkedUnit) :
-    Option (SharedPrefix.IndexFor env) := do
-  let _ :: _ :: _ :: _ := env.vars | none
-  let same (xs ys : List (Name × Addr)) : Decidable (xs = ys) :=
-    withPtrEqDecEq withPtrEq (fun _ _ _ _ => rfl) xs ys (fun _ => inferInstance)
-  if let some idx := prev then
-    if let .isTrue h := same idx.vars env.vars then return ⟨idx, h⟩
-  let next :: _ := rest | none
-  let .isTrue _ := same env.vars next.env.vars | none
-  return ScopeIndex.of env.vars none
-
-/-- Track the destinations established by earlier lexical writes. -/
-private def lexicalRows? (s : State World.probe) (known : List Addr) (prev : Option ScopeIndex) :
-    (us : List LinkedUnit) → Option (LexicalBudget s us known)
-  | [] => some ⟨PrefixBudgetFor.empty s, known, .nil s known⟩
-  | (id, .decl kind x e, env) :: us => do
-    let .isTrue lex := (inferInstance : Decidable (kind ≠ .var)) | none
-    let index := lexicalIndex? env prev us
-    let r ← SharedPrefix.resolve? env x e index
-    let .isTrue reads := (inferInstance : Decidable (∀ a ∈ r.source.reads, a ∈ known)) | none
-    let ⟨first, present, value⟩ ← MachineDeclaration.lexicalBudget? s id lex r
-    let rest : LexicalBudget first.next us (r.dest :: known) ←
-      lexicalRows? first.next (r.dest :: known) (index.map Subtype.val) us
-    return ⟨PrefixBudgetFor.prepend first rest.toPrefixBudget, rest.known, by
-      obtain ⟨v, hit, eq⟩ := value
-      refine Lexical.cons r lex present reads hit ?_
-      rw [← eq]
-      exact rest.lexical⟩
-  | _ :: _ => none
-
 /-- Entering the conditional, reading the boolean and selecting the branch
 consume three machine transitions before the chosen statement starts. -/
 private def branch? (s : State World.probe) :
@@ -186,29 +136,6 @@ def ordinary? (nativeSpread : Bool) (s : State World.probe) (u : LinkedUnit) :
 def prefixBudget? (s : State World.probe) (us : List LinkedUnit) (nativeSpread := true) :
     Option (PrefixBudget s us) :=
   prefixBudgetFor? (ordinary? nativeSpread) s us
-
-/-- Start with no known writes, even when the supplied state has live cells. -/
-def lexicalBudget? (s : State World.probe) (us : List LinkedUnit) : Option (LexicalBudget s us) :=
-  lexicalRows? s [] none us
-
-/-- Continue a lexical check using only writers certified by its prefix. -/
-def LexicalBudget.continue? {s us} (first : LexicalBudget s us) (rows : List LinkedUnit) :
-    Option (LexicalBudget first.next rows first.known) :=
-  lexicalRows? first.next first.known none rows
-
-private theorem Lexical.append {s initial us mid known vs t out}
-    (first : Lexical s initial us mid known) (last : Lexical mid known vs t out) :
-    Lexical s initial (us ++ vs) t out := by
-  induction first with
-  | nil => exact last
-  | cons r lex present reads value _ ih =>
-    exact .cons r lex present reads value (ih last)
-
-def LexicalBudget.extend? {s us} (first : LexicalBudget s us) (rows : List LinkedUnit) :
-    Option (LexicalBudget s (us ++ rows)) := do
-  let more ← first.continue? rows
-  return ⟨first.toPrefixBudget.extend more.toPrefixBudget, more.known,
-    first.lexical.append more.lexical⟩
 
 /-- With equal thresholds even exhaustion agrees. At and above the threshold
 compare the complete state, including the queue and allocation regions. -/

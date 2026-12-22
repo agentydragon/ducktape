@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/actionresult"
+
 	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 
@@ -428,4 +430,19 @@ func TestActionPayloadRoundTripsWithoutReclaimingExecution(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestServiceResultStoredOnlyAsBinary(t *testing.T) {
+	f := newFixture(t)
+	allowed := f.allowed(t, caller, "binary-result")
+	claim := f.claim(t, allowed.ID)
+	f.markRunning(t, allowed.ID)
+	result := &actionresult.RPCResult{Field: "receipt", Message: &action_servicepb.McpRequestDiagnostics{ConnectionAgeSeconds: 1.5}}
+	if err := f.FinishExecution(t.Context(), allowed.ID, claim.Lease, ExecutionOutcome{State: ExecutionSucceeded, RPCResult: result}); err != nil {
+		t.Fatal(err)
+	}
+	if postgres.Count(t, f.db, "SELECT count(*) FROM action_execution WHERE request_id=$1 AND result IS NULL AND result_proto IS NOT NULL", allowed.ID) != 1 {
+		t.Fatal("expected binary-only storage")
+	}
+	jsonassert.SameValue(t, f.get(t, allowed.ID).Execution.Result, []byte(`{"receipt":{"connection_age_seconds":1.5}}`))
 }
