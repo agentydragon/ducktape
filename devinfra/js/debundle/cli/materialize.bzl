@@ -37,7 +37,11 @@ def _lean_debundle_impl(ctx):
     args.add("--renames", "on" if ctx.attr.rename_members else "off")
     if ctx.attr.frame_map:
         args.add("--frame-map")
-    if ctx.attr.placement_only:
+    if ctx.attr.equivalence_only:
+        if ctx.attr.placement_only or ctx.file.deployment or ctx.attr.host_promises:
+            fail("equivalence_only conflicts with placement_only, deployment and host_promises")
+        args.add("--equivalence-only")
+    elif ctx.attr.placement_only:
         args.add("--placement-only")
     if ctx.file.deployment:
         args.add("--deployment", ctx.file.deployment)
@@ -72,7 +76,8 @@ The module root is relative to the calling BUILD package. Only declared
 `.yaml` modules are loaded. Each must belong to a configured chunk root.
 Set `deployment` to a versioned JSON file for the startup witness.
 The `report` output group contains the verdict JSON. By default, publication
-requires exact CoreJS equivalence and normal startup in the model. Use
+requires exact CoreJS equivalence and normal startup in the model.
+Use `equivalence_only = True` for real bundles without a startup witness and
 `placement_only = True` for materializing a layout under investigation.
 """,
     attrs = {
@@ -80,6 +85,7 @@ requires exact CoreJS equivalence and normal startup in the model. Use
         "deployment": attr.label(allow_single_file = [".json"], doc = "Versioned deployment JSON for the Debundle startup witness."),
         "entry": attr.label(allow_single_file = True, doc = "Entry file for a graph declared in srcs."),
         "entry_path": attr.string(doc = "Entry path relative to source_tree."),
+        "equivalence_only": attr.bool(doc = "Require unconditional all-outcomes equivalence without reference startup."),
         "frame_map": attr.bool(doc = "Include checked constructor locations and artifact digests in the verdict."),
         "host_promises": attr.string_list(doc = "Deployment host promises accepted by Debundle."),
         "modules": attr.label_list(allow_files = [".yaml"], mandatory = True, doc = "Authored module YAML files."),

@@ -71,6 +71,18 @@ lean_debundle(
 )
 
 lean_debundle(
+    name = "equivalent_split",
+    srcs = ["fixtures/strict_action/js-files.txt"],
+    chunk_modules = {"main": "entry.mjs"},
+    entry = "fixtures/strict_action/entry.mjs",
+    equivalence_only = True,
+    modules = ["fixtures/strict_action/modules/input/math/offset.yaml"],
+    modules_root = "fixtures/strict_action/modules",
+    report = "equivalent_split.json",
+    spec_config = "fixtures/strict_action/config.yaml",
+)
+
+lean_debundle(
     name = "spec_comments_split",
     srcs = ["fixtures/spec_comments/js-files.txt"],
     chunk_modules = {"main": "entry.mjs"},
@@ -96,6 +108,8 @@ js_test(
     data = [
         "fixtures/strict_action/deployment.json",
         "fixtures/strict_action/entry.mjs",
+        ":equivalent_split",
+        ":equivalent_split.json",
         ":strict_split",
         ":strict_split.json",
     ],
