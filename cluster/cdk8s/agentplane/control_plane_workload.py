@@ -151,6 +151,7 @@ class ControlPlane(Construct):
         *,
         database_url: EnvValue,
         sessions_image: str,
+        session_claim_sync_interval: duration_pb2.Duration,
         runtime_proxy_readers: tuple[str, ...] = (),
         dispatcher_callers: Mapping[ServiceAccountRef, Pods],
         orchestration_callers: Mapping[ServiceAccountRef, Pods],
@@ -266,7 +267,7 @@ class ControlPlane(Construct):
             policy_namespace=namespace,
             # The gateway Sessions SVID maps to the `session` claim kind in claim_owner_kinds (policy_controller.py).
             identity_claims="enabled",
-            identity_claim_sync_interval=duration_pb2.Duration(seconds=60),
+            identity_claim_sync_interval=session_claim_sync_interval,
             identity_claim_timeout=duration_pb2.Duration(seconds=5),
             policy_service=peertls_config_pb2.PolicyServicePeer(
                 target=policy_controller.tls_service(namespace).authority,
@@ -377,6 +378,7 @@ def serving_chart(app: App, *, env: Environment) -> Chart:
         env,
         database_url=Database.SESSION_DISPATCHER.url(chart, namespace=env.namespace),
         sessions_image=SESSIONS_IMAGE,
+        session_claim_sync_interval=duration_pb2.Duration(seconds=60),
         handoff_history_target=history_service.service(env.namespace).authority if env.native_session_handoff else None,
         dispatcher_callers=callers | orchestration | dispatcher_delegation,
         orchestration_callers=orchestration,
