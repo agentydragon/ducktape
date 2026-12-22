@@ -7,14 +7,14 @@ import (
 	"time"
 
 	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
+	"github.com/agentydragon/ducktape/agentplane/environments/environmentruntimeclient"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxreader"
+	"github.com/agentydragon/ducktape/agentplane/environments/sandboxapi"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/harness_host"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
-	"github.com/agentydragon/ducktape/agentplane/sandboxes/environmentruntimeclient"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 

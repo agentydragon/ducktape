@@ -7,8 +7,8 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
+	"github.com/agentydragon/ducktape/agentplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/environments/templatespec"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )

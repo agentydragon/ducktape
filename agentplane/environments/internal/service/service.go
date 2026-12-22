@@ -18,13 +18,13 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxreader"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/service/view"
 	"github.com/agentydragon/ducktape/agentplane/environments/lifecycle"
+	"github.com/agentydragon/ducktape/agentplane/environments/runtimeconfig"
+	"github.com/agentydragon/ducktape/agentplane/environments/sandboxapi"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-	"github.com/agentydragon/ducktape/agentplane/sandboxes/api"
-	"github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -278,11 +278,11 @@ func (s *Service) listIdentityEnvironments(
 	request *environmentpb.ListEnvironmentsRequest,
 	caller environmentCaller,
 ) (*environmentpb.ListEnvironmentsResponse, error) {
-	var list api.SandboxList
+	var list sandboxapi.SandboxList
 	if err := s.sandboxObjects.List(ctx, &list, client.InNamespace(s.namespace)); err != nil {
 		return nil, status.Error(codes.Unavailable, "Sandbox inventory is unavailable")
 	}
-	slices.SortFunc(list.Items, func(left, right api.Sandbox) int {
+	slices.SortFunc(list.Items, func(left, right sandboxapi.Sandbox) int {
 		return strings.Compare(left.Name, right.Name)
 	})
 	response := &environmentpb.ListEnvironmentsResponse{Items: []*environmentpb.EnvironmentDescriptor{}}
@@ -322,7 +322,7 @@ func (s *Service) listIdentityEnvironments(
 // listAll is used only by a direct, explicitly granted inventory reader. Its Kubernetes
 // continuation may include names only that principal is authorized to discover.
 func (s *Service) listAll(ctx context.Context, request *environmentpb.ListEnvironmentsRequest, caller environmentCaller) (*environmentpb.ListEnvironmentsResponse, error) {
-	var list api.SandboxList
+	var list sandboxapi.SandboxList
 	opts := []client.ListOption{client.InNamespace(s.namespace), client.Limit(int64(request.GetLimit()))}
 	if request.GetPageToken() != "" {
 		opts = append(opts, client.Continue(request.GetPageToken()))
@@ -458,7 +458,7 @@ func (s *Service) readEnvironment(ctx context.Context, name, expectedUID string,
 	return descriptor, podName, nil
 }
 
-func deleting(object *api.Sandbox) bool {
+func deleting(object *sandboxapi.Sandbox) bool {
 	return object.DeletionTimestamp != nil && !object.DeletionTimestamp.IsZero()
 }
 
@@ -523,7 +523,7 @@ func (s *Service) revalidateDescriptor(
 
 func (s *Service) describe(
 	ctx context.Context,
-	object *api.Sandbox,
+	object *sandboxapi.Sandbox,
 	caller environmentCaller,
 ) (*environmentpb.EnvironmentDescriptor, error) {
 	var pod *corev1.Pod
@@ -545,9 +545,9 @@ func (s *Service) describe(
 	}
 	automaticWake := environmentpb.AutomaticWakeState_AUTOMATIC_WAKE_STATE_UNSPECIFIED
 	switch object.Status.OperatingMode {
-	case api.OperatingModeRunning:
+	case sandboxapi.OperatingModeRunning:
 		automaticWake = environmentpb.AutomaticWakeState_AUTOMATIC_WAKE_STATE_NOT_REQUIRED
-	case api.OperatingModeSuspended:
+	case sandboxapi.OperatingModeSuspended:
 		automaticWake = environmentpb.AutomaticWakeState_AUTOMATIC_WAKE_STATE_NOT_AVAILABLE
 	}
 	target := &lifecycle.Target{Namespace: object.Namespace, Name: object.Name, Uid: string(object.UID)}
@@ -572,7 +572,7 @@ func (s *Service) describe(
 		} else if err != nil {
 			return nil, err
 		}
-		if !caller.isIdentity() && object.Status.OperatingMode == api.OperatingModeSuspended {
+		if !caller.isIdentity() && object.Status.OperatingMode == sandboxapi.OperatingModeSuspended {
 			wakeCaller := lifecycle.ServiceWakeCaller{SPIFFEID: caller.service.SPIFFEID}
 			wake, err := s.lifecycle.AssessAutomaticWake(ctx, target, wakeCaller)
 			if err != nil {

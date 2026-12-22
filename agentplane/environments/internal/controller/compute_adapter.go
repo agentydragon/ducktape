@@ -8,8 +8,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/compute"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/kubeobserve"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/lifecycle"
+	"github.com/agentydragon/ducktape/agentplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/environments/templatespec"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 )
 
 // controllerCompute adapts the Sandbox controller's scoped request to the generic lifecycle

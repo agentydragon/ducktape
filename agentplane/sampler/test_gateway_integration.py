@@ -32,6 +32,7 @@ from agentplane.environments.testing.environment_service_process import (
     EnvironmentServiceProcess,
     run_environment_service,
 )
+from agentplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
 from agentplane.grpc.calls import dial
 from agentplane.history_service.api.history import history_service_pb2
 from agentplane.history_service.testing.fixtures import workload_policy_controllers
@@ -77,7 +78,6 @@ from agentplane.sampler.testing import (
     wait_for_command,
 )
 from agentplane.sampler.testing_store import Store
-from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher import config_pb2
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, admitted, create_and_wait

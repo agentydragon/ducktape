@@ -12,9 +12,9 @@ from agentplane.app import app_service_pb2
 from agentplane.app.testing.client import Client
 from agentplane.app.testing.connect import rpc
 from agentplane.env.e2e.testing.process import RunningRunner
+from agentplane.environments.testing.sandboxcluster.kubernetes import SANDBOX, SandboxCluster
 from agentplane.history_service.api.history import history_service_pb2
 from agentplane.proto import session_pb2
-from agentplane.sandboxes.testing.kubernetes import SANDBOX, SandboxCluster
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
 from agentplane.session_dispatcher.dispatcher.testing_client import (
     SessionDispatcherClient,

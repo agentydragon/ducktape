@@ -241,8 +241,8 @@ py_library(
     name = "tabbyapi_catalog",
     srcs = ["tabbyapi_catalog.py"],
     deps = [
+        "//agentplane/environments/runtimeconfig:model_catalog",
         "//agentplane/proto:session_pb2",
-        "//agentplane/sandboxes/runtimeconfig:model_catalog",
         "@pypi//protobuf",
     ],
 )
@@ -253,8 +253,8 @@ py_test(
     deps = [
         ":tabbyapi_catalog",
         "//:conftest",
+        "//agentplane/environments/runtimeconfig:model_catalog",
         "//agentplane/proto:session_pb2",
-        "//agentplane/sandboxes/runtimeconfig:model_catalog",
         "//agentplane/system_tests:conftest",
         "@pypi//protobuf",
         "@pypi//pytest",

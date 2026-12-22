@@ -8,8 +8,8 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/createintent"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sqlcdb"
+	"github.com/agentydragon/ducktape/agentplane/environments/sandboxapi"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
 )

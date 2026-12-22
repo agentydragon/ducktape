@@ -12,8 +12,8 @@ from aiohttp.test_utils import TestServer
 from agentplane.env.e2e.testing import events, launches
 from agentplane.env.e2e.testing.config import RunnerTestConfig
 from agentplane.env.e2e.testing.driver import RunnerDriver
+from agentplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
 from agentplane.proto import event_pb2, session_pb2
-from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from model_catalog.catalog import GPT6_LUNA_RESPONSES, HAIKU_5_5_API
 
 # gazelle:include_dep @pypi//protobuf

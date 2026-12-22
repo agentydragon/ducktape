@@ -83,7 +83,7 @@
   - Settings fields (`sandbox_namespace`, `NewSandboxDefaults`, `env/config.proto`'s `Sandbox`,
     `firecracker/config.proto`'s `sandbox_uid`) wait for protobuf settings adoption: settings
     files are keyed by field name.
-  - Rename the `sandboxes/api` package last, once nothing uses the old names.
+  - Rename the `environments/sandboxapi` package last, once nothing uses the old names.
 
 - [ ] Replace the string-tagged PolicySet rule schema with a typed protobuf `oneof` or enum. A
       `oneof` could represent each rule's fields directly; decide how to evolve stored policies,

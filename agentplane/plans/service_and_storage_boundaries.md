@@ -1380,7 +1380,7 @@ configuration rather than records that are deleted and recreated.
 [Policy schema](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/policy_controller/internal/identitystore/migrations/00019_baseline.sql) ·
 [Dispatcher schema](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/session_dispatcher/migrations/dispatcher/00042_baseline.sql) ·
 [EnvironmentService](../environments/v1/environment_service.proto) ·
-[Sandbox types](../sandboxes/api/types.go)
+[Sandbox types](../environments/sandboxapi/types.go)
 
 #### Where a name is the durable reference
 

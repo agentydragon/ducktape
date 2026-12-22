@@ -10,10 +10,10 @@ from agentplane.app.testing.client import Client
 from agentplane.app.testing.history import SessionHistory
 from agentplane.env.e2e.testing import launches
 from agentplane.env.e2e.testing.process import RunningRunner
+from agentplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
 from agentplane.harness_host import harness_host_pb2
 from agentplane.history_service.api.history import history_service_pb2
 from agentplane.proto import command_pb2, session_pb2
-from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.session_dispatcher.dispatcher.testing_client import (
     SessionDispatcherClient,

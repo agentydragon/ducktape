@@ -1,4 +1,4 @@
-package api
+package sandboxapi
 
 import (
 	"github.com/agentydragon/ducktape/agentplane/environments/reference"

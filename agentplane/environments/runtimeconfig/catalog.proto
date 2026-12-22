@@ -7,7 +7,7 @@ package agentplane.sandboxes.runtimeconfig;
 import "buf/validate/validate.proto";
 import "google/protobuf/struct.proto";
 
-option go_package = "github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig/catalogconfig";
+option go_package = "github.com/agentydragon/ducktape/agentplane/environments/runtimeconfig/catalogconfig";
 
 message Catalog {
   ModelCatalog models = 1 [(buf.validate.field).required = true];

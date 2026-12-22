@@ -11,11 +11,11 @@ from agentplane.env.e2e.testing.gateway import Gateway
 from agentplane.env.e2e.testing.history_ingress import history_ingress
 from agentplane.env.e2e.testing.process import RunningRunner
 from agentplane.environments.testing.environment_service_process import EnvironmentServiceProcess
+from agentplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
 from agentplane.history_service.testing.go_service import GoHistoryService, go_history_service
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
 from agentplane.net.peertls.config import SANDBOX_CONTROLLER_URI
 from agentplane.policy_controller.testing.policy_controller_process import PolicyController
-from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 

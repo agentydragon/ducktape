@@ -36,11 +36,11 @@ from agentplane.egress.platform_routes import PLATFORM_ROUTES_LISTEN_ADDRESS
 from agentplane.egress.sidecar.config_pb2 import ProxyAuth, ProxyTransport
 from agentplane.env import config_pb2
 from agentplane.env.config import CONFIG_FILE, LAUNCH_FILE
+from agentplane.environments.runtimeconfig.model_catalog import WORKSPACE_ROOT
 
 # Aliased: the Environment Runtime's schema module is also `config_pb2`.
 from agentplane.net.peertls import config_pb2 as peertls_config
 from agentplane.net.peertls.config import HISTORY_SERVICE_URI
-from agentplane.sandboxes.runtimeconfig.model_catalog import WORKSPACE_ROOT
 from agentplane.session_instructions.platform_instructions import SessionRuntime
 from cluster.cdk8s import cilium, piraeus_storage
 from cluster.cdk8s.agentplane import (

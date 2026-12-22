@@ -5,8 +5,8 @@ from collections.abc import AsyncIterator
 import pytest
 import pytest_bazel
 
+from agentplane.environments.testing.sandboxcluster.kubernetes import sandbox_cluster
 from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
-from agentplane.sandboxes.testing.kubernetes import sandbox_cluster
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer, kubernetes_apiserver
 
 
