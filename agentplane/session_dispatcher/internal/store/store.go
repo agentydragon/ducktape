@@ -5,11 +5,11 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/environments/admission"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
@@ -83,14 +83,30 @@ func lockLiveSandbox(ctx context.Context, tx *sql.Tx, sandboxUID string, shared 
 	if deleted {
 		return ErrSandboxDeleted
 	}
-	if shared {
-		live, err := admission.LockLive(ctx, tx, sandboxUID)
-		if err != nil {
-			return err
-		}
-		if !live {
-			return ErrSandboxDeleted
-		}
+	if !shared {
+		return nil
+	}
+	// FOR SHARE also conflicts with non-key updates to the deletion timestamp.
+	// Hold the row through admission, never across a Runtime call.
+	var raw []byte
+	err := tx.QueryRowContext(ctx, `SELECT object FROM environment_records.sandbox_record WHERE uid=$1 FOR SHARE`, sandboxUID).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrSandboxDeleted
+	}
+	if err != nil {
+		return err
+	}
+	// PostgreSQL JSON extraction can reject escapes in unrelated fields.
+	var target struct {
+		Metadata struct {
+			DeletionTimestamp *string `json:"deletionTimestamp"`
+		} `json:"metadata"`
+	}
+	if err := json.Unmarshal(raw, &target); err != nil {
+		return err
+	}
+	if target.Metadata.DeletionTimestamp != nil {
+		return ErrSandboxDeleted
 	}
 	return nil
 }

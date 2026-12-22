@@ -1,8 +1,0 @@
-load("@io_bazel_rules_go//go:def.bzl", "go_library")
-
-go_library(
-    name = "admission",
-    srcs = ["sandbox.go"],
-    importpath = "github.com/agentydragon/ducktape/agentplane/environments/admission",
-    visibility = ["//agentplane/session_dispatcher/internal/store:__pkg__"],
-)
