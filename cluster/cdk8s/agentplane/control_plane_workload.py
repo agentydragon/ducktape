@@ -152,7 +152,6 @@ class ControlPlane(Construct):
         *,
         database_url: EnvValue,
         sessions_image: str,
-        environment_database_url: EnvValue | None = None,
         dispatcher_callers: Mapping[ServiceAccountRef, Pods],
         orchestration_callers: Mapping[ServiceAccountRef, Pods],
         delegation_actor: ServiceAccountRef | None,
@@ -218,10 +217,6 @@ class ControlPlane(Construct):
         if env.embed_environment_controller:
             api = Construct(sessions, "environment-api")
             sandbox_controller.add_rbac(api, account, namespace, role_name="sessions-controller")
-            sessions_workload.container.env.add_variable(
-                sandbox_controller.DATABASE_URL_ENV,
-                environment_database_url if environment_database_url is not None else database_url,
-            )
             sandbox_controller.mount_settings(
                 api,
                 env,
