@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from contextlib import aclosing, asynccontextmanager
 from datetime import timedelta
@@ -57,7 +58,12 @@ class EnvironmentServiceClient:
             yield cls(channel)
 
     async def unary[ResponseT: Message](self, call: Callable[..., Awaitable[ResponseT]], request: Message) -> ResponseT:
-        return await call_unary(call, request, timeout_s=REQUEST_TIMEOUT_SECONDS)
+        # The Service IP can route to a replica that stopped listening until kube-proxy applies the
+        # endpoint change (system_tests/deployment/README.md). A refused connection sent no request,
+        # so waiting for a connection is safe for every call here.
+        return await call_unary(
+            functools.partial(call, wait_for_ready=True), request, timeout_s=REQUEST_TIMEOUT_SECONDS
+        )
 
     async def create_environment(
         self, request: environment_service_pb2.CreateEnvironmentRequest
