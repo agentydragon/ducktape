@@ -202,7 +202,11 @@ and the direction. The [route comparison](https://app.buildbuddy.io/invocation/d
 at `625474c8` ran the linked, lexical and ordinary checks independently:
 all three accepted the same 112 cases and refused the other 272. Check
 redirected destinations separately: both orders can finish with different
-values. Run `lexical_production_test` for publication and refusal.
+values. The [linked cut](Operations/LinkedExchange.lean) now uses
+`MachineLiveBindings.linkedAt?` directly for copies. Audit that caller in
+`operations_lexical_exchange_axioms_test` and `Framed.commute` in
+`operations_machine_exchange_axioms_test`. Run `lexical_production_test` for
+publication and refusal.
 
 **Binding frontier.** Run `record_prefix_test` on both directions of
 an alias exchange after a conditional, with and without an unrelated
