@@ -1,5 +1,6 @@
 module
 
+public import Checker.Ordered.Delivery
 public import Checker.SecondSite
 public import Checker.Selector.Realization
 
@@ -7,9 +8,23 @@ open Debundle.Request
 
 @[expose] public section
 
-namespace Debundle.Checker.RegistrationConfig
-
 open CoreJS CoreJS.LinkedBehavior
+
+namespace Debundle.Checker.SecondSite
+
+theorem published {state : GraphState} {spec : CallbackStartup.Spec} {second : Name}
+    {ps : List HostPromise} {entry : String} {input : GraphInput} {existing : List String}
+    {requests : List Operation} {actual : Except String Program} {keepGoing}
+    (log : OrderedDelivery.Accepted ps entry input requests existing keepGoing state)
+    (v : Pair state spec second) (read : state.Readback false actual) :
+    OrderedDelivery.PublishedLog ps entry input requests existing keepGoing state actual v.Comparison := by
+  intro strict
+  obtain ⟨initial, initialized, accepted⟩ := log strict
+  exact ⟨initial, initialized, accepted, integrated initialized accepted v read⟩
+
+end Debundle.Checker.SecondSite
+
+namespace Debundle.Checker.RegistrationConfig
 
 structure Config extends CallbackStartup.Config where
   second : Option String

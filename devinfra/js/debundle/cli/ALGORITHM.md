@@ -1576,6 +1576,12 @@ rejected this log. [CallbackRequest](../checker/Checker/Callback/Request.lean) r
 the child move and the existing modules' rows; [pin](../checker/Checker/Ordered/Delivery.lean)
 matches the accepted positions against that batch followed by the rename.
 Strict replay applies those operations unchanged before comparing decoded files.
+[SecondSite.integrated](../checker/Checker/SecondSite.lean) proves the
+two-site comparison from graph initialization, successful application and
+readback. [SecondSite.published](../checker/Checker/Registration/Config.lean)
+extracts the first two facts from an accepted strict log. Keeping that step
+with `Checked.published` lets the two-site proof and log replay compile
+independently.
 
 ### Request order at the two boundaries
 
