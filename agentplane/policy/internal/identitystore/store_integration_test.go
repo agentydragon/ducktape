@@ -71,8 +71,8 @@ func TestOpenMigratesAndServesConnections(t *testing.T) {
 
 func TestRetiredAccountCannotBeCreatedByAnOlderWriter(t *testing.T) {
 	store := openMigrated(t)
-	err := exec(t, store.db, `INSERT INTO policy_object (kind, name, uid, revision, object)
-		VALUES ('ManagedServiceAccount', 'temporary', $1, 1, '{}')`, firstUID)
+	err := exec(t, store.db, `INSERT INTO policy_object (kind, name, uid, revision, record)
+		VALUES ('ManagedServiceAccount', 'temporary', $1, 1, '')`, firstUID)
 	constraintViolation(t, err, "23514")
 }
 
