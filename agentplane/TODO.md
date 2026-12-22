@@ -50,7 +50,7 @@
       with the `WIRE_JSON` rules against `devel`, since settings files are keyed by field name. Needs
       `buf` in the repository first.
 
-- [ ] Remove remaining ProtoJSON persistence. Track each writer together with its readers. Use
+- [ ] Remove remaining ProtoJSON persistence ([cutover tasks](plans/task_dag.md#stored-data-cutovers)). Track each writer together with its readers. Use
       [background migrations](postgres/background/README.md) for growing tables and keep old
       readers working until the backfill and rollout are complete.
   - Actions: decide retention for legacy typed results in `action_execution.result` before

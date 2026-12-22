@@ -7,8 +7,8 @@ import (
 	"fmt"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/createintent"
-
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sqlcdb"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
@@ -63,4 +63,56 @@ func projectReceipt(ctx context.Context, q *sqlcdb.Queries, s *sandboxapi.Sandbo
 	return q.ProjectCreateReceipt(ctx, sqlcdb.ProjectCreateReceiptParams{
 		EnvironmentUID: string(s.UID), CreatorSpiffeID: r.Actor.ServiceSPIFFEID, InitialIdentityUID: r.IdentityUID, RequestProto: binary,
 	})
+}
+
+// Run after object-only writers retire. Check receipts independently: a dual
+// writer can restore the spec of a legacy create without writing its receipt.
+func catchUpEnvironments(ctx context.Context, tx *sql.Tx) error {
+	q := sqlcdb.New(tx)
+	rows, err := q.LockEnvironmentInventory(ctx)
+	if err != nil {
+		return err
+	}
+	// Read child tables in fresh statements after any parent lock waits.
+	if err := backfillEnvironments(ctx, tx); err != nil {
+		return err
+	}
+	for _, row := range rows {
+		ok, err := q.HasEnvironmentLifecycle(ctx, row.UID)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return fmt.Errorf("environment %s: missing lifecycle", row.UID)
+		}
+		var s sandboxapi.Sandbox
+		if err := json.Unmarshal(row.Object, &s); err != nil {
+			return fmt.Errorf("environment %s: %w", row.UID, err)
+		}
+		if string(s.UID) != row.UID {
+			return fmt.Errorf("environment %s: inconsistent stored UID", row.UID)
+		}
+		if err := checkReceipt(ctx, q, &s); err != nil {
+			return fmt.Errorf("environment %s: %w", row.UID, err)
+		}
+	}
+	return nil
+}
+
+func checkReceipt(ctx context.Context, q *sqlcdb.Queries, s *sandboxapi.Sandbox) error {
+	stored, err := q.GetEnvironmentReceipt(ctx, string(s.UID))
+	if err == sql.ErrNoRows {
+		return projectReceipt(ctx, q, s)
+	}
+	if err != nil {
+		return err
+	}
+	r, request := createintent.Decode(s.Annotations[sandboxapi.CreateIntentAnnotation])
+	var decoded environmentpb.CreateEnvironmentRequest
+	if r == nil || r.Actor.ServiceSPIFFEID == "" || r.Actor.ServiceSPIFFEID != stored.CreatorSpiffeID ||
+		r.IdentityUID != stored.InitialIdentityUID || proto.Unmarshal(stored.RequestProto, &decoded) != nil ||
+		!proto.Equal(request, &decoded) {
+		return fmt.Errorf("conflicting create receipt")
+	}
+	return nil
 }

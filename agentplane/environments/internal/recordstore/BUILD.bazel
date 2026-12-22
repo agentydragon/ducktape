@@ -61,6 +61,7 @@ go_test(
     embed = [":recordstore"],
     tags = ["requires_docker"],
     deps = [
+        "//agentplane/environments/internal/sqlcdb",
         "//agentplane/environments/templatespec",
         "//agentplane/environments/testing/testscheme",
         "//agentplane/environments/v1:environment_service_go_proto",

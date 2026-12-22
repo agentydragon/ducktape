@@ -4705,6 +4705,24 @@ Preserve the continuity gates for changes to the combined deployment.
   Keep it inaccessible until those requirements are settled. Physical deletion
   needs a separate decision and does not block code cleanup.
 
+### Stored data cutovers
+
+Use the [migration census](migration_census.md) to check remaining rows. Record counts alongside
+the serving and rollback revisions; a Goose version alone does not establish format coverage.
+
+- **HISTORY_BLOCK_METADATA** (Goose 42 enqueues the scan). Wait for
+  `event_block_metadata` to finish, then gate the schema change with `RequireFinished`.
+  Verify format and size coverage before requiring both columns. Count each encoding separately
+  before removing a decoder.
+- **ACTION_RESULT_RETENTION** (decision needed). Choose whether to convert old typed replies or
+  expire them under an explicit retention policy. Prefer conversion where replay fidelity can
+  be verified. Preserve arbitrary tool JSON. Retire the typed JSON fallback only after the
+  selected policy covers every historical method.
+- **DISPATCHER_CANCEL_ENCODING** (design needed). Define the inbox representation for cancellation
+  events with embedded Sources. Upgrade consumers before writers and replay both generations.
+- **SAMPLER_RECEIPT_ENCODING** (design needed). Define binary Action receipts in BoundaryRecord
+  evidence. Prove reconstruction across the switch preserves correlation and fragment ordering.
+
 ### Typed Environment storage
 
 Keep the existing Environment UIDs and the [control plane continuity checks](control_plane_rollout.md).
@@ -4717,13 +4735,12 @@ flowchart LR
     ENVIRONMENT_TYPED_READS -->|after rollback readers retire| ENVIRONMENT_OBJECT_RETIRE[Remove the JSON object]
 ```
 
-PR states below and in the Runtime tasks are from GitHub, 2026-12-22 07:40 UTC.
-
-- **ENVIRONMENT_TYPED_ROLLOUT** (in review, [#27260](https://github.com/agentydragon/ducktape/pull/27260)).
-  Roll out Goose expansion and dual writes. The [400-row upgrade](https://app.buildbuddy.io/invocation/9dc0b86c-a12a-4671-8414-0eb517f06609)
-  covers the initial copy. Old writers can still invalidate projections or omit binary receipts.
-  After they retire, run a versioned catch-up. Verify coverage, compare each retryable receipt's
-  caller, initial Identity UID and decoded request, and measure controller write cost.
+- **ENVIRONMENT_TYPED_ROLLOUT** (catch-up pending). [#27260](https://github.com/agentydragon/ducktape/pull/27260)
+  added Goose 20–21 and dual writes. A legacy create followed by a dual writer's update
+  can have a complete spec but no binary receipt. After object-only writers retire,
+  run [Goose 22](../environments/README.md#typed-environment-fields). Check lifecycle coverage,
+  caller, initial Identity UID and decoded request equivalence. Measure controller write latency
+  during the roll. If an object-only writer returns, repeat the catch-up in a new migration.
 - **ENVIRONMENT_TYPED_READS** (prototype in progress; production switch waits for rollout).
   Move Environments, create retries and Dispatcher admission to typed reads. Verify UID-only
   Identity binding, rejection of stale Runtime observations and recovery after a lost create reply.
@@ -4735,6 +4752,8 @@ PR states below and in the Runtime tasks are from GitHub, 2026-12-22 07:40 UTC.
   trigger and object column. Verify upgrade, restart and retry against the contracted schema.
 
 ### Runtime launch compatibility
+
+Runtime PR status from GitHub, 2026-12-22 08:30 UTC.
 
 These tasks can proceed independently. A runner can accept a literal path before it reads the
 HarnessStore UID from the binary payload.

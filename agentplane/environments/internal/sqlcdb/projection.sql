@@ -82,3 +82,13 @@ INSERT INTO environment_owned_claim (
 SELECT r.uid,r.object FROM sandbox_record r
  WHERE NOT EXISTS (SELECT FROM environment_spec e WHERE e.environment_uid=r.uid)
  ORDER BY r.uid FOR UPDATE OF r;
+
+-- name: LockEnvironmentInventory :many
+SELECT uid, object FROM sandbox_record ORDER BY uid FOR UPDATE;
+
+-- name: HasEnvironmentLifecycle :one
+SELECT EXISTS (SELECT FROM environment_lifecycle WHERE environment_uid = $1);
+
+-- name: GetEnvironmentReceipt :one
+SELECT creator_spiffe_id, initial_identity_uid, request_proto
+FROM environment_create_receipt WHERE environment_uid = $1;

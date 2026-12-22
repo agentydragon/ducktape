@@ -147,12 +147,18 @@ LEFT JOIN environment_lifecycle l ON l.environment_uid = r.uid
 WHERE s.environment_uid IS NULL OR l.environment_uid IS NULL;
 ```
 
-Before switching readers, run a final versioned catch-up for legacy writes, including
-creates missing a binary receipt. Check receipt equivalence against the original caller,
-initial Identity UID and decoded request. Missing or unrecognized receipts never authorize
-a retry. Validate live Runtime observations separately; readiness expires and cannot be
-recovered from an old condition. Retire the invalidation trigger and object writer only
-after all readers, including Dispatcher and rollback images, use the typed fields.
+The query cannot detect missing receipts. A new writer can update the spec of a
+legacy create without copying its receipt. Deploy Goose 22 after object-only writers
+retire. It locks the live inventory, fills projection gaps and checks each binary
+receipt against the original caller, initial Identity UID and decoded request.
+It copies missing retryable receipts and fails the transaction on disagreement.
+Unrecognized legacy receipts alone never authorize a retry.
+
+If an object-only writer returns after Goose 22, repeat the catch-up in a new
+migration before switching readers. Validate live Runtime observations separately;
+readiness expires and cannot be recovered from an old condition. Retire the invalidation
+trigger and object writer only after all readers, including Dispatcher and rollback
+images, use the typed fields.
 
 ### Runtime assignment storage
 
