@@ -346,8 +346,10 @@ opens its Sandbox page. The table is a point-in-time read; Refresh requests a ne
 
 ## System status
 
-Under the History row, the System page shows History's Goose schema version, why background
-migrations pause, and each background migration's state, rows updated and cursor. The data comes
+The System page lists every component's health check first. Each service with a journal then gets
+its own section, headed by its name and status, holding that service's tables. History's section
+shows its journal storage, its Goose schema version, why background migrations pause, and each
+background migration's state, rows updated and cursor. The data comes
 from History's `MigrationService.WatchMigrations` through the App's operator-only plain proxy.
 A dropped watch keeps the last status dimmed as "Last seen" until a new watch sends one.
 
