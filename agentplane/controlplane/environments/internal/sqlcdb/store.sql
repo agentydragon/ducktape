@@ -1,13 +1,11 @@
 -- name: ReadEnvironments :many
--- A single snapshot for both lookups and paged lists. Only transfer the
--- object for rows last written by a replica without binary details.
+-- Read a consistent snapshot, including incomplete rows so decoding fails closed.
 SELECT s.uid, s.namespace, s.name, s.resource_version::text AS resource_version,
     COALESCE(s.template_uid::text, '')::text AS template_uid,
     COALESCE(s.acting_identity_name, '')::text AS acting_identity_name,
     COALESCE(s.acting_identity_uid::text, '')::text AS acting_identity_uid,
     ra.generation, ra.incarnation_uid, ra.host, ra.port, ra.expected_peer_uri,
     ra.admission, ra.accepted_boot_id,
-    CASE WHEN d.environment_uid IS NULL THEN s.object ELSE 'null'::json END::json AS object,
     d.details_proto,
     e.created_at, e.delete_requested_at, e.spec_generation, e.template_name, e.preset,
     e.claim_id, e.desired_running, e.wake_on_send, e.allow_service_account_resume,

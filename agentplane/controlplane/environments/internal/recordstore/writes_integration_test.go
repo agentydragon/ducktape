@@ -151,7 +151,7 @@ func TestUnresolvedTemplateReferenceNeverBindsWhenTheNameAppears(t *testing.T) {
 	}
 }
 
-func TestActingIdentityPinSurvivesAnOlderWriterOnlyForTheSameName(t *testing.T) {
+func TestActingIdentityPinAppliesOnlyToTheSameName(t *testing.T) {
 	store := openMigrated(t)
 	ctx := t.Context()
 	sandbox := testSandbox("test-box", "", "test-template", "")
@@ -162,12 +162,18 @@ func TestActingIdentityPinSurvivesAnOlderWriterOnlyForTheSameName(t *testing.T) 
 	}
 	oldWrite := func(desired *sandboxapi.Sandbox) {
 		t.Helper()
-		object, err := record(desired)
+		tx, err := store.db.BeginTx(ctx, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := store.db.ExecContext(ctx, `UPDATE sandbox_record SET object = $2,
-			resource_version = nextval('sandbox_record_version') WHERE uid = $1`, desired.UID, object); err != nil {
+		defer func() { _ = tx.Rollback() }()
+		if _, err := tx.ExecContext(ctx, `UPDATE sandbox_record SET resource_version = nextval('sandbox_record_version') WHERE uid = $1`, desired.UID); err != nil {
+			t.Fatal(err)
+		}
+		if err := ReplaceFields(ctx, tx, desired); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Commit(); err != nil {
 			t.Fatal(err)
 		}
 	}

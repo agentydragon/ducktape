@@ -251,11 +251,7 @@ func attachVolumes(ctx context.Context, q *sqlcdb.Queries, sb *sandboxapi.Sandbo
 	}
 	sb.Spec.ScopeRuntimeState = sb.Spec.HarnessStoreUID != ""
 	sb.Status.Volumes = bindings
-	object, err := record(sb)
-	if err != nil {
-		return err
-	}
-	return q.SetObject(ctx, string(sb.UID), object)
+	return nil
 }
 
 // ClaimProvisioningStarted reports whether a PVC allocation may have reached the

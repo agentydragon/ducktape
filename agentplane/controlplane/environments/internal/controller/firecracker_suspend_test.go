@@ -243,7 +243,7 @@ func TestFirecrackerPrepareIsNotCalledWhenPersistingFenceFails(t *testing.T) {
 	r, c, now, _, suspender := firecrackerIdleController(t)
 	*now = now.Add(idleSuspendAfter)
 	publishIdleSince(t, r, &runtimeIdleSince)
-	refuseRecordWrites(t, r, `NEW.object->'status'->'firecrackerSuspension'->>'phase' = 'Preparing'`)
+	refuseRecordWrites(t, r, `EXISTS (SELECT FROM environment_firecracker_suspend WHERE environment_uid=NEW.environment_uid AND step='Preparing')`)
 	if _, err := r.Reconcile(context.Background(), request); !recordstoretesting.Refused(err) {
 		t.Fatalf("Reconcile() error = %v, want the refused fence write", err)
 	}
