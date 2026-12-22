@@ -881,17 +881,25 @@ func testDetachedHandoff(t *testing.T, legacy bool) {
 	}
 }
 
+// Intentionally omit the object column. Neither admission nor wake should
+// require access to the Sandbox payload.
+func createSharedEnvironment(t *testing.T, s *Store, uid string) {
+	t.Helper()
+	postgres.Exec(t, s.DB, `CREATE SCHEMA environment_records;
+ CREATE TABLE environment_records.sandbox_record(uid uuid PRIMARY KEY);
+ CREATE TABLE environment_records.environment_spec(environment_uid uuid PRIMARY KEY, delete_requested_at timestamptz)`)
+	postgres.Exec(t, s.DB, `INSERT INTO environment_records.sandbox_record VALUES ($1)`, uid)
+}
+
 func TestSharedAdmissionRejectsTeardownBeforeDispatcherCleanup(t *testing.T) {
 	ctx := t.Context()
 	s := testStore(t, 3)
 	s.SharedEnvironments = true
-	if _, err := s.DB.ExecContext(ctx, `CREATE SCHEMA environment_records;
- CREATE TABLE environment_records.sandbox_record(uid uuid PRIMARY KEY,object json NOT NULL)`); err != nil {
-		t.Fatal(err)
+	createSharedEnvironment(t, s, sandboxUID)
+	if _, err := createSession(s, ctx, uuid.NewString(), "host", sandboxUID, &sessionpb.SessionSpec{}, nil); err == nil || errors.Is(err, ErrSandboxDeleted) {
+		t.Fatalf("missing projection must fail without reporting deletion: %v", err)
 	}
-	if _, err := s.DB.ExecContext(ctx, `INSERT INTO environment_records.sandbox_record VALUES($1,'{"metadata":{"deletionTimestamp":"2026-01-01T00:00:00Z"}}')`, sandboxUID); err != nil {
-		t.Fatal(err)
-	}
+	postgres.Exec(t, s.DB, `INSERT INTO environment_records.environment_spec VALUES ($1,now())`, sandboxUID)
 	for _, uid := range []string{sandboxUID, uuid.NewString()} {
 		if _, err := createSession(s, ctx, uuid.NewString(), "host", uid, &sessionpb.SessionSpec{}, nil); !errors.Is(err, ErrSandboxDeleted) {
 			t.Fatalf("create on unavailable UID %s: %v", uid, err)
