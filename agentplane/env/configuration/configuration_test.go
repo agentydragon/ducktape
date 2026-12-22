@@ -859,6 +859,45 @@ func TestLaunchHarnessStorePin(t *testing.T) {
 	}
 }
 
+func TestLaunchBinaryHarnessStorePin(t *testing.T) {
+	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
+	value, path, legacy := configurationFixture(t)
+	writeJSONFixture(t, path, value)
+	binary := binaryLaunchPath(legacy)
+	var launch envconfig.Launch
+	if err := loadLaunch(binary, &launch); err != nil {
+		t.Fatal(err)
+	}
+	const uid = "00000000-0000-4000-8000-000000000001"
+	launch.HarnessStoreUid = proto.String(uid)
+	writeLaunchFixture(t, binary, &launch)
+	for _, arg := range []string{legacy, binary} {
+		config, _, _, err := load(path, arg)
+		if err != nil || config.HarnessStoreUID != uid {
+			t.Fatalf("binary pin via %s: %q, %v", arg, config.HarnessStoreUID, err)
+		}
+	}
+	if err := os.WriteFile(legacy+".harness-store-uid", []byte(uid), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := load(path, binary); err != nil {
+		t.Fatal(err)
+	}
+	launch.HarnessStoreUid = proto.String("00000000-0000-4000-8000-000000000002")
+	writeLaunchFixture(t, binary, &launch)
+	if _, _, _, err := load(path, binary); err == nil {
+		t.Fatal("accepted conflicting pins")
+	}
+	if err := os.Remove(legacy + ".harness-store-uid"); err != nil {
+		t.Fatal(err)
+	}
+	launch.HarnessStoreUid = proto.String("invalid")
+	writeLaunchFixture(t, binary, &launch)
+	if _, _, _, err := load(path, binary); err == nil {
+		t.Fatal("accepted malformed pin")
+	}
+}
+
 func TestConfigurationReadsUnquoted64BitIntegers(t *testing.T) {
 	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
 	value, path, _ := configurationFixture(t)
