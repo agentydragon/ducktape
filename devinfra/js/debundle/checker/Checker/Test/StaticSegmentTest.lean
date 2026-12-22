@@ -79,7 +79,30 @@ private def barrier : IO Unit := do
     unless (MachineExchange.interval? rows target facts state.heap.size slots path).isOk == ok do
       throw (IO.userError "mixed scan lost or crossed a barrier")
 
+/-- Separately linked modules can share a large scope within each schedule
+without sharing it across schedules. A pausing initializer needs exact
+scope equality even if only an unused binding differs. -/
+private def orderedScopes : IO Unit := do
+  let ids := List.range 10000
+  let vars := ids.map fun i => (s!"x{i}", Addr.mk 0 i)
+  let left : Env := ⟨vars, .undef, none⟩
+  let right : Env := ⟨vars.reverse.reverse, .undef, none⟩
+  let rows := fun (env : Env) => ids.map fun i =>
+    (i, Stmt.decl .const s!"x{i}" (.prim .awaitValue [.num 1]), env)
+  unless (MachineExchange.checkOrdered (rows left) (rows right)).isOk do
+    throw (IO.userError "equal module scopes refused")
+  let other := { right with vars := ("unused", ⟨0, ids.length⟩) :: right.vars }
+  let plain := fun (env : Env) => (0, Stmt.expr (.var "x0"), env)
+  let pause := fun (env : Env) => (1, Stmt.decl .const "x1" (.prim .awaitValue [.num 1]), env)
+  let source := [plain left, pause left]
+  unless (MachineExchange.checkOrdered source [plain other, pause right]).isOk do
+    throw (IO.userError "scope equality not restored")
+  for target in [[plain right, pause other], [plain other, pause other]] do
+    let .error "unsupported suffix scope" := MachineExchange.checkOrdered source target
+      | throw (IO.userError "accepted a pausing initializer in a changed scope")
+
 public def main : IO Unit := do
+  orderedScopes
   mixed
   multi
   manyInputs 256

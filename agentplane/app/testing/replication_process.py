@@ -36,7 +36,10 @@ from agentplane.app.oidc import OIDCSecretInputs
 from agentplane.app.testing.browser_certificate import BrowserCertificate, browser_certificate
 from agentplane.app.testing.model_test_data import TEST_REASONING_EFFORTS
 from agentplane.app.testing.peer_tls import app_peer_tls
-from agentplane.controlplane.environments.testing.environment_service_process import run_environment_service
+from agentplane.controlplane.environments.testing.environment_service_process import (
+    EnvironmentServiceProcess,
+    run_environment_service,
+)
 from agentplane.history_service.client import HistoryServiceClient
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
@@ -598,6 +601,7 @@ async def app_process(
     *,
     sandboxes: SandboxesAccess,
     gateway: GatewayAccess | None,
+    environment_service: EnvironmentServiceProcess | None = None,
     browser_login: bool = False,
     replay_after: int | None = None,
     electric_url: str | None = None,
@@ -606,6 +610,9 @@ async def app_process(
     oidc_provider_options: OIDCProviderOptions | None = None,
     config_for_oidc_issuer: Callable[[str], dict[str, object]] | None = None,
 ) -> AsyncIterator[AppProcess]:
+    """Run the real App with an optional caller-owned Environments peer for its gateway."""
+    if environment_service is not None and gateway is None:
+        raise ValueError("Supplying an Environments peer requires a gateway")
     with (
         _asyncio_debug_log(asyncio.get_running_loop(), undeclared_outputs_dir() / f"asyncio-debug-{uuid4().hex}.log"),
         TemporaryDirectory(prefix="app-oidc-") as directory,
@@ -631,20 +638,24 @@ async def app_process(
                 "history_service_tls": _message_dict(history.reader_tls),
             }
             if gateway is not None:
-                environments = await backends.enter_async_context(
-                    run_environment_service(
-                        sandboxes.kubeconfig,
-                        gateway.policy_controller,
-                        caller_uri=APP_URI,
-                        environment_runtime_ca=gateway.environment_runtime_ca,
+                environments = environment_service
+                if environments is None:
+                    environments = await backends.enter_async_context(
+                        run_environment_service(
+                            sandboxes.kubeconfig,
+                            gateway.policy_controller,
+                            caller_uri=APP_URI,
+                            environment_runtime_ca=gateway.environment_runtime_ca,
+                        )
                     )
-                )
                 policy_service = gateway.policy_controller.peer(APP_URI)
                 settings["policy_service_target"] = policy_service.target
                 settings["policy_service_tls"] = _message_dict(policy_service.tls)
                 settings["environment_service"] = _message_dict(
                     config_pb2.EnvironmentServicePeer(
-                        target=environments.target, request_timeout=Duration(seconds=20), tls=environments.tls
+                        target=environments.target,
+                        request_timeout=Duration(seconds=20),
+                        tls=environments.tls_for(APP_URI),
                     )
                 )
                 settings["session_dispatcher_target"] = gateway.target

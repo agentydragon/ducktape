@@ -216,7 +216,10 @@ untrusted input to `JointDecision.replay`; final captures must still agree.
 
 **Prefix alignment.** `record_prefix_test` reaches an opaque statement at
 different positions and checks that a one-sided completion remains pending
-on both sides. `machine_family_test` and `machine_literal_script_test`
+on both sides. It also calls `Compose.compareOrders?` directly: a changed
+or unfinished declaration with the same ID must not earn a shared budget.
+Audit `Compose.scanPair` with `checker_startup_transfer_axioms_test`.
+`machine_family_test` and `machine_literal_script_test`
 check shortest scripts and redundant steps. `dense_redirect_test` checks
 capture changes with a native iteration premise. Audit `joint_decision_axioms_test`.
 
@@ -588,6 +591,10 @@ Keep `writable_intrinsic_snapshot_test` for writes hidden behind local calls.
 
 ## Recheck after a change
 
+Run `//devinfra/js/debundle:linked_pivot_check_test` for unit matching.
+Check shadowed bindings and the first mismatched capture across direct
+and indexed lookups in a two-row schedule.
+
 For callback publication, `registration_config_axioms_test` checks
 `SecondSite.published` and its caller `Checked.published`. Run it with
 `second_site_axioms_test`, `ordered_delivery_axioms_test` and
@@ -601,6 +608,12 @@ exchange refusal versus an explicit exchange report) and `host_profile_test`
 `checkMoveNaming` with `checker_graph_readback_trace_axioms_test` and the
 accepted replay with `selector_readback_axioms_test` and
 `graph_realization_axioms_test`.
+
+For ordered segment certification run `checker_static_segment_test` and
+`ordered_local_read_test`. Check that a pausing initializer requires equal
+environments even after a row that allows different scopes. Audit
+`OrderedMachine.compatible_eq_cached` in `checker_ordered_machine_axioms_test`
+and the segment callers in `checker_static_segment_axioms_test`.
 
 For prefix composition run `operations_shared_prefix_test`,
 `operations_shared_prefix_axioms_test` and `exchanged_export_read_test`.
@@ -622,7 +635,9 @@ inside allocations in `reached_fields_test`. Audit the heap frame in
 When extending an allocation planner, include any new initializer roots
 in `HostRotation.allocationCandidate`. Recheck `reached_fields_test` for
 independent and conflicting property reads and `record_rotation_test`
-for host-dependent moves.
+for host-dependent moves. After changing the proposed private heap, also
+check `reached_peers_test` and the captured reader in `reached_fields_test`:
+a peer calling the reader must still block moving the value it reads.
 
 For physical publication run `keep_going_test` (refused then accepted rename and strict replay),
 `operations_graph_realization_test` (stale physical spelling), `authored_spec_test` and

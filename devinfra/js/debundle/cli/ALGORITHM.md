@@ -2509,8 +2509,19 @@ For exact agreement the two prefixes must have equal exhaustion thresholds
 and successor states. Check the remaining crossings at that successor.
 A static segment certifies independent writes together. Other crossings
 need a proof at every state reachable through their preceding actions.
+[Unit matching](../EsmSplit/CoreJS/Equivalence/UnitMatch.lean)
+checks syntax and captured cells first. A single row or adjacent exchange
+can use direct binding lookups for up to two free names per statement.
+Longer schedules and larger capture sets use scope indexes, which subsequent
+rows reuse while their bindings stay equal.
 The [lift](../checker/Checker/Machine/Schedule.lean) checks the suffix, first tick
 and empty schedules before saving an all-budget proof.
+
+When checking the reordered segment against the target, [scope
+compatibility](../checker/Checker/Ordered/Execution.lean) reuses the last
+environment comparison while both schedules stay in their respective
+scopes. Each statement still needs its own scope proof if those environments
+differ. The check of syntax and captured cells runs first as before.
 
 For a preview, the [same alignment](../checker/Checker/RotationObservation.lean)
 can also advance past a pending action with a frame proof. The
@@ -2944,6 +2955,12 @@ input regions and the destination. In [the test](../checker/Checker/Reached/Test
 an independent call cannot change the projected property. The write
 `seed.value = 5` reaches the protected region and prevents the move.
 
+In [host crossing](../checker/Checker/Host/Crossing.lean), check the
+declaration before scanning the heap for isolation. If either check
+fails, try the reading rule. Check its operand and execution budget before
+testing closure of the peer regions. Each successful rule still needs its
+own frame at the reached state.
+
 Before building the [allocation frame](../checker/Checker/Host/Allocation.lean),
 check the declaration's initializer. A call such as `make()` cannot start
 any of the three plans, so skip the store and capture scans. Keep scalar
@@ -2952,8 +2969,10 @@ objects and supported derived classes. This filter can only reject a row;
 the planner still checks the entire initializer at the reached state.
 
 For the allocation frame, start with region zero, the crossed rows'
-regions and their captured references. Follow outgoing references in the
-reached store. The complement is the proposed private heap. Check closure,
+regions and their captured references. Follow outgoing references from
+each visited region's objects and bindings once. A cycle ends at an
+already visited region. This avoids indexing the entire store and then
+inverting that index. The complement is the proposed private heap. Check closure,
 queued roots, the destination and all operand reads before using that
 frame. This replaces the separate masks for a single call and a group.
 A call can see an unrelated earlier write without gaining access to the
@@ -3088,11 +3107,15 @@ For a supplied exchange word every adjacent exchange must remove an
 inversion, and the final ranks must be in order. This admits both shortest
 words for a three-row reversal while rejecting redundant round trips.
 
-For a common prefix, `Compose.sharedCut` checks both linked orders
-and the first machine transition. A failed check selects an empty
-prefix, so each full order must stand on its own. Otherwise both tails
-start at the same reached state. [`PrefixBudgetFor.extend`](../checker/Checker/Machine/Prefix.lean)
-takes the maximum of the prefix and tail thresholds for each order.
+If the source stalls inside the common ID prefix, `Compose.sharedCut`
+skips comparing its scopes and statements. The target starts at the
+original state and the source keeps its history. Otherwise, sharing
+requires agreement of the linked rows and the first machine transition.
+Failure still sends the target back to the original state. On success,
+the proof transfers the source prefix budget to the target. Only the
+target scans from that cut, so subtract the shared count from the source
+count when aligning the tails. [`PrefixBudgetFor.extend`](../checker/Checker/Machine/Prefix.lean)
+takes the maximum of the target prefix and tail thresholds.
 The domain includes the host premises used by the prefix and either tail.
 
 The [record fixture](../checker/Checker/Test/RecordPrefixTest.lean) moves an

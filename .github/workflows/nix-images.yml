@@ -37,6 +37,7 @@ on:
       - "devinfra/ci/nix_images.json"
       - "devinfra/ci/nix_images.py"
       - "devinfra/ci/pr_mergeability.py"
+      - "devinfra/oci/crane.py"
       - "flake.lock"
       - "flake.nix"
       - "nix/artifact-pins.json"
@@ -162,6 +163,8 @@ jobs:
       - uses: ./.github/actions/setup-nix-attic
         with:
           attic_token: ${{ secrets.ATTIC_READ_TOKEN }}
+
+      - uses: imjasonh/setup-crane@v0.7
 
       - uses: ./.github/actions/gitlab-registry-login
         with:

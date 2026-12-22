@@ -1,5 +1,6 @@
 module
 
+import EsmSplit.CoreJS.Footprint.Reachability
 public import Checker.Host.Preservation
 public import EsmSplit.CoreJS.Host.HostWriteFilter
 public import Checker.Machine.ArrayArgument
@@ -123,19 +124,26 @@ def planWindow? (ps : List HostPromise) (s : State World.probe) (calls : List Li
     · intro u mem
       exact (frames u mem safe.2).2⟩
 
-/-- Start from the live roots of all crossed statements, including the
-shared region. Invert the incoming index once, then close the roots under
-outgoing edges. The resulting mask is a proposal: planWindow? checks the
-heap, queued roots, and every peer independently of this construction. -/
-private def exposed? (s : State World.probe) (peers : List LinkedUnit) : Option (Std.HashSet Nat) := do
-  let index ← IncomingRegions.prepare? s
+/-- Expand each reached region once. Heap and cell rows can have different
+bounds, so follow both independently. -/
+private partial def followRegions (s : State World.probe) (seen : Std.HashSet Nat) :
+    List Nat → Std.HashSet Nat
+  | [] => seen
+  | r :: rest =>
+    if seen.contains r then followRegions s seen rest
+    else
+      let targets := rowTargets (s.heap[r]?.getD #[])
+      let next := (s.cells[r]?.getD #[]).foldl (init := targets) fun acc b =>
+        b.nodes.foldl (init := acc) fun out n => out.insert n.addr.region
+      followRegions s (seen.insert r) (next.toList ++ rest)
+
+/-- Only propose a mask. planWindow? independently checks the heap,
+queued roots, and every peer before the plan can be used. -/
+private def exposed (s : State World.probe) (peers : List LinkedUnit) : Std.HashSet Nat :=
   let roots := peers.foldl (init := ({} : Std.HashSet Nat)) fun seen u =>
     (u.env.capture u.stmt.free).nodes.foldl (init := seen.insert (u.id+1)) fun acc n =>
       acc.insert n.addr.region
-  let edges := index.incoming.fold (init := ({} : Std.HashMap Nat (Std.HashSet Nat)).insert 0 roots)
-    fun graph dst sources => sources.fold (init := graph) fun out src =>
-      out.insert src ((out.getD src {}).insert dst)
-  return incomingRegionClosure edges 0
+  followRegions s {} (0 :: roots.toList)
 
 /-- Reject impossible initializers before scanning the store and peers.
 Include the scalar and projection cases of MachineNestedArray.element?,
@@ -151,8 +159,8 @@ def allocation? (ps : List HostPromise) (s : State World.probe) (peers : List Li
     (row : LinkedUnit) : Option (Advances ps s peers row) := do
   let .decl _ _ init := row.stmt | none
   guard (allocationCandidate init)
-  let exposed ← exposed? s peers
-  let keep := fun g => g ∉ exposed
+  let visible := exposed s peers
+  let keep := fun g => g ∉ visible
   if let some plan := MachineNestedArray.planOn? keep s row <|> MachineDerived.planOn? keep s row then
     return ← planWindow? ps s peers row plan (by simp) (by simp)
   let .isTrue mem := (inferInstance : Decidable (HostPromise.nativeArrayIteration ∈ ps)) | none

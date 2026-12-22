@@ -250,6 +250,7 @@ py_library(
     deps = [
         ":image_registry",
         ":push_image",
+        "//devinfra/oci:crane",
     ],
 )
 
@@ -440,7 +441,11 @@ py_test(
     data = ["//:.github/workflows/nix-images.yml"],
     deps = [
         ":nix_images",
+        "//devinfra/ci/testing:fake_crane",
+        "//devinfra/oci",
+        "//devinfra/oci:crane",
         "//testing:git_repo",
+        "//testing:threaded_http",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@pypi//pyyaml",

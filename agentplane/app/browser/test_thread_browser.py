@@ -12,6 +12,7 @@ from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
+from typing import Any
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID, uuid4
 
@@ -106,6 +107,27 @@ async def route_once(page: Page, url: str, handler: Callable[[Route], Awaitable[
         await handler(route)
 
     await page.route(url, first)
+
+
+async def wait_for_async_function(page: Page, expression: str, arg: object = None) -> Any:
+    """Call the async page function `expression` with `arg` each frame until it resolves truthy; return that value.
+
+    `Page.wait_for_function` cannot wait on an async function: it takes the first call's Promise, which is
+    truthy, for success, whatever the Promise then settles to.
+    """
+    # Page.wait_for_function's default timeout.
+    async with asyncio.timeout(30):
+        return await page.evaluate(
+            f"""async arg => {{
+                const predicate = {expression};
+                for (;;) {{
+                    const value = await predicate(arg);
+                    if (value) return value;
+                    await new Promise(requestAnimationFrame);
+                }}
+            }}""",
+            arg,
+        )
 
 
 DISPATCHER = "**/upstream/dispatcher/agentplane.runner_gateway.dispatcher.SessionDispatcher/"
@@ -368,8 +390,7 @@ async def install_cache_probe(page: Page) -> None:
 
 
 async def _reload_from_checkpoint(page: Page, thread: str, ingress: Ingress) -> None:
-    checkpoint = await page.wait_for_function("thread => window.cacheProbe.checkpoint(thread)", arg=thread)
-    position = await checkpoint.json_value()
+    position = await wait_for_async_function(page, "thread => window.cacheProbe.checkpoint(thread)", thread)
     # Filtered subset POSTs can reach the same endpoint before the log resumes.
     async with page.expect_request(
         lambda request: request.method == "GET" and f"/threads/{thread}/sync/entities?" in request.url
@@ -403,7 +424,7 @@ async def cached_thread(
         await page.goto(f"{ingress.url}/#/threads/{thread}")
         # The first visit bootstraps the Electric shape before the tail can render.
         await page.get_by_text("Thread 0 message 129", exact=True).wait_for(state="visible")
-        await page.wait_for_function("thread => window.cacheProbe.populated(thread)", arg=thread)
+        await wait_for_async_function(page, "thread => window.cacheProbe.populated(thread)", thread)
         yield thread, ingress
 
 
@@ -429,7 +450,7 @@ async def test_reload_repairs_incomplete_saved_window(page: Page, cached_thread:
     assert full_syncs
 
     # The fresh checkpoint must replace the old entry despite the compare-and-swap guard.
-    await page.wait_for_function("thread => window.cacheProbe.populated(thread)", arg=thread)
+    await wait_for_async_function(page, "thread => window.cacheProbe.populated(thread)", thread)
     await page.goto(f"{ingress.url}/auth/me")
     full_syncs.clear()
     await _reload_from_checkpoint(page, thread, ingress)
@@ -489,8 +510,8 @@ async def test_cross_tab_logout_clears_history_but_preserves_drafts(page: Page, 
       localStorage.setItem("test-pending-input", "draft");
       await fetch("/auth/logout", {method: "POST", redirect: "manual"});
     }""")
-    await logout.wait_for_function(
-        "async () => !(await navigator.storageBuckets.keys()).includes('agentplane-history')"
+    await wait_for_async_function(
+        logout, "async () => !(await navigator.storageBuckets.keys()).includes('agentplane-history')"
     )
     assert await logout.evaluate("localStorage.getItem('test-pending-input')") == "draft"
     await logout.close()
@@ -2271,7 +2292,8 @@ async def test_transferred_commands_show_unknown_and_queued_delivery_after_reloa
         async with asyncio.timeout(15):
             assert await attempted.get() == ids[0]
         # No History event or admission has confirmed either command. Only protected Dispatcher originals can own them.
-        await page.wait_for_function(
+        await wait_for_async_function(
+            page,
             """async ([thread, ids]) => {
                 const db = await new Promise((resolve, reject) => {
                     const open = indexedDB.open("agentplane-command-recovery");
@@ -2291,7 +2313,7 @@ async def test_transferred_commands_show_unknown_and_queued_delivery_after_reloa
                     return counts.every(n => n === 0);
                 } finally { db.close(); }
             }""",
-            arg=[str(thread.id), ids],
+            [str(thread.id), ids],
         )
         # Restart across deletion so Dispatcher sees the removed Environment before it
         # can attempt delivery against an incarnation that is still stopping.

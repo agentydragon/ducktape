@@ -178,6 +178,44 @@ def compatible : List LinkedUnit → List LinkedUnit → Bool
   | u :: us, v :: vs => (decide (u.env = v.env) || MachineScope.supported u.stmt) && compatible us vs
   | _, _ => false
 
+/-- Adjacent rows of a module share their environment within each schedule.
+Across schedules the environments can be separately allocated but equal, so
+save the full comparison, not just the environments. -/
+structure ScopePair where
+  left : Env
+  right : Env
+  same : Decidable (left = right)
+
+def envEq (a b : Env) : Decidable (a = b) :=
+  withPtrEqDecEq withPtrEq (fun _ _ _ _ => rfl) a b (fun _ => inferInstance)
+
+def ScopePair.compare (a b : Env) : Option ScopePair → Decidable (a = b)
+  | none => envEq a b
+  | some prev =>
+    match envEq prev.left a, envEq prev.right b with
+    | .isTrue ha, .isTrue hb => ha ▸ hb ▸ prev.same
+    | _, _ => envEq a b
+
+def compatibleFrom (prev : Option ScopePair) : List LinkedUnit → List LinkedUnit → Bool
+  | [], [] => true
+  | u :: us, v :: vs =>
+    let same := ScopePair.compare u.env v.env prev
+    (@decide _ same || MachineScope.supported u.stmt) &&
+      compatibleFrom (some ⟨u.env, v.env, same⟩) us vs
+  | _, _ => false
+
+private theorem compatibleFrom_eq (prev : Option ScopePair) :
+    ∀ us vs, compatibleFrom prev us vs = compatible us vs
+  | [], [] | [], _ :: _ | _ :: _, [] => rfl
+  | u :: us, v :: vs => by
+    rw [compatibleFrom, compatible, compatibleFrom_eq _ us vs,
+      Subsingleton.elim (ScopePair.compare u.env v.env prev) (inferInstance : Decidable (u.env = v.env))]
+
+def compatibleCached := compatibleFrom none
+
+@[csimp] theorem compatible_eq_cached : compatible = compatibleCached :=
+  funext fun us => funext fun vs => (compatibleFrom_eq none us vs).symm
+
 /-- Transfer an ordered schedule at any budget. The caller discharges the
 statement obligation for each corresponding pair of active scopes. -/
 theorem run_congr {us vs : List LinkedUnit} (same : SameUnits us vs) (n : Nat)
