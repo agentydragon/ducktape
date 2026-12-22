@@ -11,8 +11,6 @@ from devinfra.ci.publication_test_verdicts import TestEvidence
 from devinfra.ci.testing.fake_crane import FakeCrane
 from devinfra.oci.crane import CraneError
 
-NO_CI = TestEvidence(problem="no CI invocation")
-
 BIN = "bazel-out/k8-fastbuild/bin"
 
 
@@ -85,137 +83,101 @@ def test_an_unreadable_blob_keeps_the_image(capsys: pytest.CaptureFixture[str]) 
     assert "could not read its digest" in capsys.readouterr().err
 
 
-def test_missing_build_evidence_defers_to_push_jobs_without_contacting_the_registry(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+@pytest.fixture
+def planner_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
     spec = tmp_path / "images.json"
-    spec.write_text(
-        json.dumps(
-            {
-                "images": {
-                    "a": {"target": "//a:image", "registries": ["ghcr"]},
-                    "b": {"target": "//b:image", "registries": ["gitlab"]},
-                }
-            }
-        )
-    )
+    images = {
+        "gitlab-only": {"target": "//gitlab:image", "registries": ["gitlab"]},
+        "ghcr-only": {"target": "//ghcr:image", "test": "//ghcr:test", "registries": ["ghcr"]},
+        "both": {"target": "//both:image", "registries": ["ghcr", "gitlab"]},
+    }
+    spec.write_text(json.dumps({"images": images}))
     output = tmp_path / "output"
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    return spec, output
 
-    main(["--spec", str(spec), "--crane", str(tmp_path / "nonexistent")])
+
+def test_missing_build_evidence_defers_to_push_jobs_without_contacting_the_registry(
+    planner_files: tuple[Path, Path],
+) -> None:
+    spec, output = planner_files
+    main(["--spec", str(spec), "--crane", str(spec.with_name("nonexistent"))])
 
     matrix, count = output.read_text().splitlines()
-    assert count == "count=2"
-    assert [row["image_name"] for row in json.loads(matrix.removeprefix("matrix="))["include"]] == ["a", "b"]
-
-
-def test_unchanged_digest_is_not_pushed() -> None:
-    subject = image(test="//airlock/...")
-    crane = FakeCrane({subject.repo: {"latest": "sha256:same"}})
-    decision = decide(subject, {"airlock": "sha256:same"}, crane)
-    assert not decision.needs_push
-    assert matrix_include([decision], NO_CI) == []
-    assert not crane.pushed
-    assert not crane.tagged
-
-
-def test_changed_digest_is_pushed() -> None:
-    subject = image(test="//airlock/...")
-    crane = FakeCrane({subject.repo: {"latest": "sha256:old"}})
-    decision = decide(subject, {"airlock": "sha256:new"}, crane)
-    assert decision.needs_push
-    assert matrix_include([decision], NO_CI)
-    assert not crane.pushed
-    assert not crane.tagged
+    assert count == "count=4"
+    rows = json.loads(matrix.removeprefix("matrix="))["include"]
+    assert [(row["image_name"], row["registry"]) for row in rows] == [
+        ("gitlab-only", "gitlab"),
+        ("ghcr-only", "ghcr"),
+        ("both", "ghcr"),
+        ("both", "gitlab"),
+    ]
 
 
 def test_an_image_whose_gate_push_ci_already_failed_gets_no_job() -> None:
     decision = decide(image(test="//airlock:test"), {"airlock": "sha256:new"}, FakeCrane({}))
+    assert decision.published_digest is None
     assert decision.needs_push
     assert matrix_include([decision], TestEvidence(problem=None, failed_labels=frozenset({"//airlock:test"}))) == []
 
 
-def test_main_emits_mixed_registry_destinations_to_github_output(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_planner_reads_each_digest_once_and_compares_destinations_independently(
+    planner_files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    spec = tmp_path / "images.json"
-    spec.write_text(
-        json.dumps(
-            {
-                "images": {
-                    "ghcr-only": {"target": "//ghcr:image", "test": "//ghcr:test", "registries": ["ghcr"]},
-                    "gitlab-only": {"target": "//gitlab:image", "registries": ["gitlab"]},
-                    "both": {"target": "//both:image", "registries": ["ghcr", "gitlab"]},
-                }
-            }
-        )
+    """A rollback still needs a push. A new destination needs a backfill even when the first is current."""
+    spec, output = planner_files
+    build = invocation(
+        digest_output("//gitlab:image.digest", f"{BIN}/gitlab/image.json.sha256", "gitlab"),
+        digest_output("//ghcr:image.digest", f"{BIN}/ghcr/image.json.sha256", "ghcr"),
+        digest_output("//both:image.digest", f"{BIN}/both/image.json.sha256", "both"),
     )
-    output = tmp_path / "output"
-    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    monkeypatch.setattr("devinfra.ci.publication_evidence.read", lambda _: build)
+    fetched: list[str] = []
+
+    def fetch(uri: str) -> bytes:
+        fetched.append(uri)
+        return f"sha256:{uri}\n".encode()
+
+    monkeypatch.setattr("devinfra.ci.plan_image_pushes.fetch_blob", fetch)
     crane = FakeCrane(
         {
+            repo_for("gitlab-only", Registry.GITLAB): {
+                "latest": "sha256:current",
+                "devel-20260101000000-aaaaaaa": "sha256:gitlab",
+            },
             repo_for("ghcr-only", Registry.GHCR): {"latest": "sha256:old"},
-            repo_for("gitlab-only", Registry.GITLAB): {"latest": "sha256:old"},
-            repo_for("both", Registry.GHCR): {"latest": "sha256:new"},
+            repo_for("both", Registry.GHCR): {"latest": "sha256:both"},
         }
     )
     monkeypatch.setattr("devinfra.ci.plan_image_pushes.Crane", lambda _: crane)
-    monkeypatch.setattr(
-        "devinfra.ci.plan_image_pushes.local_digests",
-        lambda images, *_: {subject.name: "sha256:new" for subject in images},
-    )
 
-    main(["--spec", str(spec)])
+    main(["--spec", str(spec), "--invocations", "build"])
 
+    assert sorted(fetched) == ["both", "ghcr", "gitlab"]
+    assert not crane.pushed
+    assert not crane.tagged
     matrix, count = output.read_text().splitlines()
     assert count == "count=3"
     assert json.loads(matrix.removeprefix("matrix="))["include"] == [
-        {"image_name": "ghcr-only", "image": "//ghcr:image", "test_target": "//ghcr:test", "registry": "ghcr"},
         {"image_name": "gitlab-only", "image": "//gitlab:image", "test_target": "", "registry": "gitlab"},
+        {"image_name": "ghcr-only", "image": "//ghcr:image", "test_target": "//ghcr:test", "registry": "ghcr"},
         {"image_name": "both", "image": "//both:image", "test_target": "", "registry": "gitlab"},
     ]
 
 
-def test_never_published_image_is_pushed() -> None:
-    decision = decide(image(), {"airlock": "sha256:new"}, FakeCrane({}))
-    assert decision.needs_push
-    assert decision.published_digest is None
-    assert matrix_include([decision], NO_CI)[0]["test_target"] == ""
-
-
-def test_content_matching_an_older_publish_is_still_pushed() -> None:
-    """Only the most recent publish counts. An image whose content reverts to what
-    some earlier tag holds is a change from what is deployed, so it must go out."""
-    subject = image()
-    crane = FakeCrane({subject.repo: {"latest": "sha256:current", "devel-20260101000000-aaaaaaa": "sha256:reverted"}})
-    assert decide(subject, {"airlock": "sha256:reverted"}, crane).needs_push
-
-
 def test_registry_access_failure_stops_the_planner_before_it_writes_any_jobs(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    planner_files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    spec = tmp_path / "images.json"
-    spec.write_text(
-        json.dumps(
-            {
-                "images": {
-                    "pending": {"target": "//p:image", "registries": ["ghcr"]},
-                    "known": {"target": "//k:image", "registries": ["ghcr"]},
-                }
-            }
-        )
-    )
-    output = tmp_path / "output"
-    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
-    monkeypatch.setattr("devinfra.ci.plan_image_pushes.local_digests", lambda *_: {"known": "sha256:current"})
-    crane = tmp_path / "crane"
+    spec, output = planner_files
+    monkeypatch.setattr("devinfra.ci.plan_image_pushes.local_digests", lambda *_: {"ghcr-only": "sha256:current"})
+    crane = spec.with_name("crane")
     crane.write_text("#!/bin/sh\necho 'DENIED: requested access is denied' >&2\nexit 1\n")
     crane.chmod(0o755)
 
     with pytest.raises(CraneError, match="DENIED") as error:
         main(["--spec", str(spec), "--crane", str(crane)])
 
-    assert error.value.command == ("digest", "ghcr.io/agentydragon/known:latest")
+    assert error.value.command == ("digest", "ghcr.io/agentydragon/ghcr-only:latest")
     assert not output.exists()
 
 
