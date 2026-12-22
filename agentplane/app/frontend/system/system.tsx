@@ -313,7 +313,7 @@ function MigrationStatus({ status }: { status: WatchMigrationsResponse }): JSX.E
           <Table.Tbody>
             {status.backgroundMigrations.map((migration) => (
               <Table.Tr key={migration.name}>
-                <Table.Th style={{ overflowWrap: "anywhere" }}>{migration.name}</Table.Th>
+                <Table.Th>{migration.name}</Table.Th>
                 <Table.Td>
                   <MigrationState migration={migration} />
                 </Table.Td>
