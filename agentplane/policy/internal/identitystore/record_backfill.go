@@ -22,7 +22,7 @@ import (
 // `object` in the Kubernetes-object spelling those writers stored, without the policy API types, so it
 // keeps working once they are deleted. A field the record cannot carry fails the migration rather than
 // stay in the JSON alone.
-var recordBackfill = goose.NewGoMigration(37, &goose.GoFunc{RunTx: backfillRecords}, nil)
+var recordBackfill = goose.NewGoMigration(38, &goose.GoFunc{RunTx: backfillRecords}, nil)
 
 func backfillRecords(ctx context.Context, tx *sql.Tx) error {
 	rows, err := tx.QueryContext(ctx, `SELECT kind, uid, object FROM policy_object WHERE record IS NULL FOR UPDATE`)

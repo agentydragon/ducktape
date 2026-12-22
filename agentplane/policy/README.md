@@ -24,7 +24,7 @@ raised whether the binding document should remain the source of truth for fields
 needs to enforce. Today `policy_object` stores `identity_uid` and `identity_owned` in columns.
 The expiry sweep uses `binding_expires_at`, which writers derive from the JSON document. Writers
 also store the record as an `identitystore/records/records.proto` message in `record`. Goose
-migration 37 fills it for rows written before, and fails startup on a stored field the message
+migration 38 fills it for rows written before, and fails startup on a stored field the message
 cannot carry. No reader uses `record` yet.
 
 **TODO** Evaluate a binding table with typed subject and expiry fields and a child row per

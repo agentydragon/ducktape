@@ -31,7 +31,7 @@ func TestBackfillMatchesWriters(t *testing.T) {
 	if _, err := db.ExecContext(t.Context(), "UPDATE policy_object SET record = NULL"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.ExecContext(t.Context(), "DELETE FROM policy_controller_goose_version WHERE version_id = 37"); err != nil {
+	if _, err := db.ExecContext(t.Context(), "DELETE FROM policy_controller_goose_version WHERE version_id = 38"); err != nil {
 		t.Fatal(err)
 	}
 	if err := migrate.Run(t.Context(), f.database, identitystore.Up); err != nil {
