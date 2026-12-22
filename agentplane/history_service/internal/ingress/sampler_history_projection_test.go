@@ -23,7 +23,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/testing/exporttest"
 	"github.com/google/uuid"
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -406,19 +405,19 @@ func projectSamplerHistory(t *testing.T, fixture samplerExportFixture, sessionID
 		switch kind {
 		case "item":
 			item := &historypb.ThreadItem{}
-			if err := protojson.Unmarshal(state, item); err != nil {
+			if err := proto.Unmarshal(state, item); err != nil {
 				t.Fatal(err)
 			}
 			projected.items[id] = item
 		case "command":
 			command := &historypb.ThreadCommand{}
-			if err := protojson.Unmarshal(state, command); err != nil {
+			if err := proto.Unmarshal(state, command); err != nil {
 				t.Fatal(err)
 			}
 			projected.commands[id] = command
 		case "lifecycle":
 			lifecycle := &historypb.ThreadLifecycle{}
-			if err := protojson.Unmarshal(state, lifecycle); err != nil {
+			if err := proto.Unmarshal(state, lifecycle); err != nil {
 				t.Fatal(err)
 			}
 			projected.lifecycle = append(projected.lifecycle, lifecycle)

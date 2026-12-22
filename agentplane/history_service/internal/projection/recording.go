@@ -13,7 +13,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/threadfold"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -64,7 +63,7 @@ func insertEntity(ctx context.Context, tx *sql.Tx, entity *historypb.ThreadEntit
 	if err != nil {
 		return 0, err
 	}
-	state, err := protojson.Marshal(variant)
+	state, err := proto.Marshal(variant)
 	if err != nil {
 		return 0, err
 	}
@@ -75,7 +74,7 @@ func insertEntity(ctx context.Context, tx *sql.Tx, entity *historypb.ThreadEntit
         ON CONFLICT (thread_id, projection_epoch, entity_kind, entity_id) DO UPDATE SET
             cursor = EXCLUDED.cursor, revision_cursor = EXCLUDED.revision_cursor, pending = EXCLUDED.pending, state = EXCLUDED.state
         RETURNING entity_index`, entity.SessionId, entity.ProjectionEpoch, kind, entity.EntityId, entity.Cursor,
-		entity.RevisionCursor, pending, string(state), index).Scan(&stored)
+		entity.RevisionCursor, pending, state, index).Scan(&stored)
 	return stored, err
 }
 
@@ -308,12 +307,12 @@ func SetOperational(
 		return false, nil
 	}
 	view.Operational = operational
-	state, err := protojson.Marshal(view)
+	state, err := proto.Marshal(view)
 	if err != nil {
 		return false, err
 	}
 	result, err := tx.ExecContext(ctx, `UPDATE thread_entity SET state = $4
-		WHERE thread_id = $1 AND projection_epoch = $2 AND entity_kind = $3 AND entity_id = 'current'`, threadID, projectionEpoch, threadfold.KindViewState, string(state))
+		WHERE thread_id = $1 AND projection_epoch = $2 AND entity_kind = $3 AND entity_id = 'current'`, threadID, projectionEpoch, threadfold.KindViewState, state)
 	if err != nil {
 		return false, err
 	}
