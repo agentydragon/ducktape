@@ -8,6 +8,12 @@ Pods and VMs start the same executable with the same configuration contract:
   --launch-file /run/agentplane/sandbox/launch.json
 ```
 
+A literal `--launch-file /run/agentplane/sandbox/launch.pb` reads that binary file only.
+During rollout the command above prefers the binary sibling and falls back to JSON only
+when the binary is missing. Switch Pod and guest commands to the literal path after all
+supported Runtime images accept it and all launch volumes provide the binary. Once old
+commands and rollback images have retired, remove the sibling lookup and JSON fallback.
+
 Both arguments are required. Unknown flags, positional arguments and unsupported versions fail before
 Runtime opens state; unknown fields in either file are logged and ignored, so a Runtime can read files
 written for the next release. The executable name does not select a mode. Both file schemas, with their

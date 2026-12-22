@@ -879,16 +879,29 @@ func TestLaunchWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 	binary := filepath.Join(filepath.Dir(path), "launch.pb")
+	if err := os.WriteFile(binary+".pb", data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := loadLaunch(binary, new(envconfig.Launch)); err == nil {
+		t.Fatal("missing launch.pb accepted a sibling")
+	}
 	if err := os.WriteFile(binary, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := loadLaunch(path, launch); err != nil || launch.GetBootstrap() != "new" {
 		t.Fatalf("binary launch: %v %v", launch, err)
 	}
+	direct := new(envconfig.Launch)
+	if err := loadLaunch(binary, direct); err != nil || !proto.Equal(launch, direct) {
+		t.Fatalf("explicit binary path: %v %v", direct, err)
+	}
 	if err := os.WriteFile(binary, []byte{0xff}, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := loadLaunch(path, launch); err == nil {
 		t.Fatal("invalid launch.pb silently fell back to JSON")
+	}
+	if err := loadLaunch(binary, direct); err == nil {
+		t.Fatal("invalid launch.pb accepted a sibling")
 	}
 }

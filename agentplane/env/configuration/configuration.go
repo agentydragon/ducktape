@@ -365,12 +365,16 @@ func runtimeLogLevel(f *envconfig.Configuration) zapcore.Level {
 	return zapcore.InfoLevel
 }
 
-// Keep the existing --launch-file argument until both guest and controller images have rolled.
+// Legacy commands name the JSON file. An explicit .pb path selects only that file.
 // A corrupt binary must fail startup even if an older JSON copy is still mounted.
 func loadLaunch(path string, launch *envconfig.Launch) error {
-	binaryPath := strings.TrimSuffix(path, ".json") + ".pb"
+	binaryPath := path
+	legacy := !strings.HasSuffix(path, ".pb")
+	if legacy {
+		binaryPath = strings.TrimSuffix(path, ".json") + ".pb"
+	}
 	data, err := os.ReadFile(binaryPath)
-	if errors.Is(err, os.ErrNotExist) {
+	if legacy && errors.Is(err, os.ErrNotExist) {
 		return protosettings.Load(path, launch)
 	}
 	if err != nil {
