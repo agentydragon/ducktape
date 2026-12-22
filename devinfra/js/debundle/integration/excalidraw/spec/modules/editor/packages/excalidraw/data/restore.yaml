@@ -1,6 +1,14 @@
 # Upstream: packages/excalidraw/data/restore.ts (Excalidraw v0.18.1).
 source_matches:
   - match: |
+      var DECLARATORS_BEFORE,
+        restoreElements = EXPR,
+        coalesceAppStateValue = EXPR,
+        LegacyAppStateMigrations = AST_CONTAINS_STRING("defaultSidebarDockedPreference"),
+        DECLARATORS_AFTER;
+    bindings: [restoreElements]
+
+  - match: |
       var AllowedExcalidrawActiveTools = {
         selection: !0,
         text: !0,
@@ -92,6 +100,7 @@ source_matches:
 
 # Initialize the points helpers before the restore closures that read them.
 imports:
+  - module: packages/excalidraw/element/elbowarrow
   - module: packages/excalidraw/points
   - module: packages/excalidraw/constants
   - module: packages/excalidraw/appstate
@@ -110,3 +119,6 @@ imports:
   - module: packages/excalidraw/element/index
   - module: packages/excalidraw/fonts/fonts
   - chunk: editor
+  - module: packages/excalidraw/element/textelement
+  - module: packages/excalidraw/element/newelement
+  - module: packages/excalidraw/fractionalindex

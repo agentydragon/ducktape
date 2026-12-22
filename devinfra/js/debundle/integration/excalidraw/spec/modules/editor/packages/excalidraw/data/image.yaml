@@ -1,18 +1,13 @@
-# Source: packages/excalidraw/data/image.ts.
+# Upstream: packages/excalidraw/data/image.ts (v0.18.1).
 source_matches:
   - match: |
-      var requireSanitizeUrl = __commonJSMin((exports) => {
-        "use strict";
-        Object.defineProperty(exports, "__esModule", { value: !0 });
-        exports.sanitizeUrl = void 0;
-        STMT_LIST;
-      });
-      var decodePngNamespace = toESM(requirePngChunksExtract()),
-        pngTextNamespace = toESM(requirePngChunkText()),
-        encodePngNamespace = toESM(requirePngChunksEncode());
-    bindings: [decodePngNamespace, pngTextNamespace, encodePngNamespace]
+      var DECLARATORS_BEFORE,
+        getTEXtChunk = AST_CONTAINS_STRING("tEXt"),
+        encodePngMetadata = EXPR,
+        decodePngMetadata = AST_CONTAINS_STRING("encoded");
+    bindings: [getTEXtChunk, encodePngMetadata, decodePngMetadata]
 imports:
-  - chunk: chunk-BLPUKQJE
-  - module: vendor/png_chunks_extract/index
-  - module: vendor/png_chunk_text/index
-  - module: vendor/png_chunks_encode/index
+  - module: packages/excalidraw/data/encode
+  - module: generated/interop/editor_png
+  - module: packages/excalidraw/constants
+  - module: packages/excalidraw/data/blob

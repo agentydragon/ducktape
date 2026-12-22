@@ -1,6 +1,14 @@
 # Upstream: packages/excalidraw/scene/export.ts (Excalidraw v0.18.1).
 source_matches:
   - match: |
+      var DECLARATORS_BEFORE,
+        exportToSvg = AST_CONTAINS_STRING("svg-source:excalidraw"),
+        encodeSvgBase64Payload = EXPR,
+        decodeSvgBase64Payload = EXPR,
+        DECLARATORS_AFTER;
+    bindings: [{ local: exportToSvg, name: exportSceneToSvg }, decodeSvgBase64Payload]
+
+  - match: |
       var createHTMLComment = (text) => document.createComment(` ${text} `);
     bindings: [createHTMLComment]
 
@@ -51,3 +59,6 @@ imports:
   - module: packages/excalidraw/element/mutateelement
   - module: packages/excalidraw/data/encode
   - chunk: editor
+  - module: packages/excalidraw/fonts/fonts
+  - module: packages/excalidraw/renderer/staticsvgscene
+  - module: packages/excalidraw/data/json
