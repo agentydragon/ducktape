@@ -98,7 +98,7 @@ go_test(
         "//agentplane/net/peertls",
         "//agentplane/net/peertls:config_go_proto",
         "//agentplane/net/peertls/testing",
-        "//agentplane/policy/api/v1alpha1:policy_types_go_proto",
+        "//agentplane/policy/api/resourcev1:policy_types_go_proto",
         "//agentplane/policy/identitycache",
         "//agentplane/policy/testing/policyservice",
         "//agentplane/policy/testing/policyspec",

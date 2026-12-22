@@ -258,7 +258,6 @@ py_library(
         "//agentplane/proto:identity_pb2",
         "//agentplane/proto:session_pb2",
         "//agentplane/system_tests/driver:cluster",
-        "//agentplane/system_tests/driver:environment_records",
         "//agentplane/system_tests/driver:environment_transport",
         "//agentplane/system_tests/driver:executor",
         "//agentplane/system_tests/driver:identity",

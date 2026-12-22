@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -34,18 +35,29 @@ def test_smoke_scripts_are_image_inputs() -> None:
             ), image.attr
 
 
-def test_out_paths_shows_nix_eval_error(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    ("tool", "lookup"),
+    [
+        ("nix", lambda: nix_images.out_paths(["test-image"])),
+        ("skopeo", lambda: nix_images.already_published((None, "sha256:local"), "registry.invalid/test")),
+    ],
+)
+def test_lookup_errors_reach_ci(
+    tool: str,
+    lookup: Callable[[], object],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
 ) -> None:
-    nix = tmp_path / "nix"
-    nix.write_text(f"#!{sys.executable}\nimport sys\nsys.exit('error: image evaluation failed')\n")
-    nix.chmod(0o755)
+    executable = tmp_path / tool
+    executable.write_text(f"#!{sys.executable}\nimport sys\nsys.exit('{tool}: lookup failed')\n")
+    executable.chmod(0o755)
     monkeypatch.setenv("PATH", str(tmp_path), prepend=os.pathsep)
 
     with pytest.raises(subprocess.CalledProcessError):
-        nix_images.out_paths(["test-image"])
+        lookup()
 
-    assert capfd.readouterr().err == "error: image evaluation failed\n"
+    assert capfd.readouterr().err == f"{tool}: lookup failed\n"
 
 
 def test_build_only_marks_images_that_pass_smoke(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -86,34 +98,38 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.chdir(tmp_path)
 
     init_git_repo(tmp_path)
-    (tmp_path / "shared.nix").write_text("a")
-    (tmp_path / "site").mkdir()
-    (tmp_path / "site" / "index.html").write_text("a")
-    git(tmp_path, "add", ".")
-    git(tmp_path, "commit", "--quiet", "-m", "base")
+    git(tmp_path, "commit", "--quiet", "--allow-empty", "-m", "base")
     return tmp_path
-
-
-IMAGES = {
-    "site-image": Image(attr="site-image", repository="registry.invalid/site", paths=("site/**",), smoke=None),
-    "shared-image": Image(attr="shared-image", repository="registry.invalid/shared", paths=("shared.nix",), smoke=None),
-}
 
 
 @pytest.mark.parametrize(
     ("path", "expected"),
-    [("site/deep/page.html", ["site-image"]), ("shared.nix", ["shared-image"]), ("unrelated.txt", [])],
+    [
+        ("website/deep/page.html", ["website-image"]),
+        ("flake.lock", sorted(load_images())),
+        ("unrelated.txt", []),
+        (
+            "nix/nixos/modules/base.nix",
+            [
+                "agentplane-environment-firecracker-image",
+                "agentplane-environment-vm-container-disk",
+                "buildbuddy-kvm-worker-spike-container-disk",
+                "cpap-gateway-container-disk",
+            ],
+        ),
+    ],
 )
-def test_changed_images_matches_globs(repo: Path, path: str, expected: list[str]) -> None:
+def test_changed_images(repo: Path, path: str, expected: list[str]) -> None:
     (repo / path).parent.mkdir(parents=True, exist_ok=True)
     (repo / path).write_text("b")
     git(repo, "add", ".")
     git(repo, "commit", "--quiet", "-m", "change")
-    assert changed_images(IMAGES, "HEAD^1", "HEAD") == expected
+    assert changed_images(load_images(), "HEAD^1", "HEAD") == expected
 
 
 def test_no_base_selects_every_image() -> None:
-    assert changed_images(IMAGES, None, "HEAD") == ["shared-image", "site-image"]
+    images = load_images()
+    assert changed_images(images, None, "HEAD") == sorted(images)
 
 
 if __name__ == "__main__":

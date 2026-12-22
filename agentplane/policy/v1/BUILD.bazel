@@ -1,4 +1,4 @@
-# gazelle:resolve proto agentplane/policy/api/v1alpha1/policy_types.proto //agentplane/policy/api/v1alpha1:policy_types_proto
+# gazelle:resolve proto agentplane/policy/api/resourcev1/policy_types.proto //agentplane/policy/api/resourcev1:policy_types_proto
 load("@aspect_rules_ts//ts:proto.bzl", "ts_proto_library")
 load("@io_bazel_rules_go//proto:def.bzl", "go_proto_library")
 load("@protobuf//bazel:proto_library.bzl", "proto_library")
@@ -11,7 +11,7 @@ proto_library(
     name = "policy_service_proto",
     srcs = ["policy_service.proto"],
     deps = [
-        "//agentplane/policy/api/v1alpha1:policy_types_proto",
+        "//agentplane/policy/api/resourcev1:policy_types_proto",
         "//agentplane/proto:browser_access_proto",
         "//agentplane/proto:identity_proto",
         "//agentplane/proto:kubernetes_proto",
@@ -44,7 +44,7 @@ go_proto_library(
         "//cluster/providers/agentplane:__subpackages__",
     ],
     deps = [
-        "//agentplane/policy/api/v1alpha1:policy_types_go_proto",
+        "//agentplane/policy/api/resourcev1:policy_types_go_proto",
         "//agentplane/proto:browser_access_go_proto",
         "//agentplane/proto:identity_go_proto",
         "//agentplane/proto:kubernetes_go_proto",
@@ -59,7 +59,7 @@ ts_proto_library(
     node_modules = "//:node_modules",
     proto = ":policy_service_proto",
     deps = [
-        "//agentplane/policy/api/v1alpha1:policy_types_pb",
+        "//agentplane/policy/api/resourcev1:policy_types_pb",
         "//agentplane/proto:browser_access_pb",
         "//agentplane/proto:identity_pb",
         "//agentplane/proto:kubernetes_pb",

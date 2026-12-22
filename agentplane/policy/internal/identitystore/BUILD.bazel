@@ -26,8 +26,8 @@ go_library(
     deps = [
         "//agentplane/canonicaluuid",
         "//agentplane/identity/credentials/registration",
+        "//agentplane/policy/api/resourcev1:policy_types_go_proto",
         "//agentplane/policy/api/v1alpha1",
-        "//agentplane/policy/api/v1alpha1:policy_types_go_proto",
         "//agentplane/policy/internal/identitystore/records:records_go_proto",
         "//agentplane/policy/internal/sqlcdb",
         "//agentplane/policy/resolution",
@@ -50,7 +50,7 @@ go_test(
     srcs = ["policies_test.go"],
     embed = [":identitystore"],
     deps = [
-        "//agentplane/policy/api/v1alpha1:policy_types_go_proto",
+        "//agentplane/policy/api/resourcev1:policy_types_go_proto",
         "//agentplane/policy/internal/identitystore/records:records_go_proto",
         "@com_github_google_uuid//:uuid",
     ],
@@ -71,7 +71,7 @@ go_test(
     tags = ["requires_docker"],
     deps = [
         "//agentplane/identity/credentials/registration",
-        "//agentplane/policy/api/v1alpha1:policy_types_go_proto",
+        "//agentplane/policy/api/resourcev1:policy_types_go_proto",
         "//agentplane/policy/internal/identitystore/records:records_go_proto",
         "//agentplane/testing/channeltest",
         "//agentplane/testing/postgres",

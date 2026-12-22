@@ -68,13 +68,6 @@ class PlaidGnomeSession(Protocol):
     ) -> AbstractContextManager[GnomeSession]: ...
 
 
-def test_extension_metadata_supports_gnome_50(extension_dir: Path) -> None:
-    """Keep the distributed ZIP loadable by the GNOME Shell version on Rugged."""
-    metadata = json.loads((extension_dir / "metadata.json").read_text())
-
-    assert "50" in metadata["shell-version"]
-
-
 @pytest.fixture(scope="module")
 def allowance_scenarios() -> dict[str, SpendView]:
     dashboard_url = "https://spend.example.test/"

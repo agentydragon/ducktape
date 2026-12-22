@@ -20,10 +20,11 @@ metadata and the `attic` bucket on SeaweedFS's SSD tier for NAR chunk storage. M
   - `public` — anonymous-readable (`is_public: true`); carries the Claude Code
     web/Haku and pre-commit CI bootstrap closures (`devtools`/`precommit`/`bb`/
     `bbr`/`bbapi`/`agent-haku`/`devShells.default`) — see "Public bootstrap cache" below
-- **Trusted public keys** (consumer side): `nix/attic-pubkeys.json`, consumed
-  by both `nix/nixos/modules/attic-substituter.nix` and the `nix-attic-push`
-  CI workflow. Generated from `cache-keys.sops.yaml` (see Bootstrap below) —
-  that SOPS file is the real source of truth.
+- **Trusted public keys** come from `cache-keys.sops.yaml` (see Bootstrap below).
+  [Shared NixOS and Home Manager settings](../../nix/lib/nix-settings.nix) and
+  [CI setup](../../.github/actions/setup-nix-attic/action.yml) read the generated
+  [public keys](../../nix/attic-pubkeys.json). The user and daemon have separate
+  netrc files because Nix also evaluates flakes as the user.
 
 Caches are created by the bootstrap Job in `cluster/k8s/nix-cache/`, with the
 signing keypair supplied from `cache-keys.sops.yaml` rather than server-generated.

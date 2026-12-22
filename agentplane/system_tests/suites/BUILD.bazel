@@ -319,6 +319,9 @@ py_test(
     data = DISPATCHER_FIXTURE.data,
     env = DISPATCHER_FIXTURE.env,
     exec_properties = POD_EXEC_PROPERTIES,
+    # Each ownership crash waits for the real 120s lease. Separate stacks can run those
+    # waits in parallel without racing on the same Deployment or database triggers.
+    shard_count = 2,
     tags = K3S_TAGS,
     deps = [
         "//:conftest",

@@ -26,6 +26,12 @@ needs the UUID during Nix evaluation, so the package reads the checkout's
 metadata and checks the pinned ZIP against it during installation. A release
 can lag the checkout as long as both declare the same UUID.
 
+The [Nix artifact checks](../nix/flake/artifact-checks.nix) read the installed
+ZIP's `metadata.json` and require the GNOME Shell major version from pinned
+nixpkgs in `shell-version`. Check each extension on a new Shell release before
+adding that version. The render tests exercise the Shell in the test image,
+which can differ from the desktop release.
+
 ## Local iteration: nested devkit shell
 
 Run either extension in a nested shell using its Bazel-built ZIP:
