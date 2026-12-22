@@ -2509,6 +2509,13 @@ preserves the earlier state through construction.
 
 ## Design updates
 
+[Registration configuration](../checker/Checker/Registration/Config.lean)
+validates the host and retains the staged readback for both publication
+paths. Only [operation-log replay](../checker/Checker/Registration/Replay.lean)
+needs the accepted operation log and its pinned strict replay. The
+registration axiom audit includes both modules, and the ordered second-site
+test exercises the actual log attachment and readback in the CLI.
+
 [Schedule](../checker/Checker/Schedule.lean) checks both linked orders and
 their entry exports. [Composition](../checker/Checker/Machine/Compose.lean)
 scans from the linked state. If only one order completes an occurrence,

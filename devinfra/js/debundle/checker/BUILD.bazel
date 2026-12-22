@@ -2007,9 +2007,17 @@ lean_library(
     testonly = False,
     srcs = ["Checker/Registration/Config.lean"],
     module_system = True,
+    deps = [":checker_second_site"],
+)
+
+lean_library(
+    name = "checker_registration_replay",
+    testonly = False,
+    srcs = ["Checker/Registration/Replay.lean"],
+    module_system = True,
     deps = [
         ":checker_ordered_delivery",
-        ":checker_second_site",
+        ":checker_registration_config",
     ],
 )
 
@@ -2028,6 +2036,7 @@ lean_proof_test(
     name = "registration_config_axioms_test",
     modules = [
         "Checker.Registration.Config",
+        "Checker.Registration.Replay",
         "Checker.Registration.Selected",
     ],
     required_theorems = [
@@ -2039,6 +2048,7 @@ lean_proof_test(
     ],
     deps = [
         ":checker_registration_config",
+        ":checker_registration_replay",
         ":checker_registration_selected",
     ],
 )
@@ -10686,6 +10696,15 @@ assert_no_deps(
         "//devinfra/js/debundle/checker:checker_selector_resolution$",
     ],
     targets = ["//devinfra/js/debundle/cli:cli_application_run_log"],
+)
+
+assert_no_deps(
+    name = "authored_publication_no_ordered_replay_test",
+    forbidden = [
+        "//devinfra/js/debundle/checker:checker_ordered_delivery$",
+        "//devinfra/js/debundle/checker:checker_registration_replay$",
+    ],
+    targets = ["//devinfra/js/debundle/cli:cli_application_run_authored"],
 )
 
 assert_no_deps(

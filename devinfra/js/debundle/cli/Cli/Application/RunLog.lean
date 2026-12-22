@@ -4,6 +4,7 @@ import Cli.Application.Profile
 public import Cli.Application.PublishGraph
 public import Checker.Discover
 public import Checker.Ordered.Delivery
+public import Checker.Registration.Replay
 public import Request.Parse
 public import EsmSplit.ESTreeUnits
 public import EsmSplit.ModuleFiles
