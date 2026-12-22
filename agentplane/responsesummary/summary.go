@@ -62,13 +62,13 @@ func decodeObject(data []byte) (map[string]any, error) {
 		return nil, err
 	}
 	if err := decoder.Decode(new(any)); err == nil {
-		return nil, errors.New("response JSON has trailing data")
+		return nil, errors.New("JSON value has trailing data")
 	} else if !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("response JSON has trailing data: %w", err)
+		return nil, fmt.Errorf("JSON value has trailing data: %w", err)
 	}
 	object, ok := value.(map[string]any)
 	if !ok {
-		return nil, errors.New("response JSON is not an object")
+		return nil, errors.New("JSON value is not an object")
 	}
 	return object, nil
 }

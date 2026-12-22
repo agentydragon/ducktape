@@ -71,6 +71,10 @@ before starting against an existing database.
 For an explicit migration-only run, set `AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL` and pass
 `--migrate-only` as the sole argument. Normal service startup performs the same migration before
 it serves.
+Once serving, every replica runs the database's [background migrations](../postgres/background/README.md)
+(`migrations.Background`) under the `background_migrations` limits. The Sampler doesn't serve
+`MigrationService` yet: watch a run in `central_sampler_background_migration` and the
+`background_migration` log fields.
 
 Migration 0050 requires the original admission source ID and timestamp on every command.
 Before upgrading a restored database, check for missing values with the following query.
@@ -219,6 +223,14 @@ SSE framing and incomplete transport reads. This also applies to retries and com
 Response objects in events and results are kept as summaries; the request fields they echo and
 the terminal `output` array are dropped. Full bodies are the proxy's record
 ([provider recording](../docs/adr_provider_recording.md)).
+The `response_summary_{events,blocks,intents}` background migrations rewrite whole objects that
+earlier releases stored, in that order. Enqueue them only once every writer stores summaries:
+a pass never revisits a row behind its cursor. Records split into fragments stay whole.
+**Deviation:** a journal batch doesn't skip a locked Session. It ends before that Session, and waits
+up to `lock_timeout` only when the Session is first in its page, because a skip costs another pass
+over the whole journal. Don't run `compact-journal` during the block pass: a block it merges across
+the cursor keeps its whole objects. To stop a migration, set `finished_at = now()` on its row; clear
+it to resume from the stored cursor.
 An attempt's `correlation_id` links its dispatch, events and result.
 
 Historical `provider_wire/received` records retain their cursors and fragment digests after

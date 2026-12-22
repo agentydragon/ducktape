@@ -743,13 +743,12 @@ record the summary. Existing rows still hold full objects: in the December 22 st
 final copies were 35% of Sampler journal block bytes and the `response.created` and
 `response.in_progress` echoes another 21.5%.
 
-Rewrite them with [background migrations](../postgres/background/README.md), one per database,
-after the writer change rolls. Sampler: provider boundaries in `sampler_event_block` and
-`sampler_event`, sampling and compaction results there and in `sampler_intent.result_json`.
-History: `session_event_block` and `session_event`. Rewrite each `response` object to the
-summary the writer produces, byte for byte, so the two stores stay comparable. Leave failure
-evidence whole, and count multi-fragment records rather than rewrite them. Then reclaim
-`sampler_event_block` with `VACUUM FULL` when staging is idle.
+Sampler's `response_summary_*` [background migrations](../sampler/README.md#provider-http-diagnostics)
+rewrite its journal entries and `sampler_intent.result_json` to the writer's summary bytes, and
+leave failure evidence and multi-fragment records whole. Remaining: the same rewrite for History's
+`session_event_block` and `session_event` with `responsesummary.Record`, so the two stores stay
+comparable; a count of the multi-fragment records left whole; then `VACUUM FULL` of
+`sampler_event_block` when staging is idle.
 
 Test [commit readback](../sampler/internal/sessionstore/provider_recovery.go) after a lost
 reply. A completed attempt must stay distinguishable from pending work. Check sampling and
