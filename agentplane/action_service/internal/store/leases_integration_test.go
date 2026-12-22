@@ -131,7 +131,9 @@ func TestFinishRecordsTheTerminalStatePythonMapsItTo(t *testing.T) {
 			if !proto.Equal(execution.Error, failure) {
 				t.Errorf("error = %v, want %v", execution.Error, failure)
 			}
-			jsonassert.SameValue(t, f.storedError(t, allowed.ID), []byte(`{"kind": "invalid_arguments", "message": "test message"}`))
+			if !proto.Equal(f.storedError(t, allowed.ID), failure) {
+				t.Fatal("stored error differs")
+			}
 			if states := eventStates(f.events(t, allowed.ID)); states[len(states)-1] != got.State {
 				t.Errorf("events %v", states)
 			}
@@ -279,10 +281,8 @@ func TestTheSweepEndsALapsedLeaseAsUnknownAndNeverReplaysIt(t *testing.T) {
 			if execution.Error.GetKind() != test.reason {
 				t.Errorf("error = %v, want kind %v", execution.Error, test.reason)
 			}
-			for _, vector := range loadGolden(t).UnknownOutcomes {
-				if vector.Reason == storedErrorKinds[test.reason] {
-					jsonassert.SameValue(t, f.storedError(t, allowed.ID), vector.Error)
-				}
+			if !proto.Equal(f.storedError(t, allowed.ID), execution.Error) {
+				t.Fatal("sweep error differs")
 			}
 			if len(f.pendingDispatches(t)) != 0 || len(f.expire(t)) != 0 {
 				t.Error("the execution can be dispatched or expired again")

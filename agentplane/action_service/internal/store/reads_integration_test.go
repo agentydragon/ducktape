@@ -185,8 +185,11 @@ func TestRequestViewsDoNotDependOnTheReader(t *testing.T) {
 	body.Arguments = json.RawMessage(`{"api_key": "test-api-key", "nested": {"password": "test-password"}, "list": [{"token": "test-token"}]}`)
 	request := f.decide(t, f.submitInput(t, caller, body, Admission{RequestID: uuid.New()}), VerdictAllow)
 	result := `{"access_token": "test-access-token", "rows": [1, 2]}`
-	failure := `{"kind": "test_failure", "message": "test message", "client_secret": "test-client-secret"}`
-	postgres.Exec(t, f.db, `UPDATE action_execution SET state = 'failed', result = $2::jsonb, error = $3::jsonb, completed_at = now()
+	failure, err := encodeExecutionError(&action_servicepb.ExecutionError{Kind: action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_UNKNOWN, Message: "test message"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	postgres.Exec(t, f.db, `UPDATE action_execution SET state = 'failed', result = $2::jsonb, error = $3, completed_at = now()
 		WHERE request_id = $1`, request.ID, result, failure)
 
 	want := f.get(t, request.ID)

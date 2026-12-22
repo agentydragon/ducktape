@@ -406,12 +406,12 @@ var terminalActionStates = map[ExecutionState]action_servicepb.ActionState{
 }
 
 // unknownOutcomeError is the `action_execution.error` of an Execution whose outcome could not be observed.
-func unknownOutcomeError(reason action_servicepb.ExecutionErrorKind) string {
+func unknownOutcomeError(reason action_servicepb.ExecutionErrorKind) []byte {
 	document, err := encodeExecutionError(&action_servicepb.ExecutionError{Kind: reason, Message: "dispatch outcome unknown; not replayed"})
 	if err != nil {
 		panic(err)
 	}
-	return string(document)
+	return document
 }
 
 var keyPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
