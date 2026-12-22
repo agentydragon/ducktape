@@ -181,49 +181,31 @@ def test_registry_access_failure_stops_the_planner_before_it_writes_any_jobs(
     assert not output.exists()
 
 
-def test_load_images_rejects_a_field_it_does_not_understand(tmp_path: Path) -> None:
-    """A misspelt key used to be ignored, which dropped an image's test gate or sent
-    it to the wrong registry — silently, and only visible once it had published."""
+@pytest.mark.parametrize(
+    ("fields", "problem"),
+    [
+        ({"registries": ["gitlab"], "tests": "//a:test"}, "unknown field"),
+        ({"registries": ["ghcr"], "test": ["//a:test"]}, "test"),
+        ({"registries": ["ghcr"], "target": ""}, "target"),
+        ({}, "missing.*registries"),
+        ({"registries": None}, "nonempty array"),
+        ({"registries": "gitlab"}, "nonempty array"),
+        ({"registries": {"gitlab": True}}, "nonempty array"),
+        ({"registries": 1}, "nonempty array"),
+        ({"registries": []}, "nonempty array"),
+        ({"registries": [1]}, "only strings"),
+        ({"registries": ["gitlab", 2]}, "only strings"),
+        ({"registries": ["gitlab", "gitlab"]}, "duplicate registry"),
+        ({"registries": ["dockerhub"]}, "unknown registry"),
+    ],
+)
+def test_invalid_entry_identifies_the_image_and_problem(
+    tmp_path: Path, fields: dict[str, object], problem: str
+) -> None:
+    """A typo once silently dropped the test gate or sent an image to the wrong registry."""
     spec = tmp_path / "image_targets.json"
-    spec.write_text(json.dumps({"images": {"a": {"target": "//a:image", "tests": "//a:test"}}}))
-    with pytest.raises(ValueError, match="unknown field"):
-        load_images(spec)
-
-
-def test_load_images_requires_registries(tmp_path: Path) -> None:
-    spec = tmp_path / "image_targets.json"
-    spec.write_text(json.dumps({"images": {"a": {"target": "//a:image"}}}))
-    with pytest.raises(ValueError, match="missing required field 'registries'"):
-        load_images(spec)
-
-
-@pytest.mark.parametrize("registries", [None, "gitlab", {"gitlab": True}, 1])
-def test_load_images_rejects_invalid_registry_list_shapes(tmp_path: Path, registries: object) -> None:
-    spec = tmp_path / "image_targets.json"
-    spec.write_text(json.dumps({"images": {"a": {"target": "//a:image", "registries": registries}}}))
-    with pytest.raises(ValueError, match="nonempty array"):
-        load_images(spec)
-
-
-@pytest.mark.parametrize("registries", [[], [1], ["gitlab", 2]])
-def test_load_images_rejects_empty_or_non_string_registry_names(tmp_path: Path, registries: object) -> None:
-    spec = tmp_path / "image_targets.json"
-    spec.write_text(json.dumps({"images": {"a": {"target": "//a:image", "registries": registries}}}))
-    with pytest.raises(ValueError, match=r"nonempty array|only strings"):
-        load_images(spec)
-
-
-def test_load_images_rejects_duplicate_registry_names(tmp_path: Path) -> None:
-    spec = tmp_path / "image_targets.json"
-    spec.write_text(json.dumps({"images": {"a": {"target": "//a:image", "registries": ["gitlab", "gitlab"]}}}))
-    with pytest.raises(ValueError, match="duplicate registry name"):
-        load_images(spec)
-
-
-def test_load_images_rejects_an_unknown_registry(tmp_path: Path) -> None:
-    spec = tmp_path / "image_targets.json"
-    spec.write_text(json.dumps({"images": {"a": {"target": "//a:image", "registries": ["dockerhub"]}}}))
-    with pytest.raises(ValueError, match="unknown registry name"):
+    spec.write_text(json.dumps({"images": {"app": {"target": "//a:image", **fields}}}))
+    with pytest.raises(ValueError, match=rf"image 'app'.*{problem}"):
         load_images(spec)
 
 
