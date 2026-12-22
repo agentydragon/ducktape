@@ -33,7 +33,7 @@ def _settings() -> config_pb2.Settings:
         policy_service=peertls_config_pb2.PolicyServicePeer(
             target="test-policy-controller:8443", tls=_svid("spiffe://agentplane/policy-controller")
         ),
-        gateway_tls=_svid("spiffe://agentplane/sandbox-controller"),
+        gateway_tls=_svid("spiffe://agentplane/runtime-proxy"),
         rpc=listener_pb2.Listener(
             listen_address=":8080",
             tls=listener_pb2.TLS(cert_file="/test/workload-cert", key_file="/test/workload-key"),
@@ -65,7 +65,7 @@ def _gateway_svid(server_uri: str, client_uri: str = _SESSIONS_URI) -> Change:
 
 def _gateway_without_caller_svid(settings: config_pb2.Settings) -> None:
     settings.gateway_tls.CopyFrom(
-        peertls_config_pb2.ClientTLS(ca_file="/test/workload-ca", server_uri="spiffe://agentplane/sandbox-controller")
+        peertls_config_pb2.ClientTLS(ca_file="/test/workload-ca", server_uri="spiffe://agentplane/runtime-proxy")
     )
 
 
@@ -121,7 +121,6 @@ def _violations(change: Change) -> set[str]:
         pytest.param(lambda settings: None, id="Sessions SVID to the Gateway, claims disabled"),
         pytest.param(_claims("enabled", interval=60, timeout=60), id="claims with timeout at the interval"),
         pytest.param(_gateway_svid("spiffe://agentplane/runtime-proxy"), id="Sessions SVID to Runtime Gateway"),
-        pytest.param(_gateway_svid("spiffe://agentplane/sandbox-controller"), id="previous chart"),
         pytest.param(_central_sampler(_svid("spiffe://agentplane/central-sampler")), id="SVID sampler"),
         pytest.param(_delegation(), id="Action-provenance delegation"),
         pytest.param(_set(mailbox_notice_quiet=Duration()), id="no notice quiet period"),
@@ -152,7 +151,7 @@ def test_valid_settings(change: Change) -> None:
             id="the Dispatcher's own SVID",
         ),
         pytest.param(
-            _gateway_svid("spiffe://agentplane/sandbox-controller", "spiffe://agentplane/app"),
+            _gateway_svid("spiffe://agentplane/runtime-proxy", "spiffe://agentplane/app"),
             "settings.gateway_caller",
             id="Gateway SVID of another service",
         ),

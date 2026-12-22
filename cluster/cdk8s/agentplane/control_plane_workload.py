@@ -29,11 +29,11 @@ from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
     CENTRAL_SAMPLER_URI,
+    GATEWAY_RUNTIME_PROXY_URI,
     GATEWAY_SESSIONS_URI,
     GITHUB_OBSERVER_URI,
     HISTORY_SERVICE_URI,
     POLICY_CONTROLLER_URI,
-    SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
 )
 from agentplane.session_dispatcher import config_pb2
@@ -261,8 +261,6 @@ class ControlPlane(Construct):
                 ),
             )
         sessions_settings = config_pb2.Settings(
-            # Older control plane images need this flag during rollback.
-            embed_environments=True,
             subscription_limits=config_pb2.SubscriptionLimits(active_per_session=64, sessions_per_identity=64),
             sandbox_namespace=namespace,
             policy_namespace=namespace,
@@ -275,7 +273,7 @@ class ControlPlane(Construct):
                 tls=client.client_tls(POLICY_CONTROLLER_URI, client_uri=GATEWAY_SESSIONS_URI),
             ),
             rpc=serving_tls.spiffe_listener(endpoint.pod_port),
-            gateway_tls=client.client_tls(SANDBOX_CONTROLLER_URI, client_uri=GATEWAY_SESSIONS_URI),
+            gateway_tls=client.client_tls(GATEWAY_RUNTIME_PROXY_URI, client_uri=GATEWAY_SESSIONS_URI),
             runner_control_target_template=runtime_gateway.service(namespace).authority,
             dispatcher_service_callers=sorted(dispatcher_service_callers),
             dispatcher_service_delegation=dispatcher_service_delegation,

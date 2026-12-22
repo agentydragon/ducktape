@@ -13,8 +13,8 @@ import "google/protobuf/duration.proto";
 option go_package = "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcherconfig";
 
 message Settings {
-  // Rollback compatibility only. Older images require true to run both services.
-  bool embed_environments = 33;
+  reserved 33;
+  reserved embed_environments;
 
   reserved 35;
   reserved embed_environment_api_only;
@@ -43,8 +43,8 @@ message Settings {
   };
   option (buf.validate.message).cel = {
     id: "settings.gateway_tls_server_uri"
-    message: "gateway_tls.server_uri must identify Runtime Gateway or the legacy controller"
-    expression: "this.gateway_tls.server_uri in ['spiffe://agentplane/runtime-proxy', 'spiffe://agentplane/sandbox-controller']"
+    message: "gateway_tls.server_uri must identify Runtime Gateway"
+    expression: "this.gateway_tls.server_uri == 'spiffe://agentplane/runtime-proxy'"
   };
   option (buf.validate.message).cel = {
     id: "settings.gateway_caller"
@@ -84,7 +84,7 @@ message Settings {
   agentplane.net.peertls.PolicyServicePeer policy_service = 6 [(buf.validate.field).required = true];
   // The shared TLS gRPC listener and its explicitly enabled auth modes.
   agentplane.identity.auth.listener.Listener rpc = 8 [(buf.validate.field).required = true];
-  // Authenticates as Sessions to Runtime Gateway. Older charts still name the controller.
+  // Authenticates as Sessions to Runtime Gateway.
   agentplane.net.peertls.ClientTLS gateway_tls = 9 [(buf.validate.field).required = true];
   // Runtime gateway target or {namespace} template used for each Sandbox Runtime proxy.
   string runner_control_target_template = 10 [

@@ -81,16 +81,8 @@ func (c Config) policyService() identitycache.Peer {
 	return identitycache.PeerFromConfig(c.settings.GetPolicyService())
 }
 
-func (c Config) gatewayTLS() *peertls.ClientTLS {
-	return peertls.ClientTLSFromConfig(c.settings.GetGatewayTls())
-}
-
-// Older settings pin the standalone EnvironmentService. Only the Runtime
-// Gateway receives HarnessHost calls, regardless of inventory transport.
 func (c Config) runtimeGatewayTLS() *peertls.ClientTLS {
-	tls := c.gatewayTLS()
-	tls.ServerURI = peertls.RuntimeProxyURI
-	return tls
+	return peertls.ClientTLSFromConfig(c.settings.GetGatewayTls())
 }
 
 // durations resolves each duration setting, an absent one to its default; the claim settings have none.
