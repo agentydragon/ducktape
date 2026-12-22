@@ -48,9 +48,7 @@ py_test(
     data = ["//agentplane/app/frontend/testing:bundled/cache_probe.js"],
     exec_properties = _BROWSER_IMAGE_EXEC_PROPERTIES,
     requires_docker = True,
-    # Each case starts its own app and browser. Four cases can exhaust the
-    # 300 s shard budget under CI load; keep the 55 cases at most two per shard.
-    shard_count = 28,
+    shard_count = 16,
     tags = ["visual"],
     deps = [
         ":conftest",

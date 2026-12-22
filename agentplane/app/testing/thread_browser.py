@@ -16,6 +16,7 @@ from typing import cast
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
+import httpx
 import pytest
 from playwright.async_api import Locator, Page, TimeoutError as PlaywrightTimeoutError, async_playwright
 from python.runfiles import Runfiles
@@ -380,11 +381,20 @@ async def create_browser_session(
     )
 
 
+@asynccontextmanager
+async def _browser_store(app: AppProcess, ingress: Ingress) -> AsyncIterator[ThreadHTTP]:
+    """Use the browser's app for test RPCs. Only cross-replica tests need a second app."""
+    assert app.login_ca is not None
+    async with httpx.AsyncClient(
+        base_url=ingress.url, verify=app.login_ca, headers={"Origin": ingress.url}, timeout=60
+    ) as client:
+        yield ThreadHTTP(client)
+
+
 @pytest.fixture
 def thread_browser_session(
     request: pytest.FixtureRequest,
     browser_app: BrowserApp,
-    store: ThreadHTTP,
     event_logs: SessionHistory,
     content: SessionHistory,
     thread_source: ReplicationSource,
@@ -409,11 +419,11 @@ def thread_browser_session(
                 )
 
         thread_id = await event_logs.seed(SANDBOX, SESSION)
-        await store.rename(thread_id, "Browser thread")
         async with (
             scripted_runner(thread_source, sandbox, gateway_service, sandbox_control, tmp_path),
             thread_source.ingesting(history),
             browser_app as (app, ingress),
+            _browser_store(app, ingress) as store,
         ):
             await create_browser_session(session_dispatcher, thread_id, thread_source, sandbox)
             await accepted_session(session_dispatcher, thread_id)
@@ -421,6 +431,8 @@ def thread_browser_session(
             record("login_start")
             await app.login(page)
             record("login_done")
+            store.http.cookies.update(app.cookies)
+            await store.rename(thread_id, "Browser thread")
             profile_session = None
             navigation_started_at = None
             navigation_done = False

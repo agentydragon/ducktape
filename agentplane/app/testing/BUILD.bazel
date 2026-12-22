@@ -182,6 +182,7 @@ py_library(
         "//testing:postgres",
         "//testing/frontend_visual:context",
         "//testing/frontend_visual:viewports",
+        "@pypi//httpx",
         "@pypi//playwright",
         "@pypi//protobuf",
         "@pypi//pytest",
