@@ -333,14 +333,22 @@ func sampleRecoveryFixture(t *testing.T, api protocol.APIStyle, id, cut string, 
 			}
 			records = append(records, record)
 		}
-		return &samplerRecoveryResult{Audit: response.Audit(), Records: records, ContextTokens: response.Terminal.TotalTokens()}, nil
+		audit, err := response.Audit()
+		if err != nil {
+			return nil, err
+		}
+		return &samplerRecoveryResult{Audit: audit, Records: records, ContextTokens: response.Terminal.TotalTokens()}, nil
 	}
 	response, err := anthropic.Sample(t.Context(), server.Client(), server.URL, "fixture-key",
 		&samplerconfig.AnthropicMessages{MaxTokens: proto.Int32(1024)}, []byte(`{}`), evidence, false, protocol.ProviderHooks{})
 	if err != nil {
 		return nil, err
 	}
-	return &samplerRecoveryResult{Audit: response.Audit(), Records: []json.RawMessage{response.Message}, ContextTokens: response.ContextTokens}, nil
+	audit, err := response.Audit()
+	if err != nil {
+		return nil, err
+	}
+	return &samplerRecoveryResult{Audit: audit, Records: []json.RawMessage{response.Message}, ContextTokens: response.ContextTokens}, nil
 }
 
 type samplerProjectedHistory struct {

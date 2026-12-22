@@ -54,21 +54,20 @@ func testBuildRequest(params RequestParams, config *samplerconfig.AnthropicMessa
 	return BuildRequest(params, config, previousMessageID)
 }
 
-func TestAuditOmitsTransientEventsAndKeepsProviderMetadata(t *testing.T) {
+func TestAuditKeepsMessageSummaryWithoutTransientEvents(t *testing.T) {
 	tokens := 17
 	response := Response{
-		Message:       json.RawMessage(`{"id":"msg_fixture","type":"message","role":"assistant","usage":{"input_tokens":11,"output_tokens":6,"provider_usage":{"cache":3}},"provider_metadata":{"opaque_sequence":9007199254740993}}`),
+		Message:       json.RawMessage(`{"id":"msg_fixture","type":"message","role":"assistant","model":"fixture-model","content":[{"type":"text","text":"answer"}],"stop_reason":"end_turn","usage":{"input_tokens":11,"output_tokens":6,"provider_usage":{"cache":9007199254740993}},"provider_metadata":{"opaque_sequence":3}}`),
 		Events:        []json.RawMessage{json.RawMessage(`{"type":"message_start","provider_event_marker":"fixture"}`)},
 		ContextTokens: &tokens, HTTPStatus: 200, ProviderRequestID: "req_fixture",
 	}
-	got := string(wiretest.MustMarshalJSON(t, response.Audit()))
-	if strings.Contains(got, `"events"`) {
-		t.Fatalf("successful audit retained transient events: %s", got)
+	audit, err := response.Audit()
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, marker := range []string{`"context_tokens":17`, `"http_status":200`, `"provider_request_id":"req_fixture"`, `"provider_usage":{"cache":3}`, `"opaque_sequence":9007199254740993`} {
-		if !strings.Contains(got, marker) {
-			t.Fatalf("successful audit lost %s: %s", marker, got)
-		}
+	const want = `{"context_tokens":17,"http_status":200,"provider_request_id":"req_fixture","response":{"id":"msg_fixture","model":"fixture-model","stop_reason":"end_turn","usage":{"input_tokens":11,"output_tokens":6,"provider_usage":{"cache":9007199254740993}}}}`
+	if got := string(wiretest.MustMarshalJSON(t, audit)); got != want {
+		t.Fatalf("audit = %s, want %s", got, want)
 	}
 	if eventJSON := string(wiretest.MustMarshalJSON(t, response.Events)); !strings.Contains(eventJSON, `"provider_event_marker":"fixture"`) {
 		t.Fatalf("transient per-event evidence was lost: %s", eventJSON)
@@ -96,7 +95,7 @@ func TestCompactionFailureDiagnosticsKeepTransientEvents(t *testing.T) {
 	}
 }
 
-func TestSuccessfulCompactionAuditKeepsReplacementWithoutEvents(t *testing.T) {
+func TestSuccessfulCompactionKeepsRetainedRecordOrigins(t *testing.T) {
 	original := &Context{}
 	if err := original.AppendUser([]protocol.ContentPart{{Type: "input_text", Text: strings.Repeat("original context ", 40)}}, protocol.RecordOrigin{}); err != nil {
 		t.Fatal(err)
@@ -106,30 +105,13 @@ func TestSuccessfulCompactionAuditKeepsReplacementWithoutEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 	plan := &CompactionPlan{original: original, cut: 1}
-	audit := &Audit{
-		Response:   json.RawMessage(`{"id":"msg_fixture","usage":{"input_tokens":11,"output_tokens":6,"provider_usage":{"cache":3}},"provider_metadata":{"opaque_sequence":9007199254740993}}`),
-		HTTPStatus: 200, ProviderRequestID: "req_fixture",
-	}
-	events := []json.RawMessage{json.RawMessage(`{"type":"message_start","provider_event_marker":"fixture"}`)}
 	records := []json.RawMessage{json.RawMessage(`{"id":"msg_compacted","type":"message","role":"assistant","content":[{"type":"compaction","content":"summary","signature":"sig_fixture"}],"stop_reason":"compaction"}`)}
-	replacement, err := plan.Apply(records, audit, events, "fixture-compaction")
+	replacement, err := plan.Apply(records, &Audit{Response: json.RawMessage(`{"id":"msg_compacted"}`)}, nil, "fixture-compaction")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if audit.Replacement != replacement {
-		t.Fatal("successful compaction did not retain its replacement context in the audit")
-	}
 	if replacement.OriginAt(1) != origin || replacement.OriginAt(0) != (protocol.RecordOrigin{Kind: protocol.RecordOriginCompaction, SourceID: "fixture-compaction"}) {
 		t.Fatal("retained environment lost its origin at the replacement ordinal")
-	}
-	got := string(wiretest.MustMarshalJSON(t, audit))
-	if strings.Contains(got, `"events"`) {
-		t.Fatalf("successful compaction audit retained transient events: %s", got)
-	}
-	for _, marker := range []string{`"http_status":200`, `"provider_request_id":"req_fixture"`, `"provider_usage":{"cache":3}`, `"opaque_sequence":9007199254740993`, `"replacement"`, `"msg_compacted"`} {
-		if !strings.Contains(got, marker) {
-			t.Fatalf("successful compaction audit lost %s: %s", marker, got)
-		}
 	}
 }
 

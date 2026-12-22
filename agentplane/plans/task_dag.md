@@ -2788,7 +2788,7 @@ flowchart TD
     BACKUP_RESTORE_HOLD -. no protection or deletion .-> SAMPLER_JOURNAL_PRUNE_TRIAL
     PROVIDER_DIAGNOSTICS_DESIGN[Decision: owners and lifetimes of parsed provider records]
     LANGFUSE_ATTEMPT_LINKS[Evaluate links from Sampler attempts to Langfuse] -->|trace coverage for final review| PROVIDER_DIAGNOSTICS_DESIGN
-    SAMPLER_RESULT_DEDUP[Evaluate smaller completed provider results]
+    SAMPLER_RESULT_DEDUP[Rewrite stored provider responses to summaries]
     SAMPLER_CONTEXT_RETENTION[Measure the minimum state needed to continue hosted Sessions]
     HISTORY_BODY_SHARING[Measure repeated bodies in History events and projections]
     CODEX_EXCLUSIONS_CHECK[Verify response exclusions by route]
@@ -2849,14 +2849,12 @@ and central Sampler expose, who can inspect each copy, how handoff, expiry and S
 work, and which records must survive for continuation and recovery. Decide the lifetime of
 completed intents separately from their diagnostic payloads.
 
-### `SAMPLER_RESULT_DEDUP` — evaluate smaller completed provider results
+### `SAMPLER_RESULT_DEDUP` — rewrite stored provider responses to summaries
 
-**Unscheduled.** Use the [API inventory](../debug/2026_12_18_sampler_storage.md#evidence-by-api) to compare a compact outcome plus references
-with the [current result copies](storage_representations.md#minimize-completed-results).
-Start with OpenAI's `response.completed`, the sampling result event and `sampler_intent.result_json`.
-Measure net stored bytes and WAL. Demonstrate equivalent reads, export and crash recovery
-for successful sampling and compaction. Keep failed, interrupted and unknown outcomes
-distinct. Any change to promised evidence or expiry waits for `PROVIDER_DIAGNOSTICS_DESIGN`.
+**Decided December 22** ([provider recording](../docs/adr_provider_recording.md)); new writes keep
+summaries. Remaining: the [background rewrite](storage_representations.md#minimize-completed-results)
+of existing Sampler and History rows, then `VACUUM FULL` of `sampler_event_block`. Keep failed,
+interrupted and unknown outcomes distinct.
 
 ### `SAMPLER_CONTEXT_RETENTION` — measure what Sampler still needs after compaction
 

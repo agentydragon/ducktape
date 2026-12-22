@@ -1712,8 +1712,9 @@ and `correlation_id`. Reconstructing the request also needs the sampler's frozen
 attempt identity, HTTP status, provider request IDs, parsed stream evidence, results and
 continuation state. Historical wire events keep their cursors and fragment digests.
 [Removing the recordings](storage_representations.md#complete-the-historical-http-body-migration)
-leaves the separate question of [duplicate parsed results](storage_representations.md#remove-redundant-response-capture)
-open. If an incident calls for exact bytes, revisit a
+left [duplicate parsed results](storage_representations.md#remove-redundant-response-capture),
+decided December 22: [Sampler and History keep response summaries](../docs/adr_provider_recording.md).
+If an incident calls for exact bytes, revisit a
 [short-lived recorder](task_freezer.md#llm_http_recorder--short-lived-raw-http-debugging) at the LiteLLM boundary.
 
 The [app's Langfuse searches](../app/frontend/observability/langfuse_search.ts) filter by
