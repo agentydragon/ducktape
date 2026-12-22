@@ -432,6 +432,8 @@ func TestInventoryValidatesOwnerCoverageAndEncodingClasses(t *testing.T) {
 	unsupported := anotherOwnerSession()
 	appendAPBTestJournalThrough(t, store, unsupported.ID, 4)
 	postgres.Exec(t, store.DB(), `DELETE FROM sampler_event WHERE session_id=$1`, unsupported.ID)
+	// Simulate a retained row predating the APB write guard.
+	postgres.Exec(t, store.DB(), "ALTER TABLE sampler_event_block DISABLE TRIGGER set_block_metadata")
 	if _, err := store.DB().ExecContext(t.Context(), insertJournalBlock, unsupported.ID, 1, 2, []byte("future-block")); err != nil {
 		t.Fatal(err)
 	}
