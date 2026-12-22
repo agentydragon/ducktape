@@ -21,7 +21,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/migrations"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/delegationconfig"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
@@ -69,11 +68,6 @@ func run(ctx context.Context, _ *sql.DB, _ *component.Policy, ready chan<- servi
 	}
 	if err := sandboxapi.AddToScheme(scheme); err != nil {
 		return err
-	}
-	for _, add := range []func(*runtime.Scheme) error{workloadapi.AddToScheme} {
-		if err := add(scheme); err != nil {
-			return err
-		}
 	}
 	namespace := os.Getenv("ENVIRONMENTS_TEST_NAMESPACE")
 	callers := split(os.Getenv("ENVIRONMENTS_TEST_CALLERS"))

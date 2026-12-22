@@ -10,13 +10,13 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation"
 )
@@ -101,14 +101,13 @@ func workloadOwner(caller string, owner *policypb.WorkloadRegistrationOwner, exp
 		if !canonicaluuid.Valid(owner.GetEnvironmentUid()) {
 			return result, status.Error(codes.InvalidArgument, "exact Environment UID is required")
 		}
-		result.Holder = requester.Sandbox{Name: owner.GetName(), UID: types.UID(owner.GetEnvironmentUid())}
+		result.Holder = registration.Environment{Name: owner.GetName(), UID: types.UID(owner.GetEnvironmentUid())}
 	case peertls.ActionsURI:
 		if owner.GetEnvironmentUid() != "" || !canonicaluuid.Valid(owner.GetSubject().GetUid()) ||
 			len(validation.IsDNS1123Subdomain(owner.GetSubject().GetName())) != 0 {
 			return result, status.Error(codes.InvalidArgument, "an Action box must name a pinned Identity and no Sandbox owner")
 		}
-		// These are the same owner labels the Action Service writes for native boxes.
-		result.Holder = requester.Unowned{Labels: requester.ActionBoxLabels(owner.GetSubject().GetName(), owner.GetSubject().GetUid())}
+		result.Holder = registration.ActionBox{Caller: registration.Identity{Name: owner.GetSubject().GetName(), UID: types.UID(owner.GetSubject().GetUid())}}
 	default:
 		return result, status.Error(codes.PermissionDenied, "workload provisioner service required")
 	}
@@ -125,18 +124,19 @@ func (s *Service) InspectWorkloadRegistration(ctx context.Context, request *poli
 	if err != nil {
 		return nil, err
 	}
-	records := postgresRegistrations{s.policies}
-	record, err := records.Get(ctx, types.NamespacedName{Namespace: resolved.Namespace, Name: resolved.Name})
-	if err != nil && !apierrors.IsNotFound(err) {
+	record, err := s.policies.WorkloadRegistration(ctx, resolved.Namespace, resolved.Name)
+	if errors.Is(err, registration.ErrNotFound) {
+		return nil, status.Error(codes.NotFound, "owned workload registration not found")
+	} else if err != nil {
 		return nil, unavailable(ctx, err)
 	}
-	view := requester.InspectRecord(record, resolved)
-	if apierrors.IsNotFound(err) || view == nil {
+	view := requester.InspectRecord(&record, resolved)
+	if view == nil {
 		return nil, status.Error(codes.NotFound, "owned workload registration not found")
 	}
 	response := &policypb.InspectWorkloadRegistrationResponse{
 		ResourceVersion: view.ResourceVersion, RecordUid: string(view.UID), CredentialId: view.CredentialID,
-		RequestedPodUid: string(view.RequestedPodUID), Deleting: view.Deleting,
+		RequestedPodUid: string(view.RequestedPodUID),
 	}
 	if view.Subject.Name != "" {
 		response.Subject = &identitypb.Identity{Name: view.Subject.Name, Uid: string(view.Subject.UID)}
@@ -198,15 +198,12 @@ func (s *Service) EnsureWorkloadRegistration(ctx context.Context, request *polic
 	resolved.ExpectedVersion = request.GetExpectedResourceVersion()
 	credential, err := requester.ForRecords(records).Ensure(ctx, requester.Request{
 		RequireAbsent: request.GetRequireAbsent(),
-		Owner:         resolved, Subject: requester.Identity{Name: subject.GetName(), UID: types.UID(subject.GetUid())},
+		Owner:         resolved, Subject: registration.Identity{Name: subject.GetName(), UID: types.UID(subject.GetUid())},
 		Binding: binding, ExpectedCredentialID: request.GetExpectedCredentialId(),
 		RequireExisting: binding != nil, WaitForGC: true,
 	})
 	if errors.Is(err, requester.ErrRecordChanged) {
 		return nil, status.Error(codes.Aborted, "workload registration was replaced or rotated")
-	}
-	if apierrors.IsInvalid(err) {
-		return nil, status.Error(codes.InvalidArgument, "invalid workload registration transition")
 	}
 	if err != nil {
 		return nil, unavailable(ctx, err)
@@ -227,7 +224,7 @@ func (s *Service) EnsureWorkloadRegistration(ctx context.Context, request *polic
 	}
 }
 
-func registrationBinding(caller string, request *policypb.EnsureWorkloadRegistrationRequest) (requester.Binding, error) {
+func registrationBinding(caller string, request *policypb.EnsureWorkloadRegistrationRequest) (registration.Binding, error) {
 	invalid := status.Error(codes.InvalidArgument, "invalid workload binding")
 	podName, launcherUID := request.GetPodName(), request.GetLauncherUid()
 	switch binding := request.GetBinding().(type) {
@@ -244,17 +241,17 @@ func registrationBinding(caller string, request *policypb.EnsureWorkloadRegistra
 			request.GetExpectedCredentialId() == "" || podName != request.GetOwner().GetName()) {
 			return nil, invalid
 		}
-		return requester.Pod{Name: podName, UID: types.UID(binding.PodUid)}, nil
+		return registration.Pod{Name: podName, UID: types.UID(binding.PodUid)}, nil
 	case *policypb.EnsureWorkloadRegistrationRequest_VmiUid:
 		if caller != peertls.SandboxControllerURI || !canonicaluuid.Valid(binding.VmiUid) || (podName == "") != (launcherUID == "") {
 			return nil, invalid
 		}
-		vmi := requester.VMI{UID: types.UID(binding.VmiUid)}
+		vmi := registration.VMI{UID: types.UID(binding.VmiUid)}
 		if launcherUID != "" {
 			if len(validation.IsDNS1123Subdomain(podName)) != 0 || !canonicaluuid.Valid(launcherUID) {
 				return nil, invalid
 			}
-			vmi.Launcher = &requester.Pod{Name: podName, UID: types.UID(launcherUID)}
+			vmi.Launcher = &registration.Pod{Name: podName, UID: types.UID(launcherUID)}
 		}
 		return vmi, nil
 	default:
@@ -305,7 +302,7 @@ func (s *Service) RevokeActionBoxWorkloadRegistration(
 	resolved.ExpectedCredentialID = request.GetCredentialId()
 	records := postgresRegistrations{s.policies}
 	if err := requester.ForRecords(records).Revoke(ctx, resolved); err != nil {
-		if errors.Is(err, requester.ErrRecordChanged) || apierrors.IsConflict(err) {
+		if errors.Is(err, requester.ErrRecordChanged) {
 			return nil, status.Error(codes.Aborted, "workload registration changed before box revocation")
 		}
 		return nil, unavailable(ctx, err)

@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
@@ -48,7 +49,7 @@ func (s *Service) ConfigureWorkloadResolution(scoped map[string][]string) error 
 		return nil
 	}
 	var err error
-	s.workloadResolver, err = resolver.New(workloadRecordReader{service: s}, s.workloadNamespaces, s)
+	s.workloadResolver, err = resolver.New(postgresRegistrations{s.policies}, s.workloadNamespaces, s)
 	return err
 }
 
@@ -96,15 +97,14 @@ func (s *Service) ResolveWorkloadCredential(ctx context.Context, request *policy
 			ApiVersion: owner.APIVersion, Kind: owner.Kind, Name: owner.Name, Uid: string(owner.UID), Controller: true,
 		}
 	}
-	if binding := resolved.Binding; binding != nil {
-		switch {
-		case binding.PodUID != "" && binding.VMIUID == "":
-			out.AcceptedBinding = &policypb.ResolveWorkloadCredentialResponse_PodUid{PodUid: string(binding.PodUID)}
-		case binding.VMIUID != "" && binding.PodUID == "":
-			out.AcceptedBinding = &policypb.ResolveWorkloadCredentialResponse_VmiUid{VmiUid: string(binding.VMIUID)}
-		default:
-			return nil, status.Error(codes.NotFound, "current workload credential not found")
-		}
+	switch binding := resolved.Binding.(type) {
+	case nil:
+	case registration.PodIncarnation:
+		out.AcceptedBinding = &policypb.ResolveWorkloadCredentialResponse_PodUid{PodUid: string(binding.UID)}
+	case registration.VMIIncarnation:
+		out.AcceptedBinding = &policypb.ResolveWorkloadCredentialResponse_VmiUid{VmiUid: string(binding.UID)}
+	default:
+		return nil, status.Error(codes.NotFound, "current workload credential not found")
 	}
 	if pod := resolved.Pod; pod != nil {
 		out.Pod = &policypb.ResolvedWorkloadPod{Name: pod.Name, Uid: string(pod.UID)}

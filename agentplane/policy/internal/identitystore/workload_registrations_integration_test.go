@@ -7,44 +7,32 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/reference"
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
-	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
-	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
-
 	"github.com/google/uuid"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 )
 
-func fixtureRegistration(t *testing.T, name, uid, subjectUID string, bound bool) *workloadapi.WorkloadCredential {
-	t.Helper()
-	id := workloadid.ID{Namespace: "workloads", Name: name, CredentialID: "0123456789abcdef0123456789abcdef"}
-	uri, err := id.URI()
-	if err != nil {
-		t.Fatal(err)
-	}
-	record := &workloadapi.WorkloadCredential{
-		ObjectMeta: metav1.ObjectMeta{
-			Name: name, Namespace: id.Namespace, UID: types.UID(uid), Generation: 3,
-			Labels: map[string]string{requester.UnownedLabel: "true", StandingWorkloadLabel: "test-declaration-uid"},
-		},
-		Spec: workloadapi.WorkloadCredentialSpec{
-			Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: "agent", UID: types.UID(subjectUID)}},
-		},
-		Status: workloadapi.WorkloadCredentialStatus{
-			CredentialID: id.CredentialID, URI: uri, SecretName: "svid-" + name, ObservedGeneration: 3,
-			Conditions: []metav1.Condition{{Type: workloadapi.ConditionReady, Status: metav1.ConditionTrue, Reason: "Issued", ObservedGeneration: 3}},
-		},
+// fixtureRegistration is an unissued registration of name for subjectUID: a test standing
+// declaration's, or bound to a Pod of a test Environment.
+func fixtureRegistration(name, subjectUID string, bound bool) registration.Registration {
+	record := registration.Registration{
+		Namespace: "workloads", Name: name, Holder: registration.Standing{DeclarationUID: "test-declaration-uid"},
+		Subject: registration.Identity{Name: "agent", UID: types.UID(subjectUID)},
 	}
 	if bound {
-		record.Labels = map[string]string{reference.SandboxLabel: name, reference.SandboxUIDLabel: "test-sandbox-uid"}
-		record.Spec.Binding = &workloadapi.Binding{PodUID: firstUID}
-		record.Spec.Pod = &workloadapi.PodRef{Name: name, UID: firstUID}
-		record.Status.AcceptedBinding = record.Spec.Binding.DeepCopy()
+		record.Holder = registration.Environment{Name: name, UID: "test-sandbox-uid"}
+		record.Binding = registration.Pod{Name: name, UID: firstUID}
 	}
 	return record
+}
+
+// issuedStatus is what the issuer reports once it has issued record a test credential.
+func issuedStatus(record registration.Registration) registration.Status {
+	return registration.Status{
+		ObservedGeneration: record.Generation, CredentialID: "0123456789abcdef0123456789abcdef", SecretName: "svid-" + record.Name,
+		Accepted: registration.IncarnationOf(record.Binding), Ready: &registration.Condition{True: true, Reason: "Issued"},
+	}
 }
 
 func TestWorkloadRegistrationRebindingAndRevocationAreFenced(t *testing.T) {
@@ -54,51 +42,47 @@ func TestWorkloadRegistrationRebindingAndRevocationAreFenced(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	old := fixtureRegistration(t, "replaced", firstUID, subject.UID.String(), true)
-	issued := old.Status
-	old.Generation, old.Status = 1, workloadapi.WorkloadCredentialStatus{}
-	created, err := store.CreateWorkloadRegistration(ctx, old)
+	created, err := store.CreateWorkloadRegistration(ctx, fixtureRegistration("replaced", subject.UID.String(), true))
 	if err != nil {
 		t.Fatal(err)
 	}
-	issued.ObservedGeneration, issued.Conditions[0].ObservedGeneration = 1, 1
-	if err := store.ReportWorkloadRegistration(ctx, old.Namespace, old.Name, created, issued); err != nil {
+	issued := issuedStatus(created)
+	if err := store.ReportWorkloadRegistration(ctx, created, issued); err != nil {
 		t.Fatal(err)
 	}
-	read := func(name string) Registration {
+	read := func(name string) registration.Registration {
 		t.Helper()
-		got, err := store.WorkloadRegistration(ctx, old.Namespace, name)
+		got, err := store.WorkloadRegistration(ctx, created.Namespace, name)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return got
 	}
-	before := read(old.Name)
-	unbound := *old.Spec.DeepCopy()
-	unbound.Binding, unbound.Pod = nil, nil
-	if err := store.UpdateWorkloadRegistration(ctx, old.Namespace, old.Name, before.Version, unbound); err != nil {
+	before := read(created.Name)
+	unbound := before
+	unbound.Binding = nil
+	if err := store.UpdateWorkloadRegistration(ctx, unbound); err != nil {
 		t.Fatal(err)
 	}
-	after := read(old.Name)
-	if err := store.UpdateWorkloadRegistration(ctx, old.Namespace, old.Name, after.Version, old.Spec); err != nil {
+	rebind := read(created.Name)
+	rebind.Binding = created.Binding
+	if err := store.UpdateWorkloadRegistration(ctx, rebind); err != nil {
 		t.Fatal(err)
 	}
-	rebound := read(old.Name)
-	if rebound.Record.Status.URI != "" || rebound.Record.Status.AcceptedBinding != nil {
-		t.Fatal("restoring the spec brought the old credential back")
+	rebound := read(created.Name)
+	if rebound.Status.CredentialID != "" || rebound.Status.Accepted != nil {
+		t.Fatal("restoring the binding brought the old credential back")
 	}
-	if err := store.ReportWorkloadRegistration(ctx, old.Namespace, old.Name, before.Version, issued); !errors.Is(err, ErrRegistrationChanged) {
+	if err := store.ReportWorkloadRegistration(ctx, before, issued); !errors.Is(err, registration.ErrChanged) {
 		t.Fatalf("stale issuer write: %v", err)
 	}
-	replay := *issued.DeepCopy()
-	replay.ObservedGeneration, replay.Conditions[0].ObservedGeneration = rebound.Record.Generation, rebound.Record.Generation
-	if err := store.ReportWorkloadRegistration(ctx, old.Namespace, old.Name, rebound.Version, replay); !errors.Is(err, ErrRegistrationExists) {
+	if err := store.ReportWorkloadRegistration(ctx, rebound, issuedStatus(rebound)); !errors.Is(err, registration.ErrExists) {
 		t.Fatalf("old URI was reissued: %v", err)
 	}
-	if err := store.RevokeWorkloadRegistration(ctx, rebound.Version); err != nil {
+	if err := store.RevokeWorkloadRegistration(ctx, rebound); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.WorkloadRegistration(ctx, old.Namespace, old.Name); !errors.Is(err, ErrRegistrationNotFound) {
+	if _, err := store.WorkloadRegistration(ctx, created.Namespace, created.Name); !errors.Is(err, registration.ErrNotFound) {
 		t.Fatalf("revoked registration still served: %v", err)
 	}
 }
@@ -110,16 +94,11 @@ func TestWorkloadRegistrationAndIdentityDeletionAreFencedTogether(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	unpinned := fixtureRegistration(t, "unpinned", secondUID, "", false)
-	unpinned.Generation = 1
-	unpinned.Status = workloadapi.WorkloadCredentialStatus{}
-	if _, err := store.CreateWorkloadRegistration(ctx, unpinned); err == nil {
+	if _, err := store.CreateWorkloadRegistration(ctx, fixtureRegistration("unpinned", "", false)); err == nil {
 		t.Fatal("created a name-only workload registration")
 	}
-	record := fixtureRegistration(t, "standing", firstUID, subject.UID.String(), false)
-	record.Generation = 1
-	record.Status = workloadapi.WorkloadCredentialStatus{}
-	version, err := store.CreateWorkloadRegistration(ctx, record)
+	record := fixtureRegistration("standing", subject.UID.String(), false)
+	created, err := store.CreateWorkloadRegistration(ctx, record)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,14 +109,12 @@ func TestWorkloadRegistrationAndIdentityDeletionAreFencedTogether(t *testing.T) 
 			t.Fatalf("Identity deletion with a pinned registration = %v", err)
 		}
 	}
-	if err := store.RevokeWorkloadRegistration(ctx, version); err != nil {
+	if err := store.RevokeWorkloadRegistration(ctx, created); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.Delete(ctx, subject.Name, subject.UID, false); err != nil {
 		t.Fatal(err)
 	}
-	record.UID = secondUID
-	record.Spec.Subject.Identity.UID = types.UID(subject.UID.String())
 	if _, err := store.CreateWorkloadRegistration(ctx, record); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("registered a deleted subject: %v", err)
 	}
@@ -148,7 +125,7 @@ func TestWorkloadRegistrationAndIdentityDeletionAreFencedTogether(t *testing.T) 
 	if _, err := store.CreateWorkloadRegistration(ctx, record); !errors.Is(err, ErrChanged) {
 		t.Fatalf("successor inherited a stale pin: %v", err)
 	}
-	record.Spec.Subject.Identity.UID = types.UID(next.UID.String())
+	record.Subject.UID = types.UID(next.UID.String())
 	if _, err := store.CreateWorkloadRegistration(ctx, record); err != nil {
 		t.Fatal(err)
 	}
@@ -195,8 +172,7 @@ func TestARegistrationWakesTheProvisioner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	record := fixtureRegistration(t, "fresh", firstUID, subject.UID.String(), false)
-	record.Generation, record.Status = 1, workloadapi.WorkloadCredentialStatus{}
+	record := fixtureRegistration("fresh", subject.UID.String(), false)
 	// Drop a wakeup from the LISTEN connection being established.
 	select {
 	case <-changes:
@@ -215,24 +191,23 @@ func TestIssuerStatusReadsBackAndPinsTheSubject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	record := fixtureRegistration(t, "pinned", firstUID, subject.UID.String(), true)
-	issued := record.Status
-	record.Generation, record.Status = 1, workloadapi.WorkloadCredentialStatus{}
-	registered, err := store.CreateWorkloadRegistration(ctx, record)
+	registered, err := store.CreateWorkloadRegistration(ctx, fixtureRegistration("pinned", subject.UID.String(), true))
 	if err != nil {
 		t.Fatal(err)
 	}
-	issued.ObservedGeneration, issued.Conditions[0].ObservedGeneration = 1, 1
-	issued.Conditions[0].Message = "test issued message"
-	if err := store.ReportWorkloadRegistration(ctx, record.Namespace, record.Name, registered, issued); err != nil {
+	issued := issuedStatus(registered)
+	issued.Ready.Message = "test issued message"
+	if err := store.ReportWorkloadRegistration(ctx, registered, issued); err != nil {
 		t.Fatal(err)
 	}
-	got, err := store.WorkloadRegistration(ctx, record.Namespace, record.Name)
+	got, err := store.WorkloadRegistration(ctx, registered.Namespace, registered.Name)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(got.Record.Status, issued) {
-		t.Fatalf("readback lost the issuer status: %+v", got.Record.Status)
+	want := registered
+	want.Revision, want.Status = 2, issued
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("readback = %+v, want %+v", got, want)
 	}
 	_, err = store.Delete(ctx, subject.Name, subject.UID, true)
 	var refs *WorkloadRegistrationReferencesError

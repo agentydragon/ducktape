@@ -515,7 +515,8 @@ message InspectWorkloadRegistrationResponse {
   string credential_id = 3;
   // The requested Pod binding, if any. Authentication still requires the accepted binding.
   string requested_pod_uid = 4;
-  bool deleting = 5;
+  reserved 5;
+  reserved "deleting";
   string resource_version = 6;
 }
 message EnsureWorkloadRegistrationRequest {

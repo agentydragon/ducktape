@@ -196,19 +196,19 @@ and deletion require the exact record UID, and refuse a record with a managed ow
 ## Workload credentials
 
 Workload registrations live in the controller's PostgreSQL database and are served through
-PolicyService. Each keeps the shape of a `WorkloadCredential`. With `kubernetes.workload_issuance` set, the
+PolicyService as typed rows. With `kubernetes.workload_issuance` set, the
 controller hosts the
 [workload-identity issuer](../identity/credentials/README.md) for the registrations of those
 namespaces. It is their status's only writer, and the only creator of Certificates for
 three-segment workload URIs:
 
-- A record gets a credential ID, the URI `spiffe://agentplane/<namespace>/<name>/<id>` and a
+- A record gets a credential ID, and so the URI `spiffe://agentplane/<namespace>/<name>/<id>`, and a
   Secret name in status before its Certificate exists.
-- The first binding the controller sees for an ID becomes `status.acceptedBinding`. When
-  `spec.binding` later differs from it, cleared or replaced, a fresh ID is minted; nothing else
-  rotates an ID.
-- A new record of a Sandbox's or with a binding gets `svid-<name>-<id>`. An initially
-  ownerless, unbound record gets `svid-<name>` so a standing Deployment can name it. The Secret name
+- The first incarnation the controller sees bound for an ID becomes the accepted one. When the
+  binding later differs from it, cleared or replaced, a fresh ID is minted; nothing else rotates an
+  ID.
+- A new record of a Sandbox's or with a binding gets `svid-<name>-<id>`. An initially unbound
+  record no Sandbox holds gets `svid-<name>` so a standing Deployment can name it. The Secret name
   stays fixed for that credential ID, including its first Pod binding. A later ID rotation always
   gets `svid-<name>-<id>`, including when an accepted binding is cleared.
 - `Ready` turns True once the Certificate for the current ID is Ready and its Secret holds the key

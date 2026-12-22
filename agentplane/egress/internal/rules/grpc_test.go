@@ -18,6 +18,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
@@ -33,7 +34,6 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 // rulesFixture serves the production Rules authentication policy over verified TLS, with live
@@ -44,15 +44,15 @@ type rulesFixture struct {
 }
 
 type rulesReader struct {
-	client.Reader
+	resolver.Records
 	unavailable atomic.Bool
 }
 
-func (r *rulesReader) Get(ctx context.Context, key client.ObjectKey, object client.Object, options ...client.GetOption) error {
+func (r *rulesReader) Get(ctx context.Context, namespace, name string) (registration.Registration, error) {
 	if r.unavailable.Load() {
-		return errors.New("test API server unavailable")
+		return registration.Registration{}, errors.New("test registration store unavailable")
 	}
-	return r.Reader.Get(ctx, key, object, options...)
+	return r.Records.Get(ctx, namespace, name)
 }
 
 // rulesCaller is a Workload running as an Identity that policy created, in the Workload's namespace.
@@ -77,7 +77,7 @@ func serveGRPC(t *testing.T, workload rulesCaller, index *policy.Index) rulesFix
 		Tls:           &listenerconfig.TLS{CertFile: proto.String(serverFiles.CertFile), KeyFile: proto.String(serverFiles.KeyFile)},
 		Spiffe:        &listenerconfig.SpiffeAuth{CaFile: proto.String(serverFiles.CAFile)},
 	}
-	reader := &rulesReader{Reader: workload.Policy.WorkloadRecords()}
+	reader := &rulesReader{Records: workload.Policy.WorkloadRecords()}
 	records, err := resolver.New(reader, []string{workload.Record.Namespace}, workload.policy.View())
 	if err != nil {
 		t.Fatal(err)

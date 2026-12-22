@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/issuer"
+	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
@@ -93,7 +94,7 @@ func reconcile(ctx context.Context, records issuer.Registrations, namespaces []s
 			if err := ctx.Err(); err != nil {
 				return retryAfter, errors.Join(append(failures, err)...)
 			}
-			key := client.ObjectKeyFromObject(&record)
+			key := types.NamespacedName{Namespace: record.Namespace, Name: record.Name}
 			result, err := provisioner.Reconcile(ctx, ctrl.Request{NamespacedName: key})
 			if err != nil {
 				failures = append(failures, fmt.Errorf("issue for %s: %w", key, err))

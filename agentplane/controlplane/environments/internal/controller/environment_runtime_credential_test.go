@@ -2,6 +2,7 @@ package sandboxcontroller
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -13,8 +14,8 @@ import (
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/runtimecredentials"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/issuer"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
@@ -78,12 +79,12 @@ func issueCredential(t *testing.T, r *Reconciler, sandbox client.ObjectKey) {
 }
 
 // requestIssued asks for the Sandbox's credential, as the controller does, and issues it.
-func requestIssued(t *testing.T, r *Reconciler, sandbox *sandboxapi.Sandbox, binding requester.Binding) requester.Issued {
+func requestIssued(t *testing.T, r *Reconciler, sandbox *sandboxapi.Sandbox, binding registration.Binding) requester.Issued {
 	t.Helper()
 	for range 2 {
 		credential, err := r.Credentials.Ensure(context.Background(), requester.Request{
 			Owner:   runtimecredentials.Owner(sandbox),
-			Subject: requester.Identity{Name: defaultTestIdentity, UID: types.UID(defaultIdentityOf(t, r).UID)},
+			Subject: registration.Identity{Name: defaultTestIdentity, UID: types.UID(defaultIdentityOf(t, r).UID)},
 			Binding: binding,
 		})
 		if err != nil {
@@ -148,7 +149,7 @@ func credentialTestSandbox() *sandboxapi.Sandbox {
 }
 
 // readRecord is the Sandbox's registration in r's PolicyService.
-func readRecord(t *testing.T, r *Reconciler, sandbox *sandboxapi.Sandbox) *workloadapi.WorkloadCredential {
+func readRecord(t *testing.T, r *Reconciler, sandbox *sandboxapi.Sandbox) registration.Registration {
 	t.Helper()
 	return policyOf(t, r).Workload(t, sandbox.Namespace, sandbox.Name)
 }
@@ -156,8 +157,8 @@ func readRecord(t *testing.T, r *Reconciler, sandbox *sandboxapi.Sandbox) *workl
 // registered reports whether r's PolicyService holds a registration of the Sandbox key names.
 func registered(t *testing.T, r *Reconciler, key client.ObjectKey) bool {
 	t.Helper()
-	err := policyOf(t, r).WorkloadRecords().Get(t.Context(), key, &workloadapi.WorkloadCredential{})
-	if err != nil && !apierrors.IsNotFound(err) {
+	_, err := policyOf(t, r).WorkloadRecords().Get(t.Context(), key.Namespace, key.Name)
+	if err != nil && !errors.Is(err, registration.ErrNotFound) {
 		t.Fatal(err)
 	}
 	return err == nil
@@ -286,7 +287,7 @@ func credentialTestVMI(sandbox *sandboxapi.Sandbox, uid types.UID, id string) *k
 func acceptVMI(t *testing.T, r *Reconciler, sandbox *sandboxapi.Sandbox, vmiUID types.UID) requester.Issued {
 	t.Helper()
 	requestIssued(t, r, sandbox, nil)
-	issued := requestIssued(t, r, sandbox, requester.VMI{UID: vmiUID})
+	issued := requestIssued(t, r, sandbox, registration.VMI{UID: vmiUID})
 	if !issued.Accepted {
 		t.Fatalf("the record did not accept VMI %s: %+v", vmiUID, issued)
 	}
@@ -321,7 +322,7 @@ func TestAcceptedVMRunnerCredentialPublishesIncarnation(t *testing.T) {
 	if !w.runtimeIncarnationPublished || w.credential.ID != issued.ID {
 		t.Fatalf("matching, issued VMI was not published: workload=%#v", w)
 	}
-	if pod := readRecord(t, r, sandbox).Spec.Pod; pod == nil || pod.UID != launcher.UID || pod.Name != launcher.Name {
+	if pod := registration.CallerPod(readRecord(t, r, sandbox).Binding); pod == nil || pod.UID != launcher.UID || pod.Name != launcher.Name {
 		t.Fatalf("the record names %+v as the caller's Pod, want the launcher", pod)
 	}
 }
@@ -358,7 +359,7 @@ func TestUnexpectedVMReplacementRotatesCredentialAndHaltsVM(t *testing.T) {
 	if !runtimecredentials.VMRunning(&unchanged) || unchanged.Annotations[runtimecredentials.VMIUIDAnnotation] != "vmi-old" {
 		t.Fatal("decision mutated the VM before apply")
 	}
-	if readRecord(t, r, sandbox).Spec.Binding == nil {
+	if readRecord(t, r, sandbox).Binding == nil {
 		t.Fatal("decision unbound the credential before halting the VM")
 	}
 	w, pending, err := r.ensureRuntimeCredential(ctx, sandbox, workload{vm: vm, vmi: vmi}, true)
@@ -381,11 +382,11 @@ func TestUnexpectedVMReplacementRotatesCredentialAndHaltsVM(t *testing.T) {
 	if gotVM.Annotations[runtimecredentials.VMIUIDAnnotation] != "" || gotVM.Annotations[runtimecredentials.LastVMIUIDAnnotation] != "vmi-old" {
 		t.Fatalf("VM credential binding lost its accepted incarnation fence: %#v", gotVM.Annotations)
 	}
-	if record := readRecord(t, r, sandbox); record.Spec.Binding != nil {
-		t.Fatalf("the record still binds %+v", record.Spec.Binding)
+	if record := readRecord(t, r, sandbox); record.Binding != nil {
+		t.Fatalf("the record still binds %+v", record.Binding)
 	}
 	issueCredential(t, r, client.ObjectKeyFromObject(sandbox))
-	if record := readRecord(t, r, sandbox); record.Status.CredentialID == issued.ID || record.Status.AcceptedBinding != nil {
+	if record := readRecord(t, r, sandbox); record.Status.CredentialID == issued.ID || record.Status.Accepted != nil {
 		t.Fatalf("the replaced VMI's credential was not rotated: %+v", record.Status)
 	}
 }
@@ -567,7 +568,7 @@ func TestStatusBindingIgnoresRunnerCredentialAnnotations(t *testing.T) {
 	if err := c.Create(ctx, pod); err != nil {
 		t.Fatal(err)
 	}
-	requestIssued(t, r, sandbox, requester.Pod{Name: pod.Name, UID: pod.UID})
+	requestIssued(t, r, sandbox, registration.Pod{Name: pod.Name, UID: pod.UID})
 	current := getSandboxObject(t, r, sandbox)
 	current.Status.RunnerCredential = &sandboxapi.RunnerCredential{Kind: sandboxapi.RunnerCredentialKindPod, PodUID: "pod-current"}
 	if err := r.Rows.WriteStatus(ctx, current); err != nil {
@@ -594,7 +595,7 @@ func TestVMChildWriteSurvivesFailedCredentialStatusWrite(t *testing.T) {
 			reconcileOnce(t, r)
 			sandbox := getSandbox(t, r)
 			vmi, launcher := startVMI(t, c, kubevirtv1.Running)
-			issued := requestIssued(t, r, sandbox, requester.VMI{UID: vmi.UID, Launcher: &requester.Pod{Name: launcher.Name, UID: launcher.UID}})
+			issued := requestIssued(t, r, sandbox, registration.VMI{UID: vmi.UID, Launcher: &registration.Pod{Name: launcher.Name, UID: launcher.UID}})
 			if restart {
 				reconcileOnce(t, r)
 				if err := c.Delete(ctx, launcher); err != nil {

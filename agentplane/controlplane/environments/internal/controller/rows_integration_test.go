@@ -1,11 +1,12 @@
 package sandboxcontroller
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/reference"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -37,7 +38,7 @@ func TestSandboxRunsFromItsRow(t *testing.T) {
 	if pod.Labels[reference.SandboxUIDLabel] != string(sandbox.UID) || len(pod.OwnerReferences) != 0 {
 		t.Fatalf("Pod labels %v and owners %v, want the row's UID label and no owner", pod.Labels, pod.OwnerReferences)
 	}
-	if err := f.policy.WorkloadRecords().Get(ctx, key, &workloadapi.WorkloadCredential{}); err != nil {
+	if _, err := f.policy.WorkloadRecords().Get(ctx, key.Namespace, key.Name); err != nil {
 		t.Fatalf("the registration of a Sandbox with no custom resource: %v", err)
 	}
 
@@ -55,7 +56,10 @@ func TestSandboxRunsFromItsRow(t *testing.T) {
 		_, err := rows.Get(ctx, key)
 		return apierrors.IsNotFound(err) && apierrors.IsNotFound(f.objects.Get(ctx, key, &corev1.Pod{})) &&
 			apierrors.IsNotFound(f.objects.Get(ctx, stateKey, &corev1.PersistentVolumeClaim{})) &&
-			apierrors.IsNotFound(f.policy.WorkloadRecords().Get(ctx, key, &workloadapi.WorkloadCredential{}))
+			func() bool {
+				_, err := f.policy.WorkloadRecords().Get(ctx, key.Namespace, key.Name)
+				return errors.Is(err, registration.ErrNotFound)
+			}()
 	})
 }
 

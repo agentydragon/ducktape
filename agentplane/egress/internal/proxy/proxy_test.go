@@ -33,7 +33,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
@@ -821,8 +821,7 @@ func TestExistingConnectionRevocationStalenessAndAuthCleanup(t *testing.T) {
 					// The owner accepted another Pod: the one presenting this certificate is no longer it.
 					record := l.workload.Record
 					replacement := types.UID("00000000-0000-4000-8000-0000000000aa")
-					record.Spec.Binding = &workloadapi.Binding{PodUID: replacement}
-					record.Spec.Pod = &workloadapi.PodRef{Name: "test-replacement-pod", UID: replacement}
+					record.Binding = registration.Pod{Name: "test-replacement-pod", UID: replacement}
 					l.workload.Update(t)
 				}
 			}

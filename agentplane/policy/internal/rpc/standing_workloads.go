@@ -2,20 +2,16 @@ package rpc
 
 import (
 	"context"
+	"errors"
 	"slices"
 
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
-	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/api/meta"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation"
 )
@@ -37,11 +33,13 @@ func (s *Service) standingOwner(ctx context.Context, owner *policypb.StandingWor
 	return types.NamespacedName{Namespace: owner.GetNamespace(), Name: owner.GetName()}, nil
 }
 
-func isStandingRegistrationOwnedBy(record *workloadapi.WorkloadCredential, uid string) bool {
-	return record.Labels[identitystore.StandingWorkloadLabel] == uid &&
-		record.Labels[requester.UnownedLabel] == "true" && len(record.OwnerReferences) == 0 &&
-		record.Spec.Binding == nil && record.Spec.Pod == nil && record.Status.AcceptedBinding == nil &&
-		record.Spec.Subject.Identity != nil
+func isStandingRegistrationOwnedBy(record registration.Registration, uid string) bool {
+	holder, standing := record.Holder.(registration.Standing)
+	return standing && string(holder.DeclarationUID) == uid && record.Binding == nil && record.Status.Accepted == nil
+}
+
+func registrationIdentity(record registration.Registration) *policypb.PolicyResourceIdentity {
+	return &policypb.PolicyResourceIdentity{Namespace: record.Namespace, Name: record.Name, Uid: record.UID.String()}
 }
 
 func (s *Service) EnsureStandingWorkloadRegistration(ctx context.Context, request *policypb.EnsureStandingWorkloadRegistrationRequest) (*policypb.EnsureStandingWorkloadRegistrationResponse, error) {
@@ -60,23 +58,19 @@ func (s *Service) EnsureStandingWorkloadRegistration(ctx context.Context, reques
 	if !canonicaluuid.Valid(request.GetIdentityUid()) {
 		return nil, status.Error(codes.InvalidArgument, "exact Identity UID is required")
 	}
-	records := postgresRegistrations{s.policies}
-	record, err := records.Get(ctx, key)
-	missing := apierrors.IsNotFound(err)
+	record, err := s.policies.WorkloadRegistration(ctx, key.Namespace, key.Name)
+	missing := errors.Is(err, registration.ErrNotFound)
 	if err != nil && !missing {
 		return nil, unavailable(ctx, err)
 	}
-	if request.GetRecordUid() != "" && (missing || string(record.UID) != request.GetRecordUid()) {
+	if request.GetRecordUid() != "" && (missing || record.UID.String() != request.GetRecordUid()) {
 		return nil, status.Error(codes.Aborted, "standing registration was removed or replaced")
 	}
 	if !missing {
 		if !isStandingRegistrationOwnedBy(record, owner.GetDeclarationUid()) {
 			return nil, status.Error(codes.AlreadyExists, "registration belongs to another writer or declaration")
 		}
-		if !record.DeletionTimestamp.IsZero() {
-			return nil, status.Error(codes.Aborted, "registration is being deleted")
-		}
-		if record.Spec.Subject.Identity.Name != subject {
+		if record.Subject.Name != subject {
 			return nil, status.Error(codes.FailedPrecondition, "revoke the exact standing registration before retargeting")
 		}
 	}
@@ -88,24 +82,19 @@ func (s *Service) EnsureStandingWorkloadRegistration(ctx context.Context, reques
 		return nil, status.Error(codes.FailedPrecondition, "standing workload Identity is missing or was replaced")
 	}
 	if missing {
-		record = &workloadapi.WorkloadCredential{
-			ObjectMeta: metav1.ObjectMeta{
-				Namespace: key.Namespace, Name: key.Name,
-				Labels: map[string]string{identitystore.StandingWorkloadLabel: owner.GetDeclarationUid(), requester.UnownedLabel: "true"},
-			},
-			Spec: workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: subject, UID: types.UID(uid)}}},
-		}
-		if err := records.Create(ctx, record); apierrors.IsAlreadyExists(err) {
+		record, err = s.policies.CreateWorkloadRegistration(ctx, registration.Registration{
+			Namespace: key.Namespace, Name: key.Name, Holder: registration.Standing{DeclarationUID: types.UID(owner.GetDeclarationUid())},
+			Subject: registration.Identity{Name: subject, UID: types.UID(uid)},
+		})
+		if errors.Is(err, registration.ErrExists) {
 			return nil, status.Error(codes.Aborted, "registration appeared; reconcile again")
 		} else if err != nil {
 			return nil, unavailable(ctx, err)
 		}
-	} else if pin := record.Spec.Subject.Identity.UID; pin == "" {
-		return nil, status.Error(codes.FailedPrecondition, "standing registration has no Identity UID pin; revoke and recreate it")
-	} else if string(pin) != uid {
+	} else if string(record.Subject.UID) != uid {
 		return nil, status.Error(codes.FailedPrecondition, "revoke the exact standing registration before retargeting")
 	}
-	return &policypb.EnsureStandingWorkloadRegistrationResponse{Registration: identity(record.ObjectMeta), IdentityUid: uid}, nil
+	return &policypb.EnsureStandingWorkloadRegistrationResponse{Registration: registrationIdentity(record), IdentityUid: uid}, nil
 }
 
 func (s *Service) RevokeStandingWorkloadRegistration(ctx context.Context, request *policypb.RevokeStandingWorkloadRegistrationRequest) (*policypb.RevokeStandingWorkloadRegistrationResponse, error) {
@@ -117,20 +106,19 @@ func (s *Service) RevokeStandingWorkloadRegistration(ctx context.Context, reques
 	if !canonicaluuid.Valid(request.GetRecordUid()) {
 		return nil, status.Error(codes.InvalidArgument, "exact registration UID is required")
 	}
-	records := postgresRegistrations{s.policies}
 	response := &policypb.RevokeStandingWorkloadRegistrationResponse{}
-	record, err := records.Get(ctx, key)
-	if apierrors.IsNotFound(err) {
+	record, err := s.policies.WorkloadRegistration(ctx, key.Namespace, key.Name)
+	if errors.Is(err, registration.ErrNotFound) {
 		return response, nil
 	} else if err != nil {
 		return nil, unavailable(ctx, err)
 	}
-	if record.UID != types.UID(request.GetRecordUid()) || !isStandingRegistrationOwnedBy(record, owner.GetDeclarationUid()) {
+	if record.UID.String() != request.GetRecordUid() || !isStandingRegistrationOwnedBy(record, owner.GetDeclarationUid()) {
 		return nil, status.Error(codes.Aborted, "standing registration was replaced or is not owned by this declaration")
 	}
-	if err := records.Delete(ctx, record); apierrors.IsConflict(err) {
+	if err := s.policies.RevokeWorkloadRegistration(ctx, record); errors.Is(err, registration.ErrChanged) {
 		return nil, status.Error(codes.Aborted, "standing registration changed")
-	} else if err != nil && !apierrors.IsNotFound(err) {
+	} else if err != nil {
 		return nil, unavailable(ctx, err)
 	}
 	return response, nil
@@ -141,9 +129,8 @@ func (s *Service) GetStandingWorkloadRegistration(ctx context.Context, owner *po
 	if err != nil {
 		return nil, err
 	}
-	records := postgresRegistrations{s.policies}
-	record, err := records.Get(ctx, key)
-	if apierrors.IsNotFound(err) {
+	record, err := s.policies.WorkloadRegistration(ctx, key.Namespace, key.Name)
+	if errors.Is(err, registration.ErrNotFound) {
 		return nil, status.Error(codes.NotFound, "standing workload registration not found")
 	} else if err != nil {
 		return nil, unavailable(ctx, err)
@@ -151,9 +138,9 @@ func (s *Service) GetStandingWorkloadRegistration(ctx context.Context, owner *po
 	if !isStandingRegistrationOwnedBy(record, owner.GetDeclarationUid()) {
 		return nil, status.Error(codes.NotFound, "standing workload registration not found for this declaration")
 	}
+	ready := record.Status.Ready
 	return &policypb.StandingWorkloadRegistrationView{
-		Registration: identity(record.ObjectMeta), IdentityName: record.Spec.Subject.Identity.Name, IdentityUid: string(record.Spec.Subject.Identity.UID),
-		Ready: record.DeletionTimestamp.IsZero() && record.Status.ObservedGeneration == record.Generation &&
-			meta.IsStatusConditionTrue(record.Status.Conditions, workloadapi.ConditionReady),
+		Registration: registrationIdentity(record), IdentityName: record.Subject.Name, IdentityUid: string(record.Subject.UID),
+		Ready: record.Status.ObservedGeneration == record.Generation && ready != nil && ready.True,
 	}, nil
 }

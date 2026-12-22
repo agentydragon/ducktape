@@ -16,6 +16,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/sandbox/contract"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -32,8 +33,8 @@ import (
 const (
 	labelPrefix      = "sandbox-actions.agentplane.allegedly.works/"
 	managedLabel     = labelPrefix + "managed"
-	identityLabel    = requester.ActionBoxIdentityLabel
-	identityUIDLabel = requester.ActionBoxIdentityUIDLabel
+	identityLabel    = labelPrefix + "caller-identity"
+	identityUIDLabel = labelPrefix + "caller-identity-uid"
 	templateLabel    = labelPrefix + "template"
 	nameLabel        = labelPrefix + "name"
 	// credentialLabel is the credential ID a box was started with, which its record must still issue for the box to
@@ -279,11 +280,20 @@ func (i *Inventory) Create(ctx context.Context, caller Identity, name, template 
 }
 
 // credentialOwner is the request for a box's credential, whose record takes the box's name and names the exact
-// Identity incarnation. The record is unowned: the Identity's labels distinguish it from a same-named successor.
+// Identity incarnation. The box holds it by its caller, which tells it from a same-named successor's.
 func credentialOwner(namespace string, caller Identity, name string) requester.Request {
-	owner := requester.Owner{Namespace: namespace, Name: objectName(caller, name)}
-	owner.Holder = requester.Unowned{Labels: callerLabels(caller)}
-	return requester.Request{Owner: owner, Subject: requester.Identity{Name: caller.Name, UID: types.UID(caller.UID)}}
+	return requester.Request{
+		Owner:   requester.Owner{Namespace: namespace, Name: objectName(caller, name), Holder: boxHolder(caller)},
+		Subject: callerIdentity(caller),
+	}
+}
+
+func callerIdentity(caller Identity) registration.Identity {
+	return registration.Identity{Name: caller.Name, UID: types.UID(caller.UID)}
+}
+
+func boxHolder(caller Identity) registration.ActionBox {
+	return registration.ActionBox{Caller: callerIdentity(caller)}
 }
 
 // issue waits until the box's record issues an unbound credential, the one a new Pod starts with: a record still
@@ -333,7 +343,7 @@ func (i *Inventory) stamp(ctx context.Context, caller Identity, name, templateNa
 	if err != nil {
 		return err
 	}
-	if record == nil || record.Deleting || record.CredentialID != issued.ID {
+	if record == nil || record.CredentialID != issued.ID {
 		return &UnavailableError{fmt.Sprintf("the credential of sandbox %q changed as it was created; create it again", name)}
 	}
 	spec := *template.Spec.DeepCopy()
@@ -420,11 +430,11 @@ func (i *Inventory) bind(ctx context.Context, caller Identity, pod *corev1.Pod) 
 	if err != nil {
 		return err
 	}
-	if record == nil || record.Deleting || record.CredentialID != pod.Labels[credentialLabel] ||
+	if record == nil || record.CredentialID != pod.Labels[credentialLabel] ||
 		(record.RequestedPodUID != "" && record.RequestedPodUID != pod.UID) {
 		return nil
 	}
-	request.Binding = requester.Pod{Name: pod.Name, UID: pod.UID}
+	request.Binding = registration.Pod{Name: pod.Name, UID: pod.UID}
 	request.ExpectedCredentialID = pod.Labels[credentialLabel]
 	_, err = i.credentials.Ensure(ctx, request)
 	if errors.Is(err, requester.ErrRecordChanged) {
@@ -511,7 +521,7 @@ func (i *Inventory) revoke(ctx context.Context, caller Identity, pod *corev1.Pod
 	owner := requester.Owner{
 		Namespace: pod.Namespace, Name: pod.Name, ExpectedUID: pin,
 		ExpectedPodUID: pod.UID, ExpectedCredentialID: pod.Labels[credentialLabel],
-		Holder: requester.Unowned{Labels: callerLabels(caller)},
+		Holder: boxHolder(caller),
 	}
 	record, err := i.credentials.Inspect(ctx, owner)
 	if err != nil {
@@ -554,8 +564,7 @@ func (i *Inventory) revoke(ctx context.Context, caller Identity, pod *corev1.Pod
 }
 
 func boxRecordMatches(record *requester.Snapshot, owner requester.Owner, caller Identity) bool {
-	return record != nil && !record.Deleting && record.UID == owner.ExpectedUID &&
-		record.Subject.Name == caller.Name && record.Subject.UID == types.UID(caller.UID) &&
+	return record != nil && record.UID == owner.ExpectedUID && record.Subject == callerIdentity(caller) &&
 		record.CredentialID == owner.ExpectedCredentialID &&
 		(record.RequestedPodUID == "" || record.RequestedPodUID == owner.ExpectedPodUID)
 }

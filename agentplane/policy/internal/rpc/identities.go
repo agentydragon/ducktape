@@ -9,7 +9,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
@@ -105,11 +104,15 @@ func (s *Service) DeleteIdentity(ctx context.Context, request *policypb.DeleteId
 	return &policypb.DeleteIdentityResponse{Revision: &revision}, nil
 }
 
+// workloadRegistrationKind is the violation type naming a workload registration that blocks an
+// Identity's deletion. The app's Identity page matches it (app/frontend/identities/client.ts).
+const workloadRegistrationKind = "WorkloadCredential"
+
 func workloadReferencesError(names []string) error {
 	failure := &errdetails.PreconditionFailure{}
 	for _, name := range names {
 		failure.Violations = append(failure.Violations, &errdetails.PreconditionFailure_Violation{
-			Type: workloadapi.Kind, Subject: name, Description: "acts as this Identity",
+			Type: workloadRegistrationKind, Subject: name, Description: "acts as this Identity",
 		})
 	}
 	refusal, err := status.New(codes.FailedPrecondition, "Identity is named by WorkloadCredentials: "+strings.Join(names, ", ")).WithDetails(failure)

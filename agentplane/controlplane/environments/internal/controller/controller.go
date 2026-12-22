@@ -17,6 +17,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/reference"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/sethvargo/go-retry"
@@ -563,7 +564,7 @@ func (r *Reconciler) startPod(ctx context.Context, sandbox *sandboxapi.Sandbox, 
 	if err != nil {
 		return w, nil, err
 	}
-	_, _, _, err = requests.RequestIncarnation(ctx, sandbox, requester.Pod{Name: pod.Name, UID: pod.UID})
+	_, _, _, err = requests.RequestIncarnation(ctx, sandbox, registration.Pod{Name: pod.Name, UID: pod.UID})
 	return w, nil, err
 }
 

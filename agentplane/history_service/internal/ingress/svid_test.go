@@ -95,7 +95,7 @@ func TestSVIDKeepsTheFirstWriterIdentityGate(t *testing.T) {
 	admitted.acknowledged(1, true)
 
 	// Clearing the binding revokes durable writes on an already-admitted stream.
-	first.Record.Spec.Binding, first.Record.Spec.Pod = nil, nil
+	first.Record.Binding = nil
 	first.Update(t)
 	heartbeatRevocation.send(heartbeat())
 	if code := heartbeatRevocation.refused(); code != codes.Unauthenticated {

@@ -2,56 +2,25 @@ package policyservice
 
 import (
 	"context"
-	"errors"
-	"fmt"
-	"slices"
 	"testing"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
 	workloadidentitytesting "github.com/agentydragon/ducktape/agentplane/identity/credentials/testing"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
-	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
 	policyrpc "github.com/agentydragon/ducktape/agentplane/policy/internal/rpc"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/workloadprovisioner"
-	"github.com/google/uuid"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 )
 
-// registrationReader reads the fixture's registrations, as PolicyService's own resolver does.
-type registrationReader struct{ store *identitystore.Store }
-
-func (r registrationReader) Get(ctx context.Context, key client.ObjectKey, object client.Object, _ ...client.GetOption) error {
-	record, ok := object.(*workloadapi.WorkloadCredential)
-	if !ok {
-		return fmt.Errorf("registration reader cannot read %T", object)
-	}
-	row, err := r.store.WorkloadRegistration(ctx, key.Namespace, key.Name)
-	if errors.Is(err, identitystore.ErrRegistrationNotFound) {
-		return apierrors.NewNotFound(schema.GroupResource{Resource: "workloadcredentials"}, key.Name)
-	}
-	if err != nil {
-		return err
-	}
-	*record = *row.Record
-	return nil
-}
-
-func (registrationReader) List(context.Context, client.ObjectList, ...client.ListOption) error {
-	return errors.New("registration reader cannot list")
-}
-
 // WorkloadRecords reads the fixture's current registrations by namespace and name, as a resolver does.
-func (f *Fixture) WorkloadRecords() client.Reader { return registrationReader{f.records} }
+func (f *Fixture) WorkloadRecords() resolver.Records { return policyrpc.IssuerRecords(f.records) }
 
 // WorkloadResolver resolves workload certificates against the fixture's registrations in namespaces, checking subjects
 // against identities.
@@ -132,47 +101,41 @@ func (f *Fixture) RegisterStandingWorkload(t *testing.T, identity auth.Identity,
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.RegisterWorkload(t, &workloadapi.WorkloadCredential{
-		ObjectMeta: metav1.ObjectMeta{Namespace: id.Namespace, Name: id.Name},
-		Spec: workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{
-			Identity: &workloadapi.IdentitySubject{Name: identity.Name, UID: types.UID(identity.UID)},
-		}},
-		Status: workloadapi.WorkloadCredentialStatus{CredentialID: id.CredentialID, URI: uri},
+	f.RegisterWorkload(t, &registration.Registration{
+		Namespace: id.Namespace, Name: id.Name,
+		Subject: registration.Identity{Name: identity.Name, UID: types.UID(identity.UID)},
+		Status:  registration.Status{CredentialID: id.CredentialID},
 	})
 	return uri
 }
 
-// RegisterWorkload stores a new registration with record's metadata and spec, as a requester's request would, then
-// record's status, as the issuer would report it. It sets record's UID to the stored one. A record without labels
-// is held by a test standing workload declaration.
-func (f *Fixture) RegisterWorkload(t *testing.T, record *workloadapi.WorkloadCredential) {
+// RegisterWorkload stores a new registration with record's holder, subject and binding, as a requester's request
+// would, then record's status, as the issuer would report it, and sets record to what is stored. A record without a
+// holder is held by a test standing workload declaration.
+func (f *Fixture) RegisterWorkload(t *testing.T, record *registration.Registration) {
 	t.Helper()
-	status := record.Status
-	created := record.DeepCopy()
-	created.UID, created.Generation, created.Status = types.UID(uuid.NewString()), 1, workloadapi.WorkloadCredentialStatus{}
-	if len(created.Labels) == 0 {
-		created.Labels = map[string]string{requester.UnownedLabel: "true", identitystore.StandingWorkloadLabel: "test-declaration-uid"}
+	created := registration.Registration{
+		Namespace: record.Namespace, Name: record.Name, Holder: record.Holder, Subject: record.Subject, Binding: record.Binding,
+	}
+	if created.Holder == nil {
+		created.Holder = registration.Standing{DeclarationUID: "test-declaration-uid"}
 	}
 	if _, err := f.records.CreateWorkloadRegistration(t.Context(), created); err != nil {
 		t.Fatalf("register workload %s/%s: %v", record.Namespace, record.Name, err)
 	}
-	record.UID, record.Generation = created.UID, created.Generation
-	if status.CredentialID != "" {
-		f.ReportWorkload(t, record.Namespace, record.Name, status)
+	if record.Status != (registration.Status{}) {
+		f.ReportWorkload(t, record.Namespace, record.Name, record.Status)
 	}
+	*record = f.Workload(t, record.Namespace, record.Name)
 }
 
 // ReportWorkload replaces the status of the current registration of namespace/name, as the issuer would. Its
 // ObservedGeneration is set to the registration's.
-func (f *Fixture) ReportWorkload(t *testing.T, namespace, name string, status workloadapi.WorkloadCredentialStatus) {
+func (f *Fixture) ReportWorkload(t *testing.T, namespace, name string, status registration.Status) {
 	t.Helper()
-	row := f.registration(t, namespace, name)
-	status.ObservedGeneration = row.Record.Generation
-	status.Conditions = slices.Clone(status.Conditions)
-	for i := range status.Conditions {
-		status.Conditions[i].ObservedGeneration = row.Record.Generation
-	}
-	if err := f.records.ReportWorkloadRegistration(t.Context(), namespace, name, row.Version, status); err != nil {
+	current := f.Workload(t, namespace, name)
+	status.ObservedGeneration = current.Generation
+	if err := f.records.ReportWorkloadRegistration(t.Context(), current, status); err != nil {
 		t.Fatalf("report workload %s/%s: %v", namespace, name, err)
 	}
 }
@@ -180,31 +143,28 @@ func (f *Fixture) ReportWorkload(t *testing.T, namespace, name string, status wo
 // RevokeWorkload revokes the current registration of namespace/name, as deleting its owner would.
 func (f *Fixture) RevokeWorkload(t *testing.T, namespace, name string) {
 	t.Helper()
-	if err := f.records.RevokeWorkloadRegistration(t.Context(), f.registration(t, namespace, name).Version); err != nil {
+	if err := f.records.RevokeWorkloadRegistration(t.Context(), f.Workload(t, namespace, name)); err != nil {
 		t.Fatalf("revoke workload %s/%s: %v", namespace, name, err)
 	}
 }
 
 // Workload reads the current registration of namespace/name.
-func (f *Fixture) Workload(t *testing.T, namespace, name string) *workloadapi.WorkloadCredential {
+func (f *Fixture) Workload(t *testing.T, namespace, name string) registration.Registration {
 	t.Helper()
-	return f.registration(t, namespace, name).Record
-}
-
-func (f *Fixture) registration(t *testing.T, namespace, name string) identitystore.Registration {
-	t.Helper()
-	row, err := f.records.WorkloadRegistration(t.Context(), namespace, name)
+	record, err := f.records.WorkloadRegistration(t.Context(), namespace, name)
 	if err != nil {
 		t.Fatalf("read workload %s/%s: %v", namespace, name, err)
 	}
-	return row
+	return record
 }
 
-// UpdateWorkload replaces the spec of the current registration of namespace/name, as its requester would. Leaving
-// an accepted binding clears the issued credential.
-func (f *Fixture) UpdateWorkload(t *testing.T, namespace, name string, spec workloadapi.WorkloadCredentialSpec) {
+// UpdateWorkload replaces the subject and binding of the current registration of namespace/name, as its requester
+// would. Leaving an accepted binding clears the issued credential.
+func (f *Fixture) UpdateWorkload(t *testing.T, namespace, name string, subject registration.Identity, binding registration.Binding) {
 	t.Helper()
-	if err := f.records.UpdateWorkloadRegistration(t.Context(), namespace, name, f.registration(t, namespace, name).Version, spec); err != nil {
+	current := f.Workload(t, namespace, name)
+	current.Subject, current.Binding = subject, binding
+	if err := f.records.UpdateWorkloadRegistration(t.Context(), current); err != nil {
 		t.Fatalf("update workload %s/%s: %v", namespace, name, err)
 	}
 }

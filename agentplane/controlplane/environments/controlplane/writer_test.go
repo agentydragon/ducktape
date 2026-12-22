@@ -13,6 +13,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/reference"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/testing/testscheme"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
@@ -66,7 +67,7 @@ func testWriterLoss(t *testing.T, duringInspect bool, want error) {
 	credentials := policy.WorkloadLifecycle(t)
 	owner := requester.ForSandbox(key.Namespace, key.Name, sb.UID)
 	if _, err := credentials.Ensure(ctx, requester.Request{
-		Owner: owner, Subject: requester.Identity{Name: identity.Name, UID: types.UID(identity.UID)},
+		Owner: owner, Subject: registration.Identity{Name: identity.Name, UID: types.UID(identity.UID)},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +124,7 @@ func testWriterLoss(t *testing.T, duringInspect bool, want error) {
 	if ok, err := next.Rows.CheckController(ctx, current, next.Ownership.Holder); err != nil || !ok {
 		t.Fatalf("successor owns Sandbox: %v, err: %v", ok, err)
 	}
-	if got, err := credentials.Inspect(ctx, owner); err != nil || got == nil || got.Deleting || got.RequestedPodUID != pod.UID {
+	if got, err := credentials.Inspect(ctx, owner); err != nil || got == nil || got.RequestedPodUID != pod.UID {
 		t.Fatalf("successor binding after stale pass: %+v, err: %v", got, err)
 	}
 }

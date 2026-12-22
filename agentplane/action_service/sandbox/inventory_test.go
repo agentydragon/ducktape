@@ -11,11 +11,10 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
 	workloadidentitytesting "github.com/agentydragon/ducktape/agentplane/identity/credentials/testing"
-	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -42,21 +41,20 @@ func TestAnIdentitysBoxOutlivesTheIdentityWithItsCredentialRevoked(t *testing.T)
 	if pod.Spec.ServiceAccountName != "default" {
 		t.Errorf("the box runs as %q, want the default ServiceAccount", pod.Spec.ServiceAccountName)
 	}
-	if len(pod.OwnerReferences) != 0 || pod.Annotations[registrationUIDAnnotation] != string(record.UID) {
+	if len(pod.OwnerReferences) != 0 || pod.Annotations[registrationUIDAnnotation] != record.UID.String() {
 		t.Errorf("the box is owned by %v and pins %q, want no owner and its registration %s",
 			pod.OwnerReferences, pod.Annotations[registrationUIDAnnotation], record.UID)
 	}
 	if pod.Labels["app.kubernetes.io/name"] != "test-box" {
 		t.Errorf("the box's labels %v dropped the template's", pod.Labels)
 	}
-	if subject := record.Spec.Subject; subject.Identity == nil ||
-		*subject.Identity != (workloadapi.IdentitySubject{Name: agent.Name, UID: types.UID(agent.UID)}) {
+	if subject := record.Subject; subject != (registration.Identity{Name: agent.Name, UID: types.UID(agent.UID)}) {
 		t.Errorf("the box's record names %+v, want the Identity", subject)
 	}
 	resolves := f.resolver(t)
 	leaf := f.leaf(t, record)
 	peer, err := resolves.Resolve(ctx, leaf)
-	if err != nil || peer.Subject != (resolver.Identity{Name: agent.Name, UID: types.UID(agent.UID)}) || peer.Pod == nil || peer.Pod.UID != pod.UID {
+	if err != nil || peer.Subject != (registration.Identity{Name: agent.Name, UID: types.UID(agent.UID)}) || peer.Pod == nil || peer.Pod.UID != pod.UID {
 		t.Errorf("the box's SVID resolves to %+v, %v; want the Identity and Pod %s", peer, err, pod.UID)
 	}
 	if boxes, err := inventory.List(ctx, agent); err != nil || len(boxes) != 1 {
@@ -85,8 +83,8 @@ func TestAnIdentitysBoxOutlivesTheIdentityWithItsCredentialRevoked(t *testing.T)
 	if kept := f.pod(t, agent, "box"); kept.UID != pod.UID {
 		t.Errorf("the box is now Pod %s, want %s", kept.UID, pod.UID)
 	}
-	if kept := f.record(t, agent, "box"); kept.UID != record.UID || kept.Spec.Subject.Identity.UID != types.UID(agent.UID) {
-		t.Errorf("the box's record is now %s for %+v, want %s for the deleted Identity", kept.UID, kept.Spec.Subject, record.UID)
+	if kept := f.record(t, agent, "box"); kept.UID != record.UID || kept.Subject.UID != types.UID(agent.UID) {
+		t.Errorf("the box's record is now %s for %+v, want %s for the deleted Identity", kept.UID, kept.Subject, record.UID)
 	}
 
 	if existed, err := inventory.Dispose(ctx, agent, "box"); err != nil || !existed {
@@ -104,14 +102,10 @@ func TestABoxPresentsACredentialOfItsOwnFromItsSidecarAlone(t *testing.T) {
 	f.issuance.Settle(t)
 	pod := f.pod(t, f.caller, "box")
 	record := f.record(t, f.caller, "box")
-	bound := workloadapi.Binding{PodUID: pod.UID}
-	if record.Spec.Subject.Identity == nil ||
-		*record.Spec.Subject.Identity != (workloadapi.IdentitySubject{Name: f.caller.Name, UID: types.UID(f.caller.UID)}) ||
-		record.Spec.Binding == nil || *record.Spec.Binding != bound ||
-		record.Spec.Pod == nil || *record.Spec.Pod != (workloadapi.PodRef{Name: pod.Name, UID: pod.UID}) {
-		t.Errorf("the record asks for %+v, want the caller bound to box %s", record.Spec, pod.UID)
+	if record.Subject != callerIdentity(f.caller) || record.Binding != (registration.Pod{Name: pod.Name, UID: pod.UID}) {
+		t.Errorf("the record asks for %+v bound to %+v, want the caller bound to box %s", record.Subject, record.Binding, pod.UID)
 	}
-	if accepted := record.Status.AcceptedBinding; accepted == nil || *accepted != bound || pod.Labels[credentialLabel] != record.Status.CredentialID {
+	if accepted := record.Status.Accepted; accepted != (registration.PodIncarnation{UID: pod.UID}) || pod.Labels[credentialLabel] != record.Status.CredentialID {
 		t.Errorf("the record accepted %v for %s; the box was started with %s", accepted, record.Status.CredentialID, pod.Labels[credentialLabel])
 	}
 	volume := one(t, pod.Spec.Volumes, func(volume corev1.Volume) bool { return volume.Name == svidVolume })
@@ -216,8 +210,8 @@ func TestDisposeBeforeFirstBindRevokesTheIssuedCredentialAndRetriesIdempotently(
 	}
 	pod := f.pod(t, f.caller, "box")
 	record := f.record(t, f.caller, "box")
-	if record.Spec.Binding != nil || record.Status.CredentialID != pod.Labels[credentialLabel] {
-		t.Fatalf("pre-bind record is %+v for Pod %s with credential %s", record.Spec, pod.UID, pod.Labels[credentialLabel])
+	if record.Binding != nil || record.Status.CredentialID != pod.Labels[credentialLabel] {
+		t.Fatalf("pre-bind record binds %+v for Pod %s with credential %s", record.Binding, pod.UID, pod.Labels[credentialLabel])
 	}
 
 	if existed, err := inventory.Dispose(t.Context(), f.caller, "box"); err != nil || !existed {
@@ -238,15 +232,10 @@ func TestDisposeDoesNotDeleteABoxWhoseRegistrationHasChanged(t *testing.T) {
 	f.issuance.Settle(t)
 	pod := f.pod(t, f.caller, "box")
 	record := f.record(t, f.caller, "box")
-	rotated := workloadid.ID{Namespace: record.Namespace, Name: record.Name, CredentialID: strings.Repeat("a", 32)}
-	uri, err := rotated.URI()
-	if err != nil {
-		t.Fatal(err)
-	}
+	rotatedCredential := strings.Repeat("a", 32)
 	status := record.Status
-	status.CredentialID, status.URI = rotated.CredentialID, uri
+	status.CredentialID = rotatedCredential
 	f.identities.ReportWorkload(t, record.Namespace, record.Name, status)
-	rotatedCredential := rotated.CredentialID
 
 	if existed, err := inventory.Dispose(t.Context(), f.caller, "box"); existed || !errors.Is(err, requester.ErrRecordChanged) {
 		t.Fatalf("Dispose after registration rotation = %t, %v; want a retryable change error", existed, err)
@@ -326,7 +315,7 @@ func TestLateDisposeAfterReplacementKeepsTheSuccessorBox(t *testing.T) {
 	keptPod := f.pod(t, f.caller, "box")
 	keptRecord := f.record(t, f.caller, "box")
 	if keptPod.UID == oldPod.UID || keptPod.Labels[credentialLabel] == oldCredential ||
-		keptRecord.Spec.Binding == nil || keptRecord.Spec.Binding.PodUID != keptPod.UID ||
+		registration.IncarnationOf(keptRecord.Binding) != (registration.PodIncarnation{UID: keptPod.UID}) ||
 		keptRecord.Status.CredentialID != keptPod.Labels[credentialLabel] {
 		t.Fatalf("late Dispose changed successor Pod %s / record %+v", keptPod.UID, keptRecord)
 	}
@@ -350,9 +339,9 @@ func TestABoxIsNotBoundToACredentialItWasNotStartedWith(t *testing.T) {
 	if _, err := f.create(t, inventory, f.caller, "box", testTemplate); err != nil {
 		t.Fatal(err)
 	}
-	if record := f.record(t, f.caller, "box"); record.Spec.Binding != nil || record.Status.CredentialID == f.pod(t, f.caller, "box").Labels[credentialLabel] {
+	if record := f.record(t, f.caller, "box"); record.Binding != nil || record.Status.CredentialID == f.pod(t, f.caller, "box").Labels[credentialLabel] {
 		t.Errorf("the record binds %+v issuing %s; want it unbound, issuing a credential the box was not started with",
-			record.Spec.Binding, record.Status.CredentialID)
+			record.Binding, record.Status.CredentialID)
 	}
 }
 
@@ -491,7 +480,7 @@ func TestAnotherCallersBoxOfThatNameIsNotReached(t *testing.T) {
 func TestAnIdentityDoesNotAdoptALegacyServiceAccountBox(t *testing.T) {
 	f := newFixture(t, nil)
 	legacyOwner := metav1.OwnerReference{
-		APIVersion: workloadapi.SchemeGroupVersion.String(), Kind: workloadapi.Kind,
+		APIVersion: "agentplane.allegedly.works/v1alpha1", Kind: "WorkloadCredential",
 		Name: objectName(f.caller, "box"), UID: types.UID("legacy-record-uid"), Controller: new(true),
 	}
 	legacyLabels := map[string]string{

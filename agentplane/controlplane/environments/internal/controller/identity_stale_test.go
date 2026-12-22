@@ -76,7 +76,7 @@ func TestARunningWorkloadUnderEachChangeOfItsIdentityView(t *testing.T) {
 			if !registered(t, r, sandboxKey) {
 				t.Fatal("the running incarnation's WorkloadCredential was revoked")
 			}
-			if subject := recordSubject(t, r); subject.Identity == nil || string(subject.Identity.UID) != defaultIdentityOf(t, r).UID {
+			if subject := recordSubject(t, r); string(subject.UID) != defaultIdentityOf(t, r).UID {
 				t.Errorf("WorkloadCredential subject = %+v, want the incarnation's own", subject)
 			}
 			if reason := runningReason(t, r); reason != reasonBefore {
@@ -110,7 +110,7 @@ func TestAStartUnderEachChangeOfTheIdentityView(t *testing.T) {
 					if pod == nil {
 						t.Fatalf("no Pod: %s", runningReason(t, r))
 					}
-					if subject := recordSubject(t, r); subject.Identity == nil || string(subject.Identity.UID) != want {
+					if subject := recordSubject(t, r); string(subject.UID) != want {
 						t.Errorf("WorkloadCredential subject = %+v, want UID %s", subject, want)
 					}
 				case "Identity deleted", "same-name successor", "view stale":
