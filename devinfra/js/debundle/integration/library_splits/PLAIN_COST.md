@@ -29,7 +29,7 @@ dominated. Keep the original refusal and final checked layout when comparing cha
 ## Repeating the measurement
 
 1. At the commit above, use the entry bytes and authored YAML from
-   `//devinfra/js/debundle/integration/library_splits:{operations_yaml_test,zod_split_test}`.
+   `//devinfra/js/debundle/lean/integration/library_splits:{operations_yaml_test,zod_split_test}`.
    The yaml bundle is 103,834 bytes (SHA-256
    `c63ef1b6ffb75c99c50206a440339617d53ead07f3d59e1f3bacdce30c5de392`);
    Zod is 462,048 bytes

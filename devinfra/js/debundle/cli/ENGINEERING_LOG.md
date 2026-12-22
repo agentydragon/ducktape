@@ -33,7 +33,7 @@ both accepted all ten at `allOutcomes`. They agreed on one plain winner
 and two retained winners. In the other seven the legacy check stopped
 at plain and the common checker retried and chose retained.
 In the [Object.defineProperty control](https://app.buildbuddy.io/invocation/89ae69b5-cc61-478a-aa88-65649e5cc28a)
-the stopped states differ outside the [promised worlds](ALGORITHM.md#independent-retries).
+the stopped states differ outside the [promised worlds](ALGORITHM.md#inspecting-a-fixed-batch).
 
 Record every reached attempt, including losers, as refusal, `endings`,
 `upToStop` or `allOutcomes`. With `new WeakMap([])` and `{id: 7}`,
@@ -502,7 +502,7 @@ across the two interpreters would be a false premise.
 
 ## 2026-12-17: registration at two ticks
 
-[RegistrationFrame.checkAt?](../checker/Checker/RegistrationFrame.lean) accepts a
+[RegistrationFrame.checkAt?](https://github.com/agentydragon/ducktape/blob/37aadddd65/devinfra/js/debundle/lean/operations/Operations/RegistrationFrame.lean) accepts a
 private `const flag = true` crossing an opaque world operation with no
 operands or exports. At fuel 2 in the probe world, the machine exhausts
 its budget with the declaration first and reports an unknown operation
@@ -1201,7 +1201,7 @@ owns the single step and its fuel condition. [LinkedImage](https://github.com/ag
 uses the shared append law and [state images](../EsmSplit/CoreJS/StateImage.lean)
 to prove preservation and reordering. The image argument only compares
 successful endpoints. [ThrowEquivalent](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/EsmSplit/CoreJS/ThrowEquivalent.lean)
-still proves the separate throw and stop cases. [RegistrationFrame](../checker/Checker/RegistrationFrame.lean)
+still proves the separate throw and stop cases. [RegistrationFrame](https://github.com/agentydragon/ducktape/blob/37aadddd65/devinfra/js/debundle/lean/operations/Operations/RegistrationFrame.lean)
 uses preservation to show that a successful prefix resets the region.
 
 Run the [import scan](#2026-12-17-counting-evaluator-dependencies) with
@@ -1249,7 +1249,7 @@ reachable from the CLI.
 
 `OpenCall` is the last direct importer of `DirectCallSchedule`.
 Count executions separately. At `d1f0a6faef`, searching only for bare
-`runUnits` in `checker/Checker/*Test.lean` found 17 calls. The
+`runUnits` in `operations/Operations/*Test.lean` found 17 calls. The
 four `runUnit` calls in [InitializerCallBodyTest](../EsmSplitTest/InitializerCallBodyTest.lean)
 bring that to 21. [Removing two prefix runs](https://github.com/agentydragon/ducktape/pull/26107)
 left 19 at `e0da4f3b18`: initializers (4), machine exchange (2),
@@ -1266,17 +1266,18 @@ symbols. The positive control `source_evidence_replay_runner` contained
 `evalExpr`, `execStmt`, `callFn` and `startup?`. Review the indirect
 clients too, including `InteractivePathTest` and `DispatchBudgetTest`.
 
-Run from `devinfra/js/debundle` with both commits available.
-The last three columns of output match the table, one revision per line.
+Run from `devinfra/js/debundle` to reproduce both tables. These four revisions
+used the old `lean/` tree and module names.
 The scan follows single-line source imports using the module roots in
-[lakefile.toml](../lakefile.toml). It counts each importer once per target
+[their lakefile](https://github.com/agentydragon/ducktape/blob/02d3af2b54/devinfra/js/debundle/lean/lakefile.toml).
+It counts each importer once per target
 and excludes the target itself. The CLI column intersects that set with
-the imports reachable from `Cli.Main`, including Main. Generated
+the imports reachable from `Operations.Main`, including Main. Generated
 modules and implicit dependencies are outside this scan. Use Bazel
 dependency checks and compile the affected callers before retiring a path.
 
 ```bash
-python - 2bb1c70425 02d3af2b54 HEAD <<'PY'
+python3 - 2bb1c70425 02d3af2b54 ed924864b5 e0da4f3b18 <<'PY'
 from collections import defaultdict
 from subprocess import check_output
 from sys import argv
@@ -1293,16 +1294,16 @@ def walk(edges, root):
 for rev in argv[1:]:
     imports, users = defaultdict(set), defaultdict(set)
     pattern = r"^((public|private|meta) )*import "
-    cmd = ["git", "grep", "-E", pattern, rev, "--", "*.lean"]
+    cmd = ["git", "grep", "-E", pattern, rev, "--", "lean/*.lean"]
     for line in check_output(cmd, text=True).splitlines():
         _, path, statement = line.split(":", 2)
-        for prefix in ("cli/", "native_js/", "x/es_order/", "x/translation_validation/"):
+        for prefix in ("lean/", "operations/", "native_js/", "x/es_order/", "x/translation_validation/"):
             path = path.removeprefix(prefix)
         name = path.removesuffix(".lean").replace("/", ".")
         dep = statement.split("import ")[1].split()[0]
         imports[name].add(dep)
         users[dep].add(name)
-    cli = walk(imports, "Cli.Main")
+    cli = walk(imports, "Operations.Main")
     for name in ("Eval", "Schedule", "DirectCallSchedule"):
         target = "EsmSplit.CoreJS." + name
         affected = walk(users, target) - {target}
@@ -1318,11 +1319,11 @@ was in RegExp construction. [MachineConstruction](../checker/Checker/Machine/Con
 now shares the [factory entry and allocation](../EsmSplit/CoreJS/RegExpFactoryRuntime.lean)
 and [fresh parameter cell](../EsmSplit/CoreJS/FreshCell.lean) with the
 recursive proof. The construction test, both proof audits and
-[`operations_machine_schedule_no_eval_test`](BUILD.bazel)
+[`operations_machine_schedule_no_eval_test`](https://github.com/agentydragon/ducktape/blob/ac3d0ce201/devinfra/js/debundle/lean/operations/BUILD.bazel)
 [passed](https://app.buildbuddy.io/invocation/cc3e31e1-e08c-44e8-a6fe-d6f9b8b46f3d).
 That test guards construction, exchange and scheduling. An import walk
 also found no path to Eval from [MachineFamily](../checker/Checker/Machine/Family.lean)
-or [SuspendedPrefix](../checker/Checker/SuspendedPrefix.lean).
+or [SuspendedPrefix](https://github.com/agentydragon/ducktape/blob/ac3d0ce201/devinfra/js/debundle/lean/operations/Operations/SuspendedPrefix.lean).
 [StartupTransfer](../checker/Checker/Startup/Transfer.lean) still reaches Eval
 through GraphTrace → Graph → Schedule.
 
