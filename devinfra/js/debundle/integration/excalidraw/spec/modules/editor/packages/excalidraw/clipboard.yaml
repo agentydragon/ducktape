@@ -80,3 +80,4 @@ imports:
   - module: packages/excalidraw/element/newelement
   - module: packages/excalidraw/frame
   - module: packages/excalidraw/element/mutateelement
+  - module: packages/excalidraw/errors

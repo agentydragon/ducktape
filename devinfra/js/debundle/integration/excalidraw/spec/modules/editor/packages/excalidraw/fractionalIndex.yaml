@@ -34,3 +34,4 @@ imports:
   - module: vendor/fractional-indexing/src/index
   - module: packages/excalidraw/element/mutateelement
   - chunk: editor
+  - module: packages/excalidraw/errors

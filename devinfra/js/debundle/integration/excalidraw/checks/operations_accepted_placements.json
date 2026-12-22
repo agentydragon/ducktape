@@ -946,8 +946,8 @@
   },
   {
     "chunk": "editor",
-    "owner": "packages/excalidraw/workers",
-    "units": [871]
+    "owner": "packages/excalidraw/errors",
+    "units": [864, 865, 866, 867, 868, 869, 870]
   },
   {
     "chunk": "editor",
