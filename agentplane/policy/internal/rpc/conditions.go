@@ -60,7 +60,7 @@ func (s *Service) ReportPolicyBindingCondition(ctx context.Context, request *pol
 		if err != nil {
 			return err
 		}
-		record.Object, record.Proto = updated.Object, updated.Proto
+		record.Proto = updated.Proto
 		return tx.Update(&record)
 	})
 	if err != nil {

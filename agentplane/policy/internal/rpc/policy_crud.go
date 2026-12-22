@@ -310,7 +310,7 @@ func updatePolicy[T any, O interface {
 		if err != nil {
 			return err
 		}
-		record.Object, record.Proto = edited.Object, edited.Proto
+		record.Proto = edited.Proto
 		if err := recordPinnedSubject(&record, current); err != nil {
 			return err
 		}

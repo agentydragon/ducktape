@@ -3,11 +3,11 @@ package identitystore
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/sqlcdb"
 
@@ -40,9 +40,6 @@ type PolicyRecord struct {
 	Name     string
 	UID      uuid.UUID
 	Revision int64
-	// Object is the Kubernetes-object JSON that writes still store for older Policy Controller
-	// replicas, which read it. Reads leave it nil.
-	Object json.RawMessage
 	// Proto is the `records.proto` message of Kind.
 	Proto         proto.Message
 	IdentityUID   uuid.NullUUID
@@ -238,35 +235,48 @@ func (p *PolicyTx) LockIdentityUID(uid uuid.UUID) error {
 	return err
 }
 
-// bindingExpiry reads the fields needed on a write without asking PostgreSQL to decode arbitrary strings.
-func (p PolicyRecord) bindingExpiry() (*time.Time, error) {
-	if p.Kind != Binding {
+// checkBinding refuses a binding that is not pinned by UID or that carries a retired reader's
+// condition, and returns its expiry for the binding_expires_at column.
+func (p PolicyRecord) checkBinding() (*time.Time, error) {
+	binding, ok := p.Proto.(*recordspb.PolicyBinding)
+	if p.Kind != Binding || !ok {
 		return nil, nil
 	}
-	var binding struct {
-		Spec struct {
-			ExpiresAt *time.Time `json:"expiresAt"`
-		} `json:"spec"`
-		Status struct {
-			Conditions []struct {
-				Type string `json:"type"`
-			} `json:"conditions"`
-		} `json:"status"`
+	spec := binding.GetSpec()
+	if len(spec.GetPolicySetRefs()) == 0 {
+		return nil, fmt.Errorf("binding %q pins no policy set", p.Name)
 	}
-	if err := json.Unmarshal(p.Object, &binding); err != nil {
-		return nil, fmt.Errorf("project binding %q: %w", p.Name, err)
-	}
-	for _, condition := range binding.Status.Conditions {
-		switch condition.Type {
-		case "EgressReady", "ActionsReady":
-			return nil, fmt.Errorf("binding %q has retired condition %q", p.Name, condition.Type)
+	for i, ref := range spec.GetPolicySetRefs() {
+		if !uidPin(ref.GetName(), ref.GetUid()) {
+			return nil, fmt.Errorf("binding %q set reference %d is not a canonical UID-only pin", p.Name, i)
 		}
 	}
-	return binding.Spec.ExpiresAt, nil
+	subject := spec.GetSubject()
+	if identity := subject.GetIdentity(); p.IdentityUID.Valid {
+		if !uidPin(identity.GetName(), identity.GetUid()) || identity.GetUid() != p.IdentityUID.UUID.String() ||
+			subject.GetName() != "" || subject.GetNamespace() != "" {
+			return nil, fmt.Errorf("binding %q subject is not pinned to Identity %s", p.Name, p.IdentityUID.UUID)
+		}
+	} else if identity != nil || subject.GetName() == "" || subject.GetNamespace() == "" {
+		return nil, fmt.Errorf("binding %q needs an Identity pin or a service account subject", p.Name)
+	}
+	for _, condition := range binding.GetStatus().GetConditions() {
+		switch condition.GetType() {
+		case "EgressReady", "ActionsReady":
+			return nil, fmt.Errorf("binding %q has retired condition %q", p.Name, condition.GetType())
+		}
+	}
+	if expires := spec.GetExpiresAt(); expires != nil {
+		return new(expires.AsTime()), nil
+	}
+	return nil, nil
 }
 
-// Insert puts a new record of this name. The caller chooses its UID so it can also be in the
-// stored object representation.
+func uidPin(name, uid string) bool {
+	return name == "" && canonicaluuid.Valid(uid)
+}
+
+// Insert puts a new record of this name under the UID that the caller chose.
 func (p *PolicyTx) Insert(record *PolicyRecord) error {
 	return p.write(record, true)
 }
@@ -276,7 +286,7 @@ func (p *PolicyTx) Update(record *PolicyRecord) error {
 }
 
 func (p *PolicyTx) write(record *PolicyRecord, insert bool) error {
-	expires, err := record.bindingExpiry()
+	expires, err := record.checkBinding()
 	if err != nil {
 		return err
 	}
@@ -290,7 +300,7 @@ func (p *PolicyTx) write(record *PolicyRecord, insert bool) error {
 	}
 	params := sqlcdb.InsertPolicyParams{
 		Kind: string(record.Kind), Name: record.Name, UID: record.UID, Revision: revision,
-		Object: record.Object, IdentityUID: ownerID(record.IdentityUID),
+		IdentityUID: ownerID(record.IdentityUID),
 		IdentityOwned: record.IdentityOwned, BindingExpiresAt: expires, Record: stored,
 	}
 	if insert {

@@ -2,7 +2,6 @@ package policycontroller
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"strconv"
@@ -137,15 +136,11 @@ func insertPolicy(t *testing.T, store *identitystore.Store, object client.Object
 	if object.GetGeneration() == 0 {
 		object.SetGeneration(1)
 	}
-	doc, err := json.Marshal(object)
-	if err != nil {
-		t.Fatal(err)
-	}
 	stored, err := rpc.StoredPolicy(object)
 	if err != nil {
 		t.Fatal(err)
 	}
-	record := identitystore.PolicyRecord{Kind: storedPolicyKind(object), Name: object.GetName(), UID: uid, Object: doc, Proto: stored}
+	record := identitystore.PolicyRecord{Kind: storedPolicyKind(object), Name: object.GetName(), UID: uid, Proto: stored}
 	if err := store.PolicyTransaction(t.Context(), func(tx *identitystore.PolicyTx) error { return tx.Insert(&record) }); err != nil {
 		t.Fatal(err)
 	}
@@ -171,10 +166,6 @@ func updateStoredPolicy(t *testing.T, store *identitystore.Store, object client.
 		}
 		record.IdentityUID = identityUID
 		object.SetGeneration(object.GetGeneration() + 1)
-		record.Object, err = json.Marshal(object)
-		if err != nil {
-			return err
-		}
 		if record.Proto, err = rpc.StoredPolicy(object); err != nil {
 			return err
 		}

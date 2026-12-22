@@ -2,7 +2,6 @@ package rpc
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -145,11 +144,6 @@ func seedPolicy(t *testing.T, store *identitystore.Store, object client.Object) 
 			}
 		}
 	}
-	data, err := json.Marshal(object)
-	if err != nil {
-		t.Fatal(err)
-	}
-	row.Object = data
 	if row.Proto, err = StoredPolicy(object); err != nil {
 		t.Fatal(err)
 	}

@@ -2,16 +2,17 @@ package identitystore
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
-	"strings"
 	"testing"
+	"time"
 
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 const (
@@ -132,18 +133,19 @@ func TestClaimsNeedAnIdentityAndAKnownOwnerKind(t *testing.T) {
 	constraintViolation(t, exec(t, db, claim, firstUID, "sandbox"), "23505")
 }
 
-func TestBindingWritesKeepOpaqueStringsAndProjectExpiry(t *testing.T) {
+func TestBindingWritesProjectExpiry(t *testing.T) {
 	store := openMigrated(t)
 	ctx := t.Context()
-	record := PolicyRecord{
-		Kind: Binding, Name: "test-binding", UID: uuid.New(),
-		Object: json.RawMessage(`{"spec":{"expiresAt":"2026-12-12T00:00:00Z","subject":{"namespace":"tools","name":"account"},"policySetRefs":[{"uid":"11111111-1111-4111-8111-111111111111"}]},"status":{"conditions":[{"type":"EnvironmentReady","message":"before\u0000middle\ud800after"}]}}`),
-		Proto:  &recordspb.PolicySet{},
-	}
+	binding := &recordspb.PolicyBinding{Generation: 1, Spec: &resourcepb.PolicyBindingSpec{
+		Subject:       &resourcepb.Subject{Namespace: "tools", Name: "account"},
+		PolicySetRefs: []*resourcepb.SetReference{{Uid: secondUID}},
+		ExpiresAt:     timestamppb.New(time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC)),
+	}}
+	record := PolicyRecord{Kind: Binding, Name: "test-binding", UID: uuid.New(), Proto: &recordspb.PolicySet{}}
 	if err := store.PolicyTransaction(ctx, func(tx *PolicyTx) error { return tx.Insert(&record) }); err == nil {
 		t.Fatal("stored a PolicyBinding with a PolicySet record proto")
 	}
-	record.Proto = &recordspb.PolicyBinding{Generation: 1}
+	record.Proto = binding
 	if err := store.PolicyTransaction(ctx, func(tx *PolicyTx) error { return tx.Insert(&record) }); err != nil {
 		t.Fatal(err)
 	}
@@ -161,25 +163,9 @@ func TestBindingWritesKeepOpaqueStringsAndProjectExpiry(t *testing.T) {
 		}
 	}
 	check(true)
-	record.Object = json.RawMessage(strings.Replace(string(record.Object), `"expiresAt":"2026-12-12T00:00:00Z",`, "", 1))
+	binding.Spec.ExpiresAt = nil
 	if err := store.PolicyTransaction(ctx, func(tx *PolicyTx) error { return tx.Update(&record) }); err != nil {
 		t.Fatal(err)
 	}
 	check(false)
-}
-
-func TestBindingPinConstraint(t *testing.T) {
-	store := openMigrated(t)
-	const insert = `INSERT INTO policy_object (kind, name, uid, revision, object)
-		VALUES ('PolicyBinding','binding',$1,1,$2)`
-	const prefix = `{"spec":{"subject":{"namespace":"tools","name":"account"},"policySetRefs":`
-	for _, refs := range []string{
-		`null`, `[]`, `[{}]`, `[null]`, `[{"uid":null}]`, `[{"uid":"bad"}]`,
-		`[{"uid":"00000000-0000-0000-0000-000000000000"}]`,
-		`[{"name":"base","uid":"` + firstUID + `"}]`,
-		`[{"uid":"` + firstUID + `","uid":"` + secondUID + `"}]`,
-	} {
-		constraintViolation(t, exec(t, store.db, insert, firstUID, prefix+refs+`}}`), "23514")
-	}
-	postgres.Exec(t, store.db, insert, firstUID, prefix+`[{"uid":"`+secondUID+`"}]}}`)
 }

@@ -17,29 +17,9 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-// Every write path stores the record proto beside the JSON, holding what PolicyService serves.
+// Every write path stores the record proto that holds what PolicyService serves.
 func TestWritesStoreRecordProtos(t *testing.T) {
 	f, want := writeEveryRecordShape(t)
-	checkStoredRecords(t, f.database, want)
-}
-
-// The startup backfill gives a row written without a record proto the one its writer would store.
-func TestBackfillMatchesWriters(t *testing.T) {
-	f, want := writeEveryRecordShape(t)
-	db := postgres.Open(t, f.database)
-	if _, err := db.ExecContext(t.Context(), "UPDATE policy_object SET record = NULL"); err != nil {
-		t.Fatal(err)
-	}
-	tx, err := db.BeginTx(t.Context(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := identitystore.BackfillRecords(t.Context(), tx); err != nil {
-		t.Fatal(err)
-	}
-	if err := tx.Commit(); err != nil {
-		t.Fatal(err)
-	}
 	checkStoredRecords(t, f.database, want)
 }
 
