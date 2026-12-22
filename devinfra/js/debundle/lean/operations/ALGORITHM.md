@@ -2727,6 +2727,13 @@ to the source region, or the entry facts if there is no writer. Later
 writes to other regions preserve that cell. The rank check still keeps
 writers ahead of their readers.
 
+For OrdinarySetWithOwnDescriptor on an existing writable own data
+property, the [write proof](../EsmSplit/CoreJS/GuardedPropertyWrite.lean)
+preserves the enumerable and configurable flags. The result is still
+a guarded `writeObj`, including the object’s enumeration revision.
+The [global binding case](../EsmSplit/CoreJS/WritableGlobal.lean)
+discharges the guard with its own unsealed-global premise.
+
 A [retained call](Operations/Machine/Declaration.lean) produces the same
 update as a nonallocating declaration. It reads the callee cell and the
 cells reached through the closure. The heap premise is equality of the
