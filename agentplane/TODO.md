@@ -71,6 +71,7 @@
       stored Action arguments, frontend↔`app` ProtoJSON, CLI output, MCP input schemas. Stage
       each as expand → readers → contract, as in #24908/#24918/#24919 and #25110/#25111/#25112.
       Remaining:
+  - Start with the [UID consumer inventory](plans/environment_uid_consumers.md) and the Runtime watch pair.
   - Runtime and app protos: `sandbox_uid` in `env/runtime/control/environment_runtime.proto`
     and `env/runtime/execution/executor.proto` (`SandboxIncarnationChanged`); `sandbox_uid` in
     `app/app_service.proto`; `sandbox_identity{,_uid}_metadata_key` in `app/public_config.proto`.
@@ -79,7 +80,7 @@
     `GetSandboxForm`, `SandboxPreset` and `NewSandboxDefaults` (`app/`); `SandboxDestination`
     (`proto/identity.proto`).
   - Dispatcher columns: `mailbox_entry.sender_sandbox{,_uid}` and the `sandbox_name`/`sandbox_uid`
-    columns (`session_dispatcher/migrations/dispatcher/00042_baseline.sql`). Rename them in new
+    columns ([baseline](session_dispatcher/migrations/dispatcher/00056_baseline.sql)). Rename them in new
     migrations that old and new replicas can both run against.
   - Decide where History gets Environment names, so `ExactEnvironment.name`
     (`proto/session.proto`) can go and the sampler executor shrinks to a UID. Proposal: History
