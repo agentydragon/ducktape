@@ -2,7 +2,11 @@
 
 ## Authored Threads
 
-When enabled, a central sampler launch offers an unchecked authored Thread option. The app
+TODO: Rename the old “Threads” to “Sessions” in the UI and reserve “Threads” for authored
+conversations. Make Threads the primary objects for navigation and let them own their names
+instead of borrowing the attached Session’s name.
+
+When enabled, a central sampler launch offers an authored Thread option checked by default. The app
 pairs independent Session and Thread IDs, creates the Session once and retries only the Thread
 and subscription setup. A tab remembers navigation IDs, never the setup script or instructions.
 

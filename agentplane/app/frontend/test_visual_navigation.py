@@ -633,9 +633,10 @@ async def test_authored_launch(view: VisualPage, app: AgentplaneFixture) -> None
     await page.get_by_role("combobox", name="Harness", exact=True).click()
     await page.get_by_role("option", name="Central sampler").click()
     checkbox = page.get_by_role("checkbox", name="Start with an authored Thread")
-    await expect(checkbox).not_to_be_checked()
-    await checkbox.check()
+    await expect(checkbox).to_be_checked()
     await view.capture(target=page.get_by_role("group", name="New thread", exact=True))
+    await checkbox.uncheck()
+    await expect(checkbox).not_to_be_checked()
 
 
 async def test_authored_messenger(view: VisualPage, app: AgentplaneFixture) -> None:
