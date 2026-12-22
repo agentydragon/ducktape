@@ -49,11 +49,10 @@ const (
 
 // Handler bounds both readers holding a body through commit and requests waiting to start a read.
 type Handler struct {
-	metrics       requestMetrics
-	asyncReceipts bool
-	appID         int64
-	secret        []byte
-	maxBodyBytes  int64
+	metrics      requestMetrics
+	appID        int64
+	secret       []byte
+	maxBodyBytes int64
 	// discardPayloads is a zero raw-body retention: only the fact is stored.
 	discardPayloads bool
 	slots           chan struct{}
@@ -68,7 +67,6 @@ type Handler struct {
 func New(settings *observerconfig.GitHubApp, retention *observerconfig.GitHub, secret string, database *fanout.Coordinator) *Handler {
 	return &Handler{
 		metrics:         newRequestMetrics(),
-		asyncReceipts:   settings.GetAsyncReceipts(),
 		appID:           int64(settings.GetAppId()),
 		secret:          []byte(secret),
 		maxBodyBytes:    int64(settings.GetMaxBodyBytes()),
@@ -202,7 +200,7 @@ func (h *Handler) receive(ctx context.Context, w http.ResponseWriter, header htt
 	if h.discardPayloads {
 		ingest.Payload = nil
 	}
-	created, err := h.database.Receive(ctx, ingest, h.asyncReceipts)
+	created, err := h.database.Receive(ctx, ingest)
 	switch {
 	case errors.Is(err, githubstate.ErrDeliveryReused):
 		h.reject(ctx, w, header, http.StatusConflict, "delivery_reused", githubstate.ErrDeliveryReused.Error(), nil)

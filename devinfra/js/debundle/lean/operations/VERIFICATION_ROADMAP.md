@@ -123,6 +123,11 @@ family for a reversal followed by two independent allocations, then makes
 one array depend on the other. Check both orientations, the exchange
 report in `certified_startup_test` and `joint_decision_axioms_test`.
 
+**Own data writes.** Run `//devinfra/js/debundle/lean:guarded_property_write_axioms_test`
+for the existing writable property and the separate absent-key rule.
+Run `//devinfra/js/debundle/lean:writable_global_axioms_test` for assignment
+to an ordinary writable global and the saved-value comparison.
+
 **Binding updates.** Run `operations_effect_bridge_test` on the alias of
 a fresh object and a read through the alias. Moving the read across the
 alias initializer must fail. Check `operations_shared_prefix_axioms_test`
@@ -193,6 +198,25 @@ on both sides. `machine_family_test` and `machine_literal_script_test`
 check shortest scripts and redundant steps. `dense_redirect_test` checks
 capture changes with a native iteration premise. Audit `joint_decision_axioms_test`.
 
+**Scalar crossings.** Run `operations_effect_bridge_test`. In
+[`checkScalarCuts`](Operations/Test/EffectBridgeTest.lean) the destinations
+are distinct, so both orders must complete at four ticks per statement.
+The two declarations each choose a literal, one of two earlier writers or
+the peer. Vary both declaration kinds, the number of established writers
+and the direction. The [route comparison](https://app.buildbuddy.io/invocation/d7a946b4-aaa9-4775-bda1-7a19876ad6c7)
+at `625474c8` ran the linked, lexical and ordinary checks independently:
+all three accepted the same 112 cases and refused the other 272. Check
+redirected destinations separately: both orders can finish with different
+values. The [linked cut](Operations/LinkedExchange.lean) now uses
+`MachineLiveBindings.linkedAt?` directly for copies. Audit that caller in
+`operations_lexical_exchange_axioms_test` and `Framed.commute` in
+`operations_machine_exchange_axioms_test`. Run `lexical_production_test` for
+publication and refusal. For unary plus, move the conversion of an
+earlier Number past a copy, then make the conversion read that copy.
+`operations_machine_projection_test` checks the read, transition count
+and object case. Audit `MachineProjection.Evidence.replay` with
+`operations_machine_projection_axioms_test`.
+
 **Binding frontier.** Run `record_prefix_test` on both directions of
 an alias exchange after a conditional, with and without an unrelated
 declaration between writer and reader. Require the unconditional machine
@@ -202,7 +226,26 @@ with an array and a literal. `machine_region_exchange_axioms_test` checks
 both the region law and its application to the shared facts.
 `operations_static_segment_test` checks 256
 shared reads in reverse directly through the scan and refuses a reversed
-read/write dependency. Audit `operations_static_segment_axioms_test`,
+read/write dependency. In its [mixed case](Operations/Test/StaticSegmentTest.lean)
+compare the interval verdict with machine execution for every permutation
+of a copy, a record, a mutable marker and an array. Put the read in either
+the array element or the data property. In each group all 24 orders must
+pass with a shared seed. Make the allocation read the copy and only the
+12 orders preserving that dependency may pass. The [original scan](https://app.buildbuddy.io/invocation/c114ccac-7dbc-4385-9d4e-d5a91980e480)
+accepted only the original order in each array group with a constant marker.
+Place an independent allocation between the copy and the read. Test
+inversions on both sides of an opaque expression and refuse a crossing.
+When changing source lists, retain these empty and singleton controls.
+For a [two-supplier baseline](https://app.buildbuddy.io/invocation/160a1aea-cba9-426d-bdff-403eba532620),
+the first supplier copies a seed, the second writes a literal and an
+unrelated array precedes the reader. Of 24 orders for each dense array,
+sparse array and record reader, 8 completed but only 6 passed the scan.
+For both array shapes, check all 24 orders with a literal between reads
+and the first read repeated. Repeat with three ordinary data properties
+and with a duplicate key that replaces the first value. Require exactly
+the 8 machine successes in each group. Reverse 256 mixed readers of both
+bindings and refuse the reversal if one supplier moves behind them.
+Audit `operations_static_segment_axioms_test`,
 `operations_schedule_index_axioms_test`, `operations_schedule_frontier_axioms_test`
 and `joint_decision_axioms_test`. Keep the explicit-script controls in
 `machine_exchange_test` and `machine_literal_script_test`.
@@ -463,6 +506,63 @@ entry too would change its value to 15. Reject that layout.
   concerns the **pre-drain** checkpoint. Startup supplies no successful
   source call, native conformance proof or [arbitrary client guarantee](PLAN.md#research-client-interaction-equivalence).
   Keep the native comparisons.
+
+**BigInt bounds.** In `certified_startup_test`, compare shifts, products
+and powers at the same magnitude boundary. Check both signs against Node
+and require a stop without publication when the result exceeds the limit.
+
+**Selector diagnostics.** `selector_resolution_test` covers a three-way
+anonymous collision, two named groups claiming one declaration and duplicate
+pins alongside an unmatched template. `operations_selector_output_test`
+keeps the separate case of two declarations sharing one `var` binding.
+
+**Deferred replay.** `//devinfra/js/debundle/lean/selectors:deferred_test`
+checks a delayed dependency alongside a failed replay, ambiguous anchors
+and repeat entries. Keep the indexed/exhaustive candidate comparison.
+
+Audit `ExchangePlan.family`, `ExchangePlan.checkedFor?_iff` and
+`publicationFamily_behavioral` with `operations_startup_transfer_axioms_test`.
+Exercise both sides of the strength check with `mixed_seed_pivot_test` and
+`projected_stop_test`; `machine_literal_script_test` checks bounded replay.
+
+Use `operations_selector_candidates_test` for indexed versus exhaustive matching,
+`authored_spec_test` for chunk coverage and `operations_machine_capture_axioms_test`
+for the remaining intrinsic capture proofs.
+
+`corpus_bindings_test` checks helper closure. Pair it with `selector_resolution_test`
+and `selector_readback_axioms_test` for the receipt from the prepared chunk.
+
+Compare replay with full settlement in `//devinfra/js/debundle/lean/selectors:deferred_test`,
+including nonconsecutive dependents and a disjoint invalid reference.
+
+Use `property_read_test` for independent methods and both crossing directions,
+`stable_member_read_test` and `corpus_captures_test` for replacement by a call
+or alias, and `admitted_capture_cut_test` for the effective premise domain.
+
+Audit `MachineLiveBindings.evidence` and `MachineExchange.interval?` with
+`machine_region_exchange_axioms_test` and `operations_static_segment_axioms_test`.
+Run `record_prefix_test`, `machine_exchange_test` and `joint_decision_axioms_test`
+to check composition, including a prefix that prevents a later read.
+
+For comma lifting recheck `machine_literal_peer_test` at the nested threshold and one below, the throwing uninitialized left operand, and the literal, mixed-read and sequence axiom tests. `machine_regexp_dispatch_test` checks the ordinary hoisted row and compares the general checker against the oriented exchange audits, including filtered constructor reads.
+
+For checkpoint extension recheck `joint_decision_axioms_test` and
+`machine_batch_axioms_test`. Run `machine_exchange_test` and
+`operations_effect_bridge_test` with initialized reads, missing writers and
+redirected captures. Recheck resets in both orders with
+`operations_graph_var_undefined_call_test`.
+
+For host events recheck `property_read_test` with two descriptors on Object,
+and reads on both sides of a store through an alias. Recheck the installed
+property law, writable intrinsic tests and admitted capture cut audits.
+
+Run the selectors package's `deferred_test` for indirect wakeups, a 1,024-entry
+chain against full resolution, and ambiguous or repeated anchors. Recheck
+the operations selector candidates, resolution and output tests.
+
+Recheck entry output with `math_member_test` and `reached_fields_test`;
+`property_read_test` distinguishes an initial log from a replaced logger.
+Keep `writable_intrinsic_snapshot_test` for writes hidden behind local calls.
 
 ## Recheck after a change
 

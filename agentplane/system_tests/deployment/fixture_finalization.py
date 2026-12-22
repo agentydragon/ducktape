@@ -54,6 +54,7 @@ def finalize_fixture(
         backend=backend,
         runtime=runtime,
         central_sampler=central_sampler is not None,
+        shared_control_plane=env.embed_environment_controller,
         namespace=env.namespace,
         app_origin=app.origin if app is not None else None,
         browser_services=browser_services,

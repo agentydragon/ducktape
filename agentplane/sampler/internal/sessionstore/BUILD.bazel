@@ -169,7 +169,7 @@ go_test(
         "//agentplane/sampler/providers/chatcompletions",
         "//agentplane/sampler/providers/responses",
         "//agentplane/sampler/testing/wiretest",
-        "//agentplane/testing/eventually",
+        "//agentplane/testing/channeltest",
         "//agentplane/testing/grpcserver",
         "//agentplane/testing/jsonassert",
         "//agentplane/testing/metrics",

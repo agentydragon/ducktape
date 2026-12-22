@@ -522,19 +522,51 @@ async def _check_next_input(
     return second_command
 
 
+async def _start_gateway_turn(
+    deployed: CentralStack, scripted: ScriptedUpstream, executor: Executor, prompt: str
+) -> tuple[str, str, CodexModel, ModelRequest[ResponsesRequest]]:
+    session_id, command_id = str(uuid4()), str(uuid4())
+    model, request = await start_codex_turn(
+        deployed, scripted, session_id, cwd=executor.cwd, command_id=command_id, text=prompt
+    )
+    return session_id, command_id, model, request
+
+
+async def _dispatch_sleeping_read(
+    deployed: CentralStack,
+    session_id: str,
+    model: CodexModel,
+    request: ModelRequest[ResponsesRequest],
+    *,
+    call: str,
+    marker: str,
+    seconds: int,
+) -> tuple[int, str, str, str]:
+    """Wait for the executor to dispatch the blocking read before injecting a fault."""
+    path = f"gateway-{marker}-marker"
+    handle = f"gateway-{marker}-handle"
+    request = await _start_gateway_process(
+        model,
+        request,
+        call_id=f"start-{call}-process",
+        command=f"printf 'once\\n' >> {path}; sleep {seconds}",
+        process_handle=handle,
+        result_expression="started",
+    )
+    cursor, process_id, native_session_id = await _started_gateway_roll_process(deployed, session_id, path)
+    read = f"read-{call}-process"
+    await _send_single_exec_cell(request, call_id=read, source=_gateway_process_read_cell(process_handle=handle))
+    intent = await _wait_for_executor_dispatch_after(deployed, session_id, cursor, process_id, read)
+    return cursor, process_id, native_session_id, intent
+
+
 async def gateway_roll_keeps_live_central_read_and_turn(
     cluster: Cluster, scripted: ScriptedUpstream, executor: Executor
 ) -> None:
     """A real Gateway outage interrupts process/read, then the same call and turn finish."""
-    session_id, first_command = str(uuid4()), str(uuid4())
     async with central_stack(cluster, template=executor.template) as deployed:
-        model, request = await start_codex_turn(
-            deployed,
-            scripted,
-            session_id,
-            cwd=executor.cwd,
-            command_id=first_command,
-            text="Start a process, wait for its result, and report the single side effect.",
+        session_id, first_command, model, request = await _start_gateway_turn(
+            deployed, scripted, executor, "Start a process, wait for its result, and report the single side effect."
         )
         assert request.native.client_metadata.session_id == session_id
         executor_pod, executor_pod_uid = await _sandbox_executor_pod(cluster, deployed.sandbox)
@@ -743,33 +775,13 @@ async def gateway_crash_settles_live_central_read_and_accepts_next_input(
     cluster: Cluster, scripted: ScriptedUpstream, executor: Executor, crictl_command: tuple[str, ...]
 ) -> None:
     """The active read settles truthfully after an abrupt Runtime proxy crash."""
-    session_id, first_command = str(uuid4()), str(uuid4())
     async with central_stack(cluster, template=executor.template) as deployed:
-        model, request = await start_codex_turn(
-            deployed,
-            scripted,
-            session_id,
-            cwd=executor.cwd,
-            command_id=first_command,
-            text="Keep one process running across an abrupt Gateway crash.",
+        session_id, first_command, model, request = await _start_gateway_turn(
+            deployed, scripted, executor, "Keep one process running across an abrupt Gateway crash."
         )
-        request = await _start_gateway_process(
-            model,
-            request,
-            call_id="start-crash-process",
-            command="printf 'once\\n' >> gateway-crash-marker; sleep 90",
-            process_handle="gateway-crash-handle",
-            result_expression="started",
+        cursor, _, native_session_id, _ = await _dispatch_sleeping_read(
+            deployed, session_id, model, request, call="crash", marker="crash", seconds=90
         )
-        cursor, process_id, native_session_id = await _started_gateway_roll_process(
-            deployed, session_id, "gateway-crash-marker"
-        )
-        await _send_single_exec_cell(
-            request,
-            call_id="read-crash-process",
-            source=_gateway_process_read_cell(process_handle="gateway-crash-handle"),
-        )
-        await _wait_for_executor_dispatch_after(deployed, session_id, cursor, process_id, "read-crash-process")
         async with _runtime_proxy_outage(cluster, crash_with=crictl_command):
             await _verify_failed_resume_during_outage(deployed, session_id, cursor, "read-crash-process")
         request = await asyncio.wait_for(model.request(), timeout=45)
@@ -825,45 +837,32 @@ async def gateway_retry_exhaustion_reports_unknown_and_accepts_next_input(
     cluster: Cluster, scripted: ScriptedUpstream, executor: Executor
 ) -> None:
     """An outage beyond the resume budget settles the read without blocking History or input."""
-    session_id, first_command = str(uuid4()), str(uuid4())
     async with central_stack(cluster, template=executor.template) as deployed:
-        model, request = await start_codex_turn(
+        session_id, first_command, model, request = await _start_gateway_turn(
             deployed,
             scripted,
-            session_id,
-            cwd=executor.cwd,
-            command_id=first_command,
-            text="Wait for one process through a sustained Gateway outage and report any uncertain outcome.",
+            executor,
+            "Wait for one process through a sustained Gateway outage and report any uncertain outcome.",
         )
-        request = await _start_gateway_process(
-            model,
-            request,
-            call_id="start-budget-process",
-            command="printf 'once\\n' >> gateway-budget-marker; sleep 300",
-            process_handle="gateway-budget-handle",
-            result_expression="started",
+        cursor, _, native_session_id, _ = await _dispatch_sleeping_read(
+            deployed, session_id, model, request, call="budget", marker="budget", seconds=300
         )
-        cursor, process_id, native_session_id = await _started_gateway_roll_process(
-            deployed, session_id, "gateway-budget-marker"
-        )
-        await _send_single_exec_cell(
-            request,
-            call_id="read-budget-process",
-            source=_gateway_process_read_cell(process_handle="gateway-budget-handle"),
-        )
-        await _wait_for_executor_dispatch_after(deployed, session_id, cursor, process_id, "read-budget-process")
         async with _runtime_proxy_outage(cluster):
             await _verify_failed_resume_during_outage(deployed, session_id, cursor, "read-budget-process")
             request = await asyncio.wait_for(model.request(), timeout=45)
-            request, read_text, visible, _ = await follow_code_mode_cell(
-                model, request, "read-budget-process", timeout_s=180
-            )
+            request, read_text, _, _ = await follow_code_mode_cell(model, request, "read-budget-process", timeout_s=180)
             assert "Script failed" in read_text, read_text
             probe_cursor = await _wait_for_cell_result_in_history(deployed, session_id, cursor, "read-budget-process")
             await _wait_for_active_history_through(deployed, session_id, probe_cursor)
-        assert "executor session resume retry budget exhausted" in visible, visible
-        assert "command may still be running" in visible, visible
-        assert "command was not replayed" in visible, visible
+        assert "executor session resume retry budget exhausted" in read_text, read_text
+        assert "command may still be running" in read_text, read_text
+        # The outage can interrupt an in-flight read or prevent the next read
+        # of the same process. Require the matching no-replay notice in this cell.
+        if "The read was not dispatched" in read_text:
+            assert "No previous command was replayed" in read_text, read_text
+        else:
+            assert "Output interrupted" in read_text, read_text
+            assert "The command was not replayed" in read_text, read_text
 
         async def read_marker(
             request: ModelRequest[ResponsesRequest], call_id: str
@@ -922,34 +921,15 @@ async def gateway_outage_restarts_exec_server_then_notifies_model(
     cluster: Cluster, scripted: ScriptedUpstream, executor: Executor
 ) -> None:
     """An in-flight read loses its native server during Gateway outage and the model sees the loss."""
-    session_id, first_command = str(uuid4()), str(uuid4())
     async with central_stack(cluster, template=executor.template) as deployed:
-        model, request = await start_codex_turn(
+        session_id, first_command, model, request = await _start_gateway_turn(
             deployed,
             scripted,
-            session_id,
-            cwd=executor.cwd,
-            command_id=first_command,
-            text="Start one long-running process and continue this turn after any executor disruption.",
+            executor,
+            "Start one long-running process and continue this turn after any executor disruption.",
         )
-        request = await _start_gateway_process(
-            model,
-            request,
-            call_id="start-expiring-process",
-            command="printf 'once\\n' >> gateway-loss-marker; sleep 120",
-            process_handle="gateway-loss-handle",
-            result_expression="started",
-        )
-        cursor, process_id, original_native_session_id = await _started_gateway_roll_process(
-            deployed, session_id, "gateway-loss-marker"
-        )
-        await _send_single_exec_cell(
-            request,
-            call_id="read-expiring-process",
-            source=_gateway_process_read_cell(process_handle="gateway-loss-handle"),
-        )
-        read_intent = await _wait_for_executor_dispatch_after(
-            deployed, session_id, cursor, process_id, "read-expiring-process"
+        cursor, process_id, original_native_session_id, read_intent = await _dispatch_sleeping_read(
+            deployed, session_id, model, request, call="expiring", marker="loss", seconds=120
         )
         async with _runtime_proxy_outage(cluster) as outage:
             await _verify_failed_resume_during_outage(deployed, session_id, cursor, "read-expiring-process")

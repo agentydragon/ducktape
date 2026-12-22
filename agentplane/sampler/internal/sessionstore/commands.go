@@ -15,15 +15,21 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+// Commands need the conversation's context references as well as the fenced Session.
+func lockCommandSession(ctx context.Context, tx *sql.Tx, owner Owner, sessionID string) (*Conversation, *Session, error) {
+	conversation, err := lockOwnerWithContextRefs(ctx, tx, owner)
+	if err != nil {
+		return nil, nil, err
+	}
+	session, err := lockSessionForConversation(ctx, tx, sessionID, conversation.ID)
+	return conversation, session, err
+}
+
 func (s *Store) NextCommand(ctx context.Context, owner Owner, sessionID string) (*Command, error) {
 	var next *Command
 	var started *Conversation
 	err := s.transaction(ctx, "sampler.next_command", func(ctx context.Context, tx *sql.Tx) error {
-		conversation, err := lockOwnerWithContextRefs(ctx, tx, owner)
-		if err != nil {
-			return err
-		}
-		session, err := lockSessionForConversation(ctx, tx, sessionID, conversation.ID)
+		conversation, session, err := lockCommandSession(ctx, tx, owner, sessionID)
 		if err != nil {
 			return err
 		}
@@ -257,11 +263,7 @@ func (s *Store) HasSteeringInput(ctx context.Context, owner Owner, sessionID str
 func (s *Store) DrainSteeringInput(ctx context.Context, owner Owner, sessionID string) (bool, error) {
 	var updated *Conversation
 	err := s.transaction(ctx, "sampler.drain_steering_input", func(ctx context.Context, tx *sql.Tx) error {
-		conversation, err := lockOwnerWithContextRefs(ctx, tx, owner)
-		if err != nil {
-			return err
-		}
-		session, err := lockSessionForConversation(ctx, tx, sessionID, conversation.ID)
+		conversation, session, err := lockCommandSession(ctx, tx, owner, sessionID)
 		if err != nil {
 			return err
 		}
@@ -371,11 +373,7 @@ func (s *Store) FinishCommand(ctx context.Context, owner Owner, sessionID, comma
 		return fmt.Errorf("%w: turn result %q does not finish a command", protocol.ErrInvalid, result)
 	}
 	return s.transaction(ctx, "sampler.finish_command", func(ctx context.Context, tx *sql.Tx) error {
-		conversation, err := lockOwnerWithContextRefs(ctx, tx, owner)
-		if err != nil {
-			return err
-		}
-		session, err := lockSessionForConversation(ctx, tx, sessionID, conversation.ID)
+		conversation, session, err := lockCommandSession(ctx, tx, owner, sessionID)
 		if err != nil {
 			return err
 		}
@@ -551,11 +549,7 @@ func (s *Store) FailExecution(ctx context.Context, owner Owner, sessionID string
 		recordRecoveryOperationFailure(ctx, samplermetrics.FailExecution, err)
 	}()
 	return s.transaction(ctx, "sampler.fail_execution", func(ctx context.Context, tx *sql.Tx) error {
-		conversation, err := lockOwnerWithContextRefs(ctx, tx, owner)
-		if err != nil {
-			return err
-		}
-		session, err := lockSessionForConversation(ctx, tx, sessionID, conversation.ID)
+		conversation, session, err := lockCommandSession(ctx, tx, owner, sessionID)
 		if err != nil {
 			return err
 		}

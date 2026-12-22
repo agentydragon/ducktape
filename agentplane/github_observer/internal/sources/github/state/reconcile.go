@@ -31,17 +31,17 @@ type SubjectState struct {
 
 // Subject reads the refresh state of the subject.
 func (g *State) Subject(ctx context.Context, key SubjectKey) (SubjectState, error) {
-	row, err := loadRefresh(ctx, g.db, key)
+	row, err := loadRefresh(ctx, g.queries, key)
 	if err != nil {
 		return SubjectState{}, err
 	}
-	state := SubjectState{Generation: row.generation}
-	if row.lastSuccessAt.Valid {
-		state.LastSuccessAt = utc(row.lastSuccessAt.Time)
+	state := SubjectState{Generation: row.Generation}
+	if row.LastSuccessAt.Valid {
+		state.LastSuccessAt = utc(row.LastSuccessAt.Time)
 	}
-	if row.nextAttempt.Valid {
-		state.RetryAt = utc(row.nextAttempt.Time)
-		state.RetryAfterFailure = row.errorMessage.Valid
+	if row.NextAttempt.Valid {
+		state.RetryAt = utc(row.NextAttempt.Time)
+		state.RetryAfterFailure = row.Error.Valid
 	}
 	if key.Kind != "pull_request" {
 		return state, nil
@@ -50,9 +50,8 @@ func (g *State) Subject(ctx context.Context, key SubjectKey) (SubjectState, erro
 	if err != nil {
 		return SubjectState{}, fmt.Errorf("pull request subject %q: %w", key.Key, err)
 	}
-	var prState githubmodel.PullRequestState
-	err = g.db.QueryRowContext(ctx, `SELECT state FROM github_pull_request WHERE repository_id = $1 AND number = $2`,
-		key.RepositoryID, number).Scan(&prState)
+	subjectRow, err := g.queries.Subject(ctx, int64(key.RepositoryID), int64(number))
+	prState := githubmodel.PullRequestState(subjectRow)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return SubjectState{}, err
 	}
@@ -62,9 +61,8 @@ func (g *State) Subject(ctx context.Context, key SubjectKey) (SubjectState, erro
 
 // RepositoryName is the name last seen for the repository.
 func (g *State) RepositoryName(ctx context.Context, repositoryID int64) (string, error) {
-	var name string
-	if err := g.db.QueryRowContext(ctx, `SELECT full_name FROM github_repository WHERE repository_id = $1`,
-		repositoryID).Scan(&name); err != nil {
+	name, err := g.queries.RepositoryName(ctx, repositoryID)
+	if err != nil {
 		return "", fmt.Errorf("github_repository %d: %w", repositoryID, err)
 	}
 	return name, nil
@@ -89,32 +87,21 @@ func GrantTx(ctx context.Context, tx transaction.Tx, key AccessKey, repositoryNa
 	if err := ensureRepository(ctx, tx, key.RepositoryID, repositoryName); err != nil {
 		return err
 	}
-	_, err := tx.ExecContext(ctx,
-		`INSERT INTO github_repository_access (app_id, installation_id, repository_id, generation) VALUES ($1, $2, $3, 0)
-		ON CONFLICT DO NOTHING`, key.AppID, key.InstallationID, key.RepositoryID)
-	return err
+	return tx.Queries.GrantAccess(ctx, int64(key.AppID), int64(key.InstallationID), int64(key.RepositoryID))
 }
 
 func ensureInstallation(ctx context.Context, tx transaction.Tx, appID, installationID int64) error {
-	_, err := tx.ExecContext(ctx,
-		`INSERT INTO github_installation (app_id, installation_id, generation) VALUES ($1, $2, 0) ON CONFLICT DO NOTHING`,
-		appID, installationID)
-	return err
+	return tx.Queries.EnsureInstallation(ctx, appID, installationID)
 }
 
 // Only a successful access refresh may rename a known repository.
 func ensureRepository(ctx context.Context, tx transaction.Tx, repositoryID int64, name string) error {
-	_, err := tx.ExecContext(ctx,
-		`INSERT INTO github_repository (repository_id, full_name) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
-		repositoryID, name)
-	return err
+	return tx.Queries.EnsureRepository(ctx, repositoryID, name)
 }
 
 // SubjectGenerationTx reads the generation fenced by a recorded source page in its publication transaction.
 func SubjectGenerationTx(ctx context.Context, tx transaction.Tx, key SubjectKey) (int64, error) {
-	var generation int64
-	err := tx.QueryRowContext(ctx, `SELECT generation FROM github_subject
-		WHERE repository_id = $1 AND kind = $2 AND subject_key = $3`, key.RepositoryID, key.Kind, key.Key).Scan(&generation)
+	generation, err := tx.Queries.SubjectGeneration(ctx, int64(key.RepositoryID), key.Kind, key.Key)
 	if err != nil {
 		return 0, fmt.Errorf("github_subject %+v: %w", key, err)
 	}

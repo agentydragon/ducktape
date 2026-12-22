@@ -146,8 +146,9 @@ func newReconciler(t *testing.T, running bool, template *recordstore.Template, o
 	}
 	recordstoretesting.Record(t, db, sandbox)
 	r := &Reconciler{
-		Claims: sandboxclaims.Disabled(),
-		Kube:   NewKubernetesBackend(c, c, true, rows), Quiescer: &fakeQuiescer{},
+		Ownership: Ownership{Holder: "first", Duration: 3 * time.Minute},
+		Claims:    sandboxclaims.Disabled(),
+		Kube:      NewKubernetesBackend(c, c, true, rows), Quiescer: &fakeQuiescer{},
 		States:      NewRuntimeStates(nil, func() time.Time { return testNow }),
 		Credentials: policy.WorkloadLifecycle(t), Identities: policy.View(), Now: func() time.Time { return testNow },
 		Rows: rows, Namespace: namespace, Templates: testTemplates{},
@@ -295,9 +296,21 @@ func getCondition(t *testing.T, r *Reconciler, conditionType string) *metav1.Con
 	return condition
 }
 
+func TestIncompleteOwnershipCannotEnterWriter(t *testing.T) {
+	for _, ownership := range []Ownership{{}, {Duration: 2 * time.Minute}, {Holder: "controller"}} {
+		r := Reconciler{Ownership: ownership, WithWriter: func(context.Context, string, func(context.Context) error) error {
+			t.Fatal("entered writer with incomplete ownership")
+			return nil
+		}}
+		if _, err := r.Reconcile(t.Context(), request); err == nil {
+			t.Fatalf("accepted incomplete ownership: %+v", ownership)
+		}
+	}
+}
+
 func TestColdReplicaCannotWithdrawOwnedRoute(t *testing.T) {
 	r, c := runningWithRuntime(t)
-	r.Owner, r.OwnershipDuration = "first", 2*time.Minute
+	r.Ownership.Duration = 2 * time.Minute
 	reconcileOnce(t, r)
 	p := getPod(t, c)
 	p.Status.PodIP = "10.0.0.1"
@@ -311,7 +324,7 @@ func TestColdReplicaCannotWithdrawOwnedRoute(t *testing.T) {
 		t.Fatalf("fixture expected serving, got %+v", a)
 	}
 	next := restartController(r, c, &fakeQuiescer{})
-	next.Owner, next.OwnershipDuration = "next", r.OwnershipDuration
+	next.Ownership.Holder = "next"
 	reconcileOnce(t, next)
 	b := getSandbox(t, next).Status.RuntimeAssignment
 	reconcileOnce(t, r)
@@ -482,8 +495,8 @@ func TestSandboxWhoseRuntimeNeverConnectedIsNotReady(t *testing.T) {
 	if got := getReadyCondition(t, r); got.Status != metav1.ConditionFalse || got.Reason != "NeverConnected" {
 		t.Errorf("Ready = %s/%s, want False/NeverConnected", got.Status, got.Reason)
 	}
-	if result.RequeueAfter != 0 {
-		t.Errorf("requeue = %s, want none: the RuntimeStates watch enqueues when the Environment Runtime connects", result.RequeueAfter)
+	if result.RequeueAfter != r.Ownership.Duration/3 {
+		t.Errorf("requeue = %s, want only ownership renewal until the Runtime connects", result.RequeueAfter)
 	}
 }
 
@@ -523,8 +536,8 @@ func TestRuntimeObservationDropIsToleratedUntilTheGraceLapses(t *testing.T) {
 		t.Errorf("requeue = %s, want %s, when the observation grace expires", result.RequeueAfter, want)
 	}
 	r.Now = func() time.Time { return testNow.Add(2 * time.Minute) }
-	if result := reconcileResult(t, r); result.RequeueAfter != 0 {
-		t.Errorf("requeue = %s for a lapsed connection, want none: the next Runtime snapshot enqueues", result.RequeueAfter)
+	if result := reconcileResult(t, r); result.RequeueAfter != r.Ownership.Duration/3 {
+		t.Errorf("requeue = %s for a lapsed connection, want only ownership renewal until the next snapshot", result.RequeueAfter)
 	}
 	if got := getReadyCondition(t, r); got.Status != metav1.ConditionFalse || got.Reason != "ConnectionLost" {
 		t.Errorf("Ready = %s/%s past the grace, want False/ConnectionLost", got.Status, got.Reason)
@@ -1413,8 +1426,9 @@ func TestAQuiescingRuntimeIsAskedAgainOnlyAtTheDeadline(t *testing.T) {
 
 func restartController(r *Reconciler, c client.Client, q *fakeQuiescer) *Reconciler {
 	return &Reconciler{
-		Claims: sandboxclaims.Disabled(),
-		Kube:   NewKubernetesBackend(c, c, true, r.Rows), Quiescer: q,
+		Ownership: r.Ownership,
+		Claims:    sandboxclaims.Disabled(),
+		Kube:      NewKubernetesBackend(c, c, true, r.Rows), Quiescer: q,
 		States:      NewRuntimeStates(nil, r.Now),
 		Credentials: r.Credentials, Identities: r.Identities, Now: r.Now,
 		Rows: r.Rows, Namespace: r.Namespace, Templates: r.Templates,
@@ -1758,8 +1772,9 @@ func TestControllerTakeoverConservativelySealsAcceptedIncarnation(t *testing.T) 
 	quiescer := r.Quiescer.(*fakeQuiescer)
 	quiescer.err = errors.New("Environment Runtime unavailable after controller takeover")
 	restarted := &Reconciler{
-		Claims: sandboxclaims.Disabled(),
-		Kube:   NewKubernetesBackend(c, c, true, r.Rows), Quiescer: quiescer,
+		Ownership: r.Ownership,
+		Claims:    sandboxclaims.Disabled(),
+		Kube:      NewKubernetesBackend(c, c, true, r.Rows), Quiescer: quiescer,
 		States:      NewRuntimeStates(nil, func() time.Time { return testNow }),
 		Credentials: r.Credentials, Identities: r.Identities, Now: func() time.Time { return testNow },
 		Rows: r.Rows, Namespace: r.Namespace, Templates: r.Templates,
@@ -1776,11 +1791,11 @@ func TestControllerTakeoverConservativelySealsAcceptedIncarnation(t *testing.T) 
 
 func TestQuiesceLosingOwnership(t *testing.T) {
 	r, c := runningWithRuntime(t)
-	r.Owner, r.OwnershipDuration = "first", 2*time.Minute
+	r.Ownership.Duration = 2 * time.Minute
 	setRunning(t, r, false)
 	quiescer := r.Quiescer.(*fakeQuiescer)
 	quiescer.before = func() {
-		if err := r.Rows.ReleaseController(t.Context(), r.Owner); err != nil {
+		if err := r.ReleaseOwnership(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 	}

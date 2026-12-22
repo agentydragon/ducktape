@@ -1,8 +1,8 @@
 module
 
-import EsmSplit.CoreJS.Machine.Machine
+import Operations.Machine.Statement
 
-open CoreJS
+open CoreJS EsmSplit.Approaches.Operations
 
 /-- An initializer that reads a later const is a real throwing declaration.
 Six ticks reach it after a primitive literal, but not after a comma pair. -/
@@ -11,6 +11,15 @@ public def main : IO Unit := do
     .decl .const "x" (.var "late"), .decl .const "late" (.num 9)]
   let .ok linked ready := link p (initialState World.probe p.regions []) | throw (IO.userError "link failed")
   let [literal, comma, decl, late] := unitsOf linked | throw (IO.userError "missing linked rows")
+  let nested : LinkedUnit := (literal.id, .expr (.seq (.bool false) (.seq (.str "unused") (.num 1))), literal.env)
+  let some row := Statement.row? false ready nested | throw (IO.userError "missing nested literal budget")
+  unless row.threshold == 10 do throw (IO.userError "wrong nested cost")
+  let .fuel := Machine.runUnits 9 [nested] ready | throw (IO.userError "nested comma finished early")
+  let .ok () _ := Machine.runUnits 10 [nested] ready | throw (IO.userError "nested comma did not finish")
+  let effect : LinkedUnit := (literal.id, .expr (.seq (.var "late") (.num 1)), literal.env)
+  if (Statement.row? false ready effect).isSome then throw (IO.userError "discarded a TDZ read")
+  let .throw (.error .reference _) _ := Machine.runUnits 10 [effect] ready
+    | throw (IO.userError "expected discarded TDZ read to throw")
   let stopped (fuel : Nat) (rows : List LinkedUnit) : IO Unit := do
     let .throw (.error .reference _) t := Machine.runUnits fuel rows ready
       | throw (IO.userError "expected the initializer to throw")

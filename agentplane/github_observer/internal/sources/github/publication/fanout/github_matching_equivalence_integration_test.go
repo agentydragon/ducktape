@@ -11,6 +11,7 @@ import (
 
 	githubfilters "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/filters"
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state"
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state/statetest"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notifications/github/model"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -124,12 +125,28 @@ func insertMatchingNoise(t *testing.T, g githubFixture, count int) {
 	err := g.runner.Run(t.Context(), func(tx transaction.Tx) error {
 		for range count {
 			noise := g.delivery("check_run", withAction("completed"), atCommit(commitC), labelled("unrelated commit"))
-			created, _, err := githubstate.ReceiveTx(t.Context(), tx, noise, false)
+			created, err := githubstate.ReceiveTx(t.Context(), tx, noise)
 			if err != nil {
 				return err
 			}
 			if !created {
 				return errors.New("unrelated test delivery was already stored")
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The oracle compares published rows. Apply unrelated work in a single test transaction.
+	err = g.runner.Run(t.Context(), func(tx transaction.Tx) error {
+		for range count {
+			receipt, err := githubstate.ApplyNextTx(t.Context(), tx)
+			if err != nil {
+				return err
+			}
+			if receipt == nil {
+				return errors.New("unrelated test delivery was missing from the queue")
 			}
 		}
 		return nil
@@ -145,10 +162,10 @@ func TestSubjectFirstDeliveryPagesMatchDeliveryFirstQuery(t *testing.T) {
 	g.deliver(t, "issue_comment", withAction("created"), onPullRequest(7), labelled("before follow"))
 
 	const secondInstallation = 22
-	secondBaseGrant := g.grant(t, secondInstallation, model.Repository{ID: g.repository, Name: testRepositoryName})
+	secondBaseGrant := statetest.Grant(t, g.state, g.app, secondInstallation, model.Repository{ID: g.repository, Name: testRepositoryName})
 	fork := g.fork(1000)
 	const forkInstallation = 23
-	forkGrant := g.grant(t, forkInstallation, fork)
+	forkGrant := statetest.Grant(t, g.state, g.app, forkInstallation, fork)
 	subject := model.PullRequestSubject{Number: 7}
 	source := g.source(subject,
 		model.EventFilter{Event: model.EventIssueComment, Actions: []string{"created"}},
@@ -158,15 +175,15 @@ func TestSubjectFirstDeliveryPagesMatchDeliveryFirstQuery(t *testing.T) {
 	sub := g.follow(t, source)
 	g.addRevision(t, sub.Subject, commitA)
 
-	g.validate(t, secondBaseGrant)
-	g.validate(t, forkGrant)
+	statetest.Validate(t, g.state, secondBaseGrant)
+	statetest.Validate(t, g.state, forkGrant)
 
 	match := Match{
 		SubscriptionID: sub.ID,
 		Subject:        sub.Subject,
 		Filters:        sub.Source.Filters(),
 		Observations:   sub.Source.CommitObservationSelection(),
-		Fence:          g.validate(t, g.access()),
+		Fence:          statetest.Validate(t, g.state, g.access()),
 	}
 
 	// A growing population of receipts unrelated to the subject exercises the query at scale without a
@@ -258,7 +275,7 @@ func TestSubjectFirstDeliveryPagesPreserveCommitObservationSuppression(t *testin
 		Subject:        sub.Subject,
 		Filters:        sub.Source.Filters(),
 		Observations:   sub.Source.CommitObservationSelection(),
-		Fence:          g.validate(t, g.access()),
+		Fence:          statetest.Validate(t, g.state, g.access()),
 	}
 	want, err := deliveryFirstPage(t.Context(), g.coordinator, match)
 	if err != nil {
@@ -278,3 +295,16 @@ func TestSubjectFirstDeliveryPagesPreserveCommitObservationSuppression(t *testin
 		}
 	}
 }
+
+// providerUpdatedAt picks the object whose updated_at an event carries. Push and ref events have none: a head
+// commit's timestamp is its author's clock.
+const providerUpdatedAt = `(CASE d.event
+		WHEN 'pull_request' THEN github_legacy_projection(d.fact_json) #>> '{pull_request,updated_at}'
+		WHEN 'issue_comment' THEN github_legacy_projection(d.fact_json) #>> '{comment,updated_at}'
+		WHEN 'pull_request_review_comment' THEN github_legacy_projection(d.fact_json) #>> '{comment,updated_at}'
+		WHEN 'issues' THEN github_legacy_projection(d.fact_json) #>> '{issue,updated_at}'
+		WHEN 'check_run' THEN github_legacy_projection(d.fact_json) #>> '{check_run,updated_at}'
+		WHEN 'check_suite' THEN github_legacy_projection(d.fact_json) #>> '{check_suite,updated_at}'
+		WHEN 'workflow_run' THEN github_legacy_projection(d.fact_json) #>> '{workflow_run,updated_at}'
+		WHEN 'status' THEN github_legacy_projection(d.fact_json) ->> 'updated_at'
+	END)::timestamptz`

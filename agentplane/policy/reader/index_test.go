@@ -11,6 +11,8 @@ import (
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	kubernetespb "github.com/agentydragon/ducktape/agentplane/proto/kubernetes"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
+
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 )
@@ -158,11 +160,7 @@ func TestExpiryNotifiesWatchers(t *testing.T) {
 		Spec:       policyapi.PolicyBindingSpec{Subject: bindingSubject, PolicySetRefs: testRefs("test-own"), ExpiresAt: &expiresAt},
 	})
 	changed := index.Changed()
-	select {
-	case <-changed:
-	case <-time.After(10 * time.Second):
-		t.Fatal("no change at the binding's expiresAt")
-	}
+	channeltest.ClosedWithin(t, 10*time.Second, changed, "binding expiry notification")
 	if got := index.Grants(subject); len(got) != 0 {
 		t.Errorf("Grants after the expiry notification = %+v, want none", got)
 	}
@@ -187,11 +185,7 @@ func TestAnExpiredIdentityBindingStopsGrantingWithoutADelete(t *testing.T) {
 	if got := index.Grants(agent); len(got) != 1 {
 		t.Fatalf("before expiry: Grants = %+v", got)
 	}
-	select {
-	case <-changed:
-	case <-time.After(10 * time.Second):
-		t.Fatal("no change at the binding's expiresAt")
-	}
+	channeltest.ClosedWithin(t, 10*time.Second, changed, "binding expiry notification")
 	if got := index.Grants(agent); len(got) != 0 {
 		t.Errorf("after expiry: Grants = %+v, want none", got)
 	}

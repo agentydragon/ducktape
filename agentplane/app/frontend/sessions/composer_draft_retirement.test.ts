@@ -214,3 +214,12 @@ it("never coalesces across roots, discarded drafts or branches", async () => {
   ]);
   expect([...drafts.values()]).toEqual(["successor"]);
 });
+
+it("keeps a newer edit when an earlier outbox transaction commits", () => {
+  const store = new ComposerDrafts(threadId);
+  store.change("sending");
+  const first = store.getSnapshot().editor!;
+  store.change("new edit");
+  store.sent(first.revisionId);
+  expect(store.getSnapshot().editor?.text).toBe("new edit");
+});

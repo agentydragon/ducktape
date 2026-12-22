@@ -71,6 +71,7 @@ pid1_go_test(
         "//agentplane/proto:environment_lifecycle_go_proto",
         "//agentplane/proto:event_go_proto",
         "//agentplane/proto:session_go_proto",
+        "//agentplane/testing/channeltest",
         "@com_github_cosi_project_runtime//pkg/controller",
         "@com_github_cosi_project_runtime//pkg/controller/runtime",
         "@com_github_cosi_project_runtime//pkg/resource",

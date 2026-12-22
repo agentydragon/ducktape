@@ -58,12 +58,24 @@ def segment? (us vs : List LinkedUnit) (f := Facts.empty)
     bindingSwap slots path.actions path.units path.ready
   return ⟨⟨ok⟩⟩
 
-def regionSegment? (us vs : List LinkedUnit) (f : Facts) (size : Nat) (slots : Schedule.Inventory) := do
-  let some block := MachineRegionExchange.collect f size {} us | throw (ScheduleIndex.Failure.other "unproved region isolation")
-  certify? (vs := vs) (enabled := @MachineRegionExchange.Enabled)
-    (P := fun s => f.Holds s ∧ s.heap.size = size)
-    MachineRegionExchange.exchange slots block.actions block.units
-    (fun s h => block.ready s s h.1 h.2 (fun _ _ => id))
+/-- Choose a common resource granularity before scanning ranks. A scalar
+interval keeps precise binding keys. To mix allocations with declarations,
+lift each access to the containing region: even an aliased cell then
+conflicts with a write anywhere in that region. A row without a suitable
+frame stays a barrier in the binding scan. -/
+def interval? (us vs : List LinkedUnit) (f : Facts) (size : Nat) (slots : Schedule.Inventory)
+    (path : Analysis f us) :
+    Except ScheduleIndex.Failure (PLift (∀ {w} (s : State w), f.Holds s → s.heap.size = size →
+      ∀ n, Machine.runUnits (n+2) us s = Machine.runUnits (n+2) vs s)) := do
+  if path.actions.any (·.effect.isNone) then
+    if let some block := MachineRegionExchange.collect f size {} us path.rows then
+      let ⟨mixed⟩ ← certify? (vs := vs) (enabled := @MachineRegionExchange.Enabled)
+        (P := fun s => f.Holds s ∧ s.heap.size = size)
+        MachineRegionExchange.exchange slots block.actions block.units
+        (fun s h => block.ready s h.1 h.2 (MachineRegionExchange.knownEntry h.1))
+      return ⟨fun s h eq => mixed s ⟨h,eq⟩⟩
+  let ⟨cert⟩ ← segment? us vs f (some slots) path
+  return ⟨fun s h _ n => cert.run s h n⟩
 
 def checkSegments? (us vs : List LinkedUnit) : Option (PLift (EqualRuns us vs)) :=
   (segment? us vs).toOption.map fun ⟨cert⟩ => ⟨cert.machine⟩

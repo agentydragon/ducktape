@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
@@ -423,17 +424,9 @@ func TestGeneratedActionFacadeCancelsRPCWithOperatorRequest(t *testing.T) {
 	go func() {
 		_, _ = client.CallUnary(ctx, connect.NewRequest(&actionpb.ListActionGroupsRequest{}))
 	}()
-	select {
-	case <-service.started:
-	case <-time.After(time.Second):
-		t.Fatal("generated ActionService RPC did not start")
-	}
+	channeltest.ClosedWithin(t, time.Second, service.started, "ActionService RPC start")
 	cancel()
-	select {
-	case <-service.canceled:
-	case <-time.After(time.Second):
-		t.Fatal("generated ActionService RPC did not end after request cancellation")
-	}
+	channeltest.ClosedWithin(t, time.Second, service.canceled, "ActionService cancellation")
 }
 
 func TestGeneratedConnectionFacadeUsesFederatedBearer(t *testing.T) {
@@ -586,11 +579,7 @@ func TestGeneratedDispatcherFacadeBoundsUnaryButNotWatchStream(t *testing.T) {
 	if _, err := get.CallUnary(t.Context(), connect.NewRequest(&dispatcherpb.GetDispatchRequest{CommandId: "command-a"})); connect.CodeOf(err) != connect.CodeDeadlineExceeded {
 		t.Fatalf("unary deadline: %v", err)
 	}
-	select {
-	case <-service.unaryCanceled:
-	case <-time.After(time.Second):
-		t.Fatal("configured unary timeout did not cancel the generated RPC")
-	}
+	channeltest.ClosedWithin(t, time.Second, service.unaryCanceled, "unary timeout cancellation")
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -603,25 +592,13 @@ func TestGeneratedDispatcherFacadeBoundsUnaryButNotWatchStream(t *testing.T) {
 		}
 		close(watchDone)
 	}()
-	select {
-	case <-service.watchStarted:
-	case <-time.After(time.Second):
-		t.Fatal("server-streaming generated RPC did not start")
-	}
+	channeltest.ClosedWithin(t, time.Second, service.watchStarted, "generated stream start")
 	select {
 	case <-service.watchCanceled:
 		t.Fatal("unary timeout incorrectly bounded the generated stream")
 	case <-time.After(3 * unaryTimeout):
 	}
 	cancel()
-	select {
-	case <-service.watchCanceled:
-	case <-time.After(time.Second):
-		t.Fatal("HTTP request cancellation did not cancel the generated stream")
-	}
-	select {
-	case <-watchDone:
-	case <-time.After(time.Second):
-		t.Fatal("generated stream handler did not finish after request cancellation")
-	}
+	channeltest.ClosedWithin(t, time.Second, service.watchCanceled, "generated stream cancellation")
+	channeltest.ClosedWithin(t, time.Second, watchDone, "stream handler completion after cancellation")
 }

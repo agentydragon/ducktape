@@ -19,11 +19,12 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/sqlcdb"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/operator_action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
-	"github.com/lib/pq"
+
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -215,32 +216,21 @@ type stored struct {
 // views are the linkages of the configured servers serverIDs, in their order, and when the first of their linked
 // tokens expires; nil when none does.
 func (a *Authority) views(ctx context.Context, tx *sql.Tx, serverIDs []string) ([]*operator_action_servicepb.McpServerLinkage, *time.Time, error) {
-	rows, err := tx.QueryContext(ctx, `
-		SELECT linkage.server_id, linkage.scopes, token.id IS NOT NULL, token.expires_at, token.refresh_failure_action,
-			token.refresh_failure_error, token.refresh_failure_count, token.refresh_retry_at
-		FROM mcp_server_linkage AS linkage
-		LEFT JOIN mcp_oauth_token_state AS token ON token.id = linkage.token_state_id
-		WHERE linkage.server_id = ANY($1)`, pq.Array(serverIDs))
+	rows, err := sqlcdb.New(tx).Linkages(ctx, serverIDs)
 	if err != nil {
 		return nil, nil, err
 	}
-	defer rows.Close()
 	found := map[string]*stored{}
-	for rows.Next() {
-		var serverID string
-		var scopes []byte
-		var row stored
-		if err := rows.Scan(&serverID, &scopes, &row.linked, &row.expiresAt, &row.failureAction, &row.failureError,
-			&row.failures, &row.retryAt); err != nil {
-			return nil, nil, err
+	for _, link := range rows {
+		serverID, scopes := link.ServerID, link.Scopes
+		row := stored{linked: link.Linked, expiresAt: link.ExpiresAt, failureAction: link.RefreshFailureAction, failureError: link.RefreshFailureError, retryAt: link.RefreshRetryAt}
+		if link.RefreshFailureCount.Valid {
+			row.failures = &link.RefreshFailureCount.Int32
 		}
 		if err := json.Unmarshal(scopes, &row.scopes); err != nil {
 			return nil, nil, fmt.Errorf("stored scopes of MCP server %s: %w", serverID, err)
 		}
 		found[serverID] = &row
-	}
-	if err := rows.Err(); err != nil {
-		return nil, nil, err
 	}
 	at := time.Now()
 	views := make([]*operator_action_servicepb.McpServerLinkage, len(serverIDs))
@@ -313,11 +303,11 @@ func (a *Authority) Disconnect(ctx context.Context, serverID string) (*operator_
 	}
 	var views []*operator_action_servicepb.McpServerLinkage
 	err = a.transaction(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, "UPDATE mcp_server_linkage SET scopes = $2 WHERE server_id = $1", serverID, scopes); err != nil {
+		if err := sqlcdb.New(tx).SetScopes(ctx, serverID, scopes); err != nil {
 			return err
 		}
 		// The linkage's token_state_id is set NULL by its foreign key.
-		if _, err := tx.ExecContext(ctx, "DELETE FROM mcp_oauth_token_state WHERE server_id = $1", serverID); err != nil {
+		if err := sqlcdb.New(tx).DeleteToken(ctx, serverID); err != nil {
 			return err
 		}
 		if err := notify(ctx, tx); err != nil {
@@ -338,24 +328,21 @@ func (a *Authority) RemoveUnconfigured(ctx context.Context) error {
 	if len(a.servers) == 0 {
 		return nil
 	}
-	configured := pq.Array(slices.Collect(maps.Keys(a.servers)))
+	configured := slices.Collect(maps.Keys(a.servers))
 	return a.transaction(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, "DELETE FROM mcp_linkage_flow WHERE NOT (server_id = ANY($1))", configured); err != nil {
+		q := sqlcdb.New(tx)
+		if err := q.PruneFlows(ctx, configured); err != nil {
 			return err
 		}
-		var removed int64
-		for _, table := range []string{"mcp_server_linkage", "mcp_oauth_token_state"} {
-			result, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE NOT (server_id = ANY($1))", configured)
-			if err != nil {
-				return err
-			}
-			deleted, err := result.RowsAffected()
-			if err != nil {
-				return err
-			}
-			removed += deleted
+		links, err := q.PruneLinks(ctx, configured)
+		if err != nil {
+			return err
 		}
-		if removed == 0 {
+		tokens, err := q.PruneTokens(ctx, configured)
+		if err != nil {
+			return err
+		}
+		if links+tokens == 0 {
 			return nil
 		}
 		return notify(ctx, tx)

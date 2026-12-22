@@ -8,12 +8,13 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/agentydragon/ducktape/agentplane/history_service/internal/sqlcdb"
+
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/settledcursors"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/threadfold"
 	"github.com/google/uuid"
-	"github.com/lib/pq"
-	"google.golang.org/protobuf/encoding/protojson"
+
 	"google.golang.org/protobuf/proto"
 )
 
@@ -43,8 +44,10 @@ type checkpoint struct {
 
 func lockCheckpoint(ctx context.Context, tx *sql.Tx, threadID uuid.UUID) (*checkpoint, error) {
 	var found checkpoint
-	err := tx.QueryRowContext(ctx, `SELECT source_id, projection_epoch, through_cursor FROM thread_checkpoint
-		WHERE thread_id = $1 FOR UPDATE`, threadID).Scan(&found.sourceID, &found.projectionEpoch, &found.throughCursor)
+	lockCheckpointRow, err := sqlcdb.New(tx).LockCheckpoint(ctx, threadID)
+	found.sourceID = lockCheckpointRow.SourceID
+	found.projectionEpoch = lockCheckpointRow.ProjectionEpoch
+	found.throughCursor = uint64(lockCheckpointRow.ThroughCursor)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -64,26 +67,31 @@ func insertEntity(ctx context.Context, tx *sql.Tx, entity *historypb.ThreadEntit
 	if err != nil {
 		return 0, err
 	}
-	state, err := protojson.Marshal(variant)
+	state, err := proto.Marshal(variant)
 	if err != nil {
 		return 0, err
 	}
-	var stored uint64
-	err = tx.QueryRowContext(ctx, `INSERT INTO thread_entity (thread_id, projection_epoch, entity_kind, entity_id,
-            cursor, revision_cursor, pending, state, entity_index)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-        ON CONFLICT (thread_id, projection_epoch, entity_kind, entity_id) DO UPDATE SET
-            cursor = EXCLUDED.cursor, revision_cursor = EXCLUDED.revision_cursor, pending = EXCLUDED.pending, state = EXCLUDED.state
-        RETURNING entity_index`, entity.SessionId, entity.ProjectionEpoch, kind, entity.EntityId, entity.Cursor,
-		entity.RevisionCursor, pending, string(state), index).Scan(&stored)
+	insertEntityRow, err := sqlcdb.New(tx).InsertEntity(ctx, sqlcdb.InsertEntityParams{
+		ThreadID:        uuid.MustParse(entity.SessionId),
+		ProjectionEpoch: entity.ProjectionEpoch,
+		EntityKind:      string(kind),
+		EntityID:        entity.EntityId,
+		Cursor:          int64(entity.Cursor),
+		RevisionCursor:  int64(entity.RevisionCursor),
+		Pending:         pending,
+		State:           state,
+		EntityIndex:     int64(index),
+	})
+	stored := uint64(insertEntityRow)
 	return stored, err
 }
 
 // RecordEmptyThreadFold materializes an authenticated writer's empty prefix, without inventing an Event or its
 // source. It reports whether it did: a Thread that already has a fold is left alone.
 func RecordEmptyThreadFold(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, projectionEpoch string) (bool, error) {
-	var exists bool
-	if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM thread_checkpoint WHERE thread_id = $1)", threadID).Scan(&exists); err != nil {
+	q := sqlcdb.New(tx)
+	exists, err := q.HasCheckpoint(ctx, threadID)
+	if err != nil {
 		return false, err
 	}
 	if exists {
@@ -98,8 +106,7 @@ func RecordEmptyThreadFold(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, 
 	if _, err := insertEntity(ctx, tx, entity, 0); err != nil {
 		return false, err
 	}
-	_, err := tx.ExecContext(ctx, `INSERT INTO thread_checkpoint (thread_id, source_id, projection_epoch, through_cursor)
-		VALUES ($1, NULL, $2, 0)`, threadID, projectionEpoch)
+	err = q.InsertCheckpoint(ctx, threadID, projectionEpoch)
 	return true, err
 }
 
@@ -172,16 +179,22 @@ func RecordThreadFold(
 		next = max(next, index+1)
 	}
 	for _, evidence := range result.EvidenceUpserts {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO thread_evidence (thread_id, projection_epoch, entity_cursor, observation_cursor)
-			VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`,
-			threadID, evidence.ProjectionEpoch, evidence.EntityCursor, evidence.ObservationCursor); err != nil {
+		if err := sqlcdb.New(tx).InsertEvidence(ctx, sqlcdb.InsertEvidenceParams{
+			ThreadID:          threadID,
+			ProjectionEpoch:   evidence.ProjectionEpoch,
+			EntityCursor:      int64(evidence.EntityCursor),
+			ObservationCursor: int64(evidence.ObservationCursor),
+		}); err != nil {
 			return err
 		}
 		for _, sequence := range evidence.SourceSequences {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO thread_native_link
-				(thread_id, projection_epoch, entity_cursor, observation_cursor, source_sequence)
-				VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING`,
-				threadID, evidence.ProjectionEpoch, evidence.EntityCursor, evidence.ObservationCursor, sequence); err != nil {
+			if err := sqlcdb.New(tx).InsertNativeLink(ctx, sqlcdb.InsertNativeLinkParams{
+				ThreadID:          threadID,
+				ProjectionEpoch:   evidence.ProjectionEpoch,
+				EntityCursor:      int64(evidence.EntityCursor),
+				ObservationCursor: int64(evidence.ObservationCursor),
+				SourceSequence:    int64(sequence),
+			}); err != nil {
 				return err
 			}
 		}
@@ -190,18 +203,19 @@ func RecordThreadFold(
 		return err
 	}
 	position := result.State.Position
-	_, err = tx.ExecContext(ctx, `INSERT INTO thread_checkpoint (thread_id, source_id, projection_epoch, through_cursor)
-		VALUES ($1, $2, $3, $4)
-		ON CONFLICT (thread_id) DO UPDATE SET source_id = EXCLUDED.source_id,
-			projection_epoch = EXCLUDED.projection_epoch, through_cursor = EXCLUDED.through_cursor`,
-		threadID, position.SourceID, position.ProjectionEpoch, position.ThroughCursor)
-	return err
+	return sqlcdb.New(tx).UpsertCheckpoint(ctx, sqlcdb.UpsertCheckpointParams{
+		ThreadID:        threadID,
+		SourceID:        &position.SourceID,
+		ProjectionEpoch: position.ProjectionEpoch,
+		ThroughCursor:   int64(position.ThroughCursor),
+	})
 }
 
 // SkipRemovedSuffix advances the fold over trailing cursors a cleanup deleted from stored history. They hold
 // no entry to fold, but the fold is behind until its checkpoint and current view reach the end of the
 // committed prefix.
 func SkipRemovedSuffix(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, throughCursor uint64) error {
+	q := sqlcdb.New(tx)
 	stored, err := lockCheckpoint(ctx, tx, threadID)
 	if err != nil {
 		return err
@@ -209,41 +223,44 @@ func SkipRemovedSuffix(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, thro
 	if stored == nil || stored.sourceID == nil {
 		return replication(nil, "an Event source is required to advance the fold")
 	}
-	if _, err := tx.ExecContext(ctx, "UPDATE thread_checkpoint SET through_cursor = $2 WHERE thread_id = $1", threadID, throughCursor); err != nil {
+	if err := q.SkipRemovedSuffix(ctx, threadID, int64(throughCursor)); err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE thread_entity SET cursor = $3, revision_cursor = $3
-		WHERE thread_id = $1 AND projection_epoch = $2 AND entity_kind = $4 AND entity_id = 'current'`,
-		threadID, stored.projectionEpoch, throughCursor, threadfold.KindViewState)
-	return err
+	return q.MoveEntityCursor(ctx, sqlcdb.MoveEntityCursorParams{
+		ThreadID:        threadID,
+		ProjectionEpoch: stored.projectionEpoch,
+		Cursor:          int64(throughCursor),
+		EntityKind:      string(threadfold.KindViewState),
+	})
 }
 
 // ForgetSettled drops evidence of deltas folded before their item settled. The normal fold calls it
 // with the completion's page; historical settlement calls it under the Session's projection lease.
 func ForgetSettled(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, projectionEpoch string, settlements []*historypb.SettledDeltas) error {
+	q := sqlcdb.New(tx)
 	for _, settlement := range settlements {
-		var entityCursor uint64
-		err := tx.QueryRowContext(ctx, `SELECT cursor FROM thread_entity
-			WHERE thread_id = $1 AND projection_epoch = $2 AND entity_kind = $3 AND entity_id = $4`,
-			threadID, projectionEpoch, threadfold.KindItem, settlement.GetItemId()).Scan(&entityCursor)
+		entityCursor, err := q.FindEntity(ctx, sqlcdb.FindEntityParams{
+			ThreadID:        threadID,
+			ProjectionEpoch: projectionEpoch,
+			EntityKind:      string(threadfold.KindItem),
+			EntityID:        settlement.GetItemId(),
+		})
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
 		if err != nil {
 			return err
 		}
-		var firsts, lasts []int64
-		for _, cursorRange := range settlement.GetRanges() {
-			firsts = append(firsts, int64(cursorRange.GetFirst()))
-			lasts = append(lasts, int64(cursorRange.GetLast()))
+		params := sqlcdb.DeleteSettledLinksParams{ThreadID: threadID, ProjectionEpoch: projectionEpoch, EntityCursor: entityCursor}
+		for _, span := range settlement.GetRanges() {
+			params.Firsts = append(params.Firsts, int64(span.GetFirst()))
+			params.Lasts = append(params.Lasts, int64(span.GetLast()))
 		}
-		for _, table := range []string{"thread_native_link", "thread_evidence"} {
-			if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE thread_id = $1 AND projection_epoch = $2
-				AND entity_cursor = $3 AND EXISTS (SELECT 1 FROM unnest($4::bigint[], $5::bigint[]) AS settled(lo, hi)
-					WHERE observation_cursor BETWEEN settled.lo AND settled.hi)`,
-				threadID, projectionEpoch, entityCursor, pq.Array(firsts), pq.Array(lasts)); err != nil {
-				return err
-			}
+		if err := q.DeleteSettledLinks(ctx, params); err != nil {
+			return err
+		}
+		if err := q.DeleteSettledEvidence(ctx, sqlcdb.DeleteSettledEvidenceParams(params)); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -265,10 +282,7 @@ func foldState(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, sourceID str
 }
 
 func readViewState(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, projectionEpoch string) (*historypb.ThreadViewState, error) {
-	var state []byte
-	err := tx.QueryRowContext(ctx, `SELECT state FROM thread_entity
-        WHERE thread_id = $1 AND projection_epoch = $2 AND entity_kind = $3 AND entity_id = 'current'`,
-		threadID, projectionEpoch, threadfold.KindViewState).Scan(&state)
+	state, err := sqlcdb.New(tx).ViewState(ctx, threadID, projectionEpoch, string(threadfold.KindViewState))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("%w: thread checkpoint has no current controls", ErrInconsistentFold)
 	}
@@ -283,17 +297,16 @@ func readViewState(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, projecti
 func SetOperational(
 	ctx context.Context, tx *sql.Tx, threadID uuid.UUID, status historypb.ThreadFeedStatus, message *string, errorCursor *uint64,
 ) (bool, error) {
-	var projectionEpoch string
-	var throughCursor uint64
-	err := tx.QueryRowContext(ctx, "SELECT projection_epoch, through_cursor FROM thread_checkpoint WHERE thread_id = $1", threadID).
-		Scan(&projectionEpoch, &throughCursor)
+	q := sqlcdb.New(tx)
+	checkpoint, err := q.ReadOperationalCheckpoint(ctx, threadID)
+	throughCursor := uint64(checkpoint.ThroughCursor)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
-	view, err := readViewState(ctx, tx, threadID, projectionEpoch)
+	view, err := readViewState(ctx, tx, threadID, checkpoint.ProjectionEpoch)
 	if err != nil {
 		return false, err
 	}
@@ -308,17 +321,20 @@ func SetOperational(
 		return false, nil
 	}
 	view.Operational = operational
-	state, err := protojson.Marshal(view)
+	state, err := proto.Marshal(view)
 	if err != nil {
 		return false, err
 	}
-	result, err := tx.ExecContext(ctx, `UPDATE thread_entity SET state = $4
-		WHERE thread_id = $1 AND projection_epoch = $2 AND entity_kind = $3 AND entity_id = 'current'`, threadID, projectionEpoch, threadfold.KindViewState, string(state))
+	result, err := q.SetOperational(ctx, sqlcdb.SetOperationalParams{
+		ThreadID:        threadID,
+		ProjectionEpoch: checkpoint.ProjectionEpoch,
+		EntityKind:      string(threadfold.KindViewState),
+		State:           state,
+	})
 	if err != nil {
 		return false, err
 	}
-	changed, err := result.RowsAffected()
-	return changed == 1, err
+	return result == 1, nil
 }
 
 // priorEntities loads the rows folding batch reads back as prior state: only those it touches.
@@ -338,24 +354,25 @@ func priorEntities(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, stored *
 	if stored == nil {
 		return prior, nil
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT entity_kind, entity_id, cursor, revision_cursor, pending, state
-		FROM thread_entity WHERE thread_id = $1 AND projection_epoch = $2
-			AND ((entity_kind = $3 AND entity_id = ANY($5)) OR (entity_kind = $4 AND entity_id = ANY($6)))`,
-		threadID, stored.projectionEpoch, threadfold.KindItem, threadfold.KindCommand,
-		pq.Array(required.ItemIDs), pq.Array(required.CommandIDs))
+	rows, err := sqlcdb.New(tx).PriorEntities(ctx, sqlcdb.PriorEntitiesParams{
+		ThreadID:        threadID,
+		ProjectionEpoch: stored.projectionEpoch,
+		ItemKind:        string(threadfold.KindItem),
+		CommandKind:     string(threadfold.KindCommand),
+		ItemIds:         required.ItemIDs,
+		CommandIds:      required.CommandIDs,
+	})
 	if err != nil {
 		return prior, err
 	}
-	defer rows.Close()
-	for rows.Next() {
+
+	for _, priorEntitiesRow := range rows {
 		entity := &historypb.ThreadEntity{SessionId: threadID.String(), ProjectionEpoch: stored.projectionEpoch}
-		var kind threadfold.EntityKind
-		var pending bool
-		var state []byte
-		if err := rows.Scan(&kind, &entity.EntityId, &entity.Cursor, &entity.RevisionCursor, &pending, &state); err != nil {
-			return prior, err
-		}
-		if err := threadfold.ParseEntity(entity, kind, pending, state); err != nil {
+		kind := threadfold.EntityKind(priorEntitiesRow.EntityKind)
+		entity.EntityId = priorEntitiesRow.EntityID
+		entity.Cursor = uint64(priorEntitiesRow.Cursor)
+		entity.RevisionCursor = uint64(priorEntitiesRow.RevisionCursor)
+		if err := threadfold.ParseEntity(entity, kind, priorEntitiesRow.Pending, priorEntitiesRow.State); err != nil {
 			return prior, err
 		}
 		switch kind {
@@ -373,9 +390,7 @@ func priorEntities(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, stored *
 			prior.Commands[entity.EntityId] = &command
 		}
 	}
-	if err := rows.Err(); err != nil {
-		return prior, err
-	}
+
 	var completed []threadfold.PayloadRef
 	for _, completion := range required.Completed {
 		item := prior.Items[completion.ItemID]
@@ -396,6 +411,7 @@ func priorEntities(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, stored *
 
 // payloadBodies returns each reference's whole text: its generation's chunks, as far as the reference spans them.
 func payloadBodies(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, references []threadfold.PayloadRef) (map[threadfold.PayloadRef]string, error) {
+	q := sqlcdb.New(tx)
 	bodies := map[threadfold.PayloadRef]string{}
 	extents, err := payloadExtents(ctx, tx, threadID, references)
 	if err != nil {
@@ -410,31 +426,27 @@ func payloadBodies(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, referenc
 		if err != nil {
 			return nil, err
 		}
-		rows, err := tx.QueryContext(ctx, `SELECT text FROM thread_payload_chunk
-			WHERE thread_id = $1 AND projection_epoch = $2 AND owner_cursor = $3 AND owner_id = $4 AND field = $5
-				AND generation = $6 AND chunk_index < $7 ORDER BY chunk_index`,
-			threadID, reference.ProjectionEpoch, reference.OwnerCursor, reference.OwnerID, field,
-			reference.Generation, extent)
+		rows, err := q.PayloadBodies(ctx, sqlcdb.PayloadBodiesParams{
+			ThreadID:        threadID,
+			ProjectionEpoch: reference.ProjectionEpoch,
+			OwnerCursor:     int64(reference.OwnerCursor),
+			OwnerID:         reference.OwnerID,
+			Field:           field,
+			Generation:      int64(reference.Generation),
+			ChunkIndex:      int64(extent),
+		})
 		if err != nil {
 			return nil, err
 		}
 		var body string
-		for rows.Next() {
-			var encoded []byte
+		for _, encoded := range rows {
 			var chunk string
-			if err := rows.Scan(&encoded); err != nil {
-				rows.Close()
-				return nil, err
-			}
 			if err := json.Unmarshal(encoded, &chunk); err != nil {
-				rows.Close()
 				return nil, err
 			}
 			body += chunk
 		}
-		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-			return nil, err
-		}
+
 		bodies[reference] = body
 	}
 	return bodies, nil
@@ -446,58 +458,44 @@ func payloadExtents(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, referen
 	if len(references) == 0 {
 		return extents, nil
 	}
-	var epochs, owners, fields []string
-	var ownerCursors, revisionCursors, generations []int64
+	params := sqlcdb.PayloadExtentsParams{ThreadID: threadID}
 	for _, reference := range references {
 		field, err := payloadFieldSQLName(reference.Field)
 		if err != nil {
 			return nil, err
 		}
-		epochs = append(epochs, reference.ProjectionEpoch)
-		ownerCursors = append(ownerCursors, int64(reference.OwnerCursor))
-		owners = append(owners, reference.OwnerID)
-		fields = append(fields, field)
-		revisionCursors = append(revisionCursors, int64(reference.RevisionCursor))
-		generations = append(generations, int64(reference.Generation))
+		params.Epochs = append(params.Epochs, reference.ProjectionEpoch)
+		params.OwnerCursors = append(params.OwnerCursors, int64(reference.OwnerCursor))
+		params.Owners = append(params.Owners, reference.OwnerID)
+		params.Fields = append(params.Fields, field)
+		params.RevisionCursors = append(params.RevisionCursors, int64(reference.RevisionCursor))
+		params.Generations = append(params.Generations, int64(reference.Generation))
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT manifest.projection_epoch, manifest.owner_cursor, manifest.owner_id, manifest.field,
-			manifest.revision_cursor, manifest.generation, manifest.chunk_count
-		FROM thread_payload_manifest manifest
-		JOIN unnest($2::text[], $3::bigint[], $4::text[], $5::text[], $6::bigint[], $7::bigint[])
-			AS wanted(projection_epoch, owner_cursor, owner_id, field, revision_cursor, generation)
-			ON (manifest.projection_epoch, manifest.owner_cursor, manifest.owner_id, manifest.field,
-				manifest.revision_cursor, manifest.generation)
-			= (wanted.projection_epoch, wanted.owner_cursor, wanted.owner_id, wanted.field, wanted.revision_cursor, wanted.generation)
-		WHERE manifest.thread_id = $1`, threadID, pq.Array(epochs), pq.Array(ownerCursors), pq.Array(owners),
-		pq.Array(fields), pq.Array(revisionCursors), pq.Array(generations))
+	rows, err := sqlcdb.New(tx).PayloadExtents(ctx, params)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	for rows.Next() {
+
+	for _, payloadExtentsRow := range rows {
 		var reference threadfold.PayloadRef
-		var field string
-		var count uint64
-		if err := rows.Scan(&reference.ProjectionEpoch, &reference.OwnerCursor, &reference.OwnerID, &field,
-			&reference.RevisionCursor, &reference.Generation, &count); err != nil {
-			return nil, err
-		}
-		if reference.Field, err = payloadFieldFromSQLName(field); err != nil {
+		reference.ProjectionEpoch = payloadExtentsRow.ProjectionEpoch
+		reference.OwnerCursor = uint64(payloadExtentsRow.OwnerCursor)
+		reference.OwnerID = payloadExtentsRow.OwnerID
+		reference.RevisionCursor = uint64(payloadExtentsRow.RevisionCursor)
+		reference.Generation = uint64(payloadExtentsRow.Generation)
+		count := uint64(payloadExtentsRow.ChunkCount)
+		if reference.Field, err = payloadFieldFromSQLName(payloadExtentsRow.Field); err != nil {
 			return nil, err
 		}
 		extents[reference] = count
 	}
-	return extents, rows.Err()
+	return extents, nil
 }
 
 func nextEntityIndex(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, projectionEpoch string) (uint64, error) {
-	var highest sql.NullInt64
-	if err := tx.QueryRowContext(ctx, "SELECT max(entity_index) FROM thread_entity WHERE thread_id = $1 AND projection_epoch = $2",
-		threadID, projectionEpoch).Scan(&highest); err != nil {
+	lastEntityIndexRow, err := sqlcdb.New(tx).LastEntityIndex(ctx, threadID, projectionEpoch)
+	if err != nil {
 		return 0, err
 	}
-	if !highest.Valid {
-		return 0, nil
-	}
-	return uint64(highest.Int64) + 1, nil
+	return uint64(lastEntityIndexRow + 1), nil
 }

@@ -85,25 +85,25 @@ private def checkLexicalWriters : IO Unit := do
   require ((live.cellAt src).bind Binding.value == some (.num 7)) "seed is not live"
   let selfRead : LinkedUnit := (seed.id, .decl .let_ "seed" (.var "seed"), seed.env)
   require (MachinePrefix.prefixBudget? live [selfRead]).isSome "machine self-read"
-  require (MachinePrefix.lexicalBudget? live [selfRead]).isNone "row supplied its own input"
-  -- A live cell suffices for the machine. The lexical check needs its writer
+  require ((MachineLiveBindings.evidence (MachineLiveBindings.Facts.linked live) selfRead).binding).isNone "row supplied its own input"
+  -- A live cell suffices for the machine. A binding frame needs its writer
   -- in this prefix, whether the alias is in the swapped pair or the prefix.
   require (MachinePrefix.prefixBudget? live [copy, result, flag]).isSome "live machine alias"
-  require (LinkedExchange.lexical? live [] copy flag).isNone "pair relied on an earlier run"
-  require (LinkedExchange.lexical? ready [seed] copy flag).isSome "pair with its writer"
-  require (LinkedExchange.lexical? live [copy] result flag).isNone "prefix relied on an earlier run"
-  require (LinkedExchange.lexical? ready [seed, copy] result flag).isSome "chain with both writers"
+  require (MachineLiveBindings.linkedStep? live [] copy flag).isNone "pair relied on an earlier run"
+  require (MachineLiveBindings.linkedStep? ready [seed] copy flag).isSome "pair with its writer"
+  require (MachineLiveBindings.linkedStep? live [copy] result flag).isNone "prefix relied on an earlier run"
+  require (MachineLiveBindings.linkedStep? ready [seed, copy] result flag).isSome "chain with both writers"
   -- A second spelling of the input cell defeats a names-only check.
   let shadow : LinkedUnit := (flag.id, flag.stmt, {flag.env with vars := ("flag", src) :: flag.env.vars})
   for (a, b) in [(copy, shadow), (shadow, copy)] do
-    require (LinkedExchange.lexical? ready [seed] a b).isNone "missed the aliased write"
+    require (MachineLiveBindings.linkedStep? ready [seed] a b).isNone "missed the aliased write"
   let some dest := copy.env.vars.lookup "copy" | throw <| IO.userError "missing copy"
   for (pair, expected) in [([copy, shadow], Val.num 7), ([shadow, copy], .bool true)] do
     let .ok () done := Machine.runUnits 48 pair live | throw <| IO.userError "aliased pair"
     require ((done.cellAt dest).bind Binding.value == some expected) "alias did not affect the copied value"
   let mixed := [seed, discardRow, copy]
   require (MachinePrefix.prefixBudget? ready mixed).isSome "machine rejected a discarded literal"
-  require (LinkedExchange.lexical? ready mixed result flag).isNone "accepted a non-declaration"
+  require (MachineLiveBindings.linkedStep? ready mixed result flag).isNone "barrier retained its earlier writer"
 
 private def checkLexicalScript : IO Unit := do
   for input in ["copy", "left"] do
@@ -161,7 +161,31 @@ private def checkCapture : IO Unit := do
     let other : LinkedUnit := (seed.id, .decl .const "copy" (.num 7), seed.env)
     require (resolve [other]).isNone "reused an initialization of another binding"
 
+/-- In this family the destinations are distinct, so both orders complete
+exactly when every source is already initialized before the pair. Run the
+machine in both orders, including cases where only one order throws. -/
+private def checkScalarCuts : IO Unit := do
+  for k in [DeclKind.let_, .const] do
+    for l in [DeclKind.let_, .const] do
+      for x in [Expr.num 1, .var "seed", .var "copy", .var "b"] do
+        for y in [Expr.bool true, .var "seed", .var "copy", .var "a"] do
+          let p := Program.single [.decl .const "seed" (.num 7), .decl .let_ "copy" (.var "seed"),
+            .decl k "a" x, .decl l "b" y]
+          let .ok linked ready := link p (initialState World.probe p.regions [])
+            | throw (IO.userError "scalar link")
+          let [seed,copy,a,b] := unitsOf linked | throw (IO.userError "scalar rows")
+          for pre in [[], [seed], [seed,copy]] do
+            let completes := fun pair => Machine.runUnits 4 (pre ++ pair) ready matches .ok () _
+            let safe := completes [a,b] && completes [b,a]
+            for (u,v) in [(a,b),(b,a)] do
+              let whereAt := s!"after {pre.length} writers, moving {v.id} over {u.id}"
+              require ((MachineLiveBindings.linkedStep? ready pre u v).isSome == safe)
+                s!"binding evidence disagrees with execution {whereAt}"
+              require ((LinkedExchange.step? ready pre u v).isSome == safe)
+                s!"pair verdict disagrees with execution {whereAt}"
+
 def main : IO Unit := do
+  checkScalarCuts
   checkCapture
   checkVarLiteral
   checkObjectFlow

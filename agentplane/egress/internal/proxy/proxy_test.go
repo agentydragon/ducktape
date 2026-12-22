@@ -38,8 +38,10 @@ import (
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
+
 	"github.com/google/uuid"
 	"golang.org/x/net/http2"
 	corev1 "k8s.io/api/core/v1"
@@ -609,11 +611,7 @@ func TestInteractiveH2AndH2CTrailersCredentialAndCancellation(t *testing.T) {
 			}
 			cancel()
 			cancellation.Body.Close()
-			select {
-			case <-cancelled:
-			case <-time.After(5 * time.Second):
-				t.Fatal("client cancellation never reached upstream")
-			}
+			channeltest.ClosedWithin(t, 5*time.Second, cancelled, "upstream cancellation after client cancellation")
 			// Both requests go to the address the CONNECT pinned, on one pooled connection.
 			if counted.accepts.Load() != 1 || l.resolutions.Load() != 1 {
 				t.Fatalf("TCP=%d DNS=%d", counted.accepts.Load(), l.resolutions.Load())
@@ -652,11 +650,7 @@ func TestUpstreamConnectionIsReusedAcrossTunnelsForOnePinAndClosedOnDrain(t *tes
 			if err := l.proxy.Drain(bounded(t)); err != nil {
 				t.Fatal(err)
 			}
-			select {
-			case <-counted.closed:
-			case <-time.After(5 * time.Second):
-				t.Fatal("idle upstream connection stayed open after drain")
-			}
+			channeltest.ReceiveWithin(t, 5*time.Second, counted.closed, "idle upstream connection closure during drain")
 		})
 	}
 }

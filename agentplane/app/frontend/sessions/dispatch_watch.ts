@@ -15,8 +15,13 @@ const MAX_WATCHED_COMMANDS = 1000;
 const CLEAN_CLOSE_GRACE_MS = 3_000;
 const INITIAL_CATCH_UP_TIMEOUT_MS = 60_000;
 
-function saveCursor(store: LocalCommands, sessionId: string, commandIds: readonly string[], token: string): void {
-  if (!store.saveDispatchWatchResumeToken(sessionId, commandIds, token)) {
+async function saveCursor(
+  store: LocalCommands,
+  sessionId: string,
+  commandIds: readonly string[],
+  token: string
+): Promise<void> {
+  if (!(await store.saveDispatchWatchResumeToken(sessionId, commandIds, token))) {
     throw new Error("Dispatcher watch progress could not be saved locally");
   }
 }
@@ -50,7 +55,7 @@ export function watchDispatches(store: LocalCommands, sessionId: string, command
       onOpen: () => {
         held = new Set();
       },
-      onFrame: ({ frame, resumeToken: checkpoint }) => {
+      onFrame: async ({ frame, resumeToken: checkpoint }) => {
         try {
           if (!checkpoint) throw new Error("Dispatcher watch frame omitted its resume token");
           if (frame.case === "dispatch") {
@@ -64,11 +69,11 @@ export function watchDispatches(store: LocalCommands, sessionId: string, command
             if (snapshotPending) held.add(receipt.commandId);
             // The row reaches durable storage before its token can advance. A failed write ends this
             // connection so the next attempt replays from the last durable cursor.
-            if (!store.updateDispatch(receipt.commandId, receipt)) {
+            if (!(await store.updateDispatch(receipt.commandId, receipt))) {
               throw new Error("Dispatcher state could not be saved locally");
             }
             if (!snapshotPending) {
-              saveCursor(store, sessionId, asked, checkpoint);
+              await saveCursor(store, sessionId, asked, checkpoint);
               resumeToken = checkpoint;
             }
           } else if (frame.case === "caughtUp") {
@@ -82,12 +87,12 @@ export function watchDispatches(store: LocalCommands, sessionId: string, command
                   state: DeliveryState.UNKNOWN,
                   reason: "sandbox_deleted",
                 });
-                if (!store.updateDispatch(commandId, missing)) {
+                if (!(await store.updateDispatch(commandId, missing))) {
                   throw new Error("Missing Dispatcher state could not be saved locally");
                 }
               }
             }
-            saveCursor(store, sessionId, asked, checkpoint);
+            await saveCursor(store, sessionId, asked, checkpoint);
             resumeToken = checkpoint;
             snapshotPending = false;
             clearCleanCloseTimer();
@@ -114,11 +119,11 @@ export function watchDispatches(store: LocalCommands, sessionId: string, command
       },
       onError: (reason) => {
         if (!(reason instanceof ConnectError) || reason.code !== Code.OutOfRange) return;
-        store.clearDispatchWatchResumeToken(sessionId, asked);
+
         resumeToken = null;
         snapshotPending = true;
         held = new Set();
-        store.recordDispatchWatchCoverageLoss();
+        void store.recordDispatchWatchCoverageLoss(asked);
       },
     }
   );

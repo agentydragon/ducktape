@@ -22,7 +22,7 @@ BOUND_CONNECTION = "10000000-0000-4000-8000-000000000001"
 
 
 class Flag(StrEnum):
-    """A switch on the harness's mock services; the value is its name in harness.tsx's `Flag`."""
+    """A switch on the harness's mock services; the value is its name in visual_entry.tsx's `Flag`."""
 
     ROUTE_GROUPS = "routeGroups"
     AUTHORED_THREADS = "authoredThreads"
@@ -318,6 +318,9 @@ class AgentplaneFixture:
 
     async def enable_suspended_sandbox_wake_on_message(self) -> None:
         await self.page.evaluate("() => window.agentplaneVisual.enableSuspendedSandboxWakeOnMessage()")
+
+    async def record_dispatch_coverage_loss(self, thread_id: str) -> None:
+        await self.page.evaluate("threadId => window.agentplaneVisual.recordDispatchCoverageLoss(threadId)", thread_id)
 
     async def remember_dispatch(self, thread_id: str = RUNNING_THREAD) -> None:
         await self.page.evaluate("threadId => window.agentplaneVisual.rememberDispatch(threadId)", thread_id)

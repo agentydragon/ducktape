@@ -21,6 +21,10 @@ func getLaunch(t *testing.T, c client.Client) (*corev1.ConfigMap, *envconfig.Lau
 	if err := protojson.Unmarshal([]byte(configMap.Data[LaunchFile]), parsed); err != nil {
 		t.Fatal(err)
 	}
+	var binary envconfig.Launch
+	if err := proto.Unmarshal(configMap.BinaryData["launch.pb"], &binary); err != nil || !proto.Equal(parsed, &binary) {
+		t.Fatalf("launch formats disagree: %v", err)
+	}
 	return configMap, parsed
 }
 

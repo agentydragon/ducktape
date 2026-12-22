@@ -272,3 +272,9 @@ py_library(
         "@rules_python//python/runfiles",
     ],
 )
+
+py_library(
+    name = "operator_releases",
+    srcs = ["operator_releases.py"],
+    visibility = ["//agentplane/system_tests:__subpackages__"],
+)

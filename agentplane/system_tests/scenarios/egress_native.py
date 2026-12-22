@@ -12,7 +12,6 @@ from uuid import uuid4
 
 from google.protobuf import json_format
 from more_itertools import one
-from tenacity import AsyncRetrying, stop_after_delay, wait_fixed
 
 from agentplane.action_service.api.contracts import action_service_pb2
 from agentplane.egress import sidecar_config
@@ -38,6 +37,7 @@ from agentplane.system_tests.scenarios.egress_platform import (
     standing_account,
     wait_for_kubernetes_probe,
 )
+from agentplane.testing.retry import exception_attempts
 from cluster.cdk8s.agentplane.namespaces import kubernetes_accounts_namespace
 
 # The runner container calls the Action Service as the Sandbox; the box alone mounts its SVID.
@@ -174,9 +174,7 @@ async def two_sandboxes_act_as_one_kubernetes_account_and_one_loses_it(
         with tracer.start_as_current_span(
             "system_test.egress.account.observe", record_exception=False, set_status_on_exception=False
         ):
-            async for attempt in AsyncRetrying(
-                stop=stop_after_delay(BINDING_SECONDS), wait=wait_fixed(1), reraise=True
-            ):
+            async for attempt in exception_attempts(timeout=BINDING_SECONDS, interval=1):
                 with attempt:
                     for view in (first, second):
                         assert await _whoami(cluster, view, credential) == username
@@ -195,9 +193,7 @@ async def two_sandboxes_act_as_one_kubernetes_account_and_one_loses_it(
             with tracer.start_as_current_span(
                 "system_test.egress.account.denied", record_exception=False, set_status_on_exception=False
             ):
-                async for attempt in AsyncRetrying(
-                    stop=stop_after_delay(BINDING_SECONDS), wait=wait_fixed(1), reraise=True
-                ):
+                async for attempt in exception_attempts(timeout=BINDING_SECONDS, interval=1):
                     with attempt:
                         after = datetime.now(UTC)
                         try:
@@ -219,7 +215,7 @@ async def two_sandboxes_act_as_one_kubernetes_account_and_one_loses_it(
         await policies.create_identity_binding(
             f"{credential}-temporary", identity_name=first.identity_name, policy_sets=[credential], expires_at=deadline
         )
-        async for attempt in AsyncRetrying(stop=stop_after_delay(BINDING_SECONDS), wait=wait_fixed(1), reraise=True):
+        async for attempt in exception_attempts(timeout=BINDING_SECONDS, interval=1):
             with attempt:
                 assert await _whoami(cluster, first, credential) == username
         assert datetime.now(UTC) < deadline
@@ -364,9 +360,7 @@ async def a_standing_workload_authenticates_by_its_svid_and_its_prune_revokes(
             owner, identity_name=view.identity_name, identity_uid=identity.identity.uid
         )
         try:
-            async for attempt in AsyncRetrying(
-                stop=stop_after_delay(_STANDING_SECONDS), wait=wait_fixed(1), reraise=True
-            ):
+            async for attempt in exception_attempts(timeout=_STANDING_SECONDS, interval=1):
                 with attempt:
                     assert (await policy.get_standing_registration(owner)).ready
             status = (await live_registration(cluster, name))["status"]

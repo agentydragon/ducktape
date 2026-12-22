@@ -16,6 +16,7 @@ import (
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	environmentruntimestatepb "github.com/agentydragon/ducktape/agentplane/proto/environmentruntimestatepb"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
 )
 
@@ -37,7 +38,24 @@ func (r *passiveRuntime) WatchState(
 	return stream.Context().Err()
 }
 
-func TestRuntimeWatcherUsesPassiveWorkloadMTLSAndForwardsFacts(t *testing.T) {
+type observationGateway struct {
+	environmentruntimepb.UnimplementedGatewayLifecycleServer
+	binding chan *environmentruntimepb.ObserveBoundRuntimeRequest
+}
+
+func (g *observationGateway) Observe(req *environmentruntimepb.ObserveBoundRuntimeRequest, stream grpc.ServerStreamingServer[environmentruntimepb.WatchStateResponse]) error {
+	g.binding <- req
+	if err := stream.Send(&environmentruntimepb.WatchStateResponse{
+		SandboxUid: req.EnvironmentUid, IncarnationUid: req.IncarnationUid, EnvironmentRuntimeBootId: req.BootId,
+		Facts: &environmentruntimestatepb.EnvironmentRuntimeFacts{}, Resources: &environmentruntimepb.RuntimeResources{},
+	}); err != nil {
+		return err
+	}
+	<-stream.Context().Done()
+	return stream.Context().Err()
+}
+
+func TestRuntimeWatcherBindsDirectlyAndForwardsOnlyGatewayFacts(t *testing.T) {
 	const credentialID = "0123456789abcdef0123456789abcdef"
 	uri, err := (workloadid.ID{Namespace: "agentplane", Name: "sandbox", CredentialID: credentialID}).URI()
 	if err != nil {
@@ -74,7 +92,19 @@ func TestRuntimeWatcherUsesPassiveWorkloadMTLSAndForwardsFacts(t *testing.T) {
 	defer cancel()
 	responses := make(chan *environmentruntimepb.WatchStateResponse, 1)
 	result := make(chan error, 1)
-	watcher := RuntimeWatcher{Security: peertls.Security{Mode: peertls.MutualTLS, TLS: &controllerTLS}}
+	gatewayCredentials, err := ca.Issue(t, peertls.RuntimeProxyURI).ServerCredentials(peertls.SandboxControllerURI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gateway := &observationGateway{binding: make(chan *environmentruntimepb.ObserveBoundRuntimeRequest, 1)}
+	proxy := grpc.NewServer(grpc.Creds(gatewayCredentials))
+	environmentruntimepb.RegisterGatewayLifecycleServer(proxy, gateway)
+	client, err := NewLifecycleGateway(grpcserver.Serve(t, proxy), ca.IssueClientTLS(t, peertls.SandboxControllerURI, peertls.SandboxControllerURI), "owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	watcher := RuntimeWatcher{Gateway: client, Security: peertls.Security{Mode: peertls.MutualTLS, TLS: &controllerTLS}}
 	go func() {
 		result <- watcher.Watch(ctx, pin, func(response *environmentruntimepb.WatchStateResponse) error {
 			responses <- response
@@ -94,9 +124,15 @@ func TestRuntimeWatcherUsesPassiveWorkloadMTLSAndForwardsFacts(t *testing.T) {
 
 	select {
 	case response := <-responses:
-		if response.GetEnvironmentRuntimeBootId() != "runtime-boot" || response.GetFacts() == nil {
+		if response.GetEnvironmentRuntimeBootId() != "runtime-boot" || response.GetFacts() == nil || response.GetResources() == nil {
 			t.Fatalf("forwarded Runtime state = %v", response)
 		}
+		req := <-gateway.binding
+		if req.ExpectedPeerUri != uri || req.Host != pin.Address || req.EnvironmentUid != pin.EnvironmentUID || req.IncarnationUid != pin.IncarnationUID {
+			t.Fatalf("wrong gateway binding: %v", req)
+		}
+	case err := <-result:
+		t.Fatalf("watch failed: %v", err)
 	case <-time.After(5 * time.Second):
 		t.Fatal("RuntimeWatcher did not forward the state snapshot")
 	}

@@ -12,32 +12,48 @@ import (
 	"github.com/google/uuid"
 )
 
+func seedPendingToolCall(t *testing.T, store *Store, api protocol.APIStyle, modelCall json.RawMessage) (Owner, string) {
+	t.Helper()
+	ctx := t.Context()
+	request := &sessionconfig.Configuration{SessionId: uuid.NewString(), Spec: &sessionpb.SessionSpec{Model: "fixture-model", Cwd: "/fixture"}}
+	session, err := openStoreSession(t, store, request, "fixture-account", api)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := claim(t, store, session)
+	admitInput(t, store, session.ID, "turn", "run the cell")
+	if _, err := store.NextCommand(ctx, owner, session.ID); err != nil {
+		t.Fatal(err)
+	}
+	sampling, _, err := store.Begin(ctx, owner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Finish(ctx, owner, sampling, map[string]any{}, []json.RawMessage{modelCall}, nil); err != nil {
+		t.Fatal(err)
+	}
+	return owner, sampling
+}
+
+func compactedSummary(t *testing.T, api protocol.APIStyle) protocol.Context {
+	t.Helper()
+	replacement, err := newNativeContext(api)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := replacement.AppendNotice([]protocol.ContentPart{{Type: "input_text", Text: "compacted summary"}}, protocol.RecordOrigin{}); err != nil {
+		t.Fatal(err)
+	}
+	return replacement
+}
+
 func TestToolRecordsKeepAbsoluteOrdinalsAcrossRepeatedCompaction(t *testing.T) {
 	for api, modelCall := range modelCallsForTest() {
 		t.Run(string(api), func(t *testing.T) {
 			ctx := t.Context()
 			store, _ := newTestStoreWithDSN(t)
-			request := &sessionconfig.Configuration{SessionId: uuid.NewString(), Spec: &sessionpb.SessionSpec{Model: "fixture-model", Cwd: "/fixture"}}
-			session, err := openStoreSession(t, store, request, "fixture-account", api)
-			if err != nil {
-				t.Fatal(err)
-			}
-			owner := claim(t, store, session)
-			admitInput(t, store, session.ID, "turn", "run the cell")
-			if _, err := store.NextCommand(ctx, owner, session.ID); err != nil {
-				t.Fatal(err)
-			}
-			sampling, _, err := store.Begin(ctx, owner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := store.Finish(ctx, owner, sampling, map[string]any{}, []json.RawMessage{modelCall}, nil); err != nil {
-				t.Fatal(err)
-			}
-			conversation, err := store.Read(ctx, owner)
-			if err != nil {
-				t.Fatal(err)
-			}
+			owner, _ := seedPendingToolCall(t, store, api, modelCall)
+			conversation := snapshotFixtureRead(t, store, owner)
 			call, err := conversation.Transcript.FindCall("async-call")
 			if err != nil || call.SourceRecord <= 0 {
 				t.Fatalf("call=%+v err=%v", call, err)
@@ -85,17 +101,8 @@ func TestToolRecordsKeepAbsoluteOrdinalsAcrossRepeatedCompaction(t *testing.T) {
 
 			compact := func() *Conversation {
 				t.Helper()
-				source, err := store.Read(ctx, owner)
-				if err != nil {
-					t.Fatal(err)
-				}
-				replacement, err := newNativeContext(api)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := replacement.AppendNotice([]protocol.ContentPart{{Type: "input_text", Text: "compacted summary"}}, protocol.RecordOrigin{}); err != nil {
-					t.Fatal(err)
-				}
+				source := snapshotFixtureRead(t, store, owner)
+				replacement := compactedSummary(t, api)
 				intent, _, err := store.BeginCompaction(ctx, owner, IntentPayload{Kind: PendingIntentCompaction}, source.Context(), nil, providerAttemptTestPolicy())
 				if err != nil {
 					t.Fatal(err)
@@ -103,11 +110,7 @@ func TestToolRecordsKeepAbsoluteOrdinalsAcrossRepeatedCompaction(t *testing.T) {
 				if err := store.FinishCompaction(ctx, owner, intent, map[string]any{}, source.Context(), replacement, nil); err != nil {
 					t.Fatal(err)
 				}
-				result, err := store.Read(ctx, owner)
-				if err != nil {
-					t.Fatal(err)
-				}
-				return result
+				return snapshotFixtureRead(t, store, owner)
 			}
 
 			first := compact()
@@ -208,10 +211,7 @@ func TestParallelToolCallsKeepIndependentDispatchAndOutput(t *testing.T) {
 			}
 
 			for index, id := range []string{"first", "second"} {
-				conversation, err := store.Read(ctx, owner)
-				if err != nil {
-					t.Fatal(err)
-				}
+				conversation := snapshotFixtureRead(t, store, owner)
 				call, err := conversation.Transcript.FindCall(id)
 				if err != nil {
 					t.Fatal(err)

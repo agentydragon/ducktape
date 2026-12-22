@@ -2,9 +2,7 @@ load("@aspect_bazel_lib//lib:run_binary.bzl", "run_binary")
 load("@aspect_rules_esbuild//esbuild:defs.bzl", "esbuild")
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@npm_ducktape//:defs.bzl", "npm_link_all_packages")
-load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//devinfra/js/debundle/lean/operations:materialize.bzl", "lean_debundle")
-load("//devinfra/js/debundle/resolver:placement.bzl", "debundle_resolve_placements")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library")
 
 package(default_testonly = True)
@@ -193,113 +191,4 @@ lean_debundle(
     source_tree = ":bundle",
     spec_config = "config.yaml",
     visibility = _OPERATIONS_VISIBILITY,
-)
-
-# Chunks and their JS list share bazel-bin, the root the generated config's
-# `inputs` paths resolve against.
-filegroup(
-    name = "source",
-    srcs = [
-        "js-files.txt",
-        ":inputs",
-    ],
-)
-
-# Authored inputs for resolving Lean Operations placements.
-filegroup(
-    name = "spec",
-    srcs = glob(["spec/**"]),
-)
-
-# The authored spec's ownership alone, for the operations CLI pilot.
-debundle_resolve_placements(
-    name = "spec_placements",
-    chunks = _ACTIVE_CHUNKS,
-    outcomes_out = "spec_placements.outcomes.json",
-    spec_gaps_out = "spec_placements.spec_gaps.json",
-    spec_tree_inputs = [":spec"],
-    tree_config = "config.yaml",
-    tree_modules = "spec/modules",
-    tree_source_root = ":source",
-    tree_vendor_marks = "spec/vendor_marks.yaml",
-    visibility = ["//devinfra/js/debundle/lean/integration/excalidraw:__pkg__"],
-)
-
-filegroup(
-    name = "spec_placements_oracle",
-    srcs = [
-        "spec_placements.outcomes.json",
-        ":spec_placements",
-    ],
-    visibility = ["//devinfra/js/debundle/lean/integration/excalidraw:__pkg__"],
-)
-
-# One solve of the complete authored context, then two views of its claims.
-debundle_resolve_placements(
-    name = "selected_deployment_placements",
-    canonical_out = "canonical_deployment_placements.json",
-    chunks = _ACTIVE_CHUNKS,
-    ownership_subset = "deployment_smoke_subset.json",
-    spec_gaps_out = "selected_deployment_placements.spec_gaps.json",
-    spec_tree_inputs = [":spec"],
-    tree_config = "config.yaml",
-    tree_modules = "spec/modules",
-    tree_source_root = ":source",
-    tree_vendor_marks = "spec/vendor_marks.yaml",
-    visibility = ["//devinfra/js/debundle/lean/integration/excalidraw:__pkg__"],
-)
-
-filegroup(
-    name = "canonical_deployment_placements",
-    srcs = ["canonical_deployment_placements.json"],
-    visibility = ["//devinfra/js/debundle/lean/integration/excalidraw:__pkg__"],
-)
-
-_CHUNK_IMPORTS_FIXTURE = "fixtures/chunk_imports"
-
-filegroup(
-    name = "chunk_imports_source",
-    srcs = glob([_CHUNK_IMPORTS_FIXTURE + "/chunks/*.js"]) + [_CHUNK_IMPORTS_FIXTURE + "/js-files.txt"],
-)
-
-filegroup(
-    name = "chunk_imports_modules",
-    srcs = glob([_CHUNK_IMPORTS_FIXTURE + "/modules/**/*.yaml"]),
-)
-
-debundle_resolve_placements(
-    name = "chunk_imports_placements",
-    chunks = [
-        "main",
-        "editor",
-        "empty",
-    ],
-    outcomes_out = "chunk_imports_placements.outcomes.json",
-    spec_tree_inputs = [":chunk_imports_modules"],
-    tree_config = _CHUNK_IMPORTS_FIXTURE + "/config.yaml",
-    tree_modules = _CHUNK_IMPORTS_FIXTURE + "/modules",
-    tree_source_root = ":chunk_imports_source",
-    tree_vendor_marks = _CHUNK_IMPORTS_FIXTURE + "/vendor_marks.yaml",
-)
-
-sh_test(
-    name = "chunk_imports_selector_oracle_test",
-    srcs = ["selector_resolution_oracle_test.sh"],
-    args = [
-        "$(rlocationpath //devinfra/js/debundle/lean/operations:operations_selector_corpus_oracle_runner)",
-        "$(rlocationpath " + _CHUNK_IMPORTS_FIXTURE + "/config.yaml)",
-        "$(rlocationpath " + _CHUNK_IMPORTS_FIXTURE + "/config.yaml)",
-        "auto",
-        "$(rlocationpath :chunk_imports_placements)",
-        "$(rlocationpath :chunk_imports_placements.outcomes.json)",
-    ],
-    data = [
-        ":chunk_imports_modules",
-        ":chunk_imports_placements",
-        ":chunk_imports_placements.outcomes.json",
-        ":chunk_imports_source",
-        _CHUNK_IMPORTS_FIXTURE + "/config.yaml",
-        "//devinfra/js/debundle/lean/operations:operations_selector_corpus_oracle_runner",
-    ],
-    use_bash_launcher = True,
 )

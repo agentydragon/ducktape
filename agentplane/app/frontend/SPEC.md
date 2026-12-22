@@ -279,6 +279,12 @@ requests succeed.
 
 ## Command delivery updates
 
+The browser saves pending commands, input echoes and Dispatcher watch cursors in a dedicated
+IndexedDB database outside the evictable History cache. Command, admission and Dispatch fields
+are binary protobuf. Sending waits for the command and its attempt marker to commit. Tabs
+re-read the Session's records on notification. Receipt ownership and echo handoff are transactional.
+Older localStorage command records are ignored.
+
 When the Dispatch watch disconnects, the thread warns that queued and delivering states may
 be stale. Stream errors appear immediately. Each connection has one minute to reach its
 first checkpoint before the browser reports a timeout and retries. A clean closure gets a

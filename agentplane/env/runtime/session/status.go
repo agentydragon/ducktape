@@ -18,6 +18,7 @@ const AutosuspendSetup = "Setup"
 type Observation struct {
 	id                 string
 	storeUID, nativeID string
+	exporterGeneration int64
 	spec               *sessionpb.SessionSpec
 	cursor             uint64
 	activeTurn         string
@@ -59,6 +60,9 @@ func (s *Session) Observe() Observation {
 		ready:     !s.halting.Finished() && (current.Phase == Ready || current.Phase == Stopping) && current.ProcessID == s.processID && live,
 		preparing: current.Phase == Preparing, pending: uint32(len(s.pending)),
 	}
+	if s.record.PlacementExport {
+		result.exporterGeneration = s.record.PlacementGeneration
+	}
 	if s.record.ExecutionIdentity != nil {
 		result.executionIdentity = proto.CloneOf(s.record.ExecutionIdentity)
 	}
@@ -77,7 +81,11 @@ func (o Observation) Attached() *sessionpb.Attached {
 	if o.pid != nil {
 		harness = sessionpb.HarnessState_HARNESS_STATE_RUNNING
 	}
-	return &sessionpb.Attached{SessionId: o.id, Spec: proto.CloneOf(o.spec), LastCursor: o.cursor, HarnessState: harness, ActiveTurnId: o.activeTurn, SetupState: o.setup, LaunchOutcome: o.launch, IncarnationUid: copied(o.incarnation), ExecutionIdentity: o.executionIdentity}
+	var storeUID string
+	if o.exporterGeneration > 0 {
+		storeUID = o.storeUID
+	}
+	return &sessionpb.Attached{ExporterGeneration: o.exporterGeneration, HarnessStoreUid: storeUID, SessionId: o.id, Spec: proto.CloneOf(o.spec), LastCursor: o.cursor, HarnessState: harness, ActiveTurnId: o.activeTurn, SetupState: o.setup, LaunchOutcome: o.launch, IncarnationUid: copied(o.incarnation), ExecutionIdentity: o.executionIdentity}
 }
 
 func (o Observation) AutosuspendBlockers() []*environmentlifecyclepb.AutosuspendBlocker {

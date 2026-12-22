@@ -2,6 +2,7 @@ package fanout
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"log/slog"
 	"time"
@@ -25,20 +26,9 @@ func (c *Coordinator) CatchUp(ctx context.Context, appID int64) error {
 			if err := githubstate.Lock(ctx, tx); err != nil {
 				return err
 			}
-			if err := tx.QueryRowContext(ctx, `
-				WITH batch AS (
-					SELECT id FROM subscription WHERE github_app_id = $1
-						AND expires_at > now() AND error IS NULL
-						AND (id > nullif($2, '')::uuid OR $2 = '')
-						AND (claim IS NOT NULL OR next_attempt IS NULL OR next_attempt > now())
-					ORDER BY id LIMIT 100 FOR UPDATE
-				), updated AS (
-					UPDATE subscription s SET next_attempt = least(next_attempt, now()), generation = generation + 1,
-						due_reason = CASE WHEN next_attempt IS NULL OR next_attempt > now() THEN 'catch_up' ELSE due_reason END,
-						due_reason_at = CASE WHEN next_attempt IS NULL OR next_attempt > now() THEN now() ELSE due_reason_at END,
-						github_shadow_candidate = NULL FROM batch WHERE s.id = batch.id RETURNING s.id
-				)
-				SELECT coalesce((SELECT id::text FROM updated ORDER BY id DESC LIMIT 1), '')`, appID, after).Scan(&last); err != nil || last == "" {
+			catchUpRow, err := tx.Queries.CatchUp(ctx, sql.NullInt64{Int64: appID, Valid: true}, after)
+			last = catchUpRow
+			if err != nil || last == "" {
 				return err
 			}
 			return postgres.Notify(ctx, tx, wakeup.WorkChannel, "")
@@ -50,37 +40,33 @@ func (c *Coordinator) CatchUp(ctx context.Context, appID int64) error {
 	}
 }
 
-// Receive commits a deduplicated receipt. Inline writers also publish here
-// until the deployment has rolled out support for durable receipt processing.
-func (c *Coordinator) Receive(ctx context.Context, ingest githubstate.Ingest, async bool) (bool, error) {
-	var created, enqueued bool
+// Receive commits a deduplicated receipt and signals the worker for new work.
+func (c *Coordinator) Receive(ctx context.Context, ingest githubstate.Ingest) (bool, error) {
+	var created bool
 	err := c.runner.RunNamed(ctx, transaction.OperationIngest, func(tx transaction.Tx) error {
-		// Source facts commit under the GitHub lock before generic subscriptions are woken.
 		started := time.Now()
-		newDelivery, queued, err := githubstate.ReceiveTx(ctx, tx, ingest, async)
+		newDelivery, err := githubstate.ReceiveTx(ctx, tx, ingest)
 		tx.Phase(ctx, transaction.PhaseReceipt, time.Since(started))
 		if err != nil || !newDelivery {
 			return err
 		}
-		created, enqueued = true, queued
-		if queued {
-			return postgres.Notify(ctx, tx, wakeup.GitHubReceiptChannel, "")
-		}
-		return c.publication.Publish(ctx, tx, ingest.AppID, deliveryChanges(ingest))
+		created = true
+		return postgres.Notify(ctx, tx, wakeup.GitHubReceiptChannel, "")
 	})
 	outcome := transaction.ReceiptStorageNew
 	if err != nil {
 		outcome = transaction.ReceiptStorageError
 	} else if !created {
 		outcome = transaction.ReceiptStorageDuplicate
-	} else if enqueued && c.receiptMetrics != nil {
+	} else if c.receiptMetrics != nil {
 		c.receiptMetrics.enqueued.Add(context.WithoutCancel(ctx), 1)
 	}
 	transaction.RecordReceiptStorage(ctx, githubEventFamily(ingest.Event), outcome)
 	return created && err == nil, err
 }
 
-func (c *Coordinator) applyNext(ctx context.Context) (bool, error) {
+// ApplyNextReceipt publishes the oldest pending receipt in its own transaction.
+func (c *Coordinator) ApplyNextReceipt(ctx context.Context) (bool, error) {
 	var receipt *githubstate.QueuedReceipt
 	err := c.runner.RunNamed(ctx, transaction.OperationApplyReceipt, func(tx transaction.Tx) error {
 		var err error
@@ -109,7 +95,7 @@ func (c *Coordinator) applyNext(ctx context.Context) (bool, error) {
 // notifications all drain the durable queue to empty. Back off even under new traffic.
 func (c *Coordinator) RunReceipts(ctx context.Context, signals <-chan struct{}) error {
 	for ctx.Err() == nil {
-		applied, err := c.applyNext(ctx)
+		applied, err := c.ApplyNextReceipt(ctx)
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil

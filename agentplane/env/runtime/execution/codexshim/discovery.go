@@ -54,16 +54,16 @@ type capabilityLimits struct {
 
 func discover(p params) (any, error) {
 	defaults := DefaultLimits()
-	maxRoots := cmp.Or(p.maxDiscoveryRoots, defaults.MaxDiscoveryRoots)
+	maxRoots := cmp.Or(p.limits.MaxDiscoveryRoots, defaults.MaxDiscoveryRoots)
 	if len(p.Roots) > maxRoots {
 		return nil, rpcError{-32600, fmt.Sprintf("capability root discovery accepts at most %d roots", maxRoots)}
 	}
 	limits := capabilityLimits{
-		depth:       cmp.Or(p.maxDiscoveryDepth, defaults.MaxDiscoveryDepth),
-		directories: cmp.Or(p.maxDiscoveryDirectories, defaults.MaxDiscoveryDirectories),
-		entries:     cmp.Or(p.maxDiscoveryEntries, defaults.MaxDiscoveryEntries),
-		fileBytes:   cmp.Or(p.maxDiscoveryFileBytes, defaults.MaxDiscoveryFileBytes),
-		bundleBytes: cmp.Or(p.maxDiscoveryBundleBytes, defaults.MaxDiscoveryBundleBytes),
+		depth:       cmp.Or(p.limits.MaxDiscoveryDepth, defaults.MaxDiscoveryDepth),
+		directories: cmp.Or(p.limits.MaxDiscoveryDirectories, defaults.MaxDiscoveryDirectories),
+		entries:     cmp.Or(p.limits.MaxDiscoveryEntries, defaults.MaxDiscoveryEntries),
+		fileBytes:   cmp.Or(p.limits.MaxDiscoveryFileBytes, defaults.MaxDiscoveryFileBytes),
+		bundleBytes: cmp.Or(p.limits.MaxDiscoveryBundleBytes, defaults.MaxDiscoveryBundleBytes),
 	}
 	result := make([]rootResult, 0, len(p.Roots))
 	for _, r := range p.Roots {

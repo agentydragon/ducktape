@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
+
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/facts"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notifications/github/model" // Distinguishes GitHub-owned types from common notification model types.
@@ -63,45 +65,34 @@ type Projection struct {
 // transaction needing both locks must take the shared GitHub state lock first.
 const receiptLock = 0x4748524350
 
-// ReceiveTx returns whether a new receipt was stored and whether it needs a worker.
-// During rollout an inline writer joins an existing queue rather than overtaking it.
-func ReceiveTx(ctx context.Context, tx transaction.Tx, ingest Ingest, async bool) (bool, bool, error) {
+// ReceiveTx stores a receipt and its work together and reports whether the receipt is new.
+func ReceiveTx(ctx context.Context, tx transaction.Tx, ingest Ingest) (bool, error) {
 	if len(ingest.Fact) == 0 {
 		fact, err := facts.Project(ingest.Event, ingest.Payload)
 		if err != nil {
-			return false, false, err
+			return false, err
 		}
 		ingest.Fact = fact
 	}
 	if !json.Valid(ingest.Fact) {
-		return false, false, errors.New("GitHub delivery fact is not valid JSON")
+		return false, errors.New("GitHub delivery fact is not valid JSON")
 	}
 	fence := facts.IsInstallationEvent(ingest.Event)
-	if !async || fence {
+	if fence {
 		if err := Lock(ctx, tx); err != nil {
-			return false, false, err
+			return false, err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock($1)", receiptLock); err != nil {
-		return false, false, err
+	if err := tx.Queries.AdvisoryLock(ctx, int64(receiptLock)); err != nil {
+		return false, err
 	}
-	if !async {
-		if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM github_delivery_work)").Scan(&async); err != nil {
-			return false, false, err
-		}
+	// Reject invalid SQL keys before reserving the delivery ID. Check names are stored as bytes.
+	if ingest.HeadSHA != nil && strings.IndexByte(*ingest.HeadSHA, 0) >= 0 {
+		return false, errors.New("GitHub delivery head SHA contains NUL")
 	}
-	var projection *string
-	if async {
-		// The queue must still reject invalid SQL keys before reserving
-		// the delivery ID. Check names, however, are stored as bytes.
-		if ingest.HeadSHA != nil && strings.IndexByte(*ingest.HeadSHA, 0) >= 0 {
-			return false, false, errors.New("GitHub delivery head SHA contains NUL")
-		}
-		data, err := json.Marshal(ingest.Projection)
-		if err != nil {
-			return false, false, err
-		}
-		projection = new(string(data))
+	projection, err := json.Marshal(ingest.Projection)
+	if err != nil {
+		return false, err
 	}
 	var repositoryID *int64
 	if ingest.Repository != nil {
@@ -115,46 +106,34 @@ func ReceiveTx(ctx context.Context, tx transaction.Tx, ingest Ingest, async bool
 	// Take the statement snapshot after acquiring receiptLock so a waiting
 	// redelivery sees the previous commit. Only a new receipt can produce work.
 	// Keep the signed body opaque, including fields outside the projection.
-	var position int64
-	var receivedAt time.Time
-	var priorDigest []byte
-	err := tx.QueryRowContext(ctx, `
-		WITH prior AS (
-			SELECT position, received_at, digest FROM github_delivery WHERE app_id = $1 AND delivery_id = $2
-		), inserted AS (
-			INSERT INTO github_delivery (app_id, delivery_id, installation_id, repository_id, event, action, digest, raw_body, fact_json)
-			SELECT $1, $2, $3, $4, $5, $6, $7, $8::bytea, $9::json
-			WHERE NOT EXISTS (SELECT FROM prior)
-			RETURNING position, received_at
-		), queued AS (
-			INSERT INTO github_delivery_work (delivery_position, projection)
-			SELECT position, $10::text::json
-			FROM inserted WHERE $10::text IS NOT NULL
-		)
-		SELECT position, received_at, digest FROM prior
-		UNION ALL
-		SELECT position, received_at, NULL FROM inserted`,
-		ingest.AppID, ingest.DeliveryID, ingest.InstallationID, repositoryID, ingest.Event, ingest.Action,
-		ingest.Digest, rawPayload, string(ingest.Fact), projection).Scan(&position, &receivedAt, &priorDigest)
+	priorDigest, err := tx.Queries.Receive(ctx, sqlcdb.ReceiveParams{
+		AppID:          int64(ingest.AppID),
+		DeliveryID:     ingest.DeliveryID,
+		InstallationID: int64(ingest.InstallationID),
+		RepositoryID:   repositoryID,
+		Event:          ingest.Event,
+		Action:         ingest.Action,
+		Digest:         ingest.Digest,
+		RawPayload:     rawPayload,
+		Fact:           ingest.Fact,
+		Projection:     projection,
+	})
 	if err != nil {
-		return false, false, err
+		return false, err
 	}
 	if priorDigest != nil {
 		if !bytes.Equal(priorDigest, ingest.Digest) {
-			return false, false, ErrDeliveryReused
+			return false, ErrDeliveryReused
 		}
-		return false, false, nil
+		return false, nil
 	}
 	// Revocation must fence cached grants and in-flight refreshes before HTTP 202.
 	if fence {
 		if err := invalidateInstallation(ctx, tx, ingest.AppID, ingest.InstallationID); err != nil {
-			return false, false, err
+			return false, err
 		}
 	}
-	if async {
-		return true, true, nil
-	}
-	return true, false, applyDelivery(ctx, tx, position, ingest, receivedAt)
+	return true, nil
 }
 
 // QueuedReceipt carries the original receipt timestamp through the publication transaction.
@@ -167,37 +146,34 @@ type QueuedReceipt struct {
 // publishes subscription wakes in this same transaction, so rollback restores work.
 func ApplyNextTx(ctx context.Context, tx transaction.Tx) (*QueuedReceipt, error) {
 	// A stale or coalesced wake need not queue behind refreshes.
-	var pending bool
-	if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM github_delivery_work)").Scan(&pending); err != nil || !pending {
+	pending, err := tx.Queries.HasPending(ctx)
+	if err != nil || !pending {
 		return nil, err
 	}
 	if err := Lock(ctx, tx); err != nil {
 		return nil, err
 	}
-	var position int64
-	var at time.Time
-	var raw, fact []byte
 	var d Ingest
-	err := tx.QueryRowContext(ctx, `
-        SELECT w.delivery_position, w.projection, d.app_id, d.installation_id, d.event, d.action, d.received_at,
-            CASE WHEN d.event IN ('issue_comment', 'pull_request_review_comment') THEN d.fact_json END
-        FROM (SELECT * FROM github_delivery_work ORDER BY delivery_position LIMIT 1) w
-        JOIN github_delivery d ON d.position = w.delivery_position`).Scan(&position, &raw, &d.AppID, &d.InstallationID, &d.Event, &d.Action, &at, &fact)
+	nextDeliveryRow, err := tx.Queries.NextDelivery(ctx)
+	d.AppID = nextDeliveryRow.AppID
+	d.InstallationID = nextDeliveryRow.InstallationID
+	d.Event = nextDeliveryRow.Event
+	d.Action = nextDeliveryRow.Action
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	d.Fact = fact
-	if err := json.Unmarshal(raw, &d.Projection); err != nil {
+	d.Fact = nextDeliveryRow.CommentFact
+	if err := json.Unmarshal(nextDeliveryRow.Projection, &d.Projection); err != nil {
 		return nil, err
 	}
-	if err := applyDelivery(ctx, tx, position, d, at); err != nil {
+	if err := applyDelivery(ctx, tx, nextDeliveryRow.DeliveryPosition, d, nextDeliveryRow.ReceivedAt); err != nil {
 		return nil, err
 	}
-	_, err = tx.ExecContext(ctx, "DELETE FROM github_delivery_work WHERE delivery_position = $1", position)
-	return &QueuedReceipt{Delivery: d, ReceivedAt: at}, err
+	err = tx.Queries.DeleteWork(ctx, int64(nextDeliveryRow.DeliveryPosition))
+	return &QueuedReceipt{Delivery: d, ReceivedAt: nextDeliveryRow.ReceivedAt}, err
 }
 
 // A matching action also covers duplicate webhooks, except edits that can
@@ -222,9 +198,7 @@ func applyDelivery(ctx context.Context, tx transaction.Tx, position int64, inges
 		}
 	}
 	for _, key := range ingest.Subjects {
-		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO github_subject (repository_id, kind, subject_key, generation) VALUES ($1, $2, $3, 0)
-			ON CONFLICT DO NOTHING`, key.RepositoryID, key.Kind, key.Key); err != nil {
+		if err := tx.Queries.InsertSubject(ctx, int64(key.RepositoryID), key.Kind, key.Key); err != nil {
 			return err
 		}
 		if ingest.HeadSHA != nil {
@@ -328,16 +302,23 @@ func applyDelivery(ctx context.Context, tx transaction.Tx, position int64, inges
 			return err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `
-        UPDATE github_delivery SET head_sha = $2, commit_normalized = $3, pr_normalized = $4, pr_normalized_action = $5,
-            comment_covered_through = $6
-        WHERE position = $1`, position, ingest.HeadSHA, commitNormalized, prNormalized, prNormalizedAction, covered); err != nil {
+	if err := tx.Queries.SetHead(ctx, sqlcdb.SetHeadParams{
+		Position:              position,
+		HeadSha:               ingest.HeadSHA,
+		CommitNormalized:      commitNormalized,
+		PrNormalized:          prNormalized,
+		PrNormalizedAction:    prNormalizedAction,
+		CommentCoveredThrough: covered,
+	}); err != nil {
 		return err
 	}
 	for _, key := range ingest.Subjects {
-		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO github_delivery_subject (delivery_position, repository_id, kind, subject_key) VALUES ($1, $2, $3, $4)
-			ON CONFLICT DO NOTHING`, position, key.RepositoryID, key.Kind, key.Key); err != nil {
+		if err := tx.Queries.InsertDeliverySubject(ctx, sqlcdb.InsertDeliverySubjectParams{
+			DeliveryPosition: position,
+			RepositoryID:     int64(key.RepositoryID),
+			Kind:             key.Kind,
+			SubjectKey:       key.Key,
+		}); err != nil {
 			return err
 		}
 	}
@@ -347,37 +328,23 @@ func applyDelivery(ctx context.Context, tx transaction.Tx, position int64, inges
 // invalidateInstallation moves on the generation of an installation and of everything validated or refreshed
 // under it, and drops the leases on them, so that a refresh in flight records nothing.
 func invalidateInstallation(ctx context.Context, tx transaction.Tx, appID, installationID int64) error {
-	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO github_installation (app_id, installation_id, generation) VALUES ($1, $2, 1)
-		ON CONFLICT (app_id, installation_id) DO UPDATE SET generation = github_installation.generation + 1`,
-		appID, installationID); err != nil {
+	if err := tx.Queries.InsertInstallation(ctx, appID, installationID); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `
-		UPDATE github_subject SET generation = generation + 1, last_success_at = NULL, claim = NULL, claim_until = NULL
-		WHERE repository_id IN (
-			SELECT repository_id FROM github_repository_access WHERE app_id = $1 AND installation_id = $2)`,
-		appID, installationID); err != nil {
+	if err := tx.Queries.InvalidateSubjects(ctx, appID, installationID); err != nil {
 		return err
 	}
-	_, err := tx.ExecContext(ctx, `
-		UPDATE github_repository_access
-		SET generation = generation + 1, valid_until = NULL, claim = NULL, claim_until = NULL
-		WHERE app_id = $1 AND installation_id = $2`, appID, installationID)
+	err := tx.Queries.InvalidateAccess(ctx, appID, installationID)
 	if err != nil {
 		return err
 	}
-	for _, table := range []string{commitRefresh.Name, reviewRefresh.Name} {
-		if _, err := tx.ExecContext(ctx, `UPDATE `+table+` SET generation = generation + 1, last_success_at = NULL,
-			next_attempt = CASE WHEN error IS NOT NULL THEN next_attempt END, claim = NULL, claim_until = NULL
-			WHERE app_id = $1 AND installation_id = $2`, appID, installationID); err != nil {
-			return err
-		}
+	if err := tx.Queries.InvalidateCommitGrants(ctx, appID, installationID); err != nil {
+		return err
+	}
+	if err := tx.Queries.InvalidateReviewGrants(ctx, appID, installationID); err != nil {
+		return err
 	}
 	// Force a fresh read under the next valid grant, but keep the incremental
 	// cursor. Resetting it would replay older versions after retention expires.
-	_, err = tx.ExecContext(ctx, `UPDATE github_comment_refresh SET generation = generation + 1,
-		next_attempt = CASE WHEN error IS NOT NULL THEN next_attempt ELSE now() END,
-		claim = NULL, claim_until = NULL WHERE app_id = $1 AND installation_id = $2`, appID, installationID)
-	return err
+	return tx.Queries.InvalidateComments(ctx, appID, installationID)
 }

@@ -131,20 +131,7 @@ structure ModuleMetadata where
   note : Option String
   deriving Repr, Inhabited
 
-structure ChunkCandidates where
-  chunk : String
-  program : Program
-  sourceIndex : Selector.Source.Index
-  entities : Array Candidate
-  pins : Array PinnedMember
-  sourceSha256 : Option String
-  importOrder : Array String
-  chunkImports : Option (Array DeclaredImport)
-  mode : UnassignedMode
-  modules : Array ModuleMetadata
-  deriving Inhabited
-
-private inductive UnitKind where
+inductive UnitKind where
   | import_
   | variable
   | function_
@@ -152,14 +139,14 @@ private inductive UnitKind where
   | other
   deriving Repr, BEq, Inhabited
 
-private structure UnitInfo where
+structure UnitInfo where
   statement : Selector.Source.StatementIndex
   kind : UnitKind
   deriving Repr, BEq, Inhabited
 
 /-- Index structural selector features directly; pretty-printing them allocates
 formatting documents for every node in both the source and the pattern. -/
-private inductive Feature where
+inductive Feature where
   | category (value : Selector.Match.Category)
   | node (category : Selector.Match.Category) (kind : String) (labels : List String)
   | literal (value : Selector.Match.Literal)
@@ -213,9 +200,10 @@ private partial def addPatternFeatures (pattern : Selector.Match.Pattern)
       | .item inner | .floating inner => result := addPatternFeatures inner result
   return result
 
-private structure SubjectPositionIndex where
+structure SubjectPositionIndex where
   byFeature : Std.HashMap Feature (Array Nat) := {}
   allPositions : Array Nat := #[]
+  deriving Inhabited
 
 private def pushPostings (postings : Std.HashMap Feature (Array Nat))
     (features : List Feature) (position : Nat) : Std.HashMap Feature (Array Nat) := Id.run do
@@ -233,7 +221,7 @@ private def candidatePositions (index : SubjectPositionIndex)
     if best.isNone || positions.size < best.get!.size then best := some positions
   return best.getD index.allPositions
 
-private structure SourceContext where
+structure SourceContext where
   index : Selector.Source.Index
   units : Array UnitInfo
   subjects : Array Selector.Match.Subject
@@ -241,8 +229,25 @@ private structure SourceContext where
   unitsByStatement : Array (Array Selector.Source.SourceUnitOrdinal)
   subjectPositions : SubjectPositionIndex
   unitSubjectPositions : SubjectPositionIndex
+  deriving Inhabited
 
-private structure Draft where
+structure ChunkCandidates where
+  chunk : String
+  program : Program
+  context : SourceContext
+  exports : Selector.Resolution.ExportIndex
+  entities : Array Candidate
+  pins : Array PinnedMember
+  sourceSha256 : Option String
+  importOrder : Array String
+  chunkImports : Option (Array DeclaredImport)
+  mode : UnassignedMode
+  modules : Array ModuleMetadata
+  deriving Inhabited
+
+def ChunkCandidates.sourceIndex (c : ChunkCandidates) := c.context.index
+
+structure Draft where
   identity : Identity
   entity : Selector.Resolution.Entity
   freeNames : Array String
@@ -365,25 +370,12 @@ private def firstDeclaration (index : Selector.Source.Index) (name : String) : O
 private def freeTargetBinding (state : Selector.Alpha.State) (name : String) : Option String :=
   (Selector.Alpha.freeBindings state).lookup name
 
-private def targetPlaceOptions (context : SourceContext) (state : Selector.Alpha.State)
-    (target : Target) : Array Selector.Resolution.Place := Id.run do
-  let some localName := target.binding | return #[]
-  let binding := match bindingInRoot state localName with
-    | some value => some value
-    | none => freeTargetBinding state localName
-  let some binding := binding | return #[]
-  let some unit := firstDeclaration context.index binding | return #[]
-  return #[{ unit, binding := some binding }]
-
-private def targetCombinations (options : Array (Array Selector.Resolution.Place)) : Array (Array Selector.Resolution.Place) := Id.run do
-  let mut rows : Array (Array Selector.Resolution.Place) := #[#[]]
-  for choices in options do
-    if choices.isEmpty then return #[]
-    let mut next := #[]
-    for row in rows do
-      for place in choices do next := next.push (row.push place)
-    rows := next
-  return rows
+private def targetPlace (context : SourceContext) (state : Selector.Alpha.State)
+    (target : Target) : Option Selector.Resolution.Place := do
+  let localName ← target.binding
+  let binding ← bindingInRoot state localName <|> freeTargetBinding state localName
+  let unit ← firstDeclaration context.index binding
+  return { unit, binding := some binding }
 
 /-- Check the aligned source, since even a bare `STMT` can match a declaration.
 The trailing gap added by normalization has no position of its own. -/
@@ -408,26 +400,30 @@ private def oneDeclaratorTemplate (template : Program) (parts : Array (Selector.
     return declaration.declarations.size == 1
   | _ => return false
 
-private def appendRowsForState (context : SourceContext) (targets : Array Target) (exports : ExportGuard)
-    (state : Selector.Alpha.State) (rows : Array Selector.Resolution.Row)
-    (claim : Option Selector.Source.SourceUnitOrdinal := none) : Except String (Array Selector.Resolution.Row) := do
+/-- Retain the first occurrence of each full row, including free names
+which may still distinguish otherwise identical places during narrowing. -/
+private structure Matches where
+  rows : Array Selector.Resolution.Row := #[]
+  seen : Std.HashSet Selector.Resolution.Row := {}
+
+private def appendMatch (context : SourceContext) (targets : Array Target) (exports : ExportGuard)
+    (state : Selector.Alpha.State) (acc : Matches)
+    (claim : Option Selector.Source.SourceUnitOrdinal := none) : Except String Matches := do
   for (name, binding) in exports.pairs do
-    if bindingInRoot state name != some binding then return rows
-  let placeRows : Array (Array Selector.Resolution.Place) := match claim with
-    | some unit => #[#[{ unit, binding := none }]]
-    | none => targetCombinations (targets.map (targetPlaceOptions context state))
-  let mut result := rows
-  for placeRow in placeRows do
-    if !exports.pairs.isEmpty then
-      for place in placeRow do
-        if let some binding := place.binding then
-          if exports.publicNames.contains binding then
-            throw s!"projected binding {binding} is public; select it by export"
-    let free := (Selector.Alpha.freeBindings state).filter fun (name, _) =>
-      !(targets.any fun target => target.binding == some name)
-    let row : Selector.Resolution.Row := { places := placeRow, free }
-    if !result.contains row then result := result.push row
-  return result
+    if bindingInRoot state name != some binding then return acc
+  let some places := (match claim with
+    | some unit => some #[({ unit, binding := none } : Selector.Resolution.Place)]
+    | none => targets.mapM (targetPlace context state)) | return acc
+  if !exports.pairs.isEmpty then
+    for place in places do
+      if let some binding := place.binding then
+        if exports.publicNames.contains binding then
+          throw s!"projected binding {binding} is public; select it by export"
+  let free := (Selector.Alpha.freeBindings state).filter fun (name, _) =>
+    !(targets.any fun target => target.binding == some name)
+  let row : Selector.Resolution.Row := { places, free }
+  if acc.seen.contains row then return acc
+  return ⟨acc.rows.push row, acc.seen.insert row⟩
 
 private def checkedPatterns (parts : Array (Selector.Align.Part Selector.Match.Pattern)) :
     Except String Unit := do
@@ -450,7 +446,7 @@ private def makeRows (context : SourceContext) (template : Program) (targets : A
     (mode : Selector.Alpha.Mode) (budget : Nat) (claim useIndex : Bool)
     (exports : ExportGuard) : Except String (Array Selector.Resolution.Row) := do
   checkedPatterns patternParts
-  let mut rows : Array Selector.Resolution.Row := #[]
+  let mut rows : Matches := {}
   let mut initial : Selector.Alpha.State := {}
   initial := { initial with free := freeNames.toList }
   if !claim && oneDeclaratorTemplate template patternParts targets then
@@ -484,14 +480,14 @@ private def makeRows (context : SourceContext) (template : Program) (targets : A
         work := work + 1
         match ← Selector.Match.matchTree itemPattern context.subjects[statementNat]! mode initial with
         | none => pure ()
-        | some state => rows ← appendRowsForState context targets exports state rows
+        | some state => rows ← appendMatch context targets exports state rows
       else
         for ordinal in matchingUnitsByStatement.getD statement #[] do
           if work >= budget then throw "selector single-declarator match budget exhausted"
           work := work + 1
           match ← Selector.Match.matchTree itemPattern context.unitSubjects[Selector.Source.SourceUnitOrdinal.toNat ordinal]! mode initial with
           | none => pure ()
-          | some state => rows ← appendRowsForState context targets exports state rows
+          | some state => rows ← appendMatch context targets exports state rows
   else
     if claim && !(patternParts.back? matches some (.item _)) then
       throw "claim_statement requires a fixed final statement"
@@ -506,8 +502,8 @@ private def makeRows (context : SourceContext) (template : Program) (targets : A
         "selector top-level alignment budget exhausted"
     for alignment in alignments do
       let unit ← if claim then some <$> claimUnit context alignment.positions else pure none
-      rows ← appendRowsForState context targets exports alignment.state rows unit
-  return rows
+      rows ← appendMatch context targets exports alignment.state rows unit
+  return rows.rows
 
 /-- A trailing local export list constrains identity, not statement position.
 Handle it before pattern projection, which erases export specifiers. -/
@@ -674,8 +670,7 @@ private def generatedExports (drafts : Array Draft) (pins : Array PinnedMember) 
   return result
 
 private def classifyReferences (drafts : Array Draft)
-    (exports : Array Selector.Resolution.Export) (context : SourceContext) : Array Candidate := Id.run do
-  let exportIndex := Selector.Resolution.ExportIndex.of exports
+    (exportIndex : Selector.Resolution.ExportIndex) (context : SourceContext) : Array Candidate := Id.run do
   let globalSet := Std.HashSet.ofList Selector.Globals.names.toList
   let shadowed := context.index.shadowed
   let mut result := #[]
@@ -708,7 +703,23 @@ private def classifyReferences (drafts : Array Draft)
     }
   return result
 
-private def generateChunk (input : ChunkProgram) (budget : Nat) (useIndex : Bool) : Except String ChunkCandidates := do
+/-- Reclassification may add name pins, never edit structural selectors. -/
+abbrev ExtraPins := Std.HashMap String (List Member)
+
+def withPins (modules : Array ModuleSpec) (extra : ExtraPins) : Array ModuleSpec :=
+  if extra.isEmpty then modules else modules.map fun m =>
+    let additions := (extra.getD (m.canonicalPath.getD m.path) []).reverse.toArray
+    { m with spec := { m.spec with members := m.spec.members ++ additions } }
+
+structure PreparedChunk where
+  input : ChunkProgram
+  context : SourceContext
+  drafts : Array Draft
+
+def prepareChunk (input : ChunkProgram) (budget := 100000) (useIndex := true) :
+    Except String PreparedChunk := do
+  let sorted := input.modules.toList.mergeSort fun a b => a.path ≤ b.path
+  let input := { input with modules := sorted.toArray }
   if input.modules.isEmpty && input.chunkImports.isNone && input.mode.isInline then
     throw s!"chunk {input.chunk} has no modules"
   let input ← do
@@ -717,19 +728,27 @@ private def generateChunk (input : ChunkProgram) (budget : Nat) (useIndex : Bool
       pure { module with canonicalPath := some canonicalPath }
     let importOrder ← input.importOrder.mapM canonicalModulePath
     pure { input with modules, importOrder }
-  for (module, index) in input.modules.zipIdx do
-    if input.modules.take index |>.any (·.canonicalPath == module.canonicalPath) then
+  let mut paths : Std.HashSet (Option String) := {}
+  for module in input.modules do
+    if paths.contains module.canonicalPath then
       throw s!"chunk {input.chunk} repeats logical module path {module.path}"
+    paths := paths.insert module.canonicalPath
   let context ← sourceContext input.program
   let mut drafts := #[]
-  let mut pins := #[]
   for module in input.modules do
-    pins := pins ++ (← pinCandidates input.chunk context module)
     for (sourceMatch, selectorIndex) in module.spec.sourceMatches.zipIdx do
       match ← makeDraft input.chunk context module selectorIndex sourceMatch budget useIndex with
       | some draft => drafts := drafts.push draft
       | none => pure ()
-  let exports := generatedExports drafts pins
+  return ⟨input, context, drafts⟩
+
+def PreparedChunk.classify (prepared : PreparedChunk) (extra : ExtraPins := {}) :
+    Except String ChunkCandidates := do
+  let ⟨input, context, drafts⟩ := prepared
+  let mut pins := #[]
+  for module in withPins input.modules extra do
+    pins := pins ++ (← pinCandidates input.chunk context module)
+  let exports := Selector.Resolution.ExportIndex.of (generatedExports drafts pins)
   let entities := classifyReferences drafts exports context
   let modules := input.modules.map fun module => {
     path := module.path
@@ -742,7 +761,8 @@ private def generateChunk (input : ChunkProgram) (budget : Nat) (useIndex : Bool
   return {
     chunk := input.chunk
     program := input.program
-    sourceIndex := context.index
+    context
+    exports
     entities
     pins
     sourceSha256 := input.sourceSha256
@@ -756,12 +776,13 @@ private def generateChunk (input : ChunkProgram) (budget : Nat) (useIndex : Bool
 program and all logical module specs that refer to that source. -/
 def generate (inputs : Array ChunkProgram) (budget := 100000) (useIndex := true) :
     Except String (Array ChunkCandidates) := do
-  for (input, index) in inputs.zipIdx do
-    if inputs.take index |>.any (·.chunk == input.chunk) then
+  let mut chunks : Std.HashSet String := {}
+  for input in inputs do
+    if chunks.contains input.chunk then
       throw s!"duplicate chunk program {input.chunk}"
+    chunks := chunks.insert input.chunk
   inputs.mapM fun input => do
-    let sorted := input.modules.toList.mergeSort fun a b => a.path ≤ b.path
-    generateChunk { input with modules := sorted.toArray } budget useIndex
+    (← prepareChunk input budget useIndex).classify
 
 /-- Resolve ordinary candidates, then replay guarded candidates as their named
 anchors settle. The source program is retained by `ChunkCandidates`, so replay
@@ -770,49 +791,21 @@ def settleWithEntities (chunk : ChunkCandidates) :
     Except String (Array Selector.Resolution.Entity × Array Selector.Resolution.Result) := do
   let deferred := chunk.entities.zipIdx.filterMap fun (candidate, entityIndex) =>
     candidate.deferred.map fun replay => ⟨entityIndex, replay.anchors⟩
-  /- Most chunks have no guarded selector. Their projected rows are already
-     complete, so rebuilding the source subjects and indexes here would repeat
-     the expensive AST projection from `generateChunk`. Keep that work for the
-     cases which actually replay a deferred matcher. -/
-  let replayContext ← if deferred.isEmpty then
-    pure none
-  else
-    some <$> sourceContext chunk.program
-  let mut exports : Array Selector.Resolution.Export := #[]
-  for (candidate, entityIndex) in chunk.entities.zipIdx do
-    for (target, position) in candidate.identity.targets.zipIdx do
-      if target.binding.isSome then
-        exports := exports.push {
-          name := target.exportName
-          module := candidate.identity.canonicalModulePath
-          referent := .projected entityIndex position
-        }
-  for pin in chunk.pins do
-    exports := exports.push {
-      name := pin.exportName
-      module := pin.canonicalModulePath
-      referent := .fixed pin.binding
-    }
-  let exportIndex := Selector.Resolution.ExportIndex.of exports
+  let exportIndex := chunk.exports
   let globalSet := Std.HashSet.ofList Selector.Globals.names.toList
   let shadowed := chunk.sourceIndex.shadowed
-  let resolveAnchor := fun entityIndex anchor results => do
-    let candidate ← chunk.entities[entityIndex]?
+  let resolveAnchor (entityIndex : Nat) (anchor : String) : Selector.Resolution.Referent := Id.run do
+    let some candidate := chunk.entities[entityIndex]? | return .unprojected
     match Selector.Resolution.classifyIndexed anchor candidate.identity.canonicalModulePath exportIndex
         globalSet shadowed with
     | .reference exported =>
-      match exported.referent with
-      | .fixed binding => some binding
-      | .projected target position =>
-        if target == entityIndex then none
-        else Selector.Deferred.settledBinding results target position
-      | .unprojected => none
-    | .global => some anchor
-    | .ambiguous _ | .wildcard => none
+      if let .projected target _ := exported.referent then
+        if target == entityIndex then return .unprojected
+      return exported.referent
+    | .global => return .fixed anchor
+    | .ambiguous _ | .wildcard => return .unprojected
   let replay := fun entityIndex bindings => do
-    let context ← match replayContext with
-      | some context => pure context
-      | none => throw "deferred selector replay has no source context"
+    let context := chunk.context
     let candidate ← match chunk.entities[entityIndex]? with
       | some candidate => pure candidate
       | none => throw s!"deferred selector entity index {entityIndex} is missing"

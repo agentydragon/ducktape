@@ -10,16 +10,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/testing/settingstest"
-
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/dispatchtest"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	"github.com/agentydragon/ducktape/agentplane/action_service/migrations"
+	"github.com/agentydragon/ducktape/agentplane/action_service/testing/settingstest"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
+
 	"github.com/google/uuid"
 )
 
@@ -237,9 +238,5 @@ func (g *gate) hold(ctx context.Context) bool {
 
 func (g *gate) awaitStarted(t *testing.T) {
 	t.Helper()
-	select {
-	case <-g.started:
-	case <-time.After(dispatchtest.AwaitBound):
-		t.Fatal("nothing reached the gate")
-	}
+	channeltest.ReceiveWithin(t, dispatchtest.AwaitBound, g.started, "gate notification")
 }

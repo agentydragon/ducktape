@@ -531,9 +531,8 @@ A new commit returns `duplicate: false`.
 
 ### Durable receipt queue
 
-Roll out migration 40 and the receipt worker to **every replica** before enabling
-`github.app.async_receipts`. Omission keeps inline processing. The switch leaves admission limits
-and `github.app.wake_policy` unchanged. See [receipt and publication](docs/transactions.md#github-receipt-and-publication).
+The GitHub Observer always queues stored deliveries. See
+[receipt and publication](docs/transactions.md#github-receipt-and-publication).
 
 HTTP 202 confirms durable receipt for non-ping deliveries. Compare `github.ingest` transaction
 latency with `github.apply_receipt`. The queue metrics share the prefix
@@ -543,8 +542,7 @@ latency with `github.apply_receipt`. The queue metrics share the prefix
   database. Age measures the receipt at the lowest pending position, the one the worker tries
   next. Both gauges read zero on an empty queue and omit the sample if the query fails.
 - Sum rates of `enqueued_total` and `applied_total` across replicas to compare committed
-  arrivals and completions. Inline processing normally leaves both flat. An inline writer
-  joins an existing backlog to preserve order. Duplicates and empty polls count toward neither.
+  arrivals and completions. Duplicates and empty polls count toward neither.
 - `publication_seconds` measures each queued receipt once, from the database receipt timestamp
   through the worker observing a successful publication commit. It includes retries and excludes
   subsequent mailbox delivery. Aggregate bucket rates across replicas before computing percentiles.
@@ -562,9 +560,11 @@ LEFT JOIN github_delivery d ON d.position = q.oldest_position;
 
 If the oldest position stops advancing, look for `GitHub receipt processing failed`.
 A persistent failure blocks later receipts. Fix the cause and let the worker retry.
-Redelivering a pending ID only confirms the duplicate. To roll back, first disable
-`github.app.async_receipts` on every replica and verify the queue drains before reverting to a
-binary without a worker. Leave the additive migration in place.
+Redelivering a pending ID only confirms the duplicate. If rolling back to a queue-capable image
+older than the [queue-only release (`fd5fa4a`)](https://github.com/agentydragon/ducktape/pull/27186),
+restore `github.app.async_receipts: true` in `github-observer-settings` before starting the
+older image. Keep the existing database schema. After the replicas come up, verify that the
+oldest position advances if work is pending.
 
 ### Dispatcher watches
 

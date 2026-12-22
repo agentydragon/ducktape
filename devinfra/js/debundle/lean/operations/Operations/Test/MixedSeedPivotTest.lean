@@ -77,7 +77,7 @@ public def main : IO Unit := do
   let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
   let steps := ExchangeScript.scriptFor work.rows.before.units work.rows.after.units
   unless steps == some [3,2,1] && plan.strength == .allOutcomes &&
-      (plan.checkedFor? pair).isSome do throw (IO.userError "missing complete proof")
+      plan.checkedFor?.isSome do throw (IO.userError "missing complete proof")
   let before (route : Option (MachineRoute p q)) := MachineRoute.before? [] pair.before pair.after 0 route
   unless (before (some (.script work steps))).isSome && (before none).isSome &&
       (before (some (.script work (some [3,2])))).isNone &&

@@ -11,25 +11,16 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/actionresult"
+
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionstate"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/executionprofile"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
-	"github.com/lib/pq"
 	"google.golang.org/protobuf/proto"
 )
-
-type querier interface {
-	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
-}
-
-type rowScanner interface{ Scan(...any) error }
-
-const requestColumns = `id, idempotency_key, action_group, action_name, arguments, title, description, caller_namespace, caller_name, caller_uid,
-	caller_identity_name, caller_identity_uid, state, version, created_at, updated_at, history_at,
-	delegation_actor_proto, provenance_session_id, provenance_connection_id, provenance_connection_grant_id, execution_profile, presentation_contract, presentation_binding_id`
 
 // requestRow is a request with the position in history its first non-pending Event gave it.
 type requestRow struct {
@@ -47,11 +38,12 @@ func jsonValue(column []byte) json.RawMessage {
 }
 
 // jsonParam is a JSON column's parameter: NULL when there is no document.
-func jsonParam(document json.RawMessage) any {
+func jsonParam(document json.RawMessage) *string {
 	if document == nil {
 		return nil
 	}
-	return string(document)
+	value := string(document)
+	return &value
 }
 
 func utc(t *time.Time) *time.Time {
@@ -89,7 +81,7 @@ func validateAttribution(attribution *DelegationAttribution) error {
 	return nil
 }
 
-func encodeAttribution(attribution *DelegationAttribution) (any, any, any, any, error) {
+func encodeAttribution(attribution *DelegationAttribution) ([]byte, *uuid.UUID, *uuid.UUID, *uuid.UUID, error) {
 	if attribution == nil {
 		return nil, nil, nil, nil, nil
 	}
@@ -100,18 +92,18 @@ func encodeAttribution(attribution *DelegationAttribution) (any, any, any, any, 
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
-	var sessionID, connectionID, connectionGrantID any
+	var sessionID, connectionID, connectionGrantID *uuid.UUID
 	switch provenance := attribution.Provenance.(type) {
 	case SessionProvenance:
-		sessionID = provenance.SessionID
+		sessionID = &provenance.SessionID
 	case ConnectionProvenance:
-		connectionID, connectionGrantID = provenance.ConnectionID, provenance.GrantID
+		connectionID, connectionGrantID = &provenance.ConnectionID, &provenance.GrantID
 	}
 	return actor, sessionID, connectionID, connectionGrantID, nil
 }
 
-func decodeAttribution(actorProto []byte, sessionID, connectionID, connectionGrantID uuid.NullUUID) (*DelegationAttribution, error) {
-	if actorProto == nil && !sessionID.Valid && !connectionID.Valid && !connectionGrantID.Valid {
+func decodeAttribution(actorProto []byte, sessionID, connectionID, connectionGrantID *uuid.UUID) (*DelegationAttribution, error) {
+	if actorProto == nil && sessionID == nil && connectionID == nil && connectionGrantID == nil {
 		return nil, nil
 	}
 	if actorProto == nil {
@@ -122,10 +114,10 @@ func decodeAttribution(actorProto []byte, sessionID, connectionID, connectionGra
 		return nil, err
 	}
 	switch {
-	case sessionID.Valid && !connectionID.Valid && !connectionGrantID.Valid:
-		attribution.Provenance = SessionProvenance{SessionID: sessionID.UUID}
-	case !sessionID.Valid && connectionID.Valid && connectionGrantID.Valid:
-		attribution.Provenance = ConnectionProvenance{ConnectionID: connectionID.UUID, GrantID: connectionGrantID.UUID}
+	case sessionID != nil && connectionID == nil && connectionGrantID == nil:
+		attribution.Provenance = SessionProvenance{SessionID: *sessionID}
+	case sessionID == nil && connectionID != nil && connectionGrantID != nil:
+		attribution.Provenance = ConnectionProvenance{ConnectionID: *connectionID, GrantID: *connectionGrantID}
 	default:
 		return nil, fmt.Errorf("delegation attribution needs a Session ID or a Connection and grant ID")
 	}
@@ -135,36 +127,26 @@ func decodeAttribution(actorProto []byte, sessionID, connectionID, connectionGra
 	return attribution, nil
 }
 
-func scanRequest(row rowScanner) (requestRow, error) {
-	var r requestRow
-	var arguments []byte
-	var callerNamespace, callerName, callerUID, identityName, identityUID sql.NullString
-	var delegationActor, executionProfileJSON []byte
-	var sessionID, connectionID, connectionGrantID uuid.NullUUID
-	var state string
-	if err := row.Scan(&r.ID, &r.IdempotencyKey, &r.Action.Group, &r.Action.Name, &arguments, &r.Title, &r.Description, &callerNamespace,
-		&callerName, &callerUID, &identityName, &identityUID, &state, &r.Version, &r.CreatedAt, &r.UpdatedAt, &r.HistoryAt,
-		&delegationActor, &sessionID, &connectionID, &connectionGrantID, &executionProfileJSON, &r.PresentationContract, &r.PresentationBindingID); err != nil {
-		return requestRow{}, err
-	}
+func decodeRequest(row sqlcdb.ActionRequest) (requestRow, error) {
+	r := requestRow{ActionRequest: ActionRequest{
+		ID: row.ID, IdempotencyKey: row.IdempotencyKey, Action: ActionIdentity{Group: row.ActionGroup, Name: row.ActionName},
+		Title: row.Title, Description: row.Description, Arguments: row.Arguments, Version: row.Version,
+		CreatedAt: row.CreatedAt.UTC(), UpdatedAt: row.UpdatedAt.UTC(),
+		PresentationContract: row.PresentationContract, PresentationBindingID: row.PresentationBindingID,
+	}, HistoryAt: utc(row.HistoryAt)}
 	switch {
-	case callerNamespace.Valid && callerName.Valid:
-		caller := ServiceAccountCaller{Account: ServiceAccount{Namespace: callerNamespace.String, Name: callerName.String}}
-		if callerUID.Valid {
-			uid := callerUID.String
-			caller.UID = &uid
-		}
-		r.Caller = caller
-	case identityName.Valid && identityUID.Valid:
-		r.Caller = IdentityCaller{Identity: Identity{Name: identityName.String, UID: identityUID.String}}
+	case row.CallerNamespace != nil && row.CallerName != nil:
+		r.Caller = ServiceAccountCaller{Account: ServiceAccount{Namespace: *row.CallerNamespace, Name: *row.CallerName}, UID: row.CallerUID}
+	case row.CallerIdentityName != nil && row.CallerIdentityUID != nil:
+		r.Caller = IdentityCaller{Identity: Identity{Name: *row.CallerIdentityName, UID: *row.CallerIdentityUID}}
 	default:
 		r.Caller = UnknownCaller{}
 	}
 	var err error
-	if r.Attribution, err = decodeAttribution(delegationActor, sessionID, connectionID, connectionGrantID); err != nil {
+	if r.Attribution, err = decodeAttribution(row.DelegationActorProto, row.ProvenanceSessionID, row.ProvenanceConnectionID, row.ProvenanceConnectionGrantID); err != nil {
 		return requestRow{}, fmt.Errorf("request %s attribution: %w", r.ID, err)
 	}
-	if profileJSON := jsonValue(executionProfileJSON); profileJSON != nil {
+	if profileJSON := jsonValue(row.ExecutionProfile); profileJSON != nil {
 		var profile executionprofile.Profile
 		if err := json.Unmarshal(profileJSON, &profile); err != nil {
 			return requestRow{}, fmt.Errorf("request %s execution profile: %w", r.ID, err)
@@ -180,27 +162,30 @@ func scanRequest(row rowScanner) (requestRow, error) {
 	if err := r.Action.Validate(); err != nil {
 		return requestRow{}, fmt.Errorf("request %s typed Action identity: %w", r.ID, err)
 	}
-	r.Arguments = arguments
+	state := row.State
 	var known bool
 	r.State, known = actionstate.FromStored(state)
 	if !known {
 		return requestRow{}, fmt.Errorf("request %s has unknown state %q", r.ID, state)
 	}
-	r.CreatedAt, r.UpdatedAt, r.HistoryAt = r.CreatedAt.UTC(), r.UpdatedAt.UTC(), utc(r.HistoryAt)
 	return r, nil
 }
 
 // getRequest is the request with the ID, locked for update when lock is set, or ErrNotFound.
-func getRequest(ctx context.Context, q querier, id uuid.UUID, lock bool) (requestRow, error) {
-	query := `SELECT ` + requestColumns + ` FROM action_request WHERE id = $1`
+func getRequest(ctx context.Context, q *sql.Tx, id uuid.UUID, lock bool) (requestRow, error) {
+	queries := sqlcdb.New(q)
+	get := queries.GetRequest
 	if lock {
-		query += ` FOR UPDATE`
+		get = queries.LockRequest
 	}
-	row, err := scanRequest(q.QueryRowContext(ctx, query, id))
+	row, err := get(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return requestRow{}, ErrNotFound
 	}
-	return row, err
+	if err != nil {
+		return requestRow{}, err
+	}
+	return decodeRequest(row)
 }
 
 // mayBeReadBy is ownedBy for an Owner; an operator and a service reader read every request.
@@ -230,7 +215,7 @@ func ownedBy(caller Caller, owner Owner) bool {
 }
 
 // readable is the request with the ID if the reader may see it; another owner's request is not found.
-func readable(ctx context.Context, q querier, id uuid.UUID, principal ReadPrincipal) (requestRow, error) {
+func readable(ctx context.Context, q *sql.Tx, id uuid.UUID, principal ReadPrincipal) (requestRow, error) {
 	row, err := getRequest(ctx, q, id, false)
 	if err != nil {
 		return requestRow{}, err
@@ -242,7 +227,7 @@ func readable(ctx context.Context, q querier, id uuid.UUID, principal ReadPrinci
 }
 
 // attach reads the Decision and Execution of each request, on the same snapshot as the requests.
-func attach(ctx context.Context, q querier, rows []requestRow) ([]ActionRequest, error) {
+func attach(ctx context.Context, q *sql.Tx, rows []requestRow) ([]ActionRequest, error) {
 	if len(rows) == 0 {
 		return nil, nil
 	}
@@ -266,27 +251,19 @@ func attach(ctx context.Context, q querier, rows []requestRow) ([]ActionRequest,
 	return requests, nil
 }
 
-func loadDecisions(ctx context.Context, q querier, ids []uuid.UUID) (map[uuid.UUID]*Decision, error) {
-	rows, err := q.QueryContext(ctx, `
-		SELECT request_id, id, verdict, provider, operator_issuer, operator_subject, decision_note, reason_code,
-			reason_description, policy_evidence_proto, idempotency_key, decided_at
-		FROM action_decision WHERE request_id = ANY($1::uuid[])`, pq.Array(ids))
+func loadDecisions(ctx context.Context, q *sql.Tx, ids []uuid.UUID) (map[uuid.UUID]*Decision, error) {
+	rows, err := sqlcdb.New(q).Decisions(ctx, ids)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+
 	decisions := map[uuid.UUID]*Decision{}
-	for rows.Next() {
-		var requestID uuid.UUID
-		var decision Decision
-		var verdict, provider string
-		var issuer, subject, decisionNote, reasonCode, reasonDescription *string
-		var evidence []byte
-		if err := rows.Scan(&requestID, &decision.ID, &verdict, &provider, &issuer, &subject,
-			&decisionNote, &reasonCode, &reasonDescription, &evidence,
-			&decision.IdempotencyKey, &decision.DecidedAt); err != nil {
-			return nil, err
-		}
+	for _, row := range rows {
+		requestID := row.RequestID
+		decision := Decision{ID: row.ID, IdempotencyKey: row.IdempotencyKey, DecidedAt: row.DecidedAt}
+		verdict, provider := row.Verdict, row.Provider
+		issuer, subject, decisionNote := row.OperatorIssuer, row.OperatorSubject, row.DecisionNote
+		reasonCode, reasonDescription, evidence := row.ReasonCode, row.ReasonDescription, row.PolicyEvidenceProto
 		decision.Verdict = Verdict(verdict)
 		if !decision.Verdict.valid() {
 			return nil, fmt.Errorf("decision %s has unknown verdict %q", decision.ID, verdict)
@@ -317,33 +294,35 @@ func loadDecisions(ctx context.Context, q querier, ids []uuid.UUID) (map[uuid.UU
 		decision.DecidedAt = decision.DecidedAt.UTC()
 		decisions[requestID] = &decision
 	}
-	return decisions, rows.Err()
+	return decisions, nil
 }
 
-func loadExecutions(ctx context.Context, q querier, ids []uuid.UUID) (map[uuid.UUID]*Execution, error) {
-	rows, err := q.QueryContext(ctx, `
-		SELECT request_id, id, state, result, error, created_at, started_at, completed_at, reconciled_at
-		FROM action_execution WHERE request_id = ANY($1::uuid[])`, pq.Array(ids))
+func loadExecutions(ctx context.Context, q *sql.Tx, ids []uuid.UUID) (map[uuid.UUID]*Execution, error) {
+	rows, err := sqlcdb.New(q).Executions(ctx, ids)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+
 	executions := map[uuid.UUID]*Execution{}
-	for rows.Next() {
-		var requestID uuid.UUID
-		var execution Execution
-		var state string
-		var result, failure []byte
-		if err := rows.Scan(&requestID, &execution.ID, &state, &result, &failure, &execution.CreatedAt,
-			&execution.StartedAt, &execution.CompletedAt, &execution.ReconciledAt); err != nil {
-			return nil, err
-		}
+	for _, row := range rows {
+		requestID, state, result, failure := row.RequestID, row.State, row.Result, row.Error
+		execution := Execution{ID: row.ID, CreatedAt: row.CreatedAt, StartedAt: row.StartedAt, CompletedAt: row.CompletedAt, ReconciledAt: row.ReconciledAt}
 		execution.State = ExecutionState(state)
 		if !execution.State.valid() {
 			return nil, fmt.Errorf("execution %s has unknown state %q", execution.ID, state)
 		}
 		execution.Result = jsonValue(result)
-		if execution.Error, err = decodeExecutionError(jsonValue(failure)); err != nil {
+		if row.ResultProto != nil {
+			var field string
+			if row.ResultField != nil {
+				field = *row.ResultField
+			}
+			execution.Result, err = actionresult.RenderRPCResult(row.ResultProto, field)
+			if err != nil {
+				return nil, fmt.Errorf("execution %s result: %w", execution.ID, err)
+			}
+		}
+		if execution.Error, err = decodeExecutionError(failure); err != nil {
 			return nil, fmt.Errorf("execution %s: %w", execution.ID, err)
 		}
 		execution.CreatedAt = execution.CreatedAt.UTC()
@@ -351,7 +330,7 @@ func loadExecutions(ctx context.Context, q querier, ids []uuid.UUID) (map[uuid.U
 			utc(execution.StartedAt), utc(execution.CompletedAt), utc(execution.ReconciledAt)
 		executions[requestID] = &execution
 	}
-	return executions, rows.Err()
+	return executions, nil
 }
 
 func storedState(state action_servicepb.ActionState) string {
@@ -370,9 +349,13 @@ func advance(ctx context.Context, tx *sql.Tx, row *requestRow, state action_serv
 	if state != action_servicepb.ActionState_ACTION_STATE_DECISION_PENDING && row.HistoryAt == nil {
 		row.HistoryAt = &at
 	}
-	if _, err := tx.ExecContext(ctx,
-		`UPDATE action_request SET state = $2, version = $3, updated_at = $4, history_at = $5 WHERE id = $1`,
-		row.ID, storedState(state), row.Version, at, row.HistoryAt); err != nil {
+	if err := sqlcdb.New(tx).AdvanceRequest(ctx, sqlcdb.AdvanceRequestParams{
+		ID:        row.ID,
+		State:     storedState(state),
+		Version:   row.Version,
+		UpdatedAt: at,
+		HistoryAt: row.HistoryAt,
+	}); err != nil {
 		return err
 	}
 	return appendEvent(ctx, tx, *row, actor)
@@ -380,7 +363,7 @@ func advance(ctx context.Context, tx *sql.Tx, row *requestRow, state action_serv
 
 // appendEvent records the request's current version and state, and wakes whoever follows the request.
 func appendEvent(ctx context.Context, tx *sql.Tx, row requestRow, actor Principal) error {
-	var actorProto any
+	var actorProto []byte
 	if actor != nil {
 		recorded, err := recordedActor(actor)
 		if err != nil {
@@ -394,10 +377,13 @@ func appendEvent(ctx context.Context, tx *sql.Tx, row requestRow, actor Principa
 			actorProto = principalBytes
 		}
 	}
-	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO action_event (request_id, sequence, state, at, actor_proto)
-			VALUES ($1, $2, $3, $4, $5)`,
-		row.ID, row.Version, storedState(row.State), row.UpdatedAt, actorProto); err != nil {
+	if err := sqlcdb.New(tx).AppendEvent(ctx, sqlcdb.AppendEventParams{
+		RequestID:  row.ID,
+		Sequence:   row.Version,
+		State:      storedState(row.State),
+		At:         row.UpdatedAt,
+		ActorProto: actorProto,
+	}); err != nil {
 		return err
 	}
 	return postgres.Notify(ctx, tx, UpdatesChannel, row.ID.String())
@@ -436,7 +422,7 @@ func (s *Store) Submit(ctx context.Context, owner Owner, input ActionRequestInpu
 	}
 	// The owner's columns, and the unique key a repeated idempotency key conflicts on.
 	var namespace, name, uid, identityName, identityUID *string
-	var conflict string
+
 	switch owner := owner.(type) {
 	case CallerPrincipal:
 		if err := validateServiceAccount(owner.Account); err != nil {
@@ -446,13 +432,13 @@ func (s *Store) Submit(ctx context.Context, owner Owner, input ActionRequestInpu
 			return ActionRequest{}, invalid("caller ServiceAccount UID is required")
 		}
 		namespace, name, uid = &owner.Account.Namespace, &owner.Account.Name, &owner.ServiceAccountUID
-		conflict = "caller_namespace, caller_name, idempotency_key"
+
 	case IdentityPrincipal:
 		if err := owner.Identity.validate(); err != nil {
 			return ActionRequest{}, invalid("%s", err)
 		}
 		identityName, identityUID = &owner.Identity.Name, &owner.Identity.UID
-		conflict = "caller_identity_name, caller_identity_uid, idempotency_key"
+
 	default:
 		panic(fmt.Sprintf("unknown owner %T", owner))
 	}
@@ -465,35 +451,42 @@ func (s *Store) Submit(ctx context.Context, owner Owner, input ActionRequestInpu
 	if err != nil {
 		return ActionRequest{}, err
 	}
-	var executionProfileJSON any
+	var executionProfileJSON *string
 	if input.ExecutionProfile != nil {
 		document, err := json.Marshal(input.ExecutionProfile)
 		if err != nil {
 			return ActionRequest{}, fmt.Errorf("encode execution profile: %w", err)
 		}
-		executionProfileJSON = string(document)
+		executionProfileJSON = jsonParam(document)
 	}
 	var view ActionRequest
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
 		at := now()
-		row, err := scanRequest(tx.QueryRowContext(ctx, `
-			INSERT INTO action_request (id, idempotency_key, action_group, action_name, arguments, title,
-				description, caller_namespace, caller_name, caller_uid, caller_identity_name, caller_identity_uid,
-				state, version, created_at, updated_at, delegation_actor_proto, provenance_session_id,
-				provenance_connection_id, provenance_connection_grant_id, execution_profile, presentation_contract, presentation_binding_id)
-			VALUES ($1, $2, $3, $4, $5::json, $6, $7, $8, $9, $10, $11, $12, 'decision_pending', 1, $13, $13,
-				$14, $15, $16, $17, $18::json, $19, $20)
-			ON CONFLICT (`+conflict+`) DO NOTHING
-			RETURNING `+requestColumns,
-			admission.RequestID, input.IdempotencyKey, input.Action.Group, input.Action.Name, string(input.Arguments),
-			input.Title, input.Description, namespace, name, uid, identityName, identityUID, at,
-			delegationActor, sessionID, connectionID, connectionGrantID, executionProfileJSON, admission.PresentationContract, admission.PresentationBindingID))
+		params := sqlcdb.SubmitAccountParams{
+			ID: admission.RequestID, IdempotencyKey: input.IdempotencyKey, ActionGroup: input.Action.Group, ActionName: input.Action.Name, Arguments: input.Arguments,
+			Title: input.Title, Description: input.Description, CallerNamespace: namespace, CallerName: name, CallerUID: uid,
+			CallerIdentityName: identityName, CallerIdentityUID: identityUID, CreatedAt: at,
+			DelegationActorProto: delegationActor, ProvenanceSessionID: sessionID, ProvenanceConnectionID: connectionID, ProvenanceConnectionGrantID: connectionGrantID,
+			Profile: executionProfileJSON, PresentationContract: admission.PresentationContract, PresentationBindingID: admission.PresentationBindingID,
+		}
+		q := sqlcdb.New(tx)
+		var saved sqlcdb.ActionRequest
+		var err error
+		if identityName != nil {
+			saved, err = q.SubmitIdentity(ctx, sqlcdb.SubmitIdentityParams(params))
+		} else {
+			saved, err = q.SubmitAccount(ctx, params)
+		}
 		if errors.Is(err, sql.ErrNoRows) {
 			return &ConflictError{
 				Reason:  ConflictIdempotencyKeyUsed,
 				Message: "idempotency key already used by this caller; read that request by key instead of resubmitting",
 			}
 		}
+		if err != nil {
+			return err
+		}
+		row, err := decodeRequest(saved)
 		if err != nil {
 			return err
 		}
@@ -535,77 +528,63 @@ type ListFilter struct {
 // List returns the requests the reader may see, newest first, and the cursor of the next page, which is nil on the
 // last page. A caller sees its own; an operator and a service reader see every owner's.
 func (s *Store) List(ctx context.Context, principal ReadPrincipal, filter ListFilter) ([]ActionRequest, *string, error) {
-	var q query
-	conditions, err := q.visibleRequests(principal, filter.States)
+	scope, err := visibleRequests(principal, filter.States)
 	if err != nil {
 		return nil, nil, err
-	}
-	if filter.Limit < 1 {
-		return nil, nil, invalid("limit must be at least 1")
 	}
 	if filter.AfterID != nil && filter.Cursor != nil {
 		return nil, nil, invalid("after_id and cursor are mutually exclusive")
 	}
-	var after *pagePosition
-	if filter.Cursor != nil {
-		position, err := decodeCursor(*filter.Cursor)
-		if err != nil {
-			return nil, nil, err
-		}
-		after = &position
-	}
-	var requests []ActionRequest
-	var next *string
-	err = s.read(ctx, func(tx *sql.Tx) error {
-		if filter.IdempotencyKey != nil {
-			conditions = append(conditions, "idempotency_key = "+q.arg(*filter.IdempotencyKey))
-		}
+	return s.requestPage(ctx, filter.Limit, filter.Cursor, func(tx *sql.Tx, after *pagePosition) ([]sqlcdb.ActionRequest, error) {
 		if filter.AfterID != nil {
 			anchor, err := readable(ctx, tx, *filter.AfterID, principal)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			after = &pagePosition{At: anchor.CreatedAt, ID: anchor.ID}
 		}
+		params := sqlcdb.ListRequestsParams{
+			Unrestricted: scope.Unrestricted, Namespace: scope.Namespace, Account: scope.Account, IdentityName: scope.IdentityName, IdentityUID: scope.IdentityUID,
+			States: scope.States, KeyFilter: filter.IdempotencyKey, PageSize: int64(filter.Limit) + 1,
+		}
 		if after != nil {
-			conditions = append(conditions, "(created_at, id) < ("+q.arg(after.At)+", "+q.arg(after.ID)+")")
+			params.CursorAt, params.CursorID = &after.At, &after.ID
 		}
-		statement := `SELECT ` + requestColumns + ` FROM action_request` + where(conditions) +
-			` ORDER BY created_at DESC, id DESC LIMIT ` + q.arg(filter.Limit+1)
-		rows, err := scanRequests(ctx, tx, statement, q.args...)
-		if err != nil {
-			return err
-		}
-		if len(rows) > filter.Limit {
-			rows = rows[:filter.Limit]
-			last := rows[len(rows)-1]
-			cursor := encodeCursor(pagePosition{At: last.CreatedAt, ID: last.ID})
-			next = &cursor
-		}
-		requests, err = attach(ctx, tx, rows)
-		return err
-	})
-	return requests, next, err
+		return sqlcdb.New(tx).ListRequests(ctx, params)
+	}, func(r requestRow) time.Time { return r.CreatedAt })
 }
 
 // Versions returns the version of each request the reader may see in one of states, or in any state when states is
 // empty. Every visible change to a request advances its version, so a watch compares them to find what changed.
 func (s *Store) Versions(ctx context.Context, principal ReadPrincipal, states []action_servicepb.ActionState) (map[uuid.UUID]int64, error) {
-	var q query
-	conditions, err := q.visibleRequests(principal, states)
+	scope, err := visibleRequests(principal, states)
 	if err != nil {
 		return nil, err
 	}
-	return postgres.QueryVersions(ctx, s.db, `SELECT id, version FROM action_request`+where(conditions), q.args...)
+	rows, err := sqlcdb.New(s.db).Versions(ctx, scope)
+	if err != nil {
+		return nil, err
+	}
+	versions := make(map[uuid.UUID]int64, len(rows))
+	for _, row := range rows {
+		versions[row.ID] = row.Version
+	}
+	return versions, nil
 }
 
 // Find returns the requests among ids that the reader may see, in no particular order; the others are left out.
 func (s *Store) Find(ctx context.Context, principal ReadPrincipal, ids []uuid.UUID) ([]ActionRequest, error) {
 	var requests []ActionRequest
 	err := s.read(ctx, func(tx *sql.Tx) error {
-		var q query
-		conditions := append(q.readableBy(principal), "id = ANY("+q.arg(pq.Array(ids))+"::uuid[])")
-		rows, err := scanRequests(ctx, tx, `SELECT `+requestColumns+` FROM action_request`+where(conditions), q.args...)
+		scope := readScope(principal)
+		rows, err := decodeRequests(sqlcdb.New(tx).FindRequests(ctx, sqlcdb.FindRequestsParams{
+			Unrestricted: scope.Unrestricted,
+			Namespace:    scope.Namespace,
+			Account:      scope.Account,
+			IdentityName: scope.IdentityName,
+			IdentityUID:  scope.IdentityUID,
+			Ids:          ids,
+		}))
 		if err != nil {
 			return err
 		}
@@ -615,70 +594,45 @@ func (s *Store) Find(ctx context.Context, principal ReadPrincipal, ids []uuid.UU
 	return requests, err
 }
 
-// query collects the parameters of a statement built from conditions.
-type query struct{ args []any }
-
-// arg numbers a value as the next placeholder; calls evaluate left to right, so a condition keeps its order.
-func (q *query) arg(value any) string {
-	q.args = append(q.args, value)
-	return fmt.Sprintf("$%d", len(q.args))
-}
-
-// visibleRequests keeps the list and the watch's version scan on the same set of requests.
-func (q *query) visibleRequests(principal ReadPrincipal, states []action_servicepb.ActionState) ([]string, error) {
-	conditions := q.readableBy(principal)
-	if len(states) == 0 {
-		return conditions, nil
-	}
-	values := make(pq.StringArray, len(states))
+func visibleRequests(principal ReadPrincipal, states []action_servicepb.ActionState) (sqlcdb.VersionsParams, error) {
+	p := readScope(principal)
+	p.States = make([]string, len(states))
 	for i, state := range states {
 		text, known := actionstate.Stored(state)
 		if !known {
-			return nil, invalid("unknown state %q", state)
+			return p, invalid("unknown state %q", state)
 		}
-		values[i] = text
+		p.States[i] = text
 	}
-	return append(conditions, "state = ANY("+q.arg(values)+")"), nil
+	return p, nil
 }
 
-// readableBy is the condition mayBeReadBy applies: a ServiceAccount reads requests by namespace/name, an Identity by
-// incarnation, an operator and a service reader every owner's. Caller UID is provenance and does not change a
-// ServiceAccount's ownership scope.
-func (q *query) readableBy(principal ReadPrincipal) []string {
+// The zero scope matches no owner. Only privileged readers may omit ownership checks.
+func readScope(principal ReadPrincipal) sqlcdb.VersionsParams {
+	var p sqlcdb.VersionsParams
 	switch principal := principal.(type) {
 	case CallerPrincipal:
-		return []string{"caller_namespace = " + q.arg(principal.Account.Namespace) + " AND caller_name = " + q.arg(principal.Account.Name)}
+		p.Namespace, p.Account = &principal.Account.Namespace, &principal.Account.Name
 	case IdentityPrincipal:
-		return []string{"caller_identity_name = " + q.arg(principal.Identity.Name) + " AND caller_identity_uid = " + q.arg(principal.Identity.UID)}
+		p.IdentityName, p.IdentityUID = &principal.Identity.Name, &principal.Identity.UID
 	case OperatorPrincipal, ServiceReaderPrincipal, ServiceSVIDReaderPrincipal:
-		return nil
-	default:
-		return []string{"FALSE"}
+		p.Unrestricted = true
 	}
+	return p
 }
 
-func where(conditions []string) string {
-	if len(conditions) == 0 {
-		return ""
-	}
-	return ` WHERE ` + strings.Join(conditions, ` AND `)
-}
-
-func scanRequests(ctx context.Context, q querier, query string, args ...any) ([]requestRow, error) {
-	rows, err := q.QueryContext(ctx, query, args...)
+func decodeRequests(rows []sqlcdb.ActionRequest, err error) ([]requestRow, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var requests []requestRow
-	for rows.Next() {
-		row, err := scanRequest(rows)
+	requests := make([]requestRow, len(rows))
+	for i, row := range rows {
+		requests[i], err = decodeRequest(row)
 		if err != nil {
 			return nil, err
 		}
-		requests = append(requests, row)
 	}
-	return requests, rows.Err()
+	return requests, nil
 }
 
 // HistoryPage selects a page of History.
@@ -693,40 +647,43 @@ type HistoryPage struct {
 // History returns the requests the reader may see that left the pending state, newest transition first, and the
 // cursor of the next page, which is nil on the last.
 func (s *Store) History(ctx context.Context, principal ReadPrincipal, page HistoryPage) ([]ActionRequest, *string, error) {
-	if page.Limit < 1 {
+	scope := readScope(principal)
+	return s.requestPage(ctx, page.Limit, page.Cursor, func(tx *sql.Tx, after *pagePosition) ([]sqlcdb.ActionRequest, error) {
+		params := sqlcdb.HistoryParams{
+			Unrestricted: scope.Unrestricted, Namespace: scope.Namespace, Account: scope.Account, IdentityName: scope.IdentityName, IdentityUID: scope.IdentityUID,
+			ExcludeAutoAllowed: page.ExcludeAutoAllowed, PageSize: int64(page.Limit) + 1,
+		}
+		if after != nil {
+			params.CursorAt, params.CursorID = &after.At, &after.ID
+		}
+		return sqlcdb.New(tx).History(ctx, params)
+	}, func(r requestRow) time.Time { return *r.HistoryAt })
+}
+
+func (s *Store) requestPage(ctx context.Context, limit int, cursor *string, fetch func(*sql.Tx, *pagePosition) ([]sqlcdb.ActionRequest, error), orderedAt func(requestRow) time.Time) ([]ActionRequest, *string, error) {
+	if limit < 1 {
 		return nil, nil, invalid("limit must be at least 1")
 	}
 	var after *pagePosition
-	if page.Cursor != nil {
-		position, err := decodeCursor(*page.Cursor)
+	if cursor != nil {
+		pos, err := decodeCursor(*cursor)
 		if err != nil {
 			return nil, nil, err
 		}
-		after = &position
+		after = &pos
 	}
 	var requests []ActionRequest
 	var next *string
 	err := s.read(ctx, func(tx *sql.Tx) error {
-		var q query
-		conditions := append(q.readableBy(principal), "history_at IS NOT NULL")
-		if page.ExcludeAutoAllowed {
-			conditions = append(conditions, `NOT EXISTS (SELECT 1 FROM action_decision d WHERE d.request_id = action_request.id
-				AND d.verdict = 'allow' AND d.operator_issuer IS NULL)`)
-		}
-		if after != nil {
-			conditions = append(conditions, "(history_at, id) < ("+q.arg(after.At)+", "+q.arg(after.ID)+")")
-		}
-		statement := `SELECT ` + requestColumns + ` FROM action_request` + where(conditions) +
-			` ORDER BY history_at DESC, id DESC LIMIT ` + q.arg(page.Limit+1)
-		rows, err := scanRequests(ctx, tx, statement, q.args...)
+		rows, err := decodeRequests(fetch(tx, after))
 		if err != nil {
 			return err
 		}
-		if len(rows) > page.Limit {
-			rows = rows[:page.Limit]
-			last := rows[len(rows)-1]
-			cursor := encodeCursor(pagePosition{At: *last.HistoryAt, ID: last.ID})
-			next = &cursor
+		if len(rows) > limit {
+			rows = rows[:limit]
+			last := rows[limit-1]
+			token := encodeCursor(pagePosition{At: orderedAt(last), ID: last.ID})
+			next = &token
 		}
 		requests, err = attach(ctx, tx, rows)
 		return err
@@ -770,25 +727,17 @@ func (s *Store) Events(ctx context.Context, id uuid.UUID, principal ReadPrincipa
 		if _, err := readable(ctx, tx, id, principal); err != nil {
 			return err
 		}
-		query := `SELECT sequence, state, at, actor_proto FROM action_event WHERE request_id = $1 AND sequence > $2
-			ORDER BY sequence`
-		args := []any{id, filter.AfterSequence}
+		var limit int64
 		if filter.Limit != nil {
-			query += ` LIMIT $3`
-			args = append(args, *filter.Limit)
+			limit = int64(*filter.Limit)
 		}
-		rows, err := tx.QueryContext(ctx, query, args...)
+		rows, err := sqlcdb.New(tx).Events(ctx, id, filter.AfterSequence, limit)
 		if err != nil {
 			return err
 		}
-		defer rows.Close()
-		for rows.Next() {
-			var event Event
-			var state string
-			var actorProto []byte
-			if err := rows.Scan(&event.Sequence, &state, &event.At, &actorProto); err != nil {
-				return err
-			}
+		for _, row := range rows {
+			event := Event{Sequence: row.Sequence, At: row.At}
+			state, actorProto := row.State, row.ActorProto
 			var known bool
 			event.State, known = actionstate.FromStored(state)
 			event.At = event.At.UTC()
@@ -803,7 +752,7 @@ func (s *Store) Events(ctx context.Context, id uuid.UUID, principal ReadPrincipa
 			}
 			events = append(events, event)
 		}
-		return rows.Err()
+		return nil
 	})
 	return events, err
 }

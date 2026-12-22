@@ -6,8 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"io"
-	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -61,15 +59,9 @@ func (a *commands) subscribeRequestCommand() *cobra.Command {
 		Long:  "Read a CreateSubscriptionRequest as protobuf JSON from FILE, or - for stdin. Supply sessionId, idempotencyKey and source; retry with the identical request.",
 		Args:  cobra.NoArgs,
 		RunE: a.mailboxCall(func(ctx context.Context, svc dispatcherpb.SessionDispatcherClient, _ []string) error {
-			var data []byte
-			var err error
-			if filename == "-" {
-				data, err = io.ReadAll(a.Stdin())
-			} else {
-				data, err = os.ReadFile(filename)
-			}
+			data, err := a.ReadFile("--request-file", filename)
 			if err != nil {
-				return invocation.UsageFailure("--request-file: %v", err)
+				return err
 			}
 			var request notificationspb.CreateSubscriptionRequest
 			if err := protojson.Unmarshal(data, &request); err != nil {
@@ -532,21 +524,6 @@ the inbox.`,
 	}
 	command.Flags().StringVar(&a.target, "session", "", "Session ID (default AGENTPLANE_SESSION_ID)")
 	return command
-}
-
-// readBody reads --body-file: a file, or stdin for -.
-func (a *commands) readBody(path string) (string, error) {
-	var data []byte
-	var err error
-	if path == "-" {
-		data, err = io.ReadAll(a.Stdin())
-	} else {
-		data, err = os.ReadFile(path)
-	}
-	if err != nil {
-		return "", invocation.UsageFailure("--body-file: %v", err)
-	}
-	return string(data), nil
 }
 
 func subscriptionLine(subscription *notificationspb.Subscription) (string, error) {

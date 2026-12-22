@@ -38,9 +38,9 @@ py_library(
         "//agentplane/app:app_service_pb2",
         "//agentplane/history_service/api/history:history_service_pb2",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
+        "//agentplane/testing:retry",
         "@pypi//httpx",
         "@pypi//protobuf",
-        "@pypi//tenacity",
     ],
 )
 
@@ -182,6 +182,7 @@ py_library(
         "//testing:postgres",
         "//testing/frontend_visual:context",
         "//testing/frontend_visual:viewports",
+        "@pypi//httpx",
         "@pypi//playwright",
         "@pypi//protobuf",
         "@pypi//pytest",

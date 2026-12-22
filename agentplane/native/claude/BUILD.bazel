@@ -253,9 +253,9 @@ py_test(
         "//agentplane/native/claude/testing:model",
         "//agentplane/native/claude/testing:requests",
         "//agentplane/native/testing:async_process",
+        "//agentplane/testing:retry",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
-        "@pypi//tenacity",
     ],
 )
 

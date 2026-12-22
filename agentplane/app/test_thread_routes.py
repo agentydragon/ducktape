@@ -7,7 +7,6 @@ from uuid import uuid4
 import httpx
 import pytest_bazel
 from google.protobuf.json_format import MessageToDict, ParseDict
-from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
 from agentplane.app import app_service_pb2
 from agentplane.app.testing.client import Client
@@ -22,6 +21,7 @@ from agentplane.session_dispatcher.dispatcher.testing_client import (
     accepted_session,
     create_and_wait,
 )
+from agentplane.testing.retry import assertion_attempts
 
 # These plugins provide the real App, Dispatcher, History, Sandbox, and Go Runtime fixtures.
 # gazelle:include_dep //agentplane/app/testing:integration_fixtures
@@ -40,9 +40,7 @@ async def test_history_openings_do_not_create_app_thread_metadata(
     session_id = uuid4()
     await create_and_wait(session_dispatcher, spec, sandbox.execution_identity, session_id=str(session_id))
     # History records the Session, while the App has no metadata row for this History-only Session.
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(10), wait=wait_fixed(0.1), retry=retry_if_exception_type(AssertionError)
-    ):
+    async for attempt in assertion_attempts(timeout=10, interval=0.1):
         with attempt:
             summary = await rpc(
                 http,
@@ -97,9 +95,7 @@ async def test_app_session_route_records_the_exact_dispatcher_session_and_thread
     assert accepted.status.materialization == session_dispatcher_pb2.SessionStatus.MATERIALIZATION_ACCEPTED
     assert accepted.placement == spec.placement
 
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(10), wait=wait_fixed(0.1), retry=retry_if_exception_type(AssertionError)
-    ):
+    async for attempt in assertion_attempts(timeout=10, interval=0.1):
         with attempt:
             metadata = await rpc(
                 http, "app", "GetThreadMetadata", app_service_pb2.GetThreadMetadataRequest(thread_id=str(session_id))

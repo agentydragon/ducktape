@@ -5,9 +5,8 @@ from __future__ import annotations
 import json
 from uuid import uuid4
 
-from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
-
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.testing.retry import assertion_attempts
 
 REQUEST_SECONDS = 30.0
 
@@ -37,12 +36,7 @@ async def cert_manager_reissues_a_deleted_tls_secret(cluster: Cluster) -> None:
     certificate = json.loads(await cluster.kubectl("get", "certificate", name, "-o", "json"))
     revision = certificate["status"]["revision"]
     await cluster.kubectl("delete", "secret", name, "--wait=false")
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(REQUEST_SECONDS),
-        wait=wait_fixed(1),
-        retry=retry_if_exception_type(AssertionError),
-        reraise=True,
-    ):
+    async for attempt in assertion_attempts(timeout=REQUEST_SECONDS, interval=1, reraise=True):
         with attempt:
             encoded = await cluster.kubectl("get", "secret", name, "--ignore-not-found", "-o", "json")
             assert encoded

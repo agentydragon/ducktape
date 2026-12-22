@@ -1,0 +1,104 @@
+2026-12-19T14:11:30.949404-08:00 rugged systemd-logind[1311]: suspend requested from client PID 5367 ('.gnome-session-') (unit user@1000.service)...
+2026-12-19T14:11:30.953171-08:00 rugged ModemManager[403863]: <msg> [sleep-monitor-systemd] system is about to suspend
+2026-12-19T14:11:30.953320-08:00 rugged ModemManager[403863]: <msg> [modem1] state changed (connected -> disabling)
+2026-12-19T14:11:30.953779-08:00 rugged systemd-logind[1311]: The system will suspend now!
+2026-12-19T14:11:30.974615-08:00 rugged systemd-resolved[400118]: wwan0: Bus client set default route setting: yes
+2026-12-19T14:11:30.974666-08:00 rugged ModemManager[403863]: <msg> [modem1/bearer3] connection #2 finished: duration 10736s, tx: 611494 bytes, rx: 0 bytes
+2026-12-19T14:11:30.977242-08:00 rugged systemd-resolved[400118]: wwan0: Bus client set DNS server list to: 10.177.0.34, 10.177.0.210
+2026-12-19T14:11:30.997052-08:00 rugged ModemManager[403863]: <msg> [modem1] 3GPP packet service state changed (attached -> unknown)
+2026-12-19T14:11:31.000578-08:00 rugged ModemManager[403863]: <msg> [modem1] 3GPP registration state changed (home -> unknown)
+2026-12-19T14:11:31.000736-08:00 rugged ModemManager[403863]: <msg> [modem1] 3GPP packet service state changed (unknown -> detached)
+2026-12-19T14:11:31.001074-08:00 rugged ModemManager[403863]: <msg> [modem1] state changed (disabling -> disabled)
+2026-12-19T14:11:31.126761-08:00 rugged systemd-resolved[400118]: wwan0: Bus client set default route setting: no
+2026-12-19T14:11:31.132000-08:00 rugged systemd-resolved[400118]: wwan0: Bus client reset DNS server list.
+2026-12-19T14:11:31.614860-08:00 rugged ModemManager[403863]: <msg> [modem1] power state updated: low
+2026-12-19T14:11:31.622789-08:00 rugged ModemManager[403863]: <msg> [sleep-monitor-systemd] ready to sleep; dropping inhibitor
+2026-12-19T14:11:31.667690-08:00 rugged systemd-sleep[1983638]: Successfully froze unit 'user.slice'.
+2026-12-19T14:11:31.668516-08:00 rugged systemd-sleep[1983638]: Performing sleep operation 'suspend'...
+2026-12-19T14:11:31.669299-08:00 rugged kernel: PM: suspend entry (s2idle)
+2026-12-21T12:16:28.947500-08:00 rugged ModemManager[403863]: <wrn> [/dev/wwan0mbim0] MBIM error: Transaction timed out
+2026-12-21T12:16:28.947534-08:00 rugged ModemManager[403863]: <wrn> [/dev/wwan0mbim0] MBIM error: Transaction timed out
+2026-12-21T12:16:28.947541-08:00 rugged ModemManager[403863]: <wrn> [/dev/wwan0mbim0] MBIM error: Transaction timed out
+2026-12-21T12:16:28.947546-08:00 rugged ModemManager[403863]: <wrn> [/dev/wwan0mbim0] MBIM error: Transaction timed out
+2026-12-21T12:16:28.947552-08:00 rugged ModemManager[403863]: <wrn> [/dev/wwan0mbim0] MBIM error: Transaction timed out
+2026-12-21T12:16:28.947558-08:00 rugged ModemManager[403863]: <wrn> [/dev/wwan0mbim0] MBIM error: Transaction timed out
+2026-12-21T12:16:29.112116-08:00 rugged systemd-sleep[1983638]: System returned from sleep operation 'suspend'.
+2026-12-21T12:16:29.113083-08:00 rugged kernel: PM: suspend exit
+2026-12-21T12:16:29.125961-08:00 rugged systemd-sleep[1983638]: Successfully thawed unit 'user.slice'.
+2026-12-21T12:16:29.180788-08:00 rugged ModemManager[403863]: <msg> [sleep-monitor-systemd] system is resuming
+2026-12-21T12:16:29.179580-08:00 rugged systemd-logind[1311]: Operation 'suspend' finished.
+2026-12-21T12:16:40.148416-08:00 rugged bpftrace[403889]: 1029479218502790 comm=kworker/u34:12 mhi_pm_suspend_ret=0 dev_wake=0 pending_pkts=0
+2026-12-21T12:16:32.450296-08:00 rugged ModemManager[403863]: <msg> [wwan0qcdm0/probe] probe step: start
+2026-12-21T12:16:32.450299-08:00 rugged ModemManager[403863]: <msg> [wwan0qcdm0/probe] probe step: QCDM
+2026-12-21T12:16:32.450311-08:00 rugged ModemManager[403863]: <msg> [wwan0mbim0/probe] probe step: start
+2026-12-21T12:16:32.450313-08:00 rugged ModemManager[403863]: <msg> [wwan0mbim0/probe] probe step: MBIM
+2026-12-21T12:16:32.450326-08:00 rugged ModemManager[403863]: <msg> [wwan0at0/probe] probe step: start
+2026-12-21T12:16:32.450328-08:00 rugged ModemManager[403863]: <msg> [wwan0at0/probe] probe step: AT open port
+2026-12-21T12:16:32.450378-08:00 rugged ModemManager[403863]: <wrn> [plugin-manager] task 4,wlp0s20f3: error when checking support with plugin 'Intel': (Intel) Missing port probe for port (net/wlp0s20f3)
+2026-12-21T12:16:32.450386-08:00 rugged ModemManager[403863]: <wrn> [plugin-manager] task 4,wlp0s20f3: error when checking support with plugin 'generic': (generic) Missing port probe for port (net/wlp0s20f3)
+2026-12-21T12:16:32.450419-08:00 rugged ModemManager[403863]: <msg> [wwan0qcdm0/probe] probe step: done
+2026-12-21T12:16:33.226937-08:00 rugged ModemManager[403863]: <msg> [wwan0at0/probe] probe step: AT
+2026-12-21T12:16:33.448815-08:00 rugged ModemManager[403863]: <msg> [wwan0mbim0/mbim] Skipping QMI support check in MBIM device
+2026-12-21T12:16:33.448864-08:00 rugged ModemManager[403863]: <msg> [wwan0mbim0/probe] probe step: done
+2026-12-21T12:16:33.573389-08:00 rugged ModemManager[403863]: <msg> [base-manager] couldn't check support for device '/sys/devices/pci0000:00/0000:00:14.3': not supported by any plugin
+2026-12-21T12:16:35.116857-08:00 rugged systemd-logind[1311]: Power key pressed short.
+2026-12-21T12:16:40.544312-08:00 rugged systemd-logind[1311]: suspend requested from client PID 5792 ('.gsd-media-keys') (unit user@1000.service)...
+2026-12-21T12:16:40.546876-08:00 rugged systemd-logind[1311]: The system will suspend now!
+2026-12-21T12:16:40.548273-08:00 rugged ModemManager[403863]: <msg> [sleep-monitor-systemd] system is about to suspend
+2026-12-21T12:16:40.548320-08:00 rugged ModemManager[403863]: <msg> [sleep-monitor-systemd] ready to sleep; dropping inhibitor
+2026-12-21T12:16:40.789244-08:00 rugged nix-gc-start[1983794]: removing stale link from "/nix/var/nix/gcroots/auto/wb594j4xzdj7sbf7jsx7gz9mhiyysc65" to "/tmp/agents/2026_11_09/oidc-cookie/ducktape/.direnv/flake-inputs/fbj1r6n59ddj0k1i0kdalnsf9iiflbpg-source"
+2026-12-21T12:16:40.797935-08:00 rugged nix-gc-start[1983794]: removing stale link from "/nix/var/nix/gcroots/auto/kndyc0bwjmz1amhi8zkmq4k2wwkxnpr3" to "/tmp/agents/2026_11_10/bb-vm-journals/repo/.direnv/flake-inputs/8vdpwi2yls679v4dnjcp3wynsq77jwhl-source"
+2026-12-21T12:16:40.864676-08:00 rugged nix-gc-start[1983794]: removing stale link from "/nix/var/nix/gcroots/auto/5yc5zp1x1kf4dw1nh4c6gl8kr8vv0mhi" to "/tmp/agents/2026_11_23/split-proof-health/planner/index/.direnv/flake-inputs/gw7s73lva6z88ca2xkhx6jlfi3h38wq6-source"
+2026-12-21T12:16:40.867053-08:00 rugged nix-gc-start[1983794]: removing stale link from "/nix/var/nix/gcroots/auto/9wkrlli5fsgzcq9lzmamhijiaxmdbdh9" to "/tmp/agents/2026_11_23/split-proof-health/planner/alias-ci-base/.direnv/flake-inputs/3ls1lfz858qjigdvl3dbqypf37gsamha-source"
+2026-12-21T12:16:41.022698-08:00 rugged nix-gc-start[1983794]: removing stale link from "/nix/var/nix/gcroots/auto/77rzyllmkfgg6qamhi97y1kf64j7dkpd" to "/tmp/agents/2026_11_23/ci-feedback/precommit-bootstrap/worktree/.direnv/flake-inputs/as2lprmykdsqs41yijzdb19asn6iv4g9-source"
+2026-12-21T12:16:41.111198-08:00 rugged nix-gc-start[1983794]: removing stale link from "/nix/var/nix/gcroots/auto/nnb0p9j289b1f2mhinasnff0iarlja39" to "/tmp/agents/2026_12_16/sub-cutover/wt-diag/.direnv/flake-inputs/vjlgkvvqb3151cnxrx3vdwiz85sw6zkn-source"
+2026-12-21T12:16:41.527863-08:00 rugged systemd-sleep[1984748]: Successfully froze unit 'user.slice'.
+2026-12-21T12:16:41.528173-08:00 rugged systemd-sleep[1984748]: Performing sleep operation 'suspend'...
+2026-12-21T12:16:41.530064-08:00 rugged kernel: PM: suspend entry (s2idle)
+2026-12-21T12:16:42.404005-08:00 rugged kernel: mhi-pci-generic 0000:71:00.0: failed to suspend device: -16
+2026-12-21T12:16:42.408172-08:00 rugged kernel: mhi-pci-generic 0000:71:00.0: PM: pci_pm_suspend(): mhi_pci_suspend [mhi_pci_generic] returns -16
+2026-12-21T12:16:42.408458-08:00 rugged bpftrace[403889]: 1195389508587825 comm=kworker/u34:10 mhi_pm_suspend_ret=-16 dev_wake=0 pending_pkts=3
+2026-12-21T12:16:42.408964-08:00 rugged kernel: mhi-pci-generic 0000:71:00.0: PM: dpm_run_callback(): pci_pm_suspend returns -16
+2026-12-21T12:16:42.409182-08:00 rugged kernel: mhi-pci-generic 0000:71:00.0: PM: failed to suspend async: error -16
+2026-12-21T12:16:42.581253-08:00 rugged kernel: PM: suspend exit
+2026-12-21T12:16:42.582225-08:00 rugged kernel: PM: suspend entry (s2idle)
+2026-12-21T12:16:42.890583-08:00 rugged bpftrace[403889]: 1195389965650741 comm=kworker/u33:9 mhi_pm_suspend_ret=-16 dev_wake=0 pending_pkts=3
+2026-12-21T12:16:42.891001-08:00 rugged kernel: mhi-pci-generic 0000:71:00.0: failed to suspend device: -16
+2026-12-21T12:16:42.891524-08:00 rugged kernel: mhi-pci-generic 0000:71:00.0: PM: pci_pm_suspend(): mhi_pci_suspend [mhi_pci_generic] returns -16
+2026-12-21T12:16:42.891839-08:00 rugged kernel: mhi-pci-generic 0000:71:00.0: PM: dpm_run_callback(): pci_pm_suspend returns -16
+2026-12-21T12:16:42.892177-08:00 rugged kernel: mhi-pci-generic 0000:71:00.0: PM: failed to suspend async: error -16
+2026-12-21T12:16:43.010204-08:00 rugged systemd-sleep[1984748]: Failed to put system to sleep. System resumed again: Device or resource busy
+2026-12-21T12:16:43.011033-08:00 rugged kernel: PM: suspend exit
+2026-12-21T12:16:43.022484-08:00 rugged systemd-sleep[1984748]: Successfully thawed unit 'user.slice'.
+2026-12-21T12:16:43.027894-08:00 rugged systemd-logind[1311]: Operation 'suspend' finished.
+2026-12-21T12:16:43.038166-08:00 rugged ModemManager[403863]: <msg> [sleep-monitor-systemd] system is resuming
+2026-12-21T12:16:43.078488-08:00 rugged ModemManager[403863]: <wrn> [plugin-manager] task 5: port context already being processed
+2026-12-21T12:16:45.079135-08:00 rugged ModemManager[403863]: <wrn> [plugin-manager] task 6,wlp0s20f3: error when checking support with plugin 'Intel': (Intel) Missing port probe for port (net/wlp0s20f3)
+2026-12-21T12:16:45.079152-08:00 rugged ModemManager[403863]: <wrn> [plugin-manager] task 6,wlp0s20f3: error when checking support with plugin 'generic': (generic) Missing port probe for port (net/wlp0s20f3)
+2026-12-21T12:16:47.077896-08:00 rugged ModemManager[403863]: <msg> [base-manager] couldn't check support for device '/sys/devices/pci0000:00/0000:00:14.3': not supported by any plugin
+2026-12-21T12:16:50.753190-08:00 rugged nix-gc-start[1983794]: deleting '/nix/store/hmifivh1l21dmhiqhs84sss8nhdj687s-vte-0.84.1'
+2026-12-21T12:16:52.441357-08:00 rugged ModemManager[403863]: <msg> [wwan0at0/probe] probe step: AT close port
+2026-12-21T12:16:52.451753-08:00 rugged ModemManager[403863]: <msg> [wwan0at0/probe] probe step: done
+2026-12-21T12:16:52.451794-08:00 rugged ModemManager[403863]: <msg> [device /sys/devices/pci0000:00/0000:00:1c.0/0000:71:00.0] creating modem with plugin 'foxconn' and '4' ports (105b:105b:e11d)
+2026-12-21T12:16:52.453148-08:00 rugged ModemManager[403863]: <wrn> [plugin/foxconn] could not grab port wwan0at0: Cannot add port 'wwan/wwan0at0', unhandled port type
+2026-12-21T12:16:52.453160-08:00 rugged ModemManager[403863]: <msg> [base-manager] modem for device '/sys/devices/pci0000:00/0000:00:1c.0/0000:71:00.0' successfully created
+2026-12-21T12:16:52.453167-08:00 rugged ModemManager[403863]: <msg> [base-manager] running setup for device '/sys/devices/pci0000:00/0000:00:1c.0/0000:71:00.0'...
+2026-12-21T12:16:52.656254-08:00 rugged ModemManager[403863]: <msg> [modem2/wwan0mbim0/mbim] MBIM device is QMI capable
+2026-12-21T12:17:04.444422-08:00 rugged ModemManager[403863]: <wrn> [modem2] couldn't load supported assistance data types: Failed to receive indication with the predicted orbits data source
+2026-12-21T12:17:04.474870-08:00 rugged ModemManager[403863]: <msg> [modem2] state changed (unknown -> disabled)
+2026-12-21T12:17:04.475781-08:00 rugged ModemManager[403863]: <wrn> [modem2] teardown not called before dispose
+2026-12-21T12:17:04.477112-08:00 rugged NetworkManager[403851]: <warn>  [1797884224.4770] device (wwan0mbim0): error setting IPv4 forwarding to '1': No buffer space available
+2026-12-21T12:17:04.477955-08:00 rugged NetworkManager[403851]: <warn>  [1797884224.4779] modem-broadband[wwan0mbim0]: failed to enable modem: GDBus.Error:org.freedesktop.DBus.Error.UnknownMethod: Object does not exist at path “/org/freedesktop/ModemManager1/Modem/2”
+2026-12-21T12:17:04.481302-08:00 rugged kdeconnectd[5794]: QObject::connect(ModemManager::ModemVoice, MMTelephonyPlugin): invalid nullptr parameter
+2026-12-21T12:17:04.481313-08:00 rugged kdeconnectd[5794]: QObject::connect(ModemManager::ModemVoice, MMTelephonyPlugin): invalid nullptr parameter
+2026-12-21T12:17:08.476199-08:00 rugged ModemManager[403863]: <wrn> [/dev/wwan0mbim0] MBIM error: Transaction timed out
+2026-12-21T12:17:08.476242-08:00 rugged ModemManager[403863]: <wrn> [/dev/wwan0mbim0] MBIM error: Transaction timed out
+2026-12-21T12:17:08.476253-08:00 rugged ModemManager[403863]: <wrn> [/dev/wwan0mbim0] MBIM error: Transaction timed out
+2026-12-21T12:17:08.476263-08:00 rugged ModemManager[403863]: <wrn> [/dev/wwan0mbim0] MBIM error: Transaction timed out
+2026-12-21T12:17:08.476272-08:00 rugged ModemManager[403863]: <wrn> [/dev/wwan0mbim0] MBIM error: Transaction timed out
+2026-12-21T12:17:08.476282-08:00 rugged ModemManager[403863]: <wrn> [/dev/wwan0mbim0] MBIM error: Transaction timed out
+2026-12-21T12:17:59.058526-08:00 rugged nix-gc-start[1983794]: deleting '/nix/store/pml7004ys67cflm97df9ajigyvwjl1kg-tree-sitter-bpftrace-0.0.0+rev=75d72c2.drv'
+2026-12-21T12:17:59.199383-08:00 rugged nix-gc-start[1983794]: deleting '/nix/store/8ik6w5ys17j08hvi2mkavmhi5yyvqglb-kdbusaddons-6.32.0-dev'
+2026-12-21T12:18:07.032357-08:00 rugged nix-gc-start[1983794]: deleting '/nix/store/ai81jwgkjzrxngmnxr0x2skspj1d1ncq-unit-ModemManager.service'
+2026-12-21T12:18:07.032853-08:00 rugged nix-gc-start[1983794]: deleting '/nix/store/9v57l4s3qal6qb24w5gkglvs24yys5fn-unit-ModemManager.service.drv'
+2026-12-21T12:18:26.186011-08:00 rugged nix-gc-start[1983794]: deleting '/nix/store/w8jxdzbcg8mgmb8vak13az9x28r12kzc-unit-ModemManager.service.drv'

@@ -124,6 +124,10 @@ identity so a replacement claim cannot inherit the previous claim's usage.
 Deletion uses the pinned UID as a precondition. Retry while the PVC is terminating.
 Once the PVC is confirmed absent the service retires the UUID, so a delayed create
 cannot recreate the storage. Existing Sandbox-owned claims are outside this API.
+In the shared Sessions database, a retained continuation prevents deletion of its
+HarnessStore even after the Environment is deleted or the Session is archived.
+HarnessStore deletion returns `Unavailable` until the Dispatcher migration verifies
+the continuation index and enforces it on writes.
 
 Direct managers may set `workspace_volume_uid` and/or `harness_store_uid` on
 `CreateEnvironment` after every service and controller replica supports these fields.

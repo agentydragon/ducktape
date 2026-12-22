@@ -67,3 +67,18 @@ await split(
   { target: "copies.mjs", importOrder: ["entry.mjs"], imports: { "entry.mjs": ["copies.mjs"] } },
   false
 );
+
+// A proved numeric conversion can move across an independent copy, but
+// reading the crossed declaration itself would hit its temporal dead zone.
+await split(
+  "const seed = 42; const left = seed; const right = +seed; export { left, right };",
+  [0, 2],
+  copiesLeaf,
+  true
+);
+await split(
+  "const seed = 42; const left = seed; const right = +left; export { left, right };",
+  [0, 2],
+  { target: "copies.mjs", importOrder: ["entry.mjs"], imports: { "entry.mjs": ["copies.mjs"] } },
+  false
+);

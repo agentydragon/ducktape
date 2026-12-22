@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from uuid import uuid4
 
-from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
-
 from agentplane.app.testing.client import REQUEST_SECONDS, Client
 from agentplane.environments.testing.environment_ref import EnvironmentRef
 from agentplane.environments.v1 import environment_service_pb2
@@ -18,16 +16,12 @@ from agentplane.system_tests.driver.sandbox import POD_TEMPLATE, Sandboxes
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.driver.tracing import tracer
 from agentplane.system_tests.scenarios import runner_identity
+from agentplane.testing.retry import assertion_attempts
 
 
 async def _wait_suspended(client: Client, target: EnvironmentRef) -> None:
     with tracer.start_as_current_span("system_test.sandbox.suspend"):
-        async for attempt in AsyncRetrying(
-            stop=stop_after_delay(REQUEST_SECONDS),
-            wait=wait_fixed(1),
-            retry=retry_if_exception_type(AssertionError),
-            reraise=True,
-        ):
+        async for attempt in assertion_attempts(timeout=REQUEST_SECONDS, interval=1, reraise=True):
             with attempt:
                 view = await client.get_environment(target)
                 assert view.observed_state.operating_mode == environment_service_pb2.OPERATING_MODE_SUSPENDED

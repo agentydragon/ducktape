@@ -27,33 +27,62 @@ def mayStoreKey (key : String) (u : LinkedUnit) : Bool := Id.run do
   | .str text => return text.toString?.all (· == key)
   | _ => return true
 
-/-- Source writes cannot justify a stable property snapshot. Track direct bindings
-and aliases by linked cell, independently of their spelling in different modules. -/
-def writtenReads (promises : List HostPromise) (units : List LinkedUnit) : List HostRef := Id.run do
+/-- A missing key denotes a computed access, which can select any key.
+Receivers name possible realm bindings, not the local alias spelling. -/
+structure PropertyAccess where
+  receivers : List String
+  key : Option String
+
+structure HostEvent where
+  unit : LinkedUnit
+  capture : Option PropertyAccess
+  mutation : Option PropertyAccess
+
+/-- Observe accesses before updating the destination. Keep all possible
+receivers through reassignment and opaque calls: a later copy may still
+denote the original object. The schedule checker treats unclassified
+effects as barriers independently of explicit descriptor mutations. -/
+def hostEvents (units : List LinkedUnit) : Array HostEvent := Id.run do
+  let mut aliases : Std.HashMap Addr (List String) := {}
+  let mut events := #[]
+  for u in units do
+    let receiver (e : Expr) := match e with
+      | .prim (.globalRef name) [] => [name]
+      | .var name => ((u.env.vars.lookup name).bind fun c => aliases[c]?).getD []
+      | _ => []
+    let access (base key : Expr) : PropertyAccess :=
+      ⟨receiver base, match key with | .str text => text.toString? | _ => none⟩
+    let rhs := match u.stmt with
+      | .expr e | .decl _ _ e => some e
+      | _ => none
+    let capture := match u.stmt with
+      | .decl _ _ (.get base key) => some (access base key)
+      | _ => none
+    let mutation := (rhs.bind propertyMutation?).map fun (base,key) => access base key
+    events := events.push ⟨u, capture, mutation⟩
+    let some (name, value) := (match u.stmt with
+      | .decl _ name e | .expr (.assign (.var name) e) => some (name,e)
+      | _ => none) | continue
+    if let some cell := u.env.vars.lookup name then
+      for globalName in receiver value do
+        aliases := aliases.insert cell ((aliases.getD cell []).insert globalName)
+  return events
+
+/-- Restrict a row's snapshot to writes that can precede it. A missing
+occurrence conservatively includes the entire schedule. -/
+def writtenBefore (promises : List HostPromise) (units : List LinkedUnit) (stop : Nat) :
+    List HostRef := Id.run do
   let refs := (HostPromise.premisesFor promises).refs
   if refs.isEmpty then return []
-  let mut aliases : Std.HashMap Addr String := {}
   let mut written : List HostRef := []
-  for u in units do
-    let receiver (base : Expr) : Option String := do
-      match base with
-      | .prim (.globalRef name) [] =>
-        let .identity id ← refs.lookup (.binding name) | none
-        return id
-      | .var name => aliases.get? (← u.env.vars.lookup name)
-      | _ => none
-    let some e := (match u.stmt with
-      | .expr e | .decl _ _ e => some e
-      | _ => none) | continue
-    if let .decl _ name _ := u.stmt then
-      if let some id := receiver e then
-        if let some cell := u.env.vars.lookup name then aliases := aliases.insert cell id
-    if let some (base, key) := propertyMutation? e then
-      if let some id := receiver base then
-        let known := match key with | .str text => text.toString? | _ => none
-        for (r, _) in refs do
-          if let .property owner k := r then
-            if owner == id && known.all (· == k) then written := written.insert r
+  for event in hostEvents units do
+    if event.unit.id == stop then break
+    let some store := event.mutation | continue
+    for name in store.receivers do
+      let some (.identity id) := refs.lookup (.binding name) | continue
+      for (r, _) in refs do
+        if let .property owner k := r then
+          if owner == id && store.key.all (· == k) then written := written.insert r
   return written
 
 end CoreJS.LinkedBehavior

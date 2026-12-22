@@ -73,7 +73,7 @@ from agentplane.history_service.fold.models import (
 )
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.history_service.testing.history import History
-from agentplane.history_service.testing.protojson import thread_entity_from_record, thread_entity_state_json
+from agentplane.history_service.testing.protojson import thread_entity_from_record, thread_entity_state_bytes
 from agentplane.proto import command_pb2, event_log_pb2, event_pb2
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient
@@ -239,15 +239,17 @@ async def _seed_navigation_threads(
     store: ThreadHTTP,
     session_dispatcher: SessionDispatcherClient,
     sandbox: SandboxCluster,
+    *,
+    count: int,
 ) -> tuple[list[UUID], list[ReplicationSource]]:
-    """Two threads of 130 messages, "Thread N message M", named "Test navigation thread N".
+    """Threads of 130 messages, "Thread N message M", named "Test navigation thread N".
 
     Every message's row is numbered above the rows of the thread's opening and view state, so the newest 120 rows
     are messages 129 down to 10.
     """
     threads: list[UUID] = []
     sources: list[ReplicationSource] = []
-    for number in range(2):
+    for number in range(count):
         source = ReplicationSource(sandbox_uid=sandbox.uid)
         source.attached.session_id = f"test-navigation-session-{number}"
         source.append(event_pb2.Event(harness_started=event_pb2.HarnessStarted(pid=123)))
@@ -291,7 +293,7 @@ async def navigation(
     session_dispatcher: SessionDispatcherClient,
 ) -> AsyncIterator[Navigation]:
     """The seeded navigation threads and their sources, with `page` logged in to the app's ingress."""
-    threads, sources = await _seed_navigation_threads(event_logs, history, store, session_dispatcher, sandbox)
+    threads, sources = await _seed_navigation_threads(event_logs, history, store, session_dispatcher, sandbox, count=2)
     async with browser_app as (app, ingress):
         await app.login(page)
         yield threads, sources, ingress
@@ -357,27 +359,53 @@ def _body_owners_read(requests: list[Request]) -> list[str]:
 
 async def install_cache_probe(page: Page) -> None:
     await page.add_init_script(
-        path=Runfiles.CreateOrRaise().root() / "ducktape/agentplane/app/frontend/testing/cache_probe.js"
+        path=Runfiles.CreateOrRaise().root() / "ducktape/agentplane/app/frontend/testing/bundled/cache_probe.js"
     )
 
 
 async def _reload_from_checkpoint(page: Page, thread: str, ingress: Ingress) -> None:
     checkpoint = await page.wait_for_function("thread => window.cacheProbe.checkpoint(thread)", arg=thread)
     position = await checkpoint.json_value()
-    async with page.expect_request(f"**/threads/{thread}/sync/entities?*") as log:
+    # Filtered subset POSTs can reach the same endpoint before the log resumes.
+    async with page.expect_request(
+        lambda request: request.method == "GET" and f"/threads/{thread}/sync/entities?" in request.url
+    ) as log:
         await page.goto(f"{ingress.url}/#/threads/{thread}", wait_until="domcontentloaded")
     request = await log.value
-    assert request.method == "GET"
     query = parse_qs(urlsplit(request.url).query)
     assert query["handle"] == [position["handle"]]
     assert query["offset"] == [position["offset"]]
 
 
+type CachedThread = tuple[str, Ingress]
+
+
+@pytest.fixture
+async def cached_thread(
+    page: Page,
+    browser_app: BrowserApp,
+    store: ThreadHTTP,
+    event_logs: SessionHistory,
+    history: History,
+    sandbox: SandboxCluster,
+    session_dispatcher: SessionDispatcherClient,
+) -> AsyncIterator[CachedThread]:
+    """Open one thread and wait for its first saved window."""
+    (thread_id,), _ = await _seed_navigation_threads(event_logs, history, store, session_dispatcher, sandbox, count=1)
+    thread = str(thread_id)
+    async with browser_app as (app, ingress):
+        await app.login(page)
+        await install_cache_probe(page)
+        await page.goto(f"{ingress.url}/#/threads/{thread}")
+        # The first visit bootstraps the Electric shape before the tail can render.
+        await page.get_by_text("Thread 0 message 129", exact=True).wait_for(state="visible")
+        await page.wait_for_function("thread => window.cacheProbe.populated(thread)", arg=thread)
+        yield thread, ingress
+
+
 @pytest.mark.parametrize("missing", ["interior", "legacy"])
-async def test_reload_repairs_incomplete_saved_window(page: Page, navigation: Navigation, missing: str) -> None:
-    await _open_cached_thread(page, navigation)
-    threads, _, ingress = navigation
-    thread = str(threads[0])
+async def test_reload_repairs_incomplete_saved_window(page: Page, cached_thread: CachedThread, missing: str) -> None:
+    thread, ingress = cached_thread
     tail = page.get_by_text("Thread 0 message 129", exact=True)
     # Stop the app before editing its database so a late checkpoint cannot overwrite the edit.
     await page.goto(f"{ingress.url}/auth/me")
@@ -411,18 +439,9 @@ async def test_reload_repairs_incomplete_saved_window(page: Page, navigation: Na
         )
 
 
-async def _open_cached_thread(page: Page, navigation: Navigation) -> None:
-    await install_cache_probe(page)
-    threads, _, ingress = navigation
-    await page.goto(f"{ingress.url}/#/threads/{threads[0]}")
-    # The first visit bootstraps the Electric shape before the tail can render.
-    await page.get_by_text("Thread 0 message 129", exact=True).wait_for(state="visible")
-    await page.wait_for_function("thread => window.cacheProbe.populated(thread)", arg=str(threads[0]))
-
-
-async def test_storage_settings_show_cached_thread_usage(review_view: VisualPage, navigation: Navigation) -> None:
+@pytest.mark.usefixtures("cached_thread")
+async def test_storage_settings_show_cached_thread_usage(review_view: VisualPage) -> None:
     page = review_view.page
-    await _open_cached_thread(page, navigation)
     await page.get_by_role("button", name="Settings", exact=True).click()
     await page.get_by_role("tab", name="Storage", exact=True).click()
     storage = page.get_by_role("tabpanel", name="Storage", exact=True)
@@ -430,15 +449,13 @@ async def test_storage_settings_show_cached_thread_usage(review_view: VisualPage
     await review_view.capture(name="settings-thread-cache", target=page.get_by_role("dialog"))
 
 
-async def test_disk_cache_resumes_rows_and_reads_only_the_missing_body(page: Page, navigation: Navigation) -> None:
-    await _open_cached_thread(page, navigation)
-    threads, _, ingress = navigation
-    thread = threads[0]
+async def test_disk_cache_resumes_rows_and_reads_only_the_missing_body(page: Page, cached_thread: CachedThread) -> None:
+    thread, ingress = cached_thread
     await page.goto(f"{ingress.url}/auth/me")
     tail = page.get_by_text("Thread 0 message 129", exact=True)
     # Drop one complete revision while leaving its row in the saved window.
     await page.evaluate(
-        "args => window.cacheProbe.dropBody(args)", {"thread": str(thread), "item": "test-navigation-item-128"}
+        "args => window.cacheProbe.dropBody(args)", {"thread": thread, "item": "test-navigation-item-128"}
     )
     requests: list[Request] = []
 
@@ -454,7 +471,7 @@ async def test_disk_cache_resumes_rows_and_reads_only_the_missing_body(page: Pag
 
     await route_once(page, f"**/threads/{thread}/sync/entities?*", hold_log)
     try:
-        await _reload_from_checkpoint(page, str(thread), ingress)
+        await _reload_from_checkpoint(page, thread, ingress)
         await expect(tail).to_be_visible()
         await expect(page.get_by_text("Thread 0 message 128", exact=True)).to_be_visible()
         assert not any(request.method == "POST" and "/sync/entities?" in request.url for request in requests)
@@ -463,9 +480,8 @@ async def test_disk_cache_resumes_rows_and_reads_only_the_missing_body(page: Pag
         release.set()
 
 
-async def test_cross_tab_logout_clears_history_but_preserves_drafts(page: Page, navigation: Navigation) -> None:
-    await _open_cached_thread(page, navigation)
-    _, _, ingress = navigation
+async def test_cross_tab_logout_clears_history_but_preserves_drafts(page: Page, cached_thread: CachedThread) -> None:
+    _, ingress = cached_thread
     await page.reload(wait_until="domcontentloaded")
     await expect(page.get_by_text("Thread 0 message 129", exact=True)).to_be_visible()
     # Sign out from another tab while the restored window still has an open database.
@@ -660,7 +676,7 @@ async def test_projection_epoch_replacement_retires_old_requests_and_preserves_d
                     entity.confirmed_input.input_ref.CopyFrom(rebuilt_reference(entity.confirmed_input.input_ref))
                 elif variant == "command" and entity.command.HasField("input_ref"):
                     entity.command.input_ref.CopyFrom(rebuilt_reference(entity.command.input_ref))
-                row.state = thread_entity_state_json(entity)
+                row.state = thread_entity_state_bytes(entity)
             for model in (
                 ThreadCheckpoint,
                 ThreadPayloadManifest,
@@ -1179,7 +1195,9 @@ async def test_history_updates_do_not_reload_thread_metadata(thread_browser: Thr
     page.remove_listener("request", observe)
 
 
-async def test_sidebar_receives_rename_and_archive_from_another_app_replica(thread_browser: ThreadBrowser) -> None:
+async def test_sidebar_receives_rename_and_archive_from_another_app_replica(
+    thread_browser: ThreadBrowser, store: ThreadHTTP
+) -> None:
     page = thread_browser.page
     await thread_browser.start_replay()
     sidebar = page.locator("nav.agentplane-sidebar")
@@ -1196,8 +1214,8 @@ async def test_sidebar_receives_rename_and_archive_from_another_app_replica(thre
             and request.headers.get("content-type") == media_type
             for request in requests
         ), f"missing binary Connect request for {method}"
-    (thread,) = await thread_browser.store.list_threads(sandbox=SANDBOX)
-    await thread_browser.store.rename(thread.id, "Test rename from another replica")
+    (thread,) = await store.list_threads(sandbox=SANDBOX)
+    await store.rename(thread.id, "Test rename from another replica")
     await expect(sidebar.get_by_text("Test rename from another replica", exact=True)).to_be_visible()
     await expect(sidebar.get_by_text("Browser thread", exact=True)).to_have_count(0)
     await expect(sidebar.get_by_role("img", name="Turn running", exact=True)).to_be_visible()
@@ -1211,7 +1229,7 @@ async def test_sidebar_receives_rename_and_archive_from_another_app_replica(thre
     await expect(
         sidebar.get_by_role("button", name="Archive Test rename from another replica", exact=True)
     ).to_be_enabled()
-    await thread_browser.store.archive(thread.id)
+    await store.archive(thread.id)
     # The thread is open, so the sidebar keeps its row, now offering to unarchive it, though the archived
     # switch is off.
     unarchive = sidebar.get_by_role("button", name="Unarchive Test rename from another replica", exact=True)
@@ -2238,11 +2256,13 @@ async def test_transferred_commands_show_unknown_and_queued_delivery_after_reloa
     try:
         ids = []
         originals = ("Admission in flight during deletion", "Still queued during deletion")
+        composer = message_composer(page)
+        send = page.get_by_role("button", name="Send", exact=True)
         for text in originals:
-            composer = message_composer(page)
             await composer.fill(text)
             async with page.expect_response(DISPATCHER + "SubmitInput") as sent:
-                await composer.press("Enter")
+                await send.click()
+            await expect(composer).to_have_value("")
             receipt = await sent.value
             assert receipt.ok
             ids.append(dispatched_command_id(await receipt.body()))
@@ -2250,8 +2270,25 @@ async def test_transferred_commands_show_unknown_and_queued_delivery_after_reloa
             assert await attempted.get() == ids[0]
         # No History event or admission has confirmed either command. Only protected Dispatcher originals can own them.
         await page.wait_for_function(
-            """([thread, ids]) => ids.every(id => ['agentplane.pending:', 'agentplane.input-echo:'].every(prefix =>
-                localStorage.getItem(prefix + encodeURIComponent(thread) + ':' + encodeURIComponent(id)) === null))""",
+            """async ([thread, ids]) => {
+                const db = await new Promise((resolve, reject) => {
+                    const open = indexedDB.open("agentplane-command-recovery");
+                    open.onsuccess = () => resolve(open.result);
+                    open.onerror = () => reject(open.error);
+                });
+                try {
+                    const tables = ["pending_commands", "input_echoes"];
+                    const tx = db.transaction(tables);
+                    const counts = await Promise.all(tables.flatMap(table => ids.map(id =>
+                        new Promise((resolve, reject) => {
+                            const req = tx.objectStore(table).count([thread, id]);
+                            req.onsuccess = () => resolve(req.result);
+                            req.onerror = () => reject(req.error);
+                        })
+                    )));
+                    return counts.every(n => n === 0);
+                } finally { db.close(); }
+            }""",
             arg=[str(thread.id), ids],
         )
         await sandbox.remove_sandbox()
@@ -2819,7 +2856,7 @@ async def test_unknown_projection_failure_keeps_verified_history_and_stops_brows
         operational.status = history_service_pb2.THREAD_FEED_STATUS_FAILED
         operational.last_verified_cursor = checkpoint.through_cursor
         operational.feed_error.message = "batch-wide projection invariant failed"
-        view.state = thread_entity_state_json(entity)
+        view.state = thread_entity_state_bytes(entity)
         feed.end = {"message": "batch-wide projection invariant failed"}
         await session.execute(select(func.pg_notify(Channel.SUMMARIES, "")))
 

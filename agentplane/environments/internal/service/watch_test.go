@@ -11,12 +11,11 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
-	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
-	"github.com/agentydragon/ducktape/agentplane/environments/testing/testscheme"
-
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/resume"
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 	"github.com/agentydragon/ducktape/agentplane/environments/lifecycle"
+	"github.com/agentydragon/ducktape/agentplane/environments/testing/testscheme"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -25,9 +24,11 @@ import (
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubefault"
+
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -126,18 +127,10 @@ func TestWatchEnvironmentDoesNotReadForUnrelatedPods(t *testing.T) {
 	if _, err := stream.Recv(); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case <-selected:
-	case <-time.After(time.Second):
-		t.Fatal("initial Pod watch select was not reached")
-	}
+	channeltest.ReceiveWithin(t, time.Second, selected, "initial Pod watch selection")
 	before := reads.Load()
 	pods.Add(&corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "unrelated", Namespace: discoveryNamespace}})
-	select {
-	case <-selected:
-	case <-time.After(time.Second):
-		t.Fatal("unrelated Pod event was not consumed")
-	}
+	channeltest.ReceiveWithin(t, time.Second, selected, "unrelated Pod event consumption")
 	if got := reads.Load(); got != before {
 		t.Fatalf("unrelated Pod event caused %d additional object reads", got-before)
 	}

@@ -15,13 +15,10 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func TestSamplingRecoveryWithoutJournalAcrossOwnerChange(t *testing.T) {
-	store, dsn := newTestStoreWithDSN(t)
-	session := openSessionForStore(t, store, "")
-	owner := claim(t, store, session)
-	const commandID = "indexed-sampling-command"
-	admitInput(t, store, session.ID, commandID, "Start")
-	if _, err := store.NextCommand(t.Context(), owner, session.ID); err != nil {
+func beginRecoverySampling(t *testing.T, store *Store, sessionID string, owner Owner, commandID string) string {
+	t.Helper()
+	admitInput(t, store, sessionID, commandID, "Start")
+	if _, err := store.NextCommand(t.Context(), owner, sessionID); err != nil {
 		t.Fatal(err)
 	}
 	request, prepare := providerAttemptTestPreparation(PendingIntentSampling)
@@ -29,6 +26,32 @@ func TestSamplingRecoveryWithoutJournalAcrossOwnerChange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return intentID
+}
+
+func requireSamplingProjectionCleared(t *testing.T, store *Store, intentID string) {
+	t.Helper()
+	for _, table := range []string{"sampler_intent_source", "sampler_intent_started_item"} {
+		if got := postgres.Count(t, store.DB(), `SELECT count(*) FROM `+table+` WHERE intent_id=$1`, intentID); got != 0 {
+			t.Fatalf("settled attempt retained %s projection rows: %d", table, got)
+		}
+	}
+	var projectionCleared bool
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT dispatch_turn_id IS NULL AND dispatch_sequence IS NULL FROM sampler_intent WHERE id=$1`, intentID).
+		Scan(&projectionCleared); err != nil {
+		t.Fatal(err)
+	}
+	if !projectionCleared {
+		t.Fatal("settled attempt retained its dispatch projection")
+	}
+}
+
+func TestSamplingRecoveryWithoutJournalAcrossOwnerChange(t *testing.T) {
+	store, dsn := newTestStoreWithDSN(t)
+	session := openSessionForStore(t, store, "")
+	owner := claim(t, store, session)
+	const commandID = "indexed-sampling-command"
+	intentID := beginRecoverySampling(t, store, session.ID, owner, commandID)
 	partialID := "indexed-partial-item"
 	beforeLarge, err := store.CurrentCursor(t.Context(), session.ID)
 	if err != nil {
@@ -151,15 +174,7 @@ func TestSamplingRecoveryOutsideTurnRequiresDispatch(t *testing.T) {
 func TestAbandonmentCleansSamplingRecoveryProjection(t *testing.T) {
 	store, session, owner := claimedSession(t)
 	const commandID = "abandon-sampling-command"
-	admitInput(t, store, session.ID, commandID, "Start")
-	if _, err := store.NextCommand(t.Context(), owner, session.ID); err != nil {
-		t.Fatal(err)
-	}
-	request, prepare := providerAttemptTestPreparation(PendingIntentSampling)
-	intentID, _, err := store.Begin(t.Context(), owner, request, prepare, providerAttemptTestPolicyPointer())
-	if err != nil {
-		t.Fatal(err)
-	}
+	intentID := beginRecoverySampling(t, store, session.ID, owner, commandID)
 	if err := (&ResponseEvidence{Store: store, Owner: owner, IntentID: intentID, ProgressLease: time.Minute}).Record(t.Context(),
 		providerTestFrame{Delta: "partial provider frame"}, true,
 		&eventpb.Event{Observation: &eventpb.Event_ItemStarted{ItemStarted: &eventpb.ItemStarted{ItemId: "legacy-partial-item"}}}); err != nil {
@@ -170,19 +185,7 @@ func TestAbandonmentCleansSamplingRecoveryProjection(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	for _, table := range []string{"sampler_intent_source", "sampler_intent_started_item"} {
-		if got := postgres.Count(t, store.DB(), `SELECT count(*) FROM `+table+` WHERE intent_id=$1`, intentID); got != 0 {
-			t.Fatalf("settled attempt retained %s projection rows: %d", table, got)
-		}
-	}
-	var projectionCleared bool
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT dispatch_turn_id IS NULL AND dispatch_sequence IS NULL FROM sampler_intent WHERE id=$1`, intentID).
-		Scan(&projectionCleared); err != nil {
-		t.Fatal(err)
-	}
-	if !projectionCleared {
-		t.Fatal("settled attempt retained its dispatch projection")
-	}
+	requireSamplingProjectionCleared(t, store, intentID)
 }
 
 func TestInterruptSettlementCleansSamplingRecoveryProjection(t *testing.T) {
@@ -211,19 +214,7 @@ func TestInterruptSettlementCleansSamplingRecoveryProjection(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	for _, table := range []string{"sampler_intent_source", "sampler_intent_started_item"} {
-		if got := postgres.Count(t, store.DB(), `SELECT count(*) FROM `+table+` WHERE intent_id=$1`, intentID); got != 0 {
-			t.Fatalf("interrupted attempt retained %s projection rows: %d", table, got)
-		}
-	}
-	var projectionCleared bool
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT dispatch_turn_id IS NULL AND dispatch_sequence IS NULL FROM sampler_intent WHERE id=$1`, intentID).
-		Scan(&projectionCleared); err != nil {
-		t.Fatal(err)
-	}
-	if !projectionCleared {
-		t.Fatal("interrupted attempt retained its dispatch projection")
-	}
+	requireSamplingProjectionCleared(t, store, intentID)
 }
 
 func appendUnrelatedSamplingStartedItem(t *testing.T, store *Store, sessionID string) error {

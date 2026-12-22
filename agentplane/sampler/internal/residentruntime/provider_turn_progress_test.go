@@ -3,15 +3,13 @@ package residentruntime
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
-	"net/http/httptest"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
@@ -112,17 +110,12 @@ func checkRuntimeTurnProgress(t *testing.T, turnTimeout *durationpb.Duration) {
 	if turnTimeout != nil {
 		idleSeconds, deltaCount = 10*int(turnTimeout.AsDuration()/time.Second), 0
 	}
-	var requestCount atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if requestCount.Add(1) != 1 {
+	provider := newMockProviderServer(t, 1, func(w http.ResponseWriter, r *http.Request, request recordedProviderRequest) {
+		if request.Number != 1 {
 			t.Errorf("runtime dispatched more than one provider request")
 			return
 		}
 		defer close(streamStopped)
-		if _, err := io.Copy(io.Discard, r.Body); err != nil {
-			t.Errorf("read provider request body: %v", err)
-			return
-		}
 		var initialLease time.Time
 		if err := store.DB().QueryRowContext(r.Context(), `SELECT a.lease_until FROM sampler_provider_attempt a JOIN sampler_model_step s USING (step_id) JOIN sampler_intent i ON i.id=a.intent_id
 			WHERE s.command_id=$1 AND s.kind='sampling' AND result_json IS NULL`, "long-provider-turn").Scan(&initialLease); err != nil {
@@ -133,8 +126,7 @@ func checkRuntimeTurnProgress(t *testing.T, turnTimeout *durationpb.Duration) {
 		if err := providerTurnProgressResponse(w, r, deltaInterval, deltaCount, lastDeltaSent, streamDuration); err != nil && r.Context().Err() == nil {
 			t.Errorf("write provider stream: %v", err)
 		}
-	}))
-	defer server.Close()
+	})
 
 	settings := samplersettings.Settings{Settings: &samplerconfig.Settings{
 		MaxLiveSessions: proto.Int32(1), RpcTimeout: durationpb.New(5 * time.Second), Lease: durationpb.New(60 * time.Second),
@@ -142,7 +134,7 @@ func checkRuntimeTurnProgress(t *testing.T, turnTimeout *durationpb.Duration) {
 		ProviderResponseHeaderTimeout: durationpb.New(time.Duration(headerSeconds) * time.Second),
 		ProviderIdleTimeout:           durationpb.New(time.Duration(idleSeconds) * time.Second),
 		Connections: map[string]*samplerconfig.Connection{
-			"provider": {BaseUrl: proto.String(server.URL), Auth: testsupport.BearerAuth("fixture-credential")},
+			"provider": {BaseUrl: proto.String(provider.URL), Auth: testsupport.BearerAuth("fixture-credential")},
 		},
 		Models: map[string]*samplerconfig.Model{
 			"fixture-model": {
@@ -158,23 +150,14 @@ func checkRuntimeTurnProgress(t *testing.T, turnTimeout *durationpb.Duration) {
 	defer func() { cancel(); waitRuntimeDone(t, done) }()
 	runtime.Wake(session.ID)
 
-	var initial providerTurnRequest
-	select {
-	case initial = <-requestObserved:
-	case <-time.After(10 * time.Second):
-		t.Fatal("runtime did not start its provider request")
-	}
+	initial := channeltest.ReceiveWithin(t, 10*time.Second, requestObserved, "initial provider request")
 	want := samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED
 	if turnTimeout != nil {
 		want = samplerpb.CommandOutcome_COMMAND_OUTCOME_FAILED
 	}
 	waitProviderCommandOutcome(t, store, session.ID, "long-provider-turn", want)
 	if turnTimeout != nil {
-		select {
-		case <-streamStopped:
-		case <-time.After(5 * time.Second):
-			t.Fatal("turn expiry did not cancel the progressing provider stream")
-		}
+		channeltest.ClosedWithin(t, 5*time.Second, streamStopped, "stream shutdown on turn expiry")
 		var status, failureClass string
 		if err := store.DB().QueryRowContext(t.Context(), `SELECT a.result_status,a.failure_class FROM sampler_provider_attempt a JOIN sampler_model_step s USING (step_id)
 			WHERE s.command_id=$1`, "long-provider-turn").Scan(&status, &failureClass); err != nil {
@@ -184,28 +167,18 @@ func checkRuntimeTurnProgress(t *testing.T, turnTimeout *durationpb.Duration) {
 			t.Fatalf("expired attempt: status=%s failure_class=%s", status, failureClass)
 		}
 		state, err := store.GetSession(t.Context(), session.ID, "")
-		if err != nil || state.Blocked || requestCount.Load() != 1 {
-			t.Fatalf("expired provider turn: state=%+v requests=%d err=%v", state, requestCount.Load(), err)
+		if err != nil || state.Blocked || provider.RequestCount() != 1 {
+			t.Fatalf("expired provider turn: state=%+v requests=%d err=%v", state, provider.RequestCount(), err)
 		}
 		return
 	}
 
-	var last time.Time
-	select {
-	case last = <-lastDeltaSent:
-	case <-time.After(10 * time.Second):
-		t.Fatal("provider stream did not complete its semantic deltas")
-	}
-	var streamed time.Duration
-	select {
-	case streamed = <-streamDuration:
-	case <-time.After(10 * time.Second):
-		t.Fatal("provider server did not report its stream duration")
-	}
+	last := channeltest.ReceiveWithin(t, 10*time.Second, lastDeltaSent, "last semantic delta")
+	streamed := channeltest.ReceiveWithin(t, 10*time.Second, streamDuration, "provider stream duration")
 	if idle := time.Duration(idleSeconds) * time.Second; streamed <= 2*idle {
 		t.Fatalf("semantic stream duration=%s, want more than two %s idle windows", streamed, idle)
 	}
-	if got := requestCount.Load(); got != 1 {
+	if got := provider.RequestCount(); got != 1 {
 		t.Fatalf("provider requests=%d, want one", got)
 	}
 	var finalLease, checkedAt time.Time
@@ -244,13 +217,8 @@ func checkRuntimeTurnProgress(t *testing.T, turnTimeout *durationpb.Duration) {
 func TestRuntimeTurnLimitIncludesProviderBackoffAndAllowsNextInput(t *testing.T) {
 	store := storetest.New(t, integrationDatabase)
 	session := storetest.OpenSession(t, store)
-	var requests atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, err := io.Copy(io.Discard, r.Body); err != nil {
-			t.Error(err)
-			return
-		}
-		if requests.Add(1) == 1 {
+	provider := newMockProviderServer(t, 2, func(w http.ResponseWriter, _ *http.Request, request recordedProviderRequest) {
+		if request.Number == 1 {
 			w.Header().Set("Retry-After", "30")
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
@@ -268,9 +236,8 @@ func TestRuntimeTurnLimitIncludesProviderBackoffAndAllowsNextInput(t *testing.T)
 		}); err != nil {
 			t.Error(err)
 		}
-	}))
-	defer server.Close()
-	settings := providerSamplingSettings(server.URL, 1)
+	})
+	settings := providerSamplingSettings(provider.URL, 1)
 	// The limit applies to both commands on one runtime, which is what proves the next input gets
 	// a fresh deadline. It must stay below the 30 s Retry-After so the first turn expires during
 	// backoff, and leave the follow-up turn room for its durable writes on a loaded executor.
@@ -286,24 +253,22 @@ func TestRuntimeTurnLimitIncludesProviderBackoffAndAllowsNextInput(t *testing.T)
 		WHERE s.command_id=$1`, "limited-backoff").Scan(&attempts, &due); err != nil {
 		t.Fatal(err)
 	}
-	if attempts != 1 || due != 0 || requests.Load() != 1 {
-		t.Fatalf("turn limit retried during backoff: attempts=%d due=%d requests=%d", attempts, due, requests.Load())
+	if attempts != 1 || due != 0 || provider.RequestCount() != 1 {
+		t.Fatalf("turn limit retried during backoff: attempts=%d due=%d requests=%d", attempts, due, provider.RequestCount())
 	}
 	storetest.AdmitInput(t, store, session.ID, "after-limited-backoff", "continue")
 	runtime.Wake(session.ID)
 	waitProviderCommandOutcome(t, store, session.ID, "after-limited-backoff", samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED)
 	state, err := store.GetSession(t.Context(), session.ID, "")
-	if err != nil || state.Blocked || requests.Load() != 2 {
-		t.Fatalf("next input after turn expiry: state=%+v requests=%d err=%v", state, requests.Load(), err)
+	if err != nil || state.Blocked || provider.RequestCount() != 2 {
+		t.Fatalf("next input after turn expiry: state=%+v requests=%d err=%v", state, provider.RequestCount(), err)
 	}
 }
 
 func TestRuntimeUsesSelectedModelHeaderBudget(t *testing.T) {
 	store := storetest.New(t, integrationDatabase)
 	session := storetest.OpenSession(t, store)
-	var requests atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		requests.Add(1)
+	provider := newMockProviderServer(t, 1, func(w http.ResponseWriter, r *http.Request, _ recordedProviderRequest) {
 		// Delay longer than the shared one-second header budget, but within the route's budget.
 		timer := time.NewTimer(1500 * time.Millisecond)
 		defer timer.Stop()
@@ -317,12 +282,11 @@ func TestRuntimeUsesSelectedModelHeaderBudget(t *testing.T) {
 		item := responses.Item{Type: responses.ItemMessage, ID: "fixture-item", Role: "assistant", Content: json.RawMessage(`[{"type":"output_text","text":"done"}]`)}
 		_ = writeProviderTurnEvent(w, flusher, map[string]any{"type": responses.EventOutputItemDone, "item": item})
 		_ = writeProviderTurnEvent(w, flusher, map[string]any{"type": responses.EventCompleted, "response": map[string]any{"id": "fixture-response", "status": "completed"}})
-	}))
-	defer server.Close()
+	})
 	global, extended := 1, 5
 	settings := samplersettings.Settings{Settings: &samplerconfig.Settings{
 		MaxLiveSessions: proto.Int32(1), RpcTimeout: durationpb.New(5 * time.Second), Lease: durationpb.New(60 * time.Second), ProviderResponseHeaderTimeout: durationpb.New(time.Duration(global) * time.Second),
-		Connections: map[string]*samplerconfig.Connection{"provider": {BaseUrl: proto.String(server.URL), Auth: testsupport.BearerAuth("fixture-credential")}},
+		Connections: map[string]*samplerconfig.Connection{"provider": {BaseUrl: proto.String(provider.URL), Auth: testsupport.BearerAuth("fixture-credential")}},
 		Models:      map[string]*samplerconfig.Model{"fixture-model": {Connection: proto.String("provider"), ProviderModel: proto.String("fixture-model"), Api: proto.String("responses"), Responses: &samplerconfig.Responses{ApiDialect: samplerconfig.ResponsesDialect_RESPONSES_DIALECT_LITE.Enum()}, ExecToolEncoding: samplerconfig.ExecEncoding_EXEC_ENCODING_FREEFORM.Enum(), ReasoningEfforts: []string{"", "high"}, ResponseHeaderTimeout: durationpb.New(time.Duration(extended) * time.Second)}},
 	}}
 	runtime := New(store, settings, fakeCodeHost(t))
@@ -331,7 +295,7 @@ func TestRuntimeUsesSelectedModelHeaderBudget(t *testing.T) {
 	defer func() { cancel(); waitRuntimeDone(t, done) }()
 	runtime.Wake(session.ID)
 	waitProviderCommandOutcome(t, store, session.ID, "route-header-budget", samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED)
-	if got := requests.Load(); got != 1 {
+	if got := provider.RequestCount(); got != 1 {
 		t.Fatalf("provider requests=%d, want one", got)
 	}
 }

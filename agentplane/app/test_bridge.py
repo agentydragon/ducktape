@@ -19,7 +19,6 @@ import pytest
 import pytest_bazel
 from google.protobuf.json_format import MessageToDict, ParseDict
 from sqlalchemy import select
-from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
 from agentplane.app.testing.client import Client
 from agentplane.app.testing.connect import rpc
@@ -41,6 +40,7 @@ from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient, SandboxRunner
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, accepted_session, admitted
+from agentplane.testing.retry import assertion_attempts
 from agentplane.testing.scripted_model import ScriptedModel, ShellCall, Text
 
 # The generated protocol stubs' own stub chain, which the mypy aspect resolves for direct deps only.
@@ -94,9 +94,7 @@ async def _create(http: httpx.AsyncClient, spec: session_pb2.SessionSpec, sandbo
         uuid4(), sandbox_uid=sandbox.uid, identity_uid=sandbox.execution_identity_uid, overrides=MessageToDict(spec)
     )
     thread_id = UUID(session.session_id)
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(30), wait=wait_fixed(0.1), retry=retry_if_exception_type(AssertionError)
-    ):
+    async for attempt in assertion_attempts(timeout=30, interval=0.1):
         with attempt:
             metadata = await rpc(http, "app", "GetThreadMetadata", {"threadId": str(thread_id)})
             summary = await rpc(http, "history", "GetSessionSummary", {"sessionId": str(thread_id)})
@@ -215,9 +213,7 @@ async def _wait_for_folded_items(
     thread_id: str,
     matches: Callable[[dict[str, history_service_pb2.ThreadEntity], list[ThreadPayloadChunk]], bool],
 ) -> tuple[dict[str, history_service_pb2.ThreadEntity], list[ThreadPayloadChunk]]:
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(10), wait=wait_fixed(0.2), retry=retry_if_exception_type(AssertionError)
-    ):
+    async for attempt in assertion_attempts(timeout=10, interval=0.2):
         with attempt:
             items, chunks = await _folded_items(history, thread_id)
             details = {
@@ -360,9 +356,7 @@ async def _interrupt_and_recover(
         )
         assert response.status_code == 200, response.text
         assert response.json()["dispatch"]["state"] == "DELIVERY_STATE_QUEUED_IN_DISPATCHER"
-        async for attempt in AsyncRetrying(
-            stop=stop_after_delay(30), wait=wait_fixed(0.1), retry=retry_if_exception_type(AssertionError)
-        ):
+        async for attempt in assertion_attempts(timeout=30, interval=0.1):
             with attempt:
                 receipt = await rpc(http, "dispatcher", "GetDispatch", {"commandId": "interrupt-for-recovery"})
                 assert receipt.status_code == 200, receipt.text
@@ -393,9 +387,7 @@ async def _interrupt_and_recover(
 async def _wait_for_conversation_reconciliation(
     http: httpx.AsyncClient, runner: RunningRunner, thread_id: str, turn_id: str, before: int
 ) -> int:
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(10), wait=wait_fixed(0.05), retry=retry_if_exception_type(AssertionError)
-    ):
+    async for attempt in assertion_attempts(timeout=10, interval=0.05):
         with attempt:
             reports = [
                 entry
@@ -464,9 +456,7 @@ async def test_tool_recovery_reports_context_without_repeating_side_effects(
     await _submit_input(http, thread_id, command_id="tool-input", text="Run the blocking side effect once")
     request = await _next_model_request(model)
     await model.reply(request, ShellCall("inflight-tool", command))
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(30), wait=wait_fixed(0.1), retry=retry_if_exception_type(AssertionError)
-    ):
+    async for attempt in assertion_attempts(timeout=30, interval=0.1):
         with attempt:
             assert ready.exists(), "the shell tool did not reach its controlled blocking point"
     assert marker.read_text().splitlines() == [token]
@@ -646,9 +636,7 @@ async def test_replica_commands_and_history_reads_survive_owner_replica_exit(
     ):
         thread = await _create(http, spec, sandbox)
         await accepted_session(session_dispatcher, thread)
-        async for attempt in AsyncRetrying(
-            stop=stop_after_delay(10), wait=wait_fixed(0.05), retry=retry_if_exception_type(AssertionError)
-        ):
+        async for attempt in assertion_attempts(timeout=10, interval=0.05):
             with attempt:
                 response = await rpc(survivor_http, "app", "GetThreadMetadata", {"threadId": str(thread)})
                 assert response.status_code == 200, response.text
@@ -716,9 +704,7 @@ async def test_open_and_inputs_reach_the_runner_while_history_lags(
         )
         assert await event_logs.read_watermark(thread_id) == 0
         await model.reply(await _next_model_request(model), Text("SEED_REPLY"))
-        async for attempt in AsyncRetrying(
-            stop=stop_after_delay(20), wait=wait_fixed(0.1), retry=retry_if_exception_type(AssertionError)
-        ):
+        async for attempt in assertion_attempts(timeout=20, interval=0.1):
             with attempt:
                 (session,) = await sandbox_runner.list_sessions()
                 assert runner.journal_cursor(str(thread_id)) > seed.admission.cursor
@@ -730,9 +716,7 @@ async def test_open_and_inputs_reach_the_runner_while_history_lags(
             )
         await _kill_harness(runner, sandbox_runner, thread_id)
         # The native process exited while History stayed behind; later input prepares it again.
-        async for attempt in AsyncRetrying(
-            stop=stop_after_delay(10), wait=wait_fixed(0.1), retry=retry_if_exception_type(AssertionError)
-        ):
+        async for attempt in assertion_attempts(timeout=10, interval=0.1):
             with attempt:
                 (summary,) = await sandbox_runner.list_sessions()
                 assert summary.environment_hosted.harness.state == harness_host_pb2.HarnessAttachment.STATE_DETACHED
@@ -743,9 +727,7 @@ async def test_open_and_inputs_reach_the_runner_while_history_lags(
         assert receipt.admission.cursor > opened_cursor
         await model.reply(await _next_model_request(model), Text("CONTINUED"))
         control_cursor = 0
-        async for attempt in AsyncRetrying(
-            stop=stop_after_delay(20), wait=wait_fixed(0.1), retry=retry_if_exception_type(AssertionError)
-        ):
+        async for attempt in assertion_attempts(timeout=20, interval=0.1):
             with attempt:
                 (session,) = await sandbox_runner.list_sessions()
                 assert runner.journal_cursor(str(thread_id)) > receipt.admission.cursor
@@ -757,9 +739,7 @@ async def test_open_and_inputs_reach_the_runner_while_history_lags(
         # command_lifecycle completed frame after the result has already completed the turn.
         assert await event_logs.last_cursor(thread_id) == 0
 
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(20), wait=wait_fixed(0.1), retry=retry_if_exception_type(AssertionError)
-    ):
+    async for attempt in assertion_attempts(timeout=20, interval=0.1):
         with attempt:
             assert runner.journal_cursor(str(thread_id)) >= control_cursor
             assert await event_logs.read_watermark(thread_id) >= control_cursor
@@ -822,9 +802,7 @@ async def _submit_history_input(
 
 
 async def _turn_status(client: Client, thread_id: UUID, status: str) -> None:
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(45), wait=wait_fixed(0.2), retry=retry_if_exception_type(AssertionError), reraise=True
-    ):
+    async for attempt in assertion_attempts(timeout=45, interval=0.2, reraise=True):
         with attempt:
             assert (await client.thread(thread_id)).last_turn_status == status
 

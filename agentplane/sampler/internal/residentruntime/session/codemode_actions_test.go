@@ -10,6 +10,7 @@ import (
 	"time"
 
 	runtimetesting "github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/testing"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 
 	pb "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -448,11 +449,7 @@ func TestCodeModePendingActionWatchDoesNotBlockCellNotification(t *testing.T) {
 	if err := turn.peer.Send(actionDelegateFrame(10, turn.code.ID())); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case <-service.watchStarted:
-	case <-time.After(3 * time.Second):
-		t.Fatal("Action watch did not reach its pending state")
-	}
+	channeltest.ReceiveWithin(t, 3*time.Second, service.watchStarted, "pending Action watch")
 	if err := turn.peer.SendNotification(11, turn.code.ID(), "unrelated-cell", "still running"); err != nil {
 		t.Fatal(err)
 	}

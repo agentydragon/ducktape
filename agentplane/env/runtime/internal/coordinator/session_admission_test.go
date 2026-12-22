@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/cosistate"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/retained"
@@ -70,11 +71,68 @@ func TestNativeSuccessorRequiresSealedOriginalConversation(t *testing.T) {
 	if _, _, err := prepareSuccessor(record, seal, nil, owner, guard, next); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("missing journal acknowledgement: %v", err)
 	}
+	placed := proto.CloneOf(record)
+	placed.PlacementExport = true
+	for _, progress := range []*retained.Acknowledgement{nil, {Cursor: 480}} {
+		successor, proof, err := prepareSuccessor(placed, seal, progress, owner, guard, next)
+		if err != nil || proof != nil || successor.PlacementGeneration != 2 || !validExportProgress(500, proof, progress) {
+			t.Fatalf("local handoff: %v, %v, %v", successor, proof, err)
+		}
+	}
+	for _, bad := range []*retained.Acknowledgement{{Cursor: 501}, {Cursor: 480, Sealed: true}} {
+		if validExportProgress(500, nil, bad) {
+			t.Fatalf("accepted inconsistent export state: %+v", bad)
+		}
+	}
 	successor, proof, err := prepareSuccessor(record, seal, ack, owner, guard, next)
 	if err != nil || proof.GetCursor() != 77 || proof.GetIncarnationUid() != "sealer" ||
 		successor.EventSourceId != "source" || successor.GetNativeSessionId() != "conversation" ||
 		successor.PlacementGeneration != 2 || successor.Placement.Environment.Uid != "new" || record.Placement.Environment.Uid != "old" {
 		t.Fatalf("handoff: %v, %v, %v", successor, proof, err)
+	}
+}
+
+func TestSharedStoreQuiescesWithOneUnexportedJournal(t *testing.T) {
+	workspace := t.TempDir()
+	config := lifecycleConfig(t, workspace, nil, "/bin/false")
+	const host = "12c15980-b11d-4628-86a2-899d5660b621"
+	config.Launch.Sandbox.Uid = proto.String(host)
+	config.Launch.ScopeRuntimeState = proto.Bool(true)
+	config.HarnessStoreUID = "0df7b14a-825d-4460-a9c9-4220045a7e24"
+	r := newSessionTestRuntime(t, config)
+	ctx := t.Context()
+	for _, id := range []string{"session-1", "session-2"} {
+		req := openLifecycleSession(id, filepath.Join(workspace, "project"))
+		req.Spec.GetPlacement().GetEnvironmentHosted().Environment.Uid = host
+		if _, err := (&harnessHost{runtime: r}).CreateSession(sessionCallContext(r, ctx), req); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.store.UpdateNativeSessionID(id, "conversation-"+id); err != nil {
+			t.Fatal(err)
+		}
+		s := r.sessions.Get(id)
+		if err := s.Emit(ctx, &eventpb.Event{Observation: &eventpb.Event_HarnessStderr{HarnessStderr: &eventpb.HarnessStderr{Data: []byte("retained")}}}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Only the first Session has exported its entry. Neither needs to wait for
+	// a remote seal; the Runtime must still close both local journals.
+	first := r.sessions.Get("session-1").EventJournal()
+	if err := r.store.WriteAcknowledgement("session-1", retained.Acknowledgement{Cursor: first.LastCursor()}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Quiesce(ctx, &sessionpb.QuiesceRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	waitLifecycle(t, r, func() bool { return currentSessionLifecycleStatus(r).Stage == lifecycle.Quiesced }, "local seals on shared store")
+	for _, id := range []string{"session-1", "session-2"} {
+		log := r.sessions.Get(id).EventJournal()
+		if seal := log.SealState(); seal == nil || seal.Cursor == 0 || seal.Cursor != log.LastCursor() {
+			t.Fatalf("%s: local seal %+v", id, seal)
+		}
+	}
+	if ack, err := r.store.ReadAcknowledgement("session-2"); err != nil || ack != nil {
+		t.Fatalf("unexpected acknowledgement: %+v, %v", ack, err)
 	}
 }
 
@@ -620,11 +678,7 @@ func closeAfterPublicationFailure(t *testing.T, r *Runtime) error {
 		return err
 	case <-time.After(2 * time.Second):
 		r.lifecycleCancel()
-		select {
-		case <-closeDone:
-		case <-time.After(time.Second):
-			t.Fatal("Close did not return after Host cancellation")
-		}
+		channeltest.ReceiveWithin(t, time.Second, closeDone, "Close after Host cancellation")
 		t.Fatal("Close hung after operation publication failure")
 		return nil
 	}

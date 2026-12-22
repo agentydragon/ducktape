@@ -1,19 +1,14 @@
 package rpc
 
 import (
-	"crypto/ecdh"
-	"crypto/rand"
-	"crypto/x509"
-	"encoding/base64"
-	"encoding/pem"
 	"fmt"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/web_push/web_push_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/push"
+	"github.com/agentydragon/ducktape/agentplane/action_service/testing/settingstest"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
 	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
@@ -41,21 +36,12 @@ func servePush(t *testing.T, s *served, configured bool) *pushServed {
 	p := &pushServed{served: s, otherOperatorToken: s.issuer.Token(t, map[string]any{"sub": otherOperatorSubject})}
 	var identity *push.Identity
 	if configured {
-		private, err := ecdh.P256().GenerateKey(rand.Reader)
-		if err != nil {
+		settings, key, applicationServerKey := settingstest.WebPush(t)
+		var err error
+		if identity, err = push.NewIdentity(settings, key); err != nil {
 			t.Fatal(err)
 		}
-		der, err := x509.MarshalPKCS8PrivateKey(private)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if identity, err = push.NewIdentity(&actionconfig.WebPush{
-			Subject: new("mailto:test-vapid@agentplane.test"), PublicBaseUrl: new("https://app.test/"),
-			AllowedPushHosts: []string{"push.test"},
-		}, string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))); err != nil {
-			t.Fatal(err)
-		}
-		p.applicationServerKey = base64.RawURLEncoding.EncodeToString(private.PublicKey().Bytes())
+		p.applicationServerKey = applicationServerKey
 	}
 	updates := testwakeups.NewHub(t, s.databaseURL, push.UpdatesChannel)
 	grpcServer := grpc.NewServer(grpc.ChainUnaryInterceptor(s.gate.UnaryInterceptor), grpc.ChainStreamInterceptor(s.gate.StreamInterceptor))

@@ -139,8 +139,9 @@ func (a *Access) Suspend(ctx context.Context, name, uid string) error {
 	return a.setStopped(ctx, name, uid)
 }
 
-// SetWakeOnSend changes the durable wake policy on the UID selected by the caller.
-func (a *Access) SetWakeOnSend(ctx context.Context, name, uid string, wakeOnSend bool) error {
+// updateUnlessDeleting rechecks the UID and deletion state on each conflict retry.
+// A suspended Sandbox is still eligible for updates.
+func (a *Access) updateUnlessDeleting(ctx context.Context, name, uid string, update func(*sandboxapi.Sandbox) error) error {
 	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		resource, err := a.incarnation(ctx, name, uid)
 		if err != nil {
@@ -149,6 +150,13 @@ func (a *Access) SetWakeOnSend(ctx context.Context, name, uid string, wakeOnSend
 		if resource.DeletionTimestamp != nil {
 			return &SandboxTearingDownError{Name: name}
 		}
+		return update(resource)
+	})
+}
+
+// SetWakeOnSend changes the durable wake policy on the UID selected by the caller.
+func (a *Access) SetWakeOnSend(ctx context.Context, name, uid string, wakeOnSend bool) error {
+	return a.updateUnlessDeleting(ctx, name, uid, func(resource *sandboxapi.Sandbox) error {
 		if resource.Spec.WakeOnSend == wakeOnSend {
 			return nil
 		}
@@ -166,14 +174,7 @@ func (a *Access) SetIdleSuspendAfter(ctx context.Context, name, uid string, valu
 		}
 		duration = &metav1.Duration{Duration: value.AsDuration()}
 	}
-	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
-		resource, err := a.incarnation(ctx, name, uid)
-		if err != nil {
-			return err
-		}
-		if resource.DeletionTimestamp != nil {
-			return &SandboxTearingDownError{Name: name}
-		}
+	return a.updateUnlessDeleting(ctx, name, uid, func(resource *sandboxapi.Sandbox) error {
 		if sameDuration(resource.Spec.IdleSuspendAfter, duration) {
 			return nil
 		}
@@ -228,14 +229,7 @@ func (a *Access) SetIdentity(ctx context.Context, name, uid string, expected *id
 	if expected != nil && (expected.GetName() == "" || expected.GetUid() == "") {
 		return &InvalidSandboxError{Reason: "the exact Identity name and UID are required"}
 	}
-	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
-		resource, err := a.incarnation(ctx, name, uid)
-		if err != nil {
-			return err
-		}
-		if resource.DeletionTimestamp != nil {
-			return &SandboxTearingDownError{Name: name}
-		}
+	return a.updateUnlessDeleting(ctx, name, uid, func(resource *sandboxapi.Sandbox) error {
 		if expected != nil {
 			current, err := a.ResolveIdentity(ctx, expected.GetName())
 			if err != nil {
@@ -351,14 +345,7 @@ func (a *Access) Delete(ctx context.Context, name, uid string) error {
 }
 
 func (a *Access) setStopped(ctx context.Context, name, uid string) error {
-	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
-		resource, err := a.incarnation(ctx, name, uid)
-		if err != nil {
-			return err
-		}
-		if resource.DeletionTimestamp != nil {
-			return &SandboxTearingDownError{Name: name}
-		}
+	return a.updateUnlessDeleting(ctx, name, uid, func(resource *sandboxapi.Sandbox) error {
 		if !resource.Spec.Running {
 			return nil
 		}

@@ -10,8 +10,10 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
+
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
@@ -74,19 +76,11 @@ func stopping(t *testing.T, ctx context.Context) (*blockingHealth, <-chan call, 
 		response, err := healthpb.NewHealthClient(connection).Check(t.Context(), &healthpb.HealthCheckRequest{})
 		result <- call{response, err}
 	}()
-	select {
-	case <-health.entered:
-	case <-time.After(waitLimit):
-		t.Fatal("the call never reached its handler")
-	}
+	channeltest.ClosedWithin(t, waitLimit, health.entered, "call entry into its handler")
 
 	stopped := make(chan struct{})
 	go func() { graceful.Stop(ctx, server); close(stopped) }()
-	select {
-	case <-listener.closed:
-	case <-time.After(waitLimit):
-		t.Fatal("stopping did not close the listener")
-	}
+	channeltest.ClosedWithin(t, waitLimit, listener.closed, "listener closure during shutdown")
 	return health, result, stopped, served
 }
 
@@ -119,11 +113,7 @@ func TestStopLetsTheCallInFlightFinish(t *testing.T) {
 	case <-time.After(waitLimit):
 		t.Fatal("the drained call did not finish")
 	}
-	select {
-	case <-stopped:
-	case <-time.After(waitLimit):
-		t.Fatal("Stop did not return once the call finished")
-	}
+	channeltest.ClosedWithin(t, waitLimit, stopped, "Stop completion after the call finished")
 	waitServed(t, served)
 }
 
@@ -131,11 +121,7 @@ func TestStopEndsTheCallsLeftWhenItsContextEnds(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	_, result, stopped, served := stopping(t, ctx)
 	cancel()
-	select {
-	case <-stopped:
-	case <-time.After(waitLimit):
-		t.Fatal("Stop did not return once its context ended")
-	}
+	channeltest.ClosedWithin(t, waitLimit, stopped, "Stop completion after its context ended")
 	select {
 	case got := <-result:
 		if got.err == nil {

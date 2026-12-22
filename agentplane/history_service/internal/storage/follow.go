@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 
+	"github.com/agentydragon/ducktape/agentplane/history_service/internal/sqlcdb"
+
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
@@ -131,38 +133,29 @@ func (s *Store) ReadFollowEntries(ctx context.Context, sessionID uuid.UUID, afte
 			page.ThroughCursor = references[count-1].cursor
 		}
 		if includeSettlements {
-			settlements, err := tx.QueryContext(ctx, `SELECT completion_cursor, payload FROM session_event_settlement
-				WHERE session_id = $1 AND completion_cursor > $2 AND completion_cursor <= $3
-				ORDER BY completion_cursor LIMIT $4`, sessionID, after, page.ThroughCursor, FollowSettlementsLimit+1)
+			settlements, err := sqlcdb.New(tx).FollowEntries(ctx, sqlcdb.FollowEntriesParams{
+				SessionID:     sessionID,
+				AfterCursor:   int64(after),
+				ThroughCursor: int64(page.ThroughCursor),
+				PageSize:      int32(FollowSettlementsLimit + 1),
+			})
 			if err != nil {
 				return err
 			}
 			var overflowCursor uint64
-			for settlements.Next() {
-				var completionCursor uint64
-				var payload []byte
-				if err := settlements.Scan(&completionCursor, &payload); err != nil {
-					settlements.Close()
-					return err
-				}
+			for _, followEntriesRow := range settlements {
+				completionCursor := uint64(followEntriesRow.CompletionCursor)
 				if len(page.Settlements) == FollowSettlementsLimit {
 					overflowCursor = completionCursor
 					break
 				}
 				settled := &historypb.SettledDeltas{}
-				if err := proto.Unmarshal(payload, settled); err != nil {
-					settlements.Close()
+				if err := proto.Unmarshal(followEntriesRow.Payload, settled); err != nil {
 					return err
 				}
 				page.Settlements = append(page.Settlements, settled)
 			}
-			if err := settlements.Err(); err != nil {
-				settlements.Close()
-				return err
-			}
-			if err := settlements.Close(); err != nil {
-				return err
-			}
+
 			if overflowCursor != 0 {
 				page.ThroughCursor = overflowCursor - 1
 				entries := page.Entries[:0]
@@ -191,29 +184,21 @@ type FollowRemovals struct {
 // a follower finds it without re-reading earlier removals. A removal past through waits, with every later
 // one, until the follower has covered its cursors.
 func (s *Store) ReadFollowRemoved(ctx context.Context, sessionID uuid.UUID, position, through uint64) (FollowRemovals, error) {
-	predicate, scopeArgs := s.sessionPredicate("h", 3)
-	args := append([]any{sessionID, position}, scopeArgs...)
-	rows, err := s.db.QueryContext(ctx, `SELECT removed.position, removed.first_cursor, removed.last_cursor
-		FROM session_event_removed_range removed
-		WHERE removed.session_id = $1 AND removed.position > $2
-		AND EXISTS (SELECT FROM session_history h WHERE h.id = removed.session_id AND `+predicate+`)
-		ORDER BY removed.position`, args...)
+	all, names, uids := s.readScope.Bind()
+	rows, err := sqlcdb.New(s.db).FollowRemoved(ctx, sqlcdb.FollowRemovedParams{SessionID: sessionID, Position: int64(position), Unrestricted: all, Names: names, Uids: uids})
 	if err != nil {
 		return FollowRemovals{}, err
 	}
-	defer rows.Close()
+
 	removals := FollowRemovals{Position: position}
-	for rows.Next() {
-		var next uint64
-		cursorRange := &historypb.CursorRange{}
-		if err := rows.Scan(&next, &cursorRange.First, &cursorRange.Last); err != nil {
-			return FollowRemovals{}, err
-		}
+	for _, r := range rows {
+		next := uint64(r.Position)
+		cursorRange := &historypb.CursorRange{First: uint64(r.FirstCursor), Last: uint64(r.LastCursor)}
 		if cursorRange.GetFirst() > through {
 			break
 		}
 		removals.Ranges = append(removals.Ranges, cursorRange)
 		removals.Position = next
 	}
-	return removals, rows.Err()
+	return removals, nil
 }

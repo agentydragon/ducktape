@@ -140,6 +140,9 @@ message Attached {
   // The Identity this Session executes as, recorded by the Dispatcher from its Sandbox's
   // `spec.identity` at creation. Absent for legacy retained Sessions without an exact Identity.
   Identity execution_identity = 11;
+  // Set together by native Runtime exporters using placement authorization.
+  int64 exporter_generation = 12;
+  string harness_store_uid = 13;
 }
 
 // Every session in the runner's state directory. Session ids are client-chosen, so this is how a

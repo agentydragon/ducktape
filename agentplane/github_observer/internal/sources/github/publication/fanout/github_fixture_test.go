@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"math/rand/v2"
 	"strings"
@@ -17,6 +16,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sourceadapter"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/publication"
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state/statetest"
 	githubtesting "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/testing"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
@@ -178,9 +178,14 @@ func (g githubFixture) delivery(event string, options ...deliveryOption) githubs
 
 func (g githubFixture) ingest(t *testing.T, ingest githubstate.Ingest) bool {
 	t.Helper()
-	created, err := g.coordinator.Receive(t.Context(), ingest, false)
+	created, err := g.coordinator.Receive(t.Context(), ingest)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if created {
+		if applied, err := g.coordinator.ApplyNextReceipt(t.Context()); err != nil || !applied {
+			t.Fatalf("apply receipt = %t, %v", applied, err)
+		}
 	}
 	return created
 }
@@ -259,39 +264,6 @@ func (g *githubFixture) claimSubscription(t *testing.T, subscriptionID uuid.UUID
 	return *claim
 }
 
-// validate refreshes the grant as a successful call to GitHub would, unless it is fresh, and returns its fence.
-func (g githubFixture) validate(t *testing.T, key githubstate.AccessKey) githubstate.AccessFence {
-	t.Helper()
-	lease, err := g.state.Acquire(t.Context(), key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if lease != nil {
-		if err := g.state.CompleteAccess(t.Context(), *lease, nil); err != nil {
-			t.Fatal(err)
-		}
-	}
-	fence, err := g.state.Fence(t.Context(), key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return fence
-}
-
-// refreshSubject refreshes the subject as a successful call to GitHub would, unless it is fresh.
-func (g githubFixture) refreshSubject(t *testing.T, subject githubstate.SubjectKey, base githubstate.AccessFence) {
-	t.Helper()
-	lease, err := g.state.Acquire(t.Context(), subject)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if lease != nil {
-		if err := g.state.CompleteSubject(t.Context(), *lease, base, githubstate.SubjectObservation{}); err != nil {
-			t.Fatal(err)
-		}
-	}
-}
-
 // addRevision records a commit discovered by a subject refresh.
 func (g githubFixture) addRevision(t *testing.T, subject githubstate.SubjectKey, sha string) {
 	t.Helper()
@@ -312,16 +284,6 @@ func (g githubFixture) fork(offset int64) githubmodel.Repository {
 	return githubmodel.Repository{ID: g.repository + offset, Name: forkName}
 }
 
-// grant gives the installation access to the repository and returns the key.
-func (g githubFixture) grant(t *testing.T, installation int64, repository githubmodel.Repository) githubstate.AccessKey {
-	t.Helper()
-	key := githubstate.AccessKey{AppID: g.app, InstallationID: installation, RepositoryID: repository.ID}
-	if err := g.state.Grant(t.Context(), key, repository.Name); err != nil {
-		t.Fatal(err)
-	}
-	return key
-}
-
 // A githubStep is what a worker has read to record one page for a subscription.
 type githubStep struct {
 	Recording
@@ -336,8 +298,8 @@ func (g githubFixture) prepare(t *testing.T, sub githubSubscription) githubStep 
 	if err := g.db.QueryRowContext(ctx, `SELECT generation FROM subscription WHERE id = $1`, sub.ID).Scan(&generation); err != nil {
 		t.Fatal(err)
 	}
-	base := g.validate(t, g.access())
-	g.refreshSubject(t, sub.Subject, base)
+	base := statetest.Validate(t, g.state, g.access())
+	statetest.RefreshSubject(t, g.state, sub.Subject, base)
 	subject, err := g.state.Subject(ctx, sub.Subject)
 	if err != nil {
 		t.Fatal(err)
@@ -367,22 +329,6 @@ func (g githubFixture) record(t *testing.T, claim subscriptionstore.Claim, step 
 func (g githubFixture) reconcile(t *testing.T, claim subscriptionstore.Claim, sub githubSubscription) error {
 	t.Helper()
 	return g.record(t, claim, g.prepare(t, sub))
-}
-
-// labels are the labels of the entries' payloads.
-func labels(t *testing.T, entries []githubtesting.Entry) []string {
-	t.Helper()
-	var got []string
-	for _, entry := range entries {
-		var payload struct {
-			Label string `json:"label"`
-		}
-		if err := json.Unmarshal(entry.Payload, &payload); err != nil {
-			t.Fatal(err)
-		}
-		got = append(got, payload.Label)
-	}
-	return got
 }
 
 // delivered is the labels of what was appended to the Session's mailbox.
@@ -455,15 +401,6 @@ func (g githubFixture) subscriptionState(t *testing.T, id uuid.UUID) subscriptio
 		t.Fatal(err)
 	}
 	return state
-}
-
-func requireDeferred(t *testing.T, err error) *githubstate.RefreshDeferredError {
-	t.Helper()
-	var deferred *githubstate.RefreshDeferredError
-	if !errors.As(err, &deferred) {
-		t.Fatalf("error = %v, want *githubstate.RefreshDeferredError", err)
-	}
-	return deferred
 }
 
 func (g githubFixture) status(t *testing.T, sub githubSubscription) githubstate.Status {

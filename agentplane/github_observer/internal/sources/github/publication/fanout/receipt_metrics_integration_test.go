@@ -49,17 +49,18 @@ func TestReceiptQueueMetrics(t *testing.T) {
 		queuePrefix + "failures_total": 0,
 	}
 	requireEqual(t, collect(), want)
-	g.deliver(t, "issues", onIssue(7))
-	requireEqual(t, collect(), want)
 
 	first := g.delivery("issues", onIssue(8))
-	if created, err := g.coordinator.Receive(t.Context(), first, true); err != nil || !created {
+	if created, err := g.coordinator.Receive(t.Context(), first); err != nil || !created {
 		t.Fatalf("receive = %v, %v", created, err)
 	}
 	if g.ingest(t, first) {
 		t.Fatal("duplicate receipt accepted as new")
 	}
-	second := g.deliver(t, "issues", onIssue(9)) // Inline during a backlog.
+	second := g.delivery("issues", onIssue(9))
+	if created, err := g.coordinator.Receive(t.Context(), second); err != nil || !created {
+		t.Fatalf("receive = %v, %v", created, err)
+	}
 	// Transaction timestamps can disagree with queue order. The head is the first position.
 	postgres.Exec(t, g.db, "UPDATE github_delivery SET received_at = now() - interval '1 hour' WHERE delivery_id = $1", first.DeliveryID)
 	postgres.Exec(t, g.db, "UPDATE github_delivery SET received_at = now() - interval '2 hours' WHERE delivery_id = $1", second.DeliveryID)
@@ -87,13 +88,13 @@ func TestReceiptQueueMetrics(t *testing.T) {
 		want[queuePrefix+"depth"] = float64(2 - i)
 		want[queuePrefix+"applied_total"] = float64(i)
 		requireEqual(t, got, want)
-		if applied, err := g.coordinator.applyNext(t.Context()); err != nil || applied != (i < 2) {
+		if applied, err := g.coordinator.ApplyNextReceipt(t.Context()); err != nil || applied != (i < 2) {
 			t.Fatalf("apply = %v, %v", applied, err)
 		}
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := g.coordinator.applyNext(ctx); err == nil {
+	if _, err := g.coordinator.ApplyNextReceipt(ctx); err == nil {
 		t.Fatal("expected cancellation")
 	}
 	requireEqual(t, collect(), want)

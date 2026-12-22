@@ -2,8 +2,7 @@ import { create, fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { HOUR, timestampAgo } from "./clock";
 import { liveRpcWatch, publishStreams } from "./network";
 import { rpcRoute, type Route } from "./fetch_mock";
-import { THREADS, THREADS_WITH_SANDBOXES } from "./threads";
-import { SANDBOXES } from "./sandbox_inventory";
+import { requiredThread, threadById, THREADS, THREADS_WITH_SANDBOXES } from "./threads";
 import {
   ARCHIVED_THREAD,
   CODEX_ACTIVITY_HISTORY_IDLE_THREAD,
@@ -153,9 +152,7 @@ export function addDispatcherActivityHost(): void {
     }),
   ];
   for (const thread of fixtures) {
-    if (THREADS_WITH_SANDBOXES.some((candidate) => candidate.metadata.threadId === thread.metadata.threadId)) continue;
-    const sandbox = SANDBOXES.find((candidate) => candidate.name === thread.summary.environmentName);
-    if (sandbox?.uid && thread.summary.environmentName !== undefined) thread.summary.environmentUid = sandbox.uid;
+    if (threadById(thread.metadata.threadId)) continue;
     THREADS_WITH_SANDBOXES.push(thread);
   }
 }
@@ -163,7 +160,6 @@ export function addDispatcherActivityHost(): void {
 // Historical inventory carries only archive and Session identity. It is independent of the live
 // Session watch and hides those rows from that watch after its snapshot has been accepted.
 const historicalThreads = new Map<string, HistoricalThread>();
-const historicalSessionIds = new Set<string>();
 
 function historicalInventoryFrames() {
   return [
@@ -181,9 +177,7 @@ function historicalInventoryFrames() {
 }
 
 export function setHistoricalThread(threadId: string, archived: boolean): void {
-  if (!THREADS_WITH_SANDBOXES.some((candidate) => candidate.metadata.threadId === threadId))
-    throw new Error(`Missing thread fixture ${threadId}`);
-  historicalSessionIds.add(threadId);
+  requiredThread(threadId);
   historicalThreads.set(threadId, create(HistoricalThreadSchema, { sessionId: threadId, archived }));
   publishStreams(SessionDispatcher.method.watchHistoricalThreads);
   publishStreams(SessionDispatcher.method.watchSessions);
@@ -254,7 +248,7 @@ const fixtureSessionCreatedAt = new Map(
 );
 
 function sessionInventoryFrames(threadState: SessionThreadState, flags: ReadonlySet<string>) {
-  const sessions = THREADS_WITH_SANDBOXES.filter((thread) => !historicalSessionIds.has(thread.metadata.threadId))
+  const sessions = THREADS_WITH_SANDBOXES.filter((thread) => !historicalThreads.has(thread.metadata.threadId))
     .map(threadState.mapThread)
     .map((thread) =>
       create(SessionSchema, {

@@ -5,7 +5,7 @@ import json
 import sqlite3
 import sys
 import tarfile
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager, closing
 from pathlib import Path
 from typing import Any
@@ -16,7 +16,7 @@ import pytest
 import yaml
 from google.protobuf.duration_pb2 import Duration
 from kubernetes_asyncio import client as k8s
-from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
+from tenacity import AsyncRetrying, retry_if_exception_type, wait_fixed
 
 from agentplane.environments.v1 import environment_service_pb2 as environments_pb, environment_service_pb2_grpc
 from agentplane.grpc.calls import dial
@@ -50,6 +50,7 @@ from agentplane.system_tests.driver.sandbox_diagnostics import (
 from agentplane.system_tests.driver.session_spec import environment_session_spec
 from agentplane.system_tests.driver.tls import service_credentials
 from agentplane.system_tests.driver.tracing import tracer
+from agentplane.testing.retry import assertion_attempts
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 WORKLOAD = "sessions"
@@ -172,12 +173,7 @@ async def _held_database_gate(cluster: Cluster, database: str, setup: str, relea
 
 async def _wait_for_blocked_settlement(cluster: Cluster, command: str) -> dict[str, object]:
     command = str(UUID(command))
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(BOUND_SECONDS),
-        wait=wait_fixed(0.1),
-        retry=retry_if_exception_type(AssertionError),
-        reraise=True,
-    ):
+    async for attempt in assertion_attempts(timeout=BOUND_SECONDS, interval=0.1, reraise=True):
         with attempt:
             query = f"""
 SELECT json_build_object('state', d.state_value, 'attempted', d.delivery_attempted,
@@ -211,9 +207,7 @@ def _crashed_dispatcher_process(
 
 
 async def _wait_for_dispatcher_replicas(cluster: Cluster, count: int) -> list[dict[str, Any]]:
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(120), wait=wait_fixed(0.25), retry=retry_if_exception_type(AssertionError), reraise=True
-    ):
+    async for attempt in assertion_attempts(timeout=120, interval=0.25, reraise=True):
         with attempt:
             pods = json.loads(
                 await cluster.kubectl("get", "pods", "-l", f"app.kubernetes.io/name={WORKLOAD}", "-o", "json")
@@ -231,7 +225,12 @@ async def _wait_for_dispatcher_replicas(cluster: Cluster, count: int) -> list[di
 
 @asynccontextmanager
 async def _replace_original_with_peer(
-    cluster: Cluster, deployment_uid: str, evidence: dict[str, object], *, crictl_command: tuple[str, ...] | None = None
+    cluster: Cluster,
+    deployment_uid: str,
+    evidence: dict[str, object],
+    *,
+    crictl_command: tuple[str, ...] | None = None,
+    before_replacement: Callable[[], Awaitable[None]] | None = None,
 ) -> AsyncIterator[str]:
     with tracer.start_as_current_span("system_test.dispatcher.peer_lifetime"):
         (original,) = await _wait_for_dispatcher_replicas(cluster, 1)
@@ -260,6 +259,8 @@ async def _replace_original_with_peer(
             live = await _wait_for_dispatcher_replicas(cluster, 2)
             assert any(pod["metadata"]["uid"] == original_uid for pod in live), "original Sessions replica disappeared"
             (peer,) = [pod for pod in live if pod["metadata"]["uid"] != original_uid]
+            if before_replacement is not None:
+                await before_replacement()
             if crictl_command is None:
                 await _delete_pod(cluster, original["metadata"]["name"], original_uid)
             else:
@@ -894,6 +895,13 @@ async def _wakes_only_opted_in_sandbox(
                 assert waking.configuration.running
                 await snapshot(peer, 1)
                 assert (await environment.get_environment(target_handle)).actions.wake_generation == 1
+                # Both replicas saw the queued work. The shared transaction charges only the winning wake.
+                debits = f"""
+                    SELECT wake_generation FROM public.wake_attempt WHERE sandbox_uid='{uid}'
+                    UNION ALL
+                    SELECT wake_generation FROM public.service_wake_attempt WHERE sandbox_uid='{uid}'
+                """
+                assert (await cluster.kubectl(*psql_command(DATABASE, debits))).strip() == "1"
                 evidence["wake_generation"] = waking.actions.wake_generation
                 path.write_text(json.dumps(evidence, indent=2) + "\n")
 
@@ -908,12 +916,7 @@ async def _wakes_only_opted_in_sandbox(
                 assert admitted.admission.event.command_admitted.command.submit_input.text == (
                     f"LATE_DIAGNOSTIC_PAYLOAD_{sandbox} Reply with exactly OK and do not use tools."
                 )
-                async for attempt in AsyncRetrying(
-                    stop=stop_after_delay(BOUND_SECONDS),
-                    wait=wait_fixed(1),
-                    retry=retry_if_exception_type(AssertionError),
-                    reraise=True,
-                ):
+                async for attempt in assertion_attempts(timeout=BOUND_SECONDS, interval=1, reraise=True):
                     with attempt:
                         session_status = await stub.GetSession(pb.GetSessionRequest(session_id=session), timeout=15)
                         materialization = session_status.session.status.materialization
@@ -1041,8 +1044,8 @@ async def _wakes_only_opted_in_sandbox(
 
 
 async def _sandbox_owner(cluster: Cluster, name: str) -> str:
-    query = f"SELECT controller_owner FROM sandbox_record WHERE name='{name}' AND controller_until>clock_timestamp()"
-    return (await cluster.kubectl(*psql_command("environments", query))).strip()
+    query = f"SELECT controller_owner FROM environment_records.sandbox_record WHERE name='{name}' AND controller_until>clock_timestamp()"
+    return (await cluster.kubectl(*psql_command(DATABASE, query))).strip()
 
 
 async def controller_succession(cluster: Cluster) -> None:
@@ -1050,9 +1053,7 @@ async def controller_succession(cluster: Cluster) -> None:
     sandbox = f"succession-{uuid4().hex[:8]}"
 
     async def holder(previous: str = "") -> str:
-        async for attempt in AsyncRetrying(
-            stop=stop_after_delay(90), wait=wait_fixed(1), retry=retry_if_exception_type(AssertionError), reraise=True
-        ):
+        async for attempt in assertion_attempts(timeout=90, interval=1, reraise=True):
             with attempt:
                 owner = await _sandbox_owner(cluster, sandbox)
                 assert owner.startswith(WORKLOAD + "-")
@@ -1109,14 +1110,28 @@ BEGIN
     IF TG_OP='DELETE' THEN RETURN OLD; END IF;
     RETURN NEW;
 END $$;
-CREATE TRIGGER test_hold_controller BEFORE {event} ON {table}
+CREATE TRIGGER test_hold_controller BEFORE {event} ON environment_records.{table}
 FOR EACH ROW EXECUTE FUNCTION test_hold_controller('{name}');
+-- Force the two initial claims onto different processes without choosing
+-- a winner or writing ownership ourselves. All renewals run normally.
+CREATE FUNCTION test_split_owners() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.name=TG_ARGV[0] || '-other' AND OLD.controller_owner IS NULL
+       AND NEW.controller_owner=(SELECT controller_owner FROM environment_records.sandbox_record WHERE name=TG_ARGV[0]) THEN
+        RETURN NULL;
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER test_split_owners BEFORE UPDATE OF controller_owner ON environment_records.sandbox_record
+FOR EACH ROW EXECUTE FUNCTION test_split_owners('{name}');
 SELECT pg_advisory_lock(16422, 2);
 SELECT 'test-gate-held';
 """
     release = f"""
 SELECT pg_advisory_unlock(16422, 2);
-DROP TRIGGER IF EXISTS test_hold_controller ON {table};
+DROP TRIGGER IF EXISTS test_split_owners ON environment_records.sandbox_record;
+DROP FUNCTION IF EXISTS test_split_owners();
+DROP TRIGGER IF EXISTS test_hold_controller ON environment_records.{table};
 DROP FUNCTION IF EXISTS test_hold_controller();
 """
     async with scenario_identity(cluster, name, list(LAUNCH_DEFAULT_POLICY_SETS)) as identity:
@@ -1126,7 +1141,7 @@ DROP FUNCTION IF EXISTS test_hold_controller();
                 name=sandbox, template=POD_TEMPLATE, acting_identity_uid=identity["uid"]
             )
 
-        async with _held_database_gate(cluster, "environments", setup, release):
+        async with _held_database_gate(cluster, DATABASE, setup, release):
             async with native_environment_client(cluster) as environment:
                 target = await environment.create_environment(request(name))
                 if phase in ("quiesce", "remove"):
@@ -1139,18 +1154,41 @@ DROP FUNCTION IF EXISTS test_hold_controller();
                 query = "SELECT EXISTS (SELECT FROM pg_locks WHERE locktype='advisory' AND classid=16422 AND objid=2 AND NOT granted)"
                 async for attempt in AsyncRetrying(wait=wait_fixed(0.2), retry=retry_if_exception_type(AssertionError)):
                     with attempt:
-                        assert (await cluster.kubectl(*psql_command("environments", query))).strip() == "t"
+                        assert (await cluster.kubectl(*psql_command(DATABASE, query))).strip() == "t"
             previous = await _sandbox_owner(cluster, name)
             assert previous.startswith(WORKLOAD + "-")
             starting = phase in ("create", "bind")
             pod_uid = (await cluster.get_object("pod", name))["metadata"]["uid"] if starting else None
             uid = (await cluster.get_object("deployment", WORKLOAD))["metadata"]["uid"]
+            other_name = f"{name}-other"
+            async with native_environment_client(cluster) as environment:
+                other = await environment.create_environment(request(other_name))
+            peer_owner = ""
+            other_incarnation = ""
+
+            async def both_active() -> None:
+                nonlocal peer_owner, other_incarnation
+                async with native_environment_client(cluster) as client:
+                    view = await client.wait_for_environment(other, is_ready, timeout_s=BOUND_SECONDS)
+                    other_incarnation = view.observed_state.runtime_incarnation_uid
+                    assert other_incarnation
+                peer_owner = await _sandbox_owner(cluster, other_name)
+                assert peer_owner.startswith(WORKLOAD + "-")
+                assert peer_owner != previous
+                assert await _sandbox_owner(cluster, name) == previous
+
             async with (
-                _replace_original_with_peer(cluster, uid, {}, crictl_command=crictl_command),
+                _replace_original_with_peer(
+                    cluster, uid, {}, crictl_command=crictl_command, before_replacement=both_active
+                ),
                 native_environment_client(cluster) as environment,
             ):
-                other = await environment.create_environment(request(f"{name}-other"))
-                await environment.wait_for_environment(other, is_ready, timeout_s=BOUND_SECONDS)
+                view = await environment.wait_for_environment(other, is_ready, timeout_s=BOUND_SECONDS)
+                assert view.observed_state.runtime_incarnation_uid == other_incarnation
+                assert await _sandbox_owner(cluster, other_name) == peer_owner
+                await environment.suspend_environment(other)
+                await environment.wait_for_environment(other, is_stopped, timeout_s=BOUND_SECONDS)
+                assert await _sandbox_owner(cluster, other_name) == peer_owner
         async with native_environment_client(cluster) as environment:
             if starting:
                 ready = await environment.wait_for_environment(target, is_ready, timeout_s=BOUND_SECONDS)

@@ -24,6 +24,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/httpconnect"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"google.golang.org/grpc"
@@ -97,13 +98,9 @@ func TestWorkloadHTTPDefaultPortRoutePresentsSVIDThroughOpaqueConnectAndStreams(
 		t.Fatalf("stream completion=%q error=%v", remainder, err)
 	}
 
-	select {
-	case hop := <-observed:
-		if hop.Method != http.MethodConnect || hop.Host != strings.TrimPrefix(destination.URL, "https://") || hop.Header.Get("Proxy-Authorization") != "" || hop.Header.Get(untrustedWorkloadTokenHeader) != "" {
-			t.Fatalf("central CONNECT=%+v", hop)
-		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("central did not see CONNECT")
+	hop := channeltest.ReceiveWithin(t, 3*time.Second, observed, "central CONNECT")
+	if hop.Method != http.MethodConnect || hop.Host != strings.TrimPrefix(destination.URL, "https://") || hop.Header.Get("Proxy-Authorization") != "" || hop.Header.Get(untrustedWorkloadTokenHeader) != "" {
+		t.Fatalf("central CONNECT=%+v", hop)
 	}
 }
 
@@ -184,13 +181,9 @@ func TestWorkloadRouteDoesNotRetryWrongServiceIdentityAsPlaintext(t *testing.T) 
 	if got := response.Header.Get(refusedHeader); got != diagnostics.Encode(diagnostics.Refusal{Source: diagnostics.Sidecar, Reason: "workload-destination-tls-failed"}) {
 		t.Fatalf("wrong service identity reason = %q", got)
 	}
-	select {
-	case hop := <-observed:
-		if hop.Method != http.MethodConnect {
-			t.Fatal("not a CONNECT")
-		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("no CONNECT")
+	hop := channeltest.ReceiveWithin(t, 3*time.Second, observed, "workload CONNECT")
+	if hop.Method != http.MethodConnect {
+		t.Fatal("not a CONNECT")
 	}
 	select {
 	case extra := <-observed:
@@ -318,13 +311,8 @@ func workloadSidecarFor(t *testing.T, central *httptest.Server, proxyCredential 
 	t.Cleanup(func() {
 		cancel()
 		sidecar.closeWorkloadRoutes()
-		select {
-		case err := <-done:
-			if err != nil {
-				t.Error(err)
-			}
-		case <-time.After(5 * time.Second):
-			t.Error("sidecar did not stop")
+		if err := channeltest.ReceiveWithin(t, 5*time.Second, done, "sidecar shutdown"); err != nil {
+			t.Error(err)
 		}
 	})
 	return listener.Addr().String()
@@ -402,13 +390,9 @@ func TestWorkloadGRPCConnectRoutePresentsRunnerSVIDAndCarriesNativeMetadata(t *t
 	if !probe.checked.Load() {
 		t.Fatal("workload destination did not receive the health check")
 	}
-	select {
-	case hop := <-observed:
-		if hop.Method != http.MethodConnect || hop.Host != destination || hop.Header.Get("Proxy-Authorization") != "" || hop.Header.Get(untrustedWorkloadTokenHeader) != "" {
-			t.Fatalf("central CONNECT = %+v", hop)
-		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("central proxy did not receive workload CONNECT")
+	hop := channeltest.ReceiveWithin(t, 3*time.Second, observed, "central workload CONNECT")
+	if hop.Method != http.MethodConnect || hop.Host != destination || hop.Header.Get("Proxy-Authorization") != "" || hop.Header.Get(untrustedWorkloadTokenHeader) != "" {
+		t.Fatalf("central CONNECT = %+v", hop)
 	}
 }
 

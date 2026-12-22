@@ -22,7 +22,6 @@ import (
 	"github.com/sethvargo/go-retry"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -58,13 +57,11 @@ const (
 //
 // +kubebuilder:object:generate=false
 type Reconciler struct {
-	// Set together for sticky per-Sandbox observation ownership.
-	Owner             string
-	OwnershipDuration time.Duration
-	Workers           int
-	RepairInterval    time.Duration
-	WithWriter        func(context.Context, string, func(context.Context) error) error
-	Kube              KubernetesBackend
+	Ownership      Ownership
+	Workers        int
+	RepairInterval time.Duration
+	WithWriter     func(context.Context, string, func(context.Context) error) error
+	Kube           KubernetesBackend
 	// Namespace holds the Sandboxes this controller owns.
 	Namespace string
 	// Seals a Sandbox's Sessions through its Environment Runtime before it stops or is deleted.
@@ -145,94 +142,48 @@ func previouslyPublishedRuntimeIncarnation(sandbox *sandboxapi.Sandbox, w worklo
 		previous.Name == incarnation.Name && previous.UID == string(incarnation.UID)
 }
 
-func (r *Reconciler) withWriter(ctx context.Context, name string, work func(context.Context) error) error {
-	if r.WithWriter == nil {
-		return work(ctx)
-	}
-	return r.WithWriter(ctx, name, work)
-}
-
-func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl.Result, error) {
-	var result ctrl.Result
-	err := r.withWriter(ctx, req.Name, func(ctx context.Context) error {
-		var err error
-		result, err = r.reconcile(ctx, req)
-		return err
-	})
-	return result, err
-}
-
-func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (result ctrl.Result, reconcileErr error) {
-	var sandbox sandboxapi.Sandbox
-	if err := r.sandboxes(r.Kube.client).Get(ctx, req.NamespacedName, &sandbox); err != nil {
-		r.idle.forget(req.NamespacedName)
-		if apierrors.IsNotFound(err) {
-			r.States.Forget(req.NamespacedName)
-			// The record is released and gone: only now does its claim go, because a deleted Sandbox that must run
-			// once more to seal needs its Identity until then.
-			return ctrl.Result{}, r.Claims.Drop(ctx, req.NamespacedName)
-		}
-		return ctrl.Result{}, err
-	}
-	if r.Owner != "" {
-		version := sandbox.ResourceVersion
-		owned, err := r.Rows.ClaimController(ctx, &sandbox, r.Owner, r.OwnershipDuration)
-		if err != nil {
-			return ctrl.Result{}, err
-		}
-		if !owned || version != sandbox.ResourceVersion {
-			r.States.Forget(req.NamespacedName)
-			r.idle.forget(req.NamespacedName)
-		}
-		if !owned {
-			return ctrl.Result{RequeueAfter: r.OwnershipDuration / 3}, nil
-		}
-		defer func() {
-			if reconcileErr == nil {
-				result.RequeueAfter = earliest(result.RequeueAfter, r.OwnershipDuration/3)
-			}
-		}()
-	}
-	if err := r.Kube.recoverCreate(ctx, &sandbox); err != nil {
+// reconcileOwned runs only after acquiring the current Sandbox observation.
+func (r *Reconciler) reconcileOwned(ctx context.Context, sandbox *sandboxapi.Sandbox) (ctrl.Result, error) {
+	if err := r.Kube.recoverCreate(ctx, sandbox); err != nil {
 		if errors.Is(err, errUnconfirmed) {
 			unconfirmedCreates.Inc()
 			meta.SetStatusCondition(&sandbox.Status.Conditions, metav1.Condition{
 				Type: sandboxapi.ConditionRunning, Status: metav1.ConditionUnknown, Reason: "ChildCreateUnconfirmed", Message: err.Error(), ObservedGeneration: sandbox.Generation,
 			})
-			return ctrl.Result{}, errors.Join(err, r.Rows.WriteStatus(ctx, &sandbox))
+			return ctrl.Result{}, errors.Join(err, r.Rows.WriteStatus(ctx, sandbox))
 		}
 		return ctrl.Result{}, err
 	}
-	w, err := r.Kube.workload(ctx, &sandbox)
+	w, err := r.Kube.workload(ctx, sandbox)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	r.trackRuntime(&sandbox, w)
+	r.trackRuntime(sandbox, w)
 	if !sandbox.DeletionTimestamp.IsZero() {
-		r.idle.forget(req.NamespacedName)
-		w, blocked, err := r.finalize(ctx, &sandbox, w)
+		r.idle.forget(client.ObjectKeyFromObject(sandbox))
+		w, blocked, err := r.finalize(ctx, sandbox, w)
 		if err != nil || blocked == nil {
 			return ctrl.Result{}, err
 		}
-		return r.updateStatus(ctx, &sandbox, w, blocked, nil)
+		return r.updateStatus(ctx, sandbox, w, blocked, nil)
 	}
 	if w.pod == nil && sandbox.HasRetainedLauncher() {
-		return r.updateStatus(ctx, &sandbox, w, &unready{reason: "FirecrackerLauncherLost", message: "launcher Pod is missing; preserving the checkpoint for operator recovery", retryAfter: 5 * time.Second}, nil)
+		return r.updateStatus(ctx, sandbox, w, &unready{reason: "FirecrackerLauncherLost", message: "launcher Pod is missing; preserving the checkpoint for operator recovery", retryAfter: 5 * time.Second}, nil)
 	}
-	if changed, err := r.bindDefaults(ctx, &sandbox); changed || err != nil {
+	if changed, err := r.bindDefaults(ctx, sandbox); changed || err != nil {
 		return ctrl.Result{}, err
 	}
 	// Nothing may start without a live Identity, so nothing needs a credential.
-	identityGate, err := r.identityGate(ctx, &sandbox, w)
+	identityGate, err := r.identityGate(ctx, sandbox, w)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	w, credentialGate, err := r.reconcileComputeCredentials(ctx, &sandbox, w, sandboxRunning(&sandbox) && identityGate == nil)
+	w, credentialGate, err := r.reconcileComputeCredentials(ctx, sandbox, w, sandboxRunning(sandbox) && identityGate == nil)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	r.trackRuntime(&sandbox, w)
-	blocked, err := r.ensureStateVolume(ctx, &sandbox)
+	r.trackRuntime(sandbox, w)
+	blocked, err := r.ensureStateVolume(ctx, sandbox)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
@@ -240,29 +191,29 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (resu
 	if identityGate != nil {
 		gate = identityGate
 	}
-	if launchGate, err := r.Kube.ensureLaunch(ctx, &sandbox); err != nil {
+	if launchGate, err := r.Kube.ensureLaunch(ctx, sandbox); err != nil {
 		return ctrl.Result{}, err
 	} else if gate == nil {
 		gate = launchGate
 	}
 	if blocked == nil {
-		if blocked, err = r.validateCompute(ctx, &sandbox, w); err != nil {
+		if blocked, err = r.validateCompute(ctx, sandbox, w); err != nil {
 			return ctrl.Result{}, err
 		}
 	}
 	var idle idleCheck
-	if blocked == nil && sandboxRunning(&sandbox) && !sandboxQuiescing(&sandbox) {
-		if idle, err = r.suspendIfIdle(ctx, &sandbox, w); err != nil {
+	if blocked == nil && sandboxRunning(sandbox) && !sandboxQuiescing(sandbox) {
+		if idle, err = r.suspendIfIdle(ctx, sandbox, w); err != nil {
 			return ctrl.Result{}, err
 		}
 	}
-	if blocked == nil && (idle.lameduck || !sandboxRunning(&sandbox) || sandboxQuiescing(&sandbox)) && !isFirecrackerPod(w.pod) {
-		if blocked, err = r.quiesceBeforeStop(ctx, &sandbox, w); err != nil {
+	if blocked == nil && (idle.lameduck || !sandboxRunning(sandbox) || sandboxQuiescing(sandbox)) && !isFirecrackerPod(w.pod) {
+		if blocked, err = r.quiesceBeforeStop(ctx, sandbox, w); err != nil {
 			return ctrl.Result{}, err
 		}
 	}
 	if blocked == nil {
-		if w, blocked, err = r.reconcileCompute(ctx, &sandbox, w, sandboxRunning(&sandbox), gate); err != nil {
+		if w, blocked, err = r.reconcileCompute(ctx, sandbox, w, sandboxRunning(sandbox), gate); err != nil {
 			return ctrl.Result{}, err
 		}
 	}
@@ -270,7 +221,7 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (resu
 	if statusBlocked == nil {
 		statusBlocked = credentialGate
 	}
-	result, err = r.updateStatus(ctx, &sandbox, w, statusBlocked, idle.suspendAt)
+	result, err := r.updateStatus(ctx, sandbox, w, statusBlocked, idle.suspendAt)
 	result.RequeueAfter = earliest(result.RequeueAfter, idle.recheck)
 	return result, err
 }

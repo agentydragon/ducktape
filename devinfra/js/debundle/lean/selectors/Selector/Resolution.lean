@@ -24,7 +24,7 @@ structure Place where
 structure Row where
   places : Array Place
   free : List (String × String) := []
-  deriving Repr, BEq, Inhabited
+  deriving Repr, BEq, Hashable, Inhabited
 
 /-- A referenced name can constrain a row to a fixed name or another projected
 entity's exported binding. Unprojected targets intentionally do not constrain

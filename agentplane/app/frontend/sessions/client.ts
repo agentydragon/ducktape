@@ -1,4 +1,4 @@
-import { create, fromJson, type JsonValue } from "@bufbuild/protobuf";
+import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 
 import { appServiceClient } from "../transport/app_service_client";
@@ -26,7 +26,6 @@ import {
   type BatchGetDispatchesResponse,
   type BatchGetDispatchesResponse_Result,
   DeliveryState,
-  DispatchSchema,
   ListSessionDispatchesResponse_Coverage,
   type ListSessionDispatchesResponse,
   type Dispatch,
@@ -156,61 +155,10 @@ export class CommandSubmissionRefused extends Error {}
 const deliveryStateNumbers = new Set(
   Object.values(DeliveryState).filter((value) => typeof value === "number") as number[]
 );
-const deliveryStateNames = new Set(
-  Object.keys(DeliveryState)
-    .filter((value) => Number.isNaN(Number(value)))
-    .map((value) => `DELIVERY_STATE_${value}`)
-);
-
 /** Map a value from a newer or older Dispatcher binary to the named unknown variant. */
 export function normalizeDeliveryState(state: DeliveryState): DeliveryState {
   if (state === DeliveryState.UNSPECIFIED || !deliveryStateNumbers.has(state)) return DeliveryState.UNKNOWN;
   return state;
-}
-
-function normalizeDispatchJson(value: unknown): JsonValue {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return value as JsonValue;
-  // CLEANUP(added 2026-12-15): Drop this mapping after 2027-03-01, once older
-  // tabs' saved Dispatches have expired.
-  const row = { ...(value as Record<string, unknown>) };
-  if (!row.environmentUid && row.sandboxUid) row.environmentUid = row.sandboxUid;
-  delete row.sandbox;
-  delete row.sandboxUid;
-  const state = row.state;
-  if (typeof state === "string") {
-    const normalizedState =
-      deliveryStateNames.has(state) && state !== "DELIVERY_STATE_UNSPECIFIED" ? state : "DELIVERY_STATE_UNKNOWN";
-    return { ...row, state: normalizedState } as JsonValue;
-  }
-  if (typeof state === "number") {
-    return { ...row, state: normalizeDeliveryState(state as DeliveryState) } as JsonValue;
-  }
-  return row as JsonValue;
-}
-
-function decodeDispatchFromJson(value: unknown, requireDestination: boolean): Dispatch {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    throw new Error("Session Dispatcher returned an invalid Dispatch");
-  }
-  const normalized = normalizeDispatchJson(value);
-  const row = normalized as Record<string, unknown>;
-  if (
-    (requireDestination && (typeof row.commandId !== "string" || typeof row.sessionId !== "string")) ||
-    (typeof row.state !== "string" && typeof row.state !== "number")
-  ) {
-    throw new Error("Session Dispatcher returned a Dispatch without its command, Session or state");
-  }
-  const dispatch = fromJson(DispatchSchema, normalized);
-  return { ...dispatch, state: normalizeDeliveryState(dispatch.state) };
-}
-
-export function dispatchFromJson(value: unknown): Dispatch {
-  return decodeDispatchFromJson(value, true);
-}
-
-/** Older local interrupt receipts omitted the command and Session fields. */
-export function savedInterruptResultFromJson(value: unknown): Dispatch {
-  return decodeDispatchFromJson(value, false);
 }
 
 const COMMAND_REFUSAL_CODES = new Set([

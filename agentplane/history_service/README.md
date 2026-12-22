@@ -37,15 +37,16 @@ this setting from the same required settings file.
 Runners keep their harnesses running and every journal entry on their state volume, and push the
 backlog once the ingress answers again; nothing is lost while the History Service is away, only
 late. Sender-facing commands remain in the Session Dispatcher and reach runners through the Environments
-Runtime proxy; no Sessions or Environments binary calls this service.
+Runtime proxy. During [native reattachment](../session_dispatcher/README.md#reattaching-a-native-session)
+the successor Runtime can resume export from the retained store once Dispatcher commits the new
+placement. Legacy records still need a synchronous transfer through History.
 
 During shutdown the fold stops and hands back its leases while existing ingress calls drain. Entries
 already acknowledged remain committed in raw history, and a restarted fold projects any remaining
 history from its checkpoint.
 
 The app's Thread reads and command retries, Action Service session orchestration, and Notification
-Service deliveries wait for History. Sandbox teardown deletes nothing until the ingress has
-acknowledged every seal. The egress proxy, Policy Controller and LLM ingress do not call it.
+Service deliveries wait for History. A movable Session can outlive its Sandbox. Its HarnessStore must retain the unexported tail. The egress proxy, Policy Controller and LLM ingress do not call it.
 
 ## Runner ingress
 
@@ -226,8 +227,16 @@ The first accepted push binds the Session to its writer and records the executio
 `session_history`. For Runtime the writer is its authenticated Identity incarnation (name and UID),
 and the Sandbox is the controller owner of its WorkloadCredential. For a central Session the writer
 is the authorized sampler's service SVID, and the Sandbox comes from the sampler announcement.
-Another writer or Sandbox UID gets `PERMISSION_DENIED`. The `history_writer_one_kind` constraint
+Another writer or an unauthorized Sandbox UID gets `PERMISSION_DENIED`. The `history_writer_one_kind` constraint
 keeps legacy ServiceAccount, Identity, and service writer bindings mutually exclusive.
+
+For new placement-aware Runtime streams, History calls Dispatcher's
+`JournalAuthorization.CheckJournalExporter` over service mTLS before binding and at each
+write boundary. The authenticated Sandbox, execution Identity, Session, HarnessStore and
+generation must match committed placement. The journal lock serializes a newer binding
+with writes from older streams. A legacy stream cannot reclaim a converted binding.
+A failed lookup delays uploads. A successor can relay earlier entries: the origin's placement
+generation identifies who produced them, while the binding identifies who uploaded them.
 
 History serves the recorded environment as `SessionSummary.environment_{name,uid}`. It supports
 `FindSessions` by environment name or UID even after the environment is deleted. Set `limit` to 1–200
@@ -559,7 +568,7 @@ ascending order and a caller that reconnects after the last position it handled 
 view state, item, confirmed input, lifecycle Event, or command. Payload references keep their
 64-bit positions as `uint64`. Electric remains the row and payload synchronization source for the
 browser. A caller holding rows of a replaced epoch gets `FAILED_PRECONDITION`.
-The entity table has indexed identity, ordering and pending columns; `state` is ProtoJSON of
+The entity table has indexed identity, ordering and pending columns; `state` is binary protobuf of
 that entity's oneof variant, including its payload references.
 `ReadEntityEvidence` pages the observation cursors an entity was folded from, and
 `ReadNativeFrames` the native harness frames linked to one of them, read from the raw log.

@@ -330,6 +330,15 @@ func (c *sessionLifecycleController) reconcile(ctx context.Context, r controller
 	for i, id := range ids {
 		status := statuses[i]
 		if !sessionDeliveryComplete(status, true, desiredState) {
+			// Every journal passed sessionSealComplete above. Only a movable,
+			// retained Session can leave its remaining export to a successor.
+			record, err := c.runtime.store.Read(id)
+			if err != nil {
+				return err
+			}
+			if record.GetPlacementExport() && record.GetNativeSessionId() != "" && record.GetHarnessStoreUid() != "" {
+				continue
+			}
 			current.Blocker = lifecycle.Blocker{
 				Kind: lifecycle.IngressAcknowledgementPending, ResourceType: retained.IngressAckType,
 				ResourceID: id, ResourcePresent: status.AcknowledgementPresent,

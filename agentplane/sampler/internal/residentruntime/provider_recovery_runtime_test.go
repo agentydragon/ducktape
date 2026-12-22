@@ -6,12 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -27,6 +24,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -98,15 +96,9 @@ func waitProviderCommandOutcome(t *testing.T, store *sessionstore.Store, session
 	return command
 }
 
-func receiveProviderRequest(t *testing.T, requests <-chan []byte) []byte {
+func receiveProviderRequest(t *testing.T, provider *mockProviderServer) []byte {
 	t.Helper()
-	select {
-	case body := <-requests:
-		return body
-	case <-time.After(10 * time.Second):
-		t.Fatal("runtime did not dispatch the provider request")
-		return nil
-	}
+	return receiveRecordedProviderRequestWithin(t, provider, 10*time.Second).Body
 }
 
 func writeSamplingEvent(w http.ResponseWriter, event any) error {
@@ -167,16 +159,8 @@ func TestRuntimeSamplingRetriesFrozenBodyAfter429AndPartialStream(t *testing.T) 
 	const input = "original sampling input must appear once"
 	storetest.AdmitInput(t, store, session.ID, commandID, input)
 
-	requests := make(chan []byte, 3)
-	var count atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, err := io.ReadAll(r.Body)
-		if err != nil {
-			t.Errorf("read provider request: %v", err)
-			return
-		}
-		requests <- body
-		switch count.Add(1) {
+	provider := newMockProviderServer(t, 3, func(w http.ResponseWriter, _ *http.Request, request recordedProviderRequest) {
+		switch request.Number {
 		case 1:
 			w.Header().Set("Retry-After", "30")
 			http.Error(w, "temporarily rate limited", http.StatusTooManyRequests)
@@ -200,19 +184,18 @@ func TestRuntimeSamplingRetriesFrozenBodyAfter429AndPartialStream(t *testing.T) 
 				t.Errorf("write provider success: %v", err)
 			}
 		}
-	}))
-	t.Cleanup(server.Close)
-	settings := providerSamplingSettings(server.URL, 1)
+	})
+	settings := providerSamplingSettings(provider.URL, 1)
 	const attemptBudget = 5
 	settings.ProviderAttemptBudget = proto.Int32(int32(attemptBudget))
 	runtime, stop := startProviderSamplingRuntime(t, store, settings)
 	runtime.Wake(session.ID)
 
-	firstBody := receiveProviderRequest(t, requests)
+	firstBody := receiveProviderRequest(t, provider)
 	firstID := waitProviderAttemptStatus(t, store, sessionstore.IntentSampling, commandID, 1, string(sessionstore.IntentResultAbandoned))
 	setProviderRetryDueNow(t, store, firstID)
 	runtime.Wake(session.ID)
-	secondBody := receiveProviderRequest(t, requests)
+	secondBody := receiveProviderRequest(t, provider)
 	if !bytes.Equal(firstBody, secondBody) {
 		t.Fatalf("retry after 429 changed frozen sampling request\nfirst:  %s\nsecond: %s", firstBody, secondBody)
 	}
@@ -220,7 +203,7 @@ func TestRuntimeSamplingRetriesFrozenBodyAfter429AndPartialStream(t *testing.T) 
 	secondID := waitProviderAttemptStatus(t, store, sessionstore.IntentSampling, commandID, 2, string(sessionstore.IntentResultAbandoned))
 	setProviderRetryDueNow(t, store, secondID)
 	runtime.Wake(session.ID)
-	thirdBody := receiveProviderRequest(t, requests)
+	thirdBody := receiveProviderRequest(t, provider)
 	if !bytes.Equal(firstBody, thirdBody) {
 		t.Fatalf("retry after partial stream changed frozen sampling request\nfirst:  %s\nthird: %s", firstBody, thirdBody)
 	}
@@ -233,8 +216,8 @@ func TestRuntimeSamplingRetriesFrozenBodyAfter429AndPartialStream(t *testing.T) 
 		WHERE s.command_id=$1 AND s.kind='sampling'`, commandID, attemptBudget).Scan(&attempts, &abandoned, &committed, &configuredBudget); err != nil {
 		t.Fatal(err)
 	}
-	if attempts != 3 || abandoned != 2 || committed != 1 || configuredBudget != 3 || count.Load() != 3 {
-		t.Fatalf("provider attempts=%d abandoned=%d committed=%d with budget %d=%d requests=%d, want 3/2/1/3/3", attempts, abandoned, committed, attemptBudget, configuredBudget, count.Load())
+	if attempts != 3 || abandoned != 2 || committed != 1 || configuredBudget != 3 || provider.RequestCount() != 3 {
+		t.Fatalf("provider attempts=%d abandoned=%d committed=%d with budget %d=%d requests=%d, want 3/2/1/3/3", attempts, abandoned, committed, attemptBudget, configuredBudget, provider.RequestCount())
 	}
 	owner := runtimeOwner(t, runtime, session.ID)
 	conversation, err := store.Read(t.Context(), owner)
@@ -277,16 +260,8 @@ func TestRuntimeTerminalSamplingFailureLeavesNextInputUsable(t *testing.T) {
 			const failedInput = "input whose provider route is rejected"
 			storetest.AdmitInput(t, store, session.ID, failedCommandID, failedInput)
 
-			requests := make(chan []byte, tc.attempts+1)
-			var count atomic.Int32
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				body, err := io.ReadAll(r.Body)
-				if err != nil {
-					t.Errorf("read provider request: %v", err)
-					return
-				}
-				requests <- body
-				if count.Add(1) <= int32(tc.attempts) {
+			provider := newMockProviderServer(t, tc.attempts+1, func(w http.ResponseWriter, _ *http.Request, request recordedProviderRequest) {
+				if request.Number <= int32(tc.attempts) {
 					w.Header().Set("Retry-After", "30")
 					http.Error(w, "provider unavailable", tc.status)
 					return
@@ -294,12 +269,11 @@ func TestRuntimeTerminalSamplingFailureLeavesNextInputUsable(t *testing.T) {
 				if err := writeSamplingSuccess(w, "next-input-response", "next input succeeded"); err != nil {
 					t.Errorf("write provider success: %v", err)
 				}
-			}))
-			t.Cleanup(server.Close)
-			runtime, stop := startProviderSamplingRuntime(t, store, providerSamplingSettings(server.URL, 1))
+			})
+			runtime, stop := startProviderSamplingRuntime(t, store, providerSamplingSettings(provider.URL, 1))
 			runtime.Wake(session.ID)
 			for attempt := 1; attempt <= tc.attempts; attempt++ {
-				_ = receiveProviderRequest(t, requests)
+				_ = receiveProviderRequest(t, provider)
 				intentID := waitProviderAttemptStatus(t, store, sessionstore.IntentSampling, failedCommandID, attempt, string(sessionstore.IntentResultAbandoned))
 				if attempt < tc.attempts {
 					if attempt == tc.attempts-1 {
@@ -329,12 +303,12 @@ func TestRuntimeTerminalSamplingFailureLeavesNextInputUsable(t *testing.T) {
 			const nextInput = "next accepted input remains usable"
 			storetest.AdmitInput(t, store, session.ID, nextCommandID, nextInput)
 			runtime.Wake(session.ID)
-			nextBody := receiveProviderRequest(t, requests)
+			nextBody := receiveProviderRequest(t, provider)
 			if !strings.Contains(string(nextBody), nextInput) {
 				t.Fatalf("next provider request omitted newly accepted input: %s", nextBody)
 			}
 			waitProviderCommandOutcome(t, store, session.ID, nextCommandID, samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED)
-			if got := count.Load(); got != int32(tc.attempts+1) {
+			if got := provider.RequestCount(); got != int32(tc.attempts+1) {
 				t.Fatalf("provider requests=%d, want %d failed attempts and one next-input request", got, tc.attempts)
 			}
 			owner := runtimeOwner(t, runtime, session.ID)
@@ -360,19 +334,14 @@ func TestRuntimeProviderBackoffReleasesPermitAndIgnoresRepeatedWake(t *testing.T
 	const waitingInput = "provider attempt waiting for backoff"
 	storetest.AdmitInput(t, store, waitingSession.ID, waitingCommandID, waitingInput)
 
-	var requestCount atomic.Int32
 	firstRequest := make(chan []byte, 1)
 	secondStarted := make(chan []byte, 1)
 	allowSecondResponse := make(chan struct{})
 	var releaseOnce sync.Once
 	releaseSecond := func() { releaseOnce.Do(func() { close(allowSecondResponse) }) }
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, err := io.ReadAll(r.Body)
-		if err != nil {
-			t.Errorf("read provider request: %v", err)
-			return
-		}
-		requestNumber := requestCount.Add(1)
+	provider := newMockProviderServer(t, 2, func(w http.ResponseWriter, r *http.Request, request recordedProviderRequest) {
+		body := request.Body
+		requestNumber := request.Number
 		if requestNumber == 1 {
 			firstRequest <- body
 			w.Header().Set("Retry-After", "30")
@@ -395,11 +364,10 @@ func TestRuntimeProviderBackoffReleasesPermitAndIgnoresRepeatedWake(t *testing.T
 			return
 		}
 		http.Error(w, "unexpected retry while backoff is pending", http.StatusServiceUnavailable)
-	}))
-	t.Cleanup(server.Close)
-	runtime, stop := startProviderSamplingRuntime(t, store, providerSamplingSettings(server.URL, 1))
+	})
+	runtime, stop := startProviderSamplingRuntime(t, store, providerSamplingSettings(provider.URL, 1))
 	runtime.Wake(waitingSession.ID)
-	_ = receiveProviderRequest(t, firstRequest)
+	_ = channeltest.ReceiveWithin(t, 10*time.Second, firstRequest, "provider request during backoff test")
 	intentID := waitProviderAttemptStatus(t, store, sessionstore.IntentSampling, waitingCommandID, 1, string(sessionstore.IntentResultAbandoned))
 	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_provider_attempt SET retry_not_before=clock_timestamp()+interval '1 hour' WHERE intent_id=$1`, intentID); err != nil {
 		t.Fatal(err)
@@ -420,12 +388,7 @@ func TestRuntimeProviderBackoffReleasesPermitAndIgnoresRepeatedWake(t *testing.T
 	const readyCommandID = "ready-session-command"
 	storetest.AdmitInput(t, store, readySession.ID, readyCommandID, "separate ready Session input")
 	runtime.Wake(readySession.ID)
-	var readyBody []byte
-	select {
-	case readyBody = <-secondStarted:
-	case <-time.After(10 * time.Second):
-		t.Fatal("ready Session did not reach provider while another Session waited in backoff")
-	}
+	readyBody := channeltest.ReceiveWithin(t, 10*time.Second, secondStarted, "ready Session request during backoff")
 	if !strings.Contains(string(readyBody), "separate ready Session input") || strings.Contains(string(readyBody), waitingInput) {
 		t.Fatalf("backoff freed no usable provider capacity; ready request body=%s", readyBody)
 	}
@@ -451,7 +414,7 @@ func TestRuntimeProviderBackoffReleasesPermitAndIgnoresRepeatedWake(t *testing.T
 	}
 	releaseSecond()
 	waitProviderCommandOutcome(t, store, readySession.ID, readyCommandID, samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED)
-	if got := requestCount.Load(); got != 2 {
+	if got := provider.RequestCount(); got != 2 {
 		t.Fatalf("provider requests=%d, want only initial backoff attempt plus ready Session request", got)
 	}
 	stop()
@@ -462,10 +425,7 @@ func TestInterruptWakesInFlightProviderRequest(t *testing.T) {
 	session := storetest.OpenSession(t, store)
 	storetest.AdmitInput(t, store, session.ID, "turn", "begin sampling")
 	requested := make(chan struct{}, 1)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, err := io.Copy(io.Discard, r.Body); err != nil {
-			return
-		}
+	provider := newMockProviderServer(t, 1, func(w http.ResponseWriter, r *http.Request, _ recordedProviderRequest) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.(http.Flusher).Flush()
 		select {
@@ -476,14 +436,9 @@ func TestInterruptWakesInFlightProviderRequest(t *testing.T) {
 		case <-r.Context().Done():
 		case <-t.Context().Done():
 		}
-	}))
-	t.Cleanup(server.Close)
-	runtime, _ := startProviderSamplingRuntime(t, store, providerSamplingSettings(server.URL, 1))
-	select {
-	case <-requested:
-	case <-time.After(10 * time.Second):
-		t.Fatal("provider request never started")
-	}
+	})
+	runtime, _ := startProviderSamplingRuntime(t, store, providerSamplingSettings(provider.URL, 1))
+	channeltest.ReceiveWithin(t, 10*time.Second, requested, "provider request start")
 	owner := runtimeOwner(t, runtime, session.ID)
 	id, err := store.RequestInterrupt(t.Context(), owner.ConversationID, owner.Generation)
 	if err != nil {
@@ -505,18 +460,11 @@ func TestRuntimeInterruptDuringProviderBackoffPreventsRetry(t *testing.T) {
 	session := storetest.OpenSession(t, store)
 	const commandID = "interrupted-provider-turn"
 	storetest.AdmitInput(t, store, session.ID, commandID, "provider request canceled by user")
-	var requestCount atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, err := io.Copy(io.Discard, r.Body); err != nil {
-			t.Errorf("read provider request: %v", err)
-			return
-		}
-		requestCount.Add(1)
+	provider := newMockProviderServer(t, 1, func(w http.ResponseWriter, _ *http.Request, _ recordedProviderRequest) {
 		w.Header().Set("Retry-After", "30")
 		http.Error(w, "temporarily rate limited", http.StatusTooManyRequests)
-	}))
-	t.Cleanup(server.Close)
-	runtime, stop := startProviderSamplingRuntime(t, store, providerSamplingSettings(server.URL, 1))
+	})
+	runtime, stop := startProviderSamplingRuntime(t, store, providerSamplingSettings(provider.URL, 1))
 	runtime.Wake(session.ID)
 	// The durable attempt state is the synchronization point; the response is already settled.
 	intentID := waitProviderAttemptStatus(t, store, sessionstore.IntentSampling, commandID, 1, string(sessionstore.IntentResultAbandoned))
@@ -533,7 +481,7 @@ func TestRuntimeInterruptDuringProviderBackoffPreventsRetry(t *testing.T) {
 	runtime.Wake(session.ID)
 	waitProviderCommandOutcome(t, store, session.ID, commandID, samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED)
 	waitProviderCommandOutcome(t, store, session.ID, interruptID, samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED)
-	if got := requestCount.Load(); got != 1 {
+	if got := provider.RequestCount(); got != 1 {
 		t.Fatalf("provider requests=%d after explicit interrupt, want no retry", got)
 	}
 	var retryDue sql.NullTime
@@ -562,21 +510,11 @@ func TestRuntimeReconcilesLostProviderOwnerWithFreshSamplingContext(t *testing.T
 	if manager.InstanceID() == priorHostID {
 		priorHostID = "00000000-0000-4000-8000-000000000002"
 	}
-	requests := make(chan []byte, 1)
-	var requestCount atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, err := io.ReadAll(r.Body)
-		if err != nil {
-			t.Errorf("read provider request: %v", err)
-			return
-		}
-		requestCount.Add(1)
-		requests <- body
+	provider := newMockProviderServer(t, 1, func(w http.ResponseWriter, _ *http.Request, _ recordedProviderRequest) {
 		if err := writeSamplingSuccess(w, "host-loss-recovery-response", "fresh context sampled"); err != nil {
 			t.Errorf("write provider success: %v", err)
 		}
-	}))
-	t.Cleanup(server.Close)
+	})
 	oldOwner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
 	if err != nil {
 		t.Fatal(err)
@@ -591,7 +529,7 @@ func TestRuntimeReconcilesLostProviderOwnerWithFreshSamplingContext(t *testing.T
 	if _, err := store.PrepareSamplingContext(t.Context(), oldOwner); err != nil {
 		t.Fatal(err)
 	}
-	settings := providerSamplingSettings(server.URL, 1)
+	settings := providerSamplingSettings(provider.URL, 1)
 	config := settings.Models[session.Model]
 	connection, err := settings.Connection(session.Model)
 	if err != nil {
@@ -626,7 +564,7 @@ func TestRuntimeReconcilesLostProviderOwnerWithFreshSamplingContext(t *testing.T
 	}
 	t.Cleanup(stop)
 	runtime.Wake(session.ID)
-	freshWire := receiveProviderRequest(t, requests)
+	freshWire := receiveProviderRequest(t, provider)
 	if bytes.Equal(frozenWire, freshWire) {
 		t.Fatal("restarted owner resent the pre-loss frozen request body")
 	}
@@ -642,7 +580,7 @@ func TestRuntimeReconcilesLostProviderOwnerWithFreshSamplingContext(t *testing.T
 	}
 	waitProviderAttemptStatus(t, store, sessionstore.IntentSampling, commandID, 1, string(sessionstore.IntentResultAbandoned))
 	waitProviderCommandOutcome(t, store, session.ID, commandID, samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED)
-	if got := requestCount.Load(); got != 1 {
+	if got := provider.RequestCount(); got != 1 {
 		t.Fatalf("fresh owner provider requests=%d, want one new-context request", got)
 	}
 	var attempts int
@@ -687,13 +625,8 @@ func TestRuntimeDrainDeadlineDuringProviderAttemptDoesNotSpendBudget(t *testing.
 	const commandID = "sampling-across-drain"
 	storetest.AdmitInput(t, store, session.ID, commandID, "continue across a sampler rollout")
 	firstRequest := make(chan struct{})
-	var count atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, err := io.ReadAll(r.Body); err != nil {
-			t.Errorf("read provider request: %v", err)
-			return
-		}
-		if count.Add(1) == 1 {
+	provider := newMockProviderServer(t, 2, func(w http.ResponseWriter, r *http.Request, request recordedProviderRequest) {
+		if request.Number == 1 {
 			// Outlive the drain deadline, as a long generation does.
 			close(firstRequest)
 			<-r.Context().Done()
@@ -702,20 +635,15 @@ func TestRuntimeDrainDeadlineDuringProviderAttemptDoesNotSpendBudget(t *testing.
 		if err := writeSamplingSuccess(w, "after-drain-response", "sampled by the successor"); err != nil {
 			t.Errorf("write provider success: %v", err)
 		}
-	}))
-	t.Cleanup(server.Close)
-	settings := providerSamplingSettings(server.URL, 1)
+	})
+	settings := providerSamplingSettings(provider.URL, 1)
 	settings.ProviderAttemptBudget = proto.Int32(1)
 	drainSeconds := 1
 	settings.ShutdownDrain = durationpb.New(time.Duration(drainSeconds) * time.Second)
 
 	draining, stopDraining := startProviderSamplingRuntime(t, store, settings)
 	draining.Wake(session.ID)
-	select {
-	case <-firstRequest:
-	case <-time.After(10 * time.Second):
-		t.Fatal("provider was not called")
-	}
+	channeltest.ClosedWithin(t, 10*time.Second, firstRequest, "first provider request")
 	stopDraining()
 	var class string
 	var budget int
@@ -730,7 +658,7 @@ func TestRuntimeDrainDeadlineDuringProviderAttemptDoesNotSpendBudget(t *testing.
 	successor, _ := startProviderSamplingRuntime(t, store, settings)
 	successor.Wake(session.ID)
 	waitProviderCommandOutcome(t, store, session.ID, commandID, samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED)
-	if got := count.Load(); got != 2 {
+	if got := provider.RequestCount(); got != 2 {
 		t.Fatalf("provider requests=%d, want the drained attempt and one successor attempt", got)
 	}
 }

@@ -259,7 +259,12 @@ func serve(ctx context.Context, c Config, rpcListener net.Listener, db *sql.DB, 
 	if err != nil {
 		return err
 	}
+	historyOnly, err := auth.Services([]string{peertls.HistoryIngressURI})
+	if err != nil {
+		return err
+	}
 	methods := auth.HealthMethods()
+	methods[dispatcherpb.JournalAuthorization_CheckJournalExporter_FullMethodName] = historyOnly
 	maps.Copy(methods, dispatcher.ProviderMethods(providers))
 	maps.Copy(methods, dispatcher.Methods(dispatcherRule))
 	maps.Copy(methods, dispatcher.AdmissionMethods(appOnly, closeRule))
@@ -302,6 +307,7 @@ func serve(ctx context.Context, c Config, rpcListener net.Listener, db *sql.DB, 
 		}),
 	)...)
 	dispatcherpb.RegisterSessionDispatcherServer(server, service)
+	dispatcherpb.RegisterJournalAuthorizationServer(server, dispatcher.JournalAuthorization{Store: queueStore})
 	if registerEnvironment != nil {
 		registerEnvironment(server)
 	}

@@ -15,7 +15,6 @@ import grpc
 import pytest
 import pytest_bazel
 from PIL import Image
-from tenacity import AsyncRetrying, stop_after_delay, wait_fixed
 
 from agentplane.harness_host import harness_host_pb2
 from agentplane.native.codex.testing.responses_sse import (
@@ -44,6 +43,7 @@ from agentplane.sampler.testing import (
 )
 from agentplane.sampler.testing_store import Store
 from agentplane.testing.codex_fixtures import ExecutorServer
+from agentplane.testing.retry import exception_attempts
 
 # gazelle:include_dep //agentplane/sampler:testing_fixtures
 pytest_plugins = ("agentplane.sampler.testing_fixtures",)
@@ -166,7 +166,7 @@ async def test_session_store_survives_idle_turns_and_is_separate_between_session
                 assert expected in json.dumps(outputs[-1])
                 await exchange.send(*response_stream([Message("cell complete")], model="test-model").events)
             assert (await turn_completed(stub, session_id, command_id)).status == event_pb2.TURN_STATUS_COMPLETED
-            async for attempt in AsyncRetrying(stop=stop_after_delay(10), wait=wait_fixed(0.01), reraise=True):
+            async for attempt in exception_attempts(timeout=10, interval=0.01):
                 with attempt:
                     generation = await store.resident_generation(session_id)
                     assert generation is not None
@@ -587,7 +587,7 @@ async def test_restart_settles_live_javascript_and_continues(
         async with await endpoint.next() as exchange:
             assert "Script running with cell ID" in json.dumps(exchange.request.body)
             # Stop only after the pending cell has made an externally observable change.
-            async for attempt in AsyncRetrying(stop=stop_after_delay(10), wait=wait_fixed(0.05), reraise=True):
+            async for attempt in exception_attempts(timeout=10, interval=0.05):
                 with attempt:
                     assert (tmp_path / "cell-effect").read_text() == "x"
             await exchange.send(*response_stream([Message("cell remains live")], model="test-model").events)
@@ -657,7 +657,7 @@ async def test_exited_process_with_open_output_yields_and_preserves_late_output(
             assert after == before
 
             release.write_text("")
-            async for attempt in AsyncRetrying(stop=stop_after_delay(5), wait=wait_fixed(0.05), reraise=True):
+            async for attempt in exception_attempts(timeout=5, interval=0.05):
                 with attempt:
                     process = await store.process(process_id)
                     assert process is not None
@@ -1540,7 +1540,7 @@ async def test_interrupt_preserves_another_sessions_live_command(
                     *response_stream([CustomToolCall("live", "exec", source)], model="test-model").events
                 )
             try:
-                async for attempt in AsyncRetrying(stop=stop_after_delay(10), wait=wait_fixed(0.05), reraise=True):
+                async for attempt in exception_attempts(timeout=10, interval=0.05):
                     with attempt:
                         assert (tmp_path / "started").exists()
                 await stub.harness_host.InterruptTurn(
@@ -1583,7 +1583,7 @@ async def test_interrupt_discards_queued_notify_output(
         async with await endpoint.next() as exchange:
             # Holding this sampling step keeps the notification queued until the interrupt.
             (tmp_path / "release").touch()
-            async for attempt in AsyncRetrying(stop=stop_after_delay(10), wait=wait_fixed(0.01), reraise=True):
+            async for attempt in exception_attempts(timeout=10, interval=0.01):
                 with attempt:
                     assert await store.queued_notifications(request.session_id) == ["discarded-marker"]
             await stub.harness_host.InterruptTurn(
