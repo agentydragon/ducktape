@@ -16,6 +16,7 @@ import (
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/httptransport"
 )
 
@@ -179,11 +180,7 @@ func TestProviderResponseHeaderTimeoutCoversHeaderWait(t *testing.T) {
 	if !errors.As(err, &timeout) || timeout.Phase != protocol.ProviderTimeoutResponseHeader {
 		t.Fatalf("response-header error=%v, want typed response-header timeout", err)
 	}
-	select {
-	case <-started:
-	case <-time.After(time.Second):
-		t.Fatal("transport did not start the request")
-	}
+	channeltest.ClosedWithin(t, time.Second, started, "transport request start")
 }
 
 func TestProviderResponseHeaderTimeoutBoundsBlockedRequestBody(t *testing.T) {
@@ -216,16 +213,8 @@ func TestProviderResponseHeaderTimeoutBoundsBlockedRequestBody(t *testing.T) {
 	if !errors.As(err, &timeout) || timeout.Phase != protocol.ProviderTimeoutResponseHeader {
 		t.Fatalf("blocked request-body error=%v, want typed response-header timeout", err)
 	}
-	select {
-	case <-body.started:
-	case <-time.After(time.Second):
-		t.Fatal("transport never began reading the request body")
-	}
-	select {
-	case <-body.closed:
-	case <-time.After(time.Second):
-		t.Fatal("timeout did not close the blocked request body")
-	}
+	channeltest.ClosedWithin(t, time.Second, body.started, "request body read")
+	channeltest.ClosedWithin(t, time.Second, body.closed, "blocked body closure after timeout")
 }
 
 type blockedBody struct {
@@ -305,11 +294,7 @@ func TestProviderResponseHeaderTimeoutPreservesCallerCancellationCause(t *testin
 		_, err := WithProviderResponseHeaderTimeout(client, time.Second).Do(request)
 		responseErr <- err
 	}()
-	select {
-	case <-started:
-	case <-time.After(time.Second):
-		t.Fatal("transport did not start the request")
-	}
+	channeltest.ClosedWithin(t, time.Second, started, "transport request start")
 	cancel(want)
 	select {
 	case err := <-responseErr:
@@ -566,11 +551,7 @@ func TestStopCancelsAndJoinsOverlappingRead(t *testing.T) {
 	reader := &blockedStreamRead{started: make(chan struct{}), release: make(chan struct{}), exited: make(chan struct{})}
 	stream := streamBody{Reader: reader, close: reader.Close}
 	stream.start(32)
-	select {
-	case <-reader.started:
-	case <-time.After(time.Second):
-		t.Fatal("overlapping read did not start")
-	}
+	channeltest.ClosedWithin(t, time.Second, reader.started, "overlapping read")
 	stream.stop()
 	select {
 	case <-reader.exited:

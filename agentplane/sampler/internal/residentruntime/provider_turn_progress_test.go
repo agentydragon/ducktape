@@ -12,6 +12,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
@@ -158,23 +159,14 @@ func checkRuntimeTurnProgress(t *testing.T, turnTimeout *durationpb.Duration) {
 	defer func() { cancel(); waitRuntimeDone(t, done) }()
 	runtime.Wake(session.ID)
 
-	var initial providerTurnRequest
-	select {
-	case initial = <-requestObserved:
-	case <-time.After(10 * time.Second):
-		t.Fatal("runtime did not start its provider request")
-	}
+	initial := channeltest.ReceiveWithin(t, 10*time.Second, requestObserved, "initial provider request")
 	want := samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED
 	if turnTimeout != nil {
 		want = samplerpb.CommandOutcome_COMMAND_OUTCOME_FAILED
 	}
 	waitProviderCommandOutcome(t, store, session.ID, "long-provider-turn", want)
 	if turnTimeout != nil {
-		select {
-		case <-streamStopped:
-		case <-time.After(5 * time.Second):
-			t.Fatal("turn expiry did not cancel the progressing provider stream")
-		}
+		channeltest.ClosedWithin(t, 5*time.Second, streamStopped, "stream shutdown on turn expiry")
 		var status, failureClass string
 		if err := store.DB().QueryRowContext(t.Context(), `SELECT a.result_status,a.failure_class FROM sampler_provider_attempt a JOIN sampler_model_step s USING (step_id)
 			WHERE s.command_id=$1`, "long-provider-turn").Scan(&status, &failureClass); err != nil {
@@ -190,18 +182,8 @@ func checkRuntimeTurnProgress(t *testing.T, turnTimeout *durationpb.Duration) {
 		return
 	}
 
-	var last time.Time
-	select {
-	case last = <-lastDeltaSent:
-	case <-time.After(10 * time.Second):
-		t.Fatal("provider stream did not complete its semantic deltas")
-	}
-	var streamed time.Duration
-	select {
-	case streamed = <-streamDuration:
-	case <-time.After(10 * time.Second):
-		t.Fatal("provider server did not report its stream duration")
-	}
+	last := channeltest.ReceiveWithin(t, 10*time.Second, lastDeltaSent, "last semantic delta")
+	streamed := channeltest.ReceiveWithin(t, 10*time.Second, streamDuration, "provider stream duration")
 	if idle := time.Duration(idleSeconds) * time.Second; streamed <= 2*idle {
 		t.Fatalf("semantic stream duration=%s, want more than two %s idle windows", streamed, idle)
 	}

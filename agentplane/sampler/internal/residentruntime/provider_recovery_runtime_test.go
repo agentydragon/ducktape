@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
@@ -420,12 +421,7 @@ func TestRuntimeProviderBackoffReleasesPermitAndIgnoresRepeatedWake(t *testing.T
 	const readyCommandID = "ready-session-command"
 	storetest.AdmitInput(t, store, readySession.ID, readyCommandID, "separate ready Session input")
 	runtime.Wake(readySession.ID)
-	var readyBody []byte
-	select {
-	case readyBody = <-secondStarted:
-	case <-time.After(10 * time.Second):
-		t.Fatal("ready Session did not reach provider while another Session waited in backoff")
-	}
+	readyBody := channeltest.ReceiveWithin(t, 10*time.Second, secondStarted, "ready Session request during backoff")
 	if !strings.Contains(string(readyBody), "separate ready Session input") || strings.Contains(string(readyBody), waitingInput) {
 		t.Fatalf("backoff freed no usable provider capacity; ready request body=%s", readyBody)
 	}
@@ -479,11 +475,7 @@ func TestInterruptWakesInFlightProviderRequest(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	runtime, _ := startProviderSamplingRuntime(t, store, providerSamplingSettings(server.URL, 1))
-	select {
-	case <-requested:
-	case <-time.After(10 * time.Second):
-		t.Fatal("provider request never started")
-	}
+	channeltest.ReceiveWithin(t, 10*time.Second, requested, "provider request start")
 	owner := runtimeOwner(t, runtime, session.ID)
 	id, err := store.RequestInterrupt(t.Context(), owner.ConversationID, owner.Generation)
 	if err != nil {
@@ -711,11 +703,7 @@ func TestRuntimeDrainDeadlineDuringProviderAttemptDoesNotSpendBudget(t *testing.
 
 	draining, stopDraining := startProviderSamplingRuntime(t, store, settings)
 	draining.Wake(session.ID)
-	select {
-	case <-firstRequest:
-	case <-time.After(10 * time.Second):
-		t.Fatal("provider was not called")
-	}
+	channeltest.ClosedWithin(t, 10*time.Second, firstRequest, "first provider request")
 	stopDraining()
 	var class string
 	var budget int
