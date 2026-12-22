@@ -14988,7 +14988,6 @@ data:
     github:
       app:
         app_id: 5188971
-        async_receipts: true
         wake_policy: WAKE_MODE_TARGETED
         api_url: https://api.github.com/
         request_timeout: 5s

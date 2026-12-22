@@ -171,6 +171,9 @@ message GitHubRetention {
 
 // The GitHub App. Its api_url and api_version shapes, and its Secrets, are checked in the service's Go validation.
 message GitHubApp {
+  reserved 2;
+  reserved async_receipts;
+
   option (buf.validate.message).cel = {
     id: "github_app.pr_repair_interval"
     message: "pr_repair_interval must be at least freshness"
@@ -192,9 +195,6 @@ message GitHubApp {
     (buf.validate.field).required = true,
     (buf.validate.field).int32.gt = 0
   ];
-  // The receiver always queues receipts. Keep this field until settings files no longer need
-  // async_receipts: true to select the queue in older rollback images.
-  bool async_receipts = 2;
   // Absent means WAKE_MODE_APP.
   WakeMode wake_policy = 3 [(buf.validate.field).enum = {
     defined_only: true
