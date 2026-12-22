@@ -44,11 +44,11 @@ func ForTest(t *testing.T, namespace, clientURI string) *Fixture {
 // database is the PostgreSQL server of the package's RunTests.
 var database *postgres.Database
 
-// RunTests runs a test package's tests with PolicyService Identities in PostgreSQL, one clone per served
-// PolicyService. Call it from TestMain around m.Run, or around the package's own PostgreSQL setup; the test target
-// needs `requires_docker`.
+// RunTests migrates the PostgreSQL identity template once and gives each PolicyService
+// its own clone. Call it from TestMain around m.Run or the package's own PostgreSQL setup.
+// The test target needs `requires_docker`.
 func RunTests(run func() int) int {
-	return postgres.RunIntegrationTests(run, postgres.NoMigrations, &database)
+	return postgres.RunIntegrationTests(run, identitystore.Up, &database)
 }
 
 func cloneDatabase(t *testing.T) string {
