@@ -352,6 +352,13 @@ Non-ducktape-owned manifests stay under `cluster/parked/<name>/`; ducktape-owned
 manifests stay with their project under `deploy/` (see <../AGENTS.md> § "Parked
 applications").
 
+- **Tetragon** — parked in `cluster/parked/tetragon/` after repeated node labels
+  accounted for 91.5% of a 50 MiB export sample on ovh-ns104952. Alloy strips
+  them after local writes. The Helm release was uninstalled. The namespace,
+  CRDs and Alloy consumers remain. Before resuming, choose a release with
+  [source filtering](https://github.com/cilium/tetragon/pull/6232), exclude
+  `node_labels` and verify raw exports. Restore the generated path and artifact
+  generator entry and set `suspend=False` on the Flux Kustomization.
 - **OpenClaw (public-coder-agent)**: `cluster/parked/public-coder-agent/` — nothing runs
   and no PVC remains; the last state snapshot is a Restic repository in the retained
   `public-coder-agent-backups` bucket. The app and backup Kustomizations, KubeVirt devbox,

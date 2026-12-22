@@ -25,7 +25,7 @@ def retained_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return root
 
 
-def test_detached_server_owns_its_temporary_directory(retained_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_detached_server_bootstraps_with_owned_files(retained_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     action_tmp = retained_root.parent / "action-tmp"
     action_tmp.mkdir()
     monkeypatch.setenv("TMPDIR", str(action_tmp))
@@ -39,10 +39,18 @@ def test_detached_server_owns_its_temporary_directory(retained_root: Path, monke
     monkeypatch.setattr(baseline.bootstrap.Bootstrap, "wait_for", lambda *args, **kwargs: None)
     monkeypatch.setattr(baseline.iptables_rule, "ensure_rule", lambda *args, **kwargs: None)
 
+    node = baseline.K3s(retained_root, retained_root / "k3s")
+    node.kubeconfig.write_text("previous server's kubeconfig")
     server_env: dict[str, str] = {}
-    monkeypatch.setattr(baseline.subprocess, "Popen", lambda *args, **kwargs: server_env.update(kwargs["env"]))
 
-    baseline.K3s(retained_root, retained_root / "k3s").start(layers_in_memory=False, detached=True)
+    def launch(command: list[str], *, env: dict[str, str], **_kwargs: Any) -> None:
+        config_path = Path(command[command.index("--write-kubeconfig") + 1])
+        assert config_path == node.kubeconfig
+        assert not config_path.exists(), "readiness could use the previous server's kubeconfig"
+        server_env.update(env)
+
+    monkeypatch.setattr(baseline.subprocess, "Popen", launch)
+    node.start(layers_in_memory=False, detached=True)
     action_tmp.rmdir()
 
     runtime_tmp = retained_root / "tmp"

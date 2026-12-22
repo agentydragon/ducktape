@@ -181,8 +181,8 @@
       "sha256": "31UXzMIF10mV2g9UxqSoXk+DlbM+BoFDGbddgiNp5oM="
     },
     "skill-ci_latency": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-ci_latency%2Fsha256-3f63d0328bcd/ci_latency.skill",
-      "sha256": "P2PQMovNe0n385gGLuRKmuaR+LnLJFv2WvXwLJAjGxU="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-ci_latency%2Fsha256-384792a87376/ci_latency.skill",
+      "sha256": "OEeSqHN2LL8WlS/I3S0FdmIcbOuDa0OtRFs2UDvq1xc="
     },
     "skill-seaweed_operator": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-seaweed_operator%2Fsha256-64e2b5617599/seaweed_operator.skill",

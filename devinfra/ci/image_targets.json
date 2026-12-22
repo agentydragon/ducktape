@@ -271,7 +271,8 @@
     },
     "tf-runner": {
       "target": "//cluster/tf_runner:image",
-      "test": "//cluster/tf_runner/..."
+      "test": "//cluster/tf_runner/...",
+      "registries": ["ghcr"]
     },
     "agentplane-firecracker-launcher": {
       "target": "//agentplane/firecracker:image",

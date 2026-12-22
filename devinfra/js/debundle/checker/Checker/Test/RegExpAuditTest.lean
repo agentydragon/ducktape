@@ -2,9 +2,13 @@ module
 
 import Checker.Machine.Compose
 import Checker.Machine.Test.RegExpExchange
+import Checker.Graph
+import Checker.Schedule
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
+import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior Debundle.Checker
+open Debundle.Request
 
 /-- The reader has already published a live object. Redirecting both copies
 of the constructor row to its cell preserves the permutation and the costs,
@@ -33,7 +37,72 @@ private def checkAfterReader : IO Unit := do
   let ⟨filtered, _⟩ := HostPromise.withoutReads [.binding "RegExp"] ps
   if (swap filtered ctor).isSome then throw (IO.userError "reused a removed constructor observation")
 
+private def computedPatternProgram (pattern : Expr) (reverse : Bool) (throwingFactory := false) : Program :=
+  let body : Expr := .func (.mk (.fixed "") .normal false [] [.throw (.str "pattern failure")])
+  let factory : Nat × Stmt := (3, .decl .const "makePattern" body)
+  let matcher : Nat × Stmt := (10, .decl .const "matcher"
+    (.new (.prim (.globalRef "RegExp") []) [pattern]))
+  let marker : Nat × Stmt := (20, .decl .const "marker" (.str "marker"))
+  let endpoints := if reverse then [marker, matcher] else [matcher, marker]
+  let rows := (if throwingFactory then [factory] else []) ++ endpoints
+  { entry := "main", modules := [⟨"main", [], rows, [("matcher", "matcher"), ("marker", "marker")]⟩] }
+
+/-- Reuse each row's identity in both linked orders. A static string addition
+is safe; a call that throws before the marker is initialized is the adjacent
+unsafe control. -/
+private def checkComputedPatternExchange : IO Unit := do
+  let staticPattern := Expr.binary .add (.str "^") (.str "x$")
+  let safePair ← IO.ofExcept (checkProbePair
+    (computedPatternProgram staticPattern false)
+    (computedPatternProgram staticPattern true))
+  let checked ← IO.ofExcept (checkLinkedMove [HostPromise.ecmascript] safePair true)
+  unless checked.proof.strength == .allOutcomes do
+    throw (IO.userError "public linked checker did not retain all-outcomes strength")
+  let left := unitsOf safePair.before.linked
+  let right := unitsOf safePair.after.linked
+  let plan := Thunk.mk fun _ => ExchangeScript.scriptFor left right
+  let some ⟨safe⟩ := MachineRegExp.directSwap? [HostPromise.ecmascript]
+      safePair.before.ready left right plan
+    | throw (IO.userError "static computed RegExp pattern did not receive an unconditional exchange proof")
+  have _allOutcomes := safe.machine
+  let unsafePattern := Expr.call (.var "makePattern") []
+  let unsafePair ← IO.ofExcept (checkProbePair
+    (computedPatternProgram unsafePattern false true)
+    (computedPatternProgram unsafePattern true true))
+  let unsafeLeft := unitsOf unsafePair.before.linked
+  let unsafeRight := unitsOf unsafePair.after.linked
+  let unsafePlan := Thunk.mk fun _ => ExchangeScript.scriptFor unsafeLeft unsafeRight
+  if (MachineRegExp.directSwap? [HostPromise.ecmascript]
+      unsafePair.before.ready unsafeLeft unsafeRight unsafePlan).isSome then
+    throw (IO.userError "throwing RegExp argument crossed the literal marker")
+
+private def graphMove (source : String) (unit : Nat) : IO (Option Strength) := do
+  let parsed ← IO.ofExcept (NativeJs.resolveSource source)
+  let entry ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
+  let input ← IO.ofExcept (({} : GraphInput).push entry)
+  let graph ← IO.ofExcept (GraphState.init [HostPromise.ecmascript] entry.name input)
+  let request : MoveOperation :=
+    { source := entry.name, target := "pattern.mjs", units := [unit], importOrder := .exact [] }
+  match graph.apply (.move request) [] with
+  | .ok next => return some next.layout.strength
+  | .error _ => return none
+
+/-- Exercise the source parser, graph move and installed-layout checker. Moving
+the marker across static addition is safe; moving it ahead of a throwing call
+must remain refused. -/
+private def checkGraphDispatch : IO Unit := do
+  let safe ← graphMove
+    "const matcher = new RegExp('^' + 'x$'); const marker = 'marker'; export { matcher, marker };" 1
+  unless safe == some .allOutcomes do
+    throw (IO.userError "graph API did not certify the static RegExp concatenation exchange")
+  let rejected ← graphMove
+    "function makePattern() { return marker; } const matcher = new RegExp(makePattern()); const marker = 'marker'; export { matcher, marker };" 2
+  if rejected.isSome then
+    throw (IO.userError "graph API moved a marker across the throwing RegExp call")
+
 public def main : IO Unit := do
+  checkGraphDispatch
+  checkComputedPatternExchange
   checkAfterReader
   let p := Program.single [
     .decl .var "aux" (.new (.prim (.globalRef "RegExp") []) [.str "x"]),

@@ -280,9 +280,8 @@ Also here:
   It drives the real binaries against envtest API servers (<../testing/kubernetes_apiserver.py>) and
   a PostgreSQL container; the package tests beside the code cover the decision itself.
 
-The credential definition types in `api/v1alpha1/` are shared by PolicyService and the Agentplane
-Crossplane provider. Kubernetes client generation is only for native resources the service still
-uses, such as WorkloadCredential.
+Credential definitions are PolicyService records (`EgressCredentialSpec` in
+<../policy/v1/policy_service.proto>); the Agentplane Crossplane provider keeps its own CRD structs.
 
 ## Sidecar configuration updates
 

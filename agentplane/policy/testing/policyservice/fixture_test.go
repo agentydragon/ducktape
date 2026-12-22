@@ -6,9 +6,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
-	"k8s.io/apimachinery/pkg/runtime"
 )
 
 const testNamespace = "test-policy"
@@ -45,16 +43,6 @@ func TestHelpersReturnOnlyOnceEveryViewObservedTheWrite(t *testing.T) {
 	again := f.CreateIdentityAndWait(t, "agent")
 	f.DeleteOutOfBandAndWait(t, again)
 	wantView(t, views, "agent", nil)
-}
-
-func TestPolicyServiceSchemeDoesNotRegisterNativeIdentity(t *testing.T) {
-	scheme := runtime.NewScheme()
-	if err := policyapi.AddToScheme(scheme); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := scheme.New(policyapi.SchemeGroupVersion.WithKind("Identity")); err == nil {
-		t.Fatal("PolicyService scheme registered a native Kubernetes Identity")
-	}
 }
 
 func TestForTestIsOneFixturePerTest(t *testing.T) {

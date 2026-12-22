@@ -1798,6 +1798,7 @@ lean_library(
         "//devinfra/js/debundle:module_files",
         "//devinfra/js/debundle/checker:checker_discover",
         "//devinfra/js/debundle/checker:checker_ordered_delivery",
+        "//devinfra/js/debundle/checker:checker_registration_replay",
         "//devinfra/js/debundle/request:operation_log",
     ],
 )
