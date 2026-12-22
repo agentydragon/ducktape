@@ -757,7 +757,7 @@ flowchart LR
     threads[Threads · optional] -->|Watch assignments and publish authored changes| dispatcher
 ```
 
-Dispatcher owns [subscriptions](../notifications/docs/api.md), mailbox delivery and
+Dispatcher owns [subscriptions](../subscriptions/docs/api.md), mailbox delivery and
 cross-Sandbox message authorization. [GitHub Observer](../github_observer/README.md)
 reconciles GitHub watches and reports their status to Dispatcher.
 
@@ -881,7 +881,7 @@ flowchart LR
 
 ## Service definitions
 
-- gRPC: [Actions](../action_service/api/contracts/action_service.proto), [operator Actions](../action_service/api/contracts/operator_action_service.proto), [Connections](../mcp_edge/api/connection/connection_service.proto), [Web Push](../action_service/api/web_push/web_push_service.proto), [Environment Service](../environments/v1/environment_service.proto), [Environment Runtime](../env/runtime/control/environment_runtime.proto), [HarnessHost](../harness_host/harness_host.proto), [Executor](../env/runtime/execution/executor.proto), [SessionJournalIngress](../history_service/api/ingress/session_ingress.proto), [Session Dispatcher](../session_dispatcher/dispatcher/api/session/session_dispatcher.proto), [History Service](../history_service/api/history/history_service.proto), and the [shared notifications](../notifications/api/notifications.proto) API (the browser calls Dispatcher over Connect and workloads use native gRPC). Sessions serves Dispatcher and standard gRPC health, and Environments serves the lifecycle proxy. Runtime Gateway forwards HarnessHost and Executor over mTLS.
+- gRPC: [Actions](../action_service/api/contracts/action_service.proto), [operator Actions](../action_service/api/contracts/operator_action_service.proto), [Connections](../mcp_edge/api/connection/connection_service.proto), [Web Push](../action_service/api/web_push/web_push_service.proto), [Environment Service](../environments/v1/environment_service.proto), [Environment Runtime](../env/runtime/control/environment_runtime.proto), [HarnessHost](../harness_host/harness_host.proto), [Executor](../env/runtime/execution/executor.proto), [SessionJournalIngress](../history_service/api/ingress/session_ingress.proto), [Session Dispatcher](../session_dispatcher/dispatcher/api/session/session_dispatcher.proto), [History Service](../history_service/api/history/history_service.proto), and the [shared notifications](../subscriptions/api/notifications.proto) API (the browser calls Dispatcher over Connect and workloads use native gRPC). Sessions serves Dispatcher and standard gRPC health, and Environments serves the lifecycle proxy. Runtime Gateway forwards HarnessHost and Executor over mTLS.
 - HTTP and streaming APIs: [Integration app](../app/) (Bazel target: `//agentplane/app/cmd:agentplane-app`), [Electric proxy](../app/internal/electricproxy/electric.go), [Action Service generated facade](../action_service/api/contracts/action_service.proto), [LLM ingress](../llm_ingress/internal/server/server.go), and [Git index](../x/indexing/app.py).
 - Controllers and egress: [Sandbox Controller](../environments/internal/controller/controller.go), [Policy Controller](../policy_controller/internal/controller/controller.go), [central egress proxy](../egress/internal/proxy/proxy.go), [Go sidecar](../egress/sidecar/cmd/main.go), and [sidecar settings schema](../egress/sidecar/config.proto).
 

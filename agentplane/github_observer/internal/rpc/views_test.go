@@ -5,8 +5,8 @@ import (
 	"time"
 
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
-	"github.com/agentydragon/ducktape/agentplane/notifications/api/notificationspb"
-	"github.com/agentydragon/ducktape/agentplane/notifications/model"
+	"github.com/agentydragon/ducktape/agentplane/subscriptions/api/notificationspb"
+	"github.com/agentydragon/ducktape/agentplane/subscriptions/model"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )

@@ -3,7 +3,7 @@ package githubfilters
 import (
 	"strconv"
 
-	githubmodel "github.com/agentydragon/ducktape/agentplane/notifications/github/model"
+	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model"
 )
 
 // Args binds values in the order their PostgreSQL placeholders are allocated.

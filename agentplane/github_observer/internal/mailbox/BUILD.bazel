@@ -8,8 +8,8 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/github_observer/internal/mailbox",
     deps = [
         "//agentplane/github_observer/internal/transaction",
-        "//agentplane/notificationprovider",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
+        "//agentplane/subscriptions/notificationprovider",
         "@com_github_google_uuid//:uuid",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//status",

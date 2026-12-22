@@ -12,9 +12,9 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/publication"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
-	githubmodel "github.com/agentydragon/ducktape/agentplane/notifications/github/model" // Distinguishes GitHub observations from common notification types.
-	"github.com/agentydragon/ducktape/agentplane/notifications/model"
 	"github.com/agentydragon/ducktape/agentplane/postgres/lease"
+	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub observations from common notification types.
+	"github.com/agentydragon/ducktape/agentplane/subscriptions/model"
 )
 
 var commentRefresh = refreshTable("github_comment_refresh", "app_id", "installation_id", "repository_id", "subject_kind", "subject_key", "event")

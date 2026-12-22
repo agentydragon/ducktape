@@ -3,7 +3,7 @@ package model
 import (
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/notifications/model"
+	"github.com/agentydragon/ducktape/agentplane/subscriptions/model"
 )
 
 // Reviewer is the stable identity of a review's author.

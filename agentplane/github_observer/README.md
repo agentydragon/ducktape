@@ -4,8 +4,8 @@ GitHub Observer processes GitHub App watches, reconciles GitHub state and report
 Dispatcher owns subscriptions and supplies the execution Identity. Agents read, acknowledge
 and message through the Dispatcher's Session mailbox, not through this service.
 
-- [Agent workflows](../notifications/docs/agents/index.md) are available from the shared guide service through `agentplane guide /notifications/index.md`.
-- [API](../notifications/docs/api.md) covers caller authentication, subscription ownership and source outcomes.
+- [Agent workflows](../subscriptions/docs/agents/index.md) are available from the shared guide service through `agentplane guide /notifications/index.md`.
+- [API](../subscriptions/docs/api.md) covers caller authentication, subscription ownership and source outcomes.
 - [Architecture](docs/architecture.md) covers source scheduling and storage.
 - [Staging GitHub acceptance](docs/staging_github_acceptance.md) records live delivery and its limits.
 
@@ -143,7 +143,7 @@ Retry uncertain creations with the original idempotency key.
 The service logs JSON to stderr. `request_timeout` (default 15s) bounds backend work.
 The TLS listener (`rpc.listen_address`) serves only `grpc.health.v1`.
 `rpc.tls` supplies the server certificate and key, and `rpc.auth` configures SPIFFE client trust.
-The App reads [subscription diagnostics](../notifications/docs/api.md#session-subscription-diagnostics) from Dispatcher.
+The App reads [subscription diagnostics](../subscriptions/docs/api.md#session-subscription-diagnostics) from Dispatcher.
 Health probes need no bearer. Service `""` reports readiness (the LISTEN connection and a database
 query) and becomes unhealthy on shutdown. `livez` checks process liveness. The HTTP listener (`host`, `http_port`) serves only the signed `POST /v1/webhooks/github`
 when the provider is enabled. The App owns the browser facade.
@@ -261,7 +261,7 @@ publish a JSON-null payload.
 
 Subscription creation, renewal and [publication](docs/transactions.md#github-wake-selection)
 can trigger a read. After a successful read, check
-[`next_source_check_at`](../notifications/docs/api.md#current-source-processing-observations). A partial page
+[`next_source_check_at`](../subscriptions/docs/api.md#current-source-processing-observations). A partial page
 continues immediately. A drained subscription goes idle only when it has no repair or retry due.
 
 - Active PR subscriptions keep a [periodic repair deadline](#periodic-pull-request-repair).
@@ -269,7 +269,7 @@ continues immediately. A drained subscription goes idle only when it has no repa
   `github.app.freshness` after the last successful read. This setting also bounds reuse of
   observations and access checks (default 600 seconds, range 60–3600).
 - Branch and fixed-commit CI events still depend on webhooks. See the
-  [matching contract](../notifications/docs/api.md#github-webhook-ingestion-and-matching) for catch-up limits
+  [matching contract](../subscriptions/docs/api.md#github-webhook-ingestion-and-matching) for catch-up limits
   and [webhook troubleshooting](#github-webhook-troubleshooting) for redelivery.
 
 The service exports these reconciliation metrics through the shared OTLP metrics pipeline:
@@ -360,15 +360,15 @@ GitHub issue subscriptions require the App installation to grant Issues read per
 installation tokens request it alongside Metadata, Contents and Pull requests read. Enable
 `issues` and `workflow_job` webhook events when configuring the App. Workflow-job notifications
 are opt-in; ordinary issue subscriptions default to lifecycle events and comments. See the
-[ingestion and matching contract](../notifications/docs/api.md#github-webhook-ingestion-and-matching).
+[ingestion and matching contract](../subscriptions/docs/api.md#github-webhook-ingestion-and-matching).
 
 Current PR check-run and commit-status repair use independent installation-token profiles requesting Checks read
 and Commit statuses read respectively. These permissions are not added to the ordinary notification-read token
 profile. If an installation cannot grant one repair profile, that refresh reports the access error while the other
 resource and ordinary webhook processing continue.
 
-See [current source-processing observations](../notifications/docs/api.md#current-source-processing-observations)
-and the [agent GitHub guide](../notifications/docs/agents/github.md#follow-github-activity) for review and lifecycle events.
+See [current source-processing observations](../subscriptions/docs/api.md#current-source-processing-observations)
+and the [agent GitHub guide](../subscriptions/docs/agents/github.md#follow-github-activity) for review and lifecycle events.
 
 ### Subscribing to a fork
 
@@ -513,7 +513,7 @@ over the window can miss those failures. Check raw values, replica restarts and 
 - For body reads, distinguish `body_deadline_unavailable`, `body_timeout`, `body_unreadable` and
   `body_too_large`.
 - Check `invalid_delivery_id`, `invalid_signature`, `unsupported_event`, `missing_repository` and
-  `payload_validation` against the [webhook contract](../notifications/docs/api.md#github-webhook-ingestion-and-matching).
+  `payload_validation` against the [webhook contract](../subscriptions/docs/api.md#github-webhook-ingestion-and-matching).
   Only `payload_validation` includes a `problem` naming schema fields and array positions.
 - `payload_unreadable` indicates an internal decoding failure. `delivery_reused` means the event
   or body conflicts with a retained delivery. For storage failures, distinguish `ingest_timeout`,

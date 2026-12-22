@@ -2,7 +2,7 @@ load("@io_bazel_rules_go//go:def.bzl", "go_library")
 
 package(default_visibility = [
     "//agentplane/github_observer:__subpackages__",
-    "//agentplane/notifications:__subpackages__",
+    "//agentplane/subscriptions:__subpackages__",
 ])
 
 go_library(
@@ -14,7 +14,7 @@ go_library(
         "subscription_binding.go",
         "validation.go",
     ],
-    importpath = "github.com/agentydragon/ducktape/agentplane/notifications/model",
+    importpath = "github.com/agentydragon/ducktape/agentplane/subscriptions/model",
     deps = [
         "@com_github_google_uuid//:uuid",
     ],
@@ -22,5 +22,5 @@ go_library(
 
 test_suite(
     name = "model_test",
-    tests = ["//agentplane/notifications/github/model:model_test"],
+    tests = ["//agentplane/subscriptions/github/model:model_test"],
 )

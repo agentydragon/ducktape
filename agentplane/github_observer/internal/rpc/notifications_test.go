@@ -1,7 +1,7 @@
 package rpc
 
 import (
-	"github.com/agentydragon/ducktape/agentplane/notifications/api/notificationspb"
+	"github.com/agentydragon/ducktape/agentplane/subscriptions/api/notificationspb"
 )
 
 func githubRequest(key string) *notificationspb.CreateSubscriptionRequest {

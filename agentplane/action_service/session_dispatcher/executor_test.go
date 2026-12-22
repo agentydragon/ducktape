@@ -12,7 +12,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/api/readspb"
-	"github.com/agentydragon/ducktape/agentplane/notifications/api/notificationspb"
+	"github.com/agentydragon/ducktape/agentplane/subscriptions/api/notificationspb"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	envcontract "github.com/agentydragon/ducktape/agentplane/action_service/environments/contract"

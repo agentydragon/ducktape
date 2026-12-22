@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	githubmodel "github.com/agentydragon/ducktape/agentplane/notifications/github/model" // Distinguishes GitHub-owned types from common notification model types.
+	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common notification model types.
 	"github.com/google/uuid"
 )
 

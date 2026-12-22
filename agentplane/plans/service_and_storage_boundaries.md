@@ -566,7 +566,7 @@ Operator direction, 2026-12-14:
 - **Inbox:** treat the inbox as part of one Session. Consider using the Session ID as
   the inbox ID everywhere. Defer standalone or shared inboxes until several Sessions
   actually need to receive messages jointly.
-- **Subscription:** require a delivery destination. [Subscriptions](../notifications/docs/api.md)
+- **Subscription:** require a delivery destination. [Subscriptions](../subscriptions/docs/api.md)
   already target a Session by ID. A stopped Session still has an inbox, even if it
   cannot process a message immediately.
 - **Policy binding:** require a current subject. A binding has no independent use once

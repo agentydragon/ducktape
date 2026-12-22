@@ -20,7 +20,7 @@ type watchMetrics struct {
 }
 
 func newWatchMetrics(provider string) (*watchMetrics, error) {
-	meter := otel.Meter("agentplane/notificationprovider")
+	meter := otel.Meter("agentplane/subscriptions/notificationprovider")
 	m := &watchMetrics{labels: metric.WithAttributes(attribute.String("provider", provider))}
 	var err error
 	if m.ready, err = meter.Int64Gauge(watchPrefix + "watch_ready"); err != nil {

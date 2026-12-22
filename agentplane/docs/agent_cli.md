@@ -358,7 +358,7 @@ is omitted without it.
   It is the deadline on each unary RPC and the whole `WatchActionRequest` stream. `--timeout 0` sets no
   deadline; a waiting command then reads once. An agent's shell tool call has its own time limit, so
   longer waits belong to a notification subscription
-  ([subscription guide](../notifications/docs/agents/subscriptions.md)); the CLI's job is the
+  ([subscription guide](../subscriptions/docs/agents/subscriptions.md)); the CLI's job is the
   short wait.
 - `wait` reads the receipt at once, then opens `WatchActionRequest`; the stream sends the current receipt
   immediately and subsequent committed changes until the condition holds. A deadline ends the stream

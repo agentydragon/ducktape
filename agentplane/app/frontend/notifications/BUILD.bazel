@@ -20,8 +20,8 @@ ts_library(
         "//agentplane/app/frontend/transport:connect",
         "//agentplane/app/frontend/transport:session_dispatcher_client",
         "//agentplane/app/frontend/transport:stream_reader",
-        "//agentplane/notifications/api:notifications_pb",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+        "//agentplane/subscriptions/api:notifications_pb",
     ],
 )
 
@@ -51,8 +51,8 @@ ts_library(
         "//:node_modules/react",
         "//agentplane/app/frontend/transport:stream_reader",
         "//agentplane/app/frontend/ui:format_time",
-        "//agentplane/notifications/api:notifications_pb",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+        "//agentplane/subscriptions/api:notifications_pb",
     ],
 )
 

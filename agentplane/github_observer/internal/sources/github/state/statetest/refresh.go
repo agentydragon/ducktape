@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state"
-	githubmodel "github.com/agentydragon/ducktape/agentplane/notifications/github/model"
+	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model"
 )
 
 // Validate refreshes the grant as a successful call to GitHub would, unless it is fresh, and returns its fence.

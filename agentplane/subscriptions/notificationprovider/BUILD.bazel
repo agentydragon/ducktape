@@ -8,7 +8,7 @@ go_library(
         "client.go",
         "metrics.go",
     ],
-    importpath = "github.com/agentydragon/ducktape/agentplane/notificationprovider",
+    importpath = "github.com/agentydragon/ducktape/agentplane/subscriptions/notificationprovider",
     deps = [
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
         "@io_opentelemetry_go_otel//:otel",
