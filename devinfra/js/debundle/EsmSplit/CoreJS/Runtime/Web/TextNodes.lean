@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.Runtime
+public import EsmSplit.CoreJS.Runtime.Web.Names
 
 @[expose] public section
 
@@ -15,10 +16,10 @@ structure State where
 
 def createIdentity : String := "Document.prototype.createTextNode"
 
-def nodeName (id : Nat) : String := s!"dom.textNode.{id}"
+def nodeName (id : Nat) : String := DOM.Family.text.name id
 
 def hostObject (name : String) : Option HostObjectIdentity :=
-  if name == createIdentity || name.startsWith "dom.textNode." then some {identity := name}
+  if name == createIdentity || (DOM.Family.text.index? name).isSome then some {identity := name}
   else none
 
 def hostTypeof (name : String) : Option String :=
@@ -30,7 +31,7 @@ def ref : HostRef → Option HostValue
   | _ => none
 
 def State.nodeIndex (state : State) (owner : String) : Option Nat :=
-  (List.range state.data.size).find? (fun id => nodeName id == owner)
+  DOM.Family.text.allocated? owner state.data.size
 
 def dataIndex (state : State) (owner key : String) : Option Nat := do
   guard (key == "data")

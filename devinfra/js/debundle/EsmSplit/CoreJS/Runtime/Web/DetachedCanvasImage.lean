@@ -19,16 +19,16 @@ structure State where
   contexts : Array Nat := #[]
   images : Array (Option String) := #[]
 
-def canvasName (id : Nat) : String := s!"dom.canvas.{id}"
-def contextName (id : Nat) : String := s!"dom.context2d.{id}"
-def imageName (id : Nat) : String := s!"dom.img.{id}"
+def canvasName (id : Nat) : String := DOM.Family.canvas.name id
+def contextName (id : Nat) : String := DOM.Family.context.name id
+def imageName (id : Nat) : String := DOM.Family.image.name id
 
 def hostFunction (name : String) : Bool :=
   [WebName.documentCreateElement, WebName.canvasGetContext].contains name
 
 def hostObject (name : String) : Option HostObjectIdentity :=
-  if hostFunction name || name.startsWith "dom.canvas." ||
-      name.startsWith "dom.context2d." || name.startsWith "dom.img." then
+  if hostFunction name || (DOM.Family.canvas.index? name).isSome ||
+      (DOM.Family.context.index? name).isSome || (DOM.Family.image.index? name).isSome then
     some { identity := name }
   else none
 
@@ -40,20 +40,20 @@ def hostTypeof (name : String) : Option String :=
 def read (state : State) : HostRef → Option HostValue
   | .property "document" "createElement" => some (.identity WebName.documentCreateElement)
   | .property owner "getContext" => do
-    guard ((List.range state.canvases).any (fun id => owner == canvasName id))
+    guard ((DOM.Family.canvas.allocated? owner state.canvases).isSome)
     some (.identity WebName.canvasGetContext)
   | _ => none
 
-def canObserveIn (owner : String) : Bool := owner.startsWith "dom.context2d."
+def canObserveIn (owner : String) : Bool := (DOM.Family.context.index? owner).isSome
 
 def inProperty (state : State) (owner key : String) : Option Bool :=
-  if key == "filter" && state.contexts.any (fun id => owner == contextName id) then some true
+  if key == "filter" && (DOM.Family.context.index? owner).any (fun id => state.contexts.contains id) then some true
   else none
 
 /-- Accept the observed string assignment only on an image allocated by this page. -/
 def write (state : State) (owner key : String) (value : Primitive) : Option (HostResult × State) := do
   guard (key == "src")
-  let id ← (List.range state.images.size).find? (fun i => owner == imageName i)
+  let id ← DOM.Family.image.allocated? owner state.images.size
   let .str js := value | none
   let text ← js.toString?
   guard (text.startsWith "data:image/svg+xml,")
@@ -68,7 +68,7 @@ def talk (message : Told) (state : State) : Option (Request × State) :=
       some (.done (.host (imageName state.images.size)), {state with images := state.images.push none})
     else some (.unknown "document.createElement requests another tag", state)
   | .host WebName.canvasGetContext (.host owner) [.prim (.str "2d")] false => do
-    let id ← (List.range state.canvases).find? (fun id => owner == canvasName id)
+    let id ← DOM.Family.canvas.allocated? owner state.canvases
     some (.done (.host (contextName id)), {state with contexts := state.contexts.push id})
   | .host WebName.documentCreateElement _ _ _ =>
     some (.unknown "document.createElement requires a supported tag on the document", state)

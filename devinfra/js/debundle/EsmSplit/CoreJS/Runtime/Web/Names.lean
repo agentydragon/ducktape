@@ -28,4 +28,36 @@ def eventTargetMember : String → Option String
 
 end CoreJS.WebName
 
+namespace CoreJS.DOM
+
+/-- Only the host boundary uses the string encoding. Decoding classifies a
+receiver; the owning state must additionally witness its allocation. -/
+inductive Family where
+  | element | style | canvas | context | image | text | abortController
+  deriving BEq
+
+def Family.stem : Family → String
+  | .element => "dom.element."
+  | .style => "dom.style."
+  | .canvas => "dom.canvas."
+  | .context => "dom.context2d."
+  | .image => "dom.img."
+  | .text => "dom.textNode."
+  | .abortController => "dom.abortController."
+
+def Family.name (family : Family) (id : Nat) : String := family.stem ++ toString id
+
+def Family.index? (family : Family) (owner : String) : Option Nat := do
+  let suffix ← owner.dropPrefix? family.stem
+  let id ← suffix.toString.toNat?
+  guard (family.name id == owner)
+  return id
+
+def Family.allocated? (family : Family) (owner : String) (count : Nat) : Option Nat := do
+  let id ← family.index? owner
+  guard (id < count)
+  return id
+
+end CoreJS.DOM
+
 end

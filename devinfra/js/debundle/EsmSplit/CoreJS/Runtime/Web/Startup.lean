@@ -199,7 +199,7 @@ def resume (config : Config) (frame : Frame) (reply : Told) (s : State) : Next :
   | _, .threw v => ⟨.throw v, s, none⟩
   | _, _ => ⟨.unknown "unexpected Window host response", s, none⟩
 
-def windowRef (config : Config) (r : HostRef) (s : State) : Option (HostValue × State) := do
+def windowRef (config : Config) (dom : DOM.Model) (r : HostRef) (s : State) : Option (HostValue × State) := do
   if let .property owner key := r then
     -- A stored expando supersedes initial DOM absence. Defer to
     -- windowGetValue so handed objects keep their original handles.
@@ -213,7 +213,7 @@ def windowRef (config : Config) (r : HostRef) (s : State) : Option (HostValue ×
       | "ownerDocument" => return (.identity "document", s)
       | _ =>
         if let some fn := WebName.eventTargetMember key then return (.identity fn, s)
-  if let some value := DOM.read config.dom s.dom r then return (value, s)
+  if let some value := DOM.read dom s.dom r then return (value, s)
   if let .property "window" name := r then
     if let some value := ECMAScriptStartup.errorConstructor config.toConfig name then return (value, s)
   (config.readOnlyRefs.lookup r).map (·, s)
@@ -239,31 +239,31 @@ def windowGetValue (config : Config) (owner key : String) (s : State) : Option (
           some (((s.expando? owner key).map HostWrite.value).getD (.prim .undef))
         else none).map (·, s)
 
-def windowObject (config : Config) (name : String) : Option HostObjectIdentity :=
+def windowObject (config : Config) (dom : DOM.Model) (name : String) : Option HostObjectIdentity :=
   if callable name ||
       ["window", "document", "location", "navigator", "performance", WebName.abortController,
         WebName.requestAnimationFrame].contains name || HostPremises.windowFeatureFunctions.contains name ||
       (config.root.map Prod.snd) == some name || MutationObserver.isObserverIdentity name ||
       name == MutationObserver.observe then some {identity := name}
   else if config.stringCompilation == some .allowed && DynamicFunction.isIdentity name then some {identity := name}
-  else (MessageChannels.identity? name).orElse fun _ => DOM.hostObject config.dom name
+  else (MessageChannels.identity? name).orElse fun _ => DOM.hostObject dom name
 
-def windowTypeof (config : Config) (name : String) : Option String :=
+def windowTypeof (config : Config) (dom : DOM.Model) (name : String) : Option String :=
   if callable name || (config.stringCompilation == some .allowed && DynamicFunction.isIdentity name) then some "function"
   else if (config.root.map Prod.snd) == some name || MutationObserver.isObserverIdentity name ||
       (MessageChannels.identity? name).isSome then some "object"
-  else DOM.hostTypeof config.dom name
+  else DOM.hostTypeof dom name
 
 /-- ECMAScript supplies native calls and the heap-facing host operations. The
 Window layer supplies additional host identities and handlers. Both use one
 continuation stack, so calls can cross the boundary in either direction. -/
-@[expose] def worldWith (config : Config) (services : ECMAScriptStartup.Services Input) : World where
+@[expose] def compiledWorld (config : Config) (dom : DOM.Model) (services : ECMAScriptStartup.Services Input) : World where
   σ := RealmState Input
   init := {input := services.initial}
   errorRealm := config.errorRealm
   hostRef := fun r s =>
     ((ECMAScriptStartup.hostRef config.toConfig r s.toWindow.toState).map fun (v, js) => (v, {s with toWindow := {s.toWindow with toState := js}})).orElse
-      fun _ => (windowRef config r s.toWindow).map fun (v, window) => (v, {s with toWindow := window})
+      fun _ => (windowRef config dom r s.toWindow).map fun (v, window) => (v, {s with toWindow := window})
   integerElement := fun backing index s => ECMAScriptStartup.integerElement backing index s.toWindow.toState
   hostSet := fun owner key value s =>
     ((ECMAScriptStartup.hostSet owner key value s.toWindow.toState).map fun (v, js) => (v, {s with toWindow := {s.toWindow with toState := js}})).orElse
@@ -272,15 +272,15 @@ continuation stack, so calls can cross the boundary in either direction. -/
     ((ECMAScriptStartup.hostGetValue owner key s.toWindow.toState).map fun (v, js) => (v, {s with toWindow := {s.toWindow with toState := js}})).orElse
       fun _ => (windowGetValue config owner key s.toWindow).map fun (v, window) => (v, {s with toWindow := window})
   globalTypeof := fun n s =>
-    let tag := (DOM.globalTypeof config.dom n).orElse fun _ =>
+    let tag := (DOM.globalTypeof dom n).orElse fun _ =>
       if config.undefinedGlobals.contains n then some "undefined" else none
     some (tag.map (fun t => .ret (.str t)) |>.getD (.unknown s!"typeof {n}"), s)
-  hostObject := fun name => (ECMAScriptStartup.hostObject name).orElse fun _ => windowObject config name
-  hostTypeof := fun name => (ECMAScriptStartup.hostTypeof name).orElse fun _ => windowTypeof config name
+  hostObject := fun name => (ECMAScriptStartup.hostObject name).orElse fun _ => windowObject config dom name
+  hostTypeof := fun name => (ECMAScriptStartup.hostTypeof name).orElse fun _ => windowTypeof config dom name
   hostInObject := fun owner => DOM.canObserveIn owner || config.expandos.any (·.owner == owner)
   hostIn := fun owner key s =>
     if (s.toWindow.expando? owner key).isSome then some (true, s)
-    else (DOM.inProperty config.dom s.dom owner key).map (·, s)
+    else (DOM.inProperty dom s.dom owner key).map (·, s)
   step := fun fn self args s =>
     let (result, js, input) := ECMAScriptStartup.step services fn self args s.toWindow.toState s.input
     (result, {s with toWindow := {s.toWindow with toState := js}, input})
@@ -296,6 +296,9 @@ continuation stack, so calls can cross the boundary in either direction. -/
           (fun js => {s with toWindow := {s.toWindow with toState := js}}) Sum.inl
       | .inr web => (resume config web msg s.toWindow).map (fun window => {s with toWindow := window}) Sum.inr)
     (·.pending) (fun s pending => {s with pending})
+
+@[expose] def worldWith (config : Config) (services : ECMAScriptStartup.Services Input) : World :=
+  compiledWorld config config.dom.compile services
 
 @[expose] def world (config : Config := {}) : World :=
   worldWith config ECMAScriptStartup.Services.empty

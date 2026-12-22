@@ -19,6 +19,7 @@ def main : IO Unit := do
     inlineStyle := [("animation", true), ("WebkitAnimation", true), ("MozAnimation", false),
       ("transition", true), ("WebkitTransition", true), ("MozTransition", false)] }
   let other : DOM.Features := {inlineStyle := [("MozAnimation", true)]}
+  let observed := observed.compile
   let (first, one) ← createDiv {}
   let (second, two) ← createDiv one
   let some (.identity firstStyle) := DOM.read observed two (.property first "style") |
@@ -29,12 +30,16 @@ def main : IO Unit := do
       (DOM.read observed one (.property second "style")).isNone &&
       (DOM.inProperty observed one secondStyle "animation").isNone do
     throw (IO.userError "div and style identities must belong to an allocated element")
+  for invalid in ["dom.style.", "dom.style.00", "dom.style.-1", "dom.style.1x"] do
+    unless !DOM.canObserveIn invalid && (DOM.inProperty observed two invalid "animation").isNone do
+      throw (IO.userError "noncanonical identity aliased a style")
   for style in [firstStyle, secondStyle] do
     for (key, expected) in [("animation", true), ("WebkitAnimation", true), ("MozAnimation", false),
         ("transition", true), ("WebkitTransition", true), ("MozTransition", false)] do
       unless DOM.inProperty observed two style key == some expected do throw (IO.userError s!"unexpected {key}")
     unless (DOM.inProperty observed two style "other").isNone do throw (IO.userError "unmeasured style property")
 
+  let other := other.compile
   unless DOM.inProperty other two firstStyle "MozAnimation" == some true &&
       (DOM.inProperty other two firstStyle "WebkitAnimation").isNone &&
       DOM.inProperty observed two "window" "netscape" == some false &&

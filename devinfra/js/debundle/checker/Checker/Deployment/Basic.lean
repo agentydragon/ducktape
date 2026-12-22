@@ -140,10 +140,7 @@ private def parseDom (window : WindowEnvironment) (json : Json) : Except String 
   let interfaces ← optionalField "dom" json "windowInterfaces" fun value => do
     (← value.getArr?).toList.mapM Json.getStr?
   let interfaces := interfaces.getD []
-  let features := window.specialize World.probe
   for name in interfaces do
-    if let some (false, _) := features.hostIn "window" name features.init then
-      throw s!"dom.windowInterfaces: {name} conflicts with features.windowPresence or a feature probe"
     if let some tag := window.premises.typeofBindings.lookup name then
       unless tag == .function do
         throw s!"dom.windowInterfaces: {name} conflicts with the declared global type"
@@ -354,10 +351,10 @@ def WindowDeployment.parse (json : Json) : Except String WindowDeployment := do
     | .ok features => optionalField "features" features "stringCompilation" parseStringCompilation
     | .error _ => pure none
   let window := { features.getD {} with origin, devicePixelRatioBits, navigator := navigator.getD {} }
-  let contract := window.contract
-  contract.validate
   let dom ← optionalField "deployment" json "dom" (parseDom window)
   let dom := dom.getD {}
+  let contract := window.contract.withProbes dom.contract
+  contract.validate
   let startup ← optionalField "deployment" json "startup" (parseStartup window dom)
   let (config, replay) := startup.getD ({dom}, {})
   let config := {config with stringCompilation}
@@ -367,17 +364,14 @@ def WindowDeployment.parse (json : Json) : Except String WindowDeployment := do
   -- A Window expando is also a global property: a fixed observation of the
   -- same name would not see a write.
   for e in config.expandos do
-    if e.owner == "window" && (contract.claims e.key || DOM.hasInterface dom e.key ||
+    if e.owner == "window" && (contract.claims e.key ||
         config.undefinedGlobals.contains e.key || (config.readOnlyRefs.lookup (.property "window" e.key)).isSome ||
         (config.readOnlyValues.lookup ("window", e.key)).isSome) then
       throw s!"startup.expandos: window.{e.key} is also a fixed Window observation"
   let w := deployment.world
   for probe in contract.probes do
-    unless w.allowsPropertyPresence "window" probe.key probe.present do
-      throw s!"{probe.source}: conflicts with the deployed window value"
-  for (name, present) in dom.document do
-    unless w.allowsPropertyPresence "document" name present do
-      throw s!"dom.documentPresence.{name}: conflicts with the deployed document value"
+    unless w.allowsPropertyPresence probe.owner probe.key probe.present do
+      throw s!"{probe.source}: conflicts with the deployed {probe.owner} value"
   for (ref, expected) in config.readOnlyRefs do
     let .property _ key := ref | throw "expected a Window property"
     unless (w.hostRef ref w.init).map Prod.fst == some expected do

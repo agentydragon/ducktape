@@ -180,6 +180,18 @@ for (const [present, reply] of [
     assert.match(strict.verdict.reason, /unsupported host reference window/);
     assert.equal(existsSync(strict.out), false);
 
+    if (!present) {
+      const deployment = path.join(dir, "window.json");
+      writeFileSync(
+        deployment,
+        JSON.stringify({ version: 1, profile: "window", features: { windowPresence: { x: false, y: reply } } })
+      );
+      const certified = run(["--deployment", deployment], move, 0, source);
+      assert.equal(certified.verdict.guarantee, "all-outcomes");
+      assert.equal(certified.verdict.certificateStartup.candidateCertifiedNormal, true);
+      for (const name of ["guard.mjs", "entry.mjs"]) assert.ok(existsSync(path.join(certified.out, name)));
+    }
+
     // Only use the preview to exercise the emitted JavaScript in Node.
     const { verdict, out } = run(["--placement-only"], move, 0, source);
     assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "guard.mjs"]);

@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.Runtime.Web.Names
+public import EsmSplit.CoreJS.Runtime.Web.Contract
 public import EsmSplit.CoreJS.Runtime
 public import EsmSplit.CoreJS.Runtime.Web.DetachedCanvasImage
 public import EsmSplit.CoreJS.Runtime.Web.TextNodes
@@ -35,9 +36,35 @@ structure Features where
   /-- The observed `Element.prototype.replaceChildren` method. -/
   nativeReplaceChildren : Bool := false
 
-/-- Whether the deployment resolved this Window name to its interface object. -/
-def hasInterface (features : Features) (name : String) : Bool :=
-  features.window.lookup name == some .interfaceObject
+/-- Interface exposure gives Has, Get, Resolve and typeof together. A
+document probe is an initial observation: an expando can supersede it. -/
+def Features.contract (features : Features) : WindowContract :=
+  let names := features.window.filterMap fun (key, member) =>
+    if member == .interfaceObject then some key else none
+  { stable := {
+      typeofBindings := HostPremises.types .function names
+      typeofIdentities := HostPremises.types .function names
+      refs := names.flatMap fun name =>
+        [(.binding name, .identity name), (.property "window" name, .identity name)] }
+    probes :=
+      (features.window.map fun (key, member) =>
+        ⟨"window", key, member != .presence false, s!"dom.windowInterfaces: {key}"⟩) ++
+      (features.document.map fun (key, present) =>
+        ⟨"document", key, present, s!"dom.documentPresence.{key}"⟩) }
+
+/-- Compile once per world. Allocation checks below use live state. -/
+structure Model where
+  stable : HostPremises
+  probes : Std.HashMap (String × String) WindowProbe
+  inlineStyle : List (String × Bool)
+  nativeReplaceChildren : Bool
+
+def Features.compile (features : Features) : Model :=
+  let c := features.contract
+  ⟨c.stable, c.index, features.inlineStyle, features.nativeReplaceChildren⟩
+
+def hasInterface (model : Model) (name : String) : Bool :=
+  model.stable.typeofIdentities.lookup name == some .function
 
 structure State where
   /-- Each div and its style share an allocation index. -/
@@ -46,72 +73,67 @@ structure State where
   textNodes : TextNodes.State := {}
   abortControllers : Nat := 0
 
-def elementName (id : Nat) : String := s!"dom.element.{id}"
-def styleName (id : Nat) : String := s!"dom.style.{id}"
+def elementName (id : Nat) : String := Family.element.name id
+def styleName (id : Nat) : String := Family.style.name id
 
 /-- Nodes allocated by this document, which an observer keeps reachable. -/
 def isNode (state : State) (name : String) : Bool :=
   name == "document" ||
-    (List.range state.divCount).any (fun id => name == elementName id) ||
-    (List.range state.canvasImage.canvases).any (fun id => name == DetachedCanvasImage.canvasName id) ||
-    (List.range state.canvasImage.images.size).any (fun id => name == DetachedCanvasImage.imageName id) ||
+    (Family.element.allocated? name state.divCount).isSome ||
+    (Family.canvas.allocated? name state.canvasImage.canvases).isSome ||
+    (Family.image.allocated? name state.canvasImage.images.size).isSome ||
     (state.textNodes.nodeIndex name).isSome
 
 /-- Names the deployment exposes as callable DOM members. -/
-def hostFunction (features : Features) (name : String) : Bool :=
-  hasInterface features name ||
-    (features.nativeReplaceChildren && name == WebName.elementReplaceChildren)
+def hostFunction (model : Model) (name : String) : Bool :=
+  hasInterface model name ||
+    (model.nativeReplaceChildren && name == WebName.elementReplaceChildren)
 
-def hostObject (features : Features) (name : String) : Option HostObjectIdentity :=
-  if hostFunction features name || (hasInterface features "Element" && name == "Element.prototype") ||
-      name.startsWith "dom.abortController." || name.startsWith "dom.element." || name.startsWith "dom.style." then
+def hostObject (model : Model) (name : String) : Option HostObjectIdentity :=
+  if hostFunction model name || (hasInterface model "Element" && name == "Element.prototype") ||
+      (Family.abortController.index? name).isSome || (Family.element.index? name).isSome || (Family.style.index? name).isSome then
     some { identity := name }
   else (DetachedCanvasImage.hostObject name).orElse fun _ => TextNodes.hostObject name
 
-def hostTypeof (features : Features) (name : String) : Option String :=
-  if hostFunction features name then some "function"
+def hostTypeof (model : Model) (name : String) : Option String :=
+  if hostFunction model name then some "function"
   else (DetachedCanvasImage.hostTypeof name).orElse fun _ =>
     (TextNodes.hostTypeof name).orElse fun _ =>
-    if (hostObject features name).isSome then some "object" else none
+    if (hostObject model name).isSome then some "object" else none
 
-def globalTypeof (features : Features) (name : String) : Option String := do
-  guard (hasInterface features name)
-  return "function"
+def globalTypeof (model : Model) (name : String) : Option String := do
+  return (← model.stable.typeofBindings.lookup name).text
 
-def read (features : Features) (state : State) (ref : HostRef) : Option HostValue :=
+def read (model : Model) (state : State) (ref : HostRef) : Option HostValue :=
   (DetachedCanvasImage.read state.canvasImage ref).orElse fun _ =>
     (TextNodes.ref ref).orElse fun _ =>
       match ref with
-      | .binding key | .property "window" key => do
-        guard (hasInterface features key)
-        return .identity key
+      | .binding _ | .property "window" _ => model.stable.refs.lookup ref
       | .property "Element" "prototype" => do
-        guard (hasInterface features "Element")
+        guard (hasInterface model "Element")
         return .identity "Element.prototype"
       | .property "Element.prototype" "replaceChildren" => do
-        guard features.nativeReplaceChildren
+        guard model.nativeReplaceChildren
         return .identity WebName.elementReplaceChildren
       | .property "document" key => do
-        guard (features.document.lookup key == some false)
+        guard ((model.probes[("document", key)]?).any (fun p => !p.present))
         return .undef
       | .property owner "style" => do
-        let id ← (List.range state.divCount).find? (fun id => owner == elementName id)
+        let id ← Family.element.allocated? owner state.divCount
         return .identity (styleName id)
       | _ => none
 
 /-- A `false` is an observed absence, not a fallback for an unrecognized key. -/
-def inProperty (features : Features) (state : State) (owner key : String) : Option Bool :=
-  if owner == "window" then (features.window.lookup key).map fun
-    | .presence present => present
-    | .interfaceObject => true
-  else if owner == "document" then features.document.lookup key
-  else if (List.range state.divCount).any (fun id => owner == styleName id) then features.inlineStyle.lookup key
+def inProperty (model : Model) (state : State) (owner key : String) : Option Bool :=
+  if owner == "window" || owner == "document" then
+    (model.probes[(owner, key)]?).map (·.present)
+  else if (Family.style.allocated? owner state.divCount).isSome then model.inlineStyle.lookup key
   else DetachedCanvasImage.inProperty state.canvasImage owner key
 
 /-- Classification can name an allocated style before its ID is known to CoreJS;
 `inProperty` still rejects unallocated identities. -/
 def canObserveIn (owner : String) : Bool :=
-  owner == "window" || owner == "document" || owner.startsWith "dom.style." ||
+  owner == "window" || owner == "document" || (Family.style.index? owner).isSome ||
     DetachedCanvasImage.canObserveIn owner
 
 /-- The observed data of a text node allocated by this document. -/
@@ -129,7 +151,7 @@ def write (state : State) (owner key : String) (value : Primitive) : Option (Hos
 def talk (message : Told) (state : State) : Option (Request × State) :=
   match message with
   | .host WebName.abortController (.host WebName.abortController) [] true =>
-    some (.done (.host s!"dom.abortController.{state.abortControllers}"),
+    some (.done (.host (Family.abortController.name state.abortControllers)),
       {state with abortControllers := state.abortControllers + 1})
   | .host WebName.documentCreateElement (.host "document") [.prim (.str tag)] false =>
     if tag == "div" then
