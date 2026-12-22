@@ -217,22 +217,12 @@ export function ThreadComposer({
               Resume Sandbox
             </Button>
           ) : (
-            <>
-              {/* TODO: Add explanatory hover titles to the icon-only Drafts, Interrupt, and Send controls. */}
-              <ActionIcon
-                size="lg"
-                variant="light"
-                color="red"
-                aria-label="Interrupt"
-                disabled={!running || !activeTurn}
-                onClick={() => activeTurn && onInterrupt(activeTurn)}
-              >
-                <IconPlayerStop size={16} />
-              </ActionIcon>
-              <ActionIcon size="lg" aria-label="Send" disabled={!canSend || !draft.trim()} onClick={submit}>
-                <IconSend size={16} />
-              </ActionIcon>
-            </>
+            <ComposerActions
+              activeTurn={running ? activeTurn : null}
+              onInterrupt={onInterrupt}
+              canSend={canSend && !!draft.trim()}
+              onSend={submit}
+            />
           )}
         </Group>
       </Group>
@@ -254,5 +244,40 @@ export function DraftOnlyComposer({ drafts }: Pick<ThreadComposerProps, "drafts"
       onSubmit={() => false}
       onInterrupt={() => {}}
     />
+  );
+}
+
+export function ComposerActions({
+  activeTurn,
+  onInterrupt,
+  canSend,
+  onSend,
+  sending,
+  label = "Send",
+}: {
+  activeTurn: string | null;
+  onInterrupt: (turn: string) => void;
+  canSend: boolean;
+  onSend: () => void;
+  sending?: boolean;
+  label?: string;
+}): JSX.Element {
+  return (
+    <>
+      <ActionIcon
+        size="lg"
+        variant="light"
+        color="red"
+        aria-label="Interrupt"
+        title="Interrupt"
+        disabled={!activeTurn}
+        onClick={() => activeTurn && onInterrupt(activeTurn)}
+      >
+        <IconPlayerStop size={16} />
+      </ActionIcon>
+      <ActionIcon size="lg" aria-label={label} title={label} loading={sending} disabled={!canSend} onClick={onSend}>
+        <IconSend size={16} />
+      </ActionIcon>
+    </>
   );
 }

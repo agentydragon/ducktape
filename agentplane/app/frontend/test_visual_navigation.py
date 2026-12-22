@@ -649,17 +649,45 @@ async def test_authored_messenger(view: VisualPage, app: AgentplaneFixture) -> N
         "href", re.compile(f"/threads/{IDLE_THREAD}$")
     )
     await expect(page.get_by_text("The spike starts", exact=False)).to_be_visible()
+    await expect(page.get_by_role("button", name="Interrupt")).to_be_disabled()
+    await expect(page.get_by_text("Compare the last **two days** of WAL growth.", exact=True)).to_be_visible()
     await view.capture(name="authored-messenger")
     await page.get_by_role("button", name="Edited · v2").click()
     await expect(page.get_by_text("Compare the last day of WAL growth.")).to_be_visible()
     await view.capture(name="authored-revision")
     await page.keyboard.press("Escape")
+    await page.get_by_text("Compare the last", exact=False).hover()
     await page.get_by_role("button", name="Edit", exact=True).click()
     await expect(page.get_by_label("Message", exact=True)).to_have_value("Compare the last **two days** of WAL growth.")
     await view.capture(name="authored-edit")
     await page.get_by_role("link", name="Authored Threads").click()
     await expect(page.get_by_text("public-coder · demo")).to_be_visible()
     await view.capture(name="authored-index")
+
+
+@pytest.mark.parametrize("viewport", [MOBILE_TOUCH], ids=["mobile-touch"])
+async def test_authored_tap_to_edit(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.set_flag(Flag.AUTHORED_THREADS)
+    await app.mount_app(f"/t/demo?session={IDLE_THREAD}")
+    page = view.page
+    pencil = page.get_by_role("button", name="Edit", exact=True)
+    await expect(pencil).to_have_css("opacity", "0")
+    await page.get_by_text("Compare the last", exact=False).tap()
+    await expect(pencil).to_have_css("opacity", "1")
+    await view.capture()
+    await pencil.tap()
+    await expect(page.get_by_label("Message", exact=True)).to_have_value("Compare the last **two days** of WAL growth.")
+
+
+@DESKTOP_AND_MOBILE
+async def test_authored_running(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.set_flag(Flag.AUTHORED_THREADS)
+    await app.mount_app(f"/t/demo?session={RUNNING_THREAD}")
+    page = view.page
+    await expect(page.get_by_role("button", name="Interrupt")).to_be_enabled()
+    await page.get_by_label("Message", exact=True).fill("Can you also compare the checkpoint times?")
+    await expect(page.get_by_role("button", name="Send", exact=True)).to_be_enabled()
+    await view.capture()
 
 
 async def test_authored_follow(view: VisualPage, app: AgentplaneFixture) -> None:
@@ -674,7 +702,7 @@ async def test_authored_follow(view: VisualPage, app: AgentplaneFixture) -> None
     await expect(composer).to_have_value(draft + "\n")
     await composer.press("Enter")
     await expect(composer).to_have_value("")
-    await expect(history.get_by_text("Observation 31", exact=True)).to_be_in_viewport()
+    await expect(history.get_by_text("Observation 31", exact=False)).to_be_in_viewport()
     await history.hover()
     await page.mouse.wheel(0, -2000)
     first = history.get_by_text("Compare the last", exact=False)

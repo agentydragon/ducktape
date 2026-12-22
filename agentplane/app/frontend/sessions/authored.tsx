@@ -1,4 +1,4 @@
-import { Anchor, Button, Group, Modal, Paper, Stack, Text, Textarea, Title } from "@mantine/core";
+import { ActionIcon, Anchor, Button, Group, Modal, Paper, Stack, Text, Textarea, Title } from "@mantine/core";
 import { type JSX, useState, useEffect, useRef } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { Markdown } from "../../../../util/frontend/markdown";
@@ -9,7 +9,13 @@ import type { StreamConnection } from "../transport/stream_reader";
 import { displayableError } from "../transport/client";
 import { TopbarTitle } from "../shell/topbar";
 import { interruptTurn } from "./client";
-import { getSession } from "./session_client";
+import { UserMessage, VerbatimText } from "../../../../util/frontend/transcript/message";
+import "./authored.css";
+import { IconPencil } from "../ui/icons";
+import { ComposerActions } from "./composer";
+import { useRequiredThreadsLive } from "./live";
+import { threadDisplayStatus, sessionActivityFresh, observedSession } from "./thread_status";
+import { ThreadStatusIndicator } from "./thread_status_indicator";
 import {
   attachedID,
   attachments,
@@ -129,21 +135,18 @@ export function AuthoredRoute(): JSX.Element {
   return <Messenger key={id + ":" + session} id={id} session={session} />;
 }
 
-function SessionStatus({ id, session }: { id: string; session: string }): JSX.Element {
-  const [status, setStatus] = useState<{ delivery: string; activity: string; turn: string } | null>(null);
+function useDelivery(id: string, session: string) {
+  const [delivery, setDelivery] = useState<string>();
   const [stale, setStale] = useState(false);
   usePollFailure("Thread delivery", stale ? "Subscription unavailable" : "");
-  const [error, setError] = useState("");
   useEffect(() => {
+    if (!session) return;
     let live = true;
     let timer: number;
     async function poll() {
       try {
         const subscription = (await attachments(session)).find((s) => attachedID(s) === id);
         if (!subscription) throw new Error("No subscription");
-        const { status: s } = await getSession(session);
-        const activity = s?.activity?.kind;
-        const observed = activity?.case === "observed" ? activity.value : undefined;
         const delivery = deliveryStopped(subscription)
           ? "Delivery stopped"
           : subscription.accepted === false
@@ -153,11 +156,7 @@ function SessionStatus({ id, session }: { id: string; session: string }): JSX.El
               : "Waiting for notifications";
         if (live) {
           sessionStorage.setItem("agentplane:authored:session:" + id, session);
-          setStatus({
-            delivery,
-            activity: observed ? (observed.activeTurnId ? "Working" : "Idle") : "Activity unavailable",
-            turn: observed?.activeTurnId ?? "",
-          });
+          setDelivery(delivery);
           setStale(false);
         }
       } catch {
@@ -171,44 +170,18 @@ function SessionStatus({ id, session }: { id: string; session: string }): JSX.El
       window.clearTimeout(timer);
     };
   }, [id, session]);
-  return (
-    <Group gap="xs">
-      {status && (
-        <>
-          <Text size="sm" c={stale ? "dimmed" : undefined}>
-            {stale ? "Last seen: " : ""}
-            {status.activity} {status.delivery}
-          </Text>
-          {!stale && status.turn && (
-            <Button
-              size="xs"
-              variant="light"
-              onClick={() =>
-                void interruptTurn(session, crypto.randomUUID(), status.turn).catch((e) =>
-                  setError(displayableError(e))
-                )
-              }
-            >
-              Interrupt
-            </Button>
-          )}
-          <Anchor component={Link} to={"/threads/" + encodeURIComponent(session)} size="sm">
-            Inspect Session
-          </Anchor>
-        </>
-      )}
-      {!status && (
-        <Text size="sm" c="dimmed">
-          {stale ? "Subscription unavailable" : "Checking delivery…"}
-        </Text>
-      )}
-      {error && <Text role="alert">{error}</Text>}
-    </Group>
-  );
+  return { delivery, stale };
 }
 
 function Messenger({ id, session }: { id: string; session: string }): JSX.Element {
   const [ready, setReady] = useState(() => sessionStorage.getItem(pendingThread(session)) !== id);
+  const { delivery, stale } = useDelivery(id, ready ? session : "");
+  const linked = delivery !== undefined;
+  const liveThreads = useRequiredThreadsLive();
+  const attached = linked ? liveThreads.snapshot?.threads.find((t) => t.metadata.threadId === session) : undefined;
+  const fresh = !stale && sessionActivityFresh(liveThreads);
+  const status = threadDisplayStatus(attached, fresh);
+  const activeTurn = observedSession(attached, fresh)?.activeTurnId || null;
   const [retry, setRetry] = useState(0);
   const [setupError, setSetupError] = useState("");
   const [thread, setThread] = useState<Thread>();
@@ -303,14 +276,32 @@ function Messenger({ id, session }: { id: string; session: string }): JSX.Elemen
   return (
     <Stack flex={1} mih={0} pt="md" w="100%" maw={740} mx="auto" gap="md" style={{ overflowWrap: "anywhere" }}>
       <TopbarTitle>
-        <Anchor component={Link} to="/t">
-          Authored Threads
-        </Anchor>
+        <Group gap="xs" wrap="nowrap" miw={0}>
+          {linked && <ThreadStatusIndicator threadId={session} {...status} />}
+          <Anchor size="sm" component={Link} to="/t" aria-label="Authored Threads" truncate>
+            {attached?.metadata.name || thread?.agent?.name || "Thread"}
+          </Anchor>
+          {linked && (
+            <Anchor
+              component={Link}
+              to={"/threads/" + encodeURIComponent(session)}
+              size="sm"
+              style={{ whiteSpace: "nowrap" }}
+            >
+              Inspect Session
+            </Anchor>
+          )}
+        </Group>
       </TopbarTitle>
-      <Group justify="space-between">
-        <Title order={3}>{thread?.agent?.name ?? "Thread"}</Title>
-        {ready && session && <SessionStatus id={id} session={session} />}
-      </Group>
+      {ready && session && (stale || delivery !== "") && (
+        <Text size="sm" c="dimmed">
+          {stale
+            ? delivery
+              ? "Last seen: " + delivery
+              : "Subscription unavailable"
+            : (delivery ?? "Checking delivery…")}
+        </Text>
+      )}
       {!ready &&
         (setupError ? (
           <>
@@ -335,11 +326,6 @@ function Messenger({ id, session }: { id: string; session: string }): JSX.Elemen
       )}
       {thread && (
         <>
-          {messages.length >= limit && (
-            <Button variant="subtle" onClick={() => setLimit((n) => n + 50)}>
-              Earlier messages
-            </Button>
-          )}
           {!messages.length && (
             <Text c="dimmed">
               Only messages you and the agent post appear here. Inspect Session shows the agent’s work.
@@ -349,38 +335,49 @@ function Messenger({ id, session }: { id: string; session: string }): JSX.Elemen
             scopeId={"authored:" + id}
             label="Thread messages"
             showJumpToLatest
+            earlier={{
+              available: !readError && (messages[0]?.position ?? 1n) > 1n,
+              loading: !readError && messages.length > 0 && messages.length < limit && messages[0].position > 1n,
+              load: () => setLimit(messages.length + 50),
+            }}
             rows={messages.map((m) => ({ key: m.messageId, revision: m.revision.toString(), value: m }))}
-            renderRow={(m) => (
-              <Paper
-                opacity={readError ? 0.6 : 1}
-                p="md"
-                radius="md"
-                withBorder={!m.agent}
-                bg={m.agent ? undefined : "var(--mantine-color-default-hover)"}
-              >
-                <Group gap="xs" mb="xs">
-                  <Text fw={600} size="sm">
-                    {m.agent?.name ?? "You"}
-                  </Text>
-                  {m.revision > 1n && (
-                    <Button size="compact-xs" variant="subtle" onClick={() => void previous(m)}>
-                      Edited · v{m.revision.toString()}
-                    </Button>
-                  )}
-                  {!m.agent && (
-                    <Button
-                      size="compact-xs"
-                      variant="subtle"
-                      disabled={!!body || sending || !!readError}
-                      onClick={() => draft(m.body, m)}
+            renderRow={(m) => {
+              const edited = m.revision > 1n && (
+                <Button size="compact-xs" variant="subtle" onClick={() => void previous(m)}>
+                  Edited · v{m.revision.toString()}
+                </Button>
+              );
+              return (
+                <Stack gap="xs" opacity={readError ? 0.6 : 1}>
+                  {m.agent ? (
+                    <>
+                      {edited}
+                      <Markdown source={m.body} openLinksInNewTab />
+                    </>
+                  ) : (
+                    <UserMessage
+                      aside={edited}
+                      bubbleAttributes={{ className: "authored-bubble", tabIndex: -1 }}
+                      overlay={
+                        <ActionIcon
+                          className="authored-edit"
+                          size="sm"
+                          variant="subtle"
+                          aria-label="Edit"
+                          title="Edit"
+                          disabled={!!body || sending || !!readError}
+                          onClick={() => draft(m.body, m)}
+                        >
+                          <IconPencil size={15} />
+                        </ActionIcon>
+                      }
                     >
-                      Edit
-                    </Button>
+                      <VerbatimText text={m.body} />
+                    </UserMessage>
                   )}
-                </Group>
-                <Markdown source={m.body} openLinksInNewTab />
-              </Paper>
-            )}
+                </Stack>
+              );
+            }}
           />
           {thread.revoked && <Text c="orange">Agent access revoked</Text>}
           <Stack gap="xs" py="sm">
@@ -400,35 +397,42 @@ function Messenger({ id, session }: { id: string; session: string }): JSX.Elemen
                 </Button>
               </>
             )}
-            <Group align="end" wrap="nowrap">
-              <Textarea
-                flex={1}
-                autosize
-                minRows={2}
-                maxRows={8}
-                aria-label="Message"
-                placeholder={"Message " + (thread.agent?.name ?? "agent") + "…"}
-                value={body}
-                readOnly={sending}
-                onChange={(event) => draft(event.currentTarget.value, edit)}
-                onKeyDown={(event) => {
-                  if (
-                    event.key !== "Enter" ||
-                    event.shiftKey ||
-                    event.altKey ||
-                    event.ctrlKey ||
-                    event.metaKey ||
-                    event.nativeEvent.isComposing ||
-                    event.nativeEvent.keyCode === 229
-                  )
-                    return;
-                  event.preventDefault();
-                  if (!event.repeat && canSend) void send();
-                }}
+
+            <Textarea
+              autosize
+              minRows={2}
+              maxRows={8}
+              aria-label="Message"
+              placeholder={"Message " + (thread.agent?.name ?? "agent") + "…"}
+              value={body}
+              readOnly={sending}
+              onChange={(event) => draft(event.currentTarget.value, edit)}
+              onKeyDown={(event) => {
+                if (
+                  event.key !== "Enter" ||
+                  event.shiftKey ||
+                  event.altKey ||
+                  event.ctrlKey ||
+                  event.metaKey ||
+                  event.nativeEvent.isComposing ||
+                  event.nativeEvent.keyCode === 229
+                )
+                  return;
+                event.preventDefault();
+                if (!event.repeat && canSend) void send();
+              }}
+            />
+            <Group justify="flex-end" gap="xs" wrap="nowrap">
+              <ComposerActions
+                activeTurn={activeTurn}
+                onInterrupt={(turn) =>
+                  void interruptTurn(session, crypto.randomUUID(), turn).catch((e) => setError(displayableError(e)))
+                }
+                canSend={canSend}
+                sending={sending}
+                label={edit ? "Save edit" : "Send"}
+                onSend={() => void send()}
               />
-              <Button loading={sending} disabled={!canSend} onClick={() => void send()}>
-                {edit ? "Save edit" : "Send"}
-              </Button>
             </Group>
             {sending && <Text role="status">Sending…</Text>}
             {error && <Text role="alert">{error}</Text>}
@@ -438,7 +442,7 @@ function Messenger({ id, session }: { id: string; session: string }): JSX.Elemen
       <Modal opened={!!prior} onClose={() => setPrior(null)} title={"Revision " + (prior?.revision.toString() ?? "")}>
         {prior && (
           <Stack>
-            <Markdown source={prior.body} openLinksInNewTab />
+            {prior.agent ? <Markdown source={prior.body} openLinksInNewTab /> : <VerbatimText text={prior.body} />}
             {prior.revision > 1n && <Button onClick={() => void previous(prior)}>Earlier revision</Button>}
           </Stack>
         )}

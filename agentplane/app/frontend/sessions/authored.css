@@ -1,0 +1,17 @@
+.authored-bubble {
+  position: relative;
+  padding-inline-end: 2rem;
+}
+
+.authored-bubble .authored-edit {
+  position: absolute;
+  inset-inline-end: 4px;
+  bottom: 4px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.authored-bubble:is(:hover, :focus-within) .authored-edit {
+  opacity: 1;
+  pointer-events: auto;
+}
