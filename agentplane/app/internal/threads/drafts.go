@@ -7,7 +7,8 @@ import (
 	"errors"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/postgres"
+	"github.com/agentydragon/ducktape/agentplane/app/internal/sqlcdb"
+
 	"github.com/google/uuid"
 )
 
@@ -19,27 +20,19 @@ type Draft struct {
 
 // DraftThreads lists only the caller's Threads with a nonblank visible revision.
 func (s *Store) DraftThreads(ctx context.Context, operator Operator) ([]string, error) {
-	return postgres.QueryColumn[string](ctx, s.db, `SELECT DISTINCT thread_id FROM thread_draft_revision WHERE operator_issuer=$1 AND operator_subject=$2 AND body ~ '[^[:space:]]'`, operator.Issuer, operator.Subject)
+	return sqlcdb.New(s.db).DraftThreads(ctx, operator.Issuer, operator.Subject)
 }
 
 func (s *Store) ListDrafts(ctx context.Context, scope OperatorScope) ([]Draft, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT revision_id, body, updated_at
-		FROM thread_draft_revision WHERE thread_id=$1 AND operator_issuer=$2
-		AND operator_subject=$3 AND body IS NOT NULL ORDER BY updated_at DESC, revision_id`,
-		scope.ThreadID, scope.Issuer, scope.Subject)
+	rows, err := sqlcdb.New(s.db).ListDrafts(ctx, scope.ThreadID, scope.Issuer, scope.Subject)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var drafts []Draft
-	for rows.Next() {
-		var draft Draft
-		if err := rows.Scan(&draft.RevisionID, &draft.Text, &draft.UpdatedAt); err != nil {
-			return nil, err
-		}
-		drafts = append(drafts, draft)
+	for _, row := range rows {
+		drafts = append(drafts, Draft{RevisionID: row.RevisionID, Text: *row.Body, UpdatedAt: row.UpdatedAt})
 	}
-	return drafts, rows.Err()
+	return drafts, nil
 }
 
 // WriteDraft inserts a successor before retiring its parent, within one transaction. An
@@ -59,10 +52,13 @@ func (s *Store) WriteDraftSequence(ctx context.Context, scope OperatorScope, bas
 }
 
 func (s *Store) writeDraft(ctx context.Context, scope OperatorScope, base, first, revision uuid.UUID, text string) (bool, error) {
-	const retire = `UPDATE thread_draft_revision SET body=NULL WHERE thread_id=$1 AND operator_issuer=$2
-		AND operator_subject=$3 AND revision_id=$4 AND body IS NOT NULL`
 	if text == "" {
-		_, err := s.db.ExecContext(ctx, retire, scope.ThreadID, scope.Issuer, scope.Subject, base)
+		_, err := sqlcdb.New(s.db).RetireDraft(ctx, sqlcdb.RetireDraftParams{
+			ThreadID:        scope.ThreadID,
+			OperatorIssuer:  scope.Issuer,
+			OperatorSubject: scope.Subject,
+			RevisionID:      base,
+		})
 		return false, err
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -70,17 +66,17 @@ func (s *Store) writeDraft(ctx context.Context, scope OperatorScope, base, first
 		return false, err
 	}
 	defer tx.Rollback()
-	result, err := tx.ExecContext(ctx, `INSERT INTO thread_draft_revision
-		(thread_id, operator_issuer, operator_subject, revision_id, body)
-		SELECT $1,$2,$3,$4,$5 WHERE draft_replay($1,$2,$3,$4) IS NULL
-		ON CONFLICT DO NOTHING`, scope.ThreadID, scope.Issuer, scope.Subject, revision, text)
+	count, err := sqlcdb.New(tx).InsertDraft(ctx, sqlcdb.InsertDraftParams{
+		ThreadID:        scope.ThreadID,
+		OperatorIssuer:  scope.Issuer,
+		OperatorSubject: scope.Subject,
+		RevisionID:      revision,
+		Body:            &text,
+	})
 	if err != nil {
 		return false, err
 	}
-	count, err := result.RowsAffected()
-	if err != nil {
-		return false, err
-	}
+
 	if first != uuid.Nil {
 		// The tip insert holds the writer lock. Check both representations in
 		// one snapshot, since a concurrent retirement can move a live row.
@@ -88,14 +84,13 @@ func (s *Store) writeDraft(ctx context.Context, scope OperatorScope, base, first
 			return false, ErrDraftSequenceOverlap
 		}
 		var overlap bool
-		err = tx.QueryRowContext(ctx, `SELECT EXISTS (
-			SELECT 1 FROM thread_draft_revision WHERE thread_id=$1 AND operator_issuer=$2
-				AND operator_subject=$3 AND revision_id >= $4 AND revision_id < $5
-			UNION ALL
-			SELECT 1 FROM thread_draft_replay WHERE thread_id=$1 AND operator_issuer=$2
-				AND operator_subject=$3 AND writer=substring(uuid_send($4) FOR 12)
-				AND retired && int8range(draft_ordinal($4), draft_ordinal($5))
-		)`, scope.ThreadID, scope.Issuer, scope.Subject, first, revision).Scan(&overlap)
+		overlap, err = sqlcdb.New(tx).DraftRangeUsed(ctx, sqlcdb.DraftRangeUsedParams{
+			ThreadID:        scope.ThreadID,
+			OperatorIssuer:  scope.Issuer,
+			OperatorSubject: scope.Subject,
+			FirstRevision:   first,
+			LastRevision:    revision,
+		})
 		if err != nil {
 			return false, err
 		}
@@ -105,32 +100,37 @@ func (s *Store) writeDraft(ctx context.Context, scope OperatorScope, base, first
 	}
 	var separated bool
 	if count == 0 {
-		err = tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT separated FROM thread_draft_revision WHERE thread_id=$1
-			AND operator_issuer=$2 AND operator_subject=$3 AND revision_id=$4),
-			draft_replay($1,$2,$3,$4), legacy_draft_replay($1,$2,$3,$4))`,
-			scope.ThreadID, scope.Issuer, scope.Subject, revision).Scan(&separated)
-		return separated, err
+		return sqlcdb.New(tx).DraftSeparated(ctx, sqlcdb.DraftSeparatedParams{
+			ThreadID:        scope.ThreadID,
+			OperatorIssuer:  scope.Issuer,
+			OperatorSubject: scope.Subject,
+			RevisionID:      revision,
+		})
 	}
 	if base != uuid.Nil {
-		result, err := tx.ExecContext(ctx, retire, scope.ThreadID, scope.Issuer, scope.Subject, base)
+		count, err := sqlcdb.New(tx).RetireDraft(ctx, sqlcdb.RetireDraftParams{
+			ThreadID:        scope.ThreadID,
+			OperatorIssuer:  scope.Issuer,
+			OperatorSubject: scope.Subject,
+			RevisionID:      base,
+		})
 		if err != nil {
 			return false, err
 		}
-		count, err := result.RowsAffected()
-		if err != nil {
-			return false, err
-		}
+
 		separated = count == 0
 		if separated {
 			// An unknown base is different from a retired one: a queued child cannot race ahead
 			// of its parent and leave both visible. The client retries in parent-first order.
-			var known bool
-			err := tx.QueryRowContext(ctx, `UPDATE thread_draft_revision SET separated=$6 WHERE thread_id=$1
-				AND operator_issuer=$2 AND operator_subject=$3 AND revision_id=$4
-				AND (draft_replay($1,$2,$3,$5) IS NOT NULL OR legacy_draft_replay($1,$2,$3,$5) IS NOT NULL OR EXISTS (
-					SELECT 1 FROM thread_draft_revision WHERE thread_id=$1 AND operator_issuer=$2
-					AND operator_subject=$3 AND revision_id=$5
-				)) RETURNING separated`, scope.ThreadID, scope.Issuer, scope.Subject, revision, base, first == uuid.Nil).Scan(&known)
+
+			_, err := sqlcdb.New(tx).SeparateDraft(ctx, sqlcdb.SeparateDraftParams{
+				ThreadID:        scope.ThreadID,
+				OperatorIssuer:  scope.Issuer,
+				OperatorSubject: scope.Subject,
+				RevisionID:      revision,
+				DraftReplay:     base,
+				Separated:       first == uuid.Nil,
+			})
 			if errors.Is(err, sql.ErrNoRows) {
 				return false, ErrDraftBaseUnknown
 			}
@@ -140,15 +140,14 @@ func (s *Store) writeDraft(ctx context.Context, scope OperatorScope, base, first
 		}
 	}
 	if first != uuid.Nil {
-		_, err = tx.ExecContext(ctx, `INSERT INTO thread_draft_replay AS r
-			(thread_id, operator_issuer, operator_subject, writer, retired, separated)
-			VALUES ($1,$2,$3,substring(uuid_send($4) FOR 12),
-				int8multirange(int8range(draft_ordinal($4), draft_ordinal($5))),
-				CASE WHEN $6 THEN int8multirange(int8range(draft_ordinal($4), draft_ordinal($4), '[]'))
-					ELSE '{}'::int8multirange END)
-			ON CONFLICT (thread_id, operator_issuer, operator_subject, writer) DO UPDATE
-				SET retired = r.retired + excluded.retired, separated = r.separated + excluded.separated`,
-			scope.ThreadID, scope.Issuer, scope.Subject, first, revision, separated)
+		err = sqlcdb.New(tx).SaveReplay(ctx, sqlcdb.SaveReplayParams{
+			ThreadID:        scope.ThreadID,
+			OperatorIssuer:  scope.Issuer,
+			OperatorSubject: scope.Subject,
+			FirstRevision:   first,
+			LastRevision:    revision,
+			Separated:       separated,
+		})
 		if err != nil {
 			return false, err
 		}

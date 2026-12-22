@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
+
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/publication"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
 )
@@ -17,37 +19,31 @@ func (g *State) Nudge(ctx context.Context, appID int64, repository, kind, key, f
 		if err := Lock(ctx, tx); err != nil {
 			return err
 		}
-		var id int64
-		err := tx.QueryRowContext(ctx, `
- SELECT r.repository_id FROM github_repository r
- WHERE lower(r.full_name)=lower($1) AND EXISTS (
- SELECT 1 FROM subscription s WHERE s.github_app_id=$2 AND s.github_repository_id=r.repository_id
- AND s.github_subject_kind=$3 AND s.github_subject_key=$4 AND s.expires_at>now())
- ORDER BY r.repository_id DESC LIMIT 1`, repository, appID, kind, key).Scan(&id)
+		id, err := tx.Queries.NudgeRepository(ctx, sqlcdb.NudgeRepositoryParams{
+			Lower:             repository,
+			GithubAppID:       sql.NullInt64{Int64: appID, Valid: true},
+			GithubSubjectKind: sql.NullString{String: kind, Valid: true},
+			GithubSubjectKey:  sql.NullString{String: key, Valid: true},
+		})
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
 		if err != nil {
 			return err
 		}
-		const eligible = ` AND error IS NULL AND claim IS NULL AND api_wait_since IS NULL
- AND (next_attempt IS NULL OR next_attempt>now())`
-		var result sql.Result
+		var result int64
 		switch feedback {
 		case "":
-			result, err = tx.ExecContext(ctx, `UPDATE github_subject SET next_attempt=now()
- WHERE repository_id=$1 AND kind=$2 AND subject_key=$3`+eligible, id, kind, key)
+			result, err = tx.Queries.NudgeSubject(ctx, id, kind, key)
 		case "pull_request_review":
-			result, err = tx.ExecContext(ctx, `UPDATE github_review_refresh SET next_attempt=now()
- WHERE repository_id=$1 AND subject_kind=$2 AND subject_key=$3 AND app_id=$4`+eligible, id, kind, key, appID)
+			result, err = tx.Queries.NudgeReview(ctx, sqlcdb.NudgeReviewParams{RepositoryID: id, SubjectKey: key, SubjectKind: kind, AppID: appID})
 		default:
-			result, err = tx.ExecContext(ctx, `UPDATE github_comment_refresh SET next_attempt=now()
- WHERE repository_id=$1 AND subject_kind=$2 AND subject_key=$3 AND app_id=$4 AND event=$5`+eligible, id, kind, key, appID, feedback)
+			result, err = tx.Queries.NudgeComment(ctx, sqlcdb.NudgeCommentParams{RepositoryID: id, SubjectKey: key, SubjectKind: kind, AppID: appID, Event: string(feedback)})
 		}
 		if err != nil {
 			return err
 		}
-		if changed, err := result.RowsAffected(); err != nil || changed == 0 {
+		if result == 0 {
 			return err
 		}
 		// Hints have exact targets even when webhook fan-out is configured app-wide.

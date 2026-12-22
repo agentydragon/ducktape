@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/agentydragon/ducktape/agentplane/history_service/internal/sqlcdb"
+
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	"github.com/agentydragon/ducktape/agentplane/journalmaintenance"
 	"github.com/agentydragon/ducktape/agentplane/journalmaintenance/progress"
@@ -62,7 +64,9 @@ func runPruneCodeModeFrames(ctx context.Context, args []string) error {
 		return err
 	}
 	var total uint64
-	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM session_history`).Scan(&total); err != nil {
+	sessionCountRow, err := sqlcdb.New(db).SessionCount(ctx)
+	total = uint64(sessionCountRow)
+	if err != nil {
 		return err
 	}
 	scan := progress.Start(ctx, "history-service", options.apply, total)

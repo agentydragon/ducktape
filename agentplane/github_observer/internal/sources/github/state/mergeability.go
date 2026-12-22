@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
+
 	githubstoragecodec "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/storagecodec"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notifications/github/model" // Distinguishes GitHub-owned types from common notification model types.
@@ -38,43 +40,37 @@ func (lease RefreshLease) observePullRequest(ctx context.Context, tx transaction
 	if err := observation.Validate(); err != nil {
 		return err
 	}
-	var mergeCommitSHA any
+	var mergeCommitSHA *string
 	if proof := observation.MergeCommit; proof != nil {
-		mergeCommitSHA = proof.SHA
+		mergeCommitSHA = &proof.SHA
 	}
-	var previousHead sql.NullString
-	err = tx.QueryRowContext(ctx, `SELECT head_sha FROM github_pull_request WHERE repository_id = $1 AND number = $2`,
-		subject.RepositoryID, number).Scan(&previousHead)
+	previousHead, err := tx.Queries.PreviousHead(ctx, int64(subject.RepositoryID), int64(number))
+	headChanged := err == nil && previousHead != observation.HeadSHA
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	var previousLifecycle struct {
-		state   githubmodel.PullRequestState
-		headSHA string
-		baseRef string
-	}
-	previousLifecycleFound := false
-	err = tx.QueryRowContext(ctx, `SELECT pr_state, head_sha, base_ref
-		FROM github_pr_state_current WHERE app_id = $1 AND installation_id = $2 AND repository_id = $3
-			AND pull_request_number = $4 AND event = 'pull_request' AND entity_id = $4`,
-		access.AppID, access.InstallationID, subject.RepositoryID, number).
-		Scan(&previousLifecycle.state, &previousLifecycle.headSHA, &previousLifecycle.baseRef)
-	if err == nil {
-		previousLifecycleFound = true
-	} else if !errors.Is(err, sql.ErrNoRows) {
+	lifecycleRow, err := tx.Queries.PreviousPR(ctx, sqlcdb.PreviousPRParams{
+		AppID:             int64(access.AppID),
+		InstallationID:    int64(access.InstallationID),
+		RepositoryID:      int64(subject.RepositoryID),
+		PullRequestNumber: int64(number),
+	})
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
+	previousLifecycleFound := err == nil
 	var lifecycleAction *string
 	if previousLifecycleFound {
+		previousState := githubmodel.PullRequestState(stringValue(lifecycleRow.PrState))
 		action := ""
 		switch {
-		case previousLifecycle.state == githubmodel.PullRequestOpen && observation.State != githubmodel.PullRequestOpen:
+		case previousState == githubmodel.PullRequestOpen && observation.State != githubmodel.PullRequestOpen:
 			action = "closed"
-		case previousLifecycle.state != githubmodel.PullRequestOpen && observation.State == githubmodel.PullRequestOpen:
+		case previousState != githubmodel.PullRequestOpen && observation.State == githubmodel.PullRequestOpen:
 			action = "reopened"
-		case previousLifecycle.headSHA != observation.HeadSHA:
+		case stringValue(lifecycleRow.HeadSha) != observation.HeadSHA:
 			action = "synchronize"
-		case previousLifecycle.baseRef != observation.BaseRef:
+		case stringValue(lifecycleRow.BaseRef) != observation.BaseRef:
 			action = "edited"
 		}
 		if action != "" {
@@ -84,14 +80,20 @@ func (lease RefreshLease) observePullRequest(ctx context.Context, tx transaction
 	previous := githubmodel.MergeabilityUnknown
 	// attempt walks the delays for one observed result; headRechecks counts every recheck of the head. Neither
 	// restarts when only base_sha moves.
-	var attempt, headRechecks int
-	if err := tx.QueryRowContext(ctx, `SELECT last_settled_mergeability,
-		CASE WHEN (base_ref, head_sha, state, mergeability) = ($3, $4, $5, $6)
-			THEN mergeability_recheck_attempt ELSE 0 END,
-		CASE WHEN (base_ref, head_sha, state) = ($3, $4, $5) THEN mergeability_head_rechecks ELSE 0 END
-		FROM github_pull_request WHERE repository_id = $1 AND number = $2`,
-		subject.RepositoryID, number, observation.BaseRef, observation.HeadSHA,
-		observation.State, observation.Mergeability).Scan(&previous, &attempt, &headRechecks); err != nil && !errors.Is(err, sql.ErrNoRows) {
+	settledMergeabilityRow, err := tx.Queries.SettledMergeability(ctx, sqlcdb.SettledMergeabilityParams{
+		RepositoryID: int64(subject.RepositoryID),
+		Number:       int64(number),
+		BaseRef:      observation.BaseRef,
+		HeadSha:      observation.HeadSHA,
+		State:        string(observation.State),
+		Mergeability: string(observation.Mergeability),
+	})
+	if err == nil {
+		previous = githubmodel.MergeableState(settledMergeabilityRow.LastSettledMergeability)
+	}
+	attempt := int(settledMergeabilityRow.Attempt)
+	headRechecks := int(settledMergeabilityRow.HeadRechecks)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
 	pending := observation.State == githubmodel.PullRequestOpen && observation.Mergeability == githubmodel.MergeabilityUnknown
@@ -112,24 +114,23 @@ func (lease RefreshLease) observePullRequest(ctx context.Context, tx transaction
 	if observation.State == githubmodel.PullRequestOpen && observation.Mergeability != githubmodel.MergeabilityUnknown {
 		settled = observation.Mergeability
 	}
-	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO github_pull_request AS p (repository_id, number, base_ref, head_sha, base_sha, state, mergeability, last_settled_mergeability, observed_at, merge_commit_sha, mergeability_recheck_attempt, mergeability_head_rechecks)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-		ON CONFLICT (repository_id, number) DO UPDATE SET base_ref = EXCLUDED.base_ref,
-			head_sha = EXCLUDED.head_sha, base_sha = EXCLUDED.base_sha, state = EXCLUDED.state,
-			mergeability = EXCLUDED.mergeability, last_settled_mergeability = EXCLUDED.last_settled_mergeability,
-			observed_at = EXCLUDED.observed_at, merge_commit_sha = EXCLUDED.merge_commit_sha,
-			mergeability_recheck_attempt = EXCLUDED.mergeability_recheck_attempt,
-			mergeability_head_rechecks = EXCLUDED.mergeability_head_rechecks,
-			snapshot_version = p.snapshot_version + CASE WHEN
-				(p.base_ref, p.head_sha, p.base_sha, p.state, p.mergeability) IS DISTINCT FROM
-				(EXCLUDED.base_ref, EXCLUDED.head_sha, EXCLUDED.base_sha, EXCLUDED.state, EXCLUDED.mergeability)
-				THEN 1 ELSE 0 END`,
-		subject.RepositoryID, number, observation.BaseRef, observation.HeadSHA, observation.BaseSHA,
-		observation.State, observation.Mergeability, settled, at, mergeCommitSHA, attempt, headRechecks); err != nil {
+	if err := tx.Queries.UpsertPR(ctx, sqlcdb.UpsertPRParams{
+		RepositoryID:               int64(subject.RepositoryID),
+		Number:                     int64(number),
+		BaseRef:                    observation.BaseRef,
+		HeadSha:                    observation.HeadSHA,
+		BaseSha:                    observation.BaseSHA,
+		State:                      string(observation.State),
+		Mergeability:               string(observation.Mergeability),
+		LastSettledMergeability:    string(settled),
+		ObservedAt:                 at,
+		MergeCommitSha:             mergeCommitSHA,
+		MergeabilityRecheckAttempt: int32(attempt),
+		MergeabilityHeadRechecks:   int32(headRechecks),
+	}); err != nil {
 		return err
 	}
-	if previousHead.Valid && previousHead.String != observation.HeadSHA {
+	if headChanged {
 		if err := invalidateGitHubCommitForPullRequest(ctx, tx, subject.RepositoryID, subject.Key, nil); err != nil {
 			return err
 		}
@@ -152,9 +153,12 @@ func (lease RefreshLease) observePullRequest(ctx context.Context, tx transaction
 	tally.first = tally.first || !previousLifecycleFound
 	tally.observe(lifecycleAction != nil, nil, at)
 	if recheckAt != nil {
-		_, err := tx.ExecContext(ctx, `UPDATE github_subject SET next_attempt = $4
-			WHERE repository_id = $1 AND kind = $2 AND subject_key = $3`,
-			subject.RepositoryID, subject.Kind, subject.Key, *recheckAt)
+		err := tx.Queries.ScheduleSubject(ctx, sqlcdb.ScheduleSubjectParams{
+			RepositoryID: int64(subject.RepositoryID),
+			Kind:         subject.Kind,
+			SubjectKey:   subject.Key,
+			NextAttempt:  sql.NullTime{Time: *recheckAt, Valid: true},
+		})
 		if err != nil {
 			return err
 		}
@@ -162,8 +166,8 @@ func (lease RefreshLease) observePullRequest(ctx context.Context, tx transaction
 	if pending || observation.State != githubmodel.PullRequestOpen || previous == settled || (previous == githubmodel.MergeabilityUnknown && settled == githubmodel.Mergeable) {
 		return nil
 	}
-	var repository string
-	if err := tx.QueryRowContext(ctx, `SELECT full_name FROM github_repository WHERE repository_id = $1`, subject.RepositoryID).Scan(&repository); err != nil {
+	repository, err := tx.Queries.RepositoryName(ctx, int64(subject.RepositoryID))
+	if err != nil {
 		return err
 	}
 	payload, err := json.Marshal(githubstoragecodec.MergeabilityPayload{
@@ -174,9 +178,13 @@ func (lease RefreshLease) observePullRequest(ctx context.Context, tx transaction
 	if err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO github_mergeability_event
-		(app_id, installation_id, repository_id, pull_request_number, payload_json) VALUES ($1, $2, $3, $4, $5::json)`,
-		access.AppID, access.InstallationID, subject.RepositoryID, number, string(payload)); err != nil {
+	if err := tx.Queries.InsertMergeabilityEvent(ctx, sqlcdb.InsertMergeabilityEventParams{
+		AppID:             int64(access.AppID),
+		InstallationID:    int64(access.InstallationID),
+		RepositoryID:      int64(subject.RepositoryID),
+		PullRequestNumber: int64(number),
+		Payload:           payload,
+	}); err != nil {
 		return err
 	}
 	*changed = true
@@ -191,25 +199,18 @@ func invalidateChangedSubjects(ctx context.Context, tx transaction.Tx, ingest In
 	for _, subject := range ingest.Subjects {
 		switch {
 		case ingest.Event == string(githubmodel.EventPullRequest) && subject.Kind == "pull_request":
-			result, err := tx.ExecContext(ctx, `UPDATE github_subject
-				SET generation = generation + 1, last_success_at = NULL,
-					next_attempt = CASE WHEN error IS NOT NULL THEN next_attempt END, claim = NULL, claim_until = NULL
-				WHERE repository_id = $1 AND kind = $2 AND subject_key = $3`,
-				subject.RepositoryID, subject.Kind, subject.Key)
+			result, err := tx.Queries.InvalidateSubject(ctx, int64(subject.RepositoryID), subject.Kind, subject.Key)
 			if err != nil {
 				return err
 			}
-			if err := addPRInvalidationRows(tx, result); err != nil {
-				return err
-			}
+			tx.AddPRRowsChanged(result)
 			if ingest.HeadSHA != nil {
-				var currentHead sql.NullString
-				err := tx.QueryRowContext(ctx, `SELECT head_sha FROM github_pull_request WHERE repository_id = $1 AND number::text = $2`,
-					subject.RepositoryID, subject.Key).Scan(&currentHead)
+				currentHead, err := tx.Queries.ChangedHead(ctx, int64(subject.RepositoryID), subject.Key)
+
 				if err != nil && !errors.Is(err, sql.ErrNoRows) {
 					return err
 				}
-				if currentHead.Valid && currentHead.String != *ingest.HeadSHA {
+				if err == nil && currentHead != *ingest.HeadSHA {
 					if err := invalidateGitHubCommitForPullRequest(ctx, tx, subject.RepositoryID, subject.Key, &ingest.AppID); err != nil {
 						return err
 					}
@@ -218,9 +219,7 @@ func invalidateChangedSubjects(ctx context.Context, tx transaction.Tx, ingest In
 		case subject.Kind == "branch" && githubmodel.EventName(ingest.Event).IsRef():
 			// Ref events also invalidate the branch's own current-head read. Preserve an existing error
 			// backoff; periodic repair remains responsible for webhooks that never arrive.
-			if _, err := tx.ExecContext(ctx, `UPDATE github_subject SET generation = generation + 1, last_success_at = NULL,
-				next_attempt = CASE WHEN error IS NOT NULL THEN next_attempt END, claim = NULL, claim_until = NULL
-				WHERE repository_id = $1 AND kind = 'branch' AND subject_key = $2`, subject.RepositoryID, subject.Key); err != nil {
+			if err := tx.Queries.InvalidateRevision(ctx, int64(subject.RepositoryID), subject.Key); err != nil {
 				return err
 			}
 			if err := invalidateBasePullRequests(ctx, tx, subject); err != nil {
@@ -235,28 +234,10 @@ func invalidateBasePullRequests(ctx context.Context, tx transaction.Tx, subject 
 	// Webhooks create PR subjects even when nobody follows them. An empty, unclaimed cache
 	// cannot publish a stale result. Rewriting those rows also fires a watch trigger per PR.
 	// A claim must always be fenced, including the first read and a retarget in progress.
-	result, err := tx.ExecContext(ctx, `WITH affected AS (
-				SELECT s.subject_key FROM github_subject s
-				LEFT JOIN github_pull_request p ON p.repository_id = s.repository_id AND p.number::text = s.subject_key
-				WHERE s.repository_id = $1 AND s.kind = 'pull_request'
-					AND (s.claim IS NOT NULL OR s.last_success_at IS NOT NULL OR (s.next_attempt IS NOT NULL AND s.error IS NULL))
-					AND (s.claim IS NOT NULL OR p.number IS NULL OR (p.state = 'OPEN' AND p.base_ref = $2))
-			)
-			UPDATE github_subject s
-				SET generation = generation + 1, last_success_at = NULL,
-					next_attempt = CASE WHEN error IS NOT NULL THEN next_attempt END, claim = NULL, claim_until = NULL
-				FROM affected WHERE s.repository_id = $1 AND s.kind = 'pull_request' AND s.subject_key = affected.subject_key`,
-		subject.RepositoryID, subject.Key)
+	result, err := tx.Queries.InvalidateBase(ctx, int64(subject.RepositoryID), subject.Key)
 	if err != nil {
 		return err
 	}
-	return addPRInvalidationRows(tx, result)
-}
-
-func addPRInvalidationRows(tx transaction.Tx, result sql.Result) error {
-	rows, err := result.RowsAffected()
-	if err == nil {
-		tx.AddPRRowsChanged(rows)
-	}
-	return err
+	tx.AddPRRowsChanged(result)
+	return nil
 }

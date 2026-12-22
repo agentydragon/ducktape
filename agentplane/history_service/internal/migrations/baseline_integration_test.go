@@ -5,7 +5,9 @@ import (
 	"sync"
 	"testing"
 
+	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrate/migratetest"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
@@ -104,13 +106,11 @@ func TestHistoryBaselineSerializesConcurrentCreation(t *testing.T) {
 
 func TestBinaryAttachments(t *testing.T) {
 	db := baselineDB(t)
-	previous := schema
-	previous.GoMigrations = nil
-	if err := previous.Up(t.Context(), db); err != nil {
-		t.Fatal(err)
-	}
+	migratetest.UpTo(t, db, schema, 37)
 	id := uuid.New()
-	postgres.Exec(t, db, `INSERT INTO thread_history_summary(thread_id,attached) VALUES ($1,'{"lastCursor":"123"}'),($2,NULL),($3,'{}')`, id, uuid.New(), uuid.New())
+	postgres.Exec(t, db, `INSERT INTO thread_history_summary(thread_id,attached) VALUES
+ ($1,'{"lastCursor":"123","executionPrincipal":{"name":"legacy"}}'),($2,NULL),($3,'{}')`, id, uuid.New(), uuid.New())
+	postgres.Exec(t, db, `INSERT INTO session_history(id,last_cursor,source_id) VALUES($1,123,'fixture-source')`, id)
 	if err := Up(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
@@ -119,10 +119,48 @@ func TestBinaryAttachments(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got sessionpb.Attached
-	if err := proto.Unmarshal(raw, &got); err != nil || got.GetLastCursor() != 123 {
+	if err := proto.Unmarshal(raw, &got); err != nil || !proto.Equal(&got, &sessionpb.Attached{LastCursor: 123}) {
 		t.Fatalf("attachment %v: %v", &got, err)
+	}
+	if postgres.Count(t, db, "SELECT count(*) FROM session_history WHERE id=$1 AND last_cursor=123 AND exporter_generation=0", id) != 1 {
+		t.Fatal("migration changed legacy writer state")
 	}
 	if postgres.Count(t, db, "SELECT count(*) FROM thread_history_summary WHERE attached IS NULL") != 1 {
 		t.Fatal("lost presence")
+	}
+}
+
+func TestBinaryAttachmentsRejectsUnrecognizedData(t *testing.T) {
+	db := baselineDB(t)
+	migratetest.UpTo(t, db, schema, 37)
+	postgres.Exec(t, db, `INSERT INTO thread_history_summary(thread_id,attached) VALUES
+ ($1,'{"executionPrincipal":{},"unrecognized":"retain"}')`, uuid.New())
+	if err := Up(t.Context(), db); err == nil {
+		t.Fatal("discarded an unrelated field")
+	}
+	if postgres.Count(t, db, "SELECT count(*) FROM thread_history_summary WHERE attached->>'unrecognized'='retain'") != 1 {
+		t.Fatal("failed migration did not preserve the attachment")
+	}
+}
+
+func TestBinaryEntities(t *testing.T) {
+	db := baselineDB(t)
+	migratetest.UpTo(t, db, schema, 38)
+	postgres.Exec(t, db, `INSERT INTO thread_entity(thread_id,projection_epoch,entity_kind,entity_id,cursor,revision_cursor,pending,entity_index,state)
+ SELECT $1,'epoch',kind,'one',1,2,false,n,CASE WHEN kind='item' THEN '{"turnId":"retained"}'::json ELSE '{}'::json END
+ FROM unnest(ARRAY['item','command','lifecycle','confirmed_input','view_state']) WITH ORDINALITY AS variants(kind,n)`, uuid.New())
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	var raw []byte
+	if err := db.QueryRowContext(t.Context(), "SELECT state FROM thread_entity WHERE entity_kind='item'").Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	var item historypb.ThreadItem
+	if err := proto.Unmarshal(raw, &item); err != nil || item.GetTurnId() != "retained" {
+		t.Fatalf("converted item %v: %v", &item, err)
+	}
+	if postgres.Count(t, db, "SELECT count(*) FROM thread_entity WHERE octet_length(state)=0") != 4 {
+		t.Fatal("lost empty messages")
 	}
 }

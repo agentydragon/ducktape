@@ -221,7 +221,7 @@ func TestOnlyAWellFormedWindowIsRead(t *testing.T) {
 func TestAStoredEntityOutsideTheViewContractIsRefused(t *testing.T) {
 	f := newFixture(t)
 	sessionID := foldedReply(t, f)
-	if _, err := f.db.Exec(`UPDATE thread_entity SET state = state::jsonb || '{"unexpected": true}'
+	if _, err := f.db.Exec(`UPDATE thread_entity SET state = decode('ff','hex')
 		WHERE thread_id = $1 AND entity_kind = 'item' AND entity_id = 'test-reply'`, sessionID); err != nil {
 		t.Fatal(err)
 	}

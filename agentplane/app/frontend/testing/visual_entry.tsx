@@ -93,7 +93,7 @@ import "@mantine/core/styles.css";
 import { Paper } from "@mantine/core";
 import { HashRouter } from "react-router";
 
-import { clone, create, fromJson, type JsonValue } from "@bufbuild/protobuf";
+import { clone, create, fromBinary, type JsonValue } from "@bufbuild/protobuf";
 
 import App from "../shell/app";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -661,7 +661,7 @@ registerRoutes(
             entityId: String(row.entity_id),
             cursor: BigInt(String(row.cursor)),
             revisionCursor: BigInt(String(row.revision_cursor)),
-            entity: { case: "command", value: fromJson(ThreadCommandSchema, row.state as JsonValue) },
+            entity: { case: "command", value: fromBinary(ThreadCommandSchema, row.state as Uint8Array) },
           })
         );
       return { ...threadScope(input.sessionId), entities };

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/sqlcdb"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/operator_action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
@@ -86,14 +87,19 @@ func (a *Authority) Start(ctx context.Context, serverID string, requested []stri
 	if err != nil {
 		return nil, err
 	}
-	if _, err := a.db.ExecContext(
-		ctx, `
-		INSERT INTO mcp_linkage_flow (id, server_id, state_hash, verifier, scopes, authorization_endpoint, token_endpoint,
-			resource, expires_at, operator_issuer, operator_subject)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-		uuid.New(), serverID, digest(state), verifier, stored, found.authorizationEndpoint, found.tokenEndpoint,
-		found.resource, now().Add(flowLifetime), operator.Issuer, operator.Subject,
-	); err != nil {
+	if err := sqlcdb.New(a.db).InsertFlow(ctx, sqlcdb.InsertFlowParams{
+		ID:                    uuid.New(),
+		ServerID:              serverID,
+		StateHash:             digest(state),
+		Verifier:              verifier,
+		Scopes:                stored,
+		AuthorizationEndpoint: found.authorizationEndpoint,
+		TokenEndpoint:         found.tokenEndpoint,
+		Resource:              &found.resource,
+		ExpiresAt:             now().Add(flowLifetime),
+		OperatorIssuer:        operator.Issuer,
+		OperatorSubject:       operator.Subject,
+	}); err != nil {
 		return nil, err
 	}
 	return &operator_action_servicepb.StartMcpServerLinkageResponse{AuthorizationUrl: authorization}, nil
@@ -182,32 +188,24 @@ func (a *Authority) spend(ctx context.Context, state string) (*actionconfig.McpS
 	var server *actionconfig.McpServer
 	var f flow
 	err := a.transaction(ctx, func(tx *sql.Tx) error {
-		var id uuid.UUID
-		var serverID string
-		var scopes []byte
-		var expiresAt time.Time
-		var consumedAt *time.Time
-		err := tx.QueryRowContext(
-			ctx, `
-			SELECT id, server_id, verifier, scopes, token_endpoint, resource, expires_at, consumed_at
-			FROM mcp_linkage_flow WHERE state_hash = $1 FOR UPDATE`, digest(state),
-		).Scan(&id, &serverID, &f.verifier, &scopes, &f.tokenEndpoint, &f.resource, &expiresAt, &consumedAt)
+		q := sqlcdb.New(tx)
+		row, err := q.LockFlow(ctx, digest(state))
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 			return ErrInvalidFlow
 		case err != nil:
 			return err
-		case consumedAt != nil || !expiresAt.After(time.Now()):
+		case row.ConsumedAt != nil || !row.ExpiresAt.After(time.Now()):
 			return ErrInvalidFlow
 		}
-		if server, err = a.server(serverID); err != nil {
+		f.verifier, f.tokenEndpoint, f.resource = row.Verifier, row.TokenEndpoint, row.Resource
+		if server, err = a.server(row.ServerID); err != nil {
 			return err
 		}
-		if err := json.Unmarshal(scopes, &f.scopes); err != nil {
-			return fmt.Errorf("stored scopes of flow %s: %w", id, err)
+		if err := json.Unmarshal(row.Scopes, &f.scopes); err != nil {
+			return fmt.Errorf("stored scopes of flow %s: %w", row.ID, err)
 		}
-		_, err = tx.ExecContext(ctx, "UPDATE mcp_linkage_flow SET consumed_at = $2 WHERE id = $1", id, now())
-		return err
+		return q.ConsumeFlow(ctx, row.ID, new(now()))
 	})
 	return server, f, err
 }
@@ -222,31 +220,27 @@ func (a *Authority) link(ctx context.Context, server *actionconfig.McpServer, f 
 	}
 	var views []*operator_action_servicepb.McpServerLinkage
 	err = a.transaction(ctx, func(tx *sql.Tx) error {
-		var stateID uuid.UUID
-		if err := tx.QueryRowContext(
-			ctx, `
-			INSERT INTO mcp_oauth_token_state (id, server_id, access_token, refresh_token, token_type, scope, expires_at,
-				token_revision, updated_at, refresh_failure_count)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, 1, $8, 0)
-			ON CONFLICT (server_id) DO UPDATE SET access_token = excluded.access_token,
-				refresh_token = COALESCE(excluded.refresh_token, mcp_oauth_token_state.refresh_token),
-				scope = excluded.scope, expires_at = excluded.expires_at,
-				token_revision = mcp_oauth_token_state.token_revision + 1, refresh_claim_id = NULL,
-				refresh_claim_expires_at = NULL, refresh_failure_count = 0, refresh_failure_action = NULL,
-				refresh_retry_at = NULL, refresh_failure_error = NULL
-			RETURNING id`,
-			uuid.New(), server.GetServerId(), token.AccessToken, refreshToken(token), token.Type(), scopes, expiry(token), now(),
-		).Scan(&stateID); err != nil {
+		stateID, err := sqlcdb.New(tx).SaveToken(ctx, sqlcdb.SaveTokenParams{
+			ID:           uuid.New(),
+			ServerID:     server.GetServerId(),
+			AccessToken:  token.AccessToken,
+			RefreshToken: refreshToken(token),
+			TokenType:    token.Type(),
+			Scope:        scopes,
+			ExpiresAt:    expiry(token),
+			UpdatedAt:    now(),
+		})
+		if err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(
-			ctx, `
-			INSERT INTO mcp_server_linkage (server_id, server_url, revision, scopes, token_state_id, token_endpoint, resource)
-			VALUES ($1, $2, 1, $3, $4, $5, $6)
-			ON CONFLICT (server_id) DO UPDATE SET scopes = excluded.scopes, token_state_id = excluded.token_state_id,
-				token_endpoint = excluded.token_endpoint, resource = excluded.resource`,
-			server.GetServerId(), server.GetServerUrl(), scopes, stateID, f.tokenEndpoint, f.resource,
-		); err != nil {
+		if err := sqlcdb.New(tx).SaveLink(ctx, sqlcdb.SaveLinkParams{
+			ServerID:      server.GetServerId(),
+			ServerURL:     server.GetServerUrl(),
+			Scopes:        scopes,
+			TokenStateID:  &stateID,
+			TokenEndpoint: &f.tokenEndpoint,
+			Resource:      f.resource,
+		}); err != nil {
 			return err
 		}
 		if err := notify(ctx, tx); err != nil {

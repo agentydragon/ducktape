@@ -12,6 +12,7 @@ go_library(
     deps = [
         "//agentplane/egress/internal/database",
         "//agentplane/egress/internal/decision",
+        "//agentplane/egress/internal/history/sqlcdb",
         "//agentplane/postgres",
         "@com_github_google_uuid//:uuid",
         "@com_github_lib_pq//:pq",

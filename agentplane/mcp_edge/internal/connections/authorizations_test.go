@@ -1,12 +1,12 @@
 package connections
 
 import (
-	"database/sql"
 	"errors"
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	pb "github.com/agentydragon/ducktape/agentplane/mcp_edge/api/connection/connection_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/mcp_edge/internal/sqlcdb"
 	"github.com/google/uuid"
 )
 
@@ -22,7 +22,7 @@ var approver = Operator{Issuer: testIssuer, Subject: testOperator}
 func (s *served) createEnrollment(t *testing.T, e NewEnrollment) (string, error) {
 	t.Helper()
 	var handle string
-	err := s.store.transaction(t.Context(), func(tx *sql.Tx) error {
+	err := s.store.transaction(t.Context(), func(tx sqlcdb.Tx) error {
 		var err error
 		handle, _, err = s.store.CreateEnrollment(t.Context(), tx, e)
 		return err
@@ -67,7 +67,7 @@ func (s *served) allowed(t *testing.T, identity auth.Identity) uuid.UUID {
 func (s *served) activate(t *testing.T, id uuid.UUID, by Operator) error {
 	t.Helper()
 	var activation *Activation
-	err := s.store.transaction(t.Context(), func(tx *sql.Tx) error {
+	err := s.store.transaction(t.Context(), func(tx sqlcdb.Tx) error {
 		var err error
 		activation, err = s.store.Activate(t.Context(), tx, id, by)
 		return err
@@ -79,7 +79,7 @@ func (s *served) activate(t *testing.T, id uuid.UUID, by Operator) error {
 func (s *served) resolve(t *testing.T, id uuid.UUID, issuer, clientID string) (ResolvedGrant, error) {
 	t.Helper()
 	var grant ResolvedGrant
-	err := s.store.transaction(t.Context(), func(tx *sql.Tx) error {
+	err := s.store.transaction(t.Context(), func(tx sqlcdb.Tx) error {
 		var err error
 		grant, err = s.store.ResolveGrant(t.Context(), tx, id, issuer, clientID)
 		return err
@@ -89,7 +89,7 @@ func (s *served) resolve(t *testing.T, id uuid.UUID, issuer, clientID string) (R
 
 func (s *served) revoke(t *testing.T, id uuid.UUID) error {
 	t.Helper()
-	return s.store.transaction(t.Context(), func(tx *sql.Tx) error { return s.store.RevokeGrant(t.Context(), tx, id) })
+	return s.store.transaction(t.Context(), func(tx sqlcdb.Tx) error { return s.store.RevokeGrant(t.Context(), tx, id) })
 }
 
 // connectionOf is the Connection the grant belongs to.

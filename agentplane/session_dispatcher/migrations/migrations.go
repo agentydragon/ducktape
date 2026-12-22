@@ -17,6 +17,9 @@ import (
 //go:embed dispatcher/*.sql
 var scripts embed.FS
 
+//go:embed 00057_harness_store.sql
+var addHarnessStore string
+
 var schema = migrate.Schema{
 	GoMigrations: []*goose.Migration{
 		goose.NewGoMigration(57, &goose.GoFunc{RunTx: indexHarnessStores}, nil),
@@ -31,7 +34,7 @@ func Up(ctx context.Context, db *sql.DB) error { return schema.Up(ctx, db) }
 // Use the same private continuation format as the activity writer. Only the
 // Volume UID belongs in the lookup index, never a harness conversation ID.
 func indexHarnessStores(ctx context.Context, tx *sql.Tx) error {
-	if _, err := tx.ExecContext(ctx, `ALTER TABLE public.session ADD COLUMN harness_store_uid uuid`); err != nil {
+	if _, err := tx.ExecContext(ctx, addHarnessStore); err != nil {
 		return err
 	}
 	if err := backfillHarnessStores(ctx, tx); err != nil {

@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/agentydragon/ducktape/agentplane/history_service/internal/sqlcdb"
+
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/threadfold"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
@@ -23,12 +25,12 @@ func projectLifecycle(
 	page *historypb.ReadSessionEventsResponse, throughCursor uint64,
 ) (bool, error) {
 	previous := *summary
-	attached := proto.CloneOf(summary.attached)
+	attached := proto.CloneOf(summary.Attached)
 	// end is nil for a stream that has not ended, empty for one that ended cleanly, and otherwise the failure
 	// that ended it.
 	var end map[string]string
-	if summary.end != nil {
-		if err := json.Unmarshal(summary.end, &end); err != nil {
+	if summary.End != nil {
+		if err := json.Unmarshal(summary.End, &end); err != nil {
 			return false, fmt.Errorf("%w: saved stream end: %w", ErrInconsistentFold, err)
 		}
 	}
@@ -62,12 +64,8 @@ func projectLifecycle(
 	if len(end) == 0 {
 		// An admitted input owns work while its harness starts. Process absence alone cannot end the stream
 		// before that input's startup/delivery outcome arrives.
-		var pendingCommand bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM thread_entity entity
-				JOIN thread_checkpoint checkpoint ON checkpoint.thread_id = entity.thread_id
-					AND checkpoint.projection_epoch = entity.projection_epoch
-				WHERE entity.thread_id = $1 AND entity.entity_kind = $2 AND entity.pending)`,
-			threadID, threadfold.KindCommand).Scan(&pendingCommand); err != nil {
+		pendingCommand, err := sqlcdb.New(tx).HasLifecycle(ctx, threadID, string(threadfold.KindCommand))
+		if err != nil {
 			return false, err
 		}
 		end = nil
@@ -77,9 +75,9 @@ func projectLifecycle(
 			end = map[string]string{}
 		}
 	}
-	summary.attached = attached
+	summary.Attached = attached
 	var err error
-	if summary.end, err = marshalEnd(end); err != nil {
+	if summary.End, err = marshalEnd(end); err != nil {
 		return false, err
 	}
 

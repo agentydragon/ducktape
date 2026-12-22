@@ -19,7 +19,7 @@ from agentplane.history_service.api.history import history_service_pb2
 from agentplane.history_service.channels import Channel
 from agentplane.history_service.fold.models import ThreadCheckpoint, ThreadEntity
 from agentplane.history_service.testing.go_service import WRITER, GoHistoryService, go_history_service
-from agentplane.history_service.testing.protojson import thread_entity_from_record, thread_entity_state_json
+from agentplane.history_service.testing.protojson import thread_entity_from_record, thread_entity_state_bytes
 from agentplane.net.peertls.config import HISTORY_SERVICE_URI
 from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
 from agentplane.proto import event_log_pb2, session_pb2
@@ -123,7 +123,7 @@ class History:
             if error_cursor is not None:
                 operational.feed_error.cursor = error_cursor
             operational.feed_error.message = error
-            row.state = thread_entity_state_json(view)
+            row.state = thread_entity_state_bytes(view)
             await session.execute(select(func.pg_notify(Channel.SUMMARIES, "")))
 
     @staticmethod

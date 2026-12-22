@@ -47,7 +47,7 @@ func TestReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	s := store.Store{DB: db}
+	s := store.New(db)
 	id := uuid.NewString()
 	agent := &identitypb.Identity{Name: "coder", Uid: "1"}
 	if _, err := s.Create(ctx, &threadpb.CreateThreadRequest{ThreadId: id, Agent: agent}); err != nil {

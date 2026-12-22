@@ -12,6 +12,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/history_service/internal/sqlcdb"
+
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
 	"github.com/agentydragon/ducktape/agentplane/eventblock"
@@ -20,7 +22,7 @@ import (
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/google/uuid"
-	"github.com/lib/pq"
+
 	"google.golang.org/protobuf/proto"
 )
 
@@ -107,25 +109,17 @@ func OwnedByIdentities(owners []Identity) ReadScope {
 // AllSessions returns the explicit unfiltered scope used only by configured Pod-bound backend readers.
 func AllSessions() ReadScope { return ReadScope{all: true} }
 
-// Predicate returns a SQL predicate and its parameters for a session_history alias. The alias is a
-// source constant, never request data. firstArgument is the first free PostgreSQL bind number.
-func (scope ReadScope) Predicate(alias string, firstArgument int) (string, []any) {
-	if scope.all {
-		return "TRUE", nil
+// Bind keeps each identity name paired with its UID. A nil scope allows all sessions;
+// an empty, non-nil scope matches none.
+func (scope *ReadScope) Bind() (all bool, names, uids []string) {
+	if scope == nil || scope.all {
+		return true, nil, nil
 	}
-	if firstArgument < 1 || len(scope.identities) == 0 {
-		return "FALSE", nil
-	}
-	if len(scope.identities) == 1 {
-		owner := scope.identities[0]
-		return fmt.Sprintf("%s.execution_identity_name = $%d AND %s.execution_identity_uid = $%d", alias, firstArgument, alias, firstArgument+1), []any{owner.Name, owner.UID}
-	}
-	names, uids := make([]string, 0, len(scope.identities)), make([]string, 0, len(scope.identities))
 	for _, owner := range scope.identities {
 		names = append(names, owner.Name)
 		uids = append(uids, owner.UID)
 	}
-	return fmt.Sprintf("(%s.execution_identity_name, %s.execution_identity_uid::text) IN (SELECT * FROM unnest($%d::text[], $%d::text[]))", alias, alias, firstArgument, firstArgument+1), []any{pq.Array(names), pq.Array(uids)}
+	return false, names, uids
 }
 
 type Checkpoint struct {
@@ -189,13 +183,6 @@ func (s *Store) WithReadScope(scope ReadScope) *Store {
 	copy := *s
 	copy.readScope = &scope
 	return &copy
-}
-
-func (s *Store) sessionPredicate(alias string, firstArgument int) (string, []any) {
-	if s.readScope == nil {
-		return "TRUE", nil
-	}
-	return s.readScope.Predicate(alias, firstArgument)
 }
 
 // notify keys the wakeup by Session, so a follower wakes only for its own Session's commits.
@@ -266,14 +253,13 @@ func (s *Store) lockJournal(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID
 // lockRow reads and locks the Session's history row.
 func lockRow(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID) (*historyRow, error) {
 	var row historyRow
-	var namespace, name, uid *string
-	var serviceURI *string
-	var identityName, identityUID, executionIdentityName, executionIdentityUID *string
-	err := tx.QueryRowContext(ctx, `SELECT exporter_generation, source_id, last_cursor, protected_through, feed_state, writer_namespace, writer_name, writer_uid, writer_service_uri, environment_uid,
-		writer_identity_name, writer_identity_uid, execution_identity_name, execution_identity_uid
-		FROM session_history WHERE id = $1 FOR UPDATE`, sessionID).
-		Scan(&row.exporterGeneration, &row.sourceID, &row.lastCursor, &row.protectedThrough, &row.feedState, &namespace, &name, &uid, &serviceURI, &row.environmentUID,
-			&identityName, &identityUID, &executionIdentityName, &executionIdentityUID)
+	lockHistoryRow, err := sqlcdb.New(tx).LockHistory(ctx, sessionID)
+	row.exporterGeneration = lockHistoryRow.ExporterGeneration
+	row.sourceID = lockHistoryRow.SourceID
+	row.lastCursor = uint64(lockHistoryRow.LastCursor)
+	row.protectedThrough = uint64(lockHistoryRow.ProtectedThrough)
+	row.feedState = lockHistoryRow.FeedState
+	row.environmentUID = lockHistoryRow.EnvironmentUID
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("%w: %s", ErrNotFound, sessionID)
 	}
@@ -282,15 +268,15 @@ func lockRow(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID) (*historyRow,
 	}
 	// history_writer_one_kind keeps at most one writer kind per row.
 	switch {
-	case uid != nil:
-		row.writer = ServiceAccountWriter{Namespace: *namespace, Name: *name, UID: *uid}
-	case identityUID != nil:
-		row.writer = IdentityWriter{Identity{Name: *identityName, UID: *identityUID}}
-	case serviceURI != nil:
-		row.writer = ServiceWriter{SPIFFEID: *serviceURI}
+	case lockHistoryRow.WriterUID != nil:
+		row.writer = ServiceAccountWriter{Namespace: *lockHistoryRow.WriterNamespace, Name: *lockHistoryRow.WriterName, UID: *lockHistoryRow.WriterUID}
+	case lockHistoryRow.WriterIdentityUID != nil:
+		row.writer = IdentityWriter{Identity{Name: *lockHistoryRow.WriterIdentityName, UID: *lockHistoryRow.WriterIdentityUID}}
+	case lockHistoryRow.WriterServiceURI != nil:
+		row.writer = ServiceWriter{SPIFFEID: *lockHistoryRow.WriterServiceURI}
 	}
-	if executionIdentityUID != nil {
-		row.executionIdentity = &Identity{Name: *executionIdentityName, UID: *executionIdentityUID}
+	if lockHistoryRow.ExecutionIdentityUID != nil {
+		row.executionIdentity = &Identity{Name: *lockHistoryRow.ExecutionIdentityName, UID: *lockHistoryRow.ExecutionIdentityUID}
 	}
 	return &row, nil
 }
@@ -344,14 +330,14 @@ func (s *Store) BindServiceWriter(ctx context.Context, sessionID uuid.UUID, writ
 }
 
 // writerColumns are writer_{namespace,name,uid}, writer_identity_{name,uid}, and writer_service_uri.
-func writerColumns(writer Writer) []any {
+func writerColumns(writer Writer) []*string {
 	switch writer := writer.(type) {
 	case ServiceAccountWriter:
-		return []any{writer.Namespace, writer.Name, writer.UID, nil, nil, nil}
+		return []*string{&writer.Namespace, &writer.Name, &writer.UID, nil, nil, nil}
 	case IdentityWriter:
-		return []any{nil, nil, nil, writer.Name, writer.UID, nil}
+		return []*string{nil, nil, nil, &writer.Name, &writer.UID, nil}
 	case ServiceWriter:
-		return []any{nil, nil, nil, nil, nil, writer.SPIFFEID}
+		return []*string{nil, nil, nil, nil, nil, &writer.SPIFFEID}
 	default:
 		panic(fmt.Sprintf("unknown writer %T", writer))
 	}
@@ -365,41 +351,47 @@ func (s *Store) bindWriter(ctx context.Context, sessionID uuid.UUID, writer Writ
 	written := writerColumns(writer)
 	var checkpoint Checkpoint
 	err := postgres.NamedTransaction(ctx, s.db, sql.TxOptions{}, "history.bind_writer", func(tx *sql.Tx) error {
+		q := sqlcdb.New(tx)
+
 		created := false
 		changed := false
-		var environmentUIDValue, environmentNameValue any
+		var environmentUIDValue, environmentNameValue *string
 		if environmentUID != "" {
-			environmentUIDValue = environmentUID
+			environmentUIDValue = &environmentUID
 		}
 		if name != "" {
-			environmentNameValue = name
+			environmentNameValue = &name
 		}
-		var executionIdentityName, executionIdentityUID any
+		var executionIdentityName, executionIdentityUID *string
 		if identity != nil {
-			executionIdentityName, executionIdentityUID = identity.Name, identity.UID
+			executionIdentityName, executionIdentityUID = &identity.Name, &identity.UID
 		}
-		var exists bool
-		if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM session_history WHERE id = $1)", sessionID).Scan(&exists); err != nil {
+		exists, err := q.HistoryExists(ctx, sessionID)
+		if err != nil {
 			return err
 		}
 		// Only a first push takes the session lock, so a reconnecting writer never waits on another's.
 		if !exists {
-			if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock($1)", sessionLock); err != nil {
+			if err := q.LockWriter(ctx, int64(sessionLock)); err != nil {
 				return err
 			}
-			result, err := tx.ExecContext(ctx, `INSERT INTO session_history
-				(id, writer_namespace, writer_name, writer_uid, environment_name, environment_uid,
-				writer_identity_name, writer_identity_uid, writer_service_uri, execution_identity_name, execution_identity_uid, source_id, last_cursor)
-				VALUES ($1, $2, $3, $4, $6, $5, $7, $8, $9, $10, $11, NULL, 0) ON CONFLICT DO NOTHING`,
-				sessionID, written[0], written[1], written[2], environmentUIDValue, environmentNameValue,
-				written[3], written[4], written[5], executionIdentityName, executionIdentityUID)
+			result, err := q.InsertHistory(ctx, sqlcdb.InsertHistoryParams{
+				ID:                    sessionID,
+				WriterNamespace:       written[0],
+				WriterName:            written[1],
+				WriterUID:             written[2],
+				EnvironmentUID:        environmentUIDValue,
+				EnvironmentName:       environmentNameValue,
+				WriterIdentityName:    written[3],
+				WriterIdentityUID:     written[4],
+				WriterServiceURI:      written[5],
+				ExecutionIdentityName: executionIdentityName,
+				ExecutionIdentityUID:  executionIdentityUID,
+			})
 			if err != nil {
 				return err
 			}
-			inserted, err := result.RowsAffected()
-			if err != nil {
-				return err
-			}
+			inserted := result
 			created = inserted == 1
 		}
 		row, err := lockRow(ctx, tx, sessionID)
@@ -412,11 +404,17 @@ func (s *Store) bindWriter(ctx context.Context, sessionID uuid.UUID, writer Writ
 		}
 		switch {
 		case row.writer == nil:
-			if _, err := tx.ExecContext(ctx, `UPDATE session_history SET writer_namespace = $2, writer_name = $3, writer_uid = $4,
-				environment_name = COALESCE(environment_name, $6), environment_uid = $5,
-				writer_identity_name = $7, writer_identity_uid = $8, writer_service_uri = $9
-				WHERE id = $1`, sessionID, written[0], written[1], written[2], environmentUIDValue, environmentNameValue,
-				written[3], written[4], written[5]); err != nil {
+			if err := q.BindWriter(ctx, sqlcdb.BindWriterParams{
+				ID:                 sessionID,
+				WriterNamespace:    written[0],
+				WriterName:         written[1],
+				WriterUID:          written[2],
+				EnvironmentUID:     environmentUIDValue,
+				EnvironmentName:    environmentNameValue,
+				WriterIdentityName: written[3],
+				WriterIdentityUID:  written[4],
+				WriterServiceURI:   written[5],
+			}); err != nil {
 				return err
 			}
 			row.environmentUID = optionalString(environmentUID)
@@ -435,7 +433,9 @@ func (s *Store) bindWriter(ctx context.Context, sessionID uuid.UUID, writer Writ
 			return ErrEnvironmentMismatch
 		}
 		if generation > row.exporterGeneration {
-			if _, err := tx.ExecContext(ctx, "UPDATE session_history SET exporter_generation=$2,environment_name=$3,environment_uid=$4 WHERE id=$1", sessionID, generation, name, environmentUID); err != nil {
+			if err := q.AdvanceExporter(ctx, sqlcdb.AdvanceExporterParams{
+				ID: sessionID, ExporterGeneration: generation, EnvironmentName: &name, EnvironmentUID: &environmentUID,
+			}); err != nil {
 				return err
 			}
 			row.environmentUID = optionalString(environmentUID)
@@ -444,7 +444,7 @@ func (s *Store) bindWriter(ctx context.Context, sessionID uuid.UUID, writer Writ
 		if row.writer != nil && row.writer == writer {
 			switch {
 			case row.environmentUID == nil && environmentUID != "":
-				if _, err := tx.ExecContext(ctx, `UPDATE session_history SET environment_uid = $2 WHERE id = $1`, sessionID, environmentUID); err != nil {
+				if err := q.BindEnvironment(ctx, sessionID, &environmentUID); err != nil {
 					return err
 				}
 				row.environmentUID = optionalString(environmentUID)
@@ -487,35 +487,28 @@ func (s *Store) RecordedSessions(ctx context.Context, afterPosition uint64, limi
 	if afterPosition > math.MaxInt64 || limit < 1 || limit > 1000 {
 		return nil, invalid("recorded Session page")
 	}
-	predicate, scopeArgs := s.sessionPredicate("h", 2)
-	args := append([]any{afterPosition}, scopeArgs...)
-	args = append(args, limit)
-	query := fmt.Sprintf(`SELECT h.id, h.recorded_position FROM session_history h
-		WHERE h.recorded_position > $1 AND %s ORDER BY h.recorded_position LIMIT $%d`, predicate, len(args))
-	if s.readScope != nil && !s.readScope.all {
-		// The persisted session position is global. Return an ordinal over only the caller's
-		// retained Sessions so a normal watch cursor does not reveal foreign session gaps.
-		query = fmt.Sprintf(`WITH owned AS (
-			SELECT h.id, row_number() OVER (ORDER BY h.recorded_position) AS position
-			FROM session_history h WHERE %s
-		)
-		SELECT owned.id, owned.position FROM owned
-		WHERE owned.position > $1 ORDER BY owned.position LIMIT $%d`, predicate, len(args))
-	}
-	rows, err := s.db.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
+	all, names, uids := s.readScope.Bind()
+	q := sqlcdb.New(s.db)
 	var opened []RecordedSession
-	for rows.Next() {
-		var session RecordedSession
-		if err := rows.Scan(&session.SessionID, &session.Position); err != nil {
+	if all {
+		rows, err := q.RecordedSessions(ctx, int64(afterPosition), int32(limit))
+		if err != nil {
 			return nil, err
 		}
-		opened = append(opened, session)
+		for _, r := range rows {
+			opened = append(opened, RecordedSession{SessionID: r.ID, Position: uint64(r.RecordedPosition)})
+		}
+	} else {
+		// Use a per-scope ordinal so watch cursors never reveal gaps from other sessions.
+		rows, err := q.OwnedSessions(ctx, sqlcdb.OwnedSessionsParams{AfterPosition: int64(afterPosition), PageSize: int32(limit), Names: names, Uids: uids})
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range rows {
+			opened = append(opened, RecordedSession{SessionID: r.ID, Position: uint64(r.RecordedPosition)})
+		}
 	}
-	return opened, rows.Err()
+	return opened, nil
 }
 
 // pendingEvent is one validated cursor in the uncommitted suffix. Settlement
@@ -616,8 +609,7 @@ func (s *Store) AppendWithTrigger(ctx context.Context, sessionID uuid.UUID, entr
 			if err := s.writeEvents(ctx, tx, sessionID, appended, measured); err != nil {
 				return err
 			}
-			if _, err := tx.ExecContext(ctx, "UPDATE session_history SET source_id = $2, last_cursor = $3 WHERE id = $1",
-				sessionID, *row.sourceID, row.lastCursor); err != nil {
+			if err := sqlcdb.New(tx).AppendCursor(ctx, sessionID, row.sourceID, int64(row.lastCursor)); err != nil {
 				return err
 			}
 			if err := notify(ctx, tx, ChannelHistory, sessionID); err != nil {
@@ -681,26 +673,16 @@ func readReplayPage(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, reques
 	if len(missing) == 0 {
 		return page, nil
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT missing.cursor FROM unnest($2::bigint[]) AS missing(cursor)
-		WHERE EXISTS (
-			SELECT 1 FROM session_event_settled_range
-			WHERE session_id = $1 AND first_cursor <= missing.cursor AND last_cursor >= missing.cursor
-		) OR EXISTS (
-			SELECT 1 FROM session_event_removed_range
-			WHERE session_id = $1 AND first_cursor <= missing.cursor AND last_cursor >= missing.cursor
-		)`, sessionID, pq.Array(missing))
+	rows, err := sqlcdb.New(tx).MissingCursors(ctx, sessionID, missing)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var cursor uint64
-		if err := rows.Scan(&cursor); err != nil {
-			return nil, err
-		}
+
+	for _, missingCursorsRow := range rows {
+		cursor := uint64(missingCursorsRow)
 		page[cursor-first].unstored = true
 	}
-	return page, rows.Err()
+	return page, nil
 }
 
 // checkReplay accepts equality or a cursor whose exact payload was settled or removed.
@@ -762,8 +744,12 @@ func (s *Store) TransferSealedNative(ctx context.Context, id uuid.UUID, owner Id
 		if err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE session_history SET environment_name=$2,
-			environment_uid=$3, feed_state=$4 WHERE id=$1`, id, destination.Name, destination.UID, data); err != nil {
+		if err := sqlcdb.New(tx).TransferNative(ctx, sqlcdb.TransferNativeParams{
+			ID:              id,
+			EnvironmentName: &destination.Name,
+			EnvironmentUID:  &destination.UID,
+			FeedState:       data,
+		}); err != nil {
 			return err
 		}
 		if err := notify(ctx, tx, ChannelSessions, id); err != nil {
@@ -803,7 +789,7 @@ func (s *Store) ReopenSealed(ctx context.Context, sessionID uuid.UUID, incarnati
 		if row.feedState, err = marshal(&feed); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, "UPDATE session_history SET feed_state = $2 WHERE id = $1", sessionID, row.feedState); err != nil {
+		if err := sqlcdb.New(tx).RecordFeedState(ctx, sessionID, row.feedState); err != nil {
 			return err
 		}
 		if err := notify(ctx, tx, ChannelHistory, sessionID); err != nil {
@@ -860,7 +846,7 @@ func (s *Store) RecordFeedState(ctx context.Context, sessionID uuid.UUID, feed *
 		if bytes.Equal(row.feedState, serialized) {
 			return nil
 		}
-		if _, err := tx.ExecContext(ctx, "UPDATE session_history SET feed_state = $2 WHERE id = $1", sessionID, serialized); err != nil {
+		if err := sqlcdb.New(tx).RecordFeedState(ctx, sessionID, serialized); err != nil {
 			return err
 		}
 		return notify(ctx, tx, ChannelHistory, sessionID)
@@ -934,12 +920,13 @@ func (s *Store) ReadPageKinds(ctx context.Context, sessionID uuid.UUID, afterCur
 	// Settlement replaces entries with their range in one commit. A page must never see both.
 	var page *historypb.ReadSessionEventsResponse
 	err := postgres.Transaction(ctx, s.db, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
+		q := sqlcdb.New(tx)
+
 		var lastCursor uint64
 		var feedState []byte
-		predicate, scopeArgs := s.sessionPredicate("h", 2)
-		args := append([]any{sessionID}, scopeArgs...)
-		err := tx.QueryRowContext(ctx, "SELECT h.last_cursor, h.feed_state FROM session_history h WHERE h.id = $1 AND "+predicate, args...).
-			Scan(&lastCursor, &feedState)
+		all, names, uids := s.readScope.Bind()
+		v, err := q.VisibleFeed(ctx, sqlcdb.VisibleFeedParams{ID: sessionID, Unrestricted: all, Names: names, Uids: uids})
+		lastCursor, feedState = uint64(v.LastCursor), v.FeedState
 		if errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("%w: %s", ErrNotFound, sessionID)
 		}
@@ -974,9 +961,10 @@ func (s *Store) ReadPageKinds(ctx context.Context, sessionID uuid.UUID, afterCur
 		if len(page.Entries) == limit {
 			removalWindowEnd = through
 		}
-		page.Removed, err = readRanges(ctx, tx, `SELECT first_cursor, last_cursor FROM session_event_removed_range
-			WHERE session_id = $1 AND first_cursor <= $3 AND last_cursor > $2 ORDER BY first_cursor`,
-			sessionID, afterCursor, removalWindowEnd)
+		intervals, err := q.RemovedRanges(ctx, sessionID, int64(removalWindowEnd), int64(afterCursor))
+		for _, r := range intervals {
+			page.Removed = append(page.Removed, &historypb.CursorRange{First: uint64(r.FirstCursor), Last: uint64(r.LastCursor)})
+		}
 		if err != nil {
 			return err
 		}
@@ -993,9 +981,9 @@ func (s *Store) ReadPageKinds(ctx context.Context, sessionID uuid.UUID, afterCur
 // An inaccessible Session is indistinguishable from an absent one.
 func (s *Store) visibleLastCursor(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID) (uint64, error) {
 	var last uint64
-	predicate, scopeArgs := s.sessionPredicate("h", 2)
-	args := append([]any{sessionID}, scopeArgs...)
-	err := tx.QueryRowContext(ctx, "SELECT h.last_cursor FROM session_history h WHERE h.id = $1 AND "+predicate, args...).Scan(&last)
+	all, names, uids := s.readScope.Bind()
+	v, err := sqlcdb.New(tx).VisibleCursor(ctx, sqlcdb.VisibleCursorParams{ID: sessionID, Unrestricted: all, Names: names, Uids: uids})
+	last = uint64(v)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, fmt.Errorf("%w: %s", ErrNotFound, sessionID)
 	}
@@ -1044,73 +1032,46 @@ func (s *Store) ReadSequences(ctx context.Context, sessionID uuid.UUID, sequence
 }
 
 func (s *Store) readSequenceChunk(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, lastCursor uint64, sequences []int64, readIndexes []int, reads []SequenceRead) error {
-	rows, err := tx.QueryContext(ctx, `SELECT requested.sequence, candidate.cursor, candidate.kind, candidate.size,
-			EXISTS (SELECT FROM session_event_settled_range r
-				WHERE r.session_id=$1 AND r.first_cursor<=requested.sequence AND r.last_cursor>=requested.sequence)
-			OR EXISTS (SELECT FROM session_event_removed_range r
-				WHERE r.session_id=$1 AND r.first_cursor<=requested.sequence AND r.last_cursor>=requested.sequence)
-		FROM unnest($2::bigint[]) WITH ORDINALITY AS requested(sequence,position)
-		LEFT JOIN LATERAL (
-			SELECT cursor,kind,octet_length(payload) AS size FROM session_event
-			WHERE session_id=$1 AND cursor>=requested.sequence AND cursor<=$3 ORDER BY cursor LIMIT 1
-		) candidate ON true ORDER BY requested.position`, sessionID, pq.Array(sequences), lastCursor)
+	q := sqlcdb.New(tx)
+	rows, err := q.SequenceChunk(ctx, sessionID, sequences, int64(lastCursor))
 	if err != nil {
 		return err
 	}
 	candidates := make([]*eventReference, len(sequences))
 	index := 0
-	for rows.Next() {
-		var sequence int64
-		var cursor, kind, size sql.NullInt64
-		var unstored bool
-		if err := rows.Scan(&sequence, &cursor, &kind, &size, &unstored); err != nil {
-			rows.Close()
-			return err
-		}
+	for _, sequenceChunkRow := range rows {
+		sequence := sequenceChunkRow.Sequence
+		unstored := sequenceChunkRow.Unstored.Bool
 		if index >= len(sequences) || sequence != sequences[index] {
-			rows.Close()
 			return fmt.Errorf("sequence query disagrees at position %d", index)
 		}
 		reads[readIndexes[index]].Unstored = unstored
-		if cursor.Valid {
-			candidates[index] = &eventReference{cursor: uint64(cursor.Int64), kind: historypb.EventKind(kind.Int64), size: int(size.Int64)}
+		if sequenceChunkRow.Cursor != 0 {
+			candidates[index] = &eventReference{cursor: uint64(sequenceChunkRow.Cursor), kind: historypb.EventKind(sequenceChunkRow.Kind), size: int(sequenceChunkRow.Size)}
 		}
 		index++
 	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return err
-	}
-	rows.Close()
+
 	if index != len(sequences) {
 		return fmt.Errorf("sequence query returned %d rows, want %d", index, len(sequences))
 	}
 	// At most two neighboring blocks per requested cursor and packed kind. DISTINCT shares a
 	// block's metadata across requests; loadEntries likewise decompresses each selected block once.
-	rows, err = tx.QueryContext(ctx, `SELECT DISTINCT b.first_cursor,b.kind,b.cursors,b.sizes
-		FROM unnest($2::bigint[]) requested(sequence) CROSS JOIN unnest($4::integer[]) requested_kind(kind)
-		CROSS JOIN LATERAL (
-			(SELECT first_cursor,kind,cursors,sizes FROM session_event_block
-				WHERE session_id=$1 AND kind=requested_kind.kind AND first_cursor<=requested.sequence
-				ORDER BY first_cursor DESC LIMIT 1)
-			UNION ALL
-			(SELECT first_cursor,kind,cursors,sizes FROM session_event_block
-				WHERE session_id=$1 AND kind=requested_kind.kind AND first_cursor>requested.sequence AND first_cursor<=$3
-				ORDER BY first_cursor LIMIT 1)
-		) b`, sessionID, pq.Array(sequences), lastCursor, pq.Array(readableKinds))
+	blocks, err := q.SequenceBlocks(ctx, sqlcdb.SequenceBlocksParams{
+		SessionID:  sessionID,
+		Sequences:  sequences,
+		LastCursor: int64(lastCursor),
+		Kinds:      readableKinds,
+	})
 	if err != nil {
 		return err
 	}
-	for rows.Next() {
-		var first uint64
-		var kind historypb.EventKind
-		var cursors, sizes pq.Int64Array
-		if err := rows.Scan(&first, &kind, &cursors, &sizes); err != nil {
-			rows.Close()
-			return err
-		}
+	for _, sequenceBlocksRow := range blocks {
+		first := uint64(sequenceBlocksRow.FirstCursor)
+		kind := historypb.EventKind(sequenceBlocksRow.Kind)
+		cursors := sequenceBlocksRow.Cursors
+		sizes := sequenceBlocksRow.Sizes
 		if len(cursors) != len(sizes) {
-			rows.Close()
 			return fmt.Errorf("event block index lengths disagree")
 		}
 		for index, sequence := range sequences {
@@ -1123,11 +1084,7 @@ func (s *Store) readSequenceChunk(ctx context.Context, tx *sql.Tx, sessionID uui
 			}
 		}
 	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return err
-	}
-	rows.Close()
+
 	var references []eventReference
 	var indexes []int
 	for index, candidate := range candidates {
@@ -1152,48 +1109,20 @@ func (s *Store) readSequenceChunk(ctx context.Context, tx *sql.Tx, sessionID uui
 // readSettlements returns every settlement whose completion entry or settled range falls in the window
 // after afterCursor and through through, in completion order.
 func readSettlements(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, afterCursor, through uint64) ([]*historypb.SettledDeltas, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT payload FROM session_event_settlement
-		WHERE session_id = $1 AND completion_cursor IN (
-			SELECT completion_cursor FROM session_event_settled_range
-				WHERE session_id = $1 AND first_cursor <= $3 AND last_cursor > $2
-			UNION
-			SELECT completion_cursor FROM session_event_settlement
-				WHERE session_id = $1 AND completion_cursor > $2 AND completion_cursor <= $3)
-		ORDER BY completion_cursor`, sessionID, afterCursor, through)
+	rows, err := sqlcdb.New(tx).Settlements(ctx, sessionID, int64(afterCursor), int64(through))
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+
 	var settlements []*historypb.SettledDeltas
-	for rows.Next() {
-		var payload []byte
-		if err := rows.Scan(&payload); err != nil {
-			return nil, err
-		}
+	for _, payload := range rows {
 		settled := &historypb.SettledDeltas{}
 		if err := proto.Unmarshal(payload, settled); err != nil {
 			return nil, err
 		}
 		settlements = append(settlements, settled)
 	}
-	return settlements, rows.Err()
-}
-
-func readRanges(ctx context.Context, tx *sql.Tx, query string, args ...any) ([]*historypb.CursorRange, error) {
-	rows, err := tx.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var ranges []*historypb.CursorRange
-	for rows.Next() {
-		cursorRange := &historypb.CursorRange{}
-		if err := rows.Scan(&cursorRange.First, &cursorRange.Last); err != nil {
-			return nil, err
-		}
-		ranges = append(ranges, cursorRange)
-	}
-	return ranges, rows.Err()
+	return settlements, nil
 }
 
 // ReadObservations seeks a bounded metadata window in the retained prefix, including deleted Sandboxes.
@@ -1243,13 +1172,10 @@ func (s *Store) ReadObservations(ctx context.Context, sessionID uuid.UUID, befor
 				highCursor = page.Observations[limit-1].Cursor
 			}
 		}
-		page.Settled, err = readRanges(ctx, tx, `SELECT first_cursor, last_cursor FROM (
-				SELECT first_cursor, last_cursor FROM session_event_settled_range
-					WHERE session_id = $1 AND first_cursor <= $2 AND last_cursor > $3
-				UNION ALL
-				SELECT first_cursor, last_cursor FROM session_event_removed_range
-					WHERE session_id = $1 AND first_cursor <= $2 AND last_cursor > $3) ranges
-			ORDER BY first_cursor, last_cursor`, sessionID, highCursor, lowCursor)
+		intervals, err := sqlcdb.New(tx).SettledRanges(ctx, sessionID, int64(highCursor), int64(lowCursor))
+		for _, r := range intervals {
+			page.Settled = append(page.Settled, &historypb.CursorRange{First: uint64(r.FirstCursor), Last: uint64(r.LastCursor)})
+		}
 		return err
 	})
 	if err != nil {
@@ -1370,17 +1296,21 @@ func RecordSettlement(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, sett
 }
 
 func recordSettlement(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, settled *historypb.SettledDeltas, measured *appendMeasurements) error {
+	q := sqlcdb.New(tx)
 	payload, err := marshal(settled)
 	if err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, "INSERT INTO session_event_settlement (session_id, completion_cursor, payload) VALUES ($1, $2, $3)",
-		sessionID, settled.GetCompletionCursor(), payload); err != nil {
+	if err := q.InsertSettlement(ctx, sessionID, int64(settled.GetCompletionCursor()), payload); err != nil {
 		return err
 	}
 	for _, cursorRange := range settled.GetRanges() {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO session_event_settled_range (session_id, first_cursor, last_cursor, completion_cursor)
-			VALUES ($1, $2, $3, $4)`, sessionID, cursorRange.GetFirst(), cursorRange.GetLast(), settled.GetCompletionCursor()); err != nil {
+		if err := q.SettleRange(ctx, sqlcdb.SettleRangeParams{
+			SessionID:        sessionID,
+			FirstCursor:      int64(cursorRange.GetFirst()),
+			LastCursor:       int64(cursorRange.GetLast()),
+			CompletionCursor: int64(settled.GetCompletionCursor()),
+		}); err != nil {
 			return err
 		}
 	}

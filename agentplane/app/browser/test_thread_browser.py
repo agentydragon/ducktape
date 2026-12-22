@@ -73,7 +73,7 @@ from agentplane.history_service.fold.models import (
 )
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.history_service.testing.history import History
-from agentplane.history_service.testing.protojson import thread_entity_from_record, thread_entity_state_json
+from agentplane.history_service.testing.protojson import thread_entity_from_record, thread_entity_state_bytes
 from agentplane.proto import command_pb2, event_log_pb2, event_pb2
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient
@@ -357,7 +357,7 @@ def _body_owners_read(requests: list[Request]) -> list[str]:
 
 async def install_cache_probe(page: Page) -> None:
     await page.add_init_script(
-        path=Runfiles.CreateOrRaise().root() / "ducktape/agentplane/app/frontend/testing/cache_probe.js"
+        path=Runfiles.CreateOrRaise().root() / "ducktape/agentplane/app/frontend/testing/bundled/cache_probe.js"
     )
 
 
@@ -662,7 +662,7 @@ async def test_projection_epoch_replacement_retires_old_requests_and_preserves_d
                     entity.confirmed_input.input_ref.CopyFrom(rebuilt_reference(entity.confirmed_input.input_ref))
                 elif variant == "command" and entity.command.HasField("input_ref"):
                     entity.command.input_ref.CopyFrom(rebuilt_reference(entity.command.input_ref))
-                row.state = thread_entity_state_json(entity)
+                row.state = thread_entity_state_bytes(entity)
             for model in (
                 ThreadCheckpoint,
                 ThreadPayloadManifest,
@@ -2840,7 +2840,7 @@ async def test_unknown_projection_failure_keeps_verified_history_and_stops_brows
         operational.status = history_service_pb2.THREAD_FEED_STATUS_FAILED
         operational.last_verified_cursor = checkpoint.through_cursor
         operational.feed_error.message = "batch-wide projection invariant failed"
-        view.state = thread_entity_state_json(entity)
+        view.state = thread_entity_state_bytes(entity)
         feed.end = {"message": "batch-wide projection invariant failed"}
         await session.execute(select(func.pg_notify(Channel.SUMMARIES, "")))
 

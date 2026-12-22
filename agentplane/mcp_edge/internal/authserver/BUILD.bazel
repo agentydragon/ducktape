@@ -43,6 +43,7 @@ go_library(
     deps = [
         "//agentplane/mcp_edge/internal/connections",
         "//agentplane/mcp_edge/internal/mcpserver",
+        "//agentplane/mcp_edge/internal/sqlcdb",
         "//agentplane/observability",
         "//agentplane/postgres",
         "@com_github_coreos_go_oidc_v3//oidc",
