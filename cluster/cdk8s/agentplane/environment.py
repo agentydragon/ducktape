@@ -283,6 +283,9 @@ class Environment:
     runtime_catalog: catalog_pb2.Catalog | None = None
     # Query the cluster Mimir gateway for Sandbox resource readings.
     resource_metrics_enabled: bool = False
+    sandbox_ownership_duration: duration_pb2.Duration = field(
+        default_factory=lambda: duration_pb2.Duration(seconds=120)
+    )
     independent_volume_defaults: bool = False
     native_session_handoff: bool = False
     # Static services that should retain replicas across hosts.

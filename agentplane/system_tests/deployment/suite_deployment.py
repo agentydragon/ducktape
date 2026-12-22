@@ -26,6 +26,7 @@ def render(
     include_history_and_notifications: bool = True,
     guest_root_host_disk: bool = False,
     executor_reconnect_timeout: duration_pb2.Duration | None = None,
+    sandbox_ownership_duration: duration_pb2.Duration | None = None,
 ) -> RenderedFixture:
     if not include_history_and_notifications and (include_app or include_mcp_edge or include_central_sampler):
         raise ValueError("App, MCP Edge and central sampler fixtures require History and Notifications")
@@ -73,6 +74,8 @@ def render(
         actions=action_props,
         mcp_edge=fixture_chart.mcp_edge_props(operator_oidc=operator_oidc, oauth_secret_name=None),
     )
+    if sandbox_ownership_duration is not None:
+        env = replace(env, sandbox_ownership_duration=sandbox_ownership_duration)
 
     chart = fixture_chart.new_chart(env)
     databases = list(fixture_chart.BACKEND_DATABASES)

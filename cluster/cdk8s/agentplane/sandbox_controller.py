@@ -315,7 +315,7 @@ def mount_settings(
             controller_callers=[SANDBOX_CONTROLLER_URI],
         ),
         runtime_catalog=env.runtime_catalog,
-        sandbox_ownership_duration=Duration(seconds=120),
+        sandbox_ownership_duration=env.sandbox_ownership_duration,
         resource_metrics=(
             config_pb2.ResourceMetrics(
                 url=f"{mimir.GATEWAY_URL}/prometheus",
