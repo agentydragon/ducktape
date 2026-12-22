@@ -326,7 +326,7 @@ missing, duplicate, unknown or self targets. Check each named binding and
 the importer's own side-effect obligations against that list. Keep extra
 bare edges in their authored slots. Moving the last reader of `first` to
 `third` can still require the entry to request `first` before `second`;
-[transitive reachability](retained_requests_test.mjs) won't ensure that.
+[transitive reachability](tests/bindings/retained_requests_test.mjs) won't ensure that.
 
 Preserve an explicit row per importer, including [`.declared []`](Operations/Request/Operation.lean).
 Both module `imports` and `chunk_imports` accept an explicit empty list.
@@ -340,8 +340,8 @@ and the staged-file check share those typed rows for a single atomic batch.
 parsed declarations from before helper expansion to the reparsed files.
 Importer rows may be permuted, but the requests within each row must match
 in order, including duplicates and empty lists. Neither a prefix
-of owners nor a subset of aliases can publish. [CLI tests](authored_spec_test.mjs) exercise omitted and empty rows,
-side-effect edges and exclusions. [Receipt replay](operation_receipt_test.mjs)
+of owners nor a subset of aliases can publish. [CLI tests](tests/selectors/authored_spec_test.mjs) exercise omitted and empty rows,
+side-effect edges and exclusions. [Receipt replay](tests/reporting/operation_receipt_test.mjs)
 checks that the resulting operations reproduce the emitted tree.
 [Coverage](Operations/Selector/Coverage.lean) requires the published keys
 to be a permutation of the distinct requested keys, with no duplicates.
@@ -407,7 +407,7 @@ fresh marks. In a cycle, entering before descent prevents a second visit;
 it does not initialize a lexical binding. Check hoisted functions and
 their closure environments, `var` initialized to `undefined`, uninitialized
 lexicals, heap identities and regions in the actual linked start states.
-Keep [bare requests](retained_entry_test.mjs) in their required slots
+Keep [bare requests](tests/bindings/retained_entry_test.mjs) in their required slots
 when the last user moves. Reachability alone loses their order.
 
 **Align.** Map each full row to a distinct occurrence ID (unit, phase,
@@ -481,7 +481,7 @@ first, the order is `1 0 2 3 4` and it stops at row 1 (the read of
 throws. Scope agreement gives no permission to move an inert row.
 In mixed mode, moving `lazy` over `state` passes and transfers startup.
 The helpers-first order still fails: two active rows cross a read barrier.
-The [physical cycle test](cyclic_entry_rows_test.mjs) observes files after
+The [physical cycle test](tests/publication/cyclic_entry_rows_test.mjs) observes files after
 rename and reverses the requests in a separate copy. It does not certify
 the staged tree before rename.
 Run `cyclic_entry_rows_test` and `aligned_scalar_rows_axioms_test`.
@@ -1324,7 +1324,7 @@ The selector and graph share one parse of the captured UTF-8 text under
 the model entry name `main.mjs`. This name is fixed for this scalar body,
 which has no imports or path-dependent expressions. The adapter neither
 loads an input `main.mjs` nor establishes that changing extensions preserves
-module resolution in general. In the [decoy test](scalar_authored_test.mjs),
+module resolution in general. In the [decoy test](tests/selectors/scalar_authored_test.mjs),
 changing only the listed `main.js` from `a = 2` to `a = 5` changes the emitted
 entry's result from 14 to 17 even with the old text in an unlisted `main.mjs`.
 
@@ -1343,7 +1343,7 @@ receipt adds startup and a specific live result to that staging path.
 
 **Authored receipt (test only).** The [receipt](Operations/Scalar/AuthoredReceipt.lean)
 compares the captured text's UTF-8 bytes with a reference supplied by the
-caller. The [test](scalar_authored_receipt_test.mjs) also computes the listed
+caller. The [test](tests/selectors/scalar_authored_receipt_test.mjs) also computes the listed
 file's SHA-256 independently and checks it against the selector snapshot.
 Neither check authenticates the reference or establishes what was on disk
 at an earlier time. Swapping `a` and `b` from 2 and 3 to 3 and 2 keeps the
@@ -1463,7 +1463,7 @@ verdict, timeout or missing host reply discharges strict publication.
 
 ## Worked layouts
 
-Follow the [arithmetic corpus](corpus_arithmetic_test.mjs) on
+Follow the [arithmetic corpus](tests/corpus/corpus_arithmetic_test.mjs) on
 [one source](fixtures/cli/arithmetic_order/entry.mjs). The orders below
 project to initializers for explanation. The new proof is prospective.
 
@@ -1592,7 +1592,7 @@ now declares both empty owner lists and the complete entry row
 `[side,b,a]` reports the scheduling conflict. Previously, `--keep-going`
 could replay a rejected batch sequentially and split a refused cycle into
 singleton attempts. Both changed the requested transitions. The [receipt
-tests](operation_receipt_test.mjs) now require terminal refusal in both
+tests](tests/reporting/operation_receipt_test.mjs) now require terminal refusal in both
 cases. Only explicit sequential execution can proceed after an owner fails,
 with the singleton refusal evidence required by
 [SelectorCoverage](Operations/Selector/Coverage.lean).
@@ -1605,7 +1605,7 @@ moves serially. This could diagnose a temporary layout even though the authored
 imports describe the final one. The graph planner now validates selections in
 creation order against the current owner of each original file ordinal. It builds
 each touched file once, then checks the declared providers on that graph.
-[The batch regression](batch_move_test.mjs) forwards a unit through a new owner
+[The batch regression](tests/scheduling/batch_move_test.mjs) forwards a unit through a new owner
 and checks the stale owner, duplicate target and omitted provider refusals.
 
 For a paired comparison, call [`GraphState.observeBeforeMotion`](Operations/Graph.lean)
@@ -1687,7 +1687,7 @@ gives `upToStop` under `[.ecmascript]` for that installed pair, without
 requiring equal exhaustion at every small bound. This is preview only.
 Listing `table` first instead gives the exact order and normal startup.
 
-With a barrier on the same source, the [CLI](retained_requests_test.mjs)
+With a barrier on the same source, the [CLI](tests/bindings/retained_requests_test.mjs)
 refuses both orders at operation 3. Key first exposes units 0 and 1.
 Table first exposes 2 and 3. Each input has its own primary diagnostic
 and neither publishes files.
@@ -1696,7 +1696,7 @@ To explain exposure of a moved region, [walk the linked heap](../EsmSplit/CoreJS
 from the prefix and crossed units' captures and allocations, handed
 objects and global records. Keep the first path into the region,
 including the capturing binding and the unit that owns it.
-[The exposure controls](effect_exchange_test.mjs) check the reported
+[The exposure controls](tests/scheduling/effect_exchange_test.mjs) check the reported
 path. This traversal needs no execution; proving a move still requires
 checking the proposed set of reachable records.
 
@@ -1723,7 +1723,7 @@ and alias steps. A successful prefix establishes which mutable cells are
 initialized. An unrecognized row discards those facts. The two declarations
 must write different cells and neither may read the other's destination.
 A prefix that stops before the pair has the same outcome in both schedules.
-The [alias pair](alias_pair_test.mjs) checks that the two exported
+The [alias pair](tests/publication/alias_pair_test.mjs) checks that the two exported
 bindings refer to one object in either order. A read of the other
 alias before its initialization would instead copy `undefined`.
 The linked machine reports the first refused pair. Keep later positions
@@ -1768,7 +1768,7 @@ Three cases use the same traversal after a possibly suspending call:
   but `b = [a]` cannot move ahead of that initialization.
   A single literal data property on a fresh record always completes
   with enough ticks. After two unknown constructor calls, this lets the
-  [diagnostic](certified_startup_test.mjs) count the record crossing a
+  [diagnostic](tests/runtime/certified_startup_test.mjs) count the record crossing a
   number before it reports the refused crossing with the second call.
 - [Private reset](Operations/Machine/PrivateReset.lean). Moving
   `var flag = undefined` across `saved(reader)` requires a mutable
@@ -1779,7 +1779,7 @@ Three cases use the same traversal after a possibly suspending call:
   A global call at either budget cannot yet consult the host. The
   [callback test](Operations/Graph/Test/VarUndefinedCallTest.lean) covers
   this case at the first crossing and inside the common prefix.
-  For a [sequence of three calls](var_call_sequence_test.mjs), check
+  For a [sequence of three calls](tests/bindings/var_call_sequence_test.mjs), check
   the reset at each adjacent position. A throw from the middle call
   still leaves the earlier effects visible. Reading the reset binding
   from inside a callback prevents the crossing.
@@ -1843,10 +1843,10 @@ statement with that region initialized, carrying the reachable heap,
 queued jobs and job errors into the next check. At a throw or stop,
 compare the visible snapshot there. When the window returns normally,
 the delayed declaration restores equality of the complete state.
-The [literal crossing tests](literal_host_crossing_test.mjs) include
+The [literal crossing tests](tests/scheduling/literal_host_crossing_test.mjs) include
 a call that records an event and the unsafe `hook(() => tag)` case.
 
-The same check covers [creating a closure](closure_test.mjs).
+The same check covers [creating a closure](tests/bindings/closure_test.mjs).
 Allocation saves the captured bindings without running the body.
 Check the destination's ownership and use the declaration budget for
 either a lexical initialization or a live `var` write. An intervening
@@ -1859,12 +1859,12 @@ declaration and the class as the intervening statement. Keep the source
 and candidate links, written host reads and common suffix in their
 original order. Reverse only the equivalences of normal returns and
 visible exits of the checked slices. The same argument applies to a
-block of literals crossing an [enum initializer](adjacent_exchange_test.mjs)
+block of literals crossing an [enum initializer](tests/scheduling/adjacent_exchange_test.mjs)
 whose first assignment may invoke a setter.
 
 For a declaration inserted after a common prefix, compare the two
 schedules to the same run with the declaration first. This requires the
-prefix to pass the frame check too. In the [class examples](class_definitions_test.mjs),
+prefix to pass the frame check too. In the [class examples](tests/bindings/class_definitions_test.mjs),
 a method can capture `note` without calling it at class definition time.
 The [machine proof](Operations/Machine/BaseClass.lean) checks each member
 and the final binding write. A `var` binding must be live and writable
@@ -1872,7 +1872,7 @@ after class construction. A computed key calling `note` or an effectful
 static block fails the local operand check. The [certificate test](Operations/Reached/Test/FieldsTest.lean)
 checks the stored observation for a declaration and three expression forms.
 
-For a [computed iterator key](symbol_keys_test.mjs), first check that
+For a [computed iterator key](tests/runtime/symbol_keys_test.mjs), first check that
 the global `Symbol` binding is stable after filtering writes. A shadowed
 binding fails this check. The [key evaluation](Operations/Machine/IteratorKey.lean)
 takes seven transitions and returns the well-known iterator symbol.
@@ -1924,7 +1924,7 @@ disjoint from the second region. Check whether the earlier call stays
 within the global and call regions, using its captured environment and
 actual heap edges. The [crossing](Operations/Host/Rotation.lean) uses
 this smaller set for both the returning and abrupt cases.
-[Capture controls](capture_group_test.mjs) distinguish an independent
+[Capture controls](tests/bindings/capture_group_test.mjs) distinguish an independent
 effect from a call that reads or writes the captured binding early.
 
 If `middle = [1]` stays behind between the functions, first move
@@ -1937,7 +1937,7 @@ throw or stop ends the comparison at its own visible snapshot. The
 [certificate test](Operations/Reached/Test/FieldsTest.lean) covers both
 `const` and `var`, with and without the intervening declaration.
 
-For [a helper moving alone](closure_test.mjs), compare both orders
+For [a helper moving alone](tests/bindings/closure_test.mjs), compare both orders
 to the one with the reader and helper first. In the source, move the
 reader past the initial call, then advance the helper as above. In the
 target, move the reader over both the call and the helper. This last
@@ -1952,7 +1952,7 @@ Each statement may use only captures in that set. This also protects
 the helper from calls after the alias has been published. Calling
 `alias` early or passing it to the host fails the capture check.
 
-For [two readers of the same value](capture_group_test.mjs), the
+For [two readers of the same value](tests/bindings/capture_group_test.mjs), the
 first reader can stay behind with a `WeakSet` construction. Move that
 reader to the front of the candidate order. Execute it in both orders
 and check the other reader and the captured value against the remaining
@@ -1967,7 +1967,7 @@ An intervening effect must have no access to either class before
 method early would fail this check.
 
 An independent record such as `const empty = {};` can cross
-[a class with computed keys](symbol_keys_test.mjs) using the ordinary
+[a class with computed keys](tests/runtime/symbol_keys_test.mjs) using the ordinary
 private window. Check the record's allocation and publication, then
 check that the prefix and class cannot reach its region. The computed
 keys and static fields still execute in their original order.
@@ -1984,7 +1984,7 @@ cells. With the remaining promises, check the same direct descriptor
 both at the start and after any normal return from the prologue.
 The [method move](Operations/Host/Crossing.lean) saves an
 up-to-stop observation, including when the prologue stops at the
-first log call. [The controls](math_member_test.mjs) require the
+first log call. [The controls](tests/runtime/math_member_test.mjs) require the
 matching method promise and reject a shadowed receiver and a write
 through an alias. No call of the saved method is assumed safe.
 
@@ -1996,7 +1996,7 @@ Only then allocate and check publication of the resulting object. In
 `{ pointers: new Map(), center: null, distance: null }` the outer record
 already exists during construction. Resume the remaining property
 definitions on the store containing the first property write.
-The [collection tests](intrinsic_collection_test.mjs) exercise all four
+The [collection tests](tests/runtime/intrinsic_collection_test.mjs) exercise all four
 constructors and reject missing promises and iterable arguments.
 [The certificate test](Operations/Reached/Test/FieldsTest.lean) checks the
 machine observation for both standalone and nested construction.
@@ -2042,14 +2042,14 @@ record. For `{ items: ["a", "b"] }` the array allocation therefore falls
 between the record allocation and the write to `items`. Check the next
 field against the store containing that write.
 
-The [third extraction](effect_exchange_test.mjs) moves a class
+The [third extraction](tests/scheduling/effect_exchange_test.mjs) moves a class
 after this table and a function. Check the whole series against the
 original prologue. At the store reached by both earlier declarations,
 allocate the class and its prototype, install the literal method keys,
 then publish the class. The constructor body and the method that
 creates another instance run only on subsequent calls.
 
-For [a member read moving past another declaration](const_initializer_test.mjs),
+For [a member read moving past another declaration](tests/scheduling/const_initializer_test.mjs),
 compare both orders from the same linked state. For example, after
 `var FONT = { code: 2 };`, evaluate `const DEFAULT = FONT.code;`
 before and after allocating `SIZES`. Require equal final stores and
@@ -2057,7 +2057,7 @@ equal fuel thresholds for the entire prefix. Save the machine proof
 with the checked suffix and retain the original exchange refusal for
 the placement report.
 
-When [private declarations intervene](nested_member_read_test.mjs)
+When [private declarations intervene](tests/runtime/nested_member_read_test.mjs)
 between suppliers and the array or record that reads them, check two
 moves. For example, change `call; suppliers; gap; reader` first to
 `suppliers; gap; reader; call`. Run the suppliers to obtain the store
@@ -2072,7 +2072,7 @@ and run it to obtain the store for the crossing. The required budget
 covers both the shared prefix and the moved declarations. If the call
 can reach the table, the private read proof fails.
 
-A [retained class](nested_member_read_test.mjs) can capture the table
+A [retained class](tests/runtime/nested_member_read_test.mjs) can capture the table
 in a method before the call. Run the table and class declarations,
 then check the array crossing against the resulting store. After this
 move the array is adjacent to the class. Check the reverse move of the
@@ -2087,7 +2087,7 @@ Require equal final heaps and bindings above both orders' thresholds.
 This covers a computed `"__proto__"` data key; the special prototype
 initializer uses a different syntax.
 
-For [computed keys](computed_keys_test.mjs) such as `[small]` and
+For [computed keys](tests/runtime/computed_keys_test.mjs) such as `[small]` and
 `[large]`, first run the shared prefix that initializes the two bindings.
 Check key evaluation, conversion and the property writes on the reached
 store. The table can read private cells that the intervening call cannot
@@ -2104,7 +2104,7 @@ The ordinary lookup sees no proxy, own property or prototype, so it
 cannot call an inherited setter. A string right operand gives fifteen
 transitions for the assignment. Replay the write in the declaration's
 private region and publish the assigned string. The [ordinary object
-control](adjacent_exchange_test.mjs) keeps its prototype and fails this
+control](tests/scheduling/adjacent_exchange_test.mjs) keeps its prototype and fails this
 check.
 
 For an [enum initializer](Operations/Machine/FreshEnum.lean) of the form
@@ -2137,9 +2137,9 @@ eleven. At smaller budgets the read can stop after resolving the binding
 or before returning its property. Neither step touches a private cell.
 
 The [symbol rule](Operations/Machine/Symbol.lean) distinguishes two calls
-with a literal string argument. Each [Symbol](fresh_symbol_test.mjs) call
+with a literal string argument. Each [Symbol](tests/bindings/fresh_symbol_test.mjs) call
 allocates a distinct identity in its declaration's region. A
-[Symbol.for](symbol_registry_test.mjs) call returns the registered identity
+[Symbol.for](tests/runtime/symbol_registry_test.mjs) call returns the registered identity
 for that string, without a fresh allocation. Both checks require the
 corresponding host promise after filtering writes.
 
@@ -2157,7 +2157,7 @@ stack and the address from the record allocation through the last field
 write. Check the actual freeze operation on this record, including the
 descriptor changes and the return of the original address. A non-root
 address lets the checker transport this write to every admitted world.
-The [controls](object_freeze_test.mjs) distinguish this case from an
+The [controls](tests/runtime/object_freeze_test.mjs) distinguish this case from an
 existing receiver, an effectful argument, a shadowed binding and a method
 that could have been replaced.
 
@@ -2342,7 +2342,7 @@ exit. Otherwise keep the declaration pending too. Use the reached heap
 to check which closures and aliases can observe the declaration. Compare
 the final stores and the complete residual words, including scopes.
 
-For [subclasses between calls](nested_member_read_test.mjs),
+For [subclasses between calls](tests/runtime/nested_member_read_test.mjs),
 resolve the parent after creating the child's name binding. The
 [heritage check](Operations/Machine/Derived.lean) requires an ordinary
 class constructor with its own data `prototype` holding an object.
@@ -2353,7 +2353,7 @@ call must preserve the source table, the resulting array stays private
 and the calls keep their order. Deferred fields on a parent run only
 when an instance is initialized.
 
-For [linked factories that store callbacks](nested_member_read_test.mjs),
+For [linked factories that store callbacks](tests/runtime/nested_member_read_test.mjs),
 resolve the callee binding before evaluating the arguments and check the
 function object at dispatch. The [machine proof](Operations/Machine/Factory.lean)
 replays argument allocation, function entry and the allocation-only
@@ -2363,7 +2363,7 @@ the factory. Then compare both orders around the factory, including
 the returned object and all captured cells. A factory that runs a
 callback while building its result does not pass this check.
 
-For [a constructor receiving an array of fields](nested_member_read_test.mjs),
+For [a constructor receiving an array of fields](tests/runtime/nested_member_read_test.mjs),
 the [machine reduction](Operations/Machine/ArrayArgument.lean) resolves
 the global reference first. A returning lookup preserves the private
 bindings and their heap objects. Check every argument read in that store,
@@ -2387,7 +2387,7 @@ native array iteration promise to seal both prototype descriptors
 across the hook. A crossed store to `next` through an unresolved
 receiver can replace the iterator method even when it cannot reach
 the source array. Decline that frame for a matching or unknown key.
-The [iterator controls](initializer_effects_test.mjs) replace the
+The [iterator controls](tests/scheduling/initializer_effects_test.mjs) replace the
 descriptor through an alias and require a schedule refusal before
 startup. Reserve enough machine steps for every index and
 the final iterator result. A returning call therefore gives the same
@@ -2431,7 +2431,7 @@ element read. [The move test](Operations/Test/MoveTest.lean) exchanges
 Removing the supplier or redirecting the destination to the peer's
 cell fails the comparison in the linked state.
 
-[Conditional assignment](static_graph_test.mjs) uses the actual
+[Conditional assignment](tests/publication/static_graph_test.mjs) uses the actual
 `if (true) state = 1` row. The machine charges three transitions before
 the assignment and checks the writable destination at the reached state.
 A separate constant can cross it. Moving `const snapshot = state`
@@ -2538,7 +2538,7 @@ reports a mismatch when both resolutions succeed and the lists differ
 up to permutation. A strict startup refusal reports the first failed
 gate, with separate labels for machine fuel and both timers.
 
-[Indirect writes](corpus_captures_test.mjs) can occur in an accessor's
+[Indirect writes](tests/corpus/corpus_captures_test.mjs) can occur in an accessor's
 `[[Get]]`, a callback's `Call` or `ToPropertyKey`. Running the result module
 first changes the snapshot from 0 to 1 in Node. Running the capture module
 before a callback replaces `Object.defineProperty` saves the native method.
@@ -2634,7 +2634,7 @@ A `var` destination in a swap after an async call needs to be writable at the
 swap, even if the call changed its value. The [machine frame](../EsmSplit/CoreJS/Machine/MachineCallIsolation.lean)
 preserves initialized, mutable bindings at every budget. A successful linked
 prefix transports that guard from the linked start; exhaustion does not reach
-the swap. The [alias fixture](machine_exchange_test.mjs) exercises this for a
+the swap. The [alias fixture](tests/scheduling/machine_exchange_test.mjs) exercises this for a
 `var` literal and a `var` alias, and rejects a write redirected to a lexical
 destination. Reading the alias source and proving independence remain separate.
 
@@ -2869,7 +2869,7 @@ of the remaining arguments. A failing callee lookup still raises its own
 error. Access to the class object permits property updates; access to
 the outer cell through a closure or a later operand fails this frame.
 
-For [the alias extraction](field_alias_test.mjs), first isolate the
+For [the alias extraction](tests/bindings/field_alias_test.mjs), first isolate the
 class declaration from the common prologue. Evaluate it at the front
 on both sides of the proof. This provides the value of the outer cell
 without evaluating the prologue in a sample world. Each prologue row
@@ -2934,7 +2934,7 @@ with the source and destination during replay. Calling the reader
 between the two declarations breaks the isolation check.
 
 A read-only call can move ahead of a snapshot even if the recursive
-selector previously refused it. On [the capture fixture](corpus_captures_test.mjs),
+selector previously refused it. On [the capture fixture](tests/corpus/corpus_captures_test.mjs),
 the machine checks order `01423` and the native import returns the
 same four values. A call that writes the captured binding still fails.
 On refusal, compare the full linked schedules, including inert rows.
@@ -2942,12 +2942,12 @@ Check the displaced declaration's eager reads, keys and heap access.
 For a later declaration in a group, include a closure advanced earlier
 when reporting who can observe its cell.
 
-The [own-field check](stable_member_read_test.mjs) can now move a
+The [own-field check](tests/runtime/stable_member_read_test.mjs) can now move a
 record and its read together even when the field is a fresh object
 or closure. The machine reads the actual property value at the
 reached store. Check that mutating it through one export is visible
 through the other. An accessor or custom prototype still blocks this
-proof. For [duplicate data properties](effect_exchange_test.mjs), the
+proof. For [duplicate data properties](tests/scheduling/effect_exchange_test.mjs), the
 last definition wins even when it allocates an array.
 
 The [Set argument test](../model/PrimitiveSetTest.lean) checks the

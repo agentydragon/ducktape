@@ -63,7 +63,7 @@ are measured dead ends — reopen only with a new measurement.
   Use `entry.mjs`, `js-files.txt`, `config.yaml` and `modules/<owner>.yaml`.
   Vary the config or flags on that source for nearby successes and refusals.
   Keep intentionally invalid parser inputs as `.mjs.txt` or `.js.txt`.
-- Use [runSpec](operations/cli_fixture.mjs) in `corpus_<group>_test.mjs`.
+- Use [runSpec](operations/cli_fixture.mjs) in `operations/tests/corpus/corpus_<group>_test.mjs`.
   Each call gets a fresh output path. Check the relevant behavior with
   `importOutput()`, inspect placements with `ast(relative)`, or require a
   specific refusal with `expected: 1` and an assertion on the verdict.

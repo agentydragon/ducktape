@@ -62,7 +62,7 @@ Required inputs: [`SUPPORT.md`](SUPPORT.md). Fragment covered by the model tests
 | Path                                                                        | What                                                                                                      |
 | --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
 | [`operations/Operations/`](operations/Operations/)                          | The CLI in Lean: operation log, authored selectors, moves and renames                                     |
-| [`operations/`](operations/)                                                | CLI docs, plan, JavaScript tests and fixtures                                                             |
+| [`operations/`](operations/)                                                | CLI docs and plan, [JavaScript tests](operations/tests/) and [fixtures](operations/fixtures/)             |
 | [`EsmSplit/CoreJS/`](EsmSplit/CoreJS/)                                      | CoreJS: the JavaScript model, its linker and evaluator, and the schedule proofs the CLI checks moves with |
 | [`EsmSplit/ESTree/`](EsmSplit/ESTree/), [`native_js/`](native_js/README.md) | Typed ESTree and the Lean JavaScript parser                                                               |
 | [`frontend/`](frontend/README.md)                                           | Node tools for differential tests and standalone ESTree inspection                                        |
@@ -89,7 +89,7 @@ redirect the _next_ lookup. If an argument throws, its writes persist and
 the call does not happen. [EvaluateNew](https://tc39.es/ecma262/#sec-evaluatenew)
 also obtains the constructor before evaluating arguments. This ordering
 applies to user functions too. Compare the [machine's](EsmSplit/CoreJS/Machine/Machine.lean) saved call frames with
-the [standalone controls](operations/standalone_builtins_test.mjs).
+the [standalone controls](operations/tests/runtime/standalone_builtins_test.mjs).
 
 Document a semantic shortcut beside the Lean definition that implements it.
 

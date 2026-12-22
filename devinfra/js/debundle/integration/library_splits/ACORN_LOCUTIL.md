@@ -60,7 +60,7 @@ the location group.
 
 The [Acorn split test](library_split_test.mjs) compares the original and
 emitted public exports and exercises parsing and line scanning on both.
-The [Operations constructor fixture](../../operations/constructor_identity_test.mjs)
+The [Operations constructor fixture](../../operations/tests/runtime/constructor_identity_test.mjs)
 replaces the hand-built location layouts. It checks constructor identity
 against the emitted module, independent ranges and prototype installation
 order. A second constructor with equal fields would fail the identity check.

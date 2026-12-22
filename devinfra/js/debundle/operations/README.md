@@ -88,7 +88,7 @@ The verdict reports `mode: "certified-startup"`. The CLI runs the shared CoreJS 
 
 This transfer covers `const` declarations with primitive literals, initialized binding reads ([GetValue](https://tc39.es/ecma262/#sec-getvalue)), and zero-argument [Call](https://tc39.es/ecma262/#sec-call) to an ordinary non-proxy closure whose body only returns a numeric literal. Before [InitializeReferencedBinding](https://tc39.es/ecma262/#sec-initializereferencedbinding), the checker resolves each read in the state left by earlier declarations. It declines an uninitialized read or an unsupported call.
 
-For a single adjacent swap such as `const spare = 5; const alias = seed;`, the machine can instead run the common prefix in the selected world. It checks that `seed` has a value at that point, that the literal writes neither the source nor the destination of the alias, and that the entire reordered schedule matches the candidate, including captures. The [example](machine_exchange_test.mjs) reads a `var` assigned after an async call suspends. This check transfers startup for the selected world. File publication also requires an `all-outcomes` layout proof and machine agreement for every admitted world, display and budget.
+For a single adjacent swap such as `const spare = 5; const alias = seed;`, the machine can instead run the common prefix in the selected world. It checks that `seed` has a value at that point, that the literal writes neither the source nor the destination of the alias, and that the entire reordered schedule matches the candidate, including captures. The [example](tests/scheduling/machine_exchange_test.mjs) reads a `var` assigned after an async call suspends. This check transfers startup for the selected world. File publication also requires an `all-outcomes` layout proof and machine agreement for every admitted world, display and budget.
 
 A stop during the job drain reports `reference.phase: "jobs"` and prevents publication.
 
@@ -122,7 +122,7 @@ requested pairs in order, assuming each preceding swap took place. `units`
 locates both sets of IDs in the source and candidate. Reporting never runs the
 checker again. A final capture mismatch or invalid position has no refused pair.
 
-For placement development, pass `--placement-only` before the input arguments. This mode can emit a preview of checked moves with incomplete startup or a weaker proof. Its verdict reports `mode: "placement-only"`. The same mode is available to an explicitly configured preview materialization. [CLI regressions](certified_startup_test.mjs)
+For placement development, pass `--placement-only` before the input arguments. This mode can emit a preview of checked moves with incomplete startup or a weaker proof. Its verdict reports `mode: "placement-only"`. The same mode is available to an explicitly configured preview materialization. [CLI regressions](tests/runtime/certified_startup_test.mjs)
 
 ## Synchronous callback registration
 
@@ -133,7 +133,7 @@ For a source log that moves a writer and renames its captured Boolean, pass
 { "binding": "subscribe", "callback": "send", "late": "snapshot", "first": true }
 ```
 
-In the [example](display_move_test.mjs), `subscribe(update)` runs before
+In the [example](tests/runtime/display_move_test.mjs), `subscribe(update)` runs before
 `let snapshot = flag`. The host calls the exact function exported as `send`
 with `true`. The writer sets `flag`, then reads the uninitialized `snapshot`.
 The host catches that specific ReferenceError, so the initializer copies
@@ -163,7 +163,7 @@ the last value written before the throw.
 
 The [test runner](Operations/Display/Test/MoveTest.lean) evaluates both linked
 programs and checks parameter allocations, returns, live writes, callback
-identity and name, and the retained snapshot. The [Node regression](display_move_test.mjs)
+identity and name, and the retained snapshot. The [Node regression](tests/runtime/display_move_test.mjs)
 exercises the source and CLI-published files, including first, middle and last
 string failures. It rejects a changed throw or an extra call even if the
 final Boolean agrees.
@@ -192,7 +192,7 @@ satisfy this policy. The CLI reports
 the refusals and exits 2 on successful partial publication; an ID mismatch
 or propagated throw exits 1 with no certificate or output directory.
 
-The [replay test](ordered_second_site_test.mjs) adds `"second": "confirm"`.
+The [replay test](tests/scheduling/ordered_second_site_test.mjs) adds `"second": "confirm"`.
 On a caught TDZ error, the host acknowledges the same callback after the
 snapshot. With the checked callback name, later calls through that handle
 start in the state returned by confirmation. They have the same Boolean
@@ -522,7 +522,7 @@ bb run //devinfra/js/debundle:operations -- --deployment deployment.json entry.m
 Only `version` and `profile` are required. `origin` supplies the string read from `location.origin`. `devicePixelRatio` supplies a positive finite number for the viewport scale. `navigator.userAgent` and `navigator.platform` can be supplied independently. `features.workerType` supplies a standard ECMAScript `typeof` result for the ambient `Worker` binding. `features.clipboard` answers `"clipboard" in navigator`. A value of `true` also gives the clipboard a stable object identity. The profile supplies the shared Window startup identities. Omitted optional observations remain unanswered. Unknown fields and mistyped values are refused before publication.
 
 Neither the Window deployment nor `window-startup` supplies a `console` binding or a
-`window.console` property. An [unanswered lookup](deployment_test.mjs) stops certified startup
+`window.console` property. An [unanswered lookup](tests/publication/deployment_test.mjs) stops certified startup
 before publication.
 
 For a fully lowered authored placement, a `startup` object also requires a deployment replay before publication. Supply the recorded `now`, `random` (16-digit binary64 hex strings), and `arraySorts` inputs used by the graph. Supply implementation-specific number spellings separately as `numberFormatting` entries with `bits`, `radix`, and `text`. The original and candidate must consume them exactly and complete normally with matching post-drain observations. Optional fields describe the HTML root, application reads and expandos, and the observed browser behavior; they do not select ECMAScript builtins. An expando on `window` is a property of the global object, so `globalThis` and `self` see it too. It must not repeat another fixed Window observation, and no host promise may read it. The dynamic import recorder observes the requested specifier at synchronous startup; loading and evaluating the async module are outside this checkpoint.
@@ -627,7 +627,7 @@ prevents publication of the output directory.
 ### Startup phases
 
 Use `phases` when an initializer must run at its current point in startup.
-In the [factory test](factory_order_test.mjs), a getter replaces a method
+In the [factory test](tests/runtime/factory_order_test.mjs), a getter replaces a method
 before the wrapper calls it. The call requests the getter's module first
 for its effect and the factory module for the wrapper binding.
 
@@ -684,10 +684,10 @@ An import-free input with a batch takes the graph route.
 
 **Accepted sets.** A batch checks the final layout. It may pass through a
 layout that would be refused on its own, for example when a later move
-takes a binding read by the first ([batch test](batch_move_test.mjs)).
+takes a binding read by the first ([batch test](tests/scheduling/batch_move_test.mjs)).
 Moves and batches do not retry by retaining earlier requests. Explicitly
 list any request that must survive after its last named use moves
-([request order test](retained_requests_test.mjs)).
+([request order test](tests/bindings/retained_requests_test.mjs)).
 
 **Refusals.** A refused batch is one refusal of its operation, with
 `implicated`: the positions (from 1) of the moves that select a unit the
@@ -735,7 +735,7 @@ an earlier operation. An operation that depends on a skipped one is checked
 against the state without it and refused, never reinterpreted. A move from or
 a rename in a skipped target refuses because the module does not exist. A move
 whose `importOrder` names a skipped target refuses because the order must list
-exactly the target's dependencies. The [keep-going test](keep_going_test.mjs)
+exactly the target's dependencies. The [keep-going test](tests/reporting/keep_going_test.mjs)
 compares the output tree with the strict run of the accepted operations.
 
 Reading the input does not depend on which operations are refused. Dependencies
@@ -842,7 +842,7 @@ deferred class or function that captures the first, the checker may postpone
 the pair in order. Each declaration must pass the ordinary completion and
 frame checks at every temporary crossing. An intervening call through the class
 or function, or handing it to an opaque consumer, can expose the captured
-cell and prevent the move. [Prefix capture cases](capture_group_test.mjs)
+cell and prevent the move. [Prefix capture cases](tests/bindings/capture_group_test.mjs)
 
 The checker can apply the same postponement during a temporary exchange
 when its region witness names another observer in the prefix or crossed
@@ -953,9 +953,9 @@ its order, e.g. a contiguous run peeled into a new module; moving it past
 another effect is refused (`cannot exchange units`). A destructuring
 declaration, with all of its declarators, is likewise one unit: its getter
 reads, iterator steps and defaults keep their order, and it exports every name
-it binds ([destructuring test](destructuring_test.mjs)). Other units move
+it binds ([destructuring test](tests/bindings/destructuring_test.mjs)). Other units move
 around retained statements under the same schedule checks. The
-[retained declaration test](retained_declaration_test.mjs) covers each kind.
+[retained declaration test](tests/bindings/retained_declaration_test.mjs) covers each kind.
 
 A top-level `switch`, labeled statement or `throw` lowers concretely when it
 can. A module-level `if`, `try` or classic `for` with no module-scoped `var`
@@ -964,7 +964,7 @@ lowering fails, such as a `switch` with a lexical case declaration. Empty and
 `debugger` statements are inert units. Other units
 move around each under the same schedule checks. A unit containing a direct
 `eval` refuses the module: no lowering sees the cells it reaches. The
-[retained statement test](retained_statement_test.mjs) covers each kind.
+[retained statement test](tests/bindings/retained_statement_test.mjs) covers each kind.
 
 Any top-level `if`, block, `try`, loop, `switch`, labeled statement or `throw`
 can also move, as one unit of the checked schedule. It moves only where its
@@ -973,7 +973,7 @@ earlier effect (`cannot exchange units`): a world request or a statement that
 may throw cannot run ahead. Each `var` it declares moves with it and is
 exported to the units that read it. Modules are strict, so a function declared
 in a nested block stays block-scoped. The
-[control-flow move test](control_flow_move_test.mjs) covers each kind.
+[control-flow move test](tests/runtime/control_flow_move_test.mjs) covers each kind.
 
 CoreJS can execute a top-level block with direct `var` declarations whose
 targets are identifiers. This includes blocks used as branches of an `if`
@@ -1077,7 +1077,7 @@ class must move with its writers. A class without heritage whose definition
 only allocates (fixed keys, static initializers under the allocation-only rule
 above) can cross earlier effects. A subclass cannot move ahead of its parent
 class if the parent stays behind. The
-[class definitions test](class_definitions_test.mjs) runs each shape (a
+[class definitions test](tests/bindings/class_definitions_test.mjs) runs each shape (a
 self-reference through the class's own name, `super`, static fields and
 blocks, a heritage call, a computed key) as a declaration and as `const`,
 `let` and `var` class expressions.
@@ -1154,7 +1154,7 @@ accessors keyed by string literals or the ambient `Symbol.iterator` can also
 run ahead when the linked schedule check succeeds. The
 [iterator class fixture](fixtures/symbol_keys/advance.mjs) moves the class
 ahead of a logging prologue and checks iteration and the method's name.
-The [symbol keys test](symbol_keys_test.mjs) checks refusals when the host
+The [symbol keys test](tests/runtime/symbol_keys_test.mjs) checks refusals when the host
 promise is absent and when a local `Symbol` getter supplies the key.
 
 Select a top-level expression statement by its original ordinal in `units`.
@@ -1250,7 +1250,7 @@ module only if that module already exports it.
 
 A batch can preserve initialization order across phases even when an earlier
 phase closes over a later phase's binding. In the
-[initializer phases fixture](initializer_phases_test.mjs), the entry requests
+[initializer phases fixture](tests/scheduling/initializer_phases_test.mjs), the entry requests
 the continuation first. Its dependencies run configuration, context and icon
 initializers in order while the continuation is pending on the loader stack.
 Requesting the context first with the same ownership changes the schedule and
@@ -1294,13 +1294,13 @@ runs in source order as a separate opaque unit with its own captured cells.
 The captured member is read from the current world. A present field key can
 therefore call user code or throw. If the bindings or syntax fail the check,
 the whole module uses its ordinary opaque stand-in.
-[Field helper and cache regression](bounds_cache_write_test.mjs) · [Alias and callback writes](field_alias_test.mjs)
+[Field helper and cache regression](tests/runtime/bounds_cache_write_test.mjs) · [Alias and callback writes](tests/bindings/field_alias_test.mjs)
 
 Operations collects typed stand-in summaries in Lean. The resolver refuses
 direct `eval` in stand-in modules. `--lower-all` lowers every module instead.
 
 An ordered layout relates the two installed CoreJS programs, including
-any stand-ins. In the [BigInt example](static_graph_test.mjs), the placement
+any stand-ins. In the [BigInt example](tests/publication/static_graph_test.mjs), the placement
 check reports `all-outcomes` for a move that keeps the provider first. The
 reference world stops at that provider before the moved unit runs. The
 [ordered graph test](Operations/Test/MoveTest.lean) checks that both installations
@@ -1594,7 +1594,7 @@ chunk_imports:
   main: [{ module: body }, { module: helper }, { module: root }, { module: external }]
 ```
 
-In the [two-getter example](authored_spec_test.mjs), set each module's
+In the [two-getter example](tests/selectors/authored_spec_test.mjs), set each module's
 `imports:` list using `{module: name}` entries. Give `body` the order
 `external, root`; give `external` the order `helper, root, body`; and give
 `root` the order `helper, external, body`. Traversal starts at `body`, visits
@@ -1653,7 +1653,7 @@ puts both in one run.
 The checker preserves the chunk's public names and live cells. It refuses
 to expose a private binding, but a read through an existing export can pass
 the linked schedule check. **An accepted split can therefore contain a physical
-back edge.** In the [closure test](closure_test.mjs), moving `mul` leaves
+back edge.** In the [closure test](tests/bindings/closure_test.mjs), moving `mul` leaves
 `main/multiply.mjs` importing `scale` from `../entry.mjs` when the entry
 already exports `scale`. The function reads it only after startup. Moving
 `scale` with `mul` removes the import even when `scale` is private. To check
@@ -1717,7 +1717,7 @@ Each module's `position` counts from zero in the full evaluation order.
 `requests` shows only imports between these modules, with each `index`
 counting from zero in the importer's full request list.
 
-In the [indirect cycle](lazy_cycles_test.mjs), the entry requests `result.mjs`
+In the [indirect cycle](tests/scheduling/lazy_cycles_test.mjs), the entry requests `result.mjs`
 before `b.mjs` and `a.mjs`. If `result.mjs` requests `a.mjs` first, the walk
 enters `a.mjs` and then `b.mjs`, so `b.mjs` runs first. Inspect the
 [import order](#import-order) of `result.mjs`. The entry's later requests
@@ -1755,7 +1755,7 @@ you want to move.
 [Coverage](Operations/Selector/Coverage.lean) accounts for each requested
 owner in each input chunk. Every group must move. [Publication](Operations/Selector/Readback.lean)
 checks the selections against the resolved owners and the moves actually
-applied to the graph. The [CLI tests](selector_resolution_test.mjs)
+applied to the graph. The [CLI tests](tests/selectors/selector_resolution_test.mjs)
 load the emitted entry and each selected module in Node.
 
 ## Sequential placement
@@ -1853,7 +1853,7 @@ The [ambient-call fixture](fixtures/ambient_call/) exercises
 and with the argument missing.
 
 The reference world stops at the first lookup of `console` or `foo`.
-The [tests](retained_entry_test.mjs) require that refusal and an absent
+The [tests](tests/bindings/retained_entry_test.mjs) require that refusal and an absent
 output directory before running those Node comparisons on a placement preview.
 
 The [retained control fixture](fixtures/retained_control/) moves a constant
@@ -1862,7 +1862,7 @@ A callback registered in the branch still reads the extracted binding. The
 block and catch clause each write to a shadowing local of the same name.
 Here the CLI certifies startup. The original and emitted entries record
 `2` in the block, `5` in the catch, then `7` in both the finalizer and
-the callback. The [lexical block tests](lexical_block_test.mjs) also
+the callback. The [lexical block tests](tests/bindings/lexical_block_test.mjs) also
 check the early read of an uninitialized local. Nested `var` declarations
 and block functions still stop in these examples. In particular,
 `catch (x) { var x = 5; }` declares a module binding but writes to the
@@ -1928,7 +1928,7 @@ binding mismatch at position 2, even though both cells hold `7`. These
 positions count only executable units, starting at zero. Both checks refuse
 the changed capture.
 
-A capture-group rotation ([capture group test](capture_group_test.mjs)) reaches
+A capture-group rotation ([capture group test](tests/bindings/capture_group_test.mjs)) reaches
 `up-to-stop` when every rotated unit passes the completion check and the units
 before the group cannot reach their regions: the group then never stops, so a
 stop lies before or after it in both orders. Otherwise a rotated unit may stop,
@@ -1940,7 +1940,7 @@ when the checker proves the reverse move of each declaration. Each check
 uses the prefix left by the preceding exchange. Enum assignments can still
 invoke inherited setters or throw. An initializer that reads one of the
 crossed declarations can observe its TDZ and fails the reverse check. [Completion proof](Operations/Machine/Compose.lean)
-and [adjacent exchange tests](adjacent_exchange_test.mjs).
+and [adjacent exchange tests](tests/scheduling/adjacent_exchange_test.mjs).
 
 An ordinary string enum such as `var Kind = (r => (r.first = "one", r.second = "two", r))(Kind || {})`
 can also cross an observable call. Supply `--host-promise object-prototype-own-absent:first`
@@ -2043,7 +2043,7 @@ wall-clock budget gives `unknown` for a nonempty selection.
 
 With all selected units located, `covered` means that every module unit
 completed. A later job can still stop the run. For example, the
-[reference stop test](reference_stop_test.mjs) reaches an unanswered
+[reference stop test](tests/runtime/reference_stop_test.mjs) reaches an unanswered
 lookup in a promise reaction and reports `covered` while refusing
 publication. A startup witness requires a normal drain and an admitted world.
 
@@ -2203,7 +2203,7 @@ The native call catalog (`hostNamespaces`) supplies behavior once a lookup retur
 The reference realm supplies `Math.atan2`, `Math.cos`, `Math.sin` and `Math.sqrt`
 without promising stable property reads. Assigning a primitive or a modeled object
 to one of those slots changes subsequent reads through every alias of that Math
-object. A [computed write through an alias](math_member_test.mjs) replaces
+object. A [computed write through an alias](tests/runtime/math_member_test.mjs) replaces
 `sqrt` twice while a saved reference still calls the original function.
 
 The current checker assumes the reads in the premise table stay stable throughout initialization.
@@ -2245,7 +2245,7 @@ enabled: true })` when the fresh object literal completes using only local
 allocation and has no immediate binding or property-key reads. Native freeze
 returns that same object, prevents extensions and makes every own property
 non-configurable and every own data property non-writable. The
-[Object.freeze test](object_freeze_test.mjs) also exercises a locally bound
+[Object.freeze test](tests/runtime/object_freeze_test.mjs) also exercises a locally bound
 `Object` and freezing an existing object that an earlier statement writes.
 
 Before selecting either Object promise, check that prior code, preload scripts,
@@ -2271,7 +2271,7 @@ to a module only when every `import.meta` there is a non-optional
 `import.meta.url`, `.resolve` or `.env` read, never an assignment, update or
 `delete` target (`ModuleLocation.importMetaSealed`), so no code can add `env`
 to its metadata object. Otherwise its readers stay pinned. The
-[`import.meta.env` test](import_meta_env_test.mjs) moves a jotai-style
+[`import.meta.env` test](tests/publication/import_meta_env_test.mjs) moves a jotai-style
 `atom` and a top-level `env` read, and refuses the move without the promise,
 for an `import.meta.url` reader, and when the module writes, destructures
 into, updates, deletes or leaks its metadata.
@@ -2312,7 +2312,7 @@ promise. This guard leaves other keys alone.
 The verdict adds `hostPromises`: every promise in force, each with `id`,
 `text` and `impliedBy` (the given promise that implies it, or `null` for a
 given one). It lists the promises offered to every move, not which moves
-needed them. The [host promise test](host_profile_test.mjs) moves
+needed them. The [host promise test](tests/runtime/host_profile_test.mjs) moves
 `const ANGLE = Math.PI / 12` and `var HALF = Math.PI / 2` ahead of a logging
 prologue: each is refused without promises, accepted with `ecmascript`,
 and the consumer prints the same output. A fact a bundle implies, such as

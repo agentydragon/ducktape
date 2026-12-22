@@ -75,7 +75,7 @@ machine agreement at every budget.
    also retains entry export agreement and the all-bound machine proof.
    Only then can the staged directory replace the destination.
 
-The [ordered callback replay](ordered_second_site_test.mjs) pins the accepted
+The [ordered callback replay](tests/scheduling/ordered_second_site_test.mjs) pins the accepted
 singleton batch and rename around a refused operation. It compares published
 files against strict replay and calls the retained writer. A two-child batch
 with the right accepted positions must fail before startup or publication.
@@ -101,7 +101,7 @@ path and its fixtures when changing schedule selection or staged verification:
   original budget. Test zero, one, empty versus inert rows, suspension,
   pending jobs, callback throws and revoked host reads. Keep the weak-only
   [WeakMap](Operations/Test/ExplicitBatchOrderTest.lean) case and strict refusal. Run `explicit_batch_order_test` and
-  [`retained_requests_test`](retained_requests_test.mjs) for both authored
+  [`retained_requests_test`](tests/bindings/retained_requests_test.mjs) for both authored
   orders. With the barrier, require each primary refusal and no output.
 - Corrupt a staged import, alias, placement or writer. Require refusal
   without promotion from the same readback used on success. Check the
@@ -192,7 +192,7 @@ machine must throw a ReferenceError.
 checks the call frame and bounded exchange from 12 through 16 ticks,
 including the first successful execution at 13.
 
-**Ownership refusals.** [Selector resolution](selector_resolution_test.mjs)
+**Ownership refusals.** [Selector resolution](tests/selectors/selector_resolution_test.mjs)
 checks the first owner, repeated claim and declaration in the CLI result.
 
 **Ordered calls.** `MachineScope.statement` transfers checked statements
@@ -267,7 +267,7 @@ and `joint_decision_axioms_test`. Keep the explicit-script controls in
 **[Strict ordered files](PLAN.md#stage-o).** Check
 `operations_startup_transfer_axioms_test` for the separate reference
 and publication conditions and `startup_display_axioms_test` for readback.
-Run [`batch_move_test`](batch_move_test.mjs) for the mixed block and lexical
+Run [`batch_move_test`](tests/scheduling/batch_move_test.mjs) for the mixed block and lexical
 loop moved before an inert export. Check mixed-block readback with
 `operations_graph_realization_test`.
 The [runtime guard](Operations/Test/RuntimeGuardTest.lean)
@@ -276,7 +276,7 @@ from CLI `main` after erasure. It requires `Machine.run` and rejects paths
 to `Eval`. Proof dependencies still need their own audits.
 
 **[Held reader](PLAN.md#after-startup-a-stateful-caller).** Run
-[`corpus_exports_test`](corpus_exports_test.mjs). It invokes the
+[`corpus_exports_test`](tests/corpus/corpus_exports_test.mjs). It invokes the
 [graph runner](Operations/Graph/Test/RealizationTest.lean) with `live-throw`,
 outside the default suite. The [fixture](Operations/Test/Fixtures/LiveThrowFixture.lean)
 requires successful source and reinstalled runs before promotion. Node
@@ -289,7 +289,7 @@ snapshot addresses. Check `Reading` for strict identity and all four
 values, and `ThrowRead` for the exact state passed to each such reading
 after a throw.
 
-Run [`corpus_captures_test`](corpus_captures_test.mjs) for the indirect
+Run [`corpus_captures_test`](tests/corpus/corpus_captures_test.mjs) for the indirect
 writers. It compares emitted files with source and preloads one output
 module in a fresh Node process to witness each refused order. Only the
 ordered getter and callback have startup certificates in these cases;
@@ -370,7 +370,7 @@ alone could miss.
   batch must stage the selected input. Refuse a fifth executable unit,
   swapped owners or reversed effective entry requests. Refuse a different capture
   root, missing or extra listed source, or a swapped path with identical bytes. Check the
-  [emitted exports](scalar_authored_test.mjs) in Node.
+  [emitted exports](tests/selectors/scalar_authored_test.mjs) in Node.
 
 - [Machine exchange](Operations/Machine/Test/ExchangeTest.lean): run
   `machine_exchange_test` and `operations_machine_exchange_axioms_test`.
@@ -395,7 +395,7 @@ alone could miss.
   ranges of two equal-body closures. The altered graph still decodes and
   runs. Physical validation must reject it. The [selector tests](Operations/Selector/Test/RealizationTest.lean)
   also change an owner label while retaining the operation.
-- For [early reads](corpus_declarations_test.mjs), check the two initializers
+- For [early reads](tests/corpus/corpus_declarations_test.mjs), check the two initializers
   in `main/values.mjs` and observe `snapshot`, `current` and `read()`.
   Advancing only the `var` initializer changes `undefined` to 7. Advancing
   only the call would read a lexical binding before initialization. Require
@@ -407,7 +407,7 @@ keys, the exact completion budget, and a frozen destination; use
 the candidate's actual import binding.
 
 **Exchange regressions: frames and composition ([E](PLAN.md#stage-e)).**
-Use the [startup calls](corpus_captures_test.mjs). Moving the call across
+Use the [startup calls](tests/corpus/corpus_captures_test.mjs). Moving the call across
 an independent marker must preserve the counter and its snapshot. Moving
 it before the snapshot can change 0 to 1. Check argument evaluation,
 dispatch, body effects and fuel together.
@@ -497,7 +497,7 @@ entry too would change its value to 15. Reject that layout.
 ### Staged output checks
 
 - [Graph output](Operations/Graph/Output.lean) shares preparation, name
-  restoration and staged verification. In [the live counter test](corpus_exports_test.mjs),
+  restoration and staged verification. In [the live counter test](tests/corpus/corpus_exports_test.mjs),
   check that the CLI and fixture publish identical entry and counter files.
   Declaring an empty request list for the entry must leave no output.
   The [selector checks](Operations/Selector/Realization.lean) now share
@@ -512,7 +512,7 @@ entry too would change its value to 15. Reject that layout.
 
 - A separate runtime replay for one successful modeled call adds no evidence
   once both sides have the same lookup function and post-drain state.
-  In the [default export cases](corpus_exports_test.mjs), read the default,
+  In the [default export cases](tests/corpus/corpus_exports_test.mjs), read the default,
   call `advance()` with no arguments and read again. A live alias gives
   `(0, 1, 1)` and a snapshot gives `(0, 1, 0)`. For each program, transfer
   the successful source observation at the same call budget using

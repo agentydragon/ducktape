@@ -124,4 +124,4 @@ model before using it for a move.
   [Receiver-cell counterexample](../integration/excalidraw/checks/main.md#linking-the-receiver-before-hoisting)
 - **Stack readers.** A site map alone cannot justify a move. A reader can
   branch on the rendered line, and distinct sites can produce identical keys.
-  [V8 control](../operations/stack_presentation_test.mjs)
+  [V8 control](../operations/tests/reporting/stack_presentation_test.mjs)

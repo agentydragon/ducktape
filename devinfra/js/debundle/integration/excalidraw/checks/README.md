@@ -387,7 +387,7 @@ census. [Census and inheritance differential suite](https://app.buildbuddy.io/in
 
 ## Class creation and parent replacement
 
-The [heritage test](../../../operations/class_parent_replacement_test.mjs) defines a subclass before
+The [heritage test](../../../operations/tests/bindings/class_parent_replacement_test.mjs) defines a subclass before
 or after a call that replaces its parent with zero. In the first order,
 the implicit constructor and explicit `super` call forward the same object
 to the original parent. In the second, defining the subclass throws a

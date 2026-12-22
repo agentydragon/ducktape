@@ -63,14 +63,14 @@ only `stageMove` from that helper. The table records the original trace.
 
 ### Strict conversions since the trace
 
-[retained_entry](../operations/retained_entry_test.mjs)
+[retained_entry](../operations/tests/bindings/retained_entry_test.mjs)
 [certifies all four moves](https://app.buildbuddy.io/invocation/1125744a-f08d-41ae-bff6-2a91e1c3dea1)
 in `retained_entry_import` without host promises. Node sees the original
 `[1, 2, "first,second"]` through the emitted entry. Removing just the bare
 request for the first provider keeps it reachable but changes the result to
 `[2, 1, "second,first"]`. Other cases still use the preview helper.
 
-[constructor_identity](../operations/constructor_identity_test.mjs)
+[constructor_identity](../operations/tests/runtime/constructor_identity_test.mjs)
 [uses strict mode throughout](https://app.buildbuddy.io/invocation/1755eb8f-7181-4ab9-a7c3-ce2ae23e596b).
 The positive certifies constructor and prototype installation together.
 Moving the assignment alone fails the exchange check without publication
@@ -79,7 +79,7 @@ or a certificate. Node throws TypeError when the write precedes initialization.
 A [strict probe](https://app.buildbuddy.io/invocation/89a97b2e-e270-48b2-8c94-0bd123e02bb5)
 retried the 15 remaining positive `checkMove` calls with no flags at
 `193ba57c34`. Fourteen stopped on host reads (12 report, one Object, one
-factory). Only the caught throw in [nested_member_read](../operations/nested_member_read_test.mjs)
+factory). Only the caught throw in [nested_member_read](../operations/tests/runtime/nested_member_read_test.mjs)
 completed normally. Its [earlier refusal](https://app.buildbuddy.io/invocation/68cad8b4-86bd-480a-82cf-5b11166d778b)
 required a stronger exchange proof. The [caught allocation rule](../EsmSplit/CoreJS/CaughtAllocation.lean)
 now proves equal outcomes at every fuel bound. The [strict run](https://app.buildbuddy.io/invocation/7baccf77-cba2-47f8-bcb5-0fce656cd9cc)
@@ -87,7 +87,7 @@ certifies the move and Node observes `labels: ["ready"]` in the original
 and published entries. Rethrowing instead of returning fails the guard:
 only the reordered program allocates the record before the throw.
 
-[computed_initializer](../operations/computed_initializer_test.mjs)
+[computed_initializer](../operations/tests/scheduling/computed_initializer_test.mjs)
 now uses only `stageMove` from the old helper. The [strict run](https://app.buildbuddy.io/invocation/1a9f22ee-87ba-4b8e-ae23-5af32b438c3c)
 certifies the boolean and long-prefix examples and three closure exchanges.
 Node compares the published entries and witnesses four refused reorderings.
@@ -95,7 +95,7 @@ Only three `report` stops and the weaker `operand` exchange retain previews,
 each after its strict refusal. Model the calls and prove the coercion exchange
 at every bound to retire them.
 
-[adjacent_exchange](../operations/adjacent_exchange_test.mjs)
+[adjacent_exchange](../operations/tests/scheduling/adjacent_exchange_test.mjs)
 [certifies both initialized alias exchanges](https://app.buildbuddy.io/invocation/a748dca8-7fdb-4e28-921f-1f66a18d5fe0).
 The unsafe alias reads undefined before the literal; reversing the order
 makes it a string. All seven refused exchanges use strict mode. The nine
@@ -103,14 +103,14 @@ class and enum previews require an explicit weak-proof refusal and a
 reference stop at console, Error or Symbol. They still need exact exchange
 proofs and modeled host reads.
 
-[closure](../operations/closure_test.mjs)
+[closure](../operations/tests/bindings/closure_test.mjs)
 [certifies the reentrant loader and deferred capture](https://app.buildbuddy.io/invocation/14dfca7e-a80b-4ca3-987b-bb47ee8e2ff9).
 The consumer observes both the reader and the direct export change when
 only the published provider changes. Three previews still need console:
 the hoisted function already has an exact proof, but the crossed reader
 and alias also need stronger exchange proofs. All three test strict refusal first.
 
-The [parent replacement fixture](../operations/class_parent_replacement_test.mjs)
+The [parent replacement fixture](../operations/tests/bindings/class_parent_replacement_test.mjs)
 now lives in Operations. It distinguishes a throw during class definition
 from normal heritage evaluation.
 

@@ -29,7 +29,7 @@ bb run "//$p:operations" -- \
 The [original strict check](https://app.buildbuddy.io/invocation/9939976b-283e-437a-b1dd-3a4dc178d627)
 stopped at operation 1: `unit 1 would introduce an assignment to imported binding initial`.
 
-**Fixed for the isolated literal writer.** The [binding regression](../corpus_bindings_test.mjs)
+**Fixed for the isolated literal writer.** The [binding regression](../tests/corpus/corpus_bindings_test.mjs)
 uses [config.yaml](../fixtures/cli/bindings_initialized/config.yaml) to move only
 `write`. It checks that the entry re-exports the function from `main/writer.mjs`,
 then calls the original and split versions and checks the exception and value.
@@ -41,7 +41,7 @@ applies before [common lowering](../SPEC.md#acceptance).
 ### Move a calculation ahead of an independent initializer
 
 The [four arithmetic and call cases](../fixtures/cli/arithmetic_primitives/)
-keep the local binding with its reader. The [arithmetic corpus](../corpus_arithmetic_test.mjs)
+keep the local binding with its reader. The [arithmetic corpus](../tests/corpus/corpus_arithmetic_test.mjs)
 now tests the source and emitted exports with strict comparisons and
 checks refusal for a changed snapshot and uninitialized reads.
 
@@ -52,7 +52,7 @@ In the [WeakMap batch](../Operations/Test/ExplicitBatchOrderTest.lean), requesti
 checker no longer retries with earlier requests. Requesting `table.mjs`
 first is a separate input with a full proof.
 
-The [CLI regression](../retained_requests_test.mjs) checks both modes.
+The [CLI regression](../tests/bindings/retained_requests_test.mjs) checks both modes.
 Strict startup refuses without writing output even though the source
 finishes normally. `--placement-only` emits an importable preview, reports
 `up-to-stop` and omits `certificateStartup`.

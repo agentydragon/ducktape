@@ -375,7 +375,7 @@ used the same selectors with private helpers and interval splitting:
 | Fresh 3.2.5                   |     113/114 | 55             | 5 and 75–77   |
 | Rolldown 3.2.4 and 3.2.5      |     113/115 | 55, 57         | 5 and 76–78   |
 
-All 79 public aliases kept their providers. The [small CLI control](authored_spec_test.mjs)
+All 79 public aliases kept their providers. The [small CLI control](tests/selectors/authored_spec_test.mjs)
 puts an exported constant between a helper and its only reader. The
 reader returns 41 after splitting. [Explicit pins and file collisions](https://app.buildbuddy.io/invocation/358e3918-e324-4712-965e-10d0a2795a78)
 still block the split and leave no output.
@@ -386,7 +386,7 @@ other names its sibling explicitly. The startup certificate alone cannot
 identify the original spec. Looking up a helper annotation after partitioning
 the pins also lost the binding from the named module. Resolve annotations on
 the logical module, then let the printer place each binding comment by its
-original ordinal. The [CLI test](authored_spec_test.mjs) checks both emitted
+original ordinal. The [CLI test](tests/selectors/authored_spec_test.mjs) checks both emitted
 files and verifies that a stale annotation leaves no output.
 
 ## 2026-12-17: private call budgets
@@ -594,7 +594,7 @@ In the [machine controls](Operations/Machine/Scope/Test/MethodTest.lean),
 changing the home prototype during the key selects the new getter
 and setter. The borrower supplies 7 and receives 22. Its own x stays 99. A later argument can replace the prototype without changing a
 callee already read. The [Node comparisons](../model/cases.mjs)
-exercise both orders. The [split fixture](object_super_test.mjs)
+exercise both orders. The [split fixture](tests/bindings/object_super_test.mjs)
 borrows the same method before and after replacing the prototype,
 both with the base moved alone and with the method's home moved too.
 
@@ -696,7 +696,7 @@ region 2, with the second lookup recorded and the export uninitialized.
 
 [MoveTest](Operations/Test/MoveTest.lean) checks the cutoffs and the refusal
 to move the declaration ahead of the guard. In that order the probe
-for `y` runs even when the guard throws. The [Node test](host_profile_test.mjs)
+for `y` runs even when the guard throws. The [Node test](tests/runtime/host_profile_test.mjs)
 logs binding lookups and membership checks on the source and placement
 preview. The strict CLI still refuses an unsupported window binding and
 writes no output.
@@ -741,7 +741,7 @@ escaped and no job retained the cell.
 [HostStopCrossing](Operations/Host/StopCrossing.lean) checks the particular
 missing binding and the live cell at the same public name in both links.
 The spread, enum and resumed-write cases still require an object. The
-literal case checks the exact string. The [CLI test](literal_host_crossing_test.mjs)
+literal case checks the exact string. The [CLI test](tests/scheduling/literal_host_crossing_test.mjs)
 replays the requested move with both a direct export and an alias. Strict
 startup refuses each. Node sees the same return and throw behavior in
 the alias preview when the hook only logs its argument. Passing a reader
@@ -1102,18 +1102,18 @@ also preserves the getter's effects.
 recursive evaluation separately.
 
 [MachineArgumentSource](Operations/Machine/ArgumentSource.lean) selects a
-binary conversion by the frames below it. The [root expression](implicit_source_test.mjs)
+binary conversion by the frames below it. The [root expression](tests/runtime/implicit_source_test.mjs)
 has no enclosing frames. In a call, each earlier argument leaves one
 frame, even if a spread supplied several values. The machine uses the
 verified reader for that conversion step and resumes with the saved
-callee and remaining budget. The [argument test](argument_source_test.mjs)
+callee and remaining budget. The [argument test](tests/bindings/argument_source_test.mjs)
 changes the callee binding and receiver before conversion, then checks
 the effects of a return or a throw at each stage on both installations.
 
 [MachineReturnArgument](Operations/Machine/ReturnArgument.lean) follows
 a direct call in a single return statement. It selects a conversion at
 the root of the return or in the second argument of the returned call.
-The [test](return_argument_test.mjs) reads the same closure twice through
+The [test](tests/bindings/return_argument_test.mjs) reads the same closure twice through
 nested returns and checks which effects survive a throw before or after
 conversion. Moving the conversion to the first argument leaves the
 intrinsic unanswered. The wrapper needs eleven ticks to return the text
@@ -1547,12 +1547,12 @@ old corpus and its manifest. [Eight targets passed before interruption](https://
 [the other eleven passed here](https://app.buildbuddy.io/invocation/46ca806a-9016-4ce0-89c6-c3e1b5c3e141).
 
 A rejection can hide the wrong failure. Use the ordered layout first to
-show that the [proxy initializer](corpus_proxy_test.mjs) runs. Grouping
+show that the [proxy initializer](tests/corpus/corpus_proxy_test.mjs) runs. Grouping
 the first and third owners then changes computed key order. Grouping fresh
 independent targets still needs a proof of disjoint allocation. Likewise,
-[try initialization](corpus_bindings_test.mjs) stops on opaque code even
+[try initialization](tests/corpus/corpus_bindings_test.mjs) stops on opaque code even
 with one owner. Keep the refusal and exercise live shared reads and writes
-with a direct declaration. In [emission](corpus_emission_test.mjs), moving
+with a direct declaration. In [emission](tests/corpus/corpus_emission_test.mjs), moving
 a reader while leaving its private provider inline would add a public
 export. Moving the provider to a separate module preserves the public alias.
 Consumer calls check these examples independently of the startup guarantee.
@@ -1675,7 +1675,7 @@ to their costs. `MachineExchange.Scalar.check?` still requires literal arithmeti
 `MachineProjection.project` requires agreement on both operands' cells and the heap.
 
 [The machine test](Operations/Machine/Test/ProjectionTest.lean) checks the fuel
-boundary for `2 * spacing` with `spacing = 3`. In the [Node control](initializer_effects_test.mjs),
+boundary for `2 * spacing` with `spacing = 3`. In the [Node control](tests/scheduling/initializer_effects_test.mjs),
 `valueOf` returns 3 and increments a counter. Moving the multiplication
 changes the saved counter even though both products are 6. CoreJS still
 stops on object multiplication.
@@ -1967,7 +1967,7 @@ reference even though the module's own declarations are distinct.
   separate test interface. If both schedule routes fail, `beforeTransfer`
   requires both runs to stay in the shared synchronous fragment.
 - **Test the claim the proof needs.** In the
-  [array test](machine_exchange_test.mjs), a suspended reader resumes to
+  [array test](tests/scheduling/machine_exchange_test.mjs), a suspended reader resumes to
   42 after an independent exchange. Changing `[seed]` to `[a]` reads the
   crossed binding and blocks the exchange. For a
   [retained reader](https://app.buildbuddy.io/invocation/8f831ff8-673f-40bc-8d02-c821f3f835e0),

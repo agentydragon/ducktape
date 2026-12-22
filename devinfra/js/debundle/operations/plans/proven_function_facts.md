@@ -53,7 +53,7 @@ before replacement. The literal's own writable `Provider` and `Consumer` slots
 bypass inherited setters, and the intact factory copies its captured tags into
 fresh objects.
 
-The [independent factory test](../factory_order_test.mjs) checks fresh linked
+The [independent factory test](../tests/runtime/factory_order_test.mjs) checks fresh linked
 objects and a live method lookup. A getter replaces the method through another
 alias. Moving the wrapper definition preserves the lookup. Advancing the call
 across the getter changes the result and can change which exception escapes.

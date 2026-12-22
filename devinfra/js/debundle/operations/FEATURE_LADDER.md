@@ -18,14 +18,14 @@ distinguishes two layouts. Reuse the source when only ownership changes.
 
 Run each group with `bbr test //devinfra/js/debundle/operations:corpus_<group>_test`.
 
-1. [literals](corpus_literals_test.mjs): Extract a discarded number from the start,
+1. [literals](tests/corpus/corpus_literals_test.mjs): Extract a discarded number from the start,
    across another number, or across constant initializers and a read. Move an
    independent string constant, or a numeric constant and its reader in order. Moving only the reader would access an uninitialized binding.
-2. [declarations](corpus_declarations_test.mjs): Preserve an early snapshot of
+2. [declarations](tests/corpus/corpus_declarations_test.mjs): Preserve an early snapshot of
    a hoisted `var` as `undefined`. A hoisted function can read a `let` after
    initialization. Advancing the initializer changes the first snapshot;
    advancing the call makes the second read throw.
-3. [arithmetic](corpus_arithmetic_test.mjs): Move a mutable binding and its
+3. [arithmetic](tests/corpus/corpus_arithmetic_test.mjs): Move a mutable binding and its
    snapshot across an independent product. In the
    [full layout](fixtures/cli/arithmetic_order/independent.yaml), the product
    stays 42, the snapshot stays 10, and the assignment and final balance are
@@ -36,14 +36,14 @@ Run each group with `bbr test //devinfra/js/debundle/operations:corpus_<group>_t
    string. Advancing the write across a snapshot changes its value.
    An earlier argument, negation or captured read can hit the temporal
    dead zone.
-4. [functions](corpus_functions_test.mjs): Swap two independent function
+4. [functions](tests/corpus/corpus_functions_test.mjs): Swap two independent function
    owners and run the caller from the entry or a third module. After
    `reverse()`, `run(4)` must change from 10 to 6. Calls can cross module
    boundaries, but a function and its writer must stay together here.
    In the [startup replacement](fixtures/cli/functions_pipeline/startup.mjs)
    case, `saved(4)` returns 5 and `after(4)` returns 3. Moving the second
    snapshot before the replacement would make both return 5.
-5. [captures](corpus_captures_test.mjs): A dispatcher follows replacements
+5. [captures](tests/corpus/corpus_captures_test.mjs): A dispatcher follows replacements
    while saved functions retain earlier values. Separating the mutable
    binding from its writer would make the writer assign to an import.
    In [startup calls](fixtures/cli/captures_startup/), moving `twice(21)`
@@ -52,28 +52,28 @@ Run each group with `bbr test //devinfra/js/debundle/operations:corpus_<group>_t
    (`twice()` and `twice(21)`) preserve `snapshot = 0`, `calls = 1` and
    `answer = 42` across the marker. Moving either call before the snapshot
    would change the snapshot to 1.
-6. [exports](corpus_exports_test.mjs): After `advance()`, a default expression
+6. [exports](tests/corpus/corpus_exports_test.mjs): After `advance()`, a default expression
    still exports 0 while a live default binding exports 1. Preserve the
    initial `undefined` snapshot when a `var` initializer runs later.
-7. [aggregates](corpus_aggregates_test.mjs): Replacing an array slot leaves
+7. [aggregates](tests/corpus/corpus_aggregates_test.mjs): Replacing an array slot leaves
    other references to the old object intact. A constructor alias creates
    distinct instances. Neither the array nor the instance can move ahead
    of the binding it reads. In [shared initialization](fixtures/cli/aggregates_shared/),
    both orders of the reader and writer preserve one shared object.
    After mutation and replacement, the captured alias keeps the first
    object. Moving the reader alone would read the seed too early.
-8. [abrupt](corpus_abrupt_test.mjs): With an inline or separate reader,
+8. [abrupt](tests/corpus/corpus_abrupt_test.mjs): With an inline or separate reader,
    `finally` updates the live balance on both throw and return. The caller
    sees the original thrown object or the value computed before cleanup.
-9. [combinations](corpus_combinations_test.mjs): A counter created and called
+9. [combinations](tests/corpus/corpus_combinations_test.mjs): A counter created and called
    during startup keeps its private write even when a later call throws.
    A second counter shares only the live call count.
-10. [initialization](corpus_initialization_test.mjs): Moving `later` into a
+10. [initialization](tests/corpus/corpus_initialization_test.mjs): Moving `later` into a
     dependency is safe when a helper [returns the callback](fixtures/cli/initialization_early/forward.mjs).
     After startup, `early()` returns `"later"`. If the helper
     [invokes it immediately](fixtures/cli/initialization_early/invoke.mjs),
     the same move would suppress a `ReferenceError`.
-11. [bindings](corpus_bindings_test.mjs): In [bindings_owners](fixtures/cli/bindings_owners/),
+11. [bindings](tests/corpus/corpus_bindings_test.mjs): In [bindings_owners](fixtures/cli/bindings_owners/),
     `structural.yaml` gives `x` to `left` and `y` to `right` for both
     `export const x = 10, y = 20;` and separate declarations. The entry
     exports both values. Separate the declarators in a

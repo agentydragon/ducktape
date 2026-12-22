@@ -33,6 +33,6 @@ The projection covers `new` of a global constructor when its arguments can be re
 ## Risks
 
 - **Fact lifetime**: the projection tracks one fact per linked cell. A new declaration replaces or invalidates the fact for that cell. Unrelated declarations no longer evict it. A step that may affect other cells still clears the table. Projection can restore a watched receiver only while its frame proof holds.
-- **Cost**: measure receiver preparation against the split budget. Keep the [two-record test and its alias-write refusal](../nested_member_read_test.mjs) in one projected comparison.
+- **Cost**: measure receiver preparation against the split budget. Keep the [two-record test and its alias-write refusal](../tests/runtime/nested_member_read_test.mjs) in one projected comparison.
 - **Fuel**: padding evaluator depth does not preserve machine budgets. In [ProjectionBudgetTest](../../EsmSplitTest/ProjectionBudgetTest.lean) a folded string finishes at four ticks while the original addition exhausts. Prove the crossing on the actual rows.
 - **Duplicate/computed keys**: `literalRecord_origin` needs distinct static keys; lifting it needs the last-definition rule (`keyedProps`).

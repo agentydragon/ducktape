@@ -258,7 +258,7 @@ the whole exercise on both links, including its final state on success.
 It also applies to a chosen prefix, but equality alone permits two stops.
 
 The [Lean runner](Operations/Graph/Test/RealizationTest.lean) requires both
-executions to succeed. The [Node test](corpus_exports_test.mjs) repeats
+executions to succeed. The [Node test](tests/corpus/corpus_exports_test.mjs) repeats
 the checks on source and emitted files. The held reader keeps its identity
 and agrees with both live names (0 → 2 → 5 → 9). The snapshot stays at 0.
 Both throwing calls must throw 7. The [single-alias control](Operations/Ordered/Test/PublicationTest.lean)
@@ -305,7 +305,7 @@ program reinstalled from the staged files. Check the authored rows,
 live bindings and deployment before promotion. The parser and model
 remain part of the [trust boundary](debug/plain_trust/README.md).
 
-Keep the [CLI](certified_startup_test.mjs) and [Bazel action](materialize_publication_test.py)
+Keep the [CLI](tests/runtime/certified_startup_test.mjs) and [Bazel action](materialize_publication_test.py)
 checks for rejection without output. A stopped run, a partial placement,
 a [recording](../docs/lessons_learned.md#keep-recorded-startup-out-of-the-publication-proof)
 or a `--placement-only` preview cannot establish that the requested split
