@@ -2722,7 +2722,10 @@ across other allocations. The [row proof](Operations/Machine/RegionExchange.lean
 uses the same linked source for a scalar and a property value. In
 `{x: y}`, PropertyDefinitionEvaluation reads `y` after allocation.
 The allocation changes only the heap, so the source cell remains initialized.
-For each read, use the binding facts immediately after the last writer
+Each region proof carries a list of linked source addresses. Both the
+pair check and the scan require **every** read to be initialized and
+outside the peer's write region. A repeated address can occur more than
+once. For each read, use the binding facts immediately after the last writer
 to the source region, or the entry facts if there is no writer. Later
 writes to other regions preserve that cell. The rank check still keeps
 writers ahead of their readers.

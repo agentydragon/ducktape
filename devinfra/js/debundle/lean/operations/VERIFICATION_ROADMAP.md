@@ -230,6 +230,11 @@ pass with a shared seed. Make the allocation read the copy and only the
 accepted only the original order in each array group with a constant marker.
 Place an independent allocation between the copy and the read. Test
 inversions on both sides of an opaque expression and refuse a crossing.
+When changing source lists, retain these empty and singleton controls.
+For a [two-supplier baseline](https://app.buildbuddy.io/invocation/160a1aea-cba9-426d-bdff-403eba532620),
+the first supplier copies a seed, the second writes a literal and an
+unrelated array precedes the reader. Of 24 orders for each dense array,
+sparse array and record reader, 8 completed but only 6 passed the scan.
 Audit `operations_static_segment_axioms_test`,
 `operations_schedule_index_axioms_test`, `operations_schedule_frontier_axioms_test`
 and `joint_decision_axioms_test`. Keep the explicit-script controls in

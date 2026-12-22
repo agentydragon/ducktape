@@ -25,10 +25,11 @@ def Enabled (a : Action) (s : State w) : Prop :=
 private theorem success {u : LinkedUnit} {s : State w} {src}
     (law : Isolated u src) (fits : u.id+1 < s.heap.size) (live : Initialized src s) :
     ∃ n t, Machine.runUnits n [u] s = .ok () t := by
-  let peer := (src.map Addr.region).getD 0
-  have away : ∀ c, src = some c → c.region ≠ peer+1 := by
-    rintro c rfl
-    simp [peer]
+  let peer := (src.map Addr.region).max?.getD 0
+  have away : ∀ c ∈ src, c.region ≠ peer+1 := by
+    intro c mem eq
+    have le : c.region ≤ peer := List.le_max?_getD_of_mem (List.mem_map_of_mem mem)
+    omega
   obtain ⟨n,_,t,_,ok⟩ := (law w peer away).completes 0 s live fits
   refine ⟨n,t,?_⟩
   obtain ⟨_,_,_⟩ := u
@@ -125,18 +126,15 @@ theorem exchange : ExchangeLaw (Enabled (w := w)) := by
 
 /-- For each region, only its last writer can invalidate a binding fact.
 All other regions retain the facts of their own last writer, or of the cut. -/
-def atSource (f : Facts) (seen : Std.HashMap Nat Facts) (src : Option Addr) : Facts :=
-  match src with
-  | none => f
-  | some c => seen[c.region]?.getD f
+def atSource (f : Facts) (seen : Std.HashMap Nat Facts) (c : Addr) : Facts :=
+  seen[c.region]?.getD f
 
 def Known (f : Facts) (seen : Std.HashMap Nat Facts) (s : State w) : Prop :=
-  ∀ src, (∀ {v} (t : State v), (atSource f seen src).Holds t → Initialized src t) → Initialized src s
+  ∀ c, (atSource f seen c).known c → ∃ v m, s.cellAt c = some ⟨some v,m⟩
 
 theorem knownEntry {f : Facts} {s : State w} (held : f.Holds s) : Known f {} s := by
-  intro src hit
-  apply hit s
-  cases src <;> simpa [atSource] using held
+  intro c hit
+  exact Facts.readable held (by simpa [atSource] using hit)
 
 /-- A local declaration may use its binding proof for completion even
 when it needs a writable destination. -/
@@ -170,12 +168,11 @@ private def fromBinding {f : Facts} {size seen entry} :
 private def fromRegion {f : Facts} {u : LinkedUnit} {size seen entry}
     (info : Evidence f u) : Option (LocalRow f u size seen entry) := do
   let ⟨src,⟨law⟩⟩ ← info.region.get
-  let ⟨live⟩ ← (atSource entry seen src).initialized? src
-  if ok : u.id+1 < size then
-    return ⟨src.toList.map Addr.region, by
+  if ok : u.id+1 < size ∧ ∀ c ∈ src, (atSource entry seen c).known c then
+    return ⟨src.map Addr.region, by
       intro w peer away
-      exact (law w peer (by rintro c rfl h; exact away (by simp [h]))).frame,
-      fun s _ eq valid => success law (eq.symm ▸ ok) (valid src live)⟩
+      exact (law w peer (fun c mem eq => away (List.mem_map.mpr ⟨c,mem,eq⟩))).frame,
+      fun s _ eq valid => success law (eq.symm ▸ ok.1) (fun c mem => valid c (ok.2 c mem))⟩
   else none
 
 structure Block (f current : Facts) (size : Nat) (seen : Std.HashMap Nat Facts) (us : List LinkedUnit) where
@@ -207,13 +204,10 @@ def collect (f : Facts) (size : Nat) (seen : Std.HashMap Nat Facts) :
       intro n t ran
       have held := advance now ran
       refine rest.ready t held ((prefixStore ran).1.trans eq) ?_
-      rintro (_ | c) hit
-      · simp [Initialized]
+      intro c hit
       by_cases same : u.id+1 = c.region
-      · exact hit t (by simpa [atSource, Std.HashMap.getElem?_insert, same] using held)
-      have before : Initialized (some c) s := valid _ (by
-        intro v t facts
-        exact hit t (by simpa [atSource, Std.HashMap.getElem?_insert, same] using facts))
+      · exact Facts.readable held (by simpa [atSource, Std.HashMap.getElem?_insert, same] using hit)
+      obtain ⟨v,m,active⟩ := valid c (by simpa [atSource, Std.HashMap.getElem?_insert, same] using hit)
       obtain ⟨peer,away⟩ : ∃ p, p+1 ∉ row.reads := by
         refine ⟨row.reads.max?.getD 0,fun h => ?_⟩
         exact Nat.not_succ_le_self _ (List.le_max?_getD_of_mem h)
@@ -224,9 +218,6 @@ def collect (f : Facts) (size : Nat) (seen : Std.HashMap Nat Facts) :
       change Res.ok () mid = _ at last
       cases last
       obtain ⟨H,C,rfl⟩ := loc.inRegion_put h
-      obtain ⟨v,m,active⟩ := before c rfl
-      rintro a ha
-      cases ha
       exact ⟨v,m,(State.cellAt_put s _ H C c).trans ((ite_eq_right (Ne.symm same)).trans active)⟩⟩
 
 end EsmSplit.Approaches.Operations.MachineRegionExchange

@@ -17,15 +17,15 @@ abbrev rowAction (n : Nat) (u : LinkedUnit) : M w Flow :=
   CoreJS.inRegion u.id (Machine.execStmt n u.env u.stmt)
 
 /-- GetBindingValue needs an initialized source only for a row that actually reads it. -/
-@[expose] def Initialized (src : Option Addr) (s : State w) : Prop :=
-  ∀ c, src = some c → ∃ v mutable_, s.cellAt c = some ⟨some v, mutable_⟩
+@[expose] def Initialized (src : List Addr) (s : State w) : Prop :=
+  ∀ c ∈ src, ∃ v mutable_, s.cellAt c = some ⟨some v, mutable_⟩
 
-private theorem noRead (s : State w) : Initialized none s := by simp [Initialized]
+private theorem noRead (s : State w) : Initialized [] s := by simp [Initialized]
 
 /-- In a state with an allocated heap region this row either exhausts its
 budget or succeeds locally. Its peer cannot change the read bindings. -/
-structure Row (w : World) (u : LinkedUnit) (peer : Nat) (src : Option Addr := none) : Prop where
-  away : ∀ c, src = some c → c.region ≠ peer+1
+structure Row (w : World) (u : LinkedUnit) (peer : Nat) (src : List Addr := []) : Prop where
+  away : ∀ c ∈ src, c.region ≠ peer+1
   frame : ∀ n, Local (u.id+1) (fun c => c.region ≠ peer+1)
     (Machine.execStmt n u.env u.stmt : M w Flow)
   completes : ∀ (n : Nat) (s : State w), Initialized src s → u.id+1 < s.heap.size →
@@ -112,15 +112,15 @@ The peer may allocate, but may not own the region containing that cell. -/
 theorem readArray {env : Env} {x y : Name} {dst src : Addr} {id peer : Nat}
     (bound : env.vars.lookup x = some dst) (own : dst.region = id+1)
     (source : env.vars.lookup y = some src) (away : src.region ≠ peer+1) :
-    Row w (id,.decl .const x (.arr [.var y]),env) peer (some src) := by
+    Row w (id,.decl .const x (.arr [.var y]),env) peer [src] := by
   have operand : MachineRegion.Operand w (id+1) (fun c => c.region ≠ peer+1) env (.arr [.var y]) :=
     MachineRegion.Operand.array (MachineRegion.Elements.cons rfl
       (MachineRegion.Operand.read (fun c h => by rw [source] at h; cases h; exact away))
       MachineRegion.Elements.nil) none
-  refine ⟨by intro c h; cases h; exact away, fun n => MachineRegion.declaration operand
+  refine ⟨by simpa using away, fun n => MachineRegion.declaration operand
     (fun c h => by rw [bound] at h; cases h; exact own) _ n, ?_⟩
   intro n s live fits
-  obtain ⟨v, m, cell⟩ := live src rfl
+  obtain ⟨v, m, cell⟩ := live src (by simp)
   let start := {s with region := id+1}
   have read : readVar env y start = .ok v start := by
     have h : start.cellAt src = some ⟨some v,m⟩ := cell
@@ -134,28 +134,28 @@ theorem readArray {env : Env} {x y : Name} {dst src : Addr} {id peer : Nat}
 /-- A scalar declaration and a data field use the same one-step
 GetValue. Resolve the address once, then read it at the point of use. -/
 private theorem sourceRead {env : Env} {e : Expr} (src : SharedPrefix.Source env e)
-    {s : State w} (live : Initialized src.reads.head? s) :
+    {s : State w} (live : Initialized src.reads s) :
     ∃ v, MachineProjection.Reads s env e 1 v := by
   cases src with
   | literal v hit => exact ⟨v, MachineProjection.Reads.literal hit⟩
   | alias y c bound =>
-    obtain ⟨v, m, cell⟩ := live c rfl
+    obtain ⟨v, m, cell⟩ := live c List.mem_cons_self
     exact ⟨v, MachineProjection.Reads.named (by
       simp only [readVar, bound, M.bind_apply, getState, cell]
       rfl)⟩
 
 private theorem sourceOperand {env : Env} {e : Expr} (src : SharedPrefix.Source env e)
-    {R : Addr → Prop} (reads : ∀ c, src.reads.head? = some c → R c) :
+    {R : Addr → Prop} (reads : ∀ c ∈ src.reads, R c) :
     MachineRegion.Operand w r R env e := by
   cases src with
   | literal _ hit => exact MachineRegion.Operand.literal hit
   | alias y c bound =>
-    exact MachineRegion.Operand.read (fun a h => by rw [bound] at h; cases h; exact reads c rfl)
+    exact MachineRegion.Operand.read (fun a h => by rw [bound] at h; cases h; exact reads c List.mem_cons_self)
 
 private theorem scalar {env : Env} {x : Name} {e : Expr} {id peer : Nat} {dst : Addr}
     (src : SharedPrefix.Source env e) (bound : env.vars.lookup x = some dst) (own : dst.region = id+1)
-    (away : ∀ c, src.reads.head? = some c → c.region ≠ peer+1) :
-    Row w (id,.decl .const x e,env) peer src.reads.head? := by
+    (away : ∀ c ∈ src.reads, c.region ≠ peer+1) :
+    Row w (id,.decl .const x e,env) peer src.reads := by
   refine ⟨away, fun n => MachineRegion.declaration (sourceOperand src away)
     (fun c h => by rw [bound] at h; cases h; exact own) _ n, ?_⟩
   intro n s live _
@@ -198,8 +198,8 @@ private theorem putFirst {s : State w} {a : Addr} {key : String} {v : Val}
 private theorem oneField {env : Env} {x : Name} {rhs : Expr} {key : String} {text : JSString}
     {id peer : Nat} {dst : Addr} (decoded : text.toString? = some key)
     (src : SharedPrefix.Source env rhs) (bound : env.vars.lookup x = some dst) (own : dst.region = id+1)
-    (away : ∀ c, src.reads.head? = some c → c.region ≠ peer+1) :
-    Row w (id,.decl .const x (.obj [.init (.str text) rhs]),env) peer src.reads.head? := by
+    (away : ∀ c ∈ src.reads, c.region ≠ peer+1) :
+    Row w (id,.decl .const x (.obj [.init (.str text) rhs]),env) peer src.reads := by
   refine ⟨away, fun n => MachineRegion.declaration
     (MachineRegion.Operand.record (MachineRegion.Fields.init
       (MachineRegion.Operand.literal (v := .str text) rfl)
@@ -212,7 +212,7 @@ private theorem oneField {env : Env} {x : Name} {rhs : Expr} {key : String} {tex
     simp only [alloc, Array.getElem?_eq_getElem available]
     exact ⟨_, _, rfl⟩
   have nz : a.region ≠ 0 := by rw [alloc_region made]; exact Nat.succ_ne_zero _
-  have kept : Initialized src.reads.head? t := by
+  have kept : Initialized src.reads t := by
     unfold alloc at made
     split at made
     · cases made; exact live
@@ -232,12 +232,12 @@ private theorem oneField {env : Env} {x : Name} {rhs : Expr} {key : String} {tex
   obtain ⟨u, ok⟩ := run
   exact ⟨_, _, _, by omega, inRegion_of ok⟩
 
-abbrev Isolated (u : LinkedUnit) (src : Option Addr) :=
-  ∀ w peer, (∀ c, src = some c → c.region ≠ peer+1) → Row w u peer src
+abbrev Isolated (u : LinkedUnit) (src : List Addr) :=
+  ∀ w peer, (∀ c ∈ src, c.region ≠ peer+1) → Row w u peer src
 
 /-- Classify a linked declaration once. A closed row has no source premise;
-a copy, element or field names the cell required by the same pair proof. -/
-def classify? : (u : LinkedUnit) → Option ((src : Option Addr) × PLift (Isolated u src))
+all other rows name every cell required by the same pair proof. -/
+def classify? : (u : LinkedUnit) → Option ((src : List Addr) × PLift (Isolated u src))
   | (id,.decl .const x e,env) => do
     let ⟨dst,bound⟩ ← (env.vars.lookup x).attach
     if own : dst.region = id+1 then
@@ -245,15 +245,15 @@ def classify? : (u : LinkedUnit) → Option ((src : Option Addr) × PLift (Isola
       | .obj [.init (.str text) rhs] =>
         let ⟨_, decoded⟩ ← text.toString?.attach
         let src ← SharedPrefix.resolveSource? env rhs
-        return ⟨src.reads.head?, ⟨fun _ _ away => shape ▸ oneField decoded src bound own away⟩⟩
+        return ⟨src.reads, ⟨fun _ _ away => shape ▸ oneField decoded src bound own away⟩⟩
       | .arr [.var y] =>
         let ⟨src,found⟩ ← (env.vars.lookup y).attach
-        return ⟨some src, ⟨fun _ _ away => shape ▸ readArray bound own found (away src rfl)⟩⟩
+        return ⟨[src], ⟨fun _ _ away => shape ▸ readArray bound own found (away src List.mem_cons_self)⟩⟩
       | _ =>
         if let some src := SharedPrefix.resolveSource? env e then
-          return ⟨src.reads.head?, ⟨fun _ _ away => scalar src bound own away⟩⟩
+          return ⟨src.reads, ⟨fun _ _ away => scalar src bound own away⟩⟩
         let ⟨(_,_),array⟩ ← (OrderedMachine.array? e).attach
-        return ⟨none, ⟨fun _ _ _ => literalArray array bound own (arrayOperand array)⟩⟩
+        return ⟨[], ⟨fun _ _ _ => literalArray array bound own (arrayOperand array)⟩⟩
     else none
   | _ => none
 
