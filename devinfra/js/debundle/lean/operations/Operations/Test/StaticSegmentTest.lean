@@ -38,10 +38,33 @@ private def mixed : IO Unit := do
 
 private def multi : IO Unit := do
   let es := [Expr.var "a", .num 0, .var "b", .var "a"]
-  for (label,rhs) in [("dense",Expr.arr es), ("sparse",.prim (.sparseArray [1]) es)] do
+  let record := Expr.obj [.init (.str "x") (.var "a"), .init (.str "y") (.var "b"),
+    .init (.str "z") (.var "a")]
+  let repeated := Expr.obj [.init (.str "x") (.var "a"), .init (.str "x") (.var "b")]
+  for (label,rhs) in [("dense",Expr.arr es), ("sparse",.prim (.sparseArray [1]) es),
+      ("record",record), ("duplicate",repeated)] do
     let p := Program.single [.decl .var "seed" (.num 7), .decl .const "a" (.var "seed"),
       .decl .const "b" (.num 9), .decl .const "gap" (.arr []), .decl .const "out" rhs]
     permutations label p
+
+/-- Each reader needs both initializers, but no other reader. Reversing
+them tests the scan directly, without constructing an exchange script. -/
+private def manyInputs (count : Nat) : IO Unit := do
+  let readers := (List.range count).map fun i =>
+    let rhs := if i % 2 == 0 then Expr.arr [.var "a", .var "b", .var "a"]
+      else .obj [.init (.str "x") (.var "a"), .init (.str "y") (.var "b")]
+    Stmt.decl .const s!"item{i}" rhs
+  let p := Program.single ([.decl .const "a" (.num 1), .decl .const "b" (.num 2)] ++ readers)
+  let .ok linked state := link p (initialState World.probe p.regions []) | throw (IO.userError "many link")
+  let rows := unitsOf linked
+  let a :: b :: body := rows | throw (IO.userError "many rows")
+  let facts := MachineLiveBindings.Facts.linked state
+  let path := MachineLiveBindings.analyze facts none rows
+  let rev := body.reverse
+  for (target,ok) in [(a :: b :: rev,true), (a :: (rev ++ [b]),false)] do
+    let some slots := Schedule.inventory? rows target | throw (IO.userError "many inventory")
+    unless (MachineExchange.interval? rows target facts state.heap.size slots path).isOk == ok do
+      throw (IO.userError "wrong dependency in mixed reversal")
 
 private def barrier : IO Unit := do
   let p := Program.single [.decl .var "x" (.num 1), .decl .const "a" (.arr []),
@@ -59,6 +82,7 @@ private def barrier : IO Unit := do
 public def main : IO Unit := do
   mixed
   multi
+  manyInputs 256
   barrier
   -- One rank per occurrence; the proof need not materialize the
   -- 32,640 adjacent exchanges of this permutation.
