@@ -174,6 +174,9 @@ public def main : IO Unit := do
   let refused (p q : Program) := do
     let pair ← IO.ofExcept (checkProbePair p q)
     let rows := OrderedMachine.scheduleRows pair
+    -- Exercise the cut before the standalone check can reject changed captures.
+    if (Compose.compareOrders? [] pair.before.ready rows.before.units rows.after.units).isSome then
+      throw (IO.userError "shared a changed or unfinished declaration")
     let work := MachineFamily.prepare pair rows
     let ⟨empty,_,exports⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
     let boundary := Thunk.mk fun _ => some (PLift.up (MachineFamily.Boundary.mk exports empty))

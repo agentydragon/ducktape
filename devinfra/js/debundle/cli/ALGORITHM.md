@@ -2517,6 +2517,12 @@ rows reuse while their bindings stay equal.
 The [lift](../checker/Checker/Machine/Schedule.lean) checks the suffix, first tick
 and empty schedules before saving an all-budget proof.
 
+When checking the reordered segment against the target, [scope
+compatibility](../checker/Checker/Ordered/Execution.lean) reuses the last
+environment comparison while both schedules stay in their respective
+scopes. Each statement still needs its own scope proof if those environments
+differ. The check of syntax and captured cells runs first as before.
+
 For a preview, the [same alignment](../checker/Checker/RotationObservation.lean)
 can also advance past a pending action with a frame proof. The
 [remaining moves](../checker/Checker/Machine/Batch.lean) start from the jointly
@@ -3101,11 +3107,15 @@ For a supplied exchange word every adjacent exchange must remove an
 inversion, and the final ranks must be in order. This admits both shortest
 words for a three-row reversal while rejecting redundant round trips.
 
-For a common prefix, `Compose.sharedCut` checks both linked orders
-and the first machine transition. A failed check selects an empty
-prefix, so each full order must stand on its own. Otherwise both tails
-start at the same reached state. [`PrefixBudgetFor.extend`](../checker/Checker/Machine/Prefix.lean)
-takes the maximum of the prefix and tail thresholds for each order.
+If the source stalls inside the common ID prefix, `Compose.sharedCut`
+skips comparing its scopes and statements. The target starts at the
+original state and the source keeps its history. Otherwise, sharing
+requires agreement of the linked rows and the first machine transition.
+Failure still sends the target back to the original state. On success,
+the proof transfers the source prefix budget to the target. Only the
+target scans from that cut, so subtract the shared count from the source
+count when aligning the tails. [`PrefixBudgetFor.extend`](../checker/Checker/Machine/Prefix.lean)
+takes the maximum of the target prefix and tail thresholds.
 The domain includes the host premises used by the prefix and either tail.
 
 The [record fixture](../checker/Checker/Test/RecordPrefixTest.lean) moves an

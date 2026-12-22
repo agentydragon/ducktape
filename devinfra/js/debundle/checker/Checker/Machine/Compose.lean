@@ -119,25 +119,24 @@ def prefix? (ps : List HostPromise) (s : State World.probe) (us : List LinkedUni
     return ⟨front.budget.1, cast (congrArg (MachinePrefix.PrefixBudgetFor (Domain ps front.budget.1) s) same) front.budget.2⟩
   else none
 
-/-- Only reuse a prefix after checking linked scopes and the first tick.
-Otherwise compare the complete orders from the original state. -/
-private def sharedCut (us vs : List LinkedUnit) :
-    {k : Nat // ∀ w n, (Machine.runUnits n (us.take k) : M w Unit) = Machine.runUnits n (vs.take k)} := Id.run do
+/-- Only check scopes and the first tick if the source actually completed
+the common prefix. Otherwise the target must start from the original state. -/
+private def sharedCut {ps s us} (left : History (Budget ps) s us) (vs : List LinkedUnit) :
+    (k : Nat) × Budget ps s (vs.take k) := Id.run do
+  let empty : (k : Nat) × Budget ps s (vs.take k) := ⟨0,false,.empty s⟩
   let k := MachineExchange.commonPrefixLength us vs
-  let left := us.take k
+  if k == 0 || k > left.count then return empty
+  let front := left.take k
   let right := vs.take k
-  if let .ok ⟨ordered⟩ := MachineExchange.checkOrdered left right then
-    if ok : left.isEmpty = right.isEmpty ∧ OrderedMachine.sameStart left right = true then
-      return ⟨k, fun w n => funext fun t =>
-        OrderedMachine.runUnits_from_two ok.1 (fun m => congrFun (ordered.runs w m) t) n (fun _ => ok.2)⟩
-  return ⟨0, fun _ _ => rfl⟩
-
-private def shared (ps : List HostPromise) (s : State World.probe) (us vs : List LinkedUnit) (native : Bool) :
-    (k : Nat) × Budget ps s (us.take k) × PLift (∀ w n, (Machine.runUnits n (us.take k) : M w Unit) =
-      Machine.runUnits n (vs.take k)) := Id.run do
-  let ⟨k,same⟩ := sharedCut us vs
-  if let some start := prefix? ps s (us.take k) native then return ⟨k,start,⟨same⟩⟩
-  return ⟨0,⟨false,.empty s⟩,⟨fun _ _ => rfl⟩⟩
+  if let .ok ⟨ordered⟩ := MachineExchange.checkOrdered front.done right then
+    if ok : front.done.isEmpty = right.isEmpty ∧ OrderedMachine.sameStart front.done right = true then
+      let base := front.budget
+      return ⟨k,base.1,base.2.threshold,base.2.next,by
+        intro n w hw d
+        exact (OrderedMachine.runUnits_from_two ok.1
+          (fun m => congrFun (ordered.runs w m) (linkState w d s)) n (fun _ => ok.2)).symm.trans
+            (base.2.run n w hw d)⟩
+  return empty
 
 /-- The two cuts are the input to every consumer. A weaker request
 continues at these states and inherits exactly these outstanding rows. -/
@@ -168,19 +167,12 @@ def scanPair (ps : List HostPromise) (s : State World.probe) (us vs : List Linke
     (inventory : Option Schedule.Inventory := Schedule.inventory? us vs) :
     Option (Cuts ps s us vs) := do
   let some index := inventory | none
-  let ⟨k,base,⟨same⟩⟩ := shared ps s us vs native
   let laws := exactLaws ps native
-  let left := laws.history base.2.next (us.drop k)
+  let left := laws.history s us
+  let ⟨k,base⟩ := sharedCut left vs
   let right := laws.history base.2.next (vs.drop k)
-  let stop := lastClosed index k (min left.count right.count)
-  let l := left.take stop
-  let r := right.take stop
-  let other : Budget ps s (vs.take k) := ⟨base.1,base.2.threshold,base.2.next,by
-    intro n w hw d
-    rw [← same w n]
-    exact base.2.run n w hw d⟩
-  return ⟨(List.take_append_drop k us) ▸ extend base l,
-          (List.take_append_drop k vs) ▸ extend other r⟩
+  let stop := lastClosed index k (min (left.count - k) right.count)
+  return ⟨left.take (k + stop), (List.take_append_drop k vs) ▸ extend base (right.take stop)⟩
 
 /-- Both budgets must give the same result at every fuel. Retain the
 prefix in the obligation; it can exclude low fuel at a later crossing. -/

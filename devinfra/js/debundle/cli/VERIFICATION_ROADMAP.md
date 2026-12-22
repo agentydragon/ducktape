@@ -216,7 +216,10 @@ untrusted input to `JointDecision.replay`; final captures must still agree.
 
 **Prefix alignment.** `record_prefix_test` reaches an opaque statement at
 different positions and checks that a one-sided completion remains pending
-on both sides. `machine_family_test` and `machine_literal_script_test`
+on both sides. It also calls `Compose.compareOrders?` directly: a changed
+or unfinished declaration with the same ID must not earn a shared budget.
+Audit `Compose.scanPair` with `checker_startup_transfer_axioms_test`.
+`machine_family_test` and `machine_literal_script_test`
 check shortest scripts and redundant steps. `dense_redirect_test` checks
 capture changes with a native iteration premise. Audit `joint_decision_axioms_test`.
 
@@ -605,6 +608,12 @@ exchange refusal versus an explicit exchange report) and `host_profile_test`
 `checkMoveNaming` with `checker_graph_readback_trace_axioms_test` and the
 accepted replay with `selector_readback_axioms_test` and
 `graph_realization_axioms_test`.
+
+For ordered segment certification run `checker_static_segment_test` and
+`ordered_local_read_test`. Check that a pausing initializer requires equal
+environments even after a row that allows different scopes. Audit
+`OrderedMachine.compatible_eq_cached` in `checker_ordered_machine_axioms_test`
+and the segment callers in `checker_static_segment_axioms_test`.
 
 For prefix composition run `operations_shared_prefix_test`,
 `operations_shared_prefix_axioms_test` and `exchanged_export_read_test`.
