@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
+from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster, SandboxSite
 from agentplane.controlplane.session_dispatcher.client import SandboxControlClient
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.controlplane.session_dispatcher.testing.dispatcher_process import (
@@ -59,7 +59,7 @@ def controller_enabled() -> bool:
 async def gateway_service(
     api_server: KubernetesApiServer,
     policy_controllers: PolicyControllers,
-    sandbox: SandboxCluster,
+    sandbox: SandboxSite,
     controller_enabled: bool,
 ) -> AsyncIterator[DispatcherProcess]:
     async with run_dispatcher_with_environment(
