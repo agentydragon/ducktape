@@ -95,15 +95,10 @@ async def app_config(
 
 @pytest.fixture
 async def gateway_service(
-    namespace: SandboxNamespace,
-    api_server: KubernetesApiServer,
-    policy_controllers: PolicyControllers,
-    dispatcher_database_url: str,
+    namespace: SandboxNamespace, api_server: KubernetesApiServer, policy_controllers: PolicyControllers
 ) -> AsyncIterator[DispatcherProcess]:
     async with run_dispatcher_with_environment(
-        api_server.kubeconfig,
-        database_url=dispatcher_database_url,
-        policy_controller=await policy_controllers.serving(namespace.name),
+        api_server.kubeconfig, policy_controller=await policy_controllers.serving(namespace.name)
     ) as service:
         yield service
 

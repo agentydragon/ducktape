@@ -9,7 +9,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/session_dispatcher/migrations",
     visibility = [
         "//agentplane/controlplane:__pkg__",
-        "//agentplane/controlplane/testcmd:__pkg__",
+        "//agentplane/environments/testing/serving_fixture:__pkg__",
         "//agentplane/environments/internal/recordstore:__pkg__",
         # Cross-service queue-to-Runtime acceptance moved with the proxy.
         "//agentplane/environments/runtimeproxy:__pkg__",

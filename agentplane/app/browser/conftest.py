@@ -13,7 +13,6 @@ from agentplane.app.testing.integration_fixtures import (
     content,
     controller_enabled,
     db_url,
-    dispatcher_database_url,
     engine,
     event_logs,
     gateway_access,

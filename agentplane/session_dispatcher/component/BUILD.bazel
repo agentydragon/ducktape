@@ -9,12 +9,11 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/session_dispatcher/component",
     visibility = [
         "//agentplane/controlplane:__pkg__",
-        "//agentplane/controlplane/testcmd:__pkg__",
+        "//agentplane/environments/testing/serving_fixture:__pkg__",
     ],
     deps = [
         "//agentplane/environments/access",
         "//agentplane/environments/controlplane",
-        "//agentplane/environments/v1:environment_service_go_proto",
         "//agentplane/grpc/graceful",
         "//agentplane/grpc/svidclient",
         "//agentplane/history_service/api/ingress:session_ingress_go_proto",
@@ -41,7 +40,6 @@ go_library(
         "@io_k8s_apimachinery//pkg/util/sets",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//codes",
-        "@org_golang_google_grpc//health",
         "@org_golang_google_grpc//health/grpc_health_v1",
         "@org_golang_google_grpc//keepalive",
         "@org_golang_google_grpc//status",

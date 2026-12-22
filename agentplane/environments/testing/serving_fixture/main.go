@@ -4,12 +4,14 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"log"
 	"os"
 	"os/signal"
 	"strings"
 	"syscall"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane"
 	"github.com/agentydragon/ducktape/agentplane/environments/environmentsconfig"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
@@ -24,6 +26,9 @@ import (
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"github.com/agentydragon/ducktape/agentplane/servicecmd"
+	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/component"
+	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/migrations"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -32,15 +37,26 @@ import (
 )
 
 func main() {
-	if err := run(); err != nil {
+	if os.Getenv(component.DatabaseURLEnv) != "" {
+		servicecmd.Command[component.Config]{
+			Name: "Control plane fixture", TelemetryName: "control-plane-fixture",
+			DatabaseURLEnv: component.DatabaseURLEnv, Up: migrations.Up,
+			Load: component.LoadConfig, Run: func(ctx context.Context, c component.Config) error {
+				return controlplane.Serve(ctx, c, run)
+			},
+		}.Main()
+		return
+	}
+	// Some callers only need an inventory peer, with no Session clients.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := run(ctx, nil, nil, nil); err != nil {
 		log.Print(err)
 		os.Exit(1)
 	}
 }
 
-func run() error {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+func run(ctx context.Context, _ *sql.DB, _ *component.Policy, ready chan<- serving.API) error {
 	// The production client configuration (cmd/main.go), read from KUBECONFIG. Its client-side rate limits pace
 	// the WatchEnvironments refreshes the Session Dispatcher's inventory follows.
 	config, err := ctrl.GetConfig()
@@ -109,7 +125,8 @@ func run() error {
 			Methods: []string{"/agentplane.environments.v1.EnvironmentService/GetEnvironment"},
 		}
 	}
-	server, err := serving.New(&environmentsconfig.EnvironmentService{
+	settings := &environmentsconfig.EnvironmentService{
+		SharedListenerOnly:       proto.Bool(ready != nil),
 		SandboxOwnershipDuration: &durationpb.Duration{Seconds: 120},
 		PolicyNamespace:          proto.String(namespace),
 		Rpc: &listenerconfig.Listener{
@@ -123,9 +140,16 @@ func run() error {
 		WakeExecutors:     split(os.Getenv("ENVIRONMENTS_TEST_WAKE_EXECUTORS")),
 		RuntimeProxy:      runtimeProxy,
 		ServiceDelegation: delegation,
-	}, namespace, config, scheme, policyClient, identities, sandboxclaims.Disabled(), registrations, records, nil)
+	}
+	if ready != nil {
+		settings.Rpc = nil
+	}
+	server, err := serving.New(settings, namespace, config, scheme, policyClient, identities, sandboxclaims.Disabled(), registrations, records, nil)
 	if err != nil {
 		return err
+	}
+	if ready != nil {
+		ready <- server.API()
 	}
 	return server.Start(ctx)
 }

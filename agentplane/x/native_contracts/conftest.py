@@ -16,7 +16,6 @@ from agentplane.testing.native_service_fixtures import (
     database_clones,
     database_names,
     dispatcher,
-    dispatcher_database_url,
     endpoint,
     gateway_service,
     history_certificate_crd,

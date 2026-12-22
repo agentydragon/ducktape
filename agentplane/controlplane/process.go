@@ -38,26 +38,34 @@ func loadConfig() (config, error) {
 }
 
 func run(ctx context.Context, c config) error {
-	return WithResources(ctx, c.sessions, func(db *sql.DB, listener net.Listener, policy *component.Policy) error {
+	return Serve(ctx, c.sessions, func(ctx context.Context, db *sql.DB, policy *component.Policy, ready chan<- environments.EnvironmentAPI) error {
 		c.sessions.SharePolicy(policy, &c.environments)
-		// Either component can fail before the other starts. Publishing the API
-		// must not block shutdown if the listener has already stopped.
+		return c.environments.Run(ctx, db, ready)
+	})
+}
+
+// EnvironmentRunner publishes the API and owns its lifetime.
+type EnvironmentRunner func(context.Context, *sql.DB, *component.Policy, chan<- environments.EnvironmentAPI) error
+
+// Serve runs both APIs on one listener and joins them before releasing resources.
+func Serve(ctx context.Context, sessions component.Config, runEnvironment EnvironmentRunner) error {
+	return withResources(ctx, sessions, func(db *sql.DB, listener net.Listener, policy *component.Policy) error {
 		ready := make(chan environments.EnvironmentAPI, 1)
 		return runTogether(ctx, func(ctx context.Context) error {
 			select {
 			case <-ctx.Done():
 				return ctx.Err()
 			case api := <-ready:
-				return c.sessions.Serve(ctx, listener, db, policy, &api)
+				return sessions.Serve(ctx, listener, db, policy, api)
 			}
 		}, func(ctx context.Context) error {
-			return c.environments.Run(ctx, db, ready)
+			return runEnvironment(ctx, db, policy, ready)
 		})
 	})
 }
 
-// WithResources owns the database, policy feeds and listener for the lifetime of serve.
-func WithResources(ctx context.Context, c component.Config, serve func(*sql.DB, net.Listener, *component.Policy) error) error {
+// withResources owns the database, policy feeds and listener for the lifetime of serve.
+func withResources(ctx context.Context, c component.Config, serve func(*sql.DB, net.Listener, *component.Policy) error) error {
 	if err := migrate.Run(ctx, c.DatabaseURL(), migrations.Up); err != nil {
 		return err
 	}

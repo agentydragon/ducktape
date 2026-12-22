@@ -12,12 +12,13 @@ from dataclasses import dataclass
 from functools import partial
 from uuid import uuid4
 
+import pytest
 from google.protobuf.json_format import MessageToDict
 from kubernetes_asyncio import client as k8s
 from opentelemetry.trace import Span
 
 from agentplane.environments.v1 import environment_service_pb2
-from agentplane.grpc.calls import ServiceError
+from agentplane.grpc.calls import RefusedError, ServiceError
 from agentplane.proto import identity_pb2, session_pb2
 from agentplane.sandbox_resource import SANDBOX_UID_LABEL
 from agentplane.system_tests.driver.cluster import Cluster
@@ -586,12 +587,12 @@ async def retained_volumes_survive_environment_deletion(cluster: Cluster, templa
                 capacity_bytes=10 << 30,
             )
             volume: environment_service_pb2.Volume = await environment.unary(environment.stub.CreateVolume, request)
-            stack.push_async_callback(delete_volume, request.uid)
             assert volume.claim_uid
             return volume
 
         state = await allocate("HarnessStore", "local-path")
         workspace = await allocate("Workspace", name)
+        stack.push_async_callback(delete_volume, workspace.request.uid)
 
         async def check_reservation(uid: str) -> None:
             for volume in (state, workspace):
@@ -636,3 +637,8 @@ async def retained_volumes_survive_environment_deletion(cluster: Cluster, templa
             finally:
                 await _cleanup(cluster, environment, target, [], case="retained")
             await check_reservation("")
+
+        # The probes created durable Sessions. Even detached Sessions must keep their HarnessStore.
+        with pytest.raises(RefusedError, match="a retained Session requires this HarnessStore"):
+            await delete_volume(state.request.uid)
+        await check_reservation("")
