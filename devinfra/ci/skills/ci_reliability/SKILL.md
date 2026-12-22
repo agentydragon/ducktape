@@ -34,8 +34,9 @@ explain which findings were confirmed, superseded, resolved, or deferred.
 
 Choose an explicit UTC window, normally seven recent days initially, and pin the
 inspected devel SHA. Record repository, branches, workflow filters, collection time,
-and missing coverage. The cluster's stored GitHub webhooks hold every job attempt and
-conclusion per head SHA; [CDviz recipes](references/cdviz.md) list failed gates that later
+and missing coverage. The cluster stores GitHub job transitions by head SHA.
+Check for missing attempts and conclusions before counting recoveries.
+The [CDviz recipes](references/cdviz.md) list failed gates that later
 passed on the same head as rerun-recovery leads. Keep mainline invocations, PR runs, and selected retry examples
 as separate populations. Expand the window when low counts limit conclusions.
 
@@ -120,12 +121,16 @@ ones merged while required checks were failing, timed out, cancelled or still
 pending. In this repository, the owner sometimes force-merges because of flakes:
 these are priority discovery leads even when the PR or mainline is now green.
 
-For a complete merged-PR census, partition the UTC observation window by day and
+The census includes all base branches. Verify the base before applying devel's
+required gates, especially on stacked PRs. Both search bounds are inclusive.
+For a half-open report window ending on a whole second, subtract one second
+from the exclusive upper bound. Partition the UTC observation window by day and
 compare each exact required CheckRun name's latest visible timestamps with the PR's
 `mergedAt`:
 
 ```bash
-python3 scripts/merge_census.py "$REPO" "$SINCE" "$UNTIL" "$OUT/merged-pr-census.json" \
+LAST_SECOND=$(date -u -d "$UNTIL - 1 second" +%FT%TZ)
+python3 scripts/merge_census.py "$REPO" "$SINCE" "$LAST_SECOND" "$OUT/merged-pr-census.json" \
   --gate "bazel-ci / Test & Build" \
   --gate "Lint and syntax checks" \
   --gate "Build artifacts + imports check"
