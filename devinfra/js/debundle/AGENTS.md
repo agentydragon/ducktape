@@ -2,6 +2,13 @@
 
 # Debundler Implementation Constraints
 
+## Real bundles
+
+Follow the [current workflow](README.md#getting-started): use
+`--equivalence-only` and exercise the emitted entry. On refusal, isolate
+the blocker instead of adding host promises or counting a preview as success.
+Keep existing startup checks as separate coverage.
+
 ## Spec authoring
 
 - Invest in tools and side-output analyses that make spec authoring cheap.

@@ -20,8 +20,16 @@ with the Rust implementation are tracked in [the work queue](TODO.md#retired-rus
 
 ## Getting started
 
+For real bundles, use [`--equivalence-only`](cli/README.md#equivalence-without-a-startup-witness)
+for now. It checks that the emitted split preserves all modeled outcomes,
+including throws and stops. Exercise the emitted entry in the target runtime
+as well: equivalent programs can both fail to start.
+
+The CLI still defaults to certified startup for existing callers. Use
+`--placement-only` to develop a spec. A preview is not a verified split.
+
 ```sh
-debundle --spec-config spec/spec_config.yaml --modules-root spec/modules \
+debundle --equivalence-only --spec-config spec/spec_config.yaml --modules-root spec/modules \
   --chunk main=main.js main.js OUT
 ```
 
@@ -30,6 +38,12 @@ The binary is `//devinfra/js/debundle`; the Bazel rule is
 [moves from authored selector ownership](cli/README.md#moves-from-authored-selector-ownership)
 for flags and [tree spec configuration](docs/spec_editing.md#tree-spec-configuration)
 for the YAML layout.
+
+If a move fails, keep the code in its original chunk and reduce the refusal
+to a [minimal example](docs/bug_reproductions.md). Revisit this approach if
+a concrete blocker prevents a useful split even after narrowing the moves.
+Record the required behavior, the failed proof and what an alternative would
+guarantee before changing modes.
 
 ## Checking a split
 
@@ -46,7 +60,7 @@ for priorities.
 ```sh
 p=devinfra/js/debundle
 fixture="$PWD/$p/cli/fixtures/simple_move"
-bb run "//$p:debundle" -- "$fixture/entry.mjs" "$fixture/operation.json" "$PWD/split-output"
+bb run "//$p:debundle" -- --equivalence-only "$fixture/entry.mjs" "$fixture/operation.json" "$PWD/split-output"
 ```
 
 After printing, the CLI reparses the staged output and checks that it lowers to the program Lean constructed. The guarantee is about the CoreJS model of JavaScript. It relies on the parser, scope annotations, lowering and the model's fidelity. [Uncaught exceptions](cli/README.md#uncaught-exceptions) states the guarantee. [Host promises](cli/README.md#host-promises) lists the optional host promises. The [import guarantees specification](docs/import_guarantees.md) covers external clients and deployment.

@@ -6,6 +6,11 @@ ordered requests, including `[]`, and one suspending machine. This guide
 describes the current CLI. See the [checker plan](PLAN.md#checker-structure)
 for the shared schedule decision and its proof obligations.
 
+For [real bundle work](../README.md#getting-started), pass
+[`--equivalence-only`](#equivalence-without-a-startup-witness) explicitly.
+The SemVer walkthrough below demonstrates the existing certified startup
+path with host promises.
+
 ## Recover minified SemVer
 
 From the repository root, build the pinned input and give Debundle a

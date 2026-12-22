@@ -56,9 +56,11 @@ directly. Keep the regression assertions out of the library test.
    captured bindings meaningful names. Avoid minifier spellings, ordinal lists
    and copies of long function bodies. Validate against the exact pinned input;
    review each new pin even when the selectors still match.
-4. **Exercise the public entry.** Require certified startup, a real split
-   reachable from the emitted entry and matching public behavior on the
-   original and split bundles. Report a refusal or placement preview separately.
+4. **Exercise the public entry.** For [new real bundles](../../README.md#getting-started),
+   require a split accepted with `--equivalence-only`, reachable from the
+   emitted entry, and matching public behavior on the original and split
+   bundles. Keep existing certified startup tests as separate controls.
+   Report a refusal or placement preview separately.
    Keep exact file counts and ownership assertions out of the consumer test.
 5. **Measure recovery separately.** Compare against the pinned upstream tree
    and report where the implementation diverges and why. Source maps can
