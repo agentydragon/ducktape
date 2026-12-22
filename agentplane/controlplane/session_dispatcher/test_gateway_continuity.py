@@ -344,18 +344,31 @@ class TestGatewayContinuity:
             async def resume(
                 client: executor_pb2_grpc.ExecutorStub,
             ) -> grpc.aio.UnaryStreamCall[executor_pb2.OpenSessionRequest, executor_pb2.OpenSessionResponse]:
-                stream = cast(
-                    grpc.aio.UnaryStreamCall[executor_pb2.OpenSessionRequest, executor_pb2.OpenSessionResponse],
-                    client.OpenSession(
-                        executor_pb2.OpenSessionRequest(
-                            scope=scope, request_id=uuid4().hex, resume_session_id=execution_session_id
+                # Cancelling the prior stream reaches the native Executor asynchronously.
+                # Only an explicit rejection before attachment is safe to retry here.
+                async with asyncio.timeout(10):
+                    while True:
+                        stream = cast(
+                            grpc.aio.UnaryStreamCall[executor_pb2.OpenSessionRequest, executor_pb2.OpenSessionResponse],
+                            client.OpenSession(
+                                executor_pb2.OpenSessionRequest(
+                                    scope=scope, request_id=uuid4().hex, resume_session_id=execution_session_id
+                                )
+                            ),
                         )
-                    ),
-                )
-                response = cast(executor_pb2.OpenSessionResponse, await stream.read())
-                assert response.status.outcome == executor_pb2.ExecutionStatus.OUTCOME_COMPLETED
-                assert response.execution_session_id == execution_session_id
-                return stream
+                        response = cast(executor_pb2.OpenSessionResponse, await stream.read())
+                        if (
+                            response.status.outcome == executor_pb2.ExecutionStatus.OUTCOME_REJECTED
+                            and response.status.message == "session already attached"
+                        ):
+                            stream.cancel()
+                            await asyncio.sleep(0.02)
+                            continue
+                        assert response.status.outcome == executor_pb2.ExecutionStatus.OUTCOME_COMPLETED, (
+                            response.status
+                        )
+                        assert response.execution_session_id == execution_session_id
+                        return stream
 
             async def check_environment_a_gap() -> None:
                 assert gateway_service.environment_service.process.returncode is not None
