@@ -184,7 +184,50 @@ private def checkScalarCuts : IO Unit := do
               require ((LinkedExchange.step? ready pre u v).isSome == safe)
                 s!"pair verdict disagrees with execution {whereAt}"
 
+/-- Check both execution orders at the same linked cut. A property read
+only conflicts if changing the order affects the reached state. -/
+private def checkOwnWrite : IO Unit := do
+  let field := fun name key => Expr.get (.var name) (.str (.text key))
+  let put := fun name key v => Stmt.expr (.assign (.member (.var name) (.str (.text key))) v)
+  let p := Program.single [
+    .decl .const "obj" (.obj [.init (.str "x") (.num 1), .init (.str "y") (.num 3)]),
+    .decl .const "alias" (.var "obj"),
+    .decl .const "other" (.obj [.init (.str "x") (.num 9)]),
+    put "alias" "x" (.num 2),
+    .decl .const "snap" (field "obj" "x"),
+    .decl .const "side" (field "obj" "y"),
+    .decl .const "peer" (field "other" "x"),
+    .decl .const "array" (.arr [.num 0]),
+    put "obj" "y" (field "obj" "x"),
+    put "obj" "x" (.num 4)]
+  let .ok linked ready := link p (initialState World.probe p.regions []) | throw (IO.userError "write link")
+  let [obj,alias,other,write,snap,side,peer,array,copy,replace] := unitsOf linked
+    | throw (IO.userError "write rows")
+  let pre := [obj,alias,other]
+  let .ok () reached := Machine.runUnits 64 pre ready | throw (IO.userError "write prefix")
+  let some row := MachinePrefix.sharedRow? reached write | throw (IO.userError "missing own write")
+  let .fuel := Machine.runUnits (row.threshold-1) [write] reached | throw (IO.userError "early write")
+  let .ok () changed := Machine.runUnits row.threshold [write] reached | throw (IO.userError "late write")
+  require (MachinePrefix.sharedRow? reached copy).isSome "missing RHS property read"
+  for (neighbor,safe) in [(snap,false),(side,true),(peer,true),(array,true),(copy,false),(replace,false)] do
+    for (a,b) in [(write,neighbor),(neighbor,write)] do
+      require ((LinkedExchange.step? ready pre a b).isSome == safe) s!"own write {a.id} vs {b.id}"
+  for (s,n) in [(reached,1),(changed,2)] do
+    let .ok () t := Machine.runUnits 64 [snap] s | throw (IO.userError "snapshot")
+    let .ok (.num x) _ := readVar snap.env "snap" t | throw (IO.userError "snapshot value")
+    require (x == Float.ofNat n) "wrong value through alias"
+  let .ok (.obj a) _ := readVar write.env "alias" reached | throw (IO.userError "alias address")
+  let some o := reached.objAt a | throw (IO.userError "alias receiver")
+  let bad : List (String × Obj) := [("absent",{o with props := []}), ("frozen",{o with props :=
+      [(.str "x",.data (.num 1) false true true)]}), ("accessor",{o with props :=
+      [(.str "x",.accessor .undef .undef true true)]}), ("array",{o with kind := .array}),
+      ("proxy",{o with kind := .proxy ⟨a,a,false⟩})]
+  for (label,receiver) in bad do
+    let .ok () s := modifyObj a (fun _ => receiver) reached | throw (IO.userError "replace receiver")
+    require (MachinePrefix.sharedRow? s write).isNone s!"accepted {label} receiver"
+
 def main : IO Unit := do
+  checkOwnWrite
   checkScalarCuts
   checkCapture
   checkVarLiteral

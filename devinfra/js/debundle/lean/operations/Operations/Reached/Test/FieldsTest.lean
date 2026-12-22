@@ -209,7 +209,24 @@ private def memberAcrossArray : IO Unit := do
   if (← move "SIZES.length").isOk then
     throw (IO.userError "moved an array read before the array was initialized")
 
+private def aliasOverwrite : IO Unit := do
+  let move (expr : String) : IO (Except String GraphState) := do
+    let parsed ← IO.ofExcept (NativeJs.resolveSource
+      ("const obj = {x: 1, y: 3}; const alias = obj; alias.x = 2; " ++
+        "const snap = " ++ expr ++ "; export {obj, snap};"))
+    let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
+    let input ← IO.ofExcept (({} : GraphInput).push file)
+    let graph ← IO.ofExcept (GraphState.init [] "entry.mjs" input)
+    pure ((graph.apply (.move ⟨"entry.mjs","worker.mjs",[0,1,3],.exact []⟩) []).mapError (·.reason))
+  for expr in ["obj.y","[0, 1]"] do
+    let next ← IO.ofExcept (← move expr)
+    let .behavioral (.machine _) := next.layout.proof
+      | throw (IO.userError s!"missing all-outcomes proof across aliased write: {expr}")
+  if (← move "obj.x").isOk then
+    throw (IO.userError "moved an exported read ahead of its aliased write")
+
 public def main : IO Unit := do
+  aliasOverwrite
   batch "report(0); var first = 2; report(1); var last = 3; console.log(first,last);" [1,3] true
   batch "report(0); var first = 2; report(last); var last = 3; console.log(first,last);" [1,3] false
   let prefixRows := "var first = 2; var second = 3; "

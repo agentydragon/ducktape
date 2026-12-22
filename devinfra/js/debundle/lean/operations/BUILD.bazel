@@ -6359,6 +6359,30 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_machine_own_write",
+    testonly = False,
+    srcs = ["Operations/Machine/OwnWrite.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_declaration",
+        "//devinfra/js/debundle/lean:corejs_guarded_property_write",
+        "//devinfra/js/debundle/lean:corejs_machine_expression",
+        "//devinfra/js/debundle/lean:corejs_region_local",
+        "//devinfra/js/debundle/lean:corejs_suspending_fuel",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_own_write_axioms_test",
+    modules = ["Operations.Machine.OwnWrite"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineOwnWrite.budget",
+        "EsmSplit.Approaches.Operations.MachineOwnWrite.check?",
+    ],
+    deps = [":operations_machine_own_write"],
+)
+
+lean_library(
     name = "operations_machine_prefix",
     testonly = False,
     srcs = ["Operations/Machine/Prefix.lean"],
@@ -6370,6 +6394,7 @@ lean_library(
         ":operations_machine_literal_budget",
         ":operations_machine_local_call",
         ":operations_machine_object",
+        ":operations_machine_own_write",
         ":operations_machine_segments",
         ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_state_match",

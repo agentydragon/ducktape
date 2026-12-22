@@ -5,6 +5,7 @@ public import Operations.Machine.LocalCall
 public import Operations.Machine.DenseSpread
 public import Operations.Machine.BaseClass
 public import Operations.Machine.Object
+public import Operations.Machine.OwnWrite
 public import Operations.Machine.Segments
 public import Operations.Machine.LiteralBudget
 public import Operations.SharedPrefix
@@ -121,7 +122,7 @@ These require neither host promises nor permission to iterate a spread. -/
 def sharedRow? (s : State World.probe) (u : LinkedUnit) : Option (MachineDeclaration.Budget s u) :=
   hoisted? s u <|> MachineDeclaration.scalar? s u <|>
     MachineDeclaration.function? s u <|> MachineDeclaration.literalObject? s u <|>
-    MachineObject.check? s u
+    MachineObject.check? s u <|> MachineOwnWrite.check? s u
 
 def ordinary? (nativeSpread : Bool) (s : State World.probe) (u : LinkedUnit) :
     Option (MachineDeclaration.Budget s u) :=
