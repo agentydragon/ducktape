@@ -110,7 +110,8 @@ One library per job. An unlisted job reuses what other Go services import before
 ### Patches to dependencies
 
 Put a Bazel-applied patch at `third_party/<module or crate>/<change>.patch`, grouped by what it patches. A nested Bazel
-module keeps its patches inside its own directory.
+module keeps its patches inside its own directory. Exception: <devinfra/skills/reverse_engineer/examples/garble_hash_fix.patch> stays beside the skill
+it illustrates.
 
 ### Gazelle
 
