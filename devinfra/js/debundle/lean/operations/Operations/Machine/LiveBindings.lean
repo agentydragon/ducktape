@@ -131,10 +131,13 @@ private def indexedEvidence (f : Facts) (u : LinkedUnit) (lookup : Name → Opti
 def evidence (f : Facts) (u : LinkedUnit) : Evidence f u :=
   indexedEvidence f u (fun x => u.env.vars.lookup x) (fun _ => rfl)
 
-inductive Rows : List LinkedUnit → Type where
-  | nil : Rows []
-  | cons {u us} (head : Thunk (Option ((src : Option Addr) × PLift (MachineRegionExchange.Isolated u src))))
-      (tail : Rows us) : Rows (u :: us)
+/-- Retain the same succession of binding facts for the region view.
+A source can be supplied by a writer inside the interval. -/
+inductive Rows : Facts → List LinkedUnit → Type where
+  | nil {f} : Rows f []
+  | cons {u us f next} (head : Thunk (Option ((src : Option Addr) × PLift (MachineRegionExchange.Isolated u src))))
+      (advance : ∀ {w} {s t : State w} {n}, Facts.Holds f s → Machine.runUnits n [u] s = .ok () t → Facts.Holds next t)
+      (tail : Rows next us) : Rows f (u :: us)
 
 private structure Step (f : Facts) (u : LinkedUnit) where
   effect : ScheduleFrontier.Effect
@@ -206,7 +209,7 @@ private def opaqueStep (f : Facts) : (u : LinkedUnit) → Step f u
 
 
 structure Analysis (f : Facts) (us : List LinkedUnit) where
-  rows : Rows us
+  rows : Rows f us
   actions : List Action
   units : execute actions = us
   ready : ∀ {w} (s : State w), f.Holds s → Ready actions s
@@ -224,7 +227,7 @@ def analyze (f : Facts) (prev : Option ScopeIndex) : (us : List LinkedUnit) → 
       | some r => written r
       | none => opaqueStep f u
     let tail := analyze a.next (some idx) us
-    ⟨.cons info.region tail.rows, ⟨u,a.effect⟩ :: tail.actions, congrArg (u :: ·) tail.units,
+    ⟨.cons info.region a.advance tail.rows, ⟨u,a.effect⟩ :: tail.actions, congrArg (u :: ·) tail.units,
       fun s h => ⟨a.enabled s h, fun _ t ran => tail.ready t (a.advance h ran)⟩, tail.final, by
         intro w s t n h ran
         change Machine.runUnits n ([u] ++ us) s = _ at ran
