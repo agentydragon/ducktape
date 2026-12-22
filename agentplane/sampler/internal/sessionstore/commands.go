@@ -56,7 +56,8 @@ func (s *Store) NextCommand(ctx context.Context, owner Owner, sessionID string) 
 		if err := proto.Unmarshal(next.Payload, payload); err != nil {
 			return err
 		}
-		// Polls, active commands and other Session-only changes don't use the transcript.
+		// Polls, active commands, interrupts of ended turns and compaction starts don't use the transcript.
+		// A model change reads it to check for unfinished work.
 		changesContext := payload.GetSubmitInput() != nil || payload.GetChangeReasoningEffort() != nil
 		if changesContext || payload.GetChangeModel() != nil {
 			if err := loadConversationItems(ctx, tx, conversation); err != nil {

@@ -2736,13 +2736,6 @@ func TestCommandPollingAndCompletionSkipRetainedContext(t *testing.T) {
 	if cmd, err := store.NextCommand(ctx, owner, session.ID); err != nil || cmd != nil {
 		t.Fatalf("empty queue returned command=%v err=%v", cmd, err)
 	}
-	model := &commandpb.Command{CommandId: "model", Operation: &commandpb.Command_ChangeModel{ChangeModel: &commandpb.ChangeModel{Model: "fixture-model-2"}}}
-	if _, err := store.Admit(ctx, session.ID, model, "fixture-account", nil); err != nil {
-		t.Fatal(err)
-	}
-	if cmd, err := store.NextCommand(ctx, owner, session.ID); err != nil || cmd == nil || cmd.Outcome != samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED {
-		t.Fatalf("model change=%v err=%v", cmd, err)
-	}
 	admitInput(t, store, session.ID, "new-turn", "continue")
 	if _, err := store.NextCommand(ctx, owner, session.ID); err == nil {
 		t.Fatal("new input must load the retained transcript")
