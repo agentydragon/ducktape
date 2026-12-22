@@ -243,7 +243,13 @@ class Db(Construct):
             # Every service Deployment's pools and LISTEN connections, summed at full overflow over
             # its replicas plus a rollout's surge Pod, exceed the default 100; a rejected connection
             # fails requests and can stop background loops such as the History Service fold.
-            postgresql=ClusterSpecPostgresql(parameters=postgresql_parameters, extensions=[pg_squeeze.EXTENSION]),
+            postgresql=ClusterSpecPostgresql(
+                parameters=postgresql_parameters,
+                extensions=[pg_squeeze.EXTENSION],
+                # Read only at server start: CNPG applies a change with a rolling restart and adds
+                # pg_stat_statements itself.
+                shared_preload_libraries=[pg_squeeze.NAME],
+            ),
             custom_queries_config_map=custom_queries,
             initdb=cnpg.same_owner_initdb("app"),
             wal_archive=props.wal_archive,
@@ -295,5 +301,11 @@ class Db(Construct):
                 ),
                 extensions=[
                     DatabaseSpecExtensions(name="pg_stat_statements", ensure=DatabaseSpecExtensionsEnsure.PRESENT)
-                ],
+                ]
+                # The journal tables pg_squeeze rewrites live in these databases.
+                + (
+                    [DatabaseSpecExtensions(name=pg_squeeze.NAME, ensure=DatabaseSpecExtensionsEnsure.PRESENT)]
+                    if role in {Database.CENTRAL_SAMPLER, Database.HISTORY}
+                    else []
+                ),
             )
