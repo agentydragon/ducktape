@@ -6,7 +6,6 @@ import { afterEach, expect, it, vi } from "vitest";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 
 import {
-  ActionIdentitySchema,
   ExecutionProfileSchema,
   ActionState,
   type ActionRequest,
@@ -14,7 +13,7 @@ import {
 import { ExecutionProfileMode } from "../../../action_service/api/contracts/execution_profile_mode_pb";
 import { ActionsAttentionBar, ActionsSidebarSection } from "./sidebar";
 import { ActionRequestsProvider } from "./requests";
-import { installActionRpc, mount, request, sendActionRequests, unmountLast } from "./testing/harness";
+import { actionRequest, installActionRpc, mount, request, sendActionRequests, unmountLast } from "./testing/harness";
 
 import { Code, ConnectError } from "@connectrpc/connect";
 import { OperatorActionService } from "../../../action_service/api/contracts/operator_action_service_pb";
@@ -112,17 +111,13 @@ it("expands a compact action preview and only offers a decision on the compact c
       <ActionsSidebarSection />
     </ActionsTestApp>
   );
-  const pod = {
-    ...request(ActionState.DECISION_PENDING, 1),
-    action: create(ActionIdentitySchema, { group: "kubernetes_admin", name: "pods_list_in_namespace" }),
+  const pod = actionRequest(ActionState.DECISION_PENDING, 1, "kubernetes_admin", "pods_list_in_namespace", {
     arguments: { namespace: "test-namespace", labelSelector: "app=example" },
     title: "List pods in namespace test-namespace",
-  };
-  const ssh = {
-    ...request(ActionState.DECISION_PENDING, 2),
-    action: create(ActionIdentitySchema, { group: "ssh", name: "exec" }),
+  });
+  const ssh = actionRequest(ActionState.DECISION_PENDING, 2, "ssh", "exec", {
     arguments: { host: "test-host.example", user: "test-user", command: "systemctl restart backup" },
-  };
+  });
 
   await sendActionRequests([pod, ssh]);
   const podLabel = [...container.querySelectorAll(".agentplane-actions-sidebar-name")].find((label) =>
@@ -169,15 +164,13 @@ it.each([
       <ActionsSidebarSection />
     </ActionsTestApp>
   );
-  const read = {
-    ...request(ActionState.DECISION_PENDING, 22),
-    action: create(ActionIdentitySchema, { group, name }),
+  const read = actionRequest(ActionState.DECISION_PENDING, 22, group, name, {
     arguments: args,
     executionProfile: create(ExecutionProfileSchema, {
       id: "action_service",
       mode: ExecutionProfileMode.ACTION_SERVICE,
     }),
-  };
+  });
   await sendActionRequests([read]);
   expect(container.textContent).toContain(scope);
   expect(container.textContent).toContain("action_service · Agentplane Action Service workload");
@@ -192,16 +185,14 @@ it("requires full details before deciding on a profiled Action", async () => {
       <ActionsSidebarSection />
     </ActionsTestApp>
   );
-  const profiled = {
-    ...request(ActionState.DECISION_PENDING, 22),
-    action: create(ActionIdentitySchema, { group: "sessions", name: "change_model" }),
+  const profiled = actionRequest(ActionState.DECISION_PENDING, 22, "sessions", "change_model", {
     arguments: { session_id: "test-session", model: "test-model" },
     executionProfile: create(ExecutionProfileSchema, {
       id: "action_service",
       description: "Use the Action Service workload authority.",
       mode: ExecutionProfileMode.ACTION_SERVICE,
     }),
-  };
+  });
 
   await sendActionRequests([profiled]);
 
@@ -226,49 +217,41 @@ it("shows approval widgets for Kubernetes resource, pod-list, and log reads", as
   );
   const reads: { request: ActionRequest; visible: string[]; folded?: string[]; expands: boolean }[] = [
     {
-      request: {
-        ...request(ActionState.DECISION_PENDING, 3),
-        action: create(ActionIdentitySchema, { group: "kubernetes_admin", name: "resources_get" }),
+      request: actionRequest(ActionState.DECISION_PENDING, 3, "kubernetes_admin", "resources_get", {
         arguments: { apiVersion: "apps/v1", kind: "Deployment", name: "api" },
         title: "inspect deployment",
-      },
+      }),
       visible: ["Read with API version apps/v1"],
       expands: true,
     },
     {
-      request: {
-        ...request(ActionState.DECISION_PENDING, 4),
-        action: create(ActionIdentitySchema, { group: "kubernetes_admin", name: "pods_list_in_namespace" }),
+      request: actionRequest(ActionState.DECISION_PENDING, 4, "kubernetes_admin", "pods_list_in_namespace", {
         arguments: {
           namespace: "test-namespace",
           labelSelector: "app=example",
           fieldSelector: "status.phase=Running",
         },
         title: "list namespace pods",
-      },
+      }),
       visible: ["List pods in namespace", "test-namespace"],
       folded: ["app=example", "status.phase=Running"],
       expands: true,
     },
     {
-      request: {
-        ...request(ActionState.DECISION_PENDING, 5),
-        action: create(ActionIdentitySchema, { group: "kubernetes_admin", name: "pods_log" }),
+      request: actionRequest(ActionState.DECISION_PENDING, 5, "kubernetes_admin", "pods_log", {
         arguments: { name: "api-0", container: "sidecar", previous: true, tail: -1 },
         title: "inspect pod logs",
-      },
+      }),
       visible: ["container sidecar", "previous run"],
       folded: ["last 100 lines (default)"],
       expands: true,
     },
     {
-      request: {
-        ...request(ActionState.DECISION_PENDING, 7),
-        action: create(ActionIdentitySchema, { group: "mail-alias", name: "threads_list" }),
+      request: actionRequest(ActionState.DECISION_PENDING, 7, "mail-alias", "threads_list", {
         presentationContract: "gmail.threads_list",
         arguments: { q: "from:deployments@example.com", maxResults: 5 },
         title: "search deployment mail",
-      },
+      }),
       visible: ["from:deployments@example.com"],
       folded: ["Up to 5 threads"],
       expands: true,
@@ -295,18 +278,14 @@ it("leaves the disclosure off a card whose opened version would add nothing", as
       <ActionsSidebarSection />
     </ActionsTestApp>
   );
-  const read = {
-    ...request(ActionState.DECISION_PENDING, 8),
-    action: create(ActionIdentitySchema, { group: "sandbox", name: "get" }),
+  const read = actionRequest(ActionState.DECISION_PENDING, 8, "sandbox", "get", {
     arguments: { name: "test-sandbox" },
     title: "inspect the test sandbox",
-  };
-  const unparsed = {
-    ...request(ActionState.DECISION_PENDING, 9),
-    action: read.action,
+  });
+  const unparsed = actionRequest(ActionState.DECISION_PENDING, 9, "sandbox", "get", {
     arguments: { name: "test-sandbox", test_extra: "shown on opening" },
     title: "inspect the test sandbox with an unknown argument",
-  };
+  });
   await sendActionRequests([read, unparsed]);
 
   expect(container.querySelector(`button[aria-label="Expand ${read.title}"]`)).toBeNull();
@@ -333,12 +312,10 @@ it("offers Approve and Deny on a collapsed card of an opted-in Action, including
       <ActionsSidebarSection />
     </ActionsTestApp>
   );
-  const read = {
-    ...request(ActionState.DECISION_PENDING, 6),
-    action: create(ActionIdentitySchema, { group: "kubernetes_admin", name: "resources_get" }),
+  const read = actionRequest(ActionState.DECISION_PENDING, 6, "kubernetes_admin", "resources_get", {
     arguments: { apiVersion: "v1", kind: "Pod", name: "api-0" },
     title: "inspect pod",
-  };
+  });
   await sendActionRequests([read]);
   expect(container.querySelector(`button[aria-expanded="true"][aria-label^="Collapse"]`)).toBeNull();
   expect(container.querySelector(`button[aria-label="Approve ${read.title}"]`)).not.toBeNull();
@@ -351,14 +328,12 @@ it("shows compact decisions for a simple Calendar creation", async () => {
       <ActionsSidebarSection />
     </ActionsTestApp>
   );
-  const calendar = create(ActionIdentitySchema, { group: "google_calendar", name: "create_event" });
   const simple = { summary: "Office closure", start: { date: "2026-11-26" }, end: { date: "2026-11-27" } };
-  const makeRequest = (i: number, args: ActionRequest["arguments"]) => ({
-    ...request(ActionState.DECISION_PENDING, i),
-    action: calendar,
-    presentationContract: "google_calendar.create_event",
-    arguments: args,
-  });
+  const makeRequest = (i: number, args: ActionRequest["arguments"]) =>
+    actionRequest(ActionState.DECISION_PENDING, i, "google_calendar", "create_event", {
+      presentationContract: "google_calendar.create_event",
+      arguments: args,
+    });
   const requests = [
     makeRequest(1, simple),
     makeRequest(2, { ...simple, calendar_id: "shared@example.test" }),
@@ -403,12 +378,12 @@ it("offers draft creation decisions while keeping the full message one expansion
     { ...args, unknown: true },
   ];
   await sendActionRequests(
-    drafts.map((draft, index) => ({
-      ...request(ActionState.DECISION_PENDING, index + 1),
-      action: create(ActionIdentitySchema, { group: "mail-alias", name: "drafts_create" }),
-      presentationContract: "gmail.drafts_create",
-      arguments: draft,
-    }))
+    drafts.map((draft, index) =>
+      actionRequest(ActionState.DECISION_PENDING, index + 1, "mail-alias", "drafts_create", {
+        presentationContract: "gmail.drafts_create",
+        arguments: draft,
+      })
+    )
   );
   const cards = container.querySelectorAll(".agentplane-actions-sidebar-request");
   expect(cards).toHaveLength(3);
@@ -563,22 +538,20 @@ it.each(collapsedDecisionCases)("offers compact $group $name decisions for a cle
       <ActionsSidebarSection />
     </ActionsTestApp>
   );
-  const action = create(ActionIdentitySchema, { group: example.group, name: example.name });
   const unknown = { ...example.args, unknown: true };
   const fixtures = [example.args, example.args, example.args, example.unsupported ?? unknown, unknown].map(
-    (argumentsValue, index) => ({
-      ...request(ActionState.DECISION_PENDING, index + 1),
-      action,
-      presentationContract:
-        example.group === "gmail"
-          ? `gmail.${example.name}`
-          : example.group === "grocy_sf"
-            ? `grocy.${example.name}`
-            : example.group === "tana"
-              ? `tana.${example.name}`
-              : "",
-      arguments: argumentsValue,
-    })
+    (argumentsValue, index) =>
+      actionRequest(ActionState.DECISION_PENDING, index + 1, example.group, example.name, {
+        presentationContract:
+          example.group === "gmail"
+            ? `gmail.${example.name}`
+            : example.group === "grocy_sf"
+              ? `grocy.${example.name}`
+              : example.group === "tana"
+                ? `tana.${example.name}`
+                : "",
+        arguments: argumentsValue,
+      })
   );
   const { completeLookup } = installPreviews(example, fixtures);
   await sendActionRequests(fixtures);
@@ -679,20 +652,19 @@ it.each(expandedDecisionCases)("keeps $group decisions behind the fully resolved
     </ActionsTestApp>
   );
   const { args, bulk, hidden, response } = example;
-  const action = create(ActionIdentitySchema, { group: example.group, name: example.name });
-  const fixtures = [args, args, args, bulk, hidden, { ...args, unknown: true }].map((argumentsValue, index) => ({
-    ...request(ActionState.DECISION_PENDING, index + 1),
-    action,
-    presentationContract:
-      example.group === "gmail"
-        ? `gmail.${example.name}`
-        : example.group === "grocy_sf"
-          ? `grocy.${example.name}`
-          : example.group === "tana"
-            ? `tana.${example.name}`
-            : "",
-    arguments: argumentsValue,
-  }));
+  const fixtures = [args, args, args, bulk, hidden, { ...args, unknown: true }].map((argumentsValue, index) =>
+    actionRequest(ActionState.DECISION_PENDING, index + 1, example.group, example.name, {
+      presentationContract:
+        example.group === "gmail"
+          ? `gmail.${example.name}`
+          : example.group === "grocy_sf"
+            ? `grocy.${example.name}`
+            : example.group === "tana"
+              ? `tana.${example.name}`
+              : "",
+      arguments: argumentsValue,
+    })
+  );
   const { sent, completeLookup } = installPreviews(example, fixtures);
   await sendActionRequests(fixtures);
 
