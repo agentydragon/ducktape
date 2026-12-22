@@ -2736,13 +2736,6 @@ func TestCommandPollingAndCompletionSkipRetainedContext(t *testing.T) {
 	if cmd, err := store.NextCommand(ctx, owner, session.ID); err != nil || cmd != nil {
 		t.Fatalf("empty queue returned command=%v err=%v", cmd, err)
 	}
-	model := &commandpb.Command{CommandId: "model", Operation: &commandpb.Command_ChangeModel{ChangeModel: &commandpb.ChangeModel{Model: "fixture-model-2"}}}
-	if _, err := store.Admit(ctx, session.ID, model, "fixture-account", nil); err != nil {
-		t.Fatal(err)
-	}
-	if cmd, err := store.NextCommand(ctx, owner, session.ID); err != nil || cmd == nil || cmd.Outcome != samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED {
-		t.Fatalf("model change=%v err=%v", cmd, err)
-	}
 	admitInput(t, store, session.ID, "new-turn", "continue")
 	if _, err := store.NextCommand(ctx, owner, session.ID); err == nil {
 		t.Fatal("new input must load the retained transcript")
@@ -2794,44 +2787,60 @@ func TestCommandTransactionsRequireTheOwnersSession(t *testing.T) {
 	}
 }
 
-func TestSteeringInputJoinsTheActiveTurnOnceInAdmissionOrder(t *testing.T) {
+func admitModelChange(t *testing.T, store *Store, sessionID, commandID, model string) {
+	t.Helper()
+	if _, err := store.Admit(t.Context(), sessionID, &commandpb.Command{CommandId: commandID, Operation: &commandpb.Command_ChangeModel{ChangeModel: &commandpb.ChangeModel{Model: model}}}, "fixture-account", nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSteeringJoinsTheActiveTurnOnceInAdmissionOrder(t *testing.T) {
 	store, session, owner := claimedSession(t)
 	admitInput(t, store, session.ID, "turn-1", "start")
 	if command, err := store.NextCommand(t.Context(), owner, session.ID); err != nil || command.ID != "turn-1" {
 		t.Fatalf("turn command=%v err=%v", command, err)
 	}
-	steering := []userInput{{"steer-a", "steering text"}, {"steer-b", "another message"}}
-	for _, input := range steering {
-		admitInput(t, store, session.ID, input.commandID, input.text)
-	}
-	if _, err := store.Admit(t.Context(), session.ID, &commandpb.Command{CommandId: "model", Operation: &commandpb.Command_ChangeModel{ChangeModel: &commandpb.ChangeModel{Model: "fixture-model-2"}}}, "fixture-account", nil); err != nil {
-		t.Fatal(err)
-	}
-	admitInput(t, store, session.ID, "after-model", "next turn text")
 	// A running cell's unresolved intent still reports the input, so its observation can yield, but
-	// the input only joins once the intent has an outcome.
+	// the commands only join once the intent has an outcome.
 	intent, _, err := store.Begin(t.Context(), owner, IntentPayload{Kind: PendingIntentCell}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if found, err := store.HasSteeringInput(t.Context(), owner, session.ID); err != nil || !found {
-		t.Fatalf("steering input during a running cell found=%v err=%v", found, err)
+	admitModelChange(t, store, session.ID, "model", "fixture-model-2")
+	// A model change alone gives the model nothing new to read.
+	if found, err := store.HasSteeringInput(t.Context(), owner, session.ID); err != nil || found {
+		t.Fatalf("model change alone found=%v err=%v", found, err)
 	}
-	if drained, err := store.DrainSteeringInput(t.Context(), owner, session.ID); err != nil || drained {
+	steering := []userInput{{"steer-a", "steering text"}, {"steer-b", "another message"}}
+	for _, input := range steering {
+		admitInput(t, store, session.ID, input.commandID, input.text)
+	}
+	if found, err := store.HasSteeringInput(t.Context(), owner, session.ID); err != nil || !found {
+		t.Fatalf("input behind a model change during a running cell found=%v err=%v", found, err)
+	}
+	if _, err := store.Admit(t.Context(), session.ID, &commandpb.Command{CommandId: "effort", Operation: &commandpb.Command_ChangeReasoningEffort{ChangeReasoningEffort: &commandpb.ChangeReasoningEffort{Effort: "high"}}}, "fixture-account", nil); err != nil {
+		t.Fatal(err)
+	}
+	admitInput(t, store, session.ID, "after-effort", "next turn text")
+	if drained, err := store.DrainSteeringCommands(t.Context(), owner, session.ID); err != nil || drained {
 		t.Fatalf("drain during a running cell=%v err=%v", drained, err)
 	}
 	if err := store.Finish(t.Context(), owner, intent, map[string]any{"output": "fixture"}, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	if drained, err := store.DrainSteeringInput(t.Context(), owner, session.ID); err != nil || !drained {
+	if drained, err := store.DrainSteeringCommands(t.Context(), owner, session.ID); err != nil || !drained {
 		t.Fatalf("first drain=%v err=%v", drained, err)
 	}
-	// Input admitted behind a model change waits for a later turn, and nothing drains twice.
+	// Input admitted behind another kind of command waits for a later turn, and nothing drains twice.
 	if found, err := store.HasSteeringInput(t.Context(), owner, session.ID); err != nil || found {
-		t.Fatalf("input behind a model change found=%v err=%v", found, err)
+		t.Fatalf("input behind an effort change found=%v err=%v", found, err)
 	}
-	if drained, err := store.DrainSteeringInput(t.Context(), owner, session.ID); err != nil || drained {
+	if drained, err := store.DrainSteeringCommands(t.Context(), owner, session.ID); err != nil || drained {
 		t.Fatalf("second drain=%v err=%v", drained, err)
+	}
+	if changed, err := store.GetSession(t.Context(), session.ID, ""); err != nil || changed.Model != "fixture-model-2" ||
+		changed.ActiveTurn == nil || *changed.ActiveTurn != "turn-1" {
+		t.Fatalf("session after steering=%+v err=%v", changed, err)
 	}
 	conversation, err := store.Read(t.Context(), owner)
 	if err != nil {
@@ -2855,9 +2864,11 @@ func TestSteeringInputJoinsTheActiveTurnOnceInAdmissionOrder(t *testing.T) {
 		}
 	}
 	for id, want := range map[string]samplerpb.CommandOutcome{
-		"steer-a":     samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED,
-		"steer-b":     samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED,
-		"after-model": samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED,
+		"model":        samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED,
+		"steer-a":      samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED,
+		"steer-b":      samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED,
+		"effort":       samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED,
+		"after-effort": samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED,
 	} {
 		response, err := store.GetCommand(t.Context(), session.ID, id)
 		if err != nil || response.Outcome != want {
@@ -2868,29 +2879,67 @@ func TestSteeringInputJoinsTheActiveTurnOnceInAdmissionOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var confirmed []userInput
+	var applied []string
 	for _, entry := range entries {
 		if message := entry.GetEvent().GetHarnessUserMessageConfirmed(); message != nil {
 			if message.GetTurnId() != "turn-1" || !slices.Equal(message.GetOriginCommandIds(), []string{message.GetHarnessMessageId()}) {
 				t.Fatalf("wrong turn or command for confirmed input: %v", message)
 			}
-			confirmed = append(confirmed, userInput{message.GetHarnessMessageId(), message.GetText()})
+			applied = append(applied, message.GetHarnessMessageId())
+		}
+		if changed := entry.GetEvent().GetModelChanged(); changed != nil {
+			if changed.GetPreviousModel() != session.Model || changed.GetModel() != "fixture-model-2" {
+				t.Fatalf("model change event=%v", changed)
+			}
+			applied = append(applied, changed.GetCommandId())
 		}
 		if turn := entry.GetEvent().GetTurnStarted(); turn != nil && turn.GetTurnId() != "turn-1" {
-			t.Fatalf("steering input started its own turn: %v", turn)
+			t.Fatalf("steering started its own turn: %v", turn)
 		}
 	}
-	if want := append([]userInput{{"turn-1", "start"}}, steering...); !slices.Equal(confirmed, want) {
-		t.Fatalf("confirmed inputs=%v, want %v", confirmed, want)
+	if want := []string{"turn-1", "model", "steer-a", "steer-b"}; !slices.Equal(applied, want) {
+		t.Fatalf("applied commands=%v, want %v", applied, want)
 	}
 	if err := store.FinishCommand(t.Context(), owner, session.ID, "turn-1", "done"); err != nil {
 		t.Fatal(err)
 	}
-	if command, err := store.NextCommand(t.Context(), owner, session.ID); err != nil || command.ID != "model" {
-		t.Fatalf("next command=%v err=%v, want model", command, err)
+	if command, err := store.NextCommand(t.Context(), owner, session.ID); err != nil || command.ID != "effort" {
+		t.Fatalf("next command=%v err=%v, want effort", command, err)
 	}
-	if command, err := store.NextCommand(t.Context(), owner, session.ID); err != nil || command.ID != "after-model" {
-		t.Fatalf("next command=%v err=%v, want after-model as a new turn", command, err)
+	if command, err := store.NextCommand(t.Context(), owner, session.ID); err != nil || command.ID != "after-effort" {
+		t.Fatalf("next command=%v err=%v, want after-effort as a new turn", command, err)
+	}
+}
+
+// The replacement model must see every tool call answered: a model change waits through a step whose
+// call has no result, and fails if the call is still unanswered when the queue reaches it.
+func TestModelChangeAppliesOnlyToSettledToolCalls(t *testing.T) {
+	ctx := t.Context()
+	store, session, owner := claimedSession(t)
+	admitInput(t, store, session.ID, "turn", "start")
+	if command, err := store.NextCommand(ctx, owner, session.ID); err != nil || command.ID != "turn" {
+		t.Fatalf("turn command=%v err=%v", command, err)
+	}
+	sampling, _, err := store.Begin(ctx, owner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := responses.Item{Type: responses.ItemCustomToolCall, CallID: "unanswered-call", Name: "exec", Input: "text(1)", ID: "unanswered-item"}
+	if err := store.Finish(ctx, owner, sampling, map[string]any{"id": "response"}, testsupport.NativeResponsesRecords(t, call), nil); err != nil {
+		t.Fatal(err)
+	}
+	admitModelChange(t, store, session.ID, "model", "fixture-model-2")
+	if drained, err := store.DrainSteeringCommands(ctx, owner, session.ID); err != nil || drained {
+		t.Fatalf("drain over an unanswered call=%v err=%v", drained, err)
+	}
+	if err := store.FinishCommand(ctx, owner, session.ID, "turn", TurnDone); err != nil {
+		t.Fatal(err)
+	}
+	if command, err := store.NextCommand(ctx, owner, session.ID); err != nil || command.ID != "model" || command.Outcome != samplerpb.CommandOutcome_COMMAND_OUTCOME_FAILED {
+		t.Fatalf("model change over an unanswered call=%+v err=%v", command, err)
+	}
+	if unchanged, err := store.GetSession(ctx, session.ID, ""); err != nil || unchanged.Model != session.Model {
+		t.Fatalf("session after a refused model change=%+v err=%v", unchanged, err)
 	}
 }
 
@@ -2907,7 +2956,7 @@ func TestPendingInterruptTakesPrecedenceOverSteering(t *testing.T) {
 	if found, err := store.HasSteeringInput(t.Context(), owner, session.ID); err != nil || found {
 		t.Fatalf("steering input during pending interrupt found=%v err=%v", found, err)
 	}
-	if drained, err := store.DrainSteeringInput(t.Context(), owner, session.ID); err != nil || drained {
+	if drained, err := store.DrainSteeringCommands(t.Context(), owner, session.ID); err != nil || drained {
 		t.Fatalf("drain during pending interrupt=%v err=%v", drained, err)
 	}
 }

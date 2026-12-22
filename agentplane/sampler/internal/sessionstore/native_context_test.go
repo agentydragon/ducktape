@@ -249,7 +249,7 @@ func TestTurnCheckpointAfterSettlement(t *testing.T) {
 	}
 	// Neither drain should force the next step to decode the retained history.
 	admitInput(t, store, session.ID, "steer", "continue")
-	if drained, err := store.DrainSteeringInput(ctx, owner, session.ID); err != nil || !drained {
+	if drained, err := store.DrainSteeringCommands(ctx, owner, session.ID); err != nil || !drained {
 		t.Fatalf("steering drain=%v err=%v", drained, err)
 	}
 	checkSource("steering")

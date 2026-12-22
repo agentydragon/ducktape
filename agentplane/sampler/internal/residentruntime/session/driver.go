@@ -595,6 +595,12 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 				if err != nil || result.EndsTurn() {
 					break
 				}
+				if result == sessionstore.TurnSteer {
+					// Steering can change the model; the turn's next step samples the replacement.
+					if session, err = r.store.GetSession(turnCtx, sessionID, ""); err != nil {
+						break
+					}
+				}
 			}
 		}
 		samplermetrics.EndTurn(turnCtx, result == sessionstore.TurnInterrupted)
