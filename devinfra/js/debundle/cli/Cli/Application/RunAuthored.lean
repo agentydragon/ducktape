@@ -185,9 +185,24 @@ private def verifyAuthored {ps entry}
       obtain ⟨v, shared⟩ := report.registered config selected
       exact RegistrationConfig.selected staged full pinned (report.matched certified) v (shared route)⟩, verified⟩
 
+/-- Immutable source data shared across candidate layouts. Unselected dependencies
+need neither hashing nor rename analysis. -/
+structure IndexedSource where
+  file : GraphModule
+  digest : Thunk String
+  facts : Thunk RenameFacts
+
+private def indexSources (files : GraphInput) : Std.HashMap String IndexedSource :=
+  files.sourceIndex.map fun _ item =>
+    let file := item.file
+    { file
+      digest := Thunk.mk fun _ => Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 file.source.toUTF8)
+      facts := Thunk.mk fun _ => RenameFacts.ofNodes file.nodes }
+
 /-- Apply selector placements derived from the exact `GraphInput` the caller supplies. -/
 private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
-    (root out work : System.FilePath) (files : GraphInput) (loaded : AuthoredSpec.Tree)
+    (root out work : System.FilePath) (files : GraphInput) (byFile : Std.HashMap String IndexedSource)
+    (loaded : AuthoredSpec.Tree)
     (sources : List (CertifiedChunk loaded files))
     (chunkModules : List Resolved.ChunkModule)
     (maxImportDepth : Option Nat) (renameMembers : Bool)
@@ -210,11 +225,9 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     | .error why => .error why
     | .ok init => .ok ⟨init, rfl⟩)
   let init := initResult.val
-  -- Scan only chunks reached by a rename, sharing one scan across all edits to that chunk.
-  let chunkFacts : Std.HashMap String (Thunk RenameFacts) := Std.HashMap.ofList <| files.files.toList.filterMap
-    fun (file, _, _) => if chunks.any (·.file == file.name) then
-        some (file.name, Thunk.mk fun _ => RenameFacts.ofNodes file.nodes)
-      else none
+  -- Selection can change between rows. Only selected chunks use original facts.
+  let chunkFacts := Std.HashMap.ofList <| chunks.filterMap fun chunk =>
+    (byFile[chunk.file]?).map fun item => (chunk.file, item.facts)
   let facts (file : GraphModule) : RenameFacts :=
     match chunkFacts[file.name]? with
     | some facts => facts.get
@@ -259,6 +272,7 @@ fully lower dependencies, so discovery does not depend on selector ownership. -/
 structure TrialInput where
   parsed : ParsedModule
   files : GraphInput
+  byFile : Std.HashMap String IndexedSource
 
 /-- Resolve authored selectors against the very same ASTs used by Operations.
 The resulting placements stay in memory throughout the matching and move path. -/
@@ -285,7 +299,7 @@ def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out
     return fun boundSources => do
       let files ← timedStage "discover" fun _ => discover entry deps root standIns boundSources
         (CoreJS.HostPromise.importMetaAbsentKeys promises) emptyMap guarantees.frameMap.isSome guarantees.deployment.profile
-      let input : TrialInput := { parsed, files }
+      let input : TrialInput := { parsed, files, byFile := indexSources files }
       if let some cache := trial then cache.set (some input)
       pure input
   -- Resolution filters import priority to owners with claims. Check the
@@ -322,7 +336,7 @@ def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out
     | .error failure =>
       selectorFailure.set failure.selectorFailure
       throw (IO.userError failure.reason)
-  let byFile := files.sourceIndex
+  let byFile := input.byFile
   let byChunk := groupModules tree.modules.toList
   let mut certified : List (CertifiedChunk tree files) := []
   for chunk in sources do
@@ -332,7 +346,7 @@ def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out
     let source := item.file
     if files.standIns.contains file then throw (IO.userError s!"chunk {chunk}: module {file} is an opaque stand-in")
     let modules := ((byChunk[chunk]?).getD []).toArray
-    let digest := Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 source.source.toUTF8)
+    let digest := item.digest.get
     let priority := (tree.config.importOrder.find? fun (id, _) => id == chunk).map (·.2) |>.getD #[]
     let chunkImports := (tree.config.chunkImports.find? (·.1 == chunk)).map (·.2)
     let input : SelectorCandidates.ChunkProgram := {
@@ -348,7 +362,7 @@ def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out
       throw (IO.userError s!"missing chunk_imports.{chunk}; write [] for no requests")
     let origin ← timedStage "select" fun _ => fromSelector (SelectorResolution.certifyWithOriginsDetailed files file input)
     certified := ⟨file, input, rfl, rfl, rfl, rfl, origin⟩ :: certified
-  applyResolved promises name root out work files tree certified.reverse chunkModules
+  applyResolved promises name root out work files byFile tree certified.reverse chunkModules
     maxImportDepth renameMembers input.parsed.resolvedWithSpans report refusal guarantees trial.isSome
 
 end Debundle.Cli
