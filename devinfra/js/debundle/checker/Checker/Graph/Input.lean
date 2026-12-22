@@ -31,6 +31,9 @@ structure GraphInput where
   emptyMap : Bool := false
   /-- Authored atomic placement may check the same source again with new import lists. -/
   repeatSelections : Bool := false
+  /-- One-based layout check that needs all outcomes. Zero keeps observation
+  available throughout replay. Renames do not check a new layout. -/
+  exactAt : Nat := 0
   /-- Shared by every concrete module and the staged output decoder. -/
   profile : HostProfile := .openWorldReferences
 

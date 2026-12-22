@@ -436,6 +436,27 @@ test("equivalence-only refuses a weaker preview before publishing files", () => 
   const refused = run(["--equivalence-only"], move, 1, source);
   assert.match(refused.verdict.reason, /all-outcomes/);
   assert.equal(existsSync(refused.out), false);
+
+  // The same move is legal as an intermediate layout. Move the throw
+  // into an earlier dependency, restoring the exact source order.
+  writeFileSync(
+    move,
+    JSON.stringify([
+      { source: "entry.mjs", units: [1], ...probeLeaf },
+      {
+        source: "entry.mjs",
+        units: [0],
+        target: "stop.mjs",
+        importOrder: [],
+        imports: { "entry.mjs": ["stop.mjs", "probe.mjs"] },
+      },
+    ])
+  );
+  const restored = run(["--equivalence-only"], move, 0, source);
+  assert.deepEqual(
+    restored.verdict.guarantees.map((g) => g.level),
+    ["up-to-stop", "all-outcomes"]
+  );
 });
 
 test("equivalence preserves a thrown startup value", async () => {

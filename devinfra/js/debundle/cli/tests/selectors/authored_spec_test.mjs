@@ -499,6 +499,17 @@ test("the full authored layout is a preview as one batch", () => {
     namedUnits.map(({ source }) => fixture.slice(...source.range)),
     ['record("start");', 'label = "area"']
   );
+  const strict = run("authored-equivalence", { flags: ["--equivalence-only"] });
+  assert.equal(strict.status, 1, JSON.stringify(strict.verdict));
+  assert.equal(existsSync(strict.out), false);
+  const failure = strict.verdict.refusal.scheduleFailure;
+  assert.equal(failure.exactExchange, batch.verdict.allOutcomesFailure.reason);
+  assert.deepEqual(failure.namedUnits, namedUnits);
+  const detailed = run("authored-exchanges", { flags: ["--equivalence-only", "--report-exchanges"] });
+  assert.equal(detailed.status, 1, JSON.stringify(detailed.verdict));
+  assert.equal(existsSync(detailed.out), false);
+  assert.equal(detailed.verdict.guarantee, "up-to-stop");
+  assert.deepEqual(detailed.verdict.allOutcomesFailure.namedUnits, namedUnits);
   const flags = ["--placement-only"];
   const { out, status, verdict } = run("authored-preview", { flags });
   assert.equal(status, 0, JSON.stringify(verdict));
