@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
+
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
@@ -52,9 +54,5 @@ func TestPodProxyFirecrackerStatusReaderBoundsStalledRequest(t *testing.T) {
 	default:
 		t.Fatal("reader returned without reaching the HTTP proxy")
 	}
-	select {
-	case <-requestCanceled:
-	case <-time.After(time.Second):
-		t.Fatal("HTTP proxy did not observe cancellation after the bounded read returned")
-	}
+	channeltest.ClosedWithin(t, time.Second, requestCanceled, "HTTP proxy cancellation observation after the bounded read")
 }

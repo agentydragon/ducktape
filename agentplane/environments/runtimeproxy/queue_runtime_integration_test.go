@@ -17,9 +17,11 @@ import (
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
@@ -249,11 +251,7 @@ func TestQueuedDeliveryThroughRuntimeProxy(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	cancel()
-	select {
-	case <-workerDone:
-	case <-time.After(time.Second):
-		t.Fatal("worker did not stop")
-	}
+	channeltest.ReceiveWithin(t, time.Second, workerDone, "worker shutdown")
 }
 
 var _ environmentruntimepb.EnvironmentRuntimeServer = (*queueRuntime)(nil)

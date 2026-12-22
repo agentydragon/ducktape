@@ -57,7 +57,7 @@ class ThreadHistorySummary(Base):
     last_event_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Preserve the protobuf enum number rather than a closed SQL enum.
     last_turn_status: Mapped[int | None] = mapped_column(BigInteger)
-    attached: Mapped[dict[str, object] | None] = mapped_column(JSON(none_as_null=True))
+    attached: Mapped[bytes | None]
     end: Mapped[dict[str, str] | None] = mapped_column(JSON(none_as_null=True))
     # Inferred from model-originated events, not an observed provider request or cache receipt.
     last_model_activity_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -98,8 +98,8 @@ class ThreadEntity(Base):
     cursor: Mapped[int] = mapped_column(BigInteger)
     revision_cursor: Mapped[int] = mapped_column(BigInteger)
     pending: Mapped[bool] = mapped_column(Boolean)
-    # ProtoJSON for the matching ThreadEntity oneof submessage.
-    state: Mapped[dict[str, object]] = mapped_column(JSON)
+    # Binary protobuf for the matching ThreadEntity oneof submessage.
+    state: Mapped[bytes]
     # A dense position in the thread, assigned once and never revised, over every kind rather than
     # only the rendered ones -- so a range of it is every row in that stretch of the thread,
     # whatever it is. A cursor cannot stand in: how many rows a cursor range covers

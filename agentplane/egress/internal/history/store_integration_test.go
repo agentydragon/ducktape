@@ -11,6 +11,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/database"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/history/migrations"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 )
@@ -296,11 +297,7 @@ func TestFollowQueuesCommitThatRacesTheInitialSnapshot(t *testing.T) {
 		t.Fatal("commit racing initial snapshot was not delivered")
 	}
 	cancel()
-	select {
-	case <-ended:
-	case <-time.After(5 * time.Second):
-		t.Fatal("follower did not end after cancellation")
-	}
+	channeltest.ReceiveWithin(t, 5*time.Second, ended, "follower shutdown after cancellation")
 }
 
 func indexOf(records []decision.Record, id uuid.UUID) int {
@@ -552,11 +549,7 @@ func TestFollowWakesWhenAReplicaCommitsAndEndsWhenItsConnectionIsLost(t *testing
 		t.Fatal("reconnected feed did not receive its new commit")
 	}
 	cancel()
-	select {
-	case <-resumedEnded:
-	case <-time.After(5 * time.Second):
-		t.Fatal("reconnected feed did not end on cancellation")
-	}
+	channeltest.ReceiveWithin(t, 5*time.Second, resumedEnded, "reconnected feed shutdown after cancellation")
 }
 
 func TestBaselinePreservesDecisionsWithoutIdentityUID(t *testing.T) {

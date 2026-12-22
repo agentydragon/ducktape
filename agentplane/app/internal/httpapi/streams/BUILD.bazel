@@ -30,5 +30,6 @@ go_test(
         "//agentplane/app/internal/federation",
         "//agentplane/app/internal/sandboxes",
         "//agentplane/environments/v1:environment_service_go_proto",
+        "//agentplane/testing/channeltest",
     ],
 )

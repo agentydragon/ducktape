@@ -15,6 +15,7 @@ import (
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notifications/github/model" // Distinguishes GitHub-owned types from common notification model types.
 
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state/statetest"
 
 	"github.com/google/uuid"
 )
@@ -57,7 +58,7 @@ func (g githubFixture) pollCommitObservations(t *testing.T, subject githubstate.
 	if err != nil || lease == nil {
 		t.Fatalf("%s refresh lease = %v, %v", event, lease, err)
 	}
-	fence := g.validate(t, g.access())
+	fence := statetest.Validate(t, g.state, g.access())
 	if event == githubmodel.EventCheckRun {
 		err = g.state.CompleteCheckRuns(t.Context(), *lease, fence, runs)
 	} else {
@@ -412,11 +413,8 @@ func TestGitHubCommitRefreshFencesAndCategoryIndependence(t *testing.T) {
 			sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 			g.observePullRequest(t, sub, githubmodel.PullRequestObservation{BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB, State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown})
 			key := githubstate.CommitRefreshKey{AppID: g.app, InstallationID: g.installation, Subject: sub.Subject, Event: test.keyEvent}
-			lease, err := g.state.Acquire(t.Context(), key)
-			if err != nil || lease == nil {
-				t.Fatalf("lease = %v, %v", lease, err)
-			}
-			fence := g.validate(t, g.access())
+			lease := statetest.Acquire(t, g.state, key)
+			fence := statetest.Validate(t, g.state, g.access())
 			if test.name == "head change fences both" {
 				g.observePullRequest(t, sub, githubmodel.PullRequestObservation{BaseRef: "main", HeadSHA: commitC, BaseSHA: commitB, State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown})
 			} else if test.revoke {
@@ -426,6 +424,7 @@ func TestGitHubCommitRefreshFencesAndCategoryIndependence(t *testing.T) {
 			} else {
 				g.ingest(t, normalizedCommitStatusDelivery(g, commitStatusObservation(g, commitA, 88, "ci/unit", githubmodel.CommitStatusSuccess)))
 			}
+			var err error
 			if test.keyEvent == githubmodel.EventCheckRun {
 				err = g.state.CompleteCheckRuns(t.Context(), *lease, fence, []githubmodel.CheckRun{checkRunObservation(g, commitA, githubmodel.CheckRunCompleted, "success")})
 			} else {
@@ -500,11 +499,8 @@ func TestTypedCompletionRejectsAnotherResourceWithoutConsumingTheLease(t *testin
 		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown,
 	})
 	key := githubstate.CommitRefreshKey{AppID: g.app, InstallationID: g.installation, Subject: sub.Subject, Event: githubmodel.EventCheckRun}
-	lease, err := g.state.Acquire(t.Context(), key)
-	if err != nil || lease == nil {
-		t.Fatalf("check-run lease = %v, %v", lease, err)
-	}
-	fence := g.validate(t, g.access())
+	lease := statetest.Acquire(t, g.state, key)
+	fence := statetest.Validate(t, g.state, g.access())
 	for name, complete := range map[string]func() error{
 		"commit statuses": func() error { return g.state.CompleteCommitStatuses(t.Context(), *lease, fence, nil) },
 		"reviews":         func() error { return g.state.CompleteReviews(t.Context(), *lease, fence, nil) },
@@ -518,15 +514,15 @@ func TestTypedCompletionRejectsAnotherResourceWithoutConsumingTheLease(t *testin
 		}
 	}
 	// A valid grant on another repository cannot expand this PR's CI scope.
-	unrelated := g.grant(t, g.installation+1, g.fork(1))
+	unrelated := statetest.Grant(t, g.state, g.app, g.installation+1, g.fork(1))
 
 	run := checkRunObservation(g, commitA, githubmodel.CheckRunCompleted, "success")
 	other := run
 	other.RepositoryID = unrelated.RepositoryID
-	if err := g.state.CompleteCheckRuns(t.Context(), *lease, g.validate(t, unrelated), []githubmodel.CheckRun{run}); err == nil {
+	if err := g.state.CompleteCheckRuns(t.Context(), *lease, statetest.Validate(t, g.state, unrelated), []githubmodel.CheckRun{run}); err == nil {
 		t.Fatal("accepted a grant for another repository")
 	}
-	err = g.state.CompleteCheckRuns(t.Context(), *lease, fence, []githubmodel.CheckRun{run, other})
+	err := g.state.CompleteCheckRuns(t.Context(), *lease, fence, []githubmodel.CheckRun{run, other})
 	var deferred *githubstate.RefreshDeferredError
 	if !errors.As(err, &deferred) {
 		t.Fatalf("mixed batch error = %v, want deferred", err)
@@ -602,13 +598,13 @@ func TestPollOvertakesQueuedCheckRun(t *testing.T) {
 	started := now().Add(-time.Minute)
 	running := checkRunObservation(g, commitA, githubmodel.CheckRunInProgress, "")
 	running.StartedAt = &started
-	if ok, err := g.coordinator.Receive(ctx, normalizedCheckRunDelivery(g, running), true); !ok || err != nil {
+	if ok, err := g.coordinator.Receive(ctx, normalizedCheckRunDelivery(g, running)); !ok || err != nil {
 		t.Fatalf("receive: %v %v", ok, err)
 	}
 	completed := checkRunObservation(g, commitA, githubmodel.CheckRunCompleted, "success")
 	completed.StartedAt, completed.CompletedAt = &started, utc(now())
 	g.pollCheckRuns(t, sub.Subject, []githubmodel.CheckRun{completed})
-	if ok, err := g.coordinator.applyNext(ctx); !ok || err != nil {
+	if ok, err := g.coordinator.ApplyNextReceipt(ctx); !ok || err != nil {
 		t.Fatalf("apply: %v %v", ok, err)
 	}
 	var current string
@@ -618,10 +614,10 @@ func TestPollOvertakesQueuedCheckRun(t *testing.T) {
 	if current != "completed" {
 		t.Errorf("older queued webhook changed current state of the same attempt from completed to %s", current)
 	}
-	if ok, err := g.coordinator.Receive(ctx, normalizedCheckRunDelivery(g, completed), true); !ok || err != nil {
+	if ok, err := g.coordinator.Receive(ctx, normalizedCheckRunDelivery(g, completed)); !ok || err != nil {
 		t.Fatalf("receive completion: %v %v", ok, err)
 	}
-	if ok, err := g.coordinator.applyNext(ctx); !ok || err != nil {
+	if ok, err := g.coordinator.ApplyNextReceipt(ctx); !ok || err != nil {
 		t.Fatalf("apply completion: %v %v", ok, err)
 	}
 	g.reconcileAll(t, sub)
@@ -640,7 +636,7 @@ func TestCheckPollOnlyCoversReturnedRunsQueuedBeforeTheRead(t *testing.T) {
 	})
 	queue := func(run githubmodel.CheckRun) {
 		t.Helper()
-		if ok, err := g.coordinator.Receive(ctx, normalizedCheckRunDelivery(g, run), true); err != nil || !ok {
+		if ok, err := g.coordinator.Receive(ctx, normalizedCheckRunDelivery(g, run)); err != nil || !ok {
 			t.Fatalf("queue = %v, %v", ok, err)
 		}
 	}
@@ -649,18 +645,15 @@ func TestCheckPollOnlyCoversReturnedRunsQueuedBeforeTheRead(t *testing.T) {
 	other.ID++
 	queue(other)
 	key := githubstate.CommitRefreshKey{AppID: g.app, InstallationID: g.installation, Subject: sub.Subject, Event: githubmodel.EventCheckRun}
-	lease, err := g.state.Acquire(ctx, key)
-	if err != nil || lease == nil {
-		t.Fatalf("lease = %v, %v", lease, err)
-	}
+	lease := statetest.Acquire(t, g.state, key)
 	// A real rerun of the same ID can arrive during the API call.
 	queue(running)
 	completed := checkRunObservation(g, commitA, githubmodel.CheckRunCompleted, "success")
-	if err := g.state.CompleteCheckRuns(ctx, *lease, g.validate(t, g.access()), []githubmodel.CheckRun{completed}); err != nil {
+	if err := g.state.CompleteCheckRuns(ctx, *lease, statetest.Validate(t, g.state, g.access()), []githubmodel.CheckRun{completed}); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {
-		if ok, err := g.coordinator.applyNext(ctx); err != nil || !ok {
+		if ok, err := g.coordinator.ApplyNextReceipt(ctx); err != nil || !ok {
 			t.Fatalf("apply = %v, %v", ok, err)
 		}
 	}

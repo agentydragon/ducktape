@@ -19,7 +19,7 @@ from agentplane.history_service.api.history import history_service_pb2
 from agentplane.history_service.channels import Channel
 from agentplane.history_service.fold.models import ThreadCheckpoint, ThreadEntity
 from agentplane.history_service.testing.go_service import WRITER, GoHistoryService, go_history_service
-from agentplane.history_service.testing.protojson import thread_entity_from_record, thread_entity_state_json
+from agentplane.history_service.testing.protojson import thread_entity_from_record, thread_entity_state_bytes
 from agentplane.net.peertls.config import HISTORY_SERVICE_URI
 from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
 from agentplane.proto import event_log_pb2, session_pb2
@@ -28,22 +28,6 @@ from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 
 # gazelle:include_dep @pypi//asyncpg
 # gazelle:include_dep @pypi//protobuf
-
-
-def summary_attachment(attached: session_pb2.Attached) -> session_pb2.Attached:
-    """`attached` as History's summary stores it: without the retiring placement environment name.
-
-    Mirrors the strip in `history_service/internal/projection/lifecycle.go`.
-    """
-    stored = session_pb2.Attached()
-    stored.CopyFrom(attached)
-    placement = stored.spec.placement
-    match placement.WhichOneof("kind"):
-        case "environment_hosted":
-            placement.environment_hosted.environment.ClearField("name")
-        case "central_sampler_v1":
-            placement.central_sampler_v1.executor_environment.ClearField("name")
-    return stored
 
 
 class History:
@@ -139,7 +123,7 @@ class History:
             if error_cursor is not None:
                 operational.feed_error.cursor = error_cursor
             operational.feed_error.message = error
-            row.state = thread_entity_state_json(view)
+            row.state = thread_entity_state_bytes(view)
             await session.execute(select(func.pg_notify(Channel.SUMMARIES, "")))
 
     @staticmethod
@@ -213,7 +197,7 @@ class History:
                 return True
             # The summary's snapshot is the runner's with the entries after it applied.
             if attached.last_cursor == committed:
-                return summary.attached == summary_attachment(attached)
+                return summary.attached == attached
             return summary.attached.last_cursor == committed
 
         await self.service.settled(session_id, shows)

@@ -11,7 +11,6 @@ import {
   actionIntegrationSummaryRoutes,
   actionPreview,
   actionReceipt,
-  SSH_COMPLETED_ACTION,
   type ActionArguments,
   type ActionKey,
 } from "./visual_fixtures";
@@ -36,7 +35,7 @@ export function installActionVisuals(registry: ActionRegistry): void {
         integrationSummaries = summaries;
       },
       showActionReceipt(action: ActionKey, args: ActionArguments, result: JsonValue): void {
-        receipt = actionReceipt(SSH_COMPLETED_ACTION, action, args, result);
+        receipt = actionReceipt(action, args, result);
       },
       mountActionPresentations(sidebarWidth: number, detailWidth: number, mcp: boolean): void {
         if (pending === undefined || receipt?.execution === undefined) {

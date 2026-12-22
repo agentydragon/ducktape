@@ -1,6 +1,7 @@
 module
 
 import Operations.Machine.Compose
+import Operations.Machine.Test.RegExpExchange
 
 open EsmSplit.Approaches.Operations
 
@@ -39,7 +40,10 @@ public def main : IO Unit := do
     .decl .var "tail" (.num 1)]
   let .ok linked s := link p (initialState World.probe p.regions [])
     | throw (IO.userError "missing link")
-  let [_,box,call,ctor,lit,tail] := unitsOf linked | throw (IO.userError "missing rows")
+  let [hoisted,box,call,ctor,lit,tail] := unitsOf linked | throw (IO.userError "missing rows")
+  let some decl := MachinePrefix.ordinary? false s hoisted | throw (IO.userError "missing hoisted function")
+  unless decl.threshold == 2 && (MachineRegExp.row? [] s hoisted).isNone do
+    throw (IO.userError "unexpected function declaration rule")
   let ps := [HostPromise.ecmascript]
   let ⟨filtered, _⟩ := HostPromise.withoutReads [.binding "RegExp"] ps
   let fresh := Program.single [

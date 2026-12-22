@@ -11,12 +11,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/codexappserver"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/backend"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/settings"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/supervision"
 	"github.com/agentydragon/ducktape/agentplane/protosettings/settingstest"
 	"go.uber.org/zap/zapcore"
+	"google.golang.org/protobuf/proto"
 )
 
 func configurationFixture(t *testing.T) (map[string]any, string, string) {
@@ -862,5 +864,31 @@ func TestConfigurationReadsUnquoted64BitIntegers(t *testing.T) {
 	}
 	if got := config.GetEnvironment().GetResources().GetGuestMemoryBytes(); got != guestMemory {
 		t.Fatalf("guest_memory_bytes = %d", got)
+	}
+}
+
+func TestLaunchWindow(t *testing.T) {
+	_, _, path := configurationFixture(t)
+	launch := new(envconfig.Launch)
+	if err := loadLaunch(path, launch); err != nil {
+		t.Fatal(err)
+	}
+	launch.Bootstrap = proto.String("new")
+	data, err := proto.Marshal(launch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	binary := filepath.Join(filepath.Dir(path), "launch.pb")
+	if err := os.WriteFile(binary, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := loadLaunch(path, launch); err != nil || launch.GetBootstrap() != "new" {
+		t.Fatalf("binary launch: %v %v", launch, err)
+	}
+	if err := os.WriteFile(binary, []byte{0xff}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := loadLaunch(path, launch); err == nil {
+		t.Fatal("invalid launch.pb silently fell back to JSON")
 	}
 }

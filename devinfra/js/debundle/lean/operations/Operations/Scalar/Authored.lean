@@ -31,10 +31,24 @@ def load (root : System.FilePath) (modules := "modules") : IO Frozen := do
     throw (IO.userError "unexpected configured source root or list")
   if (← IO.ofExcept (AuthoredSpec.Yaml.find? tree.config.inputs "embedded_loaders_path")).isSome then
     throw (IO.userError "embedded loaders are outside this capture")
-  let some capture ← IO.getEnv "SCALAR_CAPTURE" | throw (IO.userError "missing configured source capture tool")
-  let read ← IO.Process.output { cmd := capture, args := #[(root / inputRoot).toString, (root / list).toString] }
-  unless read.exitCode == 0 do throw (IO.userError read.stderr)
-  return ⟨read.stdout, tree.toTreeData⟩
+  return ⟨← capture (root / inputRoot) (root / list), tree.toTreeData⟩
+where
+  /-- The configured JS list's single source text. Lines are `path` or
+  `path<TAB>source path`; blank and `#` lines are skipped. -/
+  capture (inputRoot list : System.FilePath) : IO String := do
+    let lines : List String := ((← IO.FS.readFile list).splitOn "\n").map (·.trimAscii.toString)
+    let entries ← (lines.filter fun l => !l.isEmpty && !l.startsWith "#").mapM fun l =>
+      match l.splitOn "\t" with
+        | [p] => pure (p, p)
+        | [p, s] => pure (p, s)
+        | _ => throw (IO.userError "JS list entry must have at most two tab-separated paths")
+    let texts ← entries.mapM fun (p, _) => do
+      unless p.endsWith ".js" do throw (IO.userError s!"Expected a .js path in JS list: {p}")
+      try IO.FS.readFile (inputRoot / p)
+      catch e => throw (IO.userError s!"reading {inputRoot / p}: {e}")
+    let [((p, s), text)] := entries.zip texts | throw (IO.userError "expected exactly one configured source")
+    unless p == "main.js" && s == "main.js" do throw (IO.userError "expected configured main.js")
+    return text
 
 def inputs (f : Frozen) : Except String (GraphInput × SelectorCandidates.ChunkProgram) := do
   let t := f.tree

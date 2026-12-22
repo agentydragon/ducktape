@@ -40,7 +40,7 @@ from cluster.cdk8s.agentplane.egress import (
     PUBLIC_INTERNET_POLICY,
     admin,
 )
-from cluster.cdk8s.testing.manifests import config_map_yaml, find_resource
+from cluster.cdk8s.testing.manifests import find_resource
 
 
 def test_egress_proxy_settings_and_credentials(staging_manifests: list[dict[str, Any]]) -> None:
@@ -50,8 +50,9 @@ def test_egress_proxy_settings_and_credentials(staging_manifests: list[dict[str,
     assert {name for name in proxy_env if name.startswith("AGENTPLANE_EGRESS_")} == {CONFIG_FILE_ENV, DATABASE_URL_ENV}
     database = proxy_env[DATABASE_URL_ENV]["valueFrom"]["secretKeyRef"]
     assert database == {"name": "postgres-egress", "key": "uri"}
-    legacy_config = config_map_yaml(staging_manifests, "egress-go-settings", "settings.yaml")
-    assert "postgres" not in legacy_config
+    assert not any(
+        m["kind"] == "ConfigMap" and m["metadata"]["name"] == "egress-go-settings" for m in staging_manifests
+    )
     config = mounted_settings.egress(staging_manifests)
     assert config["postgres"] == {
         "cancel_capacity": 2000,
@@ -60,9 +61,6 @@ def test_egress_proxy_settings_and_credentials(staging_manifests: list[dict[str,
         "setup_timeout": "30s",
         "drain_grace": "3s",
     }
-    assert {**legacy_config, "postgres": config["postgres"]} == config
-    settings_volumes = [volume.get("configMap", {}).get("name") for volume in pod["volumes"] if "configMap" in volume]
-    assert "egress-go-settings" not in settings_volumes
     assert config["rules_namespace"] == staging.ENV.namespace
     assert sorted(config["allowed_service_account_namespaces"]) == sorted(
         [staging.ENV.namespace, *staging.ENV.egress.external_workload_namespaces]

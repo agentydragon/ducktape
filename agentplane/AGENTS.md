@@ -54,6 +54,8 @@ fields. Migrate services individually as their configuration contracts change.
 
 ## Database migrations
 
+In services using [sqlc](../devinfra/go/sqlc.md), put application queries in named statements in the sqlcdb package's SQL files.
+
 PostgreSQL services embed Goose migrations in their serving binary and run the shared
 `postgres/migrate.Run` lifecycle during normal startup, before workers or request handling.
 Use a stable per-database Goose history table and advisory lock. Use versioned SQL or registered
@@ -63,6 +65,14 @@ Deploy with rolling updates and a startup probe covering initialization; schema 
 support overlapping old/new writers or have an explicitly reviewed writer cutover.
 See the [migration contract](postgres/migrate/README.md) for timeouts, baseline adoption and
 the Runner's SQLite journal.
+
+### Persisted data
+
+Prefer typed columns for fields SQL uses. When storing a protobuf message, use binary protobuf
+(`bytea` in PostgreSQL). ProtoJSON makes field names part of the storage schema: renaming a field
+can break reads even if its number stays the same. Reserve retired numbers and names. Compare
+messages with `proto.Equal`, not byte equality. Apply the same rule to checkpoints and browser
+caches. Keep JSON conversion at JSON interfaces and in versioned migrations of old data.
 
 ### PostgreSQL payloads
 

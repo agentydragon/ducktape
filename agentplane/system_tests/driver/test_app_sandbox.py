@@ -238,6 +238,37 @@ async def test_cleanup_waits_for_effective_suspension_and_actual_deletion(cluste
     assert deletion_observed
 
 
+async def test_cleanup_repeats_uid_scoped_suspend_after_unavailable(cluster: Cluster) -> None:
+    client = create_autospec(Client, instance=True)
+    target = _target("owned-test-sandbox", str(uuid4()))
+    request = httpx.Request("POST", "https://app.test.invalid/SuspendEnvironment")
+    unavailable = httpx.HTTPStatusError("unavailable", request=request, response=httpx.Response(503, request=request))
+    client.suspend_sandbox.side_effect = [unavailable, None]
+    client.sandbox_snapshots.return_value = _inventory(
+        [_environment(target.name, target.uid, ready=False, operating_mode="OPERATING_MODE_SUSPENDED")], []
+    )
+    cast(AsyncMock, cluster.kubectl).side_effect = ["[]"]
+
+    await suspend_and_delete(cluster, client, target.name, target.uid)
+    assert client.suspend_sandbox.await_args_list == [call(target), call(target)]
+    client.delete_sandbox.assert_awaited_once_with(target)
+
+
+async def test_cleanup_propagates_suspend_refusal(cluster: Cluster) -> None:
+    client = create_autospec(Client, instance=True)
+    target = _target("owned-test-sandbox", str(uuid4()))
+    request = httpx.Request("POST", "https://app.test.invalid/SuspendEnvironment")
+    client.suspend_sandbox.side_effect = httpx.HTTPStatusError(
+        "forbidden", request=request, response=httpx.Response(403, request=request)
+    )
+
+    with pytest.raises(httpx.HTTPStatusError, match="forbidden"):
+        await suspend_and_delete(cluster, client, target.name, target.uid)
+    client.suspend_sandbox.assert_awaited_once_with(target)
+    client.sandbox_snapshots.assert_not_called()
+    client.delete_sandbox.assert_not_awaited()
+
+
 async def test_cleanup_fences_replacement_after_inventory_removal(cluster: Cluster) -> None:
     client = create_autospec(Client, instance=True)
     uid = str(uuid4())

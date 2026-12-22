@@ -14,6 +14,7 @@ import (
 	"time"
 
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"k8s.io/client-go/rest"
 	kvcorev1 "kubevirt.io/client-go/kubevirt/typed/core/v1"
 )
@@ -97,11 +98,7 @@ func TestConsoleConnectorReadsBinaryFramesAndCancelsIdleAttach(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("cancellation left the console reader blocked")
 	}
-	select {
-	case <-disconnected:
-	case <-time.After(2 * time.Second):
-		t.Fatal("console still attached after cancellation")
-	}
+	channeltest.ClosedWithin(t, 2*time.Second, disconnected, "console disconnect after cancellation")
 }
 
 func TestConsoleConnectorReportsKubeVirtRefusalAsUnavailable(t *testing.T) {

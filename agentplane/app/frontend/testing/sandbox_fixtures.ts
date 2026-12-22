@@ -6,6 +6,8 @@ import {
   POD_EXECUTOR,
   POD_RUNTIME,
   SANDBOXES,
+  requiredSandbox,
+  sandboxNamed,
   runningContainerStatus,
   visualNativeSpec,
 } from "./sandbox_inventory";
@@ -37,7 +39,7 @@ import type { ThreadView } from "../sessions/client";
 import { identities } from "./identities";
 import { interleavedRows } from "./thread_rows";
 import { IDLE_THREAD, RUNNING_THREAD, UNNAMED_STOPPED_THREAD } from "./thread_ids";
-import { THREADS_WITH_SANDBOXES } from "./threads";
+import { requiredThread } from "./threads";
 
 const VM_APP_CONTAINERS: string[] = ["compute", EGRESS_SIDECAR];
 const VM_SIDECARS: string[] = [
@@ -149,8 +151,7 @@ export function visualResources(sandbox: EnvironmentDescriptor): GetEnvironmentR
 }
 
 export function autosuspendCountdown(state: SandboxThreadFixtureState): void {
-  const sandbox = SANDBOXES.find((candidate) => candidate.name === "ready-sandbox");
-  if (!sandbox) throw new Error("Missing ready Sandbox fixture");
+  const sandbox = requiredSandbox("ready-sandbox");
   sandbox.configuration!.idleSuspendAfter = create(DurationSchema, { seconds: 900n });
   sandbox.observedState!.idleSuspendAt = timestampAgo(-12 * 60_000);
   state.threadEntityRows = interleavedRows;
@@ -171,8 +172,7 @@ export function autosuspendCountdown(state: SandboxThreadFixtureState): void {
 
 export function autosuspendBusy(state: SandboxThreadFixtureState): void {
   autosuspendCountdown(state);
-  const sandbox = SANDBOXES.find((candidate) => candidate.name === "ready-sandbox");
-  if (!sandbox) throw new Error("Missing ready Sandbox fixture");
+  const sandbox = requiredSandbox("ready-sandbox");
   // Exercise busy facts taking precedence over a retained idle deadline.
   sandbox.observedState!.autosuspendBlockers = [
     create(AutosuspendBlockerSchema, { reason: "ActiveTurn", sessionId: RUNNING_THREAD }),
@@ -197,13 +197,12 @@ export function autosuspendBusy(state: SandboxThreadFixtureState): void {
   };
 }
 
-export function autosuspendStarting(
+export async function autosuspendStarting(
   state: SandboxThreadFixtureState,
-  rememberDispatch: (threadId?: string) => void
-): void {
+  rememberDispatch: (threadId?: string) => Promise<void>
+): Promise<void> {
   autosuspendCountdown(state);
-  const ready = SANDBOXES.find((candidate) => candidate.name === "ready-sandbox");
-  if (!ready) throw new Error("Missing ready Sandbox fixture");
+  const ready = requiredSandbox("ready-sandbox");
   SANDBOXES.push(
     Object.assign(clone(EnvironmentDescriptorSchema, ready), {
       name: "starting-sandbox",
@@ -242,18 +241,17 @@ export function autosuspendStarting(
         }
       : mapped;
   };
-  rememberDispatch(IDLE_THREAD);
+  await rememberDispatch(IDLE_THREAD);
 }
 
 export function enableSuspendedSandboxWakeOnMessage(): void {
-  const sandbox = SANDBOXES.find((candidate) => candidate.name === "suspended-sandbox");
-  if (!sandbox) throw new Error("Missing suspended Sandbox fixture");
+  const sandbox = requiredSandbox("suspended-sandbox");
   sandbox.configuration!.wakeOnSend = true;
   sandbox.observedState!.suspendedBy = "Requested";
 }
 
 export function asVmSandbox(name: string): void {
-  const sandbox = SANDBOXES.find((candidate) => candidate.name === name);
+  const sandbox = sandboxNamed(name);
   if (!sandbox?.kubernetesDiagnostics?.pod) throw new Error(`Sandbox ${name} has no running Pod fixture`);
   const pod = sandbox.kubernetesDiagnostics.pod;
   if (pod.status) {
@@ -272,7 +270,7 @@ export function asVmSandbox(name: string): void {
 }
 
 export function setRunningSandboxConditions(name: string): void {
-  const diagnostics = SANDBOXES.find((sandbox) => sandbox.name === name)?.kubernetesDiagnostics;
+  const diagnostics = sandboxNamed(name)?.kubernetesDiagnostics;
   if (!diagnostics?.pod?.status) throw new Error("Expected running Pod");
   const conditions = [
     ["Running", "PodRunning", `Pod ${name} is running`, 240],
@@ -304,14 +302,13 @@ export function setRunningSandboxConditions(name: string): void {
 }
 
 export function setSandboxPreset(sandboxName: string, preset: string): void {
-  const sandbox = SANDBOXES.find((candidate) => candidate.name === sandboxName);
+  const sandbox = sandboxNamed(sandboxName);
   if (!sandbox?.configuration) throw new Error(`Sandbox ${sandboxName} has no configuration fixture`);
   sandbox.configuration.preset = preset;
 }
 
 export function bindSandboxIdentity(sandboxName: string, identityName: string): void {
-  const sandbox = SANDBOXES.find((candidate) => candidate.name === sandboxName);
-  if (!sandbox) throw new Error(`Missing Sandbox fixture ${sandboxName}`);
+  const sandbox = requiredSandbox(sandboxName);
   sandbox.identityName = identityName;
   sandbox.identityUid =
     identities.find((item) => item.identity?.name === identityName)?.identity?.uid ?? `identity-${identityName}`;
@@ -322,10 +319,8 @@ export function centralSamplerOnSandbox(
   sandboxName: string,
   setSessionActivityOverride: (threadId: string, activity: SessionActivity) => void
 ): void {
-  const thread = THREADS_WITH_SANDBOXES.find((candidate) => candidate.metadata.threadId === threadId);
-  if (!thread) throw new Error(`Missing thread fixture ${threadId}`);
-  const target = SANDBOXES.find((candidate) => candidate.name === sandboxName);
-  if (!target) throw new Error(`Missing Sandbox fixture ${sandboxName}`);
+  const thread = requiredThread(threadId);
+  const target = requiredSandbox(sandboxName);
   const spec = thread.summary.attached?.spec;
   if (!spec) throw new Error(`Thread fixture ${threadId} has no attached Session spec`);
   thread.summary.environmentName = target.name;

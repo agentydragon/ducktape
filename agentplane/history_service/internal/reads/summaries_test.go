@@ -13,7 +13,7 @@ import (
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/google/uuid"
-	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -98,29 +98,29 @@ func TestSummaryFieldsComeFromTheirColumns(t *testing.T) {
 func TestTheFeedStatusFollowsHowTheStreamEnded(t *testing.T) {
 	f := newFixture(t)
 	text := func(document string) *string { return &document }
-	attached, err := protojson.Marshal(&sessionpb.Attached{LastCursor: 3})
+	attached, err := proto.Marshal(&sessionpb.Attached{LastCursor: 3})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, test := range []struct {
 		name       string
-		attached   *string
+		attached   []byte
 		end        *string
 		wantStatus historypb.FeedStatus
 		wantError  string
 		wantCursor uint64
 	}{
 		{name: "no attachment yet", wantStatus: historypb.FeedStatus_FEED_STATUS_UNSPECIFIED},
-		{name: "running", attached: text(string(attached)), wantStatus: historypb.FeedStatus_FEED_STATUS_ACTIVE, wantCursor: 3},
-		{name: "ended cleanly", attached: text(string(attached)), end: text("{}"), wantStatus: historypb.FeedStatus_FEED_STATUS_ENDED, wantCursor: 3},
+		{name: "running", attached: attached, wantStatus: historypb.FeedStatus_FEED_STATUS_ACTIVE, wantCursor: 3},
+		{name: "ended cleanly", attached: attached, end: text("{}"), wantStatus: historypb.FeedStatus_FEED_STATUS_ENDED, wantCursor: 3},
 		{
-			name: "failed", attached: text(string(attached)), end: text(`{"message": "test rejection"}`),
+			name: "failed", attached: attached, end: text(`{"message": "test rejection"}`),
 			wantStatus: historypb.FeedStatus_FEED_STATUS_FAILED, wantError: "test rejection", wantCursor: 3,
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			sessionID := f.session(t, f.history, sandboxName("feed-"))
-			if _, err := f.db.Exec(`UPDATE thread_history_summary SET attached = $2::jsonb, "end" = $3::jsonb WHERE thread_id = $1`,
+			if _, err := f.db.Exec(`UPDATE thread_history_summary SET attached = $2, "end" = $3::jsonb WHERE thread_id = $1`,
 				sessionID, test.attached, test.end); err != nil {
 				t.Fatal(err)
 			}

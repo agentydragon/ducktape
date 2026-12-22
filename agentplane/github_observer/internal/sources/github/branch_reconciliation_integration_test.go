@@ -13,15 +13,25 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 )
 
+func develPushSource() githubmodel.Source {
+	return githubmodel.Source{
+		Repository: baseRepositoryName, Subject: githubmodel.BranchSubject{Name: "devel"},
+		Events: []githubmodel.EventFilter{{Event: githubmodel.EventPush}},
+	}
+}
+
+func (h *harness) makeDevelPushDue(sub subscriptionstore.Subscription) {
+	h.t.Helper()
+	postgres.Exec(h.t, h.db, `UPDATE github_subject SET last_success_at = now() - interval '11 minutes'
+		WHERE repository_id = $1 AND kind = 'branch' AND subject_key = 'devel'`, baseRepository)
+	postgres.Exec(h.t, h.db, `UPDATE subscription SET next_attempt = now() WHERE id = $1`, sub.ID)
+}
+
 // A branch changes without any webhook. A scheduled refresh converges the existing subscription, and a
 // process restart and a return to an earlier SHA neither lose a transition nor repeat an unchanged one.
 func TestBranchReconcilesMissingPushAcrossRestartAndDeletion(t *testing.T) {
 	h := newHarness(t)
-	source := githubmodel.Source{
-		Repository: baseRepositoryName, Subject: githubmodel.BranchSubject{Name: "devel"},
-		Events: []githubmodel.EventFilter{{Event: githubmodel.EventPush}},
-	}
-	sub := h.follow(source)
+	sub := h.follow(develPushSource())
 	claim := h.claim()
 	h.reconcile(claim)
 	// Recording the first head wakes overlapping followers, including this claim. The
@@ -63,17 +73,11 @@ func TestBranchReconcilesMissingPushAcrossRestartAndDeletion(t *testing.T) {
 	}
 	initial, next, no := fixture.SHA, nextSHA, false
 	check(1, &initial, nil, nil)
-	makeDue := func() {
-		t.Helper()
-		postgres.Exec(t, h.db, `UPDATE github_subject SET last_success_at = now() - interval '11 minutes'
-			WHERE repository_id = $1 AND kind = 'branch' AND subject_key = 'devel'`, baseRepository)
-		postgres.Exec(t, h.db, `UPDATE subscription SET next_attempt = now() WHERE id = $1`, sub.ID)
-	}
 	h.world.update(func(w *world) { w.head = next })
-	makeDue()
+	h.makeDevelPushDue(sub)
 	h.reconcile(claim)
 	check(2, &next, &initial, &no)
-	makeDue()
+	h.makeDevelPushDue(sub)
 	h.reconcile(claim)
 	check(2, &next, &initial, &no)
 	if err := h.store.ReleaseSource(t.Context(), claim); err != nil {
@@ -81,12 +85,12 @@ func TestBranchReconcilesMissingPushAcrossRestartAndDeletion(t *testing.T) {
 	}
 	h.restart()
 	h.world.update(func(w *world) { w.head = "" })
-	makeDue()
+	h.makeDevelPushDue(sub)
 	claim = h.claim()
 	h.reconcile(claim)
 	check(3, nil, &next, &no)
 	h.world.update(func(w *world) { w.head = initial })
-	makeDue()
+	h.makeDevelPushDue(sub)
 	h.reconcile(claim)
 	check(4, &initial, nil, &no)
 }
@@ -98,12 +102,8 @@ func TestBranchRepairSchedulesIdleFollowersAndDeduplicates(t *testing.T) {
 	h.settings.Freshness = durationpb.New(120 * time.Second)
 	h.settings.PrRepairInterval = durationpb.New(900 * time.Second)
 	h.restart()
-	source := githubmodel.Source{
-		Repository: baseRepositoryName, Subject: githubmodel.BranchSubject{Name: "devel"},
-		Events: []githubmodel.EventFilter{{Event: githubmodel.EventPush}},
-	}
-	first := h.follow(source)
-	second := h.follow(source)
+	first := h.follow(develPushSource())
+	second := h.follow(develPushSource())
 	claim := h.claim()
 	h.reconcileAll(claim)
 	entries := h.entries()
@@ -137,11 +137,7 @@ func TestBranchRepairSchedulesIdleFollowersAndDeduplicates(t *testing.T) {
 
 func TestBranchObservationDistinguishesAReceivedWebhook(t *testing.T) {
 	h := newHarness(t)
-	source := githubmodel.Source{
-		Repository: baseRepositoryName, Subject: githubmodel.BranchSubject{Name: "devel"},
-		Events: []githubmodel.EventFilter{{Event: githubmodel.EventPush}},
-	}
-	h.follow(source)
+	h.follow(develPushSource())
 	claim := h.claim()
 	h.reconcile(claim)
 	h.world.update(func(w *world) { w.head = nextSHA })
@@ -172,17 +168,11 @@ func TestBranchObservationDistinguishesAReceivedWebhook(t *testing.T) {
 
 func TestBranchReconciliationRetriesAfterGitHubRateLimit(t *testing.T) {
 	h := newHarness(t)
-	source := githubmodel.Source{
-		Repository: baseRepositoryName, Subject: githubmodel.BranchSubject{Name: "devel"},
-		Events: []githubmodel.EventFilter{{Event: githubmodel.EventPush}},
-	}
-	sub := h.follow(source)
+	sub := h.follow(develPushSource())
 	claim := h.claim()
 	h.reconcile(claim)
 	h.world.update(func(w *world) { w.head, w.limited = nextSHA, true })
-	postgres.Exec(t, h.db, `UPDATE github_subject SET last_success_at = now() - interval '11 minutes'
-		WHERE repository_id = $1 AND kind = 'branch' AND subject_key = 'devel'`, baseRepository)
-	postgres.Exec(t, h.db, `UPDATE subscription SET next_attempt = now() WHERE id = $1`, sub.ID)
+	h.makeDevelPushDue(sub)
 	due := h.next(claim)
 	retryAt := fixture.AsError[*sources.ProviderDeferred](t, h.provider.Process(t.Context(), claim, due)).Until
 	if err := h.store.SourceDeferred(t.Context(), claim, due, retryAt, subscriptionstore.DueLeaseDeferral); err != nil {
@@ -210,17 +200,11 @@ func TestBranchReconciliationRetriesAfterGitHubRateLimit(t *testing.T) {
 // A ref 404 can hide lost repository access. It must not become a false branch deletion.
 func TestBranchReconciliationDoesNotTreatLostAccessAsDeletion(t *testing.T) {
 	h := newHarness(t)
-	source := githubmodel.Source{
-		Repository: baseRepositoryName, Subject: githubmodel.BranchSubject{Name: "devel"},
-		Events: []githubmodel.EventFilter{{Event: githubmodel.EventPush}},
-	}
-	sub := h.follow(source)
+	sub := h.follow(develPushSource())
 	claim := h.claim()
 	h.reconcile(claim)
 	h.world.update(func(w *world) { w.revoked = true })
-	postgres.Exec(t, h.db, `UPDATE github_subject SET last_success_at = now() - interval '11 minutes'
-		WHERE repository_id = $1 AND kind = 'branch' AND subject_key = 'devel'`, baseRepository)
-	postgres.Exec(t, h.db, `UPDATE subscription SET next_attempt = now() WHERE id = $1`, sub.ID)
+	h.makeDevelPushDue(sub)
 	fixture.AsError[*sources.ProviderDeferred](t, h.provider.Process(t.Context(), claim, h.next(claim)))
 	if entries := h.entries(); len(entries) != 1 {
 		t.Fatalf("got %d entries after losing access, want the baseline only", len(entries))
@@ -229,7 +213,7 @@ func TestBranchReconciliationDoesNotTreatLostAccessAsDeletion(t *testing.T) {
 
 func TestNudgeRefreshesOnlyWatchedBranchWithoutPublishingTheHint(t *testing.T) {
 	h := newHarness(t)
-	sub := h.follow(githubmodel.Source{Repository: baseRepositoryName, Subject: githubmodel.BranchSubject{Name: "devel"}, Events: []githubmodel.EventFilter{{Event: githubmodel.EventPush}}})
+	sub := h.follow(develPushSource())
 	claim := h.claim()
 	h.reconcileAll(claim)
 	h.requireNoneDue(claim)

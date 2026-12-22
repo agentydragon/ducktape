@@ -27,7 +27,6 @@ import (
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/encoding/protojson"
-	"google.golang.org/protobuf/proto"
 )
 
 const (
@@ -225,7 +224,6 @@ func TestPendingGitHubCatchupSurvivesServiceRestartAndDeduplicatesLateWebhooks(t
 	peers := peertlstesting.NewCA(t)
 	dispatcherAddress := servePeer(t, peers, peertls.SessionDispatcherURI, func(server *grpc.Server) { dispatcherpb.RegisterSessionDispatcherServer(server, dispatcher) })
 	tune := func(c *config) {
-		apiSettings.AsyncReceipts = proto.Bool(true)
 		c.githubApp = apiSettings
 		c.githubPrivateKey = fixture.KeyPEM()
 		c.githubWebhookSecret = acceptanceWebhookKey

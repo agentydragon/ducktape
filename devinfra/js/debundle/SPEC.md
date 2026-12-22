@@ -1,7 +1,7 @@
 # Debundle: specification
 
 What `debundle` guarantees to spec authors: spec scope, selector resolution and
-assignment, shared by the resolver (`resolver/`) and the Lean Operations
+assignment, as implemented by the Lean Operations
 checker. Operations' acceptance contract: <lean/SPEC.md>. How to write
 selectors: <docs/selectors.md>. Selector-resolution implementation:
 <docs/selector_resolution.md>.
@@ -153,9 +153,9 @@ alpha-renamed. In order, it is:
 2. a **reference** to the spec entity exported under that name: by the
    template's own module if it exports one, else by the one other module that
    does. A name several other modules export makes the template `invalid`;
-3. a name from the [selector globals](selectors/resolution/selector_resolve/globals.json)
+3. a name from the [selector globals](lean/selectors/globals.json)
    (`Object`, `window`, `console`, …) if the chunk neither declares nor imports it at top
-   level. It matches only itself. The resolver and Lean share this list independently of the host model.
+   level. It matches only itself. This list is independent of the host model.
 4. otherwise alpha-renamed.
 
 A place matches a reference only where the free name binds, throughout the
@@ -199,8 +199,7 @@ same place, whichever modules or trees they come from; two that do are
 
 ## Outcomes
 
-Every entity gets exactly one outcome, in the record format of the resolver's
-`--outcomes-out`:
+Every entity gets exactly one outcome:
 
 | Outcome                                   | Meaning                                                                                                                                                                                    | Severity |
 | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- |

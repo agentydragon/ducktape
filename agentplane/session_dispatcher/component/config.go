@@ -98,6 +98,14 @@ func (c Config) gatewayTLS() *peertls.ClientTLS {
 	return peertls.ClientTLSFromConfig(c.settings.GetGatewayTls())
 }
 
+// Older settings pin the standalone EnvironmentService. Only the Runtime
+// Gateway receives HarnessHost calls, regardless of inventory transport.
+func (c Config) runtimeGatewayTLS() *peertls.ClientTLS {
+	tls := c.gatewayTLS()
+	tls.ServerURI = peertls.RuntimeProxyURI
+	return tls
+}
+
 func (c Config) environmentServiceTarget() string {
 	return strings.ReplaceAll(c.settings.GetEnvironmentServiceTarget(), "{namespace}", c.settings.GetSandboxNamespace())
 }

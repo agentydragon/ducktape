@@ -41,6 +41,8 @@ message SessionRecordSpec {
   // Immutable retry receipt, retained after the local journal reopens.
   .agentplane.harness_host.InspectHandoffRequest handoff = 16;
   .agentplane.proto.Sealed handoff_seal = 17;
+  // Retained across restarts. Older records still require a sealed History ack.
+  bool placement_export = 18;
 }
 
 message IngressAckSpec {

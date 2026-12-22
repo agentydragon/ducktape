@@ -185,13 +185,6 @@ func servePeer(t *testing.T, ca *peertlstesting.CA, serverURI string, register f
 	return grpcserver.Serve(t, server)
 }
 
-func asCaller(t *testing.T, name string) context.Context {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), callDeadline)
-	t.Cleanup(cancel)
-	return grpcmethods.Caller(ctx, name)
-}
-
 func checkHealth(t *testing.T, client healthpb.HealthClient, service string) (healthpb.HealthCheckResponse_ServingStatus, error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), callDeadline)

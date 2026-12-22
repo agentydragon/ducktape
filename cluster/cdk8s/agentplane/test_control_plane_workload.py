@@ -146,7 +146,7 @@ def test_embedded_management_readiness(staging_manifests: list[dict[str, Any]]) 
     container = one(pod["containers"])
     probe = container["readinessProbe"]["exec"]["command"]
     assert "--second-target" not in probe
-    assert mounted_settings.sessions(staging_manifests)["environment_service_target"] == "127.0.0.1:8080"
+    assert "environment_service_target" not in mounted_settings.sessions(staging_manifests)
     assert "--second-target" not in container["livenessProbe"]["exec"]["command"]
 
 

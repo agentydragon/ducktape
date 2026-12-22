@@ -89,8 +89,8 @@ func reconcileResult(t *testing.T, r *Reconciler) ctrl.Result {
 
 func durationPtr(d time.Duration) *time.Duration { return &d }
 
-func expectedIdleRecheck(remaining time.Duration) time.Duration {
-	return earliest(remaining, runtimeStateTimeout+runtimeDisconnectGrace)
+func expectedIdleRecheck(r *Reconciler, remaining time.Duration) time.Duration {
+	return min(remaining, runtimeStateTimeout+runtimeDisconnectGrace, r.Ownership.Duration/3)
 }
 
 func TestARuntimeIdleForIdleSuspendAfterSuspendsItsSandbox(t *testing.T) {
@@ -98,16 +98,16 @@ func TestARuntimeIdleForIdleSuspendAfterSuspendsItsSandbox(t *testing.T) {
 	quiescer := r.Quiescer.(*fakeQuiescer)
 	quiescer.result = QuiesceResult{Quiescing: true}
 
-	if result := reconcileResult(t, r); quiescer.calls != 0 || result.RequeueAfter != expectedIdleRecheck(idleSuspendAfter) {
-		t.Fatalf("first sight of the idle Environment Runtime: quiesce calls = %d, requeue = %v; want 0 and the next idle or connection check", quiescer.calls, result.RequeueAfter)
+	if result := reconcileResult(t, r); quiescer.calls != 0 || result.RequeueAfter != expectedIdleRecheck(r, idleSuspendAfter) {
+		t.Fatalf("first sight of the idle Environment Runtime: quiesce calls = %d, requeue = %v; want 0 and the next idle, connection or renewal check", quiescer.calls, result.RequeueAfter)
 	}
 	if got, want := getSandbox(t, r).Status.IdleSuspendAt, metav1.NewTime(testNow.Add(idleSuspendAfter)); got == nil || !got.Equal(&want) {
 		t.Fatalf("idleSuspendAt = %v, want %v", got, want)
 	}
 	*now = now.Add(idleSuspendAfter - time.Minute)
 	publishIdleSince(t, r, &runtimeIdleSince)
-	if result := reconcileResult(t, r); quiescer.calls != 0 || result.RequeueAfter != expectedIdleRecheck(time.Minute) {
-		t.Fatalf("a minute early: quiesce calls = %d, requeue = %v; want 0 and the next idle or connection check", quiescer.calls, result.RequeueAfter)
+	if result := reconcileResult(t, r); quiescer.calls != 0 || result.RequeueAfter != expectedIdleRecheck(r, time.Minute) {
+		t.Fatalf("a minute early: quiesce calls = %d, requeue = %v; want 0 and the next idle, connection or renewal check", quiescer.calls, result.RequeueAfter)
 	}
 
 	*now = now.Add(time.Minute)
@@ -172,8 +172,8 @@ func TestIdleSuspendAtDoesNotCauseStatusWritesAsTheCountdownAdvances(t *testing.
 
 	*now = now.Add(time.Minute)
 	publishIdleSince(t, r, &runtimeIdleSince)
-	if result := reconcileResult(t, r); result.RequeueAfter != expectedIdleRecheck(idleSuspendAfter-time.Minute) {
-		t.Fatalf("countdown requeue = %v, want the next idle or connection check", result.RequeueAfter)
+	if result := reconcileResult(t, r); result.RequeueAfter != expectedIdleRecheck(r, idleSuspendAfter-time.Minute) {
+		t.Fatalf("countdown requeue = %v, want the next idle, connection or renewal check", result.RequeueAfter)
 	}
 	second := getSandbox(t, r)
 	if second.Status.IdleSuspendAt == nil || !second.Status.IdleSuspendAt.Equal(&wantDeadline) {
@@ -196,9 +196,10 @@ func TestIdleSuspendDeadlineRestartsWithControllerMemoryTimer(t *testing.T) {
 
 	*now = now.Add(3 * time.Minute)
 	restarted := &Reconciler{
-		Claims:   sandboxclaims.Disabled(),
-		Kube:     r.Kube,
-		Quiescer: r.Quiescer, Credentials: r.Credentials, Identities: r.Identities, Now: r.Now,
+		Ownership: r.Ownership,
+		Claims:    sandboxclaims.Disabled(),
+		Kube:      r.Kube,
+		Quiescer:  r.Quiescer, Credentials: r.Credentials, Identities: r.Identities, Now: r.Now,
 		States: NewRuntimeStates(nil, r.Now), Rows: r.Rows, Namespace: r.Namespace, Templates: r.Templates,
 	}
 	reconcileOnce(t, restarted)
@@ -227,7 +228,7 @@ func TestRuntimeReconnectWithSameIdleSinceRestartsTheFullIdleCountdown(t *testin
 
 	*now = now.Add(8 * time.Minute)
 	reconnectRuntimeSnapshot(t, r)
-	if result := reconcileResult(t, r); quiescer.calls != 0 || result.RequeueAfter != expectedIdleRecheck(idleSuspendAfter) {
+	if result := reconcileResult(t, r); quiescer.calls != 0 || result.RequeueAfter != expectedIdleRecheck(r, idleSuspendAfter) {
 		t.Fatalf("reconnected Environment Runtime with the same idle-since: quiesce calls = %d, requeue = %v; want 0 and a full countdown", quiescer.calls, result.RequeueAfter)
 	}
 	got := getSandbox(t, r).Status.IdleSuspendAt
@@ -238,7 +239,7 @@ func TestRuntimeReconnectWithSameIdleSinceRestartsTheFullIdleCountdown(t *testin
 
 	*now = now.Add(idleSuspendAfter - time.Second)
 	publishIdleSince(t, r, &runtimeIdleSince)
-	if result := reconcileResult(t, r); quiescer.calls != 0 || result.RequeueAfter != expectedIdleRecheck(time.Second) {
+	if result := reconcileResult(t, r); quiescer.calls != 0 || result.RequeueAfter != expectedIdleRecheck(r, time.Second) {
 		t.Fatalf("one second before the reconnected countdown: quiesce calls = %d, requeue = %v; want 0 and one second", quiescer.calls, result.RequeueAfter)
 	}
 	*now = now.Add(time.Second)
@@ -320,8 +321,8 @@ func TestARuntimeThatRefusesToQuiesceKeepsItsSandboxRunningAndTheTimerStartsOver
 	publishIdleSince(t, r, &runtimeIdleSince)
 
 	result := reconcileResult(t, r)
-	if quiescer.calls != 1 || result.RequeueAfter != expectedIdleRecheck(idleSuspendAfter) {
-		t.Fatalf("quiesce calls = %d, requeue = %v; want one refused request and the next idle or connection check", quiescer.calls, result.RequeueAfter)
+	if quiescer.calls != 1 || result.RequeueAfter != expectedIdleRecheck(r, idleSuspendAfter) {
+		t.Fatalf("quiesce calls = %d, requeue = %v; want one refused request and the next idle, connection or renewal check", quiescer.calls, result.RequeueAfter)
 	}
 	if got := getSandbox(t, r); got.Status.OperatingMode != sandboxapi.OperatingModeRunning || got.Status.SuspendedBy != nil {
 		t.Fatalf("mode = %s, suspendedBy = %v after a refusal, want Running and none", got.Status.OperatingMode, got.Status.SuspendedBy)

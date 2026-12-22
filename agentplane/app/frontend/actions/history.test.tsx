@@ -11,7 +11,6 @@ import { TimestampSchema, ValueSchema } from "@bufbuild/protobuf/wkt";
 import {
   ActionService,
   ActionGroupSchema,
-  ActionIdentitySchema,
   ActionRequestSchema,
   ActionState,
   DecisionSchema,
@@ -35,6 +34,7 @@ import {
   button,
   DECISION_NOTE,
   installActionRpc,
+  actionRequest,
   renderLive,
   request,
   sendActionRequests,
@@ -95,8 +95,7 @@ function group(key: string, executorKind: ExecutorKind): ActionGroup {
 }
 
 function succeeded(groupKey: string, result: JsonValue): ActionRequest {
-  const row = request(ActionState.SUCCEEDED, 1);
-  row.action = create(ActionIdentitySchema, { group: groupKey, name: "test_tool" });
+  const row = actionRequest(ActionState.SUCCEEDED, 1, groupKey, "test_tool");
   row.execution!.result = fromJson(ValueSchema, result);
   return row;
 }
@@ -113,16 +112,16 @@ function stateName(state: ActionState): string {
 }
 
 function gmailDraft(): ActionRequest {
-  const row = request(ActionState.SUCCEEDED, 1);
-  row.action = create(ActionIdentitySchema, { group: "mail-alias", name: "create_draft" });
-  row.presentationContract = "gmail.drafts_create";
-  row.arguments = {
-    to: ["reader@example.com"],
-    cc: ["copy@example.com"],
-    subject: "Release notes",
-    body: "The release is ready.\nPlease review it.",
-  };
-  row.title = "Prepare the release email";
+  const row = actionRequest(ActionState.SUCCEEDED, 1, "mail-alias", "create_draft", {
+    presentationContract: "gmail.drafts_create",
+    arguments: {
+      to: ["reader@example.com"],
+      cc: ["copy@example.com"],
+      subject: "Release notes",
+      body: "The release is ready.\nPlease review it.",
+    },
+    title: "Prepare the release email",
+  });
   row.execution!.result = fromJson(ValueSchema, {
     content: [],
     structuredContent: {
@@ -489,9 +488,9 @@ describe("ActionHistory", () => {
 });
 
 it("renders native sandbox results and keeps the original payload available through Raw", async () => {
-  const row = request(ActionState.SUCCEEDED, 1);
-  row.action = create(ActionIdentitySchema, { group: "sandbox", name: "dispose" });
-  row.arguments = { name: "absent-sandbox" };
+  const row = actionRequest(ActionState.SUCCEEDED, 1, "sandbox", "dispose", {
+    arguments: { name: "absent-sandbox" },
+  });
   row.execution!.result = fromJson(ValueSchema, { name: "absent-sandbox", existed: false });
   const container = await renderHistory([row], [group("sandbox", ExecutorKind.POD)]);
   expect(container.textContent).toContain("already absent");

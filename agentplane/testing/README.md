@@ -16,6 +16,7 @@ here or in the owning service's `testing/`.
 
 ## Python (`agentplane/testing/*.py`)
 
+- [`retry.py`](retry.py) provides fixed-interval polling for failed assertions or any exception. Callers choose the timeout and interval.
 - [`connect_proxy.py`](connect_proxy.py) accepts one exact CONNECT authority and forwards to a fixed loopback port. The proxy listener can require TLS.
 - [`postgres_url.py`](postgres_url.py) renders a SQLAlchemy test database URL for Go clients of the local PostgreSQL container.
 - [`go_process.py`](go_process.py) waits for gRPC `SERVING` or HTTP readiness. Shutdown expects exit 0 after
@@ -92,6 +93,7 @@ here or in the owning service's `testing/`.
   `WithActionDelegation` adds the delegation envelope.
 - [`executor`](executor/): fake generated `executorpb` client with scripted streams (completed, failed, late, gated).
 - [`eventually`](eventually/): polling assertions `Eventually`, `Within`, `PathExists`.
+- [`channeltest`](channeltest/): channel assertions `Receive`/`Closed`, with context or bounded waits.
 - [`httptransport`](httptransport/): `RoundTripperFunc`; `WatchStreams` to close selected watch response bodies.
 - [`configtest`](configtest/) isolates environment variables by prefix in `Load`. Use `WriteSettings` for a temporary
   settings file, `FileLoader` for per-case overrides and `WithoutKubernetes` to disable cluster discovery.

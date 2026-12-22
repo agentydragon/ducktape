@@ -19,7 +19,6 @@ const settingsWithoutPolicyService = `namespace: agentplane
 metrics_bind_address: ":9090"
 health_probe_bind_address: ":9091"
 lifecycle_gateway_target: runtime-gateway:8443
-runner_gateway_target: "environments.{namespace}.svc:8082"
 identity_claims:
   disabled: {}
 runner_security:

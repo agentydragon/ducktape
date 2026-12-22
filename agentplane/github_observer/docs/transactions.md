@@ -10,11 +10,9 @@ Dispatcher; this service holds subscriptions, source state and source scheduling
 Service writes. Production wiring shares one runner between `internal/subscriptionstore.Store`, GitHub state
 and the GitHub fanout coordinator. It delegates the SQL lifecycle to
 `postgres.Transaction`; participants do not own that lifecycle. Its callback
-receives a concrete `transaction.Tx` wrapping an unexported `*sql.Tx`, with only
-`QueryContext`, `QueryRowContext` and `ExecContext`.
-There is no unwrap, commit, rollback, begin or database accessor on this capability.
-SQL argument lists use the driver's variadic SQL values; domain boundaries remain
-closed typed sums.
+receives a concrete `transaction.Tx` with generated sqlc queries bound to that transaction.
+The underlying executor is private. Lease and notification helpers use its promoted
+database methods without exposing commit or rollback.
 
 Participant methods accept `transaction.Tx` and perform their writes directly.
 An operation opens one runner callback at its outer boundary; a participant never
@@ -162,17 +160,16 @@ Subscription creation reads the maximum committed position, including pending re
 delivery boundary therefore stays at receipt even if publication lags. Generated observations
 use their own sequence at publication, as they do for observations discovered by REST repair.
 
-With `github.app.async_receipts` enabled, the receipt, digest, compact fact, optional raw body,
-parsed work and worker notification commit together. A pending receipt has neither a head SHA
+The receipt, digest, compact fact, optional raw body, parsed work and worker notification commit
+together. A pending receipt has neither a head SHA
 nor subject links, so neither matching path can return it. Installation events first take the
 shared GitHub lock and invalidate grants and refresh leases in the receipt transaction.
-Other asynchronous requests never take that lock.
+Other receipts use only the receipt lock.
 
 Each replica listens before draining on startup, after reconnect and on a receipt notification.
 Under the shared GitHub lock a worker selects the oldest position, applies its observations and
 links, schedules followers and removes the work row in one commit. A failed transaction leaves
-that position first for retry. An inline writer takes the shared lock before the receipt lock
-and joins a nonempty queue so a configuration roll preserves order.
+that position first for retry.
 
 A check-run, review or PR lifecycle poll takes the highest pending receipt position before
 calling GitHub. When the poll succeeds it records that boundary on each returned entity,

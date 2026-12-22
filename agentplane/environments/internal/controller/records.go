@@ -56,6 +56,7 @@ func (r *Reconciler) rowChanges() source.Source {
 				}); err != nil {
 					return // Every failure is retried, so only ctx ending stops it: the manager is stopping.
 				}
+				r.auditOwnership(ctx)
 				if err := r.auditChildren(ctx); err != nil {
 					ctrl.LoggerFrom(ctx).Error(err, "Sandbox orphan audit incomplete")
 				}
@@ -80,7 +81,9 @@ var orphanChildren = prometheus.NewGauge(prometheus.GaugeOpts{Name: "agentplane_
 
 var unconfirmedCreates = prometheus.NewCounter(prometheus.CounterOpts{Name: "agentplane_sandbox_unconfirmed_create_total", Help: "Reconciliations blocked waiting for live evidence of a child create."})
 
-func init() { metrics.Registry.MustRegister(orphanChildren, unconfirmedCreates) }
+func init() {
+	metrics.Registry.MustRegister(orphanChildren, unconfirmedCreates)
+}
 
 // Report drift, never infer authority to delete from a missing parent.
 func (r *Reconciler) auditChildren(ctx context.Context) error {

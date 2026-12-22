@@ -55,9 +55,9 @@ py_library(
     deps = [
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2_grpc",
+        "//agentplane/testing:retry",
         "@pypi//grpcio",  # keep: mypy follows generated gRPC interfaces
         "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
-        "@pypi//tenacity",
         "@pypi//types_grpcio",  # keep: mypy follows generated gRPC interfaces
         "@pypi//types_protobuf",  # keep: mypy follows generated protobuf interfaces
     ],
@@ -465,8 +465,10 @@ py_test(
         ":environment_transport",
         ":sandbox_cleanup",
         "//:conftest",
+        "//agentplane/grpc:calls",
         "//agentplane/proto:identity_pb2",
         "//agentplane/system_tests:conftest",
+        "@pypi//grpcio",
         "@pypi//protobuf",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
@@ -766,6 +768,7 @@ py_library(
         "@pypi//httpx",
         "@pypi//opentelemetry_api",
         "@pypi//protobuf",
+        "@pypi//tenacity",
     ],
 )
 
@@ -1069,7 +1072,7 @@ py_library(
         "//agentplane/environments/testing:environment_ref",
         "//agentplane/environments/v1:environment_service_pb2",
         "//agentplane/proto:event_log_pb2",
+        "//agentplane/testing:retry",
         "@pypi//protobuf",
-        "@pypi//tenacity",
     ],
 )

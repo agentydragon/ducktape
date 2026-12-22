@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state/statetest"
+
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sourceadapter"
@@ -239,8 +241,8 @@ func TestSubscriptionSnapshotsUseOnlyTheBoundBaseInstallation(t *testing.T) {
 
 	// Both extra installations have valid grants and current checks on the same SHA.
 	for i, repository := range []githubmodel.Repository{base, fork} {
-		key := g.grant(t, g.installation+int64(i)+1, repository)
-		g.validate(t, key)
+		key := statetest.Grant(t, g.state, g.app, g.installation+int64(i)+1, repository)
+		statetest.Validate(t, g.state, key)
 		sender := g
 		sender.repository, sender.installation = repository.ID, key.InstallationID
 		run := checkRunObservation(sender, commitA, githubmodel.CheckRunCompleted, "success")

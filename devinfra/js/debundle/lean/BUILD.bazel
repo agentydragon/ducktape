@@ -1064,9 +1064,9 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_frame",
+        ":corejs_guarded_property_write",
         ":corejs_host_profile",
         ":corejs_machine_expression",
-        ":corejs_own_data_read",
         ":corejs_runtime_ecmascript_spec_realm_heap_map",
         ":corejs_runtime_global_reference",
     ],
@@ -3976,6 +3976,7 @@ lean_proof_test(
     ],
     required_theorems = [
         "CoreJS.setProp_after_absent",
+        "CoreJS.setProp_ownWritable",
         "CoreJS.Machine.guardedPropertyWrite",
     ],
     deps = [

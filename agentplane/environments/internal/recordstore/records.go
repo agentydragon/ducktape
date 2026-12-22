@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"time"
 
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -48,8 +47,8 @@ func WriterKey(namespace, name string) string { return "agentplane/sandbox/" + n
 // until the new key is visible to its list. Independent binds can overlap.
 func (r Records) WriteBinding(ctx context.Context, sandbox *sandboxapi.Sandbox, register func(context.Context) error) error {
 	return apiError(sandbox, r.Store.writeSpec(ctx, sandbox, func(ctx context.Context, tx *sql.Tx) error {
-		var acquired bool
-		if err := tx.QueryRowContext(ctx, `SELECT pg_try_advisory_xact_lock_shared(hashtextextended($1,0))`, WriterKey(sandbox.Namespace, "")).Scan(&acquired); err != nil {
+		acquired, err := r.Store.queries.WithTx(tx).TryBindingLock(ctx, WriterKey(sandbox.Namespace, ""))
+		if err != nil {
 			return err
 		}
 		if !acquired {
@@ -74,45 +73,4 @@ func apiError(sandbox *sandboxapi.Sandbox, err error) error {
 		return apierrors.NewAlreadyExists(sandboxResource, sandbox.Name)
 	}
 	return err
-}
-
-// ClaimController admits one observer across successive passes. A takeover
-// (including re-acquisition after expiry) advances the Sandbox version so
-// delayed writes and lifecycle requests cannot use the previous observation.
-func (s *Store) ClaimController(ctx context.Context, sb *sandboxapi.Sandbox, holder string, duration time.Duration) (bool, error) {
-	var version string
-	err := s.db.QueryRowContext(ctx, `UPDATE sandbox_record SET
- resource_version=CASE WHEN controller_owner=$3 AND controller_until>statement_timestamp()
- THEN resource_version ELSE GREATEST(nextval('sandbox_record_version'),resource_version+1) END,
- controller_owner=$3,controller_until=clock_timestamp()+$4*interval '1 microsecond'
- WHERE uid=$1 AND resource_version=$2 AND
- (controller_owner IS NULL OR controller_owner=$3 OR controller_until<=statement_timestamp())
- RETURNING resource_version::text`, sb.UID, sb.ResourceVersion, holder, duration.Microseconds()).Scan(&version)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	sb.ResourceVersion = version
-	return true, nil
-}
-
-// ReleaseController expires only this process's claims after a clean drain.
-// Keep the owner so an expired row never looks like a pre-ownership row.
-func (s *Store) ReleaseController(ctx context.Context, holder string) error {
-	_, err := s.db.ExecContext(ctx, `WITH released AS (
- UPDATE sandbox_record SET controller_until=clock_timestamp()
- WHERE controller_owner=$1 AND controller_until>clock_timestamp()
- RETURNING namespace,name
- ) SELECT pg_notify($2, namespace || '/' || name) FROM released`, holder, Channel)
-	return err
-}
-
-// CheckController checks the holder and revision at the same database instant.
-func (s *Store) CheckController(ctx context.Context, sb *sandboxapi.Sandbox, holder string) (bool, error) {
-	var ok bool
-	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM sandbox_record
- WHERE uid=$1 AND resource_version=$2 AND controller_owner=$3 AND controller_until>clock_timestamp())`, sb.UID, sb.ResourceVersion, holder).Scan(&ok)
-	return ok, err
 }

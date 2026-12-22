@@ -8,6 +8,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state/statetest"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/subscriptionstore"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notifications/github/model" // Distinguishes GitHub-owned types from common notification model types.
 
@@ -205,7 +206,7 @@ func TestAPageReadUnderAFenceThatNoLongerHoldsIsNotRecorded(t *testing.T) {
 			step.Fence.ValidUntil = now().Add(-time.Second)
 		},
 		"a valid grant for another installation": func(g githubFixture, t *testing.T, step *githubStep) {
-			step.Fence = g.validate(t, g.grant(t, g.installation+1, githubmodel.Repository{ID: g.repository, Name: testRepositoryName}))
+			step.Fence = statetest.Validate(t, g.state, statetest.Grant(t, g.state, g.app, g.installation+1, githubmodel.Repository{ID: g.repository, Name: testRepositoryName}))
 		},
 		"no grant was read": func(_ githubFixture, _ *testing.T, step *githubStep) { step.Fence = githubstate.AccessFence{} },
 	} {

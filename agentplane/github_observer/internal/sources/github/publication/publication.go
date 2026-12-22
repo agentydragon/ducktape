@@ -3,10 +3,13 @@ package publication
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"log/slog"
 	"sync"
 	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -57,72 +60,19 @@ func (a Adapter) Publish(ctx context.Context, tx transaction.Tx, appID int64, ch
 	if err != nil {
 		return err
 	}
-	var selected, rescheduled int64
-	err = tx.QueryRowContext(ctx, `
-		WITH direct AS (
-			SELECT * FROM jsonb_to_recordset($2::jsonb->'subjects') AS d("RepositoryID" bigint, "Kind" text, "Key" text)
-		), revisions AS (
-			SELECT * FROM jsonb_to_recordset($2::jsonb->'revisions') AS r("RepositoryID" bigint, "SHA" text)
-		), bases AS (
-			SELECT * FROM jsonb_to_recordset($2::jsonb->'bases') AS b("RepositoryID" bigint, "Key" text)
-		), candidates AS MATERIALIZED (
-			SELECT s.id, link.named FROM subscription s
-			CROSS JOIN LATERAL (SELECT EXISTS (
-				SELECT 1 FROM direct d WHERE (d."RepositoryID", d."Kind", d."Key") =
-					(s.github_repository_id, s.github_subject_kind, s.github_subject_key)) AS named) link
-			WHERE s.github_app_id = $1 AND s.expires_at > now()
-				AND ($3 OR link.named
-				OR EXISTS (
-					SELECT 1 FROM revisions h
-					JOIN github_subject_revision r ON r.repository_id = h."RepositoryID" AND r.sha = h."SHA"
-					WHERE (r.repository_id, r.kind, r.subject_key) =
-						(s.github_repository_id, s.github_subject_kind, s.github_subject_key))
-				OR (s.github_subject_kind = 'pull_request' AND EXISTS (
-					SELECT 1 FROM bases b
-					JOIN github_subject subject ON subject.repository_id = b."RepositoryID"
-						AND subject.kind = 'pull_request' AND subject.subject_key = s.github_subject_key
-					LEFT JOIN github_pull_request p ON p.repository_id = subject.repository_id AND p.number::text = subject.subject_key
-					WHERE b."RepositoryID" = s.github_repository_id AND (subject.claim IS NOT NULL
-						OR subject.last_success_at IS NULL OR p.number IS NULL OR (p.state = 'OPEN' AND p.base_ref = b."Key")))))
-		), locked AS MATERIALIZED (
-			SELECT s.id, s.next_attempt, s.error, s.claim IS NOT NULL AS claimed,
-				s.github_shadow_candidate,
-				CASE WHEN $4 = 'targeted' THEN
-					$3 OR $6::text = '' OR s.github_ci_events IS NULL OR $6 = ANY(s.github_ci_events)
-					OR (c.named AND cardinality(s.github_ci_events) > 0)
-				ELSE c.id IS NOT NULL END AS candidate
-			FROM subscription s LEFT JOIN candidates c ON c.id = s.id
-			WHERE s.github_app_id = $1 AND s.expires_at > now()
-				AND ($4 <> 'targeted' OR c.id IS NOT NULL)
-			ORDER BY s.id FOR UPDATE OF s
-		), woken AS (
-			SELECT *, ($4 IN ('', 'app') OR claimed
-				OR (error IS NULL AND (next_attempt IS NULL OR next_attempt > $5))
-				OR ($4 = 'shadow' AND (github_shadow_candidate IS NULL
-					OR (candidate AND NOT github_shadow_candidate)))) AS wake
-			FROM locked
-		), updated AS (
-			UPDATE subscription s SET generation = s.generation + woken.wake::int,
-				next_attempt = CASE WHEN s.error IS NOT NULL THEN s.next_attempt ELSE least(s.next_attempt, $5) END,
-				due_reason = CASE WHEN s.error IS NULL AND (s.next_attempt IS NULL OR s.next_attempt > $5)
-					THEN 'wake' ELSE s.due_reason END,
-				due_reason_at = CASE WHEN s.error IS NULL AND (s.next_attempt IS NULL OR s.next_attempt > $5)
-					THEN $5 ELSE s.due_reason_at END,
-				github_shadow_candidate = CASE WHEN $4 IN ('shadow', 'targeted')
-					THEN coalesce(s.github_shadow_candidate, false) OR woken.candidate END
-			FROM woken WHERE s.id = woken.id AND (woken.wake
-				-- Promote an open comparison window without scheduling more work.
-				OR ($4 = 'targeted' AND woken.candidate AND woken.github_shadow_candidate IS FALSE))
-			RETURNING woken.wake, woken.next_attempt AS previous_next_attempt, woken.error AS previous_error
-		)
-		SELECT count(*), count(*) FILTER (WHERE previous_error IS NULL
-			AND (previous_next_attempt IS NULL OR previous_next_attempt > $5)) FROM updated WHERE wake`,
-		appID, string(payload), changes.All || a.Mode == "" || a.Mode == "app", a.Mode, now(), string(changes.CIEvent)).Scan(&selected, &rescheduled)
+	publishRow, err := tx.Queries.Publish(ctx, sqlcdb.PublishParams{
+		GithubAppID: sql.NullInt64{Int64: appID, Valid: true},
+		Changes:     payload,
+		WakeAll:     changes.All || a.Mode == "" || a.Mode == "app",
+		Mode:        a.Mode,
+		ObservedAt:  now(),
+		CiEvent:     string(changes.CIEvent),
+	})
 	if err != nil {
 		return err
 	}
-	tx.AddWakeCounts(selected, rescheduled)
-	if selected == 0 {
+	tx.AddWakeCounts(publishRow.Matched, publishRow.Scheduled)
+	if publishRow.Matched == 0 {
 		return nil
 	}
 	return postgres.Notify(ctx, tx, wakeup.WorkChannel, "")

@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
@@ -129,13 +130,9 @@ func TestAnUpdateNamesItsRequestAndADispatchNamesNothing(t *testing.T) {
 		{Channel: UpdatesChannel, Extra: allowed.ID.String()},
 		{Channel: DispatchChannel, Extra: ""},
 	} {
-		select {
-		case got := <-listener.Notify:
-			if got == nil || got.Channel != want.Channel || got.Extra != want.Extra {
-				t.Fatalf("notification %+v, want %+v", got, want)
-			}
-		case <-time.After(awaitBound):
-			t.Fatalf("no notification, want %+v", want)
+		got := channeltest.ReceiveWithin(t, awaitBound, listener.Notify, "notification")
+		if got == nil || got.Channel != want.Channel || got.Extra != want.Extra {
+			t.Fatalf("notification %+v, want %+v", got, want)
 		}
 	}
 }

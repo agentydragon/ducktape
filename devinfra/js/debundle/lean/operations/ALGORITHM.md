@@ -742,6 +742,67 @@ invariance by induction on enabled steps, using conflict order on each
 resource to recover its latest producer. This is a theorem about summaries;
 the validator need not enumerate cuts.
 
+**BigInt arithmetic.** [Operators](../EsmSplit/CoreJS/Runtime/Operators.lean)
+limits result magnitudes to 1,048,576 bits, excluding the sign. A larger
+result stops evaluation. A right shift past the magnitude returns the
+sign extension directly. Products with a minimum width above the limit
+stop before multiplication. Powers use the same checked products.
+
+**Selector conflicts.** Each distinct group claiming the same source unit
+gets the shared witness: ordered claimants, ordinal, statement index and
+bindings. Register only noncolliding claims for duplicate ownership.
+Report duplicate pins alongside other selector errors.
+
+**Deferred anchors.** Partition pending selectors in order against one
+snapshot of settled bindings. Replay the ready entries, settle the modified
+entities once, then revisit only the waiting entries.
+
+**Exact exchange startup.** [Exchange transfer](Operations/Exchange/Transfer.lean)
+projects a family for all budgets from a machine or conditional exchange.
+[Startup](Operations/Startup/Transfer.lean) uses that same family at reference
+fuel and for publication. Observation-only exchanges do not have the required
+strength. Ordered and initial schedules still check the first tick and entry
+exports respectively.
+
+**Selector rows.** Index modules by chunk in declaration order. Each matched
+state yields at most one row. Deduplicate complete rows in discovery order;
+projecting away free names before reference narrowing can merge distinct matches.
+
+**Prepared chunks.** Project source subjects and match structural templates once.
+Private helper expansion extends the pins, reclassifies references and replays
+guards against the saved source. Require the original targets, ordinals and
+bindings after expansion.
+
+**Incremental replay.** Classify each anchor once. A deferred entry subscribes to
+one unresolved export, rereads every anchor when woken, and never replays
+twice. Settle a whole wave together, then wake subscribers of all affected
+projected components. Include dependencies in both directions: a binding can
+constrain another row before itself becoming unresolved.
+
+**Mutable intrinsic reads.** Build host events in linked order, retaining possible realm
+receivers across alias copies and assignments. For a local host proof, remove
+descriptors written before that row in either schedule. Computed stores can
+invalidate every key on that receiver. For the schedule proof, remove the
+read of a displaced capture across a potential effect, including grouped
+observations. Transport the remaining proof to the original world contract.
+
+**Statement evidence.** Derive each linked binding frame at its incoming facts.
+Retain the advance law and a lazy isolation proof with each row.
+[Choose the resource keys](Operations/StaticSegment.lean) before scanning
+the permutation. Use cell keys for binding frames alone. In a mixed
+interval, use the containing region for **every** read and write. A cell
+access then conflicts with a write to its whole region. Keep unsupported
+actions as barriers and restart the facts there. If a binding cannot be
+lifted to its own region, retain the cell scan with allocation barriers.
+Scan the ranks once. On failure replay positions local to the interval, extending
+a shared checkpoint through the current local prefix. Its facts hold on every
+successful run. Compute an ordinary execution budget at the reached state
+only when neither the binding nor the region proof suffices. Calls require
+a private reset or retained closure frame; a residual discarded read needs
+completed-prefix evidence.
+
+Hoisted function declarations have an ordinary two-transition row after declaration instantiation. RegExp supplies literal, constructor and factory rows; the oriented exchange certificates live in the test-only `Machine.Test.RegExpExchange` module. `Discard.statement` lifts an ordinary expression over a discarded primitive literal, adding three transitions per comma while retaining the exact outcome and continuation. Entry must be ordinary, since `await` can suspend first.
+
 ## Validation
 
 `GraphState.replayInvariant` composes the installed baseline, source rows,
@@ -1255,10 +1316,8 @@ renaming the directory into place.
 **Authored control (test only).** [ScalarAuthored](Operations/Scalar/Authored.lean)
 loads the config and module YAML with [`AuthoredSpec.loadTree`](Operations/Selector/SpecTree.lean).
 It requires root `.`, list `js-files.txt` and no embedded loaders. The
-[capture adapter](scalar_authored_capture.rs) calls
-[`load_js_chunks`](../../artifacts/js_chunk.rs) and requires one chunk
-(`main`) with one file. Both the load path and the original source path
-must normalize to [main.js](fixtures/cli/scalar_authored/main.js).
+capture reads the JS list and requires one entry
+whose load path and original source path are both [main.js](fixtures/cli/scalar_authored/main.js).
 Unlisted siblings are outside the inventory.
 
 The selector and graph share one parse of the captured UTF-8 text under
@@ -1676,13 +1735,17 @@ the supplied script. A call initializing a binding needs a private reset
 or a retained-call proof. The prefix scan checks discarded binding
 reads against their actual suppliers (`linked_class_pivot_test` and
 `linked_pivot_placement_test`). Other pairs can use live bindings, distinct
-regions or lexical effects. When those laws do not apply, compare both
-prefixes through the pair at every machine budget. The thresholds and
-the complete stores must agree. The ordinary and lexical checks each
-evaluate the common prefix once per crossing. Both orders start from
-its successor state. The lexical check also carries the prefix's certified
-writers, never a guess based on which cells happen to be live. Each
-order's completion threshold includes the cost of the common prefix.
+regions or direct comparison. The same
+[frame](Operations/Machine/LiveBindings.lean) supplies the interval and
+local checks for a literal or binding copy. Resolve reads before recording
+the destination. A lexical source needs a writer in the checked prefix;
+an initialized mutable cell can also be justified by the linked store.
+On every successful execution of that prefix, the frame can read the
+actual value from the resulting state. Two independent frames commute at
+every budget. This avoids evaluating the prefix again just to reconstruct
+its writers. If independence fails, the ordinary machine check can still
+compare both orders from the common successor. It requires equal thresholds
+(including the prefix) and complete states.
 Recheck `operations_effect_bridge_test` for missing and aliased writers.
 
 For example, a string append can cross
@@ -1908,6 +1971,11 @@ An independent record such as `const empty = {};` can cross
 private window. Check the record's allocation and publication, then
 check that the prefix and class cannot reach its region. The computed
 keys and static fields still execute in their original order.
+
+An initial ambient log of primitive literals (including a closed synchronous
+wrapper) can use the deployment's throughout-initialization read promise.
+The call may still stop. Any earlier effect can replace the logger; a later
+log or one receiving nonliteral arguments remains a capture barrier.
 
 For `var MIN = Math.min` crossing the prologue, first
 [scan writes](../EsmSplit/CoreJS/Host/HostWriteFilter.lean) to the promised
@@ -2639,13 +2707,46 @@ domain. The observation and exact folds consume this same step. Local
 suppliers also require a proof of isolation; the budget cannot prove it.
 
 The [region proof](Operations/Machine/RegionFrontier.lean) instantiates
-the same dependency scan as binding writes. Summarize each isolated
-allocation by its own region and the region of any required source cell.
-Disjoint writes preserve both the region table size and the other row's
-source initialization. Successful steps at different budgets also succeed
-at their maximum, so the swapped pair reaches the same state for its tail.
-A read from an already written region needs more precise evidence and
-leaves this scan.
+the same dependency scan as binding writes. Each row must show locality
+and successful execution at some budget at its original position. For
+a binding use the operand and destination frame plus the binding proof
+of completion (including writability for `var`). For an allocation use
+the local row proof with its initialized source and region size checks.
+Transfer both successful steps across the swap. Monotonicity then
+leaves two possibilities at each budget: success with the same state
+or exhaustion. Locality transfers success in both directions at that
+budget, so exhaustion also coincides.
+
+For ArrayAccumulation, resolve each ordinary element to a literal or a
+linked binding. [ArrayInputs](Operations/Machine/RegionExchange.lean)
+replays GetValue in order at the reached state. Each element costs four
+transitions, with one for the empty tail. Allocate only after the last
+read. Dense and sparse arrays share this proof; the sparse frame keeps
+the original elisions. Spread arguments need an iteration proof.
+
+For PropertyDefinitionEvaluation the [row proof](Operations/Machine/RegionExchange.lean)
+allocates a fresh ordinary object before reading the property values.
+Each string key and its literal or binding value take six transitions
+through CreateDataPropertyOrThrow. Every earlier property is configurable,
+so another definition of the same key succeeds. Keep the earlier read in
+the footprint even when the later definition replaces its value. Neither
+allocation nor property creation changes the source cells.
+
+A copy can supply a later array element or property across other allocations.
+Each region proof carries a list of linked source addresses. Both the
+pair check and the scan require **every** read to be initialized and
+outside the peer's write region. A repeated address can occur more than
+once. For each read, use the binding facts immediately after the last writer
+to the source region, or the entry facts if there is no writer. Later
+writes to other regions preserve that cell. The rank check still keeps
+writers ahead of their readers.
+
+For OrdinarySetWithOwnDescriptor on an existing writable own data
+property, the [write proof](../EsmSplit/CoreJS/GuardedPropertyWrite.lean)
+preserves the enumerable and configurable flags. The result is still
+a guarded `writeObj`, including the object’s enumeration revision.
+The [global binding case](../EsmSplit/CoreJS/WritableGlobal.lean)
+discharges the guard with its own unsealed-global premise.
 
 A [retained call](Operations/Machine/Declaration.lean) produces the same
 update as a nonallocating declaration. It reads the callee cell and the
@@ -2930,7 +3031,7 @@ supplied positions once each. Recheck `record_prefix_test` and
 The [prefix checker](Operations/Machine/Prefix.lean) and whole-order
 composition both call `sharedRow?` for scalar writes, functions, objects,
 computed reads and constant calls. Each receives the reached store.
-Spread iteration, certified lexical writers and host assumptions still
+Spread iteration, binding initialization and host assumptions still
 belong to their respective callers. Recheck `reached_fields_test` for
 a dependent read, `dense_redirect_test` for a changed operand and
 `record_rotation_test` for a missing host premise.
@@ -2958,8 +3059,11 @@ comparison is symmetric and checks the writable text cell in each order.
 
 [Arithmetic initializers](Operations/Arithmetic/Placement.lean) and
 [local calls](Operations/Machine/CallRow.lean) use the same
-[expression derivation](Operations/Machine/Projection.lean). Unary minus
-on a Number keeps the operand's reads and costs two additional transitions.
+[expression derivation](Operations/Machine/Projection.lean). [Unary plus](https://tc39.es/ecma262/#sec-unary-plus-operator)
+and minus on a reached Number keep the operand's reads and cost two
+additional transitions. For plus, ToNumber returns the same Number. The
+rule requires a Number before conversion: it cannot skip an object's
+conversion hook or turn a BigInt type error into normal completion.
 For [ApplyStringOrNumericBinaryOperator](https://tc39.es/ecma262/#sec-applystringornumericbinaryoperator),
 [`binop_arithmetic`](../EsmSplit/CoreJS/Runtime/Operators.lean) removes the
 host classifier only for non-comparison operators. Require a successful

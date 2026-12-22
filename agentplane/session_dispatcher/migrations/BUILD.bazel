@@ -1,10 +1,11 @@
 load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+load("//devinfra/go:sqlc.bzl", "sqlc_migrations")
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
 go_library(
     name = "migrations",
     srcs = ["migrations.go"],
-    embedsrcs = glob(["dispatcher/*.sql"]),
+    embedsrcs = [":sql"],
     importpath = "github.com/agentydragon/ducktape/agentplane/session_dispatcher/migrations",
     visibility = [
         "//agentplane/controlplane:__pkg__",
@@ -15,7 +16,13 @@ go_library(
         "//agentplane/action_service/session_dispatcher:__pkg__",
         "//agentplane/session_dispatcher:__subpackages__",
     ],
-    deps = ["//agentplane/postgres/migrate"],
+    deps = [
+        "//agentplane/harness_host:harness_host_go_proto",
+        "//agentplane/postgres/migrate",
+        "@com_github_google_uuid//:uuid",
+        "@com_github_pressly_goose_v3//:goose",
+        "@org_golang_google_protobuf//proto",
+    ],
 )
 
 go_test(
@@ -27,6 +34,7 @@ go_test(
     embed = [":migrations"],
     tags = ["requires_docker"],
     deps = [
+        "//agentplane/harness_host:harness_host_go_proto",
         "//agentplane/proto:session_go_proto",
         "//agentplane/session_dispatcher/internal/store",
         "//agentplane/testing/postgres",
@@ -55,4 +63,11 @@ py_test(
         "@pypi//sqlalchemy",
         "@rules_python//python/runfiles",
     ],
+)
+
+sqlc_migrations(
+    name = "sql",
+    srcs = glob(["dispatcher/*.sql"]) + ["00057_harness_store.sql"],
+    probe_table = "mailbox_content",
+    visibility = ["//agentplane/environments/internal/sqlcdb:__pkg__"],
 )

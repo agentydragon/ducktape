@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/history_service/internal/sqlcdb"
+
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/settledcursors"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
@@ -203,15 +205,15 @@ func (p *Projector) projectEntries(
 	for _, entry := range entries {
 		at := eventTime(entry.GetEvent())
 		if entry.GetCursor() == 1 {
-			summary.firstEventAt = sql.NullTime{Time: at, Valid: true}
+			summary.FirstEventAt = sql.NullTime{Time: at, Valid: true}
 		}
-		if !summary.lastEventAt.Valid || at.After(summary.lastEventAt.Time) {
-			summary.lastEventAt = sql.NullTime{Time: at, Valid: true}
+		if !summary.LastEventAt.Valid || at.After(summary.LastEventAt.Time) {
+			summary.LastEventAt = sql.NullTime{Time: at, Valid: true}
 		}
 		if completed := entry.GetEvent().GetTurnCompleted(); completed != nil {
-			summary.lastTurnStatus = sql.NullInt64{Int64: int64(completed.GetStatus()), Valid: true}
+			summary.LastTurnStatus = sql.NullInt64{Int64: int64(completed.GetStatus()), Valid: true}
 		}
-		summary.idleSince = nextIdleSince(summary.idleSince, entry.GetEvent())
+		summary.IdleSince = nextIdleSince(summary.IdleSince, entry.GetEvent())
 	}
 	last := entries[len(entries)-1].GetCursor()
 	if _, err := projectLifecycle(ctx, tx, threadID, summary, page, last); err != nil {
@@ -228,13 +230,13 @@ func (p *Projector) projectEntries(
 
 // querier is the read side database/sql shares between a pool and a transaction.
 type querier interface {
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+	sqlcdb.DBTX
 }
 
 // checkpointCursor is how far the fold has folded the Session; zero before its first batch.
 func checkpointCursor(ctx context.Context, db querier, threadID uuid.UUID) (uint64, error) {
-	var through uint64
-	err := db.QueryRowContext(ctx, "SELECT through_cursor FROM thread_checkpoint WHERE thread_id = $1", threadID).Scan(&through)
+	checkpointCursorRow, err := sqlcdb.New(db).CheckpointCursor(ctx, threadID)
+	through := uint64(checkpointCursorRow)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil
 	}

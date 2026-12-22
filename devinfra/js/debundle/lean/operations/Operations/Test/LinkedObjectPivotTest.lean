@@ -98,7 +98,7 @@ public def main : IO Unit := do
   let pair ← IO.ofExcept (checkProbePair p q)
   let .exchanged _ _ plan ← IO.ofExcept (checkLinkedMove [] pair true)
     | throw (IO.userError "expected an exchange")
-  unless plan.strength == .allOutcomes && (plan.checkedFor? pair).isSome do
+  unless plan.strength == .allOutcomes && plan.checkedFor?.isSome do
     throw (IO.userError "changed the allocation placement guarantee")
   let .machine machine := plan | throw (IO.userError "missing all-budget pivot proof")
   checkPivotExport machine "box" 12

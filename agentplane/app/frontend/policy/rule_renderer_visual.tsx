@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { ListValueSchema, ValueSchema, type ListValue } from "@bufbuild/protobuf/wkt";
 import { Box, Stack, Text, Title } from "@mantine/core";
-import type { JSX } from "react";
+import type { JSX, ReactNode } from "react";
 
 import { CredentialSchema, Target_Method, type Credential } from "../../../egress/api/rules/egress_rules_pb";
 import { RuleSchema, type Rule } from "../../../policy/api/v1alpha1/policy_types_pb";
@@ -263,7 +263,7 @@ const groups: { name: string; rules: RuleExample[] }[] = [
   },
 ];
 
-function RuleCard({ title, rule }: { title: string; rule: Rule }): JSX.Element {
+function RuleCard({ title, children }: { title: string; children: ReactNode }): JSX.Element {
   return (
     <Box
       data-rule-card={title}
@@ -277,27 +277,7 @@ function RuleCard({ title, rule }: { title: string; rule: Rule }): JSX.Element {
         <Text fw={600} size="sm">
           {title}
         </Text>
-        <PolicyRuleRenderer rule={rule} credentials={credentials} />
-      </Stack>
-    </Box>
-  );
-}
-
-function RulePreviewCard({ title, rule, egressResolution }: RuleExample): JSX.Element {
-  return (
-    <Box
-      data-rule-card={title}
-      style={{
-        border: "1px solid var(--mantine-color-default-border)",
-        borderRadius: "var(--mantine-radius-sm)",
-        padding: "var(--mantine-spacing-sm)",
-      }}
-    >
-      <Stack gap="xs">
-        <Text fw={600} size="sm">
-          {title}
-        </Text>
-        <PolicyRulePreview rule={rule} egressResolution={egressResolution} />
+        {children}
       </Stack>
     </Box>
   );
@@ -322,7 +302,9 @@ function RuleGallery(): JSX.Element {
             {groups
               .flatMap((group) => group.rules)
               .map(({ title, rule, egressResolution }) => (
-                <RulePreviewCard key={title} title={title} rule={rule} egressResolution={egressResolution} />
+                <RuleCard key={title} title={title}>
+                  <PolicyRulePreview rule={rule} egressResolution={egressResolution} />
+                </RuleCard>
               ))}
           </Stack>
         </Box>
@@ -333,7 +315,9 @@ function RuleGallery(): JSX.Element {
                 {group.name}
               </Title>
               {group.rules.map(({ title, rule }) => (
-                <RuleCard key={title} title={title} rule={rule} />
+                <RuleCard key={title} title={title}>
+                  <PolicyRuleRenderer rule={rule} credentials={credentials} />
+                </RuleCard>
               ))}
             </Stack>
           </Box>

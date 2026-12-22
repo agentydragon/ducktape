@@ -2,6 +2,7 @@ package controlplane
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"os"
 	"testing"
@@ -140,13 +141,7 @@ func TestScopedWriterHandoff(t *testing.T) {
 	// database. The server must release the transaction even when the
 	// controller cannot send COMMIT or ROLLBACK.
 	err := next.run(t.Context(), "one", func(ctx context.Context) error {
-		var killed bool
-		if err := db.QueryRowContext(ctx, `SELECT pg_terminate_backend(pid, 5000)
-		FROM pg_locks WHERE locktype='advisory' AND granted AND objsubid=1
-		AND database=(SELECT oid FROM pg_database WHERE datname=current_database())
-		AND (classid::bigint<<32 | objid::bigint)=hashtextextended('agentplane/sandbox/test/one',0)`).Scan(&killed); err != nil || !killed {
-			t.Fatalf("terminating lock connection: %v", err)
-		}
+		terminateWriter(t, db, recordstore.WriterKey(next.namespace, "one"))
 		return nil
 	})
 	if err == nil {
@@ -154,5 +149,16 @@ func TestScopedWriterHandoff(t *testing.T) {
 	}
 	if err := next.run(t.Context(), "one", pass); err != nil {
 		t.Fatalf("lost connection stranded Sandbox: %v", err)
+	}
+}
+
+func terminateWriter(t *testing.T, db *sql.DB, key string) {
+	t.Helper()
+	var killed bool
+	if err := db.QueryRowContext(t.Context(), `SELECT pg_terminate_backend(pid, 5000)
+		FROM pg_locks WHERE locktype='advisory' AND granted AND objsubid=1
+		AND database=(SELECT oid FROM pg_database WHERE datname=current_database())
+		AND (classid::bigint<<32 | objid::bigint)=hashtextextended($1,0)`, key).Scan(&killed); err != nil || !killed {
+		t.Fatalf("terminating lock connection for %q: %v", key, err)
 	}
 }

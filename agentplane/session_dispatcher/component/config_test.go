@@ -226,7 +226,7 @@ func TestCentralSamplerNeedsItsServerAndTheSessionsSVID(t *testing.T) {
 
 func TestGatewayPinsTheEnvironmentsServiceWithTheSessionsSVID(t *testing.T) {
 	c, err := loadTestConfig(t, requiredFile)
-	if err != nil || c.gatewayTLS().ServerURI != peertls.SandboxControllerURI || c.gatewayTLS().ClientURI != peertls.SessionsURI {
+	if err != nil || c.runtimeGatewayTLS().ServerURI != peertls.RuntimeProxyURI || c.gatewayTLS().ServerURI != peertls.SandboxControllerURI || c.gatewayTLS().ClientURI != peertls.SessionsURI {
 		t.Fatalf("Gateway peer %+v: %v", c.gatewayTLS(), err)
 	}
 	server := "server_uri: " + peertls.SandboxControllerURI

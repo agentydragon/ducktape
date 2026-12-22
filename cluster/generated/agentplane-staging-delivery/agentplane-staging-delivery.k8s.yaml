@@ -671,7 +671,6 @@ data:
     namespace: agentplane-staging
     metrics_bind_address: :8084
     health_probe_bind_address: :8081
-    runner_gateway_target: sessions.agentplane-staging.svc.cluster.local:8080
     record_store:
       database_max_connections: 4
     lifecycle_gateway_target: runtime-gateway.agentplane-staging.svc.cluster.local:8082
@@ -709,7 +708,6 @@ data:
       key_file: /run/agentplane/sessions-client-tls/tls.key
       client_uri: spiffe://agentplane/sessions
     runner_control_target_template: runtime-gateway.agentplane-staging.svc.cluster.local:8082
-    environment_service_target: 127.0.0.1:8080
     dispatcher_service_delegation:
       actors:
         - spiffe_id: spiffe://agentplane/actions
@@ -830,6 +828,14 @@ spec:
     - fromEndpoints:
         - matchLabels:
             app.kubernetes.io/name: egress
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: history-service
             k8s:io.kubernetes.pod.namespace: agentplane-staging
       toPorts:
         - ports:

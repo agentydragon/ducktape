@@ -14,6 +14,7 @@ import (
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notifications/github/model" // Distinguishes GitHub-owned types from common notification model types.
 
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state/statetest"
 )
 
 func prStateObservationEntries(t *testing.T, entries []githubtesting.Entry) []githubtesting.Entry {
@@ -55,7 +56,7 @@ func (g githubFixture) pollReviews(t *testing.T, subject githubstate.SubjectKey,
 	if lease == nil {
 		t.Fatal("review refresh did not acquire after its durable deadline was advanced")
 	}
-	if err := g.state.CompleteReviews(t.Context(), *lease, g.validate(t, g.access()), reviews); err != nil {
+	if err := g.state.CompleteReviews(t.Context(), *lease, statetest.Validate(t, g.state, g.access()), reviews); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -379,12 +380,9 @@ func TestGitHubReviewLeaseIsFencedByPRChangeAndInstallationRevocation(t *testing
 				State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown,
 			})
 			key := githubstate.ReviewRefreshKey{AppID: g.app, InstallationID: g.installation, Subject: sub.Subject}
-			lease, err := g.state.Acquire(t.Context(), key)
-			if err != nil || lease == nil {
-				t.Fatalf("review lease = %v, %v", lease, err)
-			}
+			lease := statetest.Acquire(t, g.state, key)
 			test.act(t, g, sub)
-			err = g.state.CompleteReviews(t.Context(), *lease, g.validate(t, g.access()), []githubmodel.ReviewObservation{testPRReview(7003, githubmodel.ReviewApproved, commitB)})
+			err := g.state.CompleteReviews(t.Context(), *lease, statetest.Validate(t, g.state, g.access()), []githubmodel.ReviewObservation{testPRReview(7003, githubmodel.ReviewApproved, commitB)})
 			var deferred *githubstate.RefreshDeferredError
 			if !errors.As(err, &deferred) {
 				t.Fatalf("stale review success error = %v, want deferred write fence", err)
@@ -439,54 +437,45 @@ func TestGitHubPRStateRetentionKeepsCurrentAndMailboxCopies(t *testing.T) {
 }
 
 func TestPRWebhookCoverageMatchesTheStoredTransition(t *testing.T) {
-	for _, async := range []bool{false, true} {
-		t.Run(fmt.Sprintf("async=%t", async), func(t *testing.T) {
-			g := newGitHubFixture(t)
-			approved := testPRReview(101, githubmodel.ReviewApproved, commitA)
-			dismissed := testPRReview(101, githubmodel.ReviewDismissed, commitA)
-			for _, test := range []struct {
-				name     string
-				delivery githubstate.Ingest
-				covered  bool
-			}{
-				{"opened", lifecycleDelivery(g, 7, githubmodel.PullRequestOpen, commitA, "main", "opened"), true},
-				{"duplicate open", lifecycleDelivery(g, 7, githubmodel.PullRequestOpen, commitA, "main", "opened"), true},
-				{"different action", lifecycleDelivery(g, 7, githubmodel.PullRequestOpen, commitA, "main", "reopened"), false},
-				{"base edit", lifecycleDelivery(g, 7, githubmodel.PullRequestOpen, commitA, "next", "edited"), true},
-				{"same-state edit", lifecycleDelivery(g, 7, githubmodel.PullRequestOpen, commitA, "next", "edited"), false},
-				{"approval", reviewDelivery(g, 7, approved, "submitted"), true},
-				{"duplicate approval", reviewDelivery(g, 7, approved, "submitted"), true},
-				{"review edit", reviewDelivery(g, 7, approved, "edited"), false},
-				{"dismissal", reviewDelivery(g, 7, dismissed, "dismissed"), true},
-				{"late approval", reviewDelivery(g, 7, approved, "submitted"), false},
-			} {
-				d := test.delivery
-				if created, err := g.coordinator.Receive(t.Context(), d, async); err != nil || !created {
-					t.Fatalf("%s receipt = %t, %v", test.name, created, err)
-				}
-				if async {
-					if applied, err := g.coordinator.applyNext(t.Context()); err != nil || !applied {
-						t.Fatalf("%s applied = %t, %v", test.name, applied, err)
-					}
-				}
-				var covered bool
-				var action string
-				if err := g.db.QueryRowContext(t.Context(), `SELECT pr_normalized, coalesce(pr_normalized_action, '')
-					FROM github_delivery WHERE app_id = $1 AND delivery_id = $2`, g.app, d.DeliveryID).Scan(&covered, &action); err != nil {
-					t.Fatal(err)
-				}
-				wantAction := ""
-				if test.covered {
-					wantAction = *d.Action
-				}
-				if covered != test.covered || action != wantAction {
-					t.Errorf("%s coverage = %t %q, want %t %q", test.name, covered, action, test.covered, wantAction)
-				}
-			}
-			if got := postgres.Count(t, g.db, "SELECT count(*) FROM github_pr_state_event WHERE app_id = $1", g.app); got != 4 {
-				t.Errorf("transitions = %d, want open, base edit, approval and dismissal", got)
-			}
-		})
+	g := newGitHubFixture(t)
+	approved := testPRReview(101, githubmodel.ReviewApproved, commitA)
+	dismissed := testPRReview(101, githubmodel.ReviewDismissed, commitA)
+	for _, test := range []struct {
+		name     string
+		delivery githubstate.Ingest
+		covered  bool
+	}{
+		{"opened", lifecycleDelivery(g, 7, githubmodel.PullRequestOpen, commitA, "main", "opened"), true},
+		{"duplicate open", lifecycleDelivery(g, 7, githubmodel.PullRequestOpen, commitA, "main", "opened"), true},
+		{"different action", lifecycleDelivery(g, 7, githubmodel.PullRequestOpen, commitA, "main", "reopened"), false},
+		{"base edit", lifecycleDelivery(g, 7, githubmodel.PullRequestOpen, commitA, "next", "edited"), true},
+		{"same-state edit", lifecycleDelivery(g, 7, githubmodel.PullRequestOpen, commitA, "next", "edited"), false},
+		{"approval", reviewDelivery(g, 7, approved, "submitted"), true},
+		{"duplicate approval", reviewDelivery(g, 7, approved, "submitted"), true},
+		{"review edit", reviewDelivery(g, 7, approved, "edited"), false},
+		{"dismissal", reviewDelivery(g, 7, dismissed, "dismissed"), true},
+		{"late approval", reviewDelivery(g, 7, approved, "submitted"), false},
+	} {
+		d := test.delivery
+		if !g.ingest(t, d) {
+			t.Fatalf("%s receipt was already stored", test.name)
+		}
+		var covered bool
+		var action string
+		if err := g.db.QueryRowContext(t.Context(), `SELECT pr_normalized, coalesce(pr_normalized_action, '')
+			FROM github_delivery WHERE app_id = $1 AND delivery_id = $2`, g.app, d.DeliveryID).Scan(&covered, &action); err != nil {
+			t.Fatal(err)
+		}
+		wantAction := ""
+		if test.covered {
+			wantAction = *d.Action
+		}
+		if covered != test.covered || action != wantAction {
+			t.Errorf("%s coverage = %t %q, want %t %q", test.name, covered, action, test.covered, wantAction)
+		}
+	}
+	if got := postgres.Count(t, g.db, "SELECT count(*) FROM github_pr_state_event WHERE app_id = $1", g.app); got != 4 {
+		t.Errorf("transitions = %d, want open, base edit, approval and dismissal", got)
 	}
 }
 
@@ -504,7 +493,7 @@ func TestPollSupersedesQueuedPRStateWithoutDroppingRawActions(t *testing.T) {
 		lifecycleDelivery(g, 7, githubmodel.PullRequestClosed, commitA, "main", "closed"),
 		reviewDelivery(g, 7, approval, "submitted"),
 	} {
-		if ok, err := g.coordinator.Receive(ctx, d, true); err != nil || !ok {
+		if ok, err := g.coordinator.Receive(ctx, d); err != nil || !ok {
 			t.Fatalf("receive = %v, %v", ok, err)
 		}
 	}
@@ -512,7 +501,7 @@ func TestPollSupersedesQueuedPRStateWithoutDroppingRawActions(t *testing.T) {
 	g.observePullRequest(t, sub, open)
 	g.pollReviews(t, sub.Subject, []githubmodel.ReviewObservation{testPRReview(11, githubmodel.ReviewChangesRequested, commitA)})
 	for range 2 {
-		if ok, err := g.coordinator.applyNext(ctx); err != nil || !ok {
+		if ok, err := g.coordinator.ApplyNextReceipt(ctx); err != nil || !ok {
 			t.Fatalf("apply = %v, %v", ok, err)
 		}
 	}

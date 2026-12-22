@@ -1,5 +1,5 @@
 /** Decoding Electric rows into thread entities. */
-import { create, fromJson, type JsonValue } from "@bufbuild/protobuf";
+import { create, fromBinary } from "@bufbuild/protobuf";
 import { z } from "zod";
 import { displayableError } from "../../transport/client";
 import {
@@ -71,6 +71,15 @@ export class InvalidThreadEntityError extends Error {
   }
 }
 
+// Electric transmits PostgreSQL bytea as hex. Accept a parsed byte array too.
+function entityBytes(state: unknown): Uint8Array {
+  if (state instanceof Uint8Array) return state;
+  if (typeof state !== "string" || !/^\\x(?:[0-9a-fA-F]{2})*$/.test(state)) throw new Error("Invalid entity bytea");
+  const bytes = new Uint8Array((state.length - 2) / 2);
+  for (let i = 0; i < bytes.length; i++) bytes[i] = Number.parseInt(state.slice(2 + i * 2, 4 + i * 2), 16);
+  return bytes;
+}
+
 /** Converts Electric's flattened storage row into History's generated canonical entity oneof. */
 function decodeThreadEntity(value: unknown): ThreadEntity {
   const row = entityRowSchema.parse(value);
@@ -87,7 +96,7 @@ function decodeThreadEntity(value: unknown): ThreadEntity {
   if (entityRevisionCursor < entityCursor) {
     throw new Error(`Invalid revision cursor on ${row.entityKind}/${row.entityId}.`);
   }
-  const stateJson = typeof row.state === "string" ? (JSON.parse(row.state) as JsonValue) : (row.state as JsonValue);
+  const stateBytes = entityBytes(row.state);
   const variant = <T extends ThreadPayloadReference | undefined>(
     reference: T,
     field: ThreadPayloadField,
@@ -115,7 +124,7 @@ function decodeThreadEntity(value: unknown): ThreadEntity {
   switch (row.entityKind) {
     case "view_state": {
       if (row.pending) throw new Error(`Invalid view state row ${row.entityId}.`);
-      const state = fromJson(ThreadViewStateSchema, stateJson);
+      const state = fromBinary(ThreadViewStateSchema, stateBytes);
       if (!state.controls || !state.operational) throw new Error(`Invalid view state row ${row.entityId}.`);
       if (
         ![ThreadFeedStatus.ACTIVE, ThreadFeedStatus.ENDED, ThreadFeedStatus.FAILED].includes(state.operational.status)
@@ -136,7 +145,7 @@ function decodeThreadEntity(value: unknown): ThreadEntity {
     }
     case "item": {
       if (row.pending) throw new Error(`Invalid item row ${row.entityId}.`);
-      const state = fromJson(ThreadItemSchema, stateJson);
+      const state = fromBinary(ThreadItemSchema, stateBytes);
       variant(state.textRef, ThreadPayloadField.TEXT, row.entityId);
       variant(state.argumentsRef, ThreadPayloadField.ARGUMENTS, row.entityId);
       variant(state.outputRef, ThreadPayloadField.OUTPUT, row.entityId);
@@ -150,7 +159,7 @@ function decodeThreadEntity(value: unknown): ThreadEntity {
     }
     case "confirmed_input": {
       if (row.pending) throw new Error(`Invalid confirmed input row ${row.entityId}.`);
-      const state = fromJson(ThreadConfirmedInputSchema, stateJson);
+      const state = fromBinary(ThreadConfirmedInputSchema, stateBytes);
       variant(
         state.inputRef,
         ThreadPayloadField.CONFIRMED_INPUT,
@@ -167,7 +176,7 @@ function decodeThreadEntity(value: unknown): ThreadEntity {
     }
     case "lifecycle": {
       if (row.pending) throw new Error(`Invalid lifecycle row ${row.entityId}.`);
-      const state = fromJson(ThreadLifecycleSchema, stateJson);
+      const state = fromBinary(ThreadLifecycleSchema, stateBytes);
       const observation = state.event?.observation.case;
       if (observation === undefined) {
         throw new Error(`Invalid lifecycle observation on ${row.entityId}.`);
@@ -181,7 +190,7 @@ function decodeThreadEntity(value: unknown): ThreadEntity {
       });
     }
     case "command": {
-      const state = fromJson(ThreadCommandSchema, stateJson);
+      const state = fromBinary(ThreadCommandSchema, stateBytes);
       if (
         ![
           ThreadCommandOutcome.PENDING,

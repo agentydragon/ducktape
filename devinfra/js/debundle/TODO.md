@@ -59,8 +59,7 @@ and [proof map](lean/PROOF_MAP.md) identify the checks to extend.
 7. **Make selector failures actionable.** Start with the first conflicting
    capture in a multi-statement template. Show its source span and the
    competing owners for the same input in the [diagnostics](#selector-outcome-diagnostics).
-   Compare the Lean result with the [resolver oracle](lean/selector_oracle/README.md)
-   and keep the interactive budget. The author chooses the fix.
+   Keep the interactive budget. The author chooses the fix.
 8. **Identify exhausted resources.** Carry the source site, operation and
    limit through the [verdict](lean/operations/README.md#certified-startup).
    Start with [string expansion and Proxy dispatch](lean/TODO.md#implementation-limits-that-can-block-a-certificate).
@@ -115,11 +114,3 @@ scope), held to the interactive budget in <docs/selector_resolution.md>
    premises with domain reductions before attributing a smaller conflict.
    Assumption-core localization remains rejected for its measured cost
    (<docs/selector_resolution.md> § Unsatisfiable programs).
-
-## Deferred architecture decisions
-
-- **Serialization for generated spec types.** Check whether protobuf-aware
-  serialization can replace `spec_wire_serde_enums` in `BUILD.bazel` while keeping
-  authored YAML and JSON field presence, unknown-field rejection and snake_case
-  names. Test schema-derived diagnostic spellings for `ReentryFreeOperation` and
-  `InitializerExternalEffects` before removing their Strum `Display` derives.

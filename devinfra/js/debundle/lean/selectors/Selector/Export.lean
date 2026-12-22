@@ -114,10 +114,20 @@ structure InvalidDiagnostic where
   cause : Json
   deriving Inhabited
 
+/-- One witness is shared by every target of all groups claiming this unit.
+The first claimant is also the stable group identifier in the wire format. -/
+structure OwnershipConflict where
+  first : EntityReference
+  others : Array EntityReference
+  unit : Selector.Source.SourceUnitOrdinal
+  bodyIndex : Nat
+  bindings : Array String
+  deriving Inhabited
+
 inductive OutcomeValue where
   | resolved (bodyIndex : Nat) (binding : Option String) (references : Array EntityReference)
   | noMatch (nearestUnclaimed : Array NearMiss)
-  | unsatisfiable (group : EntityReference) (witness : Option Json)
+  | unsatisfiable (witness : OwnershipConflict)
   | ambiguous (candidates : Array Candidate) (truncated : Bool)
       (differentiators : Array Differentiator)
   | conflict (references : Array EntityReference)
@@ -211,9 +221,13 @@ def outcomeJson : OutcomeValue → Json
   | .noMatch nearestUnclaimed => Json.mkObj <| [("kind", .str "no_match")] ++
       if nearestUnclaimed.isEmpty then [] else
         [("nearest_unclaimed", .arr <| nearestUnclaimed.map nearMissJson)]
-  | .unsatisfiable group witness => Json.mkObj <| [
-      ("kind", .str "unsatisfiable"), ("group", entityReferenceJson group)] ++
-      witness.toList.map fun value => ("witness", value)
+  | .unsatisfiable w => Json.mkObj [
+      ("kind", .str "unsatisfiable"), ("group", entityReferenceJson w.first),
+      ("witness", Json.mkObj [
+        ("selectors", .arr ((#[w.first] ++ w.others).map entityReferenceJson)),
+        ("source_units", .arr #[Json.mkObj [
+          ("source_unit", Lean.toJson w.unit.toNat), ("body_index", Lean.toJson w.bodyIndex),
+          ("bindings", Lean.toJson w.bindings)]])])]
   | .ambiguous candidates truncated differentiators => Json.mkObj <| [
       ("kind", .str "ambiguous"),
       ("candidates", .arr <| candidates.map candidateJson),
@@ -377,9 +391,8 @@ def rejectedValue (info : EntityInfo) (reason : Resolution.Rejection) : OutcomeV
 
 def decisionValue (program : ESTree.Program) (source : Source.Index)
     (info : EntityInfo) (target : Target)
-    (decision : Resolution.Decision) (colliding : Bool) (collisionGroup : EntityReference) :
+    (decision : Resolution.Decision) :
     Except String OutcomeValue := do
-  if colliding then return .unsatisfiable collisionGroup none
   match decision with
   | .resolved place byReferences =>
     let references := if byReferences then info.references.map (·.target) else #[]
@@ -407,27 +420,46 @@ def collisionReference (info : EntityInfo) : Except String EntityReference := do
   | some target => pure { logicalModule := info.logicalModule, entity := some target.entity }
   | none => throw "a colliding selector entity has no exported targets"
 
+/-- Gather representatives in entity order, without rescanning the table for each row. -/
+def collisionWitnesses (source : Source.Index) (table : Resolution.DecisionTable)
+    (infos : Array EntityInfo) : Except String (Std.HashMap Nat OwnershipConflict) := do
+  let mut groups : Std.HashMap Nat (Array Nat) := {}
+  for i in [:infos.size] do
+    if let some conflict := table.conflicts[i]? then
+      groups := groups.alter conflict.first fun ids => some ((ids.getD #[]).push i)
+  let mut witnesses : Std.HashMap Nat OwnershipConflict := {}
+  for (first, ids) in groups do
+    let some place := Resolution.firstResolved table.choices first
+      | throw "missing first place of a colliding group"
+    let bindings := ids.filterMap fun i => (Resolution.firstResolved table.choices i).bind (·.binding)
+    witnesses := witnesses.insert first {
+      first := ← collisionReference infos[first]!
+      others := ← (ids.extract 1 ids.size).mapM fun i => collisionReference infos[i]!
+      unit := place.unit
+      bodyIndex := ← statementIndex source place.unit
+      bindings := (Resolution.unique bindings).qsort (· < ·)
+    }
+  return witnesses
+
 def outcomeRows (program : ESTree.Program) (source : Source.Index)
     (table : Resolution.DecisionTable) (infos : Array EntityInfo) :
     Except String (Array OutcomeRow) := do
   let ⟨entities, decisions, collisions⟩ := table
   unless entities.size == infos.size do
     throw "selector export entity and metadata counts differ"
+  let witnesses ← collisionWitnesses source table infos
   let mut rows := #[]
   for (entity, entityIndex) in entities.zipIdx do
     let info := infos[entityIndex]!
     let entityDecisions := decisions[entityIndex]!
     unless info.targets.size == entity.exports.size && info.targets.size == entityDecisions.size do
       throw s!"selector export metadata cardinality differs for entity {entityIndex}"
-    let colliding := collisions.contains entityIndex
-    let collisionGroup : EntityReference ←
-      if let some conflict := collisions[entityIndex]? then
-        collisionReference (infos[conflict.first]!)
-      else
-        pure { logicalModule := info.logicalModule, entity := info.targets[0]?.map (·.entity) }
+    let collision := collisions[entityIndex]?.map fun conflict => witnesses[conflict.first]!
     for (decision, position) in entityDecisions.zipIdx do
       let target := info.targets[position]!
-      let outcome ← decisionValue program source info target decision colliding collisionGroup
+      let outcome ← match collision with
+        | some witness => pure (.unsatisfiable witness)
+        | none => decisionValue program source info target decision
       rows := rows.push {
         chunk := info.chunk
         logicalModule := info.logicalModule

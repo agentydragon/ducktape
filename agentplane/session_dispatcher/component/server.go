@@ -133,30 +133,27 @@ func serve(ctx context.Context, c Config, rpcListener net.Listener, db *sql.DB, 
 	policyClient, identities := state.client, state.view.Identities
 	runnerTimeout := timing.runnerRequestTimeout
 	var api env.EnvironmentAPI
-	var environments interface {
-		sandboxinventory.Source
-		wake.Executor
-	}
+	var environments sandboxinventory.Source
+	var wakeManager *wake.Manager
 	if c.environmentAPI != nil {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		case api = <-c.environmentAPI:
-			environments = api.Sessions(runnerTimeout)
 		}
+		local := api.Sessions(runnerTimeout)
+		environments = local
+		wakeManager, err = wake.NewAtomicManager(local, s.GetSandboxNamespace(), store.SharedWakeBudget{Store: queueStore})
 	} else {
-		conn, err := svidclient.Dial(c.environmentServiceTarget(), runnerTimeout, c.gatewayTLS())
-		if err != nil {
-			return fmt.Errorf("dial EnvironmentService: %w", err)
+		conn, dialErr := svidclient.Dial(c.environmentServiceTarget(), runnerTimeout, c.gatewayTLS())
+		if dialErr != nil {
+			return fmt.Errorf("dial EnvironmentService: %w", dialErr)
 		}
 		defer conn.Close()
-		environments = sandboxinventory.Remote{EnvironmentServiceClient: environmentpb.NewEnvironmentServiceClient(conn)}
+		client := environmentpb.NewEnvironmentServiceClient(conn)
+		environments = sandboxinventory.Remote{EnvironmentServiceClient: client}
+		wakeManager, err = wake.NewManager(client, s.GetSandboxNamespace(), queueStore)
 	}
-	var budget wake.WakeBudget = queueStore
-	if s.GetEmbedEnvironments() && c.environments != nil && c.environments.SharesDatabase(c.databaseURL) {
-		budget = store.SharedWakeBudget{Store: queueStore}
-	}
-	wakeManager, err := wake.NewManager(environments, s.GetSandboxNamespace(), budget)
 	if err != nil {
 		return err
 	}
@@ -185,7 +182,7 @@ func serve(ctx context.Context, c Config, rpcListener net.Listener, db *sql.DB, 
 	defer hub.Close()
 	host := &dispatcher.HarnessHostClient{
 		Namespace: s.GetSandboxNamespace(), Timeout: runnerTimeout,
-		GatewayTLS:     c.gatewayTLS(),
+		GatewayTLS:     c.runtimeGatewayTLS(),
 		TargetTemplate: s.GetRunnerControlTargetTemplate(),
 	}
 	activity := &dispatcher.HostActivityObserver{Store: queueStore, Catalog: catalog, Client: host, Hub: hub, Namespace: s.GetSandboxNamespace()}
@@ -263,7 +260,12 @@ func serve(ctx context.Context, c Config, rpcListener net.Listener, db *sql.DB, 
 	if err != nil {
 		return err
 	}
+	historyOnly, err := auth.Services([]string{peertls.HistoryIngressURI})
+	if err != nil {
+		return err
+	}
 	methods := auth.HealthMethods()
+	methods[dispatcherpb.JournalAuthorization_CheckJournalExporter_FullMethodName] = historyOnly
 	maps.Copy(methods, dispatcher.ProviderMethods(providers))
 	maps.Copy(methods, dispatcher.Methods(dispatcherRule))
 	maps.Copy(methods, dispatcher.AdmissionMethods(appOnly, closeRule))
@@ -306,6 +308,7 @@ func serve(ctx context.Context, c Config, rpcListener net.Listener, db *sql.DB, 
 		}),
 	)...)
 	dispatcherpb.RegisterSessionDispatcherServer(server, service)
+	dispatcherpb.RegisterJournalAuthorizationServer(server, dispatcher.JournalAuthorization{Store: queueStore})
 	if registerEnvironment != nil {
 		registerEnvironment(server)
 	}

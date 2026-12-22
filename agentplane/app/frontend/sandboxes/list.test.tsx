@@ -4,6 +4,8 @@ import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { cleanupMounted, renderWithMantine } from "../../../../util/frontend/testing/react";
+import * as sessionClient from "../sessions/session_client";
+import { SessionSchema } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import * as sandboxClient from "./client";
 import * as appConfigClient from "../app_config/client";
 import { GetSandboxFormResponseSchema, ListSandboxPresetsResponseSchema } from "../../app_service_pb";
@@ -554,6 +556,26 @@ function volumeButton(container: HTMLElement, label: string): HTMLButtonElement 
   if (!button) throw new Error(label);
   return button;
 }
+
+it("links a detached Session instead of offering its retained store for deletion", async () => {
+  vi.spyOn(sessionClient, "listIdentitySessions").mockResolvedValue([
+    create(SessionSchema, { sessionId: "detached", status: { detached: true, harnessStoreUid: "store" } }),
+  ]);
+  vi.mocked(sandboxClient.listVolumes).mockResolvedValue([
+    create(VolumeSchema, {
+      request: { uid: "store", purpose: "HarnessStore" },
+      claimUid: "owned",
+      backingState: "Bound",
+    }),
+  ]);
+  const container = await renderWithMantine(
+    <MemoryRouter>
+      <VolumesPage />
+    </MemoryRouter>
+  );
+  expect(container.querySelector('a[href="/threads/detached"]')).not.toBeNull();
+  expect(container.querySelector('button[aria-label="Delete volume store"]')).toBeNull();
+});
 
 it("offers deletion only for unattached volumes with confirmed claim ownership", async () => {
   const rows = ["Pending", "Bound", "Lost", "Missing", "Unknown", "Replaced", "Provisioning", "Terminating"].map(

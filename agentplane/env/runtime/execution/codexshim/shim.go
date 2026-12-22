@@ -74,13 +74,9 @@ type request struct {
 	Params json.RawMessage `json:"params"`
 }
 type params struct {
-	maxBufferedHTTPBytes                                                                                                               int64
-	maxWalkDepth, maxWalkDirectories, maxWalkEntries, maxWalkResponseBytes                                                             int
-	maxDiscoveryRoots, maxDiscoveryDepth, maxDiscoveryDirectories, maxDiscoveryEntries, maxDiscoveryFileBytes, maxDiscoveryBundleBytes int
-	maxReadFileBytes                                                                                                                   int64
-	maxReadDirectoryEntries                                                                                                            int
-	ResumeSessionID                                                                                                                    string `json:"resumeSessionId"`
-	Roots                                                                                                                              []struct {
+	limits          Limits
+	ResumeSessionID string `json:"resumeSessionId"`
+	Roots           []struct {
 		ID      string          `json:"id"`
 		Path    string          `json:"path"`
 		Sandbox json.RawMessage `json:"sandbox"`
@@ -239,10 +235,7 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			reply(ctx, ws, q.ID, nil, errors.New("not initialized"))
 			continue
 		}
-		p.maxBufferedHTTPBytes = limits.MaxBufferedHTTPBytes
-		p.maxWalkDepth, p.maxWalkDirectories, p.maxWalkEntries, p.maxWalkResponseBytes = limits.MaxWalkDepth, limits.MaxWalkDirectories, limits.MaxWalkEntries, limits.MaxWalkResponseBytes
-		p.maxDiscoveryRoots, p.maxDiscoveryDepth, p.maxDiscoveryDirectories, p.maxDiscoveryEntries, p.maxDiscoveryFileBytes, p.maxDiscoveryBundleBytes = limits.MaxDiscoveryRoots, limits.MaxDiscoveryDepth, limits.MaxDiscoveryDirectories, limits.MaxDiscoveryEntries, limits.MaxDiscoveryFileBytes, limits.MaxDiscoveryBundleBytes
-		p.maxReadFileBytes, p.maxReadDirectoryEntries = limits.MaxReadFileBytes, limits.MaxReadDirectoryEntries
+		p.limits = limits
 		lane := requests
 		switch q.Method {
 		case "environment/info", "environment/status", "process/signal", "process/terminate", "fs/close":

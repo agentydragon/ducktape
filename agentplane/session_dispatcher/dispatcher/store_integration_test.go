@@ -10,15 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
-	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcherconfig"
-	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
-	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
-
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
@@ -26,9 +22,14 @@ import (
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcherconfig"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
+
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -474,11 +475,7 @@ func TestWatchDispatchesEndsBlockedWriteOnLeaseOrCancellation(t *testing.T) {
 					done <- watchEnd(ctx, leaseCtx, err)
 				}()
 			}
-			select {
-			case <-stream.started:
-			case <-time.After(5 * time.Second):
-				t.Fatal("WatchDispatches did not reach its caught-up write")
-			}
+			channeltest.ClosedWithin(t, 5*time.Second, stream.started, "WatchDispatches caught-up write")
 			if tc.cancel {
 				cancel()
 			} else {
@@ -498,11 +495,7 @@ func TestWatchDispatchesEndsBlockedWriteOnLeaseOrCancellation(t *testing.T) {
 			}
 
 			close(release)
-			select {
-			case <-stream.finished:
-			case <-time.After(5 * time.Second):
-				t.Fatal("the blocked Send did not finish after release")
-			}
+			channeltest.ClosedWithin(t, 5*time.Second, stream.finished, "blocked Send completion after release")
 		})
 	}
 }

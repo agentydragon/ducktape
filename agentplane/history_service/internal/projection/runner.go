@@ -10,10 +10,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/history_service/internal/sqlcdb"
+
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
-	"github.com/lib/pq"
+
 	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
@@ -183,24 +185,18 @@ func (r *FoldRunner) claim(ctx context.Context) ([]claim, error) {
 	r.mu.Unlock()
 	var claims []claim
 	err := postgres.Transaction(ctx, r.db, sql.TxOptions{}, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, `SELECT pending.session_id, pending.version FROM session_fold_pending pending
-			WHERE NOT EXISTS (SELECT 1 FROM session_projection_lease lease WHERE lease.session_id = pending.session_id
-				AND lease.expires_at > clock_timestamp() AND lease.token <> ALL($1::uuid[]))
-			FOR UPDATE OF pending SKIP LOCKED`, pq.Array(tokens))
+		rows, err := sqlcdb.New(tx).ClaimFold(ctx, tokens)
 		if err != nil {
 			return err
 		}
 		var pending []claim
-		for rows.Next() {
+		for _, claimFoldRow := range rows {
 			var c claim
-			if err := rows.Scan(&c.lease.SessionID, &c.version); err != nil {
-				return errors.Join(err, rows.Close())
-			}
+			c.lease.SessionID = claimFoldRow.SessionID
+			c.version = claimFoldRow.Version
 			pending = append(pending, c)
 		}
-		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-			return err
-		}
+
 		claims = nil
 		sessionIDs := make([]uuid.UUID, 0, len(pending))
 		for _, c := range pending {
@@ -214,9 +210,7 @@ func (r *FoldRunner) claim(ctx context.Context) ([]claim, error) {
 				sessionIDs = append(sessionIDs, lease.SessionID)
 			}
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO thread_history_summary (thread_id) SELECT unnest($1::uuid[])
-			ON CONFLICT DO NOTHING`, pq.Array(sessionIDs))
-		return err
+		return sqlcdb.New(tx).EnsureSummary(ctx, sessionIDs)
 	})
 	if err != nil {
 		return nil, err
@@ -286,14 +280,12 @@ func (r *FoldRunner) advance(ctx context.Context, c claim) *Progress {
 func (r *FoldRunner) caughtUp(ctx context.Context, c claim) error {
 	var settled bool
 	err := postgres.Transaction(ctx, r.db, sql.TxOptions{}, func(tx *sql.Tx) error {
-		result, err := tx.ExecContext(ctx, "DELETE FROM session_fold_pending WHERE session_id = $1 AND version = $2",
-			c.lease.SessionID, c.version)
+		result, err := sqlcdb.New(tx).ClearPending(ctx, c.lease.SessionID, int64(c.version))
 		if err != nil {
 			return err
 		}
-		deleted, err := result.RowsAffected()
-		if err != nil || deleted == 0 {
-			return err
+		if result == 0 {
+			return nil
 		}
 		settled = true
 		return ReleaseLease(ctx, tx, c.lease)

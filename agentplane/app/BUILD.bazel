@@ -191,6 +191,7 @@ py_test(
         "//agentplane/testing:kubernetes_apiserver",
         "//agentplane/testing:kubernetes_apiserver_fixtures",
         "//agentplane/testing:postgres_url",
+        "//agentplane/testing:retry",
         "//agentplane/testing:tls",
         "//devinfra/testing:undeclared_outputs",
         "//testing:asgi",
@@ -207,7 +208,6 @@ py_test(
         "@pypi//protobuf",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
-        "@pypi//tenacity",
         "@pypi//types_grpcio",
         "@pypi//types_protobuf",
         "@rules_python//python/runfiles",
@@ -337,6 +337,7 @@ runtime_integration_test(
         "//agentplane/session_dispatcher:client",
         "//agentplane/session_dispatcher/dispatcher:testing_client",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
+        "//agentplane/testing:retry",
         "//agentplane/testing:runtime_fixtures",
         "//agentplane/testing:scripted_model",
         "@pypi//grpcio",
@@ -345,7 +346,6 @@ runtime_integration_test(
         "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@pypi//sqlalchemy",
-        "@pypi//tenacity",
     ],
 )
 
@@ -563,6 +563,7 @@ runtime_integration_test(
         "//agentplane/session_dispatcher:client",
         "//agentplane/session_dispatcher/dispatcher:testing_client",
         "//agentplane/session_dispatcher/testing:dispatcher_process",
+        "//agentplane/testing:retry",
         "//agentplane/testing:runtime_fixtures",
         "//agentplane/testing:scripted_model",
         "@pypi//asyncpg",
@@ -570,7 +571,6 @@ runtime_integration_test(
         "@pypi//httpx",
         "@pypi//protobuf",
         "@pypi//pytest_bazel",
-        "@pypi//tenacity",
     ],
 )
 
@@ -619,10 +619,10 @@ runtime_integration_test(
         "//agentplane/sandboxes/testing:kubernetes",
         "//agentplane/session_dispatcher/dispatcher:testing_client",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
+        "//agentplane/testing:retry",
         "//agentplane/testing:runtime_fixtures",
         "@pypi//httpx",
         "@pypi//protobuf",
         "@pypi//pytest_bazel",
-        "@pypi//tenacity",
     ],
 )

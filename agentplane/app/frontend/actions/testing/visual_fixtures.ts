@@ -125,13 +125,8 @@ export function actionPreview(action: ActionKey, args: ActionArguments): ActionR
   return preview;
 }
 
-export function actionReceipt(
-  template: ActionRequest,
-  action: ActionKey,
-  args: ActionArguments,
-  result: JsonValue
-): ActionRequest {
-  const receipt = clone(ActionRequestSchema, template);
+export function actionReceipt(action: ActionKey, args: ActionArguments, result: JsonValue): ActionRequest {
+  const receipt = clone(ActionRequestSchema, SSH_COMPLETED_ACTION);
   receipt.action = create(ActionIdentitySchema, action);
   receipt.presentationContract = action.presentationContract ?? "";
   receipt.arguments = args;

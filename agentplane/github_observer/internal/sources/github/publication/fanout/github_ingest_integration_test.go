@@ -12,19 +12,18 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/facts"
+	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state/statetest"
+	githubfixture "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/testing" // Golden vector loader shared with webhook tests.
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/wakeup"
+	githubmodel "github.com/agentydragon/ducktape/agentplane/notifications/github/model" // Distinguishes GitHub-owned types from common notification model types.
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
+	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 
-	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
-
-	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/facts"
-	githubfixture "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/testing" // Golden vector loader shared with webhook tests.
-
-	githubmodel "github.com/agentydragon/ducktape/agentplane/notifications/github/model" // Distinguishes GitHub-owned types from common notification model types.
-
-	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
-	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
 	"github.com/google/uuid"
 )
 
@@ -117,7 +116,7 @@ func TestRedeliveryStoresNothingAndReusedIDIsRefused(t *testing.T) {
 	changed := first
 	digest := sha256.Sum256([]byte("other content"))
 	changed.Digest = digest[:]
-	if _, err := g.coordinator.Receive(t.Context(), changed, false); !errors.Is(err, githubstate.ErrDeliveryReused) {
+	if _, err := g.coordinator.Receive(t.Context(), changed); !errors.Is(err, githubstate.ErrDeliveryReused) {
 		t.Errorf("error = %v, want githubstate.ErrDeliveryReused", err)
 	}
 	if got := g.deliveries(t); got != 1 {
@@ -143,7 +142,7 @@ func TestConcurrentRetriesQueueOneReceipt(t *testing.T) {
 	for range cap(results) {
 		go func() {
 			<-start
-			created, err := g.coordinator.Receive(t.Context(), d, true)
+			created, err := g.coordinator.Receive(t.Context(), d)
 			results <- result{created, err}
 		}()
 	}
@@ -162,7 +161,7 @@ func TestConcurrentRetriesQueueOneReceipt(t *testing.T) {
 		t.Fatalf("%d requests reported a new receipt, %d stored", created, g.deliveries(t))
 	}
 	for _, want := range []bool{true, false} {
-		if applied, err := g.coordinator.applyNext(t.Context()); err != nil || applied != want {
+		if applied, err := g.coordinator.ApplyNextReceipt(t.Context()); err != nil || applied != want {
 			t.Fatalf("apply = %t, %v, want %t", applied, err, want)
 		}
 	}
@@ -174,14 +173,14 @@ func TestUnstorableWorkDoesNotReserveDeliveryID(t *testing.T) {
 	d.Payload = nil
 	d.Fact = []byte("{}")
 	d.HeadSHA = new("bad\x00value")
-	if created, err := g.coordinator.Receive(t.Context(), d, true); err == nil || created {
+	if created, err := g.coordinator.Receive(t.Context(), d); err == nil || created {
 		t.Fatalf("unpublishable work accepted = %t, %v", created, err)
 	}
 	if got := g.deliveries(t); got != 0 {
 		t.Fatalf("%d receipts left after queue failure", got)
 	}
 	d.HeadSHA = nil
-	if created, err := g.coordinator.Receive(t.Context(), d, true); err != nil || !created {
+	if created, err := g.coordinator.Receive(t.Context(), d); err != nil || !created {
 		t.Fatalf("retry = %t, %v", created, err)
 	}
 }
@@ -411,7 +410,7 @@ func TestInstallationEventsInvalidateWhatWasLearnedUnderTheInstallation(t *testi
 		t.Run(event, func(t *testing.T) {
 			g := newGitHubFixture(t)
 			sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
-			g.refreshSubject(t, sub.Subject, g.validate(t, g.access()))
+			statetest.RefreshSubject(t, g.state, sub.Subject, statetest.Validate(t, g.state, g.access()))
 			// A refresh in flight holds a lease on each.
 			postgres.Exec(t, g.db, `UPDATE github_repository_access SET claim = gen_random_uuid(), claim_until = now() + interval '30 seconds' WHERE app_id = $1`, g.app)
 			postgres.Exec(t, g.db, `UPDATE github_subject SET claim = gen_random_uuid(), claim_until = now() + interval '30 seconds' WHERE repository_id = $1`, g.repository)
@@ -425,7 +424,7 @@ func TestInstallationEventsInvalidateWhatWasLearnedUnderTheInstallation(t *testi
 			requireEqual(t, g.invalidationState(t, sub.Subject), before)
 
 			d := g.delivery(event, withAction("removed"))
-			if created, err := g.coordinator.Receive(t.Context(), d, true); err != nil || !created {
+			if created, err := g.coordinator.Receive(t.Context(), d); err != nil || !created {
 				t.Fatalf("receive installation = %v, %v", created, err)
 			}
 			after := g.invalidationState(t, sub.Subject)
@@ -439,8 +438,8 @@ func TestInstallationEventsInvalidateWhatWasLearnedUnderTheInstallation(t *testi
 				t.Error("a fence was taken on an invalidated grant")
 			}
 			// A worker can revalidate access after acknowledgement but before publication.
-			// Neither a retry from an inline replica nor queued processing may revoke it again.
-			g.validate(t, g.access())
+			// Retrying or publishing the receipt must preserve the renewed access.
+			statetest.Validate(t, g.state, g.access())
 			renewed := g.invalidationState(t, sub.Subject)
 			if renewed.accessValidUntil == nil {
 				t.Fatal("expected a revalidated grant")
@@ -448,20 +447,18 @@ func TestInstallationEventsInvalidateWhatWasLearnedUnderTheInstallation(t *testi
 			conflict := d
 			digest := sha256.Sum256([]byte("different installation change"))
 			conflict.Digest = digest[:]
-			for _, async := range []bool{false, true} {
-				if created, err := g.coordinator.Receive(t.Context(), d, async); err != nil || created {
-					t.Fatalf("installation retry = %t, %v", created, err)
-				}
-				if _, err := g.coordinator.Receive(t.Context(), conflict, async); !errors.Is(err, githubstate.ErrDeliveryReused) {
-					t.Fatalf("installation ID reuse = %v, want conflict", err)
-				}
-				requireEqual(t, g.invalidationState(t, sub.Subject), renewed)
+			if created, err := g.coordinator.Receive(t.Context(), d); err != nil || created {
+				t.Fatalf("installation retry = %t, %v", created, err)
 			}
-			if applied, err := g.coordinator.applyNext(t.Context()); err != nil || !applied {
+			if _, err := g.coordinator.Receive(t.Context(), conflict); !errors.Is(err, githubstate.ErrDeliveryReused) {
+				t.Fatalf("installation ID reuse = %v, want conflict", err)
+			}
+			requireEqual(t, g.invalidationState(t, sub.Subject), renewed)
+			if applied, err := g.coordinator.ApplyNextReceipt(t.Context()); err != nil || !applied {
 				t.Fatalf("apply installation = %v, %v", applied, err)
 			}
 			requireEqual(t, g.invalidationState(t, sub.Subject), renewed)
-			if applied, err := g.coordinator.applyNext(t.Context()); err != nil || applied {
+			if applied, err := g.coordinator.ApplyNextReceipt(t.Context()); err != nil || applied {
 				t.Fatalf("queue after installation retries = %t, %v, want empty", applied, err)
 			}
 		})
@@ -473,26 +470,17 @@ func TestInstallationEventStopsALeaseInFlightFromRecording(t *testing.T) {
 		t.Run(event, func(t *testing.T) {
 			g := newGitHubFixture(t)
 			sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
-			access, err := g.state.Acquire(t.Context(), g.access())
-			if err != nil || access == nil {
-				t.Fatalf("lease = %v, %v", access, err)
-			}
-			subject, err := g.state.Acquire(t.Context(), sub.Subject)
-			if err != nil || subject == nil {
-				t.Fatalf("lease = %v, %v", subject, err)
-			}
+			access := statetest.Acquire(t, g.state, g.access())
+			subject := statetest.Acquire(t, g.state, sub.Subject)
 
 			g.deliver(t, event, withAction("removed"))
 
-			requireDeferred(t, g.state.CompleteAccess(t.Context(), *access, nil))
-			requireDeferred(t, g.state.CompleteSubject(t.Context(), *subject, githubstate.AccessFence{Key: g.access()}, githubstate.SubjectObservation{}))
+			statetest.RequireDeferred(t, g.state.CompleteAccess(t.Context(), *access, nil))
+			statetest.RequireDeferred(t, g.state.CompleteSubject(t.Context(), *subject, githubstate.AccessFence{Key: g.access()}, githubstate.SubjectObservation{}))
 			if _, err := g.state.Fence(t.Context(), g.access()); err == nil {
 				t.Error("the grant is valid though its refresh was refused")
 			}
-			replacement, err := g.state.Acquire(t.Context(), g.access())
-			if err != nil || replacement == nil {
-				t.Fatalf("replacement lease = %v, %v", replacement, err)
-			}
+			replacement := statetest.Acquire(t, g.state, g.access())
 			if err := g.state.CompleteAccess(t.Context(), *replacement, nil); err != nil {
 				t.Fatal(err)
 			}
@@ -591,7 +579,7 @@ func TestIngestWakesWorkersOnlyForADeliveryItStores(t *testing.T) {
 	check("a refused delivery", false, func() {
 		changed := delivery
 		changed.Digest = []byte("other")
-		if _, err := g.coordinator.Receive(t.Context(), changed, false); !errors.Is(err, githubstate.ErrDeliveryReused) {
+		if _, err := g.coordinator.Receive(t.Context(), changed); !errors.Is(err, githubstate.ErrDeliveryReused) {
 			t.Error(err)
 		}
 	})
@@ -618,11 +606,11 @@ func TestPublicationFailurePreservesQueuedReceiptAndRollsBackWake(t *testing.T) 
 	})
 
 	d := g.delivery("issues", onIssue(7))
-	if created, err := g.coordinator.Receive(t.Context(), d, true); err != nil || !created {
+	if created, err := g.coordinator.Receive(t.Context(), d); err != nil || !created {
 		t.Fatalf("receive = %v, %v", created, err)
 	}
 	postgres.Exec(t, g.db, "UPDATE github_delivery SET received_at = now() - interval '15 seconds' WHERE delivery_id = $1", d.DeliveryID)
-	if applied, err := g.coordinator.applyNext(t.Context()); err == nil || applied {
+	if applied, err := g.coordinator.ApplyNextReceipt(t.Context()); err == nil || applied {
 		t.Fatalf("apply with a failing publication = %v, %v", applied, err)
 	}
 	failed := collect()
@@ -649,11 +637,7 @@ func TestPublicationFailurePreservesQueuedReceiptAndRollsBackWake(t *testing.T) 
 	defer stop()
 	done := make(chan error, 1)
 	go func() { done <- restarted.RunReceipts(ctx, nil) }()
-	select {
-	case <-signals[wakeup.WorkChannel]:
-	case <-time.After(awaitBound):
-		t.Fatal("restarted worker never published pending receipt")
-	}
+	channeltest.ReceiveWithin(t, awaitBound, signals[wakeup.WorkChannel], "pending receipt publication after worker restart")
 	stop()
 	if err := <-done; err != nil {
 		t.Fatal(err)
@@ -661,7 +645,7 @@ func TestPublicationFailurePreservesQueuedReceiptAndRollsBackWake(t *testing.T) 
 	if len(g.links(t, position)) != 1 || g.wakeState(t, sub).generation != before.generation+1 {
 		t.Fatal("retry did not publish the receipt once")
 	}
-	if created, err := restarted.Receive(t.Context(), d, true); err != nil || created {
+	if created, err := restarted.Receive(t.Context(), d); err != nil || created {
 		t.Fatalf("redelivery after retry = %v, %v", created, err)
 	}
 	retried := retryMetrics()
@@ -762,7 +746,7 @@ func TestDeliveriesPythonStoredAreRecognisedAsRedeliveries(t *testing.T) {
 			digest[0] ^= 1
 			changed := ingest
 			changed.Digest = digest
-			if _, err := g.coordinator.Receive(t.Context(), changed, false); !errors.Is(err, githubstate.ErrDeliveryReused) {
+			if _, err := g.coordinator.Receive(t.Context(), changed); !errors.Is(err, githubstate.ErrDeliveryReused) {
 				t.Errorf("error = %v, want githubstate.ErrDeliveryReused", err)
 			}
 		})
@@ -835,21 +819,21 @@ func TestGitHubRetentionBoundsEachDeletionBatch(t *testing.T) {
 	}
 }
 
-func TestPendingReceiptsKeepCreationBoundaryAndOrderAcrossRoll(t *testing.T) {
+func TestPendingReceiptsKeepCreationBoundaryAndPublishInOrder(t *testing.T) {
 	g := newGitHubFixture(t)
 	source := g.source(githubmodel.CommitSubject{SHA: commitA})
 	first := g.follow(t, source)
 	g.addRevision(t, first.Subject, commitA)
-	receive := func(label string, async bool) {
+	receive := func(label string) {
 		t.Helper()
 		d := g.delivery("check_run", withAction("completed"), atCommit(commitA), labelled(label))
-		if created, err := g.coordinator.Receive(t.Context(), d, async); err != nil || !created {
+		if created, err := g.coordinator.Receive(t.Context(), d); err != nil || !created {
 			t.Fatalf("receive = %v, %v", created, err)
 		}
 	}
-	receive("early", true)
+	receive("early")
 	late := g.follow(t, source)
-	receive("late", false)
+	receive("late")
 	cutoff := time.Now().Add(time.Hour)
 	if err := g.coordinator.CleanupPayloads(t.Context(), cutoff); err != nil {
 		t.Fatal(err)
@@ -872,7 +856,7 @@ func TestPendingReceiptsKeepCreationBoundaryAndOrderAcrossRoll(t *testing.T) {
 	}
 	publish := func() {
 		t.Helper()
-		if ok, err := g.coordinator.applyNext(t.Context()); err != nil || !ok {
+		if ok, err := g.coordinator.ApplyNextReceipt(t.Context()); err != nil || !ok {
 			t.Fatalf("apply = %v, %v", ok, err)
 		}
 		g.reconcileAll(t, first, late)
@@ -883,7 +867,7 @@ func TestPendingReceiptsKeepCreationBoundaryAndOrderAcrossRoll(t *testing.T) {
 	requireEqual(t, g.mailboxEntries(t)[0].SubscriptionIDs, []string{first.ID.String()})
 	publish()
 	cleanup(0, "early", "late")
-	if ok, err := g.coordinator.applyNext(t.Context()); err != nil || ok {
+	if ok, err := g.coordinator.ApplyNextReceipt(t.Context()); err != nil || ok {
 		t.Fatalf("drained = %v, %v", ok, err)
 	}
 }
@@ -893,12 +877,12 @@ func TestQueuedPRCommentMarkersUseCompactFacts(t *testing.T) {
 	for _, event := range []string{"issue_comment", "pull_request_review_comment"} {
 		delivery := g.delivery(event, withAction("created"), onPullRequest(7))
 		delivery.Fact = []byte(`{"comment":{"id":123,"body":"feedback","updated_at":"2026-10-27T01:05:00Z"}}`)
-		created, err := g.coordinator.Receive(t.Context(), delivery, true)
+		created, err := g.coordinator.Receive(t.Context(), delivery)
 		if err != nil || !created {
 			t.Fatalf("receipt: %v, %v", created, err)
 		}
 		postgres.Exec(t, g.db, `UPDATE github_delivery SET raw_body=NULL`)
-		if applied, err := g.coordinator.applyNext(t.Context()); err != nil || !applied {
+		if applied, err := g.coordinator.ApplyNextReceipt(t.Context()); err != nil || !applied {
 			t.Fatalf("apply: %v, %v", applied, err)
 		}
 	}

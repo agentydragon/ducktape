@@ -38,7 +38,7 @@ private def laws (work : MachineFamily.Prepared p q) (ps : List HostPromise) (s 
     exact .refl _⟩⟩
   trans := trans
   append h tail := ⟨h.1, ⟨fun w hw d n enough => (h.2.down w hw d n enough).append tail⟩⟩
-  pair := crossing work ps s
+  pair pre a b tail _ := crossing work ps s pre a b tail
 
 def batch? (work : MachineFamily.Prepared p q) (ps : List HostPromise)
     (cuts : Compose.Cuts ps work.pair.before.ready work.left work.right) :

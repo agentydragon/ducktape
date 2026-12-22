@@ -1,3 +1,4 @@
+load("@aspect_rules_esbuild//esbuild:defs.bzl", "esbuild")
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("//agentplane/app/frontend:visual_tests.bzl", "agentplane_visual_bundle")
 load("//agentplane/app/frontend:vitest.bzl", "agentplane_vitest_test")
@@ -39,6 +40,20 @@ ts_library(
     name = "cache_probe",
     srcs = ["cache_probe.ts"],
     tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/history_service/api/history:history_service_pb",
+    ],
+)
+
+esbuild(
+    name = "cache_probe_bundle",
+    entry_point = "cache_probe.js",
+    format = "iife",
+    output = "bundled/cache_probe.js",
+    platform = "browser",
+    target = ["es2022"],
+    deps = [":cache_probe"],
 )
 
 ts_library(

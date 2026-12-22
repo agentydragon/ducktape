@@ -1,10 +1,8 @@
 package projection
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -25,7 +23,6 @@ import (
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -202,9 +199,9 @@ func TestProjectBatchFoldsAPageAtATimeUntilCaughtUp(t *testing.T) {
 		t.Fatal("a Session with no Events got a checkpoint")
 	}
 	summary := f.summary(t, folded)
-	if summary.lastTurnStatus.Int64 != int64(eventpb.TurnStatus_TURN_STATUS_COMPLETED) ||
-		!sameTime(summary.firstEventAt, sql.NullTime{Time: at(1), Valid: true}) ||
-		!sameTime(summary.lastEventAt, sql.NullTime{Time: at(total), Valid: true}) {
+	if summary.LastTurnStatus.Int64 != int64(eventpb.TurnStatus_TURN_STATUS_COMPLETED) ||
+		!sameTime(summary.FirstEventAt, sql.NullTime{Time: at(1), Valid: true}) ||
+		!sameTime(summary.LastEventAt, sql.NullTime{Time: at(total), Valid: true}) {
 		t.Fatalf("summary = %+v", summary)
 	}
 }
@@ -308,7 +305,7 @@ func TestProjectBatchRecoversBlockedFailureAfterConfirmedInputFromFailedCheckpoi
 	}
 	commandEntity := entities(t, f.db, sessionID)["command/"+commandID]
 	command := &historypb.ThreadCommand{}
-	if err := protojson.Unmarshal(commandEntity.state, command); err != nil {
+	if err := proto.Unmarshal(commandEntity.state, command); err != nil {
 		t.Fatal(err)
 	}
 	if command.GetOutcome() != historypb.ThreadCommandOutcome_THREAD_COMMAND_OUTCOME_EFFECTED || command.GetOutcomeCursor() != 3 || command.OutcomeReason != nil {
@@ -316,7 +313,7 @@ func TestProjectBatchRecoversBlockedFailureAfterConfirmedInputFromFailedCheckpoi
 	}
 	turnEntity := entities(t, f.db, sessionID)["lifecycle/6"]
 	turn := &historypb.ThreadLifecycle{}
-	if err := protojson.Unmarshal(turnEntity.state, turn); err != nil {
+	if err := proto.Unmarshal(turnEntity.state, turn); err != nil {
 		t.Fatal(err)
 	}
 	if completed := turn.GetEvent().GetTurnCompleted(); completed == nil || completed.GetTurnId() != commandID || completed.GetStatus() != eventpb.TurnStatus_TURN_STATUS_FAILED {
@@ -342,7 +339,7 @@ func TestASessionIsIdleFromItsHarnessStartOrLastTurnEndUntilTheNextTurnOrStop(t 
 	idleSince := func(entries ...*eventlogpb.EventEntry) sql.NullTime {
 		f.appendTo(t, f.history, sessionID, entries...)
 		f.fold(t, sessionID, lease)
-		return f.summary(t, sessionID).idleSince
+		return f.summary(t, sessionID).IdleSince
 	}
 	idleAt := func(cursor uint64) sql.NullTime { return sql.NullTime{Time: at(cursor), Valid: true} }
 
@@ -521,7 +518,7 @@ func TestTheFoldPassesOverRemovedCursorsIncludingThoseEndingTheHistory(t *testin
 // generation is the cursor that last wrote it, which a settled item's chunks no longer are.
 func foldedRows(t *testing.T, db *sql.DB, sessionID uuid.UUID) []string {
 	t.Helper()
-	rows, err := db.Query(`SELECT entity_kind, entity_id, cursor, revision_cursor, pending, state::text
+	rows, err := db.Query(`SELECT entity_kind, entity_id, cursor, revision_cursor, pending, state
 		FROM thread_entity WHERE thread_id = $1 AND projection_epoch = $2 ORDER BY entity_index`, sessionID, testEpoch)
 	if err != nil {
 		t.Fatal(err)
@@ -538,7 +535,7 @@ func foldedRows(t *testing.T, db *sql.DB, sessionID uuid.UUID) []string {
 		body := ""
 		if kind == "item" {
 			item := &historypb.ThreadItem{}
-			if err := protojson.Unmarshal([]byte(state), item); err != nil {
+			if err := proto.Unmarshal([]byte(state), item); err != nil {
 				t.Fatal(err)
 			}
 			if item.TextRef != nil {
@@ -546,15 +543,11 @@ func foldedRows(t *testing.T, db *sql.DB, sessionID uuid.UUID) []string {
 			}
 			// Settled history may use different payload generations while representing the same body.
 			item.TextRef = nil
-			encoded, err := protojson.Marshal(item)
+			encoded, err := proto.Marshal(item)
 			if err != nil {
 				t.Fatal(err)
 			}
-			var compact bytes.Buffer
-			if err := json.Compact(&compact, encoded); err != nil {
-				t.Fatal(err)
-			}
-			state = compact.String()
+			state = string(encoded)
 		}
 		folded = append(folded, fmt.Sprintf("%s/%s cursor=%d revision=%d pending=%t state=%s body=%q", kind, id, cursor, revision, pending, state, body))
 	}
@@ -719,11 +712,11 @@ func TestAFeedSnapshotPastTheFoldedPrefixWaitsForTheFoldToReachIt(t *testing.T) 
 	lease := f.acquire(t, sessionID)
 
 	f.fold(t, sessionID, lease)
-	if f.summary(t, sessionID).attached != nil {
+	if f.summary(t, sessionID).Attached != nil {
 		t.Fatal("the view adopted a snapshot of entries the fold had not reached")
 	}
 	f.fold(t, sessionID, lease)
-	if f.summary(t, sessionID).attached == nil {
+	if f.summary(t, sessionID).Attached == nil {
 		t.Fatal("the view never adopted the snapshot")
 	}
 }
@@ -746,16 +739,16 @@ func TestABatchFetchedBeforeAnotherAdvancedTheFoldIsRefused(t *testing.T) {
 func TestSummaryKeepsOpaqueJSON(t *testing.T) {
 	f := newProjectorFixture(t)
 	id := f.retained(t, f.history)
-	attached := `{ "spec" : {"cwd":"a\u0000b"} }`
+	attachment := &sessionpb.Attached{ActiveTurnId: "a\x00b"}
 	ended := `{ "message" : "a\ud800b" }`
 	if err := withTx(t, f.db, func(tx *sql.Tx) error {
-		s := summary{attached: []byte(attached), end: []byte(ended)}
+		s := summary{Attached: attachment, End: []byte(ended)}
 		return s.store(t.Context(), tx, id)
 	}); err != nil {
 		t.Fatal(err)
 	}
 	got := f.summary(t, id)
-	if string(got.attached) != attached || string(got.end) != ended {
-		t.Fatalf("summary got attached=%s end=%s, want attached=%s end=%s", got.attached, got.end, attached, ended)
+	if !proto.Equal(got.Attached, attachment) || string(got.End) != ended {
+		t.Fatalf("summary got attached=%s end=%s, want attached=%s end=%s", got.Attached, got.End, attachment, ended)
 	}
 }

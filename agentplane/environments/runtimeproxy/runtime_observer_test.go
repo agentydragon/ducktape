@@ -12,25 +12,26 @@ import (
 	"testing"
 	"time"
 
-	recordstoretesting "github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore/testing"
-	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
-	"github.com/agentydragon/ducktape/agentplane/environments/reference"
-	"github.com/agentydragon/ducktape/agentplane/environments/testing/testscheme"
-	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-
 	runtimecontrol "github.com/agentydragon/ducktape/agentplane/env/runtime/control"
 	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
 	executorpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
+	recordstoretesting "github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxreader"
+	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
+	"github.com/agentydragon/ducktape/agentplane/environments/reference"
+	"github.com/agentydragon/ducktape/agentplane/environments/testing/testscheme"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	environmentruntimestatepb "github.com/agentydragon/ducktape/agentplane/proto/environmentruntimestatepb"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
+
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
@@ -703,11 +704,7 @@ func TestReconcileWaitsForCanceledObserverBeforeStartingSuccessor(t *testing.T) 
 	}()
 	reconciled := make(chan error, 1)
 	go func() { reconciled <- g.reconcileObserver(ctx, f.sandbox.Name, active, &workers) }()
-	select {
-	case <-cancelRequested:
-	case <-time.After(time.Second):
-		t.Fatal("reconcile did not cancel the old observer")
-	}
+	channeltest.ClosedWithin(t, time.Second, cancelRequested, "old observer cancellation")
 	select {
 	case err := <-reconciled:
 		t.Fatalf("reconcile started its successor before the old observer stopped: %v", err)

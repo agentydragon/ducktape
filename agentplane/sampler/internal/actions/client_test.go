@@ -14,6 +14,7 @@ import (
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
@@ -300,11 +301,7 @@ func TestAwaitRetriesWatchAndDoesNotApplyUnaryTimeout(t *testing.T) {
 		request, err := session.Await(context.Background(), "018f4e32-6632-7e7f-83dd-7f90ccf84f69")
 		awaited <- awaitResult{request: request, err: err}
 	}()
-	select {
-	case <-service.watchStarted:
-	case <-time.After(3 * time.Second):
-		t.Fatal("watch did not reconnect after the transient failure")
-	}
+	channeltest.ReceiveWithin(t, 3*time.Second, service.watchStarted, "watch reconnect after transient failure")
 	// The stream remains open after rpcTimeout while unary Recover calls still complete on the connection.
 	time.Sleep(2 * 150 * time.Millisecond)
 	if _, err := session.Recover(context.Background(), "key"); err != nil {
@@ -340,11 +337,7 @@ func TestAwaitReleasesWatchStreamAfterTerminalReceipt(t *testing.T) {
 	if err != nil || request.GetState() != action_servicepb.ActionState_ACTION_STATE_SUCCEEDED {
 		t.Fatalf("Await() = %v, %v", request, err)
 	}
-	select {
-	case <-service.streamReleased:
-	case <-time.After(3 * time.Second):
-		t.Fatal("watch stream stayed open after Await returned")
-	}
+	channeltest.ClosedWithin(t, 3*time.Second, service.streamReleased, "watch release after Await")
 }
 
 func TestUnaryRPCUsesConfiguredTimeout(t *testing.T) {
@@ -361,11 +354,7 @@ func TestUnaryRPCUsesConfiguredTimeout(t *testing.T) {
 	if status.Code(err) != codes.DeadlineExceeded {
 		t.Fatalf("Recover error = %v, want DeadlineExceeded", err)
 	}
-	select {
-	case <-entered:
-	case <-time.After(time.Second):
-		t.Fatal("Recover did not reach the service")
-	}
+	channeltest.ReceiveWithin(t, time.Second, entered, "Recover RPC")
 	close(release)
 }
 

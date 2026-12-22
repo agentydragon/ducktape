@@ -45,6 +45,12 @@ message Settings {
   string policy_namespace = 6;
   // PolicyService serving every Identity this service resolves.
   agentplane.net.peertls.PolicyServicePeer policy_service = 7 [(buf.validate.field).required = true];
+  // Used only by placement-aware native exporters.
+  message JournalPlacement {
+    string target = 1 [(buf.validate.field).string.min_len = 1];
+    agentplane.net.peertls.ClientTLS tls = 2 [(buf.validate.field).required = true];
+  }
+  JournalPlacement journal_placement = 21;
   Ingress ingress = 8 [(buf.validate.field).required = true];
   int32 fold_concurrency = 9 [
     default = 4,

@@ -6,7 +6,7 @@ import path from "node:path";
 import { parse } from "yaml";
 import { readChunkPaths } from "./chunk_paths.mjs";
 
-// The resolver reads chunks staged under stable IDs (`gen_inputs.py`); the
+// Operations reads chunks staged under stable IDs (`gen_inputs.py`); the
 // esbuild output keeps the hashed names its imports use, so it is the graph.
 const bundle = process.env.EXCALIDRAW_OUTPUTS.split(" ").find((file) => file.endsWith("/bundle"));
 assert(bundle, "missing esbuild output directory");

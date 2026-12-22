@@ -192,34 +192,33 @@ export function useThreadsLive(
       );
     }
 
-    function publish(): void {
-      if (
-        closed ||
-        snapshotPending ||
-        !inventoryReady ||
-        !historicalReady ||
-        metadata === null ||
-        currentListing.current.listing === null
-      )
-        return;
-      const { listing: selected, openThreadId: open } = currentListing.current;
+    function currentWindow() {
+      const { listing, openThreadId, detailedListing, historicalOverrides } = currentListing.current;
+      if (closed || !inventoryReady || !historicalReady || metadata === null || listing === null) return null;
       const data = selectThreadWindow(
-        selected!,
-        open,
+        listing,
+        openThreadId,
         [...sessions.values()],
         metadata,
         summaries,
         historicalThreads,
-        currentListing.current.historicalOverrides
+        historicalOverrides
       );
+      return { data, sandboxUID: listing.sandboxUID, openThreadId, detailedListing };
+    }
+
+    function publish(): void {
+      if (snapshotPending) return;
+      const selection = currentWindow();
+      if (!selection) return;
       if (updatesConnected) disconnectedSince = null;
       else disconnectedSince ??= Date.now();
       const watch = threadWatchHealth(updatesConnected, disconnectedSince);
       setState({
         snapshot: {
-          ...data,
+          ...selection.data,
           activity_current: inventoryConnection.phase === "live",
-          sandbox_uid: selected!.sandboxUID,
+          sandbox_uid: selection.sandboxUID,
           updates_connected: updatesConnected,
           watch,
         },
@@ -228,18 +227,9 @@ export function useThreadsLive(
     }
 
     function refresh(): void {
-      if (closed || !inventoryReady || !historicalReady || metadata === null || currentListing.current.listing === null)
-        return;
-      const { listing: selected, openThreadId: open, detailedListing: detailed } = currentListing.current;
-      const data = selectThreadWindow(
-        selected!,
-        open,
-        [...sessions.values()],
-        metadata,
-        summaries,
-        historicalThreads,
-        currentListing.current.historicalOverrides
-      );
+      const selection = currentWindow();
+      if (!selection) return;
+      const { data, openThreadId: open, detailedListing: detailed } = selection;
       const ids = data.threads.map((thread) => thread.metadata.threadId).sort();
       const groups: { ids: string[]; fields: readonly string[] }[] = [];
       const common = [...THREAD_SUMMARY_FIELDS, ...(detailed ? THREAD_LIST_ACTIVITY_FIELDS : [])];

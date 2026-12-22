@@ -46,7 +46,7 @@ structure Laws (s : State World.probe) (R : List LinkedUnit → List LinkedUnit 
   lift : ∀ {xs ys}, Runs s xs ys → R xs ys
   trans : ∀ {xs ys zs}, R xs ys → R ys zs → R xs zs
   append : ∀ {xs ys}, R xs ys → ∀ tail, R (xs ++ tail) (ys ++ tail)
-  pair : ∀ pre a b tail, Option (R (pre ++ a :: b :: tail) (pre ++ b :: a :: tail))
+  pair : ∀ pre a b tail, Thunk (LinkedExchange.Checkpoint s pre) → Option (R (pre ++ a :: b :: tail) (pre ++ b :: a :: tail))
 
 variable {R : List LinkedUnit → List LinkedUnit → Type} {s : State World.probe}
 
@@ -61,8 +61,8 @@ private def exactLaws (s : State World.probe) : Laws s (fun a b => PLift (Runs s
   append a tail := ⟨by
     intro w d n
     rw [MachineExchange.append, MachineExchange.append, M.bind_apply, M.bind_apply, a.down w d n]⟩
-  pair pre a b tail := do
-    let ⟨swap⟩ ← LinkedExchange.step? s pre a b
+  pair pre a b tail base := do
+    let ⟨swap⟩ ← LinkedExchange.stepAt? base.get a b
     return ⟨by
       intro w d n
       apply MachineExchange.afterPrefix
@@ -87,7 +87,22 @@ chooses positions when there was no supplied word. -/
 def replay (laws : Laws s R) (xs ys : List LinkedUnit) (steps : ExchangeScript.Plan) :=
   MachineExchange.foldPositions (R := R) (S := R)
     (fun ordered => laws.lift fun w d n => congrFun (ordered.runs w n) (linkState w d s))
-    laws.trans laws.pair xs ys steps
+    laws.trans (fun pre a b tail => laws.pair pre a b tail
+      (Thunk.mk fun _ => LinkedExchange.checkpoint (linkedCut s pre))) xs ys steps
+
+/-- Positions in a failed interval are local to it. Keep the common prefix
+out of the permutation, and extend its facts only through the current
+local rows preceding the requested exchange. -/
+private def replayFrom (laws : Laws s R) {pre} (base : LinkedExchange.Checkpoint s pre)
+    (xs ys : List LinkedUnit) (steps : ExchangeScript.Plan) :=
+  MachineExchange.foldPositions (R := fun a b => R (pre ++ a) (pre ++ b))
+    (S := fun a b => R (pre ++ a) (pre ++ b))
+    (fun ordered => laws.lift fun w d n => MachineExchange.afterPrefix _ _ _ _ _
+      fun mid _ => congrFun (ordered.runs w n) mid)
+    laws.trans (fun localPre a b tail => by
+      rw [← List.append_assoc, ← List.append_assoc]
+      exact laws.pair (pre ++ localPre) a b tail (Thunk.mk fun _ =>
+        base.extend localPre (analyze base.cut.facts none localPre))) xs ys steps
 
 /-- A failed coarse scan is not a verdict. Attach a conflict only when
 the local proof fails on that very inversion. Opaque actions merely lack
@@ -109,14 +124,15 @@ private def certify (laws : Laws s R) (index : Schedule.Inventory)
     (pre : Thunk (List LinkedUnit)) (a b : List LinkedUnit) (facts : Facts)
     (valid : ∀ w d n mid, Machine.runUnits (n+2) pre.get (linkState w d s) = .ok () mid → facts.Holds mid)
     (path : Analysis facts a) : Except ExactProjectedSwap.ExchangeRefusal (R (pre.get ++ a) (pre.get ++ b)) := do
-  let failed ← match MachineExchange.segment? a b facts (some index) path with
-  | .error failed => pure failed
+  match MachineExchange.interval? a b facts s.heap.size index path with
   | .ok ⟨cert⟩ =>
-    return laws.lift fun w d n => MachineExchange.afterPrefix _ _ _ _ _ fun t h => cert.run t (valid w d n t h) n
-  if let .ok ⟨cert⟩ := MachineExchange.regionSegment? a b facts s.heap.size index then
     return laws.lift fun w d n => MachineExchange.afterPrefix _ _ _ _ _ fun t h =>
-      cert t ⟨valid w d n t h, (MachineRegionExchange.prefixStore h).1⟩ n
-  (replay laws (pre.get ++ a) (pre.get ++ b) (index.plan pre.get.length)).mapError (explain failed)
+      cert t (valid w d n t h) (MachineRegionExchange.prefixStore h).1 n
+  | .error failed =>
+    let cut : LinkedCut s pre.get := ⟨facts, by
+      rintro w n _ ⟨d,rfl⟩ mid ran
+      exact valid w d n mid ran⟩
+    (replayFrom laws (LinkedExchange.checkpoint cut) a b (index.plan 0)).mapError (explain failed)
 
 private def intervals (laws : Laws s R) : List Nat → (pre : Thunk (List LinkedUnit)) →
     (xs ys : List LinkedUnit) → (facts : Facts) →
