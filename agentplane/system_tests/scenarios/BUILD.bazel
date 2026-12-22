@@ -32,6 +32,7 @@ py_library(
         "//agentplane/system_tests/driver:session",
         "//agentplane/system_tests/driver:session_spec",
         "//agentplane/system_tests/driver:workload_registrations",
+        "//agentplane/testing:retry",
         "//devinfra/testing:undeclared_outputs",
         "@pypi//cryptography",
         "@pypi//grpcio",
@@ -118,6 +119,7 @@ py_library(
         "//agentplane/system_tests/driver:session_spec",
         "//agentplane/system_tests/driver:tls",
         "//agentplane/system_tests/driver:tracing",
+        "//agentplane/testing:retry",
         "//devinfra/testing:undeclared_outputs",
         "@pypi//grpcio",
         "@pypi//kubernetes_asyncio",
@@ -147,11 +149,11 @@ py_library(
         "//agentplane/system_tests/driver:sandbox",
         "//agentplane/system_tests/driver:scripted_upstream",
         "//agentplane/system_tests/driver:tracing",
+        "//agentplane/testing:retry",
         "//agentplane/testing:scripted_model",
         "//cluster/cdk8s/agentplane:namespaces",
         "@pypi//protobuf",
         "@pypi//pydantic",
-        "@pypi//tenacity",
     ],
 )
 
@@ -171,6 +173,7 @@ py_library(
         "//agentplane/system_tests/driver:sandbox",
         "//agentplane/system_tests/driver:scripted_upstream",
         "//agentplane/system_tests/driver:tracing",
+        "//agentplane/testing:retry",
         "//agentplane/testing:scripted_model",
         "@pypi//protobuf",
         "@pypi//tenacity",
@@ -203,12 +206,12 @@ py_library(
         "//agentplane/system_tests/driver:sandbox",
         "//agentplane/system_tests/driver:scripted_agent",
         "//agentplane/system_tests/driver:scripted_upstream",
+        "//agentplane/testing:retry",
         "//agentplane/testing:scripted_model",
         "@pypi//httpx",
         "@pypi//more_itertools",
         "@pypi//protobuf",
         "@pypi//pytest",
-        "@pypi//tenacity",
     ],
 )
 
@@ -228,8 +231,8 @@ py_library(
         "//agentplane/system_tests/driver:sandbox",
         "//agentplane/system_tests/driver:scripted_upstream",
         "//agentplane/system_tests/driver:tracing",
+        "//agentplane/testing:retry",
         "@pypi//protobuf",
-        "@pypi//tenacity",
     ],
 )
 
@@ -294,10 +297,10 @@ py_library(
         "//agentplane/system_tests/driver:suspension",
         "//agentplane/system_tests/driver:tracing",
         "//agentplane/testing:codex_model",
+        "//agentplane/testing:retry",
         "//agentplane/testing:scripted_model",
         "//devinfra/testing:undeclared_outputs",
         "@pypi//protobuf",
-        "@pypi//tenacity",
     ],
 )
 
@@ -335,9 +338,9 @@ py_library(
         "//agentplane/system_tests/vm:guest_logs",
         "//agentplane/system_tests/vm:host_qemu",
         "//agentplane/system_tests/vm:supervision",
+        "//agentplane/testing:retry",
         "//devinfra/testing:undeclared_outputs",
         "@pypi//protobuf",
-        "@pypi//tenacity",
     ],
 )
 
@@ -399,6 +402,7 @@ py_library(
         "//agentplane/system_tests/driver:sandbox_diagnostics",
         "//agentplane/system_tests/driver:scripted_upstream",
         "//agentplane/system_tests/driver:session_spec",
+        "//agentplane/testing:retry",
         "//agentplane/testing:scripted_model",
         "//devinfra/testing:undeclared_outputs",
         "@pypi//grpcio",
@@ -433,7 +437,7 @@ py_library(
     srcs = ["cert_manager_reissue.py"],
     deps = [
         "//agentplane/system_tests/driver:cluster",
-        "@pypi//tenacity",
+        "//agentplane/testing:retry",
     ],
 )
 
@@ -457,10 +461,10 @@ py_library(
         "//agentplane/system_tests/driver:sandbox",
         "//agentplane/system_tests/driver:tracing",
         "//agentplane/system_tests/driver:workload_registrations",
+        "//agentplane/testing:retry",
         "//cluster/cdk8s/agentplane:namespaces",
         "@pypi//more_itertools",
         "@pypi//protobuf",
-        "@pypi//tenacity",
     ],
 )
 
@@ -475,9 +479,9 @@ py_library(
         "//agentplane/system_tests/driver:egress_decisions",
         "//agentplane/system_tests/driver:policy_objects",
         "//agentplane/system_tests/driver:tracing",
+        "//agentplane/testing:retry",
         "//cluster/cdk8s/agentplane:namespaces",
         "@pypi//protobuf",
-        "@pypi//tenacity",
     ],
 )
 
@@ -564,6 +568,7 @@ py_library(
         "//agentplane/system_tests/driver:sandbox",
         "//agentplane/system_tests/driver:scripted_upstream",
         "//agentplane/system_tests/driver:workload_registrations",
+        "//agentplane/testing:retry",
         "@pypi//protobuf",
         "@pypi//pyyaml",
         "@pypi//tenacity",

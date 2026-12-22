@@ -245,11 +245,11 @@ py_test(
         "//agentplane/system_tests/driver:cluster",
         "//agentplane/testing:kubernetes_apiserver",
         "//agentplane/testing:kubernetes_apiserver_fixtures",
+        "//agentplane/testing:retry",
         "@pypi//aiohttp",
         "@pypi//kubernetes_asyncio",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
-        "@pypi//tenacity",
     ],
 )
 

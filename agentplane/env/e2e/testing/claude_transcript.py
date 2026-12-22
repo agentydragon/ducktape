@@ -5,10 +5,9 @@ import json
 from collections.abc import Sequence
 from pathlib import Path
 
-from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
-
 from agentplane.env.e2e.testing import events
 from agentplane.proto import event_log_pb2, event_pb2, session_pb2
+from agentplane.testing.retry import assertion_attempts
 
 # gazelle:include_dep @pypi//protobuf
 
@@ -52,8 +51,6 @@ async def wait_for_claude_transcript_id(session_id: str, native_id: str, state_d
         return False
 
     # Claude owns the file and does not publish a flush notification.
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(10), wait=wait_fixed(0.01), retry=retry_if_exception_type(AssertionError), reraise=True
-    ):
+    async for attempt in assertion_attempts(timeout=10, interval=0.01, reraise=True):
         with attempt:
             assert await asyncio.to_thread(recorded), "Claude did not persist its resume transcript"

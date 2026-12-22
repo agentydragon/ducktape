@@ -11,7 +11,6 @@ from uuid import uuid4
 import grpc
 import pytest
 import pytest_bazel
-from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
 from agentplane.env.e2e.testing.config import RunnerTestConfig
 from agentplane.env.e2e.testing.fixtures import history_service, history_writer_namespaces
@@ -37,6 +36,7 @@ from agentplane.session_dispatcher.dispatcher.api.session import session_dispatc
 from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess, run_dispatcher_with_environment
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from agentplane.testing.native_gateway_fixtures import runtime_client as sandbox_control
+from agentplane.testing.retry import assertion_attempts
 from agentplane.testing.tls import RUNNER_GATEWAY_TEST_DNS
 
 # gazelle:include_dep @pypi//protobuf
@@ -269,12 +269,7 @@ class TestGatewayContinuity:
             )
             assert started.status.outcome == executor_pb2.ExecutionStatus.OUTCOME_COMPLETED
             assert started.process_id == process_id
-            async for attempt in AsyncRetrying(
-                stop=stop_after_delay(15),
-                wait=wait_fixed(0.02),
-                retry=retry_if_exception_type(AssertionError),
-                reraise=True,
-            ):
+            async for attempt in assertion_attempts(timeout=15, interval=0.02, reraise=True):
                 with attempt:
                     assert ready.exists()
             output = ProcessOutput(scope, execution_session_id, process_id)

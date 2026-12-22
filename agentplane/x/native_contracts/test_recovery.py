@@ -11,7 +11,6 @@ from uuid import uuid4
 import grpc
 import pytest
 import pytest_bazel
-from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
 from agentplane.env import config_pb2
 from agentplane.env.e2e.testing import events
@@ -27,6 +26,7 @@ from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, admitted, create_and_wait
 from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
+from agentplane.testing.retry import assertion_attempts
 from agentplane.testing.scripted_model import ScriptedModel, Text
 from agentplane.x.native_contracts.history import recorded
 
@@ -83,9 +83,7 @@ async def test_runtime_transport_outage_retains_history_and_accepts_next_input(
 
 
 async def runtime_ready(remote: SandboxControlClient, sandbox: SandboxCluster, session_id: str) -> None:
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(20), wait=wait_fixed(0.05), retry=retry_if_exception_type(AssertionError), reraise=True
-    ):
+    async for attempt in assertion_attempts(timeout=20, interval=0.05, reraise=True):
         with attempt:
             sessions = await remote.list_sessions(sandbox.destination)
             session = next(row for row in sessions if row.session_id == session_id)
@@ -255,12 +253,7 @@ async def test_history_outage_replays_the_runtime_journal_and_resumes_the_reader
                 await reader.read_session_events(session_id)
             await model.reply(request, Text("OFFLINE"))
             # Observe completion at Runtime while History cannot serve or acknowledge it.
-            async for attempt in AsyncRetrying(
-                stop=stop_after_delay(20),
-                wait=wait_fixed(0.05),
-                retry=retry_if_exception_type(AssertionError),
-                reraise=True,
-            ):
+            async for attempt in assertion_attempts(timeout=20, interval=0.05, reraise=True):
                 with attempt:
                     sessions = await remote.list_sessions(sandbox.destination)
                     session = next(row for row in sessions if row.session_id == session_id)

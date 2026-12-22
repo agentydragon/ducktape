@@ -35,7 +35,7 @@ from google.protobuf.duration_pb2 import Duration
 from kubernetes_asyncio import client as k8s_client
 from more_itertools import one
 from sqlalchemy import create_engine, text
-from tenacity import AsyncRetrying, stop_after_attempt, stop_after_delay, wait_fixed
+from tenacity import AsyncRetrying, stop_after_attempt
 
 from agentplane.egress.api.rules import egress_rules_pb2, egress_rules_pb2_grpc
 from agentplane.egress.config_pb2 import Postgres, Settings
@@ -58,6 +58,7 @@ from agentplane.policy_controller.testing.workload_registrations import (
 from agentplane.proto.identity_pb2 import Identity
 from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer, kubernetes_apiserver
+from agentplane.testing.retry import exception_attempts
 from agentplane.testing.tls import (
     CertificateAuthority,
     client_tls_context,
@@ -747,7 +748,7 @@ async def test_postgres_uses_secret_for_the_matching_role_and_database_through_s
                         "sslrootcert=/tmp/agentplane-test-files/interception-ca.crt connect_timeout=5"
                     )
 
-                async for attempt in AsyncRetrying(stop=stop_after_delay(20), wait=wait_fixed(0.25), reraise=True):
+                async for attempt in exception_attempts(timeout=20, interval=0.25):
                     with attempt:
                         code, output = await asyncio.to_thread(
                             _query_identity, postgres_container, conninfo(), placeholder
@@ -983,7 +984,7 @@ async def test_a_standing_registration_authenticates_its_subject_without_a_pod(e
         "/public/standing-with-untrusted-token",
     ]
     # Both authenticated decisions name the subject and no Pod.
-    async for attempt in AsyncRetrying(stop=stop_after_delay(10), wait=wait_fixed(0.05), reraise=True):
+    async for attempt in exception_attempts(timeout=10, interval=0.05):
         with attempt:
             assert await asyncio.to_thread(_source_pod_uids, egress.database_url, SUBJECT_A) == [None, None]
 
@@ -1429,7 +1430,7 @@ async def test_two_process_replicas_diverge_fail_closed_and_share_decisions(
             await get(second, second_tls, "second", 200)
             # Only one watch source observes revocation. No replica can acknowledge the other.
             await revoke_binding(first_policy)
-            async for attempt in AsyncRetrying(stop=stop_after_delay(10), wait=wait_fixed(0.05), reraise=True):
+            async for attempt in exception_attempts(timeout=10, interval=0.05):
                 with attempt:
                     await get(first, first_tls, "revoked", 403)
             await get(second, second_tls, "still-current", 200)
@@ -1446,7 +1447,7 @@ async def test_two_process_replicas_diverge_fail_closed_and_share_decisions(
             )
             # Its Secret watch is unavailable. Its PolicyService views stay current, so the refusal may
             # name the subject.
-            async for attempt in AsyncRetrying(stop=stop_after_delay(60), wait=wait_fixed(0.5), reraise=True):
+            async for attempt in exception_attempts(timeout=60, interval=0.5):
                 with attempt:
                     await get(second, second_tls, "stale-existing-connection", 502, denied_reason="unavailable")
                     assert (
@@ -1462,7 +1463,7 @@ async def test_two_process_replicas_diverge_fail_closed_and_share_decisions(
                 with attempt:
                     await second.process.health(serving=True)
             await get(second, second_tls, "recovered-revocation", 403)
-            async for attempt in AsyncRetrying(stop=stop_after_delay(10), wait=wait_fixed(0.05), reraise=True):
+            async for attempt in exception_attempts(timeout=10, interval=0.05):
                 with attempt:
                     rows = await asyncio.to_thread(_decisions_of, history_db_url, SUBJECT_A)
                     producers = {producer for producer, _, _ in rows}
@@ -1490,7 +1491,7 @@ async def test_go_proxy_finishes_an_admitted_request_after_sigterm(egress: Egres
         egress.replica.process.terminate()
         await egress.replica.process.health(serving=False)
         # Readiness turns NOT_SERVING before the proxy listener finishes shutting down.
-        async for attempt in AsyncRetrying(stop=stop_after_delay(10), wait=wait_fixed(0.05), reraise=True):
+        async for attempt in exception_attempts(timeout=10, interval=0.05):
             with attempt:
                 try:
                     _, writer = await asyncio.open_connection(egress.proxy_listener.host, egress.proxy_listener.port)
@@ -1539,7 +1540,7 @@ async def test_real_binding_revocation_denies_the_next_connection(egress: Egress
 
         assert await request_status() == 200
         await revoke_binding(egress.policy)
-        async for attempt in AsyncRetrying(stop=stop_after_delay(10), wait=wait_fixed(0.05), reraise=True):
+        async for attempt in exception_attempts(timeout=10, interval=0.05):
             with attempt:
                 assert await request_status() == 403
         before = len(egress.upstream.requests)

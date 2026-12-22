@@ -8,7 +8,7 @@ from uuid import uuid4
 
 import yaml
 from google.protobuf.json_format import Parse
-from tenacity import AsyncRetrying, retry_if_exception_type, retry_if_result, stop_after_delay, wait_fixed
+from tenacity import AsyncRetrying, retry_if_result, stop_after_delay, wait_fixed
 
 from agentplane.action_service.api.contracts import action_service_pb2
 from agentplane.crd_group import GROUP
@@ -24,6 +24,7 @@ from agentplane.system_tests.driver.sandbox import ENVIRONMENT_RUNTIME_CONTAINER
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.driver.workload_registrations import live_registration
 from agentplane.system_tests.scenarios.workload_session import LiveWorkloadSession, live_workload_session
+from agentplane.testing.retry import assertion_attempts
 
 _POLICY_CONTROLLER = "deployment/policy-controller"
 _OVERLAP_SECONDS = 90
@@ -162,12 +163,7 @@ async def _roll_settings(
 
 
 async def _wait_for_ready_overlap(cluster: Cluster, deployment: str, original: str, replacement: str) -> None:
-    async for attempt in AsyncRetrying(
-        retry=retry_if_exception_type(AssertionError),
-        wait=wait_fixed(0.25),
-        stop=stop_after_delay(_OVERLAP_SECONDS),
-        reraise=True,
-    ):
+    async for attempt in assertion_attempts(timeout=_OVERLAP_SECONDS, interval=0.25, reraise=True):
         with attempt:
             pods = json.loads(
                 await cluster.kubectl("get", "pods", "-l", f"app.kubernetes.io/name={deployment}", "-o", "json")

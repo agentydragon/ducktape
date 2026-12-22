@@ -15,7 +15,6 @@ import pytest
 import pytest_bazel
 from google.protobuf.message import DecodeError
 from python.runfiles import Runfiles
-from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
 from agentplane.env.e2e.testing import events
 from agentplane.env.e2e.testing.config import RunnerTestConfig
@@ -24,6 +23,7 @@ from agentplane.harness_host import harness_host_pb2
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, admitted
+from agentplane.testing.retry import assertion_attempts
 from agentplane.testing.scripted_model import ScriptedModel, Text
 from agentplane.x.native_contracts.history import recorded
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
@@ -58,9 +58,7 @@ def retain_attempt_records(config: RunnerTestConfig) -> Iterator[None]:
 
 
 async def _read_attempts(directory: Path, count: int) -> list[dict[str, object]]:
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(30), wait=wait_fixed(0.05), retry=retry_if_exception_type(AssertionError), reraise=True
-    ):
+    async for attempt in assertion_attempts(timeout=30, interval=0.05, reraise=True):
         with attempt:
             paths, records = await asyncio.to_thread(_load_attempts, directory)
             assert len(paths) >= count, f"Runtime recorded {len(paths)} matching handler results, wanted {count}"
