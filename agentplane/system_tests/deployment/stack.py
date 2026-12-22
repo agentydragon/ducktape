@@ -48,6 +48,7 @@ from agentplane.system_tests.k3s import baseline, pki_infrastructure
 from agentplane.system_tests.k3s.baseline import K3s, run
 from agentplane.system_tests.k3s.namespaces import CREDENTIALS_NAMESPACE
 from agentplane.system_tests.vm import guest_root
+from cluster.cdk8s.agentplane import central_sampler
 from cluster.cdk8s.agentplane.namespaces import kubernetes_accounts_namespace
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
@@ -357,6 +358,26 @@ def _baseline_clean(k3s: K3s, fixture: rendered_fixture.RenderedFixture) -> None
         for item in json.loads(k3s.kubectl("get", "pv", "-o", "json"))["items"]
         if item.get("spec", {}).get("claimRef", {}).get("namespace") in namespaces
     ]
+    if any(
+        doc["kind"] == "Deployment"
+        and doc["metadata"].get("namespace") == fixture.namespace
+        and doc["metadata"]["name"] == central_sampler.NAME
+        for doc in fixture.objects
+    ):
+        # Sampler still reads live work and releases Session ownership during drain.
+        # Keep PostgreSQL and its service peers available until its Pods have exited.
+        with tracer.start_as_current_span("system_test.stack.sampler.drain"):
+            k3s.kubectl(
+                "-n",
+                fixture.namespace,
+                "delete",
+                f"deployment/{central_sampler.NAME}",
+                "--cascade=foreground",
+                "--ignore-not-found=true",
+                "--wait=true",
+                "--timeout=60s",
+                timeout=65,
+            )
     _delete_namespaces(k3s, namespaces)
     # Keep the collector available until all workload Pods have stopped. Its
     # Service and EndpointSlice can then drain alongside cluster resource cleanup.

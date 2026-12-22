@@ -92,7 +92,10 @@ VM workspace claims, PVs, StorageClass and loop devices are removed before marki
 guest shutdown checks and the selected boot/profile settings are preserved. k3s and the retained
 controllers remain running after successful teardown.
 
-The collector stays up through workload namespace deletion. Its namespace then drains
+When the fixture includes a central Sampler, teardown deletes its Deployment in
+the foreground so its Pods drain while PostgreSQL and the services it calls are
+still available. Workload namespace deletion begins after those Pods exit. The
+collector stays up through workload namespace deletion. Its namespace then drains
 concurrently with cluster resource cleanup. Both must finish before the baseline can be
 reused. A namespace timeout reports controller conditions, remaining common objects and
 their finalizers as notes on the original error.
