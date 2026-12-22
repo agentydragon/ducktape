@@ -259,11 +259,6 @@
       "test": "//agentplane/runtime_gateway/... //agentplane/controlplane/environments/...",
       "registries": ["gitlab"]
     },
-    "agentplane-sessions": {
-      "target": "//agentplane/controlplane/cmd:image",
-      "test": "//agentplane/controlplane/...",
-      "registries": ["gitlab"]
-    },
     "agentplane-runner-disk": {
       "target": "//agentplane/env/images:disk_image",
       "test": "//agentplane/env/e2e/... //agentplane/env/images:test_disk",
