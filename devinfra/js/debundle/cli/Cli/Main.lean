@@ -30,19 +30,18 @@ published (a refused input, operation log or output, or every operation refused)
 An authored placement with a `startup` deployment section also requires
 normal startup and matching observations in that deployment before publication.
 Its evidence is reported only after the output passes readback. -/
-def main (args : List String) : IO UInt32 := do
+private def runOne (flagged : Flags) (args : List String)
+    (trial : Option (IO.Ref (Option TrialInput))) : IO UInt32 := do
   let kept ← IO.mkRef ({} : Receipt.History)
   let refusal ← IO.mkRef (none : Option LogRefusal)
   let selectorFailure ← IO.mkRef (none : Option Json)
   let reported ← IO.mkRef (none : Option Report)
-  -- Graph dependencies that no operation names as a source are read as
-  -- opaque stand-ins (`CoreJS.StandIn`); `--lower-all` lowers them instead.
-  let (flagged, args) ← match flags {} args with
-    | .ok parsed => pure parsed
-    | .error why =>
-      IO.println (verdict "rejected" [("reason", .str why)]).compress
-      return 1
   let authored := args.head? == some "--spec-config"
+  if trial.isSome && (!authored || flagged.goal != .equivalence || flagged.frameMap ||
+      flagged.maxImportDepth.isSome || flagged.reportExchanges) then
+    IO.println (verdict "rejected" [("reason", .str
+      "trials require --equivalence-only and an authored spec without publication or report flags")]).compress
+    return 1
   -- Use the non-startup checker, but require full physical readback and
   -- exact machine evidence before the staging directory can be promoted.
   if (flagged.goal == .equivalence) && (flagged.emptyMap || flagged.keepGoing ||
@@ -177,7 +176,10 @@ def main (args : List String) : IO UInt32 := do
     if args.head? == some "--spec-config" then
       if keepGoing then throw (IO.userError "--keep-going is only available for raw operation logs")
       let (rawOptions, rest) ← IO.ofExcept (resolvedArgs {} args)
-      let [entry, out] := rest | throw (IO.userError usage)
+      let (entry, out) ← match rest, trial with
+        | [entry, out], none => pure (entry, some out)
+        | [entry], some _ => pure (entry, none)
+        | _, _ => throw (IO.userError usage)
       let options ← IO.ofExcept (ResolvedArgs.validate rawOptions)
       if deployment.startup?.isSome && standIns then
         throw (IO.userError "deployment startup requires --lower-all and an atomic authored placement")
@@ -188,13 +190,17 @@ def main (args : List String) : IO UInt32 := do
         bound := bound.insert id file
       let chunkModules : List Resolved.ChunkModule := bound.toList.map fun (chunk, module) => { chunk, module }
       -- A chunk binding names its module for authored `chunk:` import entries.
-      let outDir ← IO.ofExcept (outputDirectory out)
+      let outDir ← out.mapM fun dir => IO.ofExcept (outputDirectory dir)
       let renameMembers := flagged.renames.getD false
       let done ← IO.FS.withTempDir fun work => do
         let tree ← AuthoredSpec.loadTree options.config options.modulesRoot options.modulesManifest
-        runAuthored promises emptyMap entry outDir work tree chunkModules standIns
-          flagged.maxImportDepth renameMembers kept refusal selectorFailure guarantees
-      return ← finish done []
+        runAuthored promises emptyMap entry (outDir.getD work) work tree chunkModules standIns
+          flagged.maxImportDepth renameMembers kept refusal selectorFailure guarantees trial
+      match done with
+      | some result => return ← finish result []
+      | none =>
+        IO.println (verdict "provisional" (← report [("scope", .str "layout")])).compress
+        return 0
     if deployment.startup?.isSome then
       throw (IO.userError "deployment startup replay requires an authored selector spec")
     if flagged.renames.isSome then throw (IO.userError "--renames requires --spec-config")
@@ -242,6 +248,34 @@ def main (args : List String) : IO UInt32 := do
   catch e =>
     IO.println (verdict "rejected" (← report [("reason", .str e.toString)])).compress
     pure 1
+
+/-- Every trial gets a fresh receipt and proof state. Only the fully
+lowered input is shared, within this invocation and for one fixed entry. -/
+def main (args : List String) : IO UInt32 := do
+  try
+    let (options, rest) ← IO.ofExcept (flags {} args)
+    match rest with
+    | "--trial-only" :: spec => runOne options spec (some (← IO.mkRef none))
+    | ["--trial-batch", file, entry] =>
+      let rows ← IO.ofExcept (← readJson file).getArr?
+      if rows.isEmpty then throw (IO.userError "expected a nonempty array of trial arguments")
+      let cache ← IO.mkRef (none : Option TrialInput)
+      let mut code : UInt32 := 0
+      for row in rows do
+        match Lean.fromJson? (α := List String) row with
+        | .error why =>
+          IO.println (verdict "rejected" [("reason", .str why)]).compress
+          code := 1
+        | .ok spec =>
+          let status ← runOne options (spec ++ [entry]) (some cache)
+          if status != 0 then code := 1
+        (← IO.getStdout).flush
+      return code
+    | "--trial-batch" :: _ => throw (IO.userError "expected --trial-batch FILE ENTRY")
+    | _ => runOne options rest none
+  catch e =>
+    IO.println (verdict "rejected" [("reason", .str e.toString)]).compress
+    return 1
 
 end Debundle.Cli
 

@@ -193,7 +193,7 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     (maxImportDepth : Option Nat) (renameMembers : Bool)
     (originalParse : Option NativeJs.ResolvedProgram)
     (report : IO.Ref Receipt.History) (refusal : IO.Ref (Option LogRefusal))
-    (guarantees : ReportSink) : IO (Completion guarantees.toCheckContext true) := do
+    (guarantees : ReportSink) (trial : Bool) : IO (Option (Completion guarantees.toCheckContext true)) := do
   let decisions := layoutDecisions sources
   let record (history : Receipt.History) := report.set { history with layoutDecisions := some decisions }
   record {}
@@ -248,7 +248,17 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
   let plan ← ofLog refusal ((SelectorRealization.planEdits run facts renameMembers).mapError
     fun (i, why) => { operation := batch.count + i, refusal := Refusal.ofReason why.reason })
   record (batch.history plan.names.kept.toList)
-  return ← publish run plan (numberLevels (batch.check.toList.map (·.ids.head!)) found)
+  if trial then
+    unless plan.names.state.layout.strength == .allOutcomes do
+      throw (IO.userError "trial requires an all-outcomes proof")
+    return none
+  return some (← publish run plan (numberLevels (batch.check.toList.map (·.ids.head!)) found))
+
+/-- One invocation fixes the entry and parsing options. Equivalence trials
+fully lower dependencies, so discovery does not depend on selector ownership. -/
+structure TrialInput where
+  parsed : ParsedModule
+  files : GraphInput
 
 /-- Resolve authored selectors against the very same ASTs used by Operations.
 The resulting placements stay in memory throughout the matching and move path. -/
@@ -256,15 +266,28 @@ def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out
     (tree : AuthoredSpec.Tree) (chunkModules : List Resolved.ChunkModule)
     (standIns : Bool) (maxImportDepth : Option Nat) (renameMembers : Bool)
     (report : IO.Ref Receipt.History) (refusal : IO.Ref (Option LogRefusal))
-    (selectorFailure : IO.Ref (Option Json)) (guarantees : ReportSink) : IO (Completion guarantees.toCheckContext true) := do
+    (selectorFailure : IO.Ref (Option Json)) (guarantees : ReportSink)
+    (trial : Option (IO.Ref (Option TrialInput))) :
+    IO (Option (Completion guarantees.toCheckContext true)) := do
   let some name := path.fileName | throw (IO.userError "expected an input filename")
-  let parsed ← timedStage "parse" fun _ => loadModule path (collectConstructorOffsets := guarantees.frameMap.isSome)
-    (identifierSpans := renameMembers)
-  let entry ← IO.ofExcept
-    (GraphModule.fromAST name parsed.program parsed.writtenImports parsed.constructorOffsets)
-  let deps ← IO.ofExcept (entry.dependencies.mapError fun why => s!"{name}: {why}")
-  IO.ofExcept (EsmSplit.validateModulePaths [name])
   let root := path.parent.getD "."
+  let cached ← match trial with
+    | some cache => cache.get
+    | none => pure none
+  let prepare ← show IO (List String → IO TrialInput) from do
+    if let some input := cached then return fun _ => pure input
+    let parsed ← timedStage "parse" fun _ => loadModule path (collectConstructorOffsets := guarantees.frameMap.isSome)
+      (identifierSpans := renameMembers)
+    let entry ← IO.ofExcept
+      (GraphModule.fromAST name parsed.program parsed.writtenImports parsed.constructorOffsets)
+    let deps ← IO.ofExcept (entry.dependencies.mapError fun why => s!"{name}: {why}")
+    IO.ofExcept (EsmSplit.validateModulePaths [name])
+    return fun boundSources => do
+      let files ← timedStage "discover" fun _ => discover entry deps root standIns boundSources
+        (CoreJS.HostPromise.importMetaAbsentKeys promises) emptyMap guarantees.frameMap.isSome guarantees.deployment.profile
+      let input : TrialInput := { parsed, files }
+      if let some cache := trial then cache.set (some input)
+      pure input
   -- Resolution filters import priority to owners with claims. Check the
   -- roster first, including chunks missing from the loaded tree entirely.
   let loaded := Std.HashSet.ofList (tree.modules.toList.map fun m => (m.chunk, m.canonicalPath))
@@ -288,8 +311,8 @@ def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out
     let some file := bindings[chunk]? | throw (IO.userError s!"chunk {chunk} has no --chunk binding")
     pure file
   unless boundSources.Nodup do throw (IO.userError "multiple authored chunks are bound to the same module")
-  let files ← timedStage "discover" fun _ => discover entry deps root standIns boundSources
-    (CoreJS.HostPromise.importMetaAbsentKeys promises) emptyMap guarantees.frameMap.isSome guarantees.deployment.profile
+  let input ← prepare boundSources
+  let files := input.files
   -- SelectorReadback.execute checks the entire placement as one batch.
   -- Subsequent display renames preserve its layout.
   let files := { files with repeatSelections := true, exactAt := if guarantees.exactFinal then 1 else 0 }
@@ -326,7 +349,7 @@ def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out
     let origin ← timedStage "select" fun _ => fromSelector (SelectorResolution.certifyWithOriginsDetailed files file input)
     certified := ⟨file, input, rfl, rfl, rfl, rfl, origin⟩ :: certified
   applyResolved promises name root out work files tree certified.reverse chunkModules
-    maxImportDepth renameMembers parsed.resolvedWithSpans report refusal guarantees
+    maxImportDepth renameMembers input.parsed.resolvedWithSpans report refusal guarantees trial.isSome
 
 end Debundle.Cli
 
