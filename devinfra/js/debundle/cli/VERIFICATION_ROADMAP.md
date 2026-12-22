@@ -593,6 +593,11 @@ For prefix composition run `operations_shared_prefix_test`,
 Check the saved callee at its actual machine threshold and the suspended
 activation before and after the common drain.
 
+For the schedule capture-index refactor, run `property_read_test` in the
+checker package. Its independent-read, aliased-store and entry-output cases
+exercise capture matching, receiver aliases and the union of source/target
+capture IDs used by `Schedule.captureConflicts`.
+
 For operand proofs run `operations_machine_projection_axioms_test`,
 `arithmetic_frame_axioms_test` and `reached_call_guard_axioms_test`.
 Check property reads inside arithmetic in `record_prefix_test` and
