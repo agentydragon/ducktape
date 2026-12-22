@@ -6,6 +6,8 @@ the result and any access the requested binding grants. It never receives an adm
 
 ## Example: temporary access
 
+The following commands illustrate the proposed API. The `policy` Action group is not yet available.
+
 An agent debugging a deployment checks `agentplane egress rules` and finds it cannot use the
 diagnostics account. It discovers the `policy` group through `agentplane actions list` and
 inspects the grant schema with `agentplane actions show policy/grant`. Given a known set, it
@@ -14,6 +16,7 @@ can go straight to one request:
 ```bash
 agentplane actions submit policy/grant --profile action_service \
   --title 'Read deployment diagnostics for 15 minutes' \
+  --description 'Investigate a failed rollout' \
   --arguments '{"identity":"self","policy_sets":["k8s-account-diagnostics"],"duration":"15m"}' \
   --wait
 ```
@@ -26,10 +29,29 @@ target Identity and UID, set names and permissions, absolute expiry and reason. 
 once at submission. If the deadline passes or the reviewed target or permissions change before
 execution, refuse the stale request. A UID alone does not detect an edit to a shared set.
 
-On success, return the binding name, UID, resolved sets and expiry. The agent checks
-`agentplane egress rules` for propagation, then uses the credential as usual. It can request
-`policy/revoke` with the binding UID to finish early. A denial or timeout is not a grant;
-look up the original request before retrying.
+Return the Identity name and UID, binding name and UID, resolved sets and expiry. Check
+`agentplane egress rules` for propagation. To finish early, request `policy/revoke` for that
+binding. The executor passes both name/UID pairs to `RevokeIdentityPolicyBinding` so a
+same-named replacement cannot be revoked by mistake.
+
+A timeout leaves the outcome unknown. Recover the original Action with
+`agentplane actions get --key KEY`. Executor retries must reuse the Action request ID as the
+grant idempotency key and the original absolute expiry. A new submission can create a second
+binding. Do not resubmit a denied request.
+
+## First milestone: self-grant and revoke
+
+Start with a known PolicySet and an authenticated Identity. Require explicit user approval
+for both operations. Leave discovery and shared policy edits for later.
+
+Before enabling grants, extend `GrantIdentityPolicyBinding` to accept the reviewed UID and
+revision for each set. Persist those values with the Action before approval. In the transaction
+that creates the binding, PolicyService must reject expired requests, replaced Identities,
+and replaced or edited sets. Test a same-UID edit between approval and execution and verify
+that no binding is created. A separate executor-side read would leave a race.
+
+This check covers the set at grant time. A binding follows later edits to the same set;
+reviewers should see that behavior when they approve the grant.
 
 ## Proposed Action group
 
@@ -53,8 +75,8 @@ the create idempotency key. Keep temporary grants separate from standing binding
 
 - Which discovery reads should later be available under `caller_identity` without approval?
   An agent that doesn't know a set name currently needs approval just to find one.
-- How should PolicyService atomically check that reviewed sets are unchanged? The existing grant
-  RPC accepts names. It needs a way to reject replacement or edits between review and execution.
+- Should temporary bindings stop granting access when a set changes after execution?
+  That would require readers to check a pinned revision throughout the binding's lifetime.
 - For a one-off permission with no existing set, should the agent request two explicit operations
   or one operation that owns and expires both records?
 - Which requests could later be auto-approved? A candidate is a short self-grant of a specific
