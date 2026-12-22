@@ -13,6 +13,7 @@ from cdk8s import ApiObjectMetadata
 from cdk8s_plus_34 import k8s
 from cilium_crds.io.cilium import CiliumNetworkPolicySpecEgress
 from cnpg_cluster_crds.io.cnpg.postgresql import (
+    ClusterSpecImagePullSecrets,
     ClusterSpecManaged,
     ClusterSpecManagedRoles,
     ClusterSpecManagedRolesEnsure,
@@ -30,6 +31,7 @@ from cnpg_database_crds.io.cnpg.postgresql import (
 from constructs import Construct
 from python.runfiles import Runfiles
 
+from cluster.cdk8s.agentplane import pg_squeeze
 from cluster.cdk8s.agentplane.database_reader import grant_job, grant_network_policy
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.service_database import READER_ROLE, SHADOW_ROLE, Database, role_secret_name
@@ -37,6 +39,7 @@ from cluster.cdk8s.cnpg import cluster as cnpg  # Local `cluster` parameters sha
 from cluster.cdk8s.cnpg.cluster import ClusterPlacement
 from cluster.cdk8s.cnpg.role_credentials import mint_db_role_secret
 from cluster.cdk8s.config_format import yaml_config
+from cluster.cdk8s.gitlab import image_automation
 
 _ELECTRIC_ROLE = "electric"
 _HTTP_BODY_MONITOR_ROLE = "http_body_monitor"
@@ -222,6 +225,8 @@ class Db(Construct):
             "cluster",
             ref=cluster,
             instances=props.instances,
+            image_name=pg_squeeze.POSTGRES_IMAGE,
+            image_pull_secrets=[ClusterSpecImagePullSecrets(name=image_automation.GITLAB_PULL_SECRET)],
             profile=props.profile,
             size=props.size,
             resources=props.resources,
@@ -233,7 +238,7 @@ class Db(Construct):
             # Every service Deployment's pools and LISTEN connections, summed at full overflow over
             # its replicas plus a rollout's surge Pod, exceed the default 100; a rejected connection
             # fails requests and can stop background loops such as the History Service fold.
-            postgresql=ClusterSpecPostgresql(parameters=postgresql_parameters),
+            postgresql=ClusterSpecPostgresql(parameters=postgresql_parameters, extensions=[pg_squeeze.EXTENSION]),
             custom_queries_config_map=custom_queries,
             initdb=cnpg.same_owner_initdb("app"),
             wal_archive=props.wal_archive,

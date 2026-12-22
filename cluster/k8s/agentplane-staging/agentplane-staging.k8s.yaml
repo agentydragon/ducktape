@@ -1980,7 +1980,9 @@ spec:
     initdb:
       database: app
       owner: app
-  imageName: ghcr.io/cloudnative-pg/postgresql:18.1-system-trixie
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie@sha256:aa612272d7842711011a266d763111ff0ada3a61b7c040d1e6905654fdd5b0f5
+  imagePullSecrets:
+    - name: ducktape-images-gitlab
   instances: 2
   managed:
     roles:
@@ -2062,6 +2064,10 @@ spec:
         name: postgres-sampler-wal-queries
     enablePodMonitor: true
   postgresql:
+    extensions:
+      - image:
+          reference: registry-gitlab.allegedly.works/agentydragon/ducktape/pg-squeeze:devel-20261222043732-525ae4f@sha256:4d91b628260929d25ef24612ebb8800c1ae2878b6de18ca32da14eefdaab3fe5
+        name: pg-squeeze
     parameters:
       deadlock_timeout: 1s
       log_lock_waits: "on"
