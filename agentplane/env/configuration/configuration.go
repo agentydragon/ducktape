@@ -314,7 +314,12 @@ func compose(f *envconfig.Configuration, launchPath string) (Resolved, map[strin
 		return Resolved{}, nil, fmt.Errorf("invalid Sandbox launch file: %w", err)
 	}
 	var harnessStoreUID string
-	storeUID, err := os.ReadFile(launchPath + ".harness-store-uid")
+	// Both arguments use the same key on existing launch volumes.
+	pinBase := launchPath
+	if stem, binary := strings.CutSuffix(launchPath, ".pb"); binary {
+		pinBase = stem + ".json"
+	}
+	storeUID, err := os.ReadFile(pinBase + ".harness-store-uid")
 	if err == nil {
 		if !canonicaluuid.Valid(string(storeUID)) {
 			return Resolved{}, nil, errors.New("invalid HarnessStore Volume UID")

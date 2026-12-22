@@ -832,17 +832,31 @@ func TestLaunchHarnessStorePin(t *testing.T) {
 	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
 	value, path, launch := configurationFixture(t)
 	writeJSONFixture(t, path, value)
+	binary := filepath.Join(filepath.Dir(launch), "launch.pb")
+	message := new(envconfig.Launch)
+	if err := loadLaunch(launch, message); err != nil {
+		t.Fatal(err)
+	}
+	data, err := proto.Marshal(message)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(binary, data, 0600); err != nil {
+		t.Fatal(err)
+	}
 	for _, uid := range []string{"00000000-0000-4000-8000-000000000001", "", "replacement-name"} {
 		if err := os.WriteFile(launch+".harness-store-uid", []byte(uid), 0600); err != nil {
 			t.Fatal(err)
 		}
-		config, _, _, err := load(path, launch)
-		if len(uid) == 36 {
-			if err != nil || config.HarnessStoreUID != uid {
-				t.Fatalf("store UID %q, error %v", config.HarnessStoreUID, err)
+		for _, arg := range []string{launch, binary} {
+			config, _, _, err := load(path, arg)
+			if len(uid) == 36 {
+				if err != nil || config.HarnessStoreUID != uid {
+					t.Fatalf("store UID %q, error %v", config.HarnessStoreUID, err)
+				}
+			} else if err == nil {
+				t.Fatalf("invalid store UID %q accepted", uid)
 			}
-		} else if err == nil {
-			t.Fatalf("invalid store UID %q accepted", uid)
 		}
 	}
 }
