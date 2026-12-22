@@ -2932,6 +2932,12 @@ input regions and the destination. In [the test](../checker/Checker/Reached/Test
 an independent call cannot change the projected property. The write
 `seed.value = 5` reaches the protected region and prevents the move.
 
+In [host crossing](../checker/Checker/Host/Crossing.lean), check the
+declaration before scanning the heap for isolation. If either check
+fails, try the reading rule. Check its operand and execution budget before
+testing closure of the peer regions. Each successful rule still needs its
+own frame at the reached state.
+
 Before building the [allocation frame](../checker/Checker/Host/Allocation.lean),
 check the declaration's initializer. A call such as `make()` cannot start
 any of the three plans, so skip the store and capture scans. Keep scalar
