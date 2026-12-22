@@ -29,8 +29,10 @@ from cnpg_database_crds.io.cnpg.postgresql import (
     DatabaseSpecExtensionsEnsure,
 )
 from constructs import Construct
+from google.protobuf.duration_pb2 import Duration
 from python.runfiles import Runfiles
 
+from agentplane.postgres.background import runner_pb2
 from cluster.cdk8s.agentplane import pg_squeeze
 from cluster.cdk8s.agentplane.database_reader import grant_job, grant_network_policy
 from cluster.cdk8s.agentplane.environment import Environment
@@ -46,6 +48,21 @@ _HTTP_BODY_MONITOR_ROLE = "http_body_monitor"
 _SAMPLER_WAL_METRICS_CONFIG_MAP = "postgres-sampler-wal-queries"
 # PostgreSQL invalidates a replication slot that retains more WAL than this.
 MAX_SLOT_WAL_KEEP_BYTES = 16 << 30
+
+
+def background_migrations() -> runner_pb2.Runner:
+    """Background migration limits for a service whose database is on this Cluster."""
+    return runner_pb2.Runner(
+        lease=Duration(seconds=60),
+        lock_timeout=Duration(seconds=1),
+        batch_delay=Duration(nanos=500_000_000),
+        pass_delay=Duration(seconds=60),
+        poll=Duration(seconds=30),
+        # Well under the slot limit, so a lagging slot keeps room to catch up after a pause, and at most
+        # 1 GiB, above Electric's usual lag of up to a few hundred MB.
+        max_retained_wal_bytes=min(MAX_SLOT_WAL_KEEP_BYTES // 2, 1 << 30),
+        status_interval=Duration(seconds=5),
+    )
 
 
 def postgres(env: Environment) -> cnpg.PostgresRef:

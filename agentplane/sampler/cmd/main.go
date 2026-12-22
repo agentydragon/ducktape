@@ -23,6 +23,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
+	"github.com/agentydragon/ducktape/agentplane/postgres/background"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	sampleradminpb "github.com/agentydragon/ducktape/agentplane/sampler/api/sampleradminpb"
@@ -115,6 +116,15 @@ func run(ctx context.Context, settings samplersettings.Settings, databaseURL str
 		return atStartupStage("database_pool_metrics", err)
 	}
 	defer poolMetrics.Unregister()
+	migrationDB, err := postgres.Open(ctx, databaseURL, 2, 2)
+	if err != nil {
+		return atStartupStage("background_migration_database", err)
+	}
+	defer migrationDB.Close()
+	migrationRunner, err := migrations.Background.Runner(migrationDB, background.OptionsFromConfig(settings.GetBackgroundMigrations()))
+	if err != nil {
+		return atStartupStage("background_migrations", err)
+	}
 	if err := os.MkdirAll(settings.GetLogs(), 0700); err != nil {
 		return atStartupStage("logs_directory", err)
 	}
@@ -180,6 +190,11 @@ func run(ctx context.Context, settings samplersettings.Settings, databaseURL str
 	defer tlsListener.Close()
 	running, runningCtx := errgroup.WithContext(ctx)
 	running.Go(func() error { return runtime.Run(runningCtx, hub) })
+	// A batch in flight at shutdown rolls back; another replica resumes after the last committed one.
+	running.Go(func() error {
+		migrationRunner.Run(runningCtx)
+		return nil
+	})
 	if settings.HistoryTarget != nil {
 		running.Go(func() error {
 			return historyexport.Run(runningCtx, store, settings.GetHistoryTarget(), sessionstore.OutboxChannel, hub, peertls.ClientTLSFromConfig(settings.GetHistoryTls()), historyexport.Paging{
