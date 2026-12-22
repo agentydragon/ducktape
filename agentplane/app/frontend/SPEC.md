@@ -20,7 +20,8 @@ Selecting a Session in the sidebar or on the home page opens its attached Thread
 Without a current attachment, or if lookup fails, it opens the transcript. Inspect Session
 opens `/threads/:sessionId`, where Back to Thread uses Dispatcher subscriptions.
 The inspector hides direct message input while checking subscriptions. With a current or pending
-Thread attachment, or if lookup fails, only checking **Send directly to Session** reveals the input.
+Thread attachment, only checking **Send directly to Session** reveals the input. If lookup fails,
+the inspector uses the link from Inspect Session or pending setup, leaving standalone input available.
 This choice lasts for the current visit and is never saved.
 Enter sends the message or saves an edit; Shift+Enter inserts a newline. The messenger opens at
 the latest message and follows new messages until the reader scrolls up. Scrolling to the bottom

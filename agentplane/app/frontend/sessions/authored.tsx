@@ -1,6 +1,6 @@
 import { ActionIcon, Anchor, Button, Group, Modal, Paper, Stack, Text, Textarea, Title } from "@mantine/core";
 import { type JSX, useState, useEffect, useRef } from "react";
-import { Link, useParams, useSearchParams } from "react-router";
+import { Link, useLocation, useParams, useSearchParams } from "react-router";
 import { Markdown } from "../../../../util/frontend/markdown";
 import { VirtualizedHistory } from "../../../../util/frontend/transcript/virtualized_history";
 import type { Message, Thread } from "../../../thread_service/api/threads/threads_pb";
@@ -50,6 +50,8 @@ interface ThreadAttachment {
 
 export function useThreadAttachment(session: string): ThreadAttachment | undefined {
   const pending = sessionStorage.getItem(pendingThread(session));
+  const { state } = useLocation() as { state: { fromThread?: string } | null };
+  const fallback = pending ?? state?.fromThread;
   const [attachment, setAttachment] = useState<ThreadAttachment>();
   useEffect(() => {
     const controller = new AbortController();
@@ -61,10 +63,12 @@ export function useThreadAttachment(session: string): ThreadAttachment | undefin
         setAttachment({ id: pending ?? (item && attachedID(item)), guarded: !!pending || !!current });
       })
       .catch(() => {
-        if (!controller.signal.aborted) setAttachment({ id: pending ?? undefined, guarded: true, failed: true });
+        // Standalone Sessions may have no mailbox or subscription service. Preserve the
+        // guard when Inspect Session already established the link before navigating.
+        if (!controller.signal.aborted) setAttachment({ id: fallback, guarded: !!fallback, failed: true });
       });
     return () => controller.abort();
-  }, [session, pending]);
+  }, [session, pending, fallback]);
   return attachment;
 }
 
@@ -296,6 +300,7 @@ function Messenger({ id, session }: { id: string; session: string }): JSX.Elemen
             <Anchor
               component={Link}
               to={"/threads/" + encodeURIComponent(session)}
+              state={{ fromThread: id }}
               size="sm"
               style={{ whiteSpace: "nowrap" }}
             >
