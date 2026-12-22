@@ -17,8 +17,8 @@ interface WindowEntry {
   value: {
     rows: [string, Uint8Array][];
     position: { handle: string; offset: string };
-    lowest: string;
-    highest?: string;
+    lowest: string | null;
+    highest: string | null;
   };
 }
 
@@ -80,32 +80,20 @@ function bodyId(windowId: string, ref: ThreadPayloadReference) {
   );
 }
 
-function corrupt({ thread, missing }: { thread: string; missing: "legacy" | "interior" }) {
+function dropInteriorItem(thread: string) {
   return edit(async (store) => {
     const saved = await windows(store, thread);
     if (!saved.length) throw new Error("No saved window");
     for (const entry of saved) {
-      const value = entry.value;
-      if (missing === "legacy") {
-        // A missing suffix looks contiguous if the upper boundary is inferred from surviving rows.
-        if (value.highest == null) throw new Error("No upper boundary");
-        const highest = BigInt(value.highest);
-        value.rows = value.rows.filter(([, row]) => fromBinary(ThreadEntitySchema, row).entityIndex < highest);
-        delete value.highest;
-      } else {
-        // Keep both boundaries intact so a boundary-only check misses the hole.
-        const lowest = BigInt(value.lowest);
-        const newest = value.rows.reduce((max, [, row]) => {
-          const index = fromBinary(ThreadEntitySchema, row).entityIndex;
-          return index > max ? index : max;
-        }, 0n);
-        const hole = value.rows.findIndex(([, row]) => {
-          const { entity, entityIndex } = fromBinary(ThreadEntitySchema, row);
-          return entity.case === "item" && entityIndex > lowest && entityIndex < newest;
-        });
-        if (hole < 0) throw new Error("No interior item in saved window");
-        value.rows.splice(hole, 1);
-      }
+      const { rows, lowest, highest } = entry.value;
+      if (lowest === null || highest === null) throw new Error("Missing window boundaries");
+      // Keep both boundaries intact so a boundary-only check misses the hole.
+      const hole = rows.findIndex(([, row]) => {
+        const { entity, entityIndex } = fromBinary(ThreadEntitySchema, row);
+        return entity.case === "item" && entityIndex > BigInt(lowest) && entityIndex < BigInt(highest);
+      });
+      if (hole < 0) throw new Error("No interior item in saved window");
+      rows.splice(hole, 1);
       store.put(entry);
     }
   });
@@ -113,11 +101,8 @@ function corrupt({ thread, missing }: { thread: string; missing: "legacy" | "int
 
 Object.assign(window, {
   cacheProbe: {
-    corrupt,
-    checkpoint: (thread: string) =>
-      inspect(
-        async (store) => (await windows(store, thread)).find((e) => e.value.highest !== undefined)?.value.position
-      ),
+    dropInteriorItem,
+    checkpoint: (thread: string) => inspect(async (store) => (await windows(store, thread))[0]?.value.position),
     populated: (thread: string) =>
       inspect(async (store) => {
         const [saved] = await windows(store, thread);
