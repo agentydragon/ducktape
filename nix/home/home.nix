@@ -11,6 +11,7 @@
   ...
 }:
 let
+  nixSettings = import ../lib/nix-settings.nix;
   toTOML = (pkgs.formats.toml { }).generate;
   codexTempDir = "/tmp/codex-${config.home.username}";
   claudeTempDir = "/tmp/claude-${config.home.username}";
@@ -212,34 +213,10 @@ in
 
   nix.package = lib.mkDefault pkgs.nix;
 
-  nix.gc = {
-    automatic = true;
-    dates = "weekly";
-    # --quiet drops the ~6k per-path "deleting ..." journal lines per run; the summary line and
-    # warnings/errors still print.
-    options = "--delete-older-than 14d --quiet";
-  };
-
-  nix.settings = {
-    experimental-features = [
-      "nix-command"
-      "flakes"
-      # fetch-closure: user-side eval of nix/packages/gaffer.nix
-      # (builtins.fetchClosure, reached via the google-drive HM module) needs
-      # this, or `nix build` of google-drive-enabled configs fails with
-      # "attribute 'fetchClosure' missing". Mirrors base.nix's system-level
-      # setting so /etc/nix/nix.conf and this HM-managed ~/.config/nix/nix.conf
-      # agree.
-      "fetch-closure"
-    ];
+  nix.gc = nixSettings.gc;
+  nix.settings = nixSettings.home // {
     download-buffer-size = 268435456;
     connect-timeout = 5;
-    substituters = [
-      "https://cache.nixos.org/"
-    ];
-    trusted-public-keys = [
-      "cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY="
-    ];
   };
 
   programs.git = {

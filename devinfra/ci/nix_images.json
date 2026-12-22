@@ -11,7 +11,7 @@
     "flake.nix",
     "nix/flake/packages.nix"
   ],
-  "nixos_guest_paths": ["nix/nixos/modules/base.nix", "nix/nixos/modules/vm-hardware.nix"],
+  "nixos_guest_paths": ["nix/lib/nix-settings.nix", "nix/nixos/modules/base.nix", "nix/nixos/modules/vm-hardware.nix"],
   "images": {
     "agentplane-environment-firecracker-image": {
       "repository": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-environment-firecracker",

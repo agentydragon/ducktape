@@ -44,6 +44,7 @@ on:
       - "nix/flake/packages.nix"
       - "nix/lib/kubevirt-container-disk.nix"
       - "nix/lib/nix-ld-image.nix"
+      - "nix/lib/nix-settings.nix"
       - "nix/nixos/modules/base.nix"
       - "nix/nixos/modules/vm-hardware.nix"
       - "nix/packages/**"
