@@ -72,10 +72,13 @@ py_library(
 py_library(
     name = "sandbox_records",
     srcs = ["sandbox_records.py"],
+    data = ["//agentplane/controlplane/environments/testing/record_fixture"],
     deps = [
         "//agentplane:sandbox_resource",
+        "//agentplane/testing:postgres_url",
         "//util:db_url",
         "@pypi//asyncpg",
+        "@rules_python//python/runfiles",
     ],
 )
 
@@ -86,5 +89,20 @@ py_library(
         "//agentplane/controlplane/environments/v1:environment_service_pb2",
         "//agentplane/proto:identity_pb2",
         "@pypi//protobuf",
+    ],
+)
+
+py_test(
+    name = "test_sandbox_records",
+    size = "medium",
+    srcs = ["test_sandbox_records.py"],
+    requires_docker = True,
+    deps = [
+        ":sandbox_records",
+        "//:conftest",
+        "//testing:postgres_fixtures",
+        "//util:db_url",
+        "@pypi//asyncpg",
+        "@pypi//pytest_bazel",
     ],
 )
