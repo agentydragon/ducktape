@@ -44,6 +44,9 @@ def Facts.Holds (f : Facts) (s : State w) : Prop :=
   (∀ c, f.mutableAt c → Writable s c) ∧
   (∀ c ∈ f.initialized, ∃ v m, s.cellAt c = some ⟨some v, m⟩)
 
+theorem Facts.writable {f : Facts} {s : State w} (h : f.Holds s) {c : Addr}
+    (hit : f.mutableAt c = true) : ∃ v, s.cellAt c = some ⟨some v, true⟩ := h.2.1 c hit
+
 def Facts.empty : Facts := ⟨fun _ => false,fun _ => false,{}⟩
 
 theorem Facts.begin (s : State w) : Facts.empty.Holds s := by simp [Facts.empty, Facts.Holds]

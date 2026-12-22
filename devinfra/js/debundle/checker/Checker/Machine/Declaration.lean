@@ -142,7 +142,7 @@ open CoreJS.Machine
 
 /-- Function creation produces its value in the expression tick. Keep
 the full allocated state for the subsequent write to the live binding. -/
-private theorem functionTwo {w : World} {s t : State w} {env : Env} {f : Func} {v : Val}
+theorem functionTwo {w : World} {s t : State w} {env : Env} {f : Func} {v : Val}
     (made : makeFunc env f f.display s = .ok v t) (kind : DeclKind) (x : Name) (n : Nat) :
     Machine.execStmt (n+2) env (.decl kind x (.func f)) s =
       (Machine.run n (.ret (.val v), [.declStmt env kind x]) >>= Ret.flow?) t := by

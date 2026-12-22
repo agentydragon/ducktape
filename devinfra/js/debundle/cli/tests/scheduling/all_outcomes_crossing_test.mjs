@@ -4,7 +4,14 @@ import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
 
-import { movedLeaf, movedReadingEntry, certify, refuseFirstOperation, strictRefusal } from "../../check_move.mjs";
+import {
+  movedLeaf,
+  movedReadingEntry,
+  placement,
+  certify,
+  refuseFirstOperation,
+  strictRefusal,
+} from "../../check_move.mjs";
 
 // Move `const moved = "marker"` ahead of one retained unit that completes
 // normally. `CoreJS.IndepSwap.Indep.swap` proves all-outcomes for such an
@@ -236,4 +243,23 @@ test("a moved initializer cannot cross a write to a binding it reads", () => {
   const { entry, ops, out } = split(source, [2], movedReadingEntry);
   const verdict = refuseFirstOperation([entry, ops, out]);
   assert.match(verdict.reason, /cannot exchange units 1 and 2\b/);
+});
+
+test("closure creation can exchange after an opaque prefix without executing the bodies", () => {
+  const { entry, ops, out } = split(
+    "document.foo(); var a = async x => x, b = y => a(y); export { a, b };",
+    [0, 2],
+    movedReadingEntry
+  );
+  assert.equal(placement([entry, ops, out]).guarantee, "all-outcomes");
+});
+
+test("reading the function value during initialization still depends on the first assignment", () => {
+  const { entry, ops, out } = split(
+    "document.foo(); var a = async x => x, b = a; export { a, b };",
+    [0, 2],
+    movedReadingEntry
+  );
+  const verdict = strictRefusal([entry, ops, out]);
+  assert.match(verdict.allOutcomesFailure?.reason ?? verdict.reason, /cannot exchange units 1 and 2\b/);
 });
