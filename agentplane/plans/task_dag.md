@@ -2789,6 +2789,7 @@ flowchart TD
     PROVIDER_DIAGNOSTICS_DESIGN[Decision: owners and lifetimes of parsed provider records]
     LANGFUSE_ATTEMPT_LINKS[Evaluate links from Sampler attempts to Langfuse] -->|trace coverage for final review| PROVIDER_DIAGNOSTICS_DESIGN
     SAMPLER_RESULT_DEDUP[Rewrite stored provider responses to summaries]
+    CENTRAL_DELTA_SETTLEMENT[Unscheduled: drop central Sessions' completed streamed deltas]
     SAMPLER_CONTEXT_RETENTION[Measure the minimum state needed to continue hosted Sessions]
     HISTORY_BODY_SHARING[Measure repeated bodies in History events and projections]
     CODEX_EXCLUSIONS_CHECK[Verify response exclusions by route]
@@ -2855,6 +2856,19 @@ completed intents separately from their diagnostic payloads.
 summaries. Remaining: run the Sampler and History [background rewrites](storage_representations.md#minimize-completed-results)
 of existing rows, then `VACUUM FULL` of `sampler_event_block`. Keep failed,
 interrupted and unknown outcomes distinct.
+
+### `CENTRAL_DELTA_SETTLEMENT` — consider dropping central Sessions' streamed deltas
+
+**Unscheduled; operator, 2026-12-22: keep them for now.** Central Sessions keep every streamed
+delta after its item completes, in both journals. Sampler records each Responses stream event as a
+`provider` boundary record plus a derived `TextDelta` or `ToolArgumentsDelta`
+([provider evidence](../sampler/internal/sessionstore/provider_evidence.go)); History stores the
+exported copy. [Delta settlement](../history_service/README.md#delta-settlement) matches only
+native Codex and Claude Code frames, so it never settles these. A sampled staging census
+(2026-12-22) put them at ~15% of compressed Sampler journal blocks and ~20% of History's, still
+growing with each central Session. A fix drops an item's deltas once its stored
+`response.output_item.done` reproduces them exactly, then removes existing ones in a background
+migration.
 
 ### `SAMPLER_CONTEXT_RETENTION` — measure what Sampler still needs after compaction
 
