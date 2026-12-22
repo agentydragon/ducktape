@@ -46,7 +46,7 @@
   "files": {
     "runtime_config": "environment-runtime.json",
     "runtime_environment": "environment-runtime.env",
-    "launch": "launch.json"
+    "launch": "launch.pb"
   },
   "environment_runtime_tls": {
     "private_mount": "/run/agentplane/environment-runtime-private/environment-runtime-tls",

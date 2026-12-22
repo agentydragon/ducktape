@@ -1,7 +1,7 @@
 package configuration
 
 import (
-	"encoding/json"
+	"errors"
 	"maps"
 	"os"
 	"path/filepath"
@@ -21,11 +21,25 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+func writeLaunchFixture(t *testing.T, path string, launch *envconfig.Launch) {
+	t.Helper()
+	data, err := proto.Marshal(launch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func configurationFixture(t *testing.T) (map[string]any, string, string) {
 	t.Helper()
 	directory := t.TempDir()
 	configPath, launchPath := filepath.Join(directory, "environment-runtime.json"), filepath.Join(directory, "launch.json")
-	writeJSONFixture(t, launchPath, map[string]any{"sandbox": map[string]string{"namespace": "test", "name": "sandbox", "uid": "sandbox-uid"}, "bootstrap": "echo initialized"})
+	writeLaunchFixture(t, filepath.Join(directory, "launch.pb"), &envconfig.Launch{
+		Sandbox:   &envconfig.Sandbox{Namespace: proto.String("test"), Name: proto.String("sandbox"), Uid: proto.String("sandbox-uid")},
+		Bootstrap: proto.String("echo initialized"),
+	})
 	value := map[string]any{
 		"environment": map[string]any{"supervision": "pid1"},
 		"version":     3, "state_dir": filepath.Join(directory, "state"), "initialization_cwd": directory,
@@ -707,14 +721,13 @@ func TestConfigurationRejectsLaunchFieldsOutsideControllerContract(t *testing.T)
 	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
 	value, path, launchPath := configurationFixture(t)
 	writeJSONFixture(t, path, value)
-	for _, data := range []string{`{"sandbox":{"namespace":"test","name":"sandbox"}}`, `{"sandbox":{"namespace":"test","name":"sandbox","uid":"uid"},"bootstrap":""}`} {
-		var launch any
-		if err := json.Unmarshal([]byte(data), &launch); err != nil {
-			t.Fatal(err)
-		}
-		writeJSONFixture(t, launchPath, launch)
+	for _, launch := range []*envconfig.Launch{
+		{Sandbox: &envconfig.Sandbox{Namespace: proto.String("test"), Name: proto.String("sandbox")}},
+		{Sandbox: &envconfig.Sandbox{Namespace: proto.String("test"), Name: proto.String("sandbox"), Uid: proto.String("uid")}, Bootstrap: proto.String("")},
+	} {
+		writeLaunchFixture(t, filepath.Join(filepath.Dir(launchPath), "launch.pb"), launch)
 		if _, _, _, err := load(path, launchPath); err == nil {
-			t.Fatalf("accepted invalid launch %s", data)
+			t.Fatalf("accepted invalid launch %v", launch)
 		}
 	}
 }
@@ -725,7 +738,6 @@ func TestConfigurationToleratesUnknownFields(t *testing.T) {
 	value, path, launchPath := configurationFixture(t)
 	value["unexpected"] = true
 	writeJSONFixture(t, path, value)
-	writeJSONFixture(t, launchPath, map[string]any{"sandbox": map[string]string{"namespace": "test", "name": "sandbox", "uid": "sandbox-uid"}, "platform_instructions": "override"})
 	config, _, _, err := load(path, launchPath)
 	if err != nil {
 		t.Fatal(err)
@@ -867,28 +879,24 @@ func TestConfigurationReadsUnquoted64BitIntegers(t *testing.T) {
 	}
 }
 
-func TestLaunchWindow(t *testing.T) {
+func TestLaunchRequiresBinaryPayload(t *testing.T) {
 	_, _, path := configurationFixture(t)
-	launch := new(envconfig.Launch)
-	if err := loadLaunch(path, launch); err != nil {
-		t.Fatal(err)
-	}
-	launch.Bootstrap = proto.String("new")
-	data, err := proto.Marshal(launch)
-	if err != nil {
-		t.Fatal(err)
-	}
 	binary := filepath.Join(filepath.Dir(path), "launch.pb")
-	if err := os.WriteFile(binary, data, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := loadLaunch(path, launch); err != nil || launch.GetBootstrap() != "new" {
+	launch := new(envconfig.Launch)
+	if err := loadLaunch(binary, launch); err != nil || launch.GetBootstrap() != "echo initialized" {
 		t.Fatalf("binary launch: %v %v", launch, err)
 	}
-	if err := os.WriteFile(binary, []byte{0xff}, 0o600); err != nil {
+	writeJSONFixture(t, path, map[string]any{"sandbox": map[string]string{"namespace": "test", "name": "sandbox", "uid": "uid"}})
+	if err := os.WriteFile(binary, []byte{0xff}, 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := loadLaunch(path, launch); err == nil {
 		t.Fatal("invalid launch.pb silently fell back to JSON")
+	}
+	if err := os.Remove(binary); err != nil {
+		t.Fatal(err)
+	}
+	if err := loadLaunch(path, launch); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("missing binary should fail even with valid JSON: %v", err)
 	}
 }

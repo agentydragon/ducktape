@@ -40,7 +40,7 @@ def write_launch(path: Path, sandbox: SandboxIdentity, bootstrap: str | None) ->
     launch = config_pb2.Launch(
         sandbox=config_pb2.Sandbox(namespace=sandbox.namespace, name=sandbox.name, uid=sandbox.uid), bootstrap=bootstrap
     )
-    path.write_text(json_format.MessageToJson(launch))
+    path.write_bytes(launch.SerializeToString())
 
 
 def write_configuration(path: Path, config: config_pb2.Configuration) -> None:
@@ -133,7 +133,7 @@ def runner_command(
     """
     if harness not in (session_pb2.HARNESS_CLAUDE, session_pb2.HARNESS_CODEX):
         raise ValueError(f"unsupported {harness=}")
-    launch_file = state_dir.parent / "launch.json"
+    launch_file = state_dir.parent / "launch.pb"
     write_launch(launch_file, sandbox, bootstrap)
     inherited: list[str] = ["HOME", "PATH", "NO_PROXY"]
     values: dict[str, str] = {}
@@ -191,7 +191,7 @@ def command(
 ) -> list[str]:
     """Serialize test launch values into a Runtime executable's CLI."""
     config.state_dir.parent.mkdir(parents=True, exist_ok=True)
-    launch_file = config.state_dir.parent / f"{config.state_dir.name}-launch.json"
+    launch_file = config.state_dir.parent / f"{config.state_dir.name}-launch.pb"
     write_launch(launch_file, config.launch.sandbox, config.launch.bootstrap)
     file = config_pb2.Configuration(
         version=3,
