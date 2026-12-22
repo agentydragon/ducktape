@@ -72,7 +72,8 @@ func (p *svidAdmissionProbe) WatchDispatches(
 	})
 }
 
-func TestMethodsResolveSandboxSVIDAndRevalidateStream(t *testing.T) {
+func newSVIDFixture(t *testing.T) (workloadauthtesting.Workload, auth.Methods, *transporttesting.CA, peertls.Config) {
+	t.Helper()
 	api := kubeapiserver.StartForTest(t)
 	namespaces := []string{workloadTestNamespace}
 	policy := policyservicetesting.NewWithWorkloadReader(t, workloadTestNamespace, peertls.SessionsURI, peertls.SessionsURI, namespaces)
@@ -87,10 +88,14 @@ func TestMethodsResolveSandboxSVIDAndRevalidateStream(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	methods := Methods(auth.AnySubject(svids))
-
 	ca := transporttesting.NewCA(t)
 	serverCredential := ca.IssueWithUsage(t, peertls.SessionDispatcherURI, x509.ExtKeyUsageServerAuth)
+	return workload, Methods(auth.AnySubject(svids)), ca, serverCredential
+}
+
+func TestMethodsResolveSandboxSVIDAndRevalidateStream(t *testing.T) {
+	workload, methods, ca, serverCredential := newSVIDFixture(t)
+
 	serverTLS, err := serverCredential.WorkloadServerTLSConfig(peertls.SessionDispatcherURI)
 	if err != nil {
 		t.Fatal(err)
@@ -110,9 +115,7 @@ func TestMethodsResolveSandboxSVIDAndRevalidateStream(t *testing.T) {
 	server := grpc.NewServer(append(methods.ServerOptions(time.Second), grpc.Creds(credentials.NewTLS(serverTLS)))...)
 	dispatcherpb.RegisterSessionDispatcherServer(server, probe)
 	httpServer := &http.Server{
-		Handler: http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-			server.ServeHTTP(writer, request)
-		}),
+		Handler:   server,
 		TLSConfig: serverTLS, ConnState: connState,
 	}
 	go func() { _ = httpServer.ServeTLS(listener, "", "") }()
@@ -161,25 +164,10 @@ func TestMethodsResolveSandboxSVIDAndRevalidateStream(t *testing.T) {
 }
 
 func TestSVIDListenerNeverAcceptsBearerOrDelegationWithoutItsOwnGrant(t *testing.T) {
-	api := kubeapiserver.StartForTest(t)
-	namespaces := []string{workloadTestNamespace}
-	policy := policyservicetesting.NewWithWorkloadReader(t, workloadTestNamespace, peertls.SessionsURI, peertls.SessionsURI, namespaces)
-	peer := policy.Peer()
-	workload := workloadauthtesting.NewWorkload(t, api, policy, workloadTestNamespace, "sandbox-a")
-	policyConnection, err := peer.Dial()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = policyConnection.Close() })
-	svids, err := policyservice.SVIDResolver(policypb.NewPolicyServiceClient(policyConnection), namespaces)
-	if err != nil {
-		t.Fatal(err)
-	}
+	workload, methods, ca, serverCredential := newSVIDFixture(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	const bearerToken = "retired-workload-token"
-	ca := transporttesting.NewCA(t)
-	serverCredential := ca.IssueWithUsage(t, peertls.SessionDispatcherURI, x509.ExtKeyUsageServerAuth)
 	listenerConfig := &listenerconfig.Listener{
 		ListenAddress: new(":8080"),
 		Tls:           &listenerconfig.TLS{CertFile: new(serverCredential.CertFile), KeyFile: new(serverCredential.KeyFile)},
@@ -189,7 +177,6 @@ func TestSVIDListenerNeverAcceptsBearerOrDelegationWithoutItsOwnGrant(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	methods := Methods(auth.AnySubject(svids))
 	probe := &svidAdmissionProbe{t: t, identity: workload.Subject}
 	server := grpc.NewServer(append(methods.ServerOptions(time.Second), grpc.Creds(serverCredentials))...)
 	dispatcherpb.RegisterSessionDispatcherServer(server, probe)
