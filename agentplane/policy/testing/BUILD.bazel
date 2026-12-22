@@ -73,7 +73,10 @@ py_library(
         "//agentplane/testing:kubernetes_apiserver",
         "//agentplane/testing:postgres_url",
         "//testing:postgres",
+        "@pypi//protobuf",  # keep: generated RPC types
         "@pypi//pytest",
+        "@pypi//types_grpcio",  # keep: generated RPC types
+        "@pypi//types_protobuf",  # keep: generated RPC types
     ],
 )
 

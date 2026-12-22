@@ -34,6 +34,7 @@ async def egress_policy_controller(
     directory: Path,
     *,
     workload_namespace: str,
+    reconcile: bool = True,
     postgres_admin_url: str,
     database_names: DatabaseNames,
 ) -> AsyncIterator[PolicyController]:
@@ -61,7 +62,7 @@ async def egress_policy_controller(
                 environments=(endpoint, environments_url),
             ) as service,
             controller_service(
-                api.kubeconfig, service, endpoint, reconcile=True, namespace=workload_namespace
+                api.kubeconfig, service, endpoint, reconcile=reconcile, namespace=workload_namespace
             ) as environments,
         ):
             yield replace(service, environments=environments)

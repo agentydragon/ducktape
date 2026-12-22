@@ -144,7 +144,7 @@ func run(ctx context.Context, _ *sql.DB, _ *component.Policy, ready chan<- servi
 		settings.Rpc = nil
 	}
 	reconcile := os.Getenv("ENVIRONMENTS_TEST_RECONCILE") == "1"
-	if reconcile {
+	if reconcile || (len(callers) == 1 && callers[0] == peertls.SandboxControllerURI) {
 		settings.TemplateWriters = callers
 	}
 	server, err := serving.New(settings, namespace, config, scheme, policyClient, identities, sandboxclaims.Disabled(), registrations, records, nil)
