@@ -10,8 +10,9 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 )
 
-// The proto tags on resource fields are stable field numbers for the generated PolicyService
-// protobuf schema. Do not reuse or renumber them when changing the Kubernetes API.
+// These types mirror `policy/api/resourcev1/policy_types.proto`, which is now the schema of record;
+// PolicyService converts between the two by JSON field name, so change both together. The proto
+// tags record the field numbers the proto was generated with.
 type RoleRef struct {
 	// +kubebuilder:validation:Enum=Role;ClusterRole
 	Kind string `json:"kind" proto:"1"`

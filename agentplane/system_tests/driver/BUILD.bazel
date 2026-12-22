@@ -750,8 +750,8 @@ py_library(
     deps = [
         ":cleanup_diagnostics",
         ":cluster",
-        ":environment_records",
         ":identity",
+        ":native_platform",
         ":runtime_kind",
         ":sandbox",
         ":sandbox_ownership",
@@ -778,6 +778,7 @@ py_test(
     deps = [
         ":app_sandbox",
         ":cluster",
+        ":environment_transport",
         ":runtime_kind",
         "//:conftest",
         "//agentplane/app/testing:client",
@@ -1054,10 +1055,7 @@ py_library(
 py_library(
     name = "environment_records",
     srcs = ["environment_records.py"],
-    deps = [
-        ":cluster",
-        ":fixture_database",
-    ],
+    deps = [":fixture_database"],
 )
 
 py_library(

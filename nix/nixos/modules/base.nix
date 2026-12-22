@@ -7,6 +7,9 @@
   hostname,
   ...
 }:
+let
+  nixSettings = import ../../lib/nix-settings.nix;
+in
 {
   imports = [ inputs.sops-nix.nixosModules.sops ];
   # Boot (UEFI with systemd-boot)
@@ -19,25 +22,11 @@
   # Timezone
   time.timeZone = "America/Los_Angeles";
 
-  # Nix settings - enable flakes
   nix = {
+    inherit (nixSettings) gc;
     settings = {
-      experimental-features = [
-        "nix-command"
-        "flakes"
-        # fetch-closure: needed by nix/packages/gaffer.nix to substitute
-        # private drivefs/drivectl closures from cache.allegedly.works/gaffer
-        # without resorting to `builtins.storePath` (which requires --impure).
-        "fetch-closure"
-      ];
+      inherit (nixSettings) experimental-features;
       auto-optimise-store = true;
-    };
-    gc = {
-      automatic = true;
-      dates = "weekly";
-      # --quiet drops the ~6k per-path "deleting ..." journal lines per run; the summary line and
-      # warnings/errors still print.
-      options = "--delete-older-than 14d --quiet";
     };
   };
 

@@ -346,6 +346,34 @@ func TestHarnessHostRejectsUnadmittedService(t *testing.T) {
 	}
 }
 
+func TestHarnessHostIdleWatchEndsOnShutdown(t *testing.T) {
+	h, _ := newHostFixture(t)
+	shutdown := make(chan struct{})
+	h.WatchStop = shutdown
+
+	ctx, cancel := context.WithCancel(serviceContext(t, peertls.SessionsURI))
+	defer cancel()
+	stream := &hostWatchStream{ctx: ctx, messages: make(chan *harnesshostpb.WatchSessionsResponse, 32)}
+	done := make(chan error, 1)
+	go func() { done <- h.WatchSessions(&harnesshostpb.WatchSessionsRequest{}, stream) }()
+	if batch := hostWatchBatch(t, stream); len(batch) != 0 {
+		t.Fatalf("initial snapshot=%v", batch)
+	}
+
+	close(shutdown)
+	select {
+	case err := <-done:
+		if status.Code(err) != codes.Unavailable {
+			t.Fatalf("shutdown watch=%v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("idle watch held shutdown")
+	}
+	if ctx.Err() != nil {
+		t.Fatalf("watch ended by canceling the caller: %v", ctx.Err())
+	}
+}
+
 func TestHarnessHostWatchEndsOnWakeupConnectionLoss(t *testing.T) {
 	h, dsn := newHostFixture(t)
 	ctx, cancel := context.WithCancel(serviceContext(t, peertls.SessionsURI))

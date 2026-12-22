@@ -95,7 +95,7 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//agentplane/egress/api/rules:egress_rules_pb",
-        "//agentplane/policy/api/v1alpha1:policy_types_pb",
+        "//agentplane/policy/api/resourcev1:policy_types_pb",
         "//util/frontend:code_block",
     ],
 )
@@ -113,7 +113,7 @@ agentplane_vitest_test(
         "//:node_modules/react-dom",
         "//:node_modules/vitest",
         "//agentplane/egress/api/rules:egress_rules_pb",
-        "//agentplane/policy/api/v1alpha1:policy_types_pb",
+        "//agentplane/policy/api/resourcev1:policy_types_pb",
     ],
 )
 
@@ -131,7 +131,7 @@ ts_library(
         "//:node_modules/react",
         "//agentplane/app/frontend/testing:mount",
         "//agentplane/egress/api/rules:egress_rules_pb",
-        "//agentplane/policy/api/v1alpha1:policy_types_pb",
+        "//agentplane/policy/api/resourcev1:policy_types_pb",
     ],
 )
 
@@ -164,7 +164,7 @@ agentplane_vitest_test(
         ":state",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/vitest",
-        "//agentplane/policy/api/v1alpha1:policy_types_pb",
+        "//agentplane/policy/api/resourcev1:policy_types_pb",
         "//agentplane/policy/v1:policy_service_pb",
     ],
 )

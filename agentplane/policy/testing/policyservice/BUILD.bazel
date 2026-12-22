@@ -23,8 +23,8 @@ go_library(
         "//agentplane/identity/credentials/workloadid",
         "//agentplane/net/peertls",
         "//agentplane/net/peertls/testing",
+        "//agentplane/policy/api/resourcev1:policy_types_go_proto",
         "//agentplane/policy/api/v1alpha1",
-        "//agentplane/policy/api/v1alpha1:policy_types_go_proto",
         "//agentplane/policy/identitycache",
         "//agentplane/policy/internal/identitystore",
         "//agentplane/policy/internal/rpc",  # keep

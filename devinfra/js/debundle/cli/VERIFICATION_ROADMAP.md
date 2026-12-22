@@ -588,6 +588,10 @@ Keep `writable_intrinsic_snapshot_test` for writes hidden behind local calls.
 
 ## Recheck after a change
 
+Run `//devinfra/js/debundle:linked_pivot_check_test` for unit matching.
+Check shadowed bindings and the first mismatched capture across direct
+and indexed lookups in a two-row schedule.
+
 For callback publication, `registration_config_axioms_test` checks
 `SecondSite.published` and its caller `Checked.published`. Run it with
 `second_site_axioms_test`, `ordered_delivery_axioms_test` and
@@ -595,9 +599,12 @@ For callback publication, `registration_config_axioms_test` checks
 `ordered_second_site_test` compares the files from strict and pinned replay
 and rejects a pin that includes the refused rename.
 
-Run `//devinfra/js/debundle:linked_pivot_check_test` for unit matching.
-Check shadowed bindings and the first mismatched capture across direct
-and indexed lookups in a two-row schedule.
+For the final equivalence check, run `authored_spec_test` (located
+exchange refusal versus an explicit exchange report) and `host_profile_test`
+(a weak intermediate layout followed by restored order). Audit
+`checkMoveNaming` with `checker_graph_readback_trace_axioms_test` and the
+accepted replay with `selector_readback_axioms_test` and
+`graph_realization_axioms_test`.
 
 For prefix composition run `operations_shared_prefix_test`,
 `operations_shared_prefix_axioms_test` and `exchanged_export_read_test`.

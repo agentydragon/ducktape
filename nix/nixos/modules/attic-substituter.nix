@@ -40,18 +40,7 @@ in
       owner = "root";
     };
 
-    nix.settings = {
-      # Both caches default-priority 40 — lower than cache.nixos.org (40),
-      # equal weight; substituter best-effort, no failure if unreachable.
-      substituters = [
-        "https://cache.allegedly.works/main?priority=40"
-        "https://cache.allegedly.works/gaffer?priority=40"
-      ];
-      # Trusted pubkeys for the main + gaffer caches. Single source of truth is
-      # nix/attic-pubkeys.json; the nix-attic-push CI workflow reads the same
-      # file. Provenance + rotation runbook (capture pubkeys on cluster rebuild):
-      # cluster/docs/nix_cache.md.
-      trusted-public-keys = builtins.fromJSON (builtins.readFile ../../attic-pubkeys.json);
+    nix.settings = (import ../../lib/nix-settings.nix).attic // {
       netrc-file = config.sops.templates."attic-netrc".path;
       connect-timeout = 5;
     };

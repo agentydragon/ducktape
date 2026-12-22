@@ -15,7 +15,7 @@ go_library(
     deps = [
         "//agentplane/grpc/streaming",
         "//agentplane/identity/auth",
-        "//agentplane/policy/api/v1alpha1:policy_types_go_proto",
+        "//agentplane/policy/api/resourcev1:policy_types_go_proto",
         "//agentplane/policy/identitycache",
         "//agentplane/policy/resolution",
         "//agentplane/policy/v1:policy_service_go_proto",
@@ -46,7 +46,7 @@ go_test(
     deps = [
         "//agentplane/identity/auth",
         "//agentplane/net/peertls",
-        "//agentplane/policy/api/v1alpha1:policy_types_go_proto",
+        "//agentplane/policy/api/resourcev1:policy_types_go_proto",
         "//agentplane/policy/identitycache",
         "//agentplane/policy/testing/policyservice",
         "//agentplane/policy/testing/policyspec",

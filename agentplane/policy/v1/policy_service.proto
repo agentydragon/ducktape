@@ -3,7 +3,7 @@ syntax = "proto3";
 package agentplane.policy.v1;
 option go_package = "github.com/agentydragon/ducktape/agentplane/policy/v1;policypb";
 
-import "agentplane/policy/api/v1alpha1/policy_types.proto";
+import "agentplane/policy/api/resourcev1/policy_types.proto";
 import "agentplane/proto/identity.proto";
 import "agentplane/proto/kubernetes.proto";
 import "agentplane/proto/browser_access.proto";
