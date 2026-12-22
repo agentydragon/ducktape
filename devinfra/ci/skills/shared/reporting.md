@@ -57,15 +57,17 @@ Each snapshot uses `index.html`, `evidence.json` and `manifest.json`, with
 `attribution.json` only when attribution was measured. If attribution was not
 measured, remove any stale `attribution.json` from that namespace. Both skills
 package the shared publisher as `scripts/publish.py`. It writes `evidence_sha256`
-and `report_sha256` in the manifest from the exact bytes it publishes. Evidence is
-formatted with two-space indentation and a trailing newline. The publisher copies
+and `report_sha256` in the manifest from the exact bytes it publishes. The publisher
+validates evidence and optional attribution JSON and copies those inputs and
 the authored HTML byte-for-byte.
 
-When the report verifies its evidence at load time, run the publisher in a scratch
-directory first. Set `evidenceSha` in the authored HTML to the resulting
-`evidence_sha256`, then publish with the updated HTML. Check that the two values
-match before opening the report PR. The report uses this digest to fetch and
-verify evidence before rendering.
+Run the devshell's `prettier --write` on the reviewed evidence and optional
+attribution **before** computing digests. The Pages commit hook checks JSON
+formatting. When the report verifies its evidence at load time, set
+`evidenceSha` to the SHA-256 of the formatted evidence file, then format the
+HTML and publish. Verify both manifest digests against the files staged for
+commit and the embedded digest against `evidence_sha256`. If any file changes,
+repeat from the first affected step. An evidence mismatch prevents rendering.
 
 Fetch the branch before publishing and submitting the report PR. Compare windows
 only within the same namespace and do not replace a newer snapshot with an older
