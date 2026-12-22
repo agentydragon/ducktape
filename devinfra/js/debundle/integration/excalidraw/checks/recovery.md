@@ -10,7 +10,8 @@ schedule and checked structural `normal-completion` at the browser origin.
 Unselected units stayed in the original entry. That certified browser target was retired.
 Its [reinstatement criteria][browser] require strict observations on a production split,
 an independent disk recheck and a Chromium assertion on the emitted files.
-See [today's browser replay](README.md#browser-deployment-replay) for its separate scope.
+The [current browser smoke test](README.md#browser-smoke) exercises a placement
+preview. Check the separate publication verdict for certification.
 Earlier trials below used the Rust emitter's selected schedule; the proposal records
 its tested order explicitly.
 A refusal of one placement does not establish that moving a binding changes

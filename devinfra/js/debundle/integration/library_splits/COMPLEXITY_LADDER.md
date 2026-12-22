@@ -272,7 +272,7 @@ The [diagnostic runs](https://app.buildbuddy.io/invocation/c190fa7f-b6cd-403d-b0
 
 | Accepted input                                                                     |   Input size | Moves | Emitted files | Median wall time |    Min–max |
 | ---------------------------------------------------------------------------------- | -----------: | ----: | ------------: | ---------------: | ---------: |
-| [Retrier 0.4.3](retrier/README.md#operations-split), complete published ESM entry  | 13,779 bytes |     1 |             2 |           315 ms | 286–357 ms |
+| [Retrier 0.4.3](retrier/README.md#debundle-split), complete published ESM entry    | 13,779 bytes |     1 |             2 |           315 ms | 286–357 ms |
 | semver diagnostic above, three declarations changed to `const` plus a local export |  1,490 bytes |     2 |             3 |           286 ms | 263–307 ms |
 
 Measured on Linux x86-64 (AMD Ryzen 9 9950X3D) at `9053d98ad9`.

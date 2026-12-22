@@ -1,6 +1,6 @@
 # Historical placement workload checkpoints
 
-These measurements describe the retired checker. The [Debundle examples](COMPLEXITY_LADDER.md#operations-cli-on-two-full-package-entries) show current package splits.
+These measurements describe the retired checker. The [Debundle examples](COMPLEXITY_LADDER.md#debundle-cli-on-two-full-package-entries) show current package splits.
 
 ## What is pinned
 
