@@ -30,11 +30,8 @@ A source appends to the Session's mailbox, then advances its checkpoint in a fen
 
 ## Storage and scheduling
 
-The service owns a PostgreSQL database and role on the shared cluster. The serving process applies
-Goose migrations before it opens listeners or starts workers. Its migration-only mode uses the same
-binary and migration code. [The baseline](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/github_observer/migrations/notifications/00036_baseline.sql) creates
-a fresh schema or adds branch observations to version 35 without copying rows. The upgrade checks
-for both parent tables and two valid, ready delivery matching indexes before adding the new tables. See [deployment](../README.md#running-and-deployment).
+The service owns a PostgreSQL database and role on the shared cluster. See [deployment and rollback](../README.md#running-and-deployment)
+for startup, migration-only mode and upgrades from older schemas.
 
 A source claim leases the due subscription itself (`claim`, `claim_until`), and every fenced write locks that
 row. Each `subscription` row is a Dispatcher watch under the Dispatcher's subscription ID. The Dispatcher
@@ -91,7 +88,11 @@ Shared failure observations belong to their access/subject records, not copies o
 subscription or mailbox history. These are current-state records, not temporal versions. See
 [`state`](../internal/sources/github/state/state.go), [`coordinator.go`](../internal/sources/github/publication/fanout/coordinator.go),
 [`deliveries.go`](../internal/sources/github/publication/fanout/deliveries.go), and the
-[schema](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/github_observer/migrations/notifications/00036_baseline.sql).
+[schema](../migrations/notifications/00063_baseline.sql).
+
+PR and commit triggers derive typed fields from `payload_json` through
+`github_legacy_projection`. This lets PostgreSQL extract fields even when the document
+contains escapes its text type cannot represent.
 
 ### Mergeability freshness
 

@@ -91,50 +91,6 @@ The startup probe waits for initialization. For migration-only startup, pass `--
 Serving needs a PostgreSQL database and a Dispatcher endpoint with client TLS. Verify an Action
 subscription through a newly opened harness after rollout.
 
-**Rolling document migration (57–59).** Keep the normal rolling profile. Startup adds nullable
-columns with a short DDL lock timeout and installs a procedure. New replicas write the full JSON
-and a temporary JSONB projection in the same transaction. Readers prefer the new fields and
-fall back to old rows. Old readers cannot see escapes that JSONB rejects. If an old writer
-supersedes a current observation, a trigger invalidates the stale copy. New signed bodies go
-directly into `raw_body`; expiry clears both body columns. Old bodies have already lost their
-original formatting, so only their normalized text can be copied. Keep the original digest.
-
-After **all** replicas run this version, use an autocommit session against the observer database
-with permission to update the tables. Run [the backfill](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/github_observer/migrations/notifications/00059_copy_documents.sql)
-once per database, outside Goose and outside a transaction block:
-
-```sql
-SET lock_timeout = '250ms';
-CALL github_copy_documents();
-```
-
-Allow space for the new columns and WAL. The procedure locks and copies at most 500 rows per
-transaction, rechecks for missing destinations on each table and leaves committed batches in
-place on cancellation or lock timeout. Rerun the call after an interruption or any return to
-legacy writers. Check old and new subscriptions, redelivery, expiry and snapshot reads.
-
-**Reader cutover (60–62).** Upgrade only after every writer is on version 59 and the call above
-has completed successfully in each environment. The new binary reads and writes only the new
-document columns. Migration 60 mirrors writes for replicas still on 59 and enforces the copy
-invariants for new rows. Migration 61 validates existing rows without blocking ordinary writes.
-If validation finds missing documents, keep the version 59 replicas serving, rerun the copy and
-retry startup. Do not roll back to a version before 59.
-
-Migration 62 builds the replacement expiry and matching indexes concurrently. For large databases
-the three `CREATE INDEX CONCURRENTLY` statements in
-[migration 62](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/github_observer/migrations/notifications/00062_document_indexes.sql) can also be run individually
-in autocommit after the copy and before the rollout to keep index builds outside the startup budget.
-
-Verify snapshot reads, redelivery and expiry on the new replicas.
-
-**Document cleanup (63).** Upgrade existing deployments through version 62 first. Once every
-writer uses the new columns and rollback to 59 is no longer needed, deploy version 63. It keeps
-the stored PR fields, derives subsequent PR and commit projections from `payload_json`, and
-removes the copy procedure, mirror triggers and legacy columns in one transaction. Version 62
-replicas can continue serving during the rollout. **Do not restart version 59 after cleanup.**
-The webhook queries still use `github_legacy_projection` to extract typed fields safely from
-documents containing escapes that PostgreSQL text cannot represent.
-
 The CLI reads the Session from `AGENTPLANE_SESSION_ID` or `--session ID`. For an older central
 Session whose prompt names `AGENTPLANE_DESTINATION`, pass `--session ID` or open a new Session.
 See [CLI credentials and configuration](../docs/agent_cli.md#configuration-and-credentials).
@@ -159,15 +115,15 @@ webhook because the delivery may arrive later. No repository, branch or SHA is a
 
 ### Rollback
 
-[Baseline 63](migrations/notifications/00063_baseline.sql) creates a fresh database.
-On older installations, complete the original chain through v63 first.
-Roll back the service image with the schema in place. Mailbox event keys can outlive the observation tables, so never reset the version sequence.
+[Baseline 63](migrations/notifications/00063_baseline.sql) initializes an empty database.
+For a populated database below 63, follow the [previous migration chain](../postgres/migrate/README.md#postgresql-baselines)
+first. Check the [version 35 schema and 46 writer requirements](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/github_observer/README.md#rollback)
+and the [57–63 document cutover](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/github_observer/README.md#L94-L136).
+The latter requires a separate copy on version 59 before switching readers.
+Version 63 removes that procedure and the legacy columns. Do not restart version 59 after cleanup.
 
-Before deploying [migration 47](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/github_observer/migrations/notifications/00047_github_revision_key.sql), confirm all
-replicas run the image with [migration 46](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/github_observer/migrations/notifications/00046_github_subject_commits.sql)
-or newer. Only those workers can read and write revisions using the subject repository alone and consume
-queued receipts without a second list of revisions. After migration 47, roll back at most to the migration
-46 image and keep the schema in place.
+Roll back to a compatible service image with the schema in place. Mailbox event keys can
+outlive the observation tables, so never reset the version sequence.
 
 Restore a backup only before admitting
 new writes, never over newly accepted work. Keep the Deployment stopped during restore, then verify
@@ -231,6 +187,8 @@ retention, and indefinite body retention requires indefinite fact retention. The
 unknown-key warning and the defaults. Staging uses the three-day default. Zero stores no new raw
 body and begins expiring existing bodies on the next maintenance pass. Expiring a body preserves
 its receipt position, digest, identity, compact fact and subject links.
+New deliveries retain the signed bytes in `raw_body` when enabled. Bodies copied from
+legacy JSONB contain normalized text and may no longer match the original digest.
 Each [maintenance pass](internal/sources/github/publication/fanout/retention.go)
 expires up to 1000 bodies without backfilling. Matching skips receipts that predate compact facts. Their `fact`
 column contains JSON null. The same body and fact retention settings apply to them.
