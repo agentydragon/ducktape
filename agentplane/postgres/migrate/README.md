@@ -41,9 +41,11 @@ migration provider used in production.
   skipped. If the baseline also upgrades an older version, check that predecessor explicitly
   before changing it. Reject unknown or partial predecessors with an actionable error. Keep the
   check in the migration. `CREATE TABLE IF NOT EXISTS` does not validate a table's shape.
-- Use transactional changes where possible. A Go backfill with several transactions must make
-  interrupted progress safe to resume; store any required progress durably. Completed transforms
-  are skipped by Goose history on later startups.
+- A startup migration's run time must not grow with the row count of a table that grows, such as
+  journals, Thread projections and receipts. Row loops, `VALIDATE CONSTRAINT` and rewrites of such
+  tables are [background migrations](../background/README.md).
+- Use transactional changes where possible. Completed transforms are skipped by Goose history on
+  later startups.
 - Reverting a service binary does not imply downgrading its database. Use a compatible older
   binary or an explicitly reviewed forward repair/restore procedure; do not claim a comment-only
   `Down` block reverses retained state.
