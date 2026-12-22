@@ -5,8 +5,7 @@
 # devel runs publish, one matrix job per image, so one broken image does not withhold the others.
 name: Nix images
 
-# Paths: devinfra/ci/nix_images.json's common_paths plus every image's paths (test_nix_images.py
-# checks the list agrees with it).
+# test_nix_images.py checks this list against the union of image inputs in devinfra/ci/nix_images.json.
 on:
   push:
     branches: [devel]

@@ -86,34 +86,38 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.chdir(tmp_path)
 
     init_git_repo(tmp_path)
-    (tmp_path / "shared.nix").write_text("a")
-    (tmp_path / "site").mkdir()
-    (tmp_path / "site" / "index.html").write_text("a")
-    git(tmp_path, "add", ".")
-    git(tmp_path, "commit", "--quiet", "-m", "base")
+    git(tmp_path, "commit", "--quiet", "--allow-empty", "-m", "base")
     return tmp_path
-
-
-IMAGES = {
-    "site-image": Image(attr="site-image", repository="registry.invalid/site", paths=("site/**",), smoke=None),
-    "shared-image": Image(attr="shared-image", repository="registry.invalid/shared", paths=("shared.nix",), smoke=None),
-}
 
 
 @pytest.mark.parametrize(
     ("path", "expected"),
-    [("site/deep/page.html", ["site-image"]), ("shared.nix", ["shared-image"]), ("unrelated.txt", [])],
+    [
+        ("website/deep/page.html", ["website-image"]),
+        ("flake.lock", sorted(load_images())),
+        ("unrelated.txt", []),
+        (
+            "nix/nixos/modules/base.nix",
+            [
+                "agentplane-environment-firecracker-image",
+                "agentplane-environment-vm-container-disk",
+                "buildbuddy-kvm-worker-spike-container-disk",
+                "cpap-gateway-container-disk",
+            ],
+        ),
+    ],
 )
-def test_changed_images_matches_globs(repo: Path, path: str, expected: list[str]) -> None:
+def test_changed_images(repo: Path, path: str, expected: list[str]) -> None:
     (repo / path).parent.mkdir(parents=True, exist_ok=True)
     (repo / path).write_text("b")
     git(repo, "add", ".")
     git(repo, "commit", "--quiet", "-m", "change")
-    assert changed_images(IMAGES, "HEAD^1", "HEAD") == expected
+    assert changed_images(load_images(), "HEAD^1", "HEAD") == expected
 
 
 def test_no_base_selects_every_image() -> None:
-    assert changed_images(IMAGES, None, "HEAD") == ["shared-image", "site-image"]
+    images = load_images()
+    assert changed_images(images, None, "HEAD") == sorted(images)
 
 
 if __name__ == "__main__":

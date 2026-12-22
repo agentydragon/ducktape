@@ -51,8 +51,14 @@ class Image:
 def load_images() -> dict[str, Image]:
     config = json.loads(CONFIG.read_text())
     common = tuple(config["common_paths"])
+    guest = common + tuple(config["nixos_guest_paths"])
     return {
-        attr: Image(attr=attr, repository=spec["repository"], paths=common + tuple(spec["paths"]), smoke=spec["smoke"])
+        attr: Image(
+            attr=attr,
+            repository=spec["repository"],
+            paths=(guest if spec.get("nixos_guest") else common) + tuple(spec["paths"]),
+            smoke=spec["smoke"],
+        )
         for attr, spec in config["images"].items()
     }
 
