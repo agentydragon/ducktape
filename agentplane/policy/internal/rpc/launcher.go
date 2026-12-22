@@ -147,7 +147,7 @@ func (s *Service) storeLauncherGrant(ctx context.Context, set *policyapi.PolicyS
 			return err
 		default:
 			var stored policyapi.PolicySet
-			if err := record.Decode(&stored); err != nil {
+			if err := DecodePolicy(record, s.namespace, &stored); err != nil {
 				return err
 			}
 			// Older sets preserve the caller's action order. Normalize their lists before
@@ -177,7 +177,7 @@ func (s *Service) storeLauncherGrant(ctx context.Context, set *policyapi.PolicyS
 			return err
 		default:
 			var stored policyapi.PolicyBinding
-			if err := record.Decode(&stored); err != nil {
+			if err := DecodePolicy(record, s.namespace, &stored); err != nil {
 				return err
 			}
 			if err := pinBinding(tx, &binding.Spec, nil); err != nil {

@@ -1,11 +1,11 @@
 -- name: PolicyByName :one
-SELECT kind, name, uid, revision, identity_uid, identity_owned, object FROM policy_object WHERE kind = $1 AND name = $2;
+SELECT kind, name, uid, revision, identity_uid, identity_owned, record FROM policy_object WHERE kind = $1 AND name = $2;
 
 -- name: PolicyByUID :one
-SELECT kind, name, uid, revision, identity_uid, identity_owned, object FROM policy_object WHERE kind = $1 AND uid = $2;
+SELECT kind, name, uid, revision, identity_uid, identity_owned, record FROM policy_object WHERE kind = $1 AND uid = $2;
 
 -- name: Policies :many
-SELECT kind, name, uid, revision, identity_uid, identity_owned, object FROM policy_object WHERE kind = $1 ORDER BY name;
+SELECT kind, name, uid, revision, identity_uid, identity_owned, record FROM policy_object WHERE kind = $1 ORDER BY name;
 
 -- name: PolicyRevision :one
 SELECT revision FROM policy_revision;
@@ -37,7 +37,7 @@ identity_owned=$7, binding_expires_at=$8, record=$9 WHERE kind=$1 AND name=$2 AN
 DELETE FROM policy_object WHERE kind=$1 AND name=$2 AND uid=$3;
 
 -- name: CreatedPolicy :one
-SELECT kind, name, uid, revision, identity_uid, identity_owned, object FROM policy_object
+SELECT kind, name, uid, revision, identity_uid, identity_owned, record FROM policy_object
 WHERE uid = (SELECT record_uid FROM policy_create_key k WHERE k.kind = $1 AND k.name = $2 AND k.caller = $3 AND k.key = $4);
 
 -- name: PolicyKey :one

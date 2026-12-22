@@ -4,16 +4,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/reference"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
+	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/rpc"
+	kubernetespb "github.com/agentydragon/ducktape/agentplane/proto/kubernetes"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
 )
 
@@ -36,37 +37,54 @@ func runPolicyLoop(ctx context.Context, wake <-chan struct{}, description string
 
 // withCurrentBinding accepts intervening status updates but rejects a new incarnation
 // or spec. Always write against the latest conditions under the policy transaction.
-func withCurrentBinding(ctx context.Context, store *identitystore.Store, binding *policyapi.PolicyBinding,
-	apply func(*identitystore.PolicyTx, identitystore.PolicyRecord, *policyapi.PolicyBinding) error,
+func withCurrentBinding(ctx context.Context, store *identitystore.Store, prior identitystore.PolicyRecord,
+	apply func(*identitystore.PolicyTx, identitystore.PolicyRecord) error,
 ) error {
+	stored, err := storedBinding(prior)
+	if err != nil {
+		return err
+	}
 	return store.PolicyTransaction(ctx, func(tx *identitystore.PolicyTx) error {
-		record, err := tx.Policy(identitystore.Binding, binding.Name)
+		record, err := tx.Policy(identitystore.Binding, prior.Name)
 		if errors.Is(err, identitystore.ErrPolicyNotFound) {
 			return nil
 		}
 		if err != nil {
 			return err
 		}
-		var current policyapi.PolicyBinding
-		if err := record.Decode(&current); err != nil {
+		current, err := storedBinding(record)
+		if err != nil {
 			return err
 		}
-		if binding.UID != current.UID || binding.Generation != current.Generation {
+		if record.UID != prior.UID || current.GetGeneration() != stored.GetGeneration() {
 			return identitystore.ErrPolicyChanged
 		}
-		return apply(tx, record, &current)
+		return apply(tx, record)
 	})
 }
 
-func expireBinding(ctx context.Context, store *identitystore.Store, binding *policyapi.PolicyBinding, now time.Time) (time.Duration, bool, error) {
-	if binding.Spec.ExpiresAt == nil {
+func storedBinding(record identitystore.PolicyRecord) (*recordspb.PolicyBinding, error) {
+	stored, ok := record.Proto.(*recordspb.PolicyBinding)
+	if !ok {
+		return nil, fmt.Errorf("%s %q record is %T", record.Kind, record.Name, record.Proto)
+	}
+	return stored, nil
+}
+
+func expireBinding(ctx context.Context, store *identitystore.Store, binding identitystore.PolicyRecord, now time.Time) (time.Duration, bool, error) {
+	stored, err := storedBinding(binding)
+	if err != nil {
+		return 0, false, err
+	}
+	expires := stored.GetSpec().GetExpiresAt()
+	if expires == nil {
 		return 0, false, nil
 	}
-	if delay := binding.Spec.ExpiresAt.Sub(now); delay > 0 {
+	if delay := expires.AsTime().Sub(now); delay > 0 {
 		return delay, false, nil
 	}
-	err := withCurrentBinding(ctx, store, binding, func(tx *identitystore.PolicyTx, record identitystore.PolicyRecord, _ *policyapi.PolicyBinding) error {
-		return tx.Delete(record)
+	err = withCurrentBinding(ctx, store, binding, func(tx *identitystore.PolicyTx, current identitystore.PolicyRecord) error {
+		return tx.Delete(current)
 	})
 	return 0, err == nil, err
 }
@@ -94,20 +112,15 @@ func expireCatalogBindings(ctx context.Context, store *identitystore.Store, swee
 	delay := sweepInterval
 	var failures []error
 	for _, record := range records {
-		var binding policyapi.PolicyBinding
-		if err := record.Decode(&binding); err != nil {
-			failures = append(failures, err)
-			continue
-		}
 		if ctx.Err() != nil {
 			return delay, errors.Join(append(failures, ctx.Err())...)
 		}
-		next, _, err := expireBinding(ctx, store, &binding, now)
+		next, _, err := expireBinding(ctx, store, record, now)
 		if next > 0 {
 			delay = min(delay, next)
 		}
 		if err != nil && !errors.Is(err, identitystore.ErrPolicyChanged) {
-			failures = append(failures, fmt.Errorf("expiring binding %q: %w", binding.Name, err))
+			failures = append(failures, fmt.Errorf("expiring binding %q: %w", record.Name, err))
 		}
 	}
 	return delay, errors.Join(failures...)
@@ -145,24 +158,14 @@ func (r *OwnerCleanup) refresh(ctx context.Context) error {
 	}
 	var orphaned []identitystore.PolicyRecord
 	var failures []error
-	for _, record := range bindings {
-		var binding policyapi.PolicyBinding
-		if err := record.Decode(&binding); err != nil {
-			return err
+	for _, record := range slices.Concat(bindings, sets) {
+		owned, ok := record.Proto.(interface {
+			GetOwnerReferences() []*kubernetespb.OwnerReference
+		})
+		if !ok {
+			return fmt.Errorf("%s %q record is %T", record.Kind, record.Name, record.Proto)
 		}
-		live, err := r.ownersLive(ctx, binding.OwnerReferences)
-		if err != nil {
-			failures = append(failures, fmt.Errorf("checking owners of %s %q: %w", record.Kind, record.Name, err))
-		} else if !live {
-			orphaned = append(orphaned, record)
-		}
-	}
-	for _, record := range sets {
-		var set policyapi.PolicySet
-		if err := record.Decode(&set); err != nil {
-			return err
-		}
-		live, err := r.ownersLive(ctx, set.OwnerReferences)
+		live, err := r.ownersLive(ctx, owned.GetOwnerReferences())
 		if err != nil {
 			failures = append(failures, fmt.Errorf("checking owners of %s %q: %w", record.Kind, record.Name, err))
 		} else if !live {
@@ -193,34 +196,34 @@ func (r *OwnerCleanup) refresh(ctx context.Context) error {
 	return errors.Join(failures...)
 }
 
-func (r *OwnerCleanup) ownersLive(ctx context.Context, refs []metav1.OwnerReference) (bool, error) {
+func (r *OwnerCleanup) ownersLive(ctx context.Context, refs []*kubernetespb.OwnerReference) (bool, error) {
 	if len(refs) == 0 {
 		return true, nil
 	}
 	for _, ref := range refs {
-		switch ref.Kind {
+		switch ref.GetKind() {
 		case reference.SandboxKind:
 			live, err := r.sandboxLive(ctx, ref)
 			if err != nil || live {
 				return live, err
 			}
 		default:
-			return false, fmt.Errorf("unsupported owner %s/%s", ref.Kind, ref.Name)
+			return false, fmt.Errorf("unsupported owner %s/%s", ref.GetKind(), ref.GetName())
 		}
 	}
 	return false, nil
 }
 
 // sandboxLive asks EnvironmentService whether the Sandbox incarnation ref names is recorded, a deleting one included.
-func (r *OwnerCleanup) sandboxLive(ctx context.Context, ref metav1.OwnerReference) (bool, error) {
+func (r *OwnerCleanup) sandboxLive(ctx context.Context, ref *kubernetespb.OwnerReference) (bool, error) {
 	_, err := r.Environments.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{
-		EnvironmentUid: string(ref.UID),
+		EnvironmentUid: ref.GetUid(),
 	})
 	if status.Code(err) == codes.NotFound {
 		return false, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("read Sandbox %s: %w", ref.Name, err)
+		return false, fmt.Errorf("read Sandbox %s: %w", ref.GetName(), err)
 	}
 	return true, nil
 }

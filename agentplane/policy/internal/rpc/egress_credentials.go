@@ -43,9 +43,9 @@ func credentialMessage(object *egressapi.EgressCredential) (*policypb.EgressCred
 	}, nil
 }
 
-func credentialRecordMessage(record identitystore.PolicyRecord) (*policypb.EgressCredential, error) {
+func credentialRecordMessage(record identitystore.PolicyRecord, namespace string) (*policypb.EgressCredential, error) {
 	var object egressapi.EgressCredential
-	if err := record.Decode(&object); err != nil {
+	if err := DecodePolicy(record, namespace, &object); err != nil {
 		return nil, err
 	}
 	return credentialMessage(&object)
@@ -72,7 +72,7 @@ func (s *Service) GetEgressCredential(ctx context.Context, req *policypb.GetEgre
 	if err != nil {
 		return nil, policyError(ctx, err)
 	}
-	out, err := credentialRecordMessage(record)
+	out, err := credentialRecordMessage(record, s.namespace)
 	if err != nil {
 		return nil, status.Error(codes.Internal, "invalid stored credential definition")
 	}
@@ -88,7 +88,7 @@ func (s *Service) CreateEgressCredential(ctx context.Context, req *policypb.Crea
 	if err != nil {
 		return nil, err
 	}
-	out, err := credentialRecordMessage(record)
+	out, err := credentialRecordMessage(record, s.namespace)
 	if err != nil {
 		return nil, status.Error(codes.Internal, "invalid stored credential definition")
 	}
@@ -120,7 +120,7 @@ func (s *Service) UpdateEgressCredential(ctx context.Context, req *policypb.Upda
 	if err != nil {
 		return nil, err
 	}
-	out, err := credentialRecordMessage(record)
+	out, err := credentialRecordMessage(record, s.namespace)
 	if err != nil {
 		return nil, status.Error(codes.Internal, "invalid stored credential definition")
 	}
@@ -148,7 +148,7 @@ func (s *Service) DeleteEgressCredential(ctx context.Context, req *policypb.Dele
 			return identitystore.ErrPolicyChanged
 		}
 		var object egressapi.EgressCredential
-		if err := record.Decode(&object); err != nil {
+		if err := DecodePolicy(record, s.namespace, &object); err != nil {
 			return status.Error(codes.Internal, "invalid stored credential definition")
 		}
 		if len(object.OwnerReferences) != 0 {
@@ -171,7 +171,7 @@ func (s *Service) WatchEgressCredentials(_ *policypb.WatchEgressCredentialsReque
 	if !ok || caller.Caller.SPIFFEID != peertls.EgressProxyURI || !s.readerServices.Has(peertls.EgressProxyURI) {
 		return status.Error(codes.PermissionDenied, "only the configured egress proxy can watch credential definitions")
 	}
-	return servePolicyWatch(stream, s.policies, identitystore.Credential, nil,
+	return servePolicyWatch(stream, s.policies, s.namespace, identitystore.Credential, nil,
 		func(_ identitystore.PolicyRecord, _ *egressapi.EgressCredential) bool { return true },
 		func(_ identitystore.PolicyRecord, credential *egressapi.EgressCredential) (*policypb.EgressCredential, error) {
 			return credentialMessage(credential)

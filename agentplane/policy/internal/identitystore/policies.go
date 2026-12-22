@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strconv"
 	"time"
 
 	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
@@ -41,37 +40,39 @@ type PolicyRecord struct {
 	Name     string
 	UID      uuid.UUID
 	Revision int64
-	Object   json.RawMessage
-	// Proto is the `records.proto` message of Kind that a write stores beside Object. Reads leave
-	// it nil until every row has one.
+	// Object is the Kubernetes-object JSON that writes still store for older Policy Controller
+	// replicas, which read it. Reads leave it nil.
+	Object json.RawMessage
+	// Proto is the `records.proto` message of Kind.
 	Proto         proto.Message
 	IdentityUID   uuid.NullUUID
 	IdentityOwned bool
 }
 
+// recordMessage is an empty `records.proto` message of kind.
+func recordMessage(kind PolicyKind) (proto.Message, error) {
+	switch kind {
+	case Binding:
+		return &recordspb.PolicyBinding{}, nil
+	case Set:
+		return &recordspb.PolicySet{}, nil
+	case Credential:
+		return &recordspb.EgressCredential{}, nil
+	default:
+		return nil, fmt.Errorf("%s has no record message", kind)
+	}
+}
+
 // storedProto encodes the record's message of its kind.
 func (p PolicyRecord) storedProto() ([]byte, error) {
-	var ok bool
-	switch p.Kind {
-	case Binding:
-		_, ok = p.Proto.(*recordspb.PolicyBinding)
-	case Set:
-		_, ok = p.Proto.(*recordspb.PolicySet)
-	case Credential:
-		_, ok = p.Proto.(*recordspb.EgressCredential)
+	want, err := recordMessage(p.Kind)
+	if err != nil {
+		return nil, fmt.Errorf("store %s %q: %w", p.Kind, p.Name, err)
 	}
-	if !ok {
+	if p.Proto == nil || p.Proto.ProtoReflect().Descriptor() != want.ProtoReflect().Descriptor() {
 		return nil, fmt.Errorf("store %s %q: record proto is %T", p.Kind, p.Name, p.Proto)
 	}
 	return proto.Marshal(p.Proto)
-}
-
-func (p PolicyRecord) Decode(out interface{ SetResourceVersion(string) }) error {
-	if err := json.Unmarshal(p.Object, out); err != nil {
-		return fmt.Errorf("decode %s %q: %w", p.Kind, p.Name, err)
-	}
-	out.SetResourceVersion(strconv.FormatInt(p.Revision, 10))
-	return nil
 }
 
 func ownerID(id uuid.NullUUID) *uuid.UUID {
@@ -83,15 +84,27 @@ func ownerID(id uuid.NullUUID) *uuid.UUID {
 
 // Read the same fields for every lookup, excluding write-only projections.
 func policyRecord[T sqlcdb.PolicyByNameRow | sqlcdb.PolicyByUIDRow | sqlcdb.PoliciesRow | sqlcdb.CreatedPolicyRow](result T, err error) (PolicyRecord, error) {
+	if errors.Is(err, sql.ErrNoRows) {
+		return PolicyRecord{}, ErrPolicyNotFound
+	}
+	if err != nil {
+		return PolicyRecord{}, err
+	}
 	row := sqlcdb.PolicyByNameRow(result)
-	p := PolicyRecord{Kind: PolicyKind(row.Kind), Name: row.Name, UID: row.UID, Revision: row.Revision, Object: row.Object, IdentityOwned: row.IdentityOwned}
+	p := PolicyRecord{Kind: PolicyKind(row.Kind), Name: row.Name, UID: row.UID, Revision: row.Revision, IdentityOwned: row.IdentityOwned}
 	if row.IdentityUID != nil {
 		p.IdentityUID = uuid.NullUUID{UUID: *row.IdentityUID, Valid: true}
 	}
-	if errors.Is(err, sql.ErrNoRows) {
-		return p, ErrPolicyNotFound
+	if p.Proto, err = recordMessage(p.Kind); err != nil {
+		return PolicyRecord{}, fmt.Errorf("read %s %q: %w", p.Kind, p.Name, err)
 	}
-	return p, err
+	if row.Record == nil {
+		return PolicyRecord{}, fmt.Errorf("read %s %q: no stored record", p.Kind, p.Name)
+	}
+	if err := proto.Unmarshal(row.Record, p.Proto); err != nil {
+		return PolicyRecord{}, fmt.Errorf("read %s %q: %w", p.Kind, p.Name, err)
+	}
+	return p, nil
 }
 
 func (s *Store) Policy(ctx context.Context, kind PolicyKind, name string) (PolicyRecord, error) {
@@ -119,7 +132,10 @@ func policies(ctx context.Context, db sqlcdb.DBTX, kind PolicyKind) ([]PolicyRec
 	}
 	var out []PolicyRecord
 	for _, row := range rows {
-		p, _ := policyRecord(row, nil)
+		p, err := policyRecord(row, nil)
+		if err != nil {
+			return nil, err
+		}
 		out = append(out, p)
 	}
 	return out, nil

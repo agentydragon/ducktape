@@ -81,7 +81,7 @@ func insertBinding(tx *identitystore.PolicyTx, binding *policyapi.PolicyBinding,
 	if err := tx.Insert(&record); err != nil {
 		return err
 	}
-	return record.Decode(binding)
+	return DecodePolicy(record, binding.Namespace, binding)
 }
 
 func (s *Service) getBinding(ctx context.Context, name string) (*policyapi.PolicyBinding, error) {
@@ -90,7 +90,7 @@ func (s *Service) getBinding(ctx context.Context, name string) (*policyapi.Polic
 	if err != nil {
 		return nil, policyError(ctx, err)
 	}
-	return binding, policyError(ctx, record.Decode(binding))
+	return binding, policyError(ctx, DecodePolicy(record, s.namespace, binding))
 }
 
 func (s *Service) removeBinding(ctx context.Context, binding *policyapi.PolicyBinding) error {

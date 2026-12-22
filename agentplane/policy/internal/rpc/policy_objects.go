@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"strconv"
 
 	egressapi "github.com/agentydragon/ducktape/agentplane/egress/api/v1alpha1"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
@@ -85,6 +87,88 @@ func StoredPolicy(object metav1.Object) (proto.Message, error) {
 	default:
 		return nil, fmt.Errorf("%T is not a policy record", object)
 	}
+}
+
+// DecodePolicy builds the API object of a stored record from its records.proto message and the
+// row's columns. Records keep no namespace: every policy record is in the policy namespace.
+func DecodePolicy(record identitystore.PolicyRecord, namespace string, out policyObject) error {
+	meta := metav1.ObjectMeta{
+		Namespace: namespace, Name: record.Name, UID: types.UID(record.UID.String()),
+		ResourceVersion: strconv.FormatInt(record.Revision, 10),
+	}
+	var err error
+	switch obj := out.(type) {
+	case *policyapi.PolicyBinding:
+		stored, ok := record.Proto.(*recordspb.PolicyBinding)
+		if !ok {
+			return fmt.Errorf("decode %s %q: record proto is %T", record.Kind, record.Name, record.Proto)
+		}
+		meta.Generation, meta.Labels = stored.GetGeneration(), maps.Clone(stored.GetLabels())
+		meta.OwnerReferences = apiOwnerReferences(stored.GetOwnerReferences())
+		if grant := stored.GetGrant(); grant != nil {
+			meta.Annotations = map[string]string{
+				idempotencyKeyAnnotation: grant.GetIdempotencyKey(), requestDigestAnnotation: grant.GetRequestDigest(),
+			}
+		}
+		*obj = policyapi.PolicyBinding{ObjectMeta: meta, Status: apiStatus(stored.GetStatus())}
+		err = resourceproto.Decode(stored.GetSpec(), &obj.Spec)
+	case *policyapi.PolicySet:
+		stored, ok := record.Proto.(*recordspb.PolicySet)
+		if !ok {
+			return fmt.Errorf("decode %s %q: record proto is %T", record.Kind, record.Name, record.Proto)
+		}
+		meta.Generation, meta.OwnerReferences = stored.GetGeneration(), apiOwnerReferences(stored.GetOwnerReferences())
+		*obj = policyapi.PolicySet{ObjectMeta: meta}
+		err = resourceproto.Decode(stored.GetSpec(), &obj.Spec)
+	case *egressapi.EgressCredential:
+		stored, ok := record.Proto.(*recordspb.EgressCredential)
+		if !ok {
+			return fmt.Errorf("decode %s %q: record proto is %T", record.Kind, record.Name, record.Proto)
+		}
+		meta.Generation, meta.OwnerReferences = stored.GetGeneration(), apiOwnerReferences(stored.GetOwnerReferences())
+		*obj = egressapi.EgressCredential{ObjectMeta: meta}
+		err = resourceproto.Decode(stored.GetSpec(), &obj.Spec)
+	default:
+		return fmt.Errorf("%T is not a policy record", out)
+	}
+	if err != nil {
+		return fmt.Errorf("decode %s %q: %w", record.Kind, record.Name, err)
+	}
+	return nil
+}
+
+// apiStatus copies a stored binding status field by field: resourceproto.Decode cannot, since
+// protojson writes the int64 observedGeneration as a JSON string, which encoding/json refuses.
+func apiStatus(stored *resourcepb.Status) policyapi.Status {
+	var out policyapi.Status
+	for _, condition := range stored.GetConditions() {
+		decoded := metav1.Condition{
+			Type: condition.GetType(), Status: metav1.ConditionStatus(condition.GetStatus()),
+			ObservedGeneration: condition.GetObservedGeneration(), Reason: condition.GetReason(), Message: condition.GetMessage(),
+		}
+		if at := condition.GetLastTransitionTime(); at != nil {
+			decoded.LastTransitionTime = metav1.Unix(at.GetSeconds(), int64(at.GetNanos()))
+		}
+		out.Conditions = append(out.Conditions, decoded)
+	}
+	for _, role := range stored.GetMissingRoles() {
+		out.MissingRoles = append(out.MissingRoles, policyapi.MissingRole{Namespace: role.GetNamespace(), Kind: role.GetKind(), Name: role.GetName()})
+	}
+	return out
+}
+
+func apiOwnerReferences(refs []*kubernetespb.OwnerReference) []metav1.OwnerReference {
+	var owners []metav1.OwnerReference
+	for _, owner := range refs {
+		ref := metav1.OwnerReference{
+			APIVersion: owner.GetApiVersion(), Kind: owner.GetKind(), Name: owner.GetName(), UID: types.UID(owner.GetUid()),
+		}
+		if owner.GetController() {
+			ref.Controller = new(true)
+		}
+		owners = append(owners, ref)
+	}
+	return owners
 }
 
 func ownerReferences(refs []metav1.OwnerReference) []*kubernetespb.OwnerReference {
@@ -187,10 +271,10 @@ func marshalPolicy(object policyObject) ([]byte, error) {
 func decodeRecords[T any, O interface {
 	*T
 	policyObject
-}](records []identitystore.PolicyRecord) ([]T, error) {
+}](records []identitystore.PolicyRecord, namespace string) ([]T, error) {
 	items := make([]T, len(records))
 	for i, record := range records {
-		if err := record.Decode(O(&items[i])); err != nil {
+		if err := DecodePolicy(record, namespace, O(&items[i])); err != nil {
 			return nil, err
 		}
 	}
@@ -202,7 +286,7 @@ func (s *Service) listSets(ctx context.Context) ([]policyapi.PolicySet, error) {
 	if err != nil {
 		return nil, err
 	}
-	return decodeRecords[policyapi.PolicySet](records)
+	return decodeRecords[policyapi.PolicySet](records, s.namespace)
 }
 
 func newPolicyMeta(namespace, name string) metav1.ObjectMeta {
