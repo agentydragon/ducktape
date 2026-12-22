@@ -85,14 +85,20 @@ func Record(t *testing.T, db *sql.DB, sandbox *sandboxapi.Sandbox) {
 	if _, err := tx.ExecContext(t.Context(), `DELETE FROM runtime_assignment WHERE environment_uid=(SELECT uid FROM sandbox_record WHERE namespace=$1 AND name=$2)`, sandbox.Namespace, sandbox.Name); err != nil {
 		t.Fatal(err)
 	}
+	// Reusing a name replaces the parent. Cascade the old incarnation's fields
+	// and receipt before inserting the successor, without mutating a UID.
+	if _, err := tx.ExecContext(t.Context(), `DELETE FROM sandbox_record
+		WHERE namespace=$1 AND name=$2 AND uid<>$3`, sandbox.Namespace, sandbox.Name, sandbox.UID); err != nil {
+		t.Fatal(err)
+	}
 	if err := tx.QueryRowContext(t.Context(), `INSERT INTO sandbox_record
 		(uid, namespace, name, resource_version, template_uid, acting_identity_name, acting_identity_uid)
 		VALUES ($1, $2, $3, COALESCE(NULLIF($4, '')::bigint, nextval('sandbox_record_version')),
 			NULLIF($5, '')::uuid, NULLIF($6, ''), NULLIF($7, '')::uuid)
 		ON CONFLICT (namespace, name)
-		DO UPDATE SET uid = EXCLUDED.uid, resource_version = EXCLUDED.resource_version,
-			template_uid = CASE WHEN sandbox_record.uid = EXCLUDED.uid THEN sandbox_record.template_uid ELSE EXCLUDED.template_uid END,
+		DO UPDATE SET resource_version = EXCLUDED.resource_version,
 			acting_identity_name = EXCLUDED.acting_identity_name, acting_identity_uid = EXCLUDED.acting_identity_uid
+		WHERE sandbox_record.uid = EXCLUDED.uid
 		RETURNING resource_version::text`,
 		sandbox.UID, sandbox.Namespace, sandbox.Name, sandbox.ResourceVersion, sandbox.Spec.TemplateUID, identityName, identityUID).Scan(&sandbox.ResourceVersion); err != nil {
 		t.Fatal(err)
