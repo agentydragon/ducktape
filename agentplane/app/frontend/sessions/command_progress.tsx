@@ -13,6 +13,7 @@ export type CommandStage =
   | "effected"
   | "failed"
   | "dispatch_failed"
+  | "runner_refused"
   | "cancelled"
   | "unknown"
   | "delivery_error_unknown"
@@ -31,6 +32,7 @@ const stageLights: Record<CommandStage, readonly [step: number, state: LightStat
   queued: [2, "waiting"],
   delivering: [2, "waiting"],
   dispatch_failed: [2, "failed"],
+  runner_refused: [3, "failed"],
   cancelled: [2, "future"],
   unknown: [2, "uncertain"],
   delivery_error_unknown: [2, "failed"],
@@ -42,8 +44,10 @@ const stageLights: Record<CommandStage, readonly [step: number, state: LightStat
 };
 
 /** deliveryFailure records non-retryable gRPC codes as "runner <Code>: <message>".
- * The error can be local to the delivery router or at its remote destination. It says
- * that attempt errored, without proving that the runner rejected the original command. */
+ * The error can be local to the delivery router or at its remote destination. On a FAILED
+ * receipt it is a refusal of the command's first attempt, which admitted nothing. On an
+ * UNKNOWN receipt it says that attempt errored, without proving that the runner rejected
+ * the original command. */
 const deliveryAttemptError =
   /^runner (?:Canceled|Unknown|InvalidArgument|NotFound|AlreadyExists|PermissionDenied|ResourceExhausted|FailedPrecondition|OutOfRange|Unimplemented|Internal|DataLoss|Unauthenticated): /;
 
@@ -64,6 +68,7 @@ export function receiptProgressStage(
     if (admitted) return "admitted_unknown";
     return reason && deliveryAttemptError.test(reason) ? "delivery_error_unknown" : "unknown";
   }
+  if (state === DeliveryState.FAILED && reason && deliveryAttemptError.test(reason)) return "runner_refused";
   return state === undefined ? "unknown" : (receiptStage[state] ?? "unknown");
 }
 
@@ -130,6 +135,7 @@ export function CommandProgress({
     effected: subject === "input" ? "Agent confirmed message" : "Applied",
     failed: "Execution failed",
     dispatch_failed: "Delivery failed",
+    runner_refused: "Runner refused",
     cancelled: "Cancelled before delivery",
     unknown: "Outcome unknown",
     delivery_error_unknown: "Outcome unknown",
@@ -146,7 +152,8 @@ export function CommandProgress({
         : stage === "queued" && reasonLabel
           ? reasonLabel
           : `${labels[stage]}${reasonLabel ? `: ${reasonLabel}` : ""}`;
-  const terminalFailure = stage === "failed" || stage === "dispatch_failed" || stage === "refused";
+  const terminalFailure =
+    stage === "failed" || stage === "dispatch_failed" || stage === "runner_refused" || stage === "refused";
   const deliveryError = stage === "delivery_error_unknown";
   const [current, light] = stageLights[stage];
   const lights: LightState[] = [1, 2, 3, 4].map((step) =>

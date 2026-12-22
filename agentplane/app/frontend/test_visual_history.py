@@ -1037,6 +1037,17 @@ async def test_dispatcher_reports_failed_and_unknown_outcomes_inline(view: Visua
     await unknown.scroll_into_view_if_needed()
     await expect(status).to_be_in_viewport(ratio=1)
     await view.capture()
+    await view.page.keyboard.press("Escape")
+    await expect(details).to_have_count(0)
+    refused = view.page.locator('[data-command-id="runner-refused-dispatch"]')
+    refusal = refused.get_by_role("alert")
+    await expect(refusal).to_have_text("Runner refused")
+    await _expect_command_lights(refused, ["done", "done", "failed", "future"])
+    await refusal.get_by_role("button", name="Runner refused · delivery details").click()
+    await expect(details).to_contain_text("runner FailedPrecondition: session is blocked")
+    await refused.scroll_into_view_if_needed()
+    await expect(refusal).to_be_in_viewport(ratio=1)
+    await view.capture(name="runner_refused")
 
 
 @pytest.mark.parametrize("viewport", [DESKTOP, MOBILE_TOUCH], ids=["desktop", "mobile"])

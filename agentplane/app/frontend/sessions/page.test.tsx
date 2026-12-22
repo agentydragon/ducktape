@@ -1558,6 +1558,30 @@ it("shows the cause when a send-triggered Sandbox wake misses its deadline", asy
   expect(buttonIn(row, "Cancel")).toBeUndefined();
 });
 
+it("shows a runner's refusal at runner admission, apart from delivery failures", async () => {
+  const refused = message("runner-refused");
+  await (await restoredStore(THREAD.metadata.threadId)).remember(refused);
+  const reason = "runner FailedPrecondition: session is blocked";
+  vi.mocked(submitInput).mockResolvedValue(
+    dispatchFixture({
+      commandId: refused.commandId,
+      ...COMMAND_TARGET,
+      state: DeliveryState.FAILED,
+      reason,
+      updatedAt: fromJson(TimestampSchema, "2026-10-14T12:00:00Z"),
+    })
+  );
+
+  const container = await render();
+  const row = pendingRow(container, refused.commandId);
+  expect(row.querySelector('[data-stage="runner_refused"]')).not.toBeNull();
+  expect(row.querySelector('[role="alert"]')?.textContent).toBe("Runner refused");
+  expect(
+    [...row.querySelectorAll(".agentplane-command-light")].map((light) => light.getAttribute("data-state"))
+  ).toEqual(["done", "done", "failed", "future"]);
+  expect((await openDeliveryDetails(row)).textContent).toContain(reason);
+});
+
 function dispatchReceipt(
   commandId: string,
   state: DeliveryState,
@@ -2341,7 +2365,7 @@ it("replaces a queued Dispatcher receipt with the failure its stream reports", a
   ]);
 
   await vi.waitFor(() =>
-    expect(pendingRow(container, waiting.commandId).querySelector('[data-stage="dispatch_failed"]')).not.toBeNull()
+    expect(pendingRow(container, waiting.commandId).querySelector('[data-stage="runner_refused"]')).not.toBeNull()
   );
 });
 

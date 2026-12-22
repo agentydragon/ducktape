@@ -247,6 +247,7 @@ export function PendingInputMessages({
           notice?.failed ||
           outcome === ThreadCommandOutcome.FAILED ||
           stage === "dispatch_failed" ||
+          stage === "runner_refused" ||
           stage === "cancelled" ||
           stage === "unknown" ||
           stage === "delivery_error_unknown" ||
