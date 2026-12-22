@@ -1,6 +1,8 @@
-"""Pinned release transforms retained with the parked persistent-cluster spike."""
+"""KubeVirt and Kyverno release transforms for system-test clusters."""
 
 from typing import Any
+
+KYVERNO_ADMISSION = "kyverno-admission-controller"
 
 
 def kubevirt_operator(objects: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -10,7 +12,10 @@ def kubevirt_operator(objects: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return objects
 
 
-def kubevirt(*, use_emulation: bool) -> dict[str, Any]:
+def kubevirt(*, use_emulation: bool, host_disk: bool) -> dict[str, Any]:
+    gates = ["EnableVirtioFsStorageVolumes"]
+    if host_disk:
+        gates.append("HostDisk")  # Local guest root in vm/guest_root.py.
     return {
         "apiVersion": "kubevirt.io/v1",
         "kind": "KubeVirt",
@@ -18,19 +23,14 @@ def kubevirt(*, use_emulation: bool) -> dict[str, Any]:
         "spec": {
             "imagePullPolicy": "IfNotPresent",
             "infra": {"replicas": 1},
-            "configuration": {
-                "developerConfiguration": {
-                    "useEmulation": use_emulation,
-                    "featureGates": ["EnableVirtioFsStorageVolumes"],
-                }
-            },
+            "configuration": {"developerConfiguration": {"useEmulation": use_emulation, "featureGates": gates}},
         },
     }
 
 
 def kyverno(objects: list[dict[str, Any]], *, cleanup: bool) -> list[dict[str, Any]]:
     """Keep the selected controllers; the upstream image proxy is outside our registry mirrors."""
-    controllers = {"kyverno-admission-controller"}
+    controllers = {KYVERNO_ADMISSION}
     if cleanup:
         controllers.add("kyverno-cleanup-controller")
     objects = [doc for doc in objects if doc["kind"] != "Deployment" or doc["metadata"]["name"] in controllers]
