@@ -19,6 +19,8 @@ import (
 type HarnessHost struct {
 	harnesshostpb.UnimplementedHarnessHostServer
 	Sampler
+	// WatchStop closes when the listener starts draining outstanding RPCs.
+	WatchStop <-chan struct{}
 }
 
 func (s *HarnessHost) ListSessions(ctx context.Context, _ *harnesshostpb.ListSessionsRequest) (*harnesshostpb.ListSessionsResponse, error) {
@@ -112,6 +114,8 @@ func (s *HarnessHost) waitForSessionsChange(ctx context.Context, changed <-chan 
 		select {
 		case <-ctx.Done():
 			return status.FromContextError(ctx.Err()).Err()
+		case <-s.WatchStop:
+			return status.Error(codes.Unavailable, "Sampler is shutting down; reconnect for a fresh Session snapshot")
 		case <-changed:
 			return nil
 		case <-timer.C:
