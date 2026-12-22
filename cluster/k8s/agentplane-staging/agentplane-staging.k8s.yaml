@@ -2081,6 +2081,8 @@ spec:
       shared_buffers: 1024MB
       track_io_timing: "on"
       wal_compression: lz4
+    shared_preload_libraries:
+      - pg_squeeze
   primaryUpdateMethod: switchover
   probes:
     liveness:
@@ -2182,6 +2184,8 @@ spec:
   extensions:
     - ensure: present
       name: pg_stat_statements
+    - ensure: present
+      name: pg_squeeze
   name: sandbox_service
   owner: sandbox_service
 ---
@@ -2212,6 +2216,8 @@ spec:
   extensions:
     - ensure: present
       name: pg_stat_statements
+    - ensure: present
+      name: pg_squeeze
   name: central_sampler
   owner: central_sampler
 ---
