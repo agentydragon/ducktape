@@ -165,7 +165,8 @@ async def test_retained_volume_lifecycle_over_binary_connect(
         retry = row.get_by_role("button", name="Retry deleting volume")
         await expect(retry).to_be_visible()
         core = k8s_client.CoreV1Api(sandbox.server.api)
-        (claim,) = (await core.list_namespaced_persistent_volume_claim(sandbox.namespace)).items
+        claims = await core.list_namespaced_persistent_volume_claim(sandbox.namespace)
+        (claim,) = [item for item in claims.items if item.spec.storage_class_name == "test-storage"]
         assert claim.metadata.deletion_timestamp is not None
         assert claim.spec.storage_class_name == "test-storage"
         claim.metadata.finalizers.remove("kubernetes.io/pvc-protection")
@@ -191,9 +192,9 @@ async def test_archived_thread_page_survives_deleted_sandbox_and_reload(
     page = review_view.page
     thread_id = await event_logs.seed(SANDBOX, SESSION)
     await create_browser_session(session_dispatcher, thread_id, thread_source, sandbox)
-    await sandbox.remove_sandbox()
     await history.set_attached(thread_id, thread_source.attached)
     await history.record(thread_id, thread_source.entries)
+    await sandbox.remove_sandbox()
     await store.rename(thread_id, "Test archived thread")
     async with browser_app as (app, ingress):
         await app.login(page)
@@ -2233,6 +2234,7 @@ async def test_browser_sends_a_command_and_transitions_its_message_to_confirmed_
     ("viewport", "viewport_name"), [(DESKTOP, "desktop"), (MOBILE, "phone")], ids=["desktop", "phone"]
 )
 async def test_transferred_commands_show_unknown_and_queued_delivery_after_reload(
+    gateway_service: DispatcherProcess,
     review_thread_browser: ThreadBrowser,
     review_view: VisualPage,
     viewport_name: str,
@@ -2291,7 +2293,9 @@ async def test_transferred_commands_show_unknown_and_queued_delivery_after_reloa
             }""",
             arg=[str(thread.id), ids],
         )
-        await sandbox.remove_sandbox()
+        # Restart across deletion so Dispatcher sees the removed Environment before it
+        # can attempt delivery against an incarnation that is still stopping.
+        await gateway_service.restart(while_stopped=sandbox.remove_sandbox)
         await page.reload()
         for command_id, original in zip(ids, originals, strict=True):
             row = page.locator(f'[data-command-id="{command_id}"]')

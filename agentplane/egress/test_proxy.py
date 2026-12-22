@@ -37,6 +37,8 @@ from more_itertools import one
 from sqlalchemy import create_engine, text
 from tenacity import AsyncRetrying, stop_after_attempt
 
+from agentplane.controlplane.environments.testing.controller_site import controller_site
+from agentplane.controlplane.environments.v1 import environment_service_pb2 as env_pb
 from agentplane.egress.api.rules import egress_rules_pb2, egress_rules_pb2_grpc
 from agentplane.egress.config_pb2 import Postgres, Settings
 from agentplane.egress.resources import placeholder_of
@@ -46,13 +48,12 @@ from agentplane.egress.testing.policy_service import egress_policy_controller
 from agentplane.egress.testing.sidecar_process import sidecar_process, sidecar_proxy
 from agentplane.identity.auth import listener_pb2
 from agentplane.net.peertls import config_pb2
-from agentplane.net.peertls.config import EGRESS_PROXY_URI
+from agentplane.net.peertls.config import EGRESS_PROXY_URI, SANDBOX_CONTROLLER_URI
 from agentplane.policy.testing.policy_controller_process import POLICY_MANAGER_URI, PolicyController
 from agentplane.policy.testing.workload_registrations import (
     Registration,
     request_registration,
     request_standing_registration,
-    revoke_registration,
 )
 from agentplane.policy.v1 import policy_service_pb2
 from agentplane.proto.identity_pb2 import Identity
@@ -66,6 +67,7 @@ from agentplane.testing.tls import (
     issue_workload_leaf,
     make_ca,
     server_tls_context,
+    workload_uri,
     write_ca,
 )
 from testing.postgres import DatabaseNames
@@ -400,7 +402,7 @@ _CONTRACT_PATH = "/google.devtools.build.v1.PublishBuildEvent/PublishBuildToolEv
 BINDING = f"{SANDBOX_A}-{_CONTRACT_CREDENTIAL}"
 
 
-async def seed(server: KubernetesApiServer, policy: PolicyController) -> SeededSandbox:
+async def seed(server: KubernetesApiServer, policy: PolicyController, *, vmi_only: bool = False) -> SeededSandbox:
     """Workload A's bound Sandbox and destination tokens. A is bound to a policy that
     substitutes the contract credential on the contract paths and admits `/public/**` as is. Both
     Identities are created through `policy`, whose start created `NAMESPACE`."""
@@ -412,16 +414,6 @@ async def seed(server: KubernetesApiServer, policy: PolicyController) -> SeededS
     )
     await core.create_namespaced_service_account(
         SANDBOX_NAMESPACE, k8s_client.V1ServiceAccount(metadata=k8s_client.V1ObjectMeta(name=SANDBOX_B))
-    )
-    pod = await core.create_namespaced_pod(
-        SANDBOX_NAMESPACE,
-        k8s_client.V1Pod(
-            metadata=k8s_client.V1ObjectMeta(name=SANDBOX_A),
-            spec=k8s_client.V1PodSpec(
-                service_account_name=SANDBOX_A,
-                containers=[k8s_client.V1Container(name="workload", image="registry.test/unused")],
-            ),
-        ),
     )
     await core.create_namespaced_secret(
         CREDENTIALS_NAMESPACE,
@@ -467,23 +459,63 @@ async def seed(server: KubernetesApiServer, policy: PolicyController) -> SeededS
             BINDING_B,
             {"subject": {"identity": {"name": SUBJECT_B}}, "policySetRefs": [{"name": "sandbox-b-private-policy"}]},
         )
-    assert policy.sandbox_records is not None
     identity_uid = identities[SUBJECT_A].identity.uid
-    sandbox = await policy.sandbox_records.create(
-        SANDBOX_NAMESPACE,
-        SANDBOX_A,
-        {"template": "test", "running": True, "identity": {"name": SUBJECT_A}},
-        identity_uid=identity_uid,
+    site = await controller_site(server, policy, SANDBOX_NAMESPACE)
+    if vmi_only:
+        return await seed_vmi(server, policy, identity_uid)
+    sandbox = await site.create(SANDBOX_A, identity_uid)
+    pod_uid, credential_id = await site.run_pod(sandbox)
+    async with policy.client(SANDBOX_CONTROLLER_URI) as registrations:
+        current = await registrations.inspect_workload_registration(site.owner(sandbox))
+        assert current is not None
+        assert current.credential_id == credential_id
+    runner = Registration(current.record_uid, credential_id, workload_uri(SANDBOX_NAMESPACE, SANDBOX_A, credential_id))
+    return SeededSandbox(sandbox_uid=sandbox.uid, pod_uid=pod_uid, identity_uid=identity_uid, runner=runner)
+
+
+async def seed_vmi(server: KubernetesApiServer, policy: PolicyController, identity_uid: str) -> SeededSandbox:
+    site = await controller_site(server, policy, SANDBOX_NAMESPACE)
+    # envtest has no KubeVirt. Exercise the interval after VMI binding and before launcher Pod discovery.
+    template = env_pb.CreateEnvironmentTemplateRequest(name="vm")
+    template.spec.update(
+        {
+            "vm": {
+                "template": {
+                    "spec": {
+                        "domain": {"devices": {"disks": [{"name": "root"}]}},
+                        "volumes": [{"name": "root", "containerDisk": {"image": "example.invalid/guest:v1"}}],
+                    }
+                }
+            },
+            "stateVolume": {
+                "name": "state",
+                "layout": {"type": "DirectoryTree"},
+                "claim": {"accessModes": ["ReadWriteOnce"], "resources": {"requests": {"storage": "1Gi"}}},
+            },
+        }
     )
-    await policy.sandbox_records.patch_status(
-        SANDBOX_NAMESPACE, SANDBOX_A, {"incarnation": {"name": SANDBOX_A, "uid": pod.metadata.uid}}
+    await site.service.CreateEnvironmentTemplate(template, timeout=10)
+    sandbox = await site.service.CreateEnvironment(
+        env_pb.CreateEnvironmentRequest(name=SANDBOX_A, template=template.name, acting_identity_uid=identity_uid),
+        timeout=10,
     )
-    runner = await register_runner(
-        server, policy, sandbox_a_owner(sandbox["metadata"]["uid"], identity_uid), pod.metadata.uid
+    owner = policy_service_pb2.WorkloadRegistrationOwner(
+        namespace=SANDBOX_NAMESPACE,
+        name=SANDBOX_A,
+        environment_uid=sandbox.uid,
+        subject=Identity(name=SUBJECT_A, uid=identity_uid),
     )
-    return SeededSandbox(
-        sandbox_uid=sandbox["metadata"]["uid"], pod_uid=pod.metadata.uid, identity_uid=identity_uid, runner=runner
+    unbound = await request_registration(
+        policy, server, policy_service_pb2.EnsureWorkloadRegistrationRequest(owner=owner)
     )
+    bound = await request_registration(
+        policy,
+        server,
+        policy_service_pb2.EnsureWorkloadRegistrationRequest(
+            owner=owner, vmi_uid=str(uuid4()), expected_credential_id=unbound.credential_id
+        ),
+    )
+    return SeededSandbox(sandbox_uid=sandbox.uid, pod_uid="", identity_uid=identity_uid, runner=bound)
 
 
 def sandbox_a_owner(sandbox_uid: str, identity_uid: str) -> policy_service_pb2.WorkloadRegistrationOwner:
@@ -560,8 +592,13 @@ class Egress:
 
 @pytest.fixture
 async def egress(
-    tmp_path: Path, history_db_url: str, postgres_admin_url: str, database_names: DatabaseNames
+    request: pytest.FixtureRequest,
+    tmp_path: Path,
+    history_db_url: str,
+    postgres_admin_url: str,
+    database_names: DatabaseNames,
 ) -> AsyncIterator[Egress]:
+    vmi_only = getattr(request, "param", None) == "vmi-only"
     interception_ca = make_ca("agentplane-egress-test-interception")
     upstream_ca = make_ca("agentplane-egress-test-upstream")
     runtime_ca = make_ca("agentplane-egress-test-runtime")
@@ -572,13 +609,14 @@ async def egress(
             NAMESPACE,
             tmp_path / "policy-controller",
             workload_namespace=SANDBOX_NAMESPACE,
+            reconcile=not vmi_only,
             postgres_admin_url=postgres_admin_url,
             database_names=database_names,
         ) as policy,
         recording_upstream(*issue_leaf(upstream_ca, UPSTREAM_HOST, tmp_path)) as upstream,
         admission_upstream(history_db_url, "CONNECT") as opaque_upstream,
     ):
-        seeded = await seed(api, policy)
+        seeded = await seed(api, policy, vmi_only=vmi_only)
         svid_server_directory = tmp_path / "svid-server"
         svid_server_directory.mkdir()
         svid_server = issue_workload_leaf(runtime_ca, EGRESS_PROXY_URI, svid_server_directory, dns_name="localhost")
@@ -894,40 +932,28 @@ async def test_svid_listener_rejects_a_revoked_runner_credential(egress: Egress,
     assert not egress.upstream.requests
 
 
-async def test_svid_listener_keeps_a_deleting_sandboxs_credential_until_its_record_goes(egress: Egress) -> None:
-    """Runtime seals history while its Sandbox finalizes: the registration outlives the Sandbox's deletion,
-    and only its revocation, by the Sandbox Controller here played by the test, revokes. A Sandbox that
-    reuses the name gets a new registration and a fresh credential ID, which the old certificate does not carry."""
-    records = egress.policy.sandbox_records
-    assert records is not None
-    deleting = await records.request_deletion(SANDBOX_NAMESPACE, SANDBOX_A)
-    assert deleting["metadata"]["deletionTimestamp"]
+async def test_svid_listener_rejects_removed_and_replaced_sandbox_credentials(egress: Egress) -> None:
+    """The old certificate loses access when its registration is revoked, even across name reuse."""
+    site = await controller_site(egress.api, egress.policy, SANDBOX_NAMESPACE)
+    target = env_pb.CreateEnvironmentResponse(name=SANDBOX_A, uid=egress.sandbox_uid)
     async with aiohttp.ClientSession() as client:
-        status, headers = await svid_request(client, egress, egress.client_tls, "/public/deleting")
+        status, headers = await svid_request(client, egress, egress.client_tls, "/public/running")
     assert status == 200, headers
 
-    await records.remove(SANDBOX_NAMESPACE, SANDBOX_A, egress.sandbox_uid)
-    await revoke_registration(egress.policy, egress.runner_owner)
+    await site.remove(target)
     async with aiohttp.ClientSession() as client:
         status, headers = await svid_request(client, egress, egress.client_tls, "/public/removed")
     assert status == 403, headers
     assert json.loads(headers["x-agentplane-egress"])["reason"] == "token-rejected"
 
-    replacement = await records.create(
-        SANDBOX_NAMESPACE,
-        SANDBOX_A,
-        {"template": "test", "running": True, "identity": {"name": SUBJECT_A}},
-        identity_uid=egress.identity_uid,
-    )
-    assert replacement["metadata"]["uid"] != egress.sandbox_uid
-    await register_runner(
-        egress.api, egress.policy, sandbox_a_owner(replacement["metadata"]["uid"], egress.identity_uid), egress.pod_uid
-    )
+    replacement = await site.create(SANDBOX_A, egress.identity_uid)
+    assert replacement.uid != egress.sandbox_uid
+    await site.run_pod(replacement)
     async with aiohttp.ClientSession() as client:
         status, headers = await svid_request(client, egress, egress.client_tls, "/public/replaced")
     assert status == 403, headers
     assert json.loads(headers["x-agentplane-egress"])["reason"] == "token-rejected"
-    assert [path for _, path, _ in egress.upstream.requests] == ["/public/deleting"]
+    assert [path for _, path, _ in egress.upstream.requests] == ["/public/running"]
 
 
 async def test_untrusted_workload_token_header_is_not_forwarded(egress: Egress) -> None:
@@ -989,40 +1015,12 @@ async def test_a_standing_registration_authenticates_its_subject_without_a_pod(e
             assert await asyncio.to_thread(_source_pod_uids, egress.database_url, SUBJECT_A) == [None, None]
 
 
+@pytest.mark.parametrize("egress", ["vmi-only"], indirect=True)
 async def test_a_bound_registration_still_needs_its_pod(egress: Egress) -> None:
     """A bound incarnation authenticates only once its owner has named the Pod it runs in: a VM's registration
     accepted for its VMI before its launcher Pod is named proves no Pod."""
-    name = "sb-vm"
-    assert egress.policy.sandbox_records is not None
-    sandbox = await egress.policy.sandbox_records.create(
-        SANDBOX_NAMESPACE,
-        name,
-        {"template": "test", "running": True, "identity": {"name": SUBJECT_A}},
-        identity_uid=egress.identity_uid,
-    )
-    owner = policy_service_pb2.WorkloadRegistrationOwner(
-        namespace=SANDBOX_NAMESPACE,
-        name=name,
-        environment_uid=sandbox["metadata"]["uid"],
-        subject=Identity(name=SUBJECT_A, uid=egress.identity_uid),
-    )
-    unbound = await request_registration(
-        egress.policy, egress.api, policy_service_pb2.EnsureWorkloadRegistrationRequest(owner=owner)
-    )
-    bound = await request_registration(
-        egress.policy,
-        egress.api,
-        policy_service_pb2.EnsureWorkloadRegistrationRequest(
-            owner=owner, vmi_uid=str(uuid4()), expected_credential_id=unbound.credential_id
-        ),
-    )
-    directory = egress.tmp_path / "bound-client"
-    directory.mkdir()
-    proxy_tls = proxy_svid_client_context(
-        egress, issue_workload_leaf(egress.runtime_ca, bound.uri, directory, dns_name="localhost")
-    )
     async with aiohttp.ClientSession() as client:
-        status, headers = await svid_request(client, egress, proxy_tls, "/public/no-pod")
+        status, headers = await svid_request(client, egress, egress.client_tls, "/public/no-pod")
     assert status == 403, headers
     assert json.loads(headers["x-agentplane-egress"])["reason"] == "token-rejected"
     assert not egress.upstream.requests

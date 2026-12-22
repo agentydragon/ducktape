@@ -8,7 +8,10 @@ go_library(
         "suspender.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/runtimecontrol",
-    visibility = ["//agentplane/controlplane/environments/controlplane:__pkg__"],
+    visibility = [
+        "//agentplane/controlplane/environments/controlplane:__pkg__",
+        "//agentplane/controlplane/environments/testing/serving_fixture:__pkg__",
+    ],
     deps = [
         "//agentplane/controlplane/environments/internal/controller",
         "//agentplane/controlplane/environments/sandboxapi",

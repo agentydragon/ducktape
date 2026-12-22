@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator, Callable, Mapping, Set
 from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from uuid import uuid4
 
@@ -25,7 +25,7 @@ from agentplane.controlplane.environments.testing.environment_service_endpoint i
     EnvironmentServiceEndpoint,
     environment_service_endpoint,
 )
-from agentplane.controlplane.environments.testing.sandbox_records import SandboxRecords
+from agentplane.controlplane.environments.v1 import environment_service_pb2_grpc as rpc
 from agentplane.identity.auth import listener_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
 from agentplane.net.peertls.config import (
@@ -72,9 +72,9 @@ class PolicyController:
     """A running Policy Controller and the mutual-TLS peers it admits."""
 
     namespace: str
-    # Where its namespace's Sandboxes are recorded, which its Sandbox checks read through the namespace's
-    # EnvironmentService; None for a controller with no Kubernetes, which checks no Sandbox.
-    sandbox_records: SandboxRecords | None
+    environments_database_url: str | None
+    environment_ca: CertificateAuthority | None
+    environments: rpc.EnvironmentServiceStub | None
     _peers: Mapping[str, peertls_config_pb2.PolicyServicePeer]
 
     def peer(self, client_uri: str) -> peertls_config_pb2.PolicyServicePeer:
@@ -118,7 +118,9 @@ class PolicyController:
 
 # Runs the EnvironmentService of a controller's namespace on the endpoint the controller's Sandbox checks read. Its
 # module runs Policy Controllers itself, so the fixture that owns the registry supplies it.
-type Environments = Callable[[PolicyController, EnvironmentServiceEndpoint], AbstractAsyncContextManager[object]]
+type Environments = Callable[
+    [PolicyController, EnvironmentServiceEndpoint, bool, bool], AbstractAsyncContextManager[rpc.EnvironmentServiceStub]
+]
 
 
 class PolicyControllers:
@@ -141,7 +143,7 @@ class PolicyControllers:
     ) -> None:
         self._kubeconfig = kubeconfig
         self._database_url = database_url
-        self._sandbox_records = SandboxRecords(environments_database_url)
+        self._environments_url = environments_database_url
         self._environments = environments
         self._directory = directory
         self._stack = stack
@@ -153,11 +155,6 @@ class PolicyControllers:
         self._serving_workload_reader_namespaces: dict[str, Mapping[str, frozenset[str]]] = {}
         self._serving_workload_namespaces: dict[str, frozenset[str]] = {}
 
-    @property
-    def sandbox_records(self) -> SandboxRecords:
-        """Where every namespace's Sandboxes are recorded, which its EnvironmentService serves."""
-        return self._sandbox_records
-
     async def serving(
         self,
         namespace: str,
@@ -165,6 +162,7 @@ class PolicyControllers:
         workload_readers: frozenset[str] = frozenset(),
         workload_reader_namespaces: Mapping[str, Set[str]] | None = None,
         workload_registrations: bool = False,
+        observe_runtime: bool = False,
     ) -> PolicyController:
         """The controller of `namespace`, started on first request, admitting `LAUNCHED_SERVICE_URIS`, with the
         namespace's EnvironmentService, which its Sandbox checks read.
@@ -192,11 +190,13 @@ class PolicyControllers:
                     workload_issuer="test-workload-issuer" if workload_namespaces else None,
                     workload_namespaces=workload_namespaces,
                     workload_reader_namespaces=reader_namespaces,
-                    environments=(endpoint.policy_controller_peer(), self._sandbox_records),
+                    environments=(endpoint, self._environments_url),
                 )
             )
-            await self._stack.enter_async_context(self._environments(controller, endpoint))
-            self._serving[namespace] = controller
+            stub = await self._stack.enter_async_context(
+                self._environments(controller, endpoint, namespace in workload_namespaces, observe_runtime)
+            )
+            self._serving[namespace] = replace(controller, environments=stub)
             self._serving_workload_reader_namespaces[namespace] = reader_namespaces
             self._serving_workload_namespaces[namespace] = workload_namespaces
         else:
@@ -232,7 +232,7 @@ async def policy_controller(
     workload_issuer: str | None = None,
     workload_namespaces: Set[str] = frozenset(),
     workload_reader_namespaces: Mapping[str, Set[str]] | None = None,
-    environments: tuple[config_pb2.EnvironmentServicePeer, SandboxRecords] | None = None,
+    environments: tuple[EnvironmentServiceEndpoint, str] | None = None,
 ) -> AsyncIterator[PolicyController]:
     """The Policy Controller's mutual-TLS PolicyService, for the context's life.
 
@@ -266,7 +266,7 @@ async def policy_controller(
         settings = config_pb2.Settings(
             policy_namespace=policy_namespace,
             kubernetes=config_pb2.Kubernetes(
-                environment_service=environments[0] if environments is not None else None,
+                environment_service=environments[0].policy_controller_peer() if environments is not None else None,
                 workload_issuance=config_pb2.WorkloadIssuance(issuer=workload_issuer, namespaces=workload_namespaces)
                 if workload_issuer is not None
                 else None,
@@ -309,7 +309,9 @@ async def policy_controller(
         ):
             yield PolicyController(
                 namespace=policy_namespace,
-                sandbox_records=environments[1] if environments is not None else None,
+                environments=None,
+                environment_ca=environments[0].ca if environments else None,
+                environments_database_url=environments[1] if environments is not None else None,
                 _peers={
                     uri: peertls_config_pb2.PolicyServicePeer(
                         target=f"localhost:{grpc_listener.port}",

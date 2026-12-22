@@ -60,7 +60,8 @@ class History:
         self, writer: ServiceAccountRef, sandbox_name: str, sandbox_namespace: str
     ) -> ServiceAccountRef:
         """Give scripted writers the live Sandbox identity when a fixture Sandbox exists."""
-        if await self.service.policy_controllers.sandbox_records.get(sandbox_namespace, sandbox_name) is None:
+        site = await self.service.writer_site(sandbox_namespace)
+        if await site.find(sandbox_name) is None:
             return writer
         writer = ServiceAccountRef(namespace=sandbox_namespace, name=sandbox_name)
         await self.service.writer_channel_credentials(writer)
