@@ -650,6 +650,9 @@ For the authored publication boundary, run `selector_registration_test`,
 `spec_comments_test` and `registration_config_axioms_test`. The
 `operation_log_no_selector_publication_test` checks that shared publication
 can compile independently of selector resolution and realization.
+`authored_publication_no_ordered_replay_test` keeps ordered log replay out
+of the authored path. Run `ordered_second_site_test` for the log consumer
+and `registration_config_axioms_test` for both proof modules.
 
 For request changes, check `Operation.parseLog` and `Operation.checkEntry` before
 `GraphState.apply`. Run `:operation_log_no_checker_test` in this package to
