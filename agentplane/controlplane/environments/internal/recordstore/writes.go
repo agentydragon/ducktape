@@ -118,6 +118,11 @@ func (s *Store) writeSpec(ctx context.Context, sandbox *sandboxapi.Sandbox, debi
 // WriteStatus writes sandbox's status over its record.
 func (s *Store) WriteStatus(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
 	status := sandbox.Status.DeepCopy()
+	if attempt := status.FirecrackerSuspension; attempt != nil {
+		// PrepareSuspend compares UnixMicro. PostgreSQL can round nanoseconds up to
+		// the next microsecond, making an unchanged idle Runtime refuse its own fence.
+		attempt.IdleSince.Time = attempt.IdleSince.Time.Truncate(time.Microsecond)
+	}
 	return s.write(ctx, sandbox, false, nil, func(next *sandboxapi.Sandbox, _ time.Time) { next.Status = *status })
 }
 

@@ -254,6 +254,26 @@ func TestWriteSpecKeepsTheRestOfTheRecord(t *testing.T) {
 	}
 }
 
+func TestFirecrackerIdleFenceSurvivesStatusRoundTrip(t *testing.T) {
+	store := openMigrated(t)
+	sandbox := create(t, store, "test-box")
+	// A Runtime fact has nanoseconds. This one rounds into the next second in PostgreSQL.
+	idleSince := time.Unix(1700000000, 999999789).UTC()
+	sandbox.Status.FirecrackerSuspension = &sandboxapi.FirecrackerSuspension{
+		Generation: 1, IdleSince: metav1.NewMicroTime(idleSince), Phase: sandboxapi.FirecrackerSuspendPreparing,
+	}
+	if err := store.WriteStatus(t.Context(), sandbox); err != nil {
+		t.Fatal(err)
+	}
+	stored := get(t, store, sandbox).Status.FirecrackerSuspension
+	if stored == nil || stored.IdleSince.UnixMicro() != idleSince.UnixMicro() {
+		t.Fatalf("stored suspension = %+v, want Runtime idle microsecond %d", stored, idleSince.UnixMicro())
+	}
+	if returned := sandbox.Status.FirecrackerSuspension; returned == nil || !returned.IdleSince.Time.Equal(stored.IdleSince.Time) {
+		t.Fatalf("returned suspension = %+v, want the same idle timestamp as %+v", returned, stored)
+	}
+}
+
 func TestWriteStatusChangesOnlyTheStatus(t *testing.T) {
 	store := openMigrated(t)
 	sandbox := create(t, store, "test-box")
