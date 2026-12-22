@@ -92,6 +92,10 @@ import { threadListWatchRoutes } from "./testing/thread_list_watch_routes";
 
 const COMMAND_TARGET = { environmentUid: "20000000-0000-4000-8000-000000000001" };
 
+function dispatchFixture(fields: MessageInitShape<typeof DispatchSchema>): Dispatch {
+  return create(DispatchSchema, { sessionId: THREAD.metadata.threadId, ...fields });
+}
+
 type ThreadView = ThreadClientModule.ThreadView;
 
 vi.mock("./client", async (importOriginal) => ({
@@ -337,7 +341,7 @@ beforeEach(async () => {
               result: { case: "notFound", value: {} },
             });
           const { legacyDeletion, ...row } = found;
-          const receipt = create(DispatchSchema, { ...row, sessionId });
+          const receipt = dispatchFixture({ ...row, sessionId });
           return create(BatchGetDispatchesResponse_ResultSchema, {
             commandId,
             result: legacyDeletion
@@ -1429,9 +1433,8 @@ async function admit(_threadId: string, commandId: string, text: string): Promis
     commandId,
     operation: { case: "submitInput", value: { text } },
   });
-  return create(DispatchSchema, {
+  return dispatchFixture({
     commandId,
-    sessionId: THREAD.metadata.threadId,
     ...COMMAND_TARGET,
     state: DeliveryState.RUNNER_ADMITTED,
     admission: admission(command),
@@ -1479,9 +1482,8 @@ it("does not send a retained command whose admission it already holds", async ()
   await store.remember(command);
   await store.acknowledgeDispatch(
     command,
-    create(DispatchSchema, {
+    dispatchFixture({
       commandId: command.commandId,
-      sessionId: THREAD.metadata.threadId,
       state: DeliveryState.RUNNER_ADMITTED,
       admission: admission(command),
     })
@@ -1512,9 +1514,8 @@ it.each([
   const queued = message("queued-by-dispatcher");
   await (await restoredStore(THREAD.metadata.threadId)).remember(queued);
   vi.mocked(submitInput).mockResolvedValue(
-    create(DispatchSchema, {
+    dispatchFixture({
       commandId: queued.commandId,
-      sessionId: THREAD.metadata.threadId,
       ...COMMAND_TARGET,
       state: DeliveryState.QUEUED_IN_DISPATCHER,
       reason,
@@ -1536,9 +1537,8 @@ it("shows the cause when a send-triggered Sandbox wake misses its deadline", asy
   const failed = message("wake-deadline");
   await (await restoredStore(THREAD.metadata.threadId)).remember(failed);
   const reason = "wake_deadline_expired: Ready=False/Unschedulable: 0/2 nodes are available: PVC is not bound";
-  const dispatch = create(DispatchSchema, {
+  const dispatch = dispatchFixture({
     commandId: failed.commandId,
-    sessionId: THREAD.metadata.threadId,
     ...COMMAND_TARGET,
     state: DeliveryState.FAILED,
     reason,
@@ -1563,9 +1563,8 @@ function dispatchReceipt(
   reason: string | undefined,
   updatedAt: string
 ): Dispatch {
-  return create(DispatchSchema, {
+  return dispatchFixture({
     commandId,
-    sessionId: THREAD.metadata.threadId,
     ...COMMAND_TARGET,
     state,
     reason,
@@ -1913,10 +1912,7 @@ it("acknowledges only the exact revision, including a matching local notice, and
   selectedReceipts = [first];
   const store = await restoredStore(THREAD.metadata.threadId);
   await store.remember(local);
-  await store.updateDispatch(
-    local.commandId,
-    create(DispatchSchema, { ...first, sessionId: THREAD.metadata.threadId })
-  );
+  await store.updateDispatch(local.commandId, dispatchFixture(first));
   const writes: AcknowledgeNoticeRequest[] = [];
   acknowledgeNotice = (request) => {
     writes.push(request);
@@ -1952,9 +1948,8 @@ it("reconciles an old synthetic missing receipt by exact ID and original content
     await store.remember(command);
     await store.updateDispatch(
       command.commandId,
-      create(DispatchSchema, {
+      dispatchFixture({
         commandId: command.commandId,
-        sessionId: THREAD.metadata.threadId,
         state: DeliveryState.UNKNOWN,
         reason: "sandbox_deleted",
       })
@@ -1995,10 +1990,7 @@ it("keeps a saved local failure with no authoritative receipt for acknowledgemen
   const receipt = issueReceipt(local.commandId, 51n, "Saved local failure");
   const store = await restoredStore(THREAD.metadata.threadId);
   await store.remember(local);
-  await store.updateDispatch(
-    local.commandId,
-    create(DispatchSchema, { ...receipt, sessionId: THREAD.metadata.threadId })
-  );
+  await store.updateDispatch(local.commandId, dispatchFixture(receipt));
   const request = vi.fn(() => ({
     acknowledgements: [{ notice: { commandId: receipt.commandId, receiptVersion: receipt.receiptVersion } }],
   }));
@@ -2018,10 +2010,7 @@ it("bounds exact lookup and shared acknowledgement batches when a browser has ov
     const receipt = issueReceipt(command.commandId, BigInt(index));
     selectedReceipts.push(receipt);
     await store.remember(command);
-    await store.updateDispatch(
-      command.commandId,
-      create(DispatchSchema, { ...receipt, sessionId: THREAD.metadata.threadId })
-    );
+    await store.updateDispatch(command.commandId, dispatchFixture(receipt));
   }
   const appBatchSizes: number[] = [];
   batchGetAcknowledgements = ({ notices }) => {
@@ -2057,7 +2046,7 @@ it.each(["conversation", "archive"])("shares an exact acknowledgement from the %
   const issue = issueReceipt("shared-issue", 41n, "Current delivery failure");
   vi.mocked(listSessionDispatches).mockResolvedValue(
     create(ListSessionDispatchesResponseSchema, {
-      dispatches: [create(DispatchSchema, { ...issue, sessionId: THREAD.metadata.threadId })],
+      dispatches: [dispatchFixture(issue)],
     })
   );
   const writes = vi.fn();
@@ -2106,7 +2095,7 @@ it("keeps older issues actionable after every recent issue is acknowledged", asy
     issueReceipt(`recent-${index}`, BigInt(200 + index), "Already acknowledged")
   );
   const prior = issueReceipt("older-receipt", 9007199254740993n, "Older failure still needs attention");
-  const retainedRow = create(DispatchSchema, { ...prior, sessionId: THREAD.metadata.threadId });
+  const retainedRow = dispatchFixture(prior);
   vi.mocked(listSessionDispatches).mockImplementation(async (_, options) =>
     create(ListSessionDispatchesResponseSchema, {
       dispatches: options?.pageToken ? [retainedRow] : [],
@@ -2160,10 +2149,7 @@ it("refreshes saved receipts and dismissals on return to the tab and ignores the
   const issue = issueReceipt(local.commandId, 9007199254740993n);
   const store = await restoredStore(THREAD.metadata.threadId);
   await store.remember(local);
-  await store.updateDispatch(
-    local.commandId,
-    create(DispatchSchema, { ...issue, sessionId: THREAD.metadata.threadId })
-  );
+  await store.updateDispatch(local.commandId, dispatchFixture(issue));
   selectedReceipts = [issue];
   const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
   let failFirst!: (error: ConnectError) => void;
@@ -2471,9 +2457,8 @@ it("checks an ambiguous submission against the stored command without resending 
     })
   );
   vi.mocked(getDispatch).mockResolvedValue(
-    create(DispatchSchema, {
+    dispatchFixture({
       commandId: "hung",
-      sessionId: THREAD.metadata.threadId,
       ...COMMAND_TARGET,
       command: message("hung"),
       state: DeliveryState.RUNNER_ADMITTED,
@@ -2540,9 +2525,8 @@ it.each([
   await store.remember(command);
   expect(await store.markAttempted(command.commandId)).toBe(true);
   vi.mocked(getDispatch).mockResolvedValue(
-    create(DispatchSchema, {
+    dispatchFixture({
       commandId: command.commandId,
-      sessionId: THREAD.metadata.threadId,
       ...COMMAND_TARGET,
       ...(returnedCommand ? { command: returnedCommand } : {}),
       state: DeliveryState.RUNNER_ADMITTED,
