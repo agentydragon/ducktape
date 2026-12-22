@@ -25,6 +25,7 @@ from cnpg_cluster_crds.io.cnpg.postgresql import (
 )
 from cnpg_database_crds.io.cnpg.postgresql import (
     DatabaseSpecDatabaseReclaimPolicy,
+    DatabaseSpecEnsure,
     DatabaseSpecExtensions,
     DatabaseSpecExtensionsEnsure,
 )
@@ -91,7 +92,6 @@ class DbProps:
     # Log completed statements slower than this environment's configured threshold.
     log_min_duration_statement: str | None = None
     http_body_monitor: bool = False
-    retire_environment_database: bool = False
     database_reader: Mapping[Database, tuple[str, ...]] | None = None
     # PostgreSQL 18's wal_compression setting; None leaves the PostgreSQL default unchanged.
     wal_compression: Literal["off", "pglz", "lz4", "zstd"] | None = None
@@ -108,28 +108,33 @@ class Db(Construct):
     def __init__(self, scope: Construct, id: str, env: Environment, props: DbProps) -> None:
         super().__init__(scope, id)
         cluster = postgres(env)
-        # CNPG initdb owns app. The optional sampler keeps its database when disabled.
-        databases = [role for role in Database if role != Database.CENTRAL_SAMPLER or env.central_sampler is not None]
+        # CNPG initdb owns app. The optional sampler keeps its database when disabled. Environment
+        # records live in the Session Dispatcher's database.
+        databases = [
+            role
+            for role in Database
+            if role != Database.ENVIRONMENTS and (role != Database.CENTRAL_SAMPLER or env.central_sampler is not None)
+        ]
         if not env.threads:
             databases.remove(Database.THREADS)
-        if props.retire_environment_database:
-            databases.remove(Database.ENVIRONMENTS)
         roles = [role for role in databases if role != Database.APP]
 
         for role in roles:
             _role_credentials(self, f"role-credentials-{role}", cluster=cluster, role=role)
         _role_credentials(self, "role-credentials-electric", cluster=cluster, role=_ELECTRIC_ROLE, database_name="app")
 
-        auxiliary_roles: list[ClusterSpecManagedRoles] = []
-        if props.retire_environment_database or props.database_reader is not None:
-            grant_network_policy(self, cluster)
-        if props.retire_environment_database:
-            # Retain ownership of the frozen archive without issuing login credentials.
-            auxiliary_roles.extend(
-                ClusterSpecManagedRoles(name=name, ensure=ClusterSpecManagedRolesEnsure.PRESENT, login=False)
-                for name in (SHADOW_ROLE, Database.ENVIRONMENTS)
-            )
+        # CLEANUP(added 2026-12-22): Remove these entries, the absent `environments` Database below,
+        #   SHADOW_ROLE and Database.ENVIRONMENTS once staging's pg_database has no `environments` row
+        #   and pg_roles neither role.
+        # Drop the pre-publication copy of the Environment records and its owners. The owning role
+        # cannot go before its database; until then CNPG lists it under
+        # status.managedRolesStatus.cannotReconcile.
+        auxiliary_roles: list[ClusterSpecManagedRoles] = [
+            ClusterSpecManagedRoles(name=name, ensure=ClusterSpecManagedRolesEnsure.ABSENT)
+            for name in (SHADOW_ROLE, Database.ENVIRONMENTS)
+        ]
         if props.database_reader is not None:
+            grant_network_policy(self, cluster)
             _role_credentials(
                 self, "role-credentials-reader", cluster=cluster, role=READER_ROLE, database_name=Database.APP
             )
@@ -148,7 +153,7 @@ class Db(Construct):
                     database=database,
                     tables=props.database_reader[database],
                     records=props.database_reader[Database.ENVIRONMENTS]
-                    if props.retire_environment_database and database == Database.SESSION_DISPATCHER
+                    if database == Database.SESSION_DISPATCHER
                     else (),
                 )
         if props.http_body_monitor:
@@ -285,18 +290,12 @@ class Db(Construct):
                 name=role,
                 owner=role,
                 # Disabling the optional sampler must preserve its authored conversations; the Policy
-                # Controller's database holds Identity records. Preserve both locations for Sandbox
-                # records throughout the database move.
+                # Controller's database holds Identity records and the Session Dispatcher's holds
+                # Environment records.
                 database_reclaim_policy=(
                     DatabaseSpecDatabaseReclaimPolicy.RETAIN
                     if role
-                    in {
-                        Database.THREADS,
-                        Database.CENTRAL_SAMPLER,
-                        Database.POLICY,
-                        Database.ENVIRONMENTS,
-                        Database.SESSION_DISPATCHER,
-                    }
+                    in {Database.THREADS, Database.CENTRAL_SAMPLER, Database.POLICY, Database.SESSION_DISPATCHER}
                     else DatabaseSpecDatabaseReclaimPolicy.DELETE
                 ),
                 extensions=[
@@ -309,3 +308,12 @@ class Db(Construct):
                     else []
                 ),
             )
+        cnpg.Database(
+            self,
+            "database-retired-environments",
+            metadata=ApiObjectMetadata(name=Database.ENVIRONMENTS, namespace=env.namespace),
+            cluster=postgres_cluster,
+            name=Database.ENVIRONMENTS,
+            owner=Database.ENVIRONMENTS,
+            ensure=DatabaseSpecEnsure.ABSENT,
+        )

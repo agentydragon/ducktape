@@ -4699,11 +4699,6 @@ the log. Verify the History Service and Electric reconnect with no data movement
 Staging completed the [management, controller and database handoffs](control_plane_rollout.md).
 Preserve the continuity gates for changes to the combined deployment.
 
-- **CP_DATABASE_RETENTION** (operator decision): how long must the frozen source
-  remain recoverable, and what restore evidence is required before retirement?
-  Keep it inaccessible until those requirements are settled. Physical deletion
-  needs a separate decision and does not block code cleanup.
-
 ### Stored data cutovers
 
 Use the [migration census](migration_census.md) to check remaining rows. Record counts alongside
