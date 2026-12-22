@@ -15,7 +15,7 @@ import (
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
-	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -171,7 +171,7 @@ func (r *Reader) summaries(ctx context.Context, sessionIDs []uuid.UUID) ([]*hist
 		}
 		if attached != nil {
 			summary.Attached = &sessionpb.Attached{}
-			if err := protojson.Unmarshal(attached, summary.Attached); err != nil {
+			if err := proto.Unmarshal(attached, summary.Attached); err != nil {
 				return nil, fmt.Errorf("attachment of Session %s: %w", sessionID, err)
 			}
 			if summary.FeedStatus, summary.FeedError, err = feedStatus(end); err != nil {

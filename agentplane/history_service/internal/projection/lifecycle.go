@@ -11,9 +11,7 @@ import (
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
-	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	"github.com/google/uuid"
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -25,13 +23,7 @@ func projectLifecycle(
 	page *historypb.ReadSessionEventsResponse, throughCursor uint64,
 ) (bool, error) {
 	previous := *summary
-	var attached *sessionpb.Attached
-	if summary.attached != nil {
-		attached = &sessionpb.Attached{}
-		if err := protojson.Unmarshal(summary.attached, attached); err != nil {
-			return false, fmt.Errorf("%w: saved attachment: %w", ErrInconsistentFold, err)
-		}
-	}
+	attached := proto.CloneOf(summary.attached)
 	// end is nil for a stream that has not ended, empty for one that ended cleanly, and otherwise the failure
 	// that ended it.
 	var end map[string]string
@@ -85,16 +77,8 @@ func projectLifecycle(
 			end = map[string]string{}
 		}
 	}
-	// Gotcha: persisted ProtoJSON is keyed by field names (agentplane/TODO.md). Omit ExactEnvironment.name,
-	// which is retiring, so reserving it cannot break strict reads of this row.
-	stored := proto.CloneOf(attached)
-	if target := sessionplacement.Target(stored.GetSpec().GetPlacement()); target != nil {
-		target.Name = ""
-	}
+	summary.attached = attached
 	var err error
-	if summary.attached, err = protojson.Marshal(stored); err != nil {
-		return false, err
-	}
 	if summary.end, err = marshalEnd(end); err != nil {
 		return false, err
 	}

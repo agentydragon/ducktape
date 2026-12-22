@@ -5,7 +5,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
+
+	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
@@ -20,14 +24,12 @@ func notify(ctx context.Context, tx *sql.Tx, channel string) error {
 	return postgres.Notify(ctx, tx, channel, "")
 }
 
-// summary is the event-derived sidebar metadata of a Thread. attached and end are JSON documents: NULL, or
-// the Attached snapshot as protobuf JSON, and `{}` for a stream that ended cleanly or an object carrying the
-// failure that ended it.
+// summary carries the current attachment and the optional stream end ({} for clean EOF).
 type summary struct {
 	firstEventAt   sql.NullTime
 	lastEventAt    sql.NullTime
 	lastTurnStatus sql.NullInt64
-	attached       json.RawMessage
+	attached       *sessionpb.Attached
 	end            json.RawMessage
 	idleSince      sql.NullTime
 }
@@ -41,16 +43,33 @@ func loadSummary(ctx context.Context, tx *sql.Tx, threadID uuid.UUID) (*summary,
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
-	found.attached, found.end = attached, end
-	return &found, err
+	if err != nil {
+		return nil, err
+	}
+	if attached != nil {
+		found.attached = new(sessionpb.Attached)
+		if err := proto.Unmarshal(attached, found.attached); err != nil {
+			return nil, fmt.Errorf("%w: saved attachment: %w", ErrInconsistentFold, err)
+		}
+	}
+	found.end = end
+	return &found, nil
 }
 
 // store writes the columns the projection derives from events. last_model_activity_at has its own writer.
 func (s *summary) store(ctx context.Context, tx *sql.Tx, threadID uuid.UUID) error {
-	_, err := tx.ExecContext(ctx, `UPDATE thread_history_summary
-		SET first_event_at = $2, last_event_at = $3, last_turn_status = $4, attached = $5::json, "end" = $6::json,
+	var attached []byte
+	var err error
+	if s.attached != nil {
+		attached, err = proto.Marshal(s.attached)
+		if err != nil {
+			return err
+		}
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE thread_history_summary
+		SET first_event_at = $2, last_event_at = $3, last_turn_status = $4, attached = $5, "end" = $6::json,
 			idle_since = $7
-		WHERE thread_id = $1`, threadID, s.firstEventAt, s.lastEventAt, s.lastTurnStatus, nullable(s.attached),
+		WHERE thread_id = $1`, threadID, s.firstEventAt, s.lastEventAt, s.lastTurnStatus, attached,
 		nullable(s.end), s.idleSince)
 	return err
 }
@@ -82,10 +101,7 @@ func sameTime(a, b sql.NullTime) bool {
 }
 
 func (s *summary) sameAs(other *summary) (bool, error) {
-	attached, err := sameJSON(s.attached, other.attached)
-	if err != nil {
-		return false, err
-	}
+	attached := proto.Equal(s.attached, other.attached)
 	end, err := sameJSON(s.end, other.end)
 	if err != nil {
 		return false, err
