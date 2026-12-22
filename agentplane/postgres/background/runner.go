@@ -9,11 +9,12 @@ import (
 	"slices"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/postgres/background/backgroundconfig"
 	"github.com/agentydragon/ducktape/agentplane/postgres/lease"
 	"github.com/lib/pq"
 )
 
-// Options are a Runner's limits. Each comes from the service's settings.
+// Options are a Runner's limits. Each comes from the service's settings (runner.proto).
 type Options struct {
 	// Lease bounds how long a stopped replica's claim on a migration blocks the others. Each batch renews it.
 	Lease time.Duration
@@ -28,6 +29,18 @@ type Options struct {
 	// MaxRetainedWAL pauses batches while any replication slot retains more WAL bytes than this, so a backfill
 	// cannot invalidate a lagging logical slot or replica.
 	MaxRetainedWAL int64
+}
+
+// OptionsFromConfig reads a service's runner.proto settings.
+func OptionsFromConfig(settings *backgroundconfig.Runner) Options {
+	return Options{
+		Lease:          settings.GetLease().AsDuration(),
+		LockTimeout:    settings.GetLockTimeout().AsDuration(),
+		BatchDelay:     settings.GetBatchDelay().AsDuration(),
+		PassDelay:      settings.GetPassDelay().AsDuration(),
+		Poll:           settings.GetPoll().AsDuration(),
+		MaxRetainedWAL: settings.GetMaxRetainedWalBytes(),
+	}
 }
 
 func (o Options) validate() error {

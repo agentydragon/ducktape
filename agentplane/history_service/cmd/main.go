@@ -45,6 +45,7 @@ import (
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy/workloadclient/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
+	"github.com/agentydragon/ducktape/agentplane/postgres/background"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	"go.opentelemetry.io/otel"
@@ -173,6 +174,15 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 		return err
 	}
 	defer ingressDB.Close()
+	migrationDB, err := openDatabase(ctx, c.databaseURL, 2)
+	if err != nil {
+		return err
+	}
+	defer migrationDB.Close()
+	migrationRunner, err := migrations.Background.Runner(migrationDB, background.OptionsFromConfig(c.settings.GetBackgroundMigrations()))
+	if err != nil {
+		return fmt.Errorf("configure History background migrations: %w", err)
+	}
 	hub, err := wakeups.Listen(ctx, c.databaseURL, storage.ChannelHistory, projection.ChannelSummaries, storage.ChannelSessions)
 	if err != nil {
 		return fmt.Errorf("History Service PostgreSQL listener unavailable: %w", err)
@@ -313,6 +323,13 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 
 	failed := make(chan error, 1)
 	go func() { failed <- fmt.Errorf("gRPC listener: %w", server.Serve(rpcListener)) }()
+	migrationContext, stopMigrations := context.WithCancel(ctx)
+	defer stopMigrations()
+	migrated := make(chan struct{})
+	go func() {
+		defer close(migrated)
+		migrationRunner.Run(migrationContext)
+	}()
 
 	result := graceful.Wait(ctx, failed)
 	stopGate() // first, so a late SERVING cannot overwrite the shutdown status
@@ -322,10 +339,13 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 	// Let the fold hand back its leases while in-flight RPCs finish draining. Committed ingress history
 	// remains available for the next fold even when it has not yet been projected.
 	stopFold()
+	// A background migration batch in flight rolls back; another replica resumes after the last committed one.
+	stopMigrations()
 	stopping, release := graceful.DrainContext(ctx)
 	defer release()
 	graceful.Stop(stopping, server)
 	<-folded
+	<-migrated
 	return result
 }
 
