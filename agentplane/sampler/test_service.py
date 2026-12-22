@@ -1729,6 +1729,35 @@ async def test_model_change_during_a_turn_applies_at_its_next_step(
         assert started == ["turn"]
 
 
+async def test_effort_change_during_a_turn_applies_at_its_next_step(
+    database_url: str, endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path
+) -> None:
+    request = create_request(tmp_path)
+    async with service(config, database_url) as stub:
+        await stub.harness_host.CreateSession(request, timeout=10)
+        await submit_input(stub, session_id=request.session_id, command_id="turn", text="Use the tool.")
+        async with await endpoint.next() as exchange:
+            assert exchange.request.body.get("reasoning", {}).get("effort") is None
+            # Admitted while the step samples; it waits for the step's tool result.
+            await change_reasoning_effort(stub, session_id=request.session_id, command_id="effort", effort="high")
+            await exchange.send(
+                *response_stream([CustomToolCall("tool", "exec", "text(42)")], model="test-model").events
+            )
+        async with await endpoint.next() as exchange:
+            body = exchange.request.body
+            assert body["reasoning"]["effort"] == "high"
+            (call_id, parts) = tool_outputs(body)[-1]
+            assert call_id == "tool"
+            assert any("42" in part for part in parts)
+            await exchange.send(*response_stream([Message("Done.")], model="test-model").events)
+        assert (await turn_completed(stub, request.session_id, "turn")).status == event_pb2.TURN_STATUS_COMPLETED
+        effort = await store.get_command(request.session_id, "effort")
+        assert effort.outcome == sampler_pb2.COMMAND_OUTCOME_APPLIED
+        entries = await store.events(request.session_id, 0, limit=10000)
+        started = [entry.event.turn_started.turn_id for entry in entries if entry.event.HasField("turn_started")]
+        assert started == ["turn"]
+
+
 if __name__ == "__main__":
     pytest_bazel.main()
 
