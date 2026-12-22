@@ -55,6 +55,7 @@ py_library(
         "//agentplane/policy/v1:policy_service_pb2",
         "//agentplane/testing:kubernetes",
         "//agentplane/testing:kubernetes_apiserver",
+        "//agentplane/testing:retry",
         "//agentplane/testing:tls",
         "@pypi//kubernetes_asyncio",
         "@pypi//protobuf",
