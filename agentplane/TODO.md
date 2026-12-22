@@ -55,10 +55,8 @@
       readers working until the backfill and rollout are complete.
   - Actions: decide retention for legacy typed results in `action_execution.result` before
     retiring those rows and their reader. New typed results use `result_proto`. Keep caller and MCP JSON opaque.
-  - Environments: decide whether the control plane database should own create receipts before
-    replacing the Sandbox annotation. Preserve atomic creation, identity fencing and retry semantics.
-  - Runtime: after all runner disks accept `--launch-file .../launch.pb`, update Pod and guest
-    arguments together. Keep the `launch.json.harness-store-uid` key until older readers are gone.
+  - Environments: [move create receipts and Sandbox fields to typed storage](plans/task_dag.md#typed-environment-storage).
+  - Runtime: [switch launch arguments and retire the separate HarnessStore pin](plans/task_dag.md#runtime-launch-compatibility).
   - Dispatcher: decide the inbox representation before changing cancellation events with embedded Sources.
   - Sampler: decide how to encode Action receipts in BoundaryRecord evidence while retaining
     correlation and fragment ordering. See `recordActionReceipt` in
