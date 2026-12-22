@@ -10,7 +10,9 @@ Any winning policy must apply to existing data as well as new writes.
 
 Both services write APB v1 blocks on staging (History since 2026-11-25, Sampler since
 2026-11-26) and repack existing data online. The [writer and repack checks](../eventblock/rollout.md)
-cover verification; this plan keeps the profile, layout and retirement work.
+cover verification. The December 22 staging census found only APB v1 blocks with sizes:
+6,891,901 in History and 2,682,717 in Sampler. Both stores now require APB v1 for
+blocks. Standalone rows have their own encodings.
 
 ## Capacity comes before the rewrite
 
@@ -164,7 +166,7 @@ for a second write, its WAL and the larger point reads.
 
 Keep the profile values in each service's existing typed settings. Sampler owns the dense
 sequence-range index. History owns kind selection, sparse cursor and size indexes, and the
-merge for filtered pages. Each service also owns its legacy reader, SQL transactions, locks,
+merge for filtered pages. Each service also owns its reader, SQL transactions, locks,
 and in-memory repack cursor. The shared package needs neither a database handle nor an
 event-kind enum. A common byte-exact round-trip suite covers both callers; service integration
 tests cover seeks and page boundaries during a concurrent repack.
@@ -367,21 +369,3 @@ between batches; rerun with no writes; restore and replay through the opening wa
 the full ordered stream before and after, not just counts. Verify space reuse separately from bytes
 returned to the filesystem: a successful online rewrite can initially **increase** allocated
 space and archive WAL.
-
-## Retire the legacy formats
-
-Reader compatibility is a rollout step. Keep versioned writes disabled until every serving
-replica runs an image containing the new reader and is ready. Check image revisions as well
-as readiness: an old reader can pass its health probe. Once versioned writes start, the oldest
-supported rollback image must understand them.
-
-Finish by transcoding every retained legacy block in both journals. Include inactive sessions
-and retry skipped or busy ranges. Inventory each database after all live writers and maintenance
-jobs have stopped emitting legacy blocks: require zero legacy blocks, zero unrecognized or
-corrupt blocks, and no unfinished ranges. Ordinary rows intentionally left unpacked are valid;
-inventory any legacy encoding of ordinary rows separately. Exercise backup restore and replay
-through the cutover: older supported restore points must either expire or have a tested
-migration path before a new-only binary opens them.
-
-Then remove legacy block readers, writers, fallback dispatch, tests specific to the obsolete
-format and rollout-only flags in a cleanup PR. Keep strict rejection of unknown formats.

@@ -58,7 +58,7 @@
 # gazelle:python_manifest_file_name devinfra/gazelle_python.yaml
 # The codebase pattern is one py_library per .py file, with py_binary targets hand-written
 # (main_module, no srcs) and named off the module stems so Gazelle never manages them.
-# Enforced by patches/rules_python_gazelle_ducktape.patch, which replaced a
+# Enforced by third_party/rules_python_gazelle_plugin/ducktape.patch, which replaced a
 # `map_kind py_binary py_library` directive here: Gazelle applies map_kind to existing
 # hand-written py_binary rules too, rewriting their kind.
 #

@@ -69,12 +69,11 @@ necessary. Preserve concurrent login attempts and one-time completion.
 
 For each change, add a new migration, support overlapping writers, backfill in bounded
 batches and compare old and new reads before switching. Count missing and divergent values
-without logging credentials or payloads. Retire old columns only after rollback readers
-are gone. Add indexes for demonstrated query patterns.
+without logging credentials or payloads. Retire old columns once no staging row or live reader
+needs them. Add indexes for demonstrated query patterns.
 
 The [storage inventory](../sampler/docs/effect_json_rollout.md#related-storage-cutovers)
-tracks plain JSON, bytes and remaining text input risks separately. The task DAG records the
-staging inventory for Policy references and Environment references; those checks do not establish
-that all live clients use direct references. Policy Controller derives binding expiry in Go.
-Goose 32 removed the JSONB fallback trigger and Goose 33 removes its flag column.
-Notification publication uses `jsonb_to_recordset` on a query argument.
+tracks plain JSON, bytes and remaining text input risks separately. Policy Controller derives
+binding expiry in Go. Goose 32 removed the JSONB fallback trigger and Goose 33 removes
+its flag column. Notification publication uses `jsonb_to_recordset` on a query argument,
+not a stored column.

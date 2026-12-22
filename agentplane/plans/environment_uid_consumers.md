@@ -34,7 +34,7 @@ Leave reserved names and numbers reserved.
    [chart](../../cluster/cdk8s/agentplane/environment_firecracker.py) names the setting.
    The [checkpoint reader](../firecracker/host/storage.go) rejects unknown fields
    in `manifest.json` and checks `sandbox_uid` against the config. Keep the manifest
-   key stable until every restore and rollback reader can handle the new format.
+   key stable until every active restore reader can handle the new format.
    Even writing both keys would break an old strict reader.
 
 ## Independent contracts

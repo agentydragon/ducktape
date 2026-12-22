@@ -1,5 +1,5 @@
 {
-  "checksum": "aa0e8c6d7cf564e6d5263ee22a21f2a02b815e848a4c365a19f36a44857a9d84",
+  "checksum": "1ca3faf506cb192fb119faaeb9be7b030025f6a0d6591e78f133d453bdc03c28",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -23947,7 +23947,7 @@
             "-p1"
           ],
           "patches": [
-            "@@//patches:multiversion_macros_0_8_1_deterministic_cfg.patch"
+            "@@//third_party/multiversion_macros:deterministic_cfg.patch"
           ],
           "sha256": "a05e0c3c3e4edaa21d87c645852ed0b0c3663752bcc6ec43353bd6189dce35e1",
           "url": "https://static.crates.io/crates/multiversion-macros/0.8.1/download"
@@ -39382,7 +39382,7 @@
             "-p1"
           ],
           "patches": [
-            "@@//patches:swc_ecma_transforms_base_52_0_1.patch"
+            "@@//third_party/swc_ecma_transforms_base:resolver_ts_ident_type.patch"
           ],
           "sha256": "e34d0ea8b5b76e0fa02ab32a04ed6b63b70f648656b58ab23b257f3d631c0c82",
           "url": "https://static.crates.io/crates/swc_ecma_transforms_base/52.0.2/download"
