@@ -393,6 +393,9 @@ browser on desktop and phone.
   Settings → Storage reports saved content bytes, window and body counts, and the browser’s
   estimate of whole-site usage and quota. Refresh takes a new snapshot.
   Unavailable storage falls back to live reads; drafts and pending input are outside this cache.
+  A stored-format change moves saved history to a new database and deletes the old one. The delete
+  keeps going when the page goes away, so a large old cache delays thread loading only until that
+  one delete finishes.
 - **An appended message, reader at the bottom**: the view follows it into view. "At the bottom"
   tolerates a small amount of slack — a reader a few pixels off the exact bottom (scroll momentum,
   subpixel rounding) still counts as following.

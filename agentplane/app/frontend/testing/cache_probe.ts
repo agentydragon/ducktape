@@ -3,6 +3,7 @@ import {
   ThreadEntitySchema,
   type ThreadPayloadReference,
 } from "../../../history_service/api/history/history_service_pb";
+import { DATABASE } from "../sessions/thread_cache";
 
 // Inspect the persisted checkpoint independently of the app's in-memory cache.
 function textRefs(rows: WindowEntry["value"]["rows"]) {
@@ -36,9 +37,8 @@ async function openCache() {
   // Never create an empty database while polling for the first checkpoint.
   if (!(await storageBuckets.keys()).includes("agentplane-history")) return;
   const { indexedDB } = await storageBuckets.open("agentplane-history");
-  const name = "agentplane-history-v1";
-  if (!(await indexedDB.databases()).some((db) => db.name === name)) return;
-  return read(indexedDB.open(name));
+  if (!(await indexedDB.databases()).some((db) => db.name === DATABASE)) return;
+  return read(indexedDB.open(DATABASE));
 }
 
 async function inspect<T>(query: (store: IDBObjectStore) => Promise<T>) {

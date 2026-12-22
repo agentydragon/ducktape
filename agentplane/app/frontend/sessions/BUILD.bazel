@@ -812,6 +812,16 @@ ts_library(
     ],
 )
 
+agentplane_vitest_test(
+    name = "thread_cache_test",
+    srcs = ["thread_cache.test.ts"],
+    deps = [
+        ":thread_cache",
+        "//:node_modules/fake-indexeddb",
+        "//:node_modules/vitest",
+    ],
+)
+
 ts_library(
     name = "thread_entity",
     srcs = ["thread_entity.ts"],

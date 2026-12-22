@@ -13,7 +13,14 @@ interface Entry {
   version: string;
   value: unknown;
 }
-const DATABASE = "agentplane-history-v1";
+// Change the stored format by naming a new database, never with an `upgradeneeded` that deletes
+// stores: Chromium spends seconds per GB of old cache inside that open, discards the work whenever
+// the page goes away, and the thread waits on it. Deleting the old database finishes even after the
+// page goes away, and only an older page holding it open blocks the delete, not this database.
+export const DATABASE = "agentplane-history-v2";
+// CLEANUP(added 2026-12-22): Remove after 2027-02-01. A browser that has not opened the app since
+//   keeps the old copy until sign-out clears the bucket.
+const RETIRED_DATABASE = "agentplane-history-v1";
 // Persisted values: the eviction index sorts bodies before windows.
 enum EntryKind {
   Body = 0,
@@ -49,21 +56,16 @@ async function openHistoryDatabase(): Promise<IDBDatabase> {
   const buckets = historyBuckets();
   if (!buckets) throw new Error("Named storage buckets unavailable");
   const { indexedDB } = await buckets.open("agentplane-history");
+  const retiring = indexedDB.deleteDatabase(RETIRED_DATABASE);
+  retiring.onerror = () => console.warn("Could not delete the retired thread cache", retiring.error);
   return new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open(DATABASE, 3);
-    request.onupgradeneeded = ({ oldVersion }) => {
+    const request = indexedDB.open(DATABASE, 1);
+    request.onupgradeneeded = () => {
       const db = request.result;
-      // Older windows pair ProtoJSON rows with offsets for the retired Electric shape.
-      if (oldVersion > 0) {
-        db.deleteObjectStore("entries");
-        db.deleteObjectStore("usage");
-        if (oldVersion >= 2) db.deleteObjectStore("totals");
-      }
       db.createObjectStore("entries", { keyPath: "id" });
       db.createObjectStore("usage", { keyPath: "id" }).createIndex("eviction", ["priority", "used"]);
       db.createObjectStore("totals").put(emptyUsage(), "history");
     };
-    request.onblocked = () => reject(new Error("Cache upgrade blocked"));
     request.onerror = () => reject(request.error);
     request.onsuccess = () => {
       const db = request.result;
