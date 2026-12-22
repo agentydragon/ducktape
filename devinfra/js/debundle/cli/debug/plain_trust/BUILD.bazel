@@ -1,0 +1,62 @@
+load("@aspect_rules_js//js:defs.bzl", "js_test")
+load("@rules_lean//lean:defs.bzl", "lean_library", "lean_proof_test")
+load("//devinfra/js/debundle/cli:materialize.bzl", "lean_debundle")
+
+package(default_testonly = True)
+
+lean_debundle(
+    name = "split",
+    srcs = [
+        "input/js-files.txt",
+        "input/provider.mjs",
+        "input/relay.mjs",
+    ],
+    chunk_modules = {
+        "main": "entry.mjs",
+        "provider": "provider.mjs",
+        "relay": "relay.mjs",
+    },
+    entry = "input/entry.mjs",
+    modules = ["modules/lib/cell.yaml"],
+    modules_root = "modules",
+    report = "split.json",
+    spec_config = "config.yaml",
+)
+
+js_test(
+    name = "live_alias_test",
+    data = [
+        "input/entry.mjs",
+        "input/provider.mjs",
+        "input/relay.mjs",
+        ":split",
+        ":split.json",
+        "//:node_modules/acorn",
+    ],
+    entry_point = "live_alias_test.mjs",
+)
+
+lean_library(
+    name = "alias_resolution",
+    srcs = ["AliasResolution.lean"],
+    module_system = True,
+    deps = ["//devinfra/js/debundle:corejs_program_link"],
+)
+
+lean_proof_test(
+    name = "alias_resolution_axioms_test",
+    modules = [
+        "AliasResolution",
+        "EsmSplit.CoreJS.Modules.ProgramLink",
+    ],
+    required_theorems = [
+        "AliasResolution.reaches_cell",
+        "AliasResolution.rejects_cycle",
+        "CoreJS.Program.importCell_local",
+        "CoreJS.Program.scopes_eq_indexedScopes",
+    ],
+    deps = [
+        ":alias_resolution",
+        "//devinfra/js/debundle:corejs_program_link",
+    ],
+)

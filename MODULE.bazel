@@ -10,7 +10,7 @@ archive_override(
     integrity = "sha256-ROo3RoOjPsxZibjYGWNqAnWEQGilPNzEU91F7CLvslA=",
     patch_strip = 1,
     # TODO: Drop these hunks as upstream supports our compiler flags and named axiom checks.
-    # Removal criteria: devinfra/js/debundle/lean/TODO.md#lean-build-and-runtime-wiring
+    # Removal criteria: devinfra/js/debundle/TODO.md#lean-build-and-runtime-wiring
     patches = [
         "//patches:martianoff_rules_lean_proof_gates.patch",
         "//patches:martianoff_rules_lean_module_system.patch",
@@ -36,7 +36,7 @@ http_archive(
 
 lean = use_extension("@rules_lean//lean:extensions.bzl", "lean")
 
-# TODO: Read devinfra/js/debundle/lean/lean-toolchain here when the upstream extension accepts a version file.
+# TODO: Read devinfra/js/debundle/lean-toolchain here when the upstream extension accepts a version file.
 lean.toolchain(version = "4.36.0")
 use_repo(lean, "lean_toolchains")
 
@@ -311,7 +311,7 @@ npm.npm_translate_lock(
     # Track package.json and workspace files for auto-update
     data = [
         "//:airlock/frontend/package.json",
-        "//:devinfra/js/debundle/excalidraw/package.json",
+        "//:devinfra/js/debundle/integration/excalidraw/package.json",
         "//:package.json",
         "//:pnpm-workspace.yaml",
         "//:props/frontend/package.json",
@@ -350,7 +350,7 @@ use_repo(npm, "npm_ducktape")
 split_proof_npm = use_extension("@aspect_rules_js//npm:extensions.bzl", "npm", isolate = True)
 split_proof_npm.npm_translate_lock(
     name = "npm_split_proof",
-    pnpm_lock = "//devinfra/js/debundle/lean:pnpm-lock.yaml",
+    pnpm_lock = "//devinfra/js/debundle:pnpm-lock.yaml",
 )
 use_repo(split_proof_npm, "npm_split_proof")
 

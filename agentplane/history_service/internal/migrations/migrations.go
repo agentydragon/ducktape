@@ -10,6 +10,7 @@ import (
 
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/lib/pq"
 	"github.com/pressly/goose/v3"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
@@ -99,22 +100,53 @@ func binaryAttachments(ctx context.Context, tx *sql.Tx) error {
 	return err
 }
 
-// A cursor keeps the backfill bounded without rescanning previously converted rows.
-// The ALTER takes the table lock for the duration of the writer cutover.
+// ALTER locks the table through the column swap, so each cursor row's ctid
+// stays valid until we update it. Never reuse a ctid across updates.
 func binaryEntities(ctx context.Context, tx *sql.Tx) error {
 	if _, err := tx.ExecContext(ctx, `ALTER TABLE thread_entity ADD COLUMN state_pb bytea;
- DECLARE entity_rows NO SCROLL CURSOR FOR SELECT entity_kind,state FROM thread_entity FOR UPDATE`); err != nil {
+ DECLARE entity_rows NO SCROLL CURSOR FOR SELECT ctid,entity_kind,state FROM thread_entity`); err != nil {
 		return err
 	}
 	for {
-		var kind string
-		var raw []byte
-		err := tx.QueryRowContext(ctx, "FETCH NEXT FROM entity_rows").Scan(&kind, &raw)
-		if err == sql.ErrNoRows {
-			break
-		}
+		ids, payloads, err := fetchEntityBatch(ctx, tx)
 		if err != nil {
 			return err
+		}
+		if len(ids) == 0 {
+			break
+		}
+		result, err := tx.ExecContext(ctx, `UPDATE thread_entity AS e SET state_pb=b.payload
+ FROM unnest($1::tid[], $2::bytea[]) AS b(id,payload) WHERE e.ctid=b.id`, ids, payloads)
+		if err != nil {
+			return err
+		}
+		n, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n != int64(len(ids)) {
+			return fmt.Errorf("updated %d of %d thread entities", n, len(ids))
+		}
+	}
+	_, err := tx.ExecContext(ctx, `CLOSE entity_rows;
+ ALTER TABLE thread_entity ALTER COLUMN state_pb SET NOT NULL, DROP COLUMN state;
+ ALTER TABLE thread_entity RENAME COLUMN state_pb TO state`)
+	return err
+}
+
+func fetchEntityBatch(ctx context.Context, tx *sql.Tx) (pq.StringArray, pq.ByteaArray, error) {
+	rows, err := tx.QueryContext(ctx, "FETCH FORWARD 256 FROM entity_rows")
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	var ids pq.StringArray
+	var payloads pq.ByteaArray
+	for rows.Next() {
+		var id, kind string
+		var raw []byte
+		if err := rows.Scan(&id, &kind, &raw); err != nil {
+			return nil, nil, err
 		}
 		var value proto.Message
 		switch kind {
@@ -129,21 +161,17 @@ func binaryEntities(ctx context.Context, tx *sql.Tx) error {
 		case "confirmed_input":
 			value = new(historypb.ThreadConfirmedInput)
 		default:
-			return fmt.Errorf("unknown thread entity kind %q", kind)
+			return nil, nil, fmt.Errorf("unknown thread entity kind %q", kind)
 		}
 		if err := protojson.Unmarshal(raw, value); err != nil {
-			return fmt.Errorf("thread entity %s: %w", kind, err)
+			return nil, nil, fmt.Errorf("thread entity %s: %w", kind, err)
 		}
 		encoded, err := proto.Marshal(value)
 		if err != nil {
-			return err
+			return nil, nil, err
 		}
-		if _, err := tx.ExecContext(ctx, "UPDATE thread_entity SET state_pb=$1 WHERE CURRENT OF entity_rows", encoded); err != nil {
-			return err
-		}
+		ids = append(ids, id)
+		payloads = append(payloads, encoded)
 	}
-	_, err := tx.ExecContext(ctx, `CLOSE entity_rows;
- ALTER TABLE thread_entity ALTER COLUMN state_pb SET NOT NULL, DROP COLUMN state;
- ALTER TABLE thread_entity RENAME COLUMN state_pb TO state`)
-	return err
+	return ids, payloads, rows.Err()
 }

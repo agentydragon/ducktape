@@ -1,0 +1,116 @@
+main_chunk_id: main
+module_roots:
+  main: main
+inputs:
+  root: .
+  js_list_path: devinfra/js/debundle/integration/library_splits/d3_shape/js-files.txt
+unassigned_mode:
+  main: { kind: inline_in_entry }
+import_order:
+  main:
+    - d3_path/path
+    - constant
+    - math
+    - arc
+    - curve/linear
+    - point
+    - line
+    - area
+    - descending
+    - identity
+    - pie
+    - curve/radial
+    - lineradial
+    - arearadial
+    - pointradial
+    - array
+    - link/index
+    - symbol/circle
+    - symbol/cross
+    - symbol/diamond
+    - symbol/star
+    - symbol/square
+    - symbol/triangle
+    - symbol/wye
+    - symbol
+    - noop
+    - curve/basis
+    - curve/basisclosed
+    - curve/basisopen
+    - curve/bundle
+    - curve/cardinal
+    - curve/cardinalclosed
+    - curve/cardinalopen
+    - curve/catmullrom
+    - curve/catmullromclosed
+    - curve/catmullromopen
+    - curve/linearclosed
+    - curve/monotone
+    - curve/natural
+    - curve/step
+    - offset/none
+    - order/none
+    - stack
+    - offset/expand
+    - offset/diverging
+    - offset/silhouette
+    - offset/wiggle
+    - order/appearance
+    - order/ascending
+    - order/descending
+    - order/insideout
+    - order/reverse
+chunk_imports:
+  main:
+    - module: d3_path/path
+    - module: constant
+    - module: math
+    - module: arc
+    - module: curve/linear
+    - module: point
+    - module: line
+    - module: area
+    - module: descending
+    - module: identity
+    - module: pie
+    - module: curve/radial
+    - module: lineradial
+    - module: arearadial
+    - module: pointradial
+    - module: array
+    - module: link/index
+    - module: symbol/circle
+    - module: symbol/cross
+    - module: symbol/diamond
+    - module: symbol/star
+    - module: symbol/square
+    - module: symbol/triangle
+    - module: symbol/wye
+    - module: symbol
+    - module: noop
+    - module: curve/basis
+    - module: curve/basisclosed
+    - module: curve/basisopen
+    - module: curve/bundle
+    - module: curve/cardinal
+    - module: curve/cardinalclosed
+    - module: curve/cardinalopen
+    - module: curve/catmullrom
+    - module: curve/catmullromclosed
+    - module: curve/catmullromopen
+    - module: curve/linearclosed
+    - module: curve/monotone
+    - module: curve/natural
+    - module: curve/step
+    - module: offset/none
+    - module: order/none
+    - module: stack
+    - module: offset/expand
+    - module: offset/diverging
+    - module: offset/silhouette
+    - module: offset/wiggle
+    - module: order/appearance
+    - module: order/ascending
+    - module: order/descending
+    - module: order/insideout
+    - module: order/reverse
