@@ -43,6 +43,16 @@ def main (args : List String) : IO UInt32 := do
       IO.println (verdict "rejected" [("reason", .str why)]).compress
       return 1
   let authored := args.head? == some "--spec-config"
+  -- Use the non-startup checker, but require full physical readback and
+  -- exact machine evidence before the staging directory can be promoted.
+  if flagged.equivalenceOnly && (flagged.placementOnly || flagged.keepGoing ||
+      flagged.deployment.isSome || flagged.callback.isSome || !flagged.host.entries.isEmpty ||
+      flagged.errorRealm.isSome || flagged.allowCompilation || !flagged.freshGlobals.isEmpty ||
+      !flagged.absentGlobals.isEmpty || (!authored && args.length != 3)) then
+    IO.println (verdict "rejected" [("reason", .str
+      "--equivalence-only requires atomic file output without --placement-only or host configuration")]).compress
+    return 1
+  let flagged := if flagged.equivalenceOnly then {flagged with placementOnly := true, standIns := false} else flagged
   let registration ← try
     flagged.callback.mapM fun file => do
       if flagged.deployment.isSome || flagged.errorRealm.isSome || !flagged.host.entries.isEmpty || flagged.emptyMap ||
@@ -84,11 +94,13 @@ def main (args : List String) : IO UInt32 := do
   let guarantees : ReportSink :=
     { budgetMs := flagged.referenceBudgetMs, report := reported
       frameMap := if flagged.frameMap then some frameMap else none
-      placementOnly := flagged.placementOnly, reportExchanges := flagged.reportExchanges, deployment, callback,
+      placementOnly := flagged.placementOnly, equivalenceOnly := flagged.equivalenceOnly,
+      reportExchanges := flagged.reportExchanges, deployment, callback,
       authored, expected }
   let promises := host.given
   let report (fields : List (String × Json)) : IO (List (String × Json)) := do
-    let fields := fields ++ [("mode", .str (if flagged.placementOnly then "placement-only" else "certified-startup"))]
+    let fields := fields ++ [("mode", .str (if flagged.equivalenceOnly then "equivalence-only"
+      else if flagged.placementOnly then "placement-only" else "certified-startup"))]
     let fields := if flagged.absentGlobals.isEmpty then fields else
         fields ++ [("referenceAbsentGlobals", Lean.toJson flagged.absentGlobals)]
     let fields := if flagged.freshGlobals.isEmpty then fields else
@@ -126,7 +138,8 @@ def main (args : List String) : IO UInt32 := do
   let finish {physical} (done : Completion guarantees.toCheckContext physical) (extra : List (String × Json)) : IO UInt32 := do
     let refusedAny := !(← kept.get).refused.isEmpty
     let scope := if physical then "files" else "ast"
-    let agreement := if guarantees.placementOnly then
+    let agreement := if guarantees.equivalenceOnly then "all-budget-runs"
+      else if guarantees.placementOnly then
         if done.preview.isSome then "preview-observation" else "placement"
       else if physical then "all-budget-checkpoints" else "reference-checkpoint"
     let fields := extra ++ [("modules", Lean.toJson (done.program.modules.map (·.name))),
@@ -134,6 +147,7 @@ def main (args : List String) : IO UInt32 := do
       ("presentation", .str "common-display")]
     let evidence := if strict : guarantees.placementOnly = false then
         [("certificateStartup", (done.startup strict).val)]
+      else if guarantees.equivalenceOnly then []
       else done.preview.toList.map fun receipt => ("previewMachineGuarantee", .str receipt.val.label)
     let evidence := evidence ++ (← frameMap.get).toList.map fun result => ("frameMap", result)
     IO.println (verdict (if refusedAny then "partial" else "accepted") (← report (fields ++ evidence))).compress

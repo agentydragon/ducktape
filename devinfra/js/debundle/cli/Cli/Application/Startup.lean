@@ -100,6 +100,7 @@ theorem _root_.Debundle.Checker.Deployment.startup_eq_window {deployment : Deplo
 /-- Inputs that determine the startup and publication claims. -/
 structure CheckContext where
   placementOnly : Bool
+  equivalenceOnly : Bool := false
   deployment : Deployment
   callback : Option RegistrationConfig.Config
   authored : Bool

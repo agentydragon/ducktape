@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { test } from "node:test";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
 import { ecmascriptPromises, reportedHostPromises } from "../../host_promise_expectations.mjs";
@@ -374,4 +375,64 @@ test("an inherited getter installed inside a call invalidates even a temporary o
   assert.equal(verdict.reference.reason, property);
   assert.equal(verdict.certificateStartup, undefined);
   assert.equal(existsSync(out), false);
+});
+
+test("an unknown method can move into an imported leaf without a startup witness", async () => {
+  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "opaque-method-"));
+  const source = path.join(dir, "entry.mjs");
+  const move = operationsFile(0, probeLeaf);
+  writeFileSync(source, "const result = document.fooBar(123); export const answer = result;");
+  assert.equal(existsSync(run([], move, 1, source).out), false);
+  const { verdict, out } = run(["--equivalence-only"], move, 0, source);
+  assert.equal(verdict.mode, "equivalence-only");
+  assert.equal(verdict.agreement, "all-budget-runs");
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.reference.end, "stopped");
+  assert.equal(verdict.certificateStartup, undefined);
+  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "probe.mjs"]);
+
+  const saved = Object.getOwnPropertyDescriptor(globalThis, "document");
+  try {
+    for (const raises of [false, true]) {
+      // Fresh paths also reload the imported leaf.
+      const split = raises ? run(["--equivalence-only"], move, 0, source).out : out;
+      const token = {};
+      for (const file of [source, path.join(split, "entry.mjs")]) {
+        const trace = [];
+        const receiver = {
+          get fooBar() {
+            trace.push("get");
+            return function (value) {
+              assert.equal(this, receiver);
+              trace.push(value);
+              if (raises) throw token;
+              return token;
+            };
+          },
+        };
+        Object.defineProperty(globalThis, "document", { configurable: true, value: receiver });
+        const loaded = import(pathToFileURL(file).href + "?raises=" + raises);
+        if (raises) await assert.rejects(loaded, (error) => error === token);
+        else assert.equal((await loaded).answer, token);
+        assert.deepEqual(trace, ["get", 123]);
+      }
+    }
+  } finally {
+    if (saved) Object.defineProperty(globalThis, "document", saved);
+    else delete globalThis.document;
+  }
+
+  writeFileSync(source, "document.first(); const result = document.fooBar(123); export const answer = result;");
+  const unsafe = run(["--equivalence-only"], operationsFile(1, probeLeaf), 1, source);
+  assert.equal(existsSync(unsafe.out), false);
+});
+
+test("equivalence-only refuses a weaker preview before publishing files", () => {
+  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "weak-proof-"));
+  const source = path.join(dir, "entry.mjs");
+  writeFileSync(source, "throw 17; const hidden = true;");
+  const move = operationsFile(1, probeLeaf);
+  const refused = run(["--equivalence-only"], move, 1, source);
+  assert.match(refused.verdict.reason, /all-outcomes/);
+  assert.equal(existsSync(refused.out), false);
 });

@@ -122,6 +122,41 @@ requested pairs in order, assuming each preceding swap took place. `units`
 locates both sets of IDs in the source and candidate. Reporting never runs the
 checker again. A final capture mismatch or invalid position has no refused pair.
 
+### Equivalence without a startup witness
+
+Use `--equivalence-only` when you need a split that preserves execution but
+the reference world cannot answer an operation. For example, in an empty
+directory with `debundle` on your path:
+
+```sh
+cat >entry.mjs <<'JS'
+const result = document.fooBar(123);
+export const answer = result;
+JS
+cat >move.json <<'JSON'
+[{"source":"entry.mjs","target":"probe.mjs","units":[0],"importOrder":[],"imports":{"entry.mjs":["probe.mjs"]}}]
+JSON
+debundle --equivalence-only entry.mjs move.json out
+```
+
+The imported leaf evaluates the call first. The entry uses the same result.
+The [host test](tests/runtime/host_profile_test.mjs) runs both versions with
+a getter and a method that either returns an object or throws it. Moving the
+call ahead of a different host call can change their order and is refused.
+
+An accepted verdict reports `mode: "equivalence-only"` and
+`agreement: "all-budget-runs"`. For every CoreJS world, common display and
+evaluator budget, the suspending machine gives equal results for the original
+and the graph reinstalled from the staged files. This includes model stops.
+The reference run is diagnostic: it can stop at `document` and there is no
+`certificateStartup`. The proof does not establish that the model covers every
+browser behavior.
+
+This mode requires file output, full lowering and an atomic request without
+host promises or deployment settings. It rejects weaker proofs before publishing.
+
+### Placement preview
+
 For placement development, pass `--placement-only` before the input arguments. This mode can emit a preview of checked moves with incomplete startup or a weaker proof. Its verdict reports `mode: "placement-only"`. The same mode is available to an explicitly configured preview materialization. [CLI regressions](tests/runtime/certified_startup_test.mjs)
 
 ## Synchronous callback registration

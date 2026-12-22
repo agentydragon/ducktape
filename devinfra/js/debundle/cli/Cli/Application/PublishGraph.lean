@@ -50,10 +50,23 @@ inductive StartupEntry (context : CheckContext) : Bool → CoreJS.Program → Js
         obtain ⟨files, _, verified⟩ := both
         exact ⟨files, verified⟩))
 
+/-- The file claim for an unconditionally equivalent split. The same tree
+must realize the requested moves and preserve public exports. -/
+structure EquivalentPublication (input : GraphInput) (initial final : GraphState)
+    (accepted : List Operation) (tree : ModuleFiles.Readback) (actual : Except String CoreJS.Program) : Prop where
+  full : input.standIns = []
+  decoded : actual = GraphRealization.decode input final tree
+  realized : GraphRealization.Realized input initial final accepted tree
+  exports : PreservesPublicExports initial.before.modules initial.installed final.layout.installed
+  runs : ∀ output, reinstall actual final.templates = .ok output →
+    CoreJS.Machine.Suspending.Equivalent .allOutcomes (fun _ => True) final.installed output
+
 inductive PreviewEntry (context : CheckContext) : Bool → CoreJS.Program → Strength → Prop where
   | staged (graph : ReportedGraph context) (mode : context.placementOnly = true)
       (output : OutputLayout.For graph.val) (keys : List String) (emptyMap : Bool)
-      (files : ∃ files, graph.val.PublishedPreview (output.val.decode keys emptyMap files)) :
+      (files : ∃ files, let actual := output.val.decode keys emptyMap files
+        graph.val.PublishedPreview actual ∧ (context.equivalenceOnly = true →
+          ∃ input initial ops tree, EquivalentPublication input initial graph.val ops tree actual)) :
       PreviewEntry context true output.val.program graph.val.layout.strength
 
 /-- Strict success requires its certificate. Preview has no way to request one. -/
@@ -102,6 +115,19 @@ def publishGraph (sink : ReportSink) (checked : ReportedGraph sink.toCheckContex
   let emptyMap := input.emptyMap
   let layout := output.val
   let machine := report.preview.get
+  let ⟨required⟩ ← show IO (PLift (sink.equivalenceOnly = true →
+      input.standIns = [] ∧ state.promises = [] ∧ state.layout.strength = .allOutcomes)) from do
+    if enabled : sink.equivalenceOnly then
+      unless sink.placementOnly do throw (IO.userError "expected non-startup publication")
+      if full : input.standIns = [] then
+        if empty : state.promises = [] then
+          if exactLevel : state.layout.strength = .allOutcomes then
+            unless machine.isSome do throw (IO.userError "equivalence requires a machine proof")
+            return ⟨fun _ => ⟨full, empty, exactLevel⟩⟩
+          throw (IO.userError "equivalence requires an all-outcomes proof")
+        throw (IO.userError "equivalence requires an unconditional proof")
+      throw (IO.userError "equivalence requires fully lowered input")
+    else return ⟨fun h => False.elim (enabled h)⟩
   let previewPost (actual : Except String CoreJS.Program) :=
     sink.placementOnly = true → machine.isSome = true → state.PublishedPreview actual
   let stage (post : Except String CoreJS.Program → Prop)
@@ -122,7 +148,17 @@ def publishGraph (sink : ReportSink) (checked : ReportedGraph sink.toCheckContex
         some (show { level : Strength // PreviewEntry sink.toCheckContext true layout.program level } from
           ⟨state.layout.strength, .staged checked mode output absentKeys emptyMap (by
             obtain ⟨tree, _, evidence⟩ := both
-            exact ⟨layout.restoredFiles tree, evidence.retained mode hit⟩)⟩)
+            have saved := evidence.retained mode hit
+            refine ⟨layout.restoredFiles tree, saved, ?_⟩
+            intro enabled
+            obtain ⟨full, empty, exactLevel⟩ := required enabled
+            obtain ⟨realized, exports⟩ := physical _ _ evidence.agreed full
+            refine ⟨input, initial, accepted, tree, full, saved.decoded.trans realized.decoded.symm,
+              realized, exports, ?_⟩
+            intro candidate installed
+            have same := saved.guarantee candidate installed
+            rw [exactLevel, empty] at same
+            exact fun w _ => same w (by simp [CoreJS.HostPromise.Worlds]))⟩)
       else none
     else none
     return (⟨by

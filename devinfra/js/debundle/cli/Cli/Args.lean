@@ -52,7 +52,7 @@ def usage : String :=
     "debundle [FLAGS] AST.json OPERATION.json, or debundle [FLAGS] [--renames=on|off] " ++
     "--spec-config CONFIG.yaml --modules-root DIR [--modules-manifest FILE.json] " ++
     "(--chunk ID=MODULE)+ ENTRY.js OUT; " ++
-    "FLAGS are --placement-only, --frame-map, --lower-all, --keep-going, --host-promise ID (repeatable), --browser-empty-import-map, " ++
+    "FLAGS are --placement-only, --equivalence-only, --frame-map, --lower-all, --keep-going, --host-promise ID (repeatable), --browser-empty-import-map, " ++
       "--deployment FILE.json, --callback-registration FILE.json, --reference-fresh-global KEY, " ++
       "--reference-absent-global NAME, --reference-error-realm node|standard, --reference-string-compilation, " ++
       "--max-import-depth N, --reference-budget-ms N and --report-exchanges"
@@ -60,6 +60,7 @@ def usage : String :=
 /-- Leading flags. -/
 structure Flags where
   placementOnly : Bool := false
+  equivalenceOnly : Bool := false
   frameMap : Bool := false
   reportExchanges : Bool := false
   standIns : Bool := true
@@ -84,6 +85,7 @@ structure Flags where
 `--browser-empty-import-map`, `--deployment FILE.json`, `--callback-registration FILE.json`, `--max-import-depth N`,
 `--reference-budget-ms N`, and `--report-exchanges`, in any order. -/
 partial def flags (acc : Flags) : List String → Except String (Flags × List String)
+  | "--equivalence-only" :: rest => flags { acc with equivalenceOnly := true } rest
   | "--placement-only" :: rest => flags { acc with placementOnly := true } rest
   | "--frame-map" :: rest => flags { acc with frameMap := true } rest
   | "--report-exchanges" :: rest => flags { acc with reportExchanges := true } rest
