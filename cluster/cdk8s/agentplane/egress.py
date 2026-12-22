@@ -646,36 +646,19 @@ class Egress(Construct):
                 target=policy_controller.tls_service(env.namespace).authority,
                 tls=_SVID.client_tls(POLICY_CONTROLLER_URI, client_uri=EGRESS_PROXY_URI),
             ),
-        )
-        # Keep this ConfigMap unchanged for Pods from the previous ReplicaSet that may restart
-        # while the Deployment rolls out the PostgreSQL-enabled settings.
-        SettingsFile(
-            self,
-            "settings",
-            metadata=ApiObjectMetadata(name=f"{NAME}-go-settings", namespace=env.namespace),
-            content=yaml_config(settings),
-            # A directory of its own: the CA volumes mount under /etc/agentplane-egress, and nothing
-            # can mount inside a read-only ConfigMap volume.
-            path="/etc/agentplane-egress/settings/settings.yaml",
-        )
-        # TODO(SERVICE_SETTINGS_RETHINK): Retire the legacy map after no old ReplicaSets can restart
-        # from it; see agentplane/plans/task_dag.md#service_settings_rethink--how-agentplane-services-are-configured.
-        postgres_settings = Settings()
-        postgres_settings.CopyFrom(settings)
-        postgres_settings.postgres.CopyFrom(
-            Postgres(
+            postgres=Postgres(
                 cancel_capacity=2000,
                 cancel_workers=8,
                 cancel_timeout=duration_pb2.Duration(seconds=10),
                 setup_timeout=duration_pb2.Duration(seconds=30),
                 drain_grace=duration_pb2.Duration(seconds=3),
-            )
+            ),
         )
         settings_file = SettingsFile(
             self,
             "settings-postgres",
             metadata=ApiObjectMetadata(name=POSTGRES_SETTINGS_CONFIG_MAP, namespace=env.namespace),
-            content=yaml_config(postgres_settings),
+            content=yaml_config(settings),
             path="/etc/agentplane-egress/settings/settings.yaml",
         )
         workload = self._add_workload(settings_file)
