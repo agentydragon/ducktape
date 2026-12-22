@@ -160,7 +160,7 @@ def planSteps (input : GraphInput) (layout : CompleteLayout) : Except String (Li
     let some ⟨module, original, base⟩ := sources[file]?
       | throw s!"chunk {chunk}: module {file} is not reached from the entry"
     if input.standIns.contains file then throw s!"chunk {chunk}: module {file} was read as an opaque stand-in"
-    let spec ← (resolvedOwnershipSpec placement.ownership chunk file module.nodes.size).mapError
+    let spec ← (EsmSplit.resolvedOwnershipSpec placement.ownership chunk file module.nodes.size).mapError
       EsmSplit.PlacementError.display
     unless placement.members.size == module.nodes.size do
       throw s!"chunk {chunk}: member row count differs from source unit count"
