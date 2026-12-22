@@ -446,43 +446,78 @@ registerRoutes(
   })),
   // History is down in this mock: the first watch delivers one status and drops, and later ones are refused, so the
   // System page keeps that status as Last seen.
-  rpcRoute(MigrationService.method.watchMigrations, (_input, signal) =>
-    migrationWatchOpened++ > 0
-      ? fail(Code.Unavailable, "connection refused")
-      : liveRpcWatch(
-          MigrationService.method.watchMigrations,
-          [
-            {
-              schemaVersion: 42n,
-              knownSchemaVersion: 42n,
-              backgroundMigrations: [
-                {
-                  name: "running_backfill",
-                  pass: 1,
-                  rowsDone: 1204311n,
-                  cursor: '{"session_id": "5f1c4a2e-0000-4000-8000-00000000abcd", "first_cursor": 41}',
-                  state: { case: "running", value: {} },
-                },
-                {
-                  name: "failing_backfill",
-                  pass: 2,
-                  rowsDone: 80n,
-                  cursor: '{"id": 512}',
-                  state: { case: "failing", value: { error: "canceling statement due to lock timeout" } },
-                },
-                {
-                  name: "finished_backfill",
-                  pass: 1,
-                  rowsDone: 3500n,
-                  state: { case: "finished", value: { finishedAt: timestampAgo(3_600_000) } },
-                },
-              ],
-            },
-          ],
-          () => [],
-          signal,
-          true
-        )
+  rpcRoute(
+    MigrationService.method.watchMigrations,
+    (_input, signal) =>
+      migrationWatchOpened++ > 0
+        ? fail(Code.Unavailable, "connection refused")
+        : liveRpcWatch(
+            MigrationService.method.watchMigrations,
+            [
+              {
+                schemaVersion: 42n,
+                knownSchemaVersion: 42n,
+                backgroundMigrations: [
+                  {
+                    name: "running_backfill",
+                    pass: 1,
+                    rowsDone: 1204311n,
+                    cursor: '{"session_id": "5f1c4a2e-0000-4000-8000-00000000abcd", "first_cursor": 41}',
+                    state: { case: "running", value: {} },
+                  },
+                  {
+                    name: "failing_backfill",
+                    pass: 2,
+                    rowsDone: 80n,
+                    cursor: '{"id": 512}',
+                    state: { case: "failing", value: { error: "canceling statement due to lock timeout" } },
+                  },
+                  {
+                    name: "finished_backfill",
+                    pass: 1,
+                    rowsDone: 3500n,
+                    state: { case: "finished", value: { finishedAt: timestampAgo(3_600_000) } },
+                  },
+                ],
+              },
+            ],
+            () => [],
+            signal,
+            true
+          ),
+    "history"
+  ),
+  // Sampler answers: its watch stays live with one running migration.
+  rpcRoute(
+    MigrationService.method.watchMigrations,
+    (_input, signal) =>
+      liveRpcWatch(
+        MigrationService.method.watchMigrations,
+        [
+          {
+            schemaVersion: 76n,
+            knownSchemaVersion: 76n,
+            backgroundMigrations: [
+              {
+                name: "running_rewrite",
+                pass: 1,
+                rowsDone: 115410n,
+                cursor: '{"session_id": "5f1c4a2e-0000-4000-8000-00000000ef01", "first_cursor": 7}',
+                state: { case: "running", value: {} },
+              },
+              {
+                name: "waiting_rewrite",
+                pass: 1,
+                rowsDone: 0n,
+                state: { case: "waiting", value: {} },
+              },
+            ],
+          },
+        ],
+        () => [],
+        signal
+      ),
+    "sampler"
   ),
   rpcRoute(AppService.method.listSandboxPresets, () => ({
     presets: [
