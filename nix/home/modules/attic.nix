@@ -45,21 +45,7 @@ in
       mode = "0600";
     };
 
-    nix.settings = {
-      experimental-features = [
-        "nix-command"
-        "flakes"
-        "fetch-closure"
-      ];
-      substituters = [
-        "https://cache.nixos.org/"
-        "https://cache.allegedly.works/main?priority=40"
-        "https://cache.allegedly.works/gaffer?priority=40"
-      ];
-      trusted-public-keys = [
-        "cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY="
-      ]
-      ++ builtins.fromJSON (builtins.readFile ../../attic-pubkeys.json);
+    nix.settings = (import ../../lib/nix-settings.nix).attic // {
       netrc-file = config.sops.templates."nix-attic-netrc".path;
     };
   };
