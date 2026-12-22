@@ -193,6 +193,17 @@ on both sides. `machine_family_test` and `machine_literal_script_test`
 check shortest scripts and redundant steps. `dense_redirect_test` checks
 capture changes with a native iteration premise. Audit `joint_decision_axioms_test`.
 
+**Scalar crossings.** Run `operations_effect_bridge_test`. In
+[`checkScalarCuts`](Operations/Test/EffectBridgeTest.lean) the destinations
+are distinct, so both orders must complete at four ticks per statement.
+The two declarations each choose a literal, one of two earlier writers or
+the peer. Vary both declaration kinds, the number of established writers
+and the direction. The [route comparison](https://app.buildbuddy.io/invocation/d7a946b4-aaa9-4775-bda1-7a19876ad6c7)
+at `625474c8` ran the linked, lexical and ordinary checks independently:
+all three accepted the same 112 cases and refused the other 272. Check
+redirected destinations separately: both orders can finish with different
+values. Run `lexical_production_test` for publication and refusal.
+
 **Binding frontier.** Run `record_prefix_test` on both directions of
 an alias exchange after a conditional, with and without an unrelated
 declaration between writer and reader. Require the unconditional machine
