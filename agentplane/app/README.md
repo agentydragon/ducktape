@@ -385,8 +385,8 @@ a random revision ID because only their base is retired. Old UUIDv4 saves cannot
 distinguished from delayed replays and are rejected; recover any unsynced text from
 the original device before upgrading an old browser.
 
-The App no longer queries the packed UUIDv4 replay groups. Keep the lookup function
-and table until all App replicas and rollback images use the new queries.
+Migration 14 removes the packed UUIDv4 replay groups, lookup and guard. Deploy it
+only after all App replicas and rollback images use the migration 13 queries.
 
 ### Inventory snapshots
 
