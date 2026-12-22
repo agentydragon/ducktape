@@ -25,6 +25,7 @@ go_library(
         "//agentplane/history_service/internal/projection",
         "//agentplane/history_service/internal/reads",
         "//agentplane/history_service/internal/rpc",
+        "//agentplane/history_service/internal/sqlcdb",
         "//agentplane/history_service/internal/storage",
         "//agentplane/identity/auth",
         "//agentplane/identity/auth/listener",

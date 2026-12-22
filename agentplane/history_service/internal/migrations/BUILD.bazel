@@ -1,9 +1,10 @@
 load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+load("//devinfra/go:sqlc.bzl", "sqlc_migrations")
 
 go_library(
     name = "migrations",
     srcs = ["migrations.go"],
-    embedsrcs = glob(["history/*.sql"]),
+    embedsrcs = [":sql"],
     importpath = "github.com/agentydragon/ducktape/agentplane/history_service/internal/migrations",
     visibility = [
         "//agentplane/history_service/cmd:__pkg__",
@@ -37,4 +38,11 @@ go_test(
         "@com_github_google_uuid//:uuid",
         "@org_golang_google_protobuf//proto",
     ],
+)
+
+sqlc_migrations(
+    name = "sql",
+    srcs = glob(["history/*.sql"]),
+    probe_table = "history_store",
+    visibility = ["//agentplane/history_service/internal/sqlcdb:__pkg__"],
 )

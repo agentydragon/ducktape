@@ -1,0 +1,23 @@
+# gazelle:ignore
+
+load("//devinfra/go:sqlc.bzl", "sqlc_go_library")
+
+_DECISION = "github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
+
+sqlc_go_library(
+    name = "sqlcdb",
+    column_types = {
+        "egress_decision.address": "*string",
+        "egress_decision.rule": "*int",
+        "egress_decision.port": "int",
+        "egress_decision.phase": _DECISION + ".Phase",
+        "egress_decision.outcome": _DECISION + ".Outcome",
+        "egress_decision.reason": "*" + _DECISION + ".Reason",
+    },
+    db_types = {
+        "pg_catalog.varchar": "*string",
+        "pg_catalog.int8": "*int",
+    },
+    schema = "//agentplane/egress/internal/history/migrations:sql",
+    deps = ["//agentplane/egress/internal/decision"],
+)

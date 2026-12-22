@@ -43,6 +43,3 @@ func decodeDueReason(stored *string) DueReason {
 	}
 	return DueReason(*stored)
 }
-
-// dueReasonColumn reads the reason only while it still describes next_attempt.
-const dueReasonColumn = `CASE WHEN s.due_reason_at IS NOT DISTINCT FROM s.next_attempt THEN s.due_reason END`

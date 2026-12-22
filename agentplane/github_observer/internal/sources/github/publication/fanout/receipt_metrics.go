@@ -4,6 +4,8 @@ import (
 	"context"
 	"log/slog"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
+
 	"go.opentelemetry.io/otel/metric"
 )
 
@@ -52,19 +54,14 @@ func (c *Coordinator) RegisterReceiptMetrics(meter metric.Meter) (metric.Registr
 	}
 	registration, err := meter.RegisterCallback(func(ctx context.Context, observer metric.Observer) error {
 		// Read both gauges in one snapshot. Only the queue head needs a lookup in retained deliveries.
-		var pending int64
-		var age float64
-		err := c.db.QueryRowContext(ctx, `
-			SELECT q.depth, greatest(0, extract(epoch FROM now() - d.received_at))::double precision
-			FROM (SELECT count(*) AS depth, min(delivery_position) AS head FROM github_delivery_work) q
-			LEFT JOIN github_delivery d ON d.position = q.head`).Scan(&pending, &age)
+		receiptMetricsRow, err := sqlcdb.New(c.db).ReceiptMetrics(ctx)
 		if err != nil {
 			// Omit the gauges without interrupting export of unrelated metrics.
 			slog.WarnContext(ctx, "cannot sample GitHub receipt queue", "error", err)
 			return nil
 		}
-		observer.ObserveInt64(depth, pending)
-		observer.ObserveFloat64(oldest, age)
+		observer.ObserveInt64(depth, receiptMetricsRow.Depth)
+		observer.ObserveFloat64(oldest, receiptMetricsRow.OldestSeconds)
 		return nil
 	}, depth, oldest)
 	if err != nil {

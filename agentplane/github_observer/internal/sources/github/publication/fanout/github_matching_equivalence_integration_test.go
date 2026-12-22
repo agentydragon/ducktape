@@ -295,3 +295,16 @@ func TestSubjectFirstDeliveryPagesPreserveCommitObservationSuppression(t *testin
 		}
 	}
 }
+
+// providerUpdatedAt picks the object whose updated_at an event carries. Push and ref events have none: a head
+// commit's timestamp is its author's clock.
+const providerUpdatedAt = `(CASE d.event
+		WHEN 'pull_request' THEN github_legacy_projection(d.fact_json) #>> '{pull_request,updated_at}'
+		WHEN 'issue_comment' THEN github_legacy_projection(d.fact_json) #>> '{comment,updated_at}'
+		WHEN 'pull_request_review_comment' THEN github_legacy_projection(d.fact_json) #>> '{comment,updated_at}'
+		WHEN 'issues' THEN github_legacy_projection(d.fact_json) #>> '{issue,updated_at}'
+		WHEN 'check_run' THEN github_legacy_projection(d.fact_json) #>> '{check_run,updated_at}'
+		WHEN 'check_suite' THEN github_legacy_projection(d.fact_json) #>> '{check_suite,updated_at}'
+		WHEN 'workflow_run' THEN github_legacy_projection(d.fact_json) #>> '{workflow_run,updated_at}'
+		WHEN 'status' THEN github_legacy_projection(d.fact_json) ->> 'updated_at'
+	END)::timestamptz`

@@ -199,9 +199,9 @@ func TestProjectBatchFoldsAPageAtATimeUntilCaughtUp(t *testing.T) {
 		t.Fatal("a Session with no Events got a checkpoint")
 	}
 	summary := f.summary(t, folded)
-	if summary.lastTurnStatus.Int64 != int64(eventpb.TurnStatus_TURN_STATUS_COMPLETED) ||
-		!sameTime(summary.firstEventAt, sql.NullTime{Time: at(1), Valid: true}) ||
-		!sameTime(summary.lastEventAt, sql.NullTime{Time: at(total), Valid: true}) {
+	if summary.LastTurnStatus.Int64 != int64(eventpb.TurnStatus_TURN_STATUS_COMPLETED) ||
+		!sameTime(summary.FirstEventAt, sql.NullTime{Time: at(1), Valid: true}) ||
+		!sameTime(summary.LastEventAt, sql.NullTime{Time: at(total), Valid: true}) {
 		t.Fatalf("summary = %+v", summary)
 	}
 }
@@ -339,7 +339,7 @@ func TestASessionIsIdleFromItsHarnessStartOrLastTurnEndUntilTheNextTurnOrStop(t 
 	idleSince := func(entries ...*eventlogpb.EventEntry) sql.NullTime {
 		f.appendTo(t, f.history, sessionID, entries...)
 		f.fold(t, sessionID, lease)
-		return f.summary(t, sessionID).idleSince
+		return f.summary(t, sessionID).IdleSince
 	}
 	idleAt := func(cursor uint64) sql.NullTime { return sql.NullTime{Time: at(cursor), Valid: true} }
 
@@ -712,11 +712,11 @@ func TestAFeedSnapshotPastTheFoldedPrefixWaitsForTheFoldToReachIt(t *testing.T) 
 	lease := f.acquire(t, sessionID)
 
 	f.fold(t, sessionID, lease)
-	if f.summary(t, sessionID).attached != nil {
+	if f.summary(t, sessionID).Attached != nil {
 		t.Fatal("the view adopted a snapshot of entries the fold had not reached")
 	}
 	f.fold(t, sessionID, lease)
-	if f.summary(t, sessionID).attached == nil {
+	if f.summary(t, sessionID).Attached == nil {
 		t.Fatal("the view never adopted the snapshot")
 	}
 }
@@ -742,13 +742,13 @@ func TestSummaryKeepsOpaqueJSON(t *testing.T) {
 	attachment := &sessionpb.Attached{ActiveTurnId: "a\x00b"}
 	ended := `{ "message" : "a\ud800b" }`
 	if err := withTx(t, f.db, func(tx *sql.Tx) error {
-		s := summary{attached: attachment, end: []byte(ended)}
+		s := summary{Attached: attachment, End: []byte(ended)}
 		return s.store(t.Context(), tx, id)
 	}); err != nil {
 		t.Fatal(err)
 	}
 	got := f.summary(t, id)
-	if !proto.Equal(got.attached, attachment) || string(got.end) != ended {
-		t.Fatalf("summary got attached=%s end=%s, want attached=%s end=%s", got.attached, got.end, attachment, ended)
+	if !proto.Equal(got.Attached, attachment) || string(got.End) != ended {
+		t.Fatalf("summary got attached=%s end=%s, want attached=%s end=%s", got.Attached, got.End, attachment, ended)
 	}
 }

@@ -7,6 +7,8 @@ import (
 	"errors"
 	"strconv"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
+
 	githubstoragecodec "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/storagecodec"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notifications/github/model" // Distinguishes GitHub-owned types from common notification model types.
 
@@ -32,27 +34,31 @@ func (r *Recording) readMergeability(ctx context.Context, tx transaction.Tx, sou
 	if err != nil {
 		return page{}, err
 	}
-	var version int64
-	var state githubmodel.PullRequestState
 	var snapshot githubstoragecodec.MergeabilityPayload
 	snapshot.PullRequestNumber = number
 	snapshot.PreviousMergeability = githubmodel.MergeabilityUnknown
-	err = tx.QueryRowContext(ctx, `SELECT p.snapshot_version, p.state, p.mergeability,
-		p.base_ref, p.head_sha, p.base_sha, p.observed_at, r.full_name
-		FROM github_pull_request p JOIN github_repository r USING (repository_id)
-		WHERE p.repository_id = $1 AND p.number = $2`, subject.RepositoryID, number).
-		Scan(&version, &state, &snapshot.Mergeability, &snapshot.BaseRef, &snapshot.HeadSHA,
-			&snapshot.BaseSHA, &snapshot.ObservedAt, &snapshot.Repository)
+	mergeabilityHeadRow, err := tx.Queries.MergeabilityHead(ctx, int64(subject.RepositoryID), int64(number))
+	state := githubmodel.PullRequestState(mergeabilityHeadRow.State)
+	snapshot.Mergeability = githubmodel.MergeableState(mergeabilityHeadRow.Mergeability)
+	snapshot.BaseRef = mergeabilityHeadRow.BaseRef
+	snapshot.HeadSHA = mergeabilityHeadRow.HeadSha
+	snapshot.BaseSHA = mergeabilityHeadRow.BaseSha
+	snapshot.ObservedAt = mergeabilityHeadRow.ObservedAt
+	snapshot.Repository = mergeabilityHeadRow.FullName
 	if errors.Is(err, sql.ErrNoRows) {
 		return page{}, nil
 	}
 	if err != nil {
 		return page{}, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT sequence, payload_json FROM github_mergeability_event
-		WHERE app_id = $1 AND installation_id = $2 AND repository_id = $3 AND pull_request_number = $4
-			AND sequence > $5 ORDER BY sequence LIMIT $6`,
-		access.AppID, access.InstallationID, subject.RepositoryID, number, after, githubmodel.DeliveryPageSize)
+	rows, err := tx.Queries.MergeabilityEvents(ctx, sqlcdb.MergeabilityEventsParams{
+		AppID:             int64(access.AppID),
+		InstallationID:    int64(access.InstallationID),
+		RepositoryID:      int64(subject.RepositoryID),
+		PullRequestNumber: int64(number),
+		Sequence:          after,
+		Limit:             int32(githubmodel.DeliveryPageSize),
+	})
 	if err != nil {
 		return page{}, err
 	}
@@ -61,16 +67,11 @@ func (r *Recording) readMergeability(ctx context.Context, tx transaction.Tx, sou
 		payload  json.RawMessage
 	}
 	var events []event
-	for rows.Next() {
+	for _, mergeabilityEventsRow := range rows {
 		var e event
-		if err := rows.Scan(&e.sequence, &e.payload); err != nil {
-			rows.Close()
-			return page{}, err
-		}
+		e.sequence = mergeabilityEventsRow.Sequence
+		e.payload = mergeabilityEventsRow.PayloadJson
 		events = append(events, e)
-	}
-	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-		return page{}, err
 	}
 	result := page{more: len(events) == githubmodel.DeliveryPageSize}
 	for _, e := range events {
@@ -84,15 +85,13 @@ func (r *Recording) readMergeability(ctx context.Context, tx transaction.Tx, sou
 			return page{}, err
 		}
 		identity := githubmodel.MergeabilitySnapshotEvent{
-			AppID: access.AppID, RepositoryID: access.RepositoryID, PullRequestNumber: number, Version: version,
+			AppID: access.AppID, RepositoryID: access.RepositoryID, PullRequestNumber: number, Version: mergeabilityHeadRow.SnapshotVersion,
 		}
 		result.entries = append(result.entries, entry{key: identity.SourceEventKey(), payload: payload})
 	}
 	initialized = initialized || len(result.entries) > 0 || state != githubmodel.PullRequestOpen || snapshot.Mergeability != githubmodel.MergeabilityUnknown
 	result.commits = append(result.commits, func(ctx context.Context, tx transaction.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE subscription SET github_mergeability_after_sequence = $2,
-			github_mergeability_initialized = $3 WHERE id = $1`, subscriptionID, after, initialized)
-		return err
+		return tx.Queries.AdvanceMergeability(ctx, subscriptionID, after, initialized)
 	})
 	return result, nil
 }

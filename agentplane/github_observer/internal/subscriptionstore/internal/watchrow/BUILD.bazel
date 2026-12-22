@@ -7,6 +7,7 @@ go_library(
     visibility = ["//agentplane/github_observer/internal/subscriptionstore:__subpackages__"],
     deps = [
         "//agentplane/github_observer/internal/sourceadapter",
+        "//agentplane/github_observer/internal/sqlcdb",
         "//agentplane/github_observer/internal/transaction",
         "//agentplane/github_observer/internal/wakeup",
         "//agentplane/notifications/model",

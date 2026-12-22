@@ -54,6 +54,8 @@ fields. Migrate services individually as their configuration contracts change.
 
 ## Database migrations
 
+In services using [sqlc](../devinfra/go/sqlc.md), put application queries in named statements in the sqlcdb package's SQL files.
+
 PostgreSQL services embed Goose migrations in their serving binary and run the shared
 `postgres/migrate.Run` lifecycle during normal startup, before workers or request handling.
 Use a stable per-database Goose history table and advisory lock. Use versioned SQL or registered
