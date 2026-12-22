@@ -4,11 +4,7 @@ let
   inherit (pkgs) lib;
 
   claudeModule = import ../claude_code/default.nix {
-    config.programs.claude-code = {
-      additionalDirectories = [ ];
-      extraAllowedReadDirs = [ ];
-      extraAllowedWebFetchDomains = [ ];
-    };
+    config = { };
     inherit lib pkgs;
     pkgsUnstable = { };
     claude-plugins-official = { };

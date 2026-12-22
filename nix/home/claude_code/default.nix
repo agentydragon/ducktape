@@ -26,28 +26,11 @@
 let
   cfg = config.programs.claude-code;
   allowed = import ../allowed-commands.nix;
+  inspection = (import ../../lib/inspection-commands.nix).exports;
   mcpServers = import ../mcp-servers.nix;
 
-  # Helper to generate recursive file-read permissions for directories.
-  # Read(path) rules cover every file-reading tool; Grep(path) and Glob(path)
-  # do not participate in Claude Code's file permission checks.
-  # Pattern syntax: https://code.claude.com/docs/en/settings
-  #   - Supports glob patterns: ** for recursive, * for wildcard
-  #   - Supports ~ for home directory expansion
-  mkReadPerms = dirs: map (dir: "Read(${dir}/**)") dirs;
-
-  # Directories where file-reading tools are always allowed without prompting.
-  alwaysAllowedReadDirs = [
-    "~/.claude" # Claude Code session history, settings, commands
-    "/nix"
-  ]
-  ++ cfg.extraAllowedReadDirs;
-
-  # WebFetch domain allowlist. Domain-specific rules trigger --unshare-net,
-  # which breaks Bazel (see docs/claude_code_sandbox.md). Accepted tradeoff:
-  # sandboxed Bazel commands must use dangerouslyDisableSandbox: true.
-  mkWebFetchDomainPerms = domains: map (domain: "WebFetch(domain:${domain})") domains;
-
+  # Domain-specific WebFetch rules trigger --unshare-net. Run Bazel outside the
+  # Claude Code sandbox as described in docs/claude_code_sandbox.md.
   allowedWebFetchDomains = [
     "pypi.org"
     "docs.python.org"
@@ -77,27 +60,14 @@ let
     "bazel.build"
 
     "docs.cilium.io"
-  ]
-  ++ cfg.extraAllowedWebFetchDomains;
+  ];
 
-  # Extra working directories (full read/write access, extends beyond CWD)
-  # /code contains all git repos organized by host (github.com, gitlab.com, etc.)
-  baseAdditionalDirs = [
-    "/code"
-  ]
-  ++ cfg.additionalDirectories;
-
-  # System inspection command permissions (auto-allow for read-only commands)
-  inspectionPerms = import ./inspection-permissions.nix;
-
-  # Shared always-allowed command permissions.
   toBashPerm =
     entry:
     let
       suffix = if entry.type == "prefix" then ":*" else "";
     in
     "Bash(${entry.cmd}${suffix})";
-  allowedCommandPerms = map toBashPerm allowed.noSudo;
 
   # Auto-discover all .md files in commands/ directory
   commandsDir = ./commands;
@@ -157,33 +127,6 @@ let
   };
 in
 {
-  options.programs.claude-code.extraAllowedReadDirs = lib.mkOption {
-    type = lib.types.listOf lib.types.str;
-    default = [ ];
-    description = "Additional directories to auto-allow for file-reading operations";
-    example = [ "/wyrmhdd/bazel" ];
-  };
-
-  options.programs.claude-code.additionalDirectories = lib.mkOption {
-    type = lib.types.listOf lib.types.str;
-    default = [ ];
-    description = "Additional directories to include in the permission scope (extends beyond working directory)";
-    example = [
-      "/tmp"
-      "/mnt/data"
-    ];
-  };
-
-  options.programs.claude-code.extraAllowedWebFetchDomains = lib.mkOption {
-    type = lib.types.listOf lib.types.str;
-    default = [ ];
-    description = "Additional domains to auto-allow for WebFetch operations";
-    example = [
-      "docs.rs"
-      "crates.io"
-    ];
-  };
-
   options.programs.claude-code.pluginSources = lib.mkOption {
     type = lib.types.attrsOf (
       lib.types.submodule {
@@ -365,23 +308,24 @@ in
           "MultiEdit"
           "Search"
           "Task"
-          # Domain-scoped WebFetch rules auto-approve sandbox network prompts for
-          # known domains. Tradeoff: triggers --unshare-net, so Bazel commands must
-          # use dangerouslyDisableSandbox: true. See docs/claude_code_sandbox.md.
           "WebSearch"
         ]
         # Auto-approve every tool of every SSOT-configured MCP server.
         ++ map (name: "mcp__${name}__*") (builtins.attrNames mcpServers)
-        ++ allowedCommandPerms
-        ++ mkWebFetchDomainPerms allowedWebFetchDomains
-        ++ mkReadPerms alwaysAllowedReadDirs
-        ++ inspectionPerms.permissions;
+        ++ map toBashPerm allowed.noSudo
+        ++ map (domain: "WebFetch(domain:${domain})") allowedWebFetchDomains
+        ++ [
+          "Read(~/.claude/**)"
+          "Read(/nix/**)"
+        ]
+        # The agent exports omit the log paths reserved for sudoers.
+        ++ map toBashPerm (inspection.noSudo ++ inspection.sudo);
         deny = [ ];
         # "auto" delegates per-action approval to the safety classifier instead of
         # prompting. Only policy/user-scope settings may grant it — a project or
         # local settings.json setting "auto" is ignored as repo-controllable.
         defaultMode = "auto";
-        additionalDirectories = baseAdditionalDirs;
+        additionalDirectories = [ "/code" ]; # Working directory access across repositories
       };
     };
   };
