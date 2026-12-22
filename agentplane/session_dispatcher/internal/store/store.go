@@ -5,6 +5,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -48,8 +49,9 @@ var (
 )
 
 type Store struct {
-	DB       *sql.DB
-	QueueCap int
+	DB                 *sql.DB
+	QueueCap           int
+	SharedEnvironments bool
 }
 
 func NewStore(db *sql.DB, queueCap int) *Store { return &Store{DB: db, QueueCap: queueCap} }
@@ -70,7 +72,7 @@ func sessionLock(ctx context.Context, tx *sql.Tx, sessionID string) error {
 // lockLiveSandbox holds admission open until commit. EndSandbox takes the exclusive
 // lock before recording a durable tombstone, so stale inventory cannot resurrect work.
 // Acquire this before Session, command and ownership locks.
-func lockLiveSandbox(ctx context.Context, tx *sql.Tx, sandboxUID string) error {
+func lockLiveSandbox(ctx context.Context, tx *sql.Tx, sandboxUID string, shared bool) error {
 	if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 0))", "sandbox:"+sandboxUID); err != nil {
 		return err
 	}
@@ -79,6 +81,31 @@ func lockLiveSandbox(ctx context.Context, tx *sql.Tx, sandboxUID string) error {
 		return err
 	}
 	if deleted {
+		return ErrSandboxDeleted
+	}
+	if !shared {
+		return nil
+	}
+	// FOR SHARE also conflicts with non-key updates to the deletion timestamp.
+	// Hold the row through admission, never across a Runtime call.
+	var raw []byte
+	err := tx.QueryRowContext(ctx, `SELECT object FROM environment_records.sandbox_record WHERE uid=$1 FOR SHARE`, sandboxUID).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrSandboxDeleted
+	}
+	if err != nil {
+		return err
+	}
+	// PostgreSQL JSON extraction can reject escapes in unrelated fields.
+	var target struct {
+		Metadata struct {
+			DeletionTimestamp *string `json:"deletionTimestamp"`
+		} `json:"metadata"`
+	}
+	if err := json.Unmarshal(raw, &target); err != nil {
+		return err
+	}
+	if target.Metadata.DeletionTimestamp != nil {
 		return ErrSandboxDeleted
 	}
 	return nil

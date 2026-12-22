@@ -21,6 +21,7 @@ from agentplane.net.peertls.config import (
     ACTIONS_URI,
     CENTRAL_SAMPLER_URI,
     EGRESS_PROXY_URI,
+    GATEWAY_RUNTIME_PROXY_URI,
     GATEWAY_SESSIONS_URI,
     GITHUB_OBSERVER_URI,
     HISTORY_SERVICE_URI,
@@ -447,7 +448,7 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
     sessions_tls_path = PurePosixPath(sessions_tls_mount["mountPath"])
     assert sessions_config["gateway_tls"] == {
         "ca_file": workload_tls.TRUST_BUNDLE_FILE,
-        "server_uri": SANDBOX_CONTROLLER_URI,
+        "server_uri": GATEWAY_RUNTIME_PROXY_URI,
         "cert_file": str(sessions_tls_path / "tls.crt"),
         "key_file": str(sessions_tls_path / "tls.key"),
         "client_uri": GATEWAY_SESSIONS_URI,

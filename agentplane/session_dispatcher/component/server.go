@@ -118,6 +118,7 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 	s := c.settings
 	timing := c.durations()
 	queueStore := store.NewStore(db, int(s.GetMaxQueuedPerSession()))
+	queueStore.SharedEnvironments = true
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	policyClient, identities := state.client, state.view.Identities

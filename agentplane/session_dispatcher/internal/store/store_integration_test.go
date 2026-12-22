@@ -880,3 +880,28 @@ func testDetachedHandoff(t *testing.T, legacy bool) {
 		t.Fatalf("queue: %+v %v", head, err)
 	}
 }
+
+func TestSharedAdmissionRejectsTeardownBeforeDispatcherCleanup(t *testing.T) {
+	ctx := t.Context()
+	s := testStore(t, 3)
+	s.SharedEnvironments = true
+	if _, err := s.DB.ExecContext(ctx, `CREATE SCHEMA environment_records;
+ CREATE TABLE environment_records.sandbox_record(uid uuid PRIMARY KEY,object json NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.ExecContext(ctx, `INSERT INTO environment_records.sandbox_record VALUES($1,'{"metadata":{"deletionTimestamp":"2026-01-01T00:00:00Z"}}')`, sandboxUID); err != nil {
+		t.Fatal(err)
+	}
+	for _, uid := range []string{sandboxUID, uuid.NewString()} {
+		if _, err := createSession(s, ctx, uuid.NewString(), "host", uid, &sessionpb.SessionSpec{}, nil); !errors.Is(err, ErrSandboxDeleted) {
+			t.Fatalf("create on unavailable UID %s: %v", uid, err)
+		}
+		h := &Handoff{SessionID: uuid.NewString(), Generation: 1, PreviousUID: uuid.NewString(), Destination: &sessionpb.ExactEnvironment{Name: "host", Uid: uid}, Seal: &sessionpb.Sealed{Cursor: 17, IncarnationUid: proto.String(uuid.NewString())}}
+		if err := s.BeginHandoff(ctx, h, testStoreCaller()); !errors.Is(err, ErrSandboxDeleted) {
+			t.Fatalf("begin on unavailable UID: %v", err)
+		}
+		if err := s.CompleteHandoff(ctx, h, testStoreCaller()); !errors.Is(err, ErrSandboxDeleted) {
+			t.Fatalf("complete on unavailable UID: %v", err)
+		}
+	}
+}

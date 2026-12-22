@@ -15,7 +15,7 @@ const requiredFile = `sandbox_namespace: agentplane
 policy_namespace: agentplane
 identity_claims: disabled
 runner_control_target_template: 'runtime-gateway.{namespace}.svc:8082'
-gateway_tls: {ca_file: /tmp/workload-ca, server_uri: spiffe://agentplane/sandbox-controller, ` + sessionsSVID + `}
+gateway_tls: {ca_file: /tmp/workload-ca, server_uri: spiffe://agentplane/runtime-proxy, ` + sessionsSVID + `}
 rpc:
   listen_address: ':8080'
   tls: {cert_file: /tmp/workload-cert, key_file: /tmp/workload-key}
@@ -220,12 +220,12 @@ func TestCentralSamplerNeedsItsServerAndTheSessionsSVID(t *testing.T) {
 	}
 }
 
-func TestGatewayPinsTheEnvironmentsServiceWithTheSessionsSVID(t *testing.T) {
+func TestGatewayPinsRuntimeGatewayWithTheSessionsSVID(t *testing.T) {
 	c, err := loadTestConfig(t, requiredFile)
-	if err != nil || c.runtimeGatewayTLS().ServerURI != peertls.RuntimeProxyURI || c.gatewayTLS().ServerURI != peertls.SandboxControllerURI || c.gatewayTLS().ClientURI != peertls.SessionsURI {
-		t.Fatalf("Gateway peer %+v: %v", c.gatewayTLS(), err)
+	if err != nil || c.runtimeGatewayTLS().ServerURI != peertls.RuntimeProxyURI || c.runtimeGatewayTLS().ClientURI != peertls.SessionsURI {
+		t.Fatalf("Gateway peer %+v: %v", c.runtimeGatewayTLS(), err)
 	}
-	server := "server_uri: " + peertls.SandboxControllerURI
+	server := "server_uri: " + peertls.RuntimeProxyURI
 	for name, file := range map[string]string{
 		"the Dispatcher's own SVID": strings.Replace(requiredFile, server, "server_uri: "+peertls.SessionDispatcherURI, 1),
 		"unrelated server identity": strings.Replace(requiredFile, server, "server_uri: "+peertls.ActionsURI, 1),

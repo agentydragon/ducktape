@@ -99,7 +99,7 @@ writer; reads are not atomic. Investigate teardown finalizers and deadlines sepa
 Roll back by removing the canary Deployment before revoking its access.
 
 The handoff used three mutually exclusive modes. Shadow scans and API-only
-serving have since been retired. Staging uses `embed_environments: true` for
+serving have since been retired. The control plane always starts
 both management and reconciliation. The Dispatcher system test replaces an
 elected Sessions replica and checks that the Runtime incarnation survives
 leadership succession and scale-down.

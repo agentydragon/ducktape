@@ -112,7 +112,7 @@ func (s *Store) prepareMailboxNotice(ctx context.Context, sessionID string, call
 		return err
 	}
 	return transaction(ctx, s.DB, func(tx *sql.Tx) error {
-		if err := lockLiveSandbox(ctx, tx, sandboxUID); err != nil {
+		if err := lockLiveSandbox(ctx, tx, sandboxUID, s.SharedEnvironments); err != nil {
 			return err
 		}
 		if err := sessionLock(ctx, tx, sessionID); err != nil {

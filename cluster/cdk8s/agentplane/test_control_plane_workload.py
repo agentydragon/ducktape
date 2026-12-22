@@ -17,10 +17,10 @@ from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
     CENTRAL_SAMPLER_URI,
+    GATEWAY_RUNTIME_PROXY_URI,
     GATEWAY_SESSIONS_URI,
     GITHUB_OBSERVER_URI,
     HISTORY_SERVICE_URI,
-    SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
 )
 from cluster.cdk8s.agentplane import (
@@ -63,7 +63,7 @@ def test_dispatcher_serves_and_dials_with_its_respective_identities(
     history = settings["handoff_history"]["tls"]
     assert history["server_uri"] == HISTORY_SERVICE_URI
     assert history["client_uri"] == GATEWAY_SESSIONS_URI
-    assert gateway["server_uri"] == SANDBOX_CONTROLLER_URI
+    assert gateway["server_uri"] == GATEWAY_RUNTIME_PROXY_URI
     assert sampler["server_uri"] == CENTRAL_SAMPLER_URI
     assert gateway["client_uri"] == sampler["client_uri"] == GATEWAY_SESSIONS_URI
     for field in ("cert_file", "key_file", "ca_file"):
@@ -127,7 +127,7 @@ def test_gateway_preserves_services_and_fences_listener_ingress(
     assert find_resource(docs, "ServiceAccount", runner_gateway.NAME)["automountServiceAccountToken"] is False
     pod = find_resource(docs, "Deployment", runner_gateway.NAME)["spec"]["template"]["spec"]
     assert pod["automountServiceAccountToken"] is True
-    assert settings["embed_environments"] is True
+    assert "embed_environments" not in settings
     rules = find_resource(docs, "Role", "sessions-controller")["rules"]
     verbs = {v for rule in rules if "pods" in rule["resources"] for v in rule["verbs"]}
     assert {"get", "create", "update"} <= verbs

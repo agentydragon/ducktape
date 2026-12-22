@@ -137,7 +137,7 @@ func (s *Store) Enqueue(ctx context.Context, sessionID, sandboxName, sandboxUID 
 	}
 	var result *Dispatch
 	err = transaction(ctx, s.DB, func(tx *sql.Tx) error {
-		fence := lockLiveSandbox(ctx, tx, sandboxUID)
+		fence := lockLiveSandbox(ctx, tx, sandboxUID, s.SharedEnvironments)
 		if fence != nil && (!errors.Is(fence, ErrSandboxDeleted) || op != commandpb.Operation_OPERATION_SUBMIT_INPUT) {
 			return fence
 		}

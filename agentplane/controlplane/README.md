@@ -19,8 +19,8 @@ The two APIs authenticate the same server identity but retain their own methods
 and grants. During a roll, verify both services, watch reconnection and denial of
 unauthorized calls. Exercise a hosted turn and a queued wake; verify a single
 generation change and debit. Roll back to an image that supports both services
-on the shared listener. The chart still emits `embed_environments: true` for older
-images; it no longer selects a runtime mode.
+on the shared listener unconditionally and accepts the Runtime Gateway SVID in
+`gateway_tls`. Deploy that image before applying the simplified chart.
 
 The [process fixture](../environments/testing/serving_fixture/) runs the same
 listener, inventory and atomic wake path. Tests supply Sandbox records in place
