@@ -29,7 +29,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/identityclaims"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
@@ -70,9 +69,6 @@ func (c Config) run(ctx context.Context, ready chan<- EnvironmentAPI) error {
 		return err
 	}
 	if err := sandboxapi.AddToScheme(scheme); err != nil {
-		return err
-	}
-	if err := policyapi.AddToScheme(scheme); err != nil {
 		return err
 	}
 	if err := kubevirtv1.AddToScheme(scheme); err != nil {

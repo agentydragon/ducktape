@@ -10,7 +10,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
@@ -114,8 +114,8 @@ func TestServiceActorsRetainSeparateProofAndIdentityScope(t *testing.T) {
 			t.Fatalf("direct service native creation/receipt: %v", err)
 		}
 	}
-	addEnvironmentGrant(rules, "service-bind-session", auth.Identity{Name: owner.Name, UID: owner.Uid}, "bind_session", policyapi.EnvironmentSelector{
-		BoundIdentity: &policyapi.BoundIdentitySelector{Self: true},
+	addEnvironmentGrant(rules, "service-bind-session", auth.Identity{Name: owner.Name, UID: owner.Uid}, "bind_session", &resourcepb.EnvironmentSelector{
+		BoundIdentity: &resourcepb.BoundIdentitySelector{Self: true},
 	}, nil)
 	request := nativeCreateRequest(uuid.NewString(), sandbox.Name, sandbox.UID, owner)
 	if _, err := actions.CreateSession(delegated, request); err != nil {

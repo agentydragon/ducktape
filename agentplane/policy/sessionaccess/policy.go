@@ -36,11 +36,11 @@ func Resolve(index *reader.Index[Rule], caller reader.Identity) Scope {
 			for _, set := range grant.Sets {
 				for _, entry := range set.Rules {
 					target := entry.Rule.Target
-					if target.Name != "" {
+					if target.GetName() != "" {
 						continue
 					}
 					// Dispatcher and History key their owner filters by both fields.
-					owner := index.IdentityByUID(string(target.UID))
+					owner := index.IdentityByUID(target.GetUid())
 					if owner.Name == "" {
 						continue
 					}

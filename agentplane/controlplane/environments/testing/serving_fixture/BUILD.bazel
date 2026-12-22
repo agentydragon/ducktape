@@ -25,7 +25,6 @@ go_binary(
         "//agentplane/net/peertls",
         "//agentplane/net/peertls:config_go_proto",
         "//agentplane/observability",
-        "//agentplane/policy/api/v1alpha1",
         "//agentplane/policy/identitycache",
         "//agentplane/servicecmd",
         "@io_k8s_apimachinery//pkg/runtime",

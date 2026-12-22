@@ -12,6 +12,7 @@ import (
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
+	"github.com/agentydragon/ducktape/agentplane/policy/resolution"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/google/uuid"
@@ -536,7 +537,7 @@ func TestPolicySetCredentialPinsSurviveReplacementAndNameOnlyUpdates(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkPins(created.GetPolicySet(), original, policyapi.UnresolvedCredentialUID)
+	checkPins(created.GetPolicySet(), original, resolution.UnresolvedCredentialUID)
 	if _, err := f.provider.DeleteEgressCredential(ctx, &policypb.DeleteEgressCredentialRequest{Name: "test-credential", RecordUid: original}); err != nil {
 		t.Fatal(err)
 	}
@@ -550,7 +551,7 @@ func TestPolicySetCredentialPinsSurviveReplacementAndNameOnlyUpdates(t *testing.
 	if retried.GetPolicySet().GetIdentity().GetUid() != policyUID {
 		t.Fatalf("keyed retry created another PolicySet: %v", retried)
 	}
-	checkPins(retried.GetPolicySet(), original, policyapi.UnresolvedCredentialUID)
+	checkPins(retried.GetPolicySet(), original, resolution.UnresolvedCredentialUID)
 
 	update := &policypb.UpdatePolicySetRequest{Name: request.Name, RecordUid: policyUID, Spec: proto.CloneOf(request.Spec)}
 	update.Spec.Rules[0].Paths = []string{"/changed"}
@@ -558,7 +559,7 @@ func TestPolicySetCredentialPinsSurviveReplacementAndNameOnlyUpdates(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkPins(changed.GetPolicySet(), original, policyapi.UnresolvedCredentialUID)
+	checkPins(changed.GetPolicySet(), original, resolution.UnresolvedCredentialUID)
 
 	update.Spec.Rules[0].CredentialRef.Uid = successor
 	update.Spec.Rules[1].CredentialRef.Uid = later

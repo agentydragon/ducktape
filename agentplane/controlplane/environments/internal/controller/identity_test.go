@@ -16,8 +16,6 @@ import (
 	"k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 )
 
 // reconcilerIdentities is the PolicyService a test Reconciler's Identity view reads, and the Identity its Sandbox acts
@@ -87,9 +85,8 @@ func setIdentity(t *testing.T, r *Reconciler, name string) {
 	})
 }
 
-// assertNoAccountOrBinding checks the Sandbox made no ServiceAccount in any namespace, the accounts
-// namespace included, and no PolicyBinding of its own.
-func assertNoAccountOrBinding(t *testing.T, c client.Client) {
+// assertNoAccount checks the Sandbox made no ServiceAccount in any namespace, the accounts namespace included.
+func assertNoAccount(t *testing.T, c client.Client) {
 	t.Helper()
 	var accounts corev1.ServiceAccountList
 	if err := c.List(context.Background(), &accounts); err != nil {
@@ -97,9 +94,6 @@ func assertNoAccountOrBinding(t *testing.T, c client.Client) {
 	}
 	if len(accounts.Items) != 0 {
 		t.Errorf("ServiceAccounts = %v, want none", accounts.Items)
-	}
-	if binding := getOrNil[policyapi.PolicyBinding](t, c, sandboxKey); binding != nil {
-		t.Errorf("PolicyBinding = %+v, want none", binding.Spec)
 	}
 }
 
@@ -129,7 +123,7 @@ func TestASandboxActingAsNoLiveIdentityStartsNothingAndCreatesNothing(t *testing
 			if pod := getPod(t, c); pod != nil {
 				t.Fatalf("Pod %s started with no live identity", pod.Name)
 			}
-			assertNoAccountOrBinding(t, c)
+			assertNoAccount(t, c)
 			if registered(t, r, sandboxKey) {
 				t.Error("a registration exists while nothing may start")
 			}
@@ -163,7 +157,7 @@ func TestASandboxActingAsALiveIdentityRunsOnTheDefaultAccountWithItsCredential(t
 		t.Errorf("Pod runs as %q with automount %v, want the default account with no token mounted",
 			pod.Spec.ServiceAccountName, pod.Spec.AutomountServiceAccountToken)
 	}
-	assertNoAccountOrBinding(t, c)
+	assertNoAccount(t, c)
 	want := workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: "test-agent", UID: types.UID(defaultIdentityOf(t, r).UID)}}
 	if subject := recordSubject(t, r); !equality.Semantic.DeepEqual(subject, want) {
 		t.Errorf("WorkloadCredential subject = %+v, want %+v", subject, want)

@@ -8,12 +8,12 @@ import (
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
 	egressrulespb "github.com/agentydragon/ducktape/agentplane/egress/api/rules/egress_rulespb"
-	egressapi "github.com/agentydragon/ducktape/agentplane/egress/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
+	"github.com/agentydragon/ducktape/agentplane/policy/resolution"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -102,7 +102,7 @@ func ruleOf(effective policy.EffectiveRule) (*egressrulespb.Rule, error) {
 // CredentialOf exposes only presentation metadata and the account an impersonation credential acts
 // as, never a Secret reference or a value.
 func CredentialOf(credential resources.Credential) (*egressrulespb.Credential, error) {
-	if credential.UID == "" || credential.UID == policyapi.UnresolvedCredentialUID {
+	if credential.UID == "" || credential.UID == resolution.UnresolvedCredentialUID {
 		return nil, fmt.Errorf("EgressCredential %q has no resolved UID", credential.Name)
 	}
 	out := &egressrulespb.Credential{Uid: credential.UID, Name: credential.Name, Description: credential.Description, Placeholder: credential.Placeholder(), Targets: make([]*egressrulespb.Target, len(credential.Targets))}
@@ -126,9 +126,9 @@ func stringListOf(values []string) *egressrulespb.StringList {
 	return &egressrulespb.StringList{Values: values}
 }
 
-// targetOf carries presentation syntax only: egressapi.Target holds no value and no source.
-func targetOf(target egressapi.Target) (*egressrulespb.Target, error) {
-	method, err := targetMethodOf(target.Method)
+// targetOf carries presentation syntax only: a declared target holds no value and no source.
+func targetOf(target *policypb.EgressCredentialSpec_Target) (*egressrulespb.Target, error) {
+	method, err := targetMethodOf(resources.TargetMethod(target.GetMethod()))
 	if err != nil {
 		return nil, err
 	}
@@ -145,21 +145,21 @@ func targetOf(target egressapi.Target) (*egressrulespb.Target, error) {
 	return presented, nil
 }
 
-func targetMethodOf(method egressapi.TargetMethod) (egressrulespb.Target_Method, error) {
+func targetMethodOf(method resources.TargetMethod) (egressrulespb.Target_Method, error) {
 	switch method {
-	case egressapi.WholeValue:
+	case resources.MethodWholeValue:
 		return egressrulespb.Target_METHOD_WHOLE_VALUE, nil
-	case egressapi.SchemeToken:
+	case resources.MethodSchemeToken:
 		return egressrulespb.Target_METHOD_SCHEME_TOKEN, nil
-	case egressapi.BasicUsername:
+	case resources.MethodBasicUsername:
 		return egressrulespb.Target_METHOD_BASIC_USERNAME, nil
-	case egressapi.BasicPassword:
+	case resources.MethodBasicPassword:
 		return egressrulespb.Target_METHOD_BASIC_PASSWORD, nil
-	case egressapi.BasicWhole:
+	case resources.MethodBasicWhole:
 		return egressrulespb.Target_METHOD_BASIC_WHOLE, nil
-	case egressapi.JSONField:
+	case resources.MethodJSONField:
 		return egressrulespb.Target_METHOD_JSON_FIELD, nil
-	case egressapi.PostgresPassword:
+	case resources.MethodPostgresPassword:
 		return egressrulespb.Target_METHOD_POSTGRES_PASSWORD, nil
 	}
 	return 0, fmt.Errorf("target method %q has no gRPC counterpart", method)

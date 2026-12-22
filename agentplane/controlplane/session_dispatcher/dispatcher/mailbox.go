@@ -21,7 +21,6 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
-	"k8s.io/apimachinery/pkg/types"
 )
 
 const mailboxReadPage = 100
@@ -245,7 +244,7 @@ func (s *Service) authorizeSend(ctx context.Context, sender *identitypb.Identity
 	}
 	grantee := identityKey(sender)
 	recipient := inboxaccess.Recipient{
-		Name: environment.GetName(), UID: types.UID(environment.GetUid()), InboxTags: environment.GetConfiguration().GetInboxTags(),
+		Name: environment.GetName(), UID: environment.GetUid(), InboxTags: environment.GetConfiguration().GetInboxTags(),
 	}
 	if !inboxaccess.Permits(s.SendRules, grantee, recipient) {
 		return status.Error(codes.PermissionDenied, "caller may not message this Session")

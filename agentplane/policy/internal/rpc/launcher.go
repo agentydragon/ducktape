@@ -10,6 +10,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/reference"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
+	"github.com/agentydragon/ducktape/agentplane/policy/resolution"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
@@ -86,7 +87,7 @@ func (s *Service) PutSandboxLauncherGrant(ctx context.Context, request *policypb
 	binding := &policyapi.PolicyBinding{ObjectMeta: *meta.DeepCopy(), Spec: policyapi.PolicyBindingSpec{
 		Subject: subject, PolicySetRefs: []policyapi.SetReference{{Name: meta.Name}},
 	}}
-	binding.Labels = map[string]string{policyapi.IdentityUIDLabel: identityUID.String()}
+	binding.Labels = map[string]string{resolution.IdentityUIDLabel: identityUID.String()}
 	if err := s.storeLauncherGrant(ctx, set, binding, ownerUID, identityUID); err != nil {
 		return nil, err
 	}

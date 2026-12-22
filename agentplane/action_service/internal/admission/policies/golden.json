@@ -3312,10 +3312,10 @@
     "name": "test-action"
    },
    "arguments": {
-    "a": 18446744073709551616
+    "a": 100000000000000000001
    },
    "outcome": {
-    "not_matched": "arguments do not satisfy the schema: 18446744073709551616 is greater than the maximum of 18446744073709551615"
+    "not_matched": "arguments do not satisfy the schema: 100000000000000000001 is greater than the maximum of 100000000000000000000"
    },
    "rule": {
     "policy": {
@@ -3327,7 +3327,7 @@
      "schema": {
       "properties": {
        "a": {
-        "maximum": 18446744073709551615
+        "maximum": 100000000000000000000
        }
       }
      },

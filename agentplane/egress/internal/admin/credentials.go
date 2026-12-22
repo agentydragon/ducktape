@@ -9,7 +9,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/rules"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy/resolution"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -52,7 +52,7 @@ func (s *Service) WatchCredentials(_ *egressadminpb.WatchCredentialsRequest, str
 		next := make(map[string]*egressrulespb.Credential, len(credentials))
 		snapshot := make([]*egressrulespb.Credential, 0, len(credentials))
 		for _, credential := range credentials {
-			if credential.UID == "" || credential.UID == policyapi.UnresolvedCredentialUID {
+			if credential.UID == "" || credential.UID == resolution.UnresolvedCredentialUID {
 				return status.Error(codes.Unavailable, "credential identity unavailable")
 			}
 			item, err := rules.CredentialOf(credential)

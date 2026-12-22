@@ -18,8 +18,9 @@ import (
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
@@ -31,8 +32,6 @@ import (
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/sets"
 )
 
@@ -185,13 +184,16 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 
 	sessionPolicySetUID := uuid.NewString()
 	grant := func(op string) {
-		sessionRules.PutPolicySet(&policyapi.PolicySet{ObjectMeta: metav1.ObjectMeta{Name: "sessions", UID: types.UID(sessionPolicySetUID)}, Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: sessionaccess.RuleType, Operations: []string{op}, TargetIdentity: &policyapi.SessionIdentity{UID: types.UID(owner.Identity.UID)}}}}})
+		sessionRules.PutPolicySet(&policypb.PolicySet{Identity: &policypb.PolicyResourceIdentity{Name: "sessions", Uid: sessionPolicySetUID}, Spec: &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{Type: sessionaccess.RuleType, Operations: []string{op}, TargetIdentity: &resourcepb.SessionIdentity{Uid: owner.Identity.UID}}}}})
 	}
 	bind := func() {
-		sessionRules.PutBinding(&policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Name: "sessions"}, Spec: policyapi.PolicyBindingSpec{
-			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{UID: otherIdentity.GetUid()}},
-			PolicySetRefs: []policyapi.SetReference{{UID: sessionPolicySetUID}},
-		}})
+		sessionRules.PutBinding(&policypb.PolicyBinding{
+			Identity: &policypb.PolicyResourceIdentity{Name: "sessions"},
+			Spec: &resourcepb.PolicyBindingSpec{
+				Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: otherIdentity.GetUid()}},
+				PolicySetRefs: []*resourcepb.SetReference{{Uid: sessionPolicySetUID}},
+			},
+		})
 	}
 	bind()
 	grant("read")
@@ -238,16 +240,19 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	}
 	// A different Identity can create on this Sandbox only under a grant naming its bound Identity.
 	bindSessionPolicySetUID := uuid.NewString()
-	rules.PutPolicySet(&policyapi.PolicySet{
-		ObjectMeta: metav1.ObjectMeta{Name: "delegated-bind-session", UID: types.UID(bindSessionPolicySetUID)},
-		Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: "environment", Operations: []string{"bind_session"}, Environments: []policyapi.EnvironmentSelector{{
-			BoundIdentity: &policyapi.BoundIdentitySelector{Name: ownerIdentity.GetName(), UID: ownerIdentity.GetUid()},
+	rules.PutPolicySet(&policypb.PolicySet{
+		Identity: &policypb.PolicyResourceIdentity{Name: "delegated-bind-session", Uid: bindSessionPolicySetUID},
+		Spec: &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{Type: "environment", Operations: []string{"bind_session"}, Environments: []*resourcepb.EnvironmentSelector{{
+			BoundIdentity: &resourcepb.BoundIdentitySelector{Name: ownerIdentity.GetName(), Uid: ownerIdentity.GetUid()},
 		}}}}},
 	})
-	rules.PutBinding(&policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Name: "delegated-bind-session"}, Spec: policyapi.PolicyBindingSpec{
-		Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{UID: otherIdentity.GetUid()}},
-		PolicySetRefs: []policyapi.SetReference{{UID: bindSessionPolicySetUID}},
-	}})
+	rules.PutBinding(&policypb.PolicyBinding{
+		Identity: &policypb.PolicyResourceIdentity{Name: "delegated-bind-session"},
+		Spec: &resourcepb.PolicyBindingSpec{
+			Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: otherIdentity.GetUid()}},
+			PolicySetRefs: []*resourcepb.SetReference{{Uid: bindSessionPolicySetUID}},
+		},
+	})
 	createdID := uuid.NewString()
 	createAsOther := nativeCreateRequest(createdID, ownerSandbox.Name, ownerSandbox.UID, ownerIdentity)
 	bind()

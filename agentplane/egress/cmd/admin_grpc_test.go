@@ -30,8 +30,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
@@ -367,11 +368,11 @@ const (
 func identityRulesIndex(testAgent auth.Identity) *policy.Index {
 	index := policy.NewIndex()
 	index.Rules.PutIdentity(testAgent)
-	index.Rules.PutPolicySet(policytest.Set(testPolicyNS, rulesPolicyName, policyapi.Rule{Type: resources.EgressRuleType, Hosts: []string{rulesHost}}))
-	index.Rules.PutBinding(&policyapi.PolicyBinding{
-		ObjectMeta: metav1.ObjectMeta{Namespace: testPolicyNS, Name: testAgent.Name},
-		Spec: policyapi.PolicyBindingSpec{
-			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{UID: testAgent.UID}},
+	index.Rules.PutPolicySet(policytest.Set(testPolicyNS, rulesPolicyName, &resourcepb.Rule{Type: resources.EgressRuleType, Hosts: []string{rulesHost}}))
+	index.Rules.PutBinding(&policypb.PolicyBinding{
+		Identity: &policypb.PolicyResourceIdentity{Namespace: testPolicyNS, Name: testAgent.Name},
+		Spec: &resourcepb.PolicyBindingSpec{
+			Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: testAgent.UID}},
 			PolicySetRefs: policytest.SetRefs(rulesPolicyName),
 		},
 	})

@@ -15,15 +15,17 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/policies"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
+	"github.com/agentydragon/ducktape/agentplane/policy/resolution"
+	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyspec"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
+	"google.golang.org/protobuf/types/known/structpb"
 	"k8s.io/apimachinery/pkg/util/wait"
 )
 
@@ -53,17 +55,17 @@ func TestWatchActionPolicyFollowsPolicyAndHealth(t *testing.T) {
 	if !proto.Equal(initial.GetSubject(), request.Subject) || len(initial.GetBindings()) != 0 {
 		t.Fatalf("initial policy = %v", initial)
 	}
-	binding := namespace.binding(t, "watched-binding", callerAccount, set.Name)
+	binding := namespace.binding(t, "watched-binding", callerAccount, set.GetIdentity().GetName())
 	until("binding and its policy", func(policy *action_servicepb.CallerActionPolicy) bool {
 		return policy.GetSynced() && len(policy.GetBindings()) == 1 && len(policy.GetAutoApproveIf()) == 1
 	})
-	set.Spec.Rules = []policyapi.Rule{exactActions(testGroup, "test-other-action")}
+	set.Spec.Rules = []*resourcepb.Rule{exactActions(testGroup, "test-other-action")}
 	namespace.identities.UpdateDatabasePolicySet(t, set)
 	until("updated PolicySet", func(policy *action_servicepb.CallerActionPolicy) bool {
 		actions := policy.GetAutoApprovalCandidates()
 		return len(actions) == 1 && actions[0].GetName() == "test-other-action"
 	})
-	namespace.identities.DeleteDatabasePolicyBinding(t, binding.Name)
+	namespace.identities.DeleteDatabasePolicyBinding(t, binding.GetIdentity().GetName())
 	until("binding removal", func(policy *action_servicepb.CallerActionPolicy) bool {
 		return policy.GetSynced() && len(policy.GetBindings()) == 0
 	})
@@ -171,9 +173,9 @@ func TestIdentityPolicyWatchStaysWithTheSelectedUID(t *testing.T) {
 	set := namespace.policySet(t, "watched-set", exactActions(testGroup, testAction))
 	// The ServiceAccount shares the Identity's name and has a live policy.
 	account := auth.Account{Namespace: testNamespace, Name: "watched-identity"}
-	namespace.binding(t, "account-binding", account, set.Name)
+	namespace.binding(t, "account-binding", account, set.GetIdentity().GetName())
 	identity := namespace.identities.CreateIdentityAndWait(t, account.Name)
-	namespace.identities.GrantIdentityPolicy(t, identity, set.Name)
+	namespace.identities.GrantIdentityPolicy(t, identity, set.GetIdentity().GetName())
 	index := namespace.watch(t)
 	s := serveWithPolicy(t, &catalog.Catalog{}, namespace, index)
 	request := &action_servicepb.GetActionPolicyRequest{IdentityUid: &identity.UID}
@@ -189,7 +191,7 @@ func TestIdentityPolicyWatchStaysWithTheSelectedUID(t *testing.T) {
 	}
 
 	successor := namespace.identities.ReplaceIdentityAndWait(t, identity)
-	namespace.identities.GrantIdentityPolicy(t, successor, set.Name)
+	namespace.identities.GrantIdentityPolicy(t, successor, set.GetIdentity().GetName())
 	successorRequest := &action_servicepb.GetActionPolicyRequest{IdentityUid: &successor.UID}
 	eventually.Eventually(t, "the successor's policy", func() bool {
 		got, err := s.client.GetActionPolicy(ctx, successorRequest)
@@ -227,21 +229,22 @@ func TestIdleActionPolicyWatchEndsWhenCredentialIsRevoked(t *testing.T) {
 // unboundAccount is an account no binding names.
 var unboundAccount = auth.Account{Namespace: "test-elsewhere", Name: "test-unbound"}
 
-func (n policyNamespace) policySet(t *testing.T, name string, rules ...policyapi.Rule) *policyapi.PolicySet {
+func (n policyNamespace) policySet(t *testing.T, name string, rules ...*resourcepb.Rule) *policypb.PolicySet {
 	t.Helper()
-	set := &policyapi.PolicySet{
-		ObjectMeta: metav1.ObjectMeta{Namespace: n.name, Name: name}, Spec: policyapi.PolicySetSpec{Rules: rules},
+	set := &policypb.PolicySet{
+		Identity: &policypb.PolicyResourceIdentity{Namespace: n.name, Name: name},
+		Spec:     &resourcepb.PolicySetSpec{Rules: rules},
 	}
 	n.identities.SeedPolicies(t, set)
 	return n.identities.DatabasePolicySet(t, name)
 }
 
-func (n policyNamespace) binding(t *testing.T, name string, subject auth.Account, sets ...string) *policyapi.PolicyBinding {
+func (n policyNamespace) binding(t *testing.T, name string, subject auth.Account, sets ...string) *policypb.PolicyBinding {
 	t.Helper()
-	binding := &policyapi.PolicyBinding{
-		ObjectMeta: metav1.ObjectMeta{Namespace: n.name, Name: name},
-		Spec: policyapi.PolicyBindingSpec{
-			Subject: policyapi.Subject{Namespace: subject.Namespace, Name: subject.Name}, PolicySetRefs: policyapi.RequestedSets(sets),
+	binding := &policypb.PolicyBinding{
+		Identity: &policypb.PolicyResourceIdentity{Namespace: n.name, Name: name},
+		Spec: &resourcepb.PolicyBindingSpec{
+			Subject: &resourcepb.Subject{Namespace: subject.Namespace, Name: subject.Name}, PolicySetRefs: policyspec.RequestedSets(sets...),
 		},
 	}
 	n.identities.SeedPolicies(t, binding)
@@ -254,11 +257,11 @@ const (
 )
 
 // refusedSchema is an argument_schema rule the CRD admits and this service refuses: its schema is no JSON Schema.
-func refusedSchema() policyapi.Rule {
-	return policyapi.Rule{Type: policies.RuleType, Policy: &policyapi.ActionPolicy{
+func refusedSchema() *resourcepb.Rule {
+	return &resourcepb.Rule{Type: policies.RuleType, Policy: &resourcepb.ActionPolicy{
 		Type:    string(store.PolicyArgumentSchema),
-		Actions: map[string]policyapi.ActionNames{testGroup: {testAction}},
-		Schema:  &runtime.RawExtension{Raw: []byte(`{"type": 5}`)},
+		Actions: map[string]*structpb.ListValue{testGroup: policyspec.ActionNames(testAction)},
+		Schema:  policyspec.Object(`{"type": 5}`),
 	}}
 }
 
@@ -377,15 +380,15 @@ func TestOnlyAnOperatorIsShownTheBindingDiagnostics(t *testing.T) {
 	namespace := newPolicyNamespace(t)
 	set := namespace.policySet(t, "test-set", exactActions(testGroup, testAction))
 	refused := namespace.policySet(t, "test-refused-set", refusedSchema())
-	binding := &policyapi.PolicyBinding{
-		ObjectMeta: metav1.ObjectMeta{Namespace: namespace.name, Name: "test-binding"},
-		Spec: policyapi.PolicyBindingSpec{
-			Subject:       policyapi.Subject{Namespace: callerAccount.Namespace, Name: callerAccount.Name},
-			PolicySetRefs: policyapi.RequestedSets([]string{"test-set", "test-refused-set", "test-missing-set"}),
+	binding := &policypb.PolicyBinding{
+		Identity: &policypb.PolicyResourceIdentity{Namespace: namespace.name, Name: "test-binding"},
+		Spec: &resourcepb.PolicyBindingSpec{
+			Subject:       &resourcepb.Subject{Namespace: callerAccount.Namespace, Name: callerAccount.Name},
+			PolicySetRefs: policyspec.RequestedSets("test-set", "test-refused-set", "test-missing-set"),
 		},
 	}
 	namespace.identities.SeedPolicies(t, binding)
-	binding = namespace.identities.DatabasePolicyBinding(t, binding.Name)
+	binding = namespace.identities.DatabasePolicyBinding(t, binding.GetIdentity().GetName())
 	index := namespace.watch(t)
 	s := serveWithPolicy(t, &catalog.Catalog{}, namespace, index)
 	workloadView := &action_servicepb.CallerActionPolicy{
@@ -409,7 +412,7 @@ func TestOnlyAnOperatorIsShownTheBindingDiagnostics(t *testing.T) {
 			// A refusal's reason is its parser's own text: only that the set is refused is compared.
 			{Name: "test-refused-set", Generation: refused.Generation, Refused: proto.String("")},
 		},
-		MissingPolicySets: []string{binding.Spec.PolicySetRefs[2].UID},
+		MissingPolicySets: []string{binding.Spec.PolicySetRefs[2].Uid},
 		Generation:        &binding.Generation,
 	}
 	subject := accountView(callerAccount)
@@ -441,9 +444,9 @@ func TestOnlyAnOperatorIsShownTheBindingDiagnostics(t *testing.T) {
 				}
 				ready := got.GetBindings()[0].GetReady()
 				if ready == nil || ready.GetStatus() != action_servicepb.ConditionStatus_CONDITION_STATUS_FALSE ||
-					ready.GetReason() != policyapi.PolicySetUnavailable ||
+					ready.GetReason() != resolution.PolicySetUnavailable ||
 					ready.GetObservedGeneration() != binding.Generation ||
-					!strings.Contains(ready.GetMessage(), binding.Spec.PolicySetRefs[2].UID) ||
+					!strings.Contains(ready.GetMessage(), binding.Spec.PolicySetRefs[2].Uid) ||
 					!strings.Contains(ready.GetMessage(), "test-refused-set") {
 					return false, err
 				}

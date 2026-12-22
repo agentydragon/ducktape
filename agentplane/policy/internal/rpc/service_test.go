@@ -22,6 +22,7 @@ import (
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/workloadprovisioner"
+	"github.com/agentydragon/ducktape/agentplane/policy/resolution"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
@@ -407,7 +408,7 @@ func TestRevokeRejectsStaleOrOwnedBindings(t *testing.T) {
 		{name: "Identity owned, no Sandbox owner", binding: func() *policyapi.PolicyBinding {
 			item := binding("operator-grant", "worker", "base")
 			item.Spec.Subject = policyapi.Subject{Identity: &policyapi.IdentityRef{Name: "agent-worker"}}
-			item.Labels = map[string]string{policyapi.IdentityUIDLabel: "uid-agent-worker"}
+			item.Labels = map[string]string{resolution.IdentityUIDLabel: "uid-agent-worker"}
 			return item
 		}, bindingUID: "uid-operator-grant"},
 		{name: "no owner", binding: func() *policyapi.PolicyBinding {
@@ -444,7 +445,7 @@ func TestRevokeRejectsStaleOrOwnedBindings(t *testing.T) {
 func TestBindingMessagePreservesOwnerReferences(t *testing.T) {
 	controller := true
 	source := binding("worker", "worker", "base")
-	source.Labels = map[string]string{policyapi.IdentityUIDLabel: "identity-uid"}
+	source.Labels = map[string]string{resolution.IdentityUIDLabel: "identity-uid"}
 	source.Spec.Subject = policyapi.Subject{Identity: &policyapi.IdentityRef{Name: "agent-worker"}}
 	source.OwnerReferences = []metav1.OwnerReference{
 		{APIVersion: "v1", Kind: "Sandbox", Name: "worker", UID: "sandbox-uid", Controller: &controller},
@@ -461,7 +462,7 @@ func TestBindingMessagePreservesOwnerReferences(t *testing.T) {
 		owners[1].GetName() != "cleanup" || owners[1].GetUid() != "job-uid" || owners[1].GetController() {
 		t.Fatalf("PolicyBinding owner references = %v", owners)
 	}
-	if message.GetLabels()[policyapi.IdentityUIDLabel] != "identity-uid" {
+	if message.GetLabels()[resolution.IdentityUIDLabel] != "identity-uid" {
 		t.Fatalf("PolicyBinding identity owner label = %v", message.GetLabels())
 	}
 }
@@ -474,7 +475,7 @@ func TestGeneratedSpecPreservesCRDJSON(t *testing.T) {
 		policyapi.Rule{Type: "kubernetes_role_binding", Role: &policyapi.RoleRef{Kind: "Role", Name: "reader"}, Namespaces: []string{"tools"}},
 		policyapi.Rule{Type: "session_inbox_access", Operations: []string{"send_message"}, Targets: &policyapi.SandboxTargets{Sandboxes: []policyapi.SandboxTarget{{Name: "worker", UID: "worker-uid"}}, InboxTags: []string{"tag"}}},
 		policyapi.Rule{Type: "action_auto_approve", Policy: &policyapi.ActionPolicy{Type: "argument_schema", Actions: map[string]policyapi.ActionNames{"group": {"inspect"}}, Schema: &runtime.RawExtension{Raw: []byte(`{"type":"object","required":["owner"],"properties":{"owner":{"const":"team"}}}`)}}},
-		policyapi.Rule{Type: policyapi.ActionAutoApproveRuleType, Policy: &policyapi.ActionPolicy{
+		policyapi.Rule{Type: resolution.ActionAutoApproveRuleType, Policy: &policyapi.ActionPolicy{
 			Type: "exact_actions", Actions: map[string]policyapi.ActionNames{"group": {"change"}}, ExecutionProfileID: new("caller"),
 		}},
 	)
@@ -505,7 +506,7 @@ func TestAutoApprovalProfileSelectorSurvivesCRUDValidation(t *testing.T) {
 	} {
 		source := policySet("profile-validation")
 		source.Spec.Rules = []policyapi.Rule{{
-			Type: policyapi.ActionAutoApproveRuleType, Policy: &policyapi.ActionPolicy{
+			Type: resolution.ActionAutoApproveRuleType, Policy: &policyapi.ActionPolicy{
 				Type: "exact_actions", Actions: map[string]policyapi.ActionNames{"group": {"change"}}, ExecutionProfileID: check.id,
 			},
 		}}

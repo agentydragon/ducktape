@@ -27,6 +27,7 @@ go_library(
         "//agentplane/identity/credentials/workloadid",
         "//agentplane/policy/api/v1alpha1",
         "//agentplane/policy/internal/sqlcdb",
+        "//agentplane/policy/resolution",
         "//agentplane/postgres",
         "//agentplane/postgres/lease",
         "//agentplane/postgres/migrate",
