@@ -143,7 +143,7 @@ private def verifyAuthored {ps entry}
       (files.standIns = [] → GraphRealization.FullDecode files plan.names.state tree actual) →
       GraphReport guarantees.toCheckContext plan.names.state →
       Except String (PLift (AuthoredPublication guarantees.toCheckContext loaded sources bindings plan tree actual ∧
-        plan.names.state.Readback guarantees.placementOnly actual))) := do
+        plan.names.state.Readback guarantees.goal.skipStartup actual))) := do
   let authored := sources.map (·.origin.checked)
   let .isTrue consumed := (inferInstance : Decidable (sources.map (·.spec.chunk) = declaredChunks loaded)) |
     throw (IO.userError "certified chunks differ from the authored roster")
@@ -156,13 +156,13 @@ private def verifyAuthored {ps entry}
   let .isTrue kept := (inferInstance : Decidable (SelectorResolution.retained authored run.moves = true)) |
     throw (IO.userError "accepted move differs from the authored binding or alias")
   let ⟨permitted⟩ ← show IO (PLift (∀ config, guarantees.callback = some config →
-      guarantees.authored = true ∧ guarantees.placementOnly = false ∧ files.standIns = [] ∧
+      guarantees.authored = true ∧ guarantees.goal.skipStartup = false ∧ files.standIns = [] ∧
       guarantees.expected = none)) from do
     match selected : guarantees.callback with
     | none => return ⟨by simp [selected]⟩
     | some _ =>
       let .isTrue full := (inferInstance : Decidable (guarantees.authored = true ∧
-          guarantees.placementOnly = false ∧ files.standIns = [])) |
+          guarantees.goal.skipStartup = false ∧ files.standIns = [])) |
         throw (IO.userError "selector registration requires certified, fully lowered modules")
       let .isTrue pinned := (inferInstance : Decidable (guarantees.expected =
           none)) |

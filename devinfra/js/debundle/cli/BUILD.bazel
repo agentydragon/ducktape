@@ -1736,6 +1736,7 @@ lean_library(
     srcs = ["Cli/Application/Startup.lean"],
     module_system = True,
     deps = [
+        ":cli_args",
         ":cli_reporting_guarantee",
         "//devinfra/js/debundle/checker:checker_deployment",
         "//devinfra/js/debundle/checker:checker_deployment_request",

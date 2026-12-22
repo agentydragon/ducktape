@@ -148,8 +148,8 @@ An accepted verdict reports `mode: "equivalence-only"` and
 `agreement: "all-budget-runs"`. For every CoreJS world, common display and
 evaluator budget, the suspending machine gives equal results for the original
 and the graph reinstalled from the staged files. This includes model stops.
-The reference run is diagnostic: it can stop at `document` and there is no
-`certificateStartup`. The proof does not establish that the model covers every
+Equivalence skips reference execution and omits `reference`, `referenceFuel`
+and `certificateStartup`. The proof does not establish that the model covers every
 browser behavior.
 
 This mode requires file output, full lowering and an atomic request without

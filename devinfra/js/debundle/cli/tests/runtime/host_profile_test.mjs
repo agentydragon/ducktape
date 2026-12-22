@@ -387,7 +387,8 @@ test("an unknown method can move into an imported leaf without a startup witness
   assert.equal(verdict.mode, "equivalence-only");
   assert.equal(verdict.agreement, "all-budget-runs");
   assert.equal(verdict.guarantee, "all-outcomes");
-  assert.equal(verdict.reference.end, "stopped");
+  assert.equal(verdict.reference, undefined);
+  assert.equal(verdict.referenceFuel, undefined);
   assert.equal(verdict.certificateStartup, undefined);
   assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "probe.mjs"]);
 
@@ -435,4 +436,23 @@ test("equivalence-only refuses a weaker preview before publishing files", () => 
   const refused = run(["--equivalence-only"], move, 1, source);
   assert.match(refused.verdict.reason, /all-outcomes/);
   assert.equal(existsSync(refused.out), false);
+});
+
+test("equivalence preserves a thrown startup value", async () => {
+  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "throws-"));
+  const source = path.join(dir, "entry.mjs");
+  writeFileSync(source, "const value = 17; throw value;");
+  const move = operationsFile(0, probeLeaf);
+  const { out } = run(["--equivalence-only"], move, 0, source);
+  for (const file of [source, path.join(out, "entry.mjs")]) {
+    await assert.rejects(import(pathToFileURL(file).href), (error) => error === 17);
+  }
+  for (const flags of [
+    ["--placement-only", "--equivalence-only"],
+    ["--equivalence-only", "--placement-only"],
+    ["--equivalence-only", "--host-promise", "ecmascript-global"],
+    ["--equivalence-only", "--keep-going"],
+  ]) {
+    assert.equal(existsSync(run(flags, move, 1, source).out), false);
+  }
 });

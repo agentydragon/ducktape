@@ -35,7 +35,7 @@ def Proved.toJson (p : Proved) : Json :=
 structure Report where
   strength : Strength
   proved : List Proved
-  reference : Json
+  reference : Option Json
   route : String
   evidence : String
   entry : String
@@ -50,7 +50,7 @@ def guaranteeReport {ps original display w fuel} (run : ReferenceRun ps original
       let linked := moves.flatMap ids
       let complete := linked.length == (moves.map (·.units.length)).sum
       { operation, strength, coverage := if complete then run.coverage linked else .unknown }
-    reference := run.toJson locate world }
+    reference := some (run.toJson locate world) }
 
 /-- A refusal: the operation's number (from 1), its request, why it was
 refused and, for a batch, the implicated moves. -/
