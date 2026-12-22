@@ -2764,6 +2764,21 @@ For `alias = obj`, a read of `obj.y` can therefore move across
 `alias.x = 2` even though a read of `obj.x` may change. The static
 scan still treats such a write as a barrier.
 
+The [property frame](Operations/Machine/PropertyFrame.lean) records the
+binding cells and resolved (object address, String key) pairs used by
+a row. Follow literal member chains one receiver at a time, including
+the base and RHS of a write. Retain the destination permission for a
+`var` assignment and the writable descriptor for a property assignment.
+Agreement on these reads suffices for the same threshold and update at
+a different store. A collision between resource keys only adds ordering.
+
+The [patch proof](Operations/Machine/PropertyPatch.lean) requires one
+matching descriptor on an ordinary receiver. With an existing writable
+data property, the guarded machine write equals a map changing only
+the value. It preserves key order, attributes and the enumeration
+revision. Two such maps on distinct keys commute even on one receiver.
+An insertion could change enumeration order and needs a separate law.
+
 A [retained call](Operations/Machine/Declaration.lean) produces the same
 update as a nonallocating declaration. It reads the callee cell and the
 cells reached through the closure. The heap premise is equality of the

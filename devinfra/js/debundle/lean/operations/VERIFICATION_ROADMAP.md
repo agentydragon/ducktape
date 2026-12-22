@@ -135,6 +135,13 @@ properties, accessors, arrays and proxies. In `reached_fields_test`, split
 an exported snapshot across an aliased write and change the snapshot
 to read the overwritten property.
 
+Run `machine_property_patch_axioms_test` for the guarded map, preservation
+of other descriptors and commutation. Run `machine_property_frame_axioms_test`
+for replay from the resolved reads and preservation across independent
+patches. In `operations_effect_bridge_test`, compare the frame threshold
+with the reached write and require duplicate descriptors to fail the
+frame check in addition to the ordinary receiver controls.
+
 **Binding updates.** Run `operations_effect_bridge_test` on the alias of
 a fresh object and a read through the alias. Moving the read across the
 alias initializer must fail. Check `operations_shared_prefix_axioms_test`
