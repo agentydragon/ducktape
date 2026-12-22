@@ -5,7 +5,9 @@ import (
 	"database/sql"
 	"errors"
 
+	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"google.golang.org/protobuf/proto"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
@@ -73,4 +75,25 @@ func apiError(sandbox *sandboxapi.Sandbox, err error) error {
 		return apierrors.NewAlreadyExists(sandboxResource, sandbox.Name)
 	}
 	return err
+}
+
+// MatchesCreation uses the immutable Environment UID, never a reusable name
+// or the current Identity binding. Missing and malformed receipts cannot authorize retries.
+func (r Records) MatchesCreation(ctx context.Context, uid, caller string, request *environmentpb.CreateEnvironmentRequest) (bool, error) {
+	row, err := r.Store.queries.GetEnvironmentReceipt(ctx, uid)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if row.CreatorSpiffeID != caller || row.InitialIdentityUID != request.GetActingIdentityUid() {
+		return false, nil
+	}
+	var original environmentpb.CreateEnvironmentRequest
+	if proto.Unmarshal(row.RequestProto, &original) != nil || original.GetActingIdentityUid() != "" {
+		return false, nil
+	}
+	original.ActingIdentityUid = row.InitialIdentityUID
+	return proto.Equal(&original, request), nil
 }
