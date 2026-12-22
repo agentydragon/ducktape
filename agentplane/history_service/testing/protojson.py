@@ -12,7 +12,10 @@ from agentplane.history_service.api.history import history_service_pb2
 
 def thread_entity_from_record(record: Mapping[str, Any] | object) -> history_service_pb2.ThreadEntity:
     """Parse one stored row or Electric row into its generated, typed entity message."""
-    get = record.get if isinstance(record, Mapping) else lambda name: getattr(record, name)
+
+    def get(name: str) -> Any:
+        return record[name] if isinstance(record, Mapping) else getattr(record, name)
+
     entity_kind = str(get("entity_kind"))
     if entity_kind not in ("item", "command", "lifecycle", "confirmed_input", "view_state"):
         raise ValueError(f"unknown stored ThreadEntity kind {entity_kind!r}")
