@@ -3,7 +3,7 @@ package storagecodec
 import (
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/notifications/github/model"
+	"github.com/agentydragon/ducktape/agentplane/subscriptions/github/model"
 )
 
 type MergeabilityPayload struct {

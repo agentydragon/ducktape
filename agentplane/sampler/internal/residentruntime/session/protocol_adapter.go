@@ -178,8 +178,12 @@ func responsesResult(response *responses.Response) (*sampleResult, error) {
 		}
 		records = append(records, record)
 	}
+	audit, err := response.Audit()
+	if err != nil {
+		return nil, err
+	}
 	return &sampleResult{
-		Records: records, Audit: response.Audit(), ContextTokens: response.Terminal.TotalTokens(), ResponseID: response.Terminal.ID(),
+		Records: records, Audit: audit, ContextTokens: response.Terminal.TotalTokens(), ResponseID: response.Terminal.ID(),
 	}, nil
 }
 
@@ -198,8 +202,12 @@ func (a anthropicAdapter) sample(ctx context.Context, client *http.Client, conne
 	if err != nil {
 		return nil, nil, err
 	}
+	audit, err := response.Audit()
+	if err != nil {
+		return nil, nil, err
+	}
 	return response, &sampleResult{
-		Records: []json.RawMessage{response.Message}, Audit: response.Audit(), ContextTokens: response.ContextTokens, ResponseID: response.ID(),
+		Records: []json.RawMessage{response.Message}, Audit: audit, ContextTokens: response.ContextTokens, ResponseID: response.ID(),
 	}, nil
 }
 
@@ -232,7 +240,11 @@ func (a responsesAdapter) PrepareCompaction(c *sessionstore.Conversation, s *ses
 			return result, err
 		}),
 		Apply: func(intentID string) (protocol.Context, error) {
-			return responses.ValidateCompaction(original, result.Records, response.Audit(), response.Events, intentID)
+			audit, err := response.Audit()
+			if err != nil {
+				return nil, err
+			}
+			return responses.ValidateCompaction(original, result.Records, audit, response.Events, intentID)
 		},
 	}, nil
 }
@@ -260,7 +272,11 @@ func (a anthropicAdapter) PrepareCompaction(c *sessionstore.Conversation, s *ses
 			return result, err
 		}),
 		Apply: func(intentID string) (protocol.Context, error) {
-			return plan.Apply(result.Records, response.Audit(), response.Events, intentID)
+			audit, err := response.Audit()
+			if err != nil {
+				return nil, err
+			}
+			return plan.Apply(result.Records, audit, response.Events, intentID)
 		},
 	}, nil
 }

@@ -10,6 +10,8 @@ records the direction (operator, 2026-11-17 13:21 UTC), the
 
 ## Hypothesis and test
 
+Record observations from real Sessions in the [Threads feedback log](thread_feedback.md).
+
 An agent working in an Agentplane Session can use a Thread as its main channel with the operator:
 it reads the Thread through a tool, publishes complete messages to it, and handles edits to messages
 it already read. Evaluate this per harness so one can adopt the messenger while another still
@@ -30,10 +32,9 @@ and that a missing reply can be investigated from the recorded activity.
 
 ## First use
 
-In **New Session**, select a central sampler and check **Start with an authored Thread
-(experimental)**. The hint says "Only messages you and the agent post appear here. Inspect Session
-shows the agent's work." Default off. A deployment flag in `app/public_config.proto` controls
-whether to offer new opt-ins; disabling it preserves existing attachments and links.
+In **New Session**, select a central sampler. When the deployment flag in `app/public_config.proto`
+is enabled, **Start with an authored Thread (experimental)** is checked by default. Clear it to
+launch a standalone Session. Disabling the flag preserves existing attachments and links.
 
 Create opens the empty messenger at `/t/:threadId`. Give it a Threads list with last post previews
 and a link from the corresponding Session. Today's `/threads/:threadId` actually addresses a
@@ -81,7 +82,7 @@ confirmed Session execution Identity. Subscribe that Session to the Thread from 
 Use the Session's subscription list for the reverse link. The app can retain a navigation link
 for Inspect Session; it grants no access and does not control delivery.
 
-[Subscription management](../session_dispatcher/README.md#subscription-management) currently
+[Subscription management](../controlplane/session_dispatcher/README.md#subscription-management) currently
 requires the owner Identity. The app's service caller can observe subscriptions but can't
 create one. For the trial, allow a one-off Dispatcher setup path for the logged-in operator
 to subscribe the newly created Session to its Thread. Set `lifetime_days = 30` explicitly
@@ -136,11 +137,11 @@ edit public-coder's posts. This Session will subscribe to updates." Substitute t
 
 ## Delivery
 
-Use the [notification provider protocol](../notificationprovider/client.go), as Actions and
+Use the [notification provider protocol](../subscriptions/notificationprovider/client.go), as Actions and
 GitHub do. The Thread service runs the provider. Dispatcher owns the mailbox, delivery destinations,
 batching and wake. The GitHub Notifications deployment needn't participate.
 
-1. Extend [Source](../notifications/api/notifications.proto) with
+1. Extend [Source](../subscriptions/api/notifications.proto) with
    `ThreadSource { thread_id, after_change }`. The cursor is exclusive and belongs to the
    Thread. Register `threads` in source validation, provider assignment and storage constraints.
    Bind only the Threads SVID to this provider and preserve isolation of Actions and GitHub.
@@ -188,7 +189,7 @@ Proposed paths relative to `agentplane/`:
 | `thread_service/migrations/`, `thread_service/internal/store/`            | Participants, messages, revisions, receipts, watches and provider progress.           |
 | `thread_service/internal/rpc/`, `thread_service/internal/delivery/`       | Membership checks, subscription authorization and change delivery.                    |
 | `action_service/`                                                         | Thread group and executor using shared service execution and typed caller delegation. |
-| `notifications/api/`, `notifications/sourcecodec/`                        | Thread source schema and canonicalization.                                            |
+| `subscriptions/api/`, `subscriptions/sourcecodec/`                        | Thread source schema and canonicalization.                                            |
 | `session_dispatcher/dispatcher/`                                          | Provider assignment, SVID checks and scoped operator subscription setup.              |
 | `app/internal/httpapi/`, `app/public_config.proto`                        | Authenticated facade and opt-in visibility.                                           |
 | `app/frontend/sessions/new_thread_form.tsx`, `app/frontend/shell/app.tsx` | Checkbox, setup recovery and navigation.                                              |

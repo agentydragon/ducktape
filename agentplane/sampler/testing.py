@@ -21,6 +21,7 @@ from agentplane.identity.auth import listener_pb2
 from agentplane.native.testing.model_endpoint import ModelEndpoint, ModelExchange
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
 from agentplane.net.peertls.config import CENTRAL_SAMPLER_URI, GATEWAY_SESSIONS_URI
+from agentplane.postgres.background import runner_pb2
 from agentplane.proto import event_pb2, identity_pb2, session_pb2
 from agentplane.sampler import config_pb2
 from agentplane.sampler.api import sampler_admin_pb2_grpc, sampler_pb2
@@ -112,6 +113,16 @@ def settings(
         max_live_sessions=2,
         # Tests assert on the requests the Code Mode host received.
         journal_code_mode_frames=True,
+        # Tests run every background migration at once: their databases are small and have no replication slots.
+        background_migrations=runner_pb2.Runner(
+            lease=duration_pb2.Duration(seconds=60),
+            lock_timeout=duration_pb2.Duration(seconds=1),
+            batch_delay=duration_pb2.Duration(),
+            pass_delay=duration_pb2.Duration(),
+            poll=duration_pb2.Duration(seconds=1),
+            max_retained_wal_bytes=1 << 30,
+            status_interval=duration_pb2.Duration(seconds=1),
+        ),
         rpc_timeout=duration_pb2.Duration(seconds=10),
         lease=duration_pb2.Duration(seconds=60),
     )

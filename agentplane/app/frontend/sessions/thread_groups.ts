@@ -1,5 +1,5 @@
 import { sessionEnvironment, summaryEnvironment, type ThreadView } from "./client";
-import type { EnvironmentDescriptor } from "../../../environments/v1/environment_service_pb";
+import type { EnvironmentDescriptor } from "../../../controlplane/environments/v1/environment_service_pb";
 
 /**
  * A flat newest-first Thread list folded into Sandbox groups, including Sandboxes without

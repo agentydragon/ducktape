@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 
-import type { DispatchWorksetItem } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import type { DispatchWorksetItem } from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { displayableError } from "../transport/client";
 import { MAX_DISPATCH_BATCH } from "./client";
 import { isDeliveryIssue, NO_ISSUES, noticeKey, refreshNoticeReads } from "./command_notice_attention";

@@ -15,22 +15,28 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/agentydragon/ducktape/agentplane/postgres/background"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 )
 
 //go:embed history/*.sql
 var scripts embed.FS
 
-var schema = migrate.Schema{
-	GoMigrations: []*goose.Migration{
-		goose.NewGoMigration(38, &goose.GoFunc{RunTx: binaryAttachments}, nil),
-		goose.NewGoMigration(39, &goose.GoFunc{RunTx: binaryEntities}, nil),
-	},
-	Files: scripts, Dir: "history", Table: "history_service_goose_version", LockID: 0x4849_5354,
+// Schema is the History database's Goose migrations.
+func Schema(options background.Options) migrate.Schema {
+	return migrate.Schema{
+		GoMigrations: []*goose.Migration{
+			goose.NewGoMigration(38, &goose.GoFunc{RunTx: binaryAttachments}, nil),
+			goose.NewGoMigration(39, &goose.GoFunc{RunTx: binaryEntities}, nil),
+			goose.NewGoMigration(41, &goose.GoFunc{RunTx: Background.CreateTable}, nil),
+			goose.NewGoMigration(42, &goose.GoFunc{RunTx: Background.Enqueue("event_block_metadata")}, nil),
+			goose.NewGoMigration(43, &goose.GoFunc{RunDB: Background.RequireFinished("event_block_metadata", options)}, nil),
+			goose.NewGoMigration(46, &goose.GoFunc{RunTx: Background.Enqueue("response_summary_rows")}, nil),
+			goose.NewGoMigration(47, &goose.GoFunc{RunTx: Background.Enqueue("response_summary_blocks")}, nil),
+		},
+		Files: scripts, Dir: "history", Table: "history_service_goose_version", LockID: 0x4849_5354,
+	}
 }
-
-// Up applies the service-owned migrations before runtime startup.
-func Up(ctx context.Context, db *sql.DB) error { return schema.Up(ctx, db) }
 
 // Attached reserved field 9. A retired principal cannot establish an execution
 // identity. Strip only that field so unrelated schema mismatches still fail.

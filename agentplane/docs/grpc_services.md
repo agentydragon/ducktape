@@ -8,8 +8,9 @@ follows it; code that differs converges on it.
 - One `<name>.proto` per API, in the directory of the service that serves it
   (`agentplane/history_service/api/history/history_service.proto`). A messages-only proto that two or more
   services import stays in `agentplane/proto/`.
-- For new APIs, follow the directory-based package convention (`agentplane/environments/v1` →
-  `agentplane.environments.v1`). Top-level names, including enum values, must be unique across
+- Name a new API's package after the service that serves it, `agentplane.<service>`, with no
+  version suffix and no `v1/` directory (`agentplane/history_service/` → `agentplane.history_service`).
+  Existing `.v1` packages keep their names until package alignment. Top-level names, including enum values, must be unique across
   the entire proto package. Check the declaration even across directories. For example,
   [History reads](../history_service/api/history/history_service.proto) and
   [journal ingress](../history_service/api/ingress/session_ingress.proto) share
@@ -30,7 +31,7 @@ follows it; code that differs converges on it.
   annotates RPC methods with `@override` (also satisfies Ruff `N802`), and registers with
   `add_<Service>Servicer_to_server`. Go embeds `Unimplemented<Service>Server` and uses
   `Register<Service>Server`. Use a generic handler for an opaque pass-through such as the
-  [Environments Runtime proxy](../environments/runtimeproxy/proxy.go).
+  [Environments Runtime proxy](../controlplane/environments/runtimeproxy/proxy.go).
 - Inject concrete clients or components. Group several Python collaborators in a frozen
   `Resources` dataclass.
 - A test fake implements one generated service and overrides only the exercised RPCs. The
@@ -85,7 +86,7 @@ follows it; code that differs converges on it.
 - The composition root opens and closes the channel and passes it to the client. Python
   fixtures yield inside an `async with` on the loop that uses the channel, including test apps
   served on another loop. Share a channel for services on the same test server.
-  [`SandboxControlClient`](../session_dispatcher/client.py) dials the Environments proxy per RPC.
+  [`SandboxControlClient`](../controlplane/session_dispatcher/client.py) dials the Environments proxy per RPC.
 - [Python `dial`](../grpc/calls.py) sets the large-event receive limit and a local subchannel
   pool. The local pool prevents a fresh per-RPC channel from inheriting the closed channel's
   replica connection. Keep transport retries disabled for calls requiring caller reconciliation.

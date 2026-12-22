@@ -7,7 +7,6 @@ from constructs import Construct
 
 from cluster.cdk8s.secret_ref import SecretRef
 
-SHADOW_ROLE = "environment_shadow"
 READER_ROLE = "agentplane_reader"
 
 
@@ -26,7 +25,6 @@ class Database(StrEnum):
     SESSION_DISPATCHER = "session_dispatcher"
     CENTRAL_SAMPLER = "central_sampler"
     POLICY = "policy"
-    ENVIRONMENTS = "environments"
 
     @property
     def secret_name(self) -> str:

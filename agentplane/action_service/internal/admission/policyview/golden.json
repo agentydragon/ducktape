@@ -37,13 +37,13 @@
       },
       "policy_bindings": [
         {
-          "metadata": {
-            "generation": 1,
-            "name": "test-nothing",
+          "identity": {
             "namespace": "test-policies",
-            "resourceVersion": "1",
+            "name": "test-nothing",
             "uid": "uid-test-nothing"
           },
+          "generation": 1,
+          "resourceVersion": "1",
           "spec": {
             "policySetRefs": [
               {
@@ -71,13 +71,13 @@
       ],
       "policy_sets": [
         {
-          "metadata": {
-            "generation": 6,
-            "name": "test-other-reader",
+          "identity": {
             "namespace": "test-policies",
-            "resourceVersion": "1",
+            "name": "test-other-reader",
             "uid": "uid-test-other-reader"
           },
+          "generation": 6,
+          "resourceVersion": "1",
           "spec": {
             "rules": [
               {
@@ -88,13 +88,13 @@
           }
         },
         {
-          "metadata": {
-            "generation": 2,
-            "name": "test-refused",
+          "identity": {
             "namespace": "test-policies",
-            "resourceVersion": "1",
+            "name": "test-refused",
             "uid": "uid-test-refused"
           },
+          "generation": 2,
+          "resourceVersion": "1",
           "spec": {
             "rules": [
               {
@@ -208,16 +208,16 @@
       },
       "policy_bindings": [
         {
-          "metadata": {
-            "generation": 3,
-            "labels": {
-              "test.example/managed-by": "test-writer"
-            },
-            "name": "test-mixed",
+          "identity": {
             "namespace": "test-policies",
-            "resourceVersion": "17",
+            "name": "test-mixed",
             "uid": "uid-test-mixed"
           },
+          "generation": 3,
+          "labels": {
+            "test.example/managed-by": "test-writer"
+          },
+          "resourceVersion": "17",
           "spec": {
             "policySetRefs": [
               {
@@ -262,13 +262,13 @@
       ],
       "policy_sets": [
         {
-          "metadata": {
-            "generation": 1,
-            "name": "test-reads",
+          "identity": {
             "namespace": "test-policies",
-            "resourceVersion": "1",
+            "name": "test-reads",
             "uid": "uid-test-reads"
           },
+          "generation": 1,
+          "resourceVersion": "1",
           "spec": {
             "rules": [
               {
@@ -284,13 +284,13 @@
           }
         },
         {
-          "metadata": {
-            "generation": 2,
-            "name": "test-refused",
+          "identity": {
             "namespace": "test-policies",
-            "resourceVersion": "1",
+            "name": "test-refused",
             "uid": "uid-test-refused"
           },
+          "generation": 2,
+          "resourceVersion": "1",
           "spec": {
             "rules": [
               {
@@ -309,13 +309,13 @@
           }
         },
         {
-          "metadata": {
-            "generation": 6,
-            "name": "test-other-reader",
+          "identity": {
             "namespace": "test-policies",
-            "resourceVersion": "1",
+            "name": "test-other-reader",
             "uid": "uid-test-other-reader"
           },
+          "generation": 6,
+          "resourceVersion": "1",
           "spec": {
             "rules": [
               {
@@ -460,13 +460,13 @@
       },
       "policy_bindings": [
         {
-          "metadata": {
-            "generation": 1,
-            "name": "test-twice",
+          "identity": {
             "namespace": "test-policies",
-            "resourceVersion": "1",
+            "name": "test-twice",
             "uid": "uid-test-twice"
           },
+          "generation": 1,
+          "resourceVersion": "1",
           "spec": {
             "policySetRefs": [
               {
@@ -496,13 +496,13 @@
       ],
       "policy_sets": [
         {
-          "metadata": {
-            "generation": 1,
-            "name": "test-reads",
+          "identity": {
             "namespace": "test-policies",
-            "resourceVersion": "1",
+            "name": "test-reads",
             "uid": "uid-test-reads"
           },
+          "generation": 1,
+          "resourceVersion": "1",
           "spec": {
             "rules": [
               {
@@ -603,13 +603,13 @@
       },
       "policy_bindings": [
         {
-          "metadata": {
-            "generation": 1,
-            "name": "test-c",
+          "identity": {
             "namespace": "test-policies",
-            "resourceVersion": "1",
+            "name": "test-c",
             "uid": "uid-test-c"
           },
+          "generation": 1,
+          "resourceVersion": "1",
           "spec": {
             "policySetRefs": [
               {
@@ -625,13 +625,13 @@
       ],
       "policy_sets": [
         {
-          "metadata": {
-            "generation": 1,
-            "name": "test-reads",
+          "identity": {
             "namespace": "test-policies",
-            "resourceVersion": "1",
+            "name": "test-reads",
             "uid": "uid-test-reads"
           },
+          "generation": 1,
+          "resourceVersion": "1",
           "spec": {
             "rules": [
               {
@@ -676,13 +676,13 @@
       },
       "policy_bindings": [
         {
-          "metadata": {
-            "generation": 1,
-            "name": "test-a",
+          "identity": {
             "namespace": "test-policies",
-            "resourceVersion": "1",
+            "name": "test-a",
             "uid": "uid-test-a"
           },
+          "generation": 1,
+          "resourceVersion": "1",
           "spec": {
             "policySetRefs": [
               {
@@ -710,13 +710,13 @@
       ],
       "policy_sets": [
         {
-          "metadata": {
-            "generation": 1,
-            "name": "test-reads",
+          "identity": {
             "namespace": "test-policies",
-            "resourceVersion": "1",
+            "name": "test-reads",
             "uid": "uid-test-reads"
           },
+          "generation": 1,
+          "resourceVersion": "1",
           "spec": {
             "rules": [
               {
@@ -959,13 +959,13 @@
       },
       "policy_bindings": [
         {
-          "metadata": {
-            "generation": 1,
-            "name": "test-b",
+          "identity": {
             "namespace": "test-policies",
-            "resourceVersion": "1",
+            "name": "test-b",
             "uid": "uid-test-b"
           },
+          "generation": 1,
+          "resourceVersion": "1",
           "spec": {
             "policySetRefs": [
               {
@@ -991,13 +991,13 @@
           }
         },
         {
-          "metadata": {
-            "generation": 1,
-            "name": "test-a",
+          "identity": {
             "namespace": "test-policies",
-            "resourceVersion": "1",
+            "name": "test-a",
             "uid": "uid-test-a"
           },
+          "generation": 1,
+          "resourceVersion": "1",
           "spec": {
             "expiresAt": "2999-10-01T13:00:00Z",
             "policySetRefs": [
@@ -1012,13 +1012,13 @@
           }
         },
         {
-          "metadata": {
-            "generation": 1,
-            "name": "test-c",
+          "identity": {
             "namespace": "test-policies",
-            "resourceVersion": "1",
+            "name": "test-c",
             "uid": "uid-test-c"
           },
+          "generation": 1,
+          "resourceVersion": "1",
           "spec": {
             "policySetRefs": [
               {
@@ -1034,13 +1034,13 @@
       ],
       "policy_sets": [
         {
-          "metadata": {
-            "generation": 1,
-            "name": "test-reads",
+          "identity": {
             "namespace": "test-policies",
-            "resourceVersion": "1",
+            "name": "test-reads",
             "uid": "uid-test-reads"
           },
+          "generation": 1,
+          "resourceVersion": "1",
           "spec": {
             "rules": [
               {
@@ -1056,13 +1056,13 @@
           }
         },
         {
-          "metadata": {
-            "generation": 4,
-            "name": "test-every-kind",
+          "identity": {
             "namespace": "test-policies",
-            "resourceVersion": "1",
+            "name": "test-every-kind",
             "uid": "uid-test-every-kind"
           },
+          "generation": 4,
+          "resourceVersion": "1",
           "spec": {
             "rules": [
               {
@@ -1507,13 +1507,13 @@
       },
       "policy_bindings": [
         {
-          "metadata": {
-            "generation": 1,
-            "name": "test-grant",
+          "identity": {
             "namespace": "test-policies",
-            "resourceVersion": "1",
+            "name": "test-grant",
             "uid": "uid-test-grant"
           },
+          "generation": 1,
+          "resourceVersion": "1",
           "spec": {
             "policySetRefs": [
               {
@@ -1529,13 +1529,13 @@
       ],
       "policy_sets": [
         {
-          "metadata": {
-            "generation": 4,
-            "name": "test-every-kind",
+          "identity": {
             "namespace": "test-policies",
-            "resourceVersion": "1",
+            "name": "test-every-kind",
             "uid": "uid-test-every-kind"
           },
+          "generation": 4,
+          "resourceVersion": "1",
           "spec": {
             "rules": [
               {

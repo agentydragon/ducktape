@@ -24,8 +24,8 @@ from agentplane.net.peertls.config import (
     SANDBOX_CONTROLLER_URI,
     THREADS_URI,
 )
-from agentplane.policy_controller import config_pb2
-from agentplane.policy_controller.settings import CONFIG_FILE_ENV, DATABASE_URL_ENV
+from agentplane.policy import config_pb2
+from agentplane.policy.settings import CONFIG_FILE_ENV, DATABASE_URL_ENV
 from cluster.cdk8s import cilium, node_scheduling
 from cluster.cdk8s.agentplane import database, environment_service, workload_tls
 from cluster.cdk8s.agentplane.environment import Environment

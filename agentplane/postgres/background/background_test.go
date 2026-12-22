@@ -179,14 +179,14 @@ func TestRequireFinished(t *testing.T) {
 		var calls []*itemCursor
 		set := testSet(New("upper", upperItems(10, &calls)))
 		enqueue(t, admin, set, "upper")
-		if err := set.RequireFinished("upper")(t.Context(), db); err != nil {
+		if err := set.RequireFinished("upper", testOptions)(t.Context(), db); err != nil {
 			t.Fatal(err)
 		}
 		if got := readProgress(t, db, "upper"); got.converted != 25 || !got.finished {
 			t.Fatalf("after RequireFinished: %+v", got)
 		}
 		ran := len(calls)
-		if err := set.RequireFinished("upper")(t.Context(), db); err != nil || len(calls) != ran {
+		if err := set.RequireFinished("upper", testOptions)(t.Context(), db); err != nil || len(calls) != ran {
 			t.Fatalf("finished migration rerun: err=%v, %d more batches", err, len(calls)-ran)
 		}
 	})
@@ -199,7 +199,7 @@ func TestRequireFinished(t *testing.T) {
 			t.Fatal(err)
 		}
 		var held *lease.HeldError
-		if err := set.RequireFinished("upper")(t.Context(), db); !errors.As(err, &held) {
+		if err := set.RequireFinished("upper", testOptions)(t.Context(), db); !errors.As(err, &held) {
 			t.Fatalf("got %v, want a held lease", err)
 		}
 	})
@@ -207,7 +207,7 @@ func TestRequireFinished(t *testing.T) {
 		_, db := clone(t)
 		var calls []*itemCursor
 		set := testSet(New("upper", upperItems(10, &calls)))
-		if err := set.RequireFinished("upper")(t.Context(), db); !errors.Is(err, ErrNotEnqueued) {
+		if err := set.RequireFinished("upper", testOptions)(t.Context(), db); !errors.Is(err, ErrNotEnqueued) {
 			t.Fatalf("got %v, want ErrNotEnqueued", err)
 		}
 	})
@@ -255,6 +255,15 @@ func TestRunnerPausesWhileSlotRetainsWAL(t *testing.T) {
 	insertItems(t, admin, 1) // advances WAL past the slot's restart point
 	if paused, err := runner.pause(t.Context()); !paused || err != nil {
 		t.Fatalf("paused=%t err=%v with retained WAL", paused, err)
+	}
+	var calls []*itemCursor
+	set := testSet(New("upper", upperItems(1, &calls)))
+	enqueue(t, admin, set, "upper")
+	if err := set.RequireFinished("upper", runner.options)(t.Context(), db); !errors.Is(err, errPaused) {
+		t.Fatalf("startup under WAL pressure: %v, want a replication pause", err)
+	}
+	if got := readProgress(t, db, "upper"); len(calls) != 0 || got.finished || got.converted != 0 {
+		t.Fatalf("startup ran %d batches under WAL pressure: %+v", len(calls), got)
 	}
 }
 
@@ -307,5 +316,111 @@ func TestEnqueueRefusesUnregisteredMigration(t *testing.T) {
 	})
 	if err == nil {
 		t.Fatal("enqueued an unregistered migration")
+	}
+}
+
+func TestStatusReportsEachMigrationsState(t *testing.T) {
+	admin, db := clone(t)
+	var calls []*itemCursor
+	set := testSet(New("failing", upperItems(10, &calls)), New("running", upperItems(10, &calls)),
+		New("finished", upperItems(10, &calls)))
+	for _, name := range []string{"finished", "running", "failing"} {
+		enqueue(t, admin, set, name)
+	}
+	// Enqueued by a newer release, so this Set does not register it.
+	testpostgres.Exec(t, admin, `INSERT INTO `+testTable+` (name, cursor) VALUES ('unregistered', '{"id": 7}')`)
+	testpostgres.Exec(t, admin, `UPDATE `+testTable+` SET last_error = 'batch failed' WHERE name = 'failing'`)
+	testpostgres.Exec(t, admin, `UPDATE `+testTable+` SET finished_at = '2026-01-02T03:04:05Z', rows_done = 3
+		WHERE name = 'finished'`)
+	if _, _, err := set.driver(db, set.Migrations[1], time.Minute, time.Second).acquire(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := set.Status(t.Context(), db, testOptions.MaxRetainedWAL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []MigrationStatus{
+		{Name: "failing", Pass: 1, State: Failing{Error: "batch failed"}},
+		{Name: "running", Pass: 1, State: Running{}},
+		{Name: "finished", Pass: 1, RowsDone: 3, State: Finished{At: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}},
+		{Name: "unregistered", Pass: 1, Cursor: []byte(`{"id": 7}`), State: Waiting{}},
+	}
+	if got.Pause != nil || len(got.Migrations) != len(want) {
+		t.Fatalf("status %+v, want no pause and %+v", got, want)
+	}
+	for i, m := range got.Migrations {
+		finished, isFinished := m.State.(Finished)
+		wantFinished, wantIsFinished := want[i].State.(Finished)
+		sameState := m.State == want[i].State || isFinished && wantIsFinished && finished.At.Equal(wantFinished.At)
+		if m.Name != want[i].Name || m.Pass != want[i].Pass || m.RowsDone != want[i].RowsDone ||
+			string(m.Cursor) != string(want[i].Cursor) || !sameState {
+			t.Errorf("migration %d is %+v, want %+v", i, m, want[i])
+		}
+	}
+}
+
+func TestAcquireWaitsForConcurrentCompletion(t *testing.T) {
+	admin, db := clone(t)
+	var calls []*itemCursor
+	set := testSet(New("upper", upperItems(1, &calls)))
+	enqueue(t, admin, set, "upper")
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	// Hold the finishing replica's update open. Another replica can see the old
+	// unfinished version until this transaction commits.
+	tx, err := admin.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, "UPDATE "+testTable+" SET finished_at = clock_timestamp() WHERE name='upper'"); err != nil {
+		t.Fatal(err)
+	}
+	db.SetMaxOpenConns(1)
+	blocked := testpostgres.BackendPID(t, ctx, db)
+	blocker := testpostgres.BackendPID(t, ctx, tx)
+	result := make(chan error, 1)
+	go func() {
+		_, finished, err := set.driver(db, set.Migrations[0], time.Minute, 5*time.Second).acquire(ctx)
+		if err == nil && !finished {
+			err = errors.New("second replica acquired a completed migration")
+		}
+		result <- err
+	}()
+	testpostgres.WaitForBlocker(t, ctx, admin, blocked, blocker)
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-result; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRepeatedCursorRollsBackAndRecordsError(t *testing.T) {
+	admin, db := clone(t)
+	insertItems(t, admin, 2)
+	var calls []*itemCursor
+	advance := upperItems(1, &calls)
+	set := testSet(New("stuck", func(ctx context.Context, tx *sql.Tx, after *itemCursor) (Step[itemCursor], error) {
+		step, err := advance(ctx, tx, after)
+		if len(calls) == 2 {
+			step.Next = after
+		}
+		return step, err
+	}))
+	enqueue(t, admin, set, "stuck")
+	runner, err := set.Runner(db, testOptions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if finished, err := runner.runNext(t.Context()); err == nil || finished {
+		t.Fatalf("repeated cursor: finished=%t err=%v", finished, err)
+	}
+	if got := readProgress(t, db, "stuck"); got.finished || got.converted != 1 || got.rowsDone != 1 || got.cursor.String != `{"id":1}` {
+		t.Fatalf("failed batch changed data or progress: %+v", got)
+	}
+	if testpostgres.Count(t, admin, "SELECT count(*) FROM "+testTable+" WHERE last_error LIKE '%cursor%'") != 1 {
+		t.Fatal("missing cursor error")
 	}
 }

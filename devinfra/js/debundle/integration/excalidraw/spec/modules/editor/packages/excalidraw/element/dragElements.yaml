@@ -26,6 +26,8 @@ source_matches:
         DECLARATORS_AFTER = null;
     bindings: [dragNewElement]
 imports:
+  - module: packages/excalidraw/element/resizeelements
+  - module: packages/excalidraw/element/resizetest
   - module: packages/excalidraw/constants
   - module: packages/excalidraw/utils
   - module: packages/excalidraw/element/typechecks
@@ -36,3 +38,4 @@ imports:
   - module: packages/excalidraw/element/mutateelement
   - module: packages/excalidraw/element/sizehelpers
   - chunk: editor
+  - module: packages/excalidraw/element/binding

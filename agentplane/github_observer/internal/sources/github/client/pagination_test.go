@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	githubmodel "github.com/agentydragon/ducktape/agentplane/notifications/github/model"
+	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model"
 
 	fixture "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/testing" // Shared fake API server; avoids colliding with Go testing.
 )

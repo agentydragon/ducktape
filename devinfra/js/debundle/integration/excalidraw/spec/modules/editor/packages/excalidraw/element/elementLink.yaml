@@ -48,7 +48,10 @@ source_matches:
       };
     bindings:
       - parseElementLinkFromURL
+# Ordering edge: staticScene reaches both helpers and elementLink. Enter
+# elementLink first so the editor cycle cannot run it before the helpers.
 imports:
+  - module: packages/excalidraw/renderer/helpers
   - module: packages/excalidraw/constants
   - module: packages/excalidraw/data/url
   - module: packages/excalidraw/groups

@@ -9,7 +9,7 @@ import "agentplane/app/public_config.proto";
 import "agentplane/identity/operator/config.proto";
 import "agentplane/net/peertls/config.proto";
 import "agentplane/proto/log_level.proto";
-import "agentplane/sandboxes/runtimeconfig/catalog.proto";
+import "agentplane/controlplane/environments/runtimeconfig/catalog.proto";
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
 

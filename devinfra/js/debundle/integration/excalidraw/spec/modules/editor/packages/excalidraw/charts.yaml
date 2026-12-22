@@ -1,6 +1,25 @@
 # Upstream: packages/excalidraw/charts.ts (Excalidraw v0.18.1).
 source_matches:
   - match: |
+      var DECLARATORS_BEFORE,
+        tryParseCells = AST_CONTAINS_STRING("Value is not numeric"),
+        transposeCells = EXPR,
+        tryParseSpreadsheet = EXPR,
+        bgColors = EXPR,
+        commonProps = EXPR,
+        getChartDimensions = EXPR,
+        chartXLabels = EXPR,
+        chartYLabels = EXPR,
+        chartLines = EXPR,
+        chartBaseElements = EXPR,
+        chartTypeBar = EXPR,
+        chartTypeLine = EXPR,
+        renderSpreadsheet = EXPR,
+        DECLARATORS_AFTER;
+    bindings:
+      [chartXLabels, chartYLabels, chartLines, chartBaseElements, chartTypeBar, chartTypeLine, renderSpreadsheet]
+
+  - match: |
       var NOT_SPREADSHEET = "NOT_SPREADSHEET";
     bindings: [NOT_SPREADSHEET]
   - match: |
@@ -62,6 +81,11 @@ source_matches:
     bindings: [bgColors, commonProps]
 
 imports:
+  - module: packages/excalidraw/data/restore
   - module: packages/excalidraw/element/elbowarrow
   - module: packages/excalidraw/colors
   - module: packages/excalidraw/constants
+  - chunk: build_environment
+  - module: packages/math/point
+  - module: packages/excalidraw/random
+  - module: packages/excalidraw/element/newelement

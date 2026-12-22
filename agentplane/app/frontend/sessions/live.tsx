@@ -10,13 +10,13 @@ import {
   useRef,
   useState,
 } from "react";
-import { useMatch } from "react-router";
+import { useMatch, useSearchParams } from "react-router";
 
 import { followHistoricalThreads, followSessions } from "../transport/session_dispatcher_client";
 import type {
   HistoricalThread,
   Session,
-} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 
 import { displayableError } from "../transport/client";
 import { type Live, type WatchHealth } from "../transport/live";
@@ -510,7 +510,12 @@ export function useDetailedThreadListing(): void {
 /** `ThreadsLiveProvider` for the Thread a `/threads/:threadId` route has open. */
 export function RoutedThreadsLiveProvider({ children }: { children: ReactNode }): JSX.Element {
   const threadRoute = useMatch("/threads/:threadId");
-  return <ThreadsLiveProvider openThreadId={threadRoute?.params.threadId ?? null}>{children}</ThreadsLiveProvider>;
+  const authored = useMatch("/t/:id");
+  const [params] = useSearchParams();
+  const attached = authored
+    ? (params.get("session") ?? sessionStorage.getItem("agentplane:authored:session:" + authored.params.id))
+    : null;
+  return <ThreadsLiveProvider openThreadId={threadRoute?.params.threadId ?? attached}>{children}</ThreadsLiveProvider>;
 }
 
 export function useThreadListing(): ThreadListingState {

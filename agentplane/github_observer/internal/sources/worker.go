@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/subscriptionstore"
-	model "github.com/agentydragon/ducktape/agentplane/notifications/model"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
+	model "github.com/agentydragon/ducktape/agentplane/subscriptions/model"
 )
 
 // stepBudget leaves ten seconds of the subscription lease for fenced writes and release.

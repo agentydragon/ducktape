@@ -11,6 +11,6 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/storagecodec",
     deps = [
         "//agentplane/github_observer:storage_go_proto",
-        "//agentplane/notifications/github/model",
+        "//agentplane/subscriptions/github/model",
     ],
 )

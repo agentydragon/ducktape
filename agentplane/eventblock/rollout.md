@@ -39,20 +39,21 @@ A header check neither validates decoding nor estimates how much historical data
 Before expanding the repack, use the service-specific inventory and dry run. Apply to one
 active session, compare ordered replay bytes through its opening cursor before and after,
 and verify that new appends still read back. Check write latency, replication lag and free
-space before increasing the scope. Keep both readers until both inventories show no legacy
-or unreadable blocks, skipped ranges have been accounted for, and a supported backup has
-been restored and read successfully.
+space before increasing the scope. For an older backup with non-APB blocks, use the
+matching historical image to repack it before restoring it to a current reader. Verify
+the result by replay, accounting for any skipped ranges.
 
 ### Inventory by format
 
 History's `session_event_block` and Sampler's `sampler_event_block` record the
 versioned `block_format` and `uncompressed_bytes` when a block is written.
 The byte count is the size of the uncompressed codec input, including framing.
-It comes from the block header (APB v1) or the single gzip member's trailer.
+Both triggers use the APB v1 header. Both reject other headers on write.
 These fields describe the encoding; replay still verifies its contents.
 
-Existing rows initially have NULL metadata. Run [the metadata backfill](backfill_metadata.sql)
-on each primary with psql autocommit enabled. It updates at most 128 blocks per
+Historical rows can have NULL metadata. History classifies them with its `event_block_metadata`
+[background migration](../postgres/background/README.md). For Sampler, run [the metadata backfill](backfill_metadata.sql)
+on the primary with psql autocommit enabled. It updates at most 128 blocks per
 transaction and skips locked rows. Rerun until there are no NULL formats.
 The backfill neither re-encodes payloads nor requires an idle writer.
 
@@ -64,5 +65,4 @@ FROM session_event_block
 GROUP BY block_format;
 ```
 
-Only declare the old format gone when there are no NULL, `unknown`, or
-`legacy_gzip` blocks across both stores and every writer emits the new format.
+Require only `apb_v1` with sizes in both inventories before upgrading.

@@ -3,7 +3,11 @@ load("//devinfra/go:sqlc.bzl", "sqlc_migrations")
 
 go_library(
     name = "migrations",
-    srcs = ["migrations.go"],
+    srcs = [
+        "background.go",
+        "migrations.go",
+        "response_summaries.go",
+    ],
     embedsrcs = [":sql"],
     importpath = "github.com/agentydragon/ducktape/agentplane/history_service/internal/migrations",
     visibility = [
@@ -11,9 +15,14 @@ go_library(
         "//agentplane/history_service/testing:__pkg__",
     ],
     deps = [
+        "//agentplane/eventblock",
         "//agentplane/history_service/api/history:history_service_go_proto",
+        "//agentplane/postgres/background",
         "//agentplane/postgres/migrate",
+        "//agentplane/proto:event_log_go_proto",
         "//agentplane/proto:session_go_proto",
+        "//agentplane/responsesummary",
+        "@com_github_google_uuid//:uuid",
         "@com_github_lib_pq//:pq",
         "@com_github_pressly_goose_v3//:goose",
         "@org_golang_google_protobuf//encoding/protojson",
@@ -28,8 +37,10 @@ go_test(
     embed = [":migrations"],
     tags = ["requires_docker"],
     deps = [
+        "//agentplane/eventblock",
         "//agentplane/history_service/api/history:history_service_go_proto",
         "//agentplane/history_service/internal/storage",
+        "//agentplane/postgres/background",
         "//agentplane/postgres/migrate/migratetest",
         "//agentplane/proto:event_go_proto",
         "//agentplane/proto:event_log_go_proto",
@@ -37,6 +48,7 @@ go_test(
         "//agentplane/proto/sessionplacement",
         "//agentplane/testing/postgres",
         "@com_github_google_uuid//:uuid",
+        "@com_github_lib_pq//:pq",
         "@org_golang_google_protobuf//proto",
     ],
 )

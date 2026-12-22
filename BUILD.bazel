@@ -13,7 +13,7 @@
 # gazelle:resolve py agentplane.egress.config_pb2 //agentplane/egress:config_pb2
 # gazelle:resolve py agentplane.egress.sidecar.config_pb2 //agentplane/egress/sidecar:config_pb2
 # gazelle:resolve py agentplane.env.config_pb2 //agentplane/env:config_pb2
-# gazelle:resolve py agentplane.environments.config_pb2 //agentplane/environments:config_pb2
+# gazelle:resolve py agentplane.controlplane.environments.config_pb2 //agentplane/controlplane/environments:config_pb2
 # gazelle:resolve py agentplane.firecracker.config_pb2 //agentplane/firecracker:config_pb2
 # gazelle:resolve py agentplane.history_service.config_pb2 //agentplane/history_service:config_pb2
 # gazelle:resolve py agentplane.identity.auth.delegation_pb2 //agentplane/identity/auth:delegation_pb2
@@ -23,11 +23,12 @@
 # gazelle:resolve py agentplane.mcp_edge.config_pb2 //agentplane/mcp_edge:config_pb2
 # gazelle:resolve py agentplane.net.peertls.config_pb2 //agentplane/net/peertls:config_pb2
 # gazelle:resolve py agentplane.github_observer.config_pb2 //agentplane/github_observer:config_pb2
-# gazelle:resolve py agentplane.policy_controller.config_pb2 //agentplane/policy_controller:config_pb2
+# gazelle:resolve py agentplane.policy.config_pb2 //agentplane/policy:config_pb2
+# gazelle:resolve py agentplane.postgres.background.runner_pb2 //agentplane/postgres/background:runner_pb2
 # gazelle:resolve py agentplane.sampler.config_pb2 //agentplane/sampler:config_pb2
-# gazelle:resolve py agentplane.sandboxes.runtimeconfig.catalog_pb2 //agentplane/sandboxes/runtimeconfig:catalog_pb2
+# gazelle:resolve py agentplane.controlplane.environments.runtimeconfig.catalog_pb2 //agentplane/controlplane/environments/runtimeconfig:catalog_pb2
 # gazelle:resolve py agentplane.thread_service.config_pb2 //agentplane/thread_service:config_pb2
-# gazelle:resolve py agentplane.session_dispatcher.config_pb2 //agentplane/session_dispatcher:config_pb2
+# gazelle:resolve py agentplane.controlplane.session_dispatcher.config_pb2 //agentplane/controlplane/session_dispatcher:config_pb2
 # gazelle:resolve py cluster.providers.agentplane.internal.policyservice.config_pb2 //cluster/providers/agentplane/internal/policyservice:config_pb2
 # Most .gitignore patterns are handled by .bazelignore (root-level directories)
 # or don't need exclusion (cache dirs with no .py files like __pycache__)
@@ -57,7 +58,7 @@
 # gazelle:python_manifest_file_name devinfra/gazelle_python.yaml
 # The codebase pattern is one py_library per .py file, with py_binary targets hand-written
 # (main_module, no srcs) and named off the module stems so Gazelle never manages them.
-# Enforced by patches/rules_python_gazelle_ducktape.patch, which replaced a
+# Enforced by third_party/rules_python_gazelle_plugin/ducktape.patch, which replaced a
 # `map_kind py_binary py_library` directive here: Gazelle applies map_kind to existing
 # hand-written py_binary rules too, rewriting their kind.
 #

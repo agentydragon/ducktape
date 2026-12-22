@@ -5,7 +5,7 @@ import (
 
 	fixture "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/testing" // Shared fake API server; avoids colliding with Go testing.
 	"github.com/agentydragon/ducktape/agentplane/github_observer/observerconfig"
-	githubmodel "github.com/agentydragon/ducktape/agentplane/notifications/github/model"
+	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model"
 )
 
 func testRevision(sha string) githubmodel.HeadRevision {

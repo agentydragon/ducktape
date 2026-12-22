@@ -19,7 +19,7 @@ import {
   ReadinessSchema,
   ReadinessState,
   type EnvironmentDescriptor,
-} from "../../../environments/v1/environment_service_pb";
+} from "../../../controlplane/environments/v1/environment_service_pb";
 
 import { create, fromJson, type MessageInitShape, type MessageShape } from "@bufbuild/protobuf";
 import { AppService } from "../../app_service_pb";
@@ -46,7 +46,7 @@ import {
   DispatchSchema,
   type DispatchWorksetSchema,
   SessionStatus_Materialization,
-} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import type * as SandboxClientModule from "../sandboxes/client";
 import { LANGFUSE_SEARCH_SETTINGS } from "../observability/langfuse_search_fixture";
 import { threadMetadataRoutes } from "../testing/thread_metadata";
@@ -330,6 +330,7 @@ beforeEach(async () => {
         batchGetAcknowledgements(request, signal)
       ),
       rpcRoute(AppService.method.listCommandNoticeAcknowledgements, (request) => listAcknowledgements(request)),
+      rpcRoute(SessionDispatcher.method.listSubscriptions, () => ({ subscriptions: [] })),
       rpcRoute(SessionDispatcher.method.batchGetDispatches, (request) => {
         receiptBatchRequests.push(request);
         const sessionId = request.sessionId || THREAD.metadata.threadId;

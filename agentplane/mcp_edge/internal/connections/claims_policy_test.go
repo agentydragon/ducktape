@@ -7,8 +7,8 @@ import (
 	pb "github.com/agentydragon/ducktape/agentplane/mcp_edge/api/connection/connection_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/policy/identityclaims"
+	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
-	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 )

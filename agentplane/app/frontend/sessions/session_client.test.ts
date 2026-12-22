@@ -8,7 +8,7 @@ import {
   type SessionSchema,
   SessionDispatcher,
   SessionStatus_Materialization,
-} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { rpcFetch, rpcRoute } from "../testing/connect_fetch";
 import { connectProtoResponse } from "../testing/connect_proto";
 import {
@@ -62,7 +62,7 @@ it.each([undefined, null, "", "setup"])(
     const request = fromBinary(CreateSessionRequestSchema, init.body);
     expect(request).toMatchObject({
       sessionId: id,
-      sandboxUid: target.uid,
+      environmentUid: target.uid,
       identityUid: "test-identity-uid",
       spec: {
         placement: {

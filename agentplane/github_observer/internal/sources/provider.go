@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"time"
 
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/subscriptionstore"
-	model "github.com/agentydragon/ducktape/agentplane/notifications/model"
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	model "github.com/agentydragon/ducktape/agentplane/subscriptions/model"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"

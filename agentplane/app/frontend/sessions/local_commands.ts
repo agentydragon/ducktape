@@ -6,7 +6,7 @@ import {
   DispatchSchema,
   type BatchGetDispatchesResponse_Result,
   type Dispatch,
-} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 
 import { normalizeDeliveryState } from "./client";
 

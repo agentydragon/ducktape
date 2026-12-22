@@ -78,7 +78,7 @@ spec:
 
 `spec.forProvider.subject` names a ServiceAccount as `{namespace, name}` instead, and only when the
 sets hold Kubernetes rules: Kubernetes rules selected for an Identity subject report
-`SubjectNotServiceAccount` ([Policy Controller](https://github.com/agentydragon/ducktape/blob/devel/agentplane/policy_controller/SPEC.md)).
+`SubjectNotServiceAccount` ([Policy Controller](https://github.com/agentydragon/ducktape/blob/devel/agentplane/policy/SPEC.md)).
 
 Your kubectl access is an egress grant: a PolicySet whose egress rule names a credential that acts as
 a Kubernetes account. Other accounts with other roles may each have such a set. Find them among the

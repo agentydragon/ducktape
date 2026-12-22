@@ -53,7 +53,7 @@ import {
   unfinishedReasoningRows,
   viewState,
 } from "./thread_rows";
-import { SessionDispatcher } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import { SessionDispatcher } from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 /**
  * Visual-test harness: Python configures canned data and explicitly mounts the app. No scene registry.
  * `fetch` (stubbed by fetch_mock.ts, imported first) answers API, Electric Shape, event stream and watch routes.
@@ -85,7 +85,7 @@ import {
   VolumeSchema,
   ResourceStatus,
   BatchGetEnvironmentResourceSummariesResponseSchema,
-} from "../../../environments/v1/environment_service_pb";
+} from "../../../controlplane/environments/v1/environment_service_pb";
 
 import { TEST_REASONING_EFFORTS } from "../sessions/testing/model_catalog";
 import { acknowledgedQuiescingLifecycleFixture, runtimeDiagnosticsFixture } from "./runtime_diagnostics";
@@ -110,6 +110,7 @@ import {
 } from "../../app_service_pb";
 import { HeadlampSchema } from "../../public_config_pb";
 import { ItemKind, TurnStatus } from "../../../proto/event_pb";
+import { MigrationService } from "../../../proto/migrations_pb";
 import { Harness, HarnessState, ProcessState, SetupState } from "../../../proto/session_pb";
 import {
   HistoryService,
@@ -357,6 +358,7 @@ const retainedVolumes = create(ListVolumesResponseSchema, {
 }).volumes;
 
 const flags = new Set<Flag>();
+let migrationWatchOpened = 0;
 
 const snapshotComplete = { frame: { case: "snapshotComplete", value: {} } } as const;
 registerRoutes(
@@ -442,6 +444,46 @@ registerRoutes(
       },
     ],
   })),
+  // History is down in this mock: the first watch delivers one status and drops, and later ones are refused, so the
+  // System page keeps that status as Last seen.
+  rpcRoute(MigrationService.method.watchMigrations, (_input, signal) =>
+    migrationWatchOpened++ > 0
+      ? fail(Code.Unavailable, "connection refused")
+      : liveRpcWatch(
+          MigrationService.method.watchMigrations,
+          [
+            {
+              schemaVersion: 42n,
+              knownSchemaVersion: 42n,
+              backgroundMigrations: [
+                {
+                  name: "running_backfill",
+                  pass: 1,
+                  rowsDone: 1204311n,
+                  cursor: '{"session_id": "5f1c4a2e-0000-4000-8000-00000000abcd", "first_cursor": 41}',
+                  state: { case: "running", value: {} },
+                },
+                {
+                  name: "failing_backfill",
+                  pass: 2,
+                  rowsDone: 80n,
+                  cursor: '{"id": 512}',
+                  state: { case: "failing", value: { error: "canceling statement due to lock timeout" } },
+                },
+                {
+                  name: "finished_backfill",
+                  pass: 1,
+                  rowsDone: 3500n,
+                  state: { case: "finished", value: { finishedAt: timestampAgo(3_600_000) } },
+                },
+              ],
+            },
+          ],
+          () => [],
+          signal,
+          true
+        )
+  ),
   rpcRoute(AppService.method.listSandboxPresets, () => ({
     presets: [
       {

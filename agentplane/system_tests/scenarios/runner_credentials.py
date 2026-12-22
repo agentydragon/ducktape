@@ -5,10 +5,10 @@ from __future__ import annotations
 from uuid import uuid4
 
 from agentplane.app.testing.client import REQUEST_SECONDS, Client
-from agentplane.environments.testing.environment_ref import EnvironmentRef
-from agentplane.environments.v1 import environment_service_pb2
+from agentplane.controlplane.environments.testing.environment_ref import EnvironmentRef
+from agentplane.controlplane.environments.v1 import environment_service_pb2
+from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.proto import session_pb2
-from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.system_tests.driver.agent import Agent, scripted_turn_with_admission_and_history
 from agentplane.system_tests.driver.app_sandbox import wait_until_running
 from agentplane.system_tests.driver.cluster import Cluster

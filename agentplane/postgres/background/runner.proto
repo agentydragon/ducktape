@@ -1,0 +1,54 @@
+// A service's background migration Runner limits (README.md § How it runs) and how often its status is read.
+// Renaming or removing a field breaks files written for the other release: add the new field, move writers, then remove the old one.
+edition = "2023";
+
+package agentplane.postgres.background;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/duration.proto";
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/postgres/background/backgroundconfig";
+
+message Runner {
+  option (buf.validate.message).cel = {
+    id: "runner.lock_timeout_under_lease"
+    message: "lock_timeout must be shorter than lease"
+    expression: "this.lock_timeout < this.lease"
+  };
+
+  // How long a stopped replica's claim on a migration blocks the others. Each batch renews it.
+  google.protobuf.Duration lease = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
+  // Bounds each batch's wait for a lock, in whole milliseconds, so a batch gives way to serving writers.
+  google.protobuf.Duration lock_timeout = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gte = {nanos: 1000000}
+  ];
+  // Separates batches.
+  google.protobuf.Duration batch_delay = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gte = {}
+  ];
+  // Separates a pass that left rows behind from the next pass.
+  google.protobuf.Duration pass_delay = 4 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gte = {}
+  ];
+  // How often an idle Runner looks for enqueued migrations and expired leases.
+  google.protobuf.Duration poll = 5 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
+  // Batches pause while any replication slot in the cluster retains more WAL than this.
+  int64 max_retained_wal_bytes = 6 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int64.gt = 0
+  ];
+  // How often a migration status watch (agentplane/proto/migrations.proto) rereads the status.
+  google.protobuf.Duration status_interval = 7 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
+}

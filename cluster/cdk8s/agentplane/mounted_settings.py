@@ -6,7 +6,7 @@ from typing import Any
 from agentplane.egress.settings import CONFIG_FILE_ENV as EGRESS_CONFIG_FILE_ENV
 
 # Aliased: every service names its settings file variable `CONFIG_FILE_ENV`.
-from agentplane.policy_controller.settings import CONFIG_FILE_ENV as POLICY_CONTROLLER_CONFIG_FILE_ENV
+from agentplane.policy.settings import CONFIG_FILE_ENV as POLICY_CONTROLLER_CONFIG_FILE_ENV
 from cluster.cdk8s.agentplane import central_sampler
 
 # Aliased: each module names its constant CONFIG_FILE_ENV, and this module's `actions()`, `app()`, `llm_ingress()`,

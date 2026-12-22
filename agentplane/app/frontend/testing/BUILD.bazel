@@ -121,7 +121,7 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         "//:node_modules/@bufbuild/protobuf",
-        "//agentplane/environments/v1:environment_service_pb",
+        "//agentplane/controlplane/environments/v1:environment_service_pb",
     ],
 )
 
@@ -131,7 +131,7 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         "//:node_modules/@bufbuild/protobuf",
-        "//agentplane/environments/v1:environment_service_pb",
+        "//agentplane/controlplane/environments/v1:environment_service_pb",
         "//agentplane/proto:session_pb",
     ],
 )
@@ -276,12 +276,12 @@ ts_library(
         "//agentplane/app/frontend/transport:live",
         "//agentplane/app/frontend/transport:query",
         "//agentplane/app/frontend/transport:stream_status",
+        "//agentplane/controlplane/environments/v1:environment_service_pb",
+        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
         "//agentplane/egress/api/admin:egress_admin_pb",
-        "//agentplane/environments/v1:environment_service_pb",
         "//agentplane/harness_host:harness_host_pb",
         "//agentplane/history_service/api/history:history_service_pb",
         "//agentplane/mcp_edge/api/connection:connection_service_pb",
-        "//agentplane/notifications/api:notifications_pb",
         "//agentplane/policy/api/v1alpha1:policy_types_pb",
         "//agentplane/policy/v1:policy_service_pb",
         "//agentplane/proto:command_pb",
@@ -289,8 +289,9 @@ ts_library(
         "//agentplane/proto:event_pb",
         "//agentplane/proto:identity_pb",
         "//agentplane/proto:kubernetes_pb",
+        "//agentplane/proto:migrations_pb",
         "//agentplane/proto:session_pb",
-        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+        "//agentplane/subscriptions/api:notifications_pb",
         "//agentplane/thread_service/api/threads:threads_pb",
         "//util/frontend:clamped_block",
         "//util/frontend:disclosure",
@@ -330,7 +331,7 @@ agentplane_vitest_test(
         "//:node_modules/@connectrpc/connect-web",
         "//:node_modules/vitest",
         "//agentplane/app:app_service_pb",
-        "//agentplane/environments/v1:environment_service_pb",
+        "//agentplane/controlplane/environments/v1:environment_service_pb",
     ],
 )
 
@@ -398,7 +399,7 @@ ts_library(
         ":clock",
         ":sandbox",
         "//:node_modules/@bufbuild/protobuf",
-        "//agentplane/environments/v1:environment_service_pb",
+        "//agentplane/controlplane/environments/v1:environment_service_pb",
         "//agentplane/proto:session_pb",
     ],
 )
@@ -475,7 +476,7 @@ ts_library(
         ":thread_fixture",
         ":thread_ids",
         "//agentplane/app/frontend/sessions:client",
-        "//agentplane/environments/v1:environment_service_pb",
+        "//agentplane/controlplane/environments/v1:environment_service_pb",
         "//agentplane/history_service/api/history:history_service_pb",
         "//agentplane/proto:session_pb",
     ],

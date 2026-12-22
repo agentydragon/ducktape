@@ -41,17 +41,17 @@ require (
 	k8s.io/apiserver v0.37.3
 )
 
-// Direct dependencies for agentplane/policy_controller
+// Direct dependencies for agentplane/policy
 require (
 	k8s.io/api v0.37.3
 	k8s.io/client-go v0.37.3
 	sigs.k8s.io/controller-runtime v0.25.3
 )
 
-// Direct dependencies for agentplane/environments
+// Direct dependencies for agentplane/controlplane/environments
 require kubevirt.io/api v1.10.0
 
-// Direct dependencies for agentplane/session_dispatcher
+// Direct dependencies for agentplane/controlplane/session_dispatcher
 require github.com/go-logr/logr v1.4.4
 
 // Direct dependencies for agentplane/env runtime lifecycle orchestration

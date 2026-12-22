@@ -10,7 +10,7 @@ import (
 	egressadminpb "github.com/agentydragon/ducktape/agentplane/egress/api/admin/egress_adminpb"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy/resolution"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -95,7 +95,7 @@ func TestWatchCredentialsNamesTheAccountAnImpersonationCredentialActsAs(t *testi
 func TestWatchCredentialsRefusesMissingOrUnresolvedUID(t *testing.T) {
 	for name, uid := range map[string]string{
 		"empty UID":      "",
-		"unresolved UID": policyapi.UnresolvedCredentialUID,
+		"unresolved UID": resolution.UnresolvedCredentialUID,
 	} {
 		t.Run(name, func(t *testing.T) {
 			index := policy.NewIndex()

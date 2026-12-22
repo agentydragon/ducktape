@@ -5,7 +5,7 @@ import {
   EnvironmentPhase,
   OperatingMode,
   ReadinessState,
-} from "../../../environments/v1/environment_service_pb";
+} from "../../../controlplane/environments/v1/environment_service_pb";
 import { clone, create, type MessageInitShape } from "@bufbuild/protobuf";
 import {
   AppService,
@@ -41,7 +41,7 @@ import { EgressAdmin, type WatchDecisionsRequest } from "../../../egress/api/adm
 import {
   SessionDispatcher,
   SessionStatus_Materialization,
-} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { rpcFetch, rpcRoute } from "../testing/connect_fetch";
 import { rpcWatch } from "../testing/network";
 import { act } from "react";
@@ -913,7 +913,7 @@ it("uses the configured preset working directory template and setup script for l
   const body = createdSession(sessions);
   expect(body.spec.cwd).toBe("/state/custom/{session_id}/work");
   expect(body.sessionId).toMatch(/^[0-9a-f-]{36}$/);
-  expect(body.sandboxUid).toBe(readySandbox.uid);
+  expect(body.environmentUid).toBe(readySandbox.uid);
   expect(body.identityUid).toBe("test-identity-uid");
   expect(body.setupScript?.kind.value).toBe("printf 'ready\\n'");
 });

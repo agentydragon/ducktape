@@ -16,6 +16,7 @@ source_matches:
       }
     bindings: [deconstructDiamondElement]
 imports:
+  - module: packages/math/ellipse
   - module: packages/utils/geometry/shape
   - module: packages/math/vector
   - module: packages/math/point
@@ -24,3 +25,4 @@ imports:
   - module: packages/math/curve
   - module: packages/excalidraw/element/bounds
   - chunk: editor
+  - module: packages/excalidraw/shapes

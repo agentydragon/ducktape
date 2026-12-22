@@ -15,8 +15,9 @@ import (
 	streamhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/streams"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/settings"
 	upstreamproxy "github.com/agentydragon/ducktape/agentplane/app/internal/upstream"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/egress/api/admin/egress_adminpb"
-	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcdeadline"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/mcp_edge/api/connection/connection_servicepb"
@@ -24,7 +25,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	browseraccesspb "github.com/agentydragon/ducktape/agentplane/proto/browseraccesspb"
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	"github.com/agentydragon/ducktape/agentplane/proto/migrationspb"
 	threadspb "github.com/agentydragon/ducktape/agentplane/thread_service/api/threads/threadspb"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
@@ -85,7 +86,7 @@ func configureFacades(ctx context.Context, c settings.Config, streams *streamhtt
 			name: "History Service", upstream: &streams.HistoryHTTP, target: s.GetHistoryServiceTarget(),
 			timeout:  c.HistoryServiceRequestTimeout(),
 			tls:      peertls.ClientTLSFromConfig(s.GetHistoryServiceTls()),
-			services: []*grpc.ServiceDesc{&historypb.HistoryService_ServiceDesc},
+			services: []*grpc.ServiceDesc{&historypb.HistoryService_ServiceDesc, &migrationspb.MigrationService_ServiceDesc},
 		},
 		{
 			name: "Egress", upstream: &streams.EgressHTTP, serviceURL: s.GetEgressAdminUrl(),

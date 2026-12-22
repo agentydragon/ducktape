@@ -7,7 +7,7 @@ import { appServiceClient } from "../transport/app_service_client";
 import { sessionDispatcherClient } from "../transport/session_dispatcher_client";
 import type { EnvironmentRef } from "../sandboxes/client";
 import { SessionSpecSchema, type SessionSpec } from "../../../proto/session_pb";
-import type { Session } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import type { Session } from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 
 /** Submit once; an uncertain response is reconciled by the caller-minted Session ID. */
 export async function createSession(
@@ -19,7 +19,7 @@ export async function createSession(
 ): Promise<Session> {
   const { session } = await appServiceClient.createSession({
     sessionId,
-    sandboxUid: target.uid,
+    environmentUid: target.uid,
     identityUid,
     // The app overlays omitted fields from the Sandbox preset; the form owns every field.
     spec: toJson(SessionSpecSchema, spec, { alwaysEmitImplicit: true }) as JsonObject,

@@ -3,15 +3,14 @@
 **Staging handoff complete.** [Sessions now serves both APIs](service_and_storage_boundaries.md#which-deployment-routes-a-session)
 and elects the reconciler. Runtime Gateway deploys independently. The record move
 (#26798 through #26803, #26806) preserved existing workload and claim identities
-and resumed an existing Session. Both legacy database roles lost login access.
-Keep the frozen source pending the [retention decision](task_dag.md#control-plane-migration).
+and resumed an existing Session. The frozen source database and both legacy roles are dropped.
 
 **Wake and admission.** The [control plane](../controlplane/README.md) now
 commits the wake generation and budget debit in one transaction (#27122).
 Admission locks the Environment row to reject teardown even before Dispatcher
 cleanup (#27132). Existing owners can still settle in-flight work.
 
-The [record store test](../environments/internal/recordstore/writes_integration_test.go)
+The [record store test](../controlplane/environments/internal/recordstore/writes_integration_test.go)
 checks that a failed wake cannot spend budget. The
 [Dispatcher scenario](../system_tests/scenarios/dispatcher.py) verifies a single
 debit across both budget tables for generation 1. For a staging spot check,
@@ -52,7 +51,7 @@ Keep the existing controller as sole writer.
 ## 2. Extract the Runtime gateway
 
 Staging enables `lifecycle_gateway_target` alongside HarnessHost and Executor. The controller
-still binds the workload and owns diagnostics. The [standalone gateway](../environments/runtimegateway/SPEC.md#controller-lifecycle)
+still binds the workload and owns diagnostics. The [standalone gateway](../runtime_gateway/SPEC.md#controller-lifecycle)
 handles Quiesce, PrepareSuspend, ResumeAdmission and ongoing observations. To roll back,
 remove the target and roll the controller before reverting the gateway.
 
@@ -163,9 +162,9 @@ Exercise crash recovery on both sides of this boundary before live cutover.
 ## 6. Retire compatibility paths
 
 After a full rollout and rollback rehearsal with active traffic, confirm zero old readers,
-writers and connections. Remove obsolete grants, adapters and replication. Retire the old
-database separately after retention and restore checks. Introduce cross-record transactions
-one invariant at a time, starting with wake versus teardown. Keep the external APIs stable.
+writers and connections. Remove obsolete grants, adapters and replication. Introduce
+cross-record transactions one invariant at a time, starting with wake versus teardown.
+Keep the external APIs stable.
 
 ### Controller election handoff
 

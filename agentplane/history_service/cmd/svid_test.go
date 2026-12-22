@@ -18,8 +18,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
+	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
-	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+	"github.com/agentydragon/ducktape/agentplane/postgres/background/backgroundconfig"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
@@ -55,6 +56,11 @@ func svidConfig(t *testing.T, ca *peertlstesting.CA) config {
 				WriterNamespaces: []string{"test-sandbox-namespace"},
 			},
 			FoldInterval: durationpb.New(time.Hour),
+			BackgroundMigrations: &backgroundconfig.Runner{
+				Lease: durationpb.New(time.Minute), LockTimeout: durationpb.New(time.Second),
+				BatchDelay: durationpb.New(0), PassDelay: durationpb.New(0), Poll: durationpb.New(time.Second),
+				MaxRetainedWalBytes: proto.Int64(1 << 30), StatusInterval: durationpb.New(time.Second),
+			},
 		},
 	}
 }

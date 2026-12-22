@@ -4,6 +4,10 @@ import (
 	"strings"
 	"testing"
 
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyspec"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
@@ -11,14 +15,12 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 const (
@@ -64,7 +66,7 @@ func (s *served) configureCertificates(t *testing.T) (credentials.TransportCrede
 		readerCertificate: peertls.GitHubObserverURI, secondReaderCertificate: peertls.AppURI,
 		edgeCertificate: peertls.MCPEdgeURI, samplerCertificate: peertls.CentralSamplerURI,
 	}
-	s.namespace.identities.SeedDatabasePolicySet(t, "fixture-admission", policyapi.PolicySetSpec{Rules: []policyapi.Rule{exactActions("fixture-unused", "none")}})
+	s.namespace.identities.SeedDatabasePolicySet(t, "fixture-admission", &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{exactActions("fixture-unused", "none")}})
 	for selector, name := range map[string]string{callerCertificate: callerAccount.Name, otherCertificate: otherAccount.Name} {
 		identity := s.namespace.identities.CreateIdentityAndWait(t, name)
 		owner := store.IdentityPrincipal{Identity: store.Identity{Name: name, UID: identity.UID}}
@@ -78,7 +80,7 @@ func (s *served) configureCertificates(t *testing.T) (credentials.TransportCrede
 		}
 		callers[selector] = s.namespace.identities.RegisterStandingWorkload(t, identity, id)
 		s.connections.workloads[selector] = id
-		binding := &policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Namespace: s.policy, Name: "admit-" + name}, Spec: policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: name}}, PolicySetRefs: policyapi.RequestedSets([]string{"fixture-admission"})}}
+		binding := &policypb.PolicyBinding{Identity: &policypb.PolicyResourceIdentity{Namespace: s.policy, Name: "admit-" + name}, Spec: &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: name}}, PolicySetRefs: policyspec.RequestedSets("fixture-admission")}}
 		s.namespace.identities.SeedPolicies(t, binding)
 		eventually.Eventually(t, "the workload Identity binding", func() bool {
 			admitted, _ := s.index.AdmitsIdentity(identity)

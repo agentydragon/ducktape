@@ -12,8 +12,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/app/appconfig"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/auth"
 	"github.com/agentydragon/ducktape/agentplane/app/publicconfig"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeconfig"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
-	"github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig"
 )
 
 const (

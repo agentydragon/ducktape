@@ -90,8 +90,8 @@ attachments, and app-only provisioning or prompt/bootstrap state, including in v
 
 Backend responsibilities needed by another service move to an independent owner, not a temporary
 app endpoint. EnvironmentService on the Sandbox Controller owns inventory reads, watches and management;
-the app calls its authenticated gRPC API. The app retains Thread and policy composition. The [Session Dispatcher](../session_dispatcher/dispatcher/README.md)
-owns logical Session records and durable command delivery; [Environments](../environments/README.md)
+the app calls its authenticated gRPC API. The app retains Thread and policy composition. The [Session Dispatcher](../controlplane/session_dispatcher/dispatcher/README.md)
+owns logical Session records and durable command delivery; [Environments](../controlplane/environments/README.md)
 owns Runtime transport and the EnvironmentService diagnostics API; the
 [History Service](../history_service/README.md) owns the Session Event archive and its Thread fold.
 The app is a client of each service for its distinct operation. The browser's pure History reads
@@ -139,7 +139,7 @@ keep working. Browser History watches reconnect and refresh summaries when the s
   The server uses the shared `agentplane/postgres/migrate` lifecycle before opening the API.
 - `config.proto`: the settings file schema. cdk8s writes it through `config_pb2`; `internal/settings` reads it.
 - `oidc.py`: session cookie names and the OIDC Secret inputs, for Python test fixtures.
-- `agentplane/sandboxes/runtimeconfig`: shared deployment-published model and harness offers read by
+- `agentplane/controlplane/environments/runtimeconfig`: shared deployment-published model and harness offers read by
   the app and existing-environment discovery.
 - `testing/`: Go process fixtures, real service peers and test-only HTTP DTOs. Browser and Electric tests use
   Chromium, PostgreSQL, History and Electric with the Go API process. k3s tests deploy the packaged Go image.
@@ -222,7 +222,7 @@ returns a `components` list using the generated component-state enum, optional e
 a `checkedAt` timestamp. It uses the same authenticated caller boundary and refreshes every
 15 seconds in the browser.
 It is an interface for the app's human frontend, not an API for in-cluster services. Backend callers
-use the [Session Dispatcher](../session_dispatcher/dispatcher/README.md) directly with a complete
+use the [Session Dispatcher](../controlplane/session_dispatcher/dispatcher/README.md) directly with a complete
 `SessionSpec` and do not depend on app orchestration. The app interface resolves the Sandbox's
 configured preset, applies the caller's overrides, validates the current Sandbox UID, expands the
 Session ID in `cwd`, and creates app-owned Thread metadata before submitting the resolved spec to
@@ -247,7 +247,7 @@ tests; it does not make this a backend service API. The app calls the Dispatcher
 
 The returned minimal `Session` contains its ID, placement, timestamps and nested `SessionStatus`; it
 does not expose the immutable spec or instructions. Its materialization state is placement-owner
-progress, not harness state ([Dispatcher contract](../session_dispatcher/dispatcher/SPEC.md#session-resource)).
+progress, not harness state ([Dispatcher contract](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-resource)).
 The browser retains only its caller-minted Session ID after an uncertain response and
 reconciles with `GetSession`, without replaying creation or setup. The app's `CreateSession` response
 contains a `session` field.
@@ -379,19 +379,20 @@ omits the single revision ID, triggering the same fallback. The browser keeps pe
 until acknowledgement. This reduces requests and database writes during normal sync. Offline
 storage still grows with each input until sync succeeds.
 
-[Migration 11](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/app/internal/migrations/app/00011_legacy_draft_replay.sql) packs existing retired
-UUIDv4 revisions by Thread, issuer and subject. It keeps each ID and its original fork decision.
-A random ID alone cannot distinguish a replay from a first offline save. Only rows with a
-`NULL` body move. Later UUIDv4 retirements stay in `thread_draft_revision`. Vacuum can reuse
-the deleted space without immediately shrinking the files.
+Migration 13 requires UUIDv8 for new text-bearing draft revisions. Existing drafts
+remain visible and can be edited or discarded. Empty discard requests can still use
+a random revision ID because only their base is retired. Old UUIDv4 saves cannot be
+distinguished from delayed replays and are rejected; recover any unsynced text from
+the original device before upgrading an old browser.
 
-Deploy migration 9 and its UUIDv8 composer first to limit new UUIDv4 writes. Migration 11
-briefly blocks draft writes while installing the replay guard and moving rows atomically.
-During the roll, older App replicas can list and retire new revisions. They may reject a
-replay or an edit based on a compacted revision. The browser keeps it queued and retries.
-Keep the migrations, replay guards and a migration-11-aware App binary on rollback. If needed,
-roll back the frontend first. Verify a saved draft survives reload and editing a pinned stale
-draft leaves both branches available.
+Migration 14 removes the packed UUIDv4 replay groups, lookup and guard. Deploy it
+only after all App replicas and rollback images use the migration 13 queries.
+
+Migration 15 compacts all retired revisions into `thread_draft_replay`, including
+rows retired after migration 11 that still have a null body. The 12-byte writer key
+and 4-byte ordinal preserve the entire ID even for an older random revision.
+Visible drafts keep their IDs for pending edits and submission receipts. Once
+retired, they follow the same compaction path as new drafts.
 
 ### Inventory snapshots
 

@@ -17,7 +17,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/publication/fanout"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sourceadapter"
-	githubmodel "github.com/agentydragon/ducktape/agentplane/notifications/github/model" // Distinguishes GitHub-owned types from common notification model types.
+	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common notification model types.
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/client"
@@ -25,7 +25,7 @@ import (
 	fixture "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/testing"   // Shared fake API server; avoids colliding with Go testing.
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/observerconfig"
-	"github.com/agentydragon/ducktape/agentplane/notifications/model"
+	"github.com/agentydragon/ducktape/agentplane/subscriptions/model"
 	"google.golang.org/protobuf/proto"
 )
 

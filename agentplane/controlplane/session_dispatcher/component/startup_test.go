@@ -1,0 +1,67 @@
+package component
+
+import (
+	"testing"
+
+	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+)
+
+// The unimplemented handlers distinguish calls reaching the service from
+// those stopped at the startup gate. Cover streams as well as unary calls.
+func TestInventoryCanBootstrapBeforeDispatcherAdmission(t *testing.T) {
+	ready := make(chan struct{})
+	server := grpc.NewServer(startupOptions(ready)...)
+	dispatcherpb.RegisterSessionDispatcherServer(server, &dispatcherpb.UnimplementedSessionDispatcherServer{})
+	environmentpb.RegisterEnvironmentServiceServer(server, &environmentpb.UnimplementedEnvironmentServiceServer{})
+	conn := grpcserver.ConnectInMemory(t, server)
+	check := func(desc grpc.ServiceDesc, want codes.Code) {
+		t.Helper()
+		for _, m := range grpcmethods.Of(desc) {
+			if got := status.Code(m.Call(t.Context(), conn)); got != want {
+				t.Errorf("%s: %s, want %s", m.Name, got, want)
+			}
+		}
+	}
+	check(environmentpb.EnvironmentService_ServiceDesc, codes.Unimplemented)
+	check(dispatcherpb.SessionDispatcher_ServiceDesc, codes.Unavailable)
+	close(ready)
+	check(dispatcherpb.SessionDispatcher_ServiceDesc, codes.Unimplemented)
+}
+
+func TestSharedListenerKeepsServiceGrantsSeparate(t *testing.T) {
+	methods := auth.Methods{}
+	for method, caller := range map[string]string{
+		dispatcherpb.SessionDispatcher_ListSubscriptions_FullMethodName:  peertls.GitHubObserverURI,
+		environmentpb.EnvironmentService_ListEnvironments_FullMethodName: peertls.RuntimeProxyURI,
+	} {
+		rule, err := auth.Services([]string{caller})
+		if err != nil {
+			t.Fatal(err)
+		}
+		methods[method] = rule
+	}
+	server := grpcmethods.ServeTLS(t, peertls.SessionDispatcherURI, methods, func(s *grpc.Server) {
+		dispatcherpb.RegisterSessionDispatcherServer(s, &dispatcherpb.UnimplementedSessionDispatcherServer{})
+		environmentpb.RegisterEnvironmentServiceServer(s, &environmentpb.UnimplementedEnvironmentServiceServer{})
+	}, peertls.GitHubObserverURI, peertls.RuntimeProxyURI)
+	for _, caller := range []string{peertls.GitHubObserverURI, peertls.RuntimeProxyURI} {
+		conn := grpcmethods.AsCaller(server, caller)
+		for name := range methods {
+			want := codes.PermissionDenied
+			if (name == dispatcherpb.SessionDispatcher_ListSubscriptions_FullMethodName) == (caller == peertls.GitHubObserverURI) {
+				want = codes.Unimplemented // reached the handler
+			}
+			if got := status.Code((grpcmethods.Method{Name: name}).Call(t.Context(), conn)); got != want {
+				t.Errorf("%s calling %s: %s, want %s", caller, name, got, want)
+			}
+		}
+	}
+}

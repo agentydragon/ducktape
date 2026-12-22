@@ -1,7 +1,8 @@
 """Reconcile the Agentplane reader's table grants as each service database's owner."""
 
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from textwrap import dedent
 
 from cdk8s import ApiObjectMetadata
@@ -16,6 +17,18 @@ from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy
 from cluster.cdk8s.secret_ref import SecretRef
 
 _LABELS = {"app.kubernetes.io/name": "database-reader-grants"}
+
+
+@dataclass(frozen=True)
+class ReaderTables:
+    """The tables the reader may read: each database's public ones, and the Session Dispatcher
+    database's `environment_records` schema.
+    """
+
+    public: Mapping[Database, tuple[str, ...]]
+    environment_records: tuple[str, ...]
+
+
 _CA_VOLUME = "/etc/postgres-tls"
 
 

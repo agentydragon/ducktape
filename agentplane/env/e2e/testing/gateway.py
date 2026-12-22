@@ -12,12 +12,12 @@ from uuid import UUID
 
 import grpc
 
+from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
 from agentplane.env import config_pb2
 from agentplane.env.runtime.control import environment_runtime_pb2, environment_runtime_pb2_grpc
 from agentplane.harness_host import harness_host_pb2, harness_host_pb2_grpc
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
 from agentplane.proto import environment_runtime_state_pb2, identity_pb2
-from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.testing.tls import RUNNER_GATEWAY_TEST_DNS, CertificateAuthority, issue_workload_leaf, make_ca, write_ca
 
 # The generated protocol stubs' own stub chain, which the mypy aspect resolves for direct deps only.
@@ -46,7 +46,7 @@ class _RunnerMetadataInterceptor(grpc.aio.UnaryUnaryClientInterceptor):
 
 async def bind_incarnation(
     endpoint: config_pb2.EnvironmentRuntimeControl,
-    sandbox_uid: str,
+    environment_uid: str,
     incarnation_uid: str,
     credentials: grpc.ChannelCredentials,
 ) -> None:
@@ -63,7 +63,7 @@ async def bind_incarnation(
             ) as channel:
                 watch = environment_runtime_pb2_grpc.EnvironmentRuntimeStub(channel).WatchState(
                     environment_runtime_pb2.WatchStateRequest(
-                        sandbox_uid=sandbox_uid, incarnation_uid=incarnation_uid, observe_only=True
+                        environment_uid=environment_uid, incarnation_uid=incarnation_uid, observe_only=True
                     )
                 )
                 try:
@@ -108,10 +108,10 @@ class ControlListener:
         self._connected = asyncio.Condition()
         self._ready_connection = 0
 
-    async def connect(self, endpoint: config_pb2.EnvironmentRuntimeControl, sandbox_uid: str) -> None:
+    async def connect(self, endpoint: config_pb2.EnvironmentRuntimeControl, environment_uid: str) -> None:
         """Dial the Runner and establish its state watch, retrying until it is ready."""
         await self.disconnect()
-        await bind_incarnation(endpoint, sandbox_uid, self.incarnation_uid, self._controller_credentials)
+        await bind_incarnation(endpoint, environment_uid, self.incarnation_uid, self._controller_credentials)
         deadline = asyncio.get_running_loop().time() + 30
         while True:
             channel = await self._new_channel(endpoint)
@@ -119,7 +119,7 @@ class ControlListener:
             try:
                 watch = environment_runtime_pb2_grpc.EnvironmentRuntimeStub(channel).WatchState(
                     environment_runtime_pb2.WatchStateRequest(
-                        sandbox_uid=sandbox_uid, incarnation_uid=self.incarnation_uid
+                        environment_uid=environment_uid, incarnation_uid=self.incarnation_uid
                     )
                 )
                 first = await asyncio.wait_for(watch.read(), timeout=2)
@@ -139,7 +139,7 @@ class ControlListener:
                 continue
 
             metadata = (
-                ("agentplane-sandbox-uid", sandbox_uid),
+                ("agentplane-sandbox-uid", environment_uid),
                 ("agentplane-incarnation-uid", self.incarnation_uid),
                 ("agentplane-environment-runtime-boot-id", first.environment_runtime_boot_id),
             )

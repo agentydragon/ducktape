@@ -4,8 +4,8 @@ import asyncio
 from typing import Any, Protocol
 from uuid import uuid4
 
+from agentplane.controlplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
 from agentplane.proto import command_pb2, event_pb2
-from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
 from agentplane.system_tests.driver.turn import Turn
 from agentplane.testing.scripted_model import ModelRequest, ScriptedModel, ShellCall, Text
 

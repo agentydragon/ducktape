@@ -11,8 +11,8 @@ import pytest_bazel
 from google.protobuf import duration_pb2, json_format
 from python.runfiles import Runfiles
 
+from agentplane.controlplane.environments.runtimeconfig.model_catalog import WORKSPACE_ROOT
 from agentplane.env import config_pb2
-from agentplane.sandboxes.runtimeconfig.model_catalog import WORKSPACE_ROOT
 from cluster.cdk8s import piraeus_storage
 from cluster.cdk8s.agentplane import environment_guest, environment_vm, guest_contract, launcher_relay, staging
 from cluster.cdk8s.agentplane.codex_config import PRODUCTION_CONFIG
@@ -200,10 +200,12 @@ def test_vm_template_matches_the_guest_disk_and_runtime_file_contract(
     launch_mount = contract["disks"]["launch"]["mount"]
     runtime_mount = contract["disks"]["runtime"]["mount"]
     assert runtime_service_unit["EnvironmentFile"] == f"{config_mount}/{contract['files']['runtime_environment']}"
+    # The deployed unit passes the legacy path; both runner generations read its binary sibling.
+    assert contract["files"]["launch"] == "launch.pb"
     assert runtime_service_unit["ExecStart"] == (
         f"{runtime_mount}/bin/agentplane-environment-runtime"
         f" --config {config_mount}/{contract['files']['runtime_config']}"
-        f" --launch-file {launch_mount}/{contract['files']['launch']}"
+        f" --launch-file {launch_mount}/launch.json"
     )
     assert set(runtime_service_unit["RequiresMountsFor"].split()) == {
         contract["state"]["mount"],

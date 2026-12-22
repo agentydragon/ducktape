@@ -10,17 +10,17 @@ and native-identity alternatives below remain proposals.
 ## Current delivery and inventory facts
 
 - **Dispatcher** serves Sessions at `sessions:8080`. It owns logical Session reservation, the
-  PostgreSQL command queue, guarded wake, and [per-Session delivery leases](../session_dispatcher/dispatcher/SPEC.md#session-delivery-lease).
+  PostgreSQL command queue, guarded wake, and [per-Session delivery leases](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-delivery-lease).
   A durable queue receipt proves Dispatcher acceptance. Hosted commands reach HarnessHost through
-  Runtime Gateway; central commands reach the sampler. See the [Dispatcher README](../session_dispatcher/README.md).
+  Runtime Gateway; central commands reach the sampler. See the [Dispatcher README](../controlplane/session_dispatcher/README.md).
 - **Runtime Gateway** serves HarnessHost and Executor at `runtime-gateway:8082`. An exact Sessions service SVID
   authorizes hosted Session mutations. Each replica watches Runtime assignments and
   forwards with the exact Sandbox UID, workload Pod UID and Runtime boot ID. The Runtime fences
-  admission and journals commands. See the [Gateway contract](../environments/runtimegateway/SPEC.md).
+  admission and journals commands. See the [Gateway contract](../runtime_gateway/SPEC.md).
   Environments still handles lifecycle and diagnostics at `sessions:8080`.
 - **History** receives journals from the Runtime and the sampler. Runtime quiescence waits for
   History's acknowledgement of each sealed cursor. Ordinary command delivery does not require a History read.
-  [Reattachment](../session_dispatcher/dispatcher/attach.go) transfers sealed History before restore. Notification uses the committed journal to reconcile notice admission and
+  [Reattachment](../controlplane/session_dispatcher/dispatcher/attach.go) transfers sealed History before restore. Notification uses the committed journal to reconcile notice admission and
   message confirmation. See [History](../history_service/README.md) and
   [Notifications](../github_observer/README.md).
 
@@ -28,15 +28,15 @@ Dispatcher Session records own membership and placement, including after Environ
 App metadata owns titles; Dispatcher owns archive state. History summaries supply retained display state and
 can lag the live owner. Dispatcher publishes activity from the Runtime and sampler watches, with
 unknown states when observations go stale. The UI checks that activity before archive; the Environment
-diagnostics describe the current Runtime. See [Session activity](../session_dispatcher/dispatcher/SPEC.md#harnesshost-activity-observation)
+diagnostics describe the current Runtime. See [Session activity](../controlplane/session_dispatcher/dispatcher/SPEC.md#harnesshost-activity-observation)
 and the [App contract](../app/README.md).
 
 ## Destination checks and authority
 
-[Dispatcher admission](../session_dispatcher/dispatcher/SPEC.md#method-scope) checks direct and
+[Dispatcher admission](../controlplane/session_dispatcher/dispatcher/SPEC.md#method-scope) checks direct and
 delegated callers against the authoritative Session. Runtime mutation uses the Sessions actor and
-the stored placement fence under the [proxy contract](../environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization).
-[Wake policy](../environments/lifecycle/SPEC.md#authority) separately governs automatic wake and
+the stored placement fence under the [proxy contract](../controlplane/environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization).
+[Wake policy](../controlplane/environments/lifecycle/SPEC.md#authority) separately governs automatic wake and
 explicit resume. Notification subscription checks the recorded Session Identity and authorization
 for the subscribed source. Incoming inbox messages and Session commands have their own permissions.
 
@@ -44,7 +44,7 @@ On 2026-10-15 the operator approved a public `(Sandbox UID, Session ID)` address
 service delegation to the App and Notification paths, with separate wake authorization. The
 Session UUID decision superseded the public destination tuple. The retained exact placement still
 fences wake and execution. The current grants and delegated identity checks are in the
-[Dispatcher specification](../session_dispatcher/dispatcher/SPEC.md#caller-proof).
+[Dispatcher specification](../controlplane/session_dispatcher/dispatcher/SPEC.md#caller-proof).
 
 The early design compared three allocations of authorization checks:
 
@@ -62,7 +62,7 @@ revocation of queued work, authority after placement changes, and inbox permissi
 original Environment disappears. Any new placement locator or generation must preserve the
 exact execution fence across suspension and same-name replacement. A placement fence does not
 grant permission. Resume or retry of an uncertain command uses its original ID and payload under
-the [receipt contract](../session_dispatcher/dispatcher/SPEC.md#possible-command-forwarding-and-deletion-outcomes).
+the [receipt contract](../controlplane/session_dispatcher/dispatcher/SPEC.md#possible-command-forwarding-and-deletion-outcomes).
 
 ## Delivery service and persistence alternatives
 
@@ -324,7 +324,7 @@ effects. Same command ID/payload returns the original admission; conflicting reu
 
 Keep the guarded turn interrupt control and distinct Sandbox suspend/resume controls. Sending to a
 dormant Session uses runner-managed readiness; existing Sandbox wake authorization still applies.
-The app calls the [Environment resume API](../environments/internal/service/SPEC.md#resume-and-ownership).
+The app calls the [Environment resume API](../controlplane/environments/internal/service/SPEC.md#resume-and-ownership).
 The Runtime owns recovery of retained native state.
 
 ### Provisional introspection model and Sandbox page

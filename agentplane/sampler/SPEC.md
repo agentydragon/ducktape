@@ -461,9 +461,9 @@ durable Codex transcript. In standard Responses mode, the sampler rejects explic
 admission and rejects automatic compaction settings at startup.
 
 Streamed `response.output_item.done` items are authoritative for execution and
-continuation, matching Codex. `response.completed.output` is retained as evidence
-but does not replace or supplement them: Antigravity through LiteLLM can rewrite
-reasoning and add terminal-only messages.
+continuation, matching Codex. `response.completed.output` does not replace or supplement them
+and is not retained: Antigravity through LiteLLM can rewrite reasoning and add terminal-only
+messages, which only the proxy's trace keeps ([provider recording](../docs/adr_provider_recording.md)).
 
 Each conversation is pinned to its API and retains its native items or messages. Protocol adapters own input rendering,
 call/result pairing, completion, effort controls, and compaction. They derive generic tool invocations
@@ -634,8 +634,9 @@ The provider boundary uses a small typed adapter for Codex Responses requests, s
 terminal responses, items and content parts. The public OpenAI SDK types do not model Codex's
 `additional_tools` input item or the private `remote_compaction_v2` request and response items, so
 the sampler constructs those wire shapes directly. Buffered SSE framing retains events as raw
-JSON. Provider-owned fields remain opaque on items, content parts and terminal responses; durable
-continuation preserves image, audio, compaction and reasoning data and numeric precision.
+JSON. Provider-owned fields remain opaque on items and content parts; durable continuation
+preserves image, audio, compaction and reasoning data and numeric precision. Response objects are
+recorded as their [summary](../responsesummary/summary.go), whose usage keeps numeric precision.
 Provider requests ask for `reasoning.summary: "auto"`, as wrapped Codex does for Agentplane's model
 routes; summary text streams to History as the reasoning item's text, its parts joined by newlines.
 Compaction requests carry the same summary and context but no effort.
@@ -984,8 +985,9 @@ bounded by the store's database operation timeout and checks the owner lease. A 
 dispatch or leaves an already-dispatched intent unknown. History is a separate retained evidence/read model. A transactional event outbox emits
 raw `BoundaryRecord` observations plus source-linked normalized reasoning, text, tool and turn
 records. `ExecutionProgress` preserves code-cell visibility where upstream native APIs lack it.
-Successful sampling and compaction audits retain the terminal response and metadata without an
-embedded `events` array. Their result boundary and individual ordered provider boundaries share the
+Successful sampling and compaction audits retain the terminal response's summary (identity,
+status, model, timestamps, error details, stop reason and usage without `usage.attribution`) and
+HTTP metadata, without an embedded `events` array. Their result boundary and individual ordered provider boundaries share the
 intent ID as `correlation_id` within the Session. Read that stream for the provider events; derived
 observations retain exact fragment references in `source_sequences`. Failure diagnostics may retain
 transient event collections. History exposes this same compact result shape.

@@ -3,7 +3,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import {
   DeliveryState,
   DispatchSchema,
-} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { followConnect } from "../transport/connect";
 import { sessionDispatcherClient } from "../transport/session_dispatcher_client";
 import { canonicalDispatchCommandIds, type LocalCommands } from "./local_commands";

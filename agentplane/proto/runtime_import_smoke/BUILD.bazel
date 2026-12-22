@@ -19,7 +19,7 @@ py_library(
     name = "probe",
     srcs = ["probe.py"],
     deps = [
-        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
+        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
         "@pypi//protobuf",
     ],
 )

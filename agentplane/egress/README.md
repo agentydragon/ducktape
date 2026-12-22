@@ -434,7 +434,7 @@ database credential along with the ones it is meant to substitute. Staging uses
 
 Credential definitions live in the policy database. The proxy's PolicyService watch supplies
 each source reference and exact presentation; the proxy alone reads Kubernetes Secret values
-and the local API bearer. [Policy Controller § Egress credential definitions](../policy_controller/SPEC.md#egress-credential-definitions)
+and the local API bearer. [Policy Controller § Egress credential definitions](../policy/SPEC.md#egress-credential-definitions)
 states who may write them.
 
 ## Passthrough identity tracking

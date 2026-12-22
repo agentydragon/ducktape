@@ -4,7 +4,7 @@ Status: **first native cutover implemented; outcome visibility, service revocati
 post-deletion inbox sends remain open.** Commands address a globally unique Session UUID, and the
 Dispatcher PostgreSQL Session directory is the placement authority. The implemented caller,
 binding, deletion-fence and possible-forwarding rules are the
-[Dispatcher SPEC](../session_dispatcher/dispatcher/SPEC.md); delegated callers follow the
+[Dispatcher SPEC](../controlplane/session_dispatcher/dispatcher/SPEC.md); delegated callers follow the
 [delegated authorization contract](../docs/delegated_authorization.md).
 [`HARNESS_IDENTITY_DESIGN`](task_dag.md#harness_identity_design--decide-private-session-to-store-and-native-mapping)
 tracks the private harness-store and native-ID mapping. The [recipient rule](#inbox-sends-after-the-required-environment-is-gone)
@@ -28,7 +28,7 @@ cached generation without that validation is not a fence; do not assume cross-se
 ## Recovery and decisions for review
 
 1. **Session deletion fence.** Dispatcher retains accepted commands and their delivery outcomes across
-   Environment deletion ([SPEC](../session_dispatcher/dispatcher/SPEC.md#possible-command-forwarding-and-deletion-outcomes)).
+   Environment deletion ([SPEC](../controlplane/session_dispatcher/dispatcher/SPEC.md#possible-command-forwarding-and-deletion-outcomes)).
    Neither notification delivery nor Runtime admission proves that an uncertain effect failed. Explicit Session deletion
    is not implemented; callers must not deliberately reuse its UUID if added later.
    `deletionTimestamp` is not a cross-service linearization point, and manual finalizer removal or

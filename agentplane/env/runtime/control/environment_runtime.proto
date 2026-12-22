@@ -92,7 +92,7 @@ message LifecycleFence {
 }
 
 message WatchStateRequest {
-  string sandbox_uid = 1;
+  string environment_uid = 1;
   string incarnation_uid = 2;  // current Pod or virt-launcher Pod UID
   reserved 3;
   reserved "connection_epoch";
@@ -103,7 +103,7 @@ message WatchStateRequest {
 }
 
 message WatchStateResponse {
-  string sandbox_uid = 1;
+  string environment_uid = 1;
   string incarnation_uid = 2;
   string environment_runtime_boot_id = 3;
   reserved 4;

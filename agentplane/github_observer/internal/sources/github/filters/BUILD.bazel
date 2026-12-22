@@ -6,5 +6,5 @@ go_library(
     name = "filters",
     srcs = ["filters.go"],
     importpath = "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/filters",
-    deps = ["//agentplane/notifications/github/model"],
+    deps = ["//agentplane/subscriptions/github/model"],
 )

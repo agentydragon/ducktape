@@ -737,17 +737,22 @@ breakdown.
 
 #### Minimize completed results
 
-See the [current inventory and readers](../debug/2026_12_18_sampler_storage.md). In an earlier staging sample, all 15 completed Responses attempts repeated the terminal object in
-`response.completed` and the result event. The [successful audit](../sampler/providers/responses/responses.go)
-also carries that object into the intent. Measure what remains after compression. Compare retaining
-one body per store with recording only the outcome, usage and source references where those
-satisfy readers. A reference must survive as long as its reader needs the body. An expiring
-HTTP fragment or a reclaimed Sampler journal entry cannot back a durable result.
+**Operator decision, December 22.** Sampler and History keep response summaries, not full
+responses or request echoes ([provider recording](../docs/adr_provider_recording.md)). New writes
+record the summary. Existing rows still hold full objects: in the December 22 staging sample, the
+final copies were 35% of Sampler journal block bytes and the `response.created` and
+`response.in_progress` echoes another 21.5%.
+
+Sampler's `response_summary_*` [background migrations](../sampler/README.md#provider-http-diagnostics)
+rewrite its journal entries and `sampler_intent.result_json` to the writer's summary bytes, and
+leave failure evidence and multi-fragment records whole. History's `response_summary_{rows,blocks}`
+apply the same `responsesummary.Record` to `session_event` and `session_event_block`, so the two
+stores stay comparable. Remaining: run both, count the multi-fragment records left whole, then
+`VACUUM FULL` of `sampler_event_block` when staging is idle.
 
 Test [commit readback](../sampler/internal/sessionstore/provider_recovery.go) after a lost
-reply. A completed attempt must stay distinguishable from pending work even after its
-diagnostics expire. Check sampling and compaction separately, including retry ancestry,
-partial streams and tool results. Keep History reads independent of Sampler availability.
+reply. A completed attempt must stay distinguishable from pending work. Check sampling and
+compaction separately, including retry ancestry, partial streams and tool results.
 
 #### Previous reductions and follow-up measurements
 

@@ -167,6 +167,15 @@ use cluster DNS and the `kubernetes` Service.
 image change supplies. The executor lacked it until 2026-10-21 and [#10808](https://github.com/agentydragon/ducktape/pull/10808)
 was reverted for that; only a k3s target's run, never a green `test_render`, shows an executor
 can run it.
+**Gotcha:** while any Service has two or more ready endpoints, kube-proxy applies no Service change.
+It balances them with the iptables `statistic` match, which the executor's
+[guest kernel](https://github.com/buildbuddy-io/buildbuddy/blob/981cf4d29edf8d71f5d2eddf9ba566f3f17f782a/enterprise/vmsupport/kernel/microvm-kernel-x86_64-v6.18.config)
+lacks (`CONFIG_NETFILTER_XT_MATCH_STATISTIC`; nftables mode needs the also-unset `CONFIG_NFT_NUMGEN`,
+IPVS `CONFIG_IP_VS`; no modules load). Each all-or-nothing `iptables-restore` fails
+(`Extension statistic revision 0 not supported` in `k3s.log`), so every Service IP keeps its route
+from the last sync with at most one endpoint per Service, possibly to a removed Pod, until no
+Service has two ready endpoints. Clients of a Service IP across replica changes wait for a
+connection (gRPC `wait_for_ready`); a test that needs a particular replica dials its Pod.
 
 [`fixture_chart.py`](fixture_chart.py) constructs the chart directly
 with shared service constructs and explicit bare-k3s settings. It supplies fixture Secrets,
@@ -277,7 +286,7 @@ resumes it with its state and workspace volumes unchanged, and deletes it until 
 The controller gates Ready on workload readiness, runner connection and bootstrap success.
 
 Exact bootstrap and seal-before-stop ordering belongs in deterministic
-[controller tests](../../environments/internal/controller/controller_test.go), including
+[controller tests](../../controlplane/environments/internal/controller/controller_test.go), including
 `TestReadyWaitsForTheBootstrapAndStopsOnItsFailure` and
 `TestSuspensionWaitsForRuntimeToQuiesce`.
 

@@ -55,6 +55,20 @@ private def join (laws : Laws s R) {pre a b xs ys} (h : R (pre ++ a) (pre ++ b))
   rw [← List.append_assoc, ← List.append_assoc]
   exact laws.trans k (laws.append h ys)
 
+/-- A barrier elsewhere in a permutation may prevent the region scan
+from certifying the whole interval. Reuse it for an adjacent inversion
+at the current cut when the ordinary pair rules are inconclusive. -/
+private def regionPair? {s pre} (base : LinkedExchange.Checkpoint s pre) (a b : LinkedUnit) :
+    Option (PLift (MachineExchange.PairAt (fun w t => ∃ d, t = linkState w d s) pre a b)) := do
+  let slots ← Schedule.inventory? [a,b] [b,a]
+  let path := MachineLiveBindings.analyze base.cut.facts none [a,b]
+  let ⟨cert⟩ ← (MachineExchange.interval? [a,b] [b,a] base.cut.facts s.heap.size slots path).toOption
+  return ⟨by
+    intro w n initial start mid ran
+    have facts := base.cut.valid w n initial start mid ran
+    obtain ⟨d,rfl⟩ := start
+    exact cert mid facts (MachineRegionExchange.prefixStore ran).1 n⟩
+
 private def exactLaws (s : State World.probe) : Laws s (fun a b => PLift (Runs s a b)) where
   lift h := ⟨h⟩
   trans a b := ⟨fun w d n => (a.down w d n).trans (b.down w d n)⟩
@@ -62,7 +76,7 @@ private def exactLaws (s : State World.probe) : Laws s (fun a b => PLift (Runs s
     intro w d n
     rw [MachineExchange.append, MachineExchange.append, M.bind_apply, M.bind_apply, a.down w d n]⟩
   pair pre a b tail base := do
-    let ⟨swap⟩ ← LinkedExchange.stepAt? base.get a b
+    let ⟨swap⟩ ← LinkedExchange.stepAt? base.get a b <|> regionPair? base.get a b
     return ⟨by
       intro w d n
       apply MachineExchange.afterPrefix

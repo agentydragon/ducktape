@@ -29,9 +29,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
-	"github.com/agentydragon/ducktape/agentplane/notifications/model"
-	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
+	"github.com/agentydragon/ducktape/agentplane/subscriptions/model"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -270,7 +270,7 @@ func localProcessOwner(t *testing.T, namespace, uri string) model.Identity {
 		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: id.Name},
 		Spec: workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{
 			Identity: &workloadapi.IdentitySubject{Name: identity.Name, UID: types.UID(identity.UID)},
-		}, Binding: binding},
+		}, Binding: binding, Pod: &workloadapi.PodRef{Name: "notification-process", UID: binding.PodUID}},
 		Status: workloadapi.WorkloadCredentialStatus{
 			CredentialID: id.CredentialID, URI: uri,
 			AcceptedBinding: binding,

@@ -50,7 +50,7 @@ imports that adapter. Providers remain explicitly wired.
 
 The Dispatcher and GitHub Observer use separate databases. A source appends events through
 `internal/mailbox.Append` before advancing its checkpoint. A crash between those steps repeats
-the append. The [Dispatcher](../../session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes)
+the append. The [Dispatcher](../../controlplane/session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes)
 adds any new subscription IDs without duplicating the event.
 
 [GitHub recording](../internal/sources/github/publication/fanout/deliveries.go) has three steps.

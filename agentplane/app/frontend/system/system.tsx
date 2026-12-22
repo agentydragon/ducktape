@@ -1,10 +1,14 @@
-import { Badge, Stack, Table, Text, Title } from "@mantine/core";
+import { Badge, Box, Code, Stack, Table, Text, Title } from "@mantine/core";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
-import { type JSX, useEffect, useState } from "react";
+import { type JSX, type ReactNode, useEffect, useState } from "react";
 
 import { displayableError } from "../transport/client";
+import { followHistoryMigrations } from "../transport/history_migrations_client";
+import { useStreamStatus } from "../transport/stream_status";
+import { useWatchValue, type ValueWatchHandlers } from "../transport/watch_value";
 import { getJournalStats, getSystemStatus, type CheckedComponentStatus } from "./system_status_client";
 import { JournalStore, SystemComponentState, type GetJournalStatsResponse } from "../../app_service_pb";
+import type { BackgroundMigration, BackgroundPause, WatchMigrationsResponse } from "../../../proto/migrations_pb";
 import { TimeAgo } from "../ui/time_ago";
 import { TopbarTitle } from "../shell/topbar";
 import "./system.css";
@@ -106,7 +110,10 @@ export function SystemStatus(): JSX.Element {
                 {store !== undefined && (
                   <Table.Tr className="agentplane-system-storage-row">
                     <Table.Td colSpan={4}>
-                      <JournalStorage store={store} journal={journal} />
+                      <Stack gap="md">
+                        <JournalStorage store={store} journal={journal} />
+                        {store === "history" && <HistoryMigrations />}
+                      </Stack>
                     </Table.Td>
                   </Table.Tr>
                 )}
@@ -231,4 +238,139 @@ function JournalStorage({
       )}
     </Stack>
   );
+}
+
+const followMigrations = (handlers: ValueWatchHandlers<WatchMigrationsResponse>): (() => void) =>
+  followHistoryMigrations({
+    onOpen: handlers.onOpen,
+    onFrame: handlers.onValue,
+    onConnection: handlers.onConnection,
+  });
+
+/** History's schema version and background migrations, from History's own watch. */
+function HistoryMigrations(): JSX.Element {
+  const { value: status, connection } = useWatchValue(followMigrations);
+  useStreamStatus("History migrations", connection);
+  let body: ReactNode;
+  if (status === null)
+    body =
+      connection.phase === "reconnecting" ? (
+        <Text size="sm" c="red" role="alert">
+          Could not watch migrations: {connection.lastError ?? "the watch ended"}
+        </Text>
+      ) : (
+        <Text size="sm" c="dimmed">
+          Waiting for migration status…
+        </Text>
+      );
+  else if (connection.phase === "live") body = <MigrationStatus status={status} />;
+  else
+    body = (
+      <Box opacity={0.65}>
+        <Text size="sm" role="status">
+          Last seen migration status. Waiting for an update…
+        </Text>
+        <MigrationStatus status={status} />
+      </Box>
+    );
+  return (
+    <Stack gap={4}>
+      <Text fw={600} size="sm">
+        Migrations
+      </Text>
+      {body}
+    </Stack>
+  );
+}
+
+function MigrationStatus({ status }: { status: WatchMigrationsResponse }): JSX.Element {
+  const { schemaVersion: applied, knownSchemaVersion: known } = status;
+  return (
+    <Stack gap={4}>
+      <Text size="sm">
+        Schema version {applied.toLocaleString()}
+        {applied > known && `, newer than the ${known.toLocaleString()} this History replica knows`}
+        {applied < known && ` of ${known.toLocaleString()}`}
+      </Text>
+      {status.pause !== undefined && (
+        <Text size="sm" c="orange" role="status">
+          {pauseText(status.pause)}
+        </Text>
+      )}
+      {status.backgroundMigrations.length === 0 ? (
+        <Text size="sm" c="dimmed">
+          No background migrations
+        </Text>
+      ) : (
+        <Table horizontalSpacing="xs" aria-label="History background migrations">
+          <Table.Thead>
+            <Table.Tr>
+              {["Migration", "State", "Rows updated", "Position"].map((h) => (
+                <Table.Th key={h}>{h}</Table.Th>
+              ))}
+            </Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>
+            {status.backgroundMigrations.map((migration) => (
+              <Table.Tr key={migration.name}>
+                <Table.Th>{migration.name}</Table.Th>
+                <Table.Td>
+                  <MigrationState migration={migration} />
+                </Table.Td>
+                <Table.Td>{migration.rowsDone.toLocaleString()}</Table.Td>
+                <Table.Td style={{ overflowWrap: "anywhere" }}>
+                  {migration.state.case === "finished" ? null : migration.cursor === undefined ? (
+                    "Start of pass"
+                  ) : (
+                    <Code>{migration.cursor}</Code>
+                  )}
+                </Table.Td>
+              </Table.Tr>
+            ))}
+          </Table.Tbody>
+        </Table>
+      )}
+    </Stack>
+  );
+}
+
+function pauseText({ reason }: BackgroundPause): string {
+  switch (reason.case) {
+    case "losingSlots": {
+      const names = reason.value.slotNames;
+      return `Paused: replication slot${names.length === 1 ? "" : "s"} ${names.join(", ")} ${names.length === 1 ? "is" : "are"} losing WAL`;
+    }
+    case "retainedWal":
+      return `Paused: a replication slot retains ${bytes(reason.value.retainedBytes)} of WAL, over the ${bytes(reason.value.limitBytes)} limit`;
+    case undefined:
+      return "Paused for a reason this app does not know";
+  }
+}
+
+function MigrationState({ migration: { state, pass } }: { migration: BackgroundMigration }): JSX.Element {
+  const passText = pass > 1 && state.case !== "finished" ? `, pass ${pass}` : "";
+  switch (state.case) {
+    case "waiting":
+      return <>Waiting{passText}</>;
+    case "running":
+      return <>Running{passText}</>;
+    case "failing":
+      return (
+        <Text span size="sm" c="red" style={{ overflowWrap: "anywhere" }}>
+          Failing{passText}, retrying: {state.value.error}
+        </Text>
+      );
+    case "finished": {
+      const at = state.value.finishedAt;
+      return at === undefined ? (
+        <>Finished</>
+      ) : (
+        <>
+          Finished <TimeAgo value={timestampDate(at)} />
+        </>
+      );
+    }
+    case undefined:
+      return <>Unknown state{passText}</>;
+  }
 }

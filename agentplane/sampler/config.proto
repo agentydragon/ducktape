@@ -11,6 +11,7 @@ import "agentplane/history_service/config.proto";
 import "agentplane/identity/auth/listener.proto";
 import "agentplane/net/peertls/config.proto";
 import "agentplane/net/peertls/service_id.proto";
+import "agentplane/postgres/background/runner.proto";
 import "agentplane/proto/backoff.proto";
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
@@ -171,6 +172,8 @@ message Settings {
   // frame repeats the whole tool catalog (~0.8 MiB with staging's Actions), so turning this on
   // makes these frames the largest item in both the Sampler and History journals.
   bool journal_code_mode_frames = 89 [(buf.validate.field).required = true];
+  // Drives this database's background migrations (migrations.Background) on every replica.
+  agentplane.postgres.background.Runner background_migrations = 90 [(buf.validate.field).required = true];
   int32 history_export_page_entries = 30 [
     default = 16,
     (buf.validate.field).int32 = {

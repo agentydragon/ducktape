@@ -1,5 +1,5 @@
 import type { ListModelsResponse } from "../../app_service_pb";
-import type { ModelOption } from "../../../sandboxes/runtimeconfig/catalog_pb";
+import type { ModelOption } from "../../../controlplane/environments/runtimeconfig/catalog_pb";
 import { Harness } from "../../../proto/session_pb";
 
 /** An empty model list disables new-session selection, not the native harness. */

@@ -17,15 +17,17 @@ import (
 	"syscall"
 	"time"
 
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	"github.com/agentydragon/ducktape/agentplane/policy/sessionaccess"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 
 	"github.com/agentydragon/ducktape/agentplane/journalstats"
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrationstatus"
 	statspb "github.com/agentydragon/ducktape/agentplane/proto/journalstatspb"
+	"github.com/agentydragon/ducktape/agentplane/proto/migrationspb"
 
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
@@ -45,6 +47,7 @@ import (
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy/workloadclient/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
+	"github.com/agentydragon/ducktape/agentplane/postgres/background"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	"go.opentelemetry.io/otel"
@@ -105,7 +108,7 @@ func openDatabaseWithApplicationName(ctx context.Context, databaseURL string, co
 
 // run serves on the configured addresses, authenticating workload certificates through PolicyService.
 func run(ctx context.Context, c config) error {
-	if err := migrate.Run(ctx, c.databaseURL, migrations.Up, migrate.WithMigrationTimeout(c.migrationTimeout())); err != nil {
+	if err := migrate.Run(ctx, c.databaseURL, migrations.Schema(background.OptionsFromConfig(c.settings.GetBackgroundMigrations())).Up, migrate.WithMigrationTimeout(c.migrationTimeout())); err != nil {
 		return err
 	}
 	rpcListener, err := netlistener.Open(c.settings.GetRpc().GetListenAddress())
@@ -173,6 +176,15 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 		return err
 	}
 	defer ingressDB.Close()
+	migrationDB, err := openDatabase(ctx, c.databaseURL, 2)
+	if err != nil {
+		return err
+	}
+	defer migrationDB.Close()
+	migrationRunner, err := migrations.Background.Runner(migrationDB, background.OptionsFromConfig(c.settings.GetBackgroundMigrations()))
+	if err != nil {
+		return fmt.Errorf("configure History background migrations: %w", err)
+	}
 	hub, err := wakeups.Listen(ctx, c.databaseURL, storage.ChannelHistory, projection.ChannelSummaries, storage.ChannelSessions)
 	if err != nil {
 		return fmt.Errorf("History Service PostgreSQL listener unavailable: %w", err)
@@ -214,11 +226,12 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 		}
 	}
 	maps.Copy(methods, historyMethods)
-	statsRule, err := auth.Services([]string{peertls.AppURI})
+	appRule, err := auth.Services([]string{peertls.AppURI})
 	if err != nil {
 		return err
 	}
-	methods[statspb.JournalStatsService_Measure_FullMethodName] = statsRule
+	methods[statspb.JournalStatsService_Measure_FullMethodName] = appRule
+	methods[migrationspb.MigrationService_WatchMigrations_FullMethodName] = appRule
 	placementRule, err := auth.Services([]string{peertls.SessionsURI})
 	if err != nil {
 		return err
@@ -254,6 +267,12 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 	options = append(options, grpc.Creds(security))
 	server := grpc.NewServer(options...)
 	statspb.RegisterJournalStatsServiceServer(server, journalstats.History(readDB))
+	schemaVersions, err := migrations.Schema(background.OptionsFromConfig(c.settings.GetBackgroundMigrations())).Provider(readDB)
+	if err != nil {
+		return fmt.Errorf("configure History migration status: %w", err)
+	}
+	migrationspb.RegisterMigrationServiceServer(server, migrationstatus.New(readDB, schemaVersions, migrations.Background,
+		c.settings.GetBackgroundMigrations(), ctx.Done()))
 	historypb.RegisterHistoryServiceServer(server, service)
 	healthServer := health.NewServer()
 	stopGate := identitycache.GateHealth(ctx, healthServer, identities.WaitCurrent)
@@ -313,6 +332,13 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 
 	failed := make(chan error, 1)
 	go func() { failed <- fmt.Errorf("gRPC listener: %w", server.Serve(rpcListener)) }()
+	migrationContext, stopMigrations := context.WithCancel(ctx)
+	defer stopMigrations()
+	migrated := make(chan struct{})
+	go func() {
+		defer close(migrated)
+		migrationRunner.Run(migrationContext)
+	}()
 
 	result := graceful.Wait(ctx, failed)
 	stopGate() // first, so a late SERVING cannot overwrite the shutdown status
@@ -322,10 +348,13 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 	// Let the fold hand back its leases while in-flight RPCs finish draining. Committed ingress history
 	// remains available for the next fold even when it has not yet been projected.
 	stopFold()
+	// A background migration batch in flight rolls back; another replica resumes after the last committed one.
+	stopMigrations()
 	stopping, release := graceful.DrainContext(ctx)
 	defer release()
 	graceful.Stop(stopping, server)
 	<-folded
+	<-migrated
 	return result
 }
 
@@ -367,7 +396,7 @@ func main() {
 		os.Exit(2)
 	}
 	if slices.Contains(os.Args[1:], "--migrate-only") {
-		_, err = migrate.RunOnly(ctx, os.Args[1:], databaseURLKey, migrations.Up,
+		_, err = migrate.RunOnly(ctx, os.Args[1:], databaseURLKey, migrations.Schema(background.OptionsFromConfig(c.settings.GetBackgroundMigrations())).Up,
 			migrate.WithMigrationTimeout(c.migrationTimeout()))
 		if err != nil {
 			slog.Error("History Service migration failed", "error", err)

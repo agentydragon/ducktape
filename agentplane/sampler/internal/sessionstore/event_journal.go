@@ -156,10 +156,10 @@ func earliestJournalBlockStart(first uint64) uint64 {
 func journalFrames(ctx context.Context, q journalQueryer, sessionID string, first, last uint64) ([]journalFrame, error) {
 	// One MVCC snapshot sees either a sealed block or all its former standalone rows.
 	rows, err := q.QueryContext(ctx, `
-		SELECT sequence,sequence,entry FROM sampler_event
+		SELECT sequence,sequence,entry,false FROM sampler_event
 		WHERE session_id=$1 AND sequence BETWEEN $2 AND $3
 		UNION ALL
-		SELECT first_sequence,last_sequence,payload FROM sampler_event_block
+		SELECT first_sequence,last_sequence,payload,true FROM sampler_event_block
 		WHERE `+overlappingJournalBlocks+`
 		ORDER BY 1`, sessionID, first, last, earliestJournalBlockStart(first))
 	if err != nil {
@@ -171,16 +171,19 @@ func journalFrames(ctx context.Context, q journalQueryer, sessionID string, firs
 	for rows.Next() {
 		var start, end uint64
 		var wire []byte
-		if err := rows.Scan(&start, &end, &wire); err != nil {
+		var blockRow bool
+		if err := rows.Scan(&start, &end, &wire, &blockRow); err != nil {
 			return nil, err
 		}
 		if start <= previous {
 			return nil, fmt.Errorf("overlapping journal storage at cursor %d", start)
 		}
 		previous = end
-		// Replay also recovers readable singletons stored in the wrong table.
-		// Maintenance uses the physical row kind before it may replace storage.
-		if start == end && !eventblock.IsBlock(wire) {
+		// A one-entry block still requires an APB envelope.
+		if !blockRow {
+			if blockPayloadInEventRow(wire) {
+				return nil, fmt.Errorf("block payload in standalone event at cursor %d", start)
+			}
 			frames = append(frames, journalFrame{sequence: start, wire: wire})
 			continue
 		}

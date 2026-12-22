@@ -14,14 +14,14 @@ import (
 	apppb "github.com/agentydragon/ducktape/agentplane/app/appservicepb"
 	"github.com/agentydragon/ducktape/agentplane/app/publicconfig"
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
-	"github.com/agentydragon/ducktape/agentplane/environments/reference"
-	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/reference"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -88,8 +88,8 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 	if err != nil {
 		return nil, err
 	}
-	if request.GetSpec() == nil || request.GetSandboxUid() == "" {
-		return nil, status.Error(codes.InvalidArgument, "spec and sandbox_uid are required")
+	if request.GetSpec() == nil || request.GetEnvironmentUid() == "" {
+		return nil, status.Error(codes.InvalidArgument, "spec and environment_uid are required")
 	}
 	var setupScript *string
 	if value := request.GetSetupScript(); value != nil {
@@ -101,11 +101,11 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 			return nil, status.Error(codes.InvalidArgument, "setup_script must be a string or null")
 		}
 	}
-	sandbox, err := h.environments.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: request.GetSandboxUid()})
+	sandbox, err := h.environments.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: request.GetEnvironmentUid()})
 	if err != nil {
 		return nil, sessionRPCError(err, "Environment service could not look up the Sandbox")
 	}
-	if !reference.IsValidSandboxName(sandbox.GetName()) || sandbox.GetUid() != request.GetSandboxUid() {
+	if !reference.IsValidSandboxName(sandbox.GetName()) || sandbox.GetUid() != request.GetEnvironmentUid() {
 		return nil, status.Error(codes.NotFound, "Sandbox not found")
 	}
 	if sandbox.GetIdentityName() == "" || request.GetIdentityUid() == "" || request.GetIdentityUid() != sandbox.GetIdentityUid() {

@@ -6,15 +6,15 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/notifications/sourcecodec"
+	"github.com/agentydragon/ducktape/agentplane/subscriptions/sourcecodec"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sourceadapter"
-	githubmodel "github.com/agentydragon/ducktape/agentplane/notifications/github/model" // Distinguishes GitHub-owned types from common notification model types.
+	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common notification model types.
 
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/subscriptionstore"
-	"github.com/agentydragon/ducktape/agentplane/notifications/api/notificationspb"
-	"github.com/agentydragon/ducktape/agentplane/notifications/model"
+	"github.com/agentydragon/ducktape/agentplane/subscriptions/api/notificationspb"
+	"github.com/agentydragon/ducktape/agentplane/subscriptions/model"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 

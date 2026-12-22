@@ -10,7 +10,6 @@ source_matches:
     bindings: [mutateElement, newElementWith, bumpVersion]
 
 imports:
-  - module: packages/excalidraw/element/transformhandles
   - module: packages/excalidraw/scene/scene
   - module: packages/excalidraw/utils
   - module: packages/excalidraw/element/typechecks
@@ -18,3 +17,4 @@ imports:
   - module: packages/excalidraw/points
   - module: packages/excalidraw/random
   - chunk: editor
+  - module: packages/excalidraw/element/elbowarrow

@@ -22,6 +22,7 @@ from agentplane.action_service.catalog import Key
 
 # Aliased: the LLM Ingress's config_pb2 below holds this module's other config messages.
 from agentplane.app import config_pb2 as app_config
+from agentplane.controlplane.environments.runtimeconfig import catalog_pb2
 from agentplane.egress.config_pb2 import FeatureGates, GitHubAPI
 
 # Aliased: the LLM ingress schema module is also `config_pb2`.
@@ -33,7 +34,6 @@ from agentplane.llm_ingress.models import default_attribution
 
 # Aliased: the LLM ingress schema module is also `config_pb2`.
 from agentplane.sampler import config_pb2 as sampler_config
-from agentplane.sandboxes.runtimeconfig import catalog_pb2
 from cluster.cdk8s.secret_ref import SecretKey
 from model_catalog.catalog import Route
 

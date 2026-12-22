@@ -11,16 +11,16 @@ from google.protobuf.json_format import MessageToDict, ParseDict
 from agentplane.app import app_service_pb2
 from agentplane.app.testing.client import Client
 from agentplane.app.testing.connect import rpc
-from agentplane.env.e2e.testing.process import RunningRunner
-from agentplane.history_service.api.history import history_service_pb2
-from agentplane.proto import session_pb2
-from agentplane.sandboxes.testing.kubernetes import SANDBOX, SandboxCluster
-from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
-from agentplane.session_dispatcher.dispatcher.testing_client import (
+from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SANDBOX, SandboxCluster
+from agentplane.controlplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
+from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import (
     SessionDispatcherClient,
     accepted_session,
     create_and_wait,
 )
+from agentplane.env.e2e.testing.process import RunningRunner
+from agentplane.history_service.api.history import history_service_pb2
+from agentplane.proto import session_pb2
 from agentplane.testing.retry import assertion_attempts
 
 # These plugins provide the real App, Dispatcher, History, Sandbox, and Go Runtime fixtures.
@@ -81,7 +81,7 @@ async def test_app_session_route_records_the_exact_dispatcher_session_and_thread
         "CreateSession",
         app_service_pb2.CreateSessionRequest(
             session_id=str(session_id),
-            sandbox_uid=sandbox_uid,
+            environment_uid=sandbox_uid,
             identity_uid=sandbox.execution_identity_uid,
             spec=MessageToDict(spec),
         ),

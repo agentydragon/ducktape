@@ -229,6 +229,11 @@
       "test": "//agentplane/egress/...",
       "registries": ["gitlab"]
     },
+    "agentplane-control-plane": {
+      "target": "//agentplane/controlplane/cmd:image",
+      "test": "//agentplane/controlplane/...",
+      "registries": ["gitlab"]
+    },
     "agentplane-llm-ingress": {
       "target": "//agentplane/llm_ingress:image",
       "test": "//agentplane/llm_ingress/...",
@@ -245,18 +250,13 @@
       "registries": ["gitlab"]
     },
     "agentplane-policy-controller": {
-      "target": "//agentplane/policy_controller:image",
-      "test": "//agentplane/policy_controller/...",
+      "target": "//agentplane/policy:image",
+      "test": "//agentplane/policy/...",
       "registries": ["gitlab"]
     },
     "agentplane-runtime-gateway": {
-      "target": "//agentplane/environments:runtime_gateway_image",
-      "test": "//agentplane/environments/...",
-      "registries": ["gitlab"]
-    },
-    "agentplane-sessions": {
-      "target": "//agentplane/session_dispatcher:image",
-      "test": "//agentplane/session_dispatcher/...",
+      "target": "//agentplane/runtime_gateway:image",
+      "test": "//agentplane/runtime_gateway/... //agentplane/controlplane/environments/...",
       "registries": ["gitlab"]
     },
     "agentplane-runner-disk": {

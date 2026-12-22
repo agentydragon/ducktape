@@ -50,3 +50,4 @@ imports:
   - module: packages/excalidraw/element/index
   - module: packages/excalidraw/fonts/fonts
   - chunk: editor
+  - module: packages/excalidraw/shapes

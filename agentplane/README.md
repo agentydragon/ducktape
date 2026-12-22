@@ -12,9 +12,9 @@ the approval gateway for any MCP-capable LLM product, exposed externally through
 - [Action Service](action_service/README.md): ActionRequests, Decisions, auto-approval policies,
   upstream MCP execution and the gRPC/HTTP APIs used by the MCP edge.
 - [MCP edge](mcp_edge/README.md): external Connection/OAuth authority and `/mcp`; forwards authenticated Actions calls over gRPC.
-- [Sessions](session_dispatcher/README.md) durably admits and delivers Session commands, serves
+- [Sessions](controlplane/session_dispatcher/README.md) durably admits and delivers Session commands, serves
   activity watches and Session mailboxes, and applies automatic wake policy for delivery. See
-  [deployment and schema migrations](session_dispatcher/README.md#deployment).
+  [deployment and schema migrations](controlplane/session_dispatcher/README.md#deployment).
 - [History Service](history_service/README.md): retained Session history, read by the
   integration app and other authorized clients.
 - [Environment Runtime](env/README.md) and [native drivers](native/README.md): manage the Sandbox
@@ -23,12 +23,12 @@ the approval gateway for any MCP-capable LLM product, exposed externally through
 - [Environment execution service](env/runtime/execution/README.md): typed process/filesystem API
   hosted by Environment Runtime.
 - [Egress proxy](egress/README.md): authenticates sandbox workloads and substitutes credentials.
-- [Policy Controller](policy_controller/README.md): expires `PolicyBinding`s and keeps the
+- [Policy Controller](policy/README.md): expires `PolicyBinding`s and keeps the
   RoleBindings they grant.
-- The [Sandbox Controller](environments/README.md) runs inside Sessions on staging and reconciles `Sandbox` Identity credentials,
+- The [Sandbox Controller](controlplane/environments/README.md) runs inside Sessions on staging and reconciles `Sandbox` Identity credentials,
   retained state PVCs, and Pods or KubeVirt VMs. It serves EnvironmentService for inventory,
   creation, management, and explicit resume on every replica. See
-  [deployment and runtime settings](environments/README.md#running).
+  [deployment and runtime settings](controlplane/environments/README.md#running).
 - [LLM ingress](llm_ingress/README.md): authenticated hop in front of LiteLLM.
 - [GitHub Observer](github_observer/README.md) (the `notifications` deployment):
   GitHub App watches and state reconciliation, delivered to Dispatcher subscriptions.

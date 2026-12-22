@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import { cleanupMounted, mountWithMantine } from "../../../../util/frontend/testing/react";
 
-import { EnvironmentDescriptorSchema } from "../../../environments/v1/environment_service_pb";
+import { EnvironmentDescriptorSchema } from "../../../controlplane/environments/v1/environment_service_pb";
 import { EnvironmentIdentity } from "./identity";
 
 const calls = vi.hoisted(() => ({

@@ -170,6 +170,7 @@ class HistoryService(Construct):
             fold_interval=Duration(seconds=2),
             native_frame_read_batch_size=200,
             watch_lease=Duration(seconds=300),
+            background_migrations=database.background_migrations(),
         )
         config = SettingsFile(
             self,
