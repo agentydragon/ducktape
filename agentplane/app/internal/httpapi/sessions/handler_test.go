@@ -21,7 +21,7 @@ import (
 
 func TestCreateSessionTargetWireCompatibility(t *testing.T) {
 	var jsonRequest, binaryRequest apppb.CreateSessionRequest
-	if err := protojson.Unmarshal([]byte(`{"sandboxUid":"abc"}`), &jsonRequest); err != nil {
+	if err := protojson.Unmarshal([]byte(`{"environmentUid":"abc"}`), &jsonRequest); err != nil {
 		t.Fatal(err)
 	}
 	// Previous browser client: length-delimited string at field 3.
@@ -29,7 +29,7 @@ func TestCreateSessionTargetWireCompatibility(t *testing.T) {
 		t.Fatal(err)
 	}
 	if jsonRequest.GetEnvironmentUid() != "abc" || !proto.Equal(&binaryRequest, &jsonRequest) {
-		t.Fatalf("old targets: JSON %q, binary %q", jsonRequest.GetEnvironmentUid(), binaryRequest.GetEnvironmentUid())
+		t.Fatalf("targets: JSON %q, binary %q", jsonRequest.GetEnvironmentUid(), binaryRequest.GetEnvironmentUid())
 	}
 }
 

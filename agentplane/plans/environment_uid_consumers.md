@@ -9,9 +9,15 @@ use `environment_uid` on tag 1 and `incarnation_uid` on tag 2. The [Runtime serv
 binary gRPC messages. Older peers use the same tags. Direct calls still carry
 the separate `agentplane-sandbox-uid` metadata key.
 
+App `CreateSessionRequest.environment_uid` keeps tag 3. The
+[browser](../app/frontend/transport/connect.ts) and [Python test client](../app/testing/client.py)
+both use binary Connect. The nested `spec` contains SessionSpec ProtoJSON in a Struct;
+the target UID is a separate protobuf field. Tests that explicitly send JSON use
+`environmentUid`.
+
 ## Remaining protobuf fields
 
-Three active fields still use `sandbox_uid`. Keep their numbers and types.
+Two active fields still use `sandbox_uid`. Keep their numbers and types.
 A binary peer sees the same field; a generated caller needs the new accessor.
 Check both `sandbox_uid` and `sandboxUid` before changing a JSON contract.
 Leave reserved names and numbers reserved.
@@ -22,17 +28,7 @@ Leave reserved names and numbers reserved.
    detail. The [sampler](../sampler/internal/executor/transport/incarnation_fence.go)
    compares it with the destination UID before rebinding. Keep the message's full
    name: changing it also changes the type URL inside the gRPC status.
-2. **[App CreateSessionRequest](../app/app_service.proto), tag 3.** The
-   [browser](../app/frontend/sessions/session_client.ts) uses
-   [binary Connect](../app/frontend/transport/app_service_client.ts). The nested
-   `spec` is ProtoJSON; the target UID is a sibling field. Update the
-   [handler](../app/internal/httpapi/sessions/handler.go) and [Python client](../app/testing/client.py).
-   The Python [Connect helper](../app/testing/connect.py) uses `MessageToDict`,
-   so its request sends `sandboxUid`. Keep that spelling readable while clients
-   roll and test the old request against a new server. The
-   [live thread snapshot](../app/frontend/sessions/live.tsx) also has a local
-   `sandbox_uid` read by the [page](../app/frontend/sandboxes/sandbox_page.tsx).
-3. **[Firecracker settings](../firecracker/config.proto), tag 2.** The
+2. **[Firecracker settings](../firecracker/config.proto), tag 2.** The
    [controller](../environments/internal/controller/firecracker.go) supplies
    `SANDBOX_UID` to the [host](../firecracker/host/config.go). The
    [chart](../../cluster/cdk8s/agentplane/environment_firecracker.py) names the setting.
