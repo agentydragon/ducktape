@@ -1,4 +1,5 @@
 load("@rules_tf//tf:def.bzl", "tf_module", "tf_providers_versions")
+load("//tf/gitops:inline_workspace_source.bzl", "inline_workspace_source")
 
 tf_providers_versions(
     name = "providers",
@@ -20,8 +21,4 @@ tf_module(
     providers_versions = ":providers",
 )
 
-filegroup(
-    name = "inline_source",
-    srcs = glob(["*.tf"]),
-    visibility = ["//cluster/cdk8s:__subpackages__"],
-)
+inline_workspace_source()

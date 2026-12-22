@@ -1,5 +1,6 @@
 load("@bazel_skylib//rules:write_file.bzl", "write_file")
 load("@rules_tf//tf:def.bzl", "tf_module", "tf_providers_versions")
+load("//tf/gitops:inline_workspace_source.bzl", "inline_workspace_source")
 
 PROVIDERS = {
     "gitlab": "gitlabhq/gitlab:~>19.6.0",
@@ -45,8 +46,4 @@ tf_module(
     providers_versions = ":providers",
 )
 
-filegroup(
-    name = "inline_source",
-    srcs = glob(["*.tf"]) + [":runtime_provider_constraints"],
-    visibility = ["//cluster/cdk8s:__subpackages__"],
-)
+inline_workspace_source(extra_srcs = [":runtime_provider_constraints"])

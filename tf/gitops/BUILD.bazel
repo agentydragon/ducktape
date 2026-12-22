@@ -1,0 +1,4 @@
+exports_files(
+    ["inline_workspace_source.bzl"],
+    visibility = ["//tf/gitops:__subpackages__"],
+)
