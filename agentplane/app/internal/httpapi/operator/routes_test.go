@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/linkage_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc"
@@ -176,16 +177,8 @@ func TestPublicMCPCallbackCancellationReachesLinkageService(t *testing.T) {
 		t.Fatal("LinkageService did not receive callback")
 	}
 	cancel()
-	select {
-	case <-canceled:
-	case <-time.After(5 * time.Second):
-		t.Fatal("HTTP request cancellation did not cancel the LinkageService call")
-	}
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-		t.Fatal("HTTP callback handler did not return after cancellation")
-	}
+	channeltest.ClosedWithin(t, 5*time.Second, canceled, "LinkageService cancellation")
+	channeltest.ClosedWithin(t, 5*time.Second, done, "HTTP callback completion")
 	if recorder.Body.Len() != 0 {
 		t.Fatalf("canceled callback wrote a response body: %q", recorder.Body.String())
 	}

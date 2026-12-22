@@ -13,6 +13,7 @@ import (
 	"time"
 
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 
 	executorpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
@@ -519,21 +520,13 @@ func TestCanceledUnaryDoesNotCancelNativeCallOrReplay(t *testing.T) {
 		_, err := client.StartProcess(ctx, &executorpb.StartProcessRequest{Scope: scope, ExecutionSessionId: opened.ExecutionSessionId, RequestId: "start", ProcessId: "p", Argv: []string{"/bin/sh"}, Cwd: "file:///work"})
 		result <- err
 	}()
-	select {
-	case <-started:
-	case <-time.After(5 * time.Second):
-		t.Fatal("native start did not arrive")
-	}
+	channeltest.ClosedWithin(t, 5*time.Second, started, "native start")
 	cancel()
 	if err := <-result; status.Code(err) != codes.Canceled {
 		t.Fatalf("canceled call=%v", err)
 	}
 	close(release)
-	select {
-	case <-finished:
-	case <-time.After(5 * time.Second):
-		t.Fatal("native call canceled with unary")
-	}
+	channeltest.ClosedWithin(t, 5*time.Second, finished, "native completion after unary cancellation")
 	read, err := client.ReadProcess(t.Context(), &executorpb.ReadProcessRequest{Scope: scope, ExecutionSessionId: opened.ExecutionSessionId, RequestId: "read", ProcessId: "p", MaxBytes: 1})
 	if err != nil || read.Status.Outcome != executorpb.ExecutionStatus_OUTCOME_COMPLETED {
 		t.Fatalf("later read=%v err=%v", read, err)
@@ -685,11 +678,7 @@ func TestConcurrentResumeDoesNotExceedSessionAdmissionLimit(t *testing.T) {
 			err      error
 		}{response, err}
 	}()
-	select {
-	case <-entered:
-	case <-time.After(5 * time.Second):
-		t.Fatal("first resume did not reserve its admission slot")
-	}
+	channeltest.ReceiveWithin(t, 5*time.Second, entered, "first resume admission")
 
 	second, err := client.OpenSession(t.Context(), &executorpb.OpenSessionRequest{Scope: scope, RequestId: "resume-second", ResumeSessionId: &sessionIDs[0]})
 	if err != nil {
@@ -762,11 +751,7 @@ func TestCloseReturnsWhenOpenSessionSendStalls(t *testing.T) {
 		t.Fatal("close wedged on gRPC stream Send")
 	}
 	close(stream.release)
-	select {
-	case <-openDone:
-	case <-time.After(2 * time.Second):
-		t.Fatal("OpenSession handler did not return after close")
-	}
+	channeltest.ReceiveWithin(t, 2*time.Second, openDone, "OpenSession return after close")
 }
 
 func TestCloseEndsHeldExecutorConnectionAndRefusesNewSessions(t *testing.T) {

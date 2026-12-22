@@ -18,4 +18,7 @@ go_test(
     ],
     embed = [":native"],
     race = "on",
+    deps = [
+        "//agentplane/testing/channeltest",
+    ],
 )

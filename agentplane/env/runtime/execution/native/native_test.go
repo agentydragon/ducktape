@@ -13,6 +13,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 )
 
 func TestProcessResumeAndOutput(t *testing.T) {
@@ -407,11 +409,7 @@ func TestSessionChangesWakeForProcessStartAndExit(t *testing.T) {
 	if err := session.Start(StartRequest{ProcessID: "wake", Argv: []string{"/bin/sleep", "0.2"}, Cwd: cwd}); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case <-changed:
-	case <-time.After(time.Second):
-		t.Fatal("no process start wake")
-	}
+	channeltest.ClosedWithin(t, time.Second, changed, "process start wake")
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		changed = session.Changes()
@@ -422,11 +420,7 @@ func TestSessionChangesWakeForProcessStartAndExit(t *testing.T) {
 		if r.Exited {
 			return
 		}
-		select {
-		case <-changed:
-		case <-time.After(time.Second):
-			t.Fatal("no process exit wake")
-		}
+		channeltest.ClosedWithin(t, time.Second, changed, "process exit wake")
 	}
 	t.Fatal("process did not exit")
 }
