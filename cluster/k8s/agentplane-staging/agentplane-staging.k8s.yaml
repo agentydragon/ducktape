@@ -5789,6 +5789,13 @@ data:
         cert_file: /run/agentplane/workload-tls/tls.crt
         key_file: /run/agentplane/workload-tls/tls.key
         client_uri: spiffe://agentplane/history-ingress
+    background_migrations:
+      lease: 60s
+      lock_timeout: 1s
+      batch_delay: 0.500s
+      pass_delay: 60s
+      poll: 30s
+      max_retained_wal_bytes: "268435456"
 immutable: false
 ---
 apiVersion: cilium.io/v2
