@@ -2717,6 +2717,13 @@ leaves two possibilities at each budget: success with the same state
 or exhaustion. Locality transfers success in both directions at that
 budget, so exhaustion also coincides.
 
+For ArrayAccumulation, resolve each ordinary element to a literal or a
+linked binding. [ArrayInputs](Operations/Machine/RegionExchange.lean)
+replays GetValue in order at the reached state. Each element costs four
+transitions, with one for the empty tail. Allocate only after the last
+read. Dense and sparse arrays share this proof; the sparse frame keeps
+the original elisions. Spread arguments need an iteration proof.
+
 A copy can supply a later array element or single data property even
 across other allocations. The [row proof](Operations/Machine/RegionExchange.lean)
 uses the same linked source for a scalar and a property value. In

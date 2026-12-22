@@ -5776,7 +5776,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineLiveBindings.Facts.afterPrefix",
         "EsmSplit.Approaches.Operations.MachineLiveBindings.linkedStep?",
         "EsmSplit.Approaches.Operations.MachineRegionExchange.commute",
-        "EsmSplit.Approaches.Operations.MachineRegionExchange.literalArray",
+        "EsmSplit.Approaches.Operations.MachineRegionExchange.sourceArray",
     ],
     deps = [":operations_machine_live_bindings"],
 )

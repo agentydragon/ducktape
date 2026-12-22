@@ -90,47 +90,6 @@ private theorem allocated {s : State w} {env : Env} {x : Name} {dest : Addr}
   simp only [initVar, bound]
   exact ⟨_, rfl⟩
 
-/-- The existing literal array law supplies eventual completion for dense
-and sparse arrays alike. The region and destination are from the linked row. -/
-theorem literalArray {env : Env} {x : Name} {e : Expr} {o : Obj} {cost id peer : Nat} {dest : Addr}
-    (array : OrderedMachine.array? e = some (cost,o)) (bound : env.vars.lookup x = some dest)
-    (own : dest.region = id+1) (operand : MachineRegion.Operand w (id+1)
-      (fun c => c.region ≠ peer+1) env e) : Row w (id,.decl .const x e,env) peer := by
-  refine ⟨by simp, fun n => MachineRegion.declaration operand (fun c h => by
-    rw [bound] at h; cases h; exact own) _ n, ?_⟩
-  intro n s _ fits
-  have inside : id+1 < s.heap.size := fits
-  have run : ∃ t, Machine.execStmt (n+3+cost+2) env (.decl .const x e)
-      {s with region := id+1} = .ok .normal t := by
-    rw [OrderedMachine.arrayDecl array, Nat.add_sub_cancel]
-    exact allocated bound o n inside
-  obtain ⟨t, ok⟩ := run
-  exact ⟨_, _, _, by omega, inRegion_of ok⟩
-
-/-- A lexical read inside an array uses the value of its linked source cell.
-The peer may allocate, but may not own the region containing that cell. -/
-theorem readArray {env : Env} {x y : Name} {dst src : Addr} {id peer : Nat}
-    (bound : env.vars.lookup x = some dst) (own : dst.region = id+1)
-    (source : env.vars.lookup y = some src) (away : src.region ≠ peer+1) :
-    Row w (id,.decl .const x (.arr [.var y]),env) peer [src] := by
-  have operand : MachineRegion.Operand w (id+1) (fun c => c.region ≠ peer+1) env (.arr [.var y]) :=
-    MachineRegion.Operand.array (MachineRegion.Elements.cons rfl
-      (MachineRegion.Operand.read (fun c h => by rw [source] at h; cases h; exact away))
-      MachineRegion.Elements.nil) none
-  refine ⟨by simpa using away, fun n => MachineRegion.declaration operand
-    (fun c h => by rw [bound] at h; cases h; exact own) _ n, ?_⟩
-  intro n s live fits
-  obtain ⟨v, m, cell⟩ := live src (by simp)
-  let start := {s with region := id+1}
-  have read : readVar env y start = .ok v start := by
-    have h : start.cellAt src = some ⟨some v,m⟩ := cell
-    simp only [readVar, source, M.bind_apply, getState, h]; rfl
-  obtain ⟨t,ok⟩ := allocated (s := start) bound (arrayObject [v]) n fits
-  have ran : Machine.execStmt (n+2+8) env (.decl .const x (.arr [.var y])) start = .ok .normal t := by
-    rw [OrderedMachine.readArray, bind_assoc, M.bind_apply, read]
-    exact ok
-  exact ⟨_, _, _, by omega, inRegion_of ran⟩
-
 /-- A scalar declaration and a data field use the same one-step
 GetValue. Resolve the address once, then read it at the point of use. -/
 private theorem sourceRead {env : Env} {e : Expr} (src : SharedPrefix.Source env e)
@@ -164,26 +123,70 @@ private theorem scalar {env : Env} {x : Name} {e : Expr} {id peer : Nat} {dst : 
   exact (read.declarationBudget (kind := .const) (id := id) (s := s) bound
     (by intro h; cases h) (n+4)).trans (ite_eq_right (by omega))
 
-private theorem elements {es : List Expr} {vs : List Val} (h : OrderedMachine.elements? es = some vs) :
-    MachineRegion.Elements w r R env es := by
-  induction es generalizing vs with
-  | nil => exact MachineRegion.Elements.nil
-  | cons e es ih =>
-    simp only [OrderedMachine.elements?, bind, Option.bind_eq_some_iff, pure, Option.some.injEq] at h
-    obtain ⟨v, lit, rest, tail, _⟩ := h
-    exact MachineRegion.Elements.cons (by cases e <;> first | rfl | contradiction)
-      (MachineRegion.Operand.literal lit) (ih tail)
+/-- ArrayAccumulation of ordinary elements. The list records addresses,
+not values: GetValue uses the store at the declaration. -/
+structure ArrayInputs (env : Env) (es : List Expr) where
+  reads : List Addr
+  frame : ∀ {w r} {R : Addr → Prop}, (∀ c ∈ reads, R c) → MachineRegion.Elements w r R env es
+  run : ∀ {w} (s : State w), Initialized reads s → ∃ vs, ∀ n k,
+    Machine.run (n+4*es.length+1) (.args env es,k) s = Machine.run n (.ret (.vals vs),k) s
 
-private theorem arrayOperand {e : Expr} {cost : Nat} {o : Obj} (hit : OrderedMachine.array? e = some (cost,o)) :
-    MachineRegion.Operand w r R env e := by
-  unfold OrderedMachine.array? at hit
-  split at hit
-  all_goals try contradiction
-  all_goals
-    simp only [bind, Option.bind_eq_some_iff, pure, Option.some.injEq] at hit
-    obtain ⟨vs, vals, _⟩ := hit
-    first | exact MachineRegion.Operand.array (elements vals) none
-          | exact MachineRegion.Operand.array (elements vals) (some _)
+private def inputs? (env : Env) : (es : List Expr) → Option (ArrayInputs env es)
+  | [] => some ⟨[], fun _ => MachineRegion.Elements.nil, fun _ _ => ⟨[],fun _ _ => rfl⟩⟩
+  | e :: es => do
+    let src ← SharedPrefix.resolveSource? env e
+    let tail ← inputs? env es
+    have plain : e.argument = (false,e) := by
+      cases src with
+      | alias => rfl
+      | literal _ h => cases e <;> first | rfl | contradiction
+    return ⟨src.reads ++ tail.reads, by
+      intro w r R seen
+      exact MachineRegion.Elements.cons (congrArg Prod.fst plain)
+        (sourceOperand src (fun c mem => seen c (List.mem_append_left _ mem)))
+        (tail.frame (fun c mem => seen c (List.mem_append_right _ mem))), by
+      intro w s live
+      obtain ⟨v,head⟩ := sourceRead (s := s) src (fun c mem => live c (List.mem_append_left _ mem))
+      obtain ⟨vs,rest⟩ := tail.run s (fun c mem => live c (List.mem_append_right _ mem))
+      refine ⟨v :: vs,?_⟩
+      intro n k
+      rw [List.length_cons, show n+4*(es.length+1)+1 = n+1+4*es.length+1+1+1+1 by omega]
+      change Machine.run (n+1+4*es.length+1+1+1)
+        (.expr env e.argument.2,.argHead env e.argument.1 es :: k) s = _
+      rw [plain]
+      change Machine.run (n+1+4*es.length+1+1+1) (.expr env e,.argHead env false es :: k) s = _
+      rw [head]
+      change Machine.run (n+1+4*es.length+1) (.args env es,.argTail [v] :: k) s = _
+      rw [rest]
+      match vs with
+      | [] | [_] | _ :: _ :: _ => rfl⟩
+
+theorem sourceArray {env : Env} {x : Name} {es : List Expr} {id peer : Nat} {dst : Addr}
+    (items : ArrayInputs env es) (bound : env.vars.lookup x = some dst) (own : dst.region = id+1)
+    (away : ∀ c ∈ items.reads, c.region ≠ peer+1) (holes : Option (List Nat)) :
+    Row w (id,.decl .const x (match holes with
+        | none => .arr es
+        | some hs => .prim (.sparseArray hs) es),env) peer items.reads := by
+  refine ⟨away, fun n => MachineRegion.declaration (MachineRegion.Operand.array (items.frame away) holes)
+    (fun c h => by rw [bound] at h; cases h; exact own) _ n, ?_⟩
+  intro n s live fits
+  let start := {s with region := id+1}
+  obtain ⟨vs,run⟩ := items.run start live
+  cases holes with
+  | none =>
+    obtain ⟨t,ok⟩ := allocated (s := start) bound (arrayObject vs) n fits
+    refine ⟨n+3+4*es.length+1+2,.normal,_,by omega,inRegion_of (u := t) ?_⟩
+    change (Machine.run (n+3+4*es.length+1) (.args env es, [.arrayDone,.declStmt env .const x])
+      >>= Ret.flow?) start = _
+    rw [M.bind_apply,run,← M.bind_apply,OrderedMachine.arrayValues]
+    exact ok
+  | some hs =>
+    obtain ⟨t,ok⟩ := allocated (s := start) bound (sparseArrayObject hs vs) n fits
+    refine ⟨n+3+4*es.length+1+2,.normal,_,by omega,inRegion_of (u := t) ?_⟩
+    change (Machine.run (n+3+4*es.length+1) (.args env es, [.primArgs (.sparseArray hs),.declStmt env .const x])
+      >>= Ret.flow?) start = _
+    rw [M.bind_apply,run,← M.bind_apply,OrderedMachine.sparseValues]
+    exact ok
 
 /-- A fresh ordinary object accepts the first data property independently
 of the host and the store left by the preceding rows. -/
@@ -246,14 +249,15 @@ def classify? : (u : LinkedUnit) → Option ((src : List Addr) × PLift (Isolate
         let ⟨_, decoded⟩ ← text.toString?.attach
         let src ← SharedPrefix.resolveSource? env rhs
         return ⟨src.reads, ⟨fun _ _ away => shape ▸ oneField decoded src bound own away⟩⟩
-      | .arr [.var y] =>
-        let ⟨src,found⟩ ← (env.vars.lookup y).attach
-        return ⟨[src], ⟨fun _ _ away => shape ▸ readArray bound own found (away src List.mem_cons_self)⟩⟩
+      | .arr es =>
+        let items ← inputs? env es
+        return ⟨items.reads, ⟨fun _ _ away => shape ▸ sourceArray items bound own away none⟩⟩
+      | .prim (.sparseArray hs) es =>
+        let items ← inputs? env es
+        return ⟨items.reads, ⟨fun _ _ away => shape ▸ sourceArray items bound own away (some hs)⟩⟩
       | _ =>
-        if let some src := SharedPrefix.resolveSource? env e then
-          return ⟨src.reads, ⟨fun _ _ away => scalar src bound own away⟩⟩
-        let ⟨(_,_),array⟩ ← (OrderedMachine.array? e).attach
-        return ⟨[], ⟨fun _ _ _ => literalArray array bound own (arrayOperand array)⟩⟩
+        let src ← SharedPrefix.resolveSource? env e
+        return ⟨src.reads, ⟨fun _ _ away => scalar src bound own away⟩⟩
     else none
   | _ => none
 
