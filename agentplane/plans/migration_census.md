@@ -17,6 +17,7 @@ SELECT count(*) AS inventory,
        count(*) FILTER (WHERE s.environment_uid IS NULL) AS missing_spec,
        count(*) FILTER (WHERE l.environment_uid IS NULL) AS missing_lifecycle,
        count(c.environment_uid) AS binary_receipts,
+       count(r.object #>> '{metadata,annotations,agentplane.allegedly.works/create-intent}') AS annotated,
        count(*) FILTER (WHERE c.environment_uid IS NULL AND
            r.object #>> '{metadata,annotations,agentplane.allegedly.works/create-intent}'
            IS NOT NULL) AS annotation_only
@@ -29,7 +30,8 @@ ROLLBACK;
 
 An annotation may be unrecognized or lack a caller pin. Do not infer retry rights
 from these counts. [Goose 22](../environments/README.md#typed-environment-fields)
-checks the decoded request and both pins under the parent lock.
+checks the decoded request and both pins under the parent lock. After Goose 23,
+verify `annotated` is zero, including rows that also have binary receipts.
 
 ## History (sandbox_service)
 

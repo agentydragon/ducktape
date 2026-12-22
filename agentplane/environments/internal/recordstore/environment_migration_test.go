@@ -101,7 +101,7 @@ func TestEnvironmentCatchUp(t *testing.T) {
 	if got := postgres.Count(t, db, "SELECT count(*) FROM environment_spec LEFT JOIN environment_create_receipt USING(environment_uid) WHERE request_proto IS NULL"); got != 1 {
 		t.Fatalf("expected a projected spec without a receipt, got %d", got)
 	}
-	legacyCreate("unknown", "not a receipt")
+	unknown := legacyCreate("unknown", "not a receipt")
 	postgres.Exec(t, db, "INSERT INTO environment_create_receipt VALUES ($1,$2,$3,$4)", mixed.UID, "spiffe://example.org/service", secondUID, []byte{})
 	if err := Up(ctx, db); err == nil || !strings.Contains(err.Error(), "conflicting create receipt") {
 		t.Fatalf("expected conflicting request, got %v", err)
@@ -110,9 +110,7 @@ func TestEnvironmentCatchUp(t *testing.T) {
 		t.Fatalf("failed migration left %d specs", got)
 	}
 	postgres.Exec(t, db, "DELETE FROM environment_create_receipt WHERE environment_uid=$1", mixed.UID)
-	if err := Up(ctx, db); err != nil {
-		t.Fatal(err)
-	}
+	migratetest.UpTo(t, db, schema, 22)
 	if got := postgres.Count(t, db, "SELECT count(*) FROM environment_lifecycle"); got != 2 {
 		t.Fatalf("caught up %d lifecycle rows", got)
 	}
@@ -126,6 +124,30 @@ func TestEnvironmentCatchUp(t *testing.T) {
 	var req environmentpb.CreateEnvironmentRequest
 	if err := proto.Unmarshal(data, &req); err != nil || req.GetName() != mixed.Name {
 		t.Fatalf("receipt: %v %v", &req, err)
+	}
+	if err := Up(ctx, db); err == nil || !strings.Contains(err.Error(), "cannot retire create annotation") {
+		t.Fatalf("unexpected result with missing receipt: %v", err)
+	}
+	if got := get(t, store, unknown).Annotations[sandboxapi.CreateIntentAnnotation]; got != "not a receipt" {
+		t.Fatalf("lost unmatched annotation: %q", got)
+	}
+	postgres.Exec(t, db, "DELETE FROM sandbox_record WHERE uid=$1", unknown.UID)
+	postgres.Exec(t, db, "UPDATE environment_create_receipt SET creator_spiffe_id='wrong'")
+	if err := Up(ctx, db); err == nil || !strings.Contains(err.Error(), "conflicting create receipt") {
+		t.Fatalf("unexpected result with wrong caller: %v", err)
+	}
+	postgres.Exec(t, db, "UPDATE environment_create_receipt SET creator_spiffe_id='spiffe://example.org/service'")
+	before := get(t, store, mixed)
+	if err := Up(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	after := get(t, store, mixed)
+	if _, ok := after.Annotations[sandboxapi.CreateIntentAnnotation]; ok || before.ResourceVersion == after.ResourceVersion {
+		t.Fatal("annotation retirement did not advance the record")
+	}
+	req.ActingIdentityUid = string(secondUID)
+	if ok, err := (Records{Store: store}).MatchesCreation(ctx, string(mixed.UID), "spiffe://example.org/service", &req); err != nil || !ok {
+		t.Fatalf("retry after cleanup: %v, %v", ok, err)
 	}
 }
 

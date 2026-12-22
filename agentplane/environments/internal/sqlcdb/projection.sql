@@ -92,3 +92,8 @@ SELECT EXISTS (SELECT FROM environment_lifecycle WHERE environment_uid = $1);
 -- name: GetEnvironmentReceipt :one
 SELECT creator_spiffe_id, initial_identity_uid, request_proto
 FROM environment_create_receipt WHERE environment_uid = $1;
+
+-- name: RetireCreateAnnotation :exec
+UPDATE sandbox_record SET object = sqlc.arg(object),
+    resource_version = GREATEST(nextval('sandbox_record_version'), resource_version + 1)
+WHERE uid = sqlc.arg(uid);
