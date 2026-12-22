@@ -527,20 +527,13 @@ func TestCreateRetryMatchesRecordedIntentSemantically(t *testing.T) {
 		t.Fatalf("retry for a same-name successor Identity = %v, want conflict", err)
 	}
 
-	// The receipt is compared by meaning: a reformatted one that says the same still matches.
+	// Retries no longer need the annotation. Keep it for rollback readers.
 	stored := rows.read(t, request.Name)
-	var intent map[string]any
-	if err := json.Unmarshal([]byte(stored.Annotations[sandboxapi.CreateIntentAnnotation]), &intent); err != nil {
-		t.Fatal(err)
-	}
-	reformatted, err := json.MarshalIndent(intent, "", "  ")
-	if err != nil {
-		t.Fatal(err)
-	}
-	stored.Annotations[sandboxapi.CreateIntentAnnotation] = string(reformatted)
+	annotation := stored.Annotations[sandboxapi.CreateIntentAnnotation]
+	delete(stored.Annotations, sandboxapi.CreateIntentAnnotation)
 	rows.record(t, stored)
-	if retry, err := access.Create(context.Background(), request); err != nil || retry.GetUid() != created.GetUid() {
-		t.Fatalf("retry against reformatted receipt = %#v, %v", retry, err)
+	if retry, err := access.Create(t.Context(), request); err != nil || retry.GetUid() != created.GetUid() {
+		t.Fatalf("binary-only retry = %#v, %v", retry, err)
 	}
 
 	changed := proto.CloneOf(request)
@@ -550,10 +543,18 @@ func TestCreateRetryMatchesRecordedIntentSemantically(t *testing.T) {
 	}
 
 	stored = rows.read(t, request.Name)
-	stored.Annotations[sandboxapi.CreateIntentAnnotation] = "not a receipt"
+	stored.Annotations = map[string]string{sandboxapi.CreateIntentAnnotation: annotation}
 	rows.record(t, stored)
-	if _, err := access.Create(context.Background(), request); !isConflict(err) {
-		t.Fatalf("undecodable receipt adopted: %v", err)
+	for _, query := range []string{
+		"UPDATE environment_create_receipt SET creator_spiffe_id='spiffe://example.org/other' WHERE environment_uid=$1",
+		"DELETE FROM environment_create_receipt WHERE environment_uid=$1",
+	} {
+		if _, err := rows.db.ExecContext(t.Context(), query, created.GetUid()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := access.Create(t.Context(), request); !isConflict(err) {
+			t.Fatalf("annotation authorized retry after %s: %v", query, err)
+		}
 	}
 }
 
@@ -673,4 +674,12 @@ func TestCheckpointRetainsIdentityUntilRetirement(t *testing.T) {
 	if !rows.read(t, sb.Name).Spec.Identity.Matches("former", ids["former"].UID) {
 		t.Fatal("updated checkpoint binding")
 	}
+}
+
+// sameIntent reports whether recorded is a create by caller of request. A receipt that does not decode is
+// someone else's.
+func sameIntent(recorded string, request *environmentpb.CreateEnvironmentRequest, actor Actor) bool {
+	intent, original := createintent.Decode(recorded)
+	return intent != nil && intent.Actor.ServiceSPIFFEID == actor.ServiceSPIFFEID &&
+		intent.IdentityUID == request.GetActingIdentityUid() && proto.Equal(original, withoutActingIdentity(request))
 }

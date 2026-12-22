@@ -53,6 +53,7 @@ type Access struct {
 type Records interface {
 	// Reader reads the Sandboxes where the writes go.
 	Reader() client.Reader
+	MatchesCreation(ctx context.Context, uid, caller string, request *environmentpb.CreateEnvironmentRequest) (bool, error)
 	WriteBinding(context.Context, *sandboxapi.Sandbox, func(context.Context) error) error
 	Create(ctx context.Context, sandbox *sandboxapi.Sandbox) error
 	WriteSpec(ctx context.Context, sandbox *sandboxapi.Sandbox, change func(*sandboxapi.SandboxSpec)) error
@@ -402,7 +403,14 @@ func (a *Access) retry(ctx context.Context, request *environmentpb.CreateEnviron
 		}
 		return nil, err
 	}
-	if resource.DeletionTimestamp != nil || !sameIntent(resource.Annotations[sandboxapi.CreateIntentAnnotation], request, a.actor) {
+	if resource.DeletionTimestamp != nil {
+		return nil, &SandboxConflictError{Name: name}
+	}
+	matches, err := a.records.MatchesCreation(ctx, string(resource.UID), a.actor.ServiceSPIFFEID, request)
+	if err != nil {
+		return nil, err
+	}
+	if !matches {
 		return nil, &SandboxConflictError{Name: name}
 	}
 	return resource, nil
@@ -530,14 +538,6 @@ func encodeCreateIntent(request *environmentpb.CreateEnvironmentRequest, actor A
 		return "", err
 	}
 	return string(encoded), nil
-}
-
-// sameIntent reports whether recorded is a create by caller of request. A receipt that does not decode is
-// someone else's.
-func sameIntent(recorded string, request *environmentpb.CreateEnvironmentRequest, actor Actor) bool {
-	intent, original := createintent.Decode(recorded)
-	return intent != nil && intent.Actor.ServiceSPIFFEID == actor.ServiceSPIFFEID &&
-		intent.IdentityUID == request.GetActingIdentityUid() && proto.Equal(original, withoutActingIdentity(request))
 }
 
 // The confirmed UID lives beside the request so an older replica can still read the request
