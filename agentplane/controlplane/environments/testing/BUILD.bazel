@@ -91,29 +91,24 @@ py_library(
     ],
 )
 
-py_test(
-    name = "test_controller",
-    size = "medium",
-    srcs = ["test_controller.py"],
-    requires_docker = True,
+py_library(
+    name = "controller_site",
+    srcs = ["controller_site.py"],
     deps = [
         ":environment_service_process",
-        "//:conftest",
+        "//agentplane/controlplane/environments/testing/sandboxcluster:kubernetes",
         "//agentplane/controlplane/environments/v1:environment_service_pb2",
         "//agentplane/controlplane/environments/v1:environment_service_pb2_grpc",
         "//agentplane/net/peertls:config",
-        "//agentplane/policy/testing:fixtures",
         "//agentplane/policy/testing:policy_controller_process",
         "//agentplane/policy/testing:workload_registrations",
         "//agentplane/policy/v1:policy_service_pb2",
         "//agentplane/testing:kubernetes_apiserver",
-        "//agentplane/testing:kubernetes_apiserver_fixtures",
         "//agentplane/testing:tls",
-        "//testing:postgres_fixtures",
         "@pypi//grpcio",
         "@pypi//kubernetes_asyncio",
         "@pypi//protobuf",  # keep: generated RPC types
-        "@pypi//pytest_bazel",
+        "@pypi//pytest",
         "@pypi//types_grpcio",  # keep: generated RPC types
         "@pypi//types_protobuf",  # keep: generated RPC types
     ],

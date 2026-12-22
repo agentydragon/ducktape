@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from agentplane.app.testing.history import SessionHistory
 from agentplane.app.testing.replication_process import AppProcess, GatewayAccess, SandboxesAccess, app_process
 from agentplane.app.testing.thread_test_support import ThreadHTTP
-from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
+from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster, SandboxSite
 from agentplane.controlplane.environments.testing.sandboxcluster.sandbox_namespace import SandboxNamespace
 from agentplane.controlplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 from agentplane.history_service.testing.fixtures import (
@@ -108,7 +108,7 @@ async def engine(db_url: str) -> AsyncIterator[AsyncEngine]:
 
 
 @pytest.fixture
-def history_writer_namespaces(sandbox: SandboxCluster, namespace: SandboxNamespace) -> tuple[str, ...]:
+def history_writer_namespaces(sandbox: SandboxSite, namespace: SandboxNamespace) -> tuple[str, ...]:
     return (sandbox.namespace, namespace.name, WRITER.namespace)
 
 
@@ -174,7 +174,7 @@ def gateway_access(gateway_service: DispatcherProcess) -> GatewayAccess:
 async def app(
     db_url: str,
     history_service: GoHistoryService,
-    sandbox: SandboxCluster,
+    sandbox: SandboxSite,
     gateway_access: GatewayAccess,
     app_config: dict[str, object],
 ) -> AsyncIterator[AppProcess]:

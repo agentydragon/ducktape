@@ -34,7 +34,7 @@ from agentplane.app.testing.replication_source import (
     add_replication_source,
 )
 from agentplane.app.testing.thread_test_support import ThreadHTTP
-from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
+from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster, SandboxSite
 from agentplane.controlplane.session_dispatcher.client import SandboxControlClient
 from agentplane.controlplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import (
@@ -323,7 +323,7 @@ type BrowserApp = AbstractAsyncContextManager[tuple[AppProcess, Ingress]]
 def browser_app(
     db_url: str,
     history_service: GoHistoryService,
-    sandbox: SandboxCluster,
+    sandbox: SandboxSite,
     gateway_access: GatewayAccess,
     certificate: BrowserCertificate,
     electric: ElectricService,

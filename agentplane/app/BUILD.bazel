@@ -247,7 +247,6 @@ py_test(
     requires_docker = True,
     deps = [
         "//:conftest",
-        "//agentplane:sandbox_resource",
         "//agentplane/app/testing:connect",
         "//agentplane/app/testing:connect_stream",
         "//agentplane/app/testing:integration_fixtures",
@@ -258,6 +257,25 @@ py_test(
         "@pypi//httpx",
         "@pypi//protobuf",
         "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_environment_api",
+    size = "medium",
+    srcs = ["test_environment_api.py"],
+    env = {"OTEL_SDK_DISABLED": "true"},
+    requires_docker = True,
+    deps = [
+        "//:conftest",
+        "//agentplane/app/testing:connect",
+        "//agentplane/app/testing:integration_fixtures",
+        "//agentplane/app/testing:replication_process",
+        "//agentplane/controlplane/environments/testing:controller_site",
+        "//agentplane/controlplane/environments/v1:environment_service_pb2",
+        "@pypi//httpx",
+        "@pypi//protobuf",
         "@pypi//pytest_bazel",
     ],
 )

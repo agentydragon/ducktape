@@ -31,14 +31,19 @@ _RUNNER_CREDENTIAL_LABEL = "agentplane.allegedly.works/environment-runtime-crede
 
 
 @dataclass(frozen=True)
-class SandboxCluster:
+class SandboxSite:
+    """The test cluster and namespace served by Environments."""
+
     server: KubernetesApiServer
+    namespace: str
+
+
+@dataclass(frozen=True)
+class SandboxCluster(SandboxSite):
     # Serves the namespace, and issues its workload registrations.
     policy_controller: PolicyController
     # The Environments database the Sandbox is recorded in.
     records: SandboxRecords
-    # The cluster's own namespace, so that tests can share one control plane.
-    namespace: str
     # The Sandbox's, its Pod's and its ServiceAccount's.
     name: str
     # The UIDs Environments gave the Sandbox and the API server its Pod.

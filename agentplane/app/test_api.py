@@ -11,10 +11,9 @@ import pytest
 import pytest_bazel
 from google.protobuf.json_format import ParseDict
 
-from agentplane import sandbox_resource
 from agentplane.app.testing.connect import rpc
 from agentplane.app.testing.connect_stream import results, rpc_stream
-from agentplane.app.testing.replication_process import AppProcess, GatewayAccess, spawn_go_app
+from agentplane.app.testing.replication_process import AppProcess, spawn_go_app
 from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
 from agentplane.controlplane.environments.v1 import environment_service_pb2
 from util.net import listen_tcp
@@ -79,78 +78,6 @@ async def test_unknown_history_session_returns_not_found(http: httpx.AsyncClient
     error = response.json()
     assert error["code"] == "not_found"
     assert error["message"] == "session history not found"
-
-
-async def test_go_app_creates_a_sandbox_and_rejects_invalid_create_requests(
-    http: httpx.AsyncClient, sandbox: SandboxCluster, gateway_access: GatewayAccess
-) -> None:
-    record = await gateway_access.policy_controller.create_identity("route-identity", "Environment API test identity")
-    response = await rpc(
-        http,
-        "environments",
-        "CreateEnvironment",
-        {"name": "created", "template": "test-template", "actingIdentityUid": record.identity.uid},
-    )
-    assert response.status_code == 200, response.text
-    assert response.json()["name"] == "created"
-    assert response.json()["uid"]
-    target = ParseDict(response.json(), environment_service_pb2.CreateEnvironmentResponse())
-    target_request = {"environmentUid": target.uid}
-    created_response = await rpc(http, "environments", "GetEnvironment", target_request)
-    assert created_response.status_code == 200, created_response.text
-    created = ParseDict(created_response.json(), environment_service_pb2.EnvironmentDescriptor())
-    assert (created.name, created.uid) == (target.name, target.uid)
-    assert created.observed_state.operating_mode == environment_service_pb2.OPERATING_MODE_UNSPECIFIED
-    assert not created.kubernetes_diagnostics.HasField("pod")
-    assert created.configuration.wake_on_send is False
-
-    # The Environment names an Identity created separately, and the browser-facing ProtoJSON
-    # descriptor carries that name through the existing GetEnvironment route.
-    assert created_response.json()["identityName"] == "route-identity"
-    assert created.HasField("identity_name")
-    assert created.identity_name == "route-identity"
-    assert created.identity_uid == record.identity.uid
-
-    missing = await rpc(http, "environments", "GetEnvironment", {"environmentUid": str(uuid4())})
-    assert missing.status_code == 404
-
-    wake = await rpc(http, "environments", "SetEnvironmentWakeOnSend", {**target_request, "wakeOnSend": True})
-    assert wake.status_code == 200, wake.text
-    assert (
-        ParseDict(
-            (await rpc(http, "environments", "GetEnvironment", target_request)).json(),
-            environment_service_pb2.EnvironmentDescriptor(),
-        ).configuration.wake_on_send
-        is True
-    )
-    stale = await rpc(http, "environments", "DeleteEnvironment", {"environmentUid": str(uuid4())})
-    assert stale.status_code == 404, stale.text
-    assert (await rpc(http, "environments", "GetEnvironment", target_request)).status_code == 200
-    pending = await rpc(http, "environments", "DeleteEnvironment", target_request)
-    assert pending.status_code == 400, pending.text
-    assert pending.json()["code"] == "failed_precondition"  # controller has not reported a mode yet.
-    assert (await rpc(http, "environments", "GetEnvironment", target_request)).status_code == 200
-    suspended = await rpc(http, "environments", "SuspendEnvironment", target_request)
-    assert suspended.status_code == 200, suspended.text
-    await sandbox.records.patch_status(
-        sandbox.namespace, target.name, {"operatingMode": sandbox_resource.OperatingMode.SUSPENDED.value}
-    )
-    deleted = await rpc(http, "environments", "DeleteEnvironment", target_request)
-    assert deleted.status_code == 200, deleted.text
-    deleting = await sandbox.records.get(sandbox.namespace, target.name)
-    assert deleting is not None
-    assert deleting["metadata"]["deletionTimestamp"]
-    # The Sandbox Controller removes the record once teardown ends.
-    await sandbox.records.remove(sandbox.namespace, target.name, target.uid)
-    assert (await rpc(http, "environments", "GetEnvironment", target_request)).status_code == 404
-
-    invalid = await rpc(
-        http,
-        "environments",
-        "CreateEnvironment",
-        {"name": "missing-template", "actingIdentityUid": record.identity.uid},
-    )
-    assert invalid.status_code == 400
 
 
 async def test_policy_mutations_require_the_generated_operator_facade(
