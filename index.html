@@ -74,11 +74,12 @@
           <header>
             <${Title} order=${1} mt="md" mb="sm"> ${"Ducktape reports"} <//>
             <${Text} component="p" my="sm">
-              22 November 2026 review against ${" "}<${Anchor}
-                href="https://github.com/agentydragon/ducktape/tree/bfa209746f112ed329ea7ab1f1f3b28ba5f48404"
-                >devel bfa209746f<//
-              >. Each report gives the observation window for its CI or cluster
-              measurements.
+              For 15–21 December 2026, explore ${" "}<${Anchor} href="latency/"
+                >time to green<//
+              >${" and "}
+              <${Anchor} href="reliability/">CI reliability<//>
+              ${" "}across 3,047 PR heads. Each report lists its own observation
+              window and source revision.
             <//>
             <${Text} component="p" my="sm">
               <${Anchor} href="upstream-patches/#gazelle-adoption"
@@ -178,27 +179,14 @@
                 <${Anchor} href=${"latency/"}> ${"Latency"} <//>
               <//>
               <${Text} component="p" my="sm"
-                >5–11 December. Required green took 283 s at the median and 805
-                s at p90 across 1,670 passing heads. ${" "}
-                <${Anchor} href="latency/#lean-configurations"
-                  >Why Bazel compiled 161 Lean modules twice<//
-                >. ${" "}<${Anchor} href="latency/#operations"
-                  >Operations CLI and browser replay<//
-                >
-                ${" · "}<${Anchor} href="latency/#proof-invalidation"
-                  >12 December proof edit experiment<//
-                >
-                ${" · "}<${Anchor} href="latency/#selection"
-                  >Why a Lean patch selected VM tests<//
-                >
-                ${" · "}<${Anchor} href="latency/#follow-up"
-                  >Audit, rollout and publication experiments<//
-                >
+                >15–21 December UTC. Required green took 6m 27s at the median
+                and 16m 26s at p90 on 2,195 passing heads. ${" "}
+                <${Anchor} href="latency/#startup">Inspect a PR timeline<//>
                 ${" · "}<${Anchor} href="latency/#opportunities"
-                  >Ranked changes<//
+                  >Ranked experiments<//
                 ><//
               >
-              <${ManifestStamp} src=${"latency/manifest.json"} />
+              <${ManifestStamp} src=${"latency/manifest.json?v=20261222"} />
               <${Text} component="p" my="sm">
                 <${Anchor} href=${"latency/evidence.json"}> ${"evidence"} <//>
                 ${" · "}
@@ -210,11 +198,11 @@
                 <${Anchor} href=${"reliability/"}> ${"Reliability"} <//>
               <//>
               <${Text} component="p" my="sm"
-                >22–30 November UTC. 65 of 504 failed PR heads passed on a rerun
-                of the same inputs. 23 fixes and diagnostics landed; executor
-                starvation remains the shared cause.<//
+                >15–21 December UTC. At least 44 of 3,047 heads had an
+                infrastructure failure that recovered on the same revision. Two
+                test races have since been fixed.<//
               >
-              <${ManifestStamp} src=${"reliability/manifest.json"} />
+              <${ManifestStamp} src=${"reliability/manifest.json?v=20261222"} />
               <${Text} component="p" my="sm">
                 <${Anchor} href=${"reliability/evidence.json"}>
                   ${"evidence"}

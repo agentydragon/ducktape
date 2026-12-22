@@ -51,9 +51,7 @@
         Accordion,
         Anchor,
         Box,
-        Code,
         Container,
-        Group,
         Select,
         Stack,
         Table,
@@ -61,11 +59,12 @@
         Title,
       } from "@mantine/core";
       import React from "react";
+      import { useMediaQuery } from "@mantine/hooks";
       import { BarChart } from "@mantine/charts";
       import { html, mount } from "../report.js";
 
       const evidenceSha =
-        "acf6f4edcb09f13d1ab0af3cbd7891f91a410b0a6d7cd515e8fa1980720f1813";
+        "c0f55631998006d5aff1298b1a258bfbdc3a98303d946f0562e5442f7de7a6bf";
       const response = await fetch(`./evidence.json?v=${evidenceSha}`);
       if (!response.ok) throw new Error(`Evidence HTTP ${response.status}`);
       const bytes = await response.arrayBuffer();
@@ -115,362 +114,399 @@
         </section>`;
       const sub = (t) => html`<${Title} order=${3}>${t}<//>`;
       const p = (...s) => html`<${Text}>${s}<//>`;
-      const fmt = (v) => (v == null ? "—" : String(Math.round(v)));
-      const pair = (v) =>
-        v.n ? `${fmt(v.p50)} / ${fmt(v.p90)} (${v.n})` : "—";
-      const previous = link(
-        repo + "/blob/587c5d9115/latency/index.html",
-        "20–27 November report",
-      );
-      const job = (r) =>
-        link(repo + "/actions/runs/" + r.run + "/job/" + r.id, "GitHub job");
-      const sampleCase = (n) => e.sample.find((r) => r.pr === String(n));
-      function cases() {
-        return table(
-          [
-            "PR and clocks",
-            "Bazel job created → started → ended",
-            "Test invocation path",
-            "Other gates green",
-            "Required green",
-          ],
-          [20750, 20622, 20571, 20490, 20753].map((n) => {
-            const r = sampleCase(n);
-            return [
-              pr(n),
-              [r.job_created, r.job_start, r.job_end].join(" → "),
-              r.cp == null ? "Unavailable" : inv(r.inv, fmt(r.cp) + " s"),
-              r.offsets
-                ? [
-                    r.offsets["Pre-commit checks"],
-                    r.offsets["Build artifacts + imports check"],
-                  ].join(" / ")
-                : "153 / 93 s¹",
-              fmt(r.green) + " s",
-            ];
-          }),
-          740,
+      const num = (n) =>
+        n == null ? "—" : Math.round(n).toLocaleString("en-US");
+      const pct = (a, b) => ((100 * a) / b).toFixed(1) + "%";
+
+      const pair = (v) => (v[0] ? num(v[1]) + " / " + num(v[2]) : "—");
+      const job = (r, label = "Job") =>
+        link(repo + "/actions/runs/" + r.run + "/job/" + r.id, label);
+      const scrollTip = html`<${Text} hiddenFrom="sm" size="sm" c="dimmed"
+        >Swipe wide tables to see all columns.<//
+      >`;
+      const sampleChart = (data, series, name) =>
+        html`<${Box} role="img" aria-label=${name} miw=${0}
+          ><${BarChart}
+            h=${244}
+            dataKey="day"
+            withLegend
+            data=${data}
+            series=${series}
+            tickLine="none"
+            gridAxis="y"
+            yAxisProps=${{ width: 46 }}
+            xAxisProps=${{ interval: 0 }}
+        /><//>`;
+      const older = (k, label) =>
+        link(
+          repo + "/blob/" + e.earlier_snapshot + "/" + k + "/index.html",
+          label,
         );
+      const dates = "15–21 December 2026 · UTC";
+      const start = (title, lead, sibling) =>
+        html`<header>
+          <${Stack} gap="xs">
+            <${Text} size="sm"
+              >${link("../", "CI reports")}${" · "}${link("../" + sibling.toLowerCase() + "/", sibling)}${" · "}${dates}<//
+            >
+            <${Title} order=${1}>${title}<//
+            ><${Text} size="xl" fw=${500}>${lead}<//>
+          <//>
+        </header>`;
+      const method = (...more) =>
+        section(
+          "method",
+          "How to read the sample",
+          p(
+            "We followed ",
+            num(e.all.heads),
+            " distinct PR heads targeting devel, including trusted forks. The clock starts at PR creation or the synchronize event’s update time, a proxy for a push. We stop at the next head or six hours. We read six extra hours on each side of the week and left out six occurrences of reused SHAs.",
+          ),
+          disclosure(
+            "Clocks, policy and missing observations",
+            html`<${Stack} gap="sm"
+              >${p("CDviz stores GitHub job and run transitions. We joined completed job webhooks to PR workflows by run and to PR heads by SHA. At each completion we checked the latest created attempt for each required job. A missing webhook can hide an attempt. Jobs queued before job creation are invisible. Clocks have one-second resolution.")}
+              ${p("The three required contexts were ", e.gates.join(", "), ". The devel ruleset agreed with the stored policy polls. We saw no strict update rule, merge queue or general review minimum. Drafts, conflicts and extra approval conditions can still block a merge.")}
+              ${p("Of 3,047 heads, 2,195 reached green and 447 saw red without reaching green. Another 301 were replaced before a verdict, 102 ended with a cancellation and two had no observed jobs. Of the 492 heads with a failure, 45 later reached green. Median and p90 time to first failure were 361 and 1,512 seconds. Percentiles use nearest rank.")}
+              ${more}<//
+            >`,
+          ),
+          p(
+            "Collected 22 December UTC. The inspected devel revision was ",
+            link(
+              repo + "/tree/" + e.source_devel_commit,
+              e.source_devel_commit,
+            ),
+            ".",
+          ),
+          p(
+            link("evidence.json", "Reviewed evidence"),
+            " · ",
+            link("manifest.json", "Manifest"),
+            " · ",
+            link("../", "All reports"),
+          ),
+        );
+
+      const m = e.merges.candidates;
+      const red = m.filter((a) => a.signature);
+      const old = older("reliability", "22–30 November report");
+      const tlabel = (t) => t.split(":").pop();
+      const proof = (n, txt) => job(m.find((a) => a.pr === n).jobs[0], txt);
+      const lead = (kind) => e.recoveries.find((x) => x.cause === kind);
+      function Pairs() {
+        const [kind, set] = React.useState("pubsub");
+        const rows = e.recoveries.filter((x) => x.cause === kind);
+        return html`<${Stack} gap="sm"
+          ><${Select}
+            label="Inspect recoveries by failure signature"
+            value=${kind}
+            onChange=${set}
+            allowDeselect=${false}
+            data=${Object.entries(e.confirmed.causes).map(([value, n]) => ({ value, label: value + " · " + n + " failed attempts" }))}
+          />
+          ${table(
+            [
+              "PR",
+              "Required job",
+              "Tested revision",
+              "Failed",
+              "Passed",
+              "Gap (s)",
+            ],
+            rows.map((a) => [
+              pr(a.pr),
+              a.gate.startsWith("bazel") ? "Bazel" : "Imports",
+              a.source.slice(0, 10),
+              job(a.failed, "Attempt " + a.failed.attempt),
+              job(a.passed, "Attempt " + a.passed.attempt),
+              num(a.elapsed),
+            ]),
+            630,
+          )}<//
+        >`;
       }
+      function RedMerges() {
+        const [kind, set] = React.useState("test");
+        return html`<${Stack} gap="sm">
+          <${Select}
+            label="Inspect failed Bazel gates at merge"
+            value=${kind}
+            onChange=${set}
+            allowDeselect=${false}
+            data=${Object.entries(e.merges.signatures).map(([value, n]) => ({ value, label: value + " · " + n + " PRs" }))}
+          />
+          ${table(
+            ["PR", "Merge UTC", "Bazel / lint / imports", "Evidence"],
+            red
+              .filter((a) => a.signature === kind)
+              .map((a) => [
+                pr(a.pr),
+                a.at.slice(5, 16).replace("T", " "),
+                a.observed.join(" / "),
+                job(a.jobs[0], "Bazel log"),
+              ]),
+            590,
+          )}<//
+        >`;
+      }
+      const content = () => [
+        start(
+          "CI reliability",
+          "44 of 3,047 PR heads had a verified false red. In a separate 70-head sample, Bazel recovered three test failures inside green jobs.",
+          "Latency",
+        ),
+        section(
+          "week",
+          "Half the verified false reds arrived on 16 December",
+          p(
+            "A required job failed for a demonstrated infrastructure or download reason and later passed on the same tested revision. This affected at least 1.4% of heads, or 44 of the 492 that saw a failure. Most failures were never proven transient. The weekly count covers 42 PRs and 42 of the 44 heads eventually reached all three greens.",
+          ),
+          sampleChart(
+            e.daily.map((d) => ({
+              day: d.day.slice(-2),
+              "False red %": +((100 * d.verified) / d.heads).toFixed(2),
+            })),
+            [{ name: "False red %", color: "orange.7" }],
+            "Verified false reds as a percentage of all PR heads by arrival day in December UTC",
+          ),
+          scrollTip,
+          table(
+            [
+              "Dec",
+              "All heads",
+              "Verified",
+              "Share",
+              "Saw red",
+              "Inside Bazel¹",
+            ],
+            e.daily.map((d) => [
+              d.day.slice(-2),
+              num(d.heads),
+              d.verified,
+              pct(d.verified, d.heads),
+              d.red_seen,
+              d.internal + " / 10",
+            ]),
+            545,
+          ),
+          p(
+            "¹ Ten selected heads per day. This sample includes heads with no test events. The inside-Bazel count includes only fresh failing then passing test results in a single invocation. It has its own denominator and can overlap job reruns.",
+          ),
+          p(
+            "The ",
+            old,
+            " counted 65 same-input recoveries among 504 red heads. The new lower bound additionally requires a demonstrated transient cause. ",
+            pr(20820),
+            " enabled a second ordinary CI test attempt on 30 November. That policy applied throughout this week. The earlier report’s three pending changes have merged, covering ",
+            pr(20851),
+            " executor liveness, ",
+            pr(20871),
+            " socket creation and ",
+            pr(20893),
+            " provider idle time.",
+          ),
+        ),
+        section(
+          "reruns",
+          "Remote runs and log streams accounted for 43 of 61 recoveries",
+          p(
+            "We found 61 failed attempts with a later pass in the same run, on 47 heads. The 58 explained attempts account for the 44 verified heads. On those heads the shortest observed recovery took a median 8m 45s and p90 66m 01s, from failed gate completion to passing completion. This includes time before a rerun was requested.",
+          ),
+          table(
+            ["Attempts", "Failure mechanism and example job"],
+            [
+              [
+                43,
+                job(
+                  lead("pubsub").failed,
+                  "Remote run or log stream, including Redis and task ownership",
+                ),
+              ],
+              [
+                7,
+                job(
+                  lead("RBE").failed,
+                  "Remote action execution, including VM startup and lost tasks",
+                ),
+              ],
+              [
+                7,
+                job(lead("CLI").failed, "Pinned CLI handshake or read timeout"),
+              ],
+              [1, job(lead("Git TLS").failed, "Git fetch TLS timeout")],
+              [
+                3,
+                job(
+                  lead("unresolved").failed,
+                  "Outcome unclear, excluded from the lower bound",
+                ),
+              ],
+            ],
+            310,
+          ),
+          p(
+            "Forty-eight pairs were on Bazel and 13 on imports. One passing attempt can resolve several earlier failures in the same run. We checked both checkout revisions, followed fork confirmation jobs to their build logs and counted each head once. Unretried failures cannot qualify.",
+          ),
+          disclosure("Compare the failed and passing jobs", html`<${Pairs} />`),
+          sub("Recover the result before launching more work"),
+          p(
+            "For lost streams, query the original invocation and reconcile a terminal result against its exact run, attempt and tested merge. Exercise a dropped stream before and after completion. Keep failure or uncertainty visible if any required phase is missing. A blind rerun could duplicate active work.",
+          ),
+          p(
+            "The existing ",
+            pr(26426),
+            " addresses CLI downloads. Seven verified heads hit that failure. Preserve checksum validation and fail on permanent errors. ",
+            pr(27347),
+            " removes the secondary missing-path upload error if setup stops before the remote action starts. It leaves the original failure visible.",
+          ),
+        ),
+        section(
+          "attempts",
+          "Three fresh recoveries in 6,639 eligible sequences",
+          p(
+            "The 70-head sample yielded 63 child invocations. Five selections were empty and two jobs lost remote communication. We counted 6,639 test sequences where every attempt reported remote execution and no cache hit. Of those, 6,594 passed immediately, 42 failed twice and three failed then passed (0.045%). We excluded 12,950 cached sequences, including 10,145 local hits and 2,805 remote hits. The three recoveries affected three targets on three PRs.",
+          ),
+          p(
+            "We also inspected 26 distinct additional latency examples. Their 782 eligible sequences yielded two recoveries on two more PRs. Four of the five pairs below had two new remote executions. The reader-roll pass shared work with another invocation. All five jobs finished green.",
+          ),
+          table(
+            ["PR", "Target", "Shard", "Fail → pass (s)", "Sample", "Result"],
+            e.retries.map((x) => [
+              pr(x.pr),
+              tlabel(x.target),
+              x.shard,
+              x.attemptSeconds.map(num).join(" → "),
+              x.discovery,
+              inv(x.inv, x.pr === 25058 ? "Shared pass" : "Two new"),
+            ]),
+            665,
+          ),
+          disclosure(
+            "What failed inside those five jobs",
+            html`<${Stack}>
+              ${p(pr(26155), " lost Policy Controller leadership in browser fixture setup. ", pr(26873), " lost the dispatcher connection during thread projection after the launcher scenario started. Preserve the connection refusal and inspect port-forward and server lifetimes together.")}
+              ${p(pr(27119), " resumed while the previous native executor attachment was still draining. ", pr(26389), " finished its gateway scenario but timed out cleaning up namespaces. On ", pr(25058), " repeated K3s CA-certificate probes failed before the workload test could run.")}
+              ${p("We sorted eligible PR heads by SHA within each arrival day and took the first ten with a completed pass or failure on Bazel, using the first such job. The separate latency supplement selected class percentiles. Group by child invocation, label, configuration, run and shard. Require remote execution without cache flags. Compare target summaries, event order, execution IDs and link types. The supplement has 782 fresh sequences and 6,770 cached.")}
+            <//>`,
+          ),
+        ),
+        section(
+          "fixes",
+          "Two test races fixed after the window",
+          sub("Browser reload started the assertion too soon"),
+          p(
+            "In the ",
+            inv("959f99e3-8516-5e6a-a13b-ee0d052833a6", "lost-reply trace"),
+            " the assertion failed at 17.95 s. The first fresh History request followed at 19.77 s. ",
+            pr(27339),
+            " waits for the reloaded admission to appear, then checks the pending bubble and absence of Retry.",
+          ),
+          p(
+            "With an eight-second startup delay the ",
+            inv(e.checks.paired_browser, "original failed and the fix passed"),
+            ". Three ",
+            inv("2142b847-423a-4a2d-b096-2142b47e9de3", "focused executions"),
+            " and ",
+            inv(e.checks.all_browser_shards, "all 16 PR shards"),
+            " passed fresh. Keep the ",
+            inv(
+              "2eb6f273-157f-5a7e-b40c-d35fa35adebc",
+              "cache persistence timeout",
+            ),
+            " separate. Requests succeeded and 90 rows rendered there.",
+          ),
+          sub("Gateway resume raced asynchronous detach"),
+          p(
+            "In ",
+            pr(27119),
+            " the old stream was cancelled but the executor still reported “session already attached.” ",
+            pr(27343),
+            " waits up to ten seconds for that specific transient rejection to clear. It preserves the session, process, output cursor and binding assertions. ",
+            inv(e.checks.gateway_runs, "Three fresh runs"),
+            " passed without test retries.",
+          ),
+          p(
+            "Both fixes landed after the window. Track the same failure signatures per fresh affected shard for the next seven complete days. Check the first recurrence against process and projection clocks. These runs verify behavior. We have no post-merge rate estimate yet.",
+          ),
+        ),
+        section(
+          "mainline",
+          "Mainline exposes a different set of failures",
+          p(
+            "BuildBuddy indexed 33 flaky target runs across 13 targets. Two additional likely-flaky signals are heuristic. Push tracking excludes ordinary PRs. A target run can cover many shards, and several targets can fail in one invocation.",
+          ),
+          table(
+            ["Tracked target", "Flaky / runs", "Example"],
+            e.tracked
+              .filter((x) => x.flakyRuns)
+              .slice(0, 7)
+              .map((x) => [
+                tlabel(x.target),
+                x.flakyRuns + " / " + x.totalRuns,
+                inv(x.examples[0], "Invocation"),
+              ]),
+            455,
+          ),
+          disclosure(
+            "Browser, rollout and teardown investigations",
+            html`<${Stack}>
+              ${p("Nine Thread browser runs include 12 fresh shard recoveries. ", pr(27238), " retired legacy cases and ", pr(27148), " changed phone layout. ", inv("f32c61a1-37c1-5c67-a28e-539193ecf08e", "Lease losses"), " preceded the etcd storage change in ", pr(22082), ". Compare fresh fixture starts before changing leader election. A 16.17 s wait for the fixed History writer lease warrants a per-test namespace experiment with real election and cleanup.")}
+              ${p("Five reader-roll recoveries consumed 1,524 s of failed work and 1,879 s on retries. ", pr(27162), " addressed a missed overlap and ", pr(27274), " a refused cleanup. Cached follow-ups cannot verify recurrence. The others included ", inv("68248be4-424b-5148-b9c7-3956b68451c4", "Kine compaction before K3s exit"), ", ", inv("8d7f5686-c88d-53e9-89ee-205b8485309f", "stale credentials on an aged baseline"), " and ", inv("742c4afe-7c20-52b6-9f7c-2cbb2ee0b358", "unanswered CA probes"), ". Test a fresh baseline control and credential renewal before changing reuse or the K3s pin.")}
+              ${p("Three gateway-crash cases passed the test body then hit the 60 s namespace deletion deadline. ", inv("2767902c-9eb9-53f3-88ad-1c8cb9244aee", "One failure"), " and a ", inv("b8dfb042-2b06-52f7-aede-64bb66ffc197", "pass with 11.68 s cleanup"), " shared mount warnings. Inspect finalizers and remaining resources from ", pr(26529), " on recurrence. A ", inv("cedbd02c-fc49-53f7-b59f-dc1bc9375409", "fourth failure"), " involved a sampler deadline during K3s stalls.")}
+              ${p("The three Firecracker failures differed. We saw a ", inv("8e6f9189-2fea-5c4d-aae9-bb4eb1cc492f", "proxy 502 followed by teardown failure"), ", a ", inv("976bffab-d346-5ed5-9f4f-26950dda0d7c", "child still running at ten seconds"), " and a ", inv("d5bf98a5-5649-5068-ac09-b23bb5e2e6fc", "database timeout followed by refusal"), ". Longer global deadlines would obscure the distinction.")}
+            <//>`,
+          ),
+        ),
+        section(
+          "merges",
+          "62 observed Bazel failures at merge",
+          p(
+            "GitHub search and PR lists agreed on 2,261 merges across all bases. Latest checks showed 1,866 already green, 261 spanning merge, 69 with a later attempt, 62 red and three cancelled. We replayed the 395 candidates using the merged head and completion clocks.",
+          ),
+          p(
+            "Of 383 matched devel candidates, 62 had a failing gate, 314 at least one pending job, three a cancellation and four insufficient observations. Ten other bases and two missing merge events are separate. One apparent red was on another base. A newer attempt hid ",
+            proof(25322, "a log stream failure on #25322"),
+            ".",
+          ),
+          p(
+            "Of those 62 PRs, 61 merged on 16–17 December. Forty-two logs pointed to remote runner or stream errors. Eight showed build failures and eight test failures, including ",
+            proof(25302, "a Lean elaboration error"),
+            " and repeated ",
+            proof(25488, "manifest generation failures"),
+            ". Two more had remote action failures, one a CLI failure and one remains unresolved. The overlap with same-input rerun leads was only two heads.",
+          ),
+          disclosure(
+            "PRs and logs by failure signature",
+            html`<${RedMerges} />`,
+          ),
+          p(
+            "We found no explicit bypass explanation in the sampled discussion. Merge timing alone cannot establish who bypassed a rule or whether a failure was intermittent. The evidence lists all 395 candidates.",
+          ),
+        ),
+        method(
+          p(
+            "The GitHub merge census spans all bases and uses an independent clock. The stored run and job data cannot prove the state of every GitHub check. Target history and physical execution counts use separate units. ",
+            source(".bazelrc", "Retry configuration"),
+            " · ",
+            source("devinfra/ci/bazel_ci.py", "Tracking policy"),
+            " · ",
+            link("../latency/", "Latency report"),
+          ),
+        ),
+      ];
+
       function Report() {
-        const pending = (label) => html`<${Text} span fw=${600}>${label}<//>`;
+        React.useEffect(() => {
+          if (location.hash)
+            document.getElementById(location.hash.slice(1))?.scrollIntoView();
+        }, []);
         return html`<${Container}
           component="main"
-          size="72rem"
+          size="70rem"
           py="xl"
           style=${{ overflowWrap: "anywhere" }}
-          ><${Stack} gap="xl">
-            <header>
-              ${link("../", "Ducktape reports")}<${Title} my="sm"
-                >CI reliability<//
-              >
-              <${Text} size="lg"
-                >Since 22 November, 504 PR heads failed the Bazel job. On 65 of
-                them a rerun of the same tested inputs passed. Waiting for that
-                rerun took 172 s at the median and 1,472 s at p90, about 29
-                hours in total. Almost every recurring cause is a test whose
-                timing budget breaks on a busy executor. 23 fixes and
-                diagnostics have landed; the shared cause, executor starvation,
-                is still open.<//
-              >
-              <${Text} c="dimmed" mt="sm"
-                >22 November 00:00 – 30 November 04:00 UTC · inspected devel
-                ${link(repo + "/tree/" + e.source_devel_commit, e.source_devel_commit.slice(0, 10))}
-                · previous report: 15–22 November.<//
-              >
-            </header>
-            ${section(
-              "trend",
-              "Failed heads and same-input recoveries by day",
-              html`<${Box}
-                role="img"
-                aria-label="PR heads whose Bazel job failed, and those that then passed on a rerun, by UTC day"
-                ><${BarChart}
-                  h=${235}
-                  withLegend
-                  dataKey="day"
-                  data=${e.daily.map((d) => ({ day: d.day.slice(5), Failed: d.failed_heads, "Passed on rerun": d.rerun_green_heads }))}
-                  series=${[
-                    { name: "Failed", color: "orange.7" },
-                    { name: "Passed on rerun", color: "blue.7" },
-                  ]}
-                  yAxisLabel="PR heads"
-              /><//>`,
-              p(
-                "A head counts once per day. A recovery means the next attempt of the same workflow run passed on the same head SHA. Heads that were never rerun are not counted as recoveries, so this is a lower bound on flakes. The volume of PR heads also dropped sharply after 27 November.",
-              ),
-              disclosure(
-                "Daily counts",
-                table(
-                  [
-                    "UTC day",
-                    "Heads with a Bazel verdict",
-                    "Failed",
-                    "Passed on rerun",
-                  ],
-                  e.daily.map((d) => [
-                    d.day,
-                    d.bazel_heads,
-                    d.failed_heads,
-                    d.rerun_green_heads,
-                  ]),
-                ),
-              ),
-            )}
-            ${section(
-              "clusters",
-              "Where the recoveries came from",
-              table(
-                ["Cluster", "Failures", "Dates", "Status"],
-                e.clusters.map((c) => [c.name, c.failures, c.dates, c.status]),
-                720,
-              ),
-              p(
-                "The split-proof failures were about 17 different Debundle targets timing out over 23–25 November, plus provider_runtime_test. Mainline target history has no failed or timed-out verdict for them since 25 November, so this looks like a load episode that ended. Mainline tracking excludes PR invocations, so treat that as a lower bound. Nine failures were cancelled jobs and five were a container image fetch on 23 November; neither is a test flake.",
-              ),
-            )}
-            ${section(
-              "fixed",
-              "What landed",
-              table(
-                ["Test", "Mechanism", "Change", "Evidence"],
-                [
-                  [
-                    "All tests",
-                    "Only test_vm retried in CI; every other flake turned the head red and needed a whole rerun.",
-                    html`<span
-                      >${pr(20820)}: one in-invocation retry for every test,
-                      reported as FLAKY.</span
-                    >`,
-                    "Two FLAKY passes absorbed in the first 2 hours (18 test-running jobs). Measure rerun cycles for a week against 65 since 22 November.",
-                  ],
-                  [
-                    html`<${Code}
-                      >environments/internal/service:service_test<//
-                    >`,
-                    "The API server can publish a Pod as being deleted before removing it; the test assumed it never would.",
-                    pr(20847),
-                    "Old test failed 9 of 500 runs; fixed test passed 500 of 500.",
-                  ],
-                  [
-                    html`<${Code}>residentruntime:scheduler_test<//>`,
-                    "1 s budgets were about as long as a Postgres write under the race detector.",
-                    pr(20825),
-                    "1 failure in 150 runs before, 0 in 300 after. The compaction case is a separate, unreproduced failure.",
-                  ],
-                  [
-                    html`<${Code}
-                      >history_service/internal/ingress:integration_test<//
-                    >`,
-                    "The test helper gave each stream admission check 1 s; production gives 15 s, against a real Kubernetes API.",
-                    pr(20849),
-                    "Candidate fix: no reproduction in 800 idle runs; full test passes.",
-                  ],
-                  [
-                    html`<${Code}>providerio:providerio_test<//>`,
-                    "A 25 ms timer also had to cover the connect to the test server.",
-                    pr(20860),
-                    "Candidate fix: 1,500 of 1,500 passed. The slow connect only shows under load.",
-                  ],
-                  [
-                    html`<${Code}>test_thread_browser<//>`,
-                    "Docker start and stop, database cloning, key generation and CA loading ran on the event loop that also serves the mock login provider.",
-                    pr(20858),
-                    "Loop stalls of 1 s or more in 64 runs: 54 (82.6 s) before, 3 (8.6 s) after. The login timeout rose from 5 s to 30 s; no rerun covers that part yet.",
-                  ],
-                  [
-                    html`<${Code}>mcp:test_gateway_budget<//>`,
-                    "Waited out the 120 s production reconnect budget.",
-                    pr(20822),
-                    "296 s to 166 s on one run. Speed, not a flake.",
-                  ],
-                  [
-                    "Sampler test_service diagnostics",
-                    "An unanswered model request showed only a count.",
-                    pr(20854),
-                    "Diagnostic only.",
-                  ],
-                  [
-                    html`<${Code}>sampler:test_service<//>`,
-                    "An empty stdin poll waits at least 5 s by design, inside the fixture's 10 s wait for the next model request.",
-                    pr(20876),
-                    "40 of 40 fresh runs passed; the request gap fell from 5.2–6.8 s to 0.6–2.2 s.",
-                  ],
-                  [
-                    html`<${Code}>residentruntime/session:integration_test<//>`,
-                    "The fake Code Mode host was the whole race-instrumented test binary re-launched, and missed the 2 s handshake limit under load.",
-                    html`<span
-                      >${pr(20874)}: a small dedicated fake-host binary.
-                      ${pr(20879)}: the advance helper waits for its request
-                      instead of a fixed 3 s.</span
-                    >`,
-                    "1 failure in 30 runs before, 0 in 30 after. Also covers scheduler_test's fake-host start failure.",
-                  ],
-                  [
-                    html`<${Code}>scheduler_test<//>`,
-                    "The turn-limit test's follow-up turn shared a 1 s limit; a hang gave no stacks because Go's timeout fired after Bazel's.",
-                    html`<span>${pr(20888)}, ${pr(20885)}, ${pr(20870)}</span>`,
-                    "Turn-limit test: 2 failures in 60 reported, 0 in 120 after (unmatched). Go now prints stacks before Bazel's kill; stalled waits dump goroutines.",
-                  ],
-                  [
-                    html`<${Code}>sampler/internal/executor:executor_test<//>`,
-                    "A 150 ms reconnect budget left each handshake attempt 100 ms, which expired under load.",
-                    pr(20884),
-                    "Candidate fix: not reproduced in 2,400 runs before; 320 of 320 after.",
-                  ],
-                  [
-                    html`<${Code}>env/e2e:test_restart<//>`,
-                    "Read History's cursor once, before the stopped harness's exit event had been delivered.",
-                    pr(20872),
-                    "6 of 6 fresh runs after.",
-                  ],
-                  [
-                    html`<${Code}>app:test_bridge<//>`,
-                    "Test helpers waited 1 s for a SQLite lock the Runtime holds for up to 5 s.",
-                    pr(20873),
-                    "10 of 10 fresh runs after.",
-                  ],
-                  [
-                    html`<${Code}>augur/sim:transfers_test<//>`,
-                    "Never hung: one case ran 1,000 simulations, and the target crossed its 60 s limit on loaded executors.",
-                    pr(20882),
-                    "Case time 8.5–19 s to 0.8–2.0 s; 10 of 10 runs passed.",
-                  ],
-                  [
-                    "Policy Controller fixtures",
-                    "The fixture reserved a health-probe port, released it, then passed the number on; a parallel test could take it.",
-                    pr(20878),
-                    "The controller now accepts an inherited listener, so the port is never released. Seen once in about 256 shard runs.",
-                  ],
-                  [
-                    html`<${Code}>test_thread_browser<//>`,
-                    "App bug: Escape could close the delivery-details popover before Mantine's focus trap ran, leaving focus on the page body.",
-                    pr(20891),
-                    "Forced order: 8 of 8 failed before, 0 of 8 after.",
-                  ],
-                  [
-                    "Diagnostics",
-                    "Failures left too little evidence to diagnose.",
-                    html`<span
-                      >${pr(20857)} (K3s container logs and CPU counters),
-                      ${pr(20859)} (asyncio debug mode in app tests),
-                      ${pr(20880)} (Go test services write spans to their
-                      logs)</span
-                    >`,
-                    "Asyncio debug mode cost nothing measurable over 64 runs.",
-                  ],
-                ],
-                900,
-              ),
-            )}
-            ${section(
-              "review",
-              "In review",
-              table(
-                ["PR", "What it does", "Why it matters"],
-                [
-                  [
-                    pr(20851),
-                    "The codex-executor liveness probe restarts the container after three missed checks (about 15 s) instead of one.",
-                    "Confirmed cause of test_gateway_crash and test_sampler_roll failures, likely test_services_central. It also changes the staging manifest, so review it as a staging deployment change.",
-                  ],
-                  [
-                    pr(20871),
-                    "The companion's ownership socket is created under a staging name, chmodded to 0600, then renamed into place.",
-                    "A production race: the socket briefly existed with default permissions (0755). Fixes companion executor_test.",
-                  ],
-                  [
-                    pr(20893),
-                    "The provider idle budget measures provider silence, pausing during durable writes, instead of time between writes.",
-                    "A slow database could cancel a healthy provider stream and abort its write. Fixes scheduler_test's long-progress case: 1 failure in 60 single-CPU runs before, 0 in 60 after. Changes the documented timeout contract.",
-                  ],
-                ],
-                760,
-              ),
-            )}
-            ${section(
-              "starvation",
-              "The shared cause: starved executors",
-              p(
-                "The remaining MCP and browser failures both trace to the executor running short of CPU, not to wrong behavior. In the MCP suites the test's K3s API server stopped answering: TLS handshake timeouts in setup, kubectl failures in teardown, 503s, and coredns, Postgres, cert-manager and the sampler all failing probes in the same minutes. In the reproduced thread-browser failure, the app's login step took 5.53 s while the test process's own recorder thread paused 4.12 s, so the whole process was starved.",
-              ),
-              p(
-                "One passing MCP run used about 5 cores against a 4-unit request and lost about 17% of busy CPU to the host. That is one sample. These targets don't set EstimatedComputeUnits explicitly. Next: read executor CPU and steal metrics for starved shards, then set explicit resource requests, before tightening tests further.",
-              ),
-            )}
-            ${section(
-              "open",
-              "Still open",
-              table(
-                ["Test", "Finding", "Next step"],
-                [
-                  [
-                    html`<${Code}>sampler:test_service<//>`,
-                    "CI-only mode: one model request was still in flight at shutdown after the turn completed. Not reproduced in 70 runs.",
-                    "Teardown now names the unsettled request (#20854) and spans are on (#20880); read them at the next occurrence.",
-                  ],
-                  [
-                    html`<${Code}>residentruntime/session:integration_test<//>`,
-                    "execute_ack still blocked at its 10 s deadline in CI. Not reproduced in 30 runs.",
-                    "Goroutine stacks are now dumped at that deadline.",
-                  ],
-                  [
-                    html`<${Code}>scheduler_test<//>`,
-                    "Compaction case: a nested tool's handler hung. Not reproduced in 280 runs.",
-                    "Goroutine dumps (#20870) at the next occurrence.",
-                  ],
-                  [
-                    html`<${Code}>orchestration_v1_test<//>`,
-                    "Possibly a production bug: the 250 ms regex guard (patternBudget) is wall-clock time, so a starved CPU can reject valid input.",
-                    "Decide whether to measure CPU time or make the budget configurable.",
-                  ],
-                  [
-                    html`<${Code}>test_thread_browser<//>`,
-                    "First History push denied with SVID unavailable. Not reproduced.",
-                    "Ingress auth logging with trace IDs.",
-                  ],
-                  [
-                    "Executor starvation",
-                    "The shared trigger for the MCP and browser failures; app test_live's 5 s timeout is the same class.",
-                    "Executor CPU and steal metrics (#20857 now records them), then explicit resource requests.",
-                  ],
-                ],
-                760,
-              ),
-              p(
-                "Excluded as not flakes: rpc:integration_test failed on both attempts on four heads of one PR (#20827, closed) and passes on devel. On 25 November, one Firecracker start failure took down five sampler and History targets at once.",
-              ),
-            )}
-            ${section(
-              "evidence",
-              "Scope and evidence",
-              p(e.method),
-              disclosure(
-                "All 65 same-input recoveries",
-                table(
-                  ["Failed at (UTC)", "Job", "Failing targets"],
-                  e.recoveries.map((r) => [
-                    r.failed_at,
-                    link(
-                      repo + "/actions/runs/" + r.run + "/job/" + r.job,
-                      r.job,
-                    ),
-                    r.targets.length
-                      ? r.targets
-                          .map((t, i) => t + " (" + r.verdicts[i] + ")")
-                          .join(", ")
-                      : r.other_signature || "No target in log",
-                  ]),
-                  760,
-                ),
-              ),
-              p(
-                link("./evidence.json", "Measurement data"),
-                " · ",
-                link("./manifest.json", "Manifest"),
-              ),
-            )}
-          <//><//
+          ><${Stack} gap="xl">${content()}<//><//
         >`;
       }
       mount(Report);
