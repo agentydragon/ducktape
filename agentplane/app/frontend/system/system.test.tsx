@@ -156,7 +156,13 @@ it("shows History's schema version, why batches wait, and each migration's state
         { name: "test_running", pass: 1, rowsDone: 1234n, cursor: '{"id": 7}', state: { case: "running", value: {} } },
         { name: "test_failing", pass: 2, state: { case: "failing", value: { error: "test batch refused" } } },
         { name: "test_waiting", pass: 1, state: { case: "waiting", value: {} } },
-        { name: "test_finished", pass: 1, rowsDone: 3n, cursor: '{"id": 9}', state: { case: "finished", value: { finishedAt: CHECKED_AT } } },
+        {
+          name: "test_finished",
+          pass: 1,
+          rowsDone: 3n,
+          cursor: '{"id": 9}',
+          state: { case: "finished", value: { finishedAt: CHECKED_AT } },
+        },
       ],
     })
   );
@@ -199,7 +205,9 @@ it("keeps the last status as Last seen while the watch reconnects, until the new
     migrationWatches[1]?.send({
       schemaVersion: 2n,
       knownSchemaVersion: 2n,
-      backgroundMigrations: [{ ...running, rowsDone: 9n, state: { case: "finished", value: { finishedAt: CHECKED_AT } } }],
+      backgroundMigrations: [
+        { ...running, rowsDone: 9n, state: { case: "finished", value: { finishedAt: CHECKED_AT } } },
+      ],
     })
   );
   const section = migrationsOf(view);

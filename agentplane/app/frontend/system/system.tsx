@@ -362,7 +362,13 @@ function MigrationState({ migration: { state, pass } }: { migration: BackgroundM
       );
     case "finished": {
       const at = state.value.finishedAt;
-      return at === undefined ? <>Finished</> : <>Finished <TimeAgo value={timestampDate(at)} /></>;
+      return at === undefined ? (
+        <>Finished</>
+      ) : (
+        <>
+          Finished <TimeAgo value={timestampDate(at)} />
+        </>
+      );
     }
     case undefined:
       return <>Unknown state{passText}</>;
