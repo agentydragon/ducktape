@@ -2,6 +2,7 @@
 """Publish one reviewed, source-pinned snapshot in its history namespace."""
 
 import argparse
+import hashlib
 import json
 import re
 import subprocess
@@ -41,13 +42,15 @@ def main():
     if git("cat-file", "-t", args.source) != "commit":
         parser.error("source is not an available commit")
     evidence = json.loads(args.evidence.read_text())
-    attribution = json.loads(args.attribution.read_text()) if args.attribution else None
+    evidence_bytes = (json.dumps(evidence, indent=2) + "\n").encode("utf-8")
+    attribution = json.loads(args.attribution.read_text()) if args.attribution is not None else None
     report = args.report.read_bytes()
     snapshot = args.out / args.kind
     snapshot.mkdir(parents=True, exist_ok=True)
     (snapshot / "report.md").unlink(missing_ok=True)
-    (snapshot / "evidence.json").write_text(json.dumps(evidence, indent=2) + "\n")
-    if attribution is not None:
+    (snapshot / "evidence.json").write_bytes(evidence_bytes)
+    (snapshot / "index.html").write_bytes(report)
+    if args.attribution is not None:
         (snapshot / "attribution.json").write_text(json.dumps(attribution, indent=2) + "\n")
     else:
         (snapshot / "attribution.json").unlink(missing_ok=True)
@@ -56,10 +59,11 @@ def main():
         "window_start_utc": args.window_start,
         "window_end_utc": args.window_end,
         "published_at_utc": datetime.now(UTC).isoformat(),
-        "attribution": "measured" if attribution else "not collected",
+        "attribution": "measured" if args.attribution is not None else "not collected",
+        "evidence_sha256": hashlib.sha256(evidence_bytes).hexdigest(),
+        "report_sha256": hashlib.sha256(report).hexdigest(),
     }
     (snapshot / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
-    (snapshot / "index.html").write_bytes(report)
 
 
 if __name__ == "__main__":
