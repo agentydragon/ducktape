@@ -132,9 +132,8 @@ Identity changes only while nothing runs.
 
 Goose 20 adds typed tables alongside `sandbox_record`. Goose 21 projects the current
 inventory under row locks. Create retries check the caller, initial Identity UID and
-binary request in `environment_create_receipt` by Environment UID. The annotation
-is still written for rollback readers but cannot authorize a retry if the typed
-receipt is missing or malformed. Other reads still use the original object.
+binary request in `environment_create_receipt` by Environment UID. New launches omit
+the legacy annotation. A missing or malformed binary receipt denies retries. Other reads still use the original object.
 Existing UIDs, version checks, controller ownership, assignments and volume
 reservations stay on their existing keys. Dispatcher still locks the parent for admission.
 

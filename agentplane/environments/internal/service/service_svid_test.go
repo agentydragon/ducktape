@@ -1,7 +1,6 @@
 package service
 
 import (
-	"encoding/json"
 	"testing"
 	"time"
 
@@ -102,18 +101,6 @@ func TestEnvironmentServiceServiceRolesStayMethodScoped(t *testing.T) {
 	createdSandbox := objects.sandbox(t, "service-created")
 	if err != nil || created.GetUid() != string(createdSandbox.UID) {
 		t.Fatalf("service launcher create = %v, %v", created, err)
-	}
-	var receipt struct {
-		Actor struct {
-			Kind            string `json:"kind"`
-			ServiceSPIFFEID string `json:"service_spiffe_id"`
-		} `json:"actor"`
-	}
-	if err := json.Unmarshal([]byte(createdSandbox.Annotations[sandboxapi.CreateIntentAnnotation]), &receipt); err != nil {
-		t.Fatal(err)
-	}
-	if receipt.Actor.Kind != "service" || receipt.Actor.ServiceSPIFFEID != launcherID {
-		t.Fatalf("service create receipt actor = %+v", receipt.Actor)
 	}
 	retried, err := launcher.CreateEnvironment(t.Context(), launchRequest)
 	if err != nil || !proto.Equal(created, retried) {

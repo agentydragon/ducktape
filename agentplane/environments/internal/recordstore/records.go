@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sqlcdb"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"google.golang.org/protobuf/proto"
@@ -31,8 +32,22 @@ func (r Records) Reader() client.Reader {
 }
 
 // Create records a new Sandbox with sandbox's name, labels, annotations and spec, and sets sandbox to the record.
+// CreateWithReceipt commits the launch and its immutable retry evidence together.
+func (r Records) CreateWithReceipt(ctx context.Context, sandbox *sandboxapi.Sandbox, caller string, request *environmentpb.CreateEnvironmentRequest) error {
+	original := proto.CloneOf(request)
+	original.ActingIdentityUid = "" // Stored separately as the initial Identity pin.
+	wire, err := proto.Marshal(original)
+	if err != nil {
+		return err
+	}
+	receipt := &sqlcdb.ProjectCreateReceiptParams{
+		CreatorSpiffeID: caller, InitialIdentityUID: request.GetActingIdentityUid(), RequestProto: wire,
+	}
+	return apiError(sandbox, r.Store.create(ctx, sandbox, r.IndependentVolumeDefaults, receipt))
+}
+
 func (r Records) Create(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
-	return apiError(sandbox, r.Store.create(ctx, sandbox, r.IndependentVolumeDefaults))
+	return apiError(sandbox, r.Store.create(ctx, sandbox, r.IndependentVolumeDefaults, nil))
 }
 
 // WriteSpec applies change to the spec of sandbox as read, writes the spec over that record, and sets sandbox to the

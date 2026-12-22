@@ -8,8 +8,10 @@ import (
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/environments/templatespec"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"google.golang.org/protobuf/proto"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -105,9 +107,18 @@ func (r Records) SetReadiness(t *testing.T, name types.NamespacedName, condition
 }
 
 // CreateIntent returns the Environment owner's receipt for replaying a launch.
-func (r Records) CreateIntent(t *testing.T, name types.NamespacedName) string {
+func (r Records) CreateIntent(t *testing.T, name types.NamespacedName) (string, *environmentpb.CreateEnvironmentRequest) {
 	t.Helper()
-	return r.get(t, name).Annotations[sandboxapi.CreateIntentAnnotation]
+	var actor string
+	var wire []byte
+	var request environmentpb.CreateEnvironmentRequest
+	if err := r.db.QueryRowContext(t.Context(), "SELECT creator_spiffe_id, request_proto FROM environment_create_receipt WHERE environment_uid=$1", string(r.get(t, name).UID)).Scan(&actor, &wire); err != nil {
+		t.Fatal(err)
+	}
+	if err := proto.Unmarshal(wire, &request); err != nil {
+		t.Fatal(err)
+	}
+	return actor, &request
 }
 
 func (r Records) get(t *testing.T, name types.NamespacedName) *sandboxapi.Sandbox {
