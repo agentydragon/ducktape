@@ -117,7 +117,9 @@ def test_grant_jobs_use_only_their_database_owner_credentials(staging_manifests:
         {
             manifest["spec"]["name"]: manifest["spec"]["owner"]
             for manifest in staging_manifests
-            if manifest["kind"] == "Database" and manifest["spec"]["cluster"]["name"] == cluster["metadata"]["name"]
+            if manifest["kind"] == "Database"
+            and manifest["spec"]["cluster"]["name"] == cluster["metadata"]["name"]
+            and manifest["spec"].get("ensure") != "absent"
         }
     )
     for database, owner in owners.items():
