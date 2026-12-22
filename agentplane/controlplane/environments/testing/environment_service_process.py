@@ -9,7 +9,9 @@ from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Protocol
 
+import asyncpg
 import grpc
 from google.protobuf.json_format import MessageToJson
 from python.runfiles import Runfiles
@@ -19,7 +21,7 @@ from agentplane.controlplane.environments.testing.environment_service_endpoint i
     EnvironmentServiceEndpoint,
     environment_service_endpoint,
 )
-from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
+from agentplane.controlplane.environments.v1 import environment_service_pb2_grpc as rpc
 from agentplane.controlplane.session_dispatcher.client import SandboxControlClient
 from agentplane.grpc.calls import ServiceError
 from agentplane.net.peertls import config_pb2
@@ -31,10 +33,17 @@ from agentplane.net.peertls.config import (
     SANDBOX_CONTROLLER_URI,
 )
 from agentplane.policy.testing.policy_controller_process import PolicyController
+from agentplane.proto.identity_pb2 import SandboxDestination
 from agentplane.testing.go_process import RestartGoProcess, WhileStopped, restartable_grpc_service
 from agentplane.testing.postgres_url import go_postgres_url
 from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf
+from util.db_url import render_postgresql_url
 from util.net import listen_tcp
+
+
+class Runner(Protocol):
+    @property
+    def destination(self) -> SandboxDestination: ...
 
 
 @dataclass
@@ -89,26 +98,14 @@ class EnvironmentServiceProcess:
         self.process = started.process
         self.log_path = started.stderr
 
-    async def wait_for_runner(
-        self, client: SandboxControlClient, sandbox: SandboxCluster, *, timeout_s: float = 15
-    ) -> None:
+    async def wait_for_runner(self, client: SandboxControlClient, sandbox: Runner, *, timeout_s: float = 15) -> None:
         """Wait until this peer can observe the Sandbox Runtime through its production proxy."""
         destination = sandbox.destination
-        published = False
         deadline = asyncio.get_running_loop().time() + timeout_s
         while True:
             if self.process.returncode is not None:
                 raise RuntimeError(f"EnvironmentService exited with {self.process.returncode}; see {self.log_path}")
             try:
-                if not published:
-                    status = await client.runner(destination).status()
-                    await sandbox.records.publish_runtime(
-                        destination.target.uid,
-                        sandbox.pod_uid,
-                        sandbox.environment_runtime_identity_uri,
-                        status.environment_runtime_boot_id,
-                    )
-                    published = True
                 await client.list_sessions(destination)
                 return
             except ServiceError as error:
@@ -149,10 +146,15 @@ async def run_environment_service(
     """
     if endpoint is not None and environment_runtime_ca is not None:
         raise ValueError("an endpoint brings its own CA")
-    if policy_controller.sandbox_records is None:
-        raise ValueError(f"Policy Controller {policy_controller.namespace!r} has no Environments database")
-    await policy_controller.sandbox_records.initialize()
-    database_url = policy_controller.sandbox_records.database_url
+    database_url = policy_controller.environments_database_url
+    if database_url is None:
+        raise ValueError("Policy Controller has no Environments database")
+    # The Dispatcher shares the database and queries this schema by name.
+    connection = await asyncpg.connect(render_postgresql_url(database_url, "postgresql"))
+    try:
+        await connection.execute("CREATE SCHEMA IF NOT EXISTS environment_records")
+    finally:
+        await connection.close()
     runfiles = Runfiles.Create()
     assert runfiles is not None
     binary = runfiles.Rlocation(
@@ -160,7 +162,9 @@ async def run_environment_service(
     )
     assert binary is not None
     async with AsyncExitStack() as stack:
-        endpoint = endpoint or stack.enter_context(environment_service_endpoint(environment_runtime_ca))
+        endpoint = endpoint or stack.enter_context(
+            environment_service_endpoint(environment_runtime_ca or policy_controller.environment_ca)
+        )
         listener, ca, ca_file = endpoint.listener, endpoint.ca, endpoint.ca_file
         directory = Path(stack.enter_context(TemporaryDirectory(prefix="environments-test-")))
         server_dir = directory / "server"
@@ -210,7 +214,9 @@ async def run_environment_service(
             "ENVIRONMENTS_TEST_KEY": str(key),
             "ENVIRONMENTS_TEST_CA": str(ca_file),
         }
+        runtime_listener = stack.enter_context(listen_tcp())
         if runtime_proxy:
+            environment["ENVIRONMENTS_TEST_LIFECYCLE_GATEWAY"] = f"localhost:{runtime_listener.port}"
             environment |= {
                 "ENVIRONMENTS_TEST_RUNTIME_PROXY_CERT": str(runtime_proxy_cert),
                 "ENVIRONMENTS_TEST_RUNTIME_PROXY_KEY": str(runtime_proxy_key),
@@ -222,7 +228,6 @@ async def run_environment_service(
         async with restartable_grpc_service(
             Path(binary), env=environment, listener=listener, credentials=credentials, log_name="environments"
         ) as (started, restart):
-            runtime_listener = stack.enter_context(listen_tcp())
             peer = EnvironmentServiceProcess(
                 runtime_target=f"localhost:{runtime_listener.port}",
                 target=f"localhost:{listener.port}",
@@ -269,3 +274,28 @@ async def run_environment_service(
                     )
                 )
             yield peer
+
+
+@asynccontextmanager
+async def controller_service(
+    kubeconfig: Path,
+    policy: PolicyController,
+    endpoint: EnvironmentServiceEndpoint,
+    *,
+    reconcile: bool,
+    observe_runtime: bool = False,
+    namespace: str | None = None,
+) -> AsyncIterator[rpc.EnvironmentServiceStub]:
+    async with (
+        run_environment_service(
+            kubeconfig,
+            policy,
+            caller_uri=SANDBOX_CONTROLLER_URI,
+            endpoint=endpoint,
+            runtime_proxy=observe_runtime,
+            reconcile=reconcile,
+            sandbox_namespace=namespace,
+        ) as peer,
+        grpc.aio.secure_channel(peer.target, peer.channel_credentials(SANDBOX_CONTROLLER_URI)) as channel,
+    ):
+        yield rpc.EnvironmentServiceStub(channel)

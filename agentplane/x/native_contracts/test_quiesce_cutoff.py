@@ -297,8 +297,12 @@ async def test_routed_interrupt_cannot_cross_quiesce_history_seal(
         # The held call already passed Environments routing and the Session service-SVID check. Only
         # now does it enter the production HarnessHost handler; the interceptor records its status.
         await asyncio.to_thread((gate / "release").write_text, "release")
-        with pytest.raises(RefusedError):
+        # The controller may withdraw the assignment before the refusal reaches the caller.
+        # In either case the Runtime itself must report the admission fence below.
+        with pytest.raises((RefusedError, ServiceError)) as rejected:
             await asyncio.wait_for(delayed_call, timeout=10)
+        if isinstance(rejected.value, ServiceError):
+            assert rejected.value.code.name == "UNAVAILABLE"
         await _wait_for_file(gate / "result", "FailedPrecondition")
 
         after = await _history_page(history_service, session_id)

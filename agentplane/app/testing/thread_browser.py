@@ -34,7 +34,8 @@ from agentplane.app.testing.replication_source import (
     add_replication_source,
 )
 from agentplane.app.testing.thread_test_support import ThreadHTTP
-from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster, SandboxSite
+from agentplane.controlplane.environments.testing.controller_site import SandboxSite
+from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
 from agentplane.controlplane.session_dispatcher.client import SandboxControlClient
 from agentplane.controlplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import (

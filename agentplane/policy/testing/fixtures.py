@@ -10,11 +10,8 @@ from pathlib import Path
 import pytest
 
 from agentplane.controlplane.environments.testing.environment_service_endpoint import EnvironmentServiceEndpoint
-from agentplane.controlplane.environments.testing.environment_service_process import (
-    EnvironmentServiceProcess,
-    run_environment_service,
-)
-from agentplane.net.peertls.config import SANDBOX_CONTROLLER_URI
+from agentplane.controlplane.environments.testing.environment_service_process import controller_service
+from agentplane.controlplane.environments.v1 import environment_service_pb2_grpc as rpc
 from agentplane.policy.testing.policy_controller_process import PolicyController, PolicyControllers
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from agentplane.testing.postgres_url import go_postgres_url
@@ -50,15 +47,10 @@ async def run_policy_controllers(
         environments_url = stack.enter_context(create_temporary_database(postgres_admin_url, database_names()))
 
         def environments(
-            controller: PolicyController, endpoint: EnvironmentServiceEndpoint
-        ) -> AbstractAsyncContextManager[EnvironmentServiceProcess]:
-            # Only the controller reads it; it dials no Runtime.
-            return run_environment_service(
-                api_server.kubeconfig,
-                controller,
-                caller_uri=SANDBOX_CONTROLLER_URI,
-                endpoint=endpoint,
-                runtime_proxy=False,
+            controller: PolicyController, endpoint: EnvironmentServiceEndpoint, reconcile: bool, observe_runtime: bool
+        ) -> AbstractAsyncContextManager[rpc.EnvironmentServiceStub]:
+            return controller_service(
+                api_server.kubeconfig, controller, endpoint, reconcile=reconcile, observe_runtime=observe_runtime
             )
 
         yield PolicyControllers(

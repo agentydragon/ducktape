@@ -18,16 +18,19 @@ py_library(
     deps = [
         ":environment_service_endpoint",
         "//agentplane/controlplane/environments:config_pb2",
-        "//agentplane/controlplane/environments/testing/sandboxcluster:kubernetes",
+        "//agentplane/controlplane/environments/v1:environment_service_pb2_grpc",
         "//agentplane/controlplane/session_dispatcher:client",
         "//agentplane/grpc:calls",
         "//agentplane/net/peertls:config",
         "//agentplane/net/peertls:config_pb2",
         "//agentplane/policy/testing:policy_controller_process",
+        "//agentplane/proto:identity_pb2",
         "//agentplane/testing:go_process",
         "//agentplane/testing:postgres_url",
         "//agentplane/testing:tls",
+        "//util:db_url",
         "//util:net",
+        "@pypi//asyncpg",
         "@pypi//grpcio",
         "@pypi//protobuf",
         "@pypi//types_protobuf",  # keep: mypy follows generated SandboxDestination stubs
@@ -72,16 +75,6 @@ py_library(
 )
 
 py_library(
-    name = "sandbox_records",
-    srcs = ["sandbox_records.py"],
-    deps = [
-        "//agentplane:sandbox_resource",
-        "//util:db_url",
-        "@pypi//asyncpg",
-    ],
-)
-
-py_library(
     name = "environment_ref",
     srcs = ["environment_ref.py"],
     deps = [
@@ -95,8 +88,7 @@ py_library(
     name = "controller_site",
     srcs = ["controller_site.py"],
     deps = [
-        ":environment_service_process",
-        "//agentplane/controlplane/environments/testing/sandboxcluster:kubernetes",
+        "//agentplane:sandbox_resource",
         "//agentplane/controlplane/environments/v1:environment_service_pb2",
         "//agentplane/controlplane/environments/v1:environment_service_pb2_grpc",
         "//agentplane/net/peertls:config",

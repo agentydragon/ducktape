@@ -53,7 +53,6 @@ py_library(
     deps = [
         "//agentplane/controlplane/environments/testing:environment_service_endpoint",
         "//agentplane/controlplane/environments/testing:environment_service_process",
-        "//agentplane/controlplane/environments/testing:sandbox_records",
         "//agentplane/net/peertls:config",
         "//agentplane/policy/testing:policy_controller_process",
         "//agentplane/testing:kubernetes_apiserver",

@@ -204,6 +204,7 @@ py_library(
         ":kubernetes_apiserver",
         ":kubernetes_apiserver_fixtures",
         ":sandbox_fixtures",
+        "//agentplane/controlplane/environments/testing:controller_site",
         "//agentplane/controlplane/environments/testing/sandboxcluster:kubernetes",
         "//agentplane/controlplane/session_dispatcher:client",
         "//agentplane/controlplane/session_dispatcher/dispatcher:testing_client",

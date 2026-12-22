@@ -5,7 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster, SandboxSite
+from agentplane.controlplane.environments.testing.controller_site import SandboxSite
+from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
 from agentplane.controlplane.session_dispatcher.client import SandboxControlClient
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.controlplane.session_dispatcher.testing.dispatcher_process import (

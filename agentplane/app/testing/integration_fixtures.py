@@ -11,7 +11,8 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from agentplane.app.testing.history import SessionHistory
 from agentplane.app.testing.replication_process import AppProcess, GatewayAccess, SandboxesAccess, app_process
 from agentplane.app.testing.thread_test_support import ThreadHTTP
-from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster, SandboxSite
+from agentplane.controlplane.environments.testing.controller_site import SandboxSite
+from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
 from agentplane.controlplane.environments.testing.sandboxcluster.sandbox_namespace import SandboxNamespace
 from agentplane.controlplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 from agentplane.history_service.testing.fixtures import (
@@ -130,10 +131,7 @@ def content(history: History) -> SessionHistory:
 
 @pytest.fixture
 async def namespace(api_server: KubernetesApiServer, policy_controllers: PolicyControllers) -> SandboxNamespace:
-    created = await SandboxNamespace.new(api_server, policy_controllers.sandbox_records)
-    # History registers the namespace's runners through the controller whose EnvironmentService serves their rows.
-    await policy_controllers.serving(created.name, workload_registrations=True)
-    return created
+    return await SandboxNamespace.new(api_server, policy_controllers)
 
 
 AUDIENCE = "agentplane-test"

@@ -24,6 +24,7 @@ from agentplane.app.testing.peer_tls import app_peer_tls
 from agentplane.app.testing.replication_process import AppProcess, GatewayAccess, SandboxesAccess, app_process
 from agentplane.app.testing.thread_test_support import ThreadHTTP
 from agentplane.controlplane.environments.testing.sandboxcluster.sandbox_namespace import SandboxNamespace
+from agentplane.controlplane.environments.v1.environment_service_pb2 import SetEnvironmentIdentityRequest
 from agentplane.controlplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.controlplane.session_dispatcher.testing.dispatcher_process import (
@@ -48,11 +49,13 @@ async def seeded(namespace: SandboxNamespace, policy_controllers: PolicyControll
     # PolicyService registers a Sandbox's runner only for the Identity the Sandbox names.
     runner = await policy.create_identity("test-live-runner-identity", "Test runner Identity")
     shelved = await policy.create_identity("test-live-shelved-identity", "Test shelved Identity")
-    await namespace.runner("runner-1", identity=runner.identity.name, identity_uid=runner.identity.uid)
+    await namespace.site.run_pod(await namespace.site.create("runner-1", runner.identity.uid))
     await namespace.core_v1.create_namespaced_service_account(
         namespace.name, k8s_client.V1ServiceAccount(metadata=k8s_client.V1ObjectMeta(name="runner-1"))
     )
-    await namespace.sandbox("shelved", identity=shelved.identity.name, identity_uid=shelved.identity.uid, running=False)
+    parked = await namespace.site.create("shelved", shelved.identity.uid)
+    await namespace.site.run_pod(parked)
+    await namespace.site.suspend(parked.uid)
     async with policy.client(POLICY_MANAGER_URI) as manager:
         await manager.create_policy_set(
             "github", {"rules": [{"type": "egress", "hosts": ["api.github.com"], "methods": ["GET"]}]}
@@ -208,9 +211,11 @@ async def test_thread_metadata_watch_follows_replica_commits(
             thread_id = await event_logs.seed("shelved", "test-global-thread")
             controller = await policy_controllers.serving(namespace.name)
             identity = await controller.create_identity("test-archive-identity", "Test archive execution Identity")
-            sandbox = await namespace.patch_sandbox_status("shelved", {"stopStage": "Stopped"})
-            await namespace.patch_sandbox_spec(
-                "shelved", {"identity": {"name": identity.identity.name}}, identity_uid=identity.identity.uid
+            sandbox = await namespace.site.find("shelved")
+            assert sandbox is not None
+            await namespace.site.service.SetEnvironmentIdentity(
+                SetEnvironmentIdentityRequest(environment_uid=sandbox.uid, acting_identity_uid=identity.identity.uid),
+                timeout=10,
             )
             await session_dispatcher.unary(
                 session_dispatcher.stub.CreateSession,
@@ -220,9 +225,7 @@ async def test_thread_metadata_watch_follows_replica_commits(
                     spec=session_pb2.SessionSpec(
                         placement=session_pb2.SessionPlacement(
                             environment_hosted=session_pb2.EnvironmentHostedPlacement(
-                                environment=session_pb2.ExactEnvironment(
-                                    name="shelved", uid=sandbox["metadata"]["uid"]
-                                ),
+                                environment=session_pb2.ExactEnvironment(name="shelved", uid=sandbox.uid),
                                 harness=session_pb2.HARNESS_CODEX,
                             )
                         ),

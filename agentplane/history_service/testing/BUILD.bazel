@@ -1,3 +1,4 @@
+# gazelle:resolve py agentplane.controlplane.environments.v1.environment_service_pb2 //agentplane/controlplane/environments/v1:environment_service_pb2
 # gazelle:resolve py _pytest.fixtures @pypi//pytest
 
 # gazelle:resolve py agentplane.policy.v1.policy_service_pb2 //agentplane/policy/v1:policy_service_pb2
@@ -150,6 +151,8 @@ py_library(
     data = ["//agentplane/history_service/cmd:history-service"],
     deps = [
         "//agentplane:subjects",
+        "//agentplane/controlplane/environments/testing:controller_site",
+        "//agentplane/controlplane/environments/v1:environment_service_pb2",
         "//agentplane/grpc:calls",
         "//agentplane/history_service:client",
         "//agentplane/history_service:config_pb2",
@@ -161,7 +164,6 @@ py_library(
         "//agentplane/net/peertls:config",
         "//agentplane/net/peertls:config_pb2",
         "//agentplane/policy/testing:policy_controller_process",
-        "//agentplane/policy/testing:workload_registrations",
         "//agentplane/policy/v1:policy_service_pb2",
         "//agentplane/postgres/background:runner_pb2",
         "//agentplane/proto:event_log_pb2",

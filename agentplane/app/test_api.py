@@ -60,11 +60,12 @@ async def test_go_app_serves_environment_and_thread_views_from_generated_contrac
     assert (environment.name, environment.uid) == (listed.name, listed.uid)
     assert environment.observed_state.operating_mode == environment_service_pb2.OPERATING_MODE_RUNNING
     assert environment.kubernetes_diagnostics.HasField("pod")
-    assert environment.observed_state.readiness.state == environment_service_pb2.READINESS_STATE_READY
+    assert environment.observed_state.readiness.state == environment_service_pb2.READINESS_STATE_NOT_READY
+    assert environment.observed_state.readiness.reason == "NeverConnected"
 
     templates = await rpc(http, "environments", "ListEnvironmentTemplates")
     assert templates.status_code == 200, templates.text
-    assert templates.json().get("names", []) == []
+    assert templates.json()["names"] == ["pod"]
 
     threads_response = await rpc(http, "app", "ListThreadMetadata")
     assert threads_response.status_code == 200, threads_response.text
