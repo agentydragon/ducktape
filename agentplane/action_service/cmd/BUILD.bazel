@@ -55,6 +55,7 @@ go_library(
         "//agentplane/policy/v1:policy_service_go_proto",
         "//agentplane/policy/workloadclient/policyservice",
         "//agentplane/postgres",
+        "//agentplane/postgres/background",
         "//agentplane/postgres/migrate",
         "//agentplane/postgres/probes",
         "//agentplane/postgres/wakeups",

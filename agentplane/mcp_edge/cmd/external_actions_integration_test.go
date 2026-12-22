@@ -412,6 +412,10 @@ func startActionsBinary(
 		"service_readers":               []string{peertls.MCPEdgeURI, peertls.GitHubObserverURI},
 		"connection_delegation_service": peertls.MCPEdgeURI,
 		"policy_namespace":              externalPolicyNamespace,
+		"background_migrations": map[string]any{
+			"lease": "60s", "lock_timeout": "1s", "batch_delay": "0s", "pass_delay": "0s",
+			"poll": "1s", "max_retained_wal_bytes": 1 << 30, "status_interval": "1s",
+		},
 		"rpc": map[string]any{
 			"listen_address": "fd:3",
 			"tls":            map[string]any{"cert_file": serving.CertFile, "key_file": serving.KeyFile},

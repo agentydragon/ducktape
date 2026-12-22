@@ -41,21 +41,12 @@ func AuditThreadResults(ctx context.Context, db *sql.DB) (map[string]ThreadResul
 		if err := rows.Scan(&method, &raw); err != nil {
 			return nil, err
 		}
-		var message proto.Message
-		switch method {
-		case "read_thread":
-			message = &threadspb.ReadThreadResponse{}
-		case "read_message":
-			message = &threadspb.ReadThreadMessageResponse{}
-		case "post_message":
-			message = &threadspb.PostThreadMessageResponse{}
-		case "edit_message":
-			message = &threadspb.EditThreadMessageResponse{}
-		default:
+		message := threadResponse(method)
+		if message == nil {
 			method = "unknown"
 		}
 		count := counts[method]
-		if message != nil && verifiedReply(raw, message) {
+		if verifiedReply(raw, message) != nil {
 			count.Verified++
 		} else {
 			count.Unverified++
@@ -68,19 +59,34 @@ func AuditThreadResults(ctx context.Context, db *sql.DB) (map[string]ThreadResul
 	return counts, nil
 }
 
+func threadResponse(method string) proto.Message {
+	switch method {
+	case "read_thread":
+		return &threadspb.ReadThreadResponse{}
+	case "read_message":
+		return &threadspb.ReadThreadMessageResponse{}
+	case "post_message":
+		return &threadspb.PostThreadMessageResponse{}
+	case "edit_message":
+		return &threadspb.EditThreadMessageResponse{}
+	default:
+		return nil
+	}
+}
+
 // Strict protobuf parsing rejects duplicate keys and unknown fields. Check the
 // presented result too: protobuf equality alone misses renamed or omitted keys.
-func verifiedReply(raw []byte, message proto.Message) bool {
-	if protojson.Unmarshal(raw, message) != nil {
-		return false
+func verifiedReply(raw []byte, message proto.Message) []byte {
+	if message == nil || protojson.Unmarshal(raw, message) != nil {
+		return nil
 	}
 	wire, err := (actionresult.RPCResult{Message: message}).Binary()
 	if err != nil {
-		return false
+		return nil
 	}
 	rendered, err := actionresult.RenderRPCResult(wire, "")
 	if err != nil {
-		return false
+		return nil
 	}
 	var before, after any
 	decode := func(input []byte, dest *any) bool {
@@ -88,5 +94,8 @@ func verifiedReply(raw []byte, message proto.Message) bool {
 		decoder.UseNumber()
 		return decoder.Decode(dest) == nil
 	}
-	return decode(raw, &before) && decode(rendered, &after) && reflect.DeepEqual(before, after)
+	if decode(raw, &before) && decode(rendered, &after) && reflect.DeepEqual(before, after) {
+		return wire
+	}
+	return nil
 }

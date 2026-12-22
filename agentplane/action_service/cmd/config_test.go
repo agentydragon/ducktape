@@ -39,7 +39,17 @@ const requiredPolicyService = `policy_service:
     client_uri: ` + peertls.ActionsURI + `
 `
 
-const requiredFile = requiredRPC + requiredPolicyService + `policy_namespace: test-agentplane
+const requiredMigrations = `background_migrations:
+  lease: 60s
+  lock_timeout: 1s
+  batch_delay: 0s
+  pass_delay: 0s
+  poll: 1s
+  max_retained_wal_bytes: 1073741824
+  status_interval: 1s
+`
+
+const requiredFile = requiredRPC + requiredPolicyService + requiredMigrations + `policy_namespace: test-agentplane
 caller_service_account_namespaces: [test-agentplane]
 `
 
@@ -181,7 +191,7 @@ func TestOperatorIssuerIsRead(t *testing.T) {
 }
 
 func TestThePolicySettingsAreRead(t *testing.T) {
-	c, err := loadTestConfig(t, requiredRPC+requiredPolicyService+`policy_namespace: test-policies
+	c, err := loadTestConfig(t, requiredRPC+requiredPolicyService+requiredMigrations+`policy_namespace: test-policies
 caller_service_account_namespaces: [test-callers, test-more-callers]
 `)
 	if err != nil {
@@ -279,6 +289,7 @@ func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
 	for name, file := range map[string]string{
 		"listener without its address": strings.Replace(requiredFile, "  listen_address: \"0.0.0.0:8080\"", "  unknown: never-print-this", 1),
 		"missing listener":             strings.Replace(requiredFile, requiredRPC, "", 1),
+		"no migration settings":        strings.Replace(requiredFile, requiredMigrations, "", 1),
 		"no policy namespace":          strings.Replace(requiredFile, "policy_namespace: test-agentplane\n", "", 1),
 		"operator issuer without its audience": requiredFile + `operator_oidc:
   issuer: https://never-print-this.test.example/

@@ -398,6 +398,7 @@ class Actions(Construct):
                     caller_service_account_namespaces=sorted(props.caller_service_account_namespaces),
                     # The service defaults are spelled out, so the file states every value the service runs with.
                     direct_wait=duration_pb2.Duration(seconds=30),
+                    background_migrations=database.background_migrations(),
                     argument_pattern_budget=duration_pb2.Duration(seconds=1),
                     operator_oidc=props.operator_oidc,
                     action_groups=groups,

@@ -13,6 +13,7 @@ import "agentplane/action_service/api/contracts/executor_kind.proto";
 import "agentplane/identity/auth/listener.proto";
 import "agentplane/identity/operator/config.proto";
 import "agentplane/net/peertls/config.proto";
+import "agentplane/postgres/background/runner.proto";
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
 import "google/protobuf/struct.proto";
@@ -115,6 +116,7 @@ message Settings {
   // Bounds the regex matches of one Action argument-schema validation; waiting behind other validations of the same
   // schema is not counted. 1s when unset.
   google.protobuf.Duration argument_pattern_budget = 32 [(buf.validate.field).duration.gt = {}];
+  agentplane.postgres.background.Runner background_migrations = 33 [(buf.validate.field).required = true];
   // Absent, no operator is admitted.
   agentplane.identity.operator.OperatorOidc operator_oidc = 11;
   // The reviewed ActionGroups, by stable group key.
