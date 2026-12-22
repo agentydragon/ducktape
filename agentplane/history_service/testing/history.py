@@ -48,7 +48,9 @@ class History:
         """Bind the Session to the test writer unless a writer already pushed it."""
         if await self._writer(session_id) is not None:
             return
-        writer = WRITER if sandbox_name is None else ServiceAccountRef(namespace=WRITER.namespace, name=sandbox_name)
+        writer = self.service.default_writer
+        if sandbox_name is not None:
+            writer = ServiceAccountRef(namespace=writer.namespace, name=sandbox_name)
         if sandbox_name is not None and sandbox_namespace is not None:
             writer = await self._associate_writer_with_sandbox(writer, sandbox_name, sandbox_namespace)
         self._writers[session_id] = writer
