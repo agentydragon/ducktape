@@ -1,7 +1,7 @@
 package identitystore
 
 // CLEANUP(added 2026-12-22): Delete this file with the object column and its trigger, once every
-// Policy Controller replica runs the Goose 34 queries.
+// Policy Controller replica runs the Goose 37 queries.
 
 import (
 	"database/sql"
@@ -72,7 +72,7 @@ func TestLegacyRegistrationsReadBackFromTypedColumns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := provider.UpTo(ctx, 33); err != nil {
+	if _, err := provider.UpTo(ctx, 36); err != nil {
 		t.Fatal(err)
 	}
 	subjectUID := uuid.NewString()
