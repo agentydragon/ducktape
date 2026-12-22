@@ -426,12 +426,23 @@ type PreviewMethod =
   | typeof OperatorActionService.method.getTanaNodeSummaries;
 type PreviewReply = MessageInitShape<PreviewMethod["output"]>;
 interface Preview {
+  group: "gmail" | "grocy_sf" | "tana";
+  name: string;
+  args: NonNullable<ActionRequest["arguments"]>;
   method: PreviewMethod;
   response: PreviewReply;
   partial: PreviewReply;
 }
 
-function installPreviews(example: Preview, fixtures: readonly ActionRequest[]) {
+function installPreviews(example: Preview, ...variants: Preview["args"][]) {
+  const { args, group, name } = example;
+  const contract = group === "grocy_sf" ? "grocy" : group;
+  const fixtures = [args, args, args, ...variants].map((value, index) =>
+    actionRequest(ActionState.DECISION_PENDING, index + 1, group, name, {
+      presentationContract: `${contract}.${name}`,
+      arguments: value,
+    })
+  );
   const sent: string[] = [];
   let completeLookup!: (data: PreviewReply) => void;
   const pending = new Promise<PreviewReply>((resolve) => {
@@ -446,13 +457,10 @@ function installPreviews(example: Preview, fixtures: readonly ActionRequest[]) {
       return index === 2 ? example.partial : example.response;
     }),
   ]);
-  return { sent, completeLookup };
+  return { fixtures, sent, completeLookup };
 }
 
 const collapsedDecisionCases: (Preview & {
-  group: string;
-  name: string;
-  args: NonNullable<ActionRequest["arguments"]>;
   unsupported?: NonNullable<ActionRequest["arguments"]>;
   visible: readonly string[];
 })[] = [
@@ -539,21 +547,7 @@ it.each(collapsedDecisionCases)("offers compact $group $name decisions for a cle
     </ActionsTestApp>
   );
   const unknown = { ...example.args, unknown: true };
-  const fixtures = [example.args, example.args, example.args, example.unsupported ?? unknown, unknown].map(
-    (argumentsValue, index) =>
-      actionRequest(ActionState.DECISION_PENDING, index + 1, example.group, example.name, {
-        presentationContract:
-          example.group === "gmail"
-            ? `gmail.${example.name}`
-            : example.group === "grocy_sf"
-              ? `grocy.${example.name}`
-              : example.group === "tana"
-                ? `tana.${example.name}`
-                : "",
-        arguments: argumentsValue,
-      })
-  );
-  const { completeLookup } = installPreviews(example, fixtures);
+  const { fixtures, completeLookup } = installPreviews(example, example.unsupported ?? unknown, unknown);
   await sendActionRequests(fixtures);
 
   const cards = [...container.querySelectorAll(".agentplane-actions-sidebar-request")];
@@ -587,9 +581,6 @@ it.each(collapsedDecisionCases)("offers compact $group $name decisions for a cle
 });
 
 const expandedDecisionCases: (Preview & {
-  group: string;
-  name: string;
-  args: NonNullable<ActionRequest["arguments"]>;
   bulk: NonNullable<ActionRequest["arguments"]>;
   hidden: NonNullable<ActionRequest["arguments"]>;
   completeText: string[];
@@ -652,20 +643,7 @@ it.each(expandedDecisionCases)("keeps $group decisions behind the fully resolved
     </ActionsTestApp>
   );
   const { args, bulk, hidden, response } = example;
-  const fixtures = [args, args, args, bulk, hidden, { ...args, unknown: true }].map((argumentsValue, index) =>
-    actionRequest(ActionState.DECISION_PENDING, index + 1, example.group, example.name, {
-      presentationContract:
-        example.group === "gmail"
-          ? `gmail.${example.name}`
-          : example.group === "grocy_sf"
-            ? `grocy.${example.name}`
-            : example.group === "tana"
-              ? `tana.${example.name}`
-              : "",
-      arguments: argumentsValue,
-    })
-  );
-  const { sent, completeLookup } = installPreviews(example, fixtures);
+  const { fixtures, sent, completeLookup } = installPreviews(example, bulk, hidden, { ...args, unknown: true });
   await sendActionRequests(fixtures);
 
   const cards = [...container.querySelectorAll(".agentplane-actions-sidebar-request")];
