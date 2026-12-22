@@ -42,27 +42,38 @@ function usePollFailure(name: string, failure: string) {
   useOptionalStreamStatus(name, connection);
 }
 
-export function BackToThread({ session }: { session: string }): JSX.Element | null {
-  const [id, setID] = useState<string | null>(sessionStorage.getItem(pendingThread(session)));
+interface ThreadAttachment {
+  id?: string;
+  guarded: boolean;
+  failed?: boolean;
+}
+
+export function useThreadAttachment(session: string): ThreadAttachment | undefined {
+  const pending = sessionStorage.getItem(pendingThread(session));
+  const [attachment, setAttachment] = useState<ThreadAttachment>();
   useEffect(() => {
-    let live = true;
-    void attachments(session)
+    const controller = new AbortController();
+    void attachments(session, controller.signal)
       .then((items) => {
-        const item = currentAttachment(items) ?? items[0];
-        if (live && item) setID(attachedID(item) ?? null);
+        if (controller.signal.aborted) return;
+        const current = currentAttachment(items);
+        const item = current ?? items[0];
+        setAttachment({ id: pending ?? (item && attachedID(item)), guarded: !!pending || !!current });
       })
       .catch(() => {
-        /* The inspector works even if subscriptions are unavailable. */
+        if (!controller.signal.aborted) setAttachment({ id: pending ?? undefined, guarded: true, failed: true });
       });
-    return () => {
-      live = false;
-    };
-  }, [session]);
-  return id ? (
+    return () => controller.abort();
+  }, [session, pending]);
+  return attachment;
+}
+
+export function BackToThread({ session, id }: { session: string; id: string }): JSX.Element {
+  return (
     <Anchor size="sm" component={Link} to={threadPath(id, session)}>
       Back to Thread
     </Anchor>
-  ) : null;
+  );
 }
 
 export function ThreadIndex(): JSX.Element {

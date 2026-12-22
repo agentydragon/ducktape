@@ -639,6 +639,27 @@ async def test_authored_launch(view: VisualPage, app: AgentplaneFixture) -> None
     await expect(checkbox).not_to_be_checked()
 
 
+async def test_authored_inspector(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.set_flag(Flag.AUTHORED_THREADS)
+    await app.mount_thread(IDLE_THREAD)
+    page = view.page
+    direct = page.get_by_role("checkbox", name="Send directly to Session")
+    editor = page.get_by_role("textbox", name="Message")
+    await expect(direct).to_be_visible()
+    await expect(page.get_by_role("button", name="More", exact=True)).to_be_visible()
+    await expect(editor).to_have_count(0)
+    await expect(page.get_by_role("button", name="Send", exact=True)).to_have_count(0)
+    await view.capture(name="authored-inspector")
+    await direct.check()
+    await editor.fill("This message goes directly to the Session.")
+    await expect(page.get_by_role("button", name="Send", exact=True)).to_be_enabled()
+    await view.capture(name="authored-direct")
+    await page.get_by_role("link", name="Back to Thread").click()
+    await page.get_by_role("link", name="Inspect Session").click()
+    await expect(direct).not_to_be_checked()
+    await expect(editor).to_have_count(0)
+
+
 async def test_authored_messenger(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_flag(Flag.AUTHORED_THREADS)
     await app.mount_app("/")

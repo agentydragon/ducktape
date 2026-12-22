@@ -8,6 +8,7 @@ import { countUnsentDrafts, type ComposerDraftState } from "./composer_drafts";
 export const DEFAULT_COMPOSER_PLACEHOLDER = "Enter sends, Shift+Enter or Ctrl+Enter for a new line";
 
 export interface ThreadComposerProps {
+  showInput: boolean;
   drafts: ComposerDraftState;
   canSend: boolean;
   running: boolean;
@@ -22,6 +23,7 @@ export interface ThreadComposerProps {
 }
 
 export function ThreadComposer({
+  showInput,
   drafts,
   canSend,
   running,
@@ -189,27 +191,29 @@ export function ThreadComposer({
 
   return (
     <>
-      <Textarea
-        value={draft}
-        onChange={(event) => setDraft(event.currentTarget.value)}
-        aria-label="Message"
-        placeholder={
-          !canSend && composerPlaceholder === DEFAULT_COMPOSER_PLACEHOLDER ? "Write a draft…" : composerPlaceholder
-        }
-        autosize
-        minRows={
-          composerPlaceholder === DEFAULT_COMPOSER_PLACEHOLDER
-            ? 2
-            : composerPlaceholder.endsWith(DEFAULT_COMPOSER_PLACEHOLDER)
-              ? 4
-              : 3
-        }
-        maxRows={12}
-        onKeyDown={composerKey}
-      />
+      {showInput && (
+        <Textarea
+          value={draft}
+          onChange={(event) => setDraft(event.currentTarget.value)}
+          aria-label="Message"
+          placeholder={
+            !canSend && composerPlaceholder === DEFAULT_COMPOSER_PLACEHOLDER ? "Write a draft…" : composerPlaceholder
+          }
+          autosize
+          minRows={
+            composerPlaceholder === DEFAULT_COMPOSER_PLACEHOLDER
+              ? 2
+              : composerPlaceholder.endsWith(DEFAULT_COMPOSER_PLACEHOLDER)
+                ? 4
+                : 3
+          }
+          maxRows={12}
+          onKeyDown={composerKey}
+        />
+      )}
       <Group className="agentplane-composer-controls" justify="space-between" gap="xs" wrap="nowrap" pb="xs">
         {children}
-        {draftPicker}
+        {showInput && draftPicker}
         {activity}
         <Group className="agentplane-composer-send" gap="xs" wrap="nowrap">
           {canResumeSandbox ? (
@@ -221,6 +225,7 @@ export function ThreadComposer({
               activeTurn={running ? activeTurn : null}
               onInterrupt={onInterrupt}
               canSend={canSend && !!draft.trim()}
+              showSend={showInput}
               onSend={submit}
             />
           )}
@@ -234,6 +239,7 @@ export function ThreadComposer({
 export function DraftOnlyComposer({ drafts }: Pick<ThreadComposerProps, "drafts">): JSX.Element {
   return (
     <ThreadComposer
+      showInput
       drafts={drafts}
       canSend={false}
       running={false}
@@ -254,6 +260,7 @@ export function ComposerActions({
   onSend,
   sending,
   label = "Send",
+  showSend = true,
 }: {
   activeTurn: string | null;
   onInterrupt: (turn: string) => void;
@@ -261,6 +268,7 @@ export function ComposerActions({
   onSend: () => void;
   sending?: boolean;
   label?: string;
+  showSend?: boolean;
 }): JSX.Element {
   return (
     <>
@@ -275,9 +283,11 @@ export function ComposerActions({
       >
         <IconPlayerStop size={16} />
       </ActionIcon>
-      <ActionIcon size="lg" aria-label={label} title={label} loading={sending} disabled={!canSend} onClick={onSend}>
-        <IconSend size={16} />
-      </ActionIcon>
+      {showSend && (
+        <ActionIcon size="lg" aria-label={label} title={label} loading={sending} disabled={!canSend} onClick={onSend}>
+          <IconSend size={16} />
+        </ActionIcon>
+      )}
     </>
   );
 }
