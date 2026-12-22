@@ -88,7 +88,8 @@ import_order:
     - packages/excalidraw/actions/register
     - packages/excalidraw/element/showselectedshapeactions
     - packages/excalidraw/element/elementlink
-    - packages/excalidraw/workers
+    - packages/excalidraw/errors
+    # Keep workers.ts together in the entry: WorkerPool compares import.meta.url.
     # Keep subset-main in the editor body. Its caches initialize after the
     # Worker feature probe, and its private loaders write those live cells.
     - packages/excalidraw/fonts/cascadia/index
@@ -533,7 +534,7 @@ chunk_imports:
     - module: packages/utils/withinbounds
     - module: packages/excalidraw/element/showselectedshapeactions
     - module: packages/excalidraw/element/elementlink
-    - module: packages/excalidraw/workers
+    - module: packages/excalidraw/errors
     - module: packages/excalidraw/fonts/cascadia/index
     - module: packages/excalidraw/fonts/comicshanns/index
     - module: packages/excalidraw/fonts/excalifont/index

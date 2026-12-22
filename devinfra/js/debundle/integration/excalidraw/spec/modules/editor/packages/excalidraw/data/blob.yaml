@@ -90,3 +90,4 @@ imports:
   - module: packages/excalidraw/data/restore
   - module: packages/excalidraw/data/encode
   - chunk: editor
+  - module: packages/excalidraw/errors
