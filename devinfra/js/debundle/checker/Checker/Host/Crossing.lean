@@ -153,16 +153,18 @@ private def reading? (peers : List LinkedUnit) : (row : LinkedUnit) →
 
 private def across? (work : Prepared p q) (ps : List HostPromise) (peers : List LinkedUnit)
     (s : State World.probe) (row : LinkedUnit) : Option (Across ps s peers row) := do
-  if ok : accessOk s [] (outsideRegion (row.id+1)) ∧
-      s.region = 0 ∧ peers.all (MachinePrivateReset.safe (row.id+1)) then
-    if let some h := declaration? work ps s row then
+  -- Only scan the reached heap for a rule that can execute this row.
+  -- A failed declaration frame still falls through to the reading rule.
+  if let some h := declaration? work ps s row then
+    if ok : accessOk s [] (outsideRegion (row.id+1)) ∧
+        s.region = 0 ∧ peers.all (MachinePrivateReset.safe (row.id+1)) then
       return ⟨h.ticks,h.next,fun w hw d n => h.step w hw d (n+2),fun w hw d n enough =>
         window peers (h.localStep w hw _) (h.step w hw d _ enough) (accessOk_outsideRegion ok.1)
           (initial _ _ _ _) ok.2.1 ok.2.2⟩
-  let .isTrue ok := (inferInstance : Decidable (peerRegion peers (row.id+1) ≠ true ∧
-    accessOk s [] (peerNode peers) ∧ s.region = 0 ∧ peers.all (peerSafe peers))) | none
   let ⟨localStep⟩ ← reading? peers row
   let b ← MachinePrefix.ordinary? false s row
+  let .isTrue ok := (inferInstance : Decidable (peerRegion peers (row.id+1) ≠ true ∧
+    accessOk s [] (peerNode peers) ∧ s.region = 0 ∧ peers.all (peerSafe peers))) | none
   have run (w : World) (d : Display) (n : Nat) (enough : b.threshold ≤ n+2) :
       step (n+2) row (linkState w d s) = .ok .normal (linkState w d b.next) :=
     (b.run _ w trivial d).trans (ite_eq_right (Nat.not_lt.mpr enough))
