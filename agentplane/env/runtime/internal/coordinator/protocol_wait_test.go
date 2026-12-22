@@ -4,29 +4,16 @@ import (
 	"context"
 	"errors"
 	"strings"
-	"sync/atomic"
 	"testing"
 
-	executorpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
 	"github.com/cosi-project/runtime/pkg/state"
 	"github.com/cosi-project/runtime/pkg/state/impl/inmem"
 	"github.com/cosi-project/runtime/pkg/state/owned"
 )
 
-type uncertainFenceHandle struct{ calls atomic.Int32 }
-
-func (*uncertainFenceHandle) Executor() executorpb.ExecutorServer {
-	return &executorpb.UnimplementedExecutorServer{}
-}
-
-func (h *uncertainFenceHandle) StopAndFence(context.Context) error {
-	h.calls.Add(1)
-	return errors.New("uncertain fence")
-}
-
 func TestUncertainExecutionFenceIsNotRetriedForGeneration(t *testing.T) {
-	handle := &uncertainFenceHandle{}
+	handle := &uncertainExecutionHandle{err: errors.New("uncertain fence")}
 	r := newExecutionControllerRuntime(t, func(context.Context, Config, string) (executionHandle, error) { return handle, nil })
 	if err := r.startExecutionForUID(t.Context(), "incarnation"); err != nil {
 		t.Fatal(err)
@@ -49,7 +36,7 @@ func TestUncertainExecutionFenceIsNotRetriedForGeneration(t *testing.T) {
 }
 
 func TestUnmanagedExecutionOwnerCannotClaimFence(t *testing.T) {
-	handle := &uncertainFenceHandle{}
+	handle := &uncertainExecutionHandle{err: errors.New("uncertain fence")}
 	r := &Runtime{
 		desired:        lifecycle.EnvironmentDesired{Generation: 1, Mode: lifecycle.Closing},
 		executionOwner: &executionLifetime{handle: handle},
