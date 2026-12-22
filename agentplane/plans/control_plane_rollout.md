@@ -10,7 +10,7 @@ commits the wake generation and budget debit in one transaction (#27122).
 Admission locks the Environment row to reject teardown even before Dispatcher
 cleanup (#27132). Existing owners can still settle in-flight work.
 
-The [record store test](../environments/internal/recordstore/writes_integration_test.go)
+The [record store test](../controlplane/environments/internal/recordstore/writes_integration_test.go)
 checks that a failed wake cannot spend budget. The
 [Dispatcher scenario](../system_tests/scenarios/dispatcher.py) verifies a single
 debit across both budget tables for generation 1. For a staging spot check,
@@ -51,7 +51,7 @@ Keep the existing controller as sole writer.
 ## 2. Extract the Runtime gateway
 
 Staging enables `lifecycle_gateway_target` alongside HarnessHost and Executor. The controller
-still binds the workload and owns diagnostics. The [standalone gateway](../environments/runtimegateway/SPEC.md#controller-lifecycle)
+still binds the workload and owns diagnostics. The [standalone gateway](../runtime_gateway/SPEC.md#controller-lifecycle)
 handles Quiesce, PrepareSuspend, ResumeAdmission and ongoing observations. To roll back,
 remove the target and roll the controller before reverting the gateway.
 

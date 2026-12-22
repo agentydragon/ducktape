@@ -223,14 +223,14 @@ reconciler if needed between those and live sandboxes", which the history-tag wa
 Already landed under every direction: History records and checks the writing Sandbox's UID on every
 push, keyed by the global Session ID ([History README](../history_service/README.md#session-writer-and-execution-sandbox)),
 and inbox tags live on the Sandbox as `spec.inboxTags`
-([Sandbox records](../environments/README.md#sandbox-records)). The remaining candidates still
+([Sandbox records](../controlplane/environments/README.md#sandbox-records)). The remaining candidates still
 need the operator's go.
 
 - **History's record of the Sandbox and history tags** (`HISTORY_SANDBOX_RECORD`), per the
   [design](sandbox_tags.md). D1 deletes by the recorded UID, D2 keys grants by it, and D3 and D4
   still identify a Sandbox by it.
 - **Drop a Sandbox's workspace without deleting the Sandbox.** Deferred by the operator, "not needed
-  for this plan" (23:32). [Independent Volumes](../environments/internal/service/SPEC.md#independent-volumes)
+  for this plan" (23:32). [Independent Volumes](../controlplane/environments/internal/service/SPEC.md#independent-volumes)
   now exist and can be attached when an Environment is created; dropping a live Sandbox's
   workspace is still not built. The Sandbox owns `<sandbox>-workspace`, and a missing one blocks the next
   start with `VolumeLayoutMismatch` (`environments/internal/controller/workspace.go`), so deleting the Sandbox is
@@ -288,7 +288,7 @@ Held until one is chosen:
   Sandbox record.
 - **Leases.** Runtime lifecycle facts come from direct Controller observation and stay in memory.
   Dispatcher delivery holds a PostgreSQL lease per Session, not a Kubernetes Lease
-  ([contract](../session_dispatcher/dispatcher/SPEC.md#session-delivery-lease)).
+  ([contract](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-delivery-lease)).
 
 ### Databases and runner storage
 
@@ -312,7 +312,7 @@ Held until one is chosen:
   (`dispatch`, `session`, `wake_attempt`, `session_delivery_lease`). Session records are
   addressed by Session ID, retain their exact required Sandbox placement, and survive that
   Sandbox's deletion marked `required_environment=DELETED`; dispatch rows do not
-  ([Dispatcher SPEC](../session_dispatcher/dispatcher/SPEC.md#deletion-admission-fence)). Independent
+  ([Dispatcher SPEC](../controlplane/session_dispatcher/dispatcher/SPEC.md#deletion-admission-fence)). Independent
   Session-lifetime work is in the [Session/environment plan](session_environment_model.md).
 - **Inbox entries, peer messages, notices and subscriptions** live in the Dispatcher database.
   GitHub observations and provider processing state live in the Notification database.

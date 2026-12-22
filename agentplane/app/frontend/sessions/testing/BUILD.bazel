@@ -17,7 +17,7 @@ ts_library(
     deps = [
         "//:node_modules/@bufbuild/protobuf",
         "//agentplane/app:app_service_pb",
-        "//agentplane/environments/runtimeconfig:catalog_pb",
+        "//agentplane/controlplane/environments/runtimeconfig:catalog_pb",
         "//agentplane/proto:session_pb",
     ],
 )
@@ -54,10 +54,10 @@ ts_library(
         "//agentplane/app:app_service_pb",
         "//agentplane/app/frontend/sessions:client",
         "//agentplane/app/frontend/sessions:thread_sync",
+        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
         "//agentplane/harness_host:harness_host_pb",
         "//agentplane/history_service/api/history:history_service_pb",
         "//agentplane/proto:session_pb",
-        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
     ],
 )
 
@@ -93,8 +93,8 @@ ts_library(
         "//agentplane/app/frontend/sessions:client",
         "//agentplane/app/frontend/testing:connect_fetch",
         "//agentplane/app/frontend/testing:rpc_watch",
+        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
         "//agentplane/history_service/api/history:history_service_pb",
-        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
     ],
 )
 

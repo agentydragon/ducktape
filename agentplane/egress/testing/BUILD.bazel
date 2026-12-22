@@ -11,10 +11,10 @@ py_library(
     name = "sidecar_process",
     srcs = ["sidecar_process.py"],
     visibility = [
+        "//agentplane/controlplane/session_dispatcher:__pkg__",
         "//agentplane/egress:__pkg__",
         "//agentplane/history_service/testing:__pkg__",
         "//agentplane/sampler:__pkg__",
-        "//agentplane/session_dispatcher:__pkg__",
     ],
     deps = [
         "//agentplane/egress:sidecar_config",
@@ -51,9 +51,9 @@ py_library(
     name = "policy_service",
     srcs = ["policy_service.py"],
     deps = [
-        "//agentplane/environments/testing:environment_service_endpoint",
-        "//agentplane/environments/testing:environment_service_process",
-        "//agentplane/environments/testing:sandbox_records",
+        "//agentplane/controlplane/environments/testing:environment_service_endpoint",
+        "//agentplane/controlplane/environments/testing:environment_service_process",
+        "//agentplane/controlplane/environments/testing:sandbox_records",
         "//agentplane/net/peertls:config",
         "//agentplane/policy/testing:policy_controller_process",
         "//agentplane/testing:kubernetes_apiserver",

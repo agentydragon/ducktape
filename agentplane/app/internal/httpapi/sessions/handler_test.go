@@ -11,7 +11,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/agentydragon/ducktape/agentplane/app/publicconfig"
-	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"

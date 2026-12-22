@@ -10,7 +10,7 @@ import {
 import type {
   Dispatch,
   DispatchWorksetItem,
-} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { displayableError } from "../transport/client";
 import { TopbarActions } from "../shell/topbar";
 import { TimeAgo } from "../ui/time_ago";

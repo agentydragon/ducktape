@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/agentydragon/ducktape/agentplane/environments/reference"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/reference"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"

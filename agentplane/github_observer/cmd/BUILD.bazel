@@ -12,6 +12,7 @@ go_library(
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/github_observer/cmd",
     deps = [
+        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
         "//agentplane/github_observer:config_go_proto",
         "//agentplane/github_observer:storage_go_proto",
         "//agentplane/github_observer/api:reads_go_proto",
@@ -44,7 +45,6 @@ go_library(
         "//agentplane/postgres/wakeups",
         "//agentplane/protosettings",
         "//agentplane/servicecmd",
-        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
         "@com_github_lib_pq//:pq",
         "@io_opentelemetry_go_otel//:otel",
         "@org_golang_google_grpc//:grpc",
@@ -94,6 +94,7 @@ go_test(
     embed = [":main_lib"],
     tags = ["requires_docker"],
     deps = [
+        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
         "//agentplane/github_observer:config_go_proto",
         "//agentplane/github_observer/api:reads_go_proto",
         "//agentplane/github_observer/internal/mailbox/testing",
@@ -115,7 +116,6 @@ go_test(
         "//agentplane/proto:event_log_go_proto",
         "//agentplane/proto:identity_go_proto",
         "//agentplane/proto:session_go_proto",
-        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
         "//agentplane/subscriptions/api:notifications_go_proto",
         "//agentplane/subscriptions/model",
         "//agentplane/testing/eventually",

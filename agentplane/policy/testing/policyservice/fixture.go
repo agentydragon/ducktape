@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"

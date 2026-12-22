@@ -3,7 +3,7 @@ import { create } from "@bufbuild/protobuf";
 import { WireType } from "@bufbuild/protobuf/wire";
 import { Code, createClient } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-web";
-import { EnvironmentService } from "../../../environments/v1/environment_service_pb";
+import { EnvironmentService } from "../../../controlplane/environments/v1/environment_service_pb";
 import { AppService, ListThreadMetadataRequestSchema, ListThreadMetadataResponseSchema } from "../../app_service_pb";
 import { rpcRoute } from "./connect_fetch";
 import { expect, it, vi } from "vitest";

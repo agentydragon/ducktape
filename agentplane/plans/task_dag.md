@@ -237,7 +237,7 @@ flowchart LR
     NOTIFICATION_NOTICE_METADATA --> NOTIFICATION_PRESENTATION
 ```
 
-Details: [command admission](../session_dispatcher/dispatcher/README.md#contract); later
+Details: [command admission](../controlplane/session_dispatcher/dispatcher/README.md#contract); later
 [notification presentation and input metadata](notification_presentation.md).
 
 ### `ACTION_WAKE_AS_IDENTITY` — authorize Action-originated automatic wake as caller Identity
@@ -361,7 +361,7 @@ what a sender sees when a mailbox is full. Decide from observed mailbox growth.
 
 ### `SESSION_ADMISSION_CLOSE_REOPEN` — host stop on close
 
-The app's Session menu implements [close and reopen](../session_dispatcher/dispatcher/SPEC.md#session-admission-state).
+The app's Session menu implements [close and reopen](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-admission-state).
 
 Left: closing interrupts only the turn the Session's live activity shows. It does not stop the host or
 the harness, so a turn that starts after the close, or one the activity did not show, runs on. Decide
@@ -378,7 +378,7 @@ reaches the running turn.
 
 **Implemented; concurrency coverage remains.** Close and archive cancel live watches and append one
 summary under the admission lock ([#24743](https://github.com/agentydragon/ducktape/pull/24743);
-[Dispatcher README](../session_dispatcher/README.md)); create, update and decide refuse a closed
+[Dispatcher README](../controlplane/session_dispatcher/README.md)); create, update and decide refuse a closed
 Session. **Exit:** tests for subscription creation and renewal racing a close, a service restart
 during close, and a quick reopen followed by a new subscription that must survive.
 
@@ -598,7 +598,7 @@ native children from the messaging and access model.
 This gates broader different-privilege create/delegation and `AGENT_LAUNCH_POLICY_DESIGN`; the
 approved caller-privilege delegation slice proceeds with its own contract.
 Messaging needs only the
-[Session inbox access rule](../session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes) and
+[Session inbox access rule](../controlplane/session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes) and
 history reads only their own rule type, so creator, manager and parent semantics do not hold them up. The app's existing auth path may remain a special case for v1. Reducing that
 special handling is optional, separately reviewed follow-up work and does not gate multiagent
 implementation.
@@ -729,9 +729,9 @@ Both [orchestration](../action_service/orchestration_v1/README.md) and
 multiple calls. Both can use execution profiles for supported operations. Compare each operation's
 inputs, observable results and backend authorization when choosing its destination.
 
-| Workflow               | `orchestration_v1` workflow                                                                                                                                                                                                                                                             | Replacement path and migration gap                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Discover and provision | `list_launch_presets` returns concrete launch and Session defaults. Approved `launch_sandbox` creates a child Identity, binds chosen PolicySets, creates the Sandbox and can grant the launcher exact-UID access. [Launch implementation](../action_service/orchestration_v1/launch.go) | `environments/list`, `get` and `resume` reuse existing environments. EnvironmentService's template-name and create RPCs are for configured services. The reviewed same-Identity provisioning path still needs a published, revision-pinned catalogue and a recoverable human-approved create. Preserving distinct-Identity workers also needs reviewed launch and delegation policy. [Environment management](../environments/internal/service/management.go) |
+| Workflow               | `orchestration_v1` workflow                                                                                                                                                                                                                                                             | Replacement path and migration gap                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Discover and provision | `list_launch_presets` returns concrete launch and Session defaults. Approved `launch_sandbox` creates a child Identity, binds chosen PolicySets, creates the Sandbox and can grant the launcher exact-UID access. [Launch implementation](../action_service/orchestration_v1/launch.go) | `environments/list`, `get` and `resume` reuse existing environments. EnvironmentService's template-name and create RPCs are for configured services. The reviewed same-Identity provisioning path still needs a published, revision-pinned catalogue and a recoverable human-approved create. Preserving distinct-Identity workers also needs reviewed launch and delegation policy. [Environment management](../controlplane/environments/internal/service/management.go) |
 
 The broker retains provisioning and preset discovery. Session input uses `sessions/submit_input`.
 
@@ -773,7 +773,7 @@ for direct service calls. Caller Identity delegation and profile-aware Action ap
 ### `ACTION_PROTO_CONTRACT_DESIGN` — generating RPC-backed Actions and MCP tools
 
 **Later design decision.** Compare a handwritten adapter with a generated Action, MCP tool and JSON
-Schema for one unary RPC. Start with [`ListEnvironments`](../environments/v1/environment_service.proto)
+Schema for one unary RPC. Start with [`ListEnvironments`](../controlplane/environments/v1/environment_service.proto)
 and its [Action input](../action_service/environments/contract/inputs.go). Show the tool an
 agent would discover, a sample call, and its result.
 
@@ -1336,14 +1336,14 @@ can feed `DAILY_CI_AGENT` without waiting for scheduled wake. Use the
   confusing automated inbox notices with user instructions. Preserve read authority.
 - **`SESSION_ATTACH_GUIDANCE` — find the right retained store.** The
   [Thread picker](../app/frontend/sessions/page.tsx) offers ready same-Identity hosts;
-  the [Dispatcher](../session_dispatcher/dispatcher/attach.go) still needs the original
+  the [Dispatcher](../controlplane/session_dispatcher/dispatcher/attach.go) still needs the original
   HarnessStore and sealed continuation. Show authorized operators why no host qualifies,
   how to mount the right store and which destinations are compatible. Cover two ready
   hosts with different stores and no matching host. Keep native conversation IDs private.
 - **`SESSION_HANDOFF_RECOVERY` — recover an interrupted attach.** Reproduce losing
   destination B after BeginHandoff, both before and after sealed History transfer.
-  [The handoff](../session_dispatcher/internal/store/terminal.go) pins B for this generation;
-  [close and archive](../session_dispatcher/internal/store/admission.go) reject unfinished
+  [The handoff](../controlplane/session_dispatcher/internal/store/terminal.go) pins B for this generation;
+  [close and archive](../controlplane/session_dispatcher/internal/store/admission.go) reject unfinished
   transfers. Surface the pinned destination and phase after reload, allow safe same-target
   retry, and define recovery for permanently deleted B before permitting any retarget.
   Verify one History writer, unchanged retained events and no duplicate queued delivery.
@@ -1352,7 +1352,7 @@ can feed `DAILY_CI_AGENT` without waiting for scheduled wake. Use the
   operator view of Workspace and HarnessStore UIDs, purpose, size, attachment, backing
   and deletion state. Link dependent Sessions. An unattached volume can still be the
   only copy of a detached Session's continuation. Resolve those references authoritatively
-  before exposing [DeleteVolume](../environments/internal/service/volumes.go), which
+  before exposing [DeleteVolume](../controlplane/environments/internal/service/volumes.go), which
   deletes the PVC. Require explicit confirmation and server-side protection against
   attachment races, unresolved dependencies and replaced claims. Show pending deletion,
   refresh and safe retry; verify denied access and preservation of unrelated volumes.
@@ -1397,7 +1397,7 @@ paused and is not a prerequisite; `LOCAL_BAZEL` independently proves the VM-base
 **Decision, unscheduled; operator requested future design work, 2026-10-28 PDT.**
 The [Session/environment model and discussion](session_environment_model.md) records selected
 direction and remaining decisions; current opening and recovery behavior is in the
-[Dispatcher SPEC](../session_dispatcher/dispatcher/SPEC.md), [Runtime SPEC](../env/runtime/SPEC.md) and
+[Dispatcher SPEC](../controlplane/session_dispatcher/dispatcher/SPEC.md), [Runtime SPEC](../env/runtime/SPEC.md) and
 [central sampler SPEC](../sampler/SPEC.md). The earlier descriptions below are context where superseded by that direction.
 The [current component boundaries](session_environment_model.md#role-boundaries-and-routing) inform this
 broader object/API decision without making it a prerequisite for selected execution or delegation work.
@@ -1406,13 +1406,13 @@ Represent Sandbox-local native harnesses/state and central Sessions whose option
 execution in one shared domain vocabulary. A native harness's required local environment is a
 capability constraint of that harness, not a universal Session attachment requirement. Keep
 Session identity, durable harness stores, running hosts, placement and execution attachments distinct.
-The landed [SessionSpec placement contract](../session_dispatcher/dispatcher/SPEC.md#session-binding)
+The landed [SessionSpec placement contract](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-binding)
 makes the owner variant explicit: `environment_hosted` carries the exact native environment and
 harness, and `central_sampler_v1` carries one exact required executor environment. The Dispatcher
 retains the Session row when that required Environment is deleted, but central V1 still has no
 optional attachments, environment-free admission or alternate executor. The principal and
 harness-store contracts remain unresolved.
-The [Dispatcher outcome contract](../session_dispatcher/dispatcher/SPEC.md#opening-outcomes-and-dependent-commands)
+The [Dispatcher outcome contract](../controlplane/session_dispatcher/dispatcher/SPEC.md#opening-outcomes-and-dependent-commands)
 also leaves unconfirmed native owner admission explicit: `UNKNOWN` outcomes hold dependent queued
 commands without forwarding or waking, and those commands remain cancellable. Automatic resolution
 is not provided; decide whether an authorized caller or operator can resolve the hold from durable
@@ -2269,7 +2269,7 @@ with volume affinity or other scheduling constraints. Moving node-local workspac
 
 **Unscheduled; operator, 2026-10-13 PDT.** Let the operator change a Sandbox's template, including a
 switch between VM and Pod, from the app, only while the Sandbox is suspended. Each incarnation
-already reads the current template ([controller contract](../environments/SPEC.md#vms)); no
+already reads the current template ([controller contract](../controlplane/environments/SPEC.md#vms)); no
 spec is replaced automatically; this is the explicit, operator-driven edit. Use the deployed
 [workspace layout contract](../docs/sandbox_storage.md) so a compatible kind switch keeps the
 workspace. Validate the
@@ -2557,7 +2557,7 @@ and History. Separate deciding the fate of Sessions and queued commands from sto
 sealing Runtime journals, delivering their final History cursors, and removing workloads and
 volumes. Consider whether Dispatcher should coordinate the Sessions that might belong to a Sandbox;
 do not assume it owns all Runtime work or select a particular protocol yet. Preserve the
-[managed deletion fence](../environments/runtimeproxy/SPEC.md#managed-environment-deletion)
+[managed deletion fence](../controlplane/environments/runtimeproxy/SPEC.md#managed-environment-deletion)
 and coordinate with `CENTRAL_EXECUTOR_LIFECYCLE_DESIGN` and the suspend-mode decision.
 
 **Desired outcome:** ideally, deletion of a Sandbox that has never received commands or Session
@@ -2587,7 +2587,7 @@ finish without waiting for that Runtime to start, while fencing a concurrent sch
 applying the evidence and data-preservation rules above to any prior incarnation or admitted work.
 
 **Deleting a Sandbox whose Runtime cannot return to seal** (e.g. a VM whose node-local state
-volume's node is gone) waits forever: [deletion](../environments/SPEC.md#deletion) seals a
+volume's node is gone) waits forever: [deletion](../controlplane/environments/SPEC.md#deletion) seals a
 recorded, unsealed incarnation first. Removing the CR finalizer by hand was the only escape before
 the move; the row store (2026-12-05) has none, so such a Sandbox stays undeletable until
 this redesign; the operator previously chose that over an operator-only skip-seal delete or a manual
@@ -2621,7 +2621,7 @@ Select implementation separately after that decision.
 
 **Resolved.** A legacy writer killed mid-pass left a non-expiring Lease that
 blocked every Sandbox and claim sync across elections. Staging recovered after
-the stale marker was removed. [Scoped writers](../environments/controlplane/writer.go)
+the stale marker was removed. [Scoped writers](../controlplane/environments/controlplane/writer.go)
 now use PostgreSQL transaction locks without consulting a compatibility marker.
 `TestScopedWriterHandoff` covers concurrent keys, drain and connection loss.
 See [Controller election handoff](control_plane_rollout.md#controller-election-handoff)
@@ -2640,7 +2640,7 @@ Control design: [ADR](../docs/adr_sandbox_session_control.md).
 
 ### `SAMPLER_NOTICE_DELIVERY_DESIGN` — schedule inbox notices by agent progress in the sampler
 
-**Unscheduled design decision.** The Dispatcher sends [inbox notices as ordinary input commands](../session_dispatcher/dispatcher/README.md#contract)
+**Unscheduled design decision.** The Dispatcher sends [inbox notices as ordinary input commands](../controlplane/session_dispatcher/dispatcher/README.md#contract)
 after a quiet window or a maximum wait. The next notice can become due once the previous command
 was admitted by the runner, even if the agent never got a model turn with that notice in context.
 For sampler-hosted Sessions, use the sampler's knowledge of queued input, model turns and tool
@@ -3209,7 +3209,7 @@ Examples to settle, not the whole scope:
   alongside any remaining HarnessHost block.
 
 Coordinate with `SESSION_DATA_OWNERSHIP_DESIGN`. The Dispatcher's running status follows its
-[HarnessHost activity observation](../session_dispatcher/dispatcher/SPEC.md#harnesshost-activity-observation).
+[HarnessHost activity observation](../controlplane/session_dispatcher/dispatcher/SPEC.md#harnesshost-activity-observation).
 
 **Exit:** a reviewed table of turn facts with owner, readers and lifetime, and scoped follow-ups.
 This node authorizes no API change.
@@ -3314,7 +3314,7 @@ a live Identity whose Session has no Environment.
 **Rebind boundary to review:** [Changing Identity together](identity_ownership.md#changing-identity-together)
 asks whether to support swaps at all. Compare splitting two Sessions that share an Identity
 with moving an entire Environment and its Sessions together. Today
-[`SetIdentity`](../environments/internal/service/management/access.go) writes the name and UID
+[`SetIdentity`](../controlplane/environments/internal/service/management/access.go) writes the name and UID
 on a stopped Sandbox; retained Sessions keep their previous UID and can lose access.
 Cover concurrent attachment and wake, same-name replacement, accepted work and recovery after
 a partial change in `SESSION_IDENTITY_ENFORCEMENT`.
@@ -3639,7 +3639,7 @@ work, not a prerequisite for the initial zero-Environment Session path or attach
 
 **Blocked on `SESSION_AND_INBOX_LIFETIME`; an independent-principal implementation also needs
 `SESSION_IDENTITY_CONTRACT`.** Dispatcher Session retention after required-Environment deletion is
-in place ([Deletion admission fence](../session_dispatcher/dispatcher/SPEC.md#deletion-admission-fence)). Implement the remaining operator access after account disappearance and
+in place ([Deletion admission fence](../controlplane/session_dispatcher/dispatcher/SPEC.md#deletion-admission-fence)). Implement the remaining operator access after account disappearance and
 coordinated inbox, History and receipt behavior at their authoritative owners. Do not silently delete
 authored or unread data, invent automatic reattachment or equate app archive with Session deletion.
 If explicit deletion disposes of command receipts, implement the reviewed retention and bounded
@@ -3697,9 +3697,9 @@ Session placement and command admission. It authorizes direct callers and delega
 Identities and keeps separately scoped grants for the App, Notifications and Actions. Wake has its
 own authority. The Environments proxy grants native Session mutations to the Sessions service SVID
 and fences the recorded Sandbox destination against the exact current workload and Runtime boot.
-See the [Dispatcher method rules](../session_dispatcher/dispatcher/SPEC.md#method-scope),
-[managed deletion and receipt behavior](../session_dispatcher/dispatcher/SPEC.md#possible-command-forwarding-and-deletion-outcomes),
-and [Runtime proxy contract](../environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization).
+See the [Dispatcher method rules](../controlplane/session_dispatcher/dispatcher/SPEC.md#method-scope),
+[managed deletion and receipt behavior](../controlplane/session_dispatcher/dispatcher/SPEC.md#possible-command-forwarding-and-deletion-outcomes),
+and [Runtime proxy contract](../controlplane/environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization).
 
 The [Session command authority plan](session_send_authority.md) tracks how to extend that boundary.
 Compare source-side checks, centralized admission, and layered enforcement. Define Session read,
@@ -3829,7 +3829,7 @@ continue collecting authorized entries while delivery is unavailable. The operat
 2026-11-21 to revisit stranded notifications when a required Environment is permanently gone.
 Review how Dispatcher handles notices without a runnable placement, and whether the operator can
 retire or reconcile provider subscriptions when an owner is absent. The Dispatcher owns mailbox
-delivery ([mailbox contract](../session_dispatcher/dispatcher/README.md)).
+delivery ([mailbox contract](../controlplane/session_dispatcher/dispatcher/README.md)).
 Preserve unread entries and History. Environment-free central Sessions must keep receiving
 notifications with zero attachments. Coordinate the decision with
 `SESSION_LIFETIME_IMPLEMENTATION` and `CENTRAL_SESSION_NOTIFICATIONS`.
@@ -4159,8 +4159,8 @@ with the Policy Controller. Remaining:
   versus retaining the current implicit conjunction. Prefer explicit combined variants.
   Verify that each selector preserves both grants and denials across rebind and replacement.
 - **Attribution:** [mail](https://github.com/agentydragon/ducktape/pull/23558) records sender
-  Identity and optional Sandbox UID. The [Dispatcher](../session_dispatcher/dispatcher/mailbox.go)
-  still requires a Sandbox owner for Identity callers and the [store](../session_dispatcher/internal/store/mailbox.go)
+  Identity and optional Sandbox UID. The [Dispatcher](../controlplane/session_dispatcher/dispatcher/mailbox.go)
+  still requires a Sandbox owner for Identity callers and the [store](../controlplane/session_dispatcher/internal/store/mailbox.go)
   requires its name. Broader admission waits for the sender privilege decision. Only the Sandbox
   UID is optional; never infer it from the current name.
 - **Caller edges:** EnvironmentService lookup by name, and targets without a Kubernetes namespace;
@@ -4257,7 +4257,7 @@ to that model and retire divergent paths.
 ### `ENVIRONMENT_DECLARATIONS` — declare Environments through Crossplane
 
 **Unscheduled.** Sandbox records have been EnvironmentService rows in the `environments` database
-since 2026-12-05 ([Environments](../environments/README.md)); Git declares none today. The operator,
+since 2026-12-05 ([Environments](../controlplane/environments/README.md)); Git declares none today. The operator,
 2026-12-05: "The move of those templates - and probably environments too - should come with xplane
 CRs that configure them in DB, that's how the current ones should be managed". Templates have their
 kind. Add an Environment kind to `crossplane-provider-agentplane` that writes through the
@@ -4332,7 +4332,7 @@ Keep Kubernetes ServiceAccounts as targets of impersonation and native RBAC gran
 A Sandbox can own a grant or scope a rule independently of which Identity receives it.
 
 **What still has an effect (source audit, 2026-12-12).** The
-[Policy Controller](../policy/internal/controller/controller.go) expands Kubernetes
+[Policy Controller](../policy/README.md) expands Kubernetes
 rules on a ServiceAccount binding into RoleBindings or ClusterRoleBindings. Expiry or deletion
 revokes those grants. Simply changing the subject to an Identity would lose them. The ordinary
 [egress proxy](../egress/internal/proxy/gate.go) and
@@ -4457,7 +4457,7 @@ contracts. Remaining slices, each independent:
 ### `SESSION_SUBAGENT_DELEGATION` — a Session creates and messages a sub-Session
 
 Identity `CreateSession` admits native or central Sessions under a current
-`bind_session` grant ([Dispatcher SPEC](../session_dispatcher/dispatcher/SPEC.md#session-binding)).
+`bind_session` grant ([Dispatcher SPEC](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-binding)).
 Existing operator-provisioned same-Identity child steering
 and the approved `orchestration_v1` broker flow continue to work; this node is separate from the
 completed Sandbox workload cutover.
@@ -4479,7 +4479,7 @@ with its implementation slices.
 ### `SESSION_IDENTITY_AUTHZ` — finish cross-Identity inbox send targeting
 
 Inbox ownership and History workload reads use the recorded Session Identity. The
-[Dispatcher](../session_dispatcher/dispatcher/mailbox.go) allows same-Identity sends without
+[Dispatcher](../controlplane/session_dispatcher/dispatcher/mailbox.go) allows same-Identity sends without
 a recipient grant. Cross-Identity sends require `session_inbox_access` bound to the sender
 and targeting the recipient's Sandbox or tags. Track the
 [sender's Sandbox requirement](#identity_subject_audit--find-operations-that-assume-a-sandbox-caller)
@@ -4498,7 +4498,7 @@ permission for each recipient Identity. Producers own content schemas and subscr
 Keep recipient lists and subscription IDs out of the shared payload so recipients cannot see
 each other's delivery metadata.
 
-[Dispatcher migrations 46 and 47](../session_dispatcher/README.md#mailbox-storage) separate
+[Dispatcher migrations 46 and 47](../controlplane/session_dispatcher/README.md#mailbox-storage) separate
 content from deliveries and share identical provider events across Sessions. Notifications
 still appends per subscription. Direct messages still have one recipient. For multi-recipient
 sends, store one immutable message per logical send and give each receiving mailbox its own entry
@@ -4738,7 +4738,7 @@ addresses which resources have independent lifetimes and can proceed separately.
 - **ENVIRONMENT_TYPED_READS** (prototype). Before switching production reads, check
   [spec and lifecycle coverage](migration_census.md#environments-and-dispatcher-session_dispatcher)
   and confirm no object-only writers remain. If one returns, repeat the
-  [receipt catch-up](../environments/README.md#typed-environment-fields) in a new migration.
+  [receipt catch-up](../controlplane/environments/README.md#typed-environment-fields) in a new migration.
   Monitor controller write latency. Move Environments and Dispatcher admission
   to typed reads. Verify UID-only Identity binding and rejection of stale Runtime observations.
   Exercise deletion racing both admission and wake, including the lock wait and query cost.

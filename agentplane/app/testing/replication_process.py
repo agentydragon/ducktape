@@ -36,7 +36,7 @@ from agentplane.app.oidc import OIDCSecretInputs
 from agentplane.app.testing.browser_certificate import BrowserCertificate, browser_certificate
 from agentplane.app.testing.model_test_data import TEST_REASONING_EFFORTS
 from agentplane.app.testing.peer_tls import app_peer_tls
-from agentplane.environments.testing.environment_service_process import run_environment_service
+from agentplane.controlplane.environments.testing.environment_service_process import run_environment_service
 from agentplane.history_service.client import HistoryServiceClient
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2

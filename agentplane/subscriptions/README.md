@@ -1,6 +1,6 @@
 # Subscriptions
 
-The subscription contract between the [Session Dispatcher](../session_dispatcher/README.md), which owns
+The subscription contract between the [Session Dispatcher](../controlplane/session_dispatcher/README.md), which owns
 subscriptions and Session mailboxes, and the providers that watch sources and deliver events:
 [GitHub Observer](../github_observer/README.md), the Action Service and the Thread Service.
 

@@ -13,13 +13,13 @@ from typing import Any, cast
 
 import pytest
 
+from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
 from agentplane.env.e2e.testing import launches
 from agentplane.env.e2e.testing.config import RunnerTestConfig
 from agentplane.env.e2e.testing.driver import RunnerDriver, running
 from agentplane.env.e2e.testing.failure_journal import FailureEvidence
 from agentplane.env.e2e.testing.gateway import Gateway, serve_gateway
 from agentplane.env.e2e.testing.process import RunningRunner
-from agentplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
 from agentplane.history_service.testing.go_service import WRITER, GoHistoryService, go_history_service
 from agentplane.native.claude.testing.messages import AnthropicMessages
 from agentplane.native.codex.testing.responses import OpenAIResponses

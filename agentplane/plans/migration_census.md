@@ -30,7 +30,7 @@ ROLLBACK;
 ```
 
 An annotation may be unrecognized or lack a caller pin. Do not infer retry rights
-from these counts. [Goose 22](../environments/README.md#typed-environment-fields)
+from these counts. [Goose 22](../controlplane/environments/README.md#typed-environment-fields)
 checks the decoded request and both pins under the parent lock. After Goose 23,
 verify `remaining_annotations` is zero, including rows that also have binary receipts.
 

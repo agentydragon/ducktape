@@ -25,9 +25,9 @@ from more_itertools import one
 from pydantic import BaseModel
 
 from agentplane.app.testing.client import Client
+from agentplane.controlplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
+from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.proto import session_pb2
-from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
-from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.system_tests.deployment import send_grant
 from agentplane.system_tests.driver.agent import Agent
 from agentplane.system_tests.driver.cluster import Cluster
@@ -39,7 +39,7 @@ from agentplane.system_tests.driver.tracing import tracer
 from agentplane.testing.scripted_model import ModelRequest, ShellCall, Text
 
 BODY = "Test message: the change is ready for review."
-# What a notice's user message starts with, before its JSON (agentplane/session_dispatcher/internal/store/mailbox_notice.go).
+# What a notice's user message starts with, before its JSON (agentplane/controlplane/session_dispatcher/internal/store/mailbox_notice.go).
 NOTICE_PREFIX = "Agentplane inbox notice: "
 
 

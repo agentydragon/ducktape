@@ -8,6 +8,8 @@ from pathlib import Path
 import pytest
 from python.runfiles import Runfiles
 
+from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
+from agentplane.controlplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 from agentplane.env import config_pb2
 from agentplane.env.e2e.testing import launches
 from agentplane.env.e2e.testing.config import RunnerTestConfig
@@ -16,7 +18,6 @@ from agentplane.env.e2e.testing.gateway import bind_incarnation
 from agentplane.env.e2e.testing.history_ingress import history_ingress
 from agentplane.env.e2e.testing.model_config import model_config
 from agentplane.env.e2e.testing.process_fixtures import RunnerProcess, pid1_container
-from agentplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
 from agentplane.history_service.testing.fixtures import (
     history_certificate_crd,
     service_database_template,
@@ -24,7 +25,6 @@ from agentplane.history_service.testing.fixtures import (
 )
 from agentplane.history_service.testing.go_service import GoHistoryService, go_history_service
 from agentplane.policy.testing.policy_controller_process import PolicyControllers
-from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from agentplane.testing.native_gateway_fixtures import (
     api_server,

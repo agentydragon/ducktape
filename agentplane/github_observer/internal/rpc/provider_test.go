@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
+	pb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/mailbox"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources"
-	pb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/subscriptions/model"
 	"github.com/agentydragon/ducktape/agentplane/subscriptions/notificationprovider"
 	"github.com/google/uuid"

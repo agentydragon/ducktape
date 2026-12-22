@@ -31,7 +31,7 @@ follows it; code that differs converges on it.
   annotates RPC methods with `@override` (also satisfies Ruff `N802`), and registers with
   `add_<Service>Servicer_to_server`. Go embeds `Unimplemented<Service>Server` and uses
   `Register<Service>Server`. Use a generic handler for an opaque pass-through such as the
-  [Environments Runtime proxy](../environments/runtimeproxy/proxy.go).
+  [Environments Runtime proxy](../controlplane/environments/runtimeproxy/proxy.go).
 - Inject concrete clients or components. Group several Python collaborators in a frozen
   `Resources` dataclass.
 - A test fake implements one generated service and overrides only the exercised RPCs. The
@@ -86,7 +86,7 @@ follows it; code that differs converges on it.
 - The composition root opens and closes the channel and passes it to the client. Python
   fixtures yield inside an `async with` on the loop that uses the channel, including test apps
   served on another loop. Share a channel for services on the same test server.
-  [`SandboxControlClient`](../session_dispatcher/client.py) dials the Environments proxy per RPC.
+  [`SandboxControlClient`](../controlplane/session_dispatcher/client.py) dials the Environments proxy per RPC.
 - [Python `dial`](../grpc/calls.py) sets the large-event receive limit and a local subchannel
   pool. The local pool prevents a fresh per-RPC channel from inheriting the closed channel's
   replica connection. Keep transport retries disabled for calls requiring caller reconciliation.

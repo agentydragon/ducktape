@@ -9,11 +9,11 @@ from dataclasses import dataclass
 
 import grpc
 
+from agentplane.controlplane.session_dispatcher.client import SandboxControlClient, SandboxRunner
+from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.grpc.calls import ServiceError
 from agentplane.history_service.client import HistoryServiceClient
 from agentplane.proto import identity_pb2
-from agentplane.session_dispatcher.client import SandboxControlClient, SandboxRunner
-from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.dispatcher_transport import forward
 from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient

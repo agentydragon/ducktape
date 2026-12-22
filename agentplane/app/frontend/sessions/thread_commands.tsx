@@ -27,7 +27,7 @@ import { Operation } from "../../../proto/command_pb";
 import {
   DeliveryState,
   type DispatchWorksetItem,
-} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 
 type CommandEntity = ThreadEntity & { entity: { case: "command"; value: ThreadCommand } };
 export type LocalNotice = (command: LocalCommand) =>

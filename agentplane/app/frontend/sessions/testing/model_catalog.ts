@@ -1,7 +1,7 @@
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 
 import { ListModelsResponseSchema, type ListModelsResponse } from "../../../app_service_pb";
-import type { ModelOptionSchema } from "../../../../environments/runtimeconfig/catalog_pb";
+import type { ModelOptionSchema } from "../../../../controlplane/environments/runtimeconfig/catalog_pb";
 import { Harness } from "../../../../proto/session_pb";
 
 /** Shared model metadata for UI tests that are not specifically testing effort availability. */

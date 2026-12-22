@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { cleanupMounted, renderWithMantine } from "../../../../util/frontend/testing/react";
 import * as sessionClient from "../sessions/session_client";
-import { SessionSchema } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import { SessionSchema } from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import * as sandboxClient from "./client";
 import * as appConfigClient from "../app_config/client";
 import { GetSandboxFormResponseSchema, ListSandboxPresetsResponseSchema } from "../../app_service_pb";
@@ -29,7 +29,7 @@ import {
   EnvironmentDescriptorSchema,
   OperatingMode,
   type EnvironmentDescriptor,
-} from "../../../environments/v1/environment_service_pb";
+} from "../../../controlplane/environments/v1/environment_service_pb";
 
 import { PolicyService } from "../../../policy/v1/policy_service_pb";
 import { rpcFetch } from "../testing/connect_fetch";

@@ -442,7 +442,7 @@ Gateway and History callers have no bearer option.
 
 - Gateway `central_sampler.tls` presents the Sessions role SVID and verifies the sampler server.
   The sampler's `gateway.tls` presents its own SVID and verifies the Gateway server for Executor calls.
-  The [Gateway method rules](../environments/runtimeproxy/server.go) authorize the Central Sampler
+  The [Gateway method rules](../controlplane/environments/runtimeproxy/server.go) authorize the Central Sampler
   service SVID for the `Executor` API the Runner serves inside the Sandbox.
 - The sampler exports to History with `history_tls` configured
   with the History server URI, trust bundle, and central sampler client SVID. History explicitly

@@ -7,7 +7,7 @@ from cdk8s_plus_34 import ContainerResources, Cpu, CpuResources, MemoryResources
 from constructs import Construct
 from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
 
-from agentplane.environments import config_pb2
+from agentplane.controlplane.environments import config_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2
 from agentplane.net.peertls.config import GATEWAY_RUNTIME_PROXY_URI
 from cluster.cdk8s import cilium, node_scheduling

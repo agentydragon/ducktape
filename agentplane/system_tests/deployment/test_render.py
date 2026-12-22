@@ -15,8 +15,8 @@ from more_itertools import one
 from pydantic import AnyHttpUrl
 from python.runfiles import Runfiles
 
+from agentplane.controlplane.environments.runtimeconfig.model_catalog import ModelCatalog
 from agentplane.egress.settings import CONFIG_FILE_ENV, DATABASE_URL_ENV
-from agentplane.environments.runtimeconfig.model_catalog import ModelCatalog
 from agentplane.mcp_edge import config_pb2
 from agentplane.net.peertls.config import (
     ACTIONS_URI,

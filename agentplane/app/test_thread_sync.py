@@ -15,7 +15,7 @@ from agentplane.app.testing.connect import rpc
 from agentplane.app.testing.history import SessionHistory
 from agentplane.app.testing.replication_process import SandboxesAccess, app_process
 from agentplane.app.testing.replication_source import SANDBOX, SESSION, ReplicationSource
-from agentplane.environments.testing.sandboxcluster.sandbox_namespace import SandboxNamespace
+from agentplane.controlplane.environments.testing.sandboxcluster.sandbox_namespace import SandboxNamespace
 from agentplane.history_service.api.history import history_service_pb2
 from agentplane.history_service.testing.electric_service import ElectricService, electric_service
 from agentplane.history_service.testing.history import History

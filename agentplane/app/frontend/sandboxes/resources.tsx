@@ -9,7 +9,7 @@ import {
   type GetEnvironmentResourcesResponse,
   type ResourceReading,
   type EnvironmentResourceWarning,
-} from "../../../environments/v1/environment_service_pb";
+} from "../../../controlplane/environments/v1/environment_service_pb";
 import { type EnvironmentRef, getEnvironmentResources, getResourceSummaries } from "./client";
 import { IconAlertTriangle, IconHardDrive, IconMemory } from "../ui/icons";
 import { TimeAgo } from "../ui/time_ago";

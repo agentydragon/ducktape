@@ -92,7 +92,7 @@ GitOps owns account RBAC. PolicyBindings grant use of an account through the egr
 
 ## EnvironmentTemplate
 
-- `spec.forProvider` is the `SandboxTemplateSpec` of `agentplane/environments/templatespec`, with its validation. The template name
+- `spec.forProvider` is the `SandboxTemplateSpec` of `agentplane/controlplane/environments/templatespec`, with its validation. The template name
   is `metadata.name`; Sandboxes name their template by it.
 - Name, UID and create recovery follow policy sets. EnvironmentService refuses a spec that cannot start a Sandbox
   (`INVALID_ARGUMENT`), reported as `Synced=False`.

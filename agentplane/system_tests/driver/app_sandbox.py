@@ -18,9 +18,9 @@ from opentelemetry import trace
 from tenacity import AsyncRetrying, retry_if_exception, stop_after_attempt, wait_fixed
 
 from agentplane.app.testing.client import Client
+from agentplane.controlplane.environments.testing.environment_ref import EnvironmentRef
+from agentplane.controlplane.environments.v1 import environment_service_pb2
 from agentplane.crd_group import GROUP
-from agentplane.environments.testing.environment_ref import EnvironmentRef
-from agentplane.environments.v1 import environment_service_pb2
 from agentplane.proto import identity_pb2
 from agentplane.sandbox_resource import SANDBOX_UID_LABEL
 from agentplane.system_tests.driver.cleanup_diagnostics import cleanup_without_masking

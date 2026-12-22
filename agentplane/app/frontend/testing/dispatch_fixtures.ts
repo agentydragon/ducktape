@@ -9,7 +9,7 @@ import {
   DispatchWorksetSchema,
   DeliveryState,
   ListSessionDispatchesResponse_Coverage,
-} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { ThreadCommandOutcome } from "../../../history_service/api/history/history_service_pb";
 import { CommandSchema, Operation } from "../../../proto/command_pb";
 import { ItemKind } from "../../../proto/event_pb";

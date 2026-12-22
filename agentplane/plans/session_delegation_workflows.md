@@ -9,7 +9,7 @@ an explicit grant, even for self, plus `bind_session` for placement. A receipt g
 See the [`environments`, `sessions` and `history` Actions](../action_service/session_delegation/README.md),
 the [Session CLI](../docs/agent_cli.md)
 and the maintained [Session delegation guide](../action_service/docs/agents/session_delegation.md),
-over [Dispatcher authorization](../session_dispatcher/dispatcher/SPEC.md), [retained History
+over [Dispatcher authorization](../controlplane/session_dispatcher/dispatcher/SPEC.md), [retained History
 access](../history_service/README.md) and the [delegated authorization contract](../docs/delegated_authorization.md),
 with scripted [acceptance](../action_service/session_delegation/README.md#acceptance).
 

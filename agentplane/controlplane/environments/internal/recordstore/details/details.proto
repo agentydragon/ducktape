@@ -1,0 +1,38 @@
+syntax = "proto3";
+
+package agentplane.environments.recordstore;
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/details;detailspb";
+
+// Fields that are not recoverable from the relational projections. The tag
+// and blocker indexes preserve membership but not presentation order.
+message RecordDetails {
+  bytes object_meta_proto = 1;
+  repeated bytes condition_proto = 2;
+  optional string identity_name = 3;
+  bool has_resume_policy = 4;
+  repeated string inbox_tags = 5;
+  string harness_store_uid = 6;
+  string workspace_volume_uid = 7;
+  Volumes volumes = 8;
+  string operating_mode = 9;
+  bool suspended_by_idle = 10;
+  repeated Blocker idle_blockers = 11;
+}
+
+message Blocker {
+  string reason = 1;
+  optional string session_id = 2;
+}
+
+message Volumes {
+  Claim state = 1;
+  Claim workspace = 2;
+}
+
+message Claim {
+  string name = 1;
+  string uid = 2;
+  string layout = 3;
+  string filesystem = 4;
+}

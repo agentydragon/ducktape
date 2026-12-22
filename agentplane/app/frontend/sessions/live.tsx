@@ -16,7 +16,7 @@ import { followHistoricalThreads, followSessions } from "../transport/session_di
 import type {
   HistoricalThread,
   Session,
-} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 
 import { displayableError } from "../transport/client";
 import { type Live, type WatchHealth } from "../transport/live";

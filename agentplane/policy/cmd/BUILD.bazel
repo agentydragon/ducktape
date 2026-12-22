@@ -10,7 +10,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/policy/cmd",
     visibility = ["//visibility:private"],
     deps = [
-        "//agentplane/environments/v1:environment_service_go_proto",
+        "//agentplane/controlplane/environments/v1:environment_service_go_proto",
         "//agentplane/grpc/graceful",
         "//agentplane/grpc/svidclient",
         "//agentplane/identity/auth",

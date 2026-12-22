@@ -8,7 +8,7 @@ from unittest.mock import create_autospec
 import pytest
 import pytest_bazel
 
-from agentplane.environments.v1 import environment_service_pb2
+from agentplane.controlplane.environments.v1 import environment_service_pb2
 from agentplane.proto.identity_pb2 import EnvironmentTarget
 from agentplane.system_tests.driver import native_sandbox
 from agentplane.system_tests.driver.cluster import Cluster

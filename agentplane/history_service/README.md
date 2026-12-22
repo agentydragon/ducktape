@@ -40,7 +40,7 @@ reports them and the Goose schema version to the App.
 Runners keep their harnesses running and every journal entry on their state volume, and push the
 backlog once the ingress answers again; nothing is lost while the History Service is away, only
 late. Sender-facing commands remain in the Session Dispatcher and reach runners through the Environments
-Runtime proxy. During [native reattachment](../session_dispatcher/README.md#reattaching-a-native-session)
+Runtime proxy. During [native reattachment](../controlplane/session_dispatcher/README.md#reattaching-a-native-session)
 the successor Runtime can resume export from the retained store once Dispatcher commits the new
 placement. Legacy records still need a synchronous transfer through History.
 

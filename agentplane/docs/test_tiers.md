@@ -47,8 +47,8 @@ Session. A successful follow-up alone cannot prove what happened to the original
   This is sampler cell delivery, separate from the Dispatcher mailbox.
 
 Two related fences have their own host tests.
-[test_two_environments_peers_keep_one_runtime_binding_and_active_execution](../session_dispatcher/test_gateway_continuity.py)
+[test_two_environments_peers_keep_one_runtime_binding_and_active_execution](../controlplane/session_dispatcher/test_gateway_continuity.py)
 rejects stale incarnation metadata before a process can create its marker.
-[TestSessionWakeCannotBypassCancelledCommandAssessmentAfterRestart](../session_dispatcher/dispatcher/wake_integration_test.go)
+[TestSessionWakeCannotBypassCancelledCommandAssessmentAfterRestart](../controlplane/session_dispatcher/dispatcher/wake_integration_test.go)
 recreates the delivery worker and checks that a later notice cannot bypass the
 cancelled command's wake assessment.

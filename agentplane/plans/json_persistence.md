@@ -2,7 +2,7 @@
 
 Source migrations declare **10 persisted JSONB columns across two stores**: nine in Notifications
 and one in App. Dispatcher (migration 45) and MCP Edge (migration 8) retired theirs; their
-rollback floors are in the [Dispatcher](../session_dispatcher/README.md#service-attribution-rollout)
+rollback floors are in the [Dispatcher](../controlplane/session_dispatcher/README.md#service-attribution-rollout)
 and [MCP Edge](../mcp_edge/README.md#identity-storage-rollout) READMEs. This count covers persisted
 columns, not temporary JSONB expressions. Status is tracked in
 [`AGENT_JSON_PERSISTENCE`](task_dag.md#agent_json_persistence--preserve-agent-controlled-json).

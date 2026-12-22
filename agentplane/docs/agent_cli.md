@@ -155,7 +155,7 @@ Left out on purpose:
   fields use their generated protobuf value names too (for example, `mcp` becomes `EXECUTOR_KIND_MCP`).
   Dispatcher `Session` JSON is the minimal authorized projection: Session ID, placement, timestamps
   and nested `SessionStatus` with materialization, reason, delivery blocker and wake assessment where
-  present ([contract](../session_dispatcher/dispatcher/SPEC.md#session-resource)). It contains neither
+  present ([contract](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-resource)). It contains neither
   the full `SessionSpec` nor instructions. Dispatch JSON retains its
   delivery state, reason and timestamps where present. History commands print the generated History
   responses as ProtoJSON. Composite Session Action results follow the Action result contract.

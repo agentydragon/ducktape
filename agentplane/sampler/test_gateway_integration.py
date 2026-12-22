@@ -21,6 +21,19 @@ from google.protobuf.json_format import MessageToDict, Parse
 from PIL import Image
 
 from agentplane.action_service.api.contracts import action_service_pb2
+from agentplane.controlplane.environments.testing.environment_service_process import (
+    EnvironmentServiceProcess,
+    run_environment_service,
+)
+from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
+from agentplane.controlplane.session_dispatcher import config_pb2
+from agentplane.controlplane.session_dispatcher.client import SandboxControlClient
+from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import (
+    SessionDispatcherClient,
+    admitted,
+    create_and_wait,
+)
+from agentplane.controlplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess, run_dispatcher
 from agentplane.env import config_pb2 as env_config_pb2  # `config_pb2` is the Session Dispatcher schema
 from agentplane.env.e2e.testing import launches
 from agentplane.env.e2e.testing.gateway import serve_gateway
@@ -28,11 +41,6 @@ from agentplane.env.e2e.testing.history_ingress import history_ingress
 from agentplane.env.e2e.testing.process import RunningRunner
 from agentplane.env.runtime.execution import executor_pb2, executor_pb2_grpc
 from agentplane.env.runtime.execution.testing.executor_companion import ExecutorCompanion, inspect_executor_companion
-from agentplane.environments.testing.environment_service_process import (
-    EnvironmentServiceProcess,
-    run_environment_service,
-)
-from agentplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
 from agentplane.grpc.calls import dial
 from agentplane.history_service.api.history import history_service_pb2
 from agentplane.history_service.testing.fixtures import workload_policy_controllers
@@ -78,10 +86,6 @@ from agentplane.sampler.testing import (
     wait_for_command,
 )
 from agentplane.sampler.testing_store import Store
-from agentplane.session_dispatcher import config_pb2
-from agentplane.session_dispatcher.client import SandboxControlClient
-from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, admitted, create_and_wait
-from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess, run_dispatcher
 from agentplane.subjects import ServiceAccountRef
 from agentplane.system_tests.driver.action_cli import submission
 from agentplane.testing.electric_role import ensure_electric_role

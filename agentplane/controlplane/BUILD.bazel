@@ -6,16 +6,16 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/controlplane",
     visibility = [
         "//agentplane/controlplane/cmd:__pkg__",
-        "//agentplane/environments/testing/serving_fixture:__pkg__",
+        "//agentplane/controlplane/environments/testing/serving_fixture:__pkg__",
     ],
     deps = [
-        "//agentplane/environments/controlplane",
+        "//agentplane/controlplane/environments/controlplane",
+        "//agentplane/controlplane/session_dispatcher/component",
+        "//agentplane/controlplane/session_dispatcher/migrations",
         "//agentplane/net/listener",
         "//agentplane/postgres",
         "//agentplane/postgres/migrate",
         "//agentplane/servicecmd",
-        "//agentplane/session_dispatcher/component",
-        "//agentplane/session_dispatcher/migrations",
         "@org_golang_x_sync//errgroup",
     ],
 )

@@ -18,13 +18,16 @@ from google.protobuf.duration_pb2 import Duration
 from kubernetes_asyncio import client as k8s
 from tenacity import AsyncRetrying, retry_if_exception_type, wait_fixed
 
-from agentplane.environments.v1 import environment_service_pb2 as environments_pb, environment_service_pb2_grpc
-from agentplane.grpc.calls import dial
-from agentplane.proto import environment_lifecycle_pb2 as lifecycle_pb, event_log_pb2, identity_pb2, session_pb2
-from agentplane.session_dispatcher.dispatcher.api.session import (
+from agentplane.controlplane.environments.v1 import (
+    environment_service_pb2 as environments_pb,
+    environment_service_pb2_grpc,
+)
+from agentplane.controlplane.session_dispatcher.dispatcher.api.session import (
     session_dispatcher_pb2 as pb,
     session_dispatcher_pb2_grpc,
 )
+from agentplane.grpc.calls import dial
+from agentplane.proto import environment_lifecycle_pb2 as lifecycle_pb, event_log_pb2, identity_pb2, session_pb2
 from agentplane.system_tests.driver.cleanup_diagnostics import capture_without_masking, cleanup_without_masking
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.containerd_task import stopped_container_task
