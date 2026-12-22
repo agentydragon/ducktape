@@ -94,7 +94,8 @@ source_matches:
     bindings: [neighborIndexToHeading, getGlobalPoint, getBindPointHeading, getHoveredElement, gridAddressesEqual]
 
 imports:
-  - module: packages/utils/withinbounds/overlap
+  - module: packages/excalidraw/scene/export
+  - module: packages/utils/withinbounds
   - module: packages/excalidraw/renderer/staticscene
   - module: packages/math/utils
   - module: packages/math/vector

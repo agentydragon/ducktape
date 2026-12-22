@@ -83,6 +83,7 @@ source_matches:
         DECLARATORS_AFTER;
     bindings: [createFile, normalizeFile, blobToArrayBuffer]
 imports:
+  - module: packages/excalidraw/element/index
   - module: packages/excalidraw/data/json
   - module: vendor/browser_fs_access/dist/index
   - module: packages/excalidraw/constants

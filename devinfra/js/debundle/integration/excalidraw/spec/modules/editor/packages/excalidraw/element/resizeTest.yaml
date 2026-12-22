@@ -118,9 +118,9 @@ source_matches:
       var getCursorForResizingElement = AST_CONTAINS_STRING("-resize");
     bindings: [getCursorForResizingElement]
 imports:
+  - module: packages/excalidraw/element/transformhandles
   - module: packages/excalidraw/constants
   - module: packages/math/point
   - module: packages/math/segment
   - module: packages/excalidraw/element/typechecks
-  - module: packages/excalidraw/element/transformhandles
   - module: packages/excalidraw/element/bounds

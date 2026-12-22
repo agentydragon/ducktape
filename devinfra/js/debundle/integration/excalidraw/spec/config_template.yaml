@@ -84,7 +84,6 @@ import_order:
     - packages/excalidraw/element/image
     - packages/excalidraw/binaryheap
     - packages/utils/withinbounds
-    - packages/utils/withinbounds/overlap
     - packages/utils/bbox
     - packages/excalidraw/actions/register
     - packages/excalidraw/element/showselectedshapeactions
@@ -531,7 +530,6 @@ chunk_imports:
     - module: packages/excalidraw/renderer/staticsvgscene
     - module: packages/excalidraw/element/transformhandles
     - module: packages/excalidraw/element/resizetest
-    - module: packages/excalidraw/binaryheap
     - module: packages/utils/withinbounds
     - module: packages/excalidraw/element/showselectedshapeactions
     - module: packages/excalidraw/element/elementlink
