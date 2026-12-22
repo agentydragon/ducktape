@@ -9,7 +9,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
 	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
 	"github.com/agentydragon/ducktape/agentplane/policy/resolution"
@@ -372,25 +371,25 @@ func TestGrantAndIdentityDeletionFenceAcrossReplicas(t *testing.T) {
 }
 
 func TestLauncherBindingReplayUsesPinnedReferences(t *testing.T) {
-	stored := policyapi.PolicyBindingSpec{
-		Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: "launcher", UID: uuid.NewString()}},
-		PolicySetRefs: []policyapi.SetReference{{Name: "target.launcher", UID: uuid.NewString()}},
+	stored := &resourcepb.PolicyBindingSpec{
+		Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "launcher", Uid: uuid.NewString()}},
+		PolicySetRefs: []*resourcepb.SetReference{{Name: "target.launcher", Uid: uuid.NewString()}},
 	}
-	previous := stored.DeepCopy()
-	if sameLauncherBinding(stored, *previous) {
+	previous := proto.CloneOf(stored)
+	if sameLauncherBinding(stored, previous) {
 		t.Fatal("accepted a stored binding with names")
 	}
 	stored.Subject.Identity.Name = "wrong"
-	if sameLauncherBinding(stored, *previous) {
+	if sameLauncherBinding(stored, previous) {
 		t.Fatal("conflicting legacy name was accepted")
 	}
 	stored.Subject.Identity.Name = ""
 	stored.PolicySetRefs[0].Name = ""
-	if !sameLauncherBinding(stored, *previous) {
+	if !sameLauncherBinding(stored, previous) {
 		t.Fatal("UID-only replay failed")
 	}
-	stored.PolicySetRefs[0].UID = uuid.NewString()
-	if sameLauncherBinding(stored, *previous) {
+	stored.PolicySetRefs[0].Uid = uuid.NewString()
+	if sameLauncherBinding(stored, previous) {
 		t.Fatal("a same-name replacement was treated as a replay")
 	}
 }
@@ -721,20 +720,16 @@ func TestLauncherSessionGrantsVerifyExecutionIdentity(t *testing.T) {
 func TestEditCannotRepairMissingPinsByName(t *testing.T) {
 	f := openPolicyFixture(t)
 	err := f.store.PolicyTransaction(t.Context(), func(tx *identitystore.PolicyTx) error {
-		binding := policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: "agent"}}}
-		if err := pinBinding(tx, &binding, binding.DeepCopy()); status.Code(err) != codes.FailedPrecondition {
+		binding := &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "agent"}}}
+		if err := pinBinding(tx, binding, true); status.Code(err) != codes.FailedPrecondition {
 			t.Fatalf("missing subject pin: %v", err)
 		}
-		binding = policyapi.PolicyBindingSpec{PolicySetRefs: []policyapi.SetReference{{Name: "missing"}}}
-		if err := pinBinding(tx, &binding, binding.DeepCopy()); status.Code(err) != codes.FailedPrecondition {
+		binding = &resourcepb.PolicyBindingSpec{PolicySetRefs: []*resourcepb.SetReference{{Name: "missing"}}}
+		if err := pinBinding(tx, binding, true); status.Code(err) != codes.FailedPrecondition {
 			t.Fatalf("missing set pin: %v", err)
 		}
-		desired := policyapi.PolicyBindingSpec{PolicySetRefs: []policyapi.SetReference{{Name: "missing"}}}
-		if err := pinBinding(tx, &desired, &binding); status.Code(err) != codes.FailedPrecondition {
-			t.Fatalf("unresolved stored reference was repaired by name: %v", err)
-		}
-		set := policyapi.PolicySetSpec{Rules: []policyapi.Rule{{CredentialRef: &policyapi.CredentialRef{Name: "missing"}}}}
-		if err := tx.PinPolicySetCredentials(&set, set.DeepCopy()); !errors.Is(err, identitystore.ErrCredentialReference) {
+		set := &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{CredentialRef: &resourcepb.CredentialRef{Name: "missing"}}}}
+		if err := tx.PinPolicySetCredentials(set, proto.CloneOf(set)); !errors.Is(err, identitystore.ErrCredentialReference) {
 			t.Fatalf("missing credential pin: %v", err)
 		}
 		return nil

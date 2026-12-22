@@ -12,12 +12,13 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
+	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
 	policyrpc "github.com/agentydragon/ducktape/agentplane/policy/internal/rpc"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
+	kubernetespb "github.com/agentydragon/ducktape/agentplane/proto/kubernetes"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -212,27 +213,36 @@ func (f *Fixture) SeedDatabasePolicySet(t *testing.T, name string, spec *resourc
 	}
 }
 
-// DatabasePolicySets reads the fixture's stored PolicySet records with their stored metadata, such as owner
-// references, which PolicyService does not serve.
-func (f *Fixture) DatabasePolicySets(t *testing.T) []policyapi.PolicySet {
+// StoredPolicySet is a stored PolicySet record with its owner references, which PolicyService does not serve.
+type StoredPolicySet struct {
+	Name, UID       string
+	OwnerReferences []*kubernetespb.OwnerReference
+	Spec            *resourcepb.PolicySetSpec
+}
+
+// DatabasePolicySets reads the fixture's stored PolicySet records.
+func (f *Fixture) DatabasePolicySets(t *testing.T) []StoredPolicySet {
 	t.Helper()
 	records := f.policyRecords(t, identitystore.Set)
-	result := make([]policyapi.PolicySet, len(records))
+	result := make([]StoredPolicySet, len(records))
 	for i, record := range records {
-		if err := policyrpc.DecodePolicy(record, f.namespace, &result[i]); err != nil {
-			t.Fatal(err)
+		set, ok := record.Proto.(*recordspb.PolicySet)
+		if !ok {
+			t.Fatalf("PolicySet %q is stored as %T", record.Name, record.Proto)
 		}
+		result[i] = StoredPolicySet{Name: record.Name, UID: record.UID.String(), OwnerReferences: set.GetOwnerReferences(), Spec: set.GetSpec()}
 	}
 	return result
 }
 
 // DatabasePolicyBindings reads the fixture's stored PolicyBinding records with their stored metadata.
-func (f *Fixture) DatabasePolicyBindings(t *testing.T) []policyapi.PolicyBinding {
+func (f *Fixture) DatabasePolicyBindings(t *testing.T) []*policypb.PolicyBinding {
 	t.Helper()
 	records := f.policyRecords(t, identitystore.Binding)
-	result := make([]policyapi.PolicyBinding, len(records))
+	result := make([]*policypb.PolicyBinding, len(records))
 	for i, record := range records {
-		if err := policyrpc.DecodePolicy(record, f.namespace, &result[i]); err != nil {
+		var err error
+		if result[i], err = policyrpc.PolicyBindingMessage(record, f.namespace); err != nil {
 			t.Fatal(err)
 		}
 	}

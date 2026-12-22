@@ -19,7 +19,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy/resolution"
 	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -28,7 +28,6 @@ import (
 	"google.golang.org/grpc/status"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
@@ -183,7 +182,7 @@ func (f fixture) createIdentity(t *testing.T, name string) auth.Identity {
 	return created
 }
 
-func (f fixture) policySet(t *testing.T, name string) policyapi.PolicySet {
+func (f fixture) policySet(t *testing.T, name string) policyservice.StoredPolicySet {
 	t.Helper()
 	for _, set := range f.identities.DatabasePolicySets(t) {
 		if set.Name == name {
@@ -191,25 +190,25 @@ func (f fixture) policySet(t *testing.T, name string) policyapi.PolicySet {
 		}
 	}
 	t.Fatalf("PolicySet %q is missing", name)
-	return policyapi.PolicySet{}
+	return policyservice.StoredPolicySet{}
 }
 
-func (f fixture) policyBinding(t *testing.T, name string) policyapi.PolicyBinding {
+func (f fixture) policyBinding(t *testing.T, name string) *policypb.PolicyBinding {
 	t.Helper()
 	for _, binding := range f.identities.DatabasePolicyBindings(t) {
-		if binding.Name == name {
+		if binding.GetIdentity().GetName() == name {
 			return binding
 		}
 	}
 	t.Fatalf("PolicyBinding %q is missing", name)
-	return policyapi.PolicyBinding{}
+	return nil
 }
 
 // identityGrant is the one PolicyBinding identity owns: the grant of a launch's PolicySets.
-func (f fixture) identityGrant(t *testing.T, identity auth.Identity) policyapi.PolicyBinding {
+func (f fixture) identityGrant(t *testing.T, identity auth.Identity) *policypb.PolicyBinding {
 	t.Helper()
-	owned := slices.DeleteFunc(f.identities.DatabasePolicyBindings(t), func(binding policyapi.PolicyBinding) bool {
-		return !binding.OwnedByIdentity(types.UID(identity.UID))
+	owned := slices.DeleteFunc(f.identities.DatabasePolicyBindings(t), func(binding *policypb.PolicyBinding) bool {
+		return binding.GetLabels()[resolution.IdentityUIDLabel] != identity.UID
 	})
 	if len(owned) != 1 {
 		t.Fatalf("Identity %s owns %d PolicyBindings, want one", identity.Name, len(owned))
