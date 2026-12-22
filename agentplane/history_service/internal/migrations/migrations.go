@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"embed"
+	"encoding/json"
 	"fmt"
 
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
@@ -20,12 +21,35 @@ import (
 var scripts embed.FS
 
 var schema = migrate.Schema{
-	GoMigrations: []*goose.Migration{goose.NewGoMigration(38, &goose.GoFunc{RunTx: binaryAttachments}, nil), goose.NewGoMigration(39, &goose.GoFunc{RunTx: binaryEntities}, nil)},
-	Files:        scripts, Dir: "history", Table: "history_service_goose_version", LockID: 0x4849_5354,
+	GoMigrations: []*goose.Migration{
+		goose.NewGoMigration(38, &goose.GoFunc{RunTx: binaryAttachments}, nil),
+		goose.NewGoMigration(39, &goose.GoFunc{RunTx: binaryEntities}, nil),
+	},
+	Files: scripts, Dir: "history", Table: "history_service_goose_version", LockID: 0x4849_5354,
 }
 
 // Up applies the service-owned migrations before runtime startup.
 func Up(ctx context.Context, db *sql.DB) error { return schema.Up(ctx, db) }
+
+// Attached reserved field 9. A retired principal cannot establish an execution
+// identity. Strip only that field so unrelated schema mismatches still fail.
+func decodeAttachment(raw []byte, value *sessionpb.Attached) error {
+	err := protojson.Unmarshal(raw, value)
+	if err == nil {
+		return nil
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(raw, &fields) != nil || (fields["executionPrincipal"] == nil && fields["execution_principal"] == nil) {
+		return err
+	}
+	delete(fields, "executionPrincipal")
+	delete(fields, "execution_principal")
+	data, err := json.Marshal(fields)
+	if err != nil {
+		return err
+	}
+	return protojson.Unmarshal(data, value)
+}
 
 func binaryAttachments(ctx context.Context, tx *sql.Tx) error {
 	// ALTER locks out writers until conversion and the column swap commit together.
@@ -47,7 +71,7 @@ func binaryAttachments(ctx context.Context, tx *sql.Tx) error {
 				return err
 			}
 			var value sessionpb.Attached
-			if err := protojson.Unmarshal(raw, &value); err != nil {
+			if err := decodeAttachment(raw, &value); err != nil {
 				rows.Close()
 				return fmt.Errorf("attachment %s: %w", after, err)
 			}
