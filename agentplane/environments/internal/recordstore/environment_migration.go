@@ -10,6 +10,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/environments/sandboxapi"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
 )
@@ -92,16 +93,16 @@ func catchUpEnvironments(ctx context.Context, tx *sql.Tx) error {
 		if string(s.UID) != row.UID {
 			return fmt.Errorf("environment %s: inconsistent stored UID", row.UID)
 		}
-		if err := checkReceipt(ctx, q, &s); err != nil {
+		if err := checkReceipt(ctx, q, &s, true); err != nil {
 			return fmt.Errorf("environment %s: %w", row.UID, err)
 		}
 	}
 	return nil
 }
 
-func checkReceipt(ctx context.Context, q *sqlcdb.Queries, s *sandboxapi.Sandbox) error {
+func checkReceipt(ctx context.Context, q *sqlcdb.Queries, s *sandboxapi.Sandbox, backfill bool) error {
 	stored, err := q.GetEnvironmentReceipt(ctx, string(s.UID))
-	if err == sql.ErrNoRows {
+	if err == sql.ErrNoRows && backfill {
 		return projectReceipt(ctx, q, s)
 	}
 	if err != nil {
@@ -115,4 +116,70 @@ func checkReceipt(ctx context.Context, q *sqlcdb.Queries, s *sandboxapi.Sandbox)
 		return fmt.Errorf("conflicting create receipt")
 	}
 	return nil
+}
+
+// Run after annotation writers retire. Never grant retry rights during cleanup.
+func removeCreateAnnotations(ctx context.Context, tx *sql.Tx) error {
+	q := sqlcdb.New(tx)
+	rows, err := q.LockEnvironmentInventory(ctx)
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		var s sandboxapi.Sandbox
+		if err := json.Unmarshal(row.Object, &s); err != nil {
+			return fmt.Errorf("environment %s: %w", row.UID, err)
+		}
+		if _, ok := s.Annotations[sandboxapi.CreateIntentAnnotation]; !ok {
+			continue
+		}
+		if string(s.UID) != row.UID {
+			return fmt.Errorf("environment %s: inconsistent stored UID", row.UID)
+		}
+		if err := checkReceipt(ctx, q, &s, false); err != nil {
+			return fmt.Errorf("environment %s: cannot retire create annotation: %w", row.UID, err)
+		}
+		delete(s.Annotations, sandboxapi.CreateIntentAnnotation)
+		object, err := withoutReceipt(row.Object, s.Annotations)
+		if err != nil {
+			return err
+		}
+		if err := q.RetireCreateAnnotation(ctx, object, row.UID); err != nil {
+			return err
+		}
+		// Updating object invalidates the spec and its children.
+		if err := projectEnvironment(ctx, q, &s); err != nil {
+			return err
+		}
+		if err := postgres.Notify(ctx, tx, Channel, key(s.Namespace, s.Name)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Preserve unknown fields and escaped NULs, which a jsonb rewrite would reject.
+func withoutReceipt(raw []byte, annotations map[string]string) ([]byte, error) {
+	var object, metadata map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &object); err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(object["metadata"], &metadata); err != nil {
+		return nil, err
+	}
+	if len(annotations) == 0 {
+		delete(metadata, "annotations")
+	} else {
+		value, err := json.Marshal(annotations)
+		if err != nil {
+			return nil, err
+		}
+		metadata["annotations"] = value
+	}
+	value, err := json.Marshal(metadata)
+	if err != nil {
+		return nil, err
+	}
+	object["metadata"] = value
+	return json.Marshal(object)
 }

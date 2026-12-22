@@ -194,6 +194,12 @@ receipt against the original caller, initial Identity UID and decoded request.
 It copies missing retryable receipts and fails the transaction on disagreement.
 Unrecognized legacy receipts alone never authorize a retry.
 
+Run Goose 23 only after all Sessions replicas have stopped writing create annotations.
+It removes each annotation only after checking the binary receipt against the caller,
+initial Identity UID and decoded request. Missing or conflicting evidence aborts the
+migration. The rewrite advances the resource version and restores the typed projection
+in the same transaction. Recheck the annotation count after rollout.
+
 If an object-only writer returns after Goose 22, repeat the catch-up in a new
 migration before switching readers. Validate live Runtime observations separately;
 readiness expires and cannot be recovered from an old condition. Retire the invalidation
