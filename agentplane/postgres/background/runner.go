@@ -128,44 +128,55 @@ func (r *Runner) drive(ctx context.Context, d driver) (bool, error) {
 	if paused, err := r.pause(ctx); paused || err != nil {
 		return false, err
 	}
-	held, finished, err := d.acquire(ctx)
+	err := r.finish(ctx, d)
 	var heldErr *lease.HeldError
-	if errors.As(err, &heldErr) {
+	if errors.As(err, &heldErr) || errors.Is(err, lease.ErrLost) || errors.Is(err, errPaused) || ctx.Err() != nil {
 		return false, nil
 	}
+	return err == nil, err
+}
+
+var errPaused = errors.New("background migration paused for replication")
+
+// finish shares the lease, replication checks and pacing between serving and startup.
+// Only a completed migration returns nil: Goose must not proceed on a pause or lost lease.
+func (r *Runner) finish(ctx context.Context, d driver) error {
+	held, finished, err := d.acquire(ctx)
 	if err != nil || finished {
-		return finished, err
+		return err
 	}
 	defer d.release(ctx, held)
 	logged := time.Now()
 	for {
-		if paused, err := r.pause(ctx); paused || err != nil {
-			return false, err
+		if paused, err := r.pause(ctx); err != nil {
+			return err
+		} else if paused {
+			return fmt.Errorf("%w: %s", errPaused, r.paused)
 		}
 		outcome, err := d.batch(ctx, &held)
-		if errors.Is(err, lease.ErrLost) || ctx.Err() != nil {
-			return false, nil
-		}
 		if err != nil {
-			return false, errors.Join(fmt.Errorf("background migration %q: %w", d.migration.Name, err), d.recordError(ctx, held, err))
+			if errors.Is(err, lease.ErrLost) || ctx.Err() != nil {
+				return err
+			}
+			return errors.Join(fmt.Errorf("background migration %q: %w", d.migration.Name, err), d.recordError(ctx, held, err))
 		}
 		log := d.log().With("pass", outcome.pass, "rows_done", outcome.rowsDone)
 		switch {
 		case outcome.finished:
 			log.InfoContext(ctx, "Background migration finished")
-			return true, nil
+			return nil
 		case outcome.passEnded:
 			log.InfoContext(ctx, "Background migration pass left rows for another pass")
-			if wait(ctx, r.options.PassDelay) != nil {
-				return false, nil
+			if err := wait(ctx, r.options.PassDelay); err != nil {
+				return err
 			}
 		default:
 			if time.Since(logged) >= time.Minute {
 				log.InfoContext(ctx, "Background migration progressing")
 				logged = time.Now()
 			}
-			if wait(ctx, r.options.BatchDelay) != nil {
-				return false, nil
+			if err := wait(ctx, r.options.BatchDelay); err != nil {
+				return err
 			}
 		}
 	}
