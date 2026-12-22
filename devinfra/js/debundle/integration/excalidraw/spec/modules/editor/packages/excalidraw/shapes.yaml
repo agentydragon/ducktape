@@ -1,6 +1,25 @@
 # Upstream owner: packages/excalidraw/shapes.tsx (Excalidraw v0.18.1)
 source_matches:
   - match: |
+      var DECLARATORS_BEFORE,
+        SHAPES = EXPR,
+        findShapeByKey = EXPR,
+        getElementShape = EXPR,
+        getBoundTextShape = EXPR,
+        getControlPointsForBezierCurve = AST_CONTAINS_STRING("The returned ops is not compatible with a point"),
+        getBezierXY = EXPR,
+        getPointsInBezierCurve = EXPR,
+        getBezierCurveArcLengths = EXPR,
+        getBezierCurveLength = EXPR,
+        mapIntervalToBezierT = EXPR,
+        aabbForElement = EXPR,
+        pointInsideBounds = EXPR,
+        getCornerRadius = EXPR,
+        isPathALoop = EXPR,
+        DECLARATORS_AFTER;
+    bindings: [SHAPES, getCornerRadius, isPathALoop]
+
+  - match: |
       var DECLARATORS_BEFORE = null,
         SHAPES = AST_CONTAINS_STRING("eraser"),
         findShapeByKey = (key) => EXPR,
@@ -67,6 +86,7 @@ source_matches:
 
 # Enter element collision first so the shape lookup evaluates after it and KEYS.
 imports:
+  - module: packages/excalidraw/keys
   - module: packages/excalidraw/element/collision
   - module: packages/math/point
   - module: packages/excalidraw/utils
@@ -76,3 +96,5 @@ imports:
   - module: packages/excalidraw/element/linearelementeditor
   - module: packages/excalidraw/element/textelement
   - chunk: editor
+  - module: packages/excalidraw/constants
+  - module: packages/excalidraw/components/icons

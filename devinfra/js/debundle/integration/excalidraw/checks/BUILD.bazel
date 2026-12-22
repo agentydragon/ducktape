@@ -124,6 +124,31 @@ js_test(
     tags = ["manual"],
 )
 
+js_test(
+    name = "editor_all_outcomes_test",
+    size = "large",
+    args = [
+        "--check-editor",
+        "--lower-all",
+    ],
+    data = [
+        "chunk_paths.mjs",
+        "operations_accepted_placements.json",
+        "//:node_modules/yaml",
+        "//devinfra/js/debundle",
+        "//devinfra/js/debundle/integration/excalidraw:bundle",
+        "//devinfra/js/debundle/integration/excalidraw:inputs",
+        "//devinfra/js/debundle/integration/excalidraw:selector_spec_inputs",
+    ],
+    entry_point = "operations_resolved.mjs",
+    env = {
+        "EXCALIDRAW_INPUTS": "$(rootpaths //devinfra/js/debundle/integration/excalidraw:inputs)",
+        "EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/integration/excalidraw:bundle)",
+        "DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)",
+        "EXCALIDRAW_SPEC_FILES": "$(rootpaths //devinfra/js/debundle/integration/excalidraw:selector_spec_inputs)",
+    },
+)
+
 # Exercise default publication against the complete authored placement.
 js_test(
     name = "operations_publication_test",

@@ -1,6 +1,22 @@
 # Original home: packages/excalidraw/element/newElement.ts
 source_matches:
   - match: |
+      var DECLARATORS_BEFORE,
+        _newElementBase = AST_CONTAINS_STRING("New element size or position is too large"),
+        newElement = EXPR,
+        newEmbeddableElement = EXPR,
+        newIframeElement = EXPR,
+        newFrameElement = EXPR,
+        newMagicFrameElement = EXPR,
+        getTextElementPositionOffsets = EXPR,
+        newTextElement = EXPR,
+        getAdjustedDimensions = EXPR,
+        adjustXYWithRotation = EXPR,
+        refreshTextDimensions = EXPR,
+        DECLARATORS_AFTER;
+    bindings: [getAdjustedDimensions, refreshTextDimensions]
+
+  - match: |
       var selected = (element, metrics) => ({
         x: element.textAlign === "center" ? metrics.width / 2
           : element.textAlign === "right" ? metrics.width : 0,
@@ -103,3 +119,7 @@ imports:
   - module: packages/excalidraw/groups
   - module: packages/excalidraw/element/mutateelement
   - module: packages/excalidraw/fonts/fonts
+  - module: packages/excalidraw/element/textwrapping
+  - module: packages/excalidraw/element/bounds
+  - module: packages/excalidraw/element/textelement
+  - chunk: editor

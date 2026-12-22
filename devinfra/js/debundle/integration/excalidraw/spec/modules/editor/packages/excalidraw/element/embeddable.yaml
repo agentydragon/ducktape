@@ -89,3 +89,4 @@ imports:
   - module: packages/excalidraw/element/newelement
   - module: packages/excalidraw/actions/register
   - chunk: editor
+  - module: packages/excalidraw/cursor
