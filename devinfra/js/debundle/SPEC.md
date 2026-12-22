@@ -1,8 +1,8 @@
 # Debundle: specification
 
 What `debundle` guarantees to spec authors: spec scope, selector resolution and
-assignment, as implemented by the Lean Operations
-checker. Operations' acceptance contract: <lean/SPEC.md>. How to write
+assignment, as implemented by the Lean Debundle
+checker. Debundle' acceptance contract: <cli/SPEC.md>. How to write
 selectors: <docs/selectors.md>. Selector-resolution implementation:
 <docs/selector_resolution.md>.
 
@@ -27,15 +27,15 @@ modules and names. Prove that the files actually emitted realize the
 requested split and preserve observable behavior under the stated contract.
 Verbose YAML is an acceptable cost.
 
-The required [execution contract](lean/SPEC.md#acceptance) uses one
+The required [execution contract](cli/SPEC.md#acceptance) uses one
 suspending machine. Compare the original and reinstalled split before
 jobs and through the FIFO drain at every original budget, including zero
 and one, in each admitted world and common display. Preserve public live
-cells and [certify normal startup](lean/SPEC.md#what-success-must-mean).
+cells and [certify normal startup](cli/SPEC.md#what-success-must-mean).
 The recursive evaluator's depth is no longer a contract. See the
-[implementation gaps](lean/operations/PLAN.md#current-priorities).
+[implementation gaps](cli/PLAN.md#current-priorities).
 Equivalence under arbitrary subsequent client interactions is a
-[research objective](lean/operations/PLAN.md#research-client-interaction-equivalence).
+[research objective](cli/PLAN.md#research-client-interaction-equivalence).
 Test real consumers now, and extend the guarantee one observation at a time.
 
 A sequence of individually proved operations is one implementation choice.
@@ -94,7 +94,7 @@ dependencies. Preserve side-effect requests and list order from input
 through placement, linking, printing and physical readback. Refuse a
 layout the input format cannot express.
 
-Lean Operations requires these rows during conversion, before checking
+Lean Debundle requires these rows during conversion, before checking
 any moves. A selector-only resolution report can still describe incomplete
 input; it does not authorize publication.
 
@@ -116,7 +116,7 @@ Every configured chunk selects one `unassigned_mode` destination policy:
 | `per_atomic_group`     | Emit one module at `__auto/atomic_groups/NNNN` per wholly unclaimed atomic group.                                                                                                                                                                                                                                                                                            |
 | `coarse_atomic_groups` | Optionally complete atoms for listed sole authored owners, then group remaining wholly unclaimed atoms by strict fixed-owner reachability and fine evaluation interval when their public export names have compatible origins; then co-locate complete actual mutual SCCs made only of generated residual modules when their combined public export names remain compatible. |
 
-Operations refuses `per_atomic_group` and `coarse_atomic_groups` while any
+Debundle refuses `per_atomic_group` and `coarse_atomic_groups` while any
 executable unit of the chunk stays unclaimed; claim all units or use
 `inline_in_entry` or `catchall_file`. `coarse_atomic_groups` may list
 `complete_partial_atomic_groups_for`: chunk-local authored module paths.
@@ -153,7 +153,7 @@ alpha-renamed. In order, it is:
 2. a **reference** to the spec entity exported under that name: by the
    template's own module if it exports one, else by the one other module that
    does. A name several other modules export makes the template `invalid`;
-3. a name from the [selector globals](lean/selectors/globals.json)
+3. a name from the [selector globals](selectors/globals.json)
    (`Object`, `window`, `console`, …) if the chunk neither declares nor imports it at top
    level. It matches only itself. This list is independent of the host model.
 4. otherwise alpha-renamed.
@@ -246,7 +246,7 @@ resolve normally.
 
 `name:` on a member and the name assigned to `source_matches[].bindings[]`
 respell the spec-owned binding in its logical module
-([Operations § Renaming bindings](lean/operations/README.md#renaming-bindings)).
+([Debundle § Renaming bindings](cli/README.md#renaming-bindings)).
 An original chunk's public export names do not change: the printer writes
 `export { count as b }`.
 
@@ -256,7 +256,7 @@ spec. An annotation takes only `comment:` and `note:`.
 
 ## Comments
 
-Operations prints authored `comment:` text into rewritten modules as `//` lines:
+Debundle prints authored `comment:` text into rewritten modules as `//` lines:
 
 - module `comment:` at the top of the module's file, then a blank line;
 - `annotations.<name>.comment` directly above the declaration of the member published as `<name>`;

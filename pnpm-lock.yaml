@@ -242,7 +242,7 @@ importers:
 
   airlock/frontend: {}
 
-  devinfra/js/debundle/excalidraw:
+  devinfra/js/debundle/integration/excalidraw:
     dependencies:
       '@excalidraw/excalidraw':
         specifier: 0.18.1

@@ -1,0 +1,12 @@
+main_chunk_id: main
+module_roots:
+  main: main
+inputs:
+  root: .
+  js_list_path: devinfra/js/debundle/integration/library_splits/colord/js-files.txt
+unassigned_mode:
+  main: { kind: inline_in_entry }
+import_order:
+  main: [numbers, rgb, hex, hsv, hsl, parse, adjust, colord, extend, random]
+chunk_imports:
+  main: [{ module: parse }, { module: colord }, { module: extend }, { module: random }]

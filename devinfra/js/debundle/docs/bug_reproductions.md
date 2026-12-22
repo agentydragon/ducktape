@@ -22,8 +22,8 @@ smallest known input shape, and any exact diagnostic needed to pick up the bug.
 Keep private source out of public reports. Resume the original task after the
 tooling issue is handled.
 
-For Operations, save the reduced input and replay command in the
-[known cases](../lean/operations/debug/KNOWN_CASES.md) while a fix is pending.
+For Debundle, save the reduced input and replay command in the
+[known cases](../cli/debug/KNOWN_CASES.md) while a fix is pending.
 Record the affected revision and what a passing regression should observe.
 
 ## When fixing a Debundle bug

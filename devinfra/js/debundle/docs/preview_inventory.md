@@ -1,9 +1,9 @@
-# Where Operations tests request a preview
+# Where Debundle tests request a preview
 
 The [acceptance audit](acceptance_gaps.md#what-changes-when-previews-must-publish)
 measured failures after removing flags. At `ce8264ba14`, a [runtime trace](https://app.buildbuddy.io/invocation/4fd95784-a506-4aa0-8d8c-b5afe2ef99d4)
 instead ran the existing assertions: **67 passing Bazel tests requested a
-preview** (53 Operations, 10 Excalidraw, 3 library, 1 frontend). This counts
+preview** (53 Debundle, 10 Excalidraw, 3 library, 1 frontend). This counts
 test labels, not flag sites, CLI processes, or failed publications. It excludes
 the manual tests and consumers of a shared preview tree. The counts and
 first stops below are from that trace; later changes are called out separately.
@@ -18,7 +18,7 @@ that a strict request would fail.
 
 ## Reading the evidence
 
-Paths below start at [lean](../lean/). Unless specified, `x` means the
+Paths below start at [lean](../). Unless specified, `x` means the
 package's `:x_test` and `x_test.mjs`. The groups give a first observed
 obstacle in an accepted preview, not a diagnosis of every subtest.
 
@@ -36,10 +36,10 @@ reference execution and a normal candidate certificate. Rerun the consumer
 on the published entry. For diagnostic comparisons retain the preview arm
 and test the precise strict outcome separately.
 
-## Operations (53)
+## Debundle (53)
 
-[BUILD](../lean/operations/BUILD.bazel) maps these stems to test programs.
-[check_move.mjs](../lean/operations/check_move.mjs) now checks rejected moves
+[BUILD](../cli/BUILD.bazel) maps these stems to test programs.
+[check_move.mjs](../cli/check_move.mjs) now checks rejected moves
 in strict mode. In `computed_keys`, `nested_member_read`, `opaque_initializer`
 and `stable_member_read`, [41 negative controls](https://app.buildbuddy.io/invocation/411b9d75-b653-4af3-a0fa-4e13a3bab0af)
 no longer request previews. The remaining previews require a specific
@@ -63,14 +63,14 @@ only `stageMove` from that helper. The table records the original trace.
 
 ### Strict conversions since the trace
 
-[retained_entry](../lean/operations/retained_entry_test.mjs)
+[retained_entry](../cli/tests/bindings/retained_entry_test.mjs)
 [certifies all four moves](https://app.buildbuddy.io/invocation/1125744a-f08d-41ae-bff6-2a91e1c3dea1)
 in `retained_entry_import` without host promises. Node sees the original
 `[1, 2, "first,second"]` through the emitted entry. Removing just the bare
 request for the first provider keeps it reachable but changes the result to
 `[2, 1, "second,first"]`. Other cases still use the preview helper.
 
-[constructor_identity](../lean/operations/constructor_identity_test.mjs)
+[constructor_identity](../cli/tests/runtime/constructor_identity_test.mjs)
 [uses strict mode throughout](https://app.buildbuddy.io/invocation/1755eb8f-7181-4ab9-a7c3-ce2ae23e596b).
 The positive certifies constructor and prototype installation together.
 Moving the assignment alone fails the exchange check without publication
@@ -79,15 +79,15 @@ or a certificate. Node throws TypeError when the write precedes initialization.
 A [strict probe](https://app.buildbuddy.io/invocation/89a97b2e-e270-48b2-8c94-0bd123e02bb5)
 retried the 15 remaining positive `checkMove` calls with no flags at
 `193ba57c34`. Fourteen stopped on host reads (12 report, one Object, one
-factory). Only the caught throw in [nested_member_read](../lean/operations/nested_member_read_test.mjs)
+factory). Only the caught throw in [nested_member_read](../cli/tests/runtime/nested_member_read_test.mjs)
 completed normally. Its [earlier refusal](https://app.buildbuddy.io/invocation/68cad8b4-86bd-480a-82cf-5b11166d778b)
-required a stronger exchange proof. The [caught allocation rule](../lean/EsmSplit/CoreJS/CaughtAllocation.lean)
+required a stronger exchange proof. The [caught allocation rule](../EsmSplit/CoreJS/CaughtAllocation.lean)
 now proves equal outcomes at every fuel bound. The [strict run](https://app.buildbuddy.io/invocation/7baccf77-cba2-47f8-bcb5-0fce656cd9cc)
 certifies the move and Node observes `labels: ["ready"]` in the original
 and published entries. Rethrowing instead of returning fails the guard:
 only the reordered program allocates the record before the throw.
 
-[computed_initializer](../lean/operations/computed_initializer_test.mjs)
+[computed_initializer](../cli/tests/scheduling/computed_initializer_test.mjs)
 now uses only `stageMove` from the old helper. The [strict run](https://app.buildbuddy.io/invocation/1a9f22ee-87ba-4b8e-ae23-5af32b438c3c)
 certifies the boolean and long-prefix examples and three closure exchanges.
 Node compares the published entries and witnesses four refused reorderings.
@@ -95,7 +95,7 @@ Only three `report` stops and the weaker `operand` exchange retain previews,
 each after its strict refusal. Model the calls and prove the coercion exchange
 at every bound to retire them.
 
-[adjacent_exchange](../lean/operations/adjacent_exchange_test.mjs)
+[adjacent_exchange](../cli/tests/scheduling/adjacent_exchange_test.mjs)
 [certifies both initialized alias exchanges](https://app.buildbuddy.io/invocation/a748dca8-7fdb-4e28-921f-1f66a18d5fe0).
 The unsafe alias reads undefined before the literal; reversing the order
 makes it a string. All seven refused exchanges use strict mode. The nine
@@ -103,33 +103,33 @@ class and enum previews require an explicit weak-proof refusal and a
 reference stop at console, Error or Symbol. They still need exact exchange
 proofs and modeled host reads.
 
-[closure](../lean/operations/closure_test.mjs)
+[closure](../cli/tests/bindings/closure_test.mjs)
 [certifies the reentrant loader and deferred capture](https://app.buildbuddy.io/invocation/14dfca7e-a80b-4ca3-987b-bb47ee8e2ff9).
 The consumer observes both the reader and the direct export change when
 only the published provider changes. Three previews still need console:
 the hoisted function already has an exact proof, but the crossed reader
 and alias also need stronger exchange proofs. All three test strict refusal first.
 
-The [parent replacement fixture](../lean/operations/class_parent_replacement_test.mjs)
-now lives in Operations. It distinguishes a throw during class definition
+The [parent replacement fixture](../cli/tests/bindings/class_parent_replacement_test.mjs)
+now lives in Debundle. It distinguishes a throw during class definition
 from normal heritage evaluation.
 
 ## Integration and frontend
 
-- [library_splits](../lean/integration/library_splits/BUILD.bazel):
+- [library_splits](../integration/library_splits/BUILD.bazel):
   `library_split_test.mjs` selects preview only for `lodash_split`
   (S: typeof global) and `zod_split` (S: Object). Keep the public behavior
   checks on the emitted entries. Reproduce each blocker on a small fixture
   before extending the model. The one-group Acorn and SemVer arms
   already use strict mode. The old default-world stops in the audit do not
-  describe today's [strict ladder](../lean/integration/library_splits/operations_ladder/replay.mjs):
+  describe today's [strict ladder](../integration/library_splits/operations_ladder/replay.mjs):
   SemVer and D3 Shape now use explicit host promises and check startup.
-- [retrytask_class](../lean/integration/library_splits/retrytask_class_test.mjs)
+- [retrytask_class](../integration/library_splits/retrytask_class_test.mjs)
   is a class example, separate from the pinned Retrier package. Strict replay
   rejects the advance across setup at W; the reference also stops at console.
   Keep the Node receiver, draw order and eager static-field counterexample.
   Certification needs an exact exchange plus a modeled startup environment.
-- [frontend:import_binding_readback_test](../lean/frontend/import_binding_readback_test.mjs):
+- [frontend:import_binding_readback_test](../frontend/import_binding_readback_test.mjs):
   the [strict test](https://app.buildbuddy.io/invocation/83667f71-3049-4e21-9425-78f82aaacd03)
   now certifies the valid shadowing and property update and compares both
   entries in Node. Deferred writes fail strict binding checks. Only two
@@ -138,7 +138,7 @@ from normal heritage evaluation.
   opaque code. Node throws TypeError for both. Retire those extra calls
   when the strict gate reports the binding error alongside startup failure.
 
-[Excalidraw integration](../lean/integration/excalidraw/BUILD.bazel) included these cases:
+[Excalidraw integration](../integration/excalidraw/checks/BUILD.bazel) included these cases:
 
 - `react_order_fixture.mjs` supplies `react_context_order` (S: opaque code,
   also T) and `react_interop_order` (S: opaque code). Lower the factory
@@ -153,10 +153,10 @@ from normal heritage evaluation.
 
 ## Other paths to a preview
 
-[operations_placement_preview](../excalidraw/BUILD.bazel) sets
-`placement_only = True`. [materialize.bzl](../lean/operations/materialize.bzl)
-passes it through [materialize.py](../lean/operations/materialize.py).
-The remaining [browser smoke test](../lean/integration/excalidraw/BUILD.bazel),
+[operations_placement_preview](../integration/excalidraw/BUILD.bazel) sets
+`placement_only = True`. [materialize.bzl](../cli/materialize.bzl)
+passes it through [materialize.py](../cli/materialize.py).
+The remaining [browser smoke test](../integration/excalidraw/checks/BUILD.bazel),
 `:excalidraw_operations_split_browser_smoke`, consumes that tree and report
 through `browser_smoke_test.py`. Retire this exception by feeding it the
 strictly published tree and its matching report. Keep the split module
@@ -168,6 +168,6 @@ Three other manual `js_test` targets were identified by inspection:
 exploratory report and measure placement. Use the deployment arm
 `:operations_publication_test` to check the complete placement, retaining
 the refusals until the proof and deployment both succeed.
-[debug/guarantee_audit:audit](../lean/debug/guarantee_audit/README.md)
+[debug/guarantee_audit:audit](../debug/guarantee_audit/README.md)
 compares guarantees with native execution and model probes. Keep this
 diagnostic independent of the strict startup gate.
