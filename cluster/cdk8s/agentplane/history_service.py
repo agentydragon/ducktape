@@ -180,6 +180,7 @@ class HistoryService(Construct):
                 # Well under the slot limit, so a lagging slot keeps room to catch up after a pause, and at most
                 # 1 GiB, above Electric's usual lag of up to a few hundred MB.
                 max_retained_wal_bytes=min(database.MAX_SLOT_WAL_KEEP_BYTES // 2, 1 << 30),
+                status_interval=Duration(seconds=5),
             ),
         )
         config = SettingsFile(

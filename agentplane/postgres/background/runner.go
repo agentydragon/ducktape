@@ -173,32 +173,24 @@ func (r *Runner) drive(ctx context.Context, d driver) (bool, error) {
 
 // pause reports whether replication health requires batches to wait, logging when that changes.
 func (r *Runner) pause(ctx context.Context) (bool, error) {
-	var retained int64
-	var losing sql.NullString
-	// pg_replication_slots is readable without privileges; it lists every slot in the cluster. A lost slot's
-	// restart_lsn is NULL, so only its wal_status shows that its replica or subscriber can no longer catch up.
-	if err := r.db.QueryRowContext(ctx, `SELECT COALESCE(max(pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn)), 0)::bigint,
-		string_agg(slot_name, ', ' ORDER BY slot_name) FILTER (WHERE wal_status IN ('unreserved', 'lost'))
-		FROM pg_replication_slots`).Scan(&retained, &losing); err != nil {
-		return false, fmt.Errorf("check replication slots: %w", err)
+	p, err := checkPause(ctx, r.db, r.options.MaxRetainedWAL)
+	if err != nil {
+		return false, err
 	}
 	reason := ""
-	switch {
-	case losing.Valid:
-		reason = "replication slot is losing or has lost WAL"
-	case retained > r.options.MaxRetainedWAL:
-		reason = "replication slot retains too much WAL"
+	if p != nil {
+		reason = p.reason()
 	}
 	if reason != r.paused {
-		if reason == "" {
+		if p == nil {
 			slog.InfoContext(ctx, "Background migrations resumed")
 		} else {
-			slog.WarnContext(ctx, "Background migrations paused", "reason", reason, "retained_wal_bytes", retained,
-				"losing_slots", losing.String)
+			slog.WarnContext(ctx, "Background migrations paused", "reason", reason, "retained_wal_bytes", p.RetainedWAL,
+				"losing_slots", p.LosingSlots)
 		}
 		r.paused = reason
 	}
-	return reason != "", nil
+	return p != nil, nil
 }
 
 func wait(ctx context.Context, delay time.Duration) error {

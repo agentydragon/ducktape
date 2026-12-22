@@ -106,7 +106,7 @@ func TestHistoryBaselineSerializesConcurrentCreation(t *testing.T) {
 
 func TestBinaryAttachments(t *testing.T) {
 	db := baselineDB(t)
-	migratetest.UpTo(t, db, schema, 37)
+	migratetest.UpTo(t, db, Schema, 37)
 	id := uuid.New()
 	postgres.Exec(t, db, `INSERT INTO thread_history_summary(thread_id,attached) VALUES
  ($1,'{"lastCursor":"123","executionPrincipal":{"name":"legacy"}}'),($2,NULL),($3,'{}')`, id, uuid.New(), uuid.New())
@@ -132,7 +132,7 @@ func TestBinaryAttachments(t *testing.T) {
 
 func TestBinaryAttachmentsRejectsUnrecognizedData(t *testing.T) {
 	db := baselineDB(t)
-	migratetest.UpTo(t, db, schema, 37)
+	migratetest.UpTo(t, db, Schema, 37)
 	postgres.Exec(t, db, `INSERT INTO thread_history_summary(thread_id,attached) VALUES
  ($1,'{"executionPrincipal":{},"unrecognized":"retain"}')`, uuid.New())
 	if err := Up(t.Context(), db); err == nil {
@@ -145,7 +145,7 @@ func TestBinaryAttachmentsRejectsUnrecognizedData(t *testing.T) {
 
 func TestBinaryEntities(t *testing.T) {
 	db := baselineDB(t)
-	migratetest.UpTo(t, db, schema, 38)
+	migratetest.UpTo(t, db, Schema, 38)
 	postgres.Exec(t, db, `INSERT INTO thread_entity(thread_id,projection_epoch,entity_kind,entity_id,cursor,revision_cursor,pending,entity_index,state)
  SELECT $1,'epoch',kind,'one',1,2,false,n,CASE WHEN kind='item' THEN '{"turnId":"retained"}'::json ELSE '{}'::json END
  FROM unnest(ARRAY['item','command','lifecycle','confirmed_input','view_state']) WITH ORDINALITY AS variants(kind,n)`, uuid.New())
@@ -167,7 +167,7 @@ func TestBinaryEntities(t *testing.T) {
 
 func TestBinaryEntityBatches(t *testing.T) {
 	db := baselineDB(t)
-	migratetest.UpTo(t, db, schema, 38)
+	migratetest.UpTo(t, db, Schema, 38)
 	const count = 513
 	postgres.Exec(t, db, `INSERT INTO thread_entity(thread_id,projection_epoch,entity_kind,entity_id,cursor,revision_cursor,pending,entity_index,state)
  SELECT $1,'epoch','item',n::text,1,2,false,n,json_build_object('turnId',n::text)

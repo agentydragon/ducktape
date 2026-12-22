@@ -25,7 +25,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 
 	"github.com/agentydragon/ducktape/agentplane/journalstats"
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrationstatus"
 	statspb "github.com/agentydragon/ducktape/agentplane/proto/journalstatspb"
+	"github.com/agentydragon/ducktape/agentplane/proto/migrationspb"
 
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
@@ -224,11 +226,12 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 		}
 	}
 	maps.Copy(methods, historyMethods)
-	statsRule, err := auth.Services([]string{peertls.AppURI})
+	appRule, err := auth.Services([]string{peertls.AppURI})
 	if err != nil {
 		return err
 	}
-	methods[statspb.JournalStatsService_Measure_FullMethodName] = statsRule
+	methods[statspb.JournalStatsService_Measure_FullMethodName] = appRule
+	methods[migrationspb.MigrationService_WatchMigrations_FullMethodName] = appRule
 	placementRule, err := auth.Services([]string{peertls.SessionsURI})
 	if err != nil {
 		return err
@@ -264,6 +267,12 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 	options = append(options, grpc.Creds(security))
 	server := grpc.NewServer(options...)
 	statspb.RegisterJournalStatsServiceServer(server, journalstats.History(readDB))
+	schemaVersions, err := migrations.Schema.Provider(readDB)
+	if err != nil {
+		return fmt.Errorf("configure History migration status: %w", err)
+	}
+	migrationspb.RegisterMigrationServiceServer(server, migrationstatus.New(readDB, schemaVersions, migrations.Background,
+		c.settings.GetBackgroundMigrations(), ctx.Done()))
 	historypb.RegisterHistoryServiceServer(server, service)
 	healthServer := health.NewServer()
 	stopGate := identitycache.GateHealth(ctx, healthServer, identities.WaitCurrent)

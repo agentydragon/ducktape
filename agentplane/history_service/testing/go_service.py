@@ -73,6 +73,7 @@ _BACKGROUND_MIGRATIONS = runner_pb2.Runner(
     pass_delay=Duration(),
     poll=Duration(seconds=1),
     max_retained_wal_bytes=1 << 30,
+    status_interval=Duration(seconds=1),
 )
 
 
