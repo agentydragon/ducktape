@@ -1047,6 +1047,7 @@ py_library(
     deps = [
         ":cluster",
         ":fixture_database",
+        "@pypi//pydantic",
     ],
 )
 

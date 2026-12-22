@@ -132,7 +132,8 @@ async def a_cluster_ca_leaf_with_a_live_sandbox_uri_is_refused(
 ) -> None:
     # The Sandbox's registration names the Runtime's URI and the Secret holding its key pair.
     record = await live_registration(cluster, view.name)
-    credential, uri = record["status"]["secretName"], record["status"]["uri"]
+    credential, uri = record.secret_name, record.uri
+    assert credential, record
 
     impostor = await _cluster_ca_leaf(cluster, uri)
     own = await _secret_pem(cluster, cluster.namespace, credential)
@@ -321,11 +322,12 @@ async def a_cluster_ca_leaf_at_a_runner_address_is_refused_by_runtime_proxy(
         async with asyncio.timeout(READY_SECONDS):
             while True:
                 with contextlib.suppress(LookupError):
-                    status = (await live_registration(cluster, name)).get("status", {})
-                    if status.get("uri") and status.get("secretName"):
+                    record = await live_registration(cluster, name)
+                    if record.credential_id and record.secret_name:
                         break
                 await asyncio.sleep(1)
-        uri, own_secret = status["uri"], status["secretName"]
+        uri, own_secret = record.uri, record.secret_name
+        assert own_secret, record
         impostor = await _cluster_ca_leaf(cluster, uri, ("digital signature", "server auth", "client auth"))
         await _put_tls_secret(cluster, name, *impostor)
         # Restore a trusted leaf before deletion even when a trust assertion fails.

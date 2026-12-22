@@ -366,8 +366,8 @@ async def live_session_continues_after_the_reader_roll(
         check_next_turn = running.check_next_turn
 
         async def credential_id() -> str:
-            credential = (await live_registration(cluster, running.sandbox_name))["status"]["credentialID"]
-            assert isinstance(credential, str)
+            credential = (await live_registration(cluster, running.sandbox_name)).credential_id
+            assert credential
             return credential
 
         original_credential_id = await credential_id()
