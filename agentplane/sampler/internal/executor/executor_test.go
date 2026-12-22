@@ -19,6 +19,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/toolcontract"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	execfake "github.com/agentydragon/ducktape/agentplane/testing/executor"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"google.golang.org/grpc"
@@ -968,11 +969,7 @@ func TestExitedOpenProcessYieldsAndRetainsLateOutput(t *testing.T) {
 	changed := e.ProcessChanges()
 	late.Store(true)
 	responses <- &executorpb.OpenSessionResponse{ExecutionSessionId: "retained-executor", NativeFrames: []*executorpb.ExecutionNativeFrame{{Direction: "notification", Payload: []byte(`{"method":"process/output","params":{"processId":"exited-open","seq":2}}`)}}}
-	select {
-	case <-changed:
-	case <-time.After(time.Second):
-		t.Fatal("notification did not wake process reconciliation")
-	}
+	channeltest.ClosedWithin(t, time.Second, changed, "process reconciliation wake")
 	for range 2 {
 		progressed, err := e.ReconcileProcesses(t.Context(), time.Second)
 		if err != nil || !progressed {
@@ -1194,11 +1191,7 @@ func TestReconcileProcessWaitsForSameSessionAcrossGatewayOutage(t *testing.T) {
 		result <- err
 	}()
 	<-gatewayUnavailable
-	select {
-	case <-controlRouteUnavailable:
-	case <-time.After(reconnectTimeout):
-		t.Fatal("structured control-route refusal was not retried")
-	}
+	channeltest.ClosedWithin(t, reconnectTimeout, controlRouteUnavailable, "retry after control-route refusal")
 	process, err := store.Process(t.Context(), owner, "running-process")
 	if err != nil {
 		t.Fatal(err)

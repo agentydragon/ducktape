@@ -19,6 +19,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
@@ -323,12 +324,7 @@ func TestRepackKeepsLiveReadsAndAppendsAvailableDuringBoundedLock(t *testing.T) 
 		t.Fatal(err)
 	}
 
-	var outcome repackOutcome
-	select {
-	case outcome = <-repackDone:
-	case <-time.After(5 * time.Second):
-		t.Fatal("repack did not finish its bounded lock transaction")
-	}
+	outcome := channeltest.ReceiveWithin(t, 5*time.Second, repackDone, "bounded repack transaction")
 	if outcome.err != nil || !outcome.result.Completed {
 		t.Fatalf("concurrent repack result=%+v err=%v", outcome.result, outcome.err)
 	}
