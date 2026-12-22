@@ -161,7 +161,31 @@ private def checkCapture : IO Unit := do
     let other : LinkedUnit := (seed.id, .decl .const "copy" (.num 7), seed.env)
     require (resolve [other]).isNone "reused an initialization of another binding"
 
+/-- In this family the destinations are distinct, so both orders complete
+exactly when every source is already initialized before the pair. Run the
+machine in both orders, including cases where only one order throws. -/
+private def checkScalarCuts : IO Unit := do
+  for k in [DeclKind.let_, .const] do
+    for l in [DeclKind.let_, .const] do
+      for x in [Expr.num 1, .var "seed", .var "copy", .var "b"] do
+        for y in [Expr.bool true, .var "seed", .var "copy", .var "a"] do
+          let p := Program.single [.decl .const "seed" (.num 7), .decl .let_ "copy" (.var "seed"),
+            .decl k "a" x, .decl l "b" y]
+          let .ok linked ready := link p (initialState World.probe p.regions [])
+            | throw (IO.userError "scalar link")
+          let [seed,copy,a,b] := unitsOf linked | throw (IO.userError "scalar rows")
+          for pre in [[], [seed], [seed,copy]] do
+            let completes := fun pair => Machine.runUnits 4 (pre ++ pair) ready matches .ok () _
+            let safe := completes [a,b] && completes [b,a]
+            for (u,v) in [(a,b),(b,a)] do
+              let whereAt := s!"after {pre.length} writers, moving {v.id} over {u.id}"
+              require ((MachineLiveBindings.linkedStep? ready pre u v).isSome == safe)
+                s!"binding evidence disagrees with execution {whereAt}"
+              require ((LinkedExchange.step? ready pre u v).isSome == safe)
+                s!"pair verdict disagrees with execution {whereAt}"
+
 def main : IO Unit := do
+  checkScalarCuts
   checkCapture
   checkVarLiteral
   checkObjectFlow
