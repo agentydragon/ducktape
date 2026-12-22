@@ -100,7 +100,7 @@ def runSource (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out w
   -- Without dependencies, the first operation's module names the input, as in annotated AST mode.
   let name ← if deps.isEmpty then IO.ofExcept (logicalEntry name entry.nodes requests) else pure name
   let entry := { entry with name }
-  IO.ofExcept (validateModulePaths [name])
+  IO.ofExcept (EsmSplit.validateModulePaths [name])
   let files ← timedStage "discover" fun _ => discover entry deps root standIns (requests.flatMap (·.modules))
     absentKeys emptyMap guarantees.frameMap.isSome profile
   let ⟨initial, graph, refused, initialized, applied, partialRun⟩ ←

@@ -37,7 +37,7 @@ def GraphModule.dependencies (file : GraphModule) : Except String (List String) 
     match node.item with
     | .import_ d =>
       let req ← ModuleInput.importDecl file.name d
-      validateModulePaths [req.source]
+      EsmSplit.validateModulePaths [req.source]
       unless req.source.endsWith ".mjs" || req.source.endsWith ".js" do
         throw s!"expected a local .mjs or .js dependency: {req.source}"
       deps := deps.push req.source

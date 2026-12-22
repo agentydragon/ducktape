@@ -732,7 +732,7 @@ private def inFile (part : GraphPart) (request : MoveOperation) (why : String) :
 
 private def GraphState.validateTarget (state : GraphState) (existing : List String)
     (taken : String → Bool) (request : MoveOperation) : Except String Unit := do
-  validateModulePaths [request.target]
+  EsmSplit.validateModulePaths [request.target]
   unless request.target.endsWith ".mjs" do throw "expected an .mjs graph output module"
   if taken request.target then
     throw s!"the operation target `{request.target}` must be a new module"

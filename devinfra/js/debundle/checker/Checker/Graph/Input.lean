@@ -61,7 +61,7 @@ def GraphInput.pushStandIn (input : GraphInput) (name : String) (summary : ESTre
   let original ← StandIn.ofSummary name summary input.nextUnit.toNat
   let mut deps := #[]
   for req in original.imports do
-    validateModulePaths [req.source]
+    EsmSplit.validateModulePaths [req.source]
     unless req.source.endsWith ".mjs" || req.source.endsWith ".js" do
       throw s!"expected a local .mjs or .js dependency: {req.source}"
     deps := deps.push req.source

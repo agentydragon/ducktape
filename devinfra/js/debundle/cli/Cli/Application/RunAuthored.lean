@@ -261,7 +261,7 @@ def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out
   let entry ← IO.ofExcept
     (GraphModule.fromAST name parsed.program parsed.writtenImports parsed.constructorOffsets)
   let deps ← IO.ofExcept (entry.dependencies.mapError fun why => s!"{name}: {why}")
-  IO.ofExcept (validateModulePaths [name])
+  IO.ofExcept (EsmSplit.validateModulePaths [name])
   let root := path.parent.getD "."
   -- Resolution filters import priority to owners with claims. Check the
   -- roster first, including chunks missing from the loaded tree entirely.
