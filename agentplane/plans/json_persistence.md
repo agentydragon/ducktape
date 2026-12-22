@@ -73,7 +73,7 @@ without logging credentials or payloads. Retire old columns once no staging row 
 needs them. Add indexes for demonstrated query patterns.
 
 The [storage inventory](../sampler/docs/effect_json_rollout.md#related-storage-cutovers)
-tracks plain JSON, bytes and remaining text input risks separately. Policy migration 32 removes
-the expiry trigger that cast bindings to JSONB. The remaining
-[column drop](task_dag.md#stored-data-cutovers) depends on the queries running in staging.
-Notification publication uses `jsonb_to_recordset` on a query argument, not a stored column.
+tracks plain JSON, bytes and remaining text input risks separately. Policy Controller derives
+binding expiry in Go. Goose 32 removed the JSONB fallback trigger and Goose 33 removes
+its flag column. Notification publication uses `jsonb_to_recordset` on a query argument,
+not a stored column.

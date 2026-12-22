@@ -133,8 +133,6 @@ func TestClaimsNeedAnIdentityAndAKnownOwnerKind(t *testing.T) {
 func TestBindingWritesKeepOpaqueStringsAndProjectExpiry(t *testing.T) {
 	store := openMigrated(t)
 	ctx := t.Context()
-	// Exercise the next schema too: old replicas still need this column today.
-	postgres.Exec(t, store.db, "ALTER TABLE policy_object DROP COLUMN binding_projection_supplied")
 	record := PolicyRecord{
 		Kind: Binding, Name: "test-binding", UID: uuid.New(),
 		Object: json.RawMessage(`{"spec":{"expiresAt":"2026-12-12T00:00:00Z","subject":{"namespace":"tools","name":"account"},"policySetRefs":[{"uid":"11111111-1111-4111-8111-111111111111"}]},"status":{"conditions":[{"type":"EnvironmentReady","message":"before\u0000middle\ud800after"}]}}`),
