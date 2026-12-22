@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -193,6 +194,23 @@ class CancellationApi(GitHubApi):
         # Conflict alone does not establish that the run has become terminal.
 
 
+def _workflow_runs(api: CancellationApi, workflow_id: int, head_branch: str) -> Iterator[Run]:
+    page = 1
+    seen: set[int] = set()
+    while True:
+        query = urlencode({"event": "pull_request", "branch": head_branch, "per_page": 100, "page": page})
+        runs = api.get(f"actions/workflows/{workflow_id}/runs?{query}")["workflow_runs"]
+        for data in runs:
+            candidate = Run.parse(data)
+            if candidate.id in seen:
+                continue
+            seen.add(candidate.id)
+            yield candidate
+        if len(runs) < 100:
+            return
+        page += 1
+
+
 def relevant_head(api: CancellationApi, trigger: Run) -> bool:
     assert trigger.pull is not None
     pull = api.get(f"pulls/{trigger.pull.number}")
@@ -319,33 +337,20 @@ def cancel_obsolete(api: CancellationApi, event: dict[str, Any]) -> None:
         return
     if not relevant_open_head(pull, trigger):
         return
-    page = 1
-    seen: set[int] = set()
-    while True:
-        query = urlencode({"event": "pull_request", "branch": trigger.head_branch, "per_page": 100, "page": page})
-        result = api.get(f"actions/workflows/{trigger.workflow_id}/runs?{query}")
-        runs = result["workflow_runs"]
-        for data in runs:
-            candidate = Run.parse(data)
-            if candidate.id in seen:
-                continue
-            seen.add(candidate.id)
-            if not obsolete(candidate, trigger):
-                continue
-            fresh = Run.parse(api.get(f"actions/runs/{candidate.id}"))
-            if fresh != replace(candidate, status=fresh.status):
-                continue
-            if not obsolete(fresh, trigger):
-                continue
-            # Stop a delayed controller once a newer head becomes current. This
-            # narrows the unavoidable head-read -> cancel-POST race (no API CAS).
-            if not relevant_head(api, trigger):
-                return
-            print(f"Requesting cancellation of obsolete run {fresh.id} for PR #{trigger.pull.number}")
-            api.cancel(fresh.id)
-        if len(runs) < 100:
+    for candidate in _workflow_runs(api, trigger.workflow_id, trigger.head_branch):
+        if not obsolete(candidate, trigger):
+            continue
+        fresh = Run.parse(api.get(f"actions/runs/{candidate.id}"))
+        if fresh != replace(candidate, status=fresh.status):
+            continue
+        if not obsolete(fresh, trigger):
+            continue
+        # Stop a delayed controller once a newer head becomes current. This
+        # narrows the unavoidable head-read -> cancel-POST race (no API CAS).
+        if not relevant_head(api, trigger):
             return
-        page += 1
+        print(f"Requesting cancellation of obsolete run {fresh.id} for PR #{trigger.pull.number}")
+        api.cancel(fresh.id)
 
 
 def cancel_closed_pr_runs(api: CancellationApi, event: dict[str, Any]) -> None:
@@ -379,33 +384,20 @@ def _cancel_closed_pr_runs(
         if workflow["path"] != workflow_path:
             continue
 
-        page = 1
-        seen: set[int] = set()
-        while True:
-            query = urlencode({"event": "pull_request", "branch": closed.head_branch, "per_page": 100, "page": page})
-            result = api.get(f"actions/workflows/{workflow_id}/runs?{query}")
-            runs = result["workflow_runs"]
-            for data in runs:
-                candidate = Run.parse(data)
-                if candidate.id in seen:
-                    continue
-                seen.add(candidate.id)
-                if not _closed_pr_candidate(candidate, closed, repository_id, repository, workflow_id, workflow_path):
-                    continue
-                fresh = Run.parse(api.get(f"actions/runs/{candidate.id}"))
-                if not same_closed_run_identity(candidate, fresh, closed):
-                    continue
-                if not _closed_pr_candidate(fresh, closed, repository_id, repository, workflow_id, workflow_path):
-                    continue
-                # A PR may be reopened or its head changed while this controller is
-                # paging. Recheck the closure identity immediately before each write.
-                if not relevant_closed_branch(api, repository_id, repository, closed):
-                    return
-                print(f"Requesting cancellation of active validation run {fresh.id} for closed PR #{number}")
-                api.cancel(fresh.id)
-            if len(runs) < 100:
-                break
-            page += 1
+        for candidate in _workflow_runs(api, workflow_id, closed.head_branch):
+            if not _closed_pr_candidate(candidate, closed, repository_id, repository, workflow_id, workflow_path):
+                continue
+            fresh = Run.parse(api.get(f"actions/runs/{candidate.id}"))
+            if not same_closed_run_identity(candidate, fresh, closed):
+                continue
+            if not _closed_pr_candidate(fresh, closed, repository_id, repository, workflow_id, workflow_path):
+                continue
+            # A PR may be reopened or its head changed while this controller is
+            # paging. Recheck the closure identity immediately before each write.
+            if not relevant_closed_branch(api, repository_id, repository, closed):
+                return
+            print(f"Requesting cancellation of active validation run {fresh.id} for closed PR #{number}")
+            api.cancel(fresh.id)
 
 
 def _closed_pr_candidate(
