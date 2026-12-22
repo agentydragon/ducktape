@@ -99,6 +99,12 @@ func TestServiceWakeBudgetDoesNotSpendIdentityOrOtherServiceBudget(t *testing.T)
 }
 
 func TestSharedWakeReservationWaitsForTeardown(t *testing.T) {
+	for _, mode := range []string{"legacy-schema", "legacy-writer", "typed-writer"} {
+		t.Run(mode, func(t *testing.T) { checkSharedWakeTeardown(t, mode) })
+	}
+}
+
+func checkSharedWakeTeardown(t *testing.T, mode string) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	s, url := testStoreWithURL(t, 3)
@@ -113,6 +119,10 @@ func TestSharedWakeReservationWaitsForTeardown(t *testing.T) {
 	if _, err := s.DB.ExecContext(ctx, `INSERT INTO environment_records.sandbox_record VALUES ($1,'{"metadata":{"deletionTimestamp":null},"spec":{"payload":"\u0000\ud800"}}')`, uid); err != nil {
 		t.Fatal(err)
 	}
+	if mode != "legacy-schema" {
+		postgres.Exec(t, s.DB, `CREATE TABLE environment_records.environment_spec(environment_uid uuid PRIMARY KEY, delete_requested_at timestamptz)`)
+		postgres.Exec(t, s.DB, `INSERT INTO environment_records.environment_spec VALUES($1,NULL)`, uid)
+	}
 	if delay, err := budget.ReserveWakeAttempt(ctx, key, uid, 1); err != nil || delay != 0 {
 		t.Fatalf("live target %v: %v", delay, err)
 	}
@@ -122,8 +132,24 @@ func TestSharedWakeReservationWaitsForTeardown(t *testing.T) {
 	}
 	defer tx.Rollback()
 	blocker := postgres.BackendPID(t, ctx, tx)
-	if _, err := tx.ExecContext(ctx, `UPDATE environment_records.sandbox_record SET object='{"metadata":{"deletionTimestamp":"2026-01-01T00:00:00Z"}}' WHERE uid=$1`, uid); err != nil {
-		t.Fatal(err)
+	if mode == "typed-writer" {
+		// Leave the old JSON live so an accidental fallback will admit the wake.
+		if _, err := tx.ExecContext(ctx, `UPDATE environment_records.sandbox_record SET object=object WHERE uid=$1`, uid); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE environment_records.environment_spec SET delete_requested_at=now() WHERE environment_uid=$1`, uid); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		if _, err := tx.ExecContext(ctx, `UPDATE environment_records.sandbox_record SET object='{"metadata":{"deletionTimestamp":"2026-01-01T00:00:00Z"}}' WHERE uid=$1`, uid); err != nil {
+			t.Fatal(err)
+		}
+		if mode == "legacy-writer" {
+			// Match the expansion trigger: legacy updates invalidate the projection.
+			if _, err := tx.ExecContext(ctx, `DELETE FROM environment_records.environment_spec WHERE environment_uid=$1`, uid); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 	done := make(chan error, 1)
 	go func() {

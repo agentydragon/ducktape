@@ -88,8 +88,34 @@ func lockLiveSandbox(ctx context.Context, tx *sql.Tx, sandboxUID string, shared 
 	}
 	// FOR SHARE also conflicts with non-key updates to the deletion timestamp.
 	// Hold the row through admission, never across a Runtime call.
+	var expanded bool
+	err := tx.QueryRowContext(ctx, `SELECT to_regclass('environment_records.environment_spec') IS NOT NULL
+ FROM environment_records.sandbox_record WHERE uid=$1 FOR SHARE`, sandboxUID).Scan(&expanded)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrSandboxDeleted
+	}
+	if err != nil {
+		return err
+	}
+	// At READ COMMITTED this statement sees the result of any write we
+	// waited for above. A join in the locking query could read old fields.
+	if expanded {
+		var deleting bool
+		err = tx.QueryRowContext(ctx, `SELECT delete_requested_at IS NOT NULL
+ FROM environment_records.environment_spec WHERE environment_uid=$1`, sandboxUID).Scan(&deleting)
+		if err == nil {
+			if deleting {
+				return ErrSandboxDeleted
+			}
+			return nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+	}
+	// Old schemas and old writers only have the parent object.
 	var raw []byte
-	err := tx.QueryRowContext(ctx, `SELECT object FROM environment_records.sandbox_record WHERE uid=$1 FOR SHARE`, sandboxUID).Scan(&raw)
+	err = tx.QueryRowContext(ctx, `SELECT object FROM environment_records.sandbox_record WHERE uid=$1`, sandboxUID).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrSandboxDeleted
 	}
