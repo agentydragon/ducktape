@@ -171,20 +171,27 @@ Identity changes only while nothing runs.
 Goose 20 adds typed tables alongside `sandbox_record`. Goose 21 projects the current
 inventory under row locks. Create retries check the caller, initial Identity UID and
 binary request in `environment_create_receipt` by Environment UID. New launches omit
-the legacy annotation. A missing or malformed binary receipt denies retries. Other reads still use the original object.
+the legacy annotation. A missing or malformed binary receipt denies retries.
 Existing UIDs, version checks, controller ownership, assignments and volume
 reservations stay on their existing keys. Dispatcher still locks the parent for admission.
 
 A write to the object invalidates its dependent fields in that transaction. New writers
-replace them after the final volume binding or status change. A legacy writer leaves a
-gap instead of a stale projection. Rolling back the service is safe while the object
-remains authoritative. After all writers have rolled, check for gaps:
+replace them after the final volume binding or status change. Goose 24 adds binary details for metadata,
+conditions, volume pins, ordered fields and pointer presence. Goose 25 locks the
+inventory and verifies each reconstructed record against the object before commit.
+
+Get and List read the fields and assignment in one statement. Writers take the parent
+lock before reading the new snapshot. During rollout a writer without binary details
+can replace the spec. Its update cascades to the details row, so the next read uses
+the object for that record only. A corrupt binary record fails the read.
+After all Sessions replicas have rolled, check for gaps:
 
 ```sql
 SELECT r.uid FROM sandbox_record r
 LEFT JOIN environment_spec s ON s.environment_uid = r.uid
 LEFT JOIN environment_lifecycle l ON l.environment_uid = r.uid
-WHERE s.environment_uid IS NULL OR l.environment_uid IS NULL;
+LEFT JOIN environment_record_details d ON d.environment_uid = r.uid
+WHERE s.environment_uid IS NULL OR l.environment_uid IS NULL OR d.environment_uid IS NULL;
 ```
 
 The query cannot detect missing receipts. A new writer can update the spec of a
@@ -200,11 +207,10 @@ initial Identity UID and decoded request. Missing or conflicting evidence aborts
 migration. The rewrite advances the resource version and restores the typed projection
 in the same transaction. Recheck the annotation count after rollout.
 
-If an object-only writer returns after Goose 22, repeat the catch-up in a new
-migration before switching readers. Validate live Runtime observations separately;
+If the check finds gaps, backfill them under the same locks in a new migration. Validate live Runtime observations separately;
 readiness expires and cannot be recovered from an old condition. Retire the invalidation
-trigger and object writer only after all readers, including Dispatcher and rollback
-images, use the typed fields.
+trigger, object writer and fallback once staging has no gaps and all readers,
+including Dispatcher, use the typed fields.
 
 ### Runtime assignment storage
 

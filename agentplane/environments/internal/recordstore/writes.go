@@ -88,7 +88,7 @@ func (s *Store) create(ctx context.Context, sandbox *sandboxapi.Sandbox, default
 		if err := attachVolumes(ctx, q, created, defaults); err != nil {
 			return err
 		}
-		if err := projectEnvironment(ctx, q, created); err != nil {
+		if err := projectCurrent(ctx, q, created); err != nil {
 			return err
 		}
 		if receipt != nil {
@@ -209,7 +209,7 @@ func (s *Store) write(
 		if err != nil {
 			return err
 		}
-		if err := projectEnvironment(ctx, q, next); err != nil {
+		if err := projectCurrent(ctx, q, next); err != nil {
 			return err
 		}
 		*sandbox = *next
@@ -221,15 +221,15 @@ func (s *Store) write(
 // is the incarnation and resource version sandbox was read at.
 func (s *Store) lockRead(ctx context.Context, q *sqlcdb.Queries, sandbox *sandboxapi.Sandbox) (*sandboxapi.Sandbox, time.Time, error) {
 	name := client.ObjectKeyFromObject(sandbox)
-	row, err := q.LockSandbox(ctx, name.Namespace, name.Name)
-	now := row.CurrentTimeValue
+	now, err := q.LockSandbox(ctx, name.Namespace, name.Name)
+
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, now, apierrors.NewNotFound(sandboxResource, name.Name)
 	}
 	if err != nil {
 		return nil, now, err
 	}
-	current, err := decode(row.Object, row.ResourceVersion, row.TemplateUID, row.ActingIdentityName, row.ActingIdentityUID)
+	current, err := readEnvironment(ctx, q, name)
 	if err != nil {
 		return nil, now, err
 	}

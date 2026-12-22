@@ -16,6 +16,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 )
 
@@ -93,9 +94,8 @@ func TestEnvironmentCatchUp(t *testing.T) {
 	}
 	receipt := fmt.Sprintf(`{"actor":{"kind":"service","service_spiffe_id":"spiffe://example.org/service"},"identity_uid":"%s","request":{"name":"mixed"}}`, secondUID)
 	mixed := legacyCreate("mixed", receipt)
-	next := get(t, store, mixed)
-	next.Spec.WakeGeneration++
-	if err := store.WriteSpec(ctx, next); err != nil {
+	// Simulate a Goose 21 writer without relying on the current reader's schema.
+	if err := projectEnvironment(ctx, store.queries, mixed); err != nil {
 		t.Fatal(err)
 	}
 	if got := postgres.Count(t, db, "SELECT count(*) FROM environment_spec LEFT JOIN environment_create_receipt USING(environment_uid) WHERE request_proto IS NULL"); got != 1 {
@@ -128,7 +128,7 @@ func TestEnvironmentCatchUp(t *testing.T) {
 	if err := Up(ctx, db); err == nil || !strings.Contains(err.Error(), "cannot retire create annotation") {
 		t.Fatalf("unexpected result with missing receipt: %v", err)
 	}
-	if got := get(t, store, unknown).Annotations[sandboxapi.CreateIntentAnnotation]; got != "not a receipt" {
+	if got := recorded(t, db, unknown.UID).Annotations[sandboxapi.CreateIntentAnnotation]; got != "not a receipt" {
 		t.Fatalf("lost unmatched annotation: %q", got)
 	}
 	postgres.Exec(t, db, "DELETE FROM sandbox_record WHERE uid=$1", unknown.UID)
@@ -137,12 +137,15 @@ func TestEnvironmentCatchUp(t *testing.T) {
 		t.Fatalf("unexpected result with wrong caller: %v", err)
 	}
 	postgres.Exec(t, db, "UPDATE environment_create_receipt SET creator_spiffe_id='spiffe://example.org/service'")
-	before := get(t, store, mixed)
+	var before string
+	if err := db.QueryRowContext(ctx, "SELECT resource_version::text FROM sandbox_record WHERE uid=$1", mixed.UID).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
 	if err := Up(ctx, db); err != nil {
 		t.Fatal(err)
 	}
 	after := get(t, store, mixed)
-	if _, ok := after.Annotations[sandboxapi.CreateIntentAnnotation]; ok || before.ResourceVersion == after.ResourceVersion {
+	if _, ok := after.Annotations[sandboxapi.CreateIntentAnnotation]; ok || before == after.ResourceVersion {
 		t.Fatal("annotation retirement did not advance the record")
 	}
 	req.ActingIdentityUid = string(secondUID)
@@ -215,5 +218,61 @@ func TestCatchUpWriterWait(t *testing.T) {
 			}
 			t.Logf("%d environments: catch-up through queued writer completion %v", count, time.Since(start))
 		})
+	}
+}
+
+func TestRecordDetailsRejectDivergentProjection(t *testing.T) {
+	ctx := t.Context()
+	db := postgres.Open(t, integrationDatabase.Clone(t))
+	migratetest.UpTo(t, db, schema, 19)
+	first := seedLegacyInventory(t, db, 2)
+	migratetest.UpTo(t, db, schema, 24)
+	postgres.Exec(t, db, "UPDATE environment_spec SET desired_running=NOT desired_running WHERE environment_uid=$1", first.UID)
+	if err := Up(ctx, db); err == nil || !strings.Contains(err.Error(), "typed record differs") {
+		t.Fatalf("mismatch: %v", err)
+	}
+	if got := postgres.Count(t, db, "SELECT count(*) FROM environment_record_details"); got != 0 {
+		t.Fatalf("partially migrated %d records", got)
+	}
+}
+
+func TestTypedReadsIgnoreObject(t *testing.T) {
+	ctx := t.Context()
+	store := openMigrated(t)
+	s := testSandbox("typed", "", "template", "")
+	s.Labels = map[string]string{"agentplane.allegedly.works/preset": "preset", "other": "keep"}
+	s.Spec.Identity = &sandboxapi.IdentityRef{Name: "agent", UID: uuid.NewString(), ClaimID: "claim"}
+	s.Spec.InboxTags = []string{"z", "a"}
+	s.Spec.Bootstrap = "start\x00end"
+	s.Spec.ResumePolicy = &sandboxapi.ResumePolicy{}
+	if err := store.Create(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	s.Status.Conditions = []metav1.Condition{{Type: "Ready", Status: metav1.ConditionTrue, Reason: "Fixture", Message: "ok\x00", LastTransitionTime: metav1.Now().Rfc3339Copy()}}
+	s.Status.Incarnation = &sandboxapi.Incarnation{Name: "runtime", UID: "incarnation"}
+	if err := store.WriteStatus(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate an unreadable object with the typed snapshot still intact.
+	postgres.Exec(t, store.db, `ALTER TABLE sandbox_record DISABLE TRIGGER invalidate_environment_spec;
+ UPDATE sandbox_record SET object='false';
+ ALTER TABLE sandbox_record ENABLE TRIGGER invalidate_environment_spec`)
+	check := func(got *sandboxapi.Sandbox) {
+		t.Helper()
+		if ok, err := sameRecord(s, got); err != nil || !ok || got.UID != s.UID || got.ResourceVersion != s.ResourceVersion {
+			t.Fatalf("typed read: %v, %v", got, err)
+		}
+	}
+	check(get(t, store, s))
+	page, _, err := store.List(ctx, s.Namespace, "", 1)
+	if err != nil || len(page) != 1 {
+		t.Fatalf("page: %v %v", page, err)
+	}
+	check(&page[0])
+	if err := store.RequestDeletion(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	if get(t, store, s).DeletionTimestamp == nil {
+		t.Fatal("lost deletion on locked update")
 	}
 }
