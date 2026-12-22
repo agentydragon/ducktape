@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 )
 
@@ -46,11 +47,7 @@ func TestCancelBusRoutesAcrossReplicasAndChecksIdentity(t *testing.T) {
 	if err := second.Cancel(ctx, "agent", "uid-1", pid, secret); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case <-called:
-	case <-time.After(5 * time.Second):
-		t.Fatal("cross-replica cancellation was not delivered")
-	}
+	channeltest.ReceiveWithin(t, 5*time.Second, called, "cross-replica cancellation delivery")
 	select {
 	case <-called:
 		t.Fatal("different Identity incarnation canceled the session")
@@ -94,19 +91,11 @@ func TestCancelBusSlowCallbackDoesNotBlockAnotherCancellation(t *testing.T) {
 	if err := bus.Cancel(t.Context(), "agent", "uid-slow", slowPID, slowSecret); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case <-slowStarted:
-	case <-time.After(5 * time.Second):
-		t.Fatal("slow cancellation callback did not start")
-	}
+	channeltest.ReceiveWithin(t, 5*time.Second, slowStarted, "slow cancellation callback start")
 	if err := bus.Cancel(t.Context(), "agent", "uid-fast", fastPID, fastSecret); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case <-fastDelivered:
-	case <-time.After(time.Second):
-		t.Fatal("a slow upstream cancellation blocked another cancellation")
-	}
+	channeltest.ReceiveWithin(t, time.Second, fastDelivered, "another cancellation during a slow upstream cancellation")
 }
 
 func TestWorkerSkipsExpiredCancellation(t *testing.T) {

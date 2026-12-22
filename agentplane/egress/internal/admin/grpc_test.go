@@ -11,13 +11,14 @@ import (
 	"testing"
 	"time"
 
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-
 	egressadminpb "github.com/agentydragon/ducktape/agentplane/egress/api/admin/egress_adminpb"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/history"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
+
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -351,11 +352,7 @@ func TestWatchDecisionsEndsBlockedWriteOnDrainOrCancellation(t *testing.T) {
 			go func() {
 				done <- service.watchDecisions(&egressadminpb.WatchDecisionsRequest{Filter: unauthenticated}, stream, func(context.Context) error { return nil })
 			}()
-			select {
-			case <-stream.started:
-			case <-time.After(5 * time.Second):
-				t.Fatal("WatchDecisions did not reach its initial write")
-			}
+			channeltest.ClosedWithin(t, 5*time.Second, stream.started, "WatchDecisions initial write")
 
 			switch tc.end {
 			case "drain":
@@ -373,11 +370,7 @@ func TestWatchDecisionsEndsBlockedWriteOnDrainOrCancellation(t *testing.T) {
 			}
 
 			close(release)
-			select {
-			case <-stream.finished:
-			case <-time.After(5 * time.Second):
-				t.Fatal("the blocked Send did not finish after release")
-			}
+			channeltest.ClosedWithin(t, 5*time.Second, stream.finished, "blocked Send completion after release")
 		})
 	}
 }

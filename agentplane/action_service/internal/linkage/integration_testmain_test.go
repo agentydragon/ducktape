@@ -2,16 +2,17 @@ package linkage_test
 
 import (
 	"database/sql"
+	"fmt"
 	"os"
 	"testing"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
-
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/operator_action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/linkage"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/migrations"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 )
@@ -67,11 +68,7 @@ func (f fixture) authorityWith(t *testing.T, metadata *actionconfig.McpClientMet
 // changed waits for a commit that notified linkage.UpdatesChannel since the last it waited for.
 func (f fixture) changed(t *testing.T, what string) {
 	t.Helper()
-	select {
-	case <-f.changes:
-	case <-time.After(awaitBound):
-		t.Fatalf("%s notified nothing", what)
-	}
+	channeltest.ReceiveWithin(t, awaitBound, f.changes, fmt.Sprintf("linkage notification after %s", what))
 }
 
 // tokenRevision is the revision of the server's stored token.

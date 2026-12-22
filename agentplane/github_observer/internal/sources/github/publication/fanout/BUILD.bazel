@@ -81,6 +81,7 @@ go_test(
         "//agentplane/notifications/github/model",
         "//agentplane/notifications/model",
         "//agentplane/protosettings",
+        "//agentplane/testing/channeltest",
         "//agentplane/testing/jsonassert",
         "//agentplane/testing/metrics",
         "//agentplane/testing/postgres",

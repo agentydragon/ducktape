@@ -22,6 +22,7 @@ go_test(
     ],
     embed = [":vsock"],
     deps = [
+        "//agentplane/testing/channeltest",
         "//agentplane/testing/eventually",
         "//agentplane/testing/grpcserver",
         "@org_golang_google_grpc//:grpc",

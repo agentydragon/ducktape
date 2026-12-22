@@ -17,8 +17,10 @@ import (
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
+
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -425,11 +427,7 @@ func TestDeletedSandboxWakesReplicasAndRetainsSessionCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	for replica, sub := range subscribers {
-		select {
-		case <-sub:
-		case <-time.After(5 * time.Second):
-			t.Fatalf("replica %d missed Sandbox deletion wakeup", replica)
-		}
+		channeltest.ReceiveWithin(t, 5*time.Second, sub, fmt.Sprintf("Sandbox deletion wakeup for replica %d", replica))
 	}
 	if uids, err := store.ListSandboxUIDs(ctx); err != nil || len(uids) != 0 {
 		t.Fatalf("cleanup still scans deleted Environment: %v, %v", uids, err)

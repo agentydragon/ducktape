@@ -15,9 +15,11 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/egress/sidecar/sidecarconfig"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
+
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
@@ -267,9 +269,9 @@ func TestPlatformRoutesDispatchAndIsolateRoutes(t *testing.T) {
 		t.Fatalf("start cancellable call: %v", err)
 	}
 	alpha.checkCall(t, "/route.alpha.Service/Block", "blocking", "Bearer alpha-token")
-	waitRouteSignal(t, alpha.blockStarted, "blocking backend handler did not start")
+	waitRouteSignal(t, alpha.blockStarted, "blocking backend handler start")
 	cancelBlock()
-	waitRouteSignal(t, alpha.cancelObserved, "backend did not observe frontend cancellation")
+	waitRouteSignal(t, alpha.cancelObserved, "frontend cancellation observation")
 
 	if _, err := invokeRouteUnary(t, client, "unknown", "ignored"); status.Code(err) != codes.Unimplemented {
 		t.Fatalf("unknown service status = %v, want Unimplemented", err)
@@ -424,13 +426,9 @@ func (backend *routeBackend) checkCall(t *testing.T, method, marker string, auth
 	}
 }
 
-func waitRouteSignal(t *testing.T, signal <-chan struct{}, failure string) {
+func waitRouteSignal(t *testing.T, signal <-chan struct{}, what string) {
 	t.Helper()
-	select {
-	case <-signal:
-	case <-time.After(3 * time.Second):
-		t.Fatal(failure)
-	}
+	channeltest.ClosedWithin(t, 3*time.Second, signal, what)
 }
 
 func plaintextRoute(prefix, upstream, tokenFile string) *sidecarconfig.PlatformRoute {

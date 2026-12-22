@@ -11,8 +11,10 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
+
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/health"
@@ -111,11 +113,7 @@ func TestDialListenerCloseInterruptsInFlightDial(t *testing.T) {
 		_, err := listener.Accept()
 		accepted <- err
 	}()
-	select {
-	case <-entered:
-	case <-time.After(time.Second):
-		t.Fatal("dial function was not called")
-	}
+	channeltest.ClosedWithin(t, time.Second, entered, "dial function call")
 	if err := listener.Close(); err != nil {
 		t.Fatal(err)
 	}

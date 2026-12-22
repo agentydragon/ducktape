@@ -17,5 +17,8 @@ go_test(
     srcs = ["bus_integration_test.go"],
     embed = [":pgcancel"],
     tags = ["requires_docker"],
-    deps = ["//agentplane/testing/postgres"],
+    deps = [
+        "//agentplane/testing/channeltest",
+        "//agentplane/testing/postgres",
+    ],
 )
