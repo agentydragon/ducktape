@@ -1,9 +1,9 @@
 import { create } from "@bufbuild/protobuf";
 import { expect, it } from "vitest";
 
-import { EnvironmentDescriptorSchema } from "../../../environments/v1/environment_service_pb";
+import { EnvironmentDescriptorSchema } from "../../../controlplane/environments/v1/environment_service_pb";
 import { IdentitySchema, PolicyBindingSchema } from "../../../policy/v1/policy_service_pb";
-import { SessionSchema } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import { SessionSchema } from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { IDENTITY_UID_LABEL } from "../policy/metadata";
 import { identityBindings, remainingIdentityReferences } from "./references";
 

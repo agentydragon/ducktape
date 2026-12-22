@@ -212,7 +212,7 @@ result-delivery surface. `after_sequence` is the last sequence number the caller
 polling with it is a cheap, idempotent no-op once no new events exist, so a caller can safely poll
 from submission to a terminal state without missing or duplicating a transition.
 
-Actions publishes this sequence to Dispatcher for [Action subscriptions](../notifications/docs/api.md).
+Actions publishes this sequence to Dispatcher for [Action subscriptions](../subscriptions/docs/api.md).
 
 `ActionService.GetActionRequest` reads a receipt once; `WatchActionRequest` sends its current
 receipt and follows committed changes until the requested Decision or terminal state, or the client

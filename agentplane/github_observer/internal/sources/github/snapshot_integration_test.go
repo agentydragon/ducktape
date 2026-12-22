@@ -8,7 +8,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/github_observer/api/readspb"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/snapshot"
 	fixture "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/testing"
-	githubmodel "github.com/agentydragon/ducktape/agentplane/notifications/github/model"
+	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model"
 	"github.com/agentydragon/ducktape/agentplane/testing/metrics"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 )

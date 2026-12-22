@@ -2,16 +2,16 @@ import { type JSX, useEffect, useRef, useState } from "react";
 /**
  * The lifecycle controls the sandbox list and the sandbox page share: the suspend/resume button,
  * and deletion, which the API takes only from a suspended sandbox
- * (`agentplane/environments/internal/service/management/access.go`). The rule is restated here so the UI offers the
+ * (`agentplane/controlplane/environments/internal/service/management/access.go`). The rule is restated here so the UI offers the
  * action when it will be accepted, not so it enforces anything.
  */
 import { ActionIcon, Alert, Anchor, Button, Checkbox, Group, List, Modal, Stack, Text, Tooltip } from "@mantine/core";
-import type { EnvironmentDescriptor } from "../../../environments/v1/environment_service_pb";
+import type { EnvironmentDescriptor } from "../../../controlplane/environments/v1/environment_service_pb";
 import type { Identity } from "../../../policy/v1/policy_service_pb";
 import {
   type Session,
   SessionStatus_Admission as Admission,
-} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { displayableError } from "../transport/client";
 import { deleteIdentity, type DeleteOutcome } from "../identities/client";
 import { sessionEnvironment } from "../sessions/client";

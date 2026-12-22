@@ -10,10 +10,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sourceadapter"
-	githubmodel "github.com/agentydragon/ducktape/agentplane/notifications/github/model" // Distinguishes GitHub-owned types from common notification model types.
+	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common notification model types.
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/subscriptionstore"
-	"github.com/agentydragon/ducktape/agentplane/notifications/model"
+	"github.com/agentydragon/ducktape/agentplane/subscriptions/model"
 )
 
 func TestSharedFailuresAreProjectedWithoutBeingCopiedIntoSubscriptions(t *testing.T) {

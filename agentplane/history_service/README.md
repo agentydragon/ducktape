@@ -40,7 +40,7 @@ reports them and the Goose schema version to the App.
 Runners keep their harnesses running and every journal entry on their state volume, and push the
 backlog once the ingress answers again; nothing is lost while the History Service is away, only
 late. Sender-facing commands remain in the Session Dispatcher and reach runners through the Environments
-Runtime proxy. During [native reattachment](../session_dispatcher/README.md#reattaching-a-native-session)
+Runtime proxy. During [native reattachment](../controlplane/session_dispatcher/README.md#reattaching-a-native-session)
 the successor Runtime can resume export from the retained store once Dispatcher commits the new
 placement. Legacy records still need a synchronous transfer through History.
 
@@ -94,6 +94,14 @@ History stores `provider_wire` / `received` boundaries only as SHA-256 reference
 and returns only the digest reference from every read path. The `BoundaryRecord` keeps the fragment
 cursor, media type and other parsed event metadata. History does not retain a second body copy or
 apply a body retention window.
+
+Other boundary records are stored as the Sampler sent them. The `response_summary_{rows,blocks}`
+background migrations rewrite whole provider response objects stored before the Sampler kept
+[summaries](../docs/adr_provider_recording.md), with the rewrite the Sampler applies to its own
+journal, so both journals keep the same payloads. They walk Sessions in id order. A batch ends
+before a Session whose lock is held rather than skipping it, since a skip costs another pass over
+every Session. It waits up to `lock_timeout` only when that Session comes first. Don't repack
+during the block pass: a block merged across the cursor keeps its whole objects.
 
 An admitted Push stream does not retain writer authority for its lifetime. Before binding or
 reopening a journal, each durable entry batch or attached-snapshot write, and the final seal write,

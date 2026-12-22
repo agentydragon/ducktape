@@ -1,7 +1,7 @@
 import { Anchor, Button, Modal, Table, TextInput, Group, Stack, Text, Title } from "@mantine/core";
 import { type JSX, useEffect, useState } from "react";
 import { Link } from "react-router";
-import type { CreateVolumeRequest, Volume } from "../../../environments/v1/environment_service_pb";
+import type { CreateVolumeRequest, Volume } from "../../../controlplane/environments/v1/environment_service_pb";
 import { listIdentitySessions } from "../sessions/session_client";
 import { TopbarTitle } from "../shell/topbar";
 import { displayableError } from "../transport/client";

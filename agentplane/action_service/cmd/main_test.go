@@ -25,8 +25,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
-	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
+	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyspec"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/postgres/probes"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
@@ -622,17 +624,17 @@ func TestTheServiceAnswersActionPolicyFromItsPolicyIndexOverGRPC(t *testing.T) {
 	policy := actionsPolicyForTest(t)
 	policy.SeedPolicies(
 		t,
-		&policyapi.PolicySet{
-			ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: "test-policy-set"},
-			Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: policies.RuleType, Policy: &policyapi.ActionPolicy{
-				Type: string(store.PolicyExactActions), Actions: map[string]policyapi.ActionNames{"test-group": {"test-action"}},
+		&policypb.PolicySet{
+			Identity: &policypb.PolicyResourceIdentity{Namespace: policyNamespace, Name: "test-policy-set"},
+			Spec: &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{Type: policies.RuleType, Policy: &resourcepb.ActionPolicy{
+				Type: string(store.PolicyExactActions), Actions: map[string]*structpb.ListValue{"test-group": policyspec.ActionNames("test-action")},
 			}}}},
 		},
-		&policyapi.PolicyBinding{
-			ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: "test-policy-binding"},
-			Spec: policyapi.PolicyBindingSpec{
-				Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: caller.Name}},
-				PolicySetRefs: policyapi.RequestedSets([]string{"test-policy-set"}),
+		&policypb.PolicyBinding{
+			Identity: &policypb.PolicyResourceIdentity{Namespace: policyNamespace, Name: "test-policy-binding"},
+			Spec: &resourcepb.PolicyBindingSpec{
+				Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: caller.Name}},
+				PolicySetRefs: policyspec.RequestedSets("test-policy-set"),
 			},
 		},
 	)

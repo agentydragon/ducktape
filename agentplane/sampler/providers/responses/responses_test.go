@@ -80,7 +80,7 @@ func TestProviderKeepsOpaqueLargeJSONNumbersExact(t *testing.T) {
 	stream := strings.Join([]string{
 		`data: {"type":"response.output_item.done","item":{"type":"reasoning","opaque_sequence":9007199254740993}}`,
 		"",
-		`data: {"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":11,"total_tokens":17,"provider_usage":{"cache":3}},"provider_metadata":{"opaque_sequence":9007199254740993},"output":[{"type":"reasoning","opaque_sequence":9007199254740993}]}}`,
+		`data: {"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":11,"total_tokens":17,"provider_usage":{"cache":9007199254740993}},"provider_metadata":{"opaque_sequence":9007199254740993},"output":[{"type":"reasoning","opaque_sequence":9007199254740993}]}}`,
 		"",
 		"",
 	}, "\n")
@@ -91,14 +91,58 @@ func TestProviderKeepsOpaqueLargeJSONNumbersExact(t *testing.T) {
 	if got := string(wiretest.MustMarshalJSON(t, response.Output)); !strings.Contains(got, `"opaque_sequence":9007199254740993`) {
 		t.Fatalf("opaque provider number changed during decoding: %s", got)
 	}
-	if got := string(wiretest.MustMarshalJSON(t, response.Audit())); strings.Contains(got, `"events"`) {
-		t.Fatalf("successful audit retained transient events: %s", got)
-	} else if !strings.Contains(got, `"opaque_sequence":9007199254740993`) ||
-		!strings.Contains(got, `"total_tokens":17`) || !strings.Contains(got, `"provider_usage":{"cache":3}`) {
-		t.Fatalf("terminal response metadata changed or was omitted from audit evidence: %s", got)
+	audit, err := response.Audit()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(wiretest.MustMarshalJSON(t, audit)), `{"response":{"status":"completed","usage":{"input_tokens":11,"provider_usage":{"cache":9007199254740993},"total_tokens":17}}}`; got != want {
+		t.Fatalf("audit = %s, want the terminal response summary %s", got, want)
 	}
 	if got := string(wiretest.MustMarshalJSON(t, response.Events)); !strings.Contains(got, `"opaque_sequence":9007199254740993`) {
 		t.Fatalf("transient per-event evidence was lost: %s", got)
+	}
+}
+
+func TestProviderRecordsResponseSummariesAndCompletedItems(t *testing.T) {
+	const item = `{"type":"message","id":"msg_fixture","role":"assistant","content":[{"type":"output_text","text":"answer"}]}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("content-type", "text/event-stream")
+		for _, event := range []string{
+			`{"type":"response.created","sequence_number":0,"response":{"id":"resp_fixture","status":"in_progress","instructions":"echoed instructions","tools":[{"type":"custom","name":"exec"}],"output":[]}}`,
+			`{"type":"response.output_item.done","sequence_number":1,"output_index":0,"item":` + item + `}`,
+			`{"type":"response.completed","sequence_number":2,"response":{"id":"resp_fixture","status":"completed","model":"fixture-model","instructions":"echoed instructions","output":[` + item + `],"usage":{"total_tokens":17,"attribution":{"items":{"msg_fixture":{"input_tokens":11}}}}}}`,
+		} {
+			_, _ = io.WriteString(w, "data: "+event+"\n\n")
+		}
+	}))
+	defer server.Close()
+
+	recorder := &observedProviderEvidence{}
+	response, err := Sample(t.Context(), server.Client(), server.URL, "Bearer fixture", []byte(`{}`), DialectLite, recorder, nil, false, protocol.ProviderHooks{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var recorded []string
+	for _, payload := range recorder.Payloads[1:] {
+		recorded = append(recorded, string(wiretest.MustMarshalJSON(t, payload)))
+	}
+	want := []string{
+		`{"response":{"id":"resp_fixture","status":"in_progress"},"sequence_number":0,"type":"response.created"}`,
+		`{"item":{"content":[{"text":"answer","type":"output_text"}],"id":"msg_fixture","role":"assistant","type":"message"},"output_index":0,"sequence_number":1,"type":"response.output_item.done"}`,
+		`{"response":{"id":"resp_fixture","model":"fixture-model","status":"completed","usage":{"total_tokens":17}},"sequence_number":2,"type":"response.completed"}`,
+	}
+	if !slices.Equal(recorded, want) {
+		t.Fatalf("recorded provider events\n got %q\nwant %q", recorded, want)
+	}
+	audit, err := response.Audit()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(wiretest.MustMarshalJSON(t, audit)); got != `{"response":{"id":"resp_fixture","model":"fixture-model","status":"completed","usage":{"total_tokens":17}}}` {
+		t.Fatalf("audit = %s, want the terminal response summary", got)
+	}
+	if len(response.Output) != 1 || response.Terminal.ID() != "resp_fixture" || *response.Terminal.TotalTokens() != 17 {
+		t.Fatalf("output=%d id=%q tokens=%v; want the completed item, response ID and token total", len(response.Output), response.Terminal.ID(), response.Terminal.TotalTokens())
 	}
 }
 
@@ -492,15 +536,6 @@ func TestProviderAcceptsAntigravityLiteLLMTerminalOutputDifferences(t *testing.T
 	if call.Type != ItemFunctionCall || call.CallID != "call_fixture" || call.Name != "exec" || call.Arguments != `{"code":"text(1)"}` {
 		t.Fatalf("streamed tool call changed: %s", string(wiretest.MustMarshalJSON(t, call)))
 	}
-	var terminal struct {
-		Output []Item `json:"output"`
-	}
-	if err := json.Unmarshal([]byte(string(wiretest.MustMarshalJSON(t, response.Terminal))), &terminal); err != nil {
-		t.Fatal(err)
-	}
-	if len(terminal.Output) != 3 || terminal.Output[0].EncryptedContent != "fixture-opaque-reasoning" {
-		t.Fatalf("terminal evidence was not retained: %s", string(wiretest.MustMarshalJSON(t, response.Terminal)))
-	}
 }
 
 func TestProviderSemanticProgressResetsIdleBudgetForSamplingAndCompaction(t *testing.T) {
@@ -768,7 +803,7 @@ func TestValidateCompactionFailureKeepsTransientEvents(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"type":"response.output_item.done","item":{"type":"reasoning","provider_event_marker":"fixture"}}`), &event); err != nil {
 		t.Fatal(err)
 	}
-	audit := &Audit{Response: &Terminal{Raw: json.RawMessage(`{"status":"completed","provider_terminal_marker":"fixture"}`)}}
+	audit := &Audit{Response: json.RawMessage(`{"status":"completed","provider_terminal_marker":"fixture"}`)}
 	_, err := ValidateCompaction(original, nil, audit, []Event{event}, "fixture-compaction")
 	var known *protocol.KnownFailureError
 	if !errors.As(err, &known) {

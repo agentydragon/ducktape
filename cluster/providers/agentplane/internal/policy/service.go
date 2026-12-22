@@ -6,12 +6,12 @@ import (
 	"fmt"
 
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/proto/resourceproto"
 	"github.com/agentydragon/ducktape/cluster/providers/agentplane/apis/v1alpha1"
 	"github.com/agentydragon/ducktape/cluster/providers/agentplane/internal/records"
 	"google.golang.org/grpc"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
 )
 
@@ -200,9 +200,10 @@ func verifiedSetReferences(ctx context.Context, names []string, explicit map[str
 
 func bindingDesired(ctx context.Context, service PolicyService, cr *v1alpha1.PolicyBinding, previous *resourcepb.PolicyBindingSpec) (*resourcepb.PolicyBindingSpec, error) {
 	desired := cr.Spec.ForProvider
-	spec, err := resourceproto.Encode(policyapi.PolicyBindingSpec{
-		Subject: desired.Subject, ExpiresAt: desired.ExpiresAt,
-	}, &resourcepb.PolicyBindingSpec{})
+	spec, err := resourceproto.Encode(struct {
+		Subject   v1alpha1.Subject `json:"subject"`
+		ExpiresAt *metav1.Time     `json:"expiresAt,omitempty"`
+	}{Subject: desired.Subject, ExpiresAt: desired.ExpiresAt}, &resourcepb.PolicyBindingSpec{})
 	if err != nil {
 		return nil, err
 	}

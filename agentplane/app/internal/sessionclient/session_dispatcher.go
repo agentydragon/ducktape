@@ -5,9 +5,9 @@ import (
 	"errors"
 	"time"
 
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"google.golang.org/grpc"
 )
 

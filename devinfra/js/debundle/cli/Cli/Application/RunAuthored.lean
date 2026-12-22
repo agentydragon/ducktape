@@ -111,11 +111,11 @@ private def layoutDecisions {loaded files} (sources : List (CertifiedChunk loade
   Json.mkObj [("chunks", Lean.toJson (sources.map CertifiedChunk.decisions)),
     ("unchangedChunks", Lean.toJson inactive)]
 
-/-- One publication contract for the staged files, their decoder. -/
+/-- One publication contract for the staged files, their decoder and any callback. -/
 private structure AuthoredPublication
     {files : GraphInput} {init : GraphState} {existing : List String}
     {facts : SelectorReadback.Facts} {enabled : Bool}
-    (loaded : AuthoredSpec.Tree)
+    (context : CheckContext) (loaded : AuthoredSpec.Tree)
     (sources : List (CertifiedChunk loaded files)) (bindings : List Resolved.ChunkModule)
     {run : SelectorReadback.Selection init existing}
     (plan : SelectorRealization.Plan run facts enabled)
@@ -127,19 +127,23 @@ private structure AuthoredPublication
   requests : ∃ rows, SelectorRealization.declaredRequests (sources.map CertifiedChunk.declaration) bindings = .ok rows ∧
     ∀ pair ∈ rows, SelectorRealization.fileRequests tree pair.1 = .ok pair.2
   staged : SelectorRealization.Staged (sources.map (·.origin.checked)) run plan tree actual
+  registered : ∀ config, context.callback = some config →
+    RegistrationConfig.Selected context.expected plan config actual
+
 /-- Check intent before emission and close the certificate on the staged bytes. -/
 private def verifyAuthored {ps entry}
     {files : GraphInput} {init : GraphState} {existing : List String}
     {facts : SelectorReadback.Facts} {enabled : Bool}
-    (loaded : AuthoredSpec.Tree)
+    (guarantees : ReportSink) (loaded : AuthoredSpec.Tree)
     (sources : List (CertifiedChunk loaded files)) (bindings : List Resolved.ChunkModule)
     (layout : Resolved.CompleteLayout) {run : SelectorReadback.Selection init existing}
     (plan : SelectorRealization.Plan run facts enabled)
     (initialized : GraphState.init ps entry files = .ok init) :
     IO (∀ tree actual, actual = .ok plan.names.state.checked.program →
       (files.standIns = [] → GraphRealization.FullDecode files plan.names.state tree actual) →
-      Except String (PLift (AuthoredPublication loaded sources bindings plan tree actual ∧
-        plan.names.state.Readback true actual))) := do
+      GraphReport guarantees.toCheckContext plan.names.state →
+      Except String (PLift (AuthoredPublication guarantees.toCheckContext loaded sources bindings plan tree actual ∧
+        plan.names.state.Readback guarantees.goal.skipStartup actual))) := do
   let authored := sources.map (·.origin.checked)
   let .isTrue consumed := (inferInstance : Decidable (sources.map (·.spec.chunk) = declaredChunks loaded)) |
     throw (IO.userError "certified chunks differ from the authored roster")
@@ -151,16 +155,33 @@ private def verifyAuthored {ps entry}
     (SelectorReadback.operations run.steps.toList) names.state)
   let .isTrue kept := (inferInstance : Decidable (SelectorResolution.retained authored run.moves = true)) |
     throw (IO.userError "accepted move differs from the authored binding or alias")
-  return fun tree actual read fullDecode => do
+  let ⟨permitted⟩ ← show IO (PLift (∀ config, guarantees.callback = some config →
+      guarantees.authored = true ∧ guarantees.goal.skipStartup = false ∧ files.standIns = [] ∧
+      guarantees.expected = none)) from do
+    match selected : guarantees.callback with
+    | none => return ⟨by simp [selected]⟩
+    | some _ =>
+      let .isTrue full := (inferInstance : Decidable (guarantees.authored = true ∧
+          guarantees.goal.skipStartup = false ∧ files.standIns = [])) |
+        throw (IO.userError "selector registration requires certified, fully lowered modules")
+      let .isTrue pinned := (inferInstance : Decidable (guarantees.expected =
+          none)) |
+        throw (IO.userError "accepted callback IDs differ from the retained selector operations")
+      return ⟨fun _ _ => ⟨full.1, full.2.1, full.2.2, pinned⟩⟩
+  return fun tree actual read fullDecode report => do
     let ⟨inventory⟩ ← SelectorRealization.checkFiles authored tree
     let ⟨requests⟩ ← SelectorRealization.checkRequests layout tree
     let ⟨staged⟩ ← SelectorRealization.stage initialized plan covered agree kept tree actual read
       (fun full => GraphRealization.checkSites files init names.state tree full (fullDecode full))
     -- Only the full path proved the installation during physical readback.
     let ⟨verified⟩ ← if full : files.standIns = [] then
-        pure (PLift.up ((staged.files full).readback (by simp)))
-      else names.state.checkReadback read (by simp)
-    return ⟨⟨consumed, modulesConsumed consumed, inventory, resolved.emitted requests, staged⟩, verified⟩
+        pure (PLift.up ((staged.files full).readback report.matched))
+      else names.state.checkReadback read report.matched
+    return ⟨⟨consumed, modulesConsumed consumed, inventory, resolved.emitted requests, staged, by
+      intro config selected
+      obtain ⟨route, certified, full, pinned⟩ := permitted config selected
+      obtain ⟨v, shared⟩ := report.registered config selected
+      exact RegistrationConfig.selected staged full pinned (report.matched certified) v (shared route)⟩, verified⟩
 
 /-- Apply selector placements derived from the exact `GraphInput` the caller supplies. -/
 private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
@@ -170,7 +191,7 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     (maxImportDepth : Option Nat) (renameMembers : Bool)
     (originalParse : Option NativeJs.ResolvedProgram)
     (report : IO.Ref Receipt.History) (refusal : IO.Ref (Option LogRefusal))
-    (guarantees : ReportSink) : IO Completion := do
+    (guarantees : ReportSink) : IO (Completion guarantees.toCheckContext true) := do
   let decisions := layoutDecisions sources
   let record (history : Receipt.History) := report.set { history with layoutDecisions := some decisions }
   record {}
@@ -198,14 +219,14 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     | none => RenameFacts.ofNodes file.nodes
   let publish
       (run : SelectorReadback.Selection init existing)
-      (plan : SelectorRealization.Plan run facts renameMembers) := do
+      (plan : SelectorRealization.Plan run facts renameMembers) (levels : List (Nat × Level)) := do
     let names := plan.names
-    let verify ← verifyAuthored loaded sources chunkModules layout plan initResult.property
-    names.state.report guarantees
+    let verify ← verifyAuthored guarantees loaded sources chunkModules layout plan initResult.property
+    let ⟨evidence, source⟩ ← timedStage "startup" fun _ => names.state.report guarantees levels
     let comments ← IO.ofExcept (SpecComments.ofAuthored authored)
-    publishGraph (comments := comments) guarantees names.state files out work maxImportDepth originalParse
+    publishGraph (comments := comments) guarantees ⟨names.state, evidence, source⟩ files out work maxImportDepth originalParse
       init (SelectorReadback.operations run.steps.toList)
-      (AuthoredPublication loaded sources chunkModules plan) verify
+      (AuthoredPublication guarantees.toCheckContext loaded sources chunkModules plan) verify
       (fun _ _ publication full => by
         obtain ⟨_, evidence, _⟩ := publication.staged.decoded full
         exact ⟨evidence.physical, evidence.exports⟩)
@@ -219,13 +240,13 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
   let result ← timedStage "execute" fun _ => IO.ofExcept (explainLog (SelectorReadback.execute init existing steps))
   if let .error _ := result then
     record { moves := batch.moves, rejected := batch.check }
-  let (run, _) ← ofLog refusal result
+  let (run, found) ← ofLog refusal result
   record batch.history
   -- Renames are numbered after all owners and import-only requests.
   let plan ← ofLog refusal ((SelectorRealization.planEdits run facts renameMembers).mapError
     fun (i, why) => { operation := batch.count + i, refusal := Refusal.ofReason why.reason })
   record (batch.history plan.names.kept.toList)
-  return ← publish run plan
+  return ← publish run plan (numberLevels (batch.check.toList.map (·.ids.head!)) found)
 
 /-- Resolve authored selectors against the very same ASTs used by Operations.
 The resulting placements stay in memory throughout the matching and move path. -/
@@ -233,7 +254,7 @@ def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out
     (tree : AuthoredSpec.Tree) (chunkModules : List Resolved.ChunkModule)
     (standIns : Bool) (maxImportDepth : Option Nat) (renameMembers : Bool)
     (report : IO.Ref Receipt.History) (refusal : IO.Ref (Option LogRefusal))
-    (selectorFailure : IO.Ref (Option Json)) (guarantees : ReportSink) : IO Completion := do
+    (selectorFailure : IO.Ref (Option Json)) (guarantees : ReportSink) : IO (Completion guarantees.toCheckContext true) := do
   let some name := path.fileName | throw (IO.userError "expected an input filename")
   let parsed ← timedStage "parse" fun _ => loadModule path (collectConstructorOffsets := guarantees.frameMap.isSome)
     (identifierSpans := renameMembers)
@@ -266,7 +287,7 @@ def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out
     pure file
   unless boundSources.Nodup do throw (IO.userError "multiple authored chunks are bound to the same module")
   let files ← timedStage "discover" fun _ => discover entry deps root standIns boundSources
-    (CoreJS.HostPromise.importMetaAbsentKeys promises) emptyMap guarantees.frameMap.isSome .openWorldReferences
+    (CoreJS.HostPromise.importMetaAbsentKeys promises) emptyMap guarantees.frameMap.isSome guarantees.deployment.profile
   let files := { files with repeatSelections := true }
   let fromSelector {α : Type} (r : Except SelectorOutput.SelectorRefusal α) : IO α := do
     match r with

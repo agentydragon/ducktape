@@ -3,7 +3,7 @@
 Status: **messaging and [same-principal delegation](session_delegation_workflows.md) implemented;
 broader cross-SA reads, archive policy and Sandbox launch open.** The send rule
 (`session_inbox_access`), inbox tags, peer messages, receipts and notices are the Session Dispatcher's contract
-([API](../session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes)). This plan keeps the agreed requirements and
+([API](../controlplane/session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes)). This plan keeps the agreed requirements and
 the open design: the read rule and the
 [archive split](#option-authorize-the-archive-apart-from-live-objects), broader delegation
 and Sandbox launch. Gates are in the [task DAG](task_dag.md#3-multiagent-decisions-before-implementations);
@@ -195,7 +195,7 @@ of the policy resources and Sandbox tags; the resource-owning services enforce S
 
 The send rule is implemented: `session_inbox_access` in `policy/api/v1alpha1`, read through the
 shared `policy/reader` package and enforced by the Dispatcher
-([send contract](../session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes)).
+([send contract](../controlplane/session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes)).
 
 **Send and transcript reads are separate rule types (operator, 2026-10-18 and 2026-10-21 UTC):**
 they are separate capabilities, and transcript reads "should probably go through a different kind of
@@ -371,7 +371,7 @@ broader archive policy could use.
 
 ## Message storage, delivery and agent tools
 
-Agent correspondence uses Dispatcher-owned [Session mailboxes](../session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes);
+Agent correspondence uses Dispatcher-owned [Session mailboxes](../controlplane/session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes);
 the Dispatcher also owns subscriptions. Still open:
 
 - Validate actual agent receive, read and acknowledge behavior before calling the workflow effective.
@@ -381,7 +381,7 @@ the Dispatcher also owns subscriptions. Still open:
 - The longer-term intent is wake-on-message by default, with suspension and resume transparent to
   users and agents. V1 keeps per-Sandbox `spec.wakeOnSend`, Dispatcher's wake allowlist and operator
   lifecycle controls; messaging and history grants imply no lifecycle edits
-  ([lifecycle authorization](../environments/lifecycle/SPEC.md#authority)).
+  ([lifecycle authorization](../controlplane/environments/lifecycle/SPEC.md#authority)).
   [Per-source wake switches](task_freezer.md#sandbox_event_wake_policy--event-specific-automatic-wake)
   are deferred.
 - A2A, MCP and other facades can expose the same contract later without changing the SA and

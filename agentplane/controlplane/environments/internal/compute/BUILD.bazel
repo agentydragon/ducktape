@@ -1,0 +1,14 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "compute",
+    srcs = ["compute.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/compute",
+    visibility = ["//agentplane/controlplane/environments:__subpackages__"],
+)
+
+go_test(
+    name = "compute_test",
+    srcs = ["compute_test.go"],
+    embed = [":compute"],
+)

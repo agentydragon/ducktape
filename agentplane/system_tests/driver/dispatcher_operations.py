@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 
-from agentplane.session_dispatcher.dispatcher.api.session import (
+from agentplane.controlplane.session_dispatcher.dispatcher.api.session import (
     session_dispatcher_pb2 as pb,
     session_dispatcher_pb2_grpc,
 )

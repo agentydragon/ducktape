@@ -97,7 +97,7 @@ PROXY_MTLS_SECRET = "agentplane-egress-proxy-tls"
 # `LivenessService` in agentplane/postgres/probes/probes.go.
 _LIVENESS_HEALTH_SERVICE = "livez"
 # Where a sandbox's kubectl sends everything. Cluster-internal by definition, hence the rule below.
-# Must equal localAPIServerHost in agentplane/policy_controller/internal/controller/account_use.go; the managed account
+# Must equal localAPIServerHost in agentplane/policy/internal/controller/account_use.go; the managed account
 # admission policy refuses that controller's use sets naming any other host, which the controller's
 # TestManagedAccountUseIsAdmitted envtest checks.
 KUBERNETES_HOST = "kubernetes.default.svc.cluster.local"

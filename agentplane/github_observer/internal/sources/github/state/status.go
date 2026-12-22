@@ -11,9 +11,9 @@ import (
 
 	"github.com/google/uuid"
 
-	githubmodel "github.com/agentydragon/ducktape/agentplane/notifications/github/model" // Distinguishes GitHub-owned types from common notification model types.
+	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common notification model types.
 
-	"github.com/agentydragon/ducktape/agentplane/notifications/model"
+	"github.com/agentydragon/ducktape/agentplane/subscriptions/model"
 )
 
 // RefreshStatus is the refresh state of a shared row, which every subscription reading through it sees.

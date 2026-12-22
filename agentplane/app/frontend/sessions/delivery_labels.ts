@@ -1,5 +1,5 @@
 import { Operation, type Command } from "../../../proto/command_pb";
-import { DeliveryState } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import { DeliveryState } from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 
 export function deliveryOperationLabel(operation: Operation): string {
   switch (operation) {

@@ -15,12 +15,12 @@ from agentplane.app.testing.connect import rpc
 from agentplane.app.testing.history import SessionHistory
 from agentplane.app.testing.replication_process import SandboxesAccess, app_process
 from agentplane.app.testing.replication_source import SANDBOX, SESSION, ReplicationSource
+from agentplane.controlplane.environments.testing.sandboxcluster.sandbox_namespace import SandboxNamespace
 from agentplane.history_service.api.history import history_service_pb2
 from agentplane.history_service.testing.electric_service import ElectricService, electric_service
 from agentplane.history_service.testing.history import History
 from agentplane.history_service.testing.protojson import thread_entity_from_record
 from agentplane.proto import command_pb2, event_pb2
-from agentplane.sandboxes.testing.sandbox_namespace import SandboxNamespace
 
 # gazelle:include_dep @pypi//protobuf
 

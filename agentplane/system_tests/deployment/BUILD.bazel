@@ -1,6 +1,6 @@
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
-# gazelle:resolve py agentplane.environments.v1.environment_service_pb2 //agentplane/environments/v1:environment_service_pb2
+# gazelle:resolve py agentplane.controlplane.environments.v1.environment_service_pb2 //agentplane/controlplane/environments/v1:environment_service_pb2
 # gazelle:resolve py agentplane.policy.v1.policy_service_pb2 //agentplane/policy/v1:policy_service_pb2
 # gazelle:resolve py agentplane.policy.v1.policy_service_pb2_grpc //agentplane/policy/v1:policy_service_pb2_grpc
 # gazelle:resolve py cert_manager_crds //cluster/cdk8s/providers/cert_manager:certificate
@@ -169,12 +169,12 @@ py_test(
         ":fixture_database",
         ":rendered_fixture",
         "//:conftest",
+        "//agentplane/controlplane/environments/runtimeconfig:model_catalog",
         "//agentplane/egress:settings",
         "//agentplane/mcp_edge:config_pb2",
         "//agentplane/net/peertls:config",
         "//agentplane/proto:session_pb2",
         "//agentplane/sampler:config_pb2",
-        "//agentplane/sandboxes/runtimeconfig:model_catalog",
         "//agentplane/system_tests:conftest",
         "//agentplane/system_tests/driver:fixture_database",
         "//agentplane/system_tests/k3s:namespaces",
@@ -272,14 +272,14 @@ py_library(
         "//agentplane/action_service/api/contracts:executor_kind_pb2",
         "//agentplane/app:config_pb2",
         "//agentplane/app:public_config_pb2",
+        "//agentplane/controlplane/environments/runtimeconfig:catalog_pb2",
         "//agentplane/env:config_pb2",
         "//agentplane/identity/operator:config_pb2",
         "//agentplane/net/peertls:config",
         "//agentplane/net/peertls:config_pb2",
-        "//agentplane/policy_controller:config_pb2",
+        "//agentplane/policy:config_pb2",
         "//agentplane/proto:session_pb2",
         "//agentplane/sampler:config_pb2",
-        "//agentplane/sandboxes/runtimeconfig:catalog_pb2",
         "//agentplane/system_tests/driver:native_auth",
         "//agentplane/system_tests/k3s:namespaces",
         "//agentplane/system_tests/vm:block_storage",
@@ -584,7 +584,7 @@ image_manifest(
     fixture = {
         label: BACKEND_SERVICE_IMAGES[label]
         for label in [
-            "//agentplane/policy_controller:image",
+            "//agentplane/policy:image",
             "@postgres_18_minimal_linux_amd64",
         ]
     } | {
@@ -615,10 +615,10 @@ py_test(
         "//agentplane/identity/auth:listener_pb2",
         "//agentplane/net/peertls:config",
         "//agentplane/net/peertls:config_pb2",
+        "//agentplane/policy:config_pb2",
+        "//agentplane/policy/testing:policy_client",
         "//agentplane/policy/v1:policy_service_pb2",
         "//agentplane/policy/v1:policy_service_pb2_grpc",
-        "//agentplane/policy_controller:config_pb2",
-        "//agentplane/policy_controller/testing:policy_client",
         "//agentplane/system_tests:conftest",
         "//agentplane/system_tests/driver:cluster",
         "//agentplane/system_tests/driver:port_forward",

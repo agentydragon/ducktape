@@ -41,12 +41,3 @@ controller_deepcopy(
     gopath = ":deepcopy_gopath",
     importpath = "github.com/agentydragon/ducktape/agentplane/egress/api/v1alpha1",
 )
-
-filegroup(
-    name = "provider_api_sources",
-    srcs = [
-        "types.go",
-        ":deepcopy",
-    ],
-    visibility = ["//cluster/providers/agentplane:__subpackages__"],
-)

@@ -13,8 +13,8 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/facts"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
-	githubmodel "github.com/agentydragon/ducktape/agentplane/notifications/github/model" // Distinguishes GitHub-owned types from common notification model types.
-	"github.com/agentydragon/ducktape/agentplane/notifications/model"
+	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common notification model types.
+	"github.com/agentydragon/ducktape/agentplane/subscriptions/model"
 	"github.com/google/uuid"
 )
 

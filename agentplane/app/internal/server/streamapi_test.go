@@ -13,7 +13,7 @@ import (
 	"connectrpc.com/connect"
 	streamhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/streams"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/server/testauth"
-	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"

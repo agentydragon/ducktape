@@ -71,6 +71,7 @@ from trust_manager_crds.io.cert_manager.trust import (
 from agentplane.action_service import config_pb2 as action_config
 from agentplane.action_service.api.contracts import executor_kind_pb2
 from agentplane.app import config_pb2 as app_config, public_config_pb2
+from agentplane.controlplane.environments.runtimeconfig import catalog_pb2
 from agentplane.env import config_pb2 as env_config
 from agentplane.identity.operator import config_pb2 as operator_config_pb2  # collides with this module's config_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
@@ -88,14 +89,13 @@ from agentplane.net.peertls.config import (
     SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
 )
-from agentplane.policy_controller import config_pb2
+from agentplane.policy import config_pb2
 
 # gazelle:include_dep @pypi//protobuf
 from agentplane.proto import session_pb2
 
 # Aliased: the Policy Controller schema module is also `config_pb2`.
 from agentplane.sampler import config_pb2 as sampler_config
-from agentplane.sandboxes.runtimeconfig import catalog_pb2
 from agentplane.subjects import ServiceAccountRef
 from agentplane.system_tests.deployment import dex, fixture_database, launch_preset, runtime_grant, send_grant, svid_box
 from agentplane.system_tests.deployment.local_models import LOCAL_MODEL_MODELS
@@ -721,7 +721,7 @@ def add_backend_services(
         delegation_actor=actions_actor if actions.session_dispatcher_delegation_enabled(env) else None,
         database_url=sessions_url,
         runtime_proxy_readers=(RUNTIME_PROXY_TEST_READER_URI,),
-        sessions_image="registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-sessions:unset",
+        sessions_image="registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-control-plane:unset",
         handoff_history_target=history_service.service(env.namespace).authority
         if include_history_and_notifications
         else None,

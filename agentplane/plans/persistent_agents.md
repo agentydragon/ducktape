@@ -92,18 +92,18 @@ The proposed reconciler owns desired-state application and records stable Sessio
 subscription creation keys. Dispatcher remains authoritative for Session existence, execution
 Identity and placement; Notifications owns subscription records, inbox entries and notice delivery;
 History and the Session host retain their current execution/history responsibilities. Identity stays
-a security principal: its [PolicyService record](../policy_controller/SPEC.md)
+a security principal: its [PolicyService record](../policy/SPEC.md)
 carries a description, not harness or environment configuration. Reference it; do not add agent
 lifecycle to it.
 
 ## Existing contracts and required additions
 
-| Owner                        | Exists today                                                                                                                                                                            | New for this proposal                                                         |
-| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| Notifications sources        | [Leased, durable source work](../github_observer/internal/sources/worker.go), Actions and GitHub providers, event deduplication and atomic inbox/checkpoint writes                      | Cron provider, schedule revision/checkpoint and tick payload                  |
-| Notifications inbox/delivery | [Explicit acknowledgement, immutable notices and receipt reconciliation](../notifications/docs/api.md); [quiet-window batching](../session_dispatcher/internal/store/mailbox_notice.go) | Reconciler mutation path, per-Session interval and persisted scheduling state |
-| Session Dispatcher           | [Session reservation, idempotent creation, exact placement and live Identity checks](../session_dispatcher/dispatcher/SPEC.md)                                                          | Reviewed access for the desired-state reconciler; managed lifecycle semantics |
-| Identity/policy              | [Identity-bound credentials and separate method/delegation grants](../identity/auth/README.md)                                                                                          | No Identity lifecycle changes; any reconciler authority needs explicit grants |
+| Owner                        | Exists today                                                                                                                                                                                         | New for this proposal                                                         |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Notifications sources        | [Leased, durable source work](../github_observer/internal/sources/worker.go), Actions and GitHub providers, event deduplication and atomic inbox/checkpoint writes                                   | Cron provider, schedule revision/checkpoint and tick payload                  |
+| Notifications inbox/delivery | [Explicit acknowledgement, immutable notices and receipt reconciliation](../subscriptions/docs/api.md); [quiet-window batching](../controlplane/session_dispatcher/internal/store/mailbox_notice.go) | Reconciler mutation path, per-Session interval and persisted scheduling state |
+| Session Dispatcher           | [Session reservation, idempotent creation, exact placement and live Identity checks](../controlplane/session_dispatcher/dispatcher/SPEC.md)                                                          | Reviewed access for the desired-state reconciler; managed lifecycle semantics |
+| Identity/policy              | [Identity-bound credentials and separate method/delegation grants](../identity/auth/README.md)                                                                                                       | No Identity lifecycle changes; any reconciler authority needs explicit grants |
 
 Today subscriptions default to seven days and renew for at most thirty days at a time. A controller
 must renew before expiry and report a failed renewal; declaring persistence does not make an existing

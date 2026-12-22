@@ -1693,8 +1693,9 @@ lean_library(
     module_system = True,
     deps = [
         ":cli_reporting_refusal",
+        "//devinfra/js/debundle:corejs_host_promise",
         "//devinfra/js/debundle/checker:checker_graph_replay",
-        "//devinfra/js/debundle/checker:checker_schedule_report",
+        "//devinfra/js/debundle/checker:checker_reference",
     ],
 )
 
@@ -1730,15 +1731,26 @@ lean_library(
 )
 
 lean_library(
-    name = "cli_application_evidence",
+    name = "cli_application_startup",
     testonly = False,
-    srcs = ["Cli/Application/Evidence.lean"],
+    srcs = ["Cli/Application/Startup.lean"],
     module_system = True,
     deps = [
+        ":cli_args",
         ":cli_reporting_guarantee",
+        "//devinfra/js/debundle/checker:checker_deployment",
+        "//devinfra/js/debundle/checker:checker_deployment_request",
+        "//devinfra/js/debundle/checker:checker_deployment_startup",
+        "//devinfra/js/debundle/checker:checker_execution_budget",
+        "//devinfra/js/debundle/checker:checker_fresh_global",
         "//devinfra/js/debundle/checker:checker_graph",
         "//devinfra/js/debundle/checker:checker_graph_trace",
         "//devinfra/js/debundle/checker:checker_move",
+        "//devinfra/js/debundle/checker:checker_node_vm",
+        "//devinfra/js/debundle/checker:checker_preview_receipt",
+        "//devinfra/js/debundle/checker:checker_reference",
+        "//devinfra/js/debundle/checker:checker_registration_config",
+        "//devinfra/js/debundle/checker:checker_startup_transfer",
     ],
 )
 
@@ -1748,9 +1760,9 @@ lean_library(
     srcs = ["Cli/Application/PublishGraph.lean"],
     module_system = True,
     deps = [
-        ":cli_application_evidence",
         ":cli_application_profile",
         ":cli_application_publish",
+        ":cli_application_startup",
         "//devinfra/js/debundle/checker:checker_graph_output",
         "//devinfra/js/debundle/checker:checker_graph_realization",
         "//devinfra/js/debundle/checker:checker_graph_trace",
@@ -2164,11 +2176,4 @@ js_test(
     ]),
     entry_point = "tests/scheduling/preferred_stage_test.mjs",
     env = {"COMMON_STAGE": "$(rootpath //devinfra/js/debundle/checker:preferred_stage_runner)"},
-)
-
-js_test(
-    name = "equivalence_only_test",
-    data = ["//devinfra/js/debundle"],
-    entry_point = "tests/runtime/equivalence_only_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
 )

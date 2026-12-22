@@ -12,12 +12,12 @@ from uuid import UUID
 
 import grpc
 
+from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
 from agentplane.env import config_pb2
 from agentplane.env.runtime.control import environment_runtime_pb2, environment_runtime_pb2_grpc
 from agentplane.harness_host import harness_host_pb2, harness_host_pb2_grpc
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
 from agentplane.proto import environment_runtime_state_pb2, identity_pb2
-from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.testing.tls import RUNNER_GATEWAY_TEST_DNS, CertificateAuthority, issue_workload_leaf, make_ca, write_ca
 
 # The generated protocol stubs' own stub chain, which the mypy aspect resolves for direct deps only.

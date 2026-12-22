@@ -8,7 +8,7 @@ import {
   type SessionSchema,
   SessionDispatcher,
   SessionStatus_Materialization,
-} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { rpcFetch, rpcRoute } from "../testing/connect_fetch";
 import { connectProtoResponse } from "../testing/connect_proto";
 import {

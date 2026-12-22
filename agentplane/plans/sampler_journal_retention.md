@@ -197,7 +197,7 @@ prefix still resolve in History. Reclamation advances no logical cursor and emit
    past events can be dropped. Work already admitted can still arrive, unarchiving and reopening
    have distinct semantics, and a blocked Session can still need inspection or recovery. Keep
    command deduplication and provider retries valid after reopening.
-   [Dispatcher admission lifecycle](../session_dispatcher/dispatcher/SPEC.md#session-admission-state) · [Sampler work scan](../sampler/internal/sessionstore/leases.go)
+   [Dispatcher admission lifecycle](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-admission-state) · [Sampler work scan](../sampler/internal/sessionstore/leases.go)
 
 Require the same bound History destination after the first deletion. Reject a changed binding
 before announcing a snapshot. A restored receiver needs both its durable prefix and protection

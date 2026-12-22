@@ -1,4 +1,4 @@
-"""The Sandbox Controller (agentplane/environments) reconciles state and optional workspace
+"""The Sandbox Controller (agentplane/controlplane/environments) reconciles state and optional workspace
 PVCs, workload registrations and Pod or VM incarnations for Sandboxes using their referenced Identities."""
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ from constructs import Construct
 from google.protobuf.duration_pb2 import Duration
 from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
 
-from agentplane.environments import config_pb2
+from agentplane.controlplane.environments import config_pb2
 from agentplane.identity.auth import delegation_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this service's config_pb2
 from agentplane.net.peertls.config import (

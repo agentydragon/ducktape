@@ -155,7 +155,7 @@ Left out on purpose:
   fields use their generated protobuf value names too (for example, `mcp` becomes `EXECUTOR_KIND_MCP`).
   Dispatcher `Session` JSON is the minimal authorized projection: Session ID, placement, timestamps
   and nested `SessionStatus` with materialization, reason, delivery blocker and wake assessment where
-  present ([contract](../session_dispatcher/dispatcher/SPEC.md#session-resource)). It contains neither
+  present ([contract](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-resource)). It contains neither
   the full `SessionSpec` nor instructions. Dispatch JSON retains its
   delivery state, reason and timestamps where present. History commands print the generated History
   responses as ProtoJSON. Composite Session Action results follow the Action result contract.
@@ -358,7 +358,7 @@ is omitted without it.
   It is the deadline on each unary RPC and the whole `WatchActionRequest` stream. `--timeout 0` sets no
   deadline; a waiting command then reads once. An agent's shell tool call has its own time limit, so
   longer waits belong to a notification subscription
-  ([subscription guide](../notifications/docs/agents/subscriptions.md)); the CLI's job is the
+  ([subscription guide](../subscriptions/docs/agents/subscriptions.md)); the CLI's job is the
   short wait.
 - `wait` reads the receipt at once, then opens `WatchActionRequest`; the stream sends the current receipt
   immediately and subsequent committed changes until the condition holds. A deadline ends the stream

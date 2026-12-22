@@ -15,8 +15,8 @@ from agentplane import sandbox_resource
 from agentplane.app.testing.connect import rpc
 from agentplane.app.testing.connect_stream import results, rpc_stream
 from agentplane.app.testing.replication_process import AppProcess, GatewayAccess, spawn_go_app
-from agentplane.environments.v1 import environment_service_pb2
-from agentplane.sandboxes.testing.kubernetes import SandboxCluster
+from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
+from agentplane.controlplane.environments.v1 import environment_service_pb2
 from util.net import listen_tcp
 
 # gazelle:include_dep //agentplane/app/testing:integration_fixtures

@@ -1,0 +1,52 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "volumebacking",
+    srcs = [
+        "check.go",
+        "claim.go",
+        "provision.go",
+    ],
+    importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/volumebacking",
+    visibility = ["//agentplane/controlplane/environments:__subpackages__"],
+    deps = [
+        "//agentplane/controlplane/environments/internal/recordstore",
+        "//agentplane/controlplane/environments/templatespec",
+        "@com_github_google_uuid//:uuid",
+        "@io_k8s_api//core/v1:core",
+        "@io_k8s_apimachinery//pkg/api/errors",
+        "@io_k8s_apimachinery//pkg/api/resource",
+        "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
+        "@io_k8s_sigs_controller_runtime//pkg/client",
+    ],
+)
+
+go_test(
+    name = "check_integration_test",
+    size = "medium",
+    srcs = ["check_integration_test.go"],
+    embed = [":volumebacking"],
+    tags = ["requires_docker"],
+    deps = [
+        "//agentplane/controlplane/environments/internal/recordstore",
+        "//agentplane/controlplane/environments/internal/recordstore/testing",
+        "//agentplane/controlplane/environments/templatespec",
+        "@com_github_google_uuid//:uuid",
+        "@io_k8s_api//core/v1:core",
+        "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
+        "@io_k8s_sigs_controller_runtime//pkg/client",
+        "@io_k8s_sigs_controller_runtime//pkg/client/fake",
+    ],
+)
+
+go_test(
+    name = "claim_test",
+    srcs = ["claim_test.go"],
+    embed = [":volumebacking"],
+    deps = [
+        "//agentplane/controlplane/environments/templatespec",
+        "@io_k8s_api//core/v1:core",
+        "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
+        "@io_k8s_sigs_controller_runtime//pkg/client/fake",
+    ],
+)

@@ -21,7 +21,8 @@ const modulesRoot = path.join(path.dirname(specTemplate), "modules");
 const config = parse(readFileSync(specConfig, "utf8"));
 const pin = JSON.parse(readFileSync(new URL("./operations_accepted_placements.json", import.meta.url), "utf8"));
 function exercise(count, main, expected) {
-  const output = path.join(process.env.TEST_TMPDIR, "split-" + count + "-" + main);
+  const suffix = count + "-" + main + (expected.keepLocationSensitive ? "-retained" : "");
+  const output = path.join(process.env.TEST_TMPDIR, "split-" + suffix);
   const extra = [];
   const scenario = structuredClone(config);
   const keep = new Set(scenario.import_order.editor.slice(0, count));
@@ -71,6 +72,7 @@ function exercise(count, main, expected) {
   writeFileSync(manifest, JSON.stringify(files));
   extra.push("--modules-manifest", manifest);
   const args = [
+    "--equivalence-only",
     "--renames=on",
     "--report-exchanges",
     "--spec-config",
@@ -91,10 +93,7 @@ function exercise(count, main, expected) {
   assert.ifError(result.error);
   assert.equal(result.signal, null, result.stderr);
   const verdict = JSON.parse(result.stdout);
-  writeFileSync(
-    path.join(process.env.TEST_UNDECLARED_OUTPUTS_DIR, "verdict-" + count + "-" + main + ".json"),
-    result.stdout
-  );
+  writeFileSync(path.join(process.env.TEST_UNDECLARED_OUTPUTS_DIR, "verdict-" + suffix + ".json"), result.stdout);
   const units = verdict.moves?.reduce((n, r) => n + r.units.length, 0);
   console.log({
     count,
@@ -136,9 +135,8 @@ function exercise(count, main, expected) {
   );
 }
 // Keep all bundle inputs. Vary only the requested placements.
-if (process.argv.includes("--check-editor")) {
+if (!process.argv.includes("--browser")) {
   exercise(112, 0, { owners: 141, units: 1655 });
-  process.exit(0);
 }
 exercise(112, 12, { owners: 153, units: 1667 });
 if (!process.argv.includes("--browser")) {

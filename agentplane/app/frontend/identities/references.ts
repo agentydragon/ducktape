@@ -1,6 +1,6 @@
 import type { Identity, PolicyBinding } from "../../../policy/v1/policy_service_pb";
-import type { EnvironmentDescriptor } from "../../../environments/v1/environment_service_pb";
-import type { Session } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import type { EnvironmentDescriptor } from "../../../controlplane/environments/v1/environment_service_pb";
+import type { Session } from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { IDENTITY_UID_LABEL } from "../policy/metadata";
 
 /**

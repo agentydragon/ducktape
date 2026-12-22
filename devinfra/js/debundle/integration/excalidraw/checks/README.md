@@ -190,6 +190,13 @@ must fetch a split module, render the toolbar, and draw and undo both a rectangl
 an ellipse without console, page or network errors. The original-editor target runs the same interaction.
 Use small standalone inputs for browser module semantics such as bare imports.
 
+`operations_equivalence_test` requests `--equivalence-only` with all chunks present.
+It compares the emitted placements with the pinned owners and units for both the
+141-module editor split and the 153-module split including 12 main modules.
+The 392-owner request and the 336-owner variant retaining location-sensitive
+vendors must both fail without publishing files. None of these checks runs
+a reference startup.
+
 `operations_publication_test` exercises the production gate separately. It runs
 the full spec with the [Window deployment](../spec/deployment.json)
 and checks either certified output or refusal without a tree. Read the

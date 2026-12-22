@@ -23,6 +23,7 @@ from cdk8s_plus_34 import (
 from constructs import Construct
 from google.protobuf import duration_pb2
 
+from agentplane.controlplane.session_dispatcher import config_pb2
 from agentplane.identity.auth import delegation_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this service's config_pb2
 from agentplane.net.peertls.config import (
@@ -36,7 +37,6 @@ from agentplane.net.peertls.config import (
     POLICY_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
 )
-from agentplane.session_dispatcher import config_pb2
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import cilium, node_scheduling
 from cluster.cdk8s.agentplane import (
@@ -65,7 +65,7 @@ from cluster.cdk8s.providers.cilium.network_policy import EgressRule, Entity, Ne
 from cluster.cdk8s.service_ref import Pods, ServiceRef
 from cluster.cdk8s.settings_file import SettingsFile
 
-SESSIONS_IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-sessions:unset"
+SESSIONS_IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-control-plane:unset"
 
 CONFIG_FILE_ENV = "AGENTPLANE_SESSIONS_CONFIG_FILE"
 DATABASE_URL_ENV = "AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL"

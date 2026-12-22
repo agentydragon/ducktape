@@ -72,9 +72,8 @@ func (p *CompactionPlan) Apply(records []json.RawMessage, audit *Audit, events [
 				Events            []json.RawMessage `json:"events"`
 				HTTPStatus        int               `json:"http_status"`
 				ProviderRequestID string            `json:"provider_request_id"`
-				Replacement       *Context          `json:"replacement,omitempty"`
 				Response          json.RawMessage   `json:"response"`
-			}{audit.ContextTokens, events, audit.HTTPStatus, audit.ProviderRequestID, audit.Replacement, audit.Response}
+			}{audit.ContextTokens, events, audit.HTTPStatus, audit.ProviderRequestID, audit.Response}
 		}
 		return nil, &protocol.KnownFailureError{Message: "Anthropic compaction rejected: " + reason, Evidence: map[string]any{"reason": reason, "response": response}}
 	}
@@ -119,9 +118,6 @@ func (p *CompactionPlan) Apply(records []json.RawMessage, audit *Audit, events [
 	originalJSON, _ := json.Marshal(originalMessages)
 	if len(replacementJSON) >= len(originalJSON) {
 		return reject("compaction did not reduce serialized model context")
-	}
-	if audit != nil {
-		audit.Replacement = replacement
 	}
 	return replacement, nil
 }

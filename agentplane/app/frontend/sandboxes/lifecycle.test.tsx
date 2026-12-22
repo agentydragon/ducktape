@@ -5,12 +5,12 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, expect, it, vi } from "vitest";
 
-import { EnvironmentDescriptorSchema } from "../../../environments/v1/environment_service_pb";
+import { EnvironmentDescriptorSchema } from "../../../controlplane/environments/v1/environment_service_pb";
 import { IdentitySchema } from "../../../policy/v1/policy_service_pb";
 import {
   SessionSchema,
   SessionStatus_Admission as Admission,
-} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { ConfirmDelete } from "./lifecycle";
 
 const mocks = vi.hoisted(() => ({

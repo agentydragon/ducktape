@@ -1,0 +1,33 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+package(default_visibility = [
+    "//agentplane/github_observer:__subpackages__",
+    "//agentplane/subscriptions:__subpackages__",
+])
+
+go_library(
+    name = "model",
+    srcs = [
+        "event_identity.go",
+        "github_comments.go",
+        "github_commit.go",
+        "github_mergeability.go",
+        "github_repository.go",
+        "github_reviews.go",
+        "publication.go",
+        "selection.go",
+        "subscription.go",
+        "validation.go",
+    ],
+    importpath = "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model",
+    deps = [
+        "//agentplane/subscriptions/model",
+        "@com_github_google_uuid//:uuid",
+    ],
+)
+
+go_test(
+    name = "model_test",
+    srcs = ["model_test.go"],
+    embed = [":model"],
+)

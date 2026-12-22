@@ -15,7 +15,7 @@ from agentplane.action_service.api.contracts import execution_profile_mode_pb2
 
 # Aliased: the Environment Service's config_pb2 holds this module's `Settings`.
 from agentplane.app import config_pb2 as app_config
-from agentplane.environments.config_pb2 import RuntimeGatewaySettings, Settings
+from agentplane.controlplane.environments.config_pb2 import RuntimeGatewaySettings, Settings
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,

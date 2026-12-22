@@ -18,7 +18,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/mcp_edge/internal/admission"
 	"github.com/agentydragon/ducktape/agentplane/mcp_edge/internal/connectionhttp"
 	"github.com/agentydragon/ducktape/agentplane/mcp_edge/migrations"
-	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"

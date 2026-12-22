@@ -13,6 +13,8 @@ var Background = background.Set{
 	Table: "history_service_background_migration",
 	Migrations: []background.Migration{
 		background.New("event_block_metadata", eventBlockMetadata(1000)),
+		background.New("response_summary_rows", responseSummaryRows(64)),
+		background.New("response_summary_blocks", responseSummaryBlocks(4)),
 	},
 }
 

@@ -90,8 +90,8 @@ attachments, and app-only provisioning or prompt/bootstrap state, including in v
 
 Backend responsibilities needed by another service move to an independent owner, not a temporary
 app endpoint. EnvironmentService on the Sandbox Controller owns inventory reads, watches and management;
-the app calls its authenticated gRPC API. The app retains Thread and policy composition. The [Session Dispatcher](../session_dispatcher/dispatcher/README.md)
-owns logical Session records and durable command delivery; [Environments](../environments/README.md)
+the app calls its authenticated gRPC API. The app retains Thread and policy composition. The [Session Dispatcher](../controlplane/session_dispatcher/dispatcher/README.md)
+owns logical Session records and durable command delivery; [Environments](../controlplane/environments/README.md)
 owns Runtime transport and the EnvironmentService diagnostics API; the
 [History Service](../history_service/README.md) owns the Session Event archive and its Thread fold.
 The app is a client of each service for its distinct operation. The browser's pure History reads
@@ -139,7 +139,7 @@ keep working. Browser History watches reconnect and refresh summaries when the s
   The server uses the shared `agentplane/postgres/migrate` lifecycle before opening the API.
 - `config.proto`: the settings file schema. cdk8s writes it through `config_pb2`; `internal/settings` reads it.
 - `oidc.py`: session cookie names and the OIDC Secret inputs, for Python test fixtures.
-- `agentplane/sandboxes/runtimeconfig`: shared deployment-published model and harness offers read by
+- `agentplane/controlplane/environments/runtimeconfig`: shared deployment-published model and harness offers read by
   the app and existing-environment discovery.
 - `testing/`: Go process fixtures, real service peers and test-only HTTP DTOs. Browser and Electric tests use
   Chromium, PostgreSQL, History and Electric with the Go API process. k3s tests deploy the packaged Go image.
@@ -222,7 +222,7 @@ returns a `components` list using the generated component-state enum, optional e
 a `checkedAt` timestamp. It uses the same authenticated caller boundary and refreshes every
 15 seconds in the browser.
 It is an interface for the app's human frontend, not an API for in-cluster services. Backend callers
-use the [Session Dispatcher](../session_dispatcher/dispatcher/README.md) directly with a complete
+use the [Session Dispatcher](../controlplane/session_dispatcher/dispatcher/README.md) directly with a complete
 `SessionSpec` and do not depend on app orchestration. The app interface resolves the Sandbox's
 configured preset, applies the caller's overrides, validates the current Sandbox UID, expands the
 Session ID in `cwd`, and creates app-owned Thread metadata before submitting the resolved spec to
@@ -247,7 +247,7 @@ tests; it does not make this a backend service API. The app calls the Dispatcher
 
 The returned minimal `Session` contains its ID, placement, timestamps and nested `SessionStatus`; it
 does not expose the immutable spec or instructions. Its materialization state is placement-owner
-progress, not harness state ([Dispatcher contract](../session_dispatcher/dispatcher/SPEC.md#session-resource)).
+progress, not harness state ([Dispatcher contract](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-resource)).
 The browser retains only its caller-minted Session ID after an uncertain response and
 reconciles with `GetSession`, without replaying creation or setup. The app's `CreateSession` response
 contains a `session` field.

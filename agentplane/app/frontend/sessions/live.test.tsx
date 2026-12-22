@@ -9,7 +9,7 @@ import {
   SessionSchema,
   WatchHistoricalThreadsResponseSchema,
   WatchSessionsResponseSchema,
-} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { cleanupMounted, mountWithMantine } from "../../../../util/frontend/testing/react";
 import { followSessions, followHistoricalThreads } from "../transport/session_dispatcher_client";
 import { followThreadMetadata } from "../transport/thread_metadata";

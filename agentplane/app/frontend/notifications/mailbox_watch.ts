@@ -2,7 +2,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import type {
   MailboxEntry,
   MailboxStatus,
-} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { followConnect } from "../transport/connect";
 import { sessionDispatcherClient } from "../transport/session_dispatcher_client";
 import type { StreamConnection } from "../transport/stream_reader";

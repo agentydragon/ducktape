@@ -2,7 +2,7 @@
 
 Source migrations declare **10 persisted JSONB columns across two stores**: nine in Notifications
 and one in App. Dispatcher (migration 45) and MCP Edge (migration 8) retired theirs; their
-rollback floors are in the [Dispatcher](../session_dispatcher/README.md#service-attribution-rollout)
+rollback floors are in the [Dispatcher](../controlplane/session_dispatcher/README.md#service-attribution-rollout)
 and [MCP Edge](../mcp_edge/README.md#identity-storage-rollout) READMEs. This count covers persisted
 columns, not temporary JSONB expressions. Status is tracked in
 [`AGENT_JSON_PERSISTENCE`](task_dag.md#agent_json_persistence--preserve-agent-controlled-json).
@@ -69,15 +69,11 @@ necessary. Preserve concurrent login attempts and one-time completion.
 
 For each change, add a new migration, support overlapping writers, backfill in bounded
 batches and compare old and new reads before switching. Count missing and divergent values
-without logging credentials or payloads. Retire old columns only after rollback readers
-are gone. Add indexes for demonstrated query patterns.
+without logging credentials or payloads. Retire old columns once no staging row or live reader
+needs them. Add indexes for demonstrated query patterns.
 
 The [storage inventory](../sampler/docs/effect_json_rollout.md#related-storage-cutovers)
-tracks plain JSON, bytes and remaining text input risks separately. The task DAG records the
-staging inventory for Policy references and Environment references; those checks do not establish
-that all clients and supported rollback images are direct-only. The
-[Policy trigger](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/policy_controller/internal/identitystore/migrations/00019_baseline.sql) still
-casts a binding to JSONB when an old writer omits `binding_projection_supplied`. Keep that fallback
-until the older writers and rollback images drain; then retire the fallback and verify opaque status
-strings survive expiry updates. Notification publication uses
-`jsonb_to_recordset` on a query argument. Neither declares a persisted JSONB column.
+tracks plain JSON, bytes and remaining text input risks separately. Policy Controller derives
+binding expiry in Go. Goose 32 removed the JSONB fallback trigger and Goose 33 removes
+its flag column. Notification publication uses `jsonb_to_recordset` on a query argument,
+not a stored column.

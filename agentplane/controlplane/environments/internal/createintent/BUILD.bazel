@@ -1,0 +1,12 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "createintent",
+    srcs = ["receipt.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/createintent",
+    visibility = ["//agentplane/controlplane/environments/internal:__subpackages__"],
+    deps = [
+        "//agentplane/controlplane/environments/v1:environment_service_go_proto",
+        "@org_golang_google_protobuf//encoding/protojson",
+    ],
+)

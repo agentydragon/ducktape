@@ -3,7 +3,6 @@
 package v1alpha1
 
 import (
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	xpv2 "github.com/crossplane/crossplane/apis/v2/core/v2"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
@@ -12,7 +11,7 @@ import (
 type PolicyBindingParameters struct {
 	// The subject this binding grants to. Native bindings also carry a ServiceAccount subject's UID so
 	// that recreating a same-named account replaces the grant.
-	Subject policyapi.Subject `json:"subject"`
+	Subject Subject `json:"subject"`
 	// PolicySet names in this binding's namespace.
 	// +kubebuilder:validation:MinItems=1
 	// +kubebuilder:validation:items:MinLength=1
@@ -25,7 +24,7 @@ type PolicyBindingParameters struct {
 	PolicySetUIDs map[string]string `json:"policySetUids,omitempty"`
 	// PolicySetRefs can specify ordered UID-only pins without a parallel list of names.
 	// +kubebuilder:validation:MinItems=1
-	PolicySetRefs []policyapi.SetReference `json:"policySetRefs,omitempty"`
+	PolicySetRefs []SetReference `json:"policySetRefs,omitempty"`
 }
 
 type PolicyBindingSpec struct {

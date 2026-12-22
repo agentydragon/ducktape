@@ -1,7 +1,7 @@
 import { binaryClient } from "../transport/connect";
 import { sessionDispatcherClient } from "../transport/session_dispatcher_client";
 import { getSession } from "./session_client";
-import type { MailboxSubscription } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import type { MailboxSubscription } from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import {
   ThreadService,
   type Message,

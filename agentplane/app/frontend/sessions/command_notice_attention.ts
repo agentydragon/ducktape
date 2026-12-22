@@ -5,7 +5,7 @@ import { CommandNoticeRevisionSchema, type CommandNoticeRevision } from "../../a
 import {
   DeliveryState,
   type DispatchWorksetItem,
-} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { displayableError } from "../transport/client";
 import { acknowledgeCommandNotice, getCommandNoticeAcknowledgements } from "./command_notice_client";
 import type { LocalCommand } from "./local_commands";

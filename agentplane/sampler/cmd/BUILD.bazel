@@ -34,6 +34,7 @@ go_library(
         "//agentplane/net/peertls",
         "//agentplane/observability",
         "//agentplane/postgres",
+        "//agentplane/postgres/background",
         "//agentplane/postgres/migrate",
         "//agentplane/postgres/wakeups",
         "//agentplane/proto:identity_go_proto",

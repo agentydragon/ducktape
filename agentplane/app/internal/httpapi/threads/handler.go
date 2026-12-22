@@ -19,7 +19,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 
 	apppb "github.com/agentydragon/ducktape/agentplane/app/appservicepb"
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"

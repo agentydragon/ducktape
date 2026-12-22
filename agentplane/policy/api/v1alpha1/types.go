@@ -5,8 +5,6 @@
 package v1alpha1
 
 import (
-	"regexp"
-
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
@@ -204,16 +202,6 @@ type SandboxTarget struct {
 	UID types.UID `json:"uid,omitempty" proto:"2"`
 }
 
-// Valid rejects unpinned targets.
-func (t SandboxTarget) Valid() bool {
-	return t.UID != "" && t.UID != UnresolvedCredentialUID
-}
-
-// Matches keeps both constraints on previously issued name-and-UID grants.
-func (t SandboxTarget) Matches(name string, uid types.UID) bool {
-	return t.Valid() && (t.Name == "" || t.Name == name) && t.UID == uid
-}
-
 // EnvironmentSelector matches a Sandbox when every field it names matches. Rules match when any
 // one of their selectors matches.
 // +kubebuilder:validation:XValidation:rule="has(self.sandbox) || has(self.boundIdentity)",message="Name a Sandbox or a bound Identity."
@@ -244,14 +232,6 @@ type CredentialRef struct {
 	// UID pins the referenced record. An omitted UID is a name lookup at admission.
 	UID string `json:"uid,omitempty" proto:"2"`
 }
-
-// MatchesUID reports whether a reference pins this live object.
-func MatchesUID(pin, live string) bool {
-	return pin != "" && pin != "00000000-0000-0000-0000-000000000000" && pin == live
-}
-
-// UnresolvedCredentialUID marks a reference whose credential was absent when it was resolved.
-const UnresolvedCredentialUID = "00000000-0000-0000-0000-000000000000"
 
 // +kubebuilder:validation:MinItems=1
 // +kubebuilder:validation:items:MinLength=1
@@ -285,14 +265,6 @@ type ActionPolicy struct {
 	// +kubebuilder:validation:MaxLength=200
 	// +kubebuilder:validation:Pattern=`^[a-z][a-z0-9_-]*$`
 	ExecutionProfileID *string `json:"executionProfileId,omitempty" proto:"7"`
-}
-
-const ActionAutoApproveRuleType = "action_auto_approve"
-
-var executionProfileIDPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,199}$`)
-
-func (p *ActionPolicy) ValidExecutionProfileID() bool {
-	return p.ExecutionProfileID == nil || executionProfileIDPattern.MatchString(*p.ExecutionProfileID)
 }
 
 // PolicySetSpec contains the reusable policy rules.

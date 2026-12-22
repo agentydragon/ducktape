@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/agentydragon/ducktape/agentplane/responsesummary"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/jsonwire"
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
@@ -454,7 +455,8 @@ func decodeProviderEvent(data string) (Event, error) {
 	return event, nil
 }
 
-// streamEvent is the evidence of one Responses SSE event, recorded in its canonical JSON form.
+// streamEvent is the evidence of one Responses SSE event, recorded in its canonical JSON form. An event's
+// response object is recorded as its summary.
 type streamEvent struct{ value any }
 
 func (streamEvent) Kind() eventpb.ExecutionProgress_Kind {
@@ -476,8 +478,10 @@ func eventPayload(event Event) (streamEvent, error) {
 	if err != nil {
 		return streamEvent{}, err
 	}
-	if _, ok := value.(map[string]any); !ok {
+	object, ok := value.(map[string]any)
+	if !ok {
 		return streamEvent{}, fmt.Errorf("provider event must be an object: %w", protocol.ErrInvalid)
 	}
-	return streamEvent{value: value}, nil
+	responsesummary.Event(object)
+	return streamEvent{value: object}, nil
 }

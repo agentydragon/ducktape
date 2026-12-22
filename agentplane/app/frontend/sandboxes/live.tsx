@@ -6,7 +6,7 @@ import {
   type EnvironmentChunk,
   type EnvironmentDescriptor,
   type EnvironmentRemoval,
-} from "../../../environments/v1/environment_service_pb";
+} from "../../../controlplane/environments/v1/environment_service_pb";
 import {
   useWatchCollection,
   type CollectionConfig,
