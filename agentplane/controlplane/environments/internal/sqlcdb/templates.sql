@@ -1,14 +1,14 @@
 -- name: Template :one
-SELECT name, uid, spec FROM environment_template WHERE name = $1;
+SELECT * FROM template_fields WHERE name = $1;
 
 -- name: TemplateByUID :one
-SELECT name, uid, spec FROM environment_template WHERE uid = $1;
+SELECT * FROM template_fields WHERE uid = $1;
 
 -- name: TemplateNames :many
 SELECT name FROM environment_template ORDER BY name;
 
 -- name: CreatedTemplate :one
-SELECT t.name, t.uid, t.spec FROM environment_template t
+SELECT t.* FROM template_fields t
 JOIN environment_template_create_key k ON k.template_uid = t.uid
 WHERE k.name = $1 AND k.caller = $2 AND (k.key = $3 OR k.key_bytes = $4);
 

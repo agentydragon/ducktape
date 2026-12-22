@@ -12,9 +12,13 @@ filegroup(
 sqlc_go_library(
     name = "sqlcdb",
     column_types = {
+        "template_fields.pod": "[]byte",
+        "template_fields.vm": "[]byte",
+        "template_fields.workspace_claim": "[]byte",
         "session.harness_store_uid": "github.com/google/uuid.UUID",
         "environment_volume.uid": "github.com/google/uuid.UUID",
         "environment_volume_kubernetes_claim.volume_uid": "github.com/google/uuid.UUID",
+        "template_fields.uid": "github.com/google/uuid.UUID",
         "environment_template.uid": "github.com/google/uuid.UUID",
         "environment_template_create_key.template_uid": "github.com/google/uuid.UUID",
         "sandbox_child_create.attempt": "github.com/google/uuid.UUID",

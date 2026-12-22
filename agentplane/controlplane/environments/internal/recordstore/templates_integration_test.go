@@ -2,22 +2,30 @@ package recordstore
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrate/migratetest"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
+	kubevirtv1 "kubevirt.io/api/core/v1"
 )
 
 const testTemplate = "test-template"
 
 func templateSpec(stateVolume string) *templatespec.SandboxTemplateSpec {
 	return &templatespec.SandboxTemplateSpec{
+		Pod:         &corev1.PodTemplateSpec{},
 		StateVolume: templatespec.StateVolume{Name: stateVolume, Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree}},
 	}
 }
@@ -169,5 +177,71 @@ func TestTemplateWritesNotifyTheirName(t *testing.T) {
 	}
 	if got, err := store.TemplateNames(ctx); err != nil || !slices.Equal(got, []string{"test-template-other"}) {
 		t.Fatalf("template names = %v, %v", got, err)
+	}
+}
+
+func TestTemplateFieldsUpgrade(t *testing.T) {
+	ctx := t.Context()
+	url := integrationDatabase.Clone(t)
+	db := postgres.Open(t, url)
+	migratetest.UpTo(t, db, schema, 28)
+	class := "fast"
+	pod := templateSpec("state")
+	pod.Pod.Spec.Containers = []corev1.Container{{Name: "runner", Image: "example.invalid/runner"}}
+	pod.StateVolume.Claim.StorageClassName = &class
+	vm := templateSpec("vm-state")
+	vm.Pod = nil
+	vm.VM = &kubevirtv1.VirtualMachineSpec{Template: &kubevirtv1.VirtualMachineInstanceTemplateSpec{}}
+	fc := templateSpec("fc-state")
+	fc.Pod = nil
+	fc.Firecracker = &templatespec.FirecrackerTemplate{Pod: *pod.Pod, BootImage: "boot", RunnerImage: "runner", VCPUCount: 4, MemoryMiB: 4096}
+	fc.StateVolume.Layout = templatespec.VolumeLayout{Type: templatespec.RawDiskImage, Filesystem: "ext4"}
+	fc.WorkspaceVolume = &templatespec.WorkspaceVolume{Name: "workspace", Layout: fc.StateVolume.Layout, Claim: pod.StateVolume.Claim}
+	specs := map[string]*templatespec.SandboxTemplateSpec{"pod": pod, "vm": vm, "fc": fc}
+	ids := map[string]uuid.UUID{}
+	for name, spec := range specs {
+		ids[name] = uuid.New()
+		raw, err := json.Marshal(spec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.ExecContext(ctx, "INSERT INTO environment_template(name,uid,spec) VALUES ($1,$2,$3)", name, ids[name], raw); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.ExecContext(ctx, "INSERT INTO environment_template_create_key(name,caller,key,digest,template_uid) VALUES ($1,'caller','key',$2,$3)", name, fmt.Sprintf("%x", sha256.Sum256(raw)), ids[name]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := Up(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	store, err := Open(ctx, url, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	for name, spec := range specs {
+		got, err := store.TemplateByUID(ctx, ids[name].String())
+		if err != nil || got.Name != name || !equality.Semantic.DeepEqual(got.Spec, *spec) {
+			t.Fatalf("upgraded %s: %+v, %v", name, got, err)
+		}
+		key := TemplateCreateKey{Caller: "caller", Key: "key"}
+		retry, err := store.CreateTemplate(ctx, name, spec, &key)
+		if err != nil || retry.UID != ids[name] || !equality.Semantic.DeepEqual(retry.Spec, *spec) {
+			t.Fatalf("retry %s: %+v, %v", name, retry, err)
+		}
+	}
+
+	// A replica from before this migration can still replace the whole spec.
+	raw, err := json.Marshal(pod)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, "UPDATE environment_template SET spec=$1 WHERE name='fc'", raw); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.TemplateCreatedBy(ctx, "fc", TemplateCreateKey{Caller: "caller", Key: "key"})
+	if err != nil || !equality.Semantic.DeepEqual(got.Spec, *pod) {
+		t.Fatalf("legacy update: %+v, %v", got, err)
 	}
 }
