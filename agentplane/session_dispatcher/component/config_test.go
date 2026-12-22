@@ -263,10 +263,3 @@ func TestSubscriptionLimits(t *testing.T) {
 		t.Fatalf("subscription limits were not loaded: %v", err)
 	}
 }
-
-func TestEmbeddedRequiresSeparateSettings(t *testing.T) {
-	t.Setenv("AGENTPLANE_ENVIRONMENTS_CONFIG_FILE", "")
-	if _, err := loadTestConfig(t, requiredFile+"embed_environments: true\n"); err == nil || !strings.Contains(err.Error(), "AGENTPLANE_ENVIRONMENTS_CONFIG_FILE") {
-		t.Fatalf("expected missing Environments settings, got %v", err)
-	}
-}

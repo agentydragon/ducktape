@@ -41,7 +41,6 @@ GITLAB_IMAGES = (
     "agentplane-egress-sidecar",
     "agentplane-environment-firecracker",
     "agentplane-environment-vm",
-    "agentplane-environments",
     "agentplane-firecracker-launcher",
     "agentplane-frontend",
     "agentplane-github-observer",

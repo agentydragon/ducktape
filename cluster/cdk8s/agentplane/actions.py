@@ -38,7 +38,6 @@ from agentplane.net.peertls.config import (
     HISTORY_SERVICE_URI,
     MCP_EDGE_URI,
     POLICY_CONTROLLER_URI,
-    SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
     THREADS_URI,
 )
@@ -430,7 +429,7 @@ class Actions(Construct):
                     environment_service=(
                         _peer(
                             environment_service_endpoint,
-                            SESSION_DISPATCHER_URI if env.embed_environment_controller else SANDBOX_CONTROLLER_URI,
+                            SESSION_DISPATCHER_URI,
                             _DELEGATED_PEER_TIMEOUT_SECONDS
                             if environment_service_delegation_enabled(env)
                             else _PEER_TIMEOUT_SECONDS,

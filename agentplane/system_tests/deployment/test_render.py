@@ -44,7 +44,6 @@ from agentplane.system_tests.vm.configuration import OOM_TEMPLATE, SUPERVISION_K
 from cluster.cdk8s.agentplane import (
     central_sampler,
     environment_firecracker,
-    environment_service,
     environment_vm,
     history_service,
     llm_ingress,
@@ -95,13 +94,14 @@ def test_fixture_grants_no_tokenreviews(mcp_fixture: rendered_fixture.RenderedFi
 
 def test_fixture_exposes_environments(mcp_fixture: rendered_fixture.RenderedFixture) -> None:
     docs = mcp_fixture.objects
-    deployment = find_resource(docs, "Deployment", "environments")
+    deployment = find_resource(docs, "Deployment", "sessions")
     assert deployment["spec"]["replicas"] == 1
-    certificate = find_resource(docs, "Certificate", "environments-client-workload")["spec"]
-    assert certificate["dnsNames"] == [f"environments.{NAMESPACE}.svc.cluster.local"]
-    assert certificate["uris"] == [SANDBOX_CONTROLLER_URI]
+    certificate = find_resource(docs, "Certificate", "sessions-workload")["spec"]
+    assert certificate["dnsNames"] == [f"sessions.{NAMESPACE}.svc.cluster.local"]
+    assert certificate["uris"] == [SESSION_DISPATCHER_URI]
+    assert not any(d["kind"] in {"Service", "Deployment"} and d["metadata"]["name"] == "environments" for d in docs)
     environments = mounted_settings.environments(docs)
-    assert "resolve_workloads_via_policy_service" not in environments["environment_service"]
+    assert environments["environment_service"]["shared_listener_only"]
     assert environments["policy_service"]["tls"]["client_uri"] == SANDBOX_CONTROLLER_URI
 
 
@@ -236,7 +236,7 @@ def test_pod_platform_fixture_keeps_native_trust_and_cli_routes(runfiles: Runfil
         assert find_resource(fixture.objects, kind, name) == find_resource(full.objects, kind, name)
     egress_settings = mounted_settings.egress(fixture.objects)
     passthrough = {target.rsplit(":", 1)[0].split(".", 1)[0] for target in egress_settings["tls_passthrough_targets"]}
-    assert passthrough == {"egress-admin", "actions", "sessions", "environments", "llm-ingress", "docs"}
+    assert passthrough == {"egress-admin", "actions", "sessions", "llm-ingress", "docs"}
 
 
 @pytest.mark.parametrize("location", ["K3S_DEFAULT_FIXTURE_RLOCATION", "K3S_FIXTURE_RLOCATION"])
@@ -501,12 +501,8 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
     actions_config = mounted_settings.actions(docs)
     assert actions_config["session_dispatcher"]["target"] == endpoint
     assert actions_config["session_dispatcher"]["tls"]["server_uri"] == SESSION_DISPATCHER_URI
-    environments_service = find_resource(docs, "Service", environment_service.environments_service(NAMESPACE).name)
-    environments_port = one(port["port"] for port in environments_service["spec"]["ports"] if port["name"] == "grpc")
-    assert actions_config["environment_service"]["target"] == (
-        f"{environments_service['metadata']['name']}.{NAMESPACE}.svc.cluster.local:{environments_port}"
-    )
-    assert actions_config["environment_service"]["tls"]["server_uri"] == SANDBOX_CONTROLLER_URI
+    assert actions_config["environment_service"]["target"] == endpoint
+    assert actions_config["environment_service"]["tls"]["server_uri"] == SESSION_DISPATCHER_URI
     assert "resolve_workloads_via_policy_service" not in sessions_config
     policy_config = mounted_settings.policy_controller(docs)
     assert policy_config["workload_reader_scopes"][GATEWAY_SESSIONS_URI] == {"namespaces": [NAMESPACE]}
@@ -763,11 +759,10 @@ def test_vm_fixture_uses_raw_block_workspace_and_filesystem_state(vm_fixture: re
     assert _host_port(harness_env["AGENTPLANE_EGRESS_GRPC_URL"]) == guest_listener
     assert "AGENTPLANE_NOTIFICATIONS_GRPC_URL" not in harness_env
     assert _host_port(harness_env["AGENTPLANE_ENVIRONMENTS_URL"]) == guest_listener
-    environments = environment_service.environments_service(vm_fixture.namespace)
-    environment_route = relay["platform_routes"]["routes"]["environments"]
-    assert environment_route["upstream"] == environments.authority
-    assert environment_route["transport"] == {"tls_connect": {"server_uri": SANDBOX_CONTROLLER_URI}}
     sessions = runner_gateway.sessions_service(vm_fixture.namespace)
+    environment_route = relay["platform_routes"]["routes"]["environments"]
+    assert environment_route["upstream"] == sessions.authority
+    assert environment_route["transport"] == {"tls_connect": {"server_uri": SESSION_DISPATCHER_URI}}
     sessions_authority = sessions.authority
     assert harness_env["AGENTPLANE_SESSIONS_URL"] == f"http://{sessions_authority}"
     assert relay["workload_routes"][sessions_authority] == {

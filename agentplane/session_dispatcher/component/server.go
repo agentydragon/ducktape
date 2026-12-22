@@ -20,7 +20,6 @@ import (
 	ingress "github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/session_ingresspb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
-	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
@@ -87,9 +86,6 @@ func (c Config) StartPolicy(ctx context.Context) (*Policy, func(), error) {
 		client: policyClient, sessions: sessionRules, send: dispatchSendRules,
 		view: env.PolicyView{Identities: identities, Rules: dispatchEnvironmentRules, Health: dispatchPolicyHealth},
 	}
-	if c.environments != nil {
-		c.environments.SharePolicy(c.policyService(), s.GetPolicyNamespace(), &state.view)
-	}
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() { defer close(done); dispatchPolicyWatches.Run(ctx) }()
@@ -101,13 +97,9 @@ func (c Config) StartPolicy(ctx context.Context) (*Policy, func(), error) {
 	}, nil
 }
 
-func (c Config) ListenAndServe(ctx context.Context, db *sql.DB, state *Policy) error {
-	rpcListener, err := netlistener.Open(c.settings.GetRpc().GetListenAddress())
-	if err != nil {
-		return fmt.Errorf("gRPC listener: %w", err)
-	}
-	defer rpcListener.Close()
-	return serve(ctx, c, rpcListener, db, state)
+// SharePolicy supplies the process-owned feeds when both components use the same peer.
+func (c Config) SharePolicy(state *Policy, environments *env.Config) {
+	environments.SharePolicy(c.policyService(), c.settings.GetPolicyNamespace(), &state.view)
 }
 
 // sendRulesReady is the condition the Dispatcher keeps on each PolicyBinding whose `session_inbox_access` rules
@@ -117,8 +109,9 @@ var sendRulesReady = reader.Condition{
 	Reason: "Enforced",
 }
 
-// serve uses the supplied shared gRPC listener.
-func serve(ctx context.Context, c Config, rpcListener net.Listener, db *sql.DB, state *Policy) error {
+// Serve registers both APIs on the control plane listener. Only the component
+// test harness supplies a remote EnvironmentService in place of the local API.
+func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB, state *Policy, api *env.EnvironmentAPI) error {
 	rpcCredentials, err := listener.ServerCredentialsWithServices(c.settings.GetRpc(), peertls.SessionDispatcherURI)
 	if err != nil {
 		return fmt.Errorf("Gateway RPC listener TLS: %w", err)
@@ -127,20 +120,14 @@ func serve(ctx context.Context, c Config, rpcListener net.Listener, db *sql.DB, 
 	s := c.settings
 	timing := c.durations()
 	queueStore := store.NewStore(db, int(s.GetMaxQueuedPerSession()))
-	queueStore.SharedEnvironments = c.environmentAPI != nil
+	queueStore.SharedEnvironments = api != nil
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	policyClient, identities := state.client, state.view.Identities
 	runnerTimeout := timing.runnerRequestTimeout
-	var api env.EnvironmentAPI
 	var environments sandboxinventory.Source
 	var wakeManager *wake.Manager
-	if c.environmentAPI != nil {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case api = <-c.environmentAPI:
-		}
+	if api != nil {
 		local := api.Sessions(runnerTimeout)
 		environments = local
 		wakeManager, err = wake.NewAtomicManager(local, s.GetSandboxNamespace(), store.SharedWakeBudget{Store: queueStore})
@@ -277,13 +264,13 @@ func serve(ctx context.Context, c Config, rpcListener net.Listener, db *sql.DB, 
 			return fmt.Errorf("configure service delegation: %w", err)
 		}
 	}
-	// The embedded manager owns Environment handlers, policy watches and
+	// The Environment manager owns Environment handlers, policy watches and
 	// lifecycle fencing. Reuse them without changing either service's delegation.
 	var healthServer *health.Server
 	var dispatcherReady func()
 	var registerEnvironment func(*grpc.Server)
 	var watchOption grpc.ServerOption
-	if c.environmentAPI != nil {
+	if api != nil {
 		if err := api.AddMethods(methods); err != nil {
 			return err
 		}

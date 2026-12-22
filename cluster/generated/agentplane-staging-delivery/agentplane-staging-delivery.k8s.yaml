@@ -105,11 +105,6 @@ spec:
               value: cumulative
             - name: GOMEMLIMIT
               value: 819MiB
-            - name: AGENTPLANE_ENVIRONMENTS_DATABASE_URL
-              valueFrom:
-                secretKeyRef:
-                  key: uri
-                  name: postgres-session-dispatcher
             - name: AGENTPLANE_ENVIRONMENTS_CONFIG_FILE
               value: /etc/agentplane-environments/config.yaml
             - name: AGENTPLANE_SESSIONS_CONFIG_FILE

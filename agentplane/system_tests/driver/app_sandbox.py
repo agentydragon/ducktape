@@ -389,7 +389,7 @@ async def _write_sandbox_diagnostics(
     resource, pods, controller_logs, gateway_logs = await asyncio.gather(
         record(),
         kubectl("get", "pods", "-l", f"{GROUP}/sandbox={name}", "-o", "json"),
-        kubectl("logs", "deployment/environments", "--all-pods=true", "--tail=100", "--since=10m"),
+        kubectl("logs", "deployment/sessions", "--all-pods=true", "--tail=100", "--since=10m"),
         kubectl("logs", "deployment/sessions", "--all-pods=true", "--tail=100", "--since=10m"),
     )
     diagnostic["sandbox_record"] = resource

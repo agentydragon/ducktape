@@ -27,7 +27,6 @@ const (
 type Config struct {
 	settings    *environmentsconfig.Settings
 	databaseURL string
-	api         chan serving.API
 	shared      *PolicyView
 }
 
@@ -44,25 +43,18 @@ func (c *Config) SharePolicy(peer identitycache.Peer, namespace string, view *Po
 	}
 }
 
-// EnvironmentAPI is the management and lifecycle surface of the embedded controller.
+// EnvironmentAPI is the management and lifecycle surface of the control plane.
 type EnvironmentAPI = serving.API
-
-// ShareAPI publishes the handlers once during manager construction. A buffered
-// slot lets either startup path fail without blocking the other on shutdown.
-func (c *Config) ShareAPI() <-chan EnvironmentAPI {
-	c.api = make(chan serving.API, 1)
-	return c.api
-}
 
 // LoadConfig reads the Environments settings and database secret.
 func LoadConfig() (Config, error) {
 	return loadConfig(os.Getenv(databaseURLEnv))
 }
 
-// LoadEmbeddedConfig accepts the duplicate Secret from older charts only if it agrees.
-func LoadEmbeddedConfig(sessions string) (Config, error) {
+// LoadControlPlaneConfig accepts the duplicate Secret from older charts only if it agrees.
+func LoadControlPlaneConfig(sessions string) (Config, error) {
 	if raw, ok := os.LookupEnv(databaseURLEnv); ok && raw != sessions {
-		return Config{}, fmt.Errorf("embedded %s must match the Sessions database", databaseURLEnv)
+		return Config{}, fmt.Errorf("legacy %s must match the Sessions database", databaseURLEnv)
 	}
 	return loadConfig(sessions)
 }
@@ -130,17 +122,17 @@ func identityClaimsOwner(
 	return sandboxclaims.New(claims, enabled.GetRequestTimeout().AsDuration(), enabled.GetSyncInterval().AsDuration())
 }
 
-// ValidateEmbedded prevents starting a second controller without its management
-// listener or for a different set of workloads than the host Dispatcher.
-func (c Config) ValidateEmbedded(namespace string) error {
+// ValidateControlPlane prevents starting a second controller without its management
+// listener or for a different set of workloads than the Dispatcher.
+func (c Config) ValidateControlPlane(namespace string) error {
 	if c.settings.EnvironmentService == nil {
-		return errors.New("embedded Environments needs environment_service")
+		return errors.New("Environments needs environment_service")
 	}
 	if !c.settings.GetEnvironmentService().GetSharedListenerOnly() {
-		return errors.New("embedded Environments requires shared_listener_only")
+		return errors.New("Environments requires shared_listener_only")
 	}
 	if c.settings.GetNamespace() != namespace {
-		return errors.New("embedded Environments namespace must match sandbox_namespace")
+		return errors.New("Environments namespace must match sandbox_namespace")
 	}
 	return nil
 }

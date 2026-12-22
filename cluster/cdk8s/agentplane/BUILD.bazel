@@ -1586,6 +1586,7 @@ py_test(
         ":app",
         ":central_sampler",
         ":conftest",
+        ":control_plane_workload",
         ":egress",
         ":environment_sandbox",
         ":mounted_settings",

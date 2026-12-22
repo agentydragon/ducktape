@@ -356,7 +356,7 @@ func TestSettingsIgnoreAdditions(t *testing.T) {
 	}
 }
 
-func TestSharedListenerRequiresEmbeddedHost(t *testing.T) {
+func TestSharedListenerRequiresControlPlane(t *testing.T) {
 	const shared = "environment_service:\n  sandbox_ownership_duration: 120s\n  policy_namespace: test-policy\n  shared_listener_only: true\n"
 	t.Setenv(configFileEnv, settingsFile(t, baseSettings+environmentServiceSettings+"  shared_listener_only: true\n"))
 	if _, err := LoadConfig(); err == nil {
@@ -367,35 +367,38 @@ func TestSharedListenerRequiresEmbeddedHost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Run(t.Context()); err == nil || !strings.Contains(err.Error(), "shared_listener_only") {
-		t.Fatalf("standalone server needs a listener: %v", err)
+	if err := c.ValidateControlPlane(c.settings.GetNamespace()); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.ValidateControlPlane("different"); err == nil {
+		t.Fatal("accepted different namespaces")
 	}
 }
 
-func TestEmbeddedDatabaseDefault(t *testing.T) {
+func TestControlPlaneDatabase(t *testing.T) {
 	t.Setenv(configFileEnv, settingsFile(t, validSettings))
 	const sessions = "postgres://test-postgres/sessions"
 	t.Setenv(databaseURLEnv, "")
-	if _, err := LoadEmbeddedConfig(sessions); err == nil {
+	if _, err := LoadControlPlaneConfig(sessions); err == nil {
 		t.Fatal("accepted an explicitly empty store URL")
 	}
 	if err := os.Unsetenv(databaseURLEnv); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := LoadEmbeddedConfig(sessions)
+	cfg, err := LoadControlPlaneConfig(sessions)
 	if err != nil || cfg.databaseURL != sessions {
 		t.Fatalf("missing Sessions database default: %v", err)
 	}
 	t.Setenv(databaseURLEnv, "postgres://test-postgres/environments")
-	if _, err := LoadEmbeddedConfig(sessions); err == nil {
-		t.Fatal("accepted a second embedded database")
+	if _, err := LoadControlPlaneConfig(sessions); err == nil {
+		t.Fatal("accepted a second database")
 	}
 	t.Setenv(databaseURLEnv, sessions)
-	if _, err := LoadEmbeddedConfig(sessions); err != nil {
+	if _, err := LoadControlPlaneConfig(sessions); err != nil {
 		t.Fatal(err)
 	}
-	if err := cfg.ValidateEmbedded(cfg.settings.GetNamespace()); err == nil {
-		t.Fatal("accepted a second embedded listener")
+	if err := cfg.ValidateControlPlane(cfg.settings.GetNamespace()); err == nil {
+		t.Fatal("accepted a second listener")
 	}
 }
 

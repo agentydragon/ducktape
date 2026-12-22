@@ -1,0 +1,23 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_binary", "go_library")
+
+package(default_testonly = True)
+
+go_library(
+    name = "testcmd_lib",
+    srcs = ["main.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/testcmd",
+    visibility = ["//visibility:private"],
+    deps = [
+        "//agentplane/controlplane",
+        "//agentplane/servicecmd",
+        "//agentplane/session_dispatcher/component",
+        "//agentplane/session_dispatcher/migrations",
+    ],
+)
+
+go_binary(
+    name = "testcmd",
+    embed = [":testcmd_lib"],
+    pure = "on",
+    visibility = ["//agentplane/session_dispatcher/testing:__pkg__"],
+)

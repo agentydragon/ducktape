@@ -241,7 +241,7 @@ async def central_stack(cluster: Cluster, *, template: str) -> AsyncIterator[Cen
             sampler_pod = await _pod(cluster, core, SERVICE)
             stack.push_async_callback(capture_sampler_diagnostics, cluster, core)
             # Call through the stable Service so Kubernetes can send every request to any replica.
-            gateway_target = await _address(cluster, core, "environments", 8082)
+            gateway_target = await _address(cluster, core, "sessions", 8080)
             # Read HarnessHost status as the Sessions principal that owns the sampler Session.
             sampler_client = await core.read_namespaced_secret("sessions-client-workload-tls", cluster.namespace)
             sampler_trust = await core.read_namespaced_config_map("agentplane-workload-ca-bundle", cluster.namespace)
@@ -258,7 +258,7 @@ async def central_stack(cluster: Cluster, *, template: str) -> AsyncIterator[Cen
                 control_target=gateway_target,
                 request_timeout_s=2,
                 channel_credentials=await service_svid_credentials(cluster, RUNTIME_PROXY_TEST_READER_SECRET),
-                server_name=f"environments.{cluster.namespace}.svc.cluster.local",
+                server_name=f"sessions.{cluster.namespace}.svc.cluster.local",
             )
             host = SandboxControlClient(
                 control_target=await _address(cluster, core, "runtime-gateway", 8082),
