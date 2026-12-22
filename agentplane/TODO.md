@@ -64,12 +64,11 @@
 - [ ] Finish renaming Sandbox to Environment. Reference an Environment by bare `environment_uid`;
       carry a name only for an explicit search by name. Agentplane has one namespace, so drop
       namespace fields. Keep tag numbers (binary is tag-based), but find name-keyed JSON first:
-      stored Action arguments, frontend↔`app` ProtoJSON, CLI output, MCP input schemas. Stage
+      stored Action arguments, App SessionSpec overrides, CLI output, MCP input schemas. Stage
       each as expand → readers → contract, as in #24908/#24918/#24919 and #25110/#25111/#25112.
       Remaining:
   - [Runtime and app consumers](plans/environment_uid_consumers.md): `sandbox_uid` in
-    `env/runtime/execution/executor.proto` (`SandboxIncarnationChanged`); `sandbox_uid` in
-    `app/app_service.proto`; `sandbox_identity{,_uid}_metadata_key` in `app/public_config.proto`.
+    `env/runtime/execution/executor.proto` (`SandboxIncarnationChanged`); `sandbox_identity{,_uid}_metadata_key` in `app/public_config.proto`.
   - RPCs and messages named for Sandbox: `RevokeSandboxPolicyBinding` and
     `PutSandboxLauncherGrant` (`policy/v1/policy_service.proto`); `ListSandboxPresets`,
     `GetSandboxForm`, `SandboxPreset` and `NewSandboxDefaults` (`app/`); `SandboxDestination`
