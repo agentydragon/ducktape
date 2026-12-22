@@ -152,6 +152,7 @@ class ControlPlane(Construct):
         *,
         database_url: EnvValue,
         sessions_image: str,
+        runtime_proxy_readers: tuple[str, ...] = (),
         dispatcher_callers: Mapping[ServiceAccountRef, Pods],
         orchestration_callers: Mapping[ServiceAccountRef, Pods],
         delegation_actor: ServiceAccountRef | None,
@@ -222,7 +223,7 @@ class ControlPlane(Construct):
                 env,
                 sessions_workload,
                 sandbox_controller.platform_authority(env),
-                (),
+                runtime_proxy_readers,
                 sandbox_controller.PLATFORM_TEMPLATE_WRITERS,
                 embedded=True,
             )

@@ -18,7 +18,6 @@ class Cluster:
     kubeconfig: Path
     namespace: str
     kubectl_command: tuple[str, ...]
-    shared_control_plane: bool = False
 
     def command(self, *args: str) -> tuple[str, ...]:
         return (*self.kubectl_command, "--kubeconfig", str(self.kubeconfig), "-n", self.namespace, *args)

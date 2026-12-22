@@ -68,7 +68,7 @@ async def _ready_controller(cluster: Cluster, *, case: str) -> dict:
             controller = json.loads(
                 await cluster.kubectl(
                     "wait",
-                    "deployment/environments",
+                    "deployment/sessions",
                     "--for=jsonpath={.status.readyReplicas}=1",
                     "--timeout=30s",
                     "-o",
@@ -85,7 +85,7 @@ async def _ready_controller(cluster: Cluster, *, case: str) -> dict:
         # even on success; these artifacts stay private, like other fixture logs.
         try:
             async with asyncio.timeout(15):
-                deployment = await cluster.get_object("deployment", "environments")
+                deployment = await cluster.get_object("deployment", "sessions")
                 evidence.setdefault("deployment", deployment)
                 selector = ",".join(
                     f"{key}={value}" for key, value in deployment["spec"]["selector"]["matchLabels"].items()
@@ -423,7 +423,7 @@ async def fresh_workspace_storage_survives_replacement(
             try:
                 evidence["sandbox_controller_logs"] = await cluster.kubectl(
                     "logs",
-                    "deployment/environments",
+                    "deployment/sessions",
                     "--all-pods=true",
                     "--all-containers=true",
                     "--tail=200",

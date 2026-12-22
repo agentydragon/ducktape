@@ -267,7 +267,6 @@ BACKEND_DATABASES = (
     Database.HISTORY,
     Database.SESSION_DISPATCHER,
     Database.POLICY,
-    Database.ENVIRONMENTS,
 )
 
 
@@ -316,9 +315,9 @@ def app_props(
         session_dispatcher_target=runner_gateway.sessions_service(NAMESPACE).authority,
         session_dispatcher_tls=workload_tls.service_client_tls(SESSION_DISPATCHER_URI, client_uri=APP_URI),
         environment_service=app_config.EnvironmentServicePeer(
-            target=environment_service.environments_service(NAMESPACE).authority,
+            target=runner_gateway.sessions_service(NAMESPACE).authority,
             request_timeout=duration_pb2.Duration(seconds=20),
-            tls=workload_tls.service_client_tls(SANDBOX_CONTROLLER_URI, client_uri=APP_URI),
+            tls=workload_tls.service_client_tls(SESSION_DISPATCHER_URI, client_uri=APP_URI),
         ),
         policy_service_target=policy_controller.tls_service(NAMESPACE).authority,
         policy_service_tls=workload_tls.service_client_tls(POLICY_CONTROLLER_URI, client_uri=APP_URI),
@@ -441,6 +440,7 @@ def environment(
 ) -> Environment:
     """Build one frozen fixture Environment from explicit component props and route selections."""
     return Environment(
+        embed_environment_controller=True,
         namespace=NAMESPACE,
         description="Agentplane k3s fixture",
         native_session_handoff=True,
@@ -575,7 +575,6 @@ def configure_port_forward_tls(documents: list[dict[str, Any]]) -> None:
         "agentplane-egress-proxy": f"egress-admin.{NAMESPACE}.svc.cluster.local",
         "runtime-gateway-workload": runtime_gateway.service(NAMESPACE).fqdn,
         "sessions-workload": runner_gateway.sessions_service(NAMESPACE).fqdn,
-        "environments-client-workload": environment_service.environments_service(NAMESPACE).fqdn,
         "policy-controller-workload": policy_controller.tls_service(NAMESPACE).fqdn,
     }
     certificates = {
@@ -700,7 +699,6 @@ def add_backend_services(
         tls_passthrough_services=[
             *session_receivers,
             runner_gateway.sessions_service(env.namespace),
-            *([] if env.embed_environment_controller else [environment_service.environments_service(env.namespace)]),
             actions.service(NAMESPACE),
             docs.tls_service(env.namespace),
         ],
@@ -723,6 +721,7 @@ def add_backend_services(
         orchestration_callers=orchestration_caller,
         delegation_actor=actions_actor if actions.session_dispatcher_delegation_enabled(env) else None,
         database_url=sessions_url,
+        runtime_proxy_readers=(RUNTIME_PROXY_TEST_READER_URI,),
         sessions_image="registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-sessions:unset",
         handoff_history_target=history_service.service(env.namespace).authority
         if include_history_and_notifications
@@ -762,10 +761,8 @@ def add_backend_services(
             wake_service_callers=sandbox_controller.WAKE_SERVICE_CALLERS,
             delegate_to_actions=actions.environment_service_delegation_enabled(env),
         ),
-        runtime_proxy_readers=(RUNTIME_PROXY_TEST_READER_URI,),
-        database_url=sessions_url
-        if env.embed_environment_controller
-        else Database.ENVIRONMENTS.url(chart, namespace=env.namespace),
+        runtime_proxy_readers=(),
+        database_url=sessions_url,
         # The stack seeds the rendered templates as the provider's stand-in (add_policy_controller).
         template_writers={CROSSPLANE_PROVIDER_AGENTPLANE_URI},
         crossplane_provider_agentplane=None,

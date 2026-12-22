@@ -412,15 +412,16 @@ async def live_session_continues_after_the_reader_roll(
                 "after-dispatcher-rollback", "Read the marker after restoring the Dispatcher Pod template."
             )
 
-            # Replace and restore the Environments Pod template with selector-free settings.
-            async with _roll_settings(cluster, "environments", "environments-settings", "config.yaml", {}):
+            # Replace and restore the embedded Environments settings with selector-free settings.
+            async with _roll_settings(cluster, "sessions", "sessions-environments-settings", "config.yaml", {}):
                 assert await credential_id() == original_credential_id
                 await check_next_turn(
                     "after-environment-settings-roll", "Read the marker after the Environments rollout."
                 )
             assert await credential_id() == original_credential_id
             await check_next_turn(
-                "after-environment-settings-restore", "Read the marker after restoring the Environments Pod template."
+                "after-environment-settings-restore",
+                "Read the marker after restoring the embedded Environments settings.",
             )
 
             # Roll Actions with its normal settings and verify fresh admissions through PolicyService.

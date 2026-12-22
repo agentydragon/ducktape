@@ -16,11 +16,7 @@ from agentplane.session_dispatcher.client import SandboxControlClient, SandboxRu
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.dispatcher_transport import forward
-from agentplane.system_tests.driver.environment_transport import (
-    ENVIRONMENT_PORT,
-    ENVIRONMENT_SERVICE,
-    EnvironmentServiceClient,
-)
+from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient
 from agentplane.system_tests.driver.native_auth import (
     CROSSPLANE_PROVIDER_TEST_SVID_SECRET,
     NATIVE_CLIENT_SVID_SECRET,
@@ -125,11 +121,7 @@ async def _service_target(cluster: Cluster, service: str, port: int) -> str:
 
 
 async def _environment_peer(cluster: Cluster) -> tuple[str, str]:
-    # Standalone fixtures serve their own endpoint. The embedded Control Plane
-    # serves management and the Runtime proxy on the Dispatcher listener.
-    legacy = await cluster.kubectl("get", "service", ENVIRONMENT_SERVICE, "--ignore-not-found", "-o", "name")
-    service, port = (ENVIRONMENT_SERVICE, ENVIRONMENT_PORT) if legacy else ("sessions", 8080)
-    return await _service_target(cluster, service, port), f"{service}.{cluster.namespace}.svc.cluster.local"
+    return await _service_target(cluster, "sessions", 8080), f"sessions.{cluster.namespace}.svc.cluster.local"
 
 
 @asynccontextmanager
@@ -203,7 +195,7 @@ async def native_platform_clients(cluster: Cluster) -> AsyncIterator[NativePlatf
 async def sandbox_harness_host(cluster: Cluster) -> AsyncIterator[SandboxControlClient]:
     """Open the session reader's authenticated HarnessHost route for exact Sandbox status."""
     credentials = await service_svid_credentials(cluster, "sessions-client-workload-tls")
-    async with forward(cluster, "service/runtime-gateway", remote_port=ENVIRONMENT_PORT) as target:
+    async with forward(cluster, "service/runtime-gateway", remote_port=8082) as target:
         yield SandboxControlClient(
             control_target=target,
             request_timeout_s=REQUEST_TIMEOUT_SECONDS,

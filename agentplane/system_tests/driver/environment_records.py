@@ -1,4 +1,4 @@
-"""Sandbox records, read from the fixture's Environments database.
+"""Sandbox records, read from the fixture's Sessions database.
 
 The rows are the Sandbox records: no Sandbox custom resource exists. EnvironmentService's descriptor omits most of
 the record, so diagnostics and cleanup checks read the row.
@@ -15,26 +15,23 @@ from agentplane.system_tests.driver.fixture_database import psql_command
 _NAME = re.compile(r"[a-z0-9]([-a-z0-9]*[a-z0-9])?")
 
 
-def records_command(namespace: str, name: str | None = None, *, shared: bool = False) -> tuple[str, ...]:
+def records_command(namespace: str, name: str | None = None) -> tuple[str, ...]:
     """kubectl arguments to read Sandbox documents and resource versions in name order."""
     assert _NAME.fullmatch(namespace), namespace
     where = f"namespace = '{namespace}'"
     if name is not None:
         assert _NAME.fullmatch(name), name
         where += f" AND name = '{name}'"
-    table = "environment_records.sandbox_record" if shared else "sandbox_record"
     query = f"""SELECT coalesce(json_agg(
                  json_build_object('object', object, 'resourceVersion', resource_version::text) ORDER BY name
                ), '[]')
-               FROM {table} WHERE {where}"""
-    return psql_command("session_dispatcher" if shared else "environments", query)
+               FROM environment_records.sandbox_record WHERE {where}"""
+    return psql_command("session_dispatcher", query)
 
 
 async def sandbox_records(cluster: Cluster, name: str | None = None) -> list[dict[str, Any]]:
     """The fixture namespace's Sandboxes, or the one named name, as their rows hold them."""
-    rows = json.loads(
-        await cluster.kubectl(*records_command(cluster.namespace, name, shared=cluster.shared_control_plane))
-    )
+    rows = json.loads(await cluster.kubectl(*records_command(cluster.namespace, name)))
     assert isinstance(rows, list)
     records = []
     for row in rows:
