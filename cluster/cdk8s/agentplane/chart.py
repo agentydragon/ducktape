@@ -123,7 +123,6 @@ def environment_chart(
             history_service.service(env.namespace),
             llm_ingress.service(env.namespace),
             runner_gateway.sessions_service(env.namespace),
-            *([] if env.embed_environment_controller else [environment_service.environments_service(env.namespace)]),
             actions.service(env.namespace),
             docs.tls_service(env.namespace),
         ],
@@ -231,18 +230,8 @@ def environment_chart(
             codex_config_values=PRODUCTION_CONFIG,
         )
     runner_template.add_platform_resources(runner_scope)
-    sandbox_controller.SandboxController(
-        chart,
-        "sandbox-controller",
-        env,
-        environments_image=f"{image_automation.GITLAB_REGISTRY}/agentplane-environments:unset",
-        authority=sandbox_controller.platform_authority(env),
-        runtime_proxy_readers=(),
-        database_url=Database.ENVIRONMENTS.url(chart, namespace=env.namespace),
-        template_writers=sandbox_controller.PLATFORM_TEMPLATE_WRITERS,
-        crossplane_provider_agentplane=crossplane_provider_agentplane.PODS,
-        placement=node_scheduling.HIL_OVH,
-        registry_secret_name=image_automation.GITLAB_PULL_SECRET,
+    sandbox_controller.ControllerResources(
+        chart, "sandbox-controller", env, crossplane_provider_agentplane=crossplane_provider_agentplane.PODS
     ).add_platform_resources()
     runtime_gateway.RuntimeGateway(chart, "runtime-gateway", env)
     actions.Actions(
@@ -253,9 +242,7 @@ def environment_chart(
         history=history_service.service(env.namespace),
         dispatcher=runner_gateway.sessions_service(env.namespace),
         environment_service_endpoint=(
-            environment_service.peer(env.namespace, embedded=env.embed_environment_controller)
-            if actions.environment_service_required(env)
-            else None
+            environment_service.peer(env.namespace) if actions.environment_service_required(env) else None
         ),
         placement=node_scheduling.HIL_OVH,
         registry_secret_name=image_automation.GITLAB_PULL_SECRET,

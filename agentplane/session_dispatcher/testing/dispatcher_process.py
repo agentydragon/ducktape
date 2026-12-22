@@ -37,7 +37,7 @@ from util.net import listen_tcp
 # gazelle:include_dep @pypi//protobuf
 
 
-_CONTROL_PLANE_BINARY = "ducktape/agentplane/controlplane/cmd/control-plane_/control-plane"
+_DISPATCHER_FIXTURE = "ducktape/agentplane/controlplane/testcmd/testcmd_/testcmd"
 _SESSION_DISPATCHER_URI = "spiffe://agentplane/session-dispatcher"
 
 
@@ -152,7 +152,7 @@ async def run_dispatcher(
     actions_delegation: delegation_pb2.ServiceDelegation | None = None,
 ) -> AsyncIterator[DispatcherProcess]:
     """Run Dispatcher against separately started Environments and sampler peers."""
-    binary = Runfiles.CreateOrRaise().root() / _CONTROL_PLANE_BINARY
+    binary = Runfiles.CreateOrRaise().root() / _DISPATCHER_FIXTURE
     migration_log = undeclared_outputs_dir() / f"go-sessions-migration-{uuid4().hex}.log"
     await asyncio.to_thread(_migrate, binary, database_url, migration_log)
 

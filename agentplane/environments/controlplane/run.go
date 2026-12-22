@@ -36,13 +36,9 @@ import (
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 )
 
-// Run serves until ctx is canceled or the manager fails. The caller owns signals and telemetry.
-func (c Config) Run(ctx context.Context) error {
-	return c.run(ctx, "environments")
-}
-
-// RunEmbedded uses only the published schema in the control plane database.
-func (c Config) RunEmbedded(ctx context.Context, db *sql.DB) error {
+// Run manages Environment records, workloads and the Environment API.
+// The control plane owns the database, listener and API handoff.
+func (c Config) Run(ctx context.Context, db *sql.DB, ready chan<- EnvironmentAPI) error {
 	raw, err := recordstore.PublishedURL(ctx, db, c.databaseURL)
 	if err != nil {
 		return err
@@ -51,7 +47,7 @@ func (c Config) RunEmbedded(ctx context.Context, db *sql.DB) error {
 		return fmt.Errorf("Environment records not published")
 	}
 	c.databaseURL = raw
-	return c.run(ctx, "sessions")
+	return c.run(ctx, ready)
 }
 
 func (c Config) connectPolicy(ctx context.Context) (policypb.PolicyServiceClient, *identitycache.Cache, func(), error) {
@@ -67,11 +63,8 @@ func (c Config) connectPolicy(ctx context.Context) (policypb.PolicyServiceClient
 	return policypb.NewPolicyServiceClient(conn), c.shared.Identities, func() { _ = conn.Close() }, nil
 }
 
-func (c Config) run(ctx context.Context, fleet string) error {
+func (c Config) run(ctx context.Context, ready chan<- EnvironmentAPI) error {
 	s := c.settings
-	if s.GetEnvironmentService().GetSharedListenerOnly() && c.api == nil {
-		return fmt.Errorf("shared_listener_only requires the Control Plane listener")
-	}
 	scheme := runtime.NewScheme()
 	if err := clientgoscheme.AddToScheme(scheme); err != nil {
 		return err
@@ -114,7 +107,7 @@ func (c Config) run(ctx context.Context, fleet string) error {
 		return err
 	}
 	// Use a fresh identity per process, including restarts in the same Pod.
-	owner := fleet + "-" + rand.Text()
+	owner := "sessions-" + rand.Text()
 	drain := writerTimeout + 5*time.Second
 	options.GracefulShutdownTimeout = &drain
 	ownership := s.GetEnvironmentService().GetSandboxOwnershipDuration()
@@ -193,9 +186,7 @@ func (c Config) run(ctx context.Context, fleet string) error {
 	if err := mgr.Add(server); err != nil {
 		return err
 	}
-	if c.api != nil {
-		c.api <- server.API()
-	}
+	ready <- server.API()
 	if err := mgr.AddReadyzCheck("serving", server.Check); err != nil {
 		return err
 	}

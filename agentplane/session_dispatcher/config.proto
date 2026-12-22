@@ -13,8 +13,7 @@ import "google/protobuf/duration.proto";
 option go_package = "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcherconfig";
 
 message Settings {
-  // Also load the Environments settings and run its API and elected controller.
-  // Omit for existing standalone Dispatcher replicas.
+  // Rollback compatibility only. Older images require true to run both services.
   bool embed_environments = 33;
 
   reserved 35;

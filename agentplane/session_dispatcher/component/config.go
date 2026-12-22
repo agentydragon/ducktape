@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/environments/controlplane"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
@@ -26,14 +25,13 @@ const (
 // Config is the settings file (config.proto) plus the database URL, which a Secret supplies through
 // AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL.
 type Config struct {
-	settings       *dispatcherconfig.Settings
-	databaseURL    string
-	environments   *controlplane.Config
-	environmentAPI <-chan controlplane.EnvironmentAPI
+	settings    *dispatcherconfig.Settings
+	databaseURL string
 }
 
-func (c Config) DatabaseURL() string                { return c.databaseURL }
-func (c Config) Environments() *controlplane.Config { return c.environments }
+func (c Config) DatabaseURL() string   { return c.databaseURL }
+func (c Config) Namespace() string     { return c.settings.GetSandboxNamespace() }
+func (c Config) ListenAddress() string { return c.settings.GetRpc().GetListenAddress() }
 
 func LoadConfig() (Config, error) {
 	path := strings.TrimSpace(os.Getenv(settingPrefix + "CONFIG_FILE"))
@@ -47,17 +45,6 @@ func LoadConfig() (Config, error) {
 	c := Config{settings: settings, databaseURL: os.Getenv(DatabaseURLEnv)}
 	if err := c.validate(); err != nil {
 		return Config{}, err
-	}
-	if settings.GetEmbedEnvironments() {
-		env, err := controlplane.LoadEmbeddedConfig(c.databaseURL)
-		if err != nil {
-			return Config{}, fmt.Errorf("embedded Environments: %w", err)
-		}
-		if err := env.ValidateEmbedded(settings.GetSandboxNamespace()); err != nil {
-			return Config{}, err
-		}
-		c.environments = &env
-		c.environmentAPI = env.ShareAPI()
 	}
 	return c, nil
 }

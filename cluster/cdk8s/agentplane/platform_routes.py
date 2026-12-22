@@ -58,13 +58,11 @@ def history_grpc(namespace: str) -> Route:
     )
 
 
-def environments_grpc(namespace: str, *, embedded: bool) -> Route:
+def environments_grpc(namespace: str) -> Route:
     return Route(
         "environments",
-        environment_service.peer(namespace, embedded=embedded),
-        RouteTransport(
-            tls_connect=RouteTransport.TlsConnect(server_uri=environment_service.server_uri(embedded=embedded))
-        ),
+        environment_service.peer(namespace),
+        RouteTransport(tls_connect=RouteTransport.TlsConnect(server_uri=environment_service.server_uri())),
         ("/agentplane.environments.v1.EnvironmentService/",),
     )
 
@@ -83,13 +81,13 @@ def telemetry_route() -> Route:
     )
 
 
-def runner_routes(namespace: str, *, embedded: bool) -> tuple[Route, ...]:
+def runner_routes(namespace: str) -> tuple[Route, ...]:
     return (
         telemetry_route(),
         egress_rules(namespace),
         model_config(namespace),
         history_grpc(namespace),
-        environments_grpc(namespace, embedded=embedded),
+        environments_grpc(namespace),
     )
 
 
@@ -115,9 +113,9 @@ class PlatformRouteFences(Construct):
     """`clients` may reach each route's service directly: egress on them and ingress on the service.
     Cilium unions these with each side's own policy."""
 
-    def __init__(self, scope: Construct, id: str, *, namespace: str, embedded: bool, clients: Pods) -> None:
+    def __init__(self, scope: Construct, id: str, *, namespace: str, clients: Pods) -> None:
         super().__init__(scope, id)
-        fenced_routes = runner_routes(namespace, embedded=embedded)
+        fenced_routes = runner_routes(namespace)
         NetworkPolicy(
             self,
             "clients",

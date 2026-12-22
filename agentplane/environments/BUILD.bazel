@@ -6,31 +6,6 @@ load("//devinfra/python:defs.bzl", "py_test")
 load("//devinfra/python:proto.bzl", "py_proto_library_with_mypy_stubs")
 
 pkg_tar(
-    name = "binary_layer",
-    srcs = ["//agentplane/environments/cmd:sandbox-controller"],
-    package_dir = "/usr/local/bin",
-)
-
-# Talks only to the API server, through the in-cluster ServiceAccount CA, so it needs no system
-# CA bundle.
-oci_image(
-    name = "image",
-    base = "@distroless_static_debian13_linux_amd64",
-    entrypoint = ["/usr/local/bin/sandbox-controller"],
-    labels = {"org.opencontainers.image.source": "https://github.com/agentydragon/ducktape"},
-    tars = [":binary_layer"],
-    user = "1000:1000",
-    visibility = ["//visibility:public"],
-    workdir = "/",
-)
-
-oci_load(
-    name = "load",
-    image = ":image",
-    repo_tags = ["agentplane-environments:latest"],
-)
-
-pkg_tar(
     name = "runtime_gateway_binary_layer",
     srcs = ["//agentplane/environments/runtimegateway/cmd:runtime-gateway"],
     package_dir = "/usr/local/bin",

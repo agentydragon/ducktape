@@ -1,7 +1,7 @@
-"""The Gateway workload with embedded startup migrations.
+"""The Sessions and Environments control plane.
 
 The public API and stable Service address are defined in `runner_gateway.py`; this module wires
-the Dispatcher listener and its Environments and sampler client connections."""
+the shared listener, controller, and sampler client."""
 
 from __future__ import annotations
 
@@ -45,7 +45,6 @@ from cluster.cdk8s.agentplane import (
     central_sampler,
     database,
     egress,
-    environment_service,
     github_observer,
     history_service,
     policy_controller,
@@ -131,7 +130,7 @@ def _add_dispatcher_workload(
         telemetry_enabled=True,
         metrics_enabled=True,
         service_account=service_account,
-        automount_service_account_token=env.embed_environment_controller,
+        automount_service_account_token=True,
         registry_secret_name=registry_secret_name,
         placement=placement,
         go_memory_limit=True,
@@ -215,18 +214,16 @@ class ControlPlane(Construct):
             memory_limit=memory_limit,
             service_account=account,
         )
-        if env.embed_environment_controller:
-            api = Construct(sessions, "environment-api")
-            sandbox_controller.add_rbac(api, account, namespace, role_name="sessions-controller")
-            sandbox_controller.mount_settings(
-                api,
-                env,
-                sessions_workload,
-                sandbox_controller.platform_authority(env),
-                runtime_proxy_readers,
-                sandbox_controller.PLATFORM_TEMPLATE_WRITERS,
-                embedded=True,
-            )
+        api = Construct(sessions, "environment-api")
+        sandbox_controller.add_rbac(api, account, namespace, role_name="sessions-controller")
+        sandbox_controller.mount_settings(
+            api,
+            env,
+            sessions_workload,
+            sandbox_controller.platform_authority(env),
+            runtime_proxy_readers,
+            sandbox_controller.PLATFORM_TEMPLATE_WRITERS,
+        )
         serving_tls = workload_tls.mount_service_certificate(
             sessions, container=sessions_workload.container, name="sessions"
         )
@@ -264,7 +261,8 @@ class ControlPlane(Construct):
                 ),
             )
         sessions_settings = config_pb2.Settings(
-            embed_environments=env.embed_environment_controller or None,
+            # Older control plane images need this flag during rollback.
+            embed_environments=True,
             subscription_limits=config_pb2.SubscriptionLimits(active_per_session=64, sessions_per_identity=64),
             sandbox_namespace=namespace,
             policy_namespace=namespace,
@@ -322,18 +320,12 @@ class ControlPlane(Construct):
             cilium.dns_egress(),
             database.egress(self.env),
             policy_controller.tls_service(namespace).egress(),
-            *(
-                []
-                if self.env.embed_environment_controller
-                else [environment_service.environments_service(namespace).egress()]
-            ),
             *([history_service.service(namespace).egress()] if self.env.native_session_handoff else []),
             *([central_sampler.service(namespace).egress()] if self.env.central_sampler is not None else []),
         ]
-        if self.env.embed_environment_controller:
-            outbound.append(EgressRule.to_entities(Entity.KUBE_APISERVER))
-            if self.env.resource_metrics_enabled:
-                outbound.append(mimir.GATEWAY.egress())
+        outbound.append(EgressRule.to_entities(Entity.KUBE_APISERVER))
+        if self.env.resource_metrics_enabled:
+            outbound.append(mimir.GATEWAY.egress())
         NetworkPolicy(
             self,
             "sessions-network-policy",

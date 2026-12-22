@@ -440,7 +440,6 @@ def environment(
 ) -> Environment:
     """Build one frozen fixture Environment from explicit component props and route selections."""
     return Environment(
-        embed_environment_controller=True,
         namespace=NAMESPACE,
         description="Agentplane k3s fixture",
         native_session_handoff=True,
@@ -749,28 +748,7 @@ def add_backend_services(
             memory_request=Size.mebibytes(48),
             memory_limit=None,
         )
-    sandbox_controller.SandboxController(
-        chart,
-        "environments",
-        env,
-        environments_image="registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-environments:unset",
-        authority=sandbox_controller.environment_service_authority(
-            env,
-            launchers=orchestration_caller,
-            operator_service_callers=sandbox_controller.OPERATOR_SERVICE_CALLERS,
-            wake_service_callers=sandbox_controller.WAKE_SERVICE_CALLERS,
-            delegate_to_actions=actions.environment_service_delegation_enabled(env),
-        ),
-        runtime_proxy_readers=(),
-        database_url=sessions_url,
-        # The stack seeds the rendered templates as the provider's stand-in (add_policy_controller).
-        template_writers={CROSSPLANE_PROVIDER_AGENTPLANE_URI},
-        crossplane_provider_agentplane=None,
-        placement=None,
-        registry_secret_name=None,
-        memory_request=Size.mebibytes(48),
-        memory_limit=None,
-    )
+    sandbox_controller.ControllerResources(chart, "environments", env, crossplane_provider_agentplane=None)
     runtime_gateway.RuntimeGateway(chart, "runtime-gateway", env, placement=None, registry_secret_name=None)
     action_service = actions.Actions(
         chart,
@@ -780,9 +758,7 @@ def add_backend_services(
         history=history_service.service(NAMESPACE),
         dispatcher=runner_gateway.sessions_service(NAMESPACE),
         environment_service_endpoint=(
-            environment_service.peer(NAMESPACE, embedded=env.embed_environment_controller)
-            if actions.environment_service_required(env)
-            else None
+            environment_service.peer(NAMESPACE) if actions.environment_service_required(env) else None
         ),
         placement=None,
         registry_secret_name=None,

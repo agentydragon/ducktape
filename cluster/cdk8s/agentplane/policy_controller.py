@@ -97,11 +97,10 @@ class PolicyController(Construct):
             policy_namespace=namespace,
             kubernetes=config_pb2.Kubernetes(
                 environment_service=config_pb2.EnvironmentServicePeer(
-                    target=environment_service.peer(namespace, embedded=env.embed_environment_controller).authority,
+                    target=environment_service.peer(namespace).authority,
                     request_timeout=_ENVIRONMENT_SERVICE_TIMEOUT,
                     tls=workload_tls.service_client_tls(
-                        environment_service.server_uri(embedded=env.embed_environment_controller),
-                        client_uri=POLICY_CONTROLLER_URI,
+                        environment_service.server_uri(), client_uri=POLICY_CONTROLLER_URI
                     ),
                 ),
                 workload_issuance=config_pb2.WorkloadIssuance(
@@ -207,7 +206,7 @@ class PolicyController(Construct):
                 cilium.dns_egress(),
                 EgressRule.to_entities(Entity.KUBE_APISERVER),
                 database.egress(self.env),
-                environment_service.peer(namespace, embedded=self.env.embed_environment_controller).egress(),
+                environment_service.peer(namespace).egress(),
             ],
         )
         ServiceMonitor(
