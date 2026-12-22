@@ -297,11 +297,13 @@ py_test(
     size = "large",
     srcs = ["state_space_acceptance_test.py"],
     deps = [
+        ":jsonl",
         ":provider_config",
         ":state_space",
         ":train",
         "//:conftest",
         "//finance/augur:conftest",
+        "//finance/augur/model:asset_key",
         "//finance/augur/model:exogenous",
         "//finance/augur/model:series",
         "@pypi//numpy",
@@ -526,7 +528,6 @@ py_library(
     deps = [
         ":private_equity_fit",
         ":state_space",
-        "//finance/augur:config_paths",
         "//finance/augur:dates",
         "//finance/augur/fit:evidence_data",
         "//finance/augur/model:asset_key",

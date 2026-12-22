@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+from dataclasses import dataclass
 from datetime import date
 from itertools import pairwise
 from pathlib import Path
@@ -168,26 +169,29 @@ def load_price_observations_jsonl(path: Path) -> list[PrivateEquityObservation]:
     return observations
 
 
-def load_training_config(path: Path) -> PrivateEquityTrainingConfig:
-    return PrivateEquityTrainingConfig.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+def load_training_inputs(path: Path) -> tuple[PrivateEquityTrainingConfig, list[PrivateEquityObservation]]:
+    config = PrivateEquityTrainingConfig.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+    return config, load_price_observations_jsonl(config_relative_path(config.observations_path, path.parent))
+
+
+@dataclass(frozen=True)
+class PrivateEquityFit:
+    """Keep the evidence used for state-space conditioning and coupling out of the saved model."""
+
+    artifact: TrainedPrivateEquityModelArtifact
+    current_mark: PriceObservation
+    prices: list[PriceObservation]  # Chronological, including tenders and marks.
 
 
 def fit_private_equity_model(
     observations: list[PrivateEquityObservation], config: PrivateEquityTrainingConfig
-) -> TrainedPrivateEquityModelArtifact:
-    issuer_observations = sorted(
-        [observation for observation in observations if observation.issuer_id == config.issuer_id],
-        key=lambda observation: observation.observed_at,
-    )
-    if len(issuer_observations) != len(observations):
+) -> PrivateEquityFit:
+    if any(observation.issuer_id != config.issuer_id for observation in observations):
         issuers = sorted({observation.issuer_id for observation in observations})
         raise ValueError(f"training config issuer_id={config.issuer_id!r} but observations include issuers {issuers}")
-    price_observations = [
-        observation for observation in issuer_observations if isinstance(observation, PriceObservation)
-    ]
-    valuation_observations = [
-        observation for observation in issuer_observations if isinstance(observation, ValuationObservation)
-    ]
+    ordered = sorted(observations, key=lambda observation: observation.observed_at)
+    price_observations = [observation for observation in ordered if isinstance(observation, PriceObservation)]
+    valuation_observations = [observation for observation in ordered if isinstance(observation, ValuationObservation)]
     if len(price_observations) < 2:
         raise ValueError("private-equity training needs at least two price observations")
 
@@ -211,18 +215,18 @@ def fit_private_equity_model(
     )
     observed_months = float(times[-1] - times[0])
     monthly_mu = _shrink_monthly_mu(empirical_monthly_mu, observed_months, config.priors)
-    monthly_sigma = _shrink_monthly_sigma(empirical_monthly_sigma, max(len(price_observations) - 1, 1), config.priors)
+    monthly_sigma = _shrink_monthly_sigma(empirical_monthly_sigma, len(price_observations) - 1, config.priors)
 
     tender_observations = [observation for observation in price_observations if observation.kind == "tender_price"]
     tender_interval_median = _tender_interval_months_median(
         tender_observations, prior=config.priors.tender_interval_months_median_prior
     )
-    last_tender = max((observation.observed_at for observation in tender_observations), default=None)
+    last_tender = tender_observations[-1].observed_at if tender_observations else None
     scale_prior = _estimate_scale_prior(
         price_observations, valuation_observations, current_mark=current_mark, priors=config.priors
     )
 
-    return TrainedPrivateEquityModelArtifact(
+    artifact = TrainedPrivateEquityModelArtifact(
         issuer_id=config.issuer_id,
         as_of_date=as_of_date,
         current_mark_usd=current_mark.price_usd_per_share,
@@ -236,14 +240,13 @@ def fit_private_equity_model(
         last_tender_observed_at=last_tender,
         scale_prior=scale_prior,
     )
+    return PrivateEquityFit(artifact=artifact, current_mark=current_mark, prices=price_observations)
 
 
 def train_from_config(config_path: Path) -> TrainedPrivateEquityModelArtifact:
-    config = load_training_config(config_path)
-    base_dir = config_path.parent
-    observations_path = config_relative_path(config.observations_path, base_dir)
-    out_model_path = config_relative_path(config.out_model_path, base_dir)
-    artifact = fit_private_equity_model(load_price_observations_jsonl(observations_path), config)
+    config, observations = load_training_inputs(config_path)
+    out_model_path = config_relative_path(config.out_model_path, config_path.parent)
+    artifact = fit_private_equity_model(observations, config).artifact
     out_model_path.parent.mkdir(parents=True, exist_ok=True)
     out_model_path.write_text(artifact.model_dump_json(indent=2), encoding="utf-8")
     return artifact
