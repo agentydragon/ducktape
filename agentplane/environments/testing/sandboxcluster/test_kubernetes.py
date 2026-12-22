@@ -6,7 +6,7 @@ import pytest
 import pytest_bazel
 
 from agentplane.environments.testing.sandboxcluster.kubernetes import sandbox_cluster
-from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
+from agentplane.policy.testing.policy_controller_process import PolicyControllers
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer, kubernetes_apiserver
 
 

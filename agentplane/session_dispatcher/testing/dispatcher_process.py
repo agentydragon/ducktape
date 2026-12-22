@@ -24,7 +24,7 @@ from agentplane.net.peertls import (
     config as runtime_transport,
     config_pb2 as peertls_config_pb2,  # collides with this module's config_pb2
 )
-from agentplane.policy_controller.testing.policy_controller_process import PolicyController
+from agentplane.policy.testing.policy_controller_process import PolicyController
 from agentplane.session_dispatcher import config_pb2
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.testing.go_process import RestartGoProcess, WhileStopped, restartable_grpc_service

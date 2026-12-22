@@ -17,7 +17,7 @@ import (
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
-	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"

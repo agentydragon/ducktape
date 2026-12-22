@@ -87,7 +87,7 @@ go_test(
         "//agentplane/environments/v1:environment_service_go_proto",
         "//agentplane/identity/credentials/requester",
         "//agentplane/net/peertls",
-        "//agentplane/policy_controller/testing/policyservice",
+        "//agentplane/policy/testing/policyservice",
         "//agentplane/proto:session_go_proto",
         "//agentplane/testing/configtest",
         "//agentplane/testing/grpcmethods",

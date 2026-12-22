@@ -16,7 +16,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
-	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 )
 
 var fixtures atomic.Int32

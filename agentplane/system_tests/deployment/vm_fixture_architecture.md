@@ -265,7 +265,7 @@ or to a tenant identity. Carry only the required VM cases into the disposable co
    reconciliation mode and scoped RBAC, or keep that controller trusted and record the coverage
    difference. Tenant RBAC and admission must also reject production issuer references.
    [Credential record issuer](../../identity/credentials/issuer/certificate.go) ·
-   [Policy Controller manager](../../policy_controller/cmd/main.go) ·
+   [Policy Controller manager](../../policy/cmd/main.go) ·
    [Certificate admission](../../../cluster/cdk8s/agentplane/workload_certificate_admission.py) ·
    [Policy Controller RBAC](../../../cluster/cdk8s/agentplane/policy_controller_rbac.py)
 4. **Run both existing cases from a Job.** Add a deployment adapter for the existing driver and

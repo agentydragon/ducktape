@@ -4,7 +4,7 @@ The decided model (one `Identity`, three credential forms, lifetime, isolation a
 three-operation launch) is in the [Identities ADR](../docs/adr_identities.md). Status and
 dependencies are DAG section [14](task_dag.md#14-identity-and-kubernetes-accounts-cutover).
 
-The landed contracts are in the [Policy Controller SPEC](../policy_controller/SPEC.md) (grants,
+The landed contracts are in the [Policy Controller SPEC](../policy/SPEC.md) (grants,
 expiry, `PolicyService` Identity watches and deletes), the [egress SPEC](../egress/SPEC.md) § Decision
 (impersonation), [workload authentication](../docs/workload_authentication.md) and
 [agent RBAC](../../cluster/docs/agent_rbac.md#kubernetes-accounts) (the accounts staging renders).

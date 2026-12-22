@@ -28,7 +28,7 @@ from agentplane.environments.v1 import environment_service_pb2, environment_serv
 from agentplane.grpc.calls import ServiceError
 from agentplane.harness_host import harness_host_pb2, harness_host_pb2_grpc
 from agentplane.net.peertls.config import APP_URI, CENTRAL_SAMPLER_URI, GATEWAY_RUNTIME_PROXY_URI, GATEWAY_SESSIONS_URI
-from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
+from agentplane.policy.testing.policy_controller_process import PolicyControllers
 from agentplane.proto import session_pb2
 from agentplane.session_dispatcher.api import ENVIRONMENT_UID_HEADER, INCARNATION_UID_HEADER
 from agentplane.session_dispatcher.client import SandboxControlClient, SandboxRunner

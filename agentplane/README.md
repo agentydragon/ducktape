@@ -23,7 +23,7 @@ the approval gateway for any MCP-capable LLM product, exposed externally through
 - [Environment execution service](env/runtime/execution/README.md): typed process/filesystem API
   hosted by Environment Runtime.
 - [Egress proxy](egress/README.md): authenticates sandbox workloads and substitutes credentials.
-- [Policy Controller](policy_controller/README.md): expires `PolicyBinding`s and keeps the
+- [Policy Controller](policy/README.md): expires `PolicyBinding`s and keeps the
   RoleBindings they grant.
 - The [Sandbox Controller](environments/README.md) runs inside Sessions on staging and reconciles `Sandbox` Identity credentials,
   retained state PVCs, and Pods or KubeVirt VMs. It serves EnvironmentService for inventory,

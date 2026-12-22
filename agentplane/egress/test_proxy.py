@@ -47,14 +47,14 @@ from agentplane.egress.testing.sidecar_process import sidecar_process, sidecar_p
 from agentplane.identity.auth import listener_pb2
 from agentplane.net.peertls import config_pb2
 from agentplane.net.peertls.config import EGRESS_PROXY_URI
-from agentplane.policy.v1 import policy_service_pb2
-from agentplane.policy_controller.testing.policy_controller_process import POLICY_MANAGER_URI, PolicyController
-from agentplane.policy_controller.testing.workload_registrations import (
+from agentplane.policy.testing.policy_controller_process import POLICY_MANAGER_URI, PolicyController
+from agentplane.policy.testing.workload_registrations import (
     Registration,
     request_registration,
     request_standing_registration,
     revoke_registration,
 )
+from agentplane.policy.v1 import policy_service_pb2
 from agentplane.proto.identity_pb2 import Identity
 from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer, kubernetes_apiserver

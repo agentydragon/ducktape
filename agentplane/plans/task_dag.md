@@ -931,7 +931,7 @@ Session of the exact execution Identity, so a Sandbox approval cannot imply that
 reconstruct grants from archived or stopped orchestration. Preserve separate `send_message` grants,
 historical receipts and retry recovery.
 
-[Launcher bindings](../policy_controller/internal/rpc/launcher.go) belong to the launched
+[Launcher bindings](../policy/internal/rpc/launcher.go) belong to the launched
 Environment even when the rule targets its Identity. `session_create` also grants Environment
 `read` and `bind_session` on that placement. `send_message` targets the exact Sandbox.
 
@@ -2681,8 +2681,8 @@ the operator re-grant it.
 The [live Pod resume](../docs/sandbox_identity_cutover_2026_11_12/README.md#live-checks)
 preserved the Sandbox and Identity UIDs, issued a new workload credential and completed another
 tool turn. Secret-backed upstream credentials still depend on their writer for rotation.
-The [policy reader enforces binding expiry](../policy_controller/SPEC.md#expiry) on its clock.
-[Native Kubernetes RBAC](../policy_controller/SPEC.md#revocation-timing) changes on reconciliation.
+The [policy reader enforces binding expiry](../policy/SPEC.md#expiry) on its clock.
+[Native Kubernetes RBAC](../policy/SPEC.md#revocation-timing) changes on reconciliation.
 
 ## 8. Ownership and naming cleanup
 
@@ -4154,7 +4154,7 @@ and serve lookup and display. Stored references and requests between services ca
 [review inventory](service_and_storage_boundaries.md#where-a-name-is-the-durable-reference) lists
 the name references to switch, one PR each. Environment references (templates, acting Identity,
 caller checks) and the policy catalog's pins have moved; the
-[policy rollback boundary](../policy_controller/README.md#removing-stored-projections) is recorded
+[policy rollback boundary](../policy/README.md#removing-stored-projections) is recorded
 with the Policy Controller. Remaining:
 
 - **Policy targets:** review [typed Environment selectors](permissions.md#environment-permissions)
@@ -4217,7 +4217,7 @@ This is the Identity question in `RECORD_COLOCATION_DESIGN` applied to policy re
 alongside that and `SANDBOX_DELETE_OPEN_SESSIONS`, under the configuration-reference rule of
 `LINKED_DELETE_RULES`. A refused delete also makes the Git resolve
 policy moot for these kinds, since a referenced name cannot be reused.
-[Policy deletion](../policy_controller/internal/rpc/policy_crud.go) · [Review item](service_and_storage_boundaries.md#where-a-name-is-the-durable-reference)
+[Policy deletion](../policy/internal/rpc/policy_crud.go) · [Review item](service_and_storage_boundaries.md#where-a-name-is-the-durable-reference)
 
 **Exit:** an operator decision, then PolicyService delete behavior and tests for deleting a
 referenced record.
@@ -4334,7 +4334,7 @@ Keep Kubernetes ServiceAccounts as targets of impersonation and native RBAC gran
 A Sandbox can own a grant or scope a rule independently of which Identity receives it.
 
 **What still has an effect (source audit, 2026-12-12).** The
-[Policy Controller](../policy_controller/internal/controller/controller.go) expands Kubernetes
+[Policy Controller](../policy/internal/controller/controller.go) expands Kubernetes
 rules on a ServiceAccount binding into RoleBindings or ClusterRoleBindings. Expiry or deletion
 revokes those grants. Simply changing the subject to an Identity would lose them. The ordinary
 [egress proxy](../egress/internal/proxy/gate.go) and

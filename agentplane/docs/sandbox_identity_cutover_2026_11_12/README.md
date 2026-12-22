@@ -155,7 +155,7 @@ system tests, not by this record. The unused rollout hold plan and patch were re
   and admission. The shared-account test removes one Identity's Kubernetes use rule, checks its
   next request is denied, and verifies the second Identity still uses the same account through
   its own grant. See the [Identity cutover CI run](https://github.com/agentydragon/ducktape/actions/runs/43190948740).
-- The [account lifecycle test](../../policy_controller/internal/controller/kubernetes_intents_integration_test.go#L52)
+- The [account lifecycle test](../../policy/internal/controller/kubernetes_intents_integration_test.go#L52)
   covers expiry of PostgreSQL account and grant intent during a Kubernetes outage. It checks removal
   of the generated PolicySet and EgressCredential, followed by the ServiceAccount and native RBAC
   once Kubernetes is available. The test also checks that the controller refuses to take over a
@@ -166,9 +166,9 @@ system tests, not by this record. The unused rollout hold plan and patch were re
   [Both deletion cases passed on RBE](https://app.buildbuddy.io/invocation/a905cb0e-51c3-4589-a549-eba44c2ba12f)
   in [#18848](https://github.com/agentydragon/ducktape/pull/18848).
 - PostgreSQL removes Identity-owned PolicyBindings in the Identity deletion transaction.
-  [The concurrent grant test](../../policy_controller/internal/rpc/policies_integration_test.go#L199)
+  [The concurrent grant test](../../policy/internal/rpc/policies_integration_test.go#L199)
   checks that a grant cannot survive deletion or reuse a stale UID. Live workload registrations
-  block Identity deletion until revoked. [The registration test](../../policy_controller/internal/identitystore/workload_registrations_integration_test.go#L158)
+  block Identity deletion until revoked. [The registration test](../../policy/internal/identitystore/workload_registrations_integration_test.go#L158)
   checks refusal, revocation and fencing across same-name replacement.
   [Workload storage integration run](https://app.buildbuddy.io/invocation/d3b13c86-fa53-4e54-83c0-dc92ac3347e6).
 - The [Firecracker continuity case](../../system_tests/scenarios/firecracker.py#L191) reads

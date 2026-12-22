@@ -18,7 +18,7 @@ from agentplane.net.peertls.config import (
     SANDBOX_CONTROLLER_URI,
     THREADS_URI,
 )
-from agentplane.policy_controller import config_pb2
+from agentplane.policy import config_pb2
 from cluster.cdk8s.agent_rbac_test_support import Permission, Rbac
 from cluster.cdk8s.agentplane import mounted_settings, policy_controller
 from cluster.cdk8s.agentplane.namespaces import STAGING_NAMESPACE

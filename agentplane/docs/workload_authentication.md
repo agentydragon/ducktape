@@ -93,7 +93,7 @@ status: # the Policy Controller's
 ```
 
 The issuer reads the Sandbox labels as data and never reads the Sandbox. Its contract is in the
-[Policy Controller SPEC](../policy_controller/SPEC.md#workload-credentials).
+[Policy Controller SPEC](../policy/SPEC.md#workload-credentials).
 
 - **The URI** is `spiffe://agentplane/<namespace>/<name>/<credential-id>`. The credential ID is the
   revocation; namespace and name pick the record with one uncached GET. There is no kind segment.

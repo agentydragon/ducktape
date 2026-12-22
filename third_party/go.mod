@@ -41,7 +41,7 @@ require (
 	k8s.io/apiserver v0.37.3
 )
 
-// Direct dependencies for agentplane/policy_controller
+// Direct dependencies for agentplane/policy
 require (
 	k8s.io/api v0.37.3
 	k8s.io/client-go v0.37.3

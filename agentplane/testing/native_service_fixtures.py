@@ -23,7 +23,7 @@ from agentplane.history_service.testing.fixtures import (
     service_history_db_url,
 )
 from agentplane.history_service.testing.go_service import GoHistoryService, go_history_service
-from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
+from agentplane.policy.testing.policy_controller_process import PolicyControllers
 from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from agentplane.testing.native_gateway_fixtures import (

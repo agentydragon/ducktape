@@ -11,7 +11,7 @@ go_library(
         "//agentplane/identity/auth",
         "//agentplane/identity/credentials/api/v1alpha1",
         "//agentplane/identity/credentials/workloadid",
-        "//agentplane/policy_controller/testing/policyservice",
+        "//agentplane/policy/testing/policyservice",
         "//agentplane/testing/kubeapiserver",
         "@com_github_google_uuid//:uuid",
         "@io_k8s_apimachinery//pkg/api/meta",

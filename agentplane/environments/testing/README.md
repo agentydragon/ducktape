@@ -7,7 +7,7 @@ in a [child process](serving_fixture/) against a supplied Kubernetes API server.
 place of the leader-only reconcilers. Use the [k3s stack](../../system_tests/deployment/README.md) for the
 Controller manager and deployment wiring.
 
-- Supply a [Policy Controller](../../policy_controller/testing/policy_controller_process.py) with an Environments
+- Supply a [Policy Controller](../../policy/testing/policy_controller_process.py) with an Environments
   database. Replicas share its Sandbox and template records. [`SandboxRecords`](sandbox_records.py) writes the row
   and its change notification in one transaction.
 - Set `caller_uri` for the primary client. The server presents the Sandbox Controller SVID.

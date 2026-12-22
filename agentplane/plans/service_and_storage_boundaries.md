@@ -478,16 +478,16 @@ open until those cases are settled.
 PolicyService already implements several lifetime rules for PostgreSQL records. Kubernetes
 does not collect these records, even when they carry Kubernetes-style owner references.
 
-- **Identity grants.** [Binding insertion](../policy_controller/internal/rpc/sandbox_bindings.go)
+- **Identity grants.** [Binding insertion](../policy/internal/rpc/sandbox_bindings.go)
   pins the subject in `identity_uid` and sets `identity_owned` when the
   [identity-uid label](../policy/api/v1alpha1/metadata.go) matches. The
-  [store](../policy_controller/internal/identitystore/policies.go) distinguishes bindings that
+  [store](../policy/internal/identitystore/policies.go) distinguishes bindings that
   block Identity deletion from owned bindings removed in the deletion transaction.
-- **Sandbox launcher grants.** The [writer](../policy_controller/internal/rpc/launcher.go)
+- **Sandbox launcher grants.** The [writer](../policy/internal/rpc/launcher.go)
   puts a Sandbox owner reference on both the PolicySet and PolicyBinding. For an Identity
   subject it **also** sets the ownership label on the binding. Deleting that Identity can
   therefore remove the binding while the Sandbox and PolicySet remain. In the other direction,
-  the [owner sweep](../policy_controller/internal/controller/database.go) treats a deleting
+  the [owner sweep](../policy/internal/controller/database.go) treats a deleting
   Sandbox as live until its exact UID is gone. It retains a record if any recognized owner
   is live and defers collection on lookup errors. It does not count the Identity label as an
   owner reference.
@@ -500,7 +500,7 @@ same decision from the same links.
 Test both deletion orders for the launcher grant: should losing **either** party
 end the grant, or should it survive until the **last** owner disappears? Simply moving the
 Identity label into the owner list could change that answer. Specify what happens to the
-remaining PolicySet, who can [revoke the binding](../policy_controller/internal/rpc/identities.go)
+remaining PolicySet, who can [revoke the binding](../policy/internal/rpc/identities.go)
 while both parties exist, and how to keep a same-name replacement from inheriting a grant.
 
 ### Stuck Sessions and Sandboxes
@@ -538,7 +538,7 @@ is still open. Separately, decide [which cleanup belongs to each owner](#what-mu
 | Connection                  |                                                                               | No delete. Unbind revokes its grants; Action requests it already made are still decided and dispatched.                                                                                                                                                                                           |
 | Session                     |                                                                               | No delete. Close holds the queue and keeps the claim, mailbox and subscriptions.                                                                                                                                                                                                                  |
 
-[`DeleteIdentity`](../policy_controller/internal/rpc/identities.go) · [Owner sweep](../policy_controller/internal/controller/database.go) · [Sandbox deletion](../environments/SPEC.md#deletion) · [`EndSandbox`](../session_dispatcher/internal/store/terminal.go) · [`UnbindConnection`](../mcp_edge/api/connection/connection_service.proto)
+[`DeleteIdentity`](../policy/internal/rpc/identities.go) · [Owner sweep](../policy/internal/controller/database.go) · [Sandbox deletion](../environments/SPEC.md#deletion) · [`EndSandbox`](../session_dispatcher/internal/store/terminal.go) · [`UnbindConnection`](../mcp_edge/api/connection/connection_service.proto)
 
 ### Four kinds of link
 
@@ -622,7 +622,7 @@ Identities deleted since PolicyService's database became the store have one. Not
 rows back: `GetIdentity` looks up live names, `WatchIdentities` lists live records and reports a
 deletion only for UIDs the reader holds, and the web UI lists live Identities.
 
-[Identity table](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/policy_controller/internal/identitystore/migrations/00019_baseline.sql) · [Store](../policy_controller/internal/identitystore/identities.go)
+[Identity table](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/policy_controller/internal/identitystore/migrations/00019_baseline.sql) · [Store](../policy/internal/identitystore/identities.go)
 
 Showing deactivated Identities would take:
 
@@ -675,7 +675,7 @@ pins both on first push. Central Sessions use the sampler service writer and ann
 Sandbox. Reassignment needs an authorized change of execution host that fences the old
 writer; sharing an Identity does not authorize a second host to append.
 
-**Launcher grants.** [PolicyService](../policy_controller/internal/rpc/launcher.go)
+**Launcher grants.** [PolicyService](../policy/internal/rpc/launcher.go)
 checks the launcher Identity UID as the grantee. The launched Sandbox owns the grant's
 lifetime and is the exact target for mail. Session read, control and create grants target
 the child execution Identity, so their scope can include other Sessions of that Identity.
@@ -973,7 +973,7 @@ rely on Kubernetes garbage collection. [Environments](../environments/README.md#
 
 With Identity claims enabled, Environments registers its Sandbox claims with PolicyService.
 PolicyService refuses Identity deletion while a claim exists, and the owner periodically syncs
-its claims across the database boundary. [Identity claims](../policy_controller/SPEC.md#identity-claims)
+its claims across the database boundary. [Identity claims](../policy/SPEC.md#identity-claims)
 
 Consider two ways the same Environment could become available. In one, Agentplane is asked
 to keep it running; a provisioner creates the Pod or container. In the other, an operator
@@ -1406,7 +1406,7 @@ Most of these come from Kubernetes, where namespace and name are an object's key
    The delete policy for a dangling UID reference remains
    [open](task_dag.md#policy_delete_referenced--what-deleting-a-policy-record-that-others-name-does).
    Kubernetes RBAC still names its Role.
-   [Policy deletion](../policy_controller/internal/rpc/policy_crud.go)
+   [Policy deletion](../policy/internal/rpc/policy_crud.go)
 4. **Declarative subjects.** Crossplane resolves Identity names before writing policy bindings
    and standing registrations. PolicyService refuses Identity deletion while an unowned binding
    or active registration still references that Identity UID. Staging verified the current pins;
@@ -1485,7 +1485,7 @@ compatibility.
 
 **Current mechanism.** [Staging](../../cluster/cdk8s/agentplane/service_database.py) puts
 Identities, Sandbox records and Sessions in three databases: `policy`, `environments` and
-`session_dispatcher`. A [claim](../policy_controller/SPEC.md#identity-claims) reserves an
+`session_dispatcher`. A [claim](../policy/SPEC.md#identity-claims) reserves an
 exact Identity UID against deletion. It neither grants privileges nor makes the claimant
 an owner of the Identity. Multiple claimants can use the same Identity.
 

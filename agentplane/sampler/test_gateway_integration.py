@@ -62,7 +62,7 @@ from agentplane.net.peertls.config import (
     HISTORY_SERVICE_URI,
     SANDBOX_CONTROLLER_URI,
 )
-from agentplane.policy_controller.testing.policy_controller_process import POLICY_MANAGER_URI, PolicyControllers
+from agentplane.policy.testing.policy_controller_process import POLICY_MANAGER_URI, PolicyControllers
 from agentplane.proto import event_log_pb2, event_pb2, session_pb2
 from agentplane.sampler import config_pb2 as sampler_config_pb2  # collides with the Dispatcher's config_pb2
 from agentplane.sampler.api import sampler_admin_pb2, sampler_pb2

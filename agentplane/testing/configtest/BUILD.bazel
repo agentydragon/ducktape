@@ -19,7 +19,7 @@ go_library(
         "//agentplane/history_service/cmd:__pkg__",
         "//agentplane/llm_ingress/internal/server:__pkg__",
         "//agentplane/mcp_edge/cmd:__pkg__",
-        "//agentplane/policy_controller/cmd:__pkg__",
+        "//agentplane/policy/cmd:__pkg__",
         "//agentplane/session_dispatcher/component:__pkg__",
     ],
     deps = ["//agentplane/net/peertls"],
