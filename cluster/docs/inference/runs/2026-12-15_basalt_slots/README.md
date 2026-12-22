@@ -113,7 +113,7 @@ add an artificial graphics load.
 | 2×4 direct |      13.5 |     14.7 |        15.1 |      52.8 |       51.9 |        2,713 / 5,718 |             4.75 |
 | 2×6        |      34.7 |     35.7 |        36.0 |      31.4 |       52.4 |        2,457 / 5,438 |             0.05 |
 
-The direct run used the same model on the [SSD-backed games volume](../../../../../nix/nixos/hosts/wyrm2/default.nix#L306-L312).
+The direct run used the same model on the [SSD-backed games volume](https://github.com/agentydragon/ducktape/blob/aede4e751f/nix/nixos/hosts/wyrm2/default.nix#L306-L312).
 The guest reports rotational storage on that virtual device. Direct I/O
 saved about 20 GiB of host RAM, with more reads and lower decode throughput.
 The RAM runs loaded the n-gram table into memory on each engine.
