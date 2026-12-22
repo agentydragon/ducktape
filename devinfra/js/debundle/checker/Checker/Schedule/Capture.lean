@@ -10,11 +10,21 @@ namespace Debundle.Checker.Schedule
 
 open CoreJS CoreJS.LinkedBehavior
 
-private def captures (method : StableIntrinsic) (events : Array HostEvent) : Std.HashSet Nat := Id.run do
+/-- Capture checks are the sparse part of a linked schedule: most units have
+no property capture at all. Keep just those rows once, rather than rescanning
+every ordinary event for every stable intrinsic. -/
+private structure CaptureEvent where
+  unit : LinkedUnit
+  access : PropertyAccess
+
+private def captureEvents (events : Array HostEvent) : Array CaptureEvent :=
+  events.filterMap fun event => event.capture.map fun access => ⟨event.unit, access⟩
+
+private def capturesFrom (method : StableIntrinsic) (events : Array CaptureEvent) : Std.HashSet Nat := Id.run do
   let mut ids : Std.HashSet Nat := {}
   for event in events do
-    let some read := event.capture | continue
-    if read.receivers.contains method.binding.name && read.key.all (· == method.property.key) then
+    if event.access.receivers.contains method.binding.name &&
+        event.access.key.all (· == method.property.key) then
       ids := ids.insert event.unit.id
   return ids
 
@@ -58,8 +68,9 @@ private def captureIntervals (ids : Std.HashSet Nat) (events : Array HostEvent) 
       if ids.contains u.id then previous := some u.id
   return result
 
-private def crossed? (method : StableIntrinsic) (source candidate : Array HostEvent) : Option Nat := Id.run do
-  let ids := (captures method source).union (captures method candidate)
+private def crossed? (method : StableIntrinsic) (source candidate : Array HostEvent)
+    (sourceCaptures candidateCaptures : Array CaptureEvent) : Option Nat := Id.run do
+  let ids := (capturesFrom method sourceCaptures).union (capturesFrom method candidateCaptures)
   if ids.isEmpty then return none
   let intervals := Std.HashMap.ofList (captureIntervals ids source)
   for (id, previous) in captureIntervals ids candidate do
@@ -83,9 +94,11 @@ def captureConflicts (ps : List HostPromise) (source candidate : List LinkedUnit
   let methods := (HostPromise.intrinsics (HostPromise.methodPromises ++ ps)).eraseDups
   let before := hostEvents source
   let after := hostEvents candidate
+  let beforeCaptures := captureEvents before
+  let afterCaptures := captureEvents after
   return methods.filterMap fun method => do
     guard (!method.constant)
-    return ⟨method, ← crossed? method before after⟩
+    return ⟨method, ← crossed? method before after beforeCaptures afterCaptures⟩
 
 end Debundle.Checker.Schedule
 

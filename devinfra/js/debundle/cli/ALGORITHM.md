@@ -3029,7 +3029,12 @@ capture, `machine_literal_script_test` for stale positions and
 
 The [capture guard](../checker/Checker/Schedule/Capture.lean) unions capture IDs
 from both linked orders before comparing intervals. This keeps the barrier
-even if only one order discovers a receiver alias before the read.
+even if only one order discovers a receiver alias before the read. It extracts
+capture-bearing rows from each order once, then checks each intrinsic against
+those sparse rows; ordinary host events are still scanned by the interval
+comparison, with the same union of capture IDs and the same barriers.
+With no host promises there are no reads to withdraw. In that case the
+checker computes capture conflicts only to explain a refusal.
 
 ### Composition of exact rows
 
