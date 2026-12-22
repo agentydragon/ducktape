@@ -30,8 +30,7 @@ INSERT INTO policy_object (kind, name, uid, revision, identity_uid,
 VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING;
 
 -- name: UpdatePolicy :execrows
--- Clearing object keeps a rollback past #27353, whose replicas read it, from serving a stale document.
-UPDATE policy_object SET revision=$4, object=NULL, identity_uid=$5,
+UPDATE policy_object SET revision=$4, identity_uid=$5,
 identity_owned=$6, binding_expires_at=$7, record=$8 WHERE kind=$1 AND name=$2 AND uid=$3;
 
 -- name: DeletePolicy :execrows
