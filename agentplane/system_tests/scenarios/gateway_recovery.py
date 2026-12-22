@@ -850,15 +850,19 @@ async def gateway_retry_exhaustion_reports_unknown_and_accepts_next_input(
         async with _runtime_proxy_outage(cluster):
             await _verify_failed_resume_during_outage(deployed, session_id, cursor, "read-budget-process")
             request = await asyncio.wait_for(model.request(), timeout=45)
-            request, read_text, visible, _ = await follow_code_mode_cell(
-                model, request, "read-budget-process", timeout_s=180
-            )
+            request, read_text, _, _ = await follow_code_mode_cell(model, request, "read-budget-process", timeout_s=180)
             assert "Script failed" in read_text, read_text
             probe_cursor = await _wait_for_cell_result_in_history(deployed, session_id, cursor, "read-budget-process")
             await _wait_for_active_history_through(deployed, session_id, probe_cursor)
-        assert "executor session resume retry budget exhausted" in visible, visible
-        assert "command may still be running" in visible, visible
-        assert "command was not replayed" in visible, visible
+        assert "executor session resume retry budget exhausted" in read_text, read_text
+        assert "command may still be running" in read_text, read_text
+        # The outage can interrupt an in-flight read or prevent the next read
+        # of the same process. Require the matching no-replay notice in this cell.
+        if "The read was not dispatched" in read_text:
+            assert "No previous command was replayed" in read_text, read_text
+        else:
+            assert "Output interrupted" in read_text, read_text
+            assert "The command was not replayed" in read_text, read_text
 
         async def read_marker(
             request: ModelRequest[ResponsesRequest], call_id: str
