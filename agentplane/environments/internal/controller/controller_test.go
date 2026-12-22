@@ -19,11 +19,11 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/templatespec"
 	"github.com/agentydragon/ducktape/agentplane/environments/testing/testscheme"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/google/uuid"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"

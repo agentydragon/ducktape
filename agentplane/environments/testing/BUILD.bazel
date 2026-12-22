@@ -16,11 +16,11 @@ py_library(
     deps = [
         ":environment_service_endpoint",
         "//agentplane/environments:config_pb2",
+        "//agentplane/environments/testing/sandboxcluster:kubernetes",
         "//agentplane/grpc:calls",
         "//agentplane/net/peertls:config",
         "//agentplane/net/peertls:config_pb2",
         "//agentplane/policy_controller/testing:policy_controller_process",
-        "//agentplane/sandboxes/testing:kubernetes",
         "//agentplane/session_dispatcher:client",
         "//agentplane/testing:go_process",
         "//agentplane/testing:postgres_url",

@@ -8,9 +8,9 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/environments/testing/testscheme",
     visibility = ["//agentplane/environments:__subpackages__"],
     deps = [
+        "//agentplane/environments/sandboxapi",
         "//agentplane/identity/credentials/api/v1alpha1",
         "//agentplane/policy/api/v1alpha1",
-        "//agentplane/sandboxes/api",
         "@io_k8s_apimachinery//pkg/runtime",
         "@io_k8s_client_go//kubernetes/scheme",
         "@io_kubevirt_api//core/v1:core",

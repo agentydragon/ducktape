@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"github.com/agentydragon/ducktape/agentplane/environments/sandboxapi"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 

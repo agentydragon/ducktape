@@ -33,8 +33,8 @@ from agentplane.env.runtime.execution.testing.executor_companion import (
     inspect_executor_companion,
 )
 from agentplane.env.runtime.execution.testing.process_output import ProcessOutput
+from agentplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
 from agentplane.proto import event_pb2, identity_pb2, session_pb2
-from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.testing.scripted_model import ScriptedModel, ShellCall, Text
 from devinfra.oci.oci import load_oci_image
 from testing.container_logs import LoggedContainer

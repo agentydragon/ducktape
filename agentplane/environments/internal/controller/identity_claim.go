@@ -8,9 +8,9 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/runtimecredentials"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
+	"github.com/agentydragon/ducktape/agentplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/policy/identityclaims"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"

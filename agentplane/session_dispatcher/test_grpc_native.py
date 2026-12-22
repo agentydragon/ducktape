@@ -16,6 +16,7 @@ from agentplane.env.e2e.testing import events, launches
 from agentplane.env.e2e.testing.config import RunnerTestConfig
 from agentplane.env.e2e.testing.process import RunningRunner
 from agentplane.env.runtime.execution import executor_pb2, executor_pb2_grpc
+from agentplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
 from agentplane.grpc.calls import ServiceError, dial
 from agentplane.harness_host import harness_host_pb2
 from agentplane.history_service.testing.fixtures import workload_policy_controllers
@@ -23,7 +24,6 @@ from agentplane.history_service.testing.go_service import wait_for_history_sessi
 from agentplane.net.peertls.config import APP_URI, GATEWAY_SESSIONS_URI, HISTORY_SERVICE_URI
 from agentplane.proto import command_pb2, event_log_pb2, session_pb2
 from agentplane.proto.identity_pb2 import Identity, SandboxDestination
-from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient, SandboxRunner
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2, session_dispatcher_pb2_grpc
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, admitted, create_and_wait

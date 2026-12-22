@@ -25,6 +25,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/runtimecontrol"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/serving"
+	"github.com/agentydragon/ducktape/agentplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
@@ -33,7 +34,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/identityclaims"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 )
 
 // Run manages Environment records, workloads and the Environment API.

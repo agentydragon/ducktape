@@ -36,8 +36,8 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         "//agentplane/app:app_service_pb",
+        "//agentplane/environments/runtimeconfig:catalog_pb",
         "//agentplane/proto:session_pb",
-        "//agentplane/sandboxes/runtimeconfig:catalog_pb",
     ],
 )
 

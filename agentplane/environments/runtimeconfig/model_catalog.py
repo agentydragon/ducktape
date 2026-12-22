@@ -6,8 +6,8 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, PlainValidator, model_validator
 
+from agentplane.environments.runtimeconfig import catalog_pb2
 from agentplane.proto import session_pb2
-from agentplane.sandboxes.runtimeconfig import catalog_pb2
 
 
 def _harness(value: object) -> object:

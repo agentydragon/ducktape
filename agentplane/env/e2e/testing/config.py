@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Literal
 
 from agentplane.env import config_pb2
-from agentplane.sandboxes.testing.identity import SandboxIdentity
+from agentplane.environments.testing.sandboxcluster.identity import SandboxIdentity
 
 # The generated protocol stubs' own stub chain, which the mypy aspect resolves for direct deps only.
 # gazelle:include_dep @pypi//protobuf

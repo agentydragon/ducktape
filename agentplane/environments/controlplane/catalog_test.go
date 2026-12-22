@@ -15,12 +15,12 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/resume"
 	environmentservice "github.com/agentydragon/ducktape/agentplane/environments/internal/service"
 	"github.com/agentydragon/ducktape/agentplane/environments/lifecycle"
+	"github.com/agentydragon/ducktape/agentplane/environments/runtimeconfig"
+	"github.com/agentydragon/ducktape/agentplane/environments/sandboxapi"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
-	"github.com/agentydragon/ducktape/agentplane/sandboxes/api"
-	"github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"google.golang.org/grpc"
 	corev1 "k8s.io/api/core/v1"
@@ -51,14 +51,14 @@ func TestConfiguredHarnessNamesRoundTripThroughEnvironmentService(t *testing.T) 
 
 	sandboxUID := types.UID("00000000-0000-4000-8000-00000000000c")
 	controller := true
-	sandbox := &api.Sandbox{
+	sandbox := &sandboxapi.Sandbox{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "agentplane", Name: "workspace", UID: sandboxUID},
-		Spec:       api.SandboxSpec{Template: "runner-vm"},
+		Spec:       sandboxapi.SandboxSpec{Template: "runner-vm"},
 	}
 	executionAccount := &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{
 		Namespace: "agentplane", Name: "workspace", UID: "execution-account-uid",
 		OwnerReferences: []metav1.OwnerReference{{
-			APIVersion: api.GroupVersion.String(), Kind: "Sandbox", Name: "workspace", UID: sandboxUID, Controller: &controller,
+			APIVersion: sandboxapi.GroupVersion.String(), Kind: "Sandbox", Name: "workspace", UID: sandboxUID, Controller: &controller,
 		}},
 	}}
 	rows, db := recordstoretesting.Listening(t)

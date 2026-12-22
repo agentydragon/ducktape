@@ -6,8 +6,8 @@ import (
 	"fmt"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
+	"github.com/agentydragon/ducktape/agentplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/environments/templatespec"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
 )

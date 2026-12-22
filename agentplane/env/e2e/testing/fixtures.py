@@ -19,13 +19,13 @@ from agentplane.env.e2e.testing.driver import RunnerDriver, running
 from agentplane.env.e2e.testing.failure_journal import FailureEvidence
 from agentplane.env.e2e.testing.gateway import Gateway, serve_gateway
 from agentplane.env.e2e.testing.process import RunningRunner
+from agentplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
 from agentplane.history_service.testing.go_service import WRITER, GoHistoryService, go_history_service
 from agentplane.native.claude.testing.messages import AnthropicMessages
 from agentplane.native.codex.testing.responses import OpenAIResponses
 from agentplane.net.peertls.config import HISTORY_SERVICE_URI
 from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
 from agentplane.proto import session_pb2
-from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.testing.claude_model import ClaudeModel
 from agentplane.testing.codex_model import CodexModel
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer

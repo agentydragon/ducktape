@@ -3,7 +3,7 @@ package runtimeproxy
 import (
 	"context"
 
-	"github.com/agentydragon/ducktape/agentplane/sandboxes/environmentruntimeclient"
+	"github.com/agentydragon/ducktape/agentplane/environments/environmentruntimeclient"
 
 	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"

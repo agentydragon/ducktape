@@ -15,9 +15,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/policy/identityclaims"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"golang.org/x/sync/semaphore"
 	"k8s.io/apimachinery/pkg/types"
 )

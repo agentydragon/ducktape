@@ -1,6 +1,6 @@
-// Package api defines the Sandbox record that EnvironmentService stores.
+// Package sandboxapi defines the Sandbox record that EnvironmentService stores.
 //
 // +kubebuilder:object:generate=true
 // +groupName=agentplane.allegedly.works
 // +versionName=v1alpha1
-package api
+package sandboxapi

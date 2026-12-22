@@ -20,11 +20,11 @@ from agentplane.env.e2e.testing.gateway import bind_incarnation
 from agentplane.env.e2e.testing.model_config import model_config
 from agentplane.env.e2e.testing.process import history_snapshot
 from agentplane.env.e2e.testing.process_fixtures import RunnerProcess, pid1_container
+from agentplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
 from agentplane.grpc.calls import RefusedError, ServiceError
 from agentplane.harness_host import harness_host_pb2
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.proto import event_pb2, session_pb2
-from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, admitted, create_and_wait
 from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess

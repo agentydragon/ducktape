@@ -55,7 +55,7 @@ everything else the controller does is unaffected.
 
 A [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime) controller:
 
-- [`sandboxes/api`](../sandboxes/api/types.go) contains the Sandbox record and scheme, with Bazel
+- [`sandboxapi`](sandboxapi/types.go) contains the Sandbox record and scheme, with Bazel
   visibility limited to Environments. Crossplane compiles the [template schema](templatespec/types.go)
   against its own Kubernetes dependencies. Bazel runs the pinned `controller-gen` and Go SDK to
   generate deep-copy methods from declared inputs.
@@ -93,6 +93,44 @@ A [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime) co
 Ordinary child resources use narrow server-side apply updates after an uncached ownership
 check. Creation is exclusive, so a same-name collision cannot adopt a foreign resource. PVCs
 retain their creation records and are never reapplied from a changed template.
+
+## Sandbox records
+
+[Sandbox records](sandboxapi/types.go) live in the Environments database.
+The Sandbox Controller reconciles desired state and owns status. EnvironmentService reads
+[exact Sandbox identities and execution accounts](internal/sandboxreader/reader.go)
+and serves the canonical `EnvironmentDescriptor` through get, list and watch.
+[Management RPCs](internal/service/management.go) provide template listing,
+idempotent creation and [guarded updates](internal/service/management/access.go)
+for suspension, deletion and policy changes.
+
+The Dispatcher reserves budget for automatic wake on send. Environments handles both automatic
+wake and explicit resume. See the [lifecycle guide](lifecycle/README.md) for the
+write path and [authority rules](lifecycle/SPEC.md#authority) for the distinct
+Identity, broker and operator grants. Despite its name, `spec.resumePolicy.allowOwnServiceAccount`
+opts the Sandbox's exact live Identity into automatic wake from idle suspension only.
+
+`status.operatingMode` is the controller's effective-mode report. It is absent until the controller
+first reconciles a new Sandbox, so descriptors expose an unspecified mode and phase instead of
+deriving actual state from `spec.running`. Deletion requires an explicitly reported `Suspended` mode;
+send-triggered wake work stays queued without a wake deadline until a mode is reported.
+
+`status.idleSuspendBlockers` carries the live runner reasons that prevent autosuspension. Inventory
+readers project it as `EnvironmentDescriptor.observed_state.autosuspend_blockers`, preserving reasons and
+nullable Session IDs.
+
+`spec.inboxTags` are plain strings with no backing object; a `session_inbox_access` rule targeting
+one covers every Sandbox holding it ([messages](../notifications/docs/agents/messages.md)).
+
+Kubebuilder markers on [`SandboxTemplateSpec`](templatespec/types.go) shape
+`spec.forProvider` in Crossplane's `EnvironmentTemplate` CRD. The
+[admission test](templatespec/test_template_admission.py) exercises the generated CEL
+rules on a real API server. Bound every list a rule iterates or sits under with `MaxItems` to stay
+within the server's cost budget.
+
+For integration tests, [`SandboxCluster`](testing/sandboxcluster/kubernetes.py) seeds a running Sandbox in the
+Environments database and its Pod on an envtest API server.
+[Namespace helpers](testing/sandboxcluster/sandbox_namespace.py) provide shared Kubernetes fixture operations.
 
 ## Running
 

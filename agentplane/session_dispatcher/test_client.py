@@ -4,9 +4,9 @@ import pytest
 import pytest_bazel
 
 from agentplane.env.e2e.testing.process import RunningRunner
+from agentplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
 from agentplane.grpc.calls import ServiceError
 from agentplane.proto.identity_pb2 import SandboxDestination
-from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient
 
 # gazelle:include_dep @pypi//protobuf

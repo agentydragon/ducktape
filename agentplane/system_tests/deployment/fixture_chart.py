@@ -72,6 +72,7 @@ from agentplane.action_service import config_pb2 as action_config
 from agentplane.action_service.api.contracts import executor_kind_pb2
 from agentplane.app import config_pb2 as app_config, public_config_pb2
 from agentplane.env import config_pb2 as env_config
+from agentplane.environments.runtimeconfig import catalog_pb2
 from agentplane.identity.operator import config_pb2 as operator_config_pb2  # collides with this module's config_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
 from agentplane.net.peertls.config import (
@@ -95,7 +96,6 @@ from agentplane.proto import session_pb2
 
 # Aliased: the Policy Controller schema module is also `config_pb2`.
 from agentplane.sampler import config_pb2 as sampler_config
-from agentplane.sandboxes.runtimeconfig import catalog_pb2
 from agentplane.subjects import ServiceAccountRef
 from agentplane.system_tests.deployment import dex, fixture_database, launch_preset, runtime_grant, send_grant, svid_box
 from agentplane.system_tests.deployment.local_models import LOCAL_MODEL_MODELS

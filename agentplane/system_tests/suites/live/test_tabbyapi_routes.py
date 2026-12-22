@@ -9,8 +9,8 @@ import os
 import pytest_bazel
 
 from agentplane.app.testing.client import Client
+from agentplane.environments.runtimeconfig.model_catalog import ModelCatalog
 from agentplane.proto import event_pb2, session_pb2
-from agentplane.sandboxes.runtimeconfig.model_catalog import ModelCatalog
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.system_tests.driver.agent import Agent
 from agentplane.system_tests.driver.sandbox import Sandboxes

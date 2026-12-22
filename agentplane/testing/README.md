@@ -35,7 +35,7 @@ here or in the owning service's `testing/`.
 - [`certificate_crd.py`](certificate_crd.py) installs the cert-manager Certificate CRD for workload credential tests.
 - [`kubernetes.py`](kubernetes.py): `CustomObjectsClient` Protocol, typed cast of the dynamic custom-object API (adds
   `_content_type` for JSON Patch).
-- [`sandbox_fixtures.py`](sandbox_fixtures.py) exposes [`sandbox_cluster`](../sandboxes/testing/kubernetes.py) as
+- [`sandbox_fixtures.py`](sandbox_fixtures.py) exposes [`sandbox_cluster`](../environments/testing/sandboxcluster/kubernetes.py) as
   `sandbox`. The Sandbox lives in PostgreSQL, its execution Identity in PolicyService and its runner Pod on `api_server`.
 - [`native_gateway_fixtures.py`](native_gateway_fixtures.py): real Dispatcher + Environments (`gateway_service`),
   envtest, Sandbox and PostgreSQL fixtures for app and native contracts (`dispatcher`, `runtime_client`, `control`).
@@ -135,12 +135,12 @@ here or in the owning service's `testing/`.
     proxy over mTLS.
   - [`delegation.Start`](../session_dispatcher/testing/delegation/) serves creation and lookup against the real
     Dispatcher store and a supplied inventory, without a delivery worker.
-- `sandboxes/testing/`
-  - [`sandbox_cluster`](../sandboxes/testing/kubernetes.py) creates the records behind the `sandbox` fixture.
+- `environments/testing/sandboxcluster/`
+  - [`sandbox_cluster`](../environments/testing/sandboxcluster/kubernetes.py) creates the records behind the `sandbox` fixture.
     Tests supply status and can replace the runner Pod.
-  - [`sandbox_namespace.py`](../sandboxes/testing/sandbox_namespace.py): one test's namespace and the objects Sandbox
+  - [`sandbox_namespace.py`](../environments/testing/sandboxcluster/sandbox_namespace.py): one test's namespace and the objects Sandbox
     readers find there.
-  - [`identity.py`](../sandboxes/testing/identity.py): `SandboxIdentity` (namespace, name, UID).
+  - [`identity.py`](../environments/testing/sandboxcluster/identity.py): `SandboxIdentity` (namespace, name, UID).
 - [Runner fixtures](../env/e2e/README.md#test-infrastructure) cover direct control, Go History ingress,
   scripted models, restart and failure evidence. For tests of the Runtime proxy, use the
   [Environments path](../env/e2e/README.md#tests-through-environments).

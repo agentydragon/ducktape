@@ -11,8 +11,8 @@ from agentplane.env.e2e.testing.fixtures import config, endpoint, harness, model
 from agentplane.env.e2e.testing.gateway import Gateway
 from agentplane.env.e2e.testing.process import RunningRunner
 from agentplane.env.e2e.testing.runtime_with_history import run_runtime_with_history
+from agentplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
 from agentplane.history_service.testing.go_service import GoHistoryService
-from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 

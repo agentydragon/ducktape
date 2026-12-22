@@ -139,7 +139,7 @@ keep working. Browser History watches reconnect and refresh summaries when the s
   The server uses the shared `agentplane/postgres/migrate` lifecycle before opening the API.
 - `config.proto`: the settings file schema. cdk8s writes it through `config_pb2`; `internal/settings` reads it.
 - `oidc.py`: session cookie names and the OIDC Secret inputs, for Python test fixtures.
-- `agentplane/sandboxes/runtimeconfig`: shared deployment-published model and harness offers read by
+- `agentplane/environments/runtimeconfig`: shared deployment-published model and harness offers read by
   the app and existing-environment discovery.
 - `testing/`: Go process fixtures, real service peers and test-only HTTP DTOs. Browser and Electric tests use
   Chromium, PostgreSQL, History and Electric with the Go API process. k3s tests deploy the packaged Go image.
