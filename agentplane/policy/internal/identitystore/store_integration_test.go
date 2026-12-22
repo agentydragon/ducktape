@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
@@ -136,7 +137,12 @@ func TestBindingWritesKeepOpaqueStringsAndProjectExpiry(t *testing.T) {
 	record := PolicyRecord{
 		Kind: Binding, Name: "test-binding", UID: uuid.New(),
 		Object: json.RawMessage(`{"spec":{"expiresAt":"2026-12-12T00:00:00Z","subject":{"namespace":"tools","name":"account"},"policySetRefs":[{"uid":"11111111-1111-4111-8111-111111111111"}]},"status":{"conditions":[{"type":"EnvironmentReady","message":"before\u0000middle\ud800after"}]}}`),
+		Proto:  &recordspb.PolicySet{},
 	}
+	if err := store.PolicyTransaction(ctx, func(tx *PolicyTx) error { return tx.Insert(&record) }); err == nil {
+		t.Fatal("stored a PolicyBinding with a PolicySet record proto")
+	}
+	record.Proto = &recordspb.PolicyBinding{Generation: 1}
 	if err := store.PolicyTransaction(ctx, func(tx *PolicyTx) error { return tx.Insert(&record) }); err != nil {
 		t.Fatal(err)
 	}

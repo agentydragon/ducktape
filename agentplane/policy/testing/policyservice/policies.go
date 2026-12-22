@@ -12,6 +12,7 @@ import (
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
+	"github.com/agentydragon/ducktape/agentplane/policy/internal/rpc"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/proto/resourceproto"
 	"google.golang.org/protobuf/proto"
@@ -65,7 +66,11 @@ func (f *Fixture) seedLegacyBinding(t *testing.T, name string, spec policyapi.Po
 		if err != nil {
 			return err
 		}
-		return tx.Insert(&identitystore.PolicyRecord{Kind: identitystore.Binding, Name: name, UID: uid, Object: data})
+		stored, err := rpc.StoredPolicy(binding)
+		if err != nil {
+			return err
+		}
+		return tx.Insert(&identitystore.PolicyRecord{Kind: identitystore.Binding, Name: name, UID: uid, Object: data, Proto: stored})
 	})
 	if err != nil {
 		t.Fatal(err)

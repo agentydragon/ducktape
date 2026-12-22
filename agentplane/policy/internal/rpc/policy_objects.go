@@ -35,16 +35,16 @@ func recordObject[O policyObject](object O, kind identitystore.PolicyKind) (iden
 	if err != nil {
 		return identitystore.PolicyRecord{}, err
 	}
-	stored, err := storedPolicy(object)
+	stored, err := StoredPolicy(object)
 	if err != nil {
 		return identitystore.PolicyRecord{}, fmt.Errorf("store %s %q: %w", kind, object.GetName(), err)
 	}
 	return identitystore.PolicyRecord{Kind: kind, Name: object.GetName(), UID: uid, Object: doc, Proto: stored}, nil
 }
 
-// storedPolicy is the records.proto message of object. Metadata that it cannot carry is refused,
+// StoredPolicy is the records.proto message of object. Metadata that it cannot carry is refused,
 // so no write keeps a fact in the JSON alone.
-func storedPolicy(object policyObject) (proto.Message, error) {
+func StoredPolicy(object metav1.Object) (proto.Message, error) {
 	if len(object.GetFinalizers()) != 0 || object.GetDeletionTimestamp() != nil || len(object.GetManagedFields()) != 0 {
 		return nil, errors.New("finalizers, deletion timestamps and managed fields have no stored form")
 	}

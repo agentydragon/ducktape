@@ -57,6 +57,7 @@ go_test(
     deps = [
         "//agentplane/identity/credentials/api/v1alpha1",
         "//agentplane/identity/credentials/workloadid",
+        "//agentplane/policy/internal/identitystore/records:records_go_proto",
         "//agentplane/postgres/migrate",
         "//agentplane/testing/channeltest",
         "//agentplane/testing/postgres",

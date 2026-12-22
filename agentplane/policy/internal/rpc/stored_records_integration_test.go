@@ -144,7 +144,7 @@ func TestStoredRecordRefusesUnstoredMetadata(t *testing.T) {
 		"other annotation": &policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{"fixture.test/note": "x"}}},
 		"partial grant":    &policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{idempotencyKeyAnnotation: "launch"}}},
 	} {
-		if _, err := storedPolicy(object); err == nil {
+		if _, err := StoredPolicy(object); err == nil {
 			t.Errorf("%s: stored", name)
 		}
 	}

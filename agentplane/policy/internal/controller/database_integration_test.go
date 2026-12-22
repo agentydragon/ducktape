@@ -13,6 +13,7 @@ import (
 	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
+	"github.com/agentydragon/ducktape/agentplane/policy/internal/rpc"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
@@ -134,7 +135,11 @@ func insertPolicy(t *testing.T, store *identitystore.Store, object client.Object
 	if err != nil {
 		t.Fatal(err)
 	}
-	record := identitystore.PolicyRecord{Kind: storedPolicyKind(object), Name: object.GetName(), UID: uid, Object: doc}
+	stored, err := rpc.StoredPolicy(object)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := identitystore.PolicyRecord{Kind: storedPolicyKind(object), Name: object.GetName(), UID: uid, Object: doc, Proto: stored}
 	if err := store.PolicyTransaction(t.Context(), func(tx *identitystore.PolicyTx) error { return tx.Insert(&record) }); err != nil {
 		t.Fatal(err)
 	}
@@ -162,6 +167,9 @@ func updateStoredPolicy(t *testing.T, store *identitystore.Store, object client.
 		object.SetGeneration(object.GetGeneration() + 1)
 		record.Object, err = json.Marshal(object)
 		if err != nil {
+			return err
+		}
+		if record.Proto, err = rpc.StoredPolicy(object); err != nil {
 			return err
 		}
 		return tx.Update(&record)
