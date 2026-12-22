@@ -20,7 +20,5 @@ UPDATE sandbox_record SET object = sqlc.arg(object),
 WHERE uid = sqlc.arg(uid) RETURNING resource_version::text;
 
 -- name: LockSandbox :one
-SELECT object, resource_version::text, COALESCE(template_uid::text, '')::text AS template_uid,
-    now()::timestamptz AS current_time_value,
-COALESCE(acting_identity_name, ''), COALESCE(acting_identity_uid::text, '')::text AS acting_identity_uid FROM sandbox_record
+SELECT now()::timestamptz AS current_time_value FROM sandbox_record
 WHERE namespace = $1 AND name = $2 FOR UPDATE;

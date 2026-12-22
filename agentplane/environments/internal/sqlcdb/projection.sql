@@ -97,3 +97,6 @@ FROM environment_create_receipt WHERE environment_uid = $1;
 UPDATE sandbox_record SET object = sqlc.arg(object),
     resource_version = GREATEST(nextval('sandbox_record_version'), resource_version + 1)
 WHERE uid = sqlc.arg(uid);
+
+-- name: ProjectDetails :exec
+INSERT INTO environment_record_details (environment_uid, details_proto) VALUES ($1, $2);

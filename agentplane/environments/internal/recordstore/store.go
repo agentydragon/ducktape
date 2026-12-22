@@ -125,18 +125,29 @@ func (s *Store) Close() error {
 
 // Get returns the recorded Sandbox with this name, with its resource version, or a Kubernetes NotFound error.
 func (s *Store) Get(ctx context.Context, name types.NamespacedName) (*sandboxapi.Sandbox, error) {
-	row, err := s.queries.GetAssigned(ctx, name.Namespace, name.Name)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, apierrors.NewNotFound(sandboxResource, name.Name)
-	}
+	return readEnvironment(ctx, s.queries, name)
+}
+
+func readEnvironment(ctx context.Context, q *sqlcdb.Queries, name types.NamespacedName) (*sandboxapi.Sandbox, error) {
+	rows, err := q.ReadEnvironments(ctx, sqlcdb.ReadEnvironmentsParams{Namespace: name.Namespace, ExactName: &name.Name})
 	if err != nil {
 		return nil, err
 	}
-	return s.decodeRow(row)
+	if len(rows) == 0 {
+		return nil, apierrors.NewNotFound(sandboxResource, name.Name)
+	}
+	return decodeRow(rows[0])
 }
 
-func (s *Store) decodeRow(row sqlcdb.GetAssignedRow) (*sandboxapi.Sandbox, error) {
-	sandbox, err := decode(row.Object, row.ResourceVersion, row.TemplateUID, row.ActingIdentityName, row.ActingIdentityUID)
+func decodeRow(row sqlcdb.ReadEnvironmentsRow) (*sandboxapi.Sandbox, error) {
+	var sandbox *sandboxapi.Sandbox
+	var err error
+	if row.DetailsProto == nil {
+		// An older replica may have replaced the projection during rollout.
+		sandbox, err = decode(row.Object, row.ResourceVersion, row.TemplateUID, row.ActingIdentityName, row.ActingIdentityUID)
+	} else {
+		sandbox, err = typedSandbox(row)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -157,12 +168,12 @@ func (s *Store) List(ctx context.Context, namespace, after string, limit int64) 
 	if limit > 0 {
 		pageSize = limit + 1
 	}
-	rows, err := s.queries.ListAssigned(ctx, namespace, after, pageSize)
+	rows, err := s.queries.ReadEnvironments(ctx, sqlcdb.ReadEnvironmentsParams{Namespace: namespace, AfterName: after, PageSize: pageSize})
 	if err != nil {
 		return nil, "", err
 	}
 	for _, row := range rows {
-		sandbox, err := s.decodeRow(sqlcdb.GetAssignedRow(row))
+		sandbox, err := decodeRow(row)
 		if err != nil {
 			return nil, "", err
 		}

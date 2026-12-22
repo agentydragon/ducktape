@@ -13,7 +13,7 @@ import (
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 )
 
-type runtimeAssignmentColumns sqlcdb.GetAssignedRow
+type runtimeAssignmentColumns sqlcdb.ReadEnvironmentsRow
 
 func optionalText(x *string) string {
 	if x != nil {

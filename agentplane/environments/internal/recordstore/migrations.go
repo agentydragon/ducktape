@@ -18,6 +18,7 @@ var schema = migrate.Schema{
 		goose.NewGoMigration(21, &goose.GoFunc{RunTx: backfillEnvironments}, nil),
 		goose.NewGoMigration(22, &goose.GoFunc{RunTx: catchUpEnvironments}, nil),
 		goose.NewGoMigration(23, &goose.GoFunc{RunTx: removeCreateAnnotations}, nil),
+		goose.NewGoMigration(25, &goose.GoFunc{RunTx: backfillDetails}, nil),
 	},
 	Files: scripts, Dir: "migrations", Table: "environments_goose_version", LockID: 0x454E_5653,
 }
