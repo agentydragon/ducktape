@@ -704,6 +704,22 @@ the same composition under the linked prefix.
 
 `machine_regexp_dispatch_test` checks the shared comparison in both
 directions on the construction audit corpus and with the promise removed.
+`regexp_audit_test` proves an exchange under the ECMAScript promise for a constructor whose
+argument adds two string literals, with the same linked row ids in both
+orders. Its throwing-call control remains refused; template substitutions and
+identifier reads remain outside this narrow direct proof. The same target now
+checks the public `GraphState.apply` route: static addition is accepted with
+all-outcomes strength under `.ecmascript`, while moving the marker ahead of a
+constructor call that reads it in the temporal dead zone is refused.
+
+The independent private-literal crossing is already handled by
+`RotationObservation`: each crossed row must pass the destination-region and
+reference checks, while throw and stop boundaries compare visible snapshots.
+That supports arbitrary intervening rows satisfying those checks at
+up-to-stop strength. It does not justify an all-outcomes state equality: the
+existing non-callable-call control in `machine_exchange_test` shows the
+private cell initialized in only one thrown state. The string-addition RegExp
+case above uses a separate exact machine proof.
 
 `property_read_test`, `installed_property_read_test` and
 `operations_machine_projection_test` compare effective promises at the

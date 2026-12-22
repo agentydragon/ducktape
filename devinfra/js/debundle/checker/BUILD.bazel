@@ -1036,9 +1036,12 @@ executable_test(
     src = "Checker/Test/RegExpAuditTest.lean",
     module_system = True,
     deps = [
+        ":checker_graph",
         ":checker_machine_compose",
         ":checker_machine_test_regexp_exchange",
+        ":checker_schedule",
         "//devinfra/js/debundle:corejs_runtime_ecmascript_startup",
+        "//devinfra/js/debundle/native_js:input",
     ],
 )
 

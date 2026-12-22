@@ -115,7 +115,7 @@ theorem value_ok {s t : State w} {m : M w Val} {v : Val} (ok : m s = .ok v t)
 
 /-- ArgumentListEvaluation with a checked value list and transition count.
 An ordinary operand is evaluated even when the function ignores it. -/
-def Arguments (s : State w) (env : Env) (es : List Expr) (vs : List Val) (ticks : Nat) : Prop :=
+@[expose] def Arguments (s : State w) (env : Env) (es : List Expr) (vs : List Val) (ticks : Nat) : Prop :=
   ∀ k n, Machine.run (n+ticks) (.args env es, k) s = Machine.run n (.ret (.vals vs), k) s
 
 theorem Arguments.empty {s : State w} {env} : Arguments s env [] [] 1 := fun _ _ => rfl
@@ -128,6 +128,15 @@ theorem Arguments.single {s : State w} {env e v ticks}
   change Machine.run (n+3+ticks) (.expr env e.argument.2, .argHead env e.argument.1 [] :: k) s = _
   rw [plain, show e.argument.2 = e by cases e <;> first | rfl | simp [Expr.argument] at plain, read]
   rfl
+
+/-- Eliminate saved argument-list evidence at one continuation and budget.
+Keep this projection public so clients can compose it without unfolding the
+argument proof's module-private representation. -/
+@[expose] def Arguments.at {s : State w} {env : Env} {es : List Expr} {vs : List Val}
+    {ticks : Nat} (args : Arguments s env es vs ticks) (k : List Frame) (n : Nat) :
+    Machine.run (n+ticks) (.args env es, k) s = Machine.run n (.ret (.vals vs), k) s :=
+  (show ∀ k n, Machine.run (n+ticks) (.args env es, k) s =
+    Machine.run n (.ret (.vals vs), k) s from args) k n
 
 /-- Save the callee before evaluating the arguments. After dispatch,
 initialize the destination in the returned store. -/
