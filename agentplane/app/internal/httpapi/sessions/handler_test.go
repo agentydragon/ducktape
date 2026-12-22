@@ -7,6 +7,9 @@ import (
 	"strings"
 	"testing"
 
+	apppb "github.com/agentydragon/ducktape/agentplane/app/appservicepb"
+	"google.golang.org/protobuf/encoding/protojson"
+
 	"github.com/agentydragon/ducktape/agentplane/app/publicconfig"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
@@ -15,6 +18,20 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
 )
+
+func TestCreateSessionTargetWireCompatibility(t *testing.T) {
+	var jsonRequest, binaryRequest apppb.CreateSessionRequest
+	if err := protojson.Unmarshal([]byte(`{"sandboxUid":"abc"}`), &jsonRequest); err != nil {
+		t.Fatal(err)
+	}
+	// Previous browser client: length-delimited string at field 3.
+	if err := proto.Unmarshal([]byte{0x1a, 3, 'a', 'b', 'c'}, &binaryRequest); err != nil {
+		t.Fatal(err)
+	}
+	if jsonRequest.GetEnvironmentUid() != "abc" || !proto.Equal(&binaryRequest, &jsonRequest) {
+		t.Fatalf("old targets: JSON %q, binary %q", jsonRequest.GetEnvironmentUid(), binaryRequest.GetEnvironmentUid())
+	}
+}
 
 func TestSessionDefaultsMergeExplicitFieldsAndHonorSetupPresence(t *testing.T) {
 	sandboxPresets := map[string]*publicconfig.SandboxPreset{"work": {ThreadPreset: proto.String("default")}}

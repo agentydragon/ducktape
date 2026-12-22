@@ -88,8 +88,8 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 	if err != nil {
 		return nil, err
 	}
-	if request.GetSpec() == nil || request.GetSandboxUid() == "" {
-		return nil, status.Error(codes.InvalidArgument, "spec and sandbox_uid are required")
+	if request.GetSpec() == nil || request.GetEnvironmentUid() == "" {
+		return nil, status.Error(codes.InvalidArgument, "spec and environment_uid are required")
 	}
 	var setupScript *string
 	if value := request.GetSetupScript(); value != nil {
@@ -101,11 +101,11 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 			return nil, status.Error(codes.InvalidArgument, "setup_script must be a string or null")
 		}
 	}
-	sandbox, err := h.environments.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: request.GetSandboxUid()})
+	sandbox, err := h.environments.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: request.GetEnvironmentUid()})
 	if err != nil {
 		return nil, sessionRPCError(err, "Environment service could not look up the Sandbox")
 	}
-	if !reference.IsValidSandboxName(sandbox.GetName()) || sandbox.GetUid() != request.GetSandboxUid() {
+	if !reference.IsValidSandboxName(sandbox.GetName()) || sandbox.GetUid() != request.GetEnvironmentUid() {
 		return nil, status.Error(codes.NotFound, "Sandbox not found")
 	}
 	if sandbox.GetIdentityName() == "" || request.GetIdentityUid() == "" || request.GetIdentityUid() != sandbox.GetIdentityUid() {

@@ -19,7 +19,7 @@ export async function createSession(
 ): Promise<Session> {
   const { session } = await appServiceClient.createSession({
     sessionId,
-    sandboxUid: target.uid,
+    environmentUid: target.uid,
     identityUid,
     // The app overlays omitted fields from the Sandbox preset; the form owns every field.
     spec: toJson(SessionSpecSchema, spec, { alwaysEmitImplicit: true }) as JsonObject,

@@ -262,7 +262,7 @@ class Client:
         if not sandbox_uid or not identity_uid:
             raise ValueError("Sandbox and Identity UIDs are required")
         body = app_service_pb2.CreateSessionRequest(
-            session_id=str(session_id), sandbox_uid=sandbox_uid, identity_uid=identity_uid, spec=overrides or {}
+            session_id=str(session_id), environment_uid=sandbox_uid, identity_uid=identity_uid, spec=overrides or {}
         )
         if setup_script is not None:
             body.setup_script.string_value = setup_script

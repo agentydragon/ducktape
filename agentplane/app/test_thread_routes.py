@@ -81,7 +81,7 @@ async def test_app_session_route_records_the_exact_dispatcher_session_and_thread
         "CreateSession",
         app_service_pb2.CreateSessionRequest(
             session_id=str(session_id),
-            sandbox_uid=sandbox_uid,
+            environment_uid=sandbox_uid,
             identity_uid=sandbox.execution_identity_uid,
             spec=MessageToDict(spec),
         ),
