@@ -142,6 +142,14 @@ patches. In `checker_effect_bridge_test`, compare the frame threshold
 with the reached write and require duplicate descriptors to fail the
 frame check in addition to the ordinary receiver controls.
 
+Run `machine_property_frontier_axioms_test`, `checker_static_segment_axioms_test`
+and `joint_decision_axioms_test` for the exchange law, rank transfer and
+prefix lift. In `checker_property_scan_test`, disable adjacent replay
+and reverse writes to distinct keys on one object. Redirect the last write
+to the first key through an alias. Check both directions of conflicts
+on a snapshot, RHS, intermediate receiver and root binding. Keep
+`checker_static_segment_test` for binding and region intervals.
+
 **Binding updates.** Run `checker_effect_bridge_test` on the alias of
 a fresh object and a read through the alias. Moving the read across the
 alias initializer must fail. Check `operations_shared_prefix_axioms_test`
