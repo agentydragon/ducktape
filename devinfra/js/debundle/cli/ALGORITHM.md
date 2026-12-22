@@ -2519,6 +2519,18 @@ reached state. A call can use a supplier that already ran, or one whose
 completion and independence are certified in its pending prefix.
 Two terminal runs may instead agree on the observable exit, including
 queued callbacks. Keep the exact refusal with this weaker observation.
+
+For `--equivalence-only`, only the final layout needs all outcomes.
+`SelectorReadback.execute` submits one atomic batch; an operation log
+can restore source order after an intermediate exchange. The CLI sets
+`GraphInput.exactAt` to the number of moves and batches (one for the
+authored batch). Each accepted layout decrements the count. Renames
+preserve the layout. At one, `checkMoveNaming` skips `HostRotation.batch?`
+after an exact failure and reports the located schedule refusal instead
+of claiming a weaker guarantee. With `--report-exchanges`, keep the
+observation and its exchange inventory for diagnostics. The publication
+gate independently requires an unconditional all-outcomes machine proof.
+
 The [script fixture](../checker/Checker/Machine/Test/LiteralScriptTest.lean)
 checks that a list of moves alone cannot supply preview evidence.
 

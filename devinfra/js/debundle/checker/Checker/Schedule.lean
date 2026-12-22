@@ -227,7 +227,7 @@ never creates a machine certificate or an all-budget publication. -/
 private def checkUnder (promises : List HostPromise) {source candidate : Program}
     (pair : CheckedProbePair source candidate) (rows : OrderedMachine.ScheduleRows pair) (allowInitializerSwap := false)
     (incoming : Thunk (Option (IncomingRegions pair.before.ready)) :=
-      Thunk.mk fun _ => IncomingRegions.prepare? pair.before.ready) :
+      Thunk.mk fun _ => IncomingRegions.prepare? pair.before.ready) (exactOnly := false) :
     Except MoveRefusal (Checked promises source candidate allowInitializerSwap) := do
   let before := rows.before.full
   let after := rows.after.full
@@ -253,6 +253,7 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
       -- Locate the crossed unit without attributing the refusal to its operation.
       let (reason, failure) := explainScheduleFailure source candidate before after (ids ++ crossed.toList)
         why obligation exactExchange obligationCode regionWitness scheduleDifference
+      let reason := if exactOnly then s!"equivalence requires an all-outcomes proof: {reason}" else reason
       { reason, units := ids.eraseDups, scheduleFailure := some {failure with bindingConflict := refusal.bindingConflict} }
     let .isTrue allowed := (inferInstance : Decidable (allowInitializerSwap = true)) |
       throw (located refusal.units exact exact exact (scheduleDifference := refusal.scheduleDifference))
@@ -270,7 +271,7 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
         (Thunk.mk fun _ => compact.get.map ExchangeScript.Plan.length)
     -- Even an unreachable suffix belongs to the submitted permutation.
     -- A terminal observation cannot waive scope or inventory checks.
-    if initial.get.isSome && prepared.inventory.get.isSome && changed.get.isNone then
+    if !exactOnly && initial.get.isSome && prepared.inventory.get.isSome && changed.get.isNone then
       if let .ok saved := boundary.get then
         if let some ⟨same⟩ := cuts.get.bind (HostRotation.batch? work.get promises) then
           return .exchanged allowed (some firstFailure)
@@ -295,21 +296,21 @@ def checkMoveNaming (promises : List HostPromise) {source candidate : Program}
     (pair : CheckedProbePair source candidate) (allowInitializerSwap := false)
     (incoming : Thunk (Option (IncomingRegions pair.before.ready)) :=
       Thunk.mk fun _ => IncomingRegions.prepare? pair.before.ready)
-    (rows : OrderedMachine.ScheduleRows pair := OrderedMachine.scheduleRows pair) :
+    (rows : OrderedMachine.ScheduleRows pair := OrderedMachine.scheduleRows pair) (exactOnly := false) :
     Except MoveRefusal (Checked promises source candidate allowInitializerSwap) := do
   let explain := fun (first : Schedule.CaptureConflict) (refusal : MoveRefusal) =>
     let method := first.method
     { refusal with reason := s!"cannot justify the {method.binding.name}.{method.property.key} capture across unit {first.crossed} without stable host reads: {refusal.reason}" }
   -- withoutReads on [] is the identity. Only a refusal needs the diagnostic.
   if promises.isEmpty then
-    return ← (checkUnder promises pair rows allowInitializerSwap incoming).mapError fun refusal =>
+    return ← (checkUnder promises pair rows allowInitializerSwap incoming exactOnly).mapError fun refusal =>
       match Schedule.captureConflicts promises rows.before.full rows.after.full with
       | [] => refusal
       | first :: _ => explain first refusal
   let conflicts := Schedule.captureConflicts promises rows.before.full rows.after.full
-  let first :: _ := conflicts | return ← checkUnder promises pair rows allowInitializerSwap incoming
+  let first :: _ := conflicts | return ← checkUnder promises pair rows allowInitializerSwap incoming exactOnly
   let ⟨effective, valid⟩ := HostPromise.withoutReads (conflicts.map (·.read)) promises
-  let checked ← (checkUnder effective pair rows allowInitializerSwap incoming).mapError (explain first)
+  let checked ← (checkUnder effective pair rows allowInitializerSwap incoming exactOnly).mapError (explain first)
   match checked with
   | .ordered saved => return .ordered saved
   | .exchanged allowed failure plan =>

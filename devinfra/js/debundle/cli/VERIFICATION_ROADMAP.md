@@ -595,6 +595,13 @@ For callback publication, `registration_config_axioms_test` checks
 `ordered_second_site_test` compares the files from strict and pinned replay
 and rejects a pin that includes the refused rename.
 
+For the final equivalence check, run `authored_spec_test` (located
+exchange refusal versus an explicit exchange report) and `host_profile_test`
+(a weak intermediate layout followed by restored order). Audit
+`checkMoveNaming` with `checker_graph_readback_trace_axioms_test` and the
+accepted replay with `selector_readback_axioms_test` and
+`graph_realization_axioms_test`.
+
 For prefix composition run `operations_shared_prefix_test`,
 `operations_shared_prefix_axioms_test` and `exchanged_export_read_test`.
 Check the saved callee at its actual machine threshold and the suspended
