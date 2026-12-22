@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrate/migratetest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 )
 
@@ -105,12 +106,12 @@ func assertGooseVersion(t *testing.T, db *sql.DB) {
 	t.Helper()
 	var applied int
 	if err := db.QueryRowContext(t.Context(), `
-		SELECT count(*) FROM agentplane_app_goose_version WHERE version_id = 12 AND is_applied
+		SELECT count(*) FROM agentplane_app_goose_version WHERE version_id = 13 AND is_applied
 	`).Scan(&applied); err != nil {
 		t.Fatal(err)
 	}
 	if applied != 1 {
-		t.Fatalf("expected Goose version 12 applied once, got %d rows", applied)
+		t.Fatalf("expected Goose version 13 applied once, got %d rows", applied)
 	}
 }
 
@@ -153,4 +154,23 @@ func TestSessionPayloadAcceptsLegacyWritesAndEscapedNUL(t *testing.T) {
 	if got != payload {
 		t.Fatalf("payload = %q, want %q", got, payload)
 	}
+}
+
+func TestDraftWriterUpgrade(t *testing.T) {
+	db := openDatabase(t)
+	migratetest.UpTo(t, db, schema, 12)
+	const save = `INSERT INTO thread_draft_revision(thread_id, operator_issuer, operator_subject, revision_id, body)
+ VALUES ('00000000-0000-4000-8000-000000000001','issuer','subject',$1,'unsent')`
+	postgres.Exec(t, db, save, "00000000-0000-4000-8000-000000000002")
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	if n := postgres.Count(t, db, "SELECT count(*) FROM thread_draft_revision WHERE body='unsent'"); n != 1 {
+		t.Fatal("lost an active draft")
+	}
+	postgres.Exec(t, db, "UPDATE thread_draft_revision SET body=NULL")
+	if _, err := db.ExecContext(t.Context(), save, "00000000-0000-4000-8000-000000000003"); err == nil {
+		t.Fatal("accepted a delayed UUIDv4 save")
+	}
+	postgres.Exec(t, db, save, "00000000-0000-8000-8000-000000000003")
 }

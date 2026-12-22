@@ -379,19 +379,14 @@ omits the single revision ID, triggering the same fallback. The browser keeps pe
 until acknowledgement. This reduces requests and database writes during normal sync. Offline
 storage still grows with each input until sync succeeds.
 
-[Migration 11](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/app/internal/migrations/app/00011_legacy_draft_replay.sql) packs existing retired
-UUIDv4 revisions by Thread, issuer and subject. It keeps each ID and its original fork decision.
-A random ID alone cannot distinguish a replay from a first offline save. Only rows with a
-`NULL` body move. Later UUIDv4 retirements stay in `thread_draft_revision`. Vacuum can reuse
-the deleted space without immediately shrinking the files.
+Migration 13 requires UUIDv8 for new text-bearing draft revisions. Existing drafts
+remain visible and can be edited or discarded. Empty discard requests can still use
+a random revision ID because only their base is retired. Old UUIDv4 saves cannot be
+distinguished from delayed replays and are rejected; recover any unsynced text from
+the original device before upgrading an old browser.
 
-Deploy migration 9 and its UUIDv8 composer first to limit new UUIDv4 writes. Migration 11
-briefly blocks draft writes while installing the replay guard and moving rows atomically.
-During the roll, older App replicas can list and retire new revisions. They may reject a
-replay or an edit based on a compacted revision. The browser keeps it queued and retries.
-Keep the migrations, replay guards and a migration-11-aware App binary on rollback. If needed,
-roll back the frontend first. Verify a saved draft survives reload and editing a pinned stale
-draft leaves both branches available.
+The App no longer queries the packed UUIDv4 replay groups. Keep the lookup function
+and table until all App replicas and rollback images use the new queries.
 
 ### Inventory snapshots
 

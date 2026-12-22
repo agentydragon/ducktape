@@ -100,7 +100,7 @@ func (h *Handler) WriteThreadDraft(ctx context.Context, request *apppb.WriteThre
 		separated, err = h.store.WriteDraftSequence(ctx, scope, base, first, last, body)
 	} else {
 		revision, parseErr := uuid.Parse(request.GetRevisionId())
-		if parseErr != nil || revision == uuid.Nil || revision == base || (body == "" && base == uuid.Nil) {
+		if parseErr != nil || revision == uuid.Nil || revision == base || (body == "" && base == uuid.Nil) || (body != "" && revision.Version() != 8) {
 			return nil, status.Error(codes.InvalidArgument, "Invalid draft revision or text")
 		}
 		separated, err = h.store.WriteDraft(ctx, scope, base, revision, body)

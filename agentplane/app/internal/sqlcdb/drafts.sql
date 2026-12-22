@@ -36,13 +36,13 @@ SELECT EXISTS (
 SELECT COALESCE((SELECT separated FROM thread_draft_revision WHERE thread_draft_revision.thread_id=$1
 AND thread_draft_revision.operator_issuer=$2 AND thread_draft_revision.operator_subject=$3
     AND thread_draft_revision.revision_id=$4),
-draft_replay($1,$2,$3,$4), legacy_draft_replay($1,$2,$3,$4))::boolean;
+draft_replay($1,$2,$3,$4))::boolean;
 
 -- name: SeparateDraft :one
 UPDATE thread_draft_revision SET separated=$6 WHERE thread_draft_revision.thread_id=$1
 AND thread_draft_revision.operator_issuer=$2 AND thread_draft_revision.operator_subject=$3
     AND thread_draft_revision.revision_id=$4
-AND (draft_replay($1,$2,$3,$5) IS NOT NULL OR legacy_draft_replay($1,$2,$3,$5) IS NOT NULL OR EXISTS (
+AND (draft_replay($1,$2,$3,$5) IS NOT NULL OR EXISTS (
     SELECT 1 FROM thread_draft_revision WHERE thread_draft_revision.thread_id=$1 AND thread_draft_revision.operator_issuer=$2
     AND thread_draft_revision.operator_subject=$3 AND thread_draft_revision.revision_id=$5
 )) RETURNING separated;
