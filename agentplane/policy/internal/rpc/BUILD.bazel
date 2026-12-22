@@ -109,6 +109,7 @@ go_test(
         "//agentplane/policy/internal/workloadprovisioner",
         "//agentplane/policy/resolution",
         "//agentplane/policy/v1:policy_service_go_proto",
+        "//agentplane/postgres/migrate",
         "//agentplane/proto:identity_go_proto",
         "//agentplane/testing/grpcmethods",
         "//agentplane/testing/grpcserver",

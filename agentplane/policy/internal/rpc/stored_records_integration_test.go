@@ -9,6 +9,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
 	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/encoding/prototext"
@@ -19,6 +20,30 @@ import (
 
 // Every write path stores the record proto beside the JSON, holding what PolicyService serves.
 func TestWritesStoreRecordProtos(t *testing.T) {
+	f, want := writeEveryRecordShape(t)
+	checkStoredRecords(t, f.database, want)
+}
+
+// The startup backfill gives a row written without a record proto the one its writer would store.
+func TestBackfillMatchesWriters(t *testing.T) {
+	f, want := writeEveryRecordShape(t)
+	db := postgres.Open(t, f.database)
+	if _, err := db.ExecContext(t.Context(), "UPDATE policy_object SET record = NULL"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(t.Context(), "DELETE FROM policy_controller_goose_version WHERE version_id = 37"); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrate.Run(t.Context(), f.database, identitystore.Up); err != nil {
+		t.Fatal(err)
+	}
+	checkStoredRecords(t, f.database, want)
+}
+
+// writeEveryRecordShape writes through each PolicyService write path and returns the record proto each
+// row should store, by UID.
+func writeEveryRecordShape(t *testing.T) (policyFixture, map[string]proto.Message) {
+	t.Helper()
 	sandbox := &sandboxRecord{namespace: policyNS, name: "target", uid: uuid.NewString(), identity: "child"}
 	f := openPolicyFixture(t, sandbox)
 	ctx := testContext(t)
@@ -102,8 +127,12 @@ func TestWritesStoreRecordProtos(t *testing.T) {
 	want[credential.GetRecord().GetIdentity().GetUid()] = &recordspb.EgressCredential{
 		Generation: 1, Spec: credential.GetRecord().GetSpec(),
 	}
+	return f, want
+}
 
-	rows, err := postgres.Open(t, f.database).QueryContext(ctx, "SELECT kind, uid, record FROM policy_object")
+func checkStoredRecords(t *testing.T, database string, want map[string]proto.Message) {
+	t.Helper()
+	rows, err := postgres.Open(t, database).QueryContext(t.Context(), "SELECT kind, uid, record FROM policy_object")
 	if err != nil {
 		t.Fatal(err)
 	}
