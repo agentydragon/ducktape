@@ -107,7 +107,7 @@ abbrev S := State World.probe
 /-- The same obligations at the intrinsic boundary, discharged either by a
 prefix proof or by revalidating the live receiver for harder schedules. -/
 def AtRead {start : S} {fn : Addr} {arg : Val} (a : Allocation origin start fn arg)
-    (s : S) (env : Env) (name : Name) (k : Nat) : Prop :=
+    (s : S) (env : Env) (name : CoreJS.Name) (k : Nat) : Prop :=
   readVar env name s = .ok (.obj a.addr) s ∧
   Live s a.addr a.env origin.d.child ∧
   Machine.call (k + 7) (.obj a.addr) .undef [] s = .ok arg s ∧
@@ -117,7 +117,7 @@ def AtRead {start : S} {fn : Addr} {arg : Val} (a : Allocation origin start fn a
 The frame proves they survive to the read. Only the destination scope needs
 a lookup there, to rule out shadowing. -/
 def protectedRows? {start : S} {fn : Addr} {arg : Val} (a : Allocation origin start fn arg)
-    (env : Env) (name : Name) (saved : S)
+    (env : Env) (name : CoreJS.Name) (saved : S)
     (initialized : initVar env name (.obj a.addr) a.state = .ok () saved)
     (destEnv : Env) (k : Nat) :
     Option {rows : List Nat // ∀ inside : S, Kept rows saved inside → AtRead a inside destEnv name k} := do
@@ -156,7 +156,7 @@ def protectedRows? {start : S} {fn : Addr} {arg : Val} (a : Allocation origin st
 
 /-- When the endpoint is already known, only a preservation proof is needed. -/
 def carriedWith? {start : S} {fn : Addr} {arg : Val} (a : Allocation origin start fn arg)
-    (env : Env) (name : Name) (saved : S)
+    (env : Env) (name : CoreJS.Name) (saved : S)
     (initialized : initVar env name (.obj a.addr) a.state = .ok () saved)
     (destEnv : Env) (inside : S) (k : Nat)
     (frame? : ∀ rows, Option (PLift (Kept rows saved inside))) :
@@ -168,7 +168,7 @@ def carriedWith? {start : S} {fn : Addr} {arg : Val} (a : Allocation origin star
 /-- The machine prefix starts after the initializer's region reset. Entering
 the read region also leaves the cells, objects and display unchanged. -/
 def machineCarried? {start : S} {fn : Addr} {arg : Val} (a : Allocation origin start fn arg)
-    (env : Env) (name : Name) (saved : S)
+    (env : Env) (name : CoreJS.Name) (saved : S)
     (initialized : initVar env name (.obj a.addr) a.state = .ok () saved)
     (n : Nat) (pre : List LinkedUnit) (before : S)
     (reached : Machine.runUnits (n + 8) pre { saved with region := 0 } = .ok () before)

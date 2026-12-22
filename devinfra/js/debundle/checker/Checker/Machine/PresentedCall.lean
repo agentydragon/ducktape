@@ -17,11 +17,11 @@ variable {w : World} {p : CallableReceiver.Plan} {tree : Readback} {key : Source
 
 namespace Helper
 
-def expression (x : Name) := Expr.callMethod (.var x) (.str "toString") []
+def expression (x : CoreJS.Name) := Expr.callMethod (.var x) (.str "toString") []
 
 /-- A getter runs with the stock hooks. Only the final method dispatch
 can consult the presentation, in the state the getter left behind. -/
-def body (next : Nat → Call w) (n : Nat) (env : Env) (x : Name) : M w Val := do
+def body (next : Nat → Call w) (n : Nat) (env : Env) (x : CoreJS.Name) : M w Val := do
   let base ← readVar env x
   let method ← getProp (Machine.call (n+5)) base (.str "toString")
   next (n+3) method base []
@@ -44,7 +44,7 @@ private theorem afterBase (n : Nat) (env : Env) (base : Val) :
 
 /-- A return inside a statement list has two frames left at dispatch.
 Three ticks suffice to unwind either a value or an exception. -/
-theorem stock (n : Nat) (env : Env) (x : Name) :
+theorem stock (n : Nat) (env : Env) (x : CoreJS.Name) :
     (((Machine.run (n+12) (.stmts env [.ret (expression x)], []) >>= Ret.flow?) >>=
       Flow.functionResult) : M w Val) = body Machine.call n env x := by
   let frames := [Frame.methodBase env (.str "toString") [], .retStmt, .stmtsRest env []]

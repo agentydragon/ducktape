@@ -72,7 +72,7 @@ public def stage (source out work : System.FilePath) (client : Disk → Except S
             client ⟨input, final, tree, q, ⟨published.toReadback, installed⟩, normal,
               pair.before.forWorld World.probe d, target.symm ▸ pair.after.forWorld World.probe d⟩
 
-private abbrev Lookup := Name → Option Addr
+private abbrev Lookup := CoreJS.Name → Option Addr
 
 private def readerAt (ns : Lookup) : M World.probe Val := do
   let some count := ns "count" | unknown "missing count"
@@ -138,7 +138,7 @@ private theorem expect_ok {ns step name n s t} (ok : expect ns step name n s = .
 
 /-- A fresh export lookup identifies the retained reader by JavaScript strict
 equality. Read all three bindings in the state returned by that call. -/
-@[expose] public def Reading (ns : Name → Option Addr) (reader : Val) (n : Float)
+@[expose] public def Reading (ns : CoreJS.Name → Option Addr) (reader : Val) (n : Float)
     (s t : State World.probe) : Prop :=
   ∃ current, MachineClient.read ns "read" s = .ok current s ∧
     strictEq current reader World.probe.hostObject = .ok true ∧
@@ -186,7 +186,7 @@ private def afterThrow (ns : Lookup) (reader : Val) (n : Float) : M World.probe 
   if caught == .num 7 then check ns reader s!"writeThenThrow({n})" n
   else unknown s!"writeThenThrow({n}) did not throw 7"
 
-public def exercise (ns : Name → Option Addr) : M World.probe Unit := do
+public def exercise (ns : CoreJS.Name → Option Addr) : M World.probe Unit := do
   let reader ← readerAt ns
   check ns reader "initial" 0
   let written ← MachineClient.invoke ns "write" 128 .undef [.num 2]
@@ -197,7 +197,7 @@ public def exercise (ns : Name → Option Addr) : M World.probe Unit := do
   else unknown "write(2) did not return 2"
 
 /-- The very state returned by the raw throw feeds the retained reader and live-cell checks. -/
-@[expose] public def ThrowRead (ns : Name → Option Addr) (reader : Val) (n : Float)
+@[expose] public def ThrowRead (ns : CoreJS.Name → Option Addr) (reader : Val) (n : Float)
     (s finish : State World.probe) : Prop :=
   ∃ t, MachineClient.invoke ns "writeThenThrow" 128 .undef [.num n] s = .throw (.num 7) t ∧
     Reading ns reader n t finish
@@ -215,7 +215,7 @@ private theorem throwRead_of_ok {ns reader n s finish} (ok : afterThrow ns reade
   | _ => simp [afterThrow, MachineClient.catchUser, M.bind_apply, attempt, raw, unknown] at ok
 
 /-- One reader and one pair of distinct live and snapshot cells throughout the exercise. -/
-@[expose] public def Steps (ns : Name → Option Addr) (s finish : State World.probe) : Prop :=
+@[expose] public def Steps (ns : CoreJS.Name → Option Addr) (s finish : State World.probe) : Prop :=
   ∃ count snapshot reader initial written checked five,
     ns "count" = some count ∧ ns "alias" = some count ∧
     ns "snapshot" = some snapshot ∧ count ≠ snapshot ∧
@@ -242,7 +242,7 @@ private theorem steps_of_ok {ns s finish} (ok : exercise ns s = .ok () finish) :
 
 /-- The two pure results identify the common namespace and drained state without running
 another client at test time. -/
-@[expose] public def SharedProgress (disk : Disk) (owner : Name) (rows : EntryExports.Bindings) : Prop :=
+@[expose] public def SharedProgress (disk : Disk) (owner : CoreJS.Name) (rows : EntryExports.Bindings) : Prop :=
   ∀ finish, MachineClient.run disk.before owner referenceFuel exercise = .ok () finish →
     MachineClient.run disk.after owner referenceFuel exercise = .ok () finish ∧
     ∃ s, MachineClient.run disk.before owner referenceFuel pure = .ok (fun name => rows.lookup name) s ∧

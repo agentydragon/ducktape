@@ -159,12 +159,12 @@ theorem Checked.rawDecoded {input initial final tree} (h : Checked input initial
 parser report, raw program equality and locations. Scope and initialization
 are separate obligations before any such write can be allowed. -/
 structure LiteralWriterSite (input : GraphInput) (initial final : GraphState) (tree : Readback)
-    (owner : String) (ordinal : Nat) (target : Name) : Prop extends Checked input initial final tree where
+    (owner : String) (ordinal : Nat) (target : CoreJS.Name) : Prop extends Checked input initial final tree where
   written : ∃ actual, decode input final tree = .ok actual ∧
     ConstructedOutput.LiteralImportWrite tree.writtenImports actual owner ordinal target
 
 def Checked.literalWriterSite {input initial final tree} (h : Checked input initial final tree)
-    (owner : String) (ordinal : Nat) (target : Name) :
+    (owner : String) (ordinal : Nat) (target : CoreJS.Name) :
     Except String (PLift (LiteralWriterSite input initial final tree owner ordinal target)) := do
   let ⟨found⟩ ← ConstructedOutput.checkLiteralImportWrite tree.writtenImports final.checked.program owner ordinal target
   return ⟨⟨h, final.checked.program, h.rawDecoded, found⟩⟩

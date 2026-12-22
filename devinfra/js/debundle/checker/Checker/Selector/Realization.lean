@@ -390,7 +390,7 @@ theorem Evidence.liveCell (proof : Evidence sources run edits tree)
     (after : LinkedBehavior.CheckedLink output w display)
     {original : CoreJS.Module} (member : original ∈ initial.before.modules)
     {cells : EntryExports.Bindings} (resolved : EntryExports.resolve original.name before.linked = .ok cells)
-    {name : Name} {cell : Addr} (exported : (name, cell) ∈ cells) :
+    {name : CoreJS.Name} {cell : Addr} (exported : (name, cell) ∈ cells) :
     ∃ published, EntryExports.resolve original.name after.linked = .ok published ∧ (name, cell) ∈ published := by
   rw [proof.physical.installed] at read
   cases read

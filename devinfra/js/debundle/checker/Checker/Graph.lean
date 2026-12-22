@@ -25,7 +25,7 @@ import EsmSplit.CoreJS.Transformation.Split.SplitProgram
 
 public section
 
-open Debundle.Request EsmSplit
+open Debundle.Request
 
 /-! Each original module owns a disjoint interval of source IDs. Its output
 modules share that interval's AST and the original module's lexical scope. -/

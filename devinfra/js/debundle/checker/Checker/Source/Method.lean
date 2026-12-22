@@ -63,7 +63,7 @@ def checked? (call : Call World.probe) (a : Addr) (s : State World.probe) :
 
 variable {p : CallableReceiver.Plan} {tree : Readback}
 
-@[expose] def expression (name : Name) : Expr := .callMethod (.var name) (.str "toString") []
+@[expose] def expression (name : CoreJS.Name) : Expr := .callMethod (.var name) (.str "toString") []
 
 /-- [EvaluateCall](https://tc39.es/ecma262/#sec-evaluatecall) keeps the
 original base as thisValue. A getter uses the budget at lookup and the

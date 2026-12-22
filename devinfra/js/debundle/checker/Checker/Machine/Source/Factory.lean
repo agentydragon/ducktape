@@ -22,8 +22,8 @@ structure Creation (h : Hoist origin program) (n : Nat)
   pre : List LinkedUnit
   id : Nat
   env : Env
-  name : Name
-  factory : Name
+  name : CoreJS.Name
+  factory : CoreJS.Name
   arg : Float
   rest : List LinkedUnit
   before : State World.probe

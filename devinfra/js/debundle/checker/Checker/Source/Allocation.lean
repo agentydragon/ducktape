@@ -54,7 +54,7 @@ theorem Live.unique (live : Live s a env f) {o g scope fields}
   cases expected
   exact ⟨rfl, rfl, rfl⟩
 
-def reader (display : DisplayName) (x : Name) (key : InputSliceCheck.Key) : Func :=
+def reader (display : DisplayName) (x : CoreJS.Name) (key : InputSliceCheck.Key) : Func :=
   .mk display .normal false [] [.ret (.var x)] (some key)
 
 open CoreJS.Machine in
@@ -99,7 +99,7 @@ def declaration (program : Program) (unit : Nat) : Option Func := do
 structure Shape where
   outer : DisplayName
   inner : DisplayName
-  param : Name
+  param : CoreJS.Name
   site : Option InputSliceCheck.Key
   key : InputSliceCheck.Key
 

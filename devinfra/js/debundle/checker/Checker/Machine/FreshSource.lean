@@ -21,9 +21,9 @@ abbrev Prefix := List LinkedUnit → M World.probe Unit
 variable {p : CallableReceiver.Plan} {tree : Readback} {c : SourceReplayWorld.Certified p tree}
     {program : Program} {runPrefix : Prefix}
 
-def expression (name : Name) (f : Func) := Expr.call (.var name) [.func f]
+def expression (name : CoreJS.Name) (f : Func) := Expr.call (.var name) [.func f]
 
-def wrapper (name : DisplayName) (x : Name) (key : Option InputSliceCheck.Key) : Func :=
+def wrapper (name : DisplayName) (x : CoreJS.Name) (key : Option InputSliceCheck.Key) : Func :=
   .mk name .normal false [x] [.ret (.binary .add (.var x) (.str ""))] key
 
 /-- Start at a const initializer in this installation's linked schedule.
@@ -33,8 +33,8 @@ structure Entry (c : SourceReplayWorld.Certified p tree) (program : Program) (ru
   linked : CheckedLink program World.probe p.final.startupDisplay
   pre : List LinkedUnit
   rest : List LinkedUnit
-  result : Name
-  name : Name
+  result : CoreJS.Name
+  name : CoreJS.Name
   caller : Env
   f : Func
   key : InputSliceCheck.Key
@@ -53,7 +53,7 @@ structure Entry (c : SourceReplayWorld.Certified p tree) (program : Program) (ru
   argument : makeFunc caller f f.display { before with region := key.1 + 1 } =
     .ok (.obj addr) allocated
   display : DisplayName
-  x : Name
+  x : CoreJS.Name
   outer : Option InputSliceCheck.Key
   closed : Env
   code : ∃ o, allocated.objAt fn = some o ∧ o.proxy = none ∧
@@ -74,7 +74,7 @@ theorem Entry.fresh (e : Entry c program runPrefix) :
 
 /-- Revalidate the live receiver after parameter setup. -/
 def binding? (plan : CallableReceiver.Plan) (allocated : S) (addr : Addr)
-    (env : Env) (x : Name) (state : S) :
+    (env : Env) (x : CoreJS.Name) (state : S) :
     Option (PLift (state.display = plan.final.startupDisplay ∧ readVar env x state = .ok (.obj addr) state ∧
       state.objAt addr = allocated.objAt addr)) := do
   let ⟨shown⟩ ← SyntaxMatch.scalarEq state.display plan.final.startupDisplay

@@ -60,12 +60,12 @@ def hoist? (origin : Origin c) (program : Program)
 
 /-- Follow the caller's binding back to that exact hoist, even for an imported
 factory. Neither a same-named cell nor another closure with the same body suffices. -/
-structure Resolved (h : Hoist origin program) (s : State World.probe) (caller : Env) (name : Name) : Prop where
+structure Resolved (h : Hoist origin program) (s : State World.probe) (caller : Env) (name : CoreJS.Name) : Prop where
   cell : caller.vars.lookup name = some h.cell
   callee : readVar caller name s = .ok (.obj h.fn) s
   object : s.objAt h.fn = h.linked.ready.objAt h.fn
 
-def resolve? (h : Hoist origin program) (s : State World.probe) (caller : Env) (name : Name) :
+def resolve? (h : Hoist origin program) (s : State World.probe) (caller : Env) (name : CoreJS.Name) :
     Option (PLift (Resolved h s caller name)) := do
   let ⟨cell⟩ ← SyntaxMatch.scalarEq (caller.vars.lookup name) (some h.cell)
   let ⟨obj⟩ ← SyntaxMatch.optionEq StateMatch.objMatch (s.objAt h.fn) (h.linked.ready.objAt h.fn)

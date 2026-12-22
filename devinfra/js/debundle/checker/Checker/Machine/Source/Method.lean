@@ -15,7 +15,7 @@ variable {w : World}
 
 /-- Only the outer method dispatch is open. Evaluating the base, looking
 up the property and initializing the destination use the stock operations. -/
-def initializer (call : Nat → Call w) (n : Nat) (env : Env) (dest name : Name) : M w Flow := do
+def initializer (call : Nat → Call w) (n : Nat) (env : Env) (dest name : CoreJS.Name) : M w Flow := do
   let base ← readVar env name
   let v ← SourceMethod.invokeWith (n + 5) (call (n + 3)) base
   initVar env dest v
@@ -23,7 +23,7 @@ def initializer (call : Nat → Call w) (n : Nat) (env : Env) (dest name : Name)
 
 /-- The methodKey frame performs GetValue. Evaluating the empty argument
 list and entering callArgs consume two more ticks before dispatch. -/
-private theorem afterBase (n : Nat) (env : Env) (dest : Name) (base : Val) :
+private theorem afterBase (n : Nat) (env : Env) (dest : CoreJS.Name) (base : Val) :
     (Machine.run (n + 8) (.ret (.val base),
       [.methodBase env (.str "toString") [], .declStmt env .const dest]) >>= Ret.flow? : M w Flow) =
       (SourceMethod.invokeWith (n + 5) (Machine.call (n + 3)) base >>= fun v =>
@@ -40,7 +40,7 @@ private theorem afterBase (n : Nat) (env : Env) (dest : Name) (base : Val) :
 
 /-- The complete result agrees, including failure during the receiver
 read, a getter throw, exhaustion, an override or an unsuccessful store. -/
-theorem stock (n : Nat) (env : Env) (dest name : Name) :
+theorem stock (n : Nat) (env : Env) (dest name : CoreJS.Name) :
     (Machine.execStmt (n + 11) env (.decl .const dest (SourceMethod.expression name)) : M w Flow) =
       initializer Machine.call n env dest name := by
   let frames := [Frame.methodBase env (.str "toString") [], .declStmt env .const dest]
@@ -52,14 +52,14 @@ theorem stock (n : Nat) (env : Env) (dest name : Name) :
   | ok base t => exact congrFun (afterBase n env dest base) t
   | _ => rfl
 
-def resume (call : Nat → Call w) (n id : Nat) (env : Env) (dest name : Name)
+def resume (call : Nat → Call w) (n id : Nat) (env : Env) (dest name : CoreJS.Name)
     (rest : List LinkedUnit) : M w Unit := do
   let _ ← inRegion id (initializer call n env dest name)
   Machine.runUnits (n + 11) rest
 
 theorem run {s t : State w} {n : Nat} {pre : List LinkedUnit}
     (reached : Machine.runUnits (n + 11) pre s = .ok () t)
-    (id : Nat) (env : Env) (dest name : Name) (rest : List LinkedUnit) :
+    (id : Nat) (env : Env) (dest name : CoreJS.Name) (rest : List LinkedUnit) :
     Machine.runUnits (n + 11) (pre ++ (id, .decl .const dest (SourceMethod.expression name), env) :: rest) s =
       resume Machine.call n id env dest name rest t := by
   rw [MachineExchange.append, M.bind_apply, reached, Machine.runUnits, stock]
@@ -69,7 +69,7 @@ theorem run {s t : State w} {n : Nat} {pre : List LinkedUnit}
 successor and bind the result there before returning to the root region.
 The suffix can still throw, run out of fuel or schedule jobs. -/
 theorem source {p : CallableReceiver.Plan} {tree : Readback} (view : LiveClosureSource.View p tree)
-    {n id : Nat} {env : Env} {dest name : Name} {s t u : State w} {a : Addr} {text : String}
+    {n id : Nat} {env : Env} {dest name : CoreJS.Name} {s t u : State w} {a : Addr} {text : String}
     (receiver : readVar env name {s with region := id + 1} = .ok (.obj a) {s with region := id + 1})
     (method : getProp (Machine.call (n + 5)) (.obj a) (.str "toString") {s with region := id + 1} =
       .ok (.obj functionToString) t)

@@ -25,7 +25,7 @@ structure Startup (h : Hoist origin program) (n : Nat)
   pre : List LinkedUnit
   id : Nat
   env : Env
-  result : Name
+  result : CoreJS.Name
   rest : List LinkedUnit
   before : S
   schedule : make.rest = pre ++ (id, .decl .const result (SourceMethod.expression make.name), env) :: rest
