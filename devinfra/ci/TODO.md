@@ -32,31 +32,16 @@ check. Classify and handle those states before triggering automatic recovery.
 
 ## Fetch publication artifacts explicitly from BuildBuddy
 
-Image publication and the release-artifact action still rely on `bb remote build`'s
-post-run output download. Replace that dependency with explicit BEP-based fetching
-through `bbapi`, preserving the exact target identity and source invocation for
-each output. Resolve OCI layouts from their target's advertised files instead of
-searching the local output tree by basename. Keep registry credentials on the
-GitHub runner.
-
-The Nix artifact gate already uses the batch-fetch path. Track the remaining
-publication consumers and the upstream download investigation in
-<../buildbuddy/debug/bb_remote_peers_exhausted.md>.
+Image publication still uses `bb remote build`'s post-run download and searches for a digest
+file by basename. Fetch the OCI layout by exact target and producing invocation. A layout is a
+directory, so the [regular-file downloader](docs/publish_planning.md#which-bytes-count) used by
+release and Nix jobs cannot fetch it directly. Keep registry credentials on the GitHub runner.
+[Download investigation](../buildbuddy/debug/bb_remote_peers_exhausted.md)
 
 ## Expand publication test-verdict reuse to suites and patterns
 
-The publication planners now reuse a test verdict only for a literal workspace
-test label with one passing attempt in the exact successful push-CI invocation.
-They verify the deterministic run/attempt id, checked-out commit, Bazel command
-and config flags, RBE image, terminal status, and per-test configuration id.
-Cached one-attempt passes remain valid under Bazel's source/config keyed test
-cache. Failed, retried, ambiguous, missing, or unreadable evidence keeps the
-publication test step enabled.
-
-Suite and pattern selectors still run in their publication jobs. The fast path
-requires an exact label's own `testSummary`, so it does not infer suite expansion
-from a partial affected-target stream or wildcard match. Extending it requires
-reliable test-suite expansion and exact coverage evidence from BEP.
+Extend [literal-label verification](docs/publish_planning.md#which-test-results-count) only with
+reliable suite and pattern expansion and evidence of complete coverage from Bazel build events.
 
 ## Scope the undeclared-outputs download narrower than "every test"
 
