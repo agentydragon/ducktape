@@ -27,7 +27,6 @@ go_library(
         "//agentplane/canonicaluuid",
         "//agentplane/identity/credentials/registration",
         "//agentplane/policy/api/resourcev1:policy_types_go_proto",
-        "//agentplane/policy/api/v1alpha1",
         "//agentplane/policy/internal/identitystore/records:records_go_proto",
         "//agentplane/policy/internal/sqlcdb",
         "//agentplane/policy/resolution",

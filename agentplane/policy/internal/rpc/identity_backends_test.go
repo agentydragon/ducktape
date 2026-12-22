@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
+	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
@@ -21,9 +21,6 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 var integrationDatabase *postgres.Database
@@ -75,7 +72,7 @@ func newBackendFixture(t *testing.T, url string) *backendFixture {
 	t.Helper()
 	records := openListeningStore(t, url)
 	if _, err := records.Policy(t.Context(), identitystore.Set, "base"); errors.Is(err, identitystore.ErrPolicyNotFound) {
-		seedPolicy(t, records, &policyapi.PolicySet{ObjectMeta: metav1.ObjectMeta{Namespace: policyNS, Name: "base", UID: types.UID(uuid.NewString())}})
+		seedPolicy(t, records, &identitystore.PolicyRecord{Kind: identitystore.Set, Name: "base", UID: uuid.New(), Proto: &recordspb.PolicySet{}})
 	} else if err != nil {
 		t.Fatal(err)
 	}
@@ -104,50 +101,34 @@ func newBackendFixture(t *testing.T, url string) *backendFixture {
 	return f
 }
 
-// seedPolicy inserts a policy row when the test needs metadata unavailable through manager RPCs.
-func seedPolicy(t *testing.T, store *identitystore.Store, object client.Object) {
+// seedPolicy inserts a policy row when the test needs metadata unavailable through manager RPCs. It pins the names a
+// binding names, as the writers would.
+func seedPolicy(t *testing.T, store *identitystore.Store, record *identitystore.PolicyRecord) {
 	t.Helper()
-	var kind identitystore.PolicyKind
-	switch object.(type) {
-	case *policyapi.PolicySet:
-		kind = identitystore.Set
-	case *policyapi.PolicyBinding:
-		kind = identitystore.Binding
-	default:
-		t.Fatalf("unsupported policy seed %T", object)
-	}
-	uid, err := uuid.Parse(string(object.GetUID()))
-	if err != nil {
-		uid = uuid.New()
-		object.SetUID(types.UID(uid.String()))
-	}
-	row := identitystore.PolicyRecord{Kind: kind, Name: object.GetName(), UID: uid}
-	if binding, ok := object.(*policyapi.PolicyBinding); ok {
-		if ref := binding.Spec.Subject.Identity; ref != nil {
-			if ref.Name != "" {
-				identity, err := store.Get(t.Context(), ref.Name)
+	if binding, ok := record.Proto.(*recordspb.PolicyBinding); ok {
+		if ref := binding.GetSpec().GetSubject().GetIdentity(); ref != nil {
+			if ref.GetName() != "" {
+				identity, err := store.Get(t.Context(), ref.GetName())
 				if err != nil {
 					t.Fatal(err)
 				}
-				ref.Name, ref.UID = "", identity.UID.String()
+				ref.Name, ref.Uid = "", identity.UID.String()
 			}
-			row.IdentityUID = uuid.NullUUID{UUID: uuid.MustParse(ref.UID), Valid: true}
-			row.IdentityOwned = binding.OwnedByIdentity(types.UID(ref.UID))
+			uid := uuid.MustParse(ref.GetUid())
+			record.IdentityUID = uuid.NullUUID{UUID: uid, Valid: true}
+			record.IdentityOwned = ownedByIdentity(binding, uid)
 		}
-		for i, ref := range binding.Spec.PolicySetRefs {
-			if ref.Name != "" {
+		for _, ref := range binding.GetSpec().GetPolicySetRefs() {
+			if ref.GetName() != "" {
 				pin := uuid.NewString()
-				if target, err := store.Policy(t.Context(), identitystore.Set, ref.Name); err == nil {
+				if target, err := store.Policy(t.Context(), identitystore.Set, ref.GetName()); err == nil {
 					pin = target.UID.String()
 				}
-				binding.Spec.PolicySetRefs[i] = policyapi.SetReference{UID: pin}
+				ref.Name, ref.Uid = "", pin
 			}
 		}
 	}
-	if row.Proto, err = StoredPolicy(object); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.PolicyTransaction(t.Context(), func(tx *identitystore.PolicyTx) error { return tx.Insert(&row) }); err != nil {
+	if err := store.PolicyTransaction(t.Context(), func(tx *identitystore.PolicyTx) error { return tx.Insert(record) }); err != nil {
 		t.Fatal(err)
 	}
 }

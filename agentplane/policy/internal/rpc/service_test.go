@@ -3,7 +3,6 @@ package rpc
 import (
 	"context"
 	"crypto/tls"
-	"encoding/json"
 	"errors"
 	"reflect"
 	"slices"
@@ -19,16 +18,17 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
+	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/workloadprovisioner"
 	"github.com/agentydragon/ducktape/agentplane/policy/resolution"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	kubernetespb "github.com/agentydragon/ducktape/agentplane/proto/kubernetes"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
-	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -36,13 +36,10 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/structpb"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
@@ -95,11 +92,8 @@ func newTestServiceWithRoles(t *testing.T, readers, writers []string, claimOwner
 				ref.UID = seeded[ref.Name]
 			}
 			seedRegistration(t, store, object)
-		case *policyapi.PolicySet, *policyapi.PolicyBinding:
-			policy := object.(client.Object)
-			if policy.GetNamespace() == policyNS {
-				seedPolicy(t, store, policy)
-			}
+		case *identitystore.PolicyRecord:
+			seedPolicy(t, store, object)
 		default:
 			t.Fatalf("unsupported fixture seed %T", value)
 		}
@@ -325,16 +319,41 @@ func tokenContext(t *testing.T, token string) context.Context {
 	return metadata.NewOutgoingContext(testContext(t), metadata.Pairs("authorization", "Bearer "+token))
 }
 
-func binding(name, subject string, sets ...string) *policyapi.PolicyBinding {
-	return &policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Namespace: "policies", Name: name, UID: types.UID("uid-" + name), ResourceVersion: "1", Generation: 1}, Spec: policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Namespace: "tools", Name: subject}, PolicySetRefs: policyapi.RequestedSets(sets)}}
+// binding is a stored grant of sets to the ServiceAccount subject in tools.
+func binding(name, subject string, sets ...string) *identitystore.PolicyRecord {
+	return &identitystore.PolicyRecord{Kind: identitystore.Binding, Name: name, UID: uuid.New(), Proto: &recordspb.PolicyBinding{
+		Generation: 1,
+		Spec:       &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Namespace: "tools", Name: subject}, PolicySetRefs: requestedSets(sets)},
+	}}
+}
+
+func storedBinding(record *identitystore.PolicyRecord) *recordspb.PolicyBinding {
+	return record.Proto.(*recordspb.PolicyBinding)
 }
 
 func testSandbox(name, uid string) *sandboxRecord {
 	return &sandboxRecord{namespace: "policies", name: name, uid: uid, identity: "agent-" + name}
 }
 
-func policySet(name string) *policyapi.PolicySet {
-	return &policyapi.PolicySet{ObjectMeta: metav1.ObjectMeta{Namespace: "policies", Name: name, UID: types.UID("uid-" + name), Generation: 1}, Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: "action_auto_approve", Policy: &policyapi.ActionPolicy{Type: "exact_actions", Actions: map[string]policyapi.ActionNames{"group": {"inspect", "write"}}}}}}}
+func policySet(name string) *identitystore.PolicyRecord {
+	return &identitystore.PolicyRecord{Kind: identitystore.Set, Name: name, UID: uuid.New(), Proto: &recordspb.PolicySet{
+		Generation: 1, Spec: &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{exactActions(nil, "inspect", "write")}},
+	}}
+}
+
+// exactActions auto-approves the named actions of group for the execution profile.
+func exactActions(profile *string, actions ...string) *resourcepb.Rule {
+	names := make([]any, len(actions))
+	for i, action := range actions {
+		names[i] = action
+	}
+	listed, err := structpb.NewList(names)
+	if err != nil {
+		panic(err)
+	}
+	return &resourcepb.Rule{Type: resolution.ActionAutoApproveRuleType, Policy: &resourcepb.ActionPolicy{
+		Type: "exact_actions", Actions: map[string]*structpb.ListValue{"group": listed}, ExecutionProfileId: profile,
+	}}
 }
 
 func TestPolicyWritesAreDeniedToCallersOutsideTheWriterAllowlist(t *testing.T) {
@@ -362,13 +381,12 @@ func TestPolicyWritesAreDeniedToCallersOutsideTheWriterAllowlist(t *testing.T) {
 	}
 }
 
-func operatorBinding(sandboxUID string) *policyapi.PolicyBinding {
+func operatorBinding(sandboxUID string) *identitystore.PolicyRecord {
 	operator := binding("operator-grant", "worker", "base")
-	operator.Spec.Subject = policyapi.Subject{Identity: &policyapi.IdentityRef{Name: "agent-worker"}}
-	controller, blockOwnerDeletion := false, false
-	operator.OwnerReferences = []metav1.OwnerReference{{
-		APIVersion: reference.SandboxAPIVersion, Kind: reference.SandboxKind, Name: "worker", UID: types.UID(sandboxUID),
-		Controller: &controller, BlockOwnerDeletion: &blockOwnerDeletion,
+	stored := storedBinding(operator)
+	stored.Spec.Subject = &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "agent-worker"}}
+	stored.OwnerReferences = []*kubernetespb.OwnerReference{{
+		ApiVersion: reference.SandboxAPIVersion, Kind: reference.SandboxKind, Name: "worker", Uid: sandboxUID,
 	}}
 	return operator
 }
@@ -377,9 +395,9 @@ func TestRevokeSandboxGrantByUID(t *testing.T) {
 	seed := operatorBinding("sandbox-uid")
 	identity := testIdentity("agent-worker")
 	api, state := fixture(t, testSandbox("worker", "sandbox-uid"), identity)
-	seed.Spec.Subject.Identity = &policyapi.IdentityRef{UID: identity.UID}
+	storedBinding(seed).Spec.Subject.Identity = &resourcepb.IdentityRef{Uid: identity.UID}
 	seedPolicy(t, state.policies, seed)
-	req := &policypb.RevokeSandboxPolicyBindingRequest{EnvironmentUid: "other-uid", BindingUid: string(seed.UID)}
+	req := &policypb.RevokeSandboxPolicyBindingRequest{EnvironmentUid: "other-uid", BindingUid: seed.UID.String()}
 	if _, err := api["app"].RevokeSandboxPolicyBinding(testContext(t), req); status.Code(err) != codes.Aborted {
 		t.Fatalf("wrong owner: %v", err)
 	}
@@ -393,47 +411,46 @@ func TestRevokeSandboxGrantByUID(t *testing.T) {
 }
 
 func TestRevokeRejectsStaleOrOwnedBindings(t *testing.T) {
-	controller := true
 	for _, test := range []struct {
 		name       string
-		binding    func() *policyapi.PolicyBinding
+		binding    func() *identitystore.PolicyRecord
 		bindingUID string
 	}{
-		{name: "stale binding uid", binding: func() *policyapi.PolicyBinding { return operatorBinding("sandbox-uid") }, bindingUID: "another-binding-uid"},
-		{name: "Flux owned", binding: func() *policyapi.PolicyBinding {
+		{name: "stale binding uid", binding: func() *identitystore.PolicyRecord { return operatorBinding("sandbox-uid") }, bindingUID: uuid.NewString()},
+		{name: "Flux owned", binding: func() *identitystore.PolicyRecord {
 			item := operatorBinding("sandbox-uid")
-			item.Labels = map[string]string{policyapi.FluxKustomizationNameLabel: "agentplane-staging"}
+			storedBinding(item).Labels = map[string]string{fluxKustomizationNameLabel: "agentplane-staging"}
 			return item
-		}, bindingUID: "uid-operator-grant"},
-		{name: "Sandbox controller owned", binding: func() *policyapi.PolicyBinding {
+		}},
+		{name: "Sandbox controller owned", binding: func() *identitystore.PolicyRecord {
 			item := operatorBinding("sandbox-uid")
-			item.OwnerReferences[0].Controller = &controller
+			storedBinding(item).OwnerReferences[0].Controller = true
 			return item
-		}, bindingUID: "uid-operator-grant"},
-		{name: "another Sandbox incarnation", binding: func() *policyapi.PolicyBinding { return operatorBinding("sandbox-old") }, bindingUID: "uid-operator-grant"},
-		{name: "Identity owned, no Sandbox owner", binding: func() *policyapi.PolicyBinding {
+		}},
+		{name: "another Sandbox incarnation", binding: func() *identitystore.PolicyRecord { return operatorBinding("sandbox-old") }},
+		{name: "Identity owned, no Sandbox owner", binding: func() *identitystore.PolicyRecord {
 			item := binding("operator-grant", "worker", "base")
-			item.Spec.Subject = policyapi.Subject{Identity: &policyapi.IdentityRef{Name: "agent-worker"}}
-			item.Labels = map[string]string{resolution.IdentityUIDLabel: "uid-agent-worker"}
+			storedBinding(item).Spec.Subject = &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "agent-worker"}}
+			storedBinding(item).Labels = map[string]string{resolution.IdentityUIDLabel: "uid-agent-worker"}
 			return item
-		}, bindingUID: "uid-operator-grant"},
-		{name: "no owner", binding: func() *policyapi.PolicyBinding {
+		}},
+		{name: "no owner", binding: func() *identitystore.PolicyRecord {
 			item := operatorBinding("sandbox-uid")
-			item.OwnerReferences = nil
+			storedBinding(item).OwnerReferences = nil
 			return item
-		}, bindingUID: "uid-operator-grant"},
-		{name: "another Identity", binding: func() *policyapi.PolicyBinding {
+		}},
+		{name: "another Identity", binding: func() *identitystore.PolicyRecord {
 			item := operatorBinding("sandbox-uid")
-			item.Spec.Subject.Identity.Name = "other"
+			storedBinding(item).Spec.Subject.Identity.Name = "other"
 			return item
-		}, bindingUID: "uid-operator-grant"},
+		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			seed := test.binding()
 			api, state := fixture(t, testSandbox("worker", "sandbox-uid"), testIdentity("agent-worker"), testIdentity("other"), seed)
 			bindingUID := test.bindingUID
-			if bindingUID == "uid-operator-grant" {
-				bindingUID = string(seed.UID)
+			if bindingUID == "" {
+				bindingUID = seed.UID.String()
 			}
 			_, err := api["app"].RevokeSandboxPolicyBinding(testContext(t), &policypb.RevokeSandboxPolicyBindingRequest{
 				EnvironmentUid: "sandbox-uid", BindingName: "operator-grant", BindingUid: bindingUID,
@@ -448,58 +465,6 @@ func TestRevokeRejectsStaleOrOwnedBindings(t *testing.T) {
 	}
 }
 
-func TestBindingMessagePreservesOwnerReferences(t *testing.T) {
-	controller := true
-	source := binding("worker", "worker", "base")
-	source.Labels = map[string]string{resolution.IdentityUIDLabel: "identity-uid"}
-	source.Spec.Subject = policyapi.Subject{Identity: &policyapi.IdentityRef{Name: "agent-worker"}}
-	source.OwnerReferences = []metav1.OwnerReference{
-		{APIVersion: "v1", Kind: "Sandbox", Name: "worker", UID: "sandbox-uid", Controller: &controller},
-		{APIVersion: "batch/v1", Kind: "Job", Name: "cleanup", UID: "job-uid"},
-	}
-	message, err := bindingMessage(source)
-	if err != nil {
-		t.Fatal(err)
-	}
-	owners := message.GetOwnerReferences()
-	if len(owners) != 2 || owners[0].GetApiVersion() != "v1" || owners[0].GetKind() != "Sandbox" ||
-		owners[0].GetName() != "worker" || owners[0].GetUid() != "sandbox-uid" || !owners[0].GetController() ||
-		owners[1].GetApiVersion() != "batch/v1" || owners[1].GetKind() != "Job" ||
-		owners[1].GetName() != "cleanup" || owners[1].GetUid() != "job-uid" || owners[1].GetController() {
-		t.Fatalf("PolicyBinding owner references = %v", owners)
-	}
-	if message.GetLabels()[resolution.IdentityUIDLabel] != "identity-uid" {
-		t.Fatalf("PolicyBinding identity owner label = %v", message.GetLabels())
-	}
-}
-
-func TestGeneratedSpecPreservesCRDJSON(t *testing.T) {
-	source := policySet("base")
-	source.Spec.Rules = append(
-		source.Spec.Rules,
-		policyapi.Rule{Type: "egress", Hosts: []string{"example.test"}, Methods: []string{"GET"}, CredentialRef: &policyapi.CredentialRef{Name: "credential"}, ClusterInternal: true},
-		policyapi.Rule{Type: "kubernetes_role_binding", Role: &policyapi.RoleRef{Kind: "Role", Name: "reader"}, Namespaces: []string{"tools"}},
-		policyapi.Rule{Type: "session_inbox_access", Operations: []string{"send_message"}, Targets: &policyapi.SandboxTargets{Sandboxes: []policyapi.SandboxTarget{{Name: "worker", UID: "worker-uid"}}, InboxTags: []string{"tag"}}},
-		policyapi.Rule{Type: "action_auto_approve", Policy: &policyapi.ActionPolicy{Type: "argument_schema", Actions: map[string]policyapi.ActionNames{"group": {"inspect"}}, Schema: &runtime.RawExtension{Raw: []byte(`{"type":"object","required":["owner"],"properties":{"owner":{"const":"team"}}}`)}}},
-		policyapi.Rule{Type: resolution.ActionAutoApproveRuleType, Policy: &policyapi.ActionPolicy{
-			Type: "exact_actions", Actions: map[string]policyapi.ActionNames{"group": {"change"}}, ExecutionProfileID: new("caller"),
-		}},
-	)
-	message, err := policySetMessage(source)
-	if err != nil {
-		t.Fatal(err)
-	}
-	original, err := json.Marshal(source.Spec)
-	if err != nil {
-		t.Fatal(err)
-	}
-	encoded, err := protojson.Marshal(message.Spec)
-	if err != nil {
-		t.Fatal(err)
-	}
-	jsonassert.SameValue(t, encoded, original)
-}
-
 func TestAutoApprovalProfileSelectorSurvivesCRUDValidation(t *testing.T) {
 	for _, check := range []struct {
 		id   *string
@@ -510,27 +475,15 @@ func TestAutoApprovalProfileSelectorSurvivesCRUDValidation(t *testing.T) {
 		{new(""), codes.InvalidArgument},
 		{new("*"), codes.InvalidArgument},
 	} {
-		source := policySet("profile-validation")
-		source.Spec.Rules = []policyapi.Rule{{
-			Type: resolution.ActionAutoApproveRuleType, Policy: &policyapi.ActionPolicy{
-				Type: "exact_actions", Actions: map[string]policyapi.ActionNames{"group": {"change"}}, ExecutionProfileID: check.id,
-			},
-		}}
-		message, err := policySetMessage(source)
-		if err != nil {
-			t.Fatal(err)
-		}
-		s := &Service{namespace: "policies"}
-		if _, err := s.policySetSpec(source.Name, message.Spec); status.Code(err) != check.want {
+		spec := &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{exactActions(check.id, "change")}}
+		if err := checkedPolicySet("profile-validation", spec); status.Code(err) != check.want {
 			t.Errorf("profile selector %v: got %v, want %s", check.id, err, check.want)
 		}
 	}
 }
 
 func TestBindingWatchScopeAndChanges(t *testing.T) {
-	otherNamespace := binding("other-namespace", "alice", "base")
-	otherNamespace.Namespace = "other-policies"
-	api, state := fixture(t, binding("one", "alice", "base"), binding("foreign", "bob", "private"), otherNamespace)
+	api, state := fixture(t, binding("one", "alice", "base"), binding("foreign", "bob", "private"))
 	stream, err := api["app"].WatchPolicyBindings(testContext(t), &policypb.WatchPolicyBindingsRequest{Selector: &policypb.WatchPolicyBindingsRequest_Subject{Subject: &identitypb.ServiceAccount{Namespace: "tools", Name: "alice"}}})
 	if err != nil {
 		t.Fatal(err)
@@ -567,9 +520,7 @@ func TestBindingWatchScopeAndChanges(t *testing.T) {
 }
 
 func TestSetWatchFollowsPolicySetRemoval(t *testing.T) {
-	otherNamespace := policySet("base")
-	otherNamespace.Namespace = "other-policies"
-	api, state := fixture(t, policySet("base"), otherNamespace)
+	api, state := fixture(t, policySet("base"))
 	stream, err := api["app"].WatchPolicySets(testContext(t), &policypb.WatchPolicySetsRequest{})
 	if err != nil {
 		t.Fatal(err)
@@ -615,9 +566,7 @@ func TestBindingChangesReachEveryOpenStream(t *testing.T) {
 		streams = append(streams, stream)
 	}
 	for _, name := range []string{"second", "third"} {
-		created := binding(name, "alice", "base")
-		created.ResourceVersion = ""
-		seedPolicy(t, state.policies, created)
+		seedPolicy(t, state.policies, binding(name, "alice", "base"))
 		for _, stream := range streams {
 			if frame, err := stream.Recv(); err != nil || frame.GetUpsert().GetIdentity().GetName() != name {
 				t.Fatalf("upsert of %s = %v, %v", name, frame, err)
@@ -627,12 +576,7 @@ func TestBindingChangesReachEveryOpenStream(t *testing.T) {
 }
 
 func TestListPolicySetNamesReturnsOneSortedCallerVisibleSnapshot(t *testing.T) {
-	otherNamespace := policySet("other-namespace")
-	otherNamespace.Namespace = "other-policies"
-	api, _ := fixture(
-		t,
-		binding("one", "alice", "base"), policySet("z-private"), policySet("base"), policySet("alpha"), otherNamespace,
-	)
+	api, _ := fixture(t, binding("one", "alice", "base"), policySet("z-private"), policySet("base"), policySet("alpha"))
 
 	response, err := api["app"].ListPolicySetNames(testContext(t), &policypb.ListPolicySetNamesRequest{})
 	if err != nil {
@@ -647,9 +591,9 @@ func testIdentity(name string) *identitySeed {
 	return &identitySeed{Identity: auth.Identity{Name: name, UID: "uid-" + name}, Description: "Fake agent " + name}
 }
 
-func identityBinding(name, identity string) *policyapi.PolicyBinding {
+func identityBinding(name, identity string) *identitystore.PolicyRecord {
 	bound := binding(name, "", "base")
-	bound.Spec.Subject = policyapi.Subject{Identity: &policyapi.IdentityRef{Name: identity}}
+	storedBinding(bound).Spec.Subject = &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: identity}}
 	return bound
 }
 
@@ -663,19 +607,21 @@ func identityCredential(namespace, name string, identity *identitySeed) *registr
 func TestBindingMessageUsesOnlyTheStoredIdentityUIDField(t *testing.T) {
 	storedUID := uuid.New()
 	claimedUID := uuid.New()
-	binding := &policyapi.PolicyBinding{Spec: policyapi.PolicyBindingSpec{
-		Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: "agent", UID: claimedUID.String()}},
-	}}
-	message, err := bindingMessageWithRecord(identitystore.PolicyRecord{
-		IdentityUID: uuid.NullUUID{UUID: storedUID, Valid: true},
-	}, binding)
+	record := identitystore.PolicyRecord{
+		Kind: identitystore.Binding, Name: "agent-grant", UID: uuid.New(), IdentityUID: uuid.NullUUID{UUID: storedUID, Valid: true},
+		Proto: &recordspb.PolicyBinding{Spec: &resourcepb.PolicyBindingSpec{
+			Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "agent", Uid: claimedUID.String()}},
+		}},
+	}
+	message, err := PolicyBindingMessage(record, policyNS)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := message.GetSubjectIdentityUid(); got != storedUID.String() {
 		t.Fatalf("subject_identity_uid = %q, want stored UID %q", got, storedUID)
 	}
-	message, err = bindingMessageWithRecord(identitystore.PolicyRecord{}, binding)
+	record.IdentityUID = uuid.NullUUID{}
+	message, err = PolicyBindingMessage(record, policyNS)
 	if err != nil {
 		t.Fatal(err)
 	}

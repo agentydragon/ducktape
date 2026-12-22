@@ -14,7 +14,7 @@ func egressDiagnostics(records []identitystore.PolicyRecord, namespace string) (
 	catalog := resolution.New(ruleTypes[0], resources.ParseRule, ruleTypes[1:]...)
 	identities := make(map[string]*policypb.PolicyResourceIdentity, len(records))
 	for _, record := range records {
-		set, err := setRecordMessage(record, namespace)
+		set, err := setMessage(record, namespace)
 		if err != nil {
 			return nil, err
 		}

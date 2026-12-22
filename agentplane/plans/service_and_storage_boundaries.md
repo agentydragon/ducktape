@@ -456,7 +456,7 @@ account for [what must stop before an Environment can go away](#what-must-stop-b
 
 **Tentative operator preference (2026-12-13):** an Identity could own every PolicyBinding
 that names it as the subject, provided the relationship stays 1:N. The
-[binding schema](../policy/api/v1alpha1/types.go) gives each binding one subject, so several
+[binding schema](../policy/api/resourcev1/policy_types.proto) gives each binding one subject, so several
 Identities cannot share a binding even when they share PolicySets. This proposal excludes
 ServiceAccount subjects.
 
@@ -480,7 +480,7 @@ does not collect these records, even when they carry Kubernetes-style owner refe
 
 - **Identity grants.** [Binding insertion](../policy/internal/rpc/sandbox_bindings.go)
   pins the subject in `identity_uid` and sets `identity_owned` when the
-  [identity-uid label](../policy/api/v1alpha1/metadata.go) matches. The
+  [identity-uid label](../policy/resolution/records.go) matches. The
   [store](../policy/internal/identitystore/policies.go) distinguishes bindings that
   block Identity deletion from owned bindings removed in the deletion transaction.
 - **Sandbox launcher grants.** The [writer](../policy/internal/rpc/launcher.go)

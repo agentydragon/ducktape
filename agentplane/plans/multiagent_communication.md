@@ -193,7 +193,7 @@ rules to existing `PolicySet`s and assign them through existing SA `PolicyBindin
 the typed-rule pattern already used by egress and Actions. Kubernetes RBAC controls administration
 of the policy resources and Sandbox tags; the resource-owning services enforce Session operations.
 
-The send rule is implemented: `session_inbox_access` in `policy/api/v1alpha1`, read through the
+The send rule is implemented: `session_inbox_access` in [`policy_types.proto`](../policy/api/resourcev1/policy_types.proto), read through the
 shared `policy/reader` package and enforced by the Dispatcher
 ([send contract](../controlplane/session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes)).
 

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -22,17 +21,17 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/testing/servicetest"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/resolution"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	kubernetespb "github.com/agentydragon/ducktape/agentplane/proto/kubernetes"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 func TestALaunchCreatesItsSandboxAndGrantsTheCallerWhatItNames(t *testing.T) {
@@ -68,38 +67,40 @@ func TestALaunchCreatesItsSandboxAndGrantsTheCallerWhatItNames(t *testing.T) {
 		t.Errorf("Sandbox Identity UID = %q, want %q", sandbox.GetIdentityUid(), identity.UID)
 	}
 	grant := f.identityGrant(t, identity)
-	if grant.Spec.Subject.Identity == nil || grant.Spec.Subject.Identity.Name != "" || grant.Spec.Subject.Identity.UID != identity.UID ||
-		len(grant.Spec.PolicySetRefs) != 1 || grant.Spec.PolicySetRefs[0].Name != "" || grant.Spec.PolicySetRefs[0].UID != string(f.policySet(t, testExtraPolicy).UID) ||
-		len(grant.OwnerReferences) != 0 || grant.Labels[resolution.IdentityUIDLabel] != string(identity.UID) {
-		t.Errorf("the Identity grant is %+v owned by %v, labels %v", grant.Spec, grant.OwnerReferences, grant.Labels)
+	subject, refs := grant.GetSpec().GetSubject().GetIdentity(), grant.GetSpec().GetPolicySetRefs()
+	if subject == nil || subject.GetName() != "" || subject.GetUid() != identity.UID ||
+		len(refs) != 1 || refs[0].GetName() != "" || refs[0].GetUid() != f.policySet(t, testExtraPolicy).UID ||
+		len(grant.GetOwnerReferences()) != 0 || grant.GetLabels()[resolution.IdentityUIDLabel] != identity.UID {
+		t.Errorf("the Identity grant is %v", grant)
 	}
 
 	binding := f.policyBinding(t, "test-worker.launcher")
-	if binding.Spec.Subject.Identity == nil || binding.Spec.Subject.Identity.Name != "" || binding.Spec.Subject.Identity.UID != f.caller.Identity.UID ||
-		len(binding.Spec.PolicySetRefs) != 1 || binding.Spec.PolicySetRefs[0].Name != "" || binding.Spec.PolicySetRefs[0].UID == "" {
-		t.Errorf("the launcher grant binds %+v", binding.Spec)
+	subject, refs = binding.GetSpec().GetSubject().GetIdentity(), binding.GetSpec().GetPolicySetRefs()
+	if subject == nil || subject.GetName() != "" || subject.GetUid() != f.caller.Identity.UID ||
+		len(refs) != 1 || refs[0].GetName() != "" || refs[0].GetUid() == "" {
+		t.Errorf("the launcher grant binds %v", binding.GetSpec())
 	}
 	set := f.policySet(t, "test-worker.launcher")
-	for _, owned := range []client.Object{&binding, &set} {
-		if owners := owned.GetOwnerReferences(); len(owners) != 1 || owners[0].UID != uid {
-			t.Errorf("%s is owned by %v, want the Sandbox alone", owned.GetName(), owners)
+	for name, owners := range map[string][]*kubernetespb.OwnerReference{"binding": binding.GetOwnerReferences(), "set": set.OwnerReferences} {
+		if len(owners) != 1 || owners[0].GetUid() != string(uid) {
+			t.Errorf("the launcher %s is owned by %v, want the Sandbox alone", name, owners)
 		}
 	}
 
-	var inbox, actions *policyapi.Rule
-	for i, rule := range set.Spec.Rules {
-		switch rule.Type {
+	var inbox, actions *resourcepb.Rule
+	for _, rule := range set.Spec.GetRules() {
+		switch rule.GetType() {
 		case "session_inbox_access":
-			inbox = &set.Spec.Rules[i]
+			inbox = rule
 		case "session_access":
-			actions = &set.Spec.Rules[i]
+			actions = rule
 		}
 	}
-	if inbox == nil || !reflect.DeepEqual(inbox.Targets.Sandboxes, []policyapi.SandboxTarget{{UID: uid}}) {
-		t.Errorf("the inbox rule is %+v, want send_message to this Sandbox alone", inbox)
+	if sandboxes := inbox.GetTargets().GetSandboxes(); len(sandboxes) != 1 || sandboxes[0].GetName() != "" || sandboxes[0].GetUid() != string(uid) {
+		t.Errorf("the inbox rule is %v, want send_message to this Sandbox alone", inbox)
 	}
-	if actions == nil || actions.TargetIdentity == nil || string(actions.TargetIdentity.UID) != identity.UID || !slices.Equal(actions.Operations, []string{"read"}) {
-		t.Fatalf("expected read access to the launched Identity, got %+v", actions)
+	if actions.GetTargetIdentity().GetUid() != identity.UID || !slices.Equal(actions.GetOperations(), []string{"read"}) {
+		t.Fatalf("expected read access to the launched Identity, got %v", actions)
 	}
 }
 
@@ -189,12 +190,14 @@ func TestIdentityLauncherRetriesAndGrantsRemainBoundToItsIncarnation(t *testing.
 		t.Fatalf("retry launched %+v, want %+v", again.Sandbox, first.Sandbox)
 	}
 	binding := f.policyBinding(t, "test-worker.launcher")
-	if binding.Spec.Subject.Identity == nil || binding.Spec.Subject.Identity.Name != "" || binding.Spec.Subject.Identity.UID != string(launcher.UID) || binding.Spec.Subject.Namespace != "" || binding.Spec.Subject.Name != "" {
-		t.Fatalf("launcher grant subject = %+v", binding.Spec.Subject)
+	subject := binding.GetSpec().GetSubject()
+	if subject.GetIdentity() == nil || subject.GetIdentity().GetName() != "" || subject.GetIdentity().GetUid() != string(launcher.UID) ||
+		subject.GetNamespace() != "" || subject.GetName() != "" {
+		t.Fatalf("launcher grant subject = %v", subject)
 	}
-	if len(binding.OwnerReferences) != 1 || binding.OwnerReferences[0].Kind != reference.SandboxKind || binding.OwnerReferences[0].UID != first.Sandbox.UID ||
-		binding.Labels[resolution.IdentityUIDLabel] != string(launcher.UID) {
-		t.Fatalf("launcher grant owners = %+v, labels %v", binding.OwnerReferences, binding.Labels)
+	if owners := binding.GetOwnerReferences(); len(owners) != 1 || owners[0].GetKind() != reference.SandboxKind || owners[0].GetUid() != string(first.Sandbox.UID) ||
+		binding.GetLabels()[resolution.IdentityUIDLabel] != string(launcher.UID) {
+		t.Fatalf("launcher grant owners = %v, labels %v", owners, binding.GetLabels())
 	}
 	actor, intent := f.records.CreateIntent(t, types.NamespacedName{Namespace: f.namespace, Name: "test-worker"})
 	origin := intent.GetLaunchOrigin()
@@ -213,7 +216,7 @@ func TestIdentityLauncherRetriesAndGrantsRemainBoundToItsIncarnation(t *testing.
 	}
 	// Deleting the original Identity also removes its owned binding before the replacement exists.
 	for _, retained := range f.identities.DatabasePolicyBindings(t) {
-		if retained.Name == binding.Name {
+		if retained.GetIdentity().GetName() == binding.GetIdentity().GetName() {
 			t.Fatalf("the original caller's grant survived: %+v", retained)
 		}
 	}
@@ -245,8 +248,8 @@ func TestRefusedChangedLaunchPreservesItsAdoptedIdentity(t *testing.T) {
 	if current, found := f.lookupIdentity(t, first.Sandbox.Name); !found || current.UID != uid {
 		t.Fatalf("refused changed launch removed or replaced the adopted Identity: %v, %v", current, found)
 	}
-	if binding := f.identityGrant(t, identity); binding.Labels[resolution.IdentityUIDLabel] != string(uid) {
-		t.Fatalf("Identity binding labels = %v, want the original Identity", binding.Labels)
+	if binding := f.identityGrant(t, identity); binding.GetLabels()[resolution.IdentityUIDLabel] != string(uid) {
+		t.Fatalf("Identity binding labels = %v, want the original Identity", binding.GetLabels())
 	}
 	if sandbox := f.sandbox(t, first.Sandbox.Name); sandbox.GetUid() != string(first.Sandbox.UID) || sandbox.GetIdentityName() != identity.Name || sandbox.GetIdentityUid() != identity.UID {
 		t.Fatalf("refused changed launch altered the original Sandbox: %v", sandbox)
