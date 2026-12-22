@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { create } from "@bufbuild/protobuf";
+import { Code } from "@connectrpc/connect";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 
 import {
@@ -13,14 +14,18 @@ import {
   SystemComponentState,
   SystemComponentStatusSchema,
 } from "../../app_service_pb";
+import { MigrationService } from "../../../proto/migrations_pb";
+import { stubRpcWatchFetch, type ServedRpcWatch } from "../testing/rpc_watch";
 import type { CheckedComponentStatus } from "./system_status_client";
 import * as systemStatusClient from "./system_status_client";
 import { SystemStatus } from "./system";
 
 const mounted: Array<{ root: ReturnType<typeof createRoot>; container: HTMLDivElement }> = [];
+let migrationWatches: ServedRpcWatch<typeof MigrationService.method.watchMigrations>[];
 beforeEach(() => {
   vi.useFakeTimers();
   vi.spyOn(systemStatusClient, "getJournalStats").mockResolvedValue(create(GetJournalStatsResponseSchema));
+  migrationWatches = stubRpcWatchFetch(MigrationService.method.watchMigrations).served;
 });
 afterEach(async () => {
   for (const { root, container } of mounted.splice(0)) {
@@ -29,6 +34,7 @@ afterEach(async () => {
   }
   vi.useRealTimers();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 const CHECKED_AT = timestampFromDate(new Date("2026-01-01T00:00:00Z"));
@@ -127,4 +133,84 @@ it("keeps APB sizes, unknown metadata, and a missing store distinct", async () =
   expect(view.textContent).not.toContain("with legacy gzip");
   expect(view.textContent).toContain("No measurement available");
   expect(view.textContent).toContain(HEALTHY.name);
+});
+
+const HISTORY: CheckedComponentStatus = { ...HEALTHY, name: "History", journalStore: JournalStore.HISTORY };
+
+function migrationsOf(container: HTMLElement): HTMLElement {
+  const heading = [...container.querySelectorAll("p")].find((p) => p.textContent === "Migrations");
+  if (!(heading?.parentElement instanceof HTMLElement)) throw new Error("no Migrations section");
+  return heading.parentElement;
+}
+
+it("shows History's schema version, why batches wait, and each migration's state", async () => {
+  answer([HISTORY]);
+  const view = await render();
+  expect(migrationsOf(view).textContent).toContain("Waiting for migration status");
+  await act(async () =>
+    migrationWatches[0]?.send({
+      schemaVersion: 43n,
+      knownSchemaVersion: 42n,
+      pause: { reason: { case: "retainedWal", value: { retainedBytes: 2n * 1024n ** 3n, limitBytes: 1024n ** 3n } } },
+      backgroundMigrations: [
+        { name: "test_running", pass: 1, rowsDone: 1234n, cursor: '{"id": 7}', state: { case: "running", value: {} } },
+        { name: "test_failing", pass: 2, state: { case: "failing", value: { error: "test batch refused" } } },
+        { name: "test_waiting", pass: 1, state: { case: "waiting", value: {} } },
+        { name: "test_finished", pass: 1, rowsDone: 3n, cursor: '{"id": 9}', state: { case: "finished", value: { finishedAt: CHECKED_AT } } },
+      ],
+    })
+  );
+  const section = migrationsOf(view);
+  expect(section.textContent).toContain("Schema version 43, newer than the 42 this History replica knows");
+  expect(section.textContent).toContain("Paused: a replication slot retains 2.0 GiB of WAL, over the 1.0 GiB limit");
+  const table = section.querySelector('table[aria-label="History background migrations"]') as HTMLElement;
+  const running = rowOf(table, "test_running").textContent;
+  expect(running).toContain("Running");
+  expect(running).toContain((1234).toLocaleString());
+  expect(running).toContain('{"id": 7}');
+  expect(rowOf(table, "test_failing").textContent).toContain("Failing, pass 2, retrying: test batch refused");
+  const waiting = rowOf(table, "test_waiting").textContent;
+  expect(waiting).toContain("Waiting");
+  expect(waiting).toContain("Start of pass");
+  const finished = rowOf(table, "test_finished").textContent;
+  expect(finished).toContain("Finished");
+  expect(finished).not.toContain('{"id": 9}');
+  expect(section.textContent).not.toContain("Last seen");
+});
+
+it("keeps the last status as Last seen while the watch reconnects, until the new watch sends one", async () => {
+  answer([HISTORY]);
+  const view = await render();
+  const running = { name: "test_backfill", pass: 1, rowsDone: 5n, state: { case: "running", value: {} } } as const;
+  await act(async () =>
+    migrationWatches[0]?.send({ schemaVersion: 2n, knownSchemaVersion: 2n, backgroundMigrations: [running] })
+  );
+  expect(rowOf(migrationsOf(view), "test_backfill").textContent).toContain("Running");
+
+  await act(async () => migrationWatches[0]?.drop());
+  expect(migrationsOf(view).textContent).toContain("Last seen migration status");
+  expect(rowOf(migrationsOf(view), "test_backfill").textContent).toContain("Running");
+
+  await act(async () => vi.advanceTimersByTimeAsync(1_000));
+  expect(migrationWatches).toHaveLength(2);
+  expect(migrationsOf(view).textContent).toContain("Last seen migration status");
+
+  await act(async () =>
+    migrationWatches[1]?.send({
+      schemaVersion: 2n,
+      knownSchemaVersion: 2n,
+      backgroundMigrations: [{ ...running, rowsDone: 9n, state: { case: "finished", value: { finishedAt: CHECKED_AT } } }],
+    })
+  );
+  const section = migrationsOf(view);
+  expect(section.textContent).not.toContain("Last seen");
+  expect(rowOf(section, "test_backfill").textContent).toContain("Finished");
+});
+
+it("says why there is no status when the first watch is refused", async () => {
+  answer([HISTORY]);
+  const view = await render();
+  await act(async () => migrationWatches[0]?.refuse(Code.Unavailable, "test history unavailable"));
+  const alert = migrationsOf(view).querySelector('[role="alert"]');
+  expect(alert?.textContent).toContain("test history unavailable");
 });

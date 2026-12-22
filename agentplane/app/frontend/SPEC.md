@@ -333,6 +333,13 @@ inventory. It shows each Environment's Runtime generation, incarnation, host and
 URI, admission mode, and accepted boot ID. Refresh reloads every page; selecting an Environment
 opens its Sandbox page. The table is a point-in-time read; Refresh requests a new inventory.
 
+## System status
+
+Under the History row, the System page shows History's Goose schema version, why background
+migrations pause, and each background migration's state, rows updated and cursor. The data comes
+from History's `MigrationService.WatchMigrations` through the App's operator-only plain proxy.
+A dropped watch keeps the last status dimmed as "Last seen" until a new watch sends one.
+
 ## Policy binding status
 
 A reader's refusal applies only to the binding generation it observed. A condition for another

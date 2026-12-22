@@ -402,6 +402,14 @@ proto_library(
     ],
 )
 
+ts_proto_library(
+    name = "migrations_pb",
+    copy_files = False,
+    node_modules = "//:node_modules",
+    proto = ":migrations_proto",
+    deps = [":browser_access_pb"],
+)
+
 go_proto_library(
     name = "migrations_go_proto",
     compilers = [
