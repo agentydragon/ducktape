@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from devinfra.ci.image_registry import Registry, repo_for
 from devinfra.ci.push_image import pinned_tag
 
 CONFIG = Path(__file__).with_name("nix_images.json")
@@ -52,7 +53,7 @@ def load_images() -> dict[str, Image]:
     return {
         attr: Image(
             attr=attr,
-            repository=spec["repository"],
+            repository=repo_for(spec["name"], Registry.GITLAB),
             paths=(guest if spec.get("nixos_guest") else common) + tuple(spec["paths"]),
             smoke=spec["smoke"],
         )

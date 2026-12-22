@@ -4,6 +4,7 @@
     ".github/actions/setup-nix-attic/action.yml",
     ".github/workflows/nix-images.yml",
     ".github/workflows/trusted-fork-pr-context.yml",
+    "devinfra/ci/image_registry.py",
     "devinfra/ci/nix_images.json",
     "devinfra/ci/nix_images.py",
     "devinfra/ci/pr_mergeability.py",
@@ -14,7 +15,7 @@
   "nixos_guest_paths": ["nix/lib/nix-settings.nix", "nix/nixos/modules/base.nix", "nix/nixos/modules/vm-hardware.nix"],
   "images": {
     "agentplane-environment-firecracker-image": {
-      "repository": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-environment-firecracker",
+      "name": "agentplane-environment-firecracker",
       "nixos_guest": true,
       "paths": [
         "agentplane/env/images/firecracker-image.nix",
@@ -33,7 +34,7 @@
       "smoke": null
     },
     "agentplane-environment-vm-container-disk": {
-      "repository": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-environment-vm",
+      "name": "agentplane-environment-vm",
       "nixos_guest": true,
       "paths": [
         "agentplane/env/images/container-disk.nix",
@@ -52,7 +53,7 @@
       "smoke": null
     },
     "agentplane-sandbox-build-image": {
-      "repository": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-sandbox-build",
+      "name": "agentplane-sandbox-build",
       "paths": [
         "agentplane/cli/package.nix",
         "agentplane/env/images/build.nix",
@@ -64,7 +65,7 @@
       "smoke": null
     },
     "agentplane-sandbox-image": {
-      "repository": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-sandbox",
+      "name": "agentplane-sandbox",
       "paths": [
         "agentplane/cli/package.nix",
         "agentplane/env/images/sandbox.nix",
@@ -75,7 +76,7 @@
       "smoke": null
     },
     "buildbuddy-kvm-worker-spike-container-disk": {
-      "repository": "registry-gitlab.allegedly.works/agentydragon/ducktape/buildbuddy-kvm-worker-spike",
+      "name": "buildbuddy-kvm-worker-spike",
       "nixos_guest": true,
       "paths": [
         "devinfra/buildbuddy/kvm/worker/**",
@@ -85,13 +86,13 @@
       "smoke": null
     },
     "cpap-gateway-container-disk": {
-      "repository": "registry-gitlab.allegedly.works/agentydragon/ducktape/cpap-gateway",
+      "name": "cpap-gateway",
       "nixos_guest": true,
       "paths": ["cpap/gateway/**", "nix/artifact-pins.json", "nix/lib/kubevirt-container-disk.nix"],
       "smoke": null
     },
     "environment-tools-image": {
-      "repository": "registry-gitlab.allegedly.works/agentydragon/ducktape/environment-tools",
+      "name": "environment-tools",
       "paths": [
         ".pre-commit-config.yaml",
         "agentplane/env/images/ducktape_image_smoke.sh",
@@ -108,7 +109,7 @@
       "smoke": "agentplane/env/images/ducktape_image_smoke.sh"
     },
     "website-image": {
-      "repository": "registry-gitlab.allegedly.works/agentydragon/ducktape/website",
+      "name": "website",
       "paths": ["website/**"],
       "smoke": "website/image_smoke.sh"
     }
