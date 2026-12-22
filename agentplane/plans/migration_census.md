@@ -67,6 +67,15 @@ a method with no calls since the transition may still have typed JSON. Exclude
 opaque tool results. Verify replay with the original response type and field selection
 before converting any historical reply.
 
+For Threads, run `actions audit-thread-results` with `AGENTPLANE_ACTIONS_DATABASE_URL`
+set to the database under review. It streams JSON results from a read-only snapshot
+with a one-minute timeout, without starting the service or running migrations.
+It checks the original JSON against the binary result reader's output without
+executing Actions. Object order and whitespace may differ; values, field names
+and presence must match. Output contains only per-method counts. Any `Unverified`
+result (including an unknown method) causes a nonzero exit. Compare the totals
+with the query above: an empty report means there were no JSON replies to check.
+
 ## Other retained data
 
 - App: after migration 15, `SELECT count(*) FROM thread_draft_revision WHERE body IS NULL`

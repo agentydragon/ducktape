@@ -8,11 +8,13 @@ package main
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"net"
 	"net/http"
+	"os"
 	"slices"
 	"sync"
 	"time"
@@ -746,7 +748,45 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 	return result
 }
 
+func auditThreadResults() error {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	url := os.Getenv(databaseURLSecretEnv)
+	if url == "" {
+		return fmt.Errorf("%s is required", databaseURLSecretEnv)
+	}
+	db, err := openDatabase(ctx, url)
+	if err != nil {
+		return errors.New("cannot open Actions database")
+	}
+	defer db.Close()
+	counts, err := migrations.AuditThreadResults(ctx, db)
+	if err != nil {
+		return err
+	}
+	if err := json.NewEncoder(os.Stdout).Encode(counts); err != nil {
+		return err
+	}
+	for _, count := range counts {
+		if count.Unverified != 0 {
+			return errors.New("some Thread results did not round-trip")
+		}
+	}
+	return nil
+}
+
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "audit-thread-results" {
+		if len(os.Args) != 2 {
+			fmt.Fprintln(os.Stderr, "usage: actions audit-thread-results")
+			os.Exit(2)
+		}
+		if err := auditThreadResults(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	servicecmd.Command[config]{
 		Name: "Action Service", TelemetryName: "action-service",
 		DatabaseURLEnv: databaseURLSecretEnv, Up: migrations.Up,
