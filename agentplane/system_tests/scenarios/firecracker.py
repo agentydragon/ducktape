@@ -292,8 +292,9 @@ async def preserves_live_guest(
         assert mounts[mount] == filesystem, before
     credential_id = pod_json["metadata"]["labels"]["agentplane.allegedly.works/environment-runtime-credential"]
     record = await live_registration(cluster, view.name)
-    assert record["status"]["credentialID"] == credential_id, record["status"]
-    secret_name = record["status"]["secretName"]
+    assert record.credential_id == credential_id, record
+    secret_name = record.secret_name
+    assert secret_name, record
     running_credential = await _renew_credentials(cluster, secret_name)
     await _wait_for_served_certificate(cluster, pod.name, running_credential)
 

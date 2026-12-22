@@ -9,7 +9,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
 	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
-	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/encoding/prototext"
@@ -31,10 +30,14 @@ func TestBackfillMatchesWriters(t *testing.T) {
 	if _, err := db.ExecContext(t.Context(), "UPDATE policy_object SET record = NULL"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.ExecContext(t.Context(), "DELETE FROM policy_controller_goose_version WHERE version_id = 38"); err != nil {
+	tx, err := db.BeginTx(t.Context(), nil)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := migrate.Run(t.Context(), f.database, identitystore.Up); err != nil {
+	if err := identitystore.BackfillRecords(t.Context(), tx); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
 	checkStoredRecords(t, f.database, want)

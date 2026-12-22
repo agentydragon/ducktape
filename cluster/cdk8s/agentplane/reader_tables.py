@@ -136,7 +136,6 @@ READER_TABLES = ReaderTables(
             "policy_revision",
             "singleton_lease",
             "workload_registration",
-            "workload_registration_authority",
             "workload_registration_issued_uri",
         ),
     },

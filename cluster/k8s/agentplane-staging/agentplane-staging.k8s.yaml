@@ -1660,7 +1660,7 @@ spec:
               GRANT USAGE ON SCHEMA public TO agentplane_reader;
               DO $grants$
               DECLARE
-                  allowed constant name[] := ARRAY['identity', 'identity_claim', 'identity_revision', 'policy_controller_goose_version', 'policy_create_key', 'policy_object', 'policy_revision', 'singleton_lease', 'workload_registration', 'workload_registration_authority', 'workload_registration_issued_uri']::name[];
+                  allowed constant name[] := ARRAY['identity', 'identity_claim', 'identity_revision', 'policy_controller_goose_version', 'policy_create_key', 'policy_object', 'policy_revision', 'singleton_lease', 'workload_registration', 'workload_registration_issued_uri']::name[];
                   relation_name name;
               BEGIN
                   FOREACH relation_name IN ARRAY allowed LOOP

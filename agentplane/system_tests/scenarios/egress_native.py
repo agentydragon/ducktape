@@ -273,16 +273,14 @@ async def a_command_box_presents_its_own_svid(
             assert receipt.state == action_service_pb2.ACTION_STATE_SUCCEEDED, printed
             await cluster.kubectl("wait", "--for=condition=Ready", "pod/" + pod, "--timeout=120s")
             record = await live_registration(cluster, pod)
-            box_identity = record["spec"]["subject"]["identity"]
-            assert box_identity["name"] == caller
-            assert box_identity["uid"]
-            assert record["spec"]["pod"]["name"] == pod
+            assert record.subject_identity_name == caller
+            assert record.pod_name == pod
 
             await wait_for_kubernetes_probe(
                 in_box, configmap=configmap, namespace=namespace, value=expected, credential=policy_set
             )
             rules = json.loads(await in_box(CLI, "egress", "rules", "--json"))
-            assert rules["identity"] == {"name": caller, "uid": box_identity["uid"]}
+            assert rules["identity"] == {"name": caller, "uid": record.subject_identity_uid}
             credential = one(
                 rule["credential"]
                 for policy in rules["policies"]
@@ -326,18 +324,18 @@ async def a_command_box_presents_its_own_svid(
 async def _revoke_box_registration(cluster: Cluster, pod: str) -> None:
     """Revoke the box's live registration as the Action Service; LookupError when it has none."""
     record = await live_registration(cluster, pod)
-    subject = record["spec"]["subject"]["identity"]
+    assert record.credential_id, record
     pod_uid = json.loads(await cluster.kubectl("get", "pod", pod, "-o", "json"))["metadata"]["uid"]
     async with actions_policy_client(cluster) as actions:
         await actions.revoke_action_box_registration(
             policy_service_pb2.WorkloadRegistrationOwner(
                 namespace=cluster.namespace,
                 name=pod,
-                subject=identity_pb2.Identity(name=subject["name"], uid=subject["uid"]),
+                subject=identity_pb2.Identity(name=record.subject_identity_name, uid=record.subject_identity_uid),
             ),
-            record_uid=record["metadata"]["uid"],
+            record_uid=record.uid,
             pod_uid=pod_uid,
-            credential_id=record["status"]["credentialID"],
+            credential_id=record.credential_id,
         )
 
 
@@ -363,14 +361,15 @@ async def a_standing_workload_authenticates_by_its_svid_and_its_prune_revokes(
             async for attempt in exception_attempts(timeout=_STANDING_SECONDS, interval=1):
                 with attempt:
                     assert (await policy.get_standing_registration(owner)).ready
-            status = (await live_registration(cluster, name))["status"]
-            assert status["secretName"] == f"svid-{name}"
-            assert "acceptedBinding" not in status
+            standing = await live_registration(cluster, name)
+            assert standing.secret_name is not None
+            assert standing.secret_name == f"svid-{name}"
+            assert standing.accepted_incarnation is None
             runner = json.loads(await cluster.kubectl("get", "pod", view.kubernetes_diagnostics.pod.name, "-o", "json"))
             box_labels = json.loads(await cluster.kubectl("get", "podtemplate", "sandbox", "-o", "json"))["template"][
                 "metadata"
             ]["labels"]
-            template = _standing_pod_spec(runner, {**box_labels, "app": name}, status["secretName"])
+            template = _standing_pod_spec(runner, {**box_labels, "app": name}, standing.secret_name)
             await cluster.kubectl(
                 "create",
                 "-f",

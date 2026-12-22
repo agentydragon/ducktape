@@ -72,9 +72,6 @@ func newTestService(t *testing.T, readers, writers []string, objects ...any) (*S
 func newTestServiceWithRoles(t *testing.T, readers, writers []string, claimOwners map[string]ClaimOwnerKind, objects ...any) (*Service, auth.Methods, *serviceState) {
 	t.Helper()
 	store := openListeningStore(t, integrationDatabase.Clone(t))
-	if err := store.StartPostgresWorkloadRegistrations(t.Context()); err != nil {
-		t.Fatal(err)
-	}
 	// Create Identities first so standing bindings and registrations can pin the UID.
 	seeded := map[string]types.UID{}
 	for _, value := range objects {
@@ -127,16 +124,12 @@ var testStandingLabels = map[string]string{requester.UnownedLabel: "true", ident
 func seedRegistration(t *testing.T, store *identitystore.Store, record *workloadapi.WorkloadCredential) {
 	t.Helper()
 	ctx := t.Context()
-	authority, err := store.RegistrationAuthority(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
 	if record.UID == "" {
 		record.UID = types.UID(uuid.NewString())
 	}
 	issued := record.Status
 	record.Generation, record.Status = 1, workloadapi.WorkloadCredentialStatus{}
-	version, err := store.CreateWorkloadRegistration(ctx, authority.Epoch, record)
+	version, err := store.CreateWorkloadRegistration(ctx, record)
 	if err != nil {
 		t.Fatalf("seed registration %s/%s: %v", record.Namespace, record.Name, err)
 	}
@@ -144,7 +137,7 @@ func seedRegistration(t *testing.T, store *identitystore.Store, record *workload
 		return
 	}
 	issued.ObservedGeneration = 1
-	if err := store.ReportWorkloadRegistration(ctx, authority.Epoch, record.Namespace, record.Name, version, issued); err != nil {
+	if err := store.ReportWorkloadRegistration(ctx, record.Namespace, record.Name, version, issued); err != nil {
 		t.Fatalf("seed registration status %s/%s: %v", record.Namespace, record.Name, err)
 	}
 	record.Status = issued
@@ -808,11 +801,7 @@ func TestWorkloadRegistrationRequiresIdentityUID(t *testing.T) {
 	credential := identityCredential("fake-workloads", "standing-agent", identity)
 	credential.Spec.Subject.Identity.UID = ""
 	credential.UID, credential.Generation = types.UID(uuid.NewString()), 1
-	authority, err := state.policies.RegistrationAuthority(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := state.policies.CreateWorkloadRegistration(t.Context(), authority.Epoch, credential); err == nil {
+	if _, err := state.policies.CreateWorkloadRegistration(t.Context(), credential); err == nil {
 		t.Fatal("created a name-only workload registration")
 	}
 	if _, err := api["app"].DeleteIdentity(testContext(t), &policypb.DeleteIdentityRequest{
@@ -1280,10 +1269,7 @@ func TestIssuerMintsAndCollectsRegistrations(t *testing.T) {
 	proxy := policypb.NewPolicyServiceClient(grpcmethods.AsCaller(conn, peertls.EgressProxyURI))
 	ctx := testContext(t)
 	key := types.NamespacedName{Namespace: namespace, Name: "new-from-database"}
-	records, err := server.issuerRecords(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	records := IssuerRecords(server.policies)
 	record := &workloadapi.WorkloadCredential{
 		ObjectMeta: metav1.ObjectMeta{Namespace: key.Namespace, Name: key.Name, Labels: map[string]string{
 			"agentplane.allegedly.works/unowned-workload-credential":         "true",

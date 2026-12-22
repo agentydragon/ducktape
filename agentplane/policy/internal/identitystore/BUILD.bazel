@@ -57,7 +57,6 @@ go_test(
         "claims_integration_test.go",
         "identities_integration_test.go",
         "integration_testmain_test.go",
-        "legacy_registrations_integration_test.go",
         "record_backfill_integration_test.go",
         "singleton_integration_test.go",
         "store_integration_test.go",

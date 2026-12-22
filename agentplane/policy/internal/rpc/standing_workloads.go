@@ -60,10 +60,7 @@ func (s *Service) EnsureStandingWorkloadRegistration(ctx context.Context, reques
 	if !canonicaluuid.Valid(request.GetIdentityUid()) {
 		return nil, status.Error(codes.InvalidArgument, "exact Identity UID is required")
 	}
-	records, err := openPostgresRegistrations(ctx, s.policies)
-	if err != nil {
-		return nil, unavailable(ctx, err)
-	}
+	records := postgresRegistrations{s.policies}
 	record, err := records.Get(ctx, key)
 	missing := apierrors.IsNotFound(err)
 	if err != nil && !missing {
@@ -120,10 +117,7 @@ func (s *Service) RevokeStandingWorkloadRegistration(ctx context.Context, reques
 	if !canonicaluuid.Valid(request.GetRecordUid()) {
 		return nil, status.Error(codes.InvalidArgument, "exact registration UID is required")
 	}
-	records, err := s.workloadRecords(ctx)
-	if err != nil {
-		return nil, unavailable(ctx, err)
-	}
+	records := postgresRegistrations{s.policies}
 	response := &policypb.RevokeStandingWorkloadRegistrationResponse{}
 	record, err := records.Get(ctx, key)
 	if apierrors.IsNotFound(err) {
@@ -147,10 +141,7 @@ func (s *Service) GetStandingWorkloadRegistration(ctx context.Context, owner *po
 	if err != nil {
 		return nil, err
 	}
-	records, err := s.workloadRecords(ctx)
-	if err != nil {
-		return nil, unavailable(ctx, err)
-	}
+	records := postgresRegistrations{s.policies}
 	record, err := records.Get(ctx, key)
 	if apierrors.IsNotFound(err) {
 		return nil, status.Error(codes.NotFound, "standing workload registration not found")

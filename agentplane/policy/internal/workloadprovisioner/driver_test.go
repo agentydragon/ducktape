@@ -8,41 +8,26 @@ import (
 	"time"
 )
 
-// Embed the interface so the scheduler test can carry a distinct inventory without a fake issuer.
-type schedulerInventory struct{ AuthorityRecords }
-
-func TestLeaderDriverDiscoversAuthorityAndRetriesUntilCanceled(t *testing.T) {
+func TestLeaderDriverRetriesUntilCanceled(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		start := time.Now()
-		opens := make(chan time.Duration)
-		sweeps := make(chan AuthorityRecords)
-		inventory := &schedulerInventory{}
-		laterInventory := &schedulerInventory{}
+		passes := make(chan time.Duration)
 		calls := 0
 		worker := Driver{
 			every: 30 * time.Second,
-			open: func(context.Context) (AuthorityRecords, error) {
+			sweep: func(context.Context) (time.Duration, error) {
 				calls++
-				opens <- time.Since(start)
+				passes <- time.Since(start)
 				switch calls {
 				case 1:
-					return nil, nil // native authority: no provisioning
+					return 0, errors.New("database unavailable")
 				case 2:
-					return nil, errors.New("database unavailable")
-				case 3:
-					return inventory, nil
-				default:
-					return laterInventory, nil
-				}
-			},
-			sweep: func(_ context.Context, records AuthorityRecords) (time.Duration, error) {
-				sweeps <- records
-				if records == inventory {
 					return 5 * time.Second, nil
+				default:
+					return 0, nil
 				}
-				return 0, nil
 			},
 		}
 		if !worker.NeedLeaderElection() {
@@ -50,27 +35,19 @@ func TestLeaderDriverDiscoversAuthorityAndRetriesUntilCanceled(t *testing.T) {
 		}
 		stopped := make(chan error, 1)
 		go func() { stopped <- worker.Start(ctx) }()
-		for _, expected := range []time.Duration{0, 30 * time.Second, 60 * time.Second} {
-			if got := <-opens; got != expected {
-				t.Fatalf("opened inventory at %v, want %v", got, expected)
+		// A failed pass waits out the interval; the issuer's earlier retry overrides it.
+		for _, expected := range []time.Duration{0, 30 * time.Second, 35 * time.Second} {
+			if got := <-passes; got != expected {
+				t.Fatalf("pass at %v, want %v", got, expected)
 			}
-		}
-		if got := <-sweeps; got != inventory {
-			t.Fatal("first sweep did not use the active inventory")
-		}
-		if got := <-opens; got != 65*time.Second {
-			t.Fatalf("issuer retry fired at %v, want 65s", got)
-		}
-		if got := <-sweeps; got != laterInventory {
-			t.Fatal("retry did not reopen the active inventory")
 		}
 		synctest.Wait()
 		cancel()
 		if err := <-stopped; err != nil {
 			t.Fatal(err)
 		}
-		if calls != 4 {
-			t.Fatalf("leader cancellation allowed more work: %d opens", calls)
+		if calls != 3 {
+			t.Fatalf("leader cancellation allowed more work: %d passes", calls)
 		}
 	})
 }
@@ -80,30 +57,28 @@ func TestRegistrationChangeStartsThePassAtOnce(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		start := time.Now()
-		opens := make(chan time.Duration)
+		passes := make(chan time.Duration)
 		wake := make(chan struct{}, 1)
-		inventory := &schedulerInventory{}
 		worker := Driver{
 			every: 30 * time.Second,
 			wake:  wake,
-			open: func(context.Context) (AuthorityRecords, error) {
-				opens <- time.Since(start)
-				return inventory, nil
+			sweep: func(context.Context) (time.Duration, error) {
+				passes <- time.Since(start)
+				return 0, nil
 			},
-			sweep: func(context.Context, AuthorityRecords) (time.Duration, error) { return 0, nil },
 		}
 		stopped := make(chan error, 1)
 		go func() { stopped <- worker.Start(ctx) }()
-		if got := <-opens; got != 0 {
+		if got := <-passes; got != 0 {
 			t.Fatalf("first pass at %v", got)
 		}
 		time.Sleep(10 * time.Second)
 		wake <- struct{}{}
-		if got := <-opens; got != 10*time.Second {
+		if got := <-passes; got != 10*time.Second {
 			t.Fatalf("woken pass at %v, want 10s", got)
 		}
 		// The interval restarts after the woken pass.
-		if got := <-opens; got != 40*time.Second {
+		if got := <-passes; got != 40*time.Second {
 			t.Fatalf("interval pass at %v, want 40s", got)
 		}
 		synctest.Wait()

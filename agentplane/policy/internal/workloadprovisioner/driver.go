@@ -13,34 +13,23 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// AuthorityRecords pins one active registration epoch. WithAuthority fences an individual
-// Kubernetes write against an authority change. The callback must not make registration reads
-// or writes: those take their own SQL locks and could block behind a concurrent authority change.
-type AuthorityRecords interface {
-	issuer.Registrations
-	WithAuthority(context.Context, func() error) error
-}
-
-// Driver is a leader-elected inventory and retry loop. Each pass opens a new epoch-scoped
-// inventory. A wakeup starts the next pass at once; the configured interval discovers rows changed
+// Driver is a leader-elected inventory and retry loop. A wakeup starts the next pass at once; the configured interval discovers rows changed
 // while no wakeup arrived and repairs missed changes. When the issuer asks for an earlier retry,
 // the next pass honors it.
 type Driver struct {
-	open  func(context.Context) (AuthorityRecords, error)
-	sweep func(context.Context, AuthorityRecords) (time.Duration, error)
+	sweep func(context.Context) (time.Duration, error)
 	every time.Duration
 	wake  <-chan struct{}
 }
 
-// NewDriver constructs a runnable for the existing Policy Controller leader election. The
-// source returns a nil inventory while PostgreSQL is not authoritative. wake signals a changed
-// registration row; nil leaves only the interval.
-func NewDriver(open func(context.Context) (AuthorityRecords, error), every time.Duration, wake <-chan struct{}, namespaces []string, objects client.Client, reader client.Reader, clusterIssuer string) (*Driver, error) {
-	if open == nil || every <= 0 || len(namespaces) == 0 || objects == nil || reader == nil || clusterIssuer == "" {
-		return nil, errors.New("the registration issuer requires a source, sweep interval, namespaces, Kubernetes clients and its ClusterIssuer")
+// NewDriver constructs a runnable for the existing Policy Controller leader election. wake signals
+// a changed registration row; nil leaves only the interval.
+func NewDriver(records issuer.Registrations, every time.Duration, wake <-chan struct{}, namespaces []string, objects client.Client, reader client.Reader, clusterIssuer string) (*Driver, error) {
+	if records == nil || every <= 0 || len(namespaces) == 0 || objects == nil || reader == nil || clusterIssuer == "" {
+		return nil, errors.New("the registration issuer requires registrations, a sweep interval, namespaces, Kubernetes clients and its ClusterIssuer")
 	}
 	namespaces = slices.Clone(namespaces)
-	return &Driver{open: open, every: every, wake: wake, sweep: func(ctx context.Context, records AuthorityRecords) (time.Duration, error) {
+	return &Driver{every: every, wake: wake, sweep: func(ctx context.Context) (time.Duration, error) {
 		return reconcile(ctx, records, namespaces, objects, reader, clusterIssuer)
 	}}, nil
 }
@@ -51,13 +40,9 @@ func (d *Driver) Start(ctx context.Context) error {
 	log := ctrl.Log.WithName("postgres-workload-provisioner")
 	for ctx.Err() == nil {
 		next := d.every
-		records, err := d.open(ctx)
-		if err == nil && records != nil {
-			var requested time.Duration
-			requested, err = d.sweep(ctx, records)
-			if requested > 0 {
-				next = min(next, requested)
-			}
+		requested, err := d.sweep(ctx)
+		if requested > 0 {
+			next = min(next, requested)
 		}
 		if ctx.Err() != nil {
 			break
@@ -79,27 +64,14 @@ func (d *Driver) Start(ctx context.Context) error {
 }
 
 // ReconcileOnce runs one pass for tests that examine intermediate issuance states.
-func ReconcileOnce(ctx context.Context, records AuthorityRecords, namespaces []string, objects client.Client, reader client.Reader, clusterIssuer string) error {
+func ReconcileOnce(ctx context.Context, records issuer.Registrations, namespaces []string, objects client.Client, reader client.Reader, clusterIssuer string) error {
 	_, err := reconcile(ctx, records, namespaces, objects, reader, clusterIssuer)
 	return err
 }
 
-type fencedWrites struct {
-	client.Client
-	authority AuthorityRecords
-}
-
-func (w fencedWrites) Create(ctx context.Context, obj client.Object, opts ...client.CreateOption) error {
-	return w.authority.WithAuthority(ctx, func() error { return w.Client.Create(ctx, obj, opts...) })
-}
-
-func (w fencedWrites) Delete(ctx context.Context, obj client.Object, opts ...client.DeleteOption) error {
-	return w.authority.WithAuthority(ctx, func() error { return w.Client.Delete(ctx, obj, opts...) })
-}
-
-func reconcile(ctx context.Context, records AuthorityRecords, namespaces []string, objects client.Client, reader client.Reader, clusterIssuer string) (time.Duration, error) {
+func reconcile(ctx context.Context, records issuer.Registrations, namespaces []string, objects client.Client, reader client.Reader, clusterIssuer string) (time.Duration, error) {
 	provisioner := issuer.Reconciler{
-		Client: fencedWrites{objects, records}, APIReader: reader, Issuer: clusterIssuer,
+		Client: objects, APIReader: reader, Issuer: clusterIssuer,
 		Registrations: records,
 	}
 	var retryAfter time.Duration

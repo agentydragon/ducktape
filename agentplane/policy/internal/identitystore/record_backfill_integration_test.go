@@ -25,10 +25,15 @@ func rerunBackfill(t *testing.T, kind PolicyKind, object string) (string, error)
 		kind, firstUID, object); err != nil {
 		t.Fatal(err)
 	}
-	if err := exec(t, db, `DELETE FROM policy_controller_goose_version WHERE version_id = 38`); err != nil {
+	tx, err := db.BeginTx(t.Context(), nil)
+	if err != nil {
 		t.Fatal(err)
 	}
-	return url, migrate.Run(t.Context(), url, Up)
+	if err := BackfillRecords(t.Context(), tx); err != nil {
+		_ = tx.Rollback()
+		return url, err
+	}
+	return url, tx.Commit()
 }
 
 func TestRecordBackfillKeepsWhatServingReads(t *testing.T) {
