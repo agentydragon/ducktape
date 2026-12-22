@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"reflect"
 
+	"github.com/agentydragon/ducktape/agentplane/history_service/internal/sqlcdb"
+
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"google.golang.org/protobuf/proto"
 
@@ -26,33 +28,29 @@ func notify(ctx context.Context, tx *sql.Tx, channel string) error {
 
 // summary carries the current attachment and the optional stream end ({} for clean EOF).
 type summary struct {
-	firstEventAt   sql.NullTime
-	lastEventAt    sql.NullTime
-	lastTurnStatus sql.NullInt64
-	attached       *sessionpb.Attached
-	end            json.RawMessage
-	idleSince      sql.NullTime
+	FirstEventAt   sql.NullTime
+	LastEventAt    sql.NullTime
+	LastTurnStatus sql.NullInt64
+	Attached       *sessionpb.Attached
+	End            json.RawMessage
+	IdleSince      sql.NullTime
 }
 
 func loadSummary(ctx context.Context, tx *sql.Tx, threadID uuid.UUID) (*summary, error) {
-	var found summary
-	var attached, end []byte
-	err := tx.QueryRowContext(ctx, `SELECT first_event_at, last_event_at, last_turn_status, attached, "end", idle_since
-		FROM thread_history_summary WHERE thread_id = $1`, threadID).
-		Scan(&found.firstEventAt, &found.lastEventAt, &found.lastTurnStatus, &attached, &end, &found.idleSince)
+	row, err := sqlcdb.New(tx).LoadSummary(ctx, threadID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	if attached != nil {
-		found.attached = new(sessionpb.Attached)
-		if err := proto.Unmarshal(attached, found.attached); err != nil {
+	found := summary{FirstEventAt: row.FirstEventAt, LastEventAt: row.LastEventAt, LastTurnStatus: row.LastTurnStatus, End: row.End, IdleSince: row.IdleSince}
+	if row.Attached != nil {
+		found.Attached = new(sessionpb.Attached)
+		if err := proto.Unmarshal(row.Attached, found.Attached); err != nil {
 			return nil, fmt.Errorf("%w: saved attachment: %w", ErrInconsistentFold, err)
 		}
 	}
-	found.end = end
 	return &found, nil
 }
 
@@ -60,25 +58,16 @@ func loadSummary(ctx context.Context, tx *sql.Tx, threadID uuid.UUID) (*summary,
 func (s *summary) store(ctx context.Context, tx *sql.Tx, threadID uuid.UUID) error {
 	var attached []byte
 	var err error
-	if s.attached != nil {
-		attached, err = proto.Marshal(s.attached)
+	if s.Attached != nil {
+		attached, err = proto.Marshal(s.Attached)
 		if err != nil {
 			return err
 		}
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE thread_history_summary
-		SET first_event_at = $2, last_event_at = $3, last_turn_status = $4, attached = $5, "end" = $6::json,
-			idle_since = $7
-		WHERE thread_id = $1`, threadID, s.firstEventAt, s.lastEventAt, s.lastTurnStatus, attached,
-		nullable(s.end), s.idleSince)
-	return err
-}
-
-func nullable(document json.RawMessage) any {
-	if document == nil {
-		return nil
-	}
-	return string(document)
+	return sqlcdb.New(tx).StoreSummary(ctx, sqlcdb.StoreSummaryParams{
+		ThreadID: threadID, FirstEventAt: s.FirstEventAt, LastEventAt: s.LastEventAt, LastTurnStatus: s.LastTurnStatus,
+		Attached: attached, EndState: s.End, IdleSince: s.IdleSince,
+	})
 }
 
 // sameJSON reports whether two JSON documents hold the same value, whatever their formatting.
@@ -101,13 +90,13 @@ func sameTime(a, b sql.NullTime) bool {
 }
 
 func (s *summary) sameAs(other *summary) (bool, error) {
-	attached := proto.Equal(s.attached, other.attached)
-	end, err := sameJSON(s.end, other.end)
+	attached := proto.Equal(s.Attached, other.Attached)
+	end, err := sameJSON(s.End, other.End)
 	if err != nil {
 		return false, err
 	}
-	return attached && end && sameTime(s.firstEventAt, other.firstEventAt) && sameTime(s.lastEventAt, other.lastEventAt) &&
-		sameTime(s.idleSince, other.idleSince) && s.lastTurnStatus == other.lastTurnStatus, nil
+	return attached && end && sameTime(s.FirstEventAt, other.FirstEventAt) && sameTime(s.LastEventAt, other.LastEventAt) &&
+		sameTime(s.IdleSince, other.IdleSince) && s.LastTurnStatus == other.LastTurnStatus, nil
 }
 
 // nextIdleSince is when a harness last became idle: from its start, or from the end of a turn, until the next
@@ -148,9 +137,7 @@ func isModelActivity(event *eventpb.Event) bool {
 func recordModelActivity(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, entries []*eventlogpb.EventEntry) error {
 	for index := len(entries) - 1; index >= 0; index-- {
 		if isModelActivity(entries[index].GetEvent()) {
-			_, err := tx.ExecContext(ctx, "UPDATE thread_history_summary SET last_model_activity_at = $2 WHERE thread_id = $1",
-				threadID, eventTime(entries[index].GetEvent()))
-			return err
+			return sqlcdb.New(tx).RecordModelActivity(ctx, threadID, sql.NullTime{Time: eventTime(entries[index].GetEvent()), Valid: true})
 		}
 	}
 	return nil

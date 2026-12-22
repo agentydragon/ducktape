@@ -58,7 +58,7 @@ func TestAuthoredThread(t *testing.T) {
 		}
 	}
 	server := grpcmethods.ServeTLS(t, peertls.ThreadsURI, methods, func(g *grpc.Server) {
-		pb.RegisterThreadServiceServer(g, &Service{Store: store.Store{DB: db}, Timeout: 5 * time.Second, Lease: time.Minute, Poll: 10 * time.Millisecond})
+		pb.RegisterThreadServiceServer(g, &Service{Store: store.New(db), Timeout: 5 * time.Second, Lease: time.Minute, Poll: 10 * time.Millisecond})
 	}, peertls.AppURI, peertls.ActionsURI)
 	app := pb.NewThreadServiceClient(grpcmethods.AsCaller(server, peertls.AppURI))
 	actions := pb.NewThreadServiceClient(grpcmethods.AsCaller(server, peertls.ActionsURI))

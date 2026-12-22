@@ -7,9 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
-	"strings"
 	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources"
 	githubfilters "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/filters"
@@ -55,19 +55,6 @@ type Delivery struct {
 	ProviderUpdatedAt *time.Time
 }
 
-// providerUpdatedAt picks the object whose updated_at an event carries. Push and ref events have none: a head
-// commit's timestamp is its author's clock.
-const providerUpdatedAt = `(CASE d.event
-		WHEN 'pull_request' THEN github_legacy_projection(d.fact_json) #>> '{pull_request,updated_at}'
-		WHEN 'issue_comment' THEN github_legacy_projection(d.fact_json) #>> '{comment,updated_at}'
-		WHEN 'pull_request_review_comment' THEN github_legacy_projection(d.fact_json) #>> '{comment,updated_at}'
-		WHEN 'issues' THEN github_legacy_projection(d.fact_json) #>> '{issue,updated_at}'
-		WHEN 'check_run' THEN github_legacy_projection(d.fact_json) #>> '{check_run,updated_at}'
-		WHEN 'check_suite' THEN github_legacy_projection(d.fact_json) #>> '{check_suite,updated_at}'
-		WHEN 'workflow_run' THEN github_legacy_projection(d.fact_json) #>> '{workflow_run,updated_at}'
-		WHEN 'status' THEN github_legacy_projection(d.fact_json) ->> 'updated_at'
-	END)::timestamptz`
-
 // Deliveries returns the next compact-fact deliveries, by position, that the subscription is owed and has not
 // been given: those after its start position, of its App, from its bound installation and repository, selected by its
 // filters, and about its subject. Legacy receipts marked with JSON null are retained but not matched. A delivery
@@ -82,142 +69,38 @@ func (c *Coordinator) Deliveries(ctx context.Context, match Match) ([]Delivery, 
 		transaction.RecordPhase(ctx, transaction.OperationPagePreparation, transaction.PhaseRawMatching, time.Since(started))
 	}()
 	family := matchingEventFamily(match.Filters)
-	args := githubfilters.Args{
-		match.Subject.RepositoryID,     // $1
-		match.Subject.Kind,             // $2
-		match.Subject.Key,              // $3
-		match.SubscriptionID,           // $4
-		match.Fence.Key.AppID,          // $5
-		match.Fence.Key.InstallationID, // $6
-		DeliveryPageSize,               // $7
+	selection := githubfilters.Select(match.Filters, false)
+	comments, normalized := []string{}, []string{}
+	for _, e := range githubmodel.SelectedCommentEvents(match.Filters) {
+		comments = append(comments, string(e))
 	}
-	comments := githubmodel.SelectedCommentEvents(match.Filters)
-	selected := make([]string, len(match.Filters))
-	for i, filter := range match.Filters {
-		selected[i] = "(" + args.EventClause(filter, "d.event", "d.action")
-		if match.Subject.Kind == "pull_request" {
-			switch filter.Event {
-			case githubmodel.EventIssueComment, githubmodel.EventPullRequestReviewComment:
-				if slices.Contains(comments, filter.Event) {
-					selected[i] += " AND (d.comment_covered_through IS NULL OR d.comment_covered_through < (SELECT github_comments_since FROM subscription WHERE id = $4))"
-				}
-			case githubmodel.EventPullRequestReview:
-				selected[i] += " AND NOT d.pr_normalized"
-			case githubmodel.EventPullRequest:
-				if filter.Actions == nil {
-					selected[i] += " AND NOT d.pr_normalized"
-				} else {
-					selected[i] += " AND NOT (d.pr_normalized AND d.action = d.pr_normalized_action)"
-				}
-			}
-		}
-		selected[i] += ")"
+	if match.Observations.CheckRuns {
+		normalized = append(normalized, string(githubmodel.EventCheckRun))
 	}
-	ci := githubmodel.SelectedCIEvents(match.Filters)
-	for i, event := range ci {
-		ci[i] = args.Add(event)
+	if match.Observations.CommitStatuses {
+		normalized = append(normalized, string(githubmodel.EventStatus))
 	}
-	start := `(SELECT github_start_position FROM subscription WHERE id = $4)`
-	var candidate, about string
-	from := "github_delivery d"
-	if match.Subject.Kind == "branch" && len(ci) > 0 {
-		// For a busy branch, the delivery index can produce a full page long before
-		// visiting all retained revisions. Keep this path ordered by delivery position.
-		about = `AND (EXISTS (
-			SELECT 1 FROM github_delivery_subject ds
-			WHERE ds.delivery_position = d.position AND ds.repository_id = $1
-				AND ds.kind = $2 AND ds.subject_key = $3
-		) OR (d.event IN (` + strings.Join(ci, ", ") + `) AND EXISTS (
-			SELECT 1 FROM github_subject_revision r
-			WHERE r.repository_id = $1 AND r.kind = $2 AND r.subject_key = $3
-				AND r.sha = d.head_sha
-		)))`
-	} else {
-		candidates := make([]string, 0, 2)
-		if match.Subject.Kind != "commit" {
-			candidates = append(candidates, `SELECT d.position
-				FROM github_delivery_subject ds
-				JOIN github_delivery d ON d.position = ds.delivery_position
-				WHERE ds.repository_id = $1 AND ds.kind = $2 AND ds.subject_key = $3
-					AND d.app_id = $5 AND d.position > `+start)
-		}
-		if len(ci) > 0 {
-			candidates = append(candidates, `SELECT ci.position
-				FROM github_subject_revision r
-				JOIN github_delivery ci ON ci.app_id = $5 AND ci.repository_id = r.repository_id AND ci.head_sha = r.sha
-				WHERE r.repository_id = $1 AND r.kind = $2 AND r.subject_key = $3
-					AND ci.event IN (`+strings.Join(ci, ", ")+`) AND ci.position > `+start)
-		}
-		if len(candidates) == 0 {
-			return nil, nil
-		}
-
-		// Deduplicate direct and CI matches before applying the shared predicates and page limit.
-		// A branch with only ref events has one candidate arm; inlining lets the planner
-		// use the event index and page limit alongside its subject link.
-		materialization := " MATERIALIZED"
-		if match.Subject.Kind == "branch" {
-			materialization = ""
-		}
-		candidate = "WITH candidate AS" + materialization + " (" + strings.Join(candidates, " UNION ") + ")"
-		from = "candidate c JOIN github_delivery d ON d.position = c.position"
-	}
-	excludeNormalizedCommit := ""
-	if match.Subject.Kind == "pull_request" {
-		var excluded []string
-		if match.Observations.CheckRuns {
-			excluded = append(excluded, `(d.commit_normalized AND d.event = 'check_run')`)
-		}
-		if match.Observations.CommitStatuses {
-			excluded = append(excluded, `(d.commit_normalized AND d.event = 'status')`)
-		}
-		if len(excluded) > 0 {
-			excludeNormalizedCommit = "AND NOT (" + strings.Join(excluded, " OR ") + ")"
-		}
-	}
-	rows, err := c.db.QueryContext(ctx, candidate+`
-		SELECT d.position, d.app_id, d.delivery_id, d.repository_id, d.event, d.action, d.fact_json, d.received_at,
-			CASE WHEN `+providerUpdatedAt+` BETWEEN d.received_at - interval '1 day' AND d.received_at
-				THEN `+providerUpdatedAt+` END
-		FROM `+from+`
-		WHERE d.app_id = $5
-			AND json_typeof(d.fact_json) <> 'null'
-			AND d.repository_id = $1 AND d.installation_id = $6
-			AND (`+strings.Join(selected, " OR ")+`)
-			`+excludeNormalizedCommit+`
-			`+about+`
-			AND d.position > `+start+`
-			AND NOT EXISTS (SELECT 1 FROM github_subscription_delivery given
-				WHERE given.subscription_id = $4 AND given.delivery_position = d.position)
-		ORDER BY d.position LIMIT $7`, args...)
+	rows, err := sqlcdb.New(c.db).Deliveries(ctx, sqlcdb.DeliveriesParams{
+		Repo: &match.Subject.RepositoryID, Kind: match.Subject.Kind, Subject: match.Subject.Key, Watch: match.SubscriptionID, App: match.Fence.Key.AppID, Installation: match.Fence.Key.InstallationID, PageSize: DeliveryPageSize,
+		Events: selection.Events, ActionEvents: selection.ActionEvents, Actions: selection.Actions, Comments: comments, Normalized: normalized, CiEvents: githubmodel.SelectedCIEvents(match.Filters),
+	})
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var deliveries []Delivery
-	for rows.Next() {
+	for _, r := range rows {
 		var delivery Delivery
-		var event string
-		var action sql.NullString
-		var payload []byte
-		var providerUpdated sql.NullTime
-		if err := rows.Scan(&delivery.Position, &delivery.Event.AppID, &delivery.Event.DeliveryID,
-			&delivery.Event.RepositoryID, &event, &action, &payload, &delivery.ReceivedAt, &providerUpdated); err != nil {
-			return nil, err
+		delivery.Position, delivery.Event.AppID, delivery.Event.DeliveryID, delivery.Event.RepositoryID, delivery.ReceivedAt = r.Position, r.AppID, r.DeliveryID, *r.RepositoryID, r.ReceivedAt
+
+		if r.HasProviderTime {
+			delivery.ProviderUpdatedAt = &r.ProviderTime
 		}
-		if providerUpdated.Valid {
-			delivery.ProviderUpdatedAt = &providerUpdated.Time
-		}
-		delivery.Event.Event = githubmodel.EventName(event)
-		if action.Valid {
-			delivery.Event.Action = &action.String
-		}
-		delivery.Fact = payload
+		delivery.Event.Event = githubmodel.EventName(r.Event)
+		delivery.Event.Action = r.Action
+		delivery.Fact = r.FactJson
 		deliveries = append(deliveries, delivery)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
+
 	transaction.RecordMatch(ctx, family, len(deliveries))
 	return deliveries, nil
 }
@@ -365,8 +248,7 @@ func (c *Coordinator) Record(ctx context.Context, claim subscriptionstore.Claim,
 			return postgres.Notify(ctx, tx, wakeup.WorkChannel, "")
 		}
 		for _, delivery := range recording.Matched {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO github_subscription_delivery (subscription_id, delivery_position)
-				VALUES ($1, $2) ON CONFLICT DO NOTHING`, recording.SubscriptionID, delivery.Position); err != nil {
+			if err := tx.Queries.RecordDelivery(ctx, recording.SubscriptionID, int64(delivery.Position)); err != nil {
 				return err
 			}
 		}

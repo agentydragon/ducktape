@@ -2,7 +2,10 @@ package subscriptionstore
 
 import (
 	"context"
+	"database/sql"
 	"log/slog"
+
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
 
 	"github.com/agentydragon/ducktape/agentplane/notifications/model"
 	"go.opentelemetry.io/otel/attribute"
@@ -66,26 +69,21 @@ func (s *Store) RegisterMailboxRetryMetrics(meter metric.Meter) (metric.Registra
 
 func (s *Store) mailboxRetryCounts(ctx context.Context) (map[string]int64, error) {
 	// One read per export. Include retries in backoff, exclude expired subscriptions.
-	rows, err := s.db.QueryContext(ctx, `
-			SELECT error, count(*) FROM subscription
-			WHERE expires_at > now() AND next_attempt IS NOT NULL
-			  AND error_kind = $1 AND error IN ($2, $3, $4)
-			GROUP BY error`, model.FailureProcessingError, model.MailboxSessionClosed, model.MailboxMissing, model.MailboxError)
+	rows, err := sqlcdb.New(s.db).MailboxRetryCounts(ctx, sqlcdb.MailboxRetryCountsParams{
+		ErrorKind: sql.NullString{String: string(model.FailureProcessingError), Valid: true},
+		Closed:    sql.NullString{String: string(model.MailboxSessionClosed), Valid: true},
+		Missing:   sql.NullString{String: string(model.MailboxMissing), Valid: true},
+		Failed:    sql.NullString{String: string(model.MailboxError), Valid: true},
+	})
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+
 	byMessage := make(map[string]int64)
-	for rows.Next() {
-		var message string
-		var count int64
-		if err := rows.Scan(&message, &count); err != nil {
-			return nil, err
-		}
-		byMessage[message] = count
+	for _, mailboxRetryCountsRow := range rows {
+		message := mailboxRetryCountsRow.Error.String
+		byMessage[message] = mailboxRetryCountsRow.Count
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
+
 	return byMessage, nil
 }

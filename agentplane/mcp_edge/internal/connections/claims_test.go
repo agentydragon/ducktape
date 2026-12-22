@@ -2,12 +2,12 @@ package connections
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	pb "github.com/agentydragon/ducktape/agentplane/mcp_edge/api/connection/connection_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/mcp_edge/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/policy/identityclaims"
 	claimstesting "github.com/agentydragon/ducktape/agentplane/policy/identityclaims/testing"
 	"github.com/google/uuid"
@@ -183,7 +183,7 @@ func TestActivatingAConsentClaimsTheConnectionAndAFailedTransactionReleasesIt(t 
 	// A transaction that fails after Activate: the claim does not outlive it.
 	failing := c.allowed(t, c.a)
 	var activation *Activation
-	err := c.store.transaction(t.Context(), func(tx *sql.Tx) error {
+	err := c.store.transaction(t.Context(), func(tx sqlcdb.Tx) error {
 		var err error
 		if activation, err = c.store.Activate(t.Context(), tx, failing, approver); err != nil {
 			return err
