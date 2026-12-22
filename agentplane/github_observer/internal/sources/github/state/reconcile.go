@@ -8,8 +8,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
-
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notifications/github/model" // Distinguishes GitHub-owned types from common notification model types.
 )
@@ -33,7 +31,7 @@ type SubjectState struct {
 
 // Subject reads the refresh state of the subject.
 func (g *State) Subject(ctx context.Context, key SubjectKey) (SubjectState, error) {
-	row, err := loadRefresh(ctx, g.db, key)
+	row, err := loadRefresh(ctx, g.queries, key)
 	if err != nil {
 		return SubjectState{}, err
 	}
@@ -52,7 +50,7 @@ func (g *State) Subject(ctx context.Context, key SubjectKey) (SubjectState, erro
 	if err != nil {
 		return SubjectState{}, fmt.Errorf("pull request subject %q: %w", key.Key, err)
 	}
-	subjectRow, err := sqlcdb.New(g.db).Subject(ctx, int64(key.RepositoryID), int64(number))
+	subjectRow, err := g.queries.Subject(ctx, int64(key.RepositoryID), int64(number))
 	prState := githubmodel.PullRequestState(subjectRow)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return SubjectState{}, err
@@ -63,7 +61,7 @@ func (g *State) Subject(ctx context.Context, key SubjectKey) (SubjectState, erro
 
 // RepositoryName is the name last seen for the repository.
 func (g *State) RepositoryName(ctx context.Context, repositoryID int64) (string, error) {
-	name, err := sqlcdb.New(g.db).RepositoryName(ctx, repositoryID)
+	name, err := g.queries.RepositoryName(ctx, repositoryID)
 	if err != nil {
 		return "", fmt.Errorf("github_repository %d: %w", repositoryID, err)
 	}

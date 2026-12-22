@@ -12,6 +12,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/publication"
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state/statetest"
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notifications/github/model" // Distinguishes GitHub-owned types from common notification model types.
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
@@ -59,7 +60,7 @@ func (g fixture) subject(t *testing.T, number int64) githubstate.SubjectKey {
 
 func (g fixture) status(t *testing.T, subject githubstate.SubjectKey) githubstate.Status {
 	t.Helper()
-	status, err := githubstate.LoadStatus(t.Context(), g.db, g.app, g.installation, subject)
+	status, err := githubstate.LoadStatus(t.Context(), sqlcdb.New(g.db), g.app, g.installation, subject)
 	if err != nil {
 		t.Fatal(err)
 	}

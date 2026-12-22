@@ -69,8 +69,8 @@ func (key ReviewRefreshKey) ensure(ctx context.Context, tx transaction.Tx) error
 	})
 }
 
-func githubReviewParent(ctx context.Context, q Querier, key ReviewRefreshKey) (int64, bool, error) {
-	reviewParentRow, err := sqlcdb.New(q).ReviewParent(ctx, int64(key.Subject.RepositoryID), key.Subject.Key)
+func githubReviewParent(ctx context.Context, q *sqlcdb.Queries, key ReviewRefreshKey) (int64, bool, error) {
+	reviewParentRow, err := q.ReviewParent(ctx, int64(key.Subject.RepositoryID), key.Subject.Key)
 	return reviewParentRow.Generation, reviewParentRow.Present, err
 }
 

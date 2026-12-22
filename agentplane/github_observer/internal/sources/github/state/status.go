@@ -57,7 +57,7 @@ type Status struct {
 
 // LoadStatus returns the shared source state read within q's snapshot. The caller supplies the binding stored on
 // the generic subscription; all GitHub-owned row reads stay behind this package boundary.
-func LoadStatus(ctx context.Context, q Querier, appID, installationID int64, subject SubjectKey) (Status, error) {
+func LoadStatus(ctx context.Context, q *sqlcdb.Queries, appID, installationID int64, subject SubjectKey) (Status, error) {
 	key := AccessKey{AppID: appID, InstallationID: installationID, RepositoryID: subject.RepositoryID}
 	grant, err := loadRefresh(ctx, q, key)
 	if err != nil {
@@ -118,10 +118,10 @@ func (g *State) ResourceStatus(ctx context.Context, key ResourceKey) (*RefreshSt
 	if err := key.validate(); err != nil {
 		return nil, err
 	}
-	return loadResourceStatus(ctx, g.db, key)
+	return loadResourceStatus(ctx, g.queries, key)
 }
 
-func loadResourceStatus(ctx context.Context, q Querier, key ResourceKey) (*RefreshStatus, error) {
+func loadResourceStatus(ctx context.Context, q *sqlcdb.Queries, key ResourceKey) (*RefreshStatus, error) {
 	row, err := loadRefresh(ctx, q, key)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -159,9 +159,9 @@ func (row refreshRow) status() (RefreshStatus, error) {
 	return status, nil
 }
 
-func LoadSubscriptionStatus(ctx context.Context, q Querier, id uuid.UUID) (Status, error) {
+func LoadSubscriptionStatus(ctx context.Context, q *sqlcdb.Queries, id uuid.UUID) (Status, error) {
 	subject := SubjectKey{}
-	subscriptionStatusRow, err := sqlcdb.New(q).SubscriptionStatus(ctx, id)
+	subscriptionStatusRow, err := q.SubscriptionStatus(ctx, id)
 	app := subscriptionStatusRow.GithubAppID.Int64
 	installation := subscriptionStatusRow.GithubInstallationID.Int64
 	repository := subscriptionStatusRow.GithubRepositoryID.Int64

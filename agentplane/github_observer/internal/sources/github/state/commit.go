@@ -127,8 +127,8 @@ func ensureGitHubCommitRefresh(ctx context.Context, tx transaction.Tx, key Commi
 }
 
 // githubCommitParent reads the PR refresh generation and current head captured by a commit observation lease.
-func githubCommitParent(ctx context.Context, q Querier, key CommitRefreshKey) (int64, string, error) {
-	commitParentRow, err := sqlcdb.New(q).CommitParent(ctx, int64(key.Subject.RepositoryID), key.Subject.Kind, key.Subject.Key)
+func githubCommitParent(ctx context.Context, q *sqlcdb.Queries, key CommitRefreshKey) (int64, string, error) {
+	commitParentRow, err := q.CommitParent(ctx, int64(key.Subject.RepositoryID), key.Subject.Kind, key.Subject.Key)
 	if err != nil {
 		return 0, "", err
 	}

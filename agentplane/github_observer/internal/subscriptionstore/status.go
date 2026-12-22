@@ -5,10 +5,8 @@ import (
 	"database/sql"
 	"errors"
 
-	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
-
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sourceadapter"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/subscriptionstore/internal/watchrow"
-
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
 	"github.com/google/uuid"
 )
@@ -18,7 +16,7 @@ import (
 func (s *Store) ProviderSubscription(ctx context.Context, id uuid.UUID) (*Subscription, error) {
 	var result *Subscription
 	err := s.runner.RunNamed(ctx, transaction.OperationSourceStatus, func(tx transaction.Tx) error {
-		row, err := sqlcdb.New(tx).ReadWatch(ctx, id)
+		row, err := tx.Queries.ReadWatch(ctx, id)
 		if err != nil {
 			return err
 		}
@@ -29,7 +27,8 @@ func (s *Store) ProviderSubscription(ctx context.Context, id uuid.UUID) (*Subscr
 		if err != nil {
 			return err
 		}
-		if err := sub.LoadSourceStatus(ctx, tx); err != nil {
+		sub.SourceStatus, err = sourceadapter.LoadSubscriptionStatus(ctx, tx.Queries, sub.ID, sub.Source)
+		if err != nil {
 			return err
 		}
 		result = &sub

@@ -53,7 +53,7 @@ func (key CommentRefreshKey) ensure(ctx context.Context, tx transaction.Tx) erro
 // page movement, timestamp granularity and comments written during the read.
 // Failed or interrupted reads never advance last_success_at.
 func (g *State) CommentSince(ctx context.Context, key CommentRefreshKey, overlap time.Duration) (time.Time, error) {
-	since, err := sqlcdb.New(g.db).CommentSince(ctx, sqlcdb.CommentSinceParams{
+	since, err := g.queries.CommentSince(ctx, sqlcdb.CommentSinceParams{
 		GithubAppID:          sql.NullInt64{Int64: key.AppID, Valid: true},
 		GithubInstallationID: sql.NullInt64{Int64: key.InstallationID, Valid: true},
 		GithubRepositoryID:   sql.NullInt64{Int64: key.Subject.RepositoryID, Valid: true},

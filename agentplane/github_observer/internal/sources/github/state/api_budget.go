@@ -29,7 +29,7 @@ const (
 // larger than the burst can finish. GitHub's own backoff applies to both.
 func (g *State) TakeAPIRequest(ctx context.Context, appID, installationID int64, spacing time.Duration, burst int, continuation bool) (APIRequestDecision, error) {
 	credit := spacing * time.Duration(burst-1)
-	_, err := sqlcdb.New(g.db).TakeRequest(ctx, sqlcdb.TakeRequestParams{
+	_, err := g.queries.TakeRequest(ctx, sqlcdb.TakeRequestParams{
 		AppID:          appID,
 		InstallationID: installationID,
 		SpacingSeconds: spacing.Seconds(),
@@ -46,7 +46,7 @@ func (g *State) TakeAPIRequest(ctx context.Context, appID, installationID int64,
 
 	// Classify the same snapshot that supplies the retry deadline. GitHub's
 	// explicit block takes precedence when both limits apply.
-	budgetDeadlineRow, err := sqlcdb.New(g.db).BudgetDeadline(ctx, sqlcdb.BudgetDeadlineParams{
+	budgetDeadlineRow, err := g.queries.BudgetDeadline(ctx, sqlcdb.BudgetDeadlineParams{
 		AppID:          appID,
 		InstallationID: installationID,
 		Secs:           credit.Seconds(),
@@ -65,7 +65,7 @@ func (g *State) TakeAPIRequest(ctx context.Context, appID, installationID int64,
 // BlockAPIRequests remembers a provider deadline across replicas, permission profiles and restarts.
 // Installation zero is the separate App-authenticated bucket.
 func (g *State) BlockAPIRequests(ctx context.Context, appID, installationID int64, until time.Time) error {
-	err := sqlcdb.New(g.db).BlockRequests(ctx, appID, installationID, sql.NullTime{Time: until, Valid: true})
+	err := g.queries.BlockRequests(ctx, appID, installationID, sql.NullTime{Time: until, Valid: true})
 	if err != nil {
 		return fmt.Errorf("record GitHub PR API backoff: %w", err)
 	}
@@ -89,7 +89,7 @@ func (g *State) ReleaseDeferred(ctx context.Context, held RefreshLease, deferred
 		table, _ := held.Key.refresh()
 		return deferred, table.Release(ctx, g.db, held.held)
 	}
-	waitedSeconds, err := releaseWaiting(ctx, sqlcdb.New(g.db), held.Key, held.held.Holder, *deferred.budgetInstallation == 0)
+	waitedSeconds, err := releaseWaiting(ctx, g.queries, held.Key, held.held.Holder, *deferred.budgetInstallation == 0)
 	if errors.Is(err, sql.ErrNoRows) {
 		// The claim was taken over; its holder owns the wait.
 		waitedSeconds = 0
@@ -112,7 +112,7 @@ func (g *State) FinishAPIWait(ctx context.Context, held RefreshLease, installati
 	if !since.Valid {
 		return 0, nil
 	}
-	admitted, err := admitWaiting(ctx, sqlcdb.New(g.db), held.Key, held.held.Holder, installationID == 0, since.Time)
+	admitted, err := admitWaiting(ctx, g.queries, held.Key, held.held.Holder, installationID == 0, since.Time)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil
 	}
@@ -124,7 +124,7 @@ func (g *State) FinishAPIWait(ctx context.Context, held RefreshLease, installati
 
 // PRAPIBudgetLag is how far the App's furthest installation budget clock runs ahead of now, zero when none does.
 func (g *State) PRAPIBudgetLag(ctx context.Context, appID int64) (time.Duration, error) {
-	seconds, err := sqlcdb.New(g.db).BudgetLag(ctx, appID)
+	seconds, err := g.queries.BudgetLag(ctx, appID)
 	return time.Duration(seconds * float64(time.Second)), err
 }
 
