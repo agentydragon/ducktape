@@ -605,6 +605,11 @@ inside allocations in `reached_fields_test`. Audit the heap frame in
 `machine_path_array_axioms_test`, `machine_nested_array_axioms_test` and
 `rotation_observation_axioms_test`.
 
+When extending an allocation planner, include any new initializer roots
+in `HostRotation.allocationCandidate`. Recheck `reached_fields_test` for
+independent and conflicting property reads and `record_rotation_test`
+for host-dependent moves.
+
 For physical publication run `keep_going_test` (refused then accepted rename and strict replay),
 `operations_graph_realization_test` (stale physical spelling), `authored_spec_test` and
 `certified_startup_test`. See the [proof map](../PROOF_MAP.md).

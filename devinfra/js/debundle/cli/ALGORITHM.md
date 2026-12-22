@@ -2920,6 +2920,13 @@ input regions and the destination. In [the test](../checker/Checker/Reached/Test
 an independent call cannot change the projected property. The write
 `seed.value = 5` reaches the protected region and prevents the move.
 
+Before building the [allocation frame](../checker/Checker/Host/Allocation.lean),
+check the declaration's initializer. A call such as `make()` cannot start
+any of the three plans, so skip the store and capture scans. Keep scalar
+and projection roots such as `seed.value` as well as functions, arrays,
+objects and supported derived classes. This filter can only reject a row;
+the planner still checks the entire initializer at the reached state.
+
 For the allocation frame, start with region zero, the crossed rows'
 regions and their captured references. Follow outgoing references in the
 reached store. The complement is the proposed private heap. Check closure,
