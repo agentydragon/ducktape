@@ -4705,6 +4705,50 @@ Preserve the continuity gates for changes to the combined deployment.
   Keep it inaccessible until those requirements are settled. Physical deletion
   needs a separate decision and does not block code cleanup.
 
+### Typed Environment storage
+
+Keep the existing Environment UIDs and the [control plane continuity checks](control_plane_rollout.md).
+The [record granularity decision](#environment_record_granularity--reconsider-the-environment-records-granularity)
+addresses which resources have independent lifetimes and can proceed separately.
+
+```mermaid
+flowchart LR
+    ENVIRONMENT_TYPED_ROLLOUT[Roll out typed writes] -->|before switching readers| ENVIRONMENT_TYPED_READS[Switch readers]
+    ENVIRONMENT_TYPED_READS -->|after rollback readers retire| ENVIRONMENT_OBJECT_RETIRE[Remove the JSON object]
+```
+
+PR states below and in the Runtime tasks are from GitHub, 2026-12-22 07:40 UTC.
+
+- **ENVIRONMENT_TYPED_ROLLOUT** (in review, [#27260](https://github.com/agentydragon/ducktape/pull/27260)).
+  Roll out Goose expansion and dual writes. The [400-row upgrade](https://app.buildbuddy.io/invocation/9dc0b86c-a12a-4671-8414-0eb517f06609)
+  covers the initial copy. Old writers can still invalidate projections or omit binary receipts.
+  After they retire, run a versioned catch-up. Verify coverage, compare each retryable receipt's
+  caller, initial Identity UID and decoded request, and measure controller write cost.
+- **ENVIRONMENT_TYPED_READS** (prototype in progress; production switch waits for rollout).
+  Move Environments, create retries and Dispatcher admission to typed reads. Verify UID-only
+  Identity binding, rejection of stale Runtime observations and recovery after a lost create reply.
+  Exercise deletion racing both admission and wake, including the lock wait and query cost.
+  [Draft #27268](https://github.com/agentydragon/ducktape/pull/27268) probes the read under the
+  parent lock; [draft #27253](https://github.com/agentydragon/ducktape/pull/27253) covers caller defaults.
+- **ENVIRONMENT_OBJECT_RETIRE** (blocked on typed reads). Once all serving and rollback binaries
+  work without `sandbox_record.object`, remove the JSON writer, fallback readers, invalidation
+  trigger and object column. Verify upgrade, restart and retry against the contracted schema.
+
+### Runtime launch compatibility
+
+These tasks can proceed independently. A runner can accept a literal path before it reads the
+HarnessStore UID from the binary payload.
+
+- **RUNTIME_LAUNCH_PB_PATH** (waiting on image compatibility). Verify supported Pod, KubeVirt and
+  Firecracker images boot with `--launch-file .../launch.pb` and a binary-only launch volume.
+  Switch Pod and guest commands, then remove the `launch.json` argument alias once deployed and
+  rollback commands no longer use it. [Runtime configuration](../env/runtime/docs/config.md)
+- **RUNTIME_LAUNCH_PIN_RETIRE** (dual publication in review,
+  [#27267](https://github.com/agentydragon/ducktape/pull/27267)). Verify binary-only and legacy
+  pins during mixed rollout and reject conflicting pins. Once all writers supply the binary UID
+  and supported readers including rollback images consume it, remove the
+  `launch.json.harness-store-uid` file and fallback. Verify the same volume stays pinned on restart.
+
 ### Existing Go layout work
 
 Sessions now hosts both components of the [original pair](../docs/adr_two_binaries.md). The
