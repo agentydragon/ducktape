@@ -1,4 +1,6 @@
 # gazelle:resolve py agentplane.controlplane.environments.v1.environment_service_pb2 //agentplane/controlplane/environments/v1:environment_service_pb2
+# gazelle:resolve py agentplane.controlplane.environments.v1.environment_service_pb2_grpc //agentplane/controlplane/environments/v1:environment_service_pb2_grpc
+# gazelle:resolve py agentplane.policy.v1.policy_service_pb2 //agentplane/policy/v1:policy_service_pb2
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
 package(
@@ -72,13 +74,10 @@ py_library(
 py_library(
     name = "sandbox_records",
     srcs = ["sandbox_records.py"],
-    data = ["//agentplane/controlplane/environments/testing/record_fixture"],
     deps = [
         "//agentplane:sandbox_resource",
-        "//agentplane/testing:postgres_url",
         "//util:db_url",
         "@pypi//asyncpg",
-        "@rules_python//python/runfiles",
     ],
 )
 
@@ -93,16 +92,29 @@ py_library(
 )
 
 py_test(
-    name = "test_sandbox_records",
+    name = "test_controller",
     size = "medium",
-    srcs = ["test_sandbox_records.py"],
+    srcs = ["test_controller.py"],
     requires_docker = True,
     deps = [
-        ":sandbox_records",
+        ":environment_service_process",
         "//:conftest",
+        "//agentplane/controlplane/environments/v1:environment_service_pb2",
+        "//agentplane/controlplane/environments/v1:environment_service_pb2_grpc",
+        "//agentplane/net/peertls:config",
+        "//agentplane/policy/testing:fixtures",
+        "//agentplane/policy/testing:policy_controller_process",
+        "//agentplane/policy/testing:workload_registrations",
+        "//agentplane/policy/v1:policy_service_pb2",
+        "//agentplane/testing:kubernetes_apiserver",
+        "//agentplane/testing:kubernetes_apiserver_fixtures",
+        "//agentplane/testing:tls",
         "//testing:postgres_fixtures",
-        "//util:db_url",
-        "@pypi//asyncpg",
+        "@pypi//grpcio",
+        "@pypi//kubernetes_asyncio",
+        "@pypi//protobuf",  # keep: generated RPC types
         "@pypi//pytest_bazel",
+        "@pypi//types_grpcio",  # keep: generated RPC types
+        "@pypi//types_protobuf",  # keep: generated RPC types
     ],
 )

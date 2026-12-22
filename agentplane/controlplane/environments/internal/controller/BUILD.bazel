@@ -36,6 +36,7 @@ go_library(
     visibility = [
         "//agentplane/controlplane/environments/controlplane:__pkg__",
         "//agentplane/controlplane/environments/internal/runtimecontrol:__pkg__",
+        "//agentplane/controlplane/environments/testing/serving_fixture:__pkg__",
     ],
     deps = [
         "//agentplane/controlplane/environments/internal/compute",

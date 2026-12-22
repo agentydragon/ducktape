@@ -1,15 +1,20 @@
-// This fixture runs the production every-replica listener without leader-only reconcilers.
-// App tests own their Sandbox status and Runtime process; full manager coverage lives in k3s.
+// Run the production listener, optionally with the Sandbox reconciler on envtest.
 package main
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"log"
 	"os"
 	"os/signal"
 	"strings"
 	"syscall"
+	"time"
+
+	sandboxcontroller "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/controller"
+	"sigs.k8s.io/controller-runtime/pkg/cache"
+	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentsconfig"
@@ -143,6 +148,10 @@ func run(ctx context.Context, _ *sql.DB, _ *component.Policy, ready chan<- servi
 	if ready != nil {
 		settings.Rpc = nil
 	}
+	reconcile := os.Getenv("ENVIRONMENTS_TEST_RECONCILE") == "1"
+	if reconcile {
+		settings.TemplateWriters = callers
+	}
 	server, err := serving.New(settings, namespace, config, scheme, policyClient, identities, sandboxclaims.Disabled(), registrations, records, nil)
 	if err != nil {
 		return err
@@ -150,7 +159,34 @@ func run(ctx context.Context, _ *sql.DB, _ *component.Policy, ready chan<- servi
 	if ready != nil {
 		ready <- server.API()
 	}
-	return server.Start(ctx)
+	if !reconcile {
+		return server.Start(ctx)
+	}
+	byObject, err := sandboxcontroller.CacheByObject(false)
+	if err != nil {
+		return err
+	}
+	mgr, err := ctrl.NewManager(config, ctrl.Options{
+		Scheme: scheme, Metrics: metricsserver.Options{BindAddress: "0"},
+		Cache: cache.Options{DefaultNamespaces: map[string]cache.Config{namespace: {}}, ByObject: byObject},
+	})
+	if err != nil {
+		return err
+	}
+	r := &sandboxcontroller.Reconciler{
+		Kube:      sandboxcontroller.NewKubernetesBackend(mgr.GetClient(), mgr.GetAPIReader(), false, records),
+		Namespace: namespace, Rows: records, Templates: records, Now: time.Now,
+		Ownership: sandboxcontroller.Ownership{Holder: rand.Text(), Duration: settings.GetSandboxOwnershipDuration().AsDuration()},
+		Claims:    sandboxclaims.Disabled(), Identities: identities, Credentials: registrations,
+		RepairInterval: 2 * time.Second, States: sandboxcontroller.NewRuntimeStates(nil, time.Now), Quiescer: noSessions{},
+	}
+	if err := r.SetupWithManager(mgr); err != nil {
+		return err
+	}
+	if err := mgr.Add(server); err != nil {
+		return err
+	}
+	return mgr.Start(ctx)
 }
 
 func split(value string) []string {
@@ -164,4 +200,11 @@ func split(value string) []string {
 		}
 	}
 	return values
+}
+
+// The envtest API server has no kubelet to start a Runtime or its Sessions.
+type noSessions struct{}
+
+func (noSessions) Quiesce(context.Context, *sandboxapi.Sandbox, *time.Time) (sandboxcontroller.QuiesceResult, error) {
+	return sandboxcontroller.QuiesceResult{}, nil
 }
