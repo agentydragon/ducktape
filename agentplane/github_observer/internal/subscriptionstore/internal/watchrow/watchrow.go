@@ -77,20 +77,6 @@ func UTC(t time.Time) *time.Time {
 	return &t
 }
 
-func (s *Subscription) LoadSourceStatus(ctx context.Context, q querier) error {
-	status, err := sourceadapter.LoadSubscriptionStatus(ctx, q, s.ID, s.Source)
-	if err != nil {
-		return err
-	}
-	s.SourceStatus = status
-	return nil
-}
-
-// querier is the read surface a database and a transaction share.
-type querier interface {
-	sqlcdb.DBTX
-}
-
 // Owner identifies the Session execution Identity.
 type Owner struct {
 	Identity model.Identity

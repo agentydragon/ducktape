@@ -31,11 +31,6 @@ func Lock(ctx context.Context, tx transaction.Tx) error {
 	return err
 }
 
-// Querier is the read-only SQL surface used for source-state reads inside the caller's transaction.
-type Querier interface {
-	sqlcdb.DBTX
-}
-
 // AccessKey names one installation's access to one repository, which is shared by every subscription
 // that reads the repository through it.
 type AccessKey struct {
@@ -155,13 +150,12 @@ func (e *RefreshDeferredError) BudgetDenial() bool { return e.budgetInstallation
 // Access includes all shared refresh fields plus the installation fence.
 type refreshRow sqlcdb.LoadAccessRefreshRow
 
-func loadRefresh(ctx context.Context, q Querier, key RefreshKey) (refreshRow, error) {
+func loadRefresh(ctx context.Context, q *sqlcdb.Queries, key RefreshKey) (refreshRow, error) {
 	return readRefresh(ctx, q, key, false)
 }
 
 // readRefresh can require a resource and its PR parent to exist in the same snapshot.
-func readRefresh(ctx context.Context, db Querier, key RefreshKey, requireResourceParent bool) (refreshRow, error) {
-	q := sqlcdb.New(db)
+func readRefresh(ctx context.Context, q *sqlcdb.Queries, key RefreshKey, requireResourceParent bool) (refreshRow, error) {
 	checked := func(row refreshRow, err error) (refreshRow, error) {
 		if err != nil {
 			table, _ := key.refresh()
@@ -196,7 +190,7 @@ func (row refreshRow) accessValid(at time.Time) bool {
 
 // ValidTx checks that the repository grant is still valid at the original generations.
 func (f AccessFence) ValidTx(ctx context.Context, q transaction.Tx) (bool, error) {
-	row, err := loadRefresh(ctx, q, f.Key)
+	row, err := loadRefresh(ctx, q.Queries, f.Key)
 	if err != nil {
 		return false, err
 	}
@@ -220,8 +214,9 @@ func AddRevisionTx(ctx context.Context, tx transaction.Tx, key SubjectKey, sha s
 // State is the refresh state shared by every subscription that reads the same repository access or
 // subject: one lease at a time per row, so GitHub is called once however many subscriptions need the answer.
 type State struct {
-	db     *sql.DB
-	runner *transaction.Runner
+	db      *sql.DB
+	queries *sqlcdb.Queries
+	runner  *transaction.Runner
 	// freshness is how long a validation or a subject refresh stays good.
 	freshness    time.Duration
 	mergeability protosettings.Backoff
@@ -229,7 +224,7 @@ type State struct {
 }
 
 func New(db *sql.DB, runner *transaction.Runner, freshness time.Duration, mergeability protosettings.Backoff, publication publication.Adapter) *State {
-	return &State{db: db, runner: runner, freshness: freshness, mergeability: mergeability, publication: publication}
+	return &State{db: db, queries: sqlcdb.New(db), runner: runner, freshness: freshness, mergeability: mergeability, publication: publication}
 }
 
 // Freshness is the lifetime of a shared observation. Branch followers schedule
@@ -263,7 +258,7 @@ func (g *State) Acquire(ctx context.Context, key RefreshKey) (*RefreshLease, err
 			return nil, err
 		}
 	}
-	row, err := readRefresh(ctx, g.db, key, true)
+	row, err := readRefresh(ctx, g.queries, key, true)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
@@ -274,7 +269,7 @@ func (g *State) Acquire(ctx context.Context, key RefreshKey) (*RefreshLease, err
 		}
 		// A deferral changes nothing, so answer it without queueing for the GitHub lock. The locked path below
 		// still decides every claim.
-		if err := deferUnlocked(ctx, g.db, key, row, at); err != nil {
+		if err := deferUnlocked(ctx, g.queries, key, row, at); err != nil {
 			return nil, err
 		}
 	}
@@ -290,7 +285,7 @@ func (g *State) Acquire(ctx context.Context, key RefreshKey) (*RefreshLease, err
 			if err := ensureGitHubCommitRefresh(ctx, tx, commit); err != nil {
 				return err
 			}
-			generation, headSHA, err := githubCommitParent(ctx, tx, commit)
+			generation, headSHA, err := githubCommitParent(ctx, tx.Queries, commit)
 			if err != nil {
 				return err
 			}
@@ -305,7 +300,7 @@ func (g *State) Acquire(ctx context.Context, key RefreshKey) (*RefreshLease, err
 			if err := review.ensure(ctx, tx); err != nil {
 				return err
 			}
-			generation, exists, err := githubReviewParent(ctx, tx, review.parent())
+			generation, exists, err := githubReviewParent(ctx, tx.Queries, review.parent())
 			if err != nil {
 				return err
 			}
@@ -314,7 +309,7 @@ func (g *State) Acquire(ctx context.Context, key RefreshKey) (*RefreshLease, err
 			}
 			reviewGeneration = &generation
 		}
-		row, err := loadRefresh(ctx, tx, key)
+		row, err := loadRefresh(ctx, tx.Queries, key)
 		if err != nil {
 			return err
 		}
@@ -323,7 +318,7 @@ func (g *State) Acquire(ctx context.Context, key RefreshKey) (*RefreshLease, err
 			return nil
 		}
 		if row.NextAttempt.Valid && row.NextAttempt.Time.After(at) {
-			return deferRefreshBackoff(ctx, tx, key, row)
+			return deferRefreshBackoff(ctx, tx.Queries, key, row)
 		}
 		table, args := key.refresh()
 		held, err := table.Acquire(ctx, tx, args, refreshLease)
@@ -362,7 +357,7 @@ func (g *State) Acquire(ctx context.Context, key RefreshKey) (*RefreshLease, err
 // deferUnlocked returns the *RefreshDeferredError the locked path of Acquire would return for row: a backoff that
 // has not passed, or another holder's live lease. It returns nil whenever the locked path must decide, including
 // when a commit or review parent check would end that path before the row is consulted.
-func deferUnlocked(ctx context.Context, q Querier, key RefreshKey, row refreshRow, at time.Time) error {
+func deferUnlocked(ctx context.Context, q *sqlcdb.Queries, key RefreshKey, row refreshRow, at time.Time) error {
 	backoff := row.NextAttempt.Valid && row.NextAttempt.Time.After(at)
 	if !backoff && !row.ClaimUntil.Valid {
 		return nil
@@ -388,7 +383,7 @@ func deferUnlocked(ctx context.Context, q Querier, key RefreshKey, row refreshRo
 	if backoff {
 		return deferRefreshBackoff(ctx, q, key, row)
 	}
-	until, err := refreshDeadline(ctx, sqlcdb.New(q), key, time.Time{}, false)
+	until, err := refreshDeadline(ctx, q, key, time.Time{}, false)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -398,12 +393,12 @@ func deferUnlocked(ctx context.Context, q Querier, key RefreshKey, row refreshRo
 	return &RefreshDeferredError{Until: until.UTC()}
 }
 
-func deferRefreshBackoff(ctx context.Context, tx Querier, key RefreshKey, row refreshRow) error {
+func deferRefreshBackoff(ctx context.Context, q *sqlcdb.Queries, key RefreshKey, row refreshRow) error {
 	until := row.NextAttempt.Time
 	if row.ClaimUntil.Valid {
 		// A live lease takes precedence over backoff and is timed by the database clock.
 		var err error
-		until, err = refreshDeadline(ctx, sqlcdb.New(tx), key, until, true)
+		until, err = refreshDeadline(ctx, q, key, until, true)
 		if err != nil {
 			return err
 		}
@@ -414,7 +409,7 @@ func deferRefreshBackoff(ctx context.Context, tx Querier, key RefreshKey, row re
 // Fence is the fence of an access that is valid now, or fails with *RefreshDeferredError, naming now, if it is
 // not.
 func (g *State) Fence(ctx context.Context, key AccessKey) (AccessFence, error) {
-	row, err := loadRefresh(ctx, g.db, key)
+	row, err := loadRefresh(ctx, g.queries, key)
 	if err != nil {
 		return AccessFence{}, err
 	}
@@ -434,7 +429,7 @@ func leased(ctx context.Context, tx transaction.Tx, refresh RefreshLease) (refre
 	if err := fenceRefreshLease(ctx, tx, refresh); err != nil {
 		return refreshRow{}, err
 	}
-	row, err := loadRefresh(ctx, tx, refresh.Key)
+	row, err := loadRefresh(ctx, tx.Queries, refresh.Key)
 	if err != nil {
 		return refreshRow{}, err
 	}
@@ -444,14 +439,14 @@ func leased(ctx context.Context, tx transaction.Tx, refresh RefreshLease) (refre
 		current = refresh.InstallationGeneration != nil && row.InstallationGeneration == *refresh.InstallationGeneration
 	}
 	if commit, ok := refresh.Key.(CommitRefreshKey); ok && current {
-		generation, headSHA, err := githubCommitParent(ctx, tx, commit)
+		generation, headSHA, err := githubCommitParent(ctx, tx.Queries, commit)
 		if err != nil {
 			return refreshRow{}, err
 		}
 		current = refresh.SubjectGeneration != nil && generation == *refresh.SubjectGeneration && headSHA == refresh.HeadSHA
 	}
 	if review, ok := refresh.Key.(feedbackResource); ok && current {
-		generation, exists, err := githubReviewParent(ctx, tx, review.parent())
+		generation, exists, err := githubReviewParent(ctx, tx.Queries, review.parent())
 		if err != nil {
 			return refreshRow{}, err
 		}
@@ -511,13 +506,6 @@ func stringValue(p *string) string {
 		return ""
 	}
 	return *p
-}
-
-func optionalTime(p *time.Time) sql.NullTime {
-	if p == nil {
-		return sql.NullTime{}
-	}
-	return sql.NullTime{Time: *p, Valid: true}
 }
 
 func sharedRow(r sqlcdb.LoadSubjectRefreshRow) refreshRow {

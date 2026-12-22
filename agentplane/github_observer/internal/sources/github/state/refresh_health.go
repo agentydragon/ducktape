@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
-
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notifications/github/model" // Distinguishes GitHub-owned types from common notification model types.
 	"github.com/google/uuid"
 )
@@ -23,7 +21,7 @@ type RefreshHealth struct {
 func (g *State) PRRefreshHealth(ctx context.Context, appID int64,
 	selected func(uuid.UUID, []byte) (map[githubmodel.EventName]bool, error),
 ) (map[string]RefreshHealth, error) {
-	rows, err := sqlcdb.New(g.db).RefreshHealth(ctx, appID)
+	rows, err := g.queries.RefreshHealth(ctx, appID)
 	if err != nil {
 		return nil, fmt.Errorf("query GitHub PR refresh snapshot: %w", err)
 	}

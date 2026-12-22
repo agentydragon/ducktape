@@ -338,6 +338,6 @@ func (g *State) CompleteAccess(ctx context.Context, lease RefreshLease, reposito
 				return fmt.Errorf("github_repository %v: %d rows renamed", key.RepositoryID, updated)
 			}
 		}
-		return tx.Queries.ValidateGrant(ctx, sqlcdb.ValidateGrantParams{AppID: key.AppID, InstallationID: key.InstallationID, RepositoryID: key.RepositoryID, Observed: optionalTime(&at), Expires: at.Add(g.freshness), ValidatedInstallationGeneration: sql.NullInt64{Int64: *lease.InstallationGeneration, Valid: true}})
+		return tx.Queries.ValidateGrant(ctx, sqlcdb.ValidateGrantParams{AppID: key.AppID, InstallationID: key.InstallationID, RepositoryID: key.RepositoryID, Observed: sql.NullTime{Time: at, Valid: true}, Expires: at.Add(g.freshness), ValidatedInstallationGeneration: sql.NullInt64{Int64: *lease.InstallationGeneration, Valid: true}})
 	})
 }
