@@ -63,10 +63,15 @@ func (a *commands) requestAccountCommand() *cobra.Command {
 				return err
 			}
 			description := fmt.Sprintf("Bind %s to %s (%s) until %s via %s/%s.\n%s", set, id.GetName(), id.GetUid(), expiry, namespace, name, reason)
+			title := fmt.Sprintf("Use %s for %s", set, duration)
+			// Never present a truncated set name as the account being approved.
+			if len(title) > 60 {
+				title = fmt.Sprintf("K8s account for %s (see details)", duration)
+			}
 			a.AnnounceKey(key)
 			receipt, err := a.post(ctx, client, &action_servicepb.SubmitActionRequestRequest{
 				IdempotencyKey: key, Action: &action_servicepb.ActionIdentity{Group: "kubernetes_admin", Name: "resources_create_or_update"},
-				Title: fmt.Sprintf("Use %.32s for %s", set, duration), Description: &description, Arguments: arguments,
+				Title: title, Description: &description, Arguments: arguments,
 			})
 			if err != nil {
 				return err

@@ -181,7 +181,8 @@ func TestAccountRequestPinsCurrentIdentityWithDeadline(t *testing.T) {
 	fake, actions := newActionFake(t)
 	env := actionsEnv(actions)
 	maps.Copy(env, egressEnv(endpoint))
-	args := []string{"actions", "request-k8s-account", "reader", "--namespace", "policies", "--duration", "15m", "--reason", "inspect logs", "--json"}
+	account := strings.Repeat("a", 56) + "-reader"
+	args := []string{"actions", "request-k8s-account", account, "--namespace", "policies", "--duration", "15m", "--reason", "inspect logs", "--json"}
 	if code, _, _ := invoke(env, args...); code == 0 {
 		t.Fatal("missing identity accepted")
 	}
@@ -191,12 +192,15 @@ func TestAccountRequestPinsCurrentIdentityWithDeadline(t *testing.T) {
 		if r.Action.Group != "kubernetes_admin" || r.Action.Name != "resources_create_or_update" {
 			t.Errorf("wrong action %v", r.Action)
 		}
+		if len(r.Title) > 60 || !strings.Contains(r.GetDescription(), "k8s-account-"+account) || !strings.Contains(r.Title, "see details") {
+			t.Errorf("long account not identified clearly: %q %q", r.Title, r.GetDescription())
+		}
 		resource := decodeObject(t, r.Arguments.Fields["resource"].GetStringValue())
 		spec := resource["spec"].(map[string]any)["forProvider"].(map[string]any)
 		id := spec["subject"].(map[string]any)["identity"].(map[string]any)
 		sets := spec["policySets"].([]any)
 		expires, err := time.Parse(time.RFC3339, spec["expiresAt"].(string))
-		if resource["kind"] != "PolicyBinding" || resource["metadata"].(map[string]any)["namespace"] != "policies" || id["uid"] != "test-uid" || len(sets) != 1 || sets[0] != "k8s-account-reader" || err != nil || expires.Before(before) || expires.After(time.Now().Add(15*time.Minute)) {
+		if resource["kind"] != "PolicyBinding" || resource["metadata"].(map[string]any)["namespace"] != "policies" || id["uid"] != "test-uid" || len(sets) != 1 || sets[0] != "k8s-account-"+account || err != nil || expires.Before(before) || expires.After(time.Now().Add(15*time.Minute)) {
 			t.Errorf("unexpected request %v", resource)
 		}
 		return &action_servicepb.SubmitActionRequestResponse{ActionRequest: submittedReceipt(r)}, nil

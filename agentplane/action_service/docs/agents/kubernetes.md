@@ -61,6 +61,9 @@ the Kubernetes Action. Expiry runs from submission, including approval time. Che
 Use the binding name in the Action description for early revocation. Request only a known account;
 the command does not check which sets exist. The policy namespace is deployment-specific.
 
+If submission times out, recover the original request with `agentplane actions get --key KEY`
+using the key printed on stderr. Running the command again creates a new binding request.
+
 For other egress or Action sets, bind your Identity by UID from `agentplane egress rules`.
 Use the PolicySet's namespace. `kubectl auth whoami` identifies the impersonated Kubernetes
 account, not your Identity. Discover sets with `kubectl get policysets -n <policy-namespace>`
