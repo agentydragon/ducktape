@@ -166,6 +166,7 @@ func run(ctx context.Context, settings samplersettings.Settings, databaseURL str
 	runtime := residentruntime.New(store, settings, session.NewCodeModeHost(codemode.NewManager(context.Background(), settings.GetCodeModeHost(), settings.GetLogs(), settings.RPCTimeout(), settings.CodeModeObservationTimeout()), store, actionClient, settings.GetJournalCodeModeFrames()))
 	// The health-only listener stays untraced: probes would each start a root span.
 	serverOptions := []grpc.ServerOption{grpc.MaxRecvMsgSize(64 * 1024 * 1024), grpc.MaxSendMsgSize(64 * 1024 * 1024), observability.GRPCServerOption()}
+	watchStop := make(chan struct{})
 	register := func(server *grpc.Server) {
 		sampler := samplerrpc.Sampler{Store: store, Runtime: runtime, Settings: settings, Wakeups: hub}
 		statspb.RegisterJournalStatsServiceServer(server, journalstats.Sampler(db))
@@ -174,7 +175,7 @@ func run(ctx context.Context, settings samplersettings.Settings, databaseURL str
 			AdmissionTimeout: settings.RPCTimeout(),
 		})
 		sampleradminpb.RegisterSamplerAdminServer(server, &samplerrpc.SamplerAdmin{Sampler: sampler})
-		harnesshostpb.RegisterHarnessHostServer(server, &samplerrpc.HarnessHost{Sampler: sampler})
+		harnesshostpb.RegisterHarnessHostServer(server, &samplerrpc.HarnessHost{Sampler: sampler, WatchStop: watchStop})
 	}
 	healthServer := health.NewServer()
 	healthOnlyServer := newHealthOnlyServer(healthServer)
@@ -230,6 +231,7 @@ func run(ctx context.Context, settings samplersettings.Settings, databaseURL str
 	})
 	running.Go(func() error {
 		<-runningCtx.Done()
+		close(watchStop)
 		healthServer.Shutdown()
 		for _, server := range []*grpc.Server{healthOnlyServer, tlsServer} {
 			stopping, release := graceful.DrainContext(context.Background())
