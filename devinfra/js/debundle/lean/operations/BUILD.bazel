@@ -5902,6 +5902,7 @@ executable_test(
         ":operations_machine_capture",
         ":operations_machine_exchange",
         ":operations_machine_prefix",
+        ":operations_machine_property_frame",
     ],
 )
 
@@ -6359,6 +6360,30 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_machine_own_write",
+    testonly = False,
+    srcs = ["Operations/Machine/OwnWrite.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_declaration",
+        "//devinfra/js/debundle/lean:corejs_guarded_property_write",
+        "//devinfra/js/debundle/lean:corejs_machine_expression",
+        "//devinfra/js/debundle/lean:corejs_region_local",
+        "//devinfra/js/debundle/lean:corejs_suspending_fuel",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_own_write_axioms_test",
+    modules = ["Operations.Machine.OwnWrite"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineOwnWrite.budget",
+        "EsmSplit.Approaches.Operations.MachineOwnWrite.check?",
+    ],
+    deps = [":operations_machine_own_write"],
+)
+
+lean_library(
     name = "operations_machine_prefix",
     testonly = False,
     srcs = ["Operations/Machine/Prefix.lean"],
@@ -6370,6 +6395,7 @@ lean_library(
         ":operations_machine_literal_budget",
         ":operations_machine_local_call",
         ":operations_machine_object",
+        ":operations_machine_own_write",
         ":operations_machine_segments",
         ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_state_match",
@@ -6471,6 +6497,52 @@ lean_library(
         ":operations_machine_frontier",
         ":operations_machine_live_bindings",
     ],
+)
+
+lean_library(
+    name = "operations_machine_property_patch",
+    testonly = False,
+    srcs = ["Operations/Machine/PropertyPatch.lean"],
+    module_system = True,
+    deps = [
+        ":operations_scalar_key",
+        "//devinfra/js/debundle/lean:corejs_binding_update",
+        "//devinfra/js/debundle/lean:corejs_guarded_property_write",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_property_patch_axioms_test",
+    modules = ["Operations.Machine.PropertyPatch"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineProperty.get",
+        "EsmSplit.Approaches.Operations.MachineProperty.put",
+        "EsmSplit.Approaches.Operations.MachineProperty.field_other",
+        "EsmSplit.Approaches.Operations.MachineProperty.overwrite_comm",
+    ],
+    deps = [":operations_machine_property_patch"],
+)
+
+lean_library(
+    name = "operations_machine_property_frame",
+    testonly = False,
+    srcs = ["Operations/Machine/PropertyFrame.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_own_write",
+        ":operations_machine_property_patch",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_property_frame_axioms_test",
+    modules = ["Operations.Machine.PropertyFrame"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineProperty.Patch.commute",
+        "EsmSplit.Approaches.Operations.MachineProperty.Agree.across",
+        "EsmSplit.Approaches.Operations.MachineProperty.frame?",
+    ],
+    deps = [":operations_machine_property_frame"],
 )
 
 lean_library(

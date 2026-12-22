@@ -169,7 +169,7 @@ test("explicit entry imports cannot reverse registration writes", () => {
     config: "reversed_imports.yaml",
     expected: 1,
   });
-  assert.match(verdict.reason, /move changes executable source order/);
+  assert.match(verdict.reason, /cannot exchange units 2 and 4\b/);
 });
 
 test("the checked and emitted entry requests preserve registration order", async () => {
@@ -194,7 +194,7 @@ test("the checked and emitted entry requests preserve registration order", async
     "main/second.mjs",
     "main/first.mjs",
   ]);
-  assert.match(reversed.verdict.reason, /move changes executable source order/);
+  assert.match(reversed.verdict.reason, /cannot exchange units 2 and 4\b/);
 
   // Refusal leaves no output. Swap just the two requests in a copy of the
   // accepted tree so Node evaluates both writes again in a fresh module graph.
