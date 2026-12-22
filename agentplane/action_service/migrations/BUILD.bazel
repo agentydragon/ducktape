@@ -4,6 +4,7 @@ load("//devinfra/go:sqlc.bzl", "sqlc_migrations")
 go_library(
     name = "migrations",
     srcs = [
+        "background.go",
         "errors.go",
         "migrations.go",
         "thread_results.go",
@@ -17,6 +18,7 @@ go_library(
     deps = [
         "//agentplane/action_service/actionresult",
         "//agentplane/action_service/api/contracts:action_service_go_proto",
+        "//agentplane/postgres/background",
         "//agentplane/postgres/migrate",
         "//agentplane/proto:environment_lifecycle_go_proto",
         "//agentplane/thread_service/api/threads:threads_go_proto",

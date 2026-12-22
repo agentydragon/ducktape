@@ -67,6 +67,7 @@ import (
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	policyworkload "github.com/agentydragon/ducktape/agentplane/policy/workloadclient/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
+	"github.com/agentydragon/ducktape/agentplane/postgres/background"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/agentydragon/ducktape/agentplane/postgres/probes"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
@@ -445,6 +446,15 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		return err
 	}
 	defer db.Close()
+	migrationDB, err := postgres.Open(ctx, c.databaseURL, 1, 1)
+	if err != nil {
+		return fmt.Errorf("open background migration pool: %w", err)
+	}
+	defer migrationDB.Close()
+	migrationRunner, err := migrations.Background.Runner(migrationDB, background.OptionsFromConfig(c.settings.GetBackgroundMigrations()))
+	if err != nil {
+		return fmt.Errorf("configure background migrations: %w", err)
+	}
 	hub, err := wakeups.Listen(
 		ctx, c.databaseURL, store.UpdatesChannel, store.DispatchChannel, push.UpdatesChannel, linkage.UpdatesChannel,
 	)
@@ -736,6 +746,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 	}()
 	failed := make(chan error, 1)
 	go func() { failed <- fmt.Errorf("gRPC listener: %w", grpcServer.Serve(listener)) }()
+	supervising.Go(func() { migrationRunner.Run(working) })
 	result := graceful.Wait(ctx, failed)
 	health.Drain()
 	admission.Drain()

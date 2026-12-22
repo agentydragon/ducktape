@@ -20,6 +20,7 @@ from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.identity.auth import listener_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
 from agentplane.net.peertls.config import ACTIONS_URI, HISTORY_SERVICE_URI, SESSION_DISPATCHER_URI
+from agentplane.postgres.background import testing as background_testing
 from agentplane.testing.go_process import GrpcHealth, go_process
 from agentplane.testing.postgres_url import go_postgres_url
 from agentplane.testing.tls import issue_workload_leaf
@@ -80,6 +81,7 @@ async def workload_actions(
                 tls=listener_pb2.TLS(cert_file=str(server_cert), key_file=str(server_key)),
                 spiffe=listener_pb2.SpiffeAuth(ca_file=str(ca_file)),
             ),
+            background_migrations=background_testing.runner(),
             policy_namespace=sandbox.namespace,
             policy_service=sandbox.policy_controller.peer(ACTIONS_URI),
             caller_service_account_namespaces=[sandbox.namespace],

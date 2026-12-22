@@ -185,6 +185,7 @@ py_test(
         "//agentplane/net/peertls:config_pb2",
         "//agentplane/policy:config_pb2",
         "//agentplane/policy/testing:policy_controller_process",
+        "//agentplane/postgres/background:testing",
         "//agentplane/system_tests/driver:action_requests",
         "//agentplane/system_tests/driver:mcp_connection",
         "//agentplane/testing:go_process",

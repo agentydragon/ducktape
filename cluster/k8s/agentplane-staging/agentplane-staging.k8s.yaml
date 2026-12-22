@@ -13870,6 +13870,14 @@ data:
       request_timeout: 40s
     direct_wait: 30s
     argument_pattern_budget: 1s
+    background_migrations:
+      lease: 60s
+      lock_timeout: 1s
+      batch_delay: 0.500s
+      pass_delay: 60s
+      poll: 30s
+      max_retained_wal_bytes: "1073741824"
+      status_interval: 5s
 immutable: false
 ---
 apiVersion: rbac.authorization.k8s.io/v1

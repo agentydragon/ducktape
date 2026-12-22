@@ -3,6 +3,7 @@ package main
 import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
+	"github.com/agentydragon/ducktape/agentplane/action_service/testing/settingstest"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
@@ -10,7 +11,7 @@ import (
 
 // testConfig is a configuration with every setting at its default and no Action groups.
 func testConfig() config {
-	return config{settings: &actionconfig.Settings{}, actionGroups: &catalog.Catalog{}}
+	return config{settings: &actionconfig.Settings{BackgroundMigrations: settingstest.BackgroundMigrations()}, actionGroups: &catalog.Catalog{}}
 }
 
 // policyServiceSettings is the settings block naming a test PolicyService.
