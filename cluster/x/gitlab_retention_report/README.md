@@ -32,7 +32,7 @@ timestamps can be absent. Override with `--project`, `--keep-newest` and
 
 The scanner also protects references in live workloads, committed sources and
 30 days of rollback history (`--rollback-days`). This includes old ReplicaSets,
-Jobs, VM and sandbox templates. A dated tag or SHA-256 digest anywhere in
+Jobs, VM pools, sandbox templates and Crossplane packages and their revisions. A dated tag or SHA-256 digest anywhere in
 scanned text protects matches across repositories, including split Kustomize
 fields, docs and tests. A protected child digest protects the parent index.
 
