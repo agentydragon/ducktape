@@ -58,13 +58,9 @@ func scanTemplate(row sqlcdb.EnvironmentTemplate, err error) (Template, error) {
 	return t, json.Unmarshal(spec, &t.Spec)
 }
 
-func readTemplate(ctx context.Context, db sqlcdb.DBTX, name string) (Template, error) {
-	return scanTemplate(sqlcdb.New(db).Template(ctx, name))
-}
-
 // Template returns the template of this name.
 func (s *Store) Template(ctx context.Context, name string) (Template, error) {
-	return readTemplate(ctx, s.db, name)
+	return scanTemplate(s.queries.Template(ctx, name))
 }
 
 // TemplateByUID reads the live template of the referenced incarnation.
@@ -73,12 +69,12 @@ func (s *Store) TemplateByUID(ctx context.Context, uid string) (Template, error)
 	if err != nil {
 		return Template{}, err
 	}
-	return scanTemplate(sqlcdb.New(s.db).TemplateByUID(ctx, id))
+	return scanTemplate(s.queries.TemplateByUID(ctx, id))
 }
 
 // TemplateNames returns the names of all templates, sorted.
 func (s *Store) TemplateNames(ctx context.Context) ([]string, error) {
-	return sqlcdb.New(s.db).TemplateNames(ctx)
+	return s.queries.TemplateNames(ctx)
 }
 
 // SubscribeTemplateNames calls changed, synchronously and without dropping any, with the name of every template
@@ -94,7 +90,7 @@ func (s *Store) SubscribeTemplateNames(changed func(name string)) (reconnected <
 // TemplateCreatedBy returns the template of this name that the keyed create made, while it still exists.
 func (s *Store) TemplateCreatedBy(ctx context.Context, name string, key TemplateCreateKey) (Template, error) {
 	textKey, bytesKey := key.databaseValues()
-	return scanTemplate(sqlcdb.New(s.db).CreatedTemplate(ctx, sqlcdb.CreatedTemplateParams{
+	return scanTemplate(s.queries.CreatedTemplate(ctx, sqlcdb.CreatedTemplateParams{
 		Name:     name,
 		Caller:   key.Caller,
 		Key:      textKey,
@@ -111,16 +107,16 @@ func (s *Store) CreateTemplate(ctx context.Context, name string, spec *templates
 	}
 	sum := sha256.Sum256(encoded)
 	digest := hex.EncodeToString(sum[:])
-	err = postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
+	err = s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
 		if key != nil {
-			past, found, err := createdByKey(ctx, tx, name, *key, digest)
+			past, found, err := createdByKey(ctx, q, name, *key, digest)
 			if found || err != nil {
 				created = past
 				return err
 			}
 		}
 		created = Template{Name: name, UID: uuid.New(), Spec: *spec}
-		result, err := sqlcdb.New(tx).InsertTemplate(ctx, name, created.UID, encoded)
+		result, err := q.InsertTemplate(ctx, name, created.UID, encoded)
 		if err != nil {
 			return err
 		}
@@ -136,7 +132,7 @@ func (s *Store) CreateTemplate(ctx context.Context, name string, spec *templates
 				return nil
 			}
 			textKey, bytesKey := key.databaseValues()
-			return sqlcdb.New(tx).InsertTemplateKey(ctx, sqlcdb.InsertTemplateKeyParams{
+			return q.InsertTemplateKey(ctx, sqlcdb.InsertTemplateKeyParams{
 				Name:        name,
 				Caller:      key.Caller,
 				Key:         textKey,
@@ -148,7 +144,7 @@ func (s *Store) CreateTemplate(ctx context.Context, name string, spec *templates
 		// The name is taken. A concurrent retry of this create may have taken it: the insert waited for its commit,
 		// and this statement sees the key it recorded.
 		if key != nil {
-			past, found, err := createdByKey(ctx, tx, name, *key, digest)
+			past, found, err := createdByKey(ctx, q, name, *key, digest)
 			if found || err != nil {
 				created = past
 				return err
@@ -159,11 +155,11 @@ func (s *Store) CreateTemplate(ctx context.Context, name string, spec *templates
 	return created, err
 }
 
-func createdByKey(ctx context.Context, tx *sql.Tx, name string, key TemplateCreateKey, digest string) (Template, bool, error) {
+func createdByKey(ctx context.Context, q *sqlcdb.Queries, name string, key TemplateCreateKey, digest string) (Template, bool, error) {
 	var past string
 	var uid uuid.UUID
 	textKey, bytesKey := key.databaseValues()
-	templateKeyRow, err := sqlcdb.New(tx).TemplateKey(ctx, sqlcdb.TemplateKeyParams{
+	templateKeyRow, err := q.TemplateKey(ctx, sqlcdb.TemplateKeyParams{
 		Name:     name,
 		Caller:   key.Caller,
 		Key:      textKey,
@@ -179,7 +175,7 @@ func createdByKey(ctx context.Context, tx *sql.Tx, name string, key TemplateCrea
 	if past != digest {
 		return Template{}, false, ErrTemplateExists
 	}
-	current, err := readTemplate(ctx, tx, name)
+	current, err := scanTemplate(q.Template(ctx, name))
 	if errors.Is(err, ErrTemplateNotFound) || (err == nil && current.UID != uid) {
 		return Template{}, false, ErrTemplateExists
 	}
@@ -192,11 +188,11 @@ func (s *Store) UpdateTemplate(ctx context.Context, name string, uid uuid.UUID, 
 	if err != nil {
 		return Template{}, err
 	}
-	err = postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
-		if err := lockTemplate(ctx, tx, name, uid); err != nil {
+	err = s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
+		if err := lockTemplate(ctx, q, name, uid); err != nil {
 			return err
 		}
-		if err := sqlcdb.New(tx).UpdateTemplate(ctx, name, encoded); err != nil {
+		if err := q.UpdateTemplate(ctx, name, encoded); err != nil {
 			return err
 		}
 		return postgres.Notify(ctx, tx, TemplateChannel, name)
@@ -206,11 +202,11 @@ func (s *Store) UpdateTemplate(ctx context.Context, name string, uid uuid.UUID, 
 
 // DeleteTemplate removes the template of this name and UID. Sandboxes naming it fail their next start.
 func (s *Store) DeleteTemplate(ctx context.Context, name string, uid uuid.UUID) error {
-	return postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
-		if err := lockTemplate(ctx, tx, name, uid); err != nil {
+	return s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
+		if err := lockTemplate(ctx, q, name, uid); err != nil {
 			return err
 		}
-		if err := sqlcdb.New(tx).DeleteTemplate(ctx, name); err != nil {
+		if err := q.DeleteTemplate(ctx, name); err != nil {
 			return err
 		}
 		return postgres.Notify(ctx, tx, TemplateChannel, name)
@@ -218,8 +214,8 @@ func (s *Store) DeleteTemplate(ctx context.Context, name string, uid uuid.UUID) 
 }
 
 // lockTemplate holds the template of this name until the transaction ends, if it is the one of this UID.
-func lockTemplate(ctx context.Context, tx *sql.Tx, name string, uid uuid.UUID) error {
-	current, err := sqlcdb.New(tx).LockTemplate(ctx, name)
+func lockTemplate(ctx context.Context, q *sqlcdb.Queries, name string, uid uuid.UUID) error {
+	current, err := q.LockTemplate(ctx, name)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return ErrTemplateNotFound

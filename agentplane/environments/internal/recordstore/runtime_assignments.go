@@ -93,7 +93,7 @@ func runtimeAssignmentsEqual(a, b *sandboxapi.RuntimeAssignment) (bool, error) {
 	return *first == *second, nil
 }
 
-func (s *Store) syncRuntimeAssignment(ctx context.Context, tx *sql.Tx, current, next *sandboxapi.Sandbox) error {
+func (s *Store) syncRuntimeAssignment(ctx context.Context, q *sqlcdb.Queries, current, next *sandboxapi.Sandbox) error {
 	stored := current.Status.RuntimeAssignment
 	desired := next.Status.RuntimeAssignment
 	if desired == nil && stored != nil {
@@ -133,7 +133,7 @@ func (s *Store) syncRuntimeAssignment(ctx context.Context, tx *sql.Tx, current, 
 		}
 	}
 	if stored == nil {
-		err = sqlcdb.New(tx).InsertAssignment(ctx, sqlcdb.InsertAssignmentParams{
+		err = q.InsertAssignment(ctx, sqlcdb.InsertAssignmentParams{
 			EnvironmentUID:  string(next.UID),
 			Generation:      encoded.Generation,
 			IncarnationUID:  string(encoded.IncarnationUID),
@@ -144,7 +144,7 @@ func (s *Store) syncRuntimeAssignment(ctx context.Context, tx *sql.Tx, current, 
 			AcceptedBootID:  string(encoded.AcceptedBootID),
 		})
 	} else {
-		err = sqlcdb.New(tx).UpdateAssignment(ctx, sqlcdb.UpdateAssignmentParams{
+		err = q.UpdateAssignment(ctx, sqlcdb.UpdateAssignmentParams{
 			EnvironmentUID:  string(next.UID),
 			Generation:      encoded.Generation,
 			IncarnationUID:  string(encoded.IncarnationUID),
@@ -162,8 +162,8 @@ func runtimeAdmissionName(admission environmentpb.RuntimeAdmission) string {
 	return strings.TrimPrefix(admission.String(), "RUNTIME_ADMISSION_")
 }
 
-func scanExistingRuntimeAssignment(ctx context.Context, tx *sql.Tx, uid string, columns *runtimeAssignmentColumns) error {
-	row, err := sqlcdb.New(tx).LockAssignment(ctx, uid)
+func scanExistingRuntimeAssignment(ctx context.Context, q *sqlcdb.Queries, uid string, columns *runtimeAssignmentColumns) error {
+	row, err := q.LockAssignment(ctx, uid)
 	if err == nil {
 		*columns = runtimeAssignmentColumns{Generation: sql.NullInt64{Int64: row.Generation, Valid: true}, IncarnationUID: row.IncarnationUID, Host: row.Host, Port: row.Port, ExpectedPeerURI: row.ExpectedPeerURI, Admission: &row.Admission, AcceptedBootID: row.AcceptedBootID}
 	}

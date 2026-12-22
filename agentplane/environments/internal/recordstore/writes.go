@@ -49,8 +49,8 @@ func (s *Store) create(ctx context.Context, sandbox *sandboxapi.Sandbox, default
 	if err := validateIdentityPin(sandbox); err != nil {
 		return err
 	}
-	return postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
-		now, err := sqlcdb.New(tx).Now(ctx)
+	return s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
+		now, err := q.Now(ctx)
 		if err != nil {
 			return err
 		}
@@ -68,7 +68,7 @@ func (s *Store) create(ctx context.Context, sandbox *sandboxapi.Sandbox, default
 		}
 		var templateUID string
 		identityName, identityUID := identityColumns(created)
-		insertSandboxRow, err := sqlcdb.New(tx).InsertSandbox(ctx, sqlcdb.InsertSandboxParams{
+		insertSandboxRow, err := q.InsertSandbox(ctx, sqlcdb.InsertSandboxParams{
 			UID:          string(created.UID),
 			Namespace:    created.Namespace,
 			Name:         created.Name,
@@ -85,7 +85,7 @@ func (s *Store) create(ctx context.Context, sandbox *sandboxapi.Sandbox, default
 			return err
 		}
 		created.Spec.TemplateUID = templateUID
-		if err := attachVolumes(ctx, tx, created, defaults); err != nil {
+		if err := attachVolumes(ctx, q, created, defaults); err != nil {
 			return err
 		}
 		*sandbox = *created
@@ -125,15 +125,15 @@ func (s *Store) RequestDeletion(ctx context.Context, sandbox *sandboxapi.Sandbox
 
 // Remove deletes the record of a Sandbox whose deletion was requested, once its teardown ended.
 func (s *Store) Remove(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
-	return postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
-		current, _, err := s.lockRead(ctx, tx, sandbox)
+	return s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
+		current, _, err := s.lockRead(ctx, q, sandbox)
 		if err != nil {
 			return err
 		}
 		if current.DeletionTimestamp == nil {
 			return fmt.Errorf("remove Sandbox %s/%s: %w", current.Namespace, current.Name, ErrNotDeleting)
 		}
-		if err := sqlcdb.New(tx).DeleteSandbox(ctx, string(current.UID)); err != nil {
+		if err := q.DeleteSandbox(ctx, string(current.UID)); err != nil {
 			return err
 		}
 		return postgres.Notify(ctx, tx, Channel, key(current.Namespace, current.Name))
@@ -146,7 +146,7 @@ func (s *Store) Remove(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
 func (s *Store) write(
 	ctx context.Context, sandbox *sandboxapi.Sandbox, generational bool, debit func(context.Context, *sql.Tx) error, change func(next *sandboxapi.Sandbox, now time.Time),
 ) error {
-	return postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
+	return s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
 		// Lock the caller before the Sandbox, matching rolling-upgrade writers.
 		// A failed version check rolls the debit back before policy is retried.
 		if debit != nil {
@@ -154,7 +154,7 @@ func (s *Store) write(
 				return err
 			}
 		}
-		current, now, err := s.lockRead(ctx, tx, sandbox)
+		current, now, err := s.lockRead(ctx, q, sandbox)
 		if err != nil {
 			return err
 		}
@@ -172,7 +172,7 @@ func (s *Store) write(
 			return fmt.Errorf("write Sandbox %s changes its template reference: %w",
 				client.ObjectKeyFromObject(current), ErrTemplateReferenceChanged)
 		}
-		if err := s.syncRuntimeAssignment(ctx, tx, current, next); err != nil {
+		if err := s.syncRuntimeAssignment(ctx, q, current, next); err != nil {
 			return err
 		}
 		same, err := sameRecord(next, current)
@@ -191,7 +191,7 @@ func (s *Store) write(
 			return err
 		}
 		identityName, identityUID := identityColumns(next)
-		next.ResourceVersion, err = sqlcdb.New(tx).UpdateSandbox(ctx, sqlcdb.UpdateSandboxParams{
+		next.ResourceVersion, err = q.UpdateSandbox(ctx, sqlcdb.UpdateSandboxParams{
 			UID:          string(next.UID),
 			Object:       object,
 			IdentityName: identityName,
@@ -207,9 +207,9 @@ func (s *Store) write(
 
 // lockRead reads sandbox's record for update, with the transaction's time. It fails with ErrChanged unless the record
 // is the incarnation and resource version sandbox was read at.
-func (s *Store) lockRead(ctx context.Context, tx *sql.Tx, sandbox *sandboxapi.Sandbox) (*sandboxapi.Sandbox, time.Time, error) {
+func (s *Store) lockRead(ctx context.Context, q *sqlcdb.Queries, sandbox *sandboxapi.Sandbox) (*sandboxapi.Sandbox, time.Time, error) {
 	name := client.ObjectKeyFromObject(sandbox)
-	row, err := sqlcdb.New(tx).LockSandbox(ctx, name.Namespace, name.Name)
+	row, err := q.LockSandbox(ctx, name.Namespace, name.Name)
 	now := row.CurrentTimeValue
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, now, apierrors.NewNotFound(sandboxResource, name.Name)
@@ -226,7 +226,7 @@ func (s *Store) lockRead(ctx context.Context, tx *sql.Tx, sandbox *sandboxapi.Sa
 			name, sandbox.UID, sandbox.ResourceVersion, current.UID, current.ResourceVersion, ErrChanged)
 	}
 	var columns runtimeAssignmentColumns
-	if err := scanExistingRuntimeAssignment(ctx, tx, string(current.UID), &columns); err != nil {
+	if err := scanExistingRuntimeAssignment(ctx, q, string(current.UID), &columns); err != nil {
 		return nil, now, err
 	}
 	current.Status.RuntimeAssignment, err = columns.value()

@@ -30,6 +30,7 @@ var sandboxResource = sandboxapi.GroupVersion.WithResource("sandboxes").GroupRes
 // Store is an open connection pool on the migrated database.
 type Store struct {
 	db          *sql.DB
+	queries     *sqlcdb.Queries
 	databaseURL string
 	// changes follows Channel once Listen ran.
 	changes *wakeups.Hub
@@ -45,7 +46,13 @@ func Open(ctx context.Context, databaseURL string, maxConnections int) (*Store, 
 	if err != nil {
 		return nil, fmt.Errorf("Environments PostgreSQL unavailable: %w", err)
 	}
-	return &Store{db: db, databaseURL: databaseURL}, nil
+	return &Store{db: db, queries: sqlcdb.New(db), databaseURL: databaseURL}, nil
+}
+
+func (s *Store) transaction(ctx context.Context, f func(*sql.Tx, *sqlcdb.Queries) error) error {
+	return postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
+		return f(tx, s.queries.WithTx(tx))
+	})
 }
 
 // Listen starts following Channel and TemplateChannel, which the Subscribe methods and Ready need. It returns once the
@@ -118,7 +125,7 @@ func (s *Store) Close() error {
 
 // Get returns the recorded Sandbox with this name, with its resource version, or a Kubernetes NotFound error.
 func (s *Store) Get(ctx context.Context, name types.NamespacedName) (*sandboxapi.Sandbox, error) {
-	row, err := sqlcdb.New(s.db).GetAssigned(ctx, name.Namespace, name.Name)
+	row, err := s.queries.GetAssigned(ctx, name.Namespace, name.Name)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, apierrors.NewNotFound(sandboxResource, name.Name)
 	}
@@ -150,7 +157,7 @@ func (s *Store) List(ctx context.Context, namespace, after string, limit int64) 
 	if limit > 0 {
 		pageSize = limit + 1
 	}
-	rows, err := sqlcdb.New(s.db).ListAssigned(ctx, namespace, after, pageSize)
+	rows, err := s.queries.ListAssigned(ctx, namespace, after, pageSize)
 	if err != nil {
 		return nil, "", err
 	}
@@ -199,7 +206,7 @@ func (s *Store) NameByUID(ctx context.Context, namespace, uid string) (string, e
 	if _, err := uuid.Parse(uid); err != nil {
 		return "", apierrors.NewNotFound(sandboxResource, uid)
 	}
-	name, err := sqlcdb.New(s.db).SandboxName(ctx, namespace, string(uid))
+	name, err := s.queries.SandboxName(ctx, namespace, string(uid))
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", apierrors.NewNotFound(sandboxResource, uid)
 	}

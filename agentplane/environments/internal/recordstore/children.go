@@ -22,7 +22,7 @@ type ChildCreate struct {
 
 func (s *Store) BeginChildCreate(ctx context.Context, sb *sandboxapi.Sandbox, op ChildCreate) error {
 	// Invalidate observations made before the reservation so a stale pass cannot unbind a newer credential.
-	version, err := sqlcdb.New(s.db).BeginChild(ctx, sqlcdb.BeginChildParams{
+	version, err := s.queries.BeginChild(ctx, sqlcdb.BeginChildParams{
 		UID:             string(sb.UID),
 		ResourceVersion: sb.ResourceVersion,
 		Attempt:         op.Attempt,
@@ -40,7 +40,7 @@ func (s *Store) BeginChildCreate(ctx context.Context, sb *sandboxapi.Sandbox, op
 
 func (s *Store) PendingChildCreate(ctx context.Context, uid types.UID) (*ChildCreate, error) {
 	var op ChildCreate
-	childRow, err := sqlcdb.New(s.db).Child(ctx, string(uid))
+	childRow, err := s.queries.Child(ctx, string(uid))
 	op.Attempt, op.Kind, op.Name = childRow.Attempt, childRow.Kind, childRow.Name
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -52,7 +52,7 @@ func (s *Store) PendingChildCreate(ctx context.Context, uid types.UID) (*ChildCr
 }
 
 func (s *Store) FinishChildCreate(ctx context.Context, uid types.UID, attempt uuid.UUID) error {
-	result, err := sqlcdb.New(s.db).EndChild(ctx, string(uid), attempt)
+	result, err := s.queries.EndChild(ctx, string(uid), attempt)
 	if err != nil {
 		return err
 	}
