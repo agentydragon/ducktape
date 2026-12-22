@@ -62,6 +62,7 @@ const RPC_BACKENDS: Readonly<Record<string, string>> = {
   "agentplane.environments.v1.EnvironmentService": "environments",
   "agentplane.history_service.HistoryService": "history",
   "agentplane.mcp_edge.ConnectionService": "connections",
+  "agentplane.migrations.MigrationService": "history",
   "agentplane.policy.v1.PolicyService": "policy",
   "agentplane.runner_gateway.dispatcher.SessionDispatcher": "dispatcher",
   "agentplane.thread_service.api.threads.ThreadService": "threads",
