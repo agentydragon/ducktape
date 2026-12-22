@@ -25,39 +25,13 @@ from finance.evidence.loading import MonthlyLevel
 BTC_KEY = SecurityKey(symbol=SecuritySymbol("btc"))
 ETH_KEY = SecurityKey(symbol=SecuritySymbol("eth"))
 
-# Home-value location -> (Zillow RegionName, State) for the ZHVI city rows to read.
-ZILLOW_HOME_VALUE_REGIONS: dict[LocationId, tuple[str, str]] = {
+# ZHVI and ZORI use the same Zillow city rows. Mare Island follows Vallejo's rent path.
+ZILLOW_REGIONS: dict[LocationId, tuple[str, str]] = {
     LocationId("san_francisco_ca"): ("San Francisco", "CA"),
     LocationId("vallejo_ca"): ("Vallejo", "CA"),
 }
 
-# Rent location -> (Zillow RegionName, State) for the ZORI city rows to read. Same Zillow
-# methodology as home value, so the SF/Vallejo rent cross-covariance is sound. Mare Island
-# carries no separate rent index; it mirrors vallejo_ca's path in the model.
-ZILLOW_RENT_REGIONS: dict[LocationId, tuple[str, str]] = {
-    LocationId("san_francisco_ca"): ("San Francisco", "CA"),
-    LocationId("vallejo_ca"): ("Vallejo", "CA"),
-}
-
-# Minimum overlapping months required across the aligned exogenous series.
 MINIMUM_ALIGNED_MONTHS = 36
-
-
-def _source_bytes(source: sources.EvidenceSource) -> bytes:
-    """Raw bytes for an evidence series, read from the git-synced evidence directory.
-
-    The git-sync sidecar keeps `AUGUR_EVIDENCE_DIR` pointed at the augur-evidence repo's current
-    worktree, so each read reflects freshly-pulled data. Kept as a module seam so tests can inject
-    malformed bytes per source (see `finance/augur/fit/data_test.py`)."""
-    return loading.source_bytes(loading.evidence_dir_from_env(), source)
-
-
-def _fred_frame(source: sources.EvidenceSource) -> pl.DataFrame:
-    return loading.fred_series_frame(_source_bytes(source), source)
-
-
-def _yahoo_frame(source: sources.EvidenceSource, *, minimum_samples: int = 36) -> pl.DataFrame:
-    return loading.yahoo_adjusted_close_frame(_source_bytes(source), source, minimum_samples=minimum_samples)
 
 
 @dataclass(frozen=True)
@@ -78,20 +52,6 @@ class ExogenousEvidence:
     latest_observations: dict[LevelSeriesKey, ExogenousObservedPoint]
 
 
-# Evidence series are carried as 2-column polars frames: raw series as `(date, value)`, and the
-# monthly resamplings/returns below as `(month, ...)` where `month` is the first day of the month.
-
-
-def _align_inner(frames: dict[LevelSeriesKey, pl.DataFrame], value_column: str) -> pl.DataFrame:
-    """Inner-join `{key: (month, <value_column>)}` frames on month, one column per series.
-
-    The polars column name is the wire id — a frame column is a string by construction; the
-    KEY is what carries identity, and it stays typed on both sides of this call."""
-    return loading.align_monthly_frames(
-        {key.wire_id: frame for key, frame in frames.items()}, value_column=value_column
-    )
-
-
 def _one_month_returns_from_aligned_levels(
     months: tuple[str, ...], level_values: np.ndarray
 ) -> tuple[tuple[str, ...], np.ndarray]:
@@ -108,115 +68,99 @@ def _one_month_returns_from_aligned_levels(
     return tuple(month for month, keep in zip(months[1:], adjacent, strict=True) if keep), returns
 
 
-def _monthly_latest(
-    monthly: pl.DataFrame,
-    source: sources.EvidenceSource,
-    *,
-    units: ObservationUnits,
-    region_name: str | None = None,
-    region_state: str | None = None,
-) -> ExogenousObservedPoint:
-    # Every value here becomes a current macro-level anchor. Rates (which may be zero or
-    # negative) use their separate PERCENT observation path and do not pass through this helper.
-    loading.require_positive_levels(monthly.tail(1), series_name=source.provenance_label)
-    return ExogenousObservedPoint(
-        observed_at=monthly["month"].to_list()[-1],
-        value=float(monthly["value"].to_list()[-1]),
-        units=units,
-        source_id=f"public:{source.provenance_label}",
-        treatment=ObservationTreatment.HARD_START,
-        region_name=region_name,
-        region_state=region_state,
-    )
+@dataclass(frozen=True)
+class _Level:
+    """Keep each monthly frame with the source and units used for its latest observation."""
 
+    monthly: pl.DataFrame
+    source: sources.EvidenceSource
+    units: ObservationUnits
+    region_name: str | None = None
+    region_state: str | None = None
 
-def load_exogenous_evidence() -> ExogenousEvidence:
-    # SPY is daily; require thousands of rows to catch a truncated file.
-    sp500_total_return = loading.monthly_last(_yahoo_frame(sources.YAHOO_SPY, minimum_samples=1000))
-    btc_price = loading.monthly_last(_yahoo_frame(sources.YAHOO_BTC))
-    eth_price = loading.monthly_last(_yahoo_frame(sources.YAHOO_ETH))
-    cpi = loading.monthly_last(_fred_frame(sources.FRED_CPI))
-    mortgage30 = _fred_frame(sources.FRED_MORTGAGE30)
-    # Home-value and rent evidence stay keyed by LocationId (their role-natural key); the
-    # flat series wire ids (HomeValueKey/RentKey .wire_id) are derived only at the matrix/JSON
-    # boundaries below.
-    home_table = loading.zillow_city_table(_source_bytes(sources.ZILLOW_ZHVI), sources.ZILLOW_ZHVI)
-    rent_table = loading.zillow_city_table(_source_bytes(sources.ZILLOW_ZORI), sources.ZILLOW_ZORI)
-    home_values = {
-        location_id: loading.zillow_city_series_frame(
-            home_table, sources.ZILLOW_ZHVI, region_name=region_name, state=state
+    def latest(self) -> ExogenousObservedPoint:
+        loading.require_positive_levels(self.monthly.tail(1), series_name=self.source.provenance_label)
+        return ExogenousObservedPoint(
+            observed_at=self.monthly["month"][-1],
+            value=float(self.monthly["value"][-1]),
+            units=self.units,
+            source_id=f"public:{self.source.provenance_label}",
+            treatment=ObservationTreatment.HARD_START,
+            region_name=self.region_name,
+            region_state=self.region_state,
         )
-        for location_id, (region_name, state) in ZILLOW_HOME_VALUE_REGIONS.items()
-    }
-    rents = {
-        location_id: loading.zillow_city_series_frame(
-            rent_table, sources.ZILLOW_ZORI, region_name=region_name, state=state
-        )
-        for location_id, (region_name, state) in ZILLOW_RENT_REGIONS.items()
-    }
-    home_series_key = {location_id: HomeValueKey(location_id=location_id) for location_id in home_values}
-    rent_series_key = {location_id: RentKey(location_id=location_id) for location_id in rents}
-    series_names: tuple[LevelSeriesKey, ...] = (
-        SP500_KEY,
-        BTC_KEY,
-        ETH_KEY,
-        *home_series_key.values(),
-        *rent_series_key.values(),
-        InflationKey(),
-    )
-    aligned_levels = _align_inner(
-        {
-            SP500_KEY: sp500_total_return,
-            BTC_KEY: btc_price,
-            ETH_KEY: eth_price,
-            **{home_series_key[loc]: series for loc, series in home_values.items()},
-            **{rent_series_key[loc]: series for loc, series in rents.items()},
-            InflationKey(): cpi,
-        },
-        value_column="value",
-    )
-    monthly_level_months = tuple(aligned_levels["month"].dt.strftime("%Y-%m").to_list())
-    monthly_level_values = aligned_levels.select([key.wire_id for key in series_names]).to_numpy().astype("float64")
-    monthly_return_months, monthly_log_returns = _one_month_returns_from_aligned_levels(
-        monthly_level_months, monthly_level_values
-    )
-    if len(monthly_return_months) < MINIMUM_ALIGNED_MONTHS:
-        raise ValueError(f"only {len(monthly_return_months)} aligned exogenous months were available")
 
-    latest_observations: dict[LevelSeriesKey, ExogenousObservedPoint] = {
-        SP500_KEY: _monthly_latest(sp500_total_return, sources.YAHOO_SPY, units=ObservationUnits.USD_PER_UNIT),
-        BTC_KEY: _monthly_latest(btc_price, sources.YAHOO_BTC, units=ObservationUnits.USD_PER_UNIT),
-        ETH_KEY: _monthly_latest(eth_price, sources.YAHOO_ETH, units=ObservationUnits.USD_PER_UNIT),
-        **{
-            home_series_key[loc]: _monthly_latest(
-                series,
-                sources.ZILLOW_ZHVI,
-                units=ObservationUnits.USD,
-                region_name=ZILLOW_HOME_VALUE_REGIONS[loc][0],
-                region_state=ZILLOW_HOME_VALUE_REGIONS[loc][1],
-            )
-            for loc, series in home_values.items()
-        },
-        **{
-            rent_series_key[loc]: _monthly_latest(
-                series,
-                sources.ZILLOW_ZORI,
-                units=ObservationUnits.USD_PER_MONTH,
-                region_name=ZILLOW_RENT_REGIONS[loc][0],
-                region_state=ZILLOW_RENT_REGIONS[loc][1],
-            )
-            for loc, series in rents.items()
-        },
-        InflationKey(): _monthly_latest(cpi, sources.FRED_CPI, units=ObservationUnits.INDEX_POINTS),
+
+def _fred_levels(cache: loading.EvidenceFrameCache) -> dict[LevelSeriesKey, _Level]:
+    """FRED-only approximation: price index without dividends and one SF housing index for all cities."""
+
+    def index(source: sources.EvidenceSource) -> _Level:
+        return _Level(cache.monthly_frame(source), source, ObservationUnits.INDEX_POINTS)
+
+    home = index(sources.FRED_SFXRSA)
+    return {
+        SP500_KEY: index(sources.FRED_SP500),
+        **{HomeValueKey(location_id=loc): home for loc in ZILLOW_REGIONS},
+        RentKey(location_id=LocationId("san_francisco_ca")): index(sources.FRED_SF_RENT_CPI),
     }
+
+
+def _market_levels(cache: loading.EvidenceFrameCache) -> dict[LevelSeriesKey, _Level]:
+    # Count distinct trading days before monthly resampling. The common Yahoo parser
+    # also rejects a coarse response, even if it clears this truncation check.
+    spy = cache.frame(sources.YAHOO_SPY)
+    if spy.height < 1000:
+        raise ValueError(f"{sources.YAHOO_SPY.provenance_label} has only {spy.height} daily samples (minimum 1000)")
+
+    levels: dict[LevelSeriesKey, _Level] = {
+        SP500_KEY: _Level(cache.monthly_frame(sources.YAHOO_SPY), sources.YAHOO_SPY, ObservationUnits.USD_PER_UNIT),
+        BTC_KEY: _Level(cache.monthly_frame(sources.YAHOO_BTC), sources.YAHOO_BTC, ObservationUnits.USD_PER_UNIT),
+        ETH_KEY: _Level(cache.monthly_frame(sources.YAHOO_ETH), sources.YAHOO_ETH, ObservationUnits.USD_PER_UNIT),
+    }
+    for source, key, units in (
+        (sources.ZILLOW_ZHVI, HomeValueKey, ObservationUnits.USD),
+        (sources.ZILLOW_ZORI, RentKey, ObservationUnits.USD_PER_MONTH),
+    ):
+        table = cache.frame(source)
+        for location, (city, state) in ZILLOW_REGIONS.items():
+            monthly = loading.zillow_city_series_frame(table, source, region_name=city, state=state)
+            levels[key(location_id=location)] = _Level(monthly, source, units, city, state)
+    return levels
+
+
+def load_exogenous_evidence(*, fred_only: bool = False) -> ExogenousEvidence:
+    cache = loading.EvidenceFrameCache(loading.evidence_dir_from_env())
+    levels = _fred_levels(cache) if fred_only else _market_levels(cache)
+    levels[InflationKey()] = _Level(
+        cache.monthly_frame(sources.FRED_CPI), sources.FRED_CPI, ObservationUnits.INDEX_POINTS
+    )
+    # A rate may be nonpositive and is never a log-return input.
+    mortgage = cache.frame(sources.FRED_MORTGAGE30)
+    aligned = loading.align_monthly_frames(
+        {key.wire_id: level.monthly for key, level in levels.items()}, value_column="value"
+    )
+    if fred_only:
+        # Name the failing index even when the bad value predates the latest anchor.
+        for key in levels:
+            loading.require_positive_levels(aligned.select(pl.col(key.wire_id).alias("value")), series_name=key.wire_id)
+    level_months = tuple(aligned["month"].dt.strftime("%Y-%m").to_list())
+    level_values = aligned.select([key.wire_id for key in levels]).to_numpy().astype("float64")
+    return_months, returns = _one_month_returns_from_aligned_levels(level_months, level_values)
+    # The FRED-only sample floor counts levels. Full fits require actual monthly transitions.
+    if fred_only:
+        if len(level_months) < MINIMUM_ALIGNED_MONTHS:
+            raise ValueError(f"only {len(level_months)} aligned months across the FRED-only synthesized series")
+    elif len(return_months) < MINIMUM_ALIGNED_MONTHS:
+        raise ValueError(f"only {len(return_months)} aligned exogenous months were available")
+
     return ExogenousEvidence(
-        series_names=series_names,
-        monthly_level_values=monthly_level_values,
-        monthly_level_months=monthly_level_months,
-        monthly_log_returns=monthly_log_returns,
-        monthly_return_months=monthly_return_months,
-        current_mortgage30_rate_pct=float(mortgage30["value"].to_list()[-1]),
-        latest_observations=latest_observations,
+        series_names=tuple(levels),
+        monthly_level_values=level_values,
+        monthly_level_months=level_months,
+        monthly_log_returns=returns,
+        monthly_return_months=return_months,
+        current_mortgage30_rate_pct=float(mortgage["value"][-1]),
+        latest_observations={key: level.latest() for key, level in levels.items()},
     )
 
 

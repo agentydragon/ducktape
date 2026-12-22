@@ -20,6 +20,7 @@ py_library(
     testonly = True,
     srcs = ["synthetic_evidence.py"],
     deps = [
+        ":evidence_data",
         "//finance:calendar_months",
         "//finance/evidence:loading",
         "//finance/evidence:sources",
@@ -72,8 +73,6 @@ py_library(
         "//finance/augur/model:conditioning",
         "//finance/augur/model:series",
         "//finance/augur/model/path_models:scenarios",
-        "//finance/evidence:loading",
-        "//finance/evidence:sources",
         "@pypi//numpy",
     ],
 )
@@ -85,11 +84,11 @@ py_test(
     deps = [
         ":conftest",
         ":data",
-        ":evidence_data",
         "//:conftest",
         "//finance/augur:conftest",
         "//finance/augur/model:conditioning",
         "//finance/augur/model:series",
+        "//finance/evidence:loading",
         "//finance/evidence:sources",
         "@pypi//numpy",
         "@pypi//pytest",

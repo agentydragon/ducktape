@@ -7,28 +7,37 @@ import numpy as np
 import pytest
 import pytest_bazel
 
-from finance.augur.fit import evidence_data
 from finance.augur.fit.data import aligned_as_of_observations, load_evidence, load_evidence_segments
 from finance.augur.model.conditioning import ObservationUnits
 from finance.augur.model.series import SP500_KEY, HomeValueKey, RentKey
-from finance.evidence import sources
+from finance.evidence import loading, sources
 
 
-def test_configured_evidence_source_errors_raise_by_default(
-    monkeypatch: pytest.MonkeyPatch, synthetic_evidence_dir: Path
-) -> None:
-    real_source_bytes = evidence_data._source_bytes
-
-    # Redirect only the SPY adjusted-close source to malformed bytes (other sources
-    # resolve normally); the loader must surface the JSON parse error, not swallow it.
-    def fake_source_bytes(source: sources.EvidenceSource) -> bytes:
-        if source is sources.YAHOO_SPY:
-            return b"{not json"
-        return real_source_bytes(source)
-
-    monkeypatch.setattr(evidence_data, "_source_bytes", fake_source_bytes, raising=True)
-
+def test_configured_evidence_source_errors_raise_by_default(synthetic_evidence_dir: Path) -> None:
+    (synthetic_evidence_dir / sources.YAHOO_SPY.output_filename).write_text("{not json")
     with pytest.raises(json.JSONDecodeError):
+        load_evidence()
+
+
+def test_spy_needs_daily_depth_even_with_enough_months(synthetic_evidence_dir: Path) -> None:
+    path = synthetic_evidence_dir / sources.YAHOO_SPY.output_filename
+    payload = json.loads(path.read_text())
+    result = payload["chart"]["result"][0]
+    result["timestamp"] = result["timestamp"][::4]
+    closes = result["indicators"]["adjclose"][0]
+    closes["adjclose"] = closes["adjclose"][::4]
+    path.write_text(json.dumps(payload))
+    with pytest.raises(ValueError, match="1000"):
+        load_evidence()
+
+
+def test_full_fit_requires_36_returns_but_fred_only_accepts_36_levels(synthetic_evidence_dir: Path) -> None:
+    path = synthetic_evidence_dir / sources.FRED_CPI.output_filename
+    header, *rows = path.read_text().splitlines()
+    path.write_text("\n".join([header, *rows[-36:]]) + "\n")
+    history, _ = load_evidence(fred_only=True)
+    assert len(history.months) == 36
+    with pytest.raises(ValueError, match="35 aligned"):
         load_evidence()
 
 
@@ -146,20 +155,25 @@ def test_vecm_anchors_use_one_common_month_and_spy_adjusted_levels(synthetic_evi
 def test_full_evidence_reads_each_zillow_table_once_for_all_cities(
     monkeypatch: pytest.MonkeyPatch, synthetic_evidence_dir: Path
 ) -> None:
-    original = evidence_data._source_bytes
+    original = loading.source_bytes
     reads: list[sources.EvidenceSource] = []
 
-    def track(source: sources.EvidenceSource) -> bytes:
+    def track(evidence_dir: Path, source: sources.EvidenceSource) -> bytes:
         reads.append(source)
-        return original(source)
+        return original(evidence_dir, source)
 
-    monkeypatch.setattr(evidence_data, "_source_bytes", track)
+    monkeypatch.setattr(loading, "source_bytes", track)
     _, evidence = load_evidence()
     assert reads.count(sources.ZILLOW_ZHVI) == 1
     assert reads.count(sources.ZILLOW_ZORI) == 1
-    home = [point.value for key, point in evidence.latest_observations.items() if isinstance(key, HomeValueKey)]
-    assert len(home) == 2
-    assert home[0] != home[1]
+    assert len(reads) == len(set(reads))
+    for kind in (HomeValueKey, RentKey):
+        by_city = {
+            (point.region_name, point.region_state): point.value
+            for key, point in evidence.latest_observations.items()
+            if isinstance(key, kind)
+        }
+        assert by_city["San Francisco", "CA"] != by_city["Vallejo", "CA"]
 
 
 if __name__ == "__main__":

@@ -21,6 +21,7 @@ from pathlib import Path
 
 import pytest
 
+from finance.augur.fit.evidence_data import ZILLOW_REGIONS
 from finance.calendar_months import month_starts
 from finance.evidence import loading, sources as es
 
@@ -32,8 +33,6 @@ _END = date(2026, 5, 1)
 _SPY_START = date(2018, 1, 1)
 _SPY_END = date(2026, 5, 31)
 _TRADING_DAYS_PER_MONTH = 21
-# Cities the Zillow loader reads (home value + rent), as (RegionName, State).
-_ZILLOW_CITIES = (("San Francisco", "CA"), ("Vallejo", "CA"))
 
 
 def _daily(start: date, end: date) -> list[date]:
@@ -85,7 +84,7 @@ def _write_zillow(
 ) -> None:
     months = month_starts(_START, _END)
     rows = [["RegionType", "RegionName", "State", *[m.isoformat() for m in months]]]
-    for city_index, (region_name, state) in enumerate(_ZILLOW_CITIES):
+    for city_index, (region_name, state) in enumerate(ZILLOW_REGIONS.values()):
         values = _values(base * (1.0 + 0.1 * city_index), len(months), step_drift=drift, amp=amp, phase=phase)
         rows.append(["city", region_name, state, *[f"{value:.2f}" for value in values]])
     (dest / source.output_filename).write_text("\n".join(",".join(row) for row in rows) + "\n")
