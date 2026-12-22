@@ -66,7 +66,13 @@ class SandboxCluster(SandboxSite):
 
     async def replace_runner_pod(self) -> SandboxCluster:
         """Start a successor with the fresh credential the issuer assigns after unbinding its predecessor."""
-        await k8s_client.CoreV1Api(self.server.api).delete_namespaced_pod(self.name, self.namespace)
+        await self.site.suspend(self.uid)
+        current = await self.site.find(self.name)
+        assert current is not None
+        assert current.uid == self.uid
+        await self.site.service.ResumeEnvironment(
+            pb.ResumeEnvironmentRequest(environment_uid=self.uid, resume_token=current.actions.resume_token), timeout=10
+        )
         pod_uid, credential_id = await self.site.run_pod(
             pb.CreateEnvironmentResponse(name=self.name, uid=self.uid), previous_uid=self.pod_uid
         )

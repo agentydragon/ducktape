@@ -191,9 +191,9 @@ async def test_archived_thread_page_survives_deleted_sandbox_and_reload(
     page = review_view.page
     thread_id = await event_logs.seed(SANDBOX, SESSION)
     await create_browser_session(session_dispatcher, thread_id, thread_source, sandbox)
-    await sandbox.remove_sandbox()
     await history.set_attached(thread_id, thread_source.attached)
     await history.record(thread_id, thread_source.entries)
+    await sandbox.remove_sandbox()
     await store.rename(thread_id, "Test archived thread")
     async with browser_app as (app, ingress):
         await app.login(page)
