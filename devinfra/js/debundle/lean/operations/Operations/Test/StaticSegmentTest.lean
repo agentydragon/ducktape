@@ -9,8 +9,8 @@ hide a gap in the scan. Only the array can read a cell not yet initialized. -/
 private def mixed : IO Unit := do
   for name in ["seed","copy"] do
     let p := Program.single [.decl .var "seed" (.num 7), .decl .const "copy" (.var "seed"),
-      .decl .const "array" (.arr [.var name]), .decl .const "marker" (.bool true),
-      .decl .const "obj" (.obj [.init (.str "x") (.num 1)])]
+      .decl .const "obj" (.obj [.init (.str "x") (.num 1)]), .decl .var "marker" (.bool true),
+      .decl .const "array" (.arr [.var name])]
     let .ok linked state := link p (initialState World.probe p.regions []) | throw (IO.userError "mixed link")
     let seed :: body := unitsOf linked | throw (IO.userError "mixed rows")
     let .ok () ready := Machine.runUnits 32 [seed] state | throw (IO.userError "mixed prefix")
@@ -31,8 +31,22 @@ private def mixed : IO Unit := do
           unless interval.isOk == expected do
             throw (IO.userError s!"mixed {name} read at {target.map LinkedUnit.id}")
 
+private def barrier : IO Unit := do
+  let p := Program.single [.decl .var "x" (.num 1), .decl .const "a" (.arr []),
+    .expr (.var "x"), .decl .const "b" (.arr []), .decl .const "y" (.var "x")]
+  let .ok linked state := link p (initialState World.probe p.regions []) | throw (IO.userError "barrier link")
+  let rows := unitsOf linked
+  let [x,a,read,b,y] := rows | throw (IO.userError "barrier rows")
+  let facts := MachineLiveBindings.Facts.linked state
+  let path := MachineLiveBindings.analyze facts none rows
+  for (target,ok) in [([a,x,read,y,b],true), ([a,x,y,read,b],false)] do
+    let some slots := Schedule.inventory? rows target | throw (IO.userError "barrier inventory")
+    unless (MachineExchange.interval? rows target facts state.heap.size slots path).isOk == ok do
+      throw (IO.userError "mixed scan lost or crossed a barrier")
+
 public def main : IO Unit := do
   mixed
+  barrier
   -- One rank per occurrence; the proof need not materialize the
   -- 32,640 adjacent exchanges of this permutation.
   let many := Program.single ((List.range 256).map fun i => .decl .const s!"v{i}" (.num 1))

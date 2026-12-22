@@ -135,7 +135,7 @@ def evidence (f : Facts) (u : LinkedUnit) : Evidence f u :=
 A source can be supplied by a writer inside the interval. -/
 inductive Rows : Facts → List LinkedUnit → Type where
   | nil {f} : Rows f []
-  | cons {u us f next} (head : Thunk (Option ((src : Option Addr) × PLift (MachineRegionExchange.Isolated u src))))
+  | cons {u us f next} (head : Evidence f u)
       (advance : ∀ {w} {s t : State w} {n}, Facts.Holds f s → Machine.runUnits n [u] s = .ok () t → Facts.Holds next t)
       (tail : Rows next us) : Rows f (u :: us)
 
@@ -227,7 +227,7 @@ def analyze (f : Facts) (prev : Option ScopeIndex) : (us : List LinkedUnit) → 
       | some r => written r
       | none => opaqueStep f u
     let tail := analyze a.next (some idx) us
-    ⟨.cons info.region a.advance tail.rows, ⟨u,a.effect⟩ :: tail.actions, congrArg (u :: ·) tail.units,
+    ⟨.cons info a.advance tail.rows, ⟨u,a.effect⟩ :: tail.actions, congrArg (u :: ·) tail.units,
       fun s h => ⟨a.enabled s h, fun _ t ran => tail.ready t (a.advance h ran)⟩, tail.final, by
         intro w s t n h ran
         change Machine.runUnits n ([u] ++ us) s = _ at ran

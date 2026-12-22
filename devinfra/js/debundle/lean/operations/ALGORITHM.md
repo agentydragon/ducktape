@@ -789,11 +789,12 @@ observations. Transport the remaining proof to the original world contract.
 **Statement evidence.** Derive each linked binding frame at its incoming facts.
 Retain the advance law and a lazy isolation proof with each row.
 [Choose the resource keys](Operations/StaticSegment.lean) before scanning
-the permutation. Use cell keys for binding frames alone. If the interval
-also needs allocations and every row has a region proof, use the containing
-region for **every** read and write, including copies. A cell access then
-conflicts with a write to its whole region. Otherwise keep unsupported
-actions as barriers. Scan the ranks once. On failure replay positions local to the interval, extending
+the permutation. Use cell keys for binding frames alone. In a mixed
+interval, use the containing region for **every** read and write. A cell
+access then conflicts with a write to its whole region. Keep unsupported
+actions as barriers and restart the facts there. If a binding cannot be
+lifted to its own region, retain the cell scan with allocation barriers.
+Scan the ranks once. On failure replay positions local to the interval, extending
 a shared checkpoint through the current local prefix. Its facts hold on every
 successful run. Compute an ordinary execution budget at the reached state
 only when neither the binding nor the region proof suffices. Calls require
@@ -2706,16 +2707,21 @@ domain. The observation and exact folds consume this same step. Local
 suppliers also require a proof of isolation; the budget cannot prove it.
 
 The [region proof](Operations/Machine/RegionFrontier.lean) instantiates
-the same dependency scan as binding writes. Summarize each isolated
-allocation by its own region and the region of any required source cell.
-Disjoint writes preserve both the region table size and the other row's
-source initialization. Successful steps at different budgets also succeed
-at their maximum, so the swapped pair reaches the same state for its tail.
-A copy can supply a later array read in the same interval. Use the
-initialization facts established at the read by the binding analysis.
-If a barrier discarded those facts, the entry facts suffice only for
-regions untouched so far. The rank check still keeps writers ahead of
-their readers.
+the same dependency scan as binding writes. Each row must show locality
+and successful execution at some budget at its original position. For
+a binding use the operand and destination frame plus the binding proof
+of completion (including writability for `var`). For an allocation use
+the local row proof with its initialized source and region size checks.
+Transfer both successful steps across the swap. Monotonicity then
+leaves two possibilities at each budget: success with the same state
+or exhaustion. Locality transfers success in both directions at that
+budget, so exhaustion also coincides.
+
+A copy can supply a later array element even across other allocations.
+For each read, use the binding facts immediately after the last writer
+to the source region, or the entry facts if there is no writer. Later
+writes to other regions preserve that cell. The rank check still keeps
+writers ahead of their readers.
 
 A [retained call](Operations/Machine/Declaration.lean) produces the same
 update as a nonallocating declaration. It reads the callee cell and the
