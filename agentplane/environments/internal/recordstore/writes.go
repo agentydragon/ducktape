@@ -42,10 +42,10 @@ var (
 // the creation time and no status, and sets sandbox to the record. It resolves the template name once in the insert
 // transaction; a name with no current template stays unresolved.
 func (s *Store) Create(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
-	return s.create(ctx, sandbox, false)
+	return s.create(ctx, sandbox, false, nil)
 }
 
-func (s *Store) create(ctx context.Context, sandbox *sandboxapi.Sandbox, defaults bool) error {
+func (s *Store) create(ctx context.Context, sandbox *sandboxapi.Sandbox, defaults bool, receipt *sqlcdb.ProjectCreateReceiptParams) error {
 	if err := validateIdentityPin(sandbox); err != nil {
 		return err
 	}
@@ -91,8 +91,11 @@ func (s *Store) create(ctx context.Context, sandbox *sandboxapi.Sandbox, default
 		if err := projectEnvironment(ctx, q, created); err != nil {
 			return err
 		}
-		if err := projectReceipt(ctx, q, created); err != nil {
-			return err
+		if receipt != nil {
+			receipt.EnvironmentUID = string(created.UID)
+			if err := q.ProjectCreateReceipt(ctx, *receipt); err != nil {
+				return err
+			}
 		}
 		*sandbox = *created
 		return postgres.Notify(ctx, tx, Channel, key(created.Namespace, created.Name))

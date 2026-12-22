@@ -3,15 +3,12 @@ package management
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"slices"
 	"testing"
 	"time"
-
-	"github.com/agentydragon/ducktape/agentplane/environments/internal/createintent"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore/testing"
@@ -29,7 +26,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -116,8 +112,8 @@ type faultyRecords struct {
 	beforeWriteSpec func(ctx context.Context, sandbox *sandboxapi.Sandbox) error
 }
 
-func (r faultyRecords) Create(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
-	if err := r.Records.Create(ctx, sandbox); err != nil || r.afterCreate == nil {
+func (r faultyRecords) CreateWithReceipt(ctx context.Context, sandbox *sandboxapi.Sandbox, caller string, request *environmentpb.CreateEnvironmentRequest) error {
+	if err := r.Records.CreateWithReceipt(ctx, sandbox, caller, request); err != nil || r.afterCreate == nil {
 		return err
 	}
 	return r.afterCreate(ctx, sandbox)
@@ -186,7 +182,7 @@ func TestCreateNamesTheIdentityAndCallerIntentAndIsIdempotent(t *testing.T) {
 		fmt.Sprint(stored.Spec.InboxTags) != "[team-a team-b]" || stored.Spec.IdleSuspendAfter.Duration != time.Minute {
 		t.Fatalf("stored create spec = %#v", stored.Spec)
 	}
-	if stored.Labels[view.PresetLabel] != preset || stored.Annotations[sandboxapi.CreateIntentAnnotation] == "" {
+	if stored.Labels[view.PresetLabel] != preset || stored.Annotations[sandboxapi.CreateIntentAnnotation] != "" {
 		t.Fatalf("stored metadata = %#v", stored.ObjectMeta)
 	}
 	if err := rows.store.DeleteTemplate(t.Context(), template.Name, template.UID); err != nil {
@@ -233,76 +229,6 @@ func TestCreateRetryUsesItsPinnedReceiptAfterIdentityRemoval(t *testing.T) {
 	rebound.ActingIdentityUid = successor.UID
 	if _, err := access.Create(t.Context(), rebound); !isConflict(err) {
 		t.Fatalf("same-name successor adopted the original create receipt: %v", err)
-	}
-}
-
-func TestCreateIntentKeepsServiceActorsAndRefusesUnpinnedReceipts(t *testing.T) {
-	request := &environmentpb.CreateEnvironmentRequest{Name: "created-sandbox", Template: "pod", ActingIdentityUid: "expected-uid"}
-	actor := Actor{ServiceSPIFFEID: "spiffe://agentplane/actions"}
-	receipt, err := encodeCreateIntent(request, actor, "expected-uid")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !sameIntent(receipt, request, actor) {
-		t.Fatal("service could not retry its create")
-	}
-	// Older writers stored the name inside the request and the UID alongside it.
-	preCutover, err := json.Marshal(createintent.Receipt{
-		Actor:       &createintent.Actor{Kind: "service", ServiceSPIFFEID: actor.ServiceSPIFFEID},
-		Request:     json.RawMessage(`{"name":"created-sandbox","template":"pod","identity":"agent"}`),
-		IdentityUID: "expected-uid",
-	})
-	if err != nil || !sameIntent(string(preCutover), request, actor) {
-		t.Fatalf("failed to recover pre-cutover receipt: %v", err)
-	}
-	nameOnly := proto.CloneOf(request)
-	nameOnly.ActingIdentityUid = ""
-	if sameIntent(receipt, nameOnly, actor) {
-		t.Fatal("a name-only retry adopted a receipt pinned to an Identity UID")
-	}
-	if sameIntent(receipt, request, Actor{ServiceSPIFFEID: "spiffe://agentplane/github-observer"}) {
-		t.Fatal("another service adopted receipt")
-	}
-	requestJSON, err := (protojson.MarshalOptions{UseProtoNames: true}).Marshal(request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	legacy, err := json.Marshal(createintent.Receipt{Caller: &createintent.Caller{Namespace: namespace, Name: "app"}, Request: requestJSON})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if sameIntent(string(legacy), request, actor) {
-		t.Fatal("service adopted legacy account receipt")
-	}
-	legacyRequestJSON, err := (protojson.MarshalOptions{UseProtoNames: true}).Marshal(withoutActingIdentity(request))
-	if err != nil {
-		t.Fatal(err)
-	}
-	legacyService, err := json.Marshal(createintent.Receipt{
-		Actor:   &createintent.Actor{Kind: "service", ServiceSPIFFEID: actor.ServiceSPIFFEID},
-		Request: legacyRequestJSON,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if sameIntent(string(legacyService), request, actor) {
-		t.Fatal("service adopted a receipt without its immutable Identity UID")
-	}
-}
-
-func TestCreateReceiptFencesAnExactIdentityRetry(t *testing.T) {
-	request := &environmentpb.CreateEnvironmentRequest{Name: "created-sandbox", Template: "pod", ActingIdentityUid: "former"}
-	actor := Actor{ServiceSPIFFEID: "spiffe://agentplane/actions"}
-	receipt, err := encodeCreateIntent(request, actor, "former")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !sameIntent(receipt, request, actor) {
-		t.Fatal("the original UID could not recover its create receipt")
-	}
-	request.ActingIdentityUid = "successor"
-	if sameIntent(receipt, request, actor) {
-		t.Fatal("a create using the successor UID recovered the predecessor's receipt")
 	}
 }
 
@@ -527,24 +453,12 @@ func TestCreateRetryMatchesRecordedIntentSemantically(t *testing.T) {
 		t.Fatalf("retry for a same-name successor Identity = %v, want conflict", err)
 	}
 
-	// Retries no longer need the annotation. Keep it for rollback readers.
-	stored := rows.read(t, request.Name)
-	annotation := stored.Annotations[sandboxapi.CreateIntentAnnotation]
-	delete(stored.Annotations, sandboxapi.CreateIntentAnnotation)
-	rows.record(t, stored)
-	if retry, err := access.Create(t.Context(), request); err != nil || retry.GetUid() != created.GetUid() {
-		t.Fatalf("binary-only retry = %#v, %v", retry, err)
-	}
-
 	changed := proto.CloneOf(request)
 	changed.WakeOnSend = true
 	if _, err := access.Create(context.Background(), changed); !isConflict(err) {
 		t.Fatalf("different request adopted name: %v", err)
 	}
 
-	stored = rows.read(t, request.Name)
-	stored.Annotations = map[string]string{sandboxapi.CreateIntentAnnotation: annotation}
-	rows.record(t, stored)
 	for _, query := range []string{
 		"UPDATE environment_create_receipt SET creator_spiffe_id='spiffe://example.org/other' WHERE environment_uid=$1",
 		"DELETE FROM environment_create_receipt WHERE environment_uid=$1",
@@ -553,7 +467,7 @@ func TestCreateRetryMatchesRecordedIntentSemantically(t *testing.T) {
 			t.Fatal(err)
 		}
 		if _, err := access.Create(t.Context(), request); !isConflict(err) {
-			t.Fatalf("annotation authorized retry after %s: %v", query, err)
+			t.Fatalf("authorized retry after %s: %v", query, err)
 		}
 	}
 }
@@ -674,12 +588,4 @@ func TestCheckpointRetainsIdentityUntilRetirement(t *testing.T) {
 	if !rows.read(t, sb.Name).Spec.Identity.Matches("former", ids["former"].UID) {
 		t.Fatal("updated checkpoint binding")
 	}
-}
-
-// sameIntent reports whether recorded is a create by caller of request. A receipt that does not decode is
-// someone else's.
-func sameIntent(recorded string, request *environmentpb.CreateEnvironmentRequest, actor Actor) bool {
-	intent, original := createintent.Decode(recorded)
-	return intent != nil && intent.Actor.ServiceSPIFFEID == actor.ServiceSPIFFEID &&
-		intent.IdentityUID == request.GetActingIdentityUid() && proto.Equal(original, withoutActingIdentity(request))
 }
