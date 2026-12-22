@@ -37,6 +37,7 @@ GITLAB_IMAGES = (
     "agentplane-action-service",
     "agentplane-app",
     "agentplane-central-sampler",
+    "agentplane-control-plane",
     "agentplane-egress-proxy",
     "agentplane-egress-sidecar",
     "agentplane-environment-firecracker",
@@ -52,6 +53,8 @@ GITLAB_IMAGES = (
     "agentplane-runtime-gateway",
     "agentplane-sandbox",
     "agentplane-sandbox-build",
+    # CLEANUP(added 2026-12-22): remove once agentplane-staging pins agentplane-control-plane,
+    #   together with its devinfra/ci/image_targets.json entry.
     "agentplane-sessions",
     "agentplane-thread-service",
     "ai-session-archive-importer",

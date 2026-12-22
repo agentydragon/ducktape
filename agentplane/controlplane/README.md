@@ -1,8 +1,8 @@
 # Control plane
 
 Build `//agentplane/controlplane/cmd:control-plane`. The Sessions deployment runs
-`/usr/local/bin/control-plane` from `//agentplane/session_dispatcher:image`.
-Staging and the system tests use the same topology.
+`/usr/local/bin/control-plane` from `//agentplane/controlplane/cmd:image`, which CI publishes as
+`agentplane-control-plane`. Staging and the system tests use the same topology.
 
 [The process](process.go) validates both configurations before opening the shared
 listener on `sessions:8080`. It owns the database connection, policy feeds, API

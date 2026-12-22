@@ -647,7 +647,7 @@ image_manifest(
             "//agentplane/environments:runtime_gateway_image",
             "//agentplane/llm_ingress:image",
             "//agentplane/policy_controller:image",
-            "//agentplane/session_dispatcher:image",
+            "//agentplane/controlplane/cmd:image",
             "@postgres_18_minimal_linux_amd64",
             "@nginx_unprivileged_linux_amd64",
         ]
