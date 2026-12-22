@@ -1198,7 +1198,6 @@ def chart(app: App, env: Environment = ENV) -> Chart:
             log_min_duration_statement="1s",
             http_body_monitor=True,
             database_reader=READER_TABLES,
-            retire_environment_database=True,
             # Trial LZ4 WAL compression for staging's raw WAL; keep checkpoint settings unchanged.
             wal_compression="lz4",
         ),

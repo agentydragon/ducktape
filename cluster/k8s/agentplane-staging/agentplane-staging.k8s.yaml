@@ -2037,11 +2037,9 @@ spec:
         passwordSecret:
           name: postgres-electric
         replication: true
-      - ensure: present
-        login: false
+      - ensure: absent
         name: environment_shadow
-      - ensure: present
-        login: false
+      - ensure: absent
         name: environments
       - ensure: present
         login: true
@@ -2235,6 +2233,19 @@ spec:
       name: pg_stat_statements
   name: policy
   owner: policy
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: environments
+  namespace: agentplane-staging
+spec:
+  cluster:
+    name: postgres
+  databaseReclaimPolicy: retain
+  ensure: absent
+  name: environments
+  owner: environments
 ---
 apiVersion: v1
 kind: ServiceAccount

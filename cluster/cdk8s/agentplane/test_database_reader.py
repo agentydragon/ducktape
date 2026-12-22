@@ -54,9 +54,9 @@ def grant_connections(empty_postgres_url: str) -> Iterator[tuple[psycopg.Connect
 def test_retired_record_database_access(staging_manifests: list[dict[str, Any]]) -> None:
     cluster = find_resource(staging_manifests, "Cluster", "postgres")
     for name in (SHADOW_ROLE, Database.ENVIRONMENTS):
-        login = one(role for role in cluster["spec"]["managed"]["roles"] if role["name"] == name)
-        assert not login.get("login")
-        assert "passwordSecret" not in login
+        role = one(role for role in cluster["spec"]["managed"]["roles"] if role["name"] == name)
+        assert role["ensure"] == "absent"
+    assert find_resource(staging_manifests, "Database", Database.ENVIRONMENTS)["spec"]["ensure"] == "absent"
     assert not any(
         doc["metadata"]["name"] in {Database.ENVIRONMENTS.secret_name, "database-reader-grants-environments"}
         for doc in staging_manifests
@@ -117,7 +117,9 @@ def test_grant_jobs_use_only_their_database_owner_credentials(staging_manifests:
         {
             manifest["spec"]["name"]: manifest["spec"]["owner"]
             for manifest in staging_manifests
-            if manifest["kind"] == "Database" and manifest["spec"]["cluster"]["name"] == cluster["metadata"]["name"]
+            if manifest["kind"] == "Database"
+            and manifest["spec"]["cluster"]["name"] == cluster["metadata"]["name"]
+            and manifest["spec"].get("ensure") != "absent"
         }
     )
     for database, owner in owners.items():

@@ -3,8 +3,7 @@
 **Staging handoff complete.** [Sessions now serves both APIs](service_and_storage_boundaries.md#which-deployment-routes-a-session)
 and elects the reconciler. Runtime Gateway deploys independently. The record move
 (#26798 through #26803, #26806) preserved existing workload and claim identities
-and resumed an existing Session. Both legacy database roles lost login access.
-Keep the frozen source pending the [retention decision](task_dag.md#control-plane-migration).
+and resumed an existing Session. The frozen source database and both legacy roles are dropped.
 
 **Wake and admission.** The [control plane](../controlplane/README.md) now
 commits the wake generation and budget debit in one transaction (#27122).
@@ -163,9 +162,9 @@ Exercise crash recovery on both sides of this boundary before live cutover.
 ## 6. Retire compatibility paths
 
 After a full rollout and rollback rehearsal with active traffic, confirm zero old readers,
-writers and connections. Remove obsolete grants, adapters and replication. Retire the old
-database separately after retention and restore checks. Introduce cross-record transactions
-one invariant at a time, starting with wake versus teardown. Keep the external APIs stable.
+writers and connections. Remove obsolete grants, adapters and replication. Introduce
+cross-record transactions one invariant at a time, starting with wake versus teardown.
+Keep the external APIs stable.
 
 ### Controller election handoff
 
