@@ -66,7 +66,7 @@ reason and linked evidence without replaying an uncertain operation.
 Build `//agentplane/sampler/cmd:main_bin`. Supply a JSON file matching the Go
 [`Settings`](internal/settings/) package, then run the binary with `--config PATH` to serve. Use a PostgreSQL URL
 (`postgresql://`). Startup applies Goose migrations before opening the service database connection
-or starting workers. Check the [Sampler baseline](../postgres/migrate/README.md#sampler-and-history-baselines)
+or starting workers. Check the [Sampler baseline](../postgres/migrate/README.md#postgresql-baselines)
 before starting against an existing database.
 For an explicit migration-only run, set `AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL` and pass
 `--migrate-only` as the sole argument. Normal service startup performs the same migration before

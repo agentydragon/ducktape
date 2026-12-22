@@ -1108,50 +1108,14 @@ settlement and the journal links used for partial-stream recovery. Attempts on t
 the recipe on ordinary retries. A host reset can require a fresh recipe under the same step and budget.
 Request inspection verifies Session ownership and resolves the attempt ID to its recipe.
 
-For pending [0057](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/sampler/migrations/schema/0057_provider_recipes.sql), the [Go migration](migrations/recipes.go)
-uses the original table and trigger definitions. Databases already at 0057 skip it. While older
-replicas serve, temporary triggers queue changed steps in the writer transaction. Each
-[batch](migrations/recipes_batch.sql) commits its UUID cursor, claimed queue rows and rebuilt
-lineages together. An interrupted startup resumes from committed progress. The final transaction
-briefly locks conversations, intents and requests in writer order and checks the queue again. If a writer committed more work,
-it releases the locks and drains another batch. Only a drained queue permits switching to the
-permanent triggers. To avoid conflicting with live row locks, the migration installs the
-foreign keys to conversations and intents at that switch, then validates historical references
-with writes enabled before admitting readers of the new relations.
+[Intent reads](internal/sessionstore/intents.go) prefer the intent's own input when present.
+This preserves distinct historical inputs and attempts without recipes. Otherwise the linked
+recipe supplies the input. A retry saves the superseded attempt's budget in `budget_at_retry`.
+The frontier uses the step's current budget. Generic intent settlement distinguishes SQL NULL
+from a JSON null result.
 
-[0059](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/sampler/migrations/schema/0059_provider_request_writer.sql) gives the Store a stable database entry
-point for opening a provider attempt. During the roll it writes to the same tables as the older
-binary. Database triggers maintain recipes in that same transaction. The Store and SQL inspection
-use the attempt and recipe relations. After all writers and rollback images support 0059,
-[0060](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/sampler/migrations/schema/0060_provider_request_recipes.sql) replaces the writer entry point and removes
-`sampler_model_request`. A new recipe-backed intent resolves its input from the linked recipe.
-Attempts without recipes retain their original input. [0061](migrations/recipe_input.go) clears
-pre-0060 inputs in bounded transactions only when their bytes match the recipe.
-Reads preserve a distinct historical attempt's input through the generic intent.
-
-[0062](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/sampler/migrations/schema/0062_provider_control_writers.sql) routes lease, retry, settlement
-and budget writes through two updatable views. Both versions still update the original
-intents and project controls in the same transaction. The step owns its current budget.
-A superseded attempt keeps its budget at the time of retry. Deploy this writer on all
-replicas and make it the rollback floor before removing any provider columns.
-
-[0063](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/sampler/migrations/schema/0063_canonical_provider_control.sql) checks the old controls
-against every attempt and step before dropping them. A mismatched or missing row aborts
-the transaction. A retry records the prior attempt's budget in `budget_at_retry`. The
-frontier reads `sampler_model_step.budget`. Intents retain generic effect kind and
-settlement, including the distinction between SQL NULL and JSON null. The current writer
-updates the canonical tables directly. [0064](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/sampler/migrations/schema/0064_retire_provider_writers.sql)
-removes both write views. Deploy 0063 on every replica and make it the oldest supported
-rollback image before applying 0064.
-
-[0065](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/sampler/migrations/schema/0065_provider_recipe_routes.sql) adds the route (API, connection,
-provider model and URL) to each recipe as typed columns, written by a new Store entry point.
-The 0063 entry point remains for 0064 replicas and rollback; their recipes leave the route NULL.
-Deploy 0065 on every replica and make it the oldest supported rollback image before applying
-[0066](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/sampler/migrations/schema/0066_require_recipe_routes.sql), which drops the route-less entry point
-and rejects new recipes without a route. [0067](migrations/recipe_route.go) fills older routes in
-bounded transactions by decoding the request JSON in Go, then makes the columns `NOT NULL`.
-Model-change admission reads every distinct recorded route from these columns.
+[Model-change admission](internal/sessionstore/request_plan.go) checks every distinct recorded
+route (API, connection, provider model and URL) and projection key.
 
 Profiles share instructions/system text and individual tool definitions; per-call attribution does
 not duplicate them. The first request's authored system/instructions and tool definitions remain
@@ -1219,7 +1183,9 @@ Compaction atomically verifies the expected active context and lease before repl
 settling its intent/command. It never rewrites the transcript. New responses append to both the
 transcript and active context using shared content records.
 
-The [Sampler baseline](../postgres/migrate/README.md#sampler-and-history-baselines) requires
+For databases older than the [Sampler baseline](../postgres/migrate/README.md#postgresql-baselines),
+follow the previous migration chain, including the [recipe backfills and writer cutovers](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/sampler/SPEC.md#L1109-L1152).
+The [current schema](migrations/schema/00071_baseline.sql) requires
 provider-attempt metadata on sampling and compaction intents. A binary that omits it cannot
 write those intents. A schema rollback requires the matching database backup and service image.
 Preserve work accepted since the backup.

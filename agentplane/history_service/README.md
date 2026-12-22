@@ -591,7 +591,7 @@ Bazel targets: `//agentplane/history_service/cmd:history-service` and `//agentpl
 by `AGENTPLANE_HISTORY_SERVICE_CONFIG_FILE`; [`config.proto`](config.proto) is its schema. Unknown keys are logged and ignored. Generic `AGENTPLANE_HISTORY_SERVICE_*`
 environment variables do not override it. The database URL remains an explicit Secret input in
 `AGENTPLANE_HISTORY_SERVICE_DATABASE_URL`. For startup on an existing database or an explicit
-`--migrate-only` run, check the [History baseline](../postgres/migrate/README.md#sampler-and-history-baselines).
+`--migrate-only` run, check the [History baseline](../postgres/migrate/README.md#postgresql-baselines).
 Successful migration startup alone does not establish runtime rollback support.
 
 The read API and journal ingress share `rpc.listen_address`, where `grpc.health.v1.Health` reports NOT_SERVING until the

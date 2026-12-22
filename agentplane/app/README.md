@@ -361,7 +361,7 @@ draft until a live receipt matches the Session, command and original text. It ch
 when the Thread opens, including after the browser relinquishes its outbox copy. Missing receipts
 and lookup failures leave the draft available. A closed browser can defer retirement until reopen.
 
-[Migration 9](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/app/internal/migrations/app/00009_draft_replay.sql) compacts a UUIDv8 revision when a
+[Draft compaction](internal/migrations/app/00012_baseline.sql) retires a UUIDv8 revision when a
 successor replaces it, the operator discards it, or the browser confirms submission. The database
 retains exact ranges of retired counters and fork decisions per operator, Thread and random composer
 writer. Holes allow out-of-order edits. A fresh composer always starts a new writer, even when
@@ -372,7 +372,7 @@ one request for each contiguous parent-to-child run from one writer, with only t
 PostgreSQL stores that tip and records the skipped IDs directly as a retired range. A tab pinned
 to any skipped ID can still fork. If the first edit forks, only its ID records that decision.
 
-[The writer lock](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/app/internal/migrations/app/00010_draft_writer_lock.sql) serializes inserts from
+The `draft_writer_lock` trigger serializes inserts from
 the same composer across replicas. An overlap with an earlier write or a lost response makes the
 browser retry the original revisions individually. Older replicas reject a sequence because it
 omits the single revision ID, triggering the same fallback. The browser keeps pending operations
@@ -388,7 +388,8 @@ the original device before upgrading an old browser.
 Migration 14 removes the packed UUIDv4 replay groups, lookup and guard. Deploy it
 only after all App replicas and rollback images use the migration 13 queries.
 
-Migration 15 compacts all retired revisions into `thread_draft_replay`, including
+[Migration 15](internal/migrations/app/00015_compact_all_draft_retirements.sql) extends
+compaction to all retired revisions in `thread_draft_replay`, including
 rows retired after migration 11 that still have a null body. The 12-byte writer key
 and 4-byte ordinal preserve the entire ID even for an older random revision.
 Visible drafts keep their IDs for pending edits and submission receipts. Once
