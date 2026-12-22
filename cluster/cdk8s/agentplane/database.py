@@ -45,7 +45,7 @@ _ELECTRIC_ROLE = "electric"
 _HTTP_BODY_MONITOR_ROLE = "http_body_monitor"
 _SAMPLER_WAL_METRICS_CONFIG_MAP = "postgres-sampler-wal-queries"
 # PostgreSQL invalidates a replication slot that retains more WAL than this.
-MAX_SLOT_WAL_KEEP_BYTES = 16 << 30
+MAX_SLOT_WAL_KEEP_BYTES = 40 << 30
 
 
 def postgres(env: Environment) -> cnpg.PostgresRef:
@@ -238,8 +238,10 @@ class Db(Construct):
             # standby's CNPG HA slot. A slot past it is invalidated. Electric then purges every
             # shape and stays unready while rebuilding its replication pipeline; a standby, with
             # no WAL archive to fall back on, needs a full re-clone. A switchover's first minute
-            # has written over 1 GB of WAL. Keep the budget well above such a burst and well
-            # below the volume's free space.
+            # has written over 1 GB of WAL. pg_squeeze copies a table in one transaction, and no
+            # logical slot advances past an open transaction, so the budget must also hold the WAL
+            # of the largest copy: ~25 GB for a journal table. Keep it well below the volume's
+            # free space.
             # Every service Deployment's pools and LISTEN connections, summed at full overflow over
             # its replicas plus a rollout's surge Pod, exceed the default 100; a rejected connection
             # fails requests and can stop background loops such as the History Service fold.

@@ -1187,7 +1187,8 @@ def chart(app: App, env: Environment = ENV) -> Chart:
             #   staging WAL is back near ~15 GiB/day or the backups have room.
             wal_archive=False,
             profile=cluster.OVH_PIRAEUS_SSD,
-            size="256Gi",
+            # Room for pg_squeeze to rewrite a journal table: the copy plus the WAL it holds.
+            size="384Gi",
             # The memory request covers shared_buffers on top of the 1.5 GiB the Pods needed
             # before. At the 128 MiB default, 14-35% of the sampler's block reads missed the
             # buffer pool (Dec 2026); its busiest table heaps, content and context, are ~1.1 GB.

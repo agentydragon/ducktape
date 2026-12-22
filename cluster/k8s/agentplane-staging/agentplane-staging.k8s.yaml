@@ -2075,7 +2075,7 @@ spec:
       log_parameter_max_length: "0"
       log_parameter_max_length_on_error: "0"
       max_connections: "300"
-      max_slot_wal_keep_size: 16GB
+      max_slot_wal_keep_size: 40GB
       pg_stat_statements.max: "5000"
       pg_stat_statements.track: top
       shared_buffers: 1024MB
@@ -2094,7 +2094,7 @@ spec:
       memory: 2560Mi
   storage:
     resizeInUseVolumes: true
-    size: 256Gi
+    size: 384Gi
     storageClass: piraeus-ssd-local
 ---
 apiVersion: postgresql.cnpg.io/v1
