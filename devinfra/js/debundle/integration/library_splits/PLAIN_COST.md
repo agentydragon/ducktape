@@ -63,7 +63,7 @@ thresholds or assertions that a particular refusal must persist.
 
 ## Machine CLI: scan bindings on demand
 
-The [authored CLI](../../operations/Operations/Main.lean) used to walk every
+The [authored CLI](../../cli/Cli/Main.lean) used to walk every
 chunk's AST to collect rename facts, including when renaming was disabled.
 It now shares one lazy scan per chunk, forced by the first rename that
 needs the facts. The complete Zod split disables renaming. Marked and

@@ -34,7 +34,7 @@ function split(earlier, allocation, expectedStatus) {
       },
     ])
   );
-  const child = spawnSync(process.env.OPERATIONS, ["--host-promise", "ecmascript", entry, ops, out], {
+  const child = spawnSync(process.env.DEBUNDLE, ["--host-promise", "ecmascript", entry, ops, out], {
     encoding: "utf8",
   });
   assert.ifError(child.error);

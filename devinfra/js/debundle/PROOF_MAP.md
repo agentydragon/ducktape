@@ -1,7 +1,7 @@
 # Proof map for a certified split
 
-Paths below are relative to [Operations](operations/Operations/). Start with
-[the contract](operations/SPEC.md) for the difference between a model claim and native behavior.
+Paths below are relative to [Debundle](checker/Checker/). Start with
+[the contract](cli/SPEC.md) for the difference between a model claim and native behavior.
 
 1. **Intent.** `PlacementIntent.check` replays ownership from original widths and selections.
    `GraphState.applyAll_placement` in Graph transports this independent check through the log.
@@ -15,11 +15,11 @@ Paths below are relative to [Operations](operations/Operations/). Start with
 4. **Files.** Graph/Realization checks physical spellings independently of name restoration.
    Its `Realized` predicate joins the scanned sites, placement, import-write accounting and template
    reinstallation. Selector/Realization additionally checks authored routes and ordered requests.
-5. **Gate.** [Application/PublishGraph](operations/Operations/Application/PublishGraph.lean)
+5. **Gate.** [Application/PublishGraph](cli/Cli/Application/PublishGraph.lean)
    requires both routes to produce realization and exports. `CertifiedPublication` ties them to
    `PublishedStartup` from Graph/Trace on the same decode. The deployment replay constructor
    requires deployment verification on that decode too. The AST-only constructor has no files.
-   [FixedLayoutPublication](operations/Operations/FixedLayoutPublication.lean) gives the mathematical
+   [FixedLayoutPublication](checker/Checker/FixedLayoutPublication.lean) gives the mathematical
    composition for a supplied exact pair and source witness.
 
 The parser, correspondence of lowering to JavaScript, and filesystem operations remain trusted.

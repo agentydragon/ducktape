@@ -61,7 +61,8 @@ lean_library(
     srcs = ["NativeJs/Parser.lean"],
     module_system = True,
     visibility = [
-        "//devinfra/js/debundle/operations:__pkg__",
+        "//devinfra/js/debundle/checker:__pkg__",
+        "//devinfra/js/debundle/cli:__pkg__",
         "//devinfra/js/debundle/selectors:__pkg__",
     ],
     deps = [
@@ -75,7 +76,8 @@ lean_library(
     srcs = ["NativeJs/Resolve.lean"],
     module_system = True,
     visibility = [
-        "//devinfra/js/debundle/operations:__pkg__",
+        "//devinfra/js/debundle/checker:__pkg__",
+        "//devinfra/js/debundle/cli:__pkg__",
         "//devinfra/js/debundle/selectors:__pkg__",
     ],
     deps = ["//devinfra/js/debundle:estree_syntax"],
@@ -97,9 +99,10 @@ lean_library(
     module_system = True,
     visibility = [
         "//devinfra/js/debundle:__pkg__",
+        "//devinfra/js/debundle/checker:__pkg__",
+        "//devinfra/js/debundle/cli:__pkg__",
         "//devinfra/js/debundle/frontend:__pkg__",
         "//devinfra/js/debundle/integration/excalidraw/checks:__pkg__",
-        "//devinfra/js/debundle/operations:__pkg__",
     ],
     deps = [
         ":parser",
@@ -112,8 +115,9 @@ lean_library(
     srcs = ["NativeJs/ConstructorSites.lean"],
     module_system = True,
     visibility = [
+        "//devinfra/js/debundle/checker:__pkg__",
+        "//devinfra/js/debundle/cli:__pkg__",
         "//devinfra/js/debundle/integration/excalidraw/checks:__pkg__",
-        "//devinfra/js/debundle/operations:__pkg__",
     ],
     deps = [
         ":parser",
@@ -138,7 +142,8 @@ _PARSE_VISIBILITY = [
     "//devinfra/js/debundle/integration/library_splits:__pkg__",
     "//devinfra/js/debundle/lowering:__pkg__",
     "//devinfra/js/debundle/model:__pkg__",
-    "//devinfra/js/debundle/operations:__pkg__",
+    "//devinfra/js/debundle/checker:__pkg__",
+    "//devinfra/js/debundle/cli:__pkg__",
 ]
 
 js_library(
@@ -176,16 +181,16 @@ js_test(
     data = [
         ":native_js",
         ":typed_differential",
+        "//devinfra/js/debundle/cli:native_js_fixtures",
         "//devinfra/js/debundle/frontend:parser",
         "//devinfra/js/debundle/integration/excalidraw:bundle",
         "//devinfra/js/debundle/integration/library_splits:native_js_fixtures",
-        "//devinfra/js/debundle/operations:native_js_fixtures",
         "//devinfra/js/debundle/translation:native_js_fixtures",
     ] + glob(["testdata/*.mjs.txt"]),
     entry_point = "differential_test.mjs",
     env = {
         "CORPUS_FILES": " ".join([
-            "$(rootpaths //devinfra/js/debundle/operations:native_js_fixtures)",
+            "$(rootpaths //devinfra/js/debundle/cli:native_js_fixtures)",
             "$(rootpaths //devinfra/js/debundle/integration/library_splits:native_js_fixtures)",
             "$(rootpaths //devinfra/js/debundle/translation:native_js_fixtures)",
         ]),
@@ -194,7 +199,7 @@ js_test(
         "NATIVE_JS_TYPED": "$(rootpath :typed_differential)",
     },
     no_copy_to_bin = [
-        "//devinfra/js/debundle/operations:native_js_fixtures",
+        "//devinfra/js/debundle/cli:native_js_fixtures",
         "//devinfra/js/debundle/translation:native_js_fixtures",
     ],
 )

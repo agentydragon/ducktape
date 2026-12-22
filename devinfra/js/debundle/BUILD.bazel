@@ -25,8 +25,9 @@ js_library(
     testonly = True,
     srcs = ["TestSupport/observe_module.mjs"],
     visibility = [
+        "//devinfra/js/debundle/checker:__pkg__",
+        "//devinfra/js/debundle/cli:__pkg__",
         "//devinfra/js/debundle/integration/excalidraw/checks:__pkg__",
-        "//devinfra/js/debundle/operations:__pkg__",
     ],
 )
 
@@ -83,7 +84,10 @@ lean_library(
     name = "file_plan",
     srcs = ["EsmSplit/FilePlan.lean"],
     module_system = True,
-    visibility = ["//devinfra/js/debundle/operations:__pkg__"],
+    visibility = [
+        "//devinfra/js/debundle/checker:__pkg__",
+        "//devinfra/js/debundle/cli:__pkg__",
+    ],
     deps = [
         ":plan",
         ":split",
@@ -95,8 +99,9 @@ lean_library(
     srcs = ["EsmSplit/ModulePath.lean"],
     module_system = True,
     visibility = [
+        "//devinfra/js/debundle/checker:__pkg__",
+        "//devinfra/js/debundle/cli:__pkg__",
         "//devinfra/js/debundle/mutants:__subpackages__",
-        "//devinfra/js/debundle/operations:__pkg__",
         "//devinfra/js/debundle/x/translation_validation:__pkg__",
     ],
 )
@@ -143,8 +148,9 @@ lean_library(
     srcs = ["EsmSplit/Split.lean"],
     module_system = True,
     visibility = [
+        "//devinfra/js/debundle/checker:__pkg__",
+        "//devinfra/js/debundle/cli:__pkg__",
         "//devinfra/js/debundle/mutants:__subpackages__",
-        "//devinfra/js/debundle/operations:__pkg__",
     ],
     deps = [":planner"],
 )
@@ -319,8 +325,9 @@ lean_library(
     srcs = ["EsmSplit/Lower.lean"],
     module_system = True,
     visibility = [
+        "//devinfra/js/debundle/checker:__pkg__",
+        "//devinfra/js/debundle/cli:__pkg__",
         "//devinfra/js/debundle/mutants:__subpackages__",
-        "//devinfra/js/debundle/operations:__pkg__",
         "//devinfra/js/debundle/selectors:__pkg__",
         "//devinfra/js/debundle/x/translation_validation:__pkg__",
     ],
@@ -331,7 +338,10 @@ lean_library(
     name = "location_order",
     srcs = ["EsmSplit/LocationOrder.lean"],
     module_system = True,
-    visibility = ["//devinfra/js/debundle/operations:__pkg__"],
+    visibility = [
+        "//devinfra/js/debundle/checker:__pkg__",
+        "//devinfra/js/debundle/cli:__pkg__",
+    ],
 )
 
 lean_proof_test(
@@ -975,7 +985,7 @@ executable_test(
     name = "corejs_expression_call_test",
     src = "EsmSplitTest/ExpressionCallTest.lean",
     module_system = True,
-    deps = ["//devinfra/js/debundle/operations:operations_machine_outer"],
+    deps = ["//devinfra/js/debundle/checker:checker_machine_outer"],
 )
 
 lean_library(
@@ -1743,8 +1753,9 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/Modules/LinkedInput.lean"],
     module_system = True,
     visibility = [
+        "//devinfra/js/debundle/checker:__pkg__",
+        "//devinfra/js/debundle/cli:__pkg__",
         "//devinfra/js/debundle/model:__pkg__",
-        "//devinfra/js/debundle/operations:__pkg__",
     ],
     deps = [
         ":corejs_deployment_placement",
@@ -2586,7 +2597,7 @@ executable_test(
         ":corejs_link_world",
         ":corejs_machine",
         ":corejs_unit_match",
-        "//devinfra/js/debundle/operations:operations_machine_projection",
+        "//devinfra/js/debundle/checker:checker_machine_projection",
     ],
 )
 
@@ -3202,7 +3213,7 @@ executable_test(
         ":corejs_machine",
         ":corejs_private_root",
         ":corejs_state_match",
-        "//devinfra/js/debundle/operations:operations_machine_sites",
+        "//devinfra/js/debundle/checker:checker_machine_sites",
     ],
 )
 
@@ -4236,7 +4247,7 @@ executable_test(
     module_system = True,
     deps = [
         ":corejs_terminal_call",
-        "//devinfra/js/debundle/operations:operations_machine_outer_requests",
+        "//devinfra/js/debundle/checker:checker_machine_outer_requests",
     ],
 )
 
@@ -4246,9 +4257,9 @@ executable_test(
     module_system = True,
     deps = [
         ":corejs_machine",
-        "//devinfra/js/debundle/operations:operations_machine_direct_call",
-        "//devinfra/js/debundle/operations:operations_machine_private",
-        "//devinfra/js/debundle/operations:operations_machine_private_numeric",
+        "//devinfra/js/debundle/checker:checker_machine_direct_call",
+        "//devinfra/js/debundle/checker:checker_machine_private",
+        "//devinfra/js/debundle/checker:checker_machine_private_numeric",
     ],
 )
 
@@ -4333,37 +4344,37 @@ executable_test(
         ":corejs_link_world",
         ":corejs_machine",
         ":corejs_state_match",
-        "//devinfra/js/debundle/operations:operations_order_preserving_split",
+        "//devinfra/js/debundle/checker:checker_order_preserving_split",
     ],
 )
 
 lean_proof_test(
     name = "order_preserving_split_axioms_test",
     allow_empty = True,
-    modules = ["Operations.OrderPreservingSplit"],
+    modules = ["Checker.OrderPreservingSplit"],
     required_theorems = [
         "CoreJS.OrderPreservingSplit.checkExecution",
         "CoreJS.OrderPreservingSplit.checkedSplit_sound",
         "CoreJS.OrderPreservingSplit.checkOutput_sound",
     ],
-    deps = ["//devinfra/js/debundle/operations:operations_order_preserving_split"],
+    deps = ["//devinfra/js/debundle/checker:checker_order_preserving_split"],
 )
 
 lean_proof_test(
-    name = "operations_axioms_test",
+    name = "checker_axioms_test",
     allow_empty = True,
     modules = [
-        "Operations.Machine.Outer.ExportReads",
-        "Operations.Deployment.Startup",
-        "Operations.Graph",
-        "Operations.LegacyHolds",
-        "Operations.Machine.ExportRead",
-        "Operations.Graph.Trace",
-        "Operations.Reference",
-        "Operations.Rename",
-        "Operations.UnitTrace",
-        "Operations.Schedule",
-        "Operations.Move",
+        "Checker.Machine.Outer.ExportReads",
+        "Checker.Deployment.Startup",
+        "Checker.Graph",
+        "Checker.LegacyHolds",
+        "Checker.Machine.ExportRead",
+        "Checker.Graph.Trace",
+        "Checker.Reference",
+        "Checker.Rename",
+        "Checker.UnitTrace",
+        "Checker.Schedule",
+        "Checker.Move",
         "EsmSplit.CoreJS.Host.HostPromise",
         "EsmSplit.CoreJS.Equivalence.SuspendingEquivalence",
     ],
@@ -4373,102 +4384,96 @@ lean_proof_test(
         "CoreJS.Machine.Suspending.Equivalent.mono",
         "CoreJS.Machine.Suspending.Equivalent.trans",
         "CoreJS.Machine.Suspending.Equivalent.withStop",
-        "EsmSplit.Approaches.Operations.GraphState.checkDeploymentStartup_fullLayout",
-        "EsmSplit.Approaches.Operations.machineTrace_normal",
-        "EsmSplit.Approaches.Operations.GraphState.applyBatch_inspected",
-        "EsmSplit.Approaches.Operations.DeploymentStartup.readback",
-        "EsmSplit.Approaches.Operations.ReferenceRun.of",
-        "EsmSplit.Approaches.Operations.StartupCompletes.transfer",
-        "EsmSplit.Approaches.Operations.traceWith_count",
-        "EsmSplit.Approaches.Operations.traceWith_bind",
-        "EsmSplit.Approaches.Operations.GraphTrace.normal_iff",
-        "EsmSplit.Approaches.Operations.GraphTrace.throw_iff",
-        "EsmSplit.Approaches.Operations.GraphState.apply",
-        "EsmSplit.Approaches.Operations.GraphState.applyAll_orderedLinks",
-        "EsmSplit.Approaches.Operations.GraphState.applyBatch_orderedLayouts",
-        "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_checkedLayout",
-        "EsmSplit.Approaches.Operations.MachineOuter.applyKeepGoing_exportReads",
-        "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_machineExportRead",
-        "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_orderedLinks",
-        "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_batchAt",
-        "EsmSplit.Approaches.Operations.GraphState.apply_orderedLinks",
-        "EsmSplit.Approaches.Operations.GraphState.checkInstallation",
-        "EsmSplit.Approaches.Operations.GraphState.applyBatch_preservesOrder",
-        "EsmSplit.Approaches.Operations.GraphState.preservesBaseline",
-        "EsmSplit.Approaches.Operations.GraphState.preservesPublicExports",
-        "EsmSplit.Approaches.Operations.GraphState.readback",
-        "EsmSplit.Approaches.Operations.Checked.orderedLinks",
-        "EsmSplit.Approaches.Operations.CheckedLayout.holds",
-        "EsmSplit.Approaches.Operations.MoveProof.holds",
-        "EsmSplit.Approaches.Operations.GraphState.rename_programs",
-        "EsmSplit.Approaches.Operations.GraphState.rename_sequence",
-        "EsmSplit.Approaches.Operations.GraphState.rename_readback",
-        "EsmSplit.Approaches.Operations.RenameOperation.check_preserves_arrow_assignment",
-        "EsmSplit.Approaches.Operations.scan_default_arrow",
-        "EsmSplit.Approaches.Operations.scan_module_use",
-        "EsmSplit.Approaches.Operations.RenameOperation.check_preserves_body_name",
-        "EsmSplit.Approaches.Operations.RenameOperation.check_separated",
-        "EsmSplit.Approaches.Operations.Renames.separated_empty",
-        "EsmSplit.Approaches.Operations.Renames.Separated.restore_display",
-        "EsmSplit.Approaches.Operations.Renames.Separated.no_capture",
-        "EsmSplit.Approaches.Operations.Renames.checked_emission",
-        "EsmSplit.Approaches.Operations.Renames.checked_export_target",
-        "EsmSplit.Approaches.Operations.Renames.display_set",
-        "EsmSplit.Approaches.Operations.Renames.intermediate",
-        "EsmSplit.Approaches.Operations.Renames.restore_reuse",
-        "EsmSplit.Approaches.Operations.Renames.stale",
-        "EsmSplit.Approaches.Operations.RenameOperation.emits_target",
-        "EsmSplit.Approaches.Operations.RenameFacts.omitted_shorthand_preserved",
-        "EsmSplit.Approaches.Operations.applyKeepGoing_append",
-        "EsmSplit.Approaches.Operations.applyKeepGoing_replay",
-        "EsmSplit.Approaches.Operations.checkLinkedMove",
-        "EsmSplit.Approaches.Operations.checkMoveNaming",
-        "EsmSplit.Approaches.Operations.checkMoveSchedule_ordered",
+        "Debundle.Checker.GraphState.checkDeploymentStartup_fullLayout",
+        "Debundle.Checker.machineTrace_normal",
+        "Debundle.Checker.GraphState.applyBatch_inspected",
+        "Debundle.Checker.DeploymentStartup.readback",
+        "Debundle.Checker.ReferenceRun.of",
+        "Debundle.Checker.StartupCompletes.transfer",
+        "Debundle.Checker.traceWith_count",
+        "Debundle.Checker.traceWith_bind",
+        "Debundle.Checker.GraphTrace.normal_iff",
+        "Debundle.Checker.GraphTrace.throw_iff",
+        "Debundle.Checker.GraphState.apply",
+        "Debundle.Checker.GraphState.applyAll_orderedLinks",
+        "Debundle.Checker.GraphState.applyBatch_orderedLayouts",
+        "Debundle.Checker.GraphState.applyKeepGoing_checkedLayout",
+        "Debundle.Checker.MachineOuter.applyKeepGoing_exportReads",
+        "Debundle.Checker.GraphState.applyKeepGoing_machineExportRead",
+        "Debundle.Checker.GraphState.applyKeepGoing_orderedLinks",
+        "Debundle.Checker.GraphState.applyKeepGoing_batchAt",
+        "Debundle.Checker.GraphState.apply_orderedLinks",
+        "Debundle.Checker.GraphState.checkInstallation",
+        "Debundle.Checker.GraphState.applyBatch_preservesOrder",
+        "Debundle.Checker.GraphState.preservesBaseline",
+        "Debundle.Checker.GraphState.preservesPublicExports",
+        "Debundle.Checker.GraphState.readback",
+        "Debundle.Checker.Checked.orderedLinks",
+        "Debundle.Checker.CheckedLayout.holds",
+        "Debundle.Checker.MoveProof.holds",
+        "Debundle.Checker.GraphState.rename_programs",
+        "Debundle.Checker.GraphState.rename_sequence",
+        "Debundle.Checker.GraphState.rename_readback",
+        "Debundle.Request.RenameOperation.check_preserves_arrow_assignment",
+        "Debundle.Checker.scan_default_arrow",
+        "Debundle.Checker.scan_module_use",
+        "Debundle.Request.RenameOperation.check_preserves_body_name",
+        "Debundle.Request.RenameOperation.check_separated",
+        "Debundle.Checker.Renames.separated_empty",
+        "Debundle.Checker.Renames.Separated.restore_display",
+        "Debundle.Checker.Renames.Separated.no_capture",
+        "Debundle.Checker.Renames.checked_emission",
+        "Debundle.Checker.Renames.checked_export_target",
+        "Debundle.Checker.Renames.display_set",
+        "Debundle.Checker.Renames.intermediate",
+        "Debundle.Checker.Renames.restore_reuse",
+        "Debundle.Checker.Renames.stale",
+        "Debundle.Request.RenameOperation.emits_target",
+        "Debundle.Checker.RenameFacts.omitted_shorthand_preserved",
+        "Debundle.Checker.applyKeepGoing_append",
+        "Debundle.Checker.applyKeepGoing_replay",
+        "Debundle.Checker.checkLinkedMove",
+        "Debundle.Checker.checkMoveNaming",
+        "Debundle.Checker.checkMoveSchedule_ordered",
     ],
     deps = [
-        "//devinfra/js/debundle/operations:operations_deployment_startup",
-        "//devinfra/js/debundle/operations:operations_graph",
-        "//devinfra/js/debundle/operations:operations_graph_trace",
-        "//devinfra/js/debundle/operations:operations_legacy_holds",
-        "//devinfra/js/debundle/operations:operations_machine_export_read",
-        "//devinfra/js/debundle/operations:operations_machine_outer_export_reads",
-        "//devinfra/js/debundle/operations:operations_move",
-        "//devinfra/js/debundle/operations:operations_reference",
-        "//devinfra/js/debundle/operations:operations_rename",
-        "//devinfra/js/debundle/operations:operations_unit_trace",
+        "//devinfra/js/debundle/checker:checker_deployment_startup",
+        "//devinfra/js/debundle/checker:checker_graph",
+        "//devinfra/js/debundle/checker:checker_graph_trace",
+        "//devinfra/js/debundle/checker:checker_legacy_holds",
+        "//devinfra/js/debundle/checker:checker_machine_export_read",
+        "//devinfra/js/debundle/checker:checker_machine_outer_export_reads",
+        "//devinfra/js/debundle/checker:checker_move",
+        "//devinfra/js/debundle/checker:checker_reference",
+        "//devinfra/js/debundle/checker:checker_rename",
+        "//devinfra/js/debundle/checker:checker_unit_trace",
     ],
-)
-
-# The package directory occupies the output path named "operations".
-alias(
-    name = "operations",
-    actual = ":operations_cli",
 )
 
 # Tests invoke this binary as a subprocess, so the runfile key must be
 # in the launcher itself rather than in Bazel's run-only args or env.
 genrule(
-    name = "operations_cli_launcher",
+    name = "debundle_launcher",
     srcs = [
         "launcher.sh",
-        ":operations_core",
+        ":debundle_core",
     ],
-    outs = ["operations_cli_launcher.sh"],
-    cmd = "sed 's|{CORE}|$(rlocationpath :operations_core)|' $(location launcher.sh) > $@",
+    outs = ["debundle_launcher.sh"],
+    cmd = "sed 's|{CORE}|$(rlocationpath :debundle_core)|' $(location launcher.sh) > $@",
     executable = True,
 )
 
 sh_binary(
-    name = "operations_cli",
-    srcs = [":operations_cli_launcher"],
-    data = [":operations_core"],
+    name = "debundle",
+    srcs = [":debundle_launcher"],
+    data = [":debundle_core"],
     use_bash_launcher = True,
 )
 
 lean_binary(
-    name = "operations_core",
+    name = "debundle_core",
     visibility = ["//visibility:public"],
-    deps = ["//devinfra/js/debundle/operations:operations_main"],
+    deps = ["//devinfra/js/debundle/cli:cli_main"],
 )
 
 executable_test(
@@ -4492,7 +4497,7 @@ lean_library(
         ":corejs_checked_link",
         ":corejs_deployment_placement",
         ":corejs_suspending_equivalence",
-        "//devinfra/js/debundle/operations:operations_machine_scope_check",
+        "//devinfra/js/debundle/checker:checker_machine_scope_check",
     ],
 )
 

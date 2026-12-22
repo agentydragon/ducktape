@@ -62,7 +62,7 @@ describes the proof obligations for retained module metadata and bare imports.
 
 ## Timing
 
-`operations_resolved_bench` runs `operations_resolved` and reports the CLI's wall time as `elapsedMs`. It is tagged `bench` and `manual`, so CI never runs it. Run it by label before and after a change to the Operations checker, ideally on the same runner: `bbr test //devinfra/js/debundle/integration/excalidraw/checks:operations_resolved_bench`. A Tana slice needs gaffer-private's snapshot, so it cannot be a target here.
+`operations_resolved_bench` runs `operations_resolved` and reports the CLI's wall time as `elapsedMs`. It is tagged `bench` and `manual`, so CI never runs it. Run it by label before and after a change to the Debundle checker, ideally on the same runner: `bbr test //devinfra/js/debundle/integration/excalidraw/checks:operations_resolved_bench`. A Tana slice needs gaffer-private's snapshot, so it cannot be a target here.
 
 ## Active spec and deferred placements
 
@@ -83,7 +83,7 @@ generated and unattributed implementations.
   fixture with an unsafe variation. Rerun the complete spec after fixing the
   general rule. Compare readable placement and execute the published tree.
 
-The production Operations build requires `all-outcomes` and normal modeled
+The production Debundle build requires `all-outcomes` and normal modeled
 startup for the complete [active spec](../spec). The current
 full layout earns `up-to-stop`. The browser smoke uses a test-only placement
 preview. Code outside the requested moves stays in the original chunks.
@@ -139,28 +139,28 @@ and `history` shares one with `App`, so they fail on those owners' refusals.
 The active Excalidraw rule supplies `import-meta-absent-env` for the static HTML
 deployment. Jotai's vanilla owner and part of Zustand's vanilla owner already
 pass. The React bindings still have separate setup-time call and dependency
-obligations. See the [setup-time proof work](../../../operations/plans/setup_time_initializers.md)
+obligations. See the [setup-time proof work](../../../cli/plans/setup_time_initializers.md)
 and the [current placement trials](../deferred_placements.md).
 
-Operations can relocate literal relative `import()` calls and checks that the
+Debundle can relocate literal relative `import()` calls and checks that the
 reparsed output requests the same target. Font subsetting still reaches
 `WorkerPool.create`, which inspects the module's own URL and compares it with
-the worker URL. Its [deployment decision](../../../operations/PLAN.md#status-2026-12-06)
+the worker URL. Its [deployment decision](../../../cli/PLAN.md#status-2026-12-06)
 is independent of literal import relocation.
-[Dynamic import contract](../../../operations/README.md#dynamic-imports-and-importmeta)
+[Dynamic import contract](../../../cli/README.md#dynamic-imports-and-importmeta)
 
 The first calls of the PromisePool and lodash.throttle CommonJS require
 thunks stay in the editor chunk and execute their vendor bodies there.
 `PromisePool` reads its alias in the constructor. `validateIndicesThrottled`
 reads its alias eagerly. These two cases remain subject to the
-[no-back-edge rule](../../../operations/README.md#no-back-edges).
+[no-back-edge rule](../../../cli/README.md#no-back-edges).
 
 ## Icon initialization order
 
-Two small JavaScript fixtures run Operations and compare the original and
+Two small JavaScript fixtures run Debundle and compare the original and
 emitted modules in Node. The [exception test](icon_exception_order_test.mjs)
 checks that a failing setup assignment takes precedence over a forwarded
-getter or a child property read. Operations refuses to advance the initializer
+getter or a child property read. Debundle refuses to advance the initializer
 alone, and a reordered control demonstrates the change in exception.
 
 The [same-site test](icon_same_site_initializer_test.mjs) moves a factory and
@@ -214,7 +214,7 @@ including visibility of the initialized binding, still apply.
 ### Synchronous editor page
 
 `EditorInit.page` uses a fixed Window environment and the
-[Operations startup inputs](../../../operations/Operations/Deployment/Basic.lean)
+[Debundle startup inputs](../../../checker/Checker/Deployment/Basic.lean)
 for clock readings, random draws, number formatting and sort order.
 The page test runs a React-style listener through bind, apply and registration.
 [Page](EditorInit/Page.lean) · [Listener test](FunctionBindTest.lean)
@@ -224,7 +224,7 @@ on the suspending machine. It drains promise jobs after the last unit
 returns. A stop during the drain reports `phase: "jobs"` without a source
 ordinal. A throw or model stop also reports the remaining job count.
 `deployment_consumption_test` checks the completed prefix and rejects missing
-or unused inputs. `editor_init_runner_certificate_test` also invokes Operations
+or unused inputs. `editor_init_runner_certificate_test` also invokes Debundle
 with a `startup` section, which requires replay of the original and candidate
 and comparison of their observations. It checks the emitted module and verifies
 that missing promises, unsupported observer delivery and input mismatches
@@ -387,19 +387,19 @@ census. [Census and inheritance differential suite](https://app.buildbuddy.io/in
 
 ## Class creation and parent replacement
 
-The [heritage test](../../../operations/tests/bindings/class_parent_replacement_test.mjs) defines a subclass before
+The [heritage test](../../../cli/tests/bindings/class_parent_replacement_test.mjs) defines a subclass before
 or after a call that replaces its parent with zero. In the first order,
 the implicit constructor and explicit `super` call forward the same object
 to the original parent. In the second, defining the subclass throws a
-`TypeError`. Operations accepts a split in each order. Node checks the
+`TypeError`. Debundle accepts a split in each order. Node checks the
 input and emitted modules with throwing getters for the globals used by
 a deferred method.
 
 Moving both classes would leave a direct assignment to an imported
-binding. Operations refuses that move. Putting the assignment in a
+binding. Debundle refuses that move. Putting the assignment in a
 function that moves with the parent makes the import legal, but advancing
 the subclass past the call would suppress the throw. The test checks that
-Operations refuses that exchange and writes no files in either case.
+Debundle refuses that exchange and writes no files in either case.
 
 ## How much can be split without modeling module URLs?
 

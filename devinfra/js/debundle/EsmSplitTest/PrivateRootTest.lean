@@ -4,11 +4,11 @@ import EsmSplit.CoreJS.CallIsolation
 import EsmSplit.CoreJS.Machine.Machine
 import EsmSplit.CoreJS.Private.PrivateRoot
 import EsmSplit.CoreJS.Equivalence.StateMatch
-import Operations.Machine.Sites
+import Checker.Machine.Sites
 
 public section
 
-open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
+open CoreJS CoreJS.LinkedBehavior Debundle.Checker
 
 private def program (flag : Bool) (alias : Name) (reverse : Bool) : Program :=
   let body : List Stmt := [

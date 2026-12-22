@@ -6,14 +6,14 @@ behavior.
 
 ## Choose a task
 
-| Task                               | Start here                                                          | Result to review                           |
-| ---------------------------------- | ------------------------------------------------------------------- | ------------------------------------------ |
-| Run a spec against captured source | [Getting started](#getting-started)                                 | Emitted modules and the Operations verdict |
-| Check individual moves or renames  | [Individual operations](operations/README.md#individual-operations) | Verdict for one operation log              |
-| Lay out a spec tree                | [Spec layout](docs/spec_editing.md)                                 | Config, module YAML, declared imports      |
-| Write or stabilize selectors       | [Portable selectors](docs/selectors.md)                             | Selector outcomes, remaining selector debt |
-| Judge module structure             | [Module shape](docs/module_shape.md)                                | Seams, folds and directory shape           |
-| Report a tooling bug               | [Bug reproductions](docs/bug_reproductions.md)                      | Minimal public reproduction                |
+| Task                               | Start here                                                   | Result to review                           |
+| ---------------------------------- | ------------------------------------------------------------ | ------------------------------------------ |
+| Run a spec against captured source | [Getting started](#getting-started)                          | Emitted modules and the Debundle verdict   |
+| Check individual moves or renames  | [Individual operations](cli/README.md#individual-operations) | Verdict for one operation log              |
+| Lay out a spec tree                | [Spec layout](docs/spec_editing.md)                          | Config, module YAML, declared imports      |
+| Write or stabilize selectors       | [Portable selectors](docs/selectors.md)                      | Selector outcomes, remaining selector debt |
+| Judge module structure             | [Module shape](docs/module_shape.md)                         | Seams, folds and directory shape           |
+| Report a tooling bug               | [Bug reproductions](docs/bug_reproductions.md)               | Minimal public reproduction                |
 
 Spec edits are manual: edit the YAML, then check it. Authoring tools and reports retired
 with the Rust implementation are tracked in [the work queue](TODO.md#retired-rust-pipeline).
@@ -21,37 +21,37 @@ with the Rust implementation are tracked in [the work queue](TODO.md#retired-rus
 ## Getting started
 
 ```sh
-operations --spec-config spec/spec_config.yaml --modules-root spec/modules \
+debundle --spec-config spec/spec_config.yaml --modules-root spec/modules \
   --chunk main=main.js main.js OUT
 ```
 
-The binary is `//devinfra/js/debundle:operations`; the Bazel rule is
-`lean_debundle` (<operations/materialize.bzl>). See
-[moves from authored selector ownership](operations/README.md#moves-from-authored-selector-ownership)
+The binary is `//devinfra/js/debundle`; the Bazel rule is
+`lean_debundle` (<cli/materialize.bzl>). See
+[moves from authored selector ownership](cli/README.md#moves-from-authored-selector-ownership)
 for flags and [tree spec configuration](docs/spec_editing.md#tree-spec-configuration)
 for the YAML layout.
 
 ## Checking a split
 
-The **operations CLI**, `//devinfra/js/debundle:operations`, checks
+The **debundle CLI**, `//devinfra/js/debundle`, checks
 an authored JavaScript split against the original program. The
-[contract](operations/SPEC.md#acceptance) requires explicit ordered requests for
+[contract](cli/SPEC.md#acceptance) requires explicit ordered requests for
 every owner and agreement on one suspending machine through startup.
-The [held reader fixture](operations/PLAN.md#after-startup-a-stateful-caller)
+The [held reader fixture](cli/PLAN.md#after-startup-a-stateful-caller)
 also checks one client on the reinstalled output. Ordinary startup says
-nothing about arbitrary later calls. See the [CLI guide](operations/README.md)
+nothing about arbitrary later calls. See the [CLI guide](cli/README.md)
 for current behavior and the [work queue](TODO.md#remaining-dispatch-order)
 for priorities.
 
 ```sh
 p=devinfra/js/debundle
-fixture="$PWD/$p/operations/fixtures/simple_move"
-bb run "//$p:operations" -- "$fixture/entry.mjs" "$fixture/operation.json" "$PWD/split-output"
+fixture="$PWD/$p/cli/fixtures/simple_move"
+bb run "//$p:debundle" -- "$fixture/entry.mjs" "$fixture/operation.json" "$PWD/split-output"
 ```
 
-After printing, the CLI reparses the staged output and checks that it lowers to the program Lean constructed. The guarantee is about the CoreJS model of JavaScript. It relies on the parser, scope annotations, lowering and the model's fidelity. [Uncaught exceptions](operations/README.md#uncaught-exceptions) states the guarantee. [Host promises](operations/README.md#host-promises) lists the optional host promises. The [import guarantees specification](docs/import_guarantees.md) covers external clients and deployment.
+After printing, the CLI reparses the staged output and checks that it lowers to the program Lean constructed. The guarantee is about the CoreJS model of JavaScript. It relies on the parser, scope annotations, lowering and the model's fidelity. [Uncaught exceptions](cli/README.md#uncaught-exceptions) states the guarantee. [Host promises](cli/README.md#host-promises) lists the optional host promises. The [import guarantees specification](docs/import_guarantees.md) covers external clients and deployment.
 
-The [spec contract](SPEC.md) defines selector resolution and ownership. The [Operations contract](operations/SPEC.md) defines acceptance. See the [implementation plan](operations/PLAN.md) for remaining gaps.
+The [spec contract](SPEC.md) defines selector resolution and ownership. The [Debundle contract](cli/SPEC.md) defines acceptance. See the [implementation plan](cli/PLAN.md) for remaining gaps.
 
 Required inputs: [`SUPPORT.md`](SUPPORT.md). Fragment covered by the model tests: [CoreJS coverage](model/README.md).
 
@@ -61,8 +61,10 @@ Required inputs: [`SUPPORT.md`](SUPPORT.md). Fragment covered by the model tests
 
 | Path                                                                        | What                                                                                                      |
 | --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| [`operations/Operations/`](operations/Operations/)                          | The CLI in Lean: operation log, authored selectors, moves and renames                                     |
-| [`operations/`](operations/)                                                | CLI docs and plan, [JavaScript tests](operations/tests/) and [fixtures](operations/fixtures/)             |
+| [request/](request/Request/)                                                | Log decoding and validation for moves, renames and batches                                                |
+| [checker/](checker/Checker/)                                                | Graph transitions, schedule checks, replay and proofs                                                     |
+| [cli/Cli/](cli/Cli/)                                                        | Run an authored spec or operation log, publish checked output and report the verdict                      |
+| [`cli/`](cli/)                                                              | CLI docs and plan, [JavaScript tests](cli/tests/) and [fixtures](cli/fixtures/)                           |
 | [`EsmSplit/CoreJS/`](EsmSplit/CoreJS/)                                      | CoreJS: the JavaScript model, its linker and evaluator, and the schedule proofs the CLI checks moves with |
 | [`EsmSplit/ESTree/`](EsmSplit/ESTree/), [`native_js/`](native_js/README.md) | Typed ESTree and the Lean JavaScript parser                                                               |
 | [`frontend/`](frontend/README.md)                                           | Node tools for differential tests and standalone ESTree inspection                                        |
@@ -89,7 +91,7 @@ redirect the _next_ lookup. If an argument throws, its writes persist and
 the call does not happen. [EvaluateNew](https://tc39.es/ecma262/#sec-evaluatenew)
 also obtains the constructor before evaluating arguments. This ordering
 applies to user functions too. Compare the [machine's](EsmSplit/CoreJS/Machine/Machine.lean) saved call frames with
-the [standalone controls](operations/tests/runtime/standalone_builtins_test.mjs).
+the [standalone controls](cli/tests/runtime/standalone_builtins_test.mjs).
 
 Document a semantic shortcut beside the Lean definition that implements it.
 
@@ -135,8 +137,8 @@ Bazel supplies Lean, Node, Python, and the JavaScript dependencies. For focused 
 
 | Task                                                | Command                                                                               |
 | --------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| Operations CLI tests                                | `bbr test "$p/operations/..."`                                                        |
-| Audit the shared proofs                             | `bbr test "$p:axioms_test" "$p:corejs_axioms_test" "$p:operations_axioms_test"`       |
+| Debundle CLI tests                                  | `bbr test "$p/cli/..."`                                                               |
+| Audit the shared proofs                             | `bbr test "$p:axioms_test" "$p:corejs_axioms_test" "$p:checker_axioms_test"`          |
 | Compare module evaluation order across 500 graphs   | `bbr test "$p/x/es_order:es_order_sweep_test"`                                        |
 | Check translation fixtures and effect cases         | `bbr test "$p/translation:fixtures_test" "$p/effects:effects_cases_test"`             |
 | Run a larger translation fuzz sample                | `bb run "$p/translation:translation_fuzz" -- --count 150 --seed 1 --require-accepted` |
@@ -147,8 +149,8 @@ The Lake manifest uses `hash-lakefile.toml` to compile the pinned `lean4-hash` d
 
 ## Frontend and printer
 
-Operations uses the [Lean parser and resolver](native_js/README.md) for JavaScript inputs,
-including opaque stand-in summaries. It [prints the split](operations/README.md#output-printer)
+Debundle uses the [Lean parser and resolver](native_js/README.md) for JavaScript inputs,
+including opaque stand-in summaries. It [prints the split](cli/README.md#output-printer)
 and reparses the staged output in Lean before publication. The CLI needs no Node runtime.
 
 ## Further reading

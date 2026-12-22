@@ -43,7 +43,7 @@ function move(file, deployment, expectedExit, promises = intrinsics) {
     writeFileSync(config, JSON.stringify(deployment));
     flags.push("--deployment", config);
   }
-  const run = spawnSync(process.env.OPERATIONS, [...flags, file, moves, out], { encoding: "utf8" });
+  const run = spawnSync(process.env.DEBUNDLE, [...flags, file, moves, out], { encoding: "utf8" });
   assert.ifError(run.error);
   assert.equal(run.status, expectedExit, run.stdout + run.stderr);
   const verdict = JSON.parse(run.stdout);

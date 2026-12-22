@@ -13,26 +13,26 @@ Inside one job (#21112, 630 s): GitHub → `bb remote` start ≈ 40 s; bazel-dif
 
 The inner critical path is a chain of Lean actions, one per module:
 
-| Change class                               | Dominant chain (RBE seconds per action)                                                                                                          |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `LinkedInput` (#21112, before #21167)      | `LinkedCertificate.Proof` 111 → `Probe` 75 → `LinkedBehaviorExamples` 137 → `corejs_axioms_test_check` 160                                       |
-| `LinkedInput` / `LinkedBehavior` (current) | `LinkedInput` → `Indexed*` (~10 modules, 30–130 s each) → `Operations.{Move,Graph,Main}` → `operations_core` link → integration test; 633–1023 s |
-| `JSString` (root)                          | 28-module import chain `JSString` → … → `OrderedPlan.Main`; 1047 s                                                                               |
+| Change class                               | Dominant chain (RBE seconds per action)                                                                                                        |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `LinkedInput` (#21112, before #21167)      | `LinkedCertificate.Proof` 111 → `Probe` 75 → `LinkedBehaviorExamples` 137 → `corejs_axioms_test_check` 160                                     |
+| `LinkedInput` / `LinkedBehavior` (current) | `LinkedInput` → `Indexed*` (~10 modules, 30–130 s each) → `Debundle.{Move,Graph,Main}` → `operations_core` link → integration test; 633–1023 s |
+| `JSString` (root)                          | 28-module import chain `JSString` → … → `OrderedPlan.Main`; 1047 s                                                                             |
 
 Same module, same inputs, different runs: `IndexedInlinePlan` 56 s vs 323 s; `VisibleElementsModelTest`
 once 603 s. Compare chains across runs only with that noise in mind.
 
-An Operations build on 2026-12-07 had an 843 s critical path from `Scope` through
-`Move`, the opaque request frames, and `Operations.Graph` to the CLI. Lean's internal profiler on
+An Debundle build on 2026-12-07 had an 843 s critical path from `Scope` through
+`Move`, the opaque request frames, and `Checker.Graph` to the CLI. Lean's internal profiler on
 three modules ([invocation](https://app.buildbuddy.io/invocation/e43169eb-55e7-49d9-a4ea-4754fa5bbf8f))
 reported 72 s cumulative tactic execution in `Scope`, including repeated slow simplifications;
 `NativeRecord` spent 12.7 s in `rfl`; and `ExactLiteralMove` spent 60 s in type checking and 26 s
 in tactics, including several `cbv` calls. These are instrumented, cumulative times, not a clean
 comparison of action wall time. Profile individual declarations before rewriting proofs.
 
-## Operations build after the request-frame split
+## Debundle build after the request-frame split
 
-On 2026-12-08, compare `//devinfra/js/debundle:operations_core` at
+On 2026-12-08, compare `//devinfra/js/debundle_core` at
 `4f86b50f` (before #22933 and #22934) and `099ce673` (after both). Warm the
 remote action cache for each tree, then in each make the same proof-body edit:
 change `frames_pure`'s `Preserves.refl` term in `OpaqueFrame.lean` to
@@ -56,7 +56,7 @@ A separate pair adding a private declaration took 554 s in both versions; the
 proof-body pair's 30 s difference could also reflect host variation. Neither
 shows a broad speedup for all edits. The after build still recompiles many
 non-module consumers of `OpaqueFrame`, and its critical path runs through
-`LinkedPivotCertificate` and the Operations CLI chain.
+`LinkedPivotCertificate` and the Debundle CLI chain.
 
 An attempted `Scope.free_mem` tactic rewrite avoided repeating a simplification
 and compiled successfully. One profiled pair showed 113 s versus 101 s
@@ -184,12 +184,12 @@ BuildBuddy: whether `sjc-prod-*` executors run nested and how hosts are overcomm
 
 ## Done
 
-| Change                                                                                                           | Effect (measured)                                                                                                                                                            |
-| ---------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| #21144: axiom audit walks only the checked modules' constants                                                    | Local `corejs_axioms_test_check` 7.5 → 1.4 s, same 7447 declarations. RBE, 102 audits: CPU 3093 → 2463 s; wall within noise                                                  |
-| #21164: `Proof.lean` drops `Lean.Elab.Tactic.Cbv`                                                                | `Proof` closure 1338 → 1029 MB, `Probe` 1361 → 1058 MB; RBE CPU 29 → 17 s and 30 → 22 s; critical path unchanged (207 vs 214 s)                                              |
-| #21167: linked-certificate approach moved to `approaches/linked_certificate` (since deleted), own `manual` audit | `corejs_axioms_test_check` finishes at 229–307 s instead of 605–757 s on a `LinkedInput` change; job critical path unchanged (the `Indexed*` → `Operations` spine dominates) |
-| #21175: the four `linked_certificate_*` libraries tagged `manual` too                                            | Removes 3–4 RBE compiles per CoreJS-core change; no critical-path change                                                                                                     |
+| Change                                                                                                           | Effect (measured)                                                                                                                                                          |
+| ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| #21144: axiom audit walks only the checked modules' constants                                                    | Local `corejs_axioms_test_check` 7.5 → 1.4 s, same 7447 declarations. RBE, 102 audits: CPU 3093 → 2463 s; wall within noise                                                |
+| #21164: `Proof.lean` drops `Lean.Elab.Tactic.Cbv`                                                                | `Proof` closure 1338 → 1029 MB, `Probe` 1361 → 1058 MB; RBE CPU 29 → 17 s and 30 → 22 s; critical path unchanged (207 vs 214 s)                                            |
+| #21167: linked-certificate approach moved to `approaches/linked_certificate` (since deleted), own `manual` audit | `corejs_axioms_test_check` finishes at 229–307 s instead of 605–757 s on a `LinkedInput` change; job critical path unchanged (the `Indexed*` → `Debundle` spine dominates) |
+| #21175: the four `linked_certificate_*` libraries tagged `manual` too                                            | Removes 3–4 RBE compiles per CoreJS-core change; no critical-path change                                                                                                   |
 
 ## Options not taken (yet)
 

@@ -26,7 +26,7 @@ function stage(name, body) {
   );
   function split(accepted, flags = []) {
     const out = path.join(root, flags.length ? "preview" : "out");
-    const result = spawnSync(process.env.OPERATIONS, [...flags, entry, log, out], { encoding: "utf8" });
+    const result = spawnSync(process.env.DEBUNDLE, [...flags, entry, log, out], { encoding: "utf8" });
     assert.ifError(result.error);
     assert.equal(result.status, accepted ? 0 : 1, result.stdout + result.stderr);
     const verdict = JSON.parse(result.stdout);

@@ -1,9 +1,9 @@
 module
 
 import EsmSplit.CoreJS.TerminalCall
-import Operations.Machine.Outer.Requests
+import Checker.Machine.Outer.Requests
 
-open EsmSplit.Approaches.Operations
+open Debundle.Checker
 
 open CoreJS CoreJS.LinkedBehavior CoreJS.HoistedFunctionLink
 

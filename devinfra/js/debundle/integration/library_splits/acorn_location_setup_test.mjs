@@ -15,7 +15,7 @@ const entry = path.join(process.env.TEST_TMPDIR, "entry.mjs");
 copyFileSync(process.argv[2], entry);
 
 function split(request, out, expectedExit) {
-  const run = spawnSync(process.env.OPERATIONS, ["--host-promise", "ecmascript", entry, request, out], {
+  const run = spawnSync(process.env.DEBUNDLE, ["--host-promise", "ecmascript", entry, request, out], {
     encoding: "utf8",
   });
   assert.ifError(run.error);

@@ -5,11 +5,11 @@ public import EsmSplit.CoreJS.Modules.CheckedLink
 public import EsmSplit.CoreJS.Modules.LinkedInput
 public import EsmSplit.CoreJS.Machine.Machine
 public import Lean.Data.Json
-public import Operations.Machine.Scope.Check
+public import Checker.Machine.Scope.Check
 
 public section
 
-open CoreJS Lean EsmSplit.Approaches.Operations
+open CoreJS Lean Debundle.Checker
 
 private def observe (program : Program) : M World.probe Json := do
   let modules ← link program

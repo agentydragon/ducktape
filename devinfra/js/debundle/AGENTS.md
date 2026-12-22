@@ -14,7 +14,7 @@
   multi-spec comparison, or automatic promotion or migration commands. For a new
   upstream snapshot, follow the task table in <README.md>: inspect that source,
   apply only justified selector edits, check the exact source/spec pair with
-  Operations, and report remaining mismatches.
+  Debundle, and report remaining mismatches.
 - Heuristics produce diagnostics and candidate sets only; the spec author decides.
 - When a new bundle shape exposes a missing capability, extend the debundler,
   reproducing the failure minimally first. When debundle tooling blocks a task,
@@ -37,7 +37,7 @@ normally.
 ## Selector resolution
 
 Read <docs/selector_resolution.md> before touching
-[`selectors/`](selectors) or `operations/Operations/Selector/`.
+[`selectors/`](selectors) or `checker/Checker/Selector/`.
 § Rejected: tree matching as solver constraints and § Rejected: joint assignment
 are measured dead ends — reopen only with a new measurement.
 
@@ -58,12 +58,12 @@ are measured dead ends — reopen only with a new measurement.
   rejection of an unsafe move in its own fixture through the actual checker, with a safe
   control where useful. Never mine a library for a convenient expression or mutate its
   output to test an individual rule.
-- For synthetic Operations regressions, keep a shared source and its
-  handwritten specs in `operations/fixtures/cli/<group>_<case>/`.
+- For synthetic Debundle regressions, keep a shared source and its
+  handwritten specs in `cli/fixtures/cli/<group>_<case>/`.
   Use `entry.mjs`, `js-files.txt`, `config.yaml` and `modules/<owner>.yaml`.
   Vary the config or flags on that source for nearby successes and refusals.
   Keep intentionally invalid parser inputs as `.mjs.txt` or `.js.txt`.
-- Use [runSpec](operations/cli_fixture.mjs) in `operations/tests/corpus/corpus_<group>_test.mjs`.
+- Use [runSpec](cli/cli_fixture.mjs) in `cli/tests/corpus/corpus_<group>_test.mjs`.
   Each call gets a fresh output path. Check the relevant behavior with
   `importOutput()`, inspect placements with `ast(relative)`, or require a
   specific refusal with `expected: 1` and an assertion on the verdict.
@@ -102,14 +102,14 @@ the boundary. Update downstream consumers when changing enum names.
 
 ## Checker and proofs
 
-Use the [Operations plan](operations/PLAN.md#current-priorities) for dependencies
-and [SPEC.md](operations/SPEC.md) for the contract. Check reusable proof obligations
+Use the [Debundle plan](cli/PLAN.md#current-priorities) for dependencies
+and [SPEC.md](cli/SPEC.md) for the contract. Check reusable proof obligations
 on the actual linked schedule. Pair each rule with a fixture and a nearby
 unsafe control.
 
 When changing a rule or assumption, refactoring the checker, or reporting
-a counterexample or failed proof, update [operations/ALGORITHM.md](operations/ALGORITHM.md#design-updates) in the
-same PR. Follow the [verification roadmap](operations/VERIFICATION_ROADMAP.md#recheck-after-a-change)
+a counterexample or failed proof, update [cli/ALGORITHM.md](cli/ALGORITHM.md#design-updates) in the
+same PR. Follow the [verification roadmap](cli/VERIFICATION_ROADMAP.md#recheck-after-a-change)
 to record the affected proof, caller and evidence.
 
 For a JavaScript regression, identify the underlying [ECMAScript operation](README.md#modeling-an-ecmascript-algorithm)

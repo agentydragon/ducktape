@@ -1,6 +1,6 @@
 # Composable debundling certificates
 
-See the [current proof contract](operations/SPEC.md) and the [operations plan](operations/PLAN.md) for the implemented scope.
+See the [current proof contract](cli/SPEC.md) and the [operations plan](cli/PLAN.md) for the implemented scope.
 
 ## North star
 

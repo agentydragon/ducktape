@@ -16,9 +16,19 @@ roots = ["Effects", "Intrinsics", "IntrinsicMembers", "LowerMain", "Translate", 
 name = "EsmSplit"
 
 [[lean_lib]]
-name = "Operations"
-srcDir = "operations"
-globs = ["Operations.+"]
+name = "Request"
+srcDir = "request"
+globs = ["Request.+"]
+
+[[lean_lib]]
+name = "Checker"
+srcDir = "checker"
+globs = ["Checker.+"]
+
+[[lean_lib]]
+name = "Cli"
+srcDir = "cli"
+globs = ["Cli.+"]
 
 [[lean_lib]]
 name = "NativeJs"
@@ -31,9 +41,9 @@ root = "NativeJs.Main"
 srcDir = "native_js"
 
 [[lean_exe]]
-name = "operations"
-root = "Operations.Main"
-srcDir = "operations"
+name = "debundle"
+root = "Cli.Main"
+srcDir = "cli"
 
 [[lean_exe]]
 name = "lower"

@@ -1,11 +1,11 @@
 module
 
 import EsmSplit.CoreJS.Machine.Machine
-import Operations.Machine.Private
-import Operations.Machine.PrivateNumeric
-import Operations.Machine.DirectCall
+import Checker.Machine.Private
+import Checker.Machine.PrivateNumeric
+import Checker.Machine.DirectCall
 
-open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
+open CoreJS CoreJS.LinkedBehavior Debundle.Checker
 
 private def program (init : Expr) (arg := "read") : Program :=
   Program.single [

@@ -31,15 +31,15 @@ for `model:error_realm_differential_test` and
 `Uint8Array` with a fresh read after a callback replaces the global. Node and
 `corejs --ast-ecmascript` run the [same module](fixtures/writable_global/entry.mjs)
 in fresh realms. The test also checks both linked programs for an ordered
-Operations move, runs the emitted entry under Node, and checks that hoisting
+Debundle move, runs the emitted entry under Node, and checks that hoisting
 the fresh read ahead of the callback is refused. Reading the same output under
 the open-world profile must fail the CoreJS identity check.
 
 In this standalone profile, the four modeled integer typed-array names refer
 to writable data properties in a private object record. The profile assumes
 a fresh realm with no global object alias. It leaves `globalThis` unsupported.
-The Operations CLI uses world observations for these names by default.
-Its [standalone deployment](../operations/README.md#standalone-ecmascript-deployment)
+The Debundle CLI uses world observations for these names by default.
+Its [standalone deployment](../cli/README.md#standalone-ecmascript-deployment)
 selects the same writable bindings for every module and for output readback.
 
 | Landed model feature                                              | Hand-written oracle                                                                                                                                                                                                                                                    | Generated execution                                                                                                                                  |
@@ -210,7 +210,7 @@ the same object the evaluator allocated. Other conversion failures still use
 diagnostics or stop before unsupported conversion. The Node messages are a
 reference-world assumption and imply no browser guarantee.
 
-[`operations:string_call_test`](../operations/tests/runtime/string_call_test.mjs) checks both
+[`operations:string_call_test`](../cli/tests/runtime/string_call_test.mjs) checks both
 the input and emitted modules in Node, including catch mutation, rethrow and
 distinct equal-message exceptions. [The allocator proof](../EsmSplit/CoreJS/Runtime/ECMAScript/Error/Identity.lean)
 checks freshness, preservation of earlier handles and the heap record visible

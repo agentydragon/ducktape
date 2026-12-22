@@ -3,9 +3,9 @@
 These standalone tools use Acorn and ESLint scope analysis as a comparison
 for the [Lean frontend](../native_js/README.md) and support translation
 experiments. `dump_ast` writes annotated ESTree for inspection and tests.
-The Operations CLI has no dependency on these tools.
+The Debundle CLI has no dependency on these tools.
 
-`import_binding_readback_test` checks that Operations refuses writes to
+`import_binding_readback_test` checks that Debundle refuses writes to
 imported bindings before publication. It also runs the Lean output checker
 on a changed export and uses Node to show which live binding a consumer reads.
 

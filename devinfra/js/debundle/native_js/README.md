@@ -45,7 +45,7 @@ bbr test //devinfra/js/debundle/native_js:unicode_tables_test
 ```
 
 `native_js constructor-sites FILE` reports the syntax positions of all constructor
-expressions in a physical module. Each row has the file-local Operations unit
+expressions in a physical module. Each row has the file-local Debundle unit
 ordinal, the occurrence within that unit (both zero-based), the UTF-16 offset
 of the `new` keyword, and its one-based line and UTF-16 column. Nested captures
 appear in lexical order. Reading the original and emitted files separately

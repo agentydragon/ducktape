@@ -1,4 +1,4 @@
-# Zod 4 multi-file Operations layout
+# Zod 4 multi-file Debundle layout
 
 The [handwritten spec](modules/main/) places all 1,070 executable units in
 the complete minified `zod@4.6.7` entry. The public export list stays in
@@ -24,7 +24,7 @@ start (binding identifier for declarations). The two esbuild helpers in
 distribution files. Owner paths match those files after lowercasing locale
 tags and accounting for the separate classic schemas namespace below.
 This counts the distribution files contributing to the bundle, including
-namespace glue, and excludes tree-shaken code. Operations receives neither
+namespace glue, and excludes tree-shaken code. Debundle receives neither
 the map nor upstream sources. With `--renames=off`, the binding count
 measures ownership, not restored names.
 
@@ -119,12 +119,12 @@ to stay together, including both private configuration helpers.
 
 In a [negative control](https://app.buildbuddy.io/invocation/5d724244-11b6-4fc3-9d0c-5c68f1ad2fe5)
 we assigned `ZodRealError` to the later classic schemas module without
-changing the input. Operations rejected the schedule and published neither
+changing the input. Debundle rejected the schedule and published neither
 a certificate nor files.
 
 ## Verification
 
-[Operations accepts this layout](https://app.buildbuddy.io/invocation/371fa7c5-72aa-421e-a39b-f323278524f2)
+[Debundle accepts this layout](https://app.buildbuddy.io/invocation/371fa7c5-72aa-421e-a39b-f323278524f2)
 with ordinary certified-startup mode, an `all-outcomes` guarantee, and
 normal reference completion. The test uses the
 existing explicit Zod reference assumptions: ECMAScript globals and
@@ -142,7 +142,7 @@ parses it again with `startedAt` omitted from the schema. It also compares
 In both isolated realms and ordinary Node ESM it calls a detached `addIssue`
 on a new error and a detached `flatten` on the original validation error.
 The two sets of field errors must stay independent. Node results do not
-serve as Operations proof evidence.
+serve as Debundle proof evidence.
 
 The consumer also compares messages from every locale factory. It registers
 a title on a string field, converts its enclosing object to JSON Schema,

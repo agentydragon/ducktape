@@ -21,7 +21,7 @@ private def runAst (file : String) (runtime : Option CoreJS.World) : IO UInt32 :
           match j.getObjVal? "entry" with
           | .ok entry => entry.getStr?
           | .error _ => pure "main"
-        -- `"profile": "open-world-references"` lowers globals as the operations CLI does: world reads.
+        -- `"profile": "open-world-references"` lowers globals as the debundle CLI does: world reads.
         let profile ←
           match j.getObjVal? "profile" with
           | .ok (.str "open-world-references") => pure CoreJS.HostProfile.openWorldReferences

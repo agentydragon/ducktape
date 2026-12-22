@@ -1,6 +1,6 @@
 # Experiments: what it costs to go further
 
-Start with the [Operations CLI](../../README.md) and its [contract](../../operations/SPEC.md).
+Start with the [Debundle CLI](../../README.md) and its [contract](../../cli/SPEC.md).
 These experiments describe the checker at the time of each run.
 [`lowersplit`, `split_diagnostic` and `ordered_plan_move_census` were retired](https://github.com/agentydragon/ducktape/pull/22924).
 For current interpreter tests see [CoreJS differential coverage](../../model/README.md).
@@ -38,9 +38,9 @@ Tactics finish leaf goals. The ideas (the frame fact, "slide the maximum to the 
 
 The historical whole-plan checker replaced repeated list scans and closure recomputation with
 indexed tables and proved those algorithms equivalent to the specifications. Its benchmark
-results describe that checker, not the current Operations CLI. The
+results describe that checker, not the current Debundle CLI. The
 [measurements and raw output at the time](https://github.com/agentydragon/ducktape/tree/cc87e424504d47d294eebf0541f431171deac525/devinfra/js/debundle/experiments)
-remain in Git history. For current scaling work see the [Operations plan](../../operations/PLAN.md).
+remain in Git history. For current scaling work see the [Debundle plan](../../cli/PLAN.md).
 
 ## 6. Lower the AST into Lean
 
@@ -127,7 +127,7 @@ To run the same builder outside Bazel, copy `package.json.in` to `package.json` 
 The retired placement sweep tested 2,892 splits of six public bundles. Its findings included
 invalid cross-module assignments, observable initialization reordering, and an entry export
 omission; regression cases remain in the current suites. These were tests of the historical
-checker, not certificates for the Operations CLI. The
+checker, not certificates for the Debundle CLI. The
 [results and per-bundle summary](https://github.com/agentydragon/ducktape/tree/cc87e424504d47d294eebf0541f431171deac525/devinfra/js/debundle/integration/library_splits/results)
 remain in Git history.
 

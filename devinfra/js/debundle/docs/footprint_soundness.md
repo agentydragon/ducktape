@@ -85,7 +85,7 @@ necessary: moving an assignment must not turn its target into an immutable impor
 
 ## Checked lexical exchanges on the suspending machine
 
-[`MachineExchange.checkFootprintSchedule?`](../operations/Operations/Machine/Exchange.lean)
+[`MachineExchange.checkFootprintSchedule?`](../checker/Checker/Machine/Exchange.lean)
 takes `UnitSummaries` in the format used by `Translate.bundleOfFootprints`,
 two linked schedules, a bound offset `n`, and an initial state. A successful
 check proves equality of the full `Machine.runUnits (n+8)` results,
@@ -96,7 +96,7 @@ the suffix. The check gives no separate evidence of normal startup.
 For each crossing the checker runs the current prefix to obtain the input
 state. It derives the two steps from linked lexical declarations with
 primitive literal or live variable initializers. The
-[bridge](../operations/Operations/EffectBridge.lean) checks declarations,
+[bridge](../checker/Checker/EffectBridge.lean) checks declarations,
 immediate reads, active status and actual binding addresses. It requires
 the read closure to finish and uses the supplied rows' full `conflict`
 test, including conservative dependencies. Different spellings for a

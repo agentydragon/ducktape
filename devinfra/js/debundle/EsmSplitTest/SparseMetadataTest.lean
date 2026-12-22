@@ -3,7 +3,7 @@ module
 public import EsmSplit.CoreJS.Equivalence.SuspendingEquivalence
 public import EsmSplit.CoreJS.Modules.DeploymentPlacement
 public import EsmSplit.CoreJS.Modules.CheckedLink
-public import Operations.Machine.Scope.Check
+public import Checker.Machine.Scope.Check
 
 @[expose] public section
 
@@ -11,7 +11,7 @@ public import Operations.Machine.Scope.Check
 are explicit CoreJS fixtures; this file does not add a decoder or a move rule. -/
 
 open CoreJS CoreJS.LinkedBehavior CoreJS.Machine.Suspending
-open EsmSplit.Approaches.Operations.MachineScope
+open Debundle.Checker.MachineScope
 
 -- The realm heap is large; these checks never read it.
 attribute [local cbv_opaque] builtins

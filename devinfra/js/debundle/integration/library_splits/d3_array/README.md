@@ -11,14 +11,14 @@ directly, put that file at `$PWD/entry.mjs` and run from the repository root:
 
 ```sh
 s="$PWD/devinfra/js/debundle/integration/library_splits/d3_array"
-bb run //devinfra/js/debundle:operations -- --host-promise ecmascript \
+bb run //devinfra/js/debundle -- --host-promise ecmascript \
   --renames=on --spec-config "$s/config.yaml" --modules-root "$s/modules" \
   --chunk main=entry.mjs "$PWD/entry.mjs" "$PWD/split"
 ```
 
 The [runner](../operations_ladder/replay.mjs) requires certified normal startup
-under [stable ECMAScript intrinsics](../../../operations/README.md#host-promises).
-[Renaming](../../../operations/README.md#renaming-bindings) can change function
+under [stable ECMAScript intrinsics](../../../cli/README.md#host-promises).
+[Renaming](../../../cli/README.md#renaming-bindings) can change function
 names. Separately, the consumer compares the exports, sorting, grouped sums
 over an iterator, median, binning and set intersection in fresh realms.
 

@@ -18,7 +18,7 @@ export function runSplit(options, spec, entry, out, { renames = true } = {}) {
     entry,
     out,
   ];
-  const run = spawnSync(process.env.OPERATIONS, request, { encoding: "utf8" });
+  const run = spawnSync(process.env.DEBUNDLE, request, { encoding: "utf8" });
   assert.ifError(run.error);
   const verdict = JSON.parse(run.stdout);
   if (verdict.selectorFailure) console.error(JSON.stringify(verdict.selectorFailure, null, 2));

@@ -2,13 +2,13 @@ module
 
 public import EditorInit.RegistrationWorld
 public import NativeJs.ConstructorSites
-public import Operations.Graph.Trace
-public import Operations.Reference
+public import Checker.Graph.Trace
+public import Checker.Reference
 
 public section
 
 
-open CoreJS EsmSplit.Approaches.Operations
+open CoreJS Debundle.Checker
 open Lean (Json)
 
 namespace EditorInit.Registration

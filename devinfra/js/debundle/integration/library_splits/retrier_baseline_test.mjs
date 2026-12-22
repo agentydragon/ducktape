@@ -32,7 +32,7 @@ async function observe(entry) {
 
 const operation = fileURLToPath(new URL("./retrier/move_limits.json", import.meta.url));
 const split = path.join(process.env.TEST_TMPDIR, "operations");
-const verdict = JSON.parse(execFileSync(process.env.OPERATIONS, [source, operation, split]));
+const verdict = JSON.parse(execFileSync(process.env.DEBUNDLE, [source, operation, split]));
 assert.equal(verdict.status, "accepted");
 assert.ok(verdict.modules.length > 1);
 const original = await observe(source);

@@ -1,12 +1,14 @@
 module
 
 import EsmSplit.ModuleFiles
-import Operations.Request.Parse
-import Operations.PreparedReadback
-import Operations.Machine.BeforeJobs
-import Operations.Scalar.Tree
+import Request.Parse
+import Checker.PreparedReadback
+import Checker.Machine.BeforeJobs
+import Checker.Scalar.Tree
 
-open CoreJS CoreJS.LinkedBehavior EsmSplit EsmSplit.Approaches.Operations ModuleFiles
+open Debundle.Request
+
+open CoreJS CoreJS.LinkedBehavior EsmSplit Debundle.Checker ModuleFiles
 
 private def checkMachine (pair : CheckedProbePair p q) : IO Unit := do
   let some ⟨ready⟩ := StateMatch.probe pair.before.ready pair.after.ready |

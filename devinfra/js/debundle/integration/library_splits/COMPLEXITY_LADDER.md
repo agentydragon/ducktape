@@ -42,7 +42,7 @@ directly. Keep the regression assertions out of the library test.
 2. **Write and commit the YAML.** Consult source maps and upstream code to
    understand the bundle. Write `config.yaml` and the module specs by hand.
    Do not generate specs from source maps, even as a one-time step.
-   Run [Operations](../../operations/README.md#moves-from-authored-selector-ownership)
+   Run [Debundle](../../cli/README.md#moves-from-authored-selector-ownership)
    on the bundle with `--spec-config`, `--modules-root`, the chunk bindings and
    an explicit renaming mode. Prefer `--renames=off` to isolate the behavior
    of a split. Use `--renames=on` when the test also exercises name recovery.
@@ -98,7 +98,7 @@ The source-file column counts JS, JSX, and TypeScript files (including TSX) in t
 
 ## Strict checks on complete bundles
 
-Each test starts with a complete minified bundle. It runs Operations with
+Each test starts with a complete minified bundle. It runs Debundle with
 the checked-in YAML and requires certified startup and matching consumer
 results.
 
@@ -245,12 +245,12 @@ These are paired observations with esbuild 0.28.2. Each split was compared
 with its own original. We did not test a different minifier or predict
 whether the selectors will work on a future release.
 
-## Operations CLI on two full package entries
+## Debundle CLI on two full package entries
 
 ### Before top-level `var` support
 
 At `4b6b4fce91`, both unsplit entries passed their Node API checks.
-The operations CLI rejected both while constructing the initial state,
+The debundle CLI rejected both while constructing the initial state,
 before applying a move or writing any modules. **Upstream files recovered: 0 in each package.**
 
 | Input                                                                                                                | First upstream file requested                                                                                                                                                                                                                                                                                                                         | First blocker                                                                                                                     |
@@ -258,7 +258,7 @@ before applying a move or writing any modules. **Upstream files recovered: 0 in 
 | Acorn 8.19.0, published `dist/acorn.mjs` (234,658 bytes, 444 units)                                                  | [Unicode identifier continuation table](https://github.com/acornjs/acorn/blob/0e0ece7cc7202624d4aca531be4b515b0114b5d0/acorn/src/generated/astralIdentifierCodes.js), unit 0 in [the historical move request](https://github.com/agentydragon/ducktape/blob/d3e2a6c8/devinfra/js/debundle/integration/library_splits/operations_ladder/acorn.json)    | Unit 0 is `var astralIdentifierCodes = […]`. Both the declaration kind and the array initializer exceed the supported move rules. |
 | semver 7.8.6, complete CommonJS `index.js` bundled as ESM by esbuild 0.28.2 (47 input files, 70,852 bytes, 50 units) | [Internal constants](https://github.com/npm/node-semver/blob/b37b033b585ad5e575afeccadb426ea41bc6cea4/internal/constants.js), unit 2. [The move request](https://github.com/agentydragon/ducktape/blob/bf3c84b36d/devinfra/js/debundle/integration/library_splits/operations_ladder/semver.json) puts its two bundler helpers in `runtime.mjs` first. | Unit 0 is `var __getOwnPropNames = Object.getOwnPropertyNames`. Selecting only the constants wrapper also fails at unit 0.        |
 
-The CLI reports `unsupported source unit 0` for both entries. It [summarizes every input unit](../../operations/Operations/Move.lean) before checking a move. Picking a different first file therefore cannot bypass this refusal.
+The CLI reports `unsupported source unit 0` for both entries. It [summarizes every input unit](../../checker/Checker/Move.lean) before checking a move. Picking a different first file therefore cannot bypass this refusal.
 
 The [diagnostic runs](https://app.buildbuddy.io/invocation/c190fa7f-b6cd-403d-b05a-0a8786fa4d8e) isolate three boundaries:
 
@@ -383,12 +383,12 @@ All 12 outputs passed the separate Node ownership and behavior checks.
 
 The [hand-written YAML](d3_shape/) groups the minified package by upstream
 file. The [runner](operations_ladder/d3_shape.mjs) bundles the complete entry
-with D3 Path, calls Operations and exercises the public API. See the
+with D3 Path, calls Debundle and exercises the public API. See the
 [ownership comparison and replay instructions](d3_shape/README.md).
 
 ## Excalidraw v0.18.1
 
-| Input                                                                            | Operations CLI result                                                                                                                                                                                                                    |
+| Input                                                                            | Debundle CLI result                                                                                                                                                                                                                      |
 | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Published editor entry, `dist/prod/index.js`                                     | Moving the four declarations from `editor-jotai.ts` produced no files. Static graph discovery reached the bare import from `react` and requires a relative module request.                                                               |
 | [Ducktape browser demo](../excalidraw/app/main.js) bundling the published editor | Moving the renderer's `strokeEllipseWithRotation` helper (unit 1486) produced no files. The graph checker refused the 802,981-byte entry because it contains dynamic imports or `import.meta`. The first metadata use occurs in unit 23. |

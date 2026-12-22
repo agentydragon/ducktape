@@ -114,7 +114,7 @@ function split(
   writeFileSync(log, JSON.stringify([move]));
   writeFileSync(config, JSON.stringify(deployment));
   const args = deployment ? ["--deployment", config] : [];
-  const result = spawnSync(process.env.OPERATIONS, [...args, ...flags, input, log, out], { encoding: "utf8" });
+  const result = spawnSync(process.env.DEBUNDLE, [...args, ...flags, input, log, out], { encoding: "utf8" });
   assert.ifError(result.error);
   assert.equal(result.status, status, result.stdout + result.stderr);
   const verdict = JSON.parse(result.stdout);

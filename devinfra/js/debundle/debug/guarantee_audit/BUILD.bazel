@@ -69,7 +69,7 @@ lean_library(
     deps = [
         "//devinfra/js/debundle:corejs_run",
         "//devinfra/js/debundle:module_files",
-        "//devinfra/js/debundle/operations:operations_graph",
+        "//devinfra/js/debundle/checker:checker_graph",
     ],
 )
 
@@ -83,11 +83,11 @@ js_test(
     name = "audit",
     data = glob(["fixtures/**"]) + [
         ":probe",
-        "//devinfra/js/debundle:operations",
+        "//devinfra/js/debundle",
     ],
     entry_point = "audit.mjs",
     env = {
-        "OPERATIONS": "$(rootpath //devinfra/js/debundle:operations)",
+        "DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)",
         "PROBE": "$(rootpath :probe)",
     },
     tags = ["manual"],
@@ -115,7 +115,7 @@ js_test(
 
 js_test(
     name = "startup_separation_test",
-    data = ["//devinfra/js/debundle:operations"],
+    data = ["//devinfra/js/debundle"],
     entry_point = "startup_separation_test.mjs",
-    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle:operations)"},
+    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
 )

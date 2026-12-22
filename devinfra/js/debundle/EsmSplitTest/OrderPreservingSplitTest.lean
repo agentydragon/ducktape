@@ -1,6 +1,6 @@
 module
 
-import Operations.OrderPreservingSplit
+import Checker.OrderPreservingSplit
 import EsmSplit.CoreJS.Modules.LinkWorld
 import EsmSplit.CoreJS.Machine.Machine
 import EsmSplit.CoreJS.Equivalence.StateMatch

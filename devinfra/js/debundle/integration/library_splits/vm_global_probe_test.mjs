@@ -74,7 +74,7 @@ async function check(source, promises, expected, stop) {
   writeFileSync(config, JSON.stringify(before.deployment));
   const flags = ["ecmascript", "ecmascript-global", ...promises].flatMap((id) => ["--host-promise", id]);
   const args = ["--deployment", config, ...flags, file, moves, out];
-  const run = spawnSync(process.env.OPERATIONS, args, { encoding: "utf8" });
+  const run = spawnSync(process.env.DEBUNDLE, args, { encoding: "utf8" });
   assert.ifError(run.error);
   const verdict = JSON.parse(run.stdout);
   assert.deepEqual(verdict.deployment, before.deployment);
@@ -170,7 +170,7 @@ for (const [name, units] of [
   );
   const out = path.join(dir, name);
   const args = ["--reference-fresh-global", "__record", input, moves, out];
-  const run = spawnSync(process.env.OPERATIONS, args, { encoding: "utf8" });
+  const run = spawnSync(process.env.DEBUNDLE, args, { encoding: "utf8" });
   assert.ifError(run.error);
   const verdict = JSON.parse(run.stdout);
   assert.equal(verdict.mode, "certified-startup");

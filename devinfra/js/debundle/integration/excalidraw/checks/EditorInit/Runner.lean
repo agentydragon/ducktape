@@ -3,11 +3,11 @@ module
 public import EditorInit.RegistrationProbe
 public import EditorInit.Page
 public import EsmSplit.CoreJS.Run
-public import Operations.Deployment.Basic
-public import Operations.Discover
-import Operations.Graph
-public import Operations.Graph.Trace
-public import Operations.Reference
+public import Checker.Deployment.Basic
+public import Checker.Discover
+import Checker.Graph
+public import Checker.Graph.Trace
+public import Checker.Reference
 
 public section
 
@@ -16,7 +16,7 @@ public section
 Operations checks publication independently. -/
 
 open Lean (Json)
-open EsmSplit.ModuleFiles EsmSplit.Approaches.Operations CoreJS
+open EsmSplit.ModuleFiles Debundle.Checker CoreJS
 
 namespace EditorInit
 

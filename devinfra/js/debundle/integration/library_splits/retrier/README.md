@@ -10,7 +10,7 @@ Run:
 bbr test --test_output=all //devinfra/js/debundle/integration/library_splits:retrier_baseline_test
 ```
 
-## Operations split
+## Debundle split
 
 The [operations file](move_limits.json) extracts the three leading retry limits
 into `retry-limits.mjs`. The ordinary functions, `RetryTask`, `Retrier` and
@@ -28,7 +28,7 @@ pending count drops before the returned callback runs.
 The [class test](../retrytask_class_test.mjs) moves a class ahead of setup.
 A deterministic clock records the field lookup, draw and timestamp for each
 new instance in the original and emitted modules. With a static field the
-draw runs at class definition, so Operations refuses the same move.
+draw runs at class definition, so Debundle refuses the same move.
 
 The [queue test](../retrier_pending_test.mjs) moves a worker class and
 checks the original and emitted jobs in Node. A detached job keeps the

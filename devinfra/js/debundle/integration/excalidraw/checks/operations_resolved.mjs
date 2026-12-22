@@ -37,7 +37,7 @@ const args = [
   output,
 ];
 const start = performance.now();
-const result = spawnSync(process.env.OPERATIONS, args, { encoding: "utf8", maxBuffer: 1 << 30 });
+const result = spawnSync(process.env.DEBUNDLE, args, { encoding: "utf8", maxBuffer: 1 << 30 });
 const elapsedMs = Math.round(performance.now() - start);
 assert.ifError(result.error);
 assert.equal(result.signal, null, result.stderr);

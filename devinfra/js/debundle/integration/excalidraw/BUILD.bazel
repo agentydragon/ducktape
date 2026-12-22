@@ -2,7 +2,7 @@ load("@aspect_bazel_lib//lib:run_binary.bzl", "run_binary")
 load("@aspect_rules_esbuild//esbuild:defs.bzl", "esbuild")
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@npm_ducktape//:defs.bzl", "npm_link_all_packages")
-load("//devinfra/js/debundle/operations:materialize.bzl", "lean_debundle")
+load("//devinfra/js/debundle/cli:materialize.bzl", "lean_debundle")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library")
 
 package(default_testonly = True)

@@ -9,7 +9,7 @@ designated entry and ordered imports. The source and output may each contain
 multiple module records. A rule claiming this boundary must derive both graphs
 from the actual source, the authored ownership and import priority, and the
 independently reread output. It must retain the original public export names
-and their live cells, including aliases. The operations CLI proves, in every
+and their live cells, including aliases. The debundle CLI proves, in every
 modeled world that satisfies the host premises, one of three levels (the verdict's
 `guarantee`, [`Strength`](../EsmSplit/CoreJS/Equivalence/SuspendingEquivalence.lean)):
 
@@ -22,12 +22,12 @@ modeled world that satisfies the host premises, one of three levels (the verdict
 
 An unsupported or unknown operation does not become proved JavaScript behavior
 merely because both sides are unknown: nothing after a stop is claimed. Realistic
-runs stop early ([SPEC § Runs that stop](../operations/SPEC.md#acceptance)), so effects after
+runs stop early ([SPEC § Runs that stop](../cli/SPEC.md#acceptance)), so effects after
 the first stop are not covered by any level.
 
 The CoreJS model, parser and scope annotations, lowering, and host semantics are
 trusted or separately tested as described in [the target theorem and trusted
-parts](../operations/SPEC.md#target).
+parts](../cli/SPEC.md#target).
 
 ## Public-client contract
 

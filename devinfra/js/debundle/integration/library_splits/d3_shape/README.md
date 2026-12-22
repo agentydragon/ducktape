@@ -13,20 +13,20 @@ Compare `recovered-d3/d3_shape/entry.mjs` with the modules reachable from
 ```sh
 d="$PWD/recovered-d3/d3_shape"
 s="$PWD/devinfra/js/debundle/integration/library_splits/d3_shape"
-bb run //devinfra/js/debundle:operations -- --host-promise ecmascript \
+bb run //devinfra/js/debundle -- --host-promise ecmascript \
   --renames=on --spec-config "$s/config.yaml" --modules-root "$s/modules" \
   --chunk main=entry.mjs "$d/entry.mjs" "$d/replay"
 ```
 
 The [runner](../operations_ladder/d3_shape.mjs) bundles the full D3 Shape
-1.3.7 entry and D3 Path 1.0.9 with esbuild 0.28.2. Operations receives the
+1.3.7 entry and D3 Path 1.0.9 with esbuild 0.28.2. Debundle receives the
 unchanged 30,630-byte minified ESM and the [hand-written spec](config.yaml).
 The spec orders initializers and names the declarations. For example,
 [Cardinal](modules/main/curve/cardinal.yaml) uses the tension setter to
 distinguish its factory from one that only falls back to the same constructor.
 
-The split assumes [stable ECMAScript intrinsics](../../../operations/README.md#host-promises).
-The [rename contract](../../../operations/README.md#renaming-bindings) allows observable
+The split assumes [stable ECMAScript intrinsics](../../../cli/README.md#host-promises).
+The [rename contract](../../../cli/README.md#renaming-bindings) allows observable
 function names to change. After certified startup a separate consumer compares
 the public exports, radial aliases, a basis curve, pie slices, a star and
 a normalized stack in fresh realms.

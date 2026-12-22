@@ -5,8 +5,8 @@
 This file is the dispatch queue, not a design record or changelog. Detailed
 plans and evidence live here:
 
-- [Lean Operations](operations/PLAN.md) tracks the behavior proof, the
-  checks on emitted files and the [test inputs](operations/PLAN.md#test-inputs)
+- [Lean Debundle](cli/PLAN.md) tracks the behavior proof, the
+  checks on emitted files and the [test inputs](cli/PLAN.md#test-inputs)
   from individual moves through complete libraries. Use that plan for checker work.
 - <docs/selector_resolution.md> — how selectors resolve, and the measured reason
   the architecture is shaped that way.
@@ -24,7 +24,7 @@ unsafe control for every new rule. The [architecture](ARCHITECTURE.md)
 and [proof map](PROOF_MAP.md) identify the checks to extend.
 
 1. **Find wrong results on accepted splits.** Source and output share
-   [parsing, binding resolution and lowering](operations/debug/plain_trust/README.md).
+   [parsing, binding resolution and lowering](cli/debug/plain_trust/README.md).
    Compare them independently in fresh Node processes. Start with a saved
    closure that writes through an alias, throws and leaves a queued reader.
    Check identity, value and job order. Reduce the first difference to a
@@ -34,9 +34,9 @@ and [proof map](PROOF_MAP.md) identify the checks to extend.
    aliases. Trace [which assumptions the checker can still use](plans/design_review.md#c-world-interface).
    Require the actual changed lookup, a justified independent proof or
    refusal. The current syntax filter alone cannot settle this question.
-3. **Extend initializer coverage from real refusals.** The [four primitive layouts](operations/fixtures/cli/arithmetic_primitives/)
+3. **Extend initializer coverage from real refusals.** The [four primitive layouts](cli/fixtures/cli/arithmetic_primitives/)
    now guard number and string operations, calls and writes. Use the next
-   missing expression from a complete input to extend the [shared proof](operations/ALGORITHM.md#composition-of-exact-rows).
+   missing expression from a complete input to extend the [shared proof](cli/ALGORITHM.md#composition-of-exact-rows).
    Check the reached operands in each order and pair the split with an
    unsafe control.
 4. **Certify the full editor.** [Excalidraw](integration/excalidraw/checks/README.md#browser-smoke)
@@ -51,7 +51,7 @@ and [proof map](PROOF_MAP.md) identify the checks to extend.
    separately from certification and reproduce any blocker on a synthetic
    input. [Lodash](integration/library_splits/lodash/README.md) still
    needs implementation-defined function text for strict startup.
-6. **Check a second stateful client.** The [held reader](operations/PLAN.md#after-startup-a-stateful-caller)
+6. **Check a second stateful client.** The [held reader](cli/PLAN.md#after-startup-a-stateful-caller)
    already covers one sequence. Reuse its proof on a different installed
    split with a saved callback and an intervening write. Check each result
    and the state after a throw. Require success on the source and transfer
@@ -61,7 +61,7 @@ and [proof map](PROOF_MAP.md) identify the checks to extend.
    competing owners for the same input in the [diagnostics](#selector-outcome-diagnostics).
    Keep the interactive budget. The author chooses the fix.
 8. **Identify exhausted resources.** Carry the source site, operation and
-   limit through the [verdict](operations/README.md#certified-startup).
+   limit through the [verdict](cli/README.md#certified-startup).
    Start with [string expansion and Proxy dispatch](TODO.md#implementation-limits-that-can-block-a-certificate).
    Distinguish exhaustion, unsupported semantics and a real throw.
 9. **Measure scaling on changed orders.** Vary shared prefix length, crossings
@@ -76,7 +76,7 @@ and [proof map](PROOF_MAP.md) identify the checks to extend.
     State which [loader assumptions](docs/import_guarantees.md#deployment-realization)
     remain outside the proof.
 
-Keep arbitrary [host interaction](operations/PLAN.md#deferred-work)
+Keep arbitrary [host interaction](cli/PLAN.md#deferred-work)
 as research. Recheck historical [acceptance findings](docs/acceptance_gaps.md)
 before treating them as open bugs.
 
@@ -121,8 +121,8 @@ These bounds come from the implementation, not ECMAScript. Reaching a model boun
 
 - [String replacement](EsmSplit/CoreJS/Runtime/ECMAScript/String/Replace.lean): report expansion work separately from a missing `Symbol.replace` assumption. Preserve the operation and source site through the CLI.
 - [Proxy property access](EsmSplit/CoreJS/Runtime/Object/Properties.lean): `proxyGetDispatchLimit` and `proxySetDispatchLimit` each allow 32 Proxy dispatches. A longer chain can be valid. Replace the fixed depth with an explicit evaluation budget and test exhaustion separately from exceptions thrown by a trap.
-- [Typed array allocation](EsmSplit/CoreJS/Runtime/ECMAScript/TypedArrays/Operations.lean) now checks `maxBufferBytes`. Keep [allocation and copy](model/TypedArraysTest.lean) distinct from invalid lengths when surfacing the budget through the verdict. [Apply](EsmSplit/CoreJS/Runtime/ECMAScript/Function/Apply.lean) already meters visited indices; keep the [early getter and fuel controls](operations/tests/reporting/resource_limits_test.mjs).
-- [Exchange checking](operations/Operations/Schedule.lean): measure time and peak memory on long schedules with many crossing pairs and live receivers. Check that adding unrelated declarations cannot change the verdict.
+- [Typed array allocation](EsmSplit/CoreJS/Runtime/ECMAScript/TypedArrays/Debundle.lean) now checks `maxBufferBytes`. Keep [allocation and copy](model/TypedArraysTest.lean) distinct from invalid lengths when surfacing the budget through the verdict. [Apply](EsmSplit/CoreJS/Runtime/ECMAScript/Function/Apply.lean) already meters visited indices; keep the [early getter and fuel controls](cli/tests/reporting/resource_limits_test.mjs).
+- [Exchange checking](checker/Checker/Schedule.lean): measure time and peak memory on long schedules with many crossing pairs and live receivers. Check that adding unrelated declarations cannot change the verdict.
 
 ## Other work
 
@@ -141,11 +141,11 @@ These bounds come from the implementation, not ECMAScript. Reaching a model boun
 - **Spec edit commands.** `bindings assign/unassign/rename`, `modules merge/delete/comment`: gated YAML edits carrying selectors and notes. `cli/binding.rs`, `cli/module.rs`, `cli/comment.rs`, `cli/edit_gate.rs`.
 - **Spec queries.** `bindings list`, `modules list`, `spec stats`, `describe`, `inspect-source`: members, homes and source by ID. `cli/bindings_commands.rs`, `cli/modules_commands.rs`, `cli/inspection_commands.rs`; `spec_stats` lived in `devinfra/js/debundle/spec/`.
 - **Selector authoring.** `synthesize-selectors` (codemod name pins → `source_matches`), `selector-debt` (fragile-selector inventory), `match-selector` (test or explain one selector). `cli/spec_commands.rs`, `cli/selector_explanation.rs`; libraries lived in `devinfra/js/debundle/selectors/{authoring,diagnostics}/`. A port keeps candidates as suggestions: each repair or synthesized selector names its target, evidence and skip reason, passes the shared resolver on the same source and spec before it is written, and is re-resolved if either changed since review.
-- **Residual atomic-group inventory.** `atoms`, `--full-report residual_atomic_groups`: what must move together. `cli/inspection_commands.rs`, `peel/plan`. Operations refuses `per_atomic_group` for unclaimed units.
+- **Residual atomic-group inventory.** `atoms`, `--full-report residual_atomic_groups`: what must move together. `cli/inspection_commands.rs`, `peel/plan`. Debundle refuses `per_atomic_group` for unclaimed units.
 - **Gate diagnosis with suggested cuts.** `gate list/describe/cut/diagnose` over saved reports. `cli/gate.rs`.
 - **Skills.** `debundle_{architect,explain,intake,integrator,lane_worker,mint_names,orchestrator,plan_work,stabilize}`, built on the commands above. `skills/`.
 
-The standalone Rust resolver and its libraries (`resolver/`, `selectors/`, `spec/`, `source/`, `artifacts/`) were deleted after [`953b1bcb86`](https://github.com/agentydragon/ducktape/tree/953b1bcb86/devinfra/js/debundle). Operations resolves selectors in Lean; these resolver outputs have no Lean equivalent yet:
+The standalone Rust resolver and its libraries (`resolver/`, `selectors/`, `spec/`, `source/`, `artifacts/`) were deleted after [`953b1bcb86`](https://github.com/agentydragon/ducktape/tree/953b1bcb86/devinfra/js/debundle). Debundle resolves selectors in Lean; these resolver outputs have no Lean equivalent yet:
 
 - **Outcome report.** `--outcomes-out`: one record per spec entity, including near misses for `no_match`.
 - **Static spec-gap report.** `--spec-gaps-out`: owners reading bindings left unclaimed (`unclaimed`), declared by a later owner (`later`), or runs of unclaimed units between one owner's units (`sandwiched`, a hint); `--proposal-fragments` ordering.

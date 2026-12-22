@@ -4,7 +4,7 @@ import EditorInit.Page
 
 public section
 
-open CoreJS EditorInit ReactRoot EsmSplit.Approaches.Operations
+open CoreJS EditorInit ReactRoot Debundle.Checker
 
 def main : IO Unit := do
   let half : UInt64 := 0x3fe0000000000000

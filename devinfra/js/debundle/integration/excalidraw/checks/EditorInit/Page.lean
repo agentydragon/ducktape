@@ -5,7 +5,7 @@ public import EditorInit.ReactRoot
 
 public section
 
-open CoreJS EsmSplit.Approaches.Operations
+open CoreJS Debundle.Checker
 
 namespace EditorInit
 

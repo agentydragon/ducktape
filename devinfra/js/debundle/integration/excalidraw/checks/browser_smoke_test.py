@@ -250,7 +250,7 @@ def bare_import_routes(runfiles: Runfiles, tmp_path: Path) -> list[Route | Mount
     html = tmp_path / "probe.html"
     html.write_text("<!doctype html>")
 
-    operations = resolve(runfiles, os.environ["OPERATIONS"])
+    operations = resolve(runfiles, os.environ["DEBUNDLE"])
     log = tmp_path / "operations.json"
     log.write_text(
         json.dumps(

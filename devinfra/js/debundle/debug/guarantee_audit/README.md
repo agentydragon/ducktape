@@ -1,4 +1,4 @@
-# Operations guarantee audit
+# Debundle guarantee audit
 
 This audit found that `Preserves` alone can be vacuous when execution stops
 at `unknown` before the moved units. The
@@ -8,7 +8,7 @@ some checks. Do not treat its stop counts or individual stop causes as current.
 
 ## Current guarantee
 
-The [specification](../../operations/SPEC.md#acceptance) describes the guarantee and its
+The [specification](../../cli/SPEC.md#acceptance) describes the guarantee and its
 limits. The [machine relation](../../EsmSplit/CoreJS/Equivalence/SuspendingEquivalence.lean)
 at `endings` compares normal results and user throws. If both programs
 stop or exhaust every budget, it places no constraint on their preceding
@@ -18,15 +18,15 @@ that limitation and `:vacuity_axioms_test` audits the proof.
 `all-outcomes` equates the machine results at every budget. `up-to-stop`
 also compares stops in addition to the observations at `endings`. The
 stop observation includes output, host state, handed objects, queued
-jobs and their retained heap. The CLI's [reference run](../../operations/README.md#reference-run)
+jobs and their retained heap. The CLI's [reference run](../../cli/README.md#reference-run)
 reports its stop and per-move coverage. It is a diagnostic run, not a proof
 that all worlds run the same prefix. For the faithful stand-in interpretation
 and coverage limits, see the specification.
 
-[Strict publication](../../operations/PLAN.md#publication-gates) requires
+[Strict publication](../../cli/PLAN.md#publication-gates) requires
 `all-outcomes` and normal startup through the job drain in an admitted
 world. A reference stop prevents that publication. The
-[verification roadmap](../../operations/VERIFICATION_ROADMAP.md) traces the
+[verification roadmap](../../cli/VERIFICATION_ROADMAP.md) traces the
 witness through reinstallation and explains which later calls still need
 evidence. A reference stop alone does not establish that every admitted
 world stops there.

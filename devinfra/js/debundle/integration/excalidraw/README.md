@@ -1,7 +1,7 @@
 # Excalidraw debundle corpus
 
 A public, Bazel-built production bundle of the [Excalidraw](https://github.com/excalidraw/excalidraw)
-editor used by the Lean Operations integration and by source-level regression
+editor used by the Lean Debundle integration and by source-level regression
 checks in public CI.
 
 ## What it is

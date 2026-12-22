@@ -57,7 +57,7 @@ members:
   writeDeployment([]);
   const certify = (out, promises) =>
     spawnSync(
-      process.env.OPERATIONS,
+      process.env.DEBUNDLE,
       [
         "--deployment",
         deployment,

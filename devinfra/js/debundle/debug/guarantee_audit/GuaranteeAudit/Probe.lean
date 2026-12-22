@@ -1,13 +1,13 @@
 module
 
-public import Operations.Graph
+public import Checker.Graph
 public import EsmSplit.CoreJS.Run
 public import EsmSplit.ModuleFiles
 
 public section
 
 
-/-! Run the program the operations CLI checks in concrete worlds and report how
+/-! Run the program the debundle CLI checks in concrete worlds and report how
 it ends. `probe FILE...` lowers every module (as `--lower-all`);
 `probe --lowered A,B FILE...` lowers the entry and `A`, `B` and makes every
 other module an opaque stand-in, as the CLI's default does for modules no
@@ -25,7 +25,7 @@ that drives the run to that point. -/
 
 open Lean (Json)
 open EsmSplit.ModuleFiles
-open EsmSplit.Approaches.Operations
+open Debundle.Checker
 open CoreJS
 
 namespace GuaranteeAudit

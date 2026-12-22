@@ -46,7 +46,7 @@ const move = write(
   ])
 );
 const out = path.join(tmp, "out");
-const verdict = execFileSync(process.env.OPERATIONS, ["--placement-only", entry, move, out], { encoding: "utf8" });
+const verdict = execFileSync(process.env.DEBUNDLE, ["--placement-only", entry, move, out], { encoding: "utf8" });
 assert.deepEqual(JSON.parse(verdict).modules.toSorted(), ["entry.mjs", "icons.mjs", "reader.mjs"]);
 
 function probe(dir, ...preloads) {

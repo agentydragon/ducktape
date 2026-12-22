@@ -8,7 +8,7 @@ import EsmSplit.CoreJS.Machine.MachineCall
 
 @[expose] public section
 
-/-! The reader in `operations/fixtures/callback_registration`. A host may ask
+/-! The reader in `cli/fixtures/callback_registration`. A host may ask
 to call a handed function immediately or retain the handle across a write.
 This checks each request, without predicting which requests a browser makes. -/
 

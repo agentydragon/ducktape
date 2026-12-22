@@ -97,7 +97,7 @@ writeFileSync(
     },
   ])
 );
-const verdict = JSON.parse(execFileSync(process.env.OPERATIONS, [entry, move, out]));
+const verdict = JSON.parse(execFileSync(process.env.DEBUNDLE, [entry, move, out]));
 assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "worker.mjs"]);
 
 const expected = [true, 1, 0, true, 1, 1, 1, 1, false, true];

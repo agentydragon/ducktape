@@ -3,11 +3,11 @@ module
 import EsmSplit.CoreJS.Modules.LinkWorld
 import EsmSplit.CoreJS.Machine.Machine
 import EsmSplit.CoreJS.Equivalence.UnitMatch
-import Operations.Machine.Projection
+import Checker.Machine.Projection
 
 open CoreJS CoreJS.LinkedBehavior
 
-open EsmSplit.Approaches.Operations
+open Debundle.Checker
 
 /-- Propose a literal using the reached machine operands. The mask can keep
 an original row even when the projection succeeds. -/

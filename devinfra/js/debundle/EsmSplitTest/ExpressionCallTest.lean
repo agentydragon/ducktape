@@ -1,10 +1,10 @@
 module
 
-import Operations.Machine.Outer.Basic
+import Checker.Machine.Outer.Basic
 
 public section
 
-open CoreJS EsmSplit.Approaches.Operations
+open CoreJS Debundle.Checker
 
 private def setup : List (Nat × Stmt) :=
   [(0, .decl .let_ "live" (.bool false)),

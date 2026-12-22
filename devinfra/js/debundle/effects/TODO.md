@@ -1,6 +1,6 @@
 # Effects TODO
 
-Footprint analysis (`Effects.lean`, `Lower.lean`, `lower`) and its premises. Not on the operations CLI path.
+Footprint analysis (`Effects.lean`, `Lower.lean`, `lower`) and its premises. Not on the debundle CLI path.
 
 - **A typed ESTree for Lean.** Generate it from `eslint-visitor-keys`. Then `Lower.lean` is structural recursion instead of `partial` over `Json`, the analysis can be proved sound, and the certificate covers parse output → footprints → plan.
 - **The limits of premise P1.** The [original five counterexamples](debug/p1_known_gaps/README.md) are regressions now. Skipped code can still hide a mutator returned by an arbitrary helper.

@@ -4,7 +4,7 @@ public import EsmSplit.CoreJS.RetainedCallback
 
 @[expose] public section
 
-/-! The throwing path in `operations/fixtures/callback_registration`, with
+/-! The throwing path in `cli/fixtures/callback_registration`, with
 booleans for the two counter values and a string for the exception. This
 checks one host protocol at the `Machine.converse` boundary. Whether a browser
 retains and later calls the reader remains a deployment assumption. -/

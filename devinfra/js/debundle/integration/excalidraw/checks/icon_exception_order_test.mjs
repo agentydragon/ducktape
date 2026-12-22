@@ -24,7 +24,7 @@ function split(name, units, status) {
     ])
   );
   const out = path.join(tmp, name);
-  const result = spawnSync(process.env.OPERATIONS, ["--placement-only", entry, move, out], { encoding: "utf8" });
+  const result = spawnSync(process.env.DEBUNDLE, ["--placement-only", entry, move, out], { encoding: "utf8" });
   assert.ifError(result.error);
   assert.equal(result.status, status, result.stdout + result.stderr);
   assert.equal(existsSync(out), status === 0);

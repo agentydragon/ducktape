@@ -1,10 +1,10 @@
 module
 
-import Operations.Deployment.Basic
+import Checker.Deployment.Basic
 
 public section
 
-open EsmSplit.Approaches.Operations Lean
+open Debundle.Checker Lean
 
 private def spelling (bits text : String) (radix : Nat := 36) : Json :=
   Json.mkObj [("bits", .str bits), ("radix", toJson radix), ("text", .str text)]

@@ -5,7 +5,7 @@ Start with the [layout](../README.md#layout) and [proof glossary](../docs/proof_
 ## Small changes first
 
 1. **Check reduction requirements before optimizing.** Trace the kernel comments in [Planner](../EsmSplit/Planner.lean) and [ModulePath](../EsmSplit/ModulePath.lean) to concrete proof users, including `decide +kernel`. Keep the rationale where a proof depends on reduction.
-2. **Check consumers before moving experiments.** [NativeJs](../native_js/README.md) parses JavaScript for Operations. The [Node tools](../frontend/README.md) support comparisons and translation experiments. Check Lean imports, Bazel reverse dependencies, scripts and fixtures before moving a tool under `x/`. A tool outside the CLI can still be a test oracle.
+2. **Check consumers before moving experiments.** [NativeJs](../native_js/README.md) parses JavaScript for Debundle. The [Node tools](../frontend/README.md) support comparisons and translation experiments. Check Lean imports, Bazel reverse dependencies, scripts and fixtures before moving a tool under `x/`. A tool outside the CLI can still be a test oracle.
 
 ## Defer broad renames
 
@@ -15,9 +15,9 @@ For a necessary move, change one module and its callers together. Update imports
 
 Paths relative to `devinfra/js/debundle/`.
 
-## 1. Operations naming
+## 1. Debundle naming
 
-- Align the declaration namespace `EsmSplit.Approaches.Operations` with the `Operations.*` modules in [operations/Operations/](../operations/Operations/).
+- Align the declaration namespace `Debundle.Checker` with the `Debundle.*` modules in [checker/Checker/](../checker/Checker/).
 - Rename `Graph.lean` to `OperationLog.lean` and `Resolved.lean` to `ResolverPlacement.lean`.
 
 ## 2. `Linked*` → `CoreJS/Schedule/`
@@ -48,9 +48,9 @@ Paths relative to `devinfra/js/debundle/`.
 
 ## 4. Research tracks → `x/`, frontend split
 
-The footprint analysis and validator Lean modules (`Effects*`, `Intrinsic*`, `Translate*`, `LowerMain`) live in `x/translation_validation/`. Remaining moves: frontend diagnostics (`syntax_inventory`, `host_inventory.mjs`) → `frontend/`; the JavaScript harnesses `translation/`, `effects/` and `mutants/` → `x/`. `Correct` stays: `axioms_test` audits it with `Plan` and `Planner`, which Operations still imports. Paired gaffer PR for `host_inventory/run.sh` and `operations-cli-inventory/scripts/build_operations.sh`, which read `translation/`.
+The footprint analysis and validator Lean modules (`Effects*`, `Intrinsic*`, `Translate*`, `LowerMain`) live in `x/translation_validation/`. Remaining moves: frontend diagnostics (`syntax_inventory`, `host_inventory.mjs`) → `frontend/`; the JavaScript harnesses `translation/`, `effects/` and `mutants/` → `x/`. `Correct` stays: `axioms_test` audits it with `Plan` and `Planner`, which Debundle still imports. Paired gaffer PR for `host_inventory/run.sh` and `operations-cli-inventory/scripts/build_operations.sh`, which read `translation/`.
 
-Docs in the same spirit: `PROOF_DESIGN.md` (merge still-wanted parts into `docs/`). Split `operations/README.md` by section into `operations/docs/`.
+Docs in the same spirit: `PROOF_DESIGN.md` (merge still-wanted parts into `docs/`). Split `cli/README.md` by section into `cli/docs/`.
 
 ## 5. Namespace = directory (last, only if the owner wants it)
 

@@ -202,13 +202,13 @@ js_test(
     name = "writable_global_test",
     data = [
         "fixtures/writable_global/entry.mjs",
-        "//devinfra/js/debundle:operations",
-        "//devinfra/js/debundle/operations:writable_global_runner",
+        "//devinfra/js/debundle",
+        "//devinfra/js/debundle/checker:writable_global_runner",
     ] + _TEST262_COMMON_DATA,
     entry_point = "writable_global_test.mjs",
     env = _TEST262_COMMON_ENV | {
-        "OPERATIONS": "$(rootpath //devinfra/js/debundle:operations)",
-        "WRITABLE_GLOBAL_RUNNER": "$(rootpath //devinfra/js/debundle/operations:writable_global_runner)",
+        "DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)",
+        "WRITABLE_GLOBAL_RUNNER": "$(rootpath //devinfra/js/debundle/checker:writable_global_runner)",
     },
 )
 
@@ -1044,7 +1044,7 @@ test_runner(
         "//devinfra/js/debundle:corejs_linked_input",
         "//devinfra/js/debundle:corejs_machine",
         "//devinfra/js/debundle:estree_decode",
-        "//devinfra/js/debundle/operations:operations_machine_scope_check",
+        "//devinfra/js/debundle/checker:checker_machine_scope_check",
     ],
 )
 
@@ -1053,15 +1053,15 @@ js_test(
     data = [
         "linked_async_fixture.mjs",
         ":linked_async_test_runner",
+        "//devinfra/js/debundle/cli:fixtures/cli/loaders_memo/entry.mjs",
         "//devinfra/js/debundle/frontend:parser",
-        "//devinfra/js/debundle/operations:fixtures/cli/loaders_memo/entry.mjs",
     ],
     entry_point = "linked_async_differential_test.mjs",
     env = {
         "LINKED_ASYNC_TEST": "$(rootpath :linked_async_test_runner)",
-        "MEMO_SOURCE": "$(rootpath //devinfra/js/debundle/operations:fixtures/cli/loaders_memo/entry.mjs)",
+        "MEMO_SOURCE": "$(rootpath //devinfra/js/debundle/cli:fixtures/cli/loaders_memo/entry.mjs)",
     },
-    no_copy_to_bin = ["//devinfra/js/debundle/operations:fixtures/cli/loaders_memo/entry.mjs"],
+    no_copy_to_bin = ["//devinfra/js/debundle/cli:fixtures/cli/loaders_memo/entry.mjs"],
 )
 
 executable_test(

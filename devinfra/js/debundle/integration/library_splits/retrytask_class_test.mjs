@@ -44,7 +44,7 @@ writeFileSync(
 );
 
 function split(out, status) {
-  const run = spawnSync(process.env.OPERATIONS, ["--placement-only", entry, move, out], { encoding: "utf8" });
+  const run = spawnSync(process.env.DEBUNDLE, ["--placement-only", entry, move, out], { encoding: "utf8" });
   assert.ifError(run.error);
   assert.equal(run.status, status, run.stdout + run.stderr);
   assert.equal(existsSync(out), status === 0);

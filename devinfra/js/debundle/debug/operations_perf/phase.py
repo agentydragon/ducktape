@@ -28,7 +28,7 @@ rules = [  # (phase, substring) checked innermost-first priority order list belo
 c: collections.Counter[str] = collections.Counter()
 n = 0
 for s in txt.split("=== ")[1:]:
-    th = [s] if "Operations_main" in s else []
+    th = [s] if "Debundle_Cli_main" in s else []
     n += 1
     if not th:
         c["(no main thread frames)"] += 1

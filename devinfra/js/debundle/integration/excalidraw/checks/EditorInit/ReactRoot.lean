@@ -1,14 +1,14 @@
 module
 
 public import EsmSplit.CoreJS.Runtime
-public import Operations.Deployment.Basic
+public import Checker.Deployment.Basic
 
 public section
 
 /-! The own React markers observed on the root element and document at the
 synchronous return from the pinned editor entry. -/
 
-open CoreJS EsmSplit.Approaches.Operations
+open CoreJS Debundle.Checker
 
 namespace EditorInit.ReactRoot
 
