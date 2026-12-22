@@ -300,7 +300,7 @@ func (p *PolicyTx) write(record *PolicyRecord, insert bool) error {
 	}
 	params := sqlcdb.InsertPolicyParams{
 		Kind: string(record.Kind), Name: record.Name, UID: record.UID, Revision: revision,
-		IdentityUID: ownerID(record.IdentityUID),
+		IdentityUID:   ownerID(record.IdentityUID),
 		IdentityOwned: record.IdentityOwned, BindingExpiresAt: expires, Record: stored,
 	}
 	if insert {

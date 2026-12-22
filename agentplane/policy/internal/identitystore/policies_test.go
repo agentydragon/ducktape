@@ -39,10 +39,14 @@ func TestBindingWritesNeedUIDPins(t *testing.T) {
 		}
 	}
 	for name, edit := range map[string]func(*PolicyRecord, *resourcepb.PolicyBindingSpec){
-		"no set":           func(_ *PolicyRecord, spec *resourcepb.PolicyBindingSpec) { spec.PolicySetRefs = nil },
-		"named set":        func(_ *PolicyRecord, spec *resourcepb.PolicyBindingSpec) { spec.PolicySetRefs[0].Name = "base" },
-		"zero set UID":     func(_ *PolicyRecord, spec *resourcepb.PolicyBindingSpec) { spec.PolicySetRefs[0].Uid = uuid.Nil.String() },
-		"uppercase UID":    func(_ *PolicyRecord, spec *resourcepb.PolicyBindingSpec) { spec.PolicySetRefs[0].Uid = "2222222A-2222-4222-8222-222222222222" },
+		"no set":    func(_ *PolicyRecord, spec *resourcepb.PolicyBindingSpec) { spec.PolicySetRefs = nil },
+		"named set": func(_ *PolicyRecord, spec *resourcepb.PolicyBindingSpec) { spec.PolicySetRefs[0].Name = "base" },
+		"zero set UID": func(_ *PolicyRecord, spec *resourcepb.PolicyBindingSpec) {
+			spec.PolicySetRefs[0].Uid = uuid.Nil.String()
+		},
+		"uppercase UID": func(_ *PolicyRecord, spec *resourcepb.PolicyBindingSpec) {
+			spec.PolicySetRefs[0].Uid = "2222222A-2222-4222-8222-222222222222"
+		},
 		"named identity":   func(_ *PolicyRecord, spec *resourcepb.PolicyBindingSpec) { spec.Subject.Identity.Name = "agent" },
 		"other identity":   func(_ *PolicyRecord, spec *resourcepb.PolicyBindingSpec) { spec.Subject.Identity.Uid = setUID },
 		"identity and SA":  func(_ *PolicyRecord, spec *resourcepb.PolicyBindingSpec) { spec.Subject.Name = "account" },
