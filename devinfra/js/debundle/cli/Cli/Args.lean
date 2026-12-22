@@ -52,14 +52,29 @@ def usage : String :=
     "debundle [FLAGS] AST.json OPERATION.json, or debundle [FLAGS] [--renames=on|off] " ++
     "--spec-config CONFIG.yaml --modules-root DIR [--modules-manifest FILE.json] " ++
     "(--chunk ID=MODULE)+ ENTRY.js OUT; " ++
-    "FLAGS are --placement-only, --frame-map, --lower-all, --keep-going, --host-promise ID (repeatable), --browser-empty-import-map, " ++
+    "FLAGS are --placement-only, --equivalence-only, --frame-map, --lower-all, --keep-going, --host-promise ID (repeatable), --browser-empty-import-map, " ++
       "--deployment FILE.json, --callback-registration FILE.json, --reference-fresh-global KEY, " ++
       "--reference-absent-global NAME, --reference-error-realm node|standard, --reference-string-compilation, " ++
       "--max-import-depth N, --reference-budget-ms N and --report-exchanges"
 
+inductive PublicationGoal where
+  | startup
+  | preview
+  | equivalence
+  deriving BEq, DecidableEq
+
+@[expose] def PublicationGoal.skipStartup : PublicationGoal → Bool
+  | .startup => false
+  | .preview | .equivalence => true
+
+def PublicationGoal.label : PublicationGoal → String
+  | .startup => "certified-startup"
+  | .preview => "placement-only"
+  | .equivalence => "equivalence-only"
+
 /-- Leading flags. -/
 structure Flags where
-  placementOnly : Bool := false
+  goal : PublicationGoal := .startup
   frameMap : Bool := false
   reportExchanges : Bool := false
   standIns : Bool := true
@@ -84,7 +99,12 @@ structure Flags where
 `--browser-empty-import-map`, `--deployment FILE.json`, `--callback-registration FILE.json`, `--max-import-depth N`,
 `--reference-budget-ms N`, and `--report-exchanges`, in any order. -/
 partial def flags (acc : Flags) : List String → Except String (Flags × List String)
-  | "--placement-only" :: rest => flags { acc with placementOnly := true } rest
+  | "--equivalence-only" :: rest => do
+    if acc.goal == .preview then throw "--equivalence-only conflicts with --placement-only"
+    flags { acc with goal := .equivalence } rest
+  | "--placement-only" :: rest => do
+    if acc.goal == .equivalence then throw "--equivalence-only conflicts with --placement-only"
+    flags { acc with goal := .preview } rest
   | "--frame-map" :: rest => flags { acc with frameMap := true } rest
   | "--report-exchanges" :: rest => flags { acc with reportExchanges := true } rest
   | "--lower-all" :: rest => flags { acc with standIns := false } rest

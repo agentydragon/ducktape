@@ -114,7 +114,7 @@ def runSource (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out w
       (decode : files.standIns = [] → GraphRealization.FullDecode files graph.val tree actual)
       (report : GraphReport guarantees.toCheckContext graph.val) :
       Except String (PLift ((files.standIns = [] → GraphRealization.Realized files initial graph.val accepted tree) ∧
-        graph.val.Readback guarantees.placementOnly actual)) := do
+        graph.val.Readback guarantees.goal.skipStartup actual)) := do
     let ⟨sites⟩ ← show Except String (PLift (files.standIns = [] →
         GraphRealization.Realized files initial graph.val accepted tree)) from do
       if full : files.standIns = [] then

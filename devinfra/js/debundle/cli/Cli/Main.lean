@@ -43,10 +43,19 @@ def main (args : List String) : IO UInt32 := do
       IO.println (verdict "rejected" [("reason", .str why)]).compress
       return 1
   let authored := args.head? == some "--spec-config"
+  -- Use the non-startup checker, but require full physical readback and
+  -- exact machine evidence before the staging directory can be promoted.
+  if (flagged.goal == .equivalence) && (flagged.emptyMap || flagged.keepGoing ||
+      flagged.deployment.isSome || flagged.callback.isSome || !flagged.host.entries.isEmpty ||
+      flagged.errorRealm.isSome || flagged.allowCompilation || !flagged.freshGlobals.isEmpty ||
+      !flagged.absentGlobals.isEmpty || (!authored && args.length != 3)) then
+    IO.println (verdict "rejected" [("reason", .str
+      "--equivalence-only requires atomic file output without --placement-only or host configuration")]).compress
+    return 1
   let registration ← try
     flagged.callback.mapM fun file => do
       if flagged.deployment.isSome || flagged.errorRealm.isSome || !flagged.host.entries.isEmpty || flagged.emptyMap ||
-          flagged.placementOnly || (if authored then !args.contains "--chunk" || flagged.allowCompilation
+          flagged.goal.skipStartup || (if authored then !args.contains "--chunk" || flagged.allowCompilation
             else args.length != 3) then
         throw (IO.userError "callback registration requires an atomic certified source log without other hosts")
       IO.ofExcept (RegistrationConfig.parseLog (← readJson file) flagged.keepGoing)
@@ -79,16 +88,17 @@ def main (args : List String) : IO UInt32 := do
       IO.println (verdict "rejected" [("reason", .str "global observations require an isolated reference world")]).compress
       return 1
   let { keepGoing, host, emptyMap, .. } := flagged
-  let standIns := flagged.placementOnly && flagged.standIns
+  let standIns := flagged.goal == .preview && flagged.standIns
   let frameMap ← IO.mkRef (none : Option Json)
   let guarantees : ReportSink :=
     { budgetMs := flagged.referenceBudgetMs, report := reported
       frameMap := if flagged.frameMap then some frameMap else none
-      placementOnly := flagged.placementOnly, reportExchanges := flagged.reportExchanges, deployment, callback,
+      goal := flagged.goal,
+      reportExchanges := flagged.reportExchanges, deployment, callback,
       authored, expected }
   let promises := host.given
   let report (fields : List (String × Json)) : IO (List (String × Json)) := do
-    let fields := fields ++ [("mode", .str (if flagged.placementOnly then "placement-only" else "certified-startup"))]
+    let fields := fields ++ [("mode", .str flagged.goal.label)]
     let fields := if flagged.absentGlobals.isEmpty then fields else
         fields ++ [("referenceAbsentGlobals", Lean.toJson flagged.absentGlobals)]
     let fields := if flagged.freshGlobals.isEmpty then fields else
@@ -119,21 +129,25 @@ def main (args : List String) : IO UInt32 := do
       | some { strength, proved, reference, route, evidence, entry, startupBlocker, allOutcomesFailure } =>
         let fields := fields ++ startupBlocker.toList.map fun b => ("startupBlocker", Json.str b)
         fields ++ [("entry", .str entry), ("proofRoute", .str route), ("proofEvidence", .str evidence),
-          ("guarantee", .str strength.label), ("guarantees", .arr (proved.map Proved.toJson).toArray),
-          ("reference", reference)] ++ allOutcomesFailure.toList.map fun failure =>
+          ("guarantee", .str strength.label), ("guarantees", .arr (proved.map Proved.toJson).toArray)] ++
+          reference.toList.map (fun r => ("reference", r)) ++ allOutcomesFailure.toList.map fun failure =>
           ("allOutcomesFailure", failure.toJson flagged.reportExchanges)
     return fields
   let finish {physical} (done : Completion guarantees.toCheckContext physical) (extra : List (String × Json)) : IO UInt32 := do
     let refusedAny := !(← kept.get).refused.isEmpty
     let scope := if physical then "files" else "ast"
-    let agreement := if guarantees.placementOnly then
+    let agreement := if (guarantees.goal == .equivalence) then "all-budget-runs"
+      else if guarantees.goal.skipStartup then
         if done.preview.isSome then "preview-observation" else "placement"
       else if physical then "all-budget-checkpoints" else "reference-checkpoint"
     let fields := extra ++ [("modules", Lean.toJson (done.program.modules.map (·.name))),
-      ("scope", .str scope), ("agreement", .str agreement), ("referenceFuel", Lean.toJson referenceFuel),
+      ("scope", .str scope), ("agreement", .str agreement),
       ("presentation", .str "common-display")]
-    let evidence := if strict : guarantees.placementOnly = false then
+    let fields := if guarantees.goal == .equivalence then fields else
+      fields ++ [("referenceFuel", Lean.toJson referenceFuel)]
+    let evidence := if strict : guarantees.goal.skipStartup = false then
         [("certificateStartup", (done.startup strict).val)]
+      else if (guarantees.goal == .equivalence) then []
       else done.preview.toList.map fun receipt => ("previewMachineGuarantee", .str receipt.val.label)
     let evidence := evidence ++ (← frameMap.get).toList.map fun result => ("frameMap", result)
     IO.println (verdict (if refusedAny then "partial" else "accepted") (← report (fields ++ evidence))).compress
@@ -153,7 +167,7 @@ def main (args : List String) : IO UInt32 := do
       unless host.entries.isEmpty do
         throw (IO.userError "standalone-ecmascript has writable globals and does not accept --host-promise")
       if emptyMap then throw (IO.userError "standalone-ecmascript does not assume a browser import map")
-      if flagged.placementOnly then throw (IO.userError "standalone-ecmascript requires certified startup")
+      if flagged.goal.skipStartup then throw (IO.userError "standalone-ecmascript requires certified startup")
     unless (CoreJS.HostPromise.globalAbsentRootKeys promises).isEmpty || promises.contains .ecmascriptGlobal do
       throw (IO.userError "global-property-undefined requires --host-promise ecmascript-global")
     if promises.contains .ecmascriptGlobal && !promises.contains .ecmascript then

@@ -1,6 +1,7 @@
 module
 
 import Checker.ExecutionBudget
+public import Cli.Args
 public import Cli.Reporting.Guarantee
 public import Checker.Deployment.Basic
 public import Checker.Deployment.Request
@@ -99,7 +100,7 @@ theorem _root_.Debundle.Checker.Deployment.startup_eq_window {deployment : Deplo
 
 /-- Inputs that determine the startup and publication claims. -/
 structure CheckContext where
-  placementOnly : Bool
+  goal : PublicationGoal
   deployment : Deployment
   callback : Option RegistrationConfig.Config
   authored : Bool
@@ -138,8 +139,8 @@ private def proofRoute {ps p q} : MoveProof ps p q → String
 probe links for the one remaining check at physical publication. -/
 structure StartupReport (context : CheckContext) {ps before after}
     (proof : MoveProof ps before after) (claim : Prop) where
-  matched : context.placementOnly = false → claim
-  forFiles : Thunk (Except String (PLift (context.placementOnly = false →
+  matched : context.goal.skipStartup = false → claim
+  forFiles : Thunk (Except String (PLift (context.goal.skipStartup = false →
     MachineFamily.CheckedFor (CoreJS.HostPromise.Worlds ps) before after)))
   preview : Thunk (Option (PreviewProof (CoreJS.HostPromise.Worlds ps) before after proof.strength))
 
@@ -176,8 +177,8 @@ private def ReportSink.checkRun {ps before after w} (sink : ReportSink) (display
     throw (IO.userError "callback registration requires a checked graph")
   let report := guaranteeReport run strength locate ids levels sink.toCheckContext.worldName (proofRoute proof) (proofEvidence proof)
   sink.report.set (some { report with
-    allOutcomesFailure := if sink.placementOnly && !sink.reportExchanges then none else allOutcomesFailure.map Thunk.get })
-  if preview : sink.placementOnly then
+    allOutcomesFailure := if sink.goal.skipStartup && !sink.reportExchanges then none else allOutcomesFailure.map Thunk.get })
+  if preview : sink.goal.skipStartup then
     return ⟨by simp [preview], Thunk.mk fun _ => .ok ⟨by simp [preview]⟩, Thunk.mk fun _ => do
       let installed ← candidate.toOption
       (CheckedSchedule.mk ⟨original, installed⟩ proof).preview?⟩
@@ -213,6 +214,16 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (display : Co
     (registration : Option { host : RegistrationConfig.Host before // sink.callback = some host.config } := none) :
     IO (StartupReport sink.toCheckContext proof (MatchedStartup ps before after display)) := do
   let original ← IO.ofExcept link
+  if equiv : sink.goal = .equivalence then
+    sink.report.set (some {
+      strength := proof.strength, entry := before.entry,
+      route := proofRoute proof, evidence := proofEvidence proof, reference := none,
+      proved := levels.map fun (operation, strength, _) => { operation, strength, coverage := .unknown }
+      allOutcomesFailure := if sink.reportExchanges then allOutcomesFailure.map Thunk.get else none })
+    have skip : sink.goal.skipStartup = true := by rw [equiv]; rfl
+    return ⟨by simp [skip], Thunk.mk fun _ => .ok ⟨by simp [skip]⟩, Thunk.mk fun _ => do
+      let installed ← candidate.toOption
+      (CheckedSchedule.mk ⟨original, installed⟩ proof).preview?⟩
   let base := match registration with
     | some ⟨host, _⟩ => host.runtime
     | none => sink.deployment.world ps
@@ -235,7 +246,7 @@ private def ReportSink.checkForDeployment {ps before after} (sink : ReportSink) 
   let retained ← ReferenceRun.boundedWithExecution original sink.budgetMs ps (sink.deployment.world ps) display
   let checked ← sink.checkRun display proof original retained.run candidate locate ids levels allOutcomesFailure
   return (⟨fun strict => ⟨_, _, checked.matched strict⟩, checked.forFiles, checked.preview⟩,
-    retained.deploymentSource? sink.placementOnly checked.matched)
+    retained.deploymentSource? sink.goal.skipStartup checked.matched)
 
 /-- Keep registration tied to the state passed to the selector and output checks. -/
 structure GraphReport (context : CheckContext) (state : GraphState)

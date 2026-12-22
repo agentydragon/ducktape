@@ -50,17 +50,30 @@ inductive StartupEntry (context : CheckContext) : Bool → CoreJS.Program → Js
         obtain ⟨files, _, verified⟩ := both
         exact ⟨files, verified⟩))
 
+/-- The file claim for an unconditionally equivalent split. The same tree
+must realize the requested moves and preserve public exports. -/
+structure EquivalentPublication (input : GraphInput) (initial final : GraphState)
+    (accepted : List Operation) (tree : ModuleFiles.Readback) (actual : Except String CoreJS.Program) : Prop where
+  full : input.standIns = []
+  decoded : actual = GraphRealization.decode input final tree
+  realized : GraphRealization.Realized input initial final accepted tree
+  exports : PreservesPublicExports initial.before.modules initial.installed final.layout.installed
+  runs : ∀ output, reinstall actual final.templates = .ok output →
+    CoreJS.Machine.Suspending.Equivalent .allOutcomes (fun _ => True) final.installed output
+
 inductive PreviewEntry (context : CheckContext) : Bool → CoreJS.Program → Strength → Prop where
-  | staged (graph : ReportedGraph context) (mode : context.placementOnly = true)
+  | staged (graph : ReportedGraph context) (mode : context.goal.skipStartup = true)
       (output : OutputLayout.For graph.val) (keys : List String) (emptyMap : Bool)
-      (files : ∃ files, graph.val.PublishedPreview (output.val.decode keys emptyMap files)) :
+      (files : ∃ files, let actual := output.val.decode keys emptyMap files
+        graph.val.PublishedPreview actual ∧ ((context.goal == .equivalence) = true →
+          ∃ input initial ops tree, EquivalentPublication input initial graph.val ops tree actual)) :
       PreviewEntry context true output.val.program graph.val.layout.strength
 
 /-- Strict success requires its certificate. Preview has no way to request one. -/
 structure Completion (context : CheckContext) (physical : Bool) where
   program : CoreJS.Program
   preview : Option { level : Strength // PreviewEntry context physical program level }
-  startup : context.placementOnly = false → { json : Json // StartupEntry context physical program json }
+  startup : context.goal.skipStartup = false → { json : Json // StartupEntry context physical program json }
 
 /-- All consumers use the same staged tree and the same finished decoder result. -/
 private structure StageEvidence (state : GraphState) (placementOnly : Bool)
@@ -80,7 +93,7 @@ def publishGraph (sink : ReportSink) (checked : ReportedGraph sink.toCheckContex
     (selection : ModuleFiles.Readback → Except String CoreJS.Program → Prop)
     (selected : ∀ tree actual, actual = .ok checked.val.checked.program →
       (input.standIns = [] → GraphRealization.FullDecode input checked.val tree actual) → GraphReport sink.toCheckContext checked.val →
-      Except String (PLift (selection tree actual ∧ checked.val.Readback sink.placementOnly actual)))
+      Except String (PLift (selection tree actual ∧ checked.val.Readback sink.goal.skipStartup actual)))
     (physical : ∀ tree actual, selection tree actual → input.standIns = [] →
       GraphRealization.Realized input initial checked.val accepted tree ∧
       PreservesPublicExports initial.before.modules initial.installed checked.val.layout.installed)
@@ -89,9 +102,9 @@ def publishGraph (sink : ReportSink) (checked : ReportedGraph sink.toCheckContex
     (delivered : ∀ {spec} (v : RegistrationConfig.Checked checked.val spec) {actual},
       checked.val.Readback false actual → delivery v actual := by intros; trivial)
     (comments : SpecComments.Comments := {}) : IO (Completion sink.toCheckContext true) := do
-  let ⟨complete⟩ ← show IO (PLift (sink.placementOnly = false → input.standIns = [])) from do
+  let ⟨complete⟩ ← show IO (PLift (sink.goal.skipStartup = false → input.standIns = [])) from do
     if full : input.standIns = [] then return ⟨fun _ => full⟩
-    if preview : sink.placementOnly then return ⟨by simp [preview]⟩
+    if preview : sink.goal.skipStartup then return ⟨by simp [preview]⟩
     throw (IO.userError "certified publication requires fully lowered input")
   let state := checked.val
   let report := checked.property
@@ -102,27 +115,49 @@ def publishGraph (sink : ReportSink) (checked : ReportedGraph sink.toCheckContex
   let emptyMap := input.emptyMap
   let layout := output.val
   let machine := report.preview.get
+  let ⟨required⟩ ← show IO (PLift ((sink.goal == .equivalence) = true →
+      input.standIns = [] ∧ state.promises = [] ∧ state.layout.strength = .allOutcomes)) from do
+    if enabled : (sink.goal == .equivalence) then
+      if full : input.standIns = [] then
+        if empty : state.promises = [] then
+          if exactLevel : state.layout.strength = .allOutcomes then
+            unless machine.isSome do throw (IO.userError "equivalence requires a machine proof")
+            return ⟨fun _ => ⟨full, empty, exactLevel⟩⟩
+          throw (IO.userError "equivalence requires an all-outcomes proof")
+        throw (IO.userError "equivalence requires an unconditional proof")
+      throw (IO.userError "equivalence requires fully lowered input")
+    else return ⟨fun h => False.elim (enabled h)⟩
   let previewPost (actual : Except String CoreJS.Program) :=
-    sink.placementOnly = true → machine.isSome = true → state.PublishedPreview actual
+    sink.goal.skipStartup = true → machine.isSome = true → state.PublishedPreview actual
   let stage (post : Except String CoreJS.Program → Prop)
-      (verify : ∀ {actual}, state.Readback sink.placementOnly actual → post actual) :
+      (verify : ∀ {actual}, state.Readback sink.goal.skipStartup actual → post actual) :
       IO (PLift (∃ files, let actual := layout.decode absentKeys emptyMap files
-        (sink.placementOnly = false → ∃ tree, CertifiedPublication input initial state accepted tree actual) ∧ post actual) ×
+        (sink.goal.skipStartup = false → ∃ tree, CertifiedPublication input initial state accepted tree actual) ∧ post actual) ×
         Option { level : Strength // PreviewEntry sink.toCheckContext true layout.program level }) := do
     let ⟨both⟩ ← timedStage "publish" fun _ => layout.publish out work maxImportDepth absentKeys emptyMap sink.frameMap
-      (StageEvidence state sink.placementOnly selection post previewPost)
+      (StageEvidence state sink.goal.skipStartup selection post previewPost)
       fun tree actual read => do
         let ⟨agreed, verified⟩ ← selected tree actual read.decoded (fun full => by
           simpa only [layout, output, graphOutput, state, OutputLayout.physical, absentKeys, emptyMap,
             GraphRealization.FullDecode, GraphRealization.physical, full, ↓reduceIte] using read) report
         return ⟨agreed, verified, verify verified, fun mode hit =>
           (mode ▸ verified).publishPreview (machine.get hit).agreement⟩
-    let preview := if mode : sink.placementOnly then
+    let preview := if mode : sink.goal.skipStartup then
       if hit : machine.isSome then
         some (show { level : Strength // PreviewEntry sink.toCheckContext true layout.program level } from
           ⟨state.layout.strength, .staged checked mode output absentKeys emptyMap (by
             obtain ⟨tree, _, evidence⟩ := both
-            exact ⟨layout.restoredFiles tree, evidence.retained mode hit⟩)⟩)
+            have saved := evidence.retained mode hit
+            refine ⟨layout.restoredFiles tree, saved, ?_⟩
+            intro enabled
+            obtain ⟨full, empty, exactLevel⟩ := required enabled
+            obtain ⟨realized, exports⟩ := physical _ _ evidence.agreed full
+            refine ⟨input, initial, accepted, tree, full, saved.decoded.trans realized.decoded.symm,
+              realized, exports, ?_⟩
+            intro candidate installed
+            have same := saved.guarantee candidate installed
+            rw [exactLevel, empty] at same
+            exact fun w _ => same w (by simp [CoreJS.HostPromise.Worlds]))⟩)
       else none
     else none
     return (⟨by
@@ -149,7 +184,7 @@ def publishGraph (sink : ReportSink) (checked : ReportedGraph sink.toCheckContex
           obtain ⟨files, read, verified⟩ := published
           exact ⟨files, ⟨input, initial, accepted, read strict⟩, verified⟩)⟩⟩
   | none =>
-    let post := fun actual => sink.placementOnly = false → ∀ config, sink.callback = some config →
+    let post := fun actual => sink.goal.skipStartup = false → ∀ config, sink.callback = some config →
       config.propagate = false → ∃ v : RegistrationConfig.Checked state config, v.Output actual ∧ delivery v actual
     let (⟨published⟩, preview) ← stage post fun verified => by
       intro certified config selectedConfig _
