@@ -28,8 +28,6 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-type uncertainCloseExecution struct{ fences atomic.Int32 }
-
 type nativeStopReadProbe struct {
 	state.State
 	value resource.Resource
@@ -140,19 +138,10 @@ func TestCloseNativeStopObservationPreservesStatusAndDeadlineOrdering(t *testing
 	}
 }
 
-func (*uncertainCloseExecution) Executor() executorpb.ExecutorServer {
-	return &executorpb.UnimplementedExecutorServer{}
-}
-
-func (e *uncertainCloseExecution) StopAndFence(context.Context) error {
-	e.fences.Add(1)
-	return errors.New("uncertain Execution backend fence")
-}
-
 func TestRuntimeCloseUncertainExecutionFenceRetainsOwner(t *testing.T) {
 	config := lifecycleConfig(t, t.TempDir(), nil, "/bin/false")
 	config.expectCloseError = true
-	execution := &uncertainCloseExecution{}
+	execution := &uncertainExecutionHandle{err: errors.New("uncertain Execution backend fence")}
 	config.ExecutionBackend = &backend.Config{URL: "ws://unused"}
 	config.HarnessEnvironment = map[string]string{}
 	config.deps.startExecution = func(context.Context, Config, string) (executionHandle, error) {
@@ -174,7 +163,7 @@ func TestRuntimeCloseUncertainExecutionFenceRetainsOwner(t *testing.T) {
 			t.Fatalf("Close = %v, want uncertain fence error", err)
 		}
 	}
-	if got := execution.fences.Load(); got != 1 {
+	if got := execution.calls.Load(); got != 1 {
 		t.Fatalf("Execution fence attempts = %d, want one", got)
 	}
 	requireOwnerRetained(t, config.StateDir, "uncertain Execution fence released environment owner")
