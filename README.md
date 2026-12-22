@@ -10,9 +10,9 @@ report snapshots. The [report index](index.html) links each review and its obser
 
 - **CI test cost:** [test and fixture audit](ci-test-cost/index.html), with fresh Action and Thread browser costs, devel push controls, and a current dependency graph probe. [Evidence](ci-test-cost/evidence.json) · [Manifest](ci-test-cost/manifest.json)
 
-- **Latency (5–11 December UTC):** [What would halve CI feedback time?](latency/index.html). Required green took 283 / 805 s on 1,670 green heads. [Operations CLI and browser replay](latency/index.html#operations), [Why a Lean patch selected VM tests](latency/index.html#selection), [12 December audit, rollout and publication experiments](latency/index.html#follow-up), [proof edit experiment](latency/index.html#proof-invalidation), [Lean compilation in two configurations](latency/index.html#lean-configurations), [worker queues](latency/index.html#startup), [ranked changes](latency/index.html#opportunities), and [2× model](latency/index.html#two-minutes). [Evidence](latency/evidence.json) · [Manifest](latency/manifest.json)
+- **Latency (15–21 December UTC)** [Time to green](latency/index.html) reached 387 / 986 seconds at median and p90 across 2,195 greens. [PR timelines](latency/index.html#startup) · [Ranked experiments](latency/index.html#opportunities) · [Two-minute scenarios](latency/index.html#two-minutes) · [Evidence](latency/evidence.json) · [Manifest](latency/manifest.json)
 
-- **Reliability (22–30 November UTC):** [report](reliability/index.html). 65 of 504 failed PR heads passed on a rerun of the same inputs. 23 fixes and diagnostics landed, including a CI-wide test retry; executor starvation remains the shared cause. [Evidence](reliability/evidence.json) · [Manifest](reliability/manifest.json)
+- **Reliability (15–21 December UTC)** [The weekly report](reliability/index.html) identifies 44 verified false-red heads and five PR test recoveries across two samples. [Test fixes](reliability/index.html#fixes) · [Checks at merge](reliability/index.html#merges) · [Evidence](reliability/evidence.json) · [Manifest](reliability/manifest.json)
 
 - **Visual reliability:** [report](visual-reliability/index.html), with a visual operation geometry failure, measured visual History cache exposure and current Chart.js patch applicability. [Evidence](visual-reliability/evidence.json) · [Manifest](visual-reliability/manifest.json)
 
@@ -72,7 +72,7 @@ controls. Inspect the screenshots for meaningful bars, readable labels and retai
 visual distinctions; successful browser assertions alone are insufficient.
 A presentation refresh must retain the original measurement/source
 window and must not imply that old findings were remeasured.
-For reliability snapshots, set the HTML’s `evidenceSha` to the final
+For latency and reliability snapshots, set the HTML’s `evidenceSha` to the final
 `evidence.json` SHA-256 in `manifest.json`. The report uses it in the
 request URL and verifies the response before rendering.
 
