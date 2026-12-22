@@ -55,6 +55,7 @@ go_library(
         "//agentplane/postgres/wakeups",
         "//agentplane/proto:browser_access_go_proto",
         "//agentplane/proto:journal_stats_go_proto",
+        "//agentplane/proto:migrations_go_proto",
         "//agentplane/proto:session_go_proto",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
         "//agentplane/thread_service/api/threads:threads_go_proto",
