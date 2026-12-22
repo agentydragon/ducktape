@@ -58,7 +58,7 @@ export function NewThreadForm({
 }): JSX.Element {
   const [effort, setEffort] = useState("");
   const [effortSelectionModel, setEffortSelectionModel] = useState<string | null>(null);
-  const [authored, setAuthored] = useState(false);
+  const [authored, setAuthored] = useState(true);
   const [instructions, setInstructions] = useState("");
   const [cwdTemplate, setCwdTemplate] = useState("/state/workspaces/{session_id}");
   const [setupScript, setSetupScript] = useState("");

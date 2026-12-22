@@ -1,4 +1,4 @@
-import { Box, Button, Select, Group, Stack, Text } from "@mantine/core";
+import { Box, Button, Checkbox, Select, Group, Stack, Text } from "@mantine/core";
 import { type JSX, useEffect, useState } from "react";
 
 import type { EnvironmentDescriptor } from "../../../environments/v1/environment_service_pb";
@@ -12,7 +12,7 @@ import { resumeSandbox } from "../sandboxes/client";
 import { sandboxInventoryFresh, useRequiredSandboxesLive } from "../sandboxes/live";
 import { useRequiredThreadsLive } from "./live";
 import { ChronologicalDebugProvider } from "./chronological_debug";
-import { BackToThread } from "./authored";
+import { BackToThread, useThreadAttachment } from "./authored";
 import { ThreadTitle } from "./thread_title";
 import { ThreadStatusIndicator } from "./thread_status_indicator";
 import { installThreadFavicon } from "./thread_favicon";
@@ -79,6 +79,9 @@ export function ThreadPage(props: ThreadPageProps): JSX.Element {
 function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps): JSX.Element {
   const sync = useThreadSync();
   const [historySession, setHistorySession] = useState<string | null>(null);
+  const attachment = useThreadAttachment(threadId);
+  const [direct, setDirect] = useState(false);
+  const showInput = attachment?.guarded === false || direct;
   const openDeliveryHistory = () => setHistorySession(threadId);
   const threadsLive = useRequiredThreadsLive();
   const snapshotThread = threadsLive.snapshot?.threads.find((candidate) => candidate.metadata.threadId === threadId);
@@ -223,7 +226,7 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
               live={notices.live.has(thread.metadata.threadId)}
             />
           )}
-          <BackToThread session={threadId} />
+          {attachment?.id && <BackToThread session={threadId} id={attachment.id} />}
           <Box className="agentplane-thread-heading">
             <ThreadTitle
               className="agentplane-thread-heading-name"
@@ -314,10 +317,11 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
             {notice}
           </Text>
         )}
-        {(!thread || !showConversation) && <DraftOnlyComposer drafts={drafts} />}
+        {(!thread || !showConversation) && showInput && <DraftOnlyComposer drafts={drafts} />}
         {thread && showConversation && (
           <sync.Thread key={threadId} threadId={threadId}>
             <ThreadConversation
+              showInput={showInput}
               threadId={threadId}
               drafts={drafts}
               thread={thread}
@@ -342,6 +346,19 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
               delivery={delivery}
             />
           </sync.Thread>
+        )}
+        {attachment?.guarded && !thread?.historical && (
+          <Checkbox
+            mb="sm"
+            label="Send directly to Session"
+            description={
+              attachment.failed
+                ? "Could not check for an attached Thread."
+                : "Direct messages bypass the attached Thread."
+            }
+            checked={direct}
+            onChange={(event) => setDirect(event.currentTarget.checked)}
+          />
         )}
         {thread && materializationUnconfirmed && !thread.summary.projectionEpoch && (
           <OutstandingDispatchCommands

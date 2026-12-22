@@ -2,16 +2,27 @@
 
 ## Authored Threads
 
-When enabled, a central sampler launch offers an unchecked authored Thread option. The app
+TODO: Rename the old “Threads” to “Sessions” in the UI and reserve “Threads” for authored
+conversations. Make Threads the primary objects for navigation and let them own their names
+instead of borrowing the attached Session’s name.
+
+When enabled, a central sampler launch offers an authored Thread option checked by default. The app
 pairs independent Session and Thread IDs, creates the Session once and retries only the Thread
 and subscription setup. A tab remembers navigation IDs, never the setup script or instructions.
 
-The messenger at `/t/:id` reads authored messages directly. Its title links to `/t`. Only the author
+The messenger at `/t/:id` reads authored messages directly. The topbar title links to `/t` and shows
+the attached Session’s name, status icon and Inspect Session link. User messages use the Session’s
+verbatim bubbles; agent replies render Markdown. The composer shares the Session’s Interrupt and Send
+icons. Scrolling up loads older messages automatically. Only the author
 can edit a message; earlier revisions remain readable. A failed send keeps the draft and retry key
 until the draft changes. Session activity and Interrupt require a matching subscription.
 Selecting a Session in the sidebar or on the home page opens its attached Thread by default.
 Without a current attachment, or if lookup fails, it opens the transcript. Inspect Session
 opens `/threads/:sessionId`, where Back to Thread uses Dispatcher subscriptions.
+The inspector hides direct message input while checking subscriptions. With a current or pending
+Thread attachment, only checking **Send directly to Session** reveals the input. If lookup fails,
+the inspector uses the link from Inspect Session or pending setup, leaving standalone input available.
+This choice lasts for the current visit and is never saved.
 Enter sends the message or saves an edit; Shift+Enter inserts a newline. The messenger opens at
 the latest message and follows new messages until the reader scrolls up. Scrolling to the bottom
 or choosing Jump to latest resumes following.
