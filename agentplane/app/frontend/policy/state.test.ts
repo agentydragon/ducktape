@@ -6,7 +6,7 @@ import {
   PolicyBindingSchema,
   PolicySetSchema,
 } from "../../../policy/v1/policy_service_pb";
-import { SetReferenceSchema } from "../../../policy/api/v1alpha1/policy_types_pb";
+import { SetReferenceSchema } from "../../../policy/api/resourcev1/policy_types_pb";
 import { bindingState } from "./state";
 
 const sets = new Map([
