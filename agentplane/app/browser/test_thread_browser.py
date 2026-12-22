@@ -2459,11 +2459,12 @@ async def test_lost_runner_receipt_reconciles_from_thread_without_retry(thread_b
     assert dispatched_command_id(await receipt.body()) == original.command_id
     (thread,) = await thread_browser.store.list_threads(sandbox=SANDBOX)
     archived = await expect_archived_events(thread_browser.event_logs, thread.id, source.entries)
-    assert any(entry.event.command_admitted.command == original for entry in archived)
+    (admission,) = (entry for entry in archived if entry.event.command_admitted.command == original)
     await expect_pending_message_bubble(page, original.submit_input.text)
     await expect(page.locator('[data-stage="unconfirmed"]')).to_have_count(0)
     await expect(page.get_by_role("button", name="Retry", exact=True)).to_have_count(0)
     await page.reload()
+    await expect_projected_cursor(page, admission.cursor)
     await expect_pending_message_bubble(page, original.submit_input.text)
     assert source.runner.commands.empty()
 
