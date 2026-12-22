@@ -186,10 +186,7 @@ async def gateway_stack(
     sampler = ServiceAccountRef(namespace="test-central", name="sampler")
     policy_controller = await policy_controllers.serving(sandbox.namespace)
     ensure_electric_role(postgres_admin_url)
-    with (
-        create_temporary_database(postgres_admin_url, "central_gateway_" + uuid4().hex) as gateway_database,
-        create_temporary_database(postgres_admin_url, "central_history_" + uuid4().hex) as history_database,
-    ):
+    with create_temporary_database(postgres_admin_url, "central_history_" + uuid4().hex) as history_database:
         migrate_history_database(history_database)
         async with (
             postgres_async_engine(database_url) as engine,
@@ -283,7 +280,6 @@ async def gateway_stack(
                     run_dispatcher(
                         environments,
                         policy_controller,
-                        database_url=gateway_database,
                         central_sampler=config_pb2.CentralSampler(target=stub.target, tls=stub.client_tls),
                         actions_delegation=actions_delegation(
                             "/agentplane.runner_gateway.dispatcher.SessionDispatcher",

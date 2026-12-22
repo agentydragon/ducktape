@@ -22,7 +22,7 @@ import (
 type HarnessHostClient struct {
 	Namespace string
 	Timeout   time.Duration
-	// GatewayTLS pins the Environments server SVID and presents the Sessions role SVID.
+	// GatewayTLS pins the Runtime Gateway server SVID and presents the Sessions role SVID.
 	GatewayTLS *peertls.ClientTLS
 	// A template of `{namespace}`, defaulting to the Runtime gateway when empty. It can also
 	// be a fixed target for host-process integration tests.
@@ -50,10 +50,11 @@ func (r *HarnessHostClient) proxyTarget(sandbox SandboxSnapshot) (harnessHostTar
 	if sandbox.UID == "" {
 		return harnessHostTarget{}, errors.New("environment UID is required for HarnessHost proxy")
 	}
-	tls := *r.GatewayTLS
-	tls.ServerURI = peertls.RuntimeProxyURI
+	if r.GatewayTLS == nil || r.GatewayTLS.ServerURI != peertls.RuntimeProxyURI {
+		return harnessHostTarget{}, errors.New("HarnessHost requires Runtime Gateway credentials")
+	}
 	return harnessHostTarget{
-		address: r.target(), tls: &tls,
+		address: r.target(), tls: r.GatewayTLS,
 		metadata: metadata.Pairs(environmentruntimeclient.EnvironmentUIDMetadataKey, sandbox.UID), timeout: r.Timeout,
 	}, nil
 }

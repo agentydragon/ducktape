@@ -13,8 +13,7 @@ import "google/protobuf/duration.proto";
 option go_package = "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcherconfig";
 
 message Settings {
-  // Also load the Environments settings and run its API and elected controller.
-  // Omit for existing standalone Dispatcher replicas.
+  // Rollback compatibility only. Older images require true to run both services.
   bool embed_environments = 33;
 
   reserved 35;
@@ -44,8 +43,8 @@ message Settings {
   };
   option (buf.validate.message).cel = {
     id: "settings.gateway_tls_server_uri"
-    message: "gateway_tls.server_uri must be the Environments Service SVID"
-    expression: "this.gateway_tls.server_uri == 'spiffe://agentplane/sandbox-controller'"
+    message: "gateway_tls.server_uri must identify Runtime Gateway or the legacy controller"
+    expression: "this.gateway_tls.server_uri in ['spiffe://agentplane/runtime-proxy', 'spiffe://agentplane/sandbox-controller']"
   };
   option (buf.validate.message).cel = {
     id: "settings.gateway_caller"
@@ -85,22 +84,15 @@ message Settings {
   agentplane.net.peertls.PolicyServicePeer policy_service = 6 [(buf.validate.field).required = true];
   // The shared TLS gRPC listener and its explicitly enabled auth modes.
   agentplane.identity.auth.listener.Listener rpc = 8 [(buf.validate.field).required = true];
-  // Verifies the Environments SVID and authenticates as Sessions, for EnvironmentService and each Runtime proxy.
+  // Authenticates as Sessions to Runtime Gateway. Older charts still name the controller.
   agentplane.net.peertls.ClientTLS gateway_tls = 9 [(buf.validate.field).required = true];
   // Runtime gateway target or {namespace} template used for each Sandbox Runtime proxy.
   string runner_control_target_template = 10 [
     default = "runtime-gateway.{namespace}.svc:8082",
     (buf.validate.field).string.min_len = 1
   ];
-  // EnvironmentService target or {namespace} template, dialed with gateway_tls. It names one service for every
-  // Sandbox. Omitted, the Environments Service in sandbox_namespace.
-  string environment_service_target = 11 [
-    default = "environments.{namespace}.svc:8082",
-    (buf.validate.field).string = {
-      min_len: 1
-      not_contains: "{sandbox}"
-    }
-  ];
+  reserved 11;
+  reserved environment_service_target;
   // Methods must belong to SessionDispatcher; the service's Go validation checks them against its method table.
   agentplane.identity.auth.delegation.ServiceDelegation dispatcher_service_delegation = 12;
   // Exact service SVIDs granted Dispatcher component authority; the service's Go validation checks the grammar.

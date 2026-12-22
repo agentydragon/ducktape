@@ -86,10 +86,7 @@ class EnvironmentFirecrackerTemplate(Construct):
             env,
             name=f"{NAME}-relay",
             listen_address=f"[::]:{sandbox_pod.SIDECAR_LISTEN_PORT}",
-            platform_routes=platform_routes.listener(
-                *platform_routes.runner_routes(namespace, embedded=env.embed_environment_controller),
-                listen_host="0.0.0.0",
-            ),
+            platform_routes=platform_routes.listener(*platform_routes.runner_routes(namespace), listen_host="0.0.0.0"),
             workload_routes=workload_routes.sidecar_routes(namespace),
             proxy_transport=ProxyTransport(
                 ca_file=str(sidecar_config.RUNNER_WORKLOAD_TRUST_FILE),

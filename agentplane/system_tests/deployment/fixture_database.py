@@ -65,9 +65,7 @@ def _database_secret(scope: Construct, *, namespace: str, database: Database) ->
     )
 
 
-def add_database(
-    scope: Construct, *, namespace: str, databases: Sequence[Database], shared_control_plane: bool = False
-) -> None:
+def add_database(scope: Construct, *, namespace: str, databases: Sequence[Database]) -> None:
     """Build the fixture database and its connection Secrets."""
     db_scope = Construct(scope, "db")
     Secret(
@@ -86,8 +84,8 @@ def add_database(
                 f"CREATE DATABASE {database} OWNER {database};",
             )
         )
-    if shared_control_plane:
-        # RunEmbedded only serves a published schema. Service startup runs the migrations.
+    if Database.SESSION_DISPATCHER in databases:
+        # The control plane migrates the published Environment schema on startup.
         bootstrap_statements.extend(
             (
                 f"\\connect {Database.SESSION_DISPATCHER}",

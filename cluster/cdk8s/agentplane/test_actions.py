@@ -71,7 +71,7 @@ def _render_actions(app: App, env: Environment) -> list[dict[str, Any]]:
         database_url=EnvValue.from_value("postgres://unused"),
         history=history_service.service(env.namespace),
         dispatcher=runner_gateway.sessions_service(env.namespace),
-        environment_service_endpoint=environment_service.peer(env.namespace, embedded=env.embed_environment_controller),
+        environment_service_endpoint=environment_service.peer(env.namespace),
         placement=None,
         registry_secret_name=None,
     ).add_platform_resources()

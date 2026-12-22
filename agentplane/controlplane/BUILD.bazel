@@ -4,8 +4,13 @@ go_library(
     name = "controlplane",
     srcs = ["process.go"],
     importpath = "github.com/agentydragon/ducktape/agentplane/controlplane",
-    visibility = ["//agentplane/controlplane/cmd:__pkg__"],
+    visibility = [
+        "//agentplane/controlplane/cmd:__pkg__",
+        "//agentplane/environments/testing/serving_fixture:__pkg__",
+    ],
     deps = [
+        "//agentplane/environments/controlplane",
+        "//agentplane/net/listener",
         "//agentplane/postgres",
         "//agentplane/postgres/migrate",
         "//agentplane/servicecmd",

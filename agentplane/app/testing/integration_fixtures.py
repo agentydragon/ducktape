@@ -32,7 +32,6 @@ from agentplane.testing.kubernetes_apiserver_fixtures import api_server, kubecon
 from agentplane.testing.native_gateway_fixtures import (
     controller_enabled,
     dispatcher as session_dispatcher,
-    dispatcher_database_url,
     gateway_service,
     runtime_client as sandbox_control,
 )
@@ -56,7 +55,6 @@ __all__ = [
     "controller_enabled",
     "database_clones",
     "database_names",
-    "dispatcher_database_url",
     "empty_postgres_url",
     "gateway_service",
     "history_certificate_crd",

@@ -805,7 +805,6 @@ def environment() -> Environment:
         resource_metrics_enabled=True,
         independent_volume_defaults=True,
         native_session_handoff=True,
-        embed_environment_controller=True,
         hostname_spread_services=frozenset(
             {
                 "actions",

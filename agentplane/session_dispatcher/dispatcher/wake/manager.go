@@ -27,18 +27,49 @@ type atomicExecutor interface {
 type sharedBudget interface {
 	Debit(context.Context, *sql.Tx, WakeBudgetKey, string, int64) (time.Duration, error)
 }
-type Manager struct {
-	environments Executor
-	// namespace is the Sandbox namespace, which also scopes Identity budgets.
-	namespace string
-	budget    WakeBudget
+type attemptResult struct {
+	response           *environmentpb.WakeEnvironmentResponse
+	delay              time.Duration
+	budgetErr, wakeErr error
 }
 
+type Manager struct {
+	namespace string
+	attempt   func(context.Context, *environmentpb.WakeEnvironmentRequest, WakeBudgetKey, int64) attemptResult
+}
+
+// NewManager reserves before calling a standalone EnvironmentService.
 func NewManager(environments Executor, namespace string, budget WakeBudget) (*Manager, error) {
 	if environments == nil || namespace == "" || budget == nil {
-		return nil, errors.New("EnvironmentService client, Sandbox namespace and shared wake budget are required")
+		return nil, errors.New("EnvironmentService client, Sandbox namespace and wake budget are required")
 	}
-	return &Manager{environments: environments, namespace: namespace, budget: budget}, nil
+	return &Manager{namespace: namespace, attempt: func(ctx context.Context, request *environmentpb.WakeEnvironmentRequest, key WakeBudgetKey, next int64) attemptResult {
+		delay, err := budget.ReserveWakeAttempt(ctx, key, request.GetEnvironmentUid(), next)
+		if err != nil || delay > 0 {
+			return attemptResult{delay: delay, budgetErr: err}
+		}
+		response, wakeErr := environments.WakeEnvironment(ctx, request)
+		return attemptResult{response: response, wakeErr: wakeErr}
+	}}, nil
+}
+
+// NewAtomicManager debits only inside the guarded generation write.
+func NewAtomicManager(executor atomicExecutor, namespace string, budget sharedBudget) (*Manager, error) {
+	if executor == nil || namespace == "" || budget == nil {
+		return nil, errors.New("local executor, Sandbox namespace and shared wake budget are required")
+	}
+	return &Manager{namespace: namespace, attempt: func(ctx context.Context, request *environmentpb.WakeEnvironmentRequest, key WakeBudgetKey, next int64) attemptResult {
+		var delay time.Duration
+		var err error
+		response, wakeErr := executor.WakeWithDebit(ctx, request, func(ctx context.Context, tx *sql.Tx) error {
+			delay, err = budget.Debit(ctx, tx, key, request.GetEnvironmentUid(), next)
+			if delay > 0 {
+				return errors.New("wake budget exhausted")
+			}
+			return err
+		})
+		return attemptResult{response: response, delay: delay, budgetErr: err, wakeErr: wakeErr}
+	}}, nil
 }
 
 // RequestWake charges the guarded generation write on shared stores. Standalone
@@ -54,25 +85,8 @@ func (s *Manager) RequestWake(ctx context.Context, request *environmentpb.WakeEn
 	if generation < 0 || generation == math.MaxInt64 {
 		return nil, fmt.Errorf("expected wake generation %d cannot advance", generation)
 	}
-	var response *environmentpb.WakeEnvironmentResponse
-	var wakeErr error
-	var delay time.Duration
-	budget, shared := s.budget.(sharedBudget)
-	if shared {
-		executor, ok := s.environments.(atomicExecutor)
-		if !ok {
-			return nil, errors.New("shared wake budget requires a local executor")
-		}
-		response, wakeErr = executor.WakeWithDebit(ctx, request, func(ctx context.Context, tx *sql.Tx) error {
-			delay, err = budget.Debit(ctx, tx, key, request.GetEnvironmentUid(), generation+1)
-			if delay > 0 {
-				return errors.New("wake budget exhausted")
-			}
-			return err
-		})
-	} else {
-		delay, err = s.budget.ReserveWakeAttempt(ctx, key, request.GetEnvironmentUid(), generation+1)
-	}
+	result := s.attempt(ctx, request, key, generation+1)
+	err, delay := result.budgetErr, result.delay
 	if errors.Is(err, ErrTargetGone) {
 		result := observed(environmentlifecyclepb.WakeState_WAKE_STATE_FAILED, environmentlifecyclepb.WakeReason_WAKE_REASON_DELETING, generation)
 		result.Error = status.New(codes.NotFound, "Sandbox is deleting or absent").Proto()
@@ -86,16 +100,13 @@ func (s *Manager) RequestWake(ctx context.Context, request *environmentpb.WakeEn
 		result.RetryAt = timestamppb.New(result.GetObservedAt().AsTime().Add(delay))
 		return result, nil
 	}
-	if !shared {
-		response, wakeErr = s.environments.WakeEnvironment(ctx, request)
-	}
-	if wakeErr != nil {
+	if wakeErr := result.wakeErr; wakeErr != nil {
 		if ctx.Err() != nil {
 			return nil, wakeErr
 		}
 		return failed(generation, status.Convert(wakeErr)), nil
 	}
-	return response.GetWake(), nil
+	return result.response.GetWake(), nil
 }
 
 func (s *Manager) budgetKey(request *environmentpb.WakeEnvironmentRequest, budgetName string) (WakeBudgetKey, error) {

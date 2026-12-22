@@ -51,7 +51,7 @@ class RuntimeGateway(Construct):
         namespace = env.namespace
         gateway = service(namespace)
         metrics = replace(gateway, port=_METRICS)
-        environments = environment_service.peer(namespace, embedded=env.embed_environment_controller)
+        environments = environment_service.peer(namespace)
         workload = add_service_workload(
             self,
             env,
@@ -79,8 +79,7 @@ class RuntimeGateway(Construct):
             rpc=certificate.spiffe_listener(gateway.pod_port),
             environments_target=environments.authority,
             environments_tls=certificate.client_tls(
-                environment_service.server_uri(embedded=env.embed_environment_controller),
-                client_uri=GATEWAY_RUNTIME_PROXY_URI,
+                environment_service.server_uri(), client_uri=GATEWAY_RUNTIME_PROXY_URI
             ),
             runner_security=peertls_config_pb2.Security(
                 mtls=peertls_config_pb2.TLS(
@@ -100,8 +99,6 @@ class RuntimeGateway(Construct):
 
         runtimes = environment_sandbox.pods(namespace)
         clients = [runner_gateway.sessions_service(namespace).pods]
-        if not env.embed_environment_controller:
-            clients.append(environments.pods)
         if env.central_sampler is not None:
             clients.append(central_sampler.pods(namespace))
         for client in clients:
@@ -122,10 +119,7 @@ class RuntimeGateway(Construct):
             ingress=[cilium.SCRAPERS.admit(_METRICS.number), *(client.admit(gateway.pod_port) for client in clients)],
             egress=[cilium.dns_egress(), environments.egress(), EgressRule.to_endpoints(runtimes.cilium, runtime_port)],
         )
-        for target, pods, port in [
-            *([] if env.embed_environment_controller else [("assignments", environments.pods, environments.pod_port)]),
-            ("runtime", runtimes, runtime_port),
-        ]:
+        for target, pods, port in [("runtime", runtimes, runtime_port)]:
             NetworkPolicy(
                 self,
                 target,

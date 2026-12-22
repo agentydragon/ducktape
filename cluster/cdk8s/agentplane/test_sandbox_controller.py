@@ -31,6 +31,7 @@ from cluster.cdk8s.agentplane import (
     actions,
     app,
     central_sampler,
+    control_plane_workload,
     egress,
     environment_sandbox,
     mounted_settings,
@@ -96,8 +97,7 @@ def test_controller_uses_its_mounted_service_certificate(
     env = {entry["name"]: entry for entry in container["env"]}
 
     assert {key for key in env if key.startswith(("AGENTPLANE_SANDBOX_CONTROLLER_", "AGENTPLANE_ENVIRONMENTS_"))} == {
-        config_env,
-        sandbox_controller.DATABASE_URL_ENV,
+        config_env
     }
     certificate = find_resource(staging_manifests, "Certificate", f"{name}-client-workload")
     assert controller_settings.HasField("runner_gateway_tls")
@@ -127,7 +127,7 @@ def test_controller_uses_the_retained_sessions_database(staging_manifests: list[
     deployment = find_resource(staging_manifests, "Deployment", runner_gateway.NAME)
     namespace = deployment["metadata"]["namespace"]
     container = one(deployment["spec"]["template"]["spec"]["containers"])
-    url = one(entry for entry in container["env"] if entry["name"] == sandbox_controller.DATABASE_URL_ENV)
+    url = one(entry for entry in container["env"] if entry["name"] == control_plane_workload.DATABASE_URL_ENV)
     ref = url["valueFrom"]["secretKeyRef"]
     credentials = find_resource(staging_manifests, "ExternalSecret", ref["name"], namespace=namespace)
     database = find_resource(staging_manifests, "Database", "session-dispatcher", namespace=namespace)["spec"]

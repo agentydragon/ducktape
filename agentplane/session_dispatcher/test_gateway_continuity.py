@@ -66,12 +66,10 @@ class TestGatewayContinuity:
         api_server: KubernetesApiServer,
         policy_controllers: PolicyControllers,
         sandbox: SandboxCluster,
-        dispatcher_database_url: str,
         tmp_path: Path,
     ) -> AsyncIterator[DispatcherProcess]:
         async with run_dispatcher_with_environment(
             api_server.kubeconfig,
-            database_url=dispatcher_database_url,
             policy_controller=await policy_controllers.serving(sandbox.namespace),
             runtime_proxy_executor_callers=(CENTRAL_SAMPLER_URI,),
         ) as gateway:
@@ -245,6 +243,9 @@ class TestGatewayContinuity:
             executor_a = executor_pb2_grpc.ExecutorStub(original_channel)
             executor_b = executor_pb2_grpc.ExecutorStub(sibling_channel)
             dispatcher = session_dispatcher_pb2_grpc.SessionDispatcherStub(dispatcher_channel)
+            management = environment_service_pb2_grpc.EnvironmentServiceStub(dispatcher_channel)
+            request = environment_service_pb2.GetEnvironmentRequest(environment_uid=sandbox.uid)
+            assert (await management.GetEnvironment(request, timeout=5)).uid == sandbox.uid
             opened = cast(
                 grpc.aio.UnaryStreamCall[executor_pb2.OpenSessionRequest, executor_pb2.OpenSessionResponse],
                 executor_a.OpenSession(executor_pb2.OpenSessionRequest(scope=scope, request_id=uuid4().hex)),
@@ -385,7 +386,7 @@ class TestGatewayContinuity:
             await check_runtime(gateway_b_runner)
             resumed = await resume(executor_a)
 
-            async def check_dispatcher_gap() -> None:
+            async def check_control_plane_gap() -> None:
                 assert gateway_service.process.returncode is not None
                 with pytest.raises(grpc.aio.AioRpcError) as dispatcher_unavailable:
                     await dispatcher.ListSessions(session_dispatcher_pb2.ListSessionsRequest(), timeout=0.25)
@@ -397,10 +398,11 @@ class TestGatewayContinuity:
                 await check_runtime(gateway_b_runner)
                 await output.expect_idle(executor_a)
 
-            old_dispatcher_process = gateway_service.process
-            await gateway_service.restart(while_stopped=check_dispatcher_gap)
-            assert old_dispatcher_process.returncode is not None
+            old_control_plane_process = gateway_service.process
+            await gateway_service.restart(while_stopped=check_control_plane_gap)
+            assert old_control_plane_process.returncode is not None
             await dispatcher.ListSessions(session_dispatcher_pb2.ListSessionsRequest(), timeout=5)
+            assert (await management.GetEnvironment(request, timeout=5)).uid == sandbox.uid
             assert not release.exists()
             release.touch()
             async with asyncio.timeout(15):

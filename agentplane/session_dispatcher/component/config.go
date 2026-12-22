@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/environments/controlplane"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
@@ -26,14 +25,13 @@ const (
 // Config is the settings file (config.proto) plus the database URL, which a Secret supplies through
 // AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL.
 type Config struct {
-	settings       *dispatcherconfig.Settings
-	databaseURL    string
-	environments   *controlplane.Config
-	environmentAPI <-chan controlplane.EnvironmentAPI
+	settings    *dispatcherconfig.Settings
+	databaseURL string
 }
 
-func (c Config) DatabaseURL() string                { return c.databaseURL }
-func (c Config) Environments() *controlplane.Config { return c.environments }
+func (c Config) DatabaseURL() string   { return c.databaseURL }
+func (c Config) Namespace() string     { return c.settings.GetSandboxNamespace() }
+func (c Config) ListenAddress() string { return c.settings.GetRpc().GetListenAddress() }
 
 func LoadConfig() (Config, error) {
 	path := strings.TrimSpace(os.Getenv(settingPrefix + "CONFIG_FILE"))
@@ -47,17 +45,6 @@ func LoadConfig() (Config, error) {
 	c := Config{settings: settings, databaseURL: os.Getenv(DatabaseURLEnv)}
 	if err := c.validate(); err != nil {
 		return Config{}, err
-	}
-	if settings.GetEmbedEnvironments() {
-		env, err := controlplane.LoadEmbeddedConfig(c.databaseURL)
-		if err != nil {
-			return Config{}, fmt.Errorf("embedded Environments: %w", err)
-		}
-		if err := env.ValidateEmbedded(settings.GetSandboxNamespace()); err != nil {
-			return Config{}, err
-		}
-		c.environments = &env
-		c.environmentAPI = env.ShareAPI()
 	}
 	return c, nil
 }
@@ -98,8 +85,12 @@ func (c Config) gatewayTLS() *peertls.ClientTLS {
 	return peertls.ClientTLSFromConfig(c.settings.GetGatewayTls())
 }
 
-func (c Config) environmentServiceTarget() string {
-	return strings.ReplaceAll(c.settings.GetEnvironmentServiceTarget(), "{namespace}", c.settings.GetSandboxNamespace())
+// Older settings pin the standalone EnvironmentService. Only the Runtime
+// Gateway receives HarnessHost calls, regardless of inventory transport.
+func (c Config) runtimeGatewayTLS() *peertls.ClientTLS {
+	tls := c.gatewayTLS()
+	tls.ServerURI = peertls.RuntimeProxyURI
+	return tls
 }
 
 // durations resolves each duration setting, an absent one to its default; the claim settings have none.

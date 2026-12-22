@@ -25,12 +25,7 @@ from agentplane.system_tests.driver.cleanup_diagnostics import capture_without_m
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.dispatcher_operations import session_until
 from agentplane.system_tests.driver.dispatcher_transport import forward, service_caller
-from agentplane.system_tests.driver.environment_transport import (
-    ENVIRONMENT_PORT,
-    EnvironmentServiceClient,
-    is_ready,
-    record_status,
-)
+from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient, is_ready, record_status
 from agentplane.system_tests.driver.identity import LAUNCH_DEFAULT_POLICY_SETS, identity_ref, scenario_identity
 from agentplane.system_tests.driver.native_auth import NATIVE_CLIENT_NAME, NATIVE_CLIENT_SVID_SECRET
 from agentplane.system_tests.driver.native_platform import native_environment_client
@@ -261,20 +256,7 @@ async def deployed_session_command_cannot_cross_deletion(
             ),
         )
 
-        async def release_store() -> None:
-            async with asyncio.timeout(DELETE_SECONDS):
-                while True:
-                    try:
-                        await environment.unary(
-                            environment.stub.DeleteVolume, environment_service_pb2.DeleteVolumeRequest(uid=store_uid)
-                        )
-                        return
-                    except ServiceError as error:
-                        if error.code != grpc.StatusCode.UNAVAILABLE:
-                            raise
-                        await asyncio.sleep(1)
-
-        stack.push_async_callback(release_store)
+        # Closed Sessions still pin this HarnessStore until the fixture cluster is destroyed.
         identity = identity_ref(
             await stack.enter_async_context(scenario_identity(cluster, name, list(LAUNCH_DEFAULT_POLICY_SETS)))
         )
@@ -295,9 +277,7 @@ async def deployed_session_command_cannot_cross_deletion(
                 server_name=f"sessions.{cluster.namespace}.svc.cluster.local",
             )
         )
-        runtime_target = await stack.enter_async_context(
-            forward(cluster, "service/runtime-gateway", remote_port=ENVIRONMENT_PORT)
-        )
+        runtime_target = await stack.enter_async_context(forward(cluster, "service/runtime-gateway", remote_port=8082))
         runtime_channel = await stack.enter_async_context(
             dial(
                 runtime_target,

@@ -30,6 +30,13 @@ class SandboxRecords:
 
     database_url: str
 
+    async def initialize(self) -> None:
+        connection = await asyncpg.connect(render_postgresql_url(self.database_url, "postgresql"))
+        try:
+            await connection.execute("CREATE SCHEMA IF NOT EXISTS environment_records")
+        finally:
+            await connection.close()
+
     async def create(
         self, namespace: str, name: str, spec: dict[str, Any], *, identity_uid: str | None = None
     ) -> dict[str, Any]:
@@ -66,7 +73,10 @@ class SandboxRecords:
 
     async def get(self, namespace: str, name: str) -> dict[str, Any] | None:
         """The named Sandbox's record, or None when there is none."""
-        connection = await asyncpg.connect(render_postgresql_url(self.database_url, "postgresql"))
+        connection = await asyncpg.connect(
+            render_postgresql_url(self.database_url, "postgresql"),
+            server_settings={"search_path": "environment_records"},
+        )
         try:
             row = await connection.fetchrow(
                 "SELECT object, resource_version::text FROM sandbox_record WHERE namespace = $1 AND name = $2",
@@ -154,7 +164,10 @@ class SandboxRecords:
 
     @asynccontextmanager
     async def _transaction(self) -> AsyncIterator[asyncpg.Connection]:
-        connection = await asyncpg.connect(render_postgresql_url(self.database_url, "postgresql"))
+        connection = await asyncpg.connect(
+            render_postgresql_url(self.database_url, "postgresql"),
+            server_settings={"search_path": "environment_records"},
+        )
         try:
             async with connection.transaction():
                 yield connection

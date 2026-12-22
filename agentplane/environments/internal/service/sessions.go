@@ -8,7 +8,7 @@ import (
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	"google.golang.org/grpc"
+
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -32,7 +32,7 @@ func (c Sessions) reader(method string) (environmentCaller, error) {
 	return environmentCaller{localSessions: true, service: &auth.ServicePrincipal{SPIFFEID: peertls.SessionsURI}}, nil
 }
 
-func (c Sessions) GetEnvironment(ctx context.Context, r *environmentpb.GetEnvironmentRequest, _ ...grpc.CallOption) (*environmentpb.EnvironmentDescriptor, error) {
+func (c Sessions) GetEnvironment(ctx context.Context, r *environmentpb.GetEnvironmentRequest) (*environmentpb.EnvironmentDescriptor, error) {
 	caller, err := c.reader(environmentpb.EnvironmentService_GetEnvironment_FullMethodName)
 	if err != nil {
 		return nil, err
@@ -43,7 +43,7 @@ func (c Sessions) GetEnvironment(ctx context.Context, r *environmentpb.GetEnviro
 	return result, err
 }
 
-func (c Sessions) ListEnvironments(ctx context.Context, r *environmentpb.ListEnvironmentsRequest, _ ...grpc.CallOption) (*environmentpb.ListEnvironmentsResponse, error) {
+func (c Sessions) ListEnvironments(ctx context.Context, r *environmentpb.ListEnvironmentsRequest) (*environmentpb.ListEnvironmentsResponse, error) {
 	caller, err := c.reader(environmentpb.EnvironmentService_ListEnvironments_FullMethodName)
 	if err != nil {
 		return nil, err
@@ -82,7 +82,7 @@ func (c Sessions) WakeWithDebit(ctx context.Context, r *environmentpb.WakeEnviro
 	return c.WakeEnvironment(ctx, r)
 }
 
-func (c Sessions) WakeEnvironment(ctx context.Context, r *environmentpb.WakeEnvironmentRequest, _ ...grpc.CallOption) (*environmentpb.WakeEnvironmentResponse, error) {
+func (c Sessions) WakeEnvironment(ctx context.Context, r *environmentpb.WakeEnvironmentRequest) (*environmentpb.WakeEnvironmentResponse, error) {
 	if !c.methods.AllowsService(environmentpb.EnvironmentService_WakeEnvironment_FullMethodName, peertls.SessionsURI) {
 		return nil, status.Error(codes.PermissionDenied, "Sessions is not a wake executor")
 	}

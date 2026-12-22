@@ -120,7 +120,8 @@ def _violations(change: Change) -> set[str]:
     [
         pytest.param(lambda settings: None, id="Sessions SVID to the Gateway, claims disabled"),
         pytest.param(_claims("enabled", interval=60, timeout=60), id="claims with timeout at the interval"),
-        pytest.param(_gateway_svid("spiffe://agentplane/sandbox-controller"), id="Sessions SVID to Environments"),
+        pytest.param(_gateway_svid("spiffe://agentplane/runtime-proxy"), id="Sessions SVID to Runtime Gateway"),
+        pytest.param(_gateway_svid("spiffe://agentplane/sandbox-controller"), id="previous chart"),
         pytest.param(_central_sampler(_svid("spiffe://agentplane/central-sampler")), id="SVID sampler"),
         pytest.param(_delegation(), id="Action-provenance delegation"),
         pytest.param(_set(mailbox_notice_quiet=Duration()), id="no notice quiet period"),
@@ -180,11 +181,6 @@ def test_valid_settings(change: Change) -> None:
             _policy_service_caller("spiffe://agentplane/session-dispatcher"),
             "settings.policy_service_caller",
             id="PolicyService caller of another service",
-        ),
-        pytest.param(
-            _set(environment_service_target="{sandbox}.test.invalid:8082"),
-            "string.not_contains",
-            id="per-Sandbox EnvironmentService",
         ),
         pytest.param(
             _set(mailbox_notice_quiet=Duration(seconds=-1)), "duration.gte_lte", id="negative notice quiet period"

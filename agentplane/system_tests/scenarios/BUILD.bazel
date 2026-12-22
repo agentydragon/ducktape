@@ -269,6 +269,7 @@ py_library(
         "@pypi//kubernetes_asyncio",
         "@pypi//opentelemetry_api",
         "@pypi//protobuf",
+        "@pypi//pytest",
     ],
 )
 

@@ -1,25 +1,28 @@
-# Control Plane
+# Control plane
 
-Build `//agentplane/controlplane/cmd:control-plane`. The deployment still consumes
-`//agentplane/session_dispatcher:image`. Its entrypoint is `/usr/local/bin/control-plane`.
+Build `//agentplane/controlplane/cmd:control-plane`. The Sessions deployment runs
+`/usr/local/bin/control-plane` from `//agentplane/session_dispatcher:image`.
+Staging and the system tests use the same topology.
 
-- [Process wiring](process.go) owns startup, migrations and coordinated shutdown.
-  The [Dispatcher component](../session_dispatcher/component/) configures the listener and admission.
-- [Session Dispatcher](../session_dispatcher/) owns durable admission and delivery.
-- [Environments](../environments/controlplane/) owns inventory, reconciliation and lifecycle.
-  Runtime Gateway remains a separate process.
+[The process](process.go) validates both configurations before opening the shared
+listener on `sessions:8080`. It owns the database connection, policy feeds, API
+handoff, and shutdown. Both components must be ready. If either fails, the process
+cancels and joins its sibling before releasing the shared resources.
 
-## Listener rollout
+- [Sessions](../session_dispatcher/) owns durable admission, delivery and wake budgets.
+- [Environments](../environments/controlplane/) owns inventory, lifecycle and reconciliation.
+  Its records live in the `environment_records` schema of the same database.
+- Runtime Gateway is a separate deployment. It connects to the same control plane
+  endpoint as other EnvironmentService callers.
 
-1. Deploy the combined server everywhere before switching callers. Verify both services on
-   `sessions:8080` with the session-dispatcher server identity. Check inventory startup,
-   Dispatcher readiness and method denial for callers without a grant.
-2. Roll clients that support the shared endpoint. Switch the address and expected server
-   identity together. Keep caller identities and per-method grants intact.
-3. Check long-lived watches and lifecycle calls after reconnect. Keep the compatibility
-   listener on 8082 available for client rollback until all callers have moved.
-   Check existing Sandbox relays separately: processes that read routing settings
-   only at startup need to drain or restart before the old endpoint disappears.
-4. Replace `environment_service.rpc` with `shared_listener_only: true` in the embedded
-   configuration. Retire its probe, Service port and server certificate together.
-   To roll clients back after that point, restore the compatibility listener first.
+The two APIs authenticate the same server identity but retain their own methods
+and grants. During a roll, verify both services, watch reconnection and denial of
+unauthorized calls. Exercise a hosted turn and a queued wake; verify a single
+generation change and debit. Roll back to an image that supports both services
+on the shared listener. The chart still emits `embed_environments: true` for older
+images; it no longer selects a runtime mode.
+
+The [process fixture](../environments/testing/serving_fixture/) runs the same
+listener, inventory and atomic wake path. Tests supply Sandbox records in place
+of Kubernetes reconcilers. A separate inventory peer lets Runtime Gateway tests
+exercise stale inventory and reconnection independently of the control plane.

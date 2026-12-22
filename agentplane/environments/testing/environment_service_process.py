@@ -46,6 +46,7 @@ class EnvironmentServiceProcess:
     client_uri: str
     # Another replica of the same deployment shares it.
     database_url: str
+    fixture_env: dict[str, str]
     ca: CertificateAuthority
     ca_file: Path
     service_certificates: dict[str, tuple[Path, Path]]
@@ -149,6 +150,7 @@ async def run_environment_service(
         raise ValueError("an endpoint brings its own CA")
     if policy_controller.sandbox_records is None:
         raise ValueError(f"Policy Controller {policy_controller.namespace!r} has no Environments database")
+    await policy_controller.sandbox_records.initialize()
     database_url = policy_controller.sandbox_records.database_url
     runfiles = Runfiles.Create()
     assert runfiles is not None
@@ -165,8 +167,7 @@ async def run_environment_service(
         cert, key = issue_workload_leaf(ca, SANDBOX_CONTROLLER_URI, server_dir, dns_name="localhost")
 
         service_callers = (caller_uri,)
-        # The Session Dispatcher reads its Sandbox inventory here, and the Policy Controller its Sandbox checks, as in
-        # deployment.
+        # Grant the same inventory readers on every peer.
         service_readers = tuple(dict.fromkeys((*service_callers, GATEWAY_SESSIONS_URI, POLICY_CONTROLLER_URI)))
         runtime_callers = tuple(
             dict.fromkeys(
@@ -193,14 +194,13 @@ async def run_environment_service(
             **os.environ,
             "KUBECONFIG": str(kubeconfig),
             "ENVIRONMENTS_TEST_NAMESPACE": sandbox_namespace or policy_controller.namespace,
-            "ENVIRONMENTS_TEST_DATABASE_URL": go_postgres_url(database_url),
+            "ENVIRONMENTS_TEST_DATABASE_URL": go_postgres_url(database_url) + "&search_path=environment_records",
             "ENVIRONMENTS_TEST_POLICY_TARGET": policy_service.target,
             "ENVIRONMENTS_TEST_POLICY_CA": str(policy_service.tls.ca_file),
             "ENVIRONMENTS_TEST_POLICY_CERT": str(policy_service.tls.cert_file),
             "ENVIRONMENTS_TEST_POLICY_KEY": str(policy_service.tls.key_file),
             "ENVIRONMENTS_TEST_CALLERS": ",".join(service_callers),
             "ENVIRONMENTS_TEST_READERS": ",".join(service_readers),
-            # The Session Dispatcher executes automatic wake through WakeEnvironment, as in deployment.
             "ENVIRONMENTS_TEST_ACTIONS_DELEGATION": "1" if actions_delegation else "",
             "ENVIRONMENTS_TEST_WAKE_EXECUTORS": GATEWAY_SESSIONS_URI,
             "ENVIRONMENTS_TEST_LISTEN_ADDRESS": f"fd:{listener.socket.fileno()}",
@@ -226,6 +226,7 @@ async def run_environment_service(
                 target=f"localhost:{listener.port}",
                 client_uri=caller_uri,
                 database_url=database_url,
+                fixture_env=environment,
                 ca=ca,
                 ca_file=ca_file,
                 service_certificates=service_certificates,

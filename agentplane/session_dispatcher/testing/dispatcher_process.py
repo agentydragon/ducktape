@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import os
 import subprocess
 import tempfile
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
@@ -37,7 +36,7 @@ from util.net import listen_tcp
 # gazelle:include_dep @pypi//protobuf
 
 
-_CONTROL_PLANE_BINARY = "ducktape/agentplane/controlplane/cmd/control-plane_/control-plane"
+_DISPATCHER_FIXTURE = "ducktape/agentplane/environments/testing/serving_fixture/serving_fixture_/serving_fixture"
 _SESSION_DISPATCHER_URI = "spiffe://agentplane/session-dispatcher"
 
 
@@ -61,7 +60,7 @@ def _migrate(binary: Path, database_url: str, log_path: Path) -> None:
 
 @dataclass
 class DispatcherProcess:
-    """Dispatcher process controls plus its separately addressed Environments peer."""
+    """Control plane process plus an independently restartable inventory peer."""
 
     process: asyncio.subprocess.Process
     target: str
@@ -118,13 +117,12 @@ class DispatcherProcess:
 async def run_dispatcher_with_environment(
     kubeconfig: Path,
     *,
-    database_url: str,
     policy_controller: PolicyController,
     runtime_proxy_controller_callers: Sequence[str] = (),
     runtime_proxy_executor_callers: Sequence[str] = (),
     environment_runtime_ca: CertificateAuthority | None = None,
 ) -> AsyncIterator[DispatcherProcess]:
-    """Run the Dispatcher and an independent production Environments Runtime proxy peer.
+    """Run the control plane alongside an independent Runtime Gateway and its inventory peer.
 
     Both read Identities through `policy_controller`, whose namespace is the Sandbox namespace.
     """
@@ -137,7 +135,7 @@ async def run_dispatcher_with_environment(
             runtime_proxy_controller_callers=runtime_proxy_controller_callers,
             runtime_proxy_executor_callers=runtime_proxy_executor_callers,
         ) as environment_service,
-        run_dispatcher(environment_service, policy_controller, database_url=database_url) as gateway,
+        run_dispatcher(environment_service, policy_controller) as gateway,
     ):
         yield gateway
 
@@ -147,12 +145,12 @@ async def run_dispatcher(
     environment_service: EnvironmentServiceProcess,
     policy_controller: PolicyController,
     *,
-    database_url: str,
     central_sampler: config_pb2.CentralSampler | None = None,
     actions_delegation: delegation_pb2.ServiceDelegation | None = None,
 ) -> AsyncIterator[DispatcherProcess]:
-    """Run Dispatcher against separately started Environments and sampler peers."""
-    binary = Runfiles.CreateOrRaise().root() / _CONTROL_PLANE_BINARY
+    """Serve Sessions and Environments alongside a second inventory peer."""
+    database_url = environment_service.database_url
+    binary = Runfiles.CreateOrRaise().root() / _DISPATCHER_FIXTURE
     migration_log = undeclared_outputs_dir() / f"go-sessions-migration-{uuid4().hex}.log"
     await asyncio.to_thread(_migrate, binary, database_url, migration_log)
 
@@ -185,9 +183,10 @@ async def run_dispatcher(
                 identity_claims="disabled",
                 policy_service=policy_controller.peer(runtime_transport.GATEWAY_SESSIONS_URI),
                 rpc=rpc_settings,
-                gateway_tls=environment_service.tls_for(runtime_transport.GATEWAY_SESSIONS_URI),
+                gateway_tls=environment_service.tls_for(
+                    runtime_transport.GATEWAY_SESSIONS_URI, server_uri=runtime_transport.GATEWAY_RUNTIME_PROXY_URI
+                ),
                 runner_control_target_template=environment_service.runtime_target,
-                environment_service_target=environment_service.target,
                 dispatcher_service_callers=[runtime_transport.APP_URI],
                 central_sampler=central_sampler,
                 dispatcher_service_delegation=actions_delegation,
@@ -195,7 +194,7 @@ async def run_dispatcher(
             settings_path = settings_directory / "settings.yaml"
             settings_path.write_text(json_format.MessageToJson(settings, preserving_proto_field_name=True))
             environment = {
-                **os.environ,
+                **environment_service.fixture_env,
                 "AGENTPLANE_SESSIONS_CONFIG_FILE": str(settings_path),
                 "AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL": go_postgres_url(database_url),
             }
