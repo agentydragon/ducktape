@@ -123,3 +123,11 @@ def synthetic_evidence_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> P
     write_synthetic_evidence(dest)
     monkeypatch.setenv("AUGUR_EVIDENCE_DIR", str(dest))
     return dest
+
+
+@pytest.fixture
+def missing_october_cpi(synthetic_evidence_dir: Path) -> None:
+    """Remove one month from the common grid without changing any other series."""
+    path = synthetic_evidence_dir / es.FRED_CPI.output_filename
+    rows = path.read_text().splitlines()
+    path.write_text("\n".join(row for row in rows if not row.startswith("2025-10-")) + "\n")

@@ -57,22 +57,6 @@ def test_explicit_fred_only_evidence_uses_fred_anchors(synthetic_evidence_dir: P
             assert point.source_id == f"public:{sources.FRED_SFXRSA.provenance_label}"
 
 
-def test_fred_only_dated_levels_preserve_gap_without_fabricating_a_return(synthetic_evidence_dir: Path) -> None:
-    cpi_path = synthetic_evidence_dir / sources.FRED_CPI.output_filename
-    lines = cpi_path.read_text().splitlines()
-    cpi_path.write_text("\n".join(line for line in lines if not line.startswith("2025-10-")) + "\n")
-
-    history, evidence = load_evidence_segments(fred_only=True)
-
-    assert history.gaps[0].before_month == "2025-09"
-    assert history.gaps[0].after_month == "2025-11"
-    assert history.gaps[0].missing_months == ("2025-10",)
-    assert all(len(segment.months) == segment.end_index - segment.start_index + 1 for segment in history.segments)
-    assert "2025-10" not in evidence.monthly_return_months
-    assert "2025-11" not in evidence.monthly_return_months
-    assert "2025-12" in evidence.monthly_return_months
-
-
 def test_full_evidence_history_keeps_each_return_on_its_calendar_month(synthetic_evidence_dir: Path) -> None:
     historical, evidence = load_evidence()
 
@@ -81,15 +65,18 @@ def test_full_evidence_history_keeps_each_return_on_its_calendar_month(synthetic
 
 
 @pytest.mark.parametrize("fred_only", [False, True])
-def test_missing_cpi_month_is_rejected_by_both_loaders(synthetic_evidence_dir: Path, fred_only: bool) -> None:
-    cpi_path = synthetic_evidence_dir / sources.FRED_CPI.output_filename
-    lines = cpi_path.read_text().splitlines()
-    cpi_path.write_text("\n".join(line for line in lines if not line.startswith("2025-10-")) + "\n")
-
+@pytest.mark.usefixtures("missing_october_cpi")
+def test_missing_cpi_month_is_rejected_by_both_loaders(fred_only: bool) -> None:
     with pytest.raises(ValueError, match="calendar gaps"):
         load_evidence(fred_only=fred_only)
 
     segmented, evidence = load_evidence_segments(fred_only=fred_only)
+    assert segmented.gaps[0].before_month == "2025-09"
+    assert segmented.gaps[0].after_month == "2025-11"
+    assert all(len(segment.months) == segment.end_index - segment.start_index + 1 for segment in segmented.segments)
+    assert "2025-10" not in evidence.monthly_return_months
+    assert "2025-11" not in evidence.monthly_return_months
+    assert "2025-12" in evidence.monthly_return_months
     assert segmented.gaps[0].missing_months == ("2025-10",)
     assert segmented.transition_pairs
     assert len(segmented.transition_pairs) == len(evidence.monthly_return_months)

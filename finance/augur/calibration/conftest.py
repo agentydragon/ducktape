@@ -15,7 +15,6 @@ from finance.augur.calibration.catalog import (
     ThresholdLadderMember,
 )
 from finance.augur.calibration.platform import Direction
-from finance.augur.fit.synthetic_evidence import synthetic_evidence_dir
 from finance.augur.model.exogenous import ExogenousSamplingRequest, SampledExogenousBundle
 from finance.augur.model.series import (
     SP500_SYMBOL,
