@@ -22,13 +22,13 @@ const refusal = "ZR001"
 
 var database *postgres.Database
 
-// RunTests runs a test binary's tests with the PostgreSQL that Listening clones databases from; call it from TestMain.
+// RunTests migrates the template once per test binary. Each store still runs its normal
+// startup migration check on an isolated clone. Call it from TestMain.
 func RunTests(run func() int) int {
-	return postgres.RunIntegrationTests(run, postgres.NoMigrations, &database)
+	return postgres.RunIntegrationTests(run, recordstore.Up, &database)
 }
 
-// Listening is a listening record store on a database of the test's own, migrated as the service migrates it, and
-// that database.
+// Listening returns a listening record store and its isolated database.
 func Listening(t *testing.T) (*recordstore.Store, *sql.DB) {
 	t.Helper()
 	stores, db := Replicas(t, 1)
