@@ -48,9 +48,7 @@ ts_proto_library(
 go_library(
     name = "v1alpha1",
     srcs = [
-        "conditions.go",
         "doc.go",
-        "expiry.go",
         "metadata.go",
         "scheme.go",
         "set_references.go",
