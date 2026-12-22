@@ -191,7 +191,7 @@ The detailed delivery and transport contract is in [SPEC.md](SPEC.md).
 ## Running
 
 Build the serving binary at `//agentplane/controlplane/cmd:control-plane` or the
-Sessions image at `//agentplane/session_dispatcher:image`. See the
+Sessions image at `//agentplane/controlplane/cmd:image`. See the
 [Sessions settings](../README.md#source-and-tests) for TLS and caller grants. The binary uses
 `AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL` to apply the embedded Goose migrations before
 opening the listener. Run the same binary with `--migrate-only` for explicit fixture or

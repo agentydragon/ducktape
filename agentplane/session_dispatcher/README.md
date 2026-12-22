@@ -60,8 +60,8 @@ contract; Dispatcher delivery uses a timed per-Session PostgreSQL lease.
 Source lives under `agentplane/session_dispatcher/`: `cmd/` owns signal/log setup,
 `component/` owns deployment settings and server composition,
 `dispatcher/` owns Session admission/delivery, `internal/store/` owns persistence, and
-`internal/sandboxinventory/` owns its Sandbox catalog over EnvironmentService. CI publishes the image as
-`agentplane-sessions`.
+`internal/sandboxinventory/` owns its Sandbox catalog over EnvironmentService. The image is
+[`../controlplane/cmd:image`](../controlplane/README.md), published as `agentplane-control-plane`.
 
 - `../controlplane/`, `component/` implement process and listener wiring. The process loads YAML
   settings from `AGENTPLANE_SESSIONS_CONFIG_FILE` against [`config.proto`](config.proto) and its
@@ -80,7 +80,7 @@ Source lives under `agentplane/session_dispatcher/`: `cmd/` owns signal/log setu
 `rpc.listen_address` accepts a TCP address or an inherited `fd:N` as documented by
 [`agentplane/net/listener`](../net/listener/README.md).
 
-Build `//agentplane/controlplane/cmd:control-plane` or `//agentplane/session_dispatcher:image`.
+Build `//agentplane/controlplane/cmd:control-plane` or `//agentplane/controlplane/cmd:image`.
 The same binary embeds Goose migrations and applies them before request handling or workers start.
 `sessions --migrate-only` initializes a database using the same lifecycle and
 `AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL`. PostgreSQL session locks serialize simultaneous
