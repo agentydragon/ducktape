@@ -72,9 +72,8 @@ For an explicit migration-only run, set `AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL
 `--migrate-only` as the sole argument. Normal service startup performs the same migration before
 it serves.
 Once serving, every replica runs the database's [background migrations](../postgres/background/README.md)
-(`migrations.Background`) under the `background_migrations` limits. The Sampler doesn't serve
-`MigrationService` yet: watch a run in `central_sampler_background_migration` and the
-`background_migration` log fields.
+(`migrations.Background`) under the `background_migrations` limits. `MigrationService.WatchMigrations`
+reports them and the Goose schema version to the App only.
 
 Migration 0050 requires the original admission source ID and timestamp on every command.
 Before upgrading a restored database, check for missing values with the following query.

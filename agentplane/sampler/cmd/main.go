@@ -15,6 +15,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/journalmaintenance"
 	"github.com/agentydragon/ducktape/agentplane/journalstats"
 	statspb "github.com/agentydragon/ducktape/agentplane/proto/journalstatspb"
+	migrationspb "github.com/agentydragon/ducktape/agentplane/proto/migrationspb"
 
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
@@ -25,6 +26,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/postgres/background"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrationstatus"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	sampleradminpb "github.com/agentydragon/ducktape/agentplane/sampler/api/sampleradminpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/historyexport"
@@ -125,6 +127,10 @@ func run(ctx context.Context, settings samplersettings.Settings, databaseURL str
 	if err != nil {
 		return atStartupStage("background_migrations", err)
 	}
+	schemaVersions, err := migrations.Provider(db)
+	if err != nil {
+		return atStartupStage("migration_status", err)
+	}
 	if err := os.MkdirAll(settings.GetLogs(), 0700); err != nil {
 		return atStartupStage("logs_directory", err)
 	}
@@ -163,6 +169,10 @@ func run(ctx context.Context, settings samplersettings.Settings, databaseURL str
 	register := func(server *grpc.Server) {
 		sampler := samplerrpc.Sampler{Store: store, Runtime: runtime, Settings: settings, Wakeups: hub}
 		statspb.RegisterJournalStatsServiceServer(server, journalstats.Sampler(db))
+		migrationspb.RegisterMigrationServiceServer(server, samplerrpc.Migrations{
+			Service:          migrationstatus.New(db, schemaVersions, migrations.Background, settings.GetBackgroundMigrations(), ctx.Done()),
+			AdmissionTimeout: settings.RPCTimeout(),
+		})
 		sampleradminpb.RegisterSamplerAdminServer(server, &samplerrpc.SamplerAdmin{Sampler: sampler})
 		harnesshostpb.RegisterHarnessHostServer(server, &samplerrpc.HarnessHost{Sampler: sampler})
 	}

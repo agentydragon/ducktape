@@ -24,3 +24,6 @@ var schema = migrate.Schema{
 
 // Up applies the sampler-owned Goose migrations; serving replicas then run the Background ones.
 func Up(ctx context.Context, db *sql.DB) error { return schema.Up(ctx, db) }
+
+// Provider reads the Goose versions the database has applied and this binary knows.
+func Provider(db *sql.DB) (*goose.Provider, error) { return schema.Provider(db) }
