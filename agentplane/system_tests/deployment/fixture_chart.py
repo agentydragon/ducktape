@@ -720,6 +720,9 @@ def add_backend_services(
         orchestration_callers=orchestration_caller,
         delegation_actor=actions_actor if actions.session_dispatcher_delegation_enabled(env) else None,
         database_url=sessions_url,
+        # Closing a detached Session leaves its Identity claim until the next sync. Use the
+        # shortest interval that preserves the five-second RPC budget during fixture cleanup.
+        session_claim_sync_interval=duration_pb2.Duration(seconds=5),
         runtime_proxy_readers=(RUNTIME_PROXY_TEST_READER_URI,),
         sessions_image="registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-control-plane:unset",
         handoff_history_target=history_service.service(env.namespace).authority

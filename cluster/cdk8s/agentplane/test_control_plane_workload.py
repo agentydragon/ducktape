@@ -100,6 +100,7 @@ def test_gateway_preserves_services_and_fences_listener_ingress(
     listener_ports = {port["name"]: port["containerPort"] for port in container["ports"]}
     settings = mounted_settings.sessions(docs)
     assert settings["policy_namespace"] == staging.ENV.namespace
+    assert settings["identity_claim_sync_interval"] == "60s"
     assert settings["rpc"]["listen_address"] == "0.0.0.0:8080"
     assert int(settings["rpc"]["listen_address"].rsplit(":", 1)[1]) == listener_ports["grpc"]
     assert set(settings["dispatcher_service_callers"]) == {ACTIONS_URI, APP_URI, GITHUB_OBSERVER_URI}
