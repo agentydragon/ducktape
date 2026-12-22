@@ -15,6 +15,11 @@ missing, unhealthy, dirty or incompatible baseline rebuilds cold. Infrastructure
 include their actual helpers and pinned releases/images; per-action workload changes do not enter
 that compatibility boundary. Snapshot publication uses BuildBuddy's default save policy.
 
+A warm attach checks that the EndpointSlice controller can reconcile a new headless Service,
+then confirms that the probe objects are gone. Admin API reads alone can succeed after a runner
+resumes with expired controller credentials. A failed probe rebuilds the owned cluster and
+preserves its logs under `retained-reuse-failure/`.
+
 `AGENTPLANE_K3S_DATA_DIR` can select an absolute data directory and participates
 in compatibility checks. Docker recycling experiments use a container-private
 path so other actions cannot reset a paused runner's live state through the
