@@ -1984,7 +1984,7 @@ lean_library(
     testonly = False,
     srcs = ["Checker/SecondSite.lean"],
     module_system = True,
-    deps = [":checker_ordered_delivery"],
+    deps = [":checker_callback_startup"],
 )
 
 lean_proof_test(
@@ -1994,7 +1994,6 @@ lean_proof_test(
         "Debundle.Checker.SecondSite.Pair.observe",
         "Debundle.Checker.SecondSite.Pair.layout",
         "Debundle.Checker.SecondSite.integrated",
-        "Debundle.Checker.SecondSite.published",
         "Debundle.Checker.SecondSite.Pair.secondCall",
     ],
     deps = [":checker_second_site"],
@@ -2006,6 +2005,7 @@ lean_library(
     srcs = ["Checker/Registration/Config.lean"],
     module_system = True,
     deps = [
+        ":checker_ordered_delivery",
         ":checker_second_site",
     ],
 )
@@ -2032,6 +2032,7 @@ lean_proof_test(
         "Debundle.Checker.RegistrationConfig.Checked.readback",
         "Debundle.Checker.RegistrationConfig.Checked.replayed",
         "Debundle.Checker.RegistrationConfig.selected",
+        "Debundle.Checker.SecondSite.published",
     ],
     deps = [
         ":checker_registration_config",

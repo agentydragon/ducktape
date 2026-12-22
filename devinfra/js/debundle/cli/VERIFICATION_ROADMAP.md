@@ -588,6 +588,13 @@ Keep `writable_intrinsic_snapshot_test` for writes hidden behind local calls.
 
 ## Recheck after a change
 
+For callback publication, `registration_config_axioms_test` checks
+`SecondSite.published` and its caller `Checked.published`. Run it with
+`second_site_axioms_test`, `ordered_delivery_axioms_test` and
+`callback_startup_axioms_test` in the checker package. In the CLI package,
+`ordered_second_site_test` compares the files from strict and pinned replay
+and rejects a pin that includes the refused rename.
+
 For prefix composition run `operations_shared_prefix_test`,
 `operations_shared_prefix_axioms_test` and `exchanged_export_read_test`.
 Check the saved callee at its actual machine threshold and the suspended
