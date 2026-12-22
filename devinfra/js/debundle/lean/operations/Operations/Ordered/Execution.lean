@@ -161,21 +161,15 @@ theorem arrayValues (env : Env) (x : Name) (vs : List Val) (n : Nat) :
       arrayRun env .const x (arrayObject vs) (n+1) := by
   exact arrayValuesKind .const env x vs n
 
-/-- A singleton lexical element reads its live cell before allocating.
-A throw unwinds the argument, array and declaration frames. -/
-theorem readArray (env : Env) (x source : Name) (n : Nat) :
-    (Machine.execStmt (n+8) env (.decl .const x (.arr [.var source])) : M w Flow) =
-      ((readVar env source >>= fun v => arrayRun env .const x (arrayObject [v]) (n+1)) >>= Ret.flow?) := by
-  unfold Machine.execStmt
-  apply M.bind_congr _ (fun _ => rfl)
-  let k := [Frame.argHead env false [], .arrayDone, .declStmt env .const x]
-  change (Next.over k <$> guarded (do give (.val (← readVar env source))) >>=
-    Machine.run (n+4)) = _
-  funext s
-  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply]
-  cases readVar env source s with
-  | ok v t => exact congrFun (arrayValues env x [v] n) t
-  | _ => rfl
+theorem sparseValues (env : Env) (x : Name) (hs : List Nat) (vs : List Val) (n : Nat) :
+    (Machine.run (n+1) (.ret (.vals vs), [.primArgs (.sparseArray hs), .declStmt env .const x]) : M w Ret) =
+      arrayRun env .const x (sparseArrayObject hs vs) (n+1) := by
+  have sparse (obj : Obj) :
+      (do Machine.give (.val (← Val.obj <$> alloc obj)) : M w Machine.Next) =
+        (do Machine.give (.val (.obj (← alloc obj)))) := by
+    simp only [map_eq_pure_bind, bind_assoc, pure_bind]
+  match vs with
+  | [] | [_] | _ :: _ :: _ => exact arrayStep env .const x n _ _ (sparse _)
 
 /-- Equal environments permit arbitrary statements. Changed environments
 use the same scope checker for ordinary statements and direct calls. -/

@@ -235,6 +235,8 @@ For a [two-supplier baseline](https://app.buildbuddy.io/invocation/160a1aea-cba9
 the first supplier copies a seed, the second writes a literal and an
 unrelated array precedes the reader. Of 24 orders for each dense array,
 sparse array and record reader, 8 completed but only 6 passed the scan.
+For both array shapes, check all 24 orders with a literal between reads
+and the first read repeated. Require exactly the 8 machine successes.
 Audit `operations_static_segment_axioms_test`,
 `operations_schedule_index_axioms_test`, `operations_schedule_frontier_axioms_test`
 and `joint_decision_axioms_test`. Keep the explicit-script controls in

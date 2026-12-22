@@ -6,6 +6,27 @@ open CoreJS EsmSplit.Approaches.Operations
 
 /-- Check the interval itself so that a successful adjacent replay cannot
 hide a gap in the scan. Only the last allocation can read an uninitialized cell. -/
+private def permutations (label : String) (p : Program) : IO Unit := do
+  let .ok linked state := link p (initialState World.probe p.regions []) | throw (IO.userError "mixed link")
+  let seed :: body := unitsOf linked | throw (IO.userError "mixed rows")
+  let .ok () ready := Machine.runUnits 32 [seed] state | throw (IO.userError "mixed prefix")
+  let facts := MachineLiveBindings.Facts.linked ready
+  let path := MachineLiveBindings.analyze facts none body
+  for a in body do
+    for b in body.filter (·.id != a.id) do
+      for c in body.filter (fun u => u.id != a.id && u.id != b.id) do
+        let some d := body.find? (fun u => ![a.id,b.id,c.id].contains u.id)
+          | throw (IO.userError "missing fourth row")
+        let target := [a,b,c,d]
+        let some slots := Schedule.inventory? body target | throw (IO.userError "mixed inventory")
+        let interval := MachineExchange.interval? body target facts ready.heap.size slots path
+        let expected ← match Machine.runUnits 64 target ready with
+          | .ok () _ => pure true
+          | .throw (.error .reference _) _ => pure false
+          | _ => throw (IO.userError "unexpected mixed execution")
+        unless interval.isOk == expected do
+          throw (IO.userError s!"{label} at {target.map LinkedUnit.id}")
+
 private def mixed : IO Unit := do
   for (field,name) in [(false,"seed"), (false,"copy"), (true,"seed"), (true,"copy")] do
     let array := fun v => Stmt.decl .const "array" (.arr [v])
@@ -13,25 +34,14 @@ private def mixed : IO Unit := do
     let (other,reader) := if field then (array,record) else (record,array)
     let p := Program.single [.decl .var "seed" (.num 7), .decl .const "copy" (.var "seed"),
       other (.num 1), .decl .var "marker" (.bool true), reader (.var name)]
-    let .ok linked state := link p (initialState World.probe p.regions []) | throw (IO.userError "mixed link")
-    let seed :: body := unitsOf linked | throw (IO.userError "mixed rows")
-    let .ok () ready := Machine.runUnits 32 [seed] state | throw (IO.userError "mixed prefix")
-    let facts := MachineLiveBindings.Facts.linked ready
-    let path := MachineLiveBindings.analyze facts none body
-    for a in body do
-      for b in body.filter (·.id != a.id) do
-        for c in body.filter (fun u => u.id != a.id && u.id != b.id) do
-          let some d := body.find? (fun u => ![a.id,b.id,c.id].contains u.id)
-            | throw (IO.userError "missing fourth row")
-          let target := [a,b,c,d]
-          let some slots := Schedule.inventory? body target | throw (IO.userError "mixed inventory")
-          let interval := MachineExchange.interval? body target facts ready.heap.size slots path
-          let expected ← match Machine.runUnits 32 target ready with
-            | .ok () _ => pure true
-            | .throw (.error .reference _) _ => pure false
-            | _ => throw (IO.userError "unexpected mixed execution")
-          unless interval.isOk == expected do
-            throw (IO.userError s!"mixed {name} read (field={field}) at {target.map LinkedUnit.id}")
+    permutations s!"mixed {name} read (field={field})" p
+
+private def multi : IO Unit := do
+  let es := [Expr.var "a", .num 0, .var "b", .var "a"]
+  for (label,rhs) in [("dense",Expr.arr es), ("sparse",.prim (.sparseArray [1]) es)] do
+    let p := Program.single [.decl .var "seed" (.num 7), .decl .const "a" (.var "seed"),
+      .decl .const "b" (.num 9), .decl .const "gap" (.arr []), .decl .const "out" rhs]
+    permutations label p
 
 private def barrier : IO Unit := do
   let p := Program.single [.decl .var "x" (.num 1), .decl .const "a" (.arr []),
@@ -48,6 +58,7 @@ private def barrier : IO Unit := do
 
 public def main : IO Unit := do
   mixed
+  multi
   barrier
   -- One rank per occurrence; the proof need not materialize the
   -- 32,640 adjacent exchanges of this permutation.
