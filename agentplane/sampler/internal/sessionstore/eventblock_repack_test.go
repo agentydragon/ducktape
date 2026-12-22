@@ -616,15 +616,7 @@ func TestRepackBlockLimitPreservesCrossingSourceBetweenCommits(t *testing.T) {
 func TestRepackSplitBlockPreservesPendingSamplingProjection(t *testing.T) {
 	store, session, owner := claimedSession(t)
 	const commandID = "split-block-test"
-	admitInput(t, store, session.ID, commandID, "Start")
-	if _, err := store.NextCommand(t.Context(), owner, session.ID); err != nil {
-		t.Fatal(err)
-	}
-	request, prepare := providerAttemptTestPreparation(PendingIntentSampling)
-	intentID, _, err := store.Begin(t.Context(), owner, request, prepare, providerAttemptTestPolicyPointer())
-	if err != nil {
-		t.Fatal(err)
-	}
+	intentID := beginRecoverySampling(t, store, session.ID, owner, commandID)
 	dispatchSequence := func() int {
 		t.Helper()
 		var seq int
