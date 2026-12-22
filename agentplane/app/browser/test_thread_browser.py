@@ -357,7 +357,7 @@ def _body_owners_read(requests: list[Request]) -> list[str]:
 
 async def install_cache_probe(page: Page) -> None:
     await page.add_init_script(
-        path=Runfiles.CreateOrRaise().root() / "ducktape/agentplane/app/frontend/testing/cache_probe.js"
+        path=Runfiles.CreateOrRaise().root() / "ducktape/agentplane/app/frontend/testing/bundled/cache_probe.js"
     )
 
 
