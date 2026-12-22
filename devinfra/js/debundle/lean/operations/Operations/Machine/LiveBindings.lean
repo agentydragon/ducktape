@@ -122,7 +122,7 @@ def rowWith? (f : Facts) : (u : LinkedUnit) → (lookup : Name → Option Addr) 
 is independent of the prefix, and is forced only on the region path. -/
 structure Evidence (f : Facts) (u : LinkedUnit) where
   binding : Option (Row f u)
-  region : Thunk (Option ((src : Option Addr) × PLift (MachineRegionExchange.Isolated u src)))
+  region : Thunk (Option ((src : List Addr) × PLift (MachineRegionExchange.Isolated u src)))
 
 private def indexedEvidence (f : Facts) (u : LinkedUnit) (lookup : Name → Option Addr)
     (valid : ∀ x, lookup x = u.env.vars.lookup x) : Evidence f u :=
@@ -236,20 +236,16 @@ def analyze (f : Facts) (prev : Option ScopeIndex) : (us : List LinkedUnit) → 
         exact tail.holds (a.advance h first) last⟩
 
 
-def Facts.initialized? (f : Facts) (src : Option Addr) :
-    Option (PLift (∀ {w} (s : State w), f.Holds s → MachineRegionExchange.Initialized src s)) := do
-  match hit : src with
-  | none => return ⟨by simp [MachineRegionExchange.Initialized, hit]⟩
-  | some c =>
-    if live : f.mutableAt c = true ∨ c ∈ f.initialized then
-      return ⟨by
-        intro w s h a same
-        obtain rfl := Option.some.inj (hit.symm.trans same)
-        rcases live with initial | recent
-        · obtain ⟨v,hv⟩ := h.2.1 _ initial
-          exact ⟨v,true,hv⟩
-        · exact h.2.2 _ recent⟩
-    else none
+def Facts.known (f : Facts) (c : Addr) : Bool :=
+  f.mutableAt c || f.initialized.contains c
+
+theorem Facts.readable {f : Facts} {s : State w} (h : f.Holds s) {c : Addr} (hit : f.known c) :
+    ∃ v m, s.cellAt c = some ⟨some v,m⟩ := by
+  simp only [known, Bool.or_eq_true] at hit
+  rcases hit with initial | recent
+  · obtain ⟨v,hv⟩ := h.2.1 _ initial
+    exact ⟨v,true,hv⟩
+  · exact h.2.2 _ recent
 
 structure Cut (starts : (w : World) → State w → Prop) (pre : List LinkedUnit) where
   facts : Facts
@@ -296,19 +292,19 @@ def regionAt? {ready pre} (cut : LinkedCut ready pre)
     Option (PLift (PairAt (fun w s => ∃ d, s = linkState w d ready) pre a b)) := do
   let ⟨src,⟨left⟩⟩ ← x.region.get
   let ⟨dst,⟨right⟩⟩ ← y.region.get
-  let .isTrue l := decEq (src.map Addr.region == some (b.id+1)) false | none
-  let .isTrue r := decEq (dst.map Addr.region == some (a.id+1)) false | none
-  let ⟨one⟩ ← cut.facts.initialized? src
-  let ⟨two⟩ ← cut.facts.initialized? dst
   if ok : a.id ≠ b.id ∧ a.id+1 < ready.heap.size ∧ b.id+1 < ready.heap.size then
-    return ⟨by
-      intro w n s start mid ran
-      have h := cut.valid w n s start mid ran
-      obtain ⟨d,rfl⟩ := start
-      have size : mid.heap.size = ready.heap.size := (MachineRegionExchange.prefixStore ran).1
-      exact MachineRegionExchange.commute (left w _ (by rintro c rfl; simpa using l))
-        (right w _ (by rintro c rfl; simpa using r)) ok.1 mid
-        (size ▸ ok.2.1) (size ▸ ok.2.2) _ (one mid h) (two mid h)⟩
+    if live : (∀ c ∈ src, c.region ≠ b.id+1 ∧ cut.facts.known c) ∧
+        (∀ c ∈ dst, c.region ≠ a.id+1 ∧ cut.facts.known c) then
+      return ⟨by
+        intro w n s start mid ran
+        have h := cut.valid w n s start mid ran
+        obtain ⟨d,rfl⟩ := start
+        have size : mid.heap.size = ready.heap.size := (MachineRegionExchange.prefixStore ran).1
+        exact MachineRegionExchange.commute (left w _ (fun c hc => (live.1 c hc).1))
+          (right w _ (fun c hc => (live.2 c hc).1)) ok.1 mid
+          (size ▸ ok.2.1) (size ▸ ok.2.2) _
+          (fun c hc => Facts.readable h (live.1 c hc).2) (fun c hc => Facts.readable h (live.2 c hc).2)⟩
+    else none
   else none
 
 def linkedAt? {ready pre} (cut : LinkedCut ready pre) (a b : LinkedUnit) :=
