@@ -5,11 +5,13 @@ import pytest
 import pytest_bazel
 
 from cluster.x.gitlab_retention_report.gitlab_retention_report import (
+    WORKLOADS,
     Protection,
     classify_shape,
     make_report,
     markdown,
     scan_repo,
+    scan_workloads,
 )
 from testing.git_repo import git, init_git_repo
 
@@ -98,6 +100,20 @@ def test_protected_tags(keep: int, days: int, token: str) -> None:
     protection.scan(token, "live:fixture")
     report = make_report(_snapshot(), protection, project="agentydragon/ducktape", keep=keep, days=days, now=NOW)
     assert report["summary"]["candidate_versions"] == 0
+
+
+def test_inactive_provider_revision_protects_an_old_tag() -> None:
+    assert "providerrevisions.pkg.crossplane.io" in WORKLOADS.split(",")
+    revision = {
+        "kind": "ProviderRevision",
+        "metadata": {"name": "provider-old"},
+        "spec": {"desiredState": "Inactive", "image": f"registry-gitlab.allegedly.works/{IMAGE}:{TAG}"},
+    }
+    protection = Protection()
+    scan_workloads({"items": [revision]}, protection)
+    report = make_report(_snapshot(), protection, project="agentydragon/ducktape", keep=0, days=0, now=NOW)
+    assert report["summary"]["candidate_versions"] == 0
+    assert next(v for v in report["versions"] if v["id"] == 1)["reasons"] == ["live:ProviderRevision:/provider-old"]
 
 
 def test_retained_alias_pins_index() -> None:

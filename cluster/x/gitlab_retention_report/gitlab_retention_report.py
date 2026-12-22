@@ -34,7 +34,10 @@ WORKLOADS = (
     "jobs,cronjobs,podtemplates,environmenttemplates.agentplane.m.allegedly.works,"
     "sandboxtemplates.extensions.agents.x-k8s.io,"
     "sandboxwarmpools.extensions.agents.x-k8s.io,virtualmachines.kubevirt.io,"
-    "virtualmachineinstances.kubevirt.io"
+    "virtualmachineinstances.kubevirt.io,virtualmachinepools.pool.kubevirt.io,"
+    "sandboxes.agents.x-k8s.io,providers.pkg.crossplane.io,providerrevisions.pkg.crossplane.io,"
+    "functions.pkg.crossplane.io,functionrevisions.pkg.crossplane.io,"
+    "configurations.pkg.crossplane.io,configurationrevisions.pkg.crossplane.io"
 )
 SNAPSHOT_SQL = """
 BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
