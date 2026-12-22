@@ -2,6 +2,7 @@ import hashlib
 import json
 import sys
 
+import pytest
 import pytest_bazel
 
 from devinfra.ci.reports import publish
@@ -29,7 +30,7 @@ def test_publish_updates_only_selected_namespace_and_removes_obsolete_artifacts(
         b"<td>12</td></tr></tbody></table></main></body></html>\n"
     )
     evidence = tmp_path / "evidence.json"
-    evidence.write_text('{"jobs": 3}\n')
+    evidence.write_text('{\n  "jobs": [1, 2, 3],\n  "label": "décembre"\n}\n')
     attribution = tmp_path / "attribution.json"
     attribution.write_text("[]\n")
     monkeypatch.setattr(publish, "git", lambda *_: "commit")
@@ -61,13 +62,18 @@ def test_publish_updates_only_selected_namespace_and_removes_obsolete_artifacts(
         )
         publish.main()
 
+    invalid = tmp_path / "invalid.json"
+    invalid.write_text("[")
+    with pytest.raises(json.JSONDecodeError):
+        publish_kind("latency", "--attribution", str(invalid))
+    assert (history / "latency" / "report.md").read_text() == "old latency snapshot\n"
+
     publish_kind("latency")
 
     latency = history / "latency"
     assert not (latency / "report.md").exists()
     published_evidence = (latency / "evidence.json").read_bytes()
-    assert published_evidence == b'{\n  "jobs": 3\n}\n'
-    assert published_evidence != evidence.read_bytes()
+    assert published_evidence == evidence.read_bytes()
     manifest = json.loads((latency / "manifest.json").read_text())
     assert manifest["source_devel_commit"] == "a" * 40
     assert manifest["window_start_utc"] == "2026-10-04T20:00:00+00:00"
@@ -85,10 +91,13 @@ def test_publish_updates_only_selected_namespace_and_removes_obsolete_artifacts(
 
     reliability = history / "reliability"
     assert not (reliability / "report.md").exists()
-    assert json.loads((reliability / "evidence.json").read_text()) == {"jobs": 3}
+    assert json.loads((reliability / "evidence.json").read_text()) == json.loads(evidence.read_text())
     assert json.loads((reliability / "manifest.json").read_text())["attribution"] == "measured"
     assert (reliability / "index.html").read_bytes() == report.read_bytes()
     assert (reliability / "attribution.json").read_bytes() == b"[]\n"
+    attribution.write_text("[1, 2]\n")
+    publish_kind("reliability", "--attribution", str(attribution))
+    assert (reliability / "attribution.json").read_bytes() == attribution.read_bytes()
     assert {path.name: path.read_bytes() for path in latency.iterdir()} == latency_after_publish
     assert (history / "README.md").read_text() == "Navigation stays at the root.\n"
     assert (history / "unrelated.txt").read_text() == "Keep this file.\n"

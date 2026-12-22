@@ -14,6 +14,13 @@ def git(*args):
     return subprocess.check_output(["git", *args], text=True).strip()
 
 
+def validated_json(path: Path) -> bytes:
+    # Reserializing expands Prettier's inline arrays and changes the digest used by the browser.
+    data = path.read_bytes()
+    json.loads(data.decode("utf-8"))
+    return data
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", required=True, help="Full SHA of inspected devel commit")
@@ -41,17 +48,16 @@ def main():
         parser.error("window end must follow start")
     if git("cat-file", "-t", args.source) != "commit":
         parser.error("source is not an available commit")
-    evidence = json.loads(args.evidence.read_text())
-    evidence_bytes = (json.dumps(evidence, indent=2) + "\n").encode("utf-8")
-    attribution = json.loads(args.attribution.read_text()) if args.attribution is not None else None
+    evidence_bytes = validated_json(args.evidence)
+    attribution = validated_json(args.attribution) if args.attribution is not None else None
     report = args.report.read_bytes()
     snapshot = args.out / args.kind
     snapshot.mkdir(parents=True, exist_ok=True)
     (snapshot / "report.md").unlink(missing_ok=True)
     (snapshot / "evidence.json").write_bytes(evidence_bytes)
     (snapshot / "index.html").write_bytes(report)
-    if args.attribution is not None:
-        (snapshot / "attribution.json").write_text(json.dumps(attribution, indent=2) + "\n")
+    if attribution is not None:
+        (snapshot / "attribution.json").write_bytes(attribution)
     else:
         (snapshot / "attribution.json").unlink(missing_ok=True)
     manifest = {
