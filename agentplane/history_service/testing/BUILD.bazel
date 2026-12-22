@@ -1,3 +1,5 @@
+# gazelle:resolve py _pytest.fixtures @pypi//pytest
+
 # gazelle:resolve py agentplane.policy.v1.policy_service_pb2 //agentplane/policy/v1:policy_service_pb2
 load("@io_bazel_rules_go//go:def.bzl", "go_library")
 load("//devinfra/python:defs.bzl", "py_library", "py_test")

@@ -34,6 +34,7 @@ from agentplane.environments.testing.environment_service_process import (
 )
 from agentplane.grpc.calls import dial
 from agentplane.history_service.api.history import history_service_pb2
+from agentplane.history_service.testing.fixtures import workload_policy_controllers
 from agentplane.history_service.testing.go_service import (
     GoHistoryService,
     go_history_service,
@@ -60,7 +61,6 @@ from agentplane.net.peertls.config import (
     HISTORY_SERVICE_URI,
     SANDBOX_CONTROLLER_URI,
 )
-from agentplane.policy_controller.testing.fixtures import run_policy_controllers
 from agentplane.policy_controller.testing.policy_controller_process import POLICY_MANAGER_URI, PolicyControllers
 from agentplane.proto import event_log_pb2, event_pb2, session_pb2
 from agentplane.sampler import config_pb2 as sampler_config_pb2  # collides with the Dispatcher's config_pb2
@@ -87,7 +87,7 @@ from agentplane.system_tests.driver.action_cli import submission
 from agentplane.testing.electric_role import ensure_electric_role
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
-from testing.postgres import DatabaseNames, create_temporary_database
+from testing.postgres import create_temporary_database
 from testing.sqlalchemy_engines import postgres_async_engine
 
 # gazelle:include_dep //agentplane/env/runtime/execution/testing:executor_companion
@@ -105,23 +105,7 @@ pytest_plugins = (
 logger = logging.getLogger(__name__)
 
 
-@pytest.fixture
-async def policy_controllers(
-    api_server: KubernetesApiServer,
-    tmp_path: Path,
-    postgres_admin_url: str,
-    database_names: DatabaseNames,
-    history_certificate_crd: None,
-) -> AsyncIterator[PolicyControllers]:
-    """The Gateway and History share a test PolicyService with the production History reader scope."""
-    async with run_policy_controllers(
-        api_server,
-        tmp_path,
-        postgres_admin_url,
-        database_names,
-        workload_readers=frozenset({HISTORY_SERVICE_URI, ACTIONS_URI}),
-    ) as controllers:
-        yield controllers
+policy_controllers = workload_policy_controllers(HISTORY_SERVICE_URI, ACTIONS_URI)
 
 
 @asynccontextmanager
