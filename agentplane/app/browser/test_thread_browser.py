@@ -1186,7 +1186,10 @@ async def test_composer_drafts_fork_across_tabs_and_restore_offline(thread_brows
         await expect(second_drafts).to_have_accessible_name("Drafts (1)")
         await expect(composer).to_have_value("Online edit in the first tab")
 
-        await second.reload()
+        # A fresh online document verifies the account before restoring the tab's selection.
+        async with second.expect_response("**/upstream/app/agentplane.app.AppService/ListThreadDrafts") as listing:
+            await second.reload()
+        assert (await listing.value).ok
         await expect(second_composer).to_have_value("Independent edit in the second tab")
         await expect(second_drafts).to_have_accessible_name("Drafts (1)")
     finally:
