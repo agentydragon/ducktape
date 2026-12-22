@@ -54,7 +54,7 @@ skill_package(
     ],
     filter_file = "scripts/" + recipe + ".jq",
 ) for recipe, since, until in [
-    ("summarize", "2026-09-09T20:00:00Z", "2026-09-09T21:15:00Z"),
+    ("summarize", "2026-09-09T20:44:00Z", "2026-09-09T21:15:00Z"),
     ("contention", "2026-09-09T20:00:15Z", "2026-09-09T21:16:00Z"),
 ]]
 
