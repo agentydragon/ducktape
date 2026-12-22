@@ -71,10 +71,12 @@ the local tail as `FAILED_PRECONDITION`. Remote failures retry per Session throu
 and keeps the journal entries on its state volume. Unacknowledged lag is bounded by that volume.
 
 `Quiesce` closes admission and starts draining and sealing the journals. `WatchState` reports
-`quiesced` after ingress acknowledges every seal. Repeated `Quiesce` requests continue the same
+`quiesced` once all Sessions have closed locally and any Sessions without a movable journal
+have received their seal acknowledgement. New native Sessions on scoped HarnessStores with a
+continuation can leave export to the successor. Repeated `Quiesce` requests continue the same
 operation. The Sandbox Controller retries an unfinished request at its one-minute deadline
 and reconciles sooner on an observed stage change. The persisted request time survives a
-Controller restart. Volume deletion waits for acknowledged seals. A Runtime that cannot report
+Controller restart. A retained Session blocks deletion of its HarnessStore. A Runtime that cannot report
 leaves the Sandbox sealing for the operator.
 
 ## Lifecycle operations

@@ -19,7 +19,7 @@ inductive Input (env : Env) (s : State World.probe) : Expr → Val → Prop wher
 private def input? (env : Env) (s : State World.probe) :
     (e : Expr) → Option ((v : Val) × PLift (Input env s e v))
   | .var x => do
-    let ⟨addr, bound⟩ ← SharedPrefix.binding? env none x
+    let ⟨addr, bound⟩ ← (env.vars.lookup x).attach
     match live : s.cellAt addr with
     | some ⟨some v, _⟩ =>
       return ⟨v, ⟨.binding (by

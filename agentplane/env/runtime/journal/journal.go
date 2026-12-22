@@ -56,11 +56,12 @@ type AppendOptions struct {
 }
 
 type Journal struct {
-	db       *sql.DB
-	conn     *sql.Conn
-	sourceID string
-	logger   *zap.Logger
-	path     string
+	db                  *sql.DB
+	conn                *sql.Conn
+	sourceID            string
+	placementGeneration int64
+	logger              *zap.Logger
+	path                string
 
 	mu             sync.Mutex
 	state          RecoveryState
@@ -246,6 +247,10 @@ func (j *Journal) RecoveryState() RecoveryState {
 func (j *Journal) LastCursor() uint64 {
 	return j.RecoveryState().ThroughCursor
 }
+
+// SetPlacementGeneration stamps future local entries. Called before the
+// manager publishes the journal to any writer; retained entries are immutable.
+func (j *Journal) SetPlacementGeneration(generation int64) { j.placementGeneration = generation }
 
 func (j *Journal) SealState() *SealState {
 	seal := j.publishedSeal.Load()
@@ -700,7 +705,7 @@ func (j *Journal) appendEntry(ctx context.Context, batch *journalBatch, event *e
 	copyEvent.At = timestamppb.New(time.Now().UTC())
 	entry := &eventlogpb.EventEntry{
 		Cursor: cursor,
-		Origin: &eventlogpb.EventOrigin{SourceId: j.sourceID, Sequence: cursor},
+		Origin: &eventlogpb.EventOrigin{SourceId: j.sourceID, Sequence: cursor, PlacementGeneration: j.placementGeneration},
 		Event:  copyEvent,
 	}
 	payload, err := proto.Marshal(entry)
