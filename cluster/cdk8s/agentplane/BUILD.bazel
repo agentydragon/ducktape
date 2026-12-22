@@ -128,7 +128,10 @@ py_library(
 py_library(
     name = "reader_tables",
     srcs = ["reader_tables.py"],
-    deps = [":service_database"],
+    deps = [
+        ":database_reader",
+        ":service_database",
+    ],
 )
 
 py_library(

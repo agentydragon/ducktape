@@ -35,7 +35,6 @@ from cnpg_database_crds.io.cnpg.postgresql import (
     DatabaseSpec,
     DatabaseSpecCluster,
     DatabaseSpecDatabaseReclaimPolicy,
-    DatabaseSpecEnsure,
     DatabaseSpecExtensions,
 )
 from constructs import Construct
@@ -226,7 +225,6 @@ class Database(_Database):
         owner: str,
         database_reclaim_policy: DatabaseSpecDatabaseReclaimPolicy | None = DatabaseSpecDatabaseReclaimPolicy.RETAIN,
         extensions: Sequence[DatabaseSpecExtensions] | None = None,
-        ensure: DatabaseSpecEnsure | None = None,
     ) -> None:
         if metadata.namespace != cluster.metadata.namespace:
             raise ValueError("A CNPG Database and its Cluster must be in the same namespace")
@@ -240,6 +238,5 @@ class Database(_Database):
                 owner=owner,
                 database_reclaim_policy=database_reclaim_policy,
                 extensions=extensions,
-                ensure=ensure,
             ),
         )

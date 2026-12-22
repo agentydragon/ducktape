@@ -4,7 +4,6 @@ credentials for managed roles.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal
 
@@ -25,7 +24,6 @@ from cnpg_cluster_crds.io.cnpg.postgresql import (
 )
 from cnpg_database_crds.io.cnpg.postgresql import (
     DatabaseSpecDatabaseReclaimPolicy,
-    DatabaseSpecEnsure,
     DatabaseSpecExtensions,
     DatabaseSpecExtensionsEnsure,
 )
@@ -35,9 +33,9 @@ from python.runfiles import Runfiles
 
 from agentplane.postgres.background import runner_pb2
 from cluster.cdk8s.agentplane import pg_squeeze
-from cluster.cdk8s.agentplane.database_reader import grant_job, grant_network_policy
+from cluster.cdk8s.agentplane.database_reader import ReaderTables, grant_job, grant_network_policy
 from cluster.cdk8s.agentplane.environment import Environment
-from cluster.cdk8s.agentplane.service_database import READER_ROLE, SHADOW_ROLE, Database, role_secret_name
+from cluster.cdk8s.agentplane.service_database import READER_ROLE, Database, role_secret_name
 from cluster.cdk8s.cnpg import cluster as cnpg  # Local `cluster` parameters shadow the module name.
 from cluster.cdk8s.cnpg.cluster import ClusterPlacement
 from cluster.cdk8s.cnpg.role_credentials import mint_db_role_secret
@@ -109,7 +107,7 @@ class DbProps:
     # Log completed statements slower than this environment's configured threshold.
     log_min_duration_statement: str | None = None
     http_body_monitor: bool = False
-    database_reader: Mapping[Database, tuple[str, ...]] | None = None
+    database_reader: ReaderTables | None = None
     # PostgreSQL 18's wal_compression setting; None leaves the PostgreSQL default unchanged.
     wal_compression: Literal["off", "pglz", "lz4", "zstd"] | None = None
     # PostgreSQL's own page cache, shared by every database in the Cluster, in MiB. Size the
@@ -125,13 +123,8 @@ class Db(Construct):
     def __init__(self, scope: Construct, id: str, env: Environment, props: DbProps) -> None:
         super().__init__(scope, id)
         cluster = postgres(env)
-        # CNPG initdb owns app. The optional sampler keeps its database when disabled. Environment
-        # records live in the Session Dispatcher's database.
-        databases = [
-            role
-            for role in Database
-            if role != Database.ENVIRONMENTS and (role != Database.CENTRAL_SAMPLER or env.central_sampler is not None)
-        ]
+        # CNPG initdb owns app. The optional sampler keeps its database when disabled.
+        databases = [role for role in Database if role != Database.CENTRAL_SAMPLER or env.central_sampler is not None]
         if not env.threads:
             databases.remove(Database.THREADS)
         roles = [role for role in databases if role != Database.APP]
@@ -140,16 +133,7 @@ class Db(Construct):
             _role_credentials(self, f"role-credentials-{role}", cluster=cluster, role=role)
         _role_credentials(self, "role-credentials-electric", cluster=cluster, role=_ELECTRIC_ROLE, database_name="app")
 
-        # CLEANUP(added 2026-12-22): Remove these entries, the absent `environments` Database below,
-        #   SHADOW_ROLE and Database.ENVIRONMENTS once staging's pg_database has no `environments` row
-        #   and pg_roles neither role.
-        # Drop the pre-publication copy of the Environment records and its owners. The owning role
-        # cannot go before its database; until then CNPG lists it under
-        # status.managedRolesStatus.cannotReconcile.
-        auxiliary_roles: list[ClusterSpecManagedRoles] = [
-            ClusterSpecManagedRoles(name=name, ensure=ClusterSpecManagedRolesEnsure.ABSENT)
-            for name in (SHADOW_ROLE, Database.ENVIRONMENTS)
-        ]
+        auxiliary_roles: list[ClusterSpecManagedRoles] = []
         if props.database_reader is not None:
             grant_network_policy(self, cluster)
             _role_credentials(
@@ -168,8 +152,8 @@ class Db(Construct):
                     self,
                     cluster=cluster,
                     database=database,
-                    tables=props.database_reader[database],
-                    records=props.database_reader[Database.ENVIRONMENTS]
+                    tables=props.database_reader.public[database],
+                    records=props.database_reader.environment_records
                     if database == Database.SESSION_DISPATCHER
                     else (),
                 )
@@ -325,12 +309,3 @@ class Db(Construct):
                     else []
                 ),
             )
-        cnpg.Database(
-            self,
-            "database-retired-environments",
-            metadata=ApiObjectMetadata(name=Database.ENVIRONMENTS, namespace=env.namespace),
-            cluster=postgres_cluster,
-            name=Database.ENVIRONMENTS,
-            owner=Database.ENVIRONMENTS,
-            ensure=DatabaseSpecEnsure.ABSENT,
-        )
