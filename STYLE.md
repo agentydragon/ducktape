@@ -107,6 +107,11 @@ One library per job. An unlisted job reuses what other Go services import before
 
 ## Build System (Bazel)
 
+### Patches to dependencies
+
+Put a Bazel-applied patch at `third_party/<module or crate>/<change>.patch`, grouped by what it patches. A nested Bazel
+module keeps its patches inside its own directory.
+
 ### Gazelle
 
 Gazelle owns Python `py_library`/`py_test` rules (<devinfra/docs/gazelle.md>).

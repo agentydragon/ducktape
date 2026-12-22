@@ -12,9 +12,9 @@ archive_override(
     # TODO: Drop these hunks as upstream supports our compiler flags and named axiom checks.
     # Removal criteria: devinfra/js/debundle/TODO.md#lean-build-and-runtime-wiring
     patches = [
-        "//patches:martianoff_rules_lean_proof_gates.patch",
-        "//patches:martianoff_rules_lean_module_system.patch",
-        "//patches:martianoff_rules_lean_436.patch",
+        "//third_party/rules_lean:proof_gates.patch",
+        "//third_party/rules_lean:module_system.patch",
+        "//third_party/rules_lean:lean_436.patch",
     ],
     strip_prefix = "rules_lean-44fc4e4b299a32fd278865a45df24e0d05eb96a8",
     urls = ["https://github.com/martianoff/rules_lean/archive/44fc4e4b299a32fd278865a45df24e0d05eb96a8.tar.gz"],
@@ -54,7 +54,7 @@ bazel_dep(name = "rules_python_gazelle_plugin", version = "2.5.2")
 single_version_override(
     module_name = "rules_python",
     patch_strip = 1,
-    patches = ["//patches:rules_python_lock_copier_mypy.patch"],
+    patches = ["//third_party/rules_python:lock_copier_mypy.patch"],
 )
 
 # In per-file mode, keep py_library rules for guarded main modules. Revisit
@@ -63,7 +63,7 @@ single_version_override(
 single_version_override(
     module_name = "rules_python_gazelle_plugin",
     patch_strip = 1,
-    patches = ["//patches:rules_python_gazelle_ducktape.patch"],
+    patches = ["//third_party/rules_python_gazelle_plugin:ducktape.patch"],
 )
 
 bazel_dep(name = "gazelle", version = "0.54.0", repo_name = "bazel_gazelle")
@@ -73,7 +73,7 @@ bazel_dep(name = "rules_go", version = "0.65.0", repo_name = "io_bazel_rules_go"
 single_version_override(
     module_name = "rules_go",
     patch_strip = 1,
-    patches = ["//patches:rules_go_nogo_x_tools_0_53.patch"],
+    patches = ["//third_party/rules_go:nogo_x_tools_0_53.patch"],
 )
 
 bazel_dep(name = "protobuf", version = "37.0")
@@ -106,7 +106,7 @@ bazel_dep(name = "googleapis", version = "0.0.0-20261103-57aa4dbc")
 single_version_override(
     module_name = "googleapis",
     patch_strip = 1,
-    patches = ["//third_party/patches:googleapis_bazel9_py_test.patch"],
+    patches = ["//third_party/googleapis:bazel9_py_test.patch"],
     version = "0.0.0-20261103-57aa4dbc",
 )
 
@@ -131,7 +131,7 @@ bazel_dep(name = "rules_mypy", version = "0.41.0")
 single_version_override(
     module_name = "rules_mypy",
     patch_strip = 1,
-    patches = ["//third_party/patches:rules_mypy_external_generated_pyi.patch"],
+    patches = ["//third_party/rules_mypy:external_generated_pyi.patch"],
     version = "0.41.0",
 )
 
@@ -146,7 +146,7 @@ bazel_dep(name = "rules_conda", version = "0.3.2")
 single_version_override(
     module_name = "aspect_rules_lint",
     patch_strip = 1,
-    patches = ["//patches:aspect_rules_lint_no_external_touch.patch"],
+    patches = ["//third_party/aspect_rules_lint:no_external_touch.patch"],
 )
 
 # Conda epoch versions (e.g. "1!164.3095") contain '!' which is invalid in Bazel
@@ -157,9 +157,9 @@ single_version_override(
     module_name = "rules_conda",
     patch_strip = 1,
     patches = [
-        "//third_party/patches:rules_conda_sanitize_repo_name.patch",
-        "//third_party/patches:rules_conda_rules_python_2_module.patch",
-        "//third_party/patches:rules_conda_rules_python_2_extension.patch",
+        "//third_party/rules_conda:sanitize_repo_name.patch",
+        "//third_party/rules_conda:rules_python_2_module.patch",
+        "//third_party/rules_conda:rules_python_2_extension.patch",
     ],
 )
 
@@ -177,10 +177,10 @@ single_version_override(
     module_name = "rules_tf",
     patch_strip = 1,
     patches = [
-        "//patches:rules_tf_check_tofu_mirror.patch",
-        "//patches:rules_tf_check_terraform_mirror.patch",
-        "//patches:rules_tf_exclude_dotterraform.patch",
-        "//patches:rules_tf_tflint064_config.patch",
+        "//third_party/rules_tf:check_tofu_mirror.patch",
+        "//third_party/rules_tf:check_terraform_mirror.patch",
+        "//third_party/rules_tf:exclude_dotterraform.patch",
+        "//third_party/rules_tf:tflint064_config.patch",
     ],
 )
 
@@ -263,14 +263,14 @@ bazel_dep(name = "aspect_rules_js", version = "3.6.1")
 single_version_override(
     module_name = "aspect_rules_js",
     patch_strip = 1,
-    patches = ["//patches:aspect_rules_js_proto_include_roots.patch"],
+    patches = ["//third_party/aspect_rules_js:proto_include_roots.patch"],
 )
 
 bazel_dep(name = "aspect_rules_ts", version = "3.10.1")
 single_version_override(
     module_name = "aspect_rules_ts",
     patch_strip = 1,
-    patches = ["//patches:aspect_rules_ts_proto_include_roots.patch"],
+    patches = ["//third_party/aspect_rules_ts:proto_include_roots.patch"],
 )
 
 bazel_dep(name = "rules_nodejs", version = "6.7.7")
@@ -515,7 +515,7 @@ crate.annotation(
 crate.annotation(
     crate = "swc_ecma_transforms_base",
     patch_args = ["-p1"],
-    patches = ["//patches:swc_ecma_transforms_base_52_0_1.patch"],
+    patches = ["//third_party/swc_ecma_transforms_base:resolver_ts_ident_type.patch"],
     version = "52.0.1",
 )
 
@@ -526,7 +526,7 @@ crate.annotation(
 crate.annotation(
     crate = "multiversion-macros",
     patch_args = ["-p1"],
-    patches = ["//patches:multiversion_macros_0_8_1_deterministic_cfg.patch"],
+    patches = ["//third_party/multiversion_macros:deterministic_cfg.patch"],
     version = "0.8.1",
 )
 
