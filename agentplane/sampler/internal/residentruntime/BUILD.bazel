@@ -28,6 +28,7 @@ go_test(
         "provider_continuation_runtime_test.go",
         "provider_recovery_runtime_test.go",
         "provider_socket_runtime_test.go",
+        "provider_test_helpers_test.go",
         "provider_turn_progress_test.go",
         "runtime_lifecycle_test.go",
     ],
