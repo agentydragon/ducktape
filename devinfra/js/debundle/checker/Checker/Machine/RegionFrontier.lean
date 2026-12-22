@@ -235,6 +235,24 @@ private def fromLiteralArray {f : Facts} {size seen entry} :
     else none
   | _ => none
 
+private def fromPlainObject {f : Facts} {size seen entry} :
+    (u : LinkedUnit) → Option (LocalRow f u size seen entry)
+  | (id, .decl .var x (.obj ps), env) => do
+    let ⟨dst, bound⟩ ← (env.vars.lookup x).attach
+    if ok : dst.region = id+1 ∧ id+1 < size ∧ f.mutableAt dst = true then
+      let ⟨done⟩ ← plainObject? env x ps id bound
+      let ⟨locality⟩ ← MachineRegion.checkWith (id+1) (fun _ => False) env (.obj ps)
+      return ⟨[], by
+        intro w peer _ n
+        have framed := MachineRegion.declaration (x := x) (locality w)
+          (fun c h => by rw [bound] at h; cases h; exact ok.1) .var n
+        intro s t v z same ran
+        exact framed s t v z ⟨same.region,same.region',same.heap,same.cells,
+          fun _ h => h.elim⟩ ran,
+        fun s held eq _ => done s (eq.symm ▸ ok.2.1) (Facts.writable held ok.2.2)⟩
+    else none
+  | _ => none
+
 private def fromRegion {f : Facts} {u : LinkedUnit} {size seen entry}
     (info : Evidence f u) : Option (LocalRow f u size seen entry) := do
   let ⟨src,⟨law⟩⟩ ← info.region.get
@@ -255,7 +273,7 @@ def collect (f : Facts) (size : Nat) (seen : Std.HashMap Nat Facts) :
   | _, [], .nil => some ⟨[],rfl,fun _ _ _ _ => trivial⟩
   | current, u :: us, .cons (next := next) info advance more => do
     let some row := (info.binding.bind (fromBinding (size := size) (seen := seen) (entry := f) u)) <|>
-        fromClosure u <|> fromLiteralArray u <|> fromRegion info
+        fromClosure u <|> fromLiteralArray u <|> fromPlainObject u <|> fromRegion info
       | do
         -- Keep the precise cell scan if it can certify a row we cannot lift.
         if info.binding.isSome then none else

@@ -282,3 +282,22 @@ test("array elements that read a preceding assignment must stay after it", () =>
   const verdict = strictRefusal([entry, ops, out]);
   assert.match(verdict.allOutcomesFailure?.reason ?? verdict.reason, /cannot exchange units 1 and 2\b/);
 });
+
+test("a minified object and a closure can exchange after an opaque call", () => {
+  const { entry, ops, out } = split(
+    "document.foo(); var sides = {e: !0, s: !0, n: !0, w: !0}, name = file => file.name; export { sides, name };",
+    [0, 2],
+    movedLeaf
+  );
+  assert.equal(placement([entry, ops, out]).guarantee, "all-outcomes");
+});
+
+test("an object field cannot move ahead of the assignment it reads", () => {
+  const { entry, ops, out } = split(
+    "document.foo(); var a = x => x, b = {e: a}; export { a, b };",
+    [0, 2],
+    movedReadingEntry
+  );
+  const verdict = strictRefusal([entry, ops, out]);
+  assert.match(verdict.allOutcomesFailure?.reason ?? verdict.reason, /cannot exchange units 1 and 2\b/);
+});

@@ -247,6 +247,69 @@ private theorem putData {s : State w} {a : Addr} (fresh : Fresh s a) (own : a.re
     rw [update, obj]
     rfl
 
+/-- A closed field initializer may take several ticks (for example `!0`).
+Adding data properties to a fresh ordinary object never changes the binding
+cells that the final assignment will use. -/
+private structure PlainFields (env : Env) (ps : List PropDef) where
+  cost : Nat
+  run : ∀ {w} (s : State w) (a : Addr), a.region ≠ 0 → Fresh s a →
+    ∃ t, t.cells = s.cells ∧ ∀ n k, Machine.run (n+cost) (.props env a ps, .objectDone a :: k) s =
+      Machine.run n (.ret (.val (.obj a)), k) t
+
+private def plainFields? (env : Env) : (ps : List PropDef) → Option (PlainFields env ps)
+  | [] => some ⟨2, fun s _ _ _ => ⟨s,rfl,fun _ _ => rfl⟩⟩
+  | .init (.str text) rhs :: ps => do
+    let ⟨key,decoded⟩ ← text.toString?.attach
+    let value ← MachineLiteralBudget.plain? (initialState World.probe 0 []) rhs
+    let tail ← plainFields? env ps
+    return ⟨value.cost+5+tail.cost, by
+      intro w s a own fresh
+      obtain ⟨mid,wrote,next,cells⟩ := putData fresh own key value.value
+      obtain ⟨t,kept,rest⟩ := tail.run mid a own next
+      refine ⟨t,kept.trans cells,?_⟩
+      intro n k
+      rw [MachineObject.initStep decoded (value.run s env) wrote, ite_eq_right (by omega),
+        show n+(value.cost+5+tail.cost)-(value.cost+5) = n+tail.cost by omega, rest]⟩
+  | _ => none
+
+/-- Complete a literal object assignment from any reached store with
+space for the allocation and a writable destination. -/
+def plainObject? (env : Env) (x : Name) (ps : List PropDef) (id : Nat) {dst : Addr}
+    (bound : env.vars.lookup x = some dst) :
+    Option (PLift (∀ {w} (s : State w), id+1 < s.heap.size →
+      (∃ old, s.cellAt dst = some ⟨some old,true⟩) →
+      ∃ n t, Machine.runUnits n [(id,.decl .var x (.obj ps),env)] s = .ok () t)) := do
+  let fields ← plainFields? env ps
+  return ⟨by
+    intro w s fits active
+    obtain ⟨old,live⟩ := active
+    let start := {s with region := id+1}
+    have available : start.region < start.heap.size := fits
+    obtain ⟨a,t,made⟩ : ∃ a t, alloc {proto := some objectProto, props := []} start = .ok a t := by
+      simp only [alloc, Array.getElem?_eq_getElem available]
+      exact ⟨_,_,rfl⟩
+    have nz : a.region ≠ 0 := by rw [alloc_region made]; exact Nat.succ_ne_zero _
+    obtain ⟨u,cells,read⟩ := fields.run t a nz ⟨[],alloc_objAt made,by simp [Ordinary]⟩
+    have kept : u.cellAt dst = some ⟨some old,true⟩ := by
+      simp only [State.cellAt,cells]
+      unfold alloc at made
+      split at made
+      · cases made; exact live
+      · cases made
+    have run : ∃ z, Machine.execStmt (2+fields.cost+2) env (.decl .var x (.obj ps))
+        start = .ok .normal z := by
+      rw [MachineObject.objectRun made]
+      simp only [M.bind_apply, read]
+      change ∃ z, ((Next.over [] <$> guarded (do
+        writeVar env x (.obj a)
+        give (.flow .normal))) >>= Machine.run 1 >>= Ret.flow?) u = .ok .normal z
+      simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, SharedPrefix.writeLive bound kept]
+      exact ⟨_,rfl⟩
+    obtain ⟨z,ran⟩ := run
+    refine ⟨2+fields.cost+2,{z with region := 0},?_⟩
+    rw [Machine.runUnits, M.bind_apply, inRegion_of (id := id) (s := s) ran]
+    rfl⟩
+
 private structure RecordInputs (env : Env) (ps : List PropDef) where
   reads : List Addr
   frame : ∀ {w r} {R : Addr → Prop}, (∀ c ∈ reads, R c) → MachineRegion.Fields w r R env ps
