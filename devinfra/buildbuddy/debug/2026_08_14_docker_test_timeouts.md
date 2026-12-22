@@ -11,21 +11,15 @@ shows no pytest progress; silence alone does not identify the blocked step.
 Each Docker-backed Bazel target has its own pytest process and session fixture. PostgreSQL
 setup loads the Ryuk and database images, then calls `container.start()`. Before the per-tag
 lock, concurrent callers sharing a daemon could all see an image miss and import the same
-layers at once. The current [`load_oci_image`](../../oci/oci.py) locks by image reference,
-rechecks after acquiring the lock, and records the loaded layout digest with the daemon image
-ID. That herd is a plausible contributor to the timeout pattern, not a confirmed explanation:
-the measurements do not show that the affected CI actions shared a daemon and lock filesystem
-or that the Haku timeout was spent importing an image. The [later OCI comparison](../../debug/oci_loader_benchmark/README.md)
-also leaves cross-action sharing unestablished.
+layers at once. Neither those measurements nor the [later OCI comparison](../../debug/oci_loader_benchmark/README.md)
+establish that the affected actions shared a daemon and lock filesystem. We don't know how
+much of the Haku timeout went to image import.
 
-Docker's classic image store rewrites the OCI config during load, so the daemon's `.Id` differs
-from the layout config digest. The marker must store both the layout digest and the daemon ID
-observed after loading, then compare each with its current value. The loader documents this
-in [`_already_loaded`](../../oci/oci.py#L150).
+The [OCI loader](../../oci/oci.py) locks by image reference and rechecks after acquiring the
+lock. See `_already_loaded` there for why it checks both the layout digest and daemon image ID.
+That lock does not serialize or bound container starts.
 
-`start_postgres_container` writes per-step timings to `container_setup.log`, including lock
-wait, image load, and container startup ([fixture](../../../testing/postgres_fixtures.py)).
-The file handler flushes each record to Bazel's undeclared outputs as `container_setup.log`, so
-that artifact can distinguish a slow import from time in `container.start()`. The image-load
-lock does not serialize or bound container starts; that contention remains unresolved, and the
-August data do not establish it as the cause of the Haku timeout.
+On a recurrence, open `container_setup.log` in the Bazel undeclared outputs.
+[`start_postgres_container`](../../../testing/postgres_fixtures.py) flushes each timing as it
+arrives, so the log can separate lock wait, image import and time in `container.start()`
+even when pytest has yet to print anything.
