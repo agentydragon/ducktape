@@ -790,9 +790,10 @@ observations. Transport the remaining proof to the original world contract.
 Keep only its lazy isolation proof for the region scan. Both scans prove the
 same run equality. On failure replay positions local to the interval, extending
 a shared checkpoint through the current local prefix. Its facts hold on every
-successful run; lexical and ordinary budgets are forced separately at the
-reached state. Calls require a private reset or retained closure frame;
-a residual discarded read needs completed-prefix evidence.
+successful run. Compute an ordinary execution budget at the reached state
+only when neither the binding nor the region proof suffices. Calls require
+a private reset or retained closure frame; a residual discarded read needs
+completed-prefix evidence.
 
 Hoisted function declarations have an ordinary two-transition row after declaration instantiation. RegExp supplies literal, constructor and factory rows; the oriented exchange certificates live in the test-only `Machine.Test.RegExpExchange` module. `Discard.statement` lifts an ordinary expression over a discarded primitive literal, adding three transitions per comma while retaining the exact outcome and continuation. Entry must be ordinary, since `await` can suspend first.
 
@@ -1728,13 +1729,17 @@ the supplied script. A call initializing a binding needs a private reset
 or a retained-call proof. The prefix scan checks discarded binding
 reads against their actual suppliers (`linked_class_pivot_test` and
 `linked_pivot_placement_test`). Other pairs can use live bindings, distinct
-regions or lexical effects. When those laws do not apply, compare both
-prefixes through the pair at every machine budget. The thresholds and
-the complete stores must agree. The ordinary and lexical checks each
-evaluate the common prefix once per crossing. Both orders start from
-its successor state. The lexical check also carries the prefix's certified
-writers, never a guess based on which cells happen to be live. Each
-order's completion threshold includes the cost of the common prefix.
+regions or direct comparison. The same
+[frame](Operations/Machine/LiveBindings.lean) supplies the interval and
+local checks for a literal or binding copy. Resolve reads before recording
+the destination. A lexical source needs a writer in the checked prefix;
+an initialized mutable cell can also be justified by the linked store.
+On every successful execution of that prefix, the frame can read the
+actual value from the resulting state. Two independent frames commute at
+every budget. This avoids evaluating the prefix again just to reconstruct
+its writers. If independence fails, the ordinary machine check can still
+compare both orders from the common successor. It requires equal thresholds
+(including the prefix) and complete states.
 Recheck `operations_effect_bridge_test` for missing and aliased writers.
 
 For example, a string append can cross
@@ -2987,7 +2992,7 @@ supplied positions once each. Recheck `record_prefix_test` and
 The [prefix checker](Operations/Machine/Prefix.lean) and whole-order
 composition both call `sharedRow?` for scalar writes, functions, objects,
 computed reads and constant calls. Each receives the reached store.
-Spread iteration, certified lexical writers and host assumptions still
+Spread iteration, binding initialization and host assumptions still
 belong to their respective callers. Recheck `reached_fields_test` for
 a dependent read, `dense_redirect_test` for a changed operand and
 `record_rotation_test` for a missing host premise.
@@ -3015,8 +3020,11 @@ comparison is symmetric and checks the writable text cell in each order.
 
 [Arithmetic initializers](Operations/Arithmetic/Placement.lean) and
 [local calls](Operations/Machine/CallRow.lean) use the same
-[expression derivation](Operations/Machine/Projection.lean). Unary minus
-on a Number keeps the operand's reads and costs two additional transitions.
+[expression derivation](Operations/Machine/Projection.lean). [Unary plus](https://tc39.es/ecma262/#sec-unary-plus-operator)
+and minus on a reached Number keep the operand's reads and cost two
+additional transitions. For plus, ToNumber returns the same Number. The
+rule requires a Number before conversion: it cannot skip an object's
+conversion hook or turn a BigInt type error into normal completion.
 For [ApplyStringOrNumericBinaryOperator](https://tc39.es/ecma262/#sec-applystringornumericbinaryoperator),
 [`binop_arithmetic`](../EsmSplit/CoreJS/Runtime/Operators.lean) removes the
 host classifier only for non-comparison operators. Require a successful
