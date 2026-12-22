@@ -172,7 +172,7 @@ class Db(Construct):
             )
 
         postgresql_parameters = {
-            "max_slot_wal_keep_size": "512MB",
+            "max_slot_wal_keep_size": "16GB",
             "max_connections": "300",
             # Capture the blocker before the sampler's journal deadline. Keep bind values out
             # of both successful statement logs and error reports.
@@ -232,9 +232,12 @@ class Db(Construct):
             resources=props.resources,
             primary_update_method=props.primary_update_method,
             resize_in_use_volumes=props.resize_in_use_volumes,
-            # Electric's WAL-loss recovery purges every shape, then stays unready while
-            # rebuilding its replication pipeline. Keep a bounded outage budget below the
-            # configured volume instead of silently recycling the logical slot's WAL.
+            # max_slot_wal_keep_size bounds the WAL kept for every slot: Electric's and each
+            # standby's CNPG HA slot. A slot past it is invalidated. Electric then purges every
+            # shape and stays unready while rebuilding its replication pipeline; a standby, with
+            # no WAL archive to fall back on, needs a full re-clone. A switchover's first minute
+            # has written over 1 GB of WAL. Keep the budget well above such a burst and well
+            # below the volume's free space.
             # Every service Deployment's pools and LISTEN connections, summed at full overflow over
             # its replicas plus a rollout's surge Pod, exceed the default 100; a rejected connection
             # fails requests and can stop background loops such as the History Service fold.
