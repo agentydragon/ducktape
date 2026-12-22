@@ -241,7 +241,7 @@ func (b browser) read(t *testing.T, push received, applicationServerKey string) 
 	}
 	// RFC 8292: the audience is the push service's origin, and the token expires within a day.
 	if err := claims.ValidateWithLeeway(jwt.Expected{
-		AnyAudience: jwt.Audience{"https://push.test"}, Subject: testSubject, Time: time.Now(),
+		AnyAudience: jwt.Audience{"https://push.test"}, Subject: "mailto:test-vapid@agentplane.test", Time: time.Now(),
 	}, 0); err != nil || claims.Expiry == nil || claims.Expiry.Time().After(time.Now().Add(24*time.Hour)) {
 		t.Errorf("VAPID claims %+v: %v", claims, err)
 	}

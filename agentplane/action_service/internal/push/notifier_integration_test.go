@@ -11,6 +11,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
+	"github.com/agentydragon/ducktape/agentplane/action_service/testing/settingstest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 	"github.com/google/uuid"
@@ -40,7 +41,7 @@ func newDelivery(t *testing.T) *delivery {
 	t.Helper()
 	dsn := integrationDatabase.Clone(t)
 	db := postgres.Open(t, dsn)
-	settings, key, applicationServerKey := testSettings(t)
+	settings, key, applicationServerKey := settingstest.WebPush(t)
 	identity, err := NewIdentity(settings, key)
 	if err != nil {
 		t.Fatal(err)
