@@ -216,7 +216,10 @@ untrusted input to `JointDecision.replay`; final captures must still agree.
 
 **Prefix alignment.** `record_prefix_test` reaches an opaque statement at
 different positions and checks that a one-sided completion remains pending
-on both sides. `machine_family_test` and `machine_literal_script_test`
+on both sides. It also calls `Compose.compareOrders?` directly: a changed
+or unfinished declaration with the same ID must not earn a shared budget.
+Audit `Compose.scanPair` with `checker_startup_transfer_axioms_test`.
+`machine_family_test` and `machine_literal_script_test`
 check shortest scripts and redundant steps. `dense_redirect_test` checks
 capture changes with a native iteration premise. Audit `joint_decision_axioms_test`.
 
