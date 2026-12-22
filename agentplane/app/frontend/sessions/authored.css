@@ -1,6 +1,9 @@
 .authored-bubble {
   position: relative;
-  padding-inline-end: 2rem;
+}
+
+.authored-bubble .transcript-verbatim {
+  padding-inline-end: 1.25rem;
 }
 
 .authored-bubble .authored-edit {
@@ -11,7 +14,7 @@
   pointer-events: none;
 }
 
-.authored-bubble:is(:hover, :focus-within) .authored-edit {
+.authored-bubble:is(:hover, :focus-within) .authored-edit:enabled {
   opacity: 1;
   pointer-events: auto;
 }
