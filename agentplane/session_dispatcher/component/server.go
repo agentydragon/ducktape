@@ -14,7 +14,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
 	env "github.com/agentydragon/ducktape/agentplane/environments/controlplane"
-	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
 	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
 	ingress "github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/session_ingresspb"
@@ -37,7 +37,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/keepalive"
 	"google.golang.org/grpc/status"
@@ -109,9 +108,8 @@ var sendRulesReady = reader.Condition{
 	Reason: "Enforced",
 }
 
-// Serve registers both APIs on the control plane listener. Only the component
-// test harness supplies a remote EnvironmentService in place of the local API.
-func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB, state *Policy, api *env.EnvironmentAPI) error {
+// Serve registers both APIs on the control plane listener.
+func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB, state *Policy, api env.EnvironmentAPI) error {
 	rpcCredentials, err := listener.ServerCredentialsWithServices(c.settings.GetRpc(), peertls.SessionDispatcherURI)
 	if err != nil {
 		return fmt.Errorf("Gateway RPC listener TLS: %w", err)
@@ -125,26 +123,12 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 	defer cancel()
 	policyClient, identities := state.client, state.view.Identities
 	runnerTimeout := timing.runnerRequestTimeout
-	var environments sandboxinventory.Source
-	var wakeManager *wake.Manager
-	if api != nil {
-		local := api.Sessions(runnerTimeout)
-		environments = local
-		wakeManager, err = wake.NewAtomicManager(local, s.GetSandboxNamespace(), store.SharedWakeBudget{Store: queueStore})
-	} else {
-		conn, dialErr := svidclient.Dial(c.environmentServiceTarget(), runnerTimeout, c.gatewayTLS())
-		if dialErr != nil {
-			return fmt.Errorf("dial EnvironmentService: %w", dialErr)
-		}
-		defer conn.Close()
-		client := environmentpb.NewEnvironmentServiceClient(conn)
-		environments = sandboxinventory.Remote{EnvironmentServiceClient: client}
-		wakeManager, err = wake.NewManager(client, s.GetSandboxNamespace(), queueStore)
-	}
+	local := api.Sessions(runnerTimeout)
+	wakeManager, err := wake.NewAtomicManager(local, s.GetSandboxNamespace(), store.SharedWakeBudget{Store: queueStore})
 	if err != nil {
 		return err
 	}
-	catalog, err := sandboxinventory.NewSource(environments, s.GetSandboxNamespace(), identities)
+	catalog, err := sandboxinventory.NewSource(local, s.GetSandboxNamespace(), identities)
 	if err != nil {
 		return err
 	}
@@ -266,23 +250,13 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 	}
 	// The Environment manager owns Environment handlers, policy watches and
 	// lifecycle fencing. Reuse them without changing either service's delegation.
-	var healthServer *health.Server
-	var dispatcherReady func()
-	var registerEnvironment func(*grpc.Server)
-	var watchOption grpc.ServerOption
-	if api != nil {
-		if err := api.AddMethods(methods); err != nil {
-			return err
-		}
-		healthServer, dispatcherReady = api.SharedHealth()
-		registerEnvironment = api.Register
-		watchOption = api.WatchOption()
+	if err := api.AddMethods(methods); err != nil {
+		return err
 	}
+	healthServer, dispatcherReady := api.SharedHealth()
 	admit := make(chan struct{})
 	serverOptions := append(methods.ServerOptions(0), startupOptions(admit)...)
-	if watchOption != nil {
-		serverOptions = append(serverOptions, watchOption)
-	}
+	serverOptions = append(serverOptions, api.WatchOption())
 	if rpcCredentials != nil {
 		serverOptions = append(serverOptions, grpc.Creds(rpcCredentials))
 	}
@@ -296,15 +270,8 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 	)...)
 	dispatcherpb.RegisterSessionDispatcherServer(server, service)
 	dispatcherpb.RegisterJournalAuthorizationServer(server, dispatcher.JournalAuthorization{Store: queueStore})
-	if registerEnvironment != nil {
-		registerEnvironment(server)
-	}
+	api.Register(server)
 	defer server.Stop()
-	if healthServer == nil {
-		healthServer = health.NewServer()
-		healthServer.SetServingStatus("", healthpb.HealthCheckResponse_NOT_SERVING)
-		dispatcherReady = func() { healthServer.SetServingStatus("", healthpb.HealthCheckResponse_SERVING) }
-	}
 	healthpb.RegisterHealthServer(server, healthServer)
 	go func() { reportUnexpected(ctx, failed, "gRPC listener", server.Serve(rpcListener)) }()
 	go func() { reportUnexpected(ctx, failed, "Environment inventory", catalog.Run(ctx)) }()

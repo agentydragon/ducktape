@@ -213,7 +213,6 @@ py_library(
         "//agentplane/session_dispatcher:client",
         "//agentplane/session_dispatcher/dispatcher:testing_client",
         "//agentplane/session_dispatcher/testing:dispatcher_process",
-        "//testing:postgres",
         "//testing:postgres_fixtures",
         "@pypi//protobuf",
         "@pypi//pytest",

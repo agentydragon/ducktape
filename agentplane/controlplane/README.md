@@ -22,5 +22,7 @@ generation change and debit. Roll back to an image that supports both services
 on the shared listener. The chart still emits `embed_environments: true` for older
 images; it no longer selects a runtime mode.
 
-The [Dispatcher test command](testcmd/) is a test-only harness for process tests
-that inject a restartable EnvironmentService. It has no image or deployment.
+The [process fixture](../environments/testing/serving_fixture/) runs the same
+listener, inventory and atomic wake path. Tests supply Sandbox records in place
+of Kubernetes reconcilers. A separate inventory peer lets Runtime Gateway tests
+exercise stale inventory and reconnection independently of the control plane.

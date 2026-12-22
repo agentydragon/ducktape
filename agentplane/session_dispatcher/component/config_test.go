@@ -44,9 +44,6 @@ func TestSettingsLoadWithTheirDefaults(t *testing.T) {
 		s.GetMailboxMessageBodyLimitBytes() != 32*1024 || s.GetUnacknowledgedMailboxMessagesPerSender() != 128 {
 		t.Errorf("omitted settings did not take their defaults: %v", s)
 	}
-	if got := c.environmentServiceTarget(); got != "environments.agentplane.svc:8082" {
-		t.Errorf("default EnvironmentService target = %q", got)
-	}
 	if c.databaseURL != "postgres://user:never-print-this@queue/dispatcher" {
 		t.Error("database URL was not read from its Secret variable")
 	}
@@ -97,22 +94,21 @@ func TestIdentityClaimsSettingsAreExplicitAndConsistent(t *testing.T) {
 
 func TestInvalidSettingsAreRefusedWithoutEchoingTheDatabaseURL(t *testing.T) {
 	for name, file := range map[string]string{
-		"no queue":                       requiredFile + "max_queued_per_session: 0\n",
-		"no message body":                requiredFile + "mailbox_message_body_limit_bytes: 0\n",
-		"negative notice quiet period":   requiredFile + "mailbox_notice_quiet: -1s\n",
-		"no notice wait":                 requiredFile + "mailbox_notice_max_wait: 0s\n",
-		"no unacknowledged messages":     requiredFile + "unacknowledged_mailbox_messages_per_sender: 0\n",
-		"per-Sandbox EnvironmentService": requiredFile + "environment_service_target: '{sandbox}.test.invalid:8082'\n",
-		"empty policy_namespace":         strings.Replace(requiredFile, "policy_namespace: agentplane", `policy_namespace: ""`, 1),
-		"no policy_namespace":            strings.Replace(requiredFile, "policy_namespace: agentplane\n", "", 1),
-		"no sandbox_namespace":           strings.Replace(requiredFile, "sandbox_namespace: agentplane\n", "", 1),
-		"no Gateway caller SVID":         strings.Replace(requiredFile, ", "+sessionsSVID+"}", "}", 1),
-		"listener SVID without TLS":      strings.Replace(requiredFile, "  tls: {cert_file: /tmp/workload-cert, key_file: /tmp/workload-key}\n", "", 1),
-		"listener without SPIFFE":        strings.Replace(requiredFile, "  spiffe: {ca_file: /tmp/workload-ca}\n", "", 1),
-		"invalid service caller":         requiredFile + "dispatcher_service_callers: [not-an-account]\n",
-		"partial subscription limits":    requiredFile + "subscription_limits: {active_per_session: 2}\n",
-		"negative subscription limit":    requiredFile + "subscription_limits: {sessions_per_identity: 2, active_per_session: -1}\n",
-		"two documents":                  requiredFile + "---\n",
+		"no queue":                     requiredFile + "max_queued_per_session: 0\n",
+		"no message body":              requiredFile + "mailbox_message_body_limit_bytes: 0\n",
+		"negative notice quiet period": requiredFile + "mailbox_notice_quiet: -1s\n",
+		"no notice wait":               requiredFile + "mailbox_notice_max_wait: 0s\n",
+		"no unacknowledged messages":   requiredFile + "unacknowledged_mailbox_messages_per_sender: 0\n",
+		"empty policy_namespace":       strings.Replace(requiredFile, "policy_namespace: agentplane", `policy_namespace: ""`, 1),
+		"no policy_namespace":          strings.Replace(requiredFile, "policy_namespace: agentplane\n", "", 1),
+		"no sandbox_namespace":         strings.Replace(requiredFile, "sandbox_namespace: agentplane\n", "", 1),
+		"no Gateway caller SVID":       strings.Replace(requiredFile, ", "+sessionsSVID+"}", "}", 1),
+		"listener SVID without TLS":    strings.Replace(requiredFile, "  tls: {cert_file: /tmp/workload-cert, key_file: /tmp/workload-key}\n", "", 1),
+		"listener without SPIFFE":      strings.Replace(requiredFile, "  spiffe: {ca_file: /tmp/workload-ca}\n", "", 1),
+		"invalid service caller":       requiredFile + "dispatcher_service_callers: [not-an-account]\n",
+		"partial subscription limits":  requiredFile + "subscription_limits: {active_per_session: 2}\n",
+		"negative subscription limit":  requiredFile + "subscription_limits: {sessions_per_identity: 2, active_per_session: -1}\n",
+		"two documents":                requiredFile + "---\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := loadTestConfig(t, file)

@@ -399,11 +399,10 @@ async def deployed_dispatcher_waits_for_ready_then_records_runner_admission(
             )
         )
         stub: Dispatcher = session_dispatcher_pb2_grpc.SessionDispatcherStub(channel)
-        with pytest.raises(grpc.aio.AioRpcError) as retired_environment_api:
-            await environment_service_pb2_grpc.EnvironmentServiceStub(channel).ListEnvironments(
-                environments_pb.ListEnvironmentsRequest(), timeout=15
-            )
-        assert retired_environment_api.value.code() == grpc.StatusCode.UNIMPLEMENTED
+        descriptor = await environment_service_pb2_grpc.EnvironmentServiceStub(channel).GetEnvironment(
+            environments_pb.GetEnvironmentRequest(environment_uid=uid), timeout=15
+        )
+        assert descriptor.uid == uid
         async with dial(
             target,
             channel_credentials=await service_credentials(cluster),

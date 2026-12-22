@@ -70,8 +70,7 @@ Source lives under `agentplane/session_dispatcher/`: `cmd/` owns signal/log setu
   `dispatcher_service_delegation` policy scopes each service actor to exact Dispatcher RPC
   methods. Environments owns its own roles and delegation settings.
 - `internal/sandboxinventory/`: a `WatchEnvironments` inventory and uncached EnvironmentService reads, with
-  Identity lookups through the PolicyService view, that supply the Dispatcher contract. It dials
-  `environment_service_target` (default: the Environments Service in the Sandbox namespace) with `gateway_tls`.
+  Identity lookups through the PolicyService view. Sessions accesses the local Environment API.
 - `dispatcher/`: durable admission, watch, delivery, guarded wake and scheduling ownership.
 - `internal/store/`: Session and dispatch persistence, leases, retention and notification reads.
 - `migrations/`: Goose migrations for the Dispatcher database.

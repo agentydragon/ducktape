@@ -93,10 +93,6 @@ func (c Config) runtimeGatewayTLS() *peertls.ClientTLS {
 	return tls
 }
 
-func (c Config) environmentServiceTarget() string {
-	return strings.ReplaceAll(c.settings.GetEnvironmentServiceTarget(), "{namespace}", c.settings.GetSandboxNamespace())
-}
-
 // durations resolves each duration setting, an absent one to its default; the claim settings have none.
 type durations struct {
 	identityClaimSyncInterval, identityClaimTimeout, dispatcherWatchLease time.Duration
