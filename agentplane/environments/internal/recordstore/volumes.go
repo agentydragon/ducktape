@@ -9,7 +9,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sqlcdb"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/templatespec"
-	"github.com/agentydragon/ducktape/agentplane/postgres"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/google/uuid"
 	corev1 "k8s.io/api/core/v1"
@@ -51,7 +50,7 @@ type ClaimPin struct {
 // CreateVolume accepts a stable caller-assigned UID so retries after a lost
 // response cannot allocate another Volume or change the original intent.
 func (s *Store) CreateVolume(ctx context.Context, v Volume) (bool, error) {
-	result, err := sqlcdb.New(s.db).InsertVolume(ctx, sqlcdb.InsertVolumeParams{
+	result, err := s.queries.InsertVolume(ctx, sqlcdb.InsertVolumeParams{
 		UID:           v.UID,
 		Purpose:       string(v.Purpose),
 		Layout:        string(v.Layout.Type),
@@ -80,7 +79,7 @@ func (s *Store) CreateVolume(ctx context.Context, v Volume) (bool, error) {
 
 // PinClaim never changes a pin, even if a new PVC now occupies the same name.
 func (s *Store) PinClaim(ctx context.Context, uid uuid.UUID, p ClaimPin) error {
-	result, err := sqlcdb.New(s.db).InsertClaim(ctx, sqlcdb.InsertClaimParams{
+	result, err := s.queries.InsertClaim(ctx, sqlcdb.InsertClaimParams{
 		VolumeUID: uid,
 		Namespace: p.Namespace,
 		Name:      p.Name,
@@ -105,7 +104,7 @@ func (s *Store) PinClaim(ctx context.Context, uid uuid.UUID, p ClaimPin) error {
 // Volume returns sql.ErrNoRows for an unknown UID and a nil pin for a Volume
 // that has not yet been bound.
 func (s *Store) Volume(ctx context.Context, uid uuid.UUID) (Volume, *ClaimPin, error) {
-	row, err := sqlcdb.New(s.db).Volume(ctx, uid)
+	row, err := s.queries.Volume(ctx, uid)
 	if err != nil {
 		return Volume{}, nil, err
 	}
@@ -120,8 +119,7 @@ func (s *Store) Volume(ctx context.Context, uid uuid.UUID) (Volume, *ClaimPin, e
 // BeginVolumeDeletion excludes concurrent attachments before a Kubernetes delete.
 // Retrying a deletion is safe even after an uncertain Kubernetes response.
 func (s *Store) BeginVolumeDeletion(ctx context.Context, uid uuid.UUID) error {
-	return postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
-		q := sqlcdb.New(tx)
+	return s.transaction(ctx, func(_ *sql.Tx, q *sqlcdb.Queries) error {
 		row, err := q.LockVolume(ctx, uid)
 		if errors.Is(err, sql.ErrNoRows) || row.Retired || row.SandboxUID != nil {
 			return ErrVolumeConflict
@@ -138,7 +136,7 @@ func (s *Store) BeginVolumeDeletion(ctx context.Context, uid uuid.UUID) error {
 				return err
 			}
 			if shared {
-				if err := checkSessionReferences(ctx, tx, uid); err != nil {
+				if err := checkSessionReferences(ctx, q, uid); err != nil {
 					return err
 				}
 			}
@@ -149,7 +147,7 @@ func (s *Store) BeginVolumeDeletion(ctx context.Context, uid uuid.UUID) error {
 
 // RetireVolume keeps the UID reserved against late retries after verified removal.
 func (s *Store) RetireVolume(ctx context.Context, uid uuid.UUID) error {
-	r, err := sqlcdb.New(s.db).RetireVolume(ctx, uid)
+	r, err := s.queries.RetireVolume(ctx, uid)
 	if err != nil {
 		return err
 	}
@@ -160,16 +158,16 @@ func (s *Store) RetireVolume(ctx context.Context, uid uuid.UUID) error {
 }
 
 func (s *Store) VolumeIDs(ctx context.Context, after uuid.UUID, limit int) ([]uuid.UUID, error) {
-	return sqlcdb.New(s.db).ActiveVolumes(ctx, after, int32(limit))
+	return s.queries.ActiveVolumes(ctx, after, int32(limit))
 }
 
 // attachVolumes runs in the Sandbox insert transaction. Its row owns both
 // reservations until teardown removes it, including while suspended.
-func attachVolumes(ctx context.Context, tx *sql.Tx, sb *sandboxapi.Sandbox, defaults bool) error {
+func attachVolumes(ctx context.Context, q *sqlcdb.Queries, sb *sandboxapi.Sandbox, defaults bool) error {
 	if !defaults && sb.Spec.HarnessStoreUID == "" && sb.Spec.WorkspaceVolumeUID == "" {
 		return nil
 	}
-	tmpl, err := scanTemplate(sqlcdb.New(tx).VolumeTemplate(ctx, sb.Spec.Template))
+	tmpl, err := scanTemplate(q.VolumeTemplate(ctx, sb.Spec.Template))
 	if errors.Is(err, ErrTemplateNotFound) {
 		return ErrVolumeConflict
 	}
@@ -185,7 +183,7 @@ func attachVolumes(ctx context.Context, tx *sql.Tx, sb *sandboxapi.Sandbox, defa
 			return ClaimPin{}, ErrVolumeConflict
 		}
 		var p ClaimPin
-		bindVolumeRow, err := sqlcdb.New(tx).BindVolume(ctx, sqlcdb.BindVolumeParams{
+		bindVolumeRow, err := q.BindVolume(ctx, sqlcdb.BindVolumeParams{
 			SandboxUID: new(string(sb.UID)),
 			UID:        id,
 			Namespace:  sb.Namespace,
@@ -210,7 +208,7 @@ func attachVolumes(ctx context.Context, tx *sql.Tx, sb *sandboxapi.Sandbox, defa
 			return ErrVolumeConflict
 		}
 		id := uuid.New()
-		err := sqlcdb.New(tx).AllocateVolume(ctx, sqlcdb.AllocateVolumeParams{
+		err := q.AllocateVolume(ctx, sqlcdb.AllocateVolumeParams{
 			UID:           id,
 			SandboxUID:    new(string(sb.UID)),
 			Purpose:       string(purpose),
@@ -257,13 +255,13 @@ func attachVolumes(ctx context.Context, tx *sql.Tx, sb *sandboxapi.Sandbox, defa
 	if err != nil {
 		return err
 	}
-	return sqlcdb.New(tx).SetObject(ctx, string(sb.UID), object)
+	return q.SetObject(ctx, string(sb.UID), object)
 }
 
 // ClaimProvisioningStarted reports whether a PVC allocation may have reached the
 // external provider without its pin having been committed.
 func (s *Store) ClaimProvisioningStarted(ctx context.Context, id uuid.UUID) (bool, error) {
-	started, err := sqlcdb.New(s.db).AllocationStarted(ctx, id)
+	started, err := s.queries.AllocationStarted(ctx, id)
 	return started.Bool, err
 }
 
@@ -276,8 +274,8 @@ func (s *Store) EnsureClaim(ctx context.Context, id uuid.UUID, create func(uuid.
 	var revision int64
 	var pin ClaimPin
 	var pinned bool
-	err := postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
-		row, err := sqlcdb.New(tx).AllocationStatus(ctx, id)
+	err := s.transaction(ctx, func(_ *sql.Tx, q *sqlcdb.Queries) error {
+		row, err := q.AllocationStatus(ctx, id)
 		if errors.Is(err, sql.ErrNoRows) || row.Deleting || row.Retired {
 			return ErrVolumeConflict
 		}
@@ -293,7 +291,7 @@ func (s *Store) EnsureClaim(ctx context.Context, id uuid.UUID, create func(uuid.
 			return ErrVolumeConflict
 		}
 		var attemptID int64
-		attemptID, err = sqlcdb.New(tx).BeginAllocation(ctx, id, int64(volumeAllocationLease.Seconds()))
+		attemptID, err = q.BeginAllocation(ctx, id, int64(volumeAllocationLease.Seconds()))
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrVolumeAllocationInProgress
 		}
@@ -319,10 +317,10 @@ func (s *Store) EnsureClaim(ctx context.Context, id uuid.UUID, create func(uuid.
 		}
 		return nil, err
 	}
-	err = postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
+	err = s.transaction(ctx, func(_ *sql.Tx, q *sqlcdb.Queries) error {
 		var currentRevision int64
 		var deleting, retired bool
-		lockAllocationRow, err := sqlcdb.New(tx).LockAllocation(ctx, id)
+		lockAllocationRow, err := q.LockAllocation(ctx, id)
 		currentRevision, deleting, retired = lockAllocationRow.AllocationRevision, lockAllocationRow.Deleting, lockAllocationRow.Retired
 		if err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
@@ -334,7 +332,7 @@ func (s *Store) EnsureClaim(ctx context.Context, id uuid.UUID, create func(uuid.
 			return ErrVolumeConflict
 		}
 		var existing ClaimPin
-		readClaimRow, err := sqlcdb.New(tx).ReadClaim(ctx, id)
+		readClaimRow, err := q.ReadClaim(ctx, id)
 		existing.Namespace, existing.Name, existing.UID = readClaimRow.Namespace, readClaimRow.Name, readClaimRow.ClaimUID
 		if err == nil {
 			if existing != pin {
@@ -343,7 +341,7 @@ func (s *Store) EnsureClaim(ctx context.Context, id uuid.UUID, create func(uuid.
 		} else if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		} else {
-			if err := sqlcdb.New(tx).CreateClaim(ctx, sqlcdb.CreateClaimParams{
+			if err := q.CreateClaim(ctx, sqlcdb.CreateClaimParams{
 				VolumeUID: id,
 				Namespace: pin.Namespace,
 				Name:      pin.Name,
@@ -352,7 +350,7 @@ func (s *Store) EnsureClaim(ctx context.Context, id uuid.UUID, create func(uuid.
 				return err
 			}
 		}
-		result, err := sqlcdb.New(tx).CompleteAllocation(ctx, id, revision)
+		result, err := q.CompleteAllocation(ctx, id, revision)
 		if err != nil {
 			return err
 		}
@@ -368,7 +366,7 @@ func (s *Store) EnsureClaim(ctx context.Context, id uuid.UUID, create func(uuid.
 }
 
 func (s *Store) finishFailedClaimProvision(ctx context.Context, id uuid.UUID, revision int64) error {
-	result, err := sqlcdb.New(s.db).FailAllocation(ctx, id, revision)
+	result, err := s.queries.FailAllocation(ctx, id, revision)
 	if err != nil {
 		return err
 	}
@@ -380,7 +378,7 @@ func (s *Store) finishFailedClaimProvision(ctx context.Context, id uuid.UUID, re
 
 // VolumeReservation reports the exclusive attachment, including suspended hosts.
 func (s *Store) VolumeReservation(ctx context.Context, id uuid.UUID) (uid, name string, deleting bool, err error) {
-	volumeOwnerRow, err := sqlcdb.New(s.db).VolumeOwner(ctx, id)
+	volumeOwnerRow, err := s.queries.VolumeOwner(ctx, id)
 	uid, name, deleting = volumeOwnerRow.SandboxUID, volumeOwnerRow.Name, volumeOwnerRow.Deleting
 	return
 }
@@ -388,11 +386,10 @@ func (s *Store) VolumeReservation(ctx context.Context, id uuid.UUID) (uid, name 
 // Call after locking the Volume. The activity writer takes a conflicting
 // lock before publishing a continuation. Do not filter by current placement,
 // admission or archive status: a detached Session still needs its store.
-func checkSessionReferences(ctx context.Context, tx *sql.Tx, uid uuid.UUID) error {
+func checkSessionReferences(ctx context.Context, q *sqlcdb.Queries, uid uuid.UUID) error {
 	// Keep the constraint in place through the reference check and the update
 	// of the Volume's deleting flag. An independently deployed reader can reach
 	// this code before Dispatcher migration 58 has applied.
-	q := sqlcdb.New(tx)
 	if err := q.LockSessionTable(ctx); err != nil {
 		return err
 	}

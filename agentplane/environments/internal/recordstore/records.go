@@ -5,8 +5,6 @@ import (
 	"database/sql"
 	"errors"
 
-	"github.com/agentydragon/ducktape/agentplane/environments/internal/sqlcdb"
-
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -49,7 +47,7 @@ func WriterKey(namespace, name string) string { return "agentplane/sandbox/" + n
 // until the new key is visible to its list. Independent binds can overlap.
 func (r Records) WriteBinding(ctx context.Context, sandbox *sandboxapi.Sandbox, register func(context.Context) error) error {
 	return apiError(sandbox, r.Store.writeSpec(ctx, sandbox, func(ctx context.Context, tx *sql.Tx) error {
-		acquired, err := sqlcdb.New(tx).TryBindingLock(ctx, WriterKey(sandbox.Namespace, ""))
+		acquired, err := r.Store.queries.WithTx(tx).TryBindingLock(ctx, WriterKey(sandbox.Namespace, ""))
 		if err != nil {
 			return err
 		}
