@@ -48,94 +48,29 @@ partial def resolvedArgs (acc : RawResolvedArgs) : List String → Except String
   | rest => pure (acc, rest)
 
 def usage : String :=
-  "usage: debundle [FLAGS] SOURCE.js OPERATION.json OUT, " ++
-    "debundle [FLAGS] AST.json OPERATION.json, or debundle [FLAGS] [--renames=on|off] " ++
-    "--spec-config CONFIG.yaml --modules-root DIR [--modules-manifest FILE.json] " ++
-    "(--chunk ID=MODULE)+ ENTRY.js OUT; " ++
-    "FLAGS are --placement-only, --equivalence-only, --frame-map, --lower-all, --keep-going, --host-promise ID (repeatable), --browser-empty-import-map, " ++
-      "--deployment FILE.json, --callback-registration FILE.json, --reference-fresh-global KEY, " ++
-      "--reference-absent-global NAME, --reference-error-realm node|standard, --reference-string-compilation, " ++
-      "--max-import-depth N, --reference-budget-ms N and --report-exchanges"
+  "usage: debundle [FLAGS] SOURCE.js OPERATION.json OUT, or debundle [FLAGS] " ++
+    "--spec-config CONFIG.yaml --modules-root DIR [--modules-manifest FILE.json] (--chunk ID=MODULE)+ ENTRY.js OUT"
 
-/-- Leading flags. -/
 structure Flags where
-  placementOnly : Bool := false
-  equivalenceOnly : Bool := false
   frameMap : Bool := false
   reportExchanges : Bool := false
-  standIns : Bool := true
-  keepGoing : Bool := false
-  /-- `--renames=on|off`, for authored selector inputs. -/
   renames : Option Bool := none
-  host : CoreJS.HostPromises := {}
-  deployment : Option System.FilePath := none
-  freshGlobals : List String := []
-  absentGlobals : List String := []
-  errorRealm : Option CoreJS.ErrorRealmSnapshot := none
-  allowCompilation : Bool := false
-  callback : Option System.FilePath := none
-  /-- `--browser-empty-import-map`: require a native browser without effective import mappings. -/
   emptyMap : Bool := false
-  /-- `--max-import-depth N`: refuse to emit an output deeper than `N` nested modules. -/
   maxImportDepth : Option Nat := none
-  /-- `--reference-budget-ms N`: the reference run's wall-clock budget (`ReferenceRun.bounded`). -/
-  referenceBudgetMs : UInt32 := 20000
 
-/-- Leading `--lower-all`, `--keep-going`, `--renames=on|off`, `--host-promise ID` (repeatable),
-`--browser-empty-import-map`, `--deployment FILE.json`, `--callback-registration FILE.json`, `--max-import-depth N`,
-`--reference-budget-ms N`, and `--report-exchanges`, in any order. -/
 partial def flags (acc : Flags) : List String → Except String (Flags × List String)
-  | "--equivalence-only" :: rest => flags { acc with equivalenceOnly := true } rest
-  | "--placement-only" :: rest => flags { acc with placementOnly := true } rest
   | "--frame-map" :: rest => flags { acc with frameMap := true } rest
   | "--report-exchanges" :: rest => flags { acc with reportExchanges := true } rest
-  | "--lower-all" :: rest => flags { acc with standIns := false } rest
-  | "--keep-going" :: rest => flags { acc with keepGoing := true } rest
   | "--browser-empty-import-map" :: rest => flags { acc with emptyMap := true } rest
   | "--renames=on" :: rest => flags { acc with renames := some true } rest
   | "--renames=off" :: rest => flags { acc with renames := some false } rest
-  | "--host-promise" :: id :: rest => do
-    flags { acc with host := ← acc.host.add (← CoreJS.HostPromise.ofId id) } rest
-  | "--reference-string-compilation" :: rest => do
-    if acc.allowCompilation then throw "--reference-string-compilation can be specified only once"
-    flags { acc with allowCompilation := true } rest
-  | "--reference-absent-global" :: name :: rest => do
-    unless FreshGlobal.optionalHost name do throw "expected an optional host global name"
-    if acc.absentGlobals.contains name then throw "duplicate absent global name"
-    flags { acc with absentGlobals := acc.absentGlobals ++ [name] } rest
-  | "--reference-fresh-global" :: key :: rest => do
-    unless FreshGlobal.eligible key do throw "expected a private fresh global name"
-    if acc.freshGlobals.contains key then throw "duplicate fresh global name"
-    flags { acc with freshGlobals := acc.freshGlobals ++ [key] } rest
-  | "--reference-error-realm" :: name :: rest => do
-    if acc.errorRealm.isSome then throw "--reference-error-realm can be specified only once"
-    let snapshot ← match name with
-      | "node" => pure CoreJS.ErrorRealmSnapshot.node
-      | "standard" => pure CoreJS.ErrorRealmSnapshot.standard
-      | _ => throw "expected --reference-error-realm node or standard"
-    flags { acc with errorRealm := some snapshot } rest
-  | "--callback-registration" :: file :: rest => do
-    if acc.callback.isSome then throw "--callback-registration can be specified only once"
-    flags { acc with callback := some file } rest
-  | ["--callback-registration"] => throw "expected --callback-registration FILE.json"
-  | "--deployment" :: file :: rest => do
-    if acc.deployment.isSome then throw "--deployment can be specified only once"
-    flags { acc with deployment := some file } rest
-  | ["--deployment"] => throw "expected --deployment FILE.json"
   | "--max-import-depth" :: n :: rest => do
     let some limit := n.toNat? | throw s!"expected --max-import-depth N, got {n}"
     flags { acc with maxImportDepth := some limit } rest
-  | "--reference-budget-ms" :: n :: rest => do
-    let some ms := n.toNat? | throw s!"expected --reference-budget-ms N, got {n}"
-    if h : ms < UInt32.size then
-      flags { acc with referenceBudgetMs := UInt32.ofNatLT ms h } rest
-    else
-      throw s!"--reference-budget-ms exceeds {UInt32.size - 1}: {n}"
   | arg :: rest =>
-    if arg.startsWith "--renames" then throw s!"expected --renames=on or --renames=off, got {arg}"
+    if arg.startsWith "--" && arg != "--spec-config" then throw s!"unsupported option {arg}"
     else pure (acc, arg :: rest)
   | [] => pure (acc, [])
 
 end Debundle.Cli
-
 end

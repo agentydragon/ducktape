@@ -124,33 +124,10 @@ js_test(
     tags = ["manual"],
 )
 
-# Exercise default publication against the complete authored placement.
+# Exercise equivalence on the full bundle with three placement requests.
 js_test(
     name = "operations_publication_test",
     size = "large",
-    args = [
-        "--check-publication",
-        "--host-promise",
-        "ecmascript",
-        "--host-promise",
-        "import-meta-absent-env",
-        "--host-promise",
-        "window-startup",
-        "--host-promise",
-        "typeof-require-undefined",
-        "--host-promise",
-        "typeof-undefined:DO_NOT_EXPORT_CRC",
-        "--host-promise",
-        "typeof-undefined:Buffer",
-        "--host-promise",
-        "window-property-undefined:EXCALIDRAW_EXPORT_SOURCE",
-        "--host-promise",
-        "typeof-undefined:global",
-        "--host-promise",
-        "typeof-undefined:define",
-        "--host-promise",
-        "typeof-undefined:__REACT_DEVTOOLS_GLOBAL_HOOK__",
-    ],
     data = [
         "chunk_paths.mjs",
         "operations_accepted_placements.json",
@@ -160,7 +137,7 @@ js_test(
         "//devinfra/js/debundle/integration/excalidraw:inputs",
         "//devinfra/js/debundle/integration/excalidraw:selector_spec_inputs",
     ],
-    entry_point = "operations_resolved.mjs",
+    entry_point = "operations_equivalence_test.mjs",
     env = {
         "EXCALIDRAW_INPUTS": "$(rootpaths //devinfra/js/debundle/integration/excalidraw:inputs)",
         "EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/integration/excalidraw:bundle)",
