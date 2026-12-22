@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/cluster/providers/agentplane/apis/v1alpha1"
 	"google.golang.org/grpc"
@@ -170,7 +169,7 @@ func TestBindingDesiredResolvesAndPinsReferences(t *testing.T) {
 		policySets: map[string]string{"access": "policy-set-1"},
 	}
 	cr := &v1alpha1.PolicyBinding{Spec: v1alpha1.PolicyBindingSpec{ForProvider: v1alpha1.PolicyBindingParameters{
-		Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: "agent"}}, PolicySets: []string{"access"},
+		Subject: v1alpha1.Subject{Identity: &v1alpha1.IdentityRef{Name: "agent"}}, PolicySets: []string{"access"},
 	}}}
 	got, err := bindingDesired(ctx, service, cr, nil)
 	if err != nil {
@@ -215,7 +214,7 @@ func TestBindingAlwaysMigratesAndReconcilesByUID(t *testing.T) {
 	service := &referenceService{identities: map[string]string{"agent": "i"}, policySets: map[string]string{"one": "a", "two": "b"}}
 	always := v1alpha1.ReferencePolicy{Resolve: v1alpha1.ReferenceResolveAlways}
 	cr := &v1alpha1.PolicyBinding{Spec: v1alpha1.PolicyBindingSpec{
-		ForProvider:       v1alpha1.PolicyBindingParameters{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: "agent"}}, PolicySets: []string{"two", "one", "two"}},
+		ForProvider:       v1alpha1.PolicyBindingParameters{Subject: v1alpha1.Subject{Identity: &v1alpha1.IdentityRef{Name: "agent"}}, PolicySets: []string{"two", "one", "two"}},
 		ReferencePolicies: &v1alpha1.PolicyBindingReferencePolicies{Identity: &always, PolicySets: map[string]v1alpha1.ReferencePolicy{"one": always, "two": always}},
 	}}
 	previous := &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "agent", Uid: "old"}}, PolicySetRefs: []*resourcepb.SetReference{{Name: "one", Uid: "a"}, {Name: "two", Uid: "b"}}}
@@ -259,8 +258,8 @@ func TestBindingAlwaysMigratesAndReconcilesByUID(t *testing.T) {
 
 func TestBindingExplicitUIDsNeedNoNames(t *testing.T) {
 	cr := &v1alpha1.PolicyBinding{Spec: v1alpha1.PolicyBindingSpec{ForProvider: v1alpha1.PolicyBindingParameters{
-		Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{UID: "i"}},
-		PolicySetRefs: []policyapi.SetReference{{UID: "b"}, {UID: "a"}},
+		Subject:       v1alpha1.Subject{Identity: &v1alpha1.IdentityRef{UID: "i"}},
+		PolicySetRefs: []v1alpha1.SetReference{{UID: "b"}, {UID: "a"}},
 	}}}
 	service := &referenceService{}
 	got, err := bindingDesired(context.Background(), service, cr, nil)
@@ -277,7 +276,7 @@ func TestBindingExplicitUIDsNeedNoNames(t *testing.T) {
 func TestBindingDesiredHonorsExplicitPinsAndRejectsMissingTargets(t *testing.T) {
 	ctx := context.Background()
 	cr := &v1alpha1.PolicyBinding{Spec: v1alpha1.PolicyBindingSpec{ForProvider: v1alpha1.PolicyBindingParameters{
-		Subject:    policyapi.Subject{Identity: &policyapi.IdentityRef{Name: "agent", UID: "identity-explicit"}},
+		Subject:    v1alpha1.Subject{Identity: &v1alpha1.IdentityRef{Name: "agent", UID: "identity-explicit"}},
 		PolicySets: []string{"access"}, PolicySetUIDs: map[string]string{"access": "set-explicit"},
 	}}}
 	previous := &resourcepb.PolicyBindingSpec{
@@ -300,7 +299,7 @@ func TestBindingDesiredHonorsExplicitPinsAndRejectsMissingTargets(t *testing.T) 
 	}
 
 	missing := &v1alpha1.PolicyBinding{Spec: v1alpha1.PolicyBindingSpec{ForProvider: v1alpha1.PolicyBindingParameters{
-		Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: "not-created"}}, PolicySets: []string{"also-not-created"},
+		Subject: v1alpha1.Subject{Identity: &v1alpha1.IdentityRef{Name: "not-created"}}, PolicySets: []string{"also-not-created"},
 	}}}
 	if _, err := bindingDesired(ctx, &referenceService{}, missing, nil); status.Code(err) != codes.NotFound {
 		t.Fatalf("missing new reference error = %v, want NotFound for retry", err)
@@ -310,7 +309,7 @@ func TestBindingDesiredHonorsExplicitPinsAndRejectsMissingTargets(t *testing.T) 
 func TestBindingDesiredPreservesDuplicateSetNames(t *testing.T) {
 	service := &referenceService{policySets: map[string]string{"access": "set-access", "write": "set-write"}}
 	cr := &v1alpha1.PolicyBinding{Spec: v1alpha1.PolicyBindingSpec{ForProvider: v1alpha1.PolicyBindingParameters{
-		Subject:    policyapi.Subject{Namespace: "team", Name: "agent"},
+		Subject:    v1alpha1.Subject{Namespace: "team", Name: "agent"},
 		PolicySets: []string{"access", "write", "access"},
 	}}}
 	got, err := bindingDesired(context.Background(), service, cr, nil)
@@ -331,7 +330,7 @@ func TestBindingDesiredPreservesDuplicateSetNames(t *testing.T) {
 func TestBindingDoesNotLookUpAmbiguousStoredReferences(t *testing.T) {
 	ctx := context.Background()
 	cr := &v1alpha1.PolicyBinding{Spec: v1alpha1.PolicyBindingSpec{ForProvider: v1alpha1.PolicyBindingParameters{
-		Subject: policyapi.Subject{Namespace: "team", Name: "agent"}, PolicySets: []string{"access"},
+		Subject: v1alpha1.Subject{Namespace: "team", Name: "agent"}, PolicySets: []string{"access"},
 	}}}
 	service := &referenceService{policySets: map[string]string{"access": "replacement"}}
 	for _, refs := range [][]*resourcepb.SetReference{
@@ -347,7 +346,7 @@ func TestBindingDoesNotLookUpAmbiguousStoredReferences(t *testing.T) {
 			t.Fatalf("stored refs %v led to error %v and lookups %v, want refusal without lookup", refs, err, service.lookups)
 		}
 	}
-	cr.Spec.ForProvider.PolicySetRefs = []policyapi.SetReference{{Name: "access", UID: "explicit"}}
+	cr.Spec.ForProvider.PolicySetRefs = []v1alpha1.SetReference{{Name: "access", UID: "explicit"}}
 	service.policySets["access"] = "explicit"
 	got, err := bindingDesired(ctx, service, cr, &resourcepb.PolicyBindingSpec{})
 	if err != nil || got.GetPolicySetRefs()[0].GetUid() != "explicit" {
@@ -357,8 +356,8 @@ func TestBindingDoesNotLookUpAmbiguousStoredReferences(t *testing.T) {
 
 func TestPolicySetDesiredResolvesCredentialReferences(t *testing.T) {
 	ctx := context.Background()
-	cr := &v1alpha1.PolicySet{Spec: v1alpha1.PolicySetSpec{ForProvider: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{
-		Type: "egress", Hosts: []string{"api.example.test"}, CredentialRef: &policyapi.CredentialRef{Name: "api-token"},
+	cr := &v1alpha1.PolicySet{Spec: v1alpha1.PolicySetSpec{ForProvider: v1alpha1.PolicySetParameters{Rules: []v1alpha1.Rule{{
+		Type: "egress", Hosts: []string{"api.example.test"}, CredentialRef: &v1alpha1.CredentialRef{Name: "api-token"},
 	}}}}}
 	service := &referenceService{credentials: map[string]string{"api-token": "credential-1"}}
 	got, err := policySetDesired(ctx, service, cr, nil)
@@ -392,7 +391,7 @@ func TestCrossplaneProjectionPreservesReferenceOrderAndDuplicates(t *testing.T) 
 	params := v1alpha1.PolicyBindingParameters{
 		PolicySets:    []string{"second", "first", "second"},
 		PolicySetUIDs: map[string]string{"second": "uid-second", "first": "uid-first"},
-		PolicySetRefs: []policyapi.SetReference{
+		PolicySetRefs: []v1alpha1.SetReference{
 			{Name: "second", UID: "uid-second"}, {Name: "first", UID: "uid-first"}, {Name: "second", UID: "uid-second"},
 		},
 	}
@@ -413,25 +412,25 @@ func TestCrossplaneProjectionRejectsConflicts(t *testing.T) {
 		{
 			name: "count mismatch",
 			params: v1alpha1.PolicyBindingParameters{
-				PolicySets: []string{"one", "two"}, PolicySetRefs: []policyapi.SetReference{{Name: "one", UID: "uid-one"}},
+				PolicySets: []string{"one", "two"}, PolicySetRefs: []v1alpha1.SetReference{{Name: "one", UID: "uid-one"}},
 			},
 		},
 		{
 			name: "name mismatch",
 			params: v1alpha1.PolicyBindingParameters{
-				PolicySets: []string{"one"}, PolicySetRefs: []policyapi.SetReference{{Name: "two", UID: "uid-two"}},
+				PolicySets: []string{"one"}, PolicySetRefs: []v1alpha1.SetReference{{Name: "two", UID: "uid-two"}},
 			},
 		},
 		{
 			name: "duplicate name with conflicting UIDs",
 			params: v1alpha1.PolicyBindingParameters{
-				PolicySetRefs: []policyapi.SetReference{{Name: "one", UID: "uid-one"}, {Name: "one", UID: "uid-two"}},
+				PolicySetRefs: []v1alpha1.SetReference{{Name: "one", UID: "uid-one"}, {Name: "one", UID: "uid-two"}},
 			},
 		},
 		{
 			name: "UID map disagrees",
 			params: v1alpha1.PolicyBindingParameters{
-				PolicySetUIDs: map[string]string{"one": "uid-other"}, PolicySetRefs: []policyapi.SetReference{{Name: "one", UID: "uid-one"}},
+				PolicySetUIDs: map[string]string{"one": "uid-other"}, PolicySetRefs: []v1alpha1.SetReference{{Name: "one", UID: "uid-one"}},
 			},
 		},
 		{
