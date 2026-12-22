@@ -72,7 +72,7 @@ def interval? (us vs : List LinkedUnit) (f : Facts) (size : Nat) (slots : Schedu
       let ⟨mixed⟩ ← certify? (vs := vs) (enabled := @MachineRegionExchange.Enabled)
         (P := fun s => f.Holds s ∧ s.heap.size = size)
         MachineRegionExchange.exchange slots block.actions block.units
-        (fun s h => block.ready s s h.1 h.1 h.2 (fun _ _ => id))
+        (fun s h => block.ready s h.1 h.2 (MachineRegionExchange.knownEntry h.1))
       return ⟨fun s h eq => mixed s ⟨h,eq⟩⟩
   let ⟨cert⟩ ← segment? us vs f (some slots) path
   return ⟨fun s h _ n => cert.run s h n⟩
