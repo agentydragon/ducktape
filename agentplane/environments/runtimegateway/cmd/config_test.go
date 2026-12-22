@@ -13,10 +13,10 @@ const validRuntimeGatewaySettings = `rpc:
     key_file: /run/tls/tls.key
   spiffe:
     ca_file: /run/tls/ca.crt
-environments_target: environments.agentplane.svc:8082
+environments_target: sessions.agentplane.svc:8080
 environments_tls:
   ca_file: /run/tls/ca.crt
-  server_uri: spiffe://agentplane/sandbox-controller
+  server_uri: spiffe://agentplane/session-dispatcher
   cert_file: /run/tls/tls.crt
   key_file: /run/tls/tls.key
   client_uri: spiffe://agentplane/runtime-proxy
@@ -35,7 +35,7 @@ func TestLoadConfigReadsRuntimeGatewaySettingsFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.settings.GetRpc().GetListenAddress() != ":8083" || c.settings.GetEnvironmentsTarget() != "environments.agentplane.svc:8082" ||
+	if c.settings.GetRpc().GetListenAddress() != ":8083" || c.settings.GetEnvironmentsTarget() != "sessions.agentplane.svc:8080" ||
 		c.settings.GetEnvironmentsTls().GetClientUri() != "spiffe://agentplane/runtime-proxy" {
 		t.Fatalf("loaded unexpected Runtime gateway settings: %v", c.settings)
 	}

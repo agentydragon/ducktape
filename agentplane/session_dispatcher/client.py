@@ -28,7 +28,7 @@ class SandboxControlClient:
         channel_credentials: grpc.ChannelCredentials | None = None,
         server_name: str | None = None,
     ) -> None:
-        # A template of `{namespace}`: `environments.{namespace}.svc:8082`.
+        # A template of `{namespace}`: `sessions.{namespace}.svc:8080`.
         self.control_target = control_target
         self.host_target = host_target or control_target
         self.request_timeout_s = request_timeout_s

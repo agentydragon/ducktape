@@ -14,7 +14,7 @@ const databaseURLEnv = settingPrefix + "DISPATCHER_DATABASE_URL=postgres://user:
 const requiredFile = `sandbox_namespace: agentplane
 policy_namespace: agentplane
 identity_claims: disabled
-runner_control_target_template: 'environments.{namespace}.svc:8082'
+runner_control_target_template: 'runtime-gateway.{namespace}.svc:8082'
 gateway_tls: {ca_file: /tmp/workload-ca, server_uri: spiffe://agentplane/sandbox-controller, ` + sessionsSVID + `}
 rpc:
   listen_address: ':8080'
@@ -175,7 +175,7 @@ func TestDispatcherServiceDelegationIsScopedToServiceMethodsAndActionActors(t *t
 
 func TestHostProcessTargetsAreAccepted(t *testing.T) {
 	settings := strings.Replace(requiredFile, "listen_address: ':8080'", "listen_address: 127.0.0.1:41001", 1)
-	settings = strings.Replace(settings, "runner_control_target_template: 'environments.{namespace}.svc:8082'",
+	settings = strings.Replace(settings, "runner_control_target_template: 'runtime-gateway.{namespace}.svc:8082'",
 		"runner_control_target_template: 127.0.0.1:41001", 1)
 	if _, err := loadTestConfig(t, settings); err != nil {
 		t.Fatal(err)

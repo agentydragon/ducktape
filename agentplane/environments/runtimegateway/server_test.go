@@ -21,9 +21,9 @@ func validSettings() *environmentsconfig.RuntimeGatewaySettings {
 			Tls:           &listenerconfig.TLS{CertFile: proto.String("/run/tls/tls.crt"), KeyFile: proto.String("/run/tls/tls.key")},
 			Spiffe:        &listenerconfig.SpiffeAuth{CaFile: proto.String("/run/tls/ca.crt")},
 		},
-		EnvironmentsTarget: proto.String("environments.test.svc:8082"),
+		EnvironmentsTarget: proto.String("sessions.test.svc:8080"),
 		EnvironmentsTls: &peertlsconfig.ClientTLS{
-			CaFile: proto.String("/run/tls/ca.crt"), ServerUri: proto.String(peertls.SandboxControllerURI),
+			CaFile: proto.String("/run/tls/ca.crt"), ServerUri: proto.String(peertls.SessionDispatcherURI),
 			CertFile: proto.String("/run/tls/tls.crt"), KeyFile: proto.String("/run/tls/tls.key"),
 			ClientUri: proto.String(peertls.RuntimeProxyURI),
 		},
