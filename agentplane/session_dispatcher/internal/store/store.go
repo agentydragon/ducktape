@@ -5,7 +5,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -88,24 +87,23 @@ func lockLiveSandbox(ctx context.Context, tx *sql.Tx, sandboxUID string, shared 
 	}
 	// FOR SHARE also conflicts with non-key updates to the deletion timestamp.
 	// Hold the row through admission, never across a Runtime call.
-	var raw []byte
-	err := tx.QueryRowContext(ctx, `SELECT object FROM environment_records.sandbox_record WHERE uid=$1 FOR SHARE`, sandboxUID).Scan(&raw)
+	var present bool
+	err := tx.QueryRowContext(ctx, `SELECT true FROM environment_records.sandbox_record WHERE uid=$1 FOR SHARE`, sandboxUID).Scan(&present)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrSandboxDeleted
 	}
 	if err != nil {
 		return err
 	}
-	// PostgreSQL JSON extraction can reject escapes in unrelated fields.
-	var target struct {
-		Metadata struct {
-			DeletionTimestamp *string `json:"deletionTimestamp"`
-		} `json:"metadata"`
+	// A concurrent writer replaces the spec under the parent lock. Use a new
+	// READ COMMITTED snapshot after any wait: a join in the locking query
+	// could still see the old spec. Missing projections are storage errors,
+	// not proof of deletion (which would permanently cancel work).
+	if err := tx.QueryRowContext(ctx, `SELECT delete_requested_at IS NOT NULL
+        FROM environment_records.environment_spec WHERE environment_uid=$1`, sandboxUID).Scan(&deleted); err != nil {
+		return fmt.Errorf("read Environment deletion state: %w", err)
 	}
-	if err := json.Unmarshal(raw, &target); err != nil {
-		return err
-	}
-	if target.Metadata.DeletionTimestamp != nil {
+	if deleted {
 		return ErrSandboxDeleted
 	}
 	return nil

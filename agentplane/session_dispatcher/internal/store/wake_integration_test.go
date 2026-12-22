@@ -106,13 +106,8 @@ func TestSharedWakeReservationWaitsForTeardown(t *testing.T) {
 	budget := SharedWakeBudget{Store: writer}
 	key := identityWakeKey("test", "caller", "caller-uid")
 	uid := uuid.NewString()
-	if _, err := s.DB.ExecContext(ctx, `CREATE SCHEMA environment_records;
- CREATE TABLE environment_records.sandbox_record(uid uuid PRIMARY KEY,object json NOT NULL)`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.DB.ExecContext(ctx, `INSERT INTO environment_records.sandbox_record VALUES ($1,'{"metadata":{"deletionTimestamp":null},"spec":{"payload":"\u0000\ud800"}}')`, uid); err != nil {
-		t.Fatal(err)
-	}
+	createSharedEnvironment(t, s, uid)
+	postgres.Exec(t, s.DB, `INSERT INTO environment_records.environment_spec VALUES ($1,NULL)`, uid)
 	if delay, err := budget.ReserveWakeAttempt(ctx, key, uid, 1); err != nil || delay != 0 {
 		t.Fatalf("live target %v: %v", delay, err)
 	}
@@ -122,7 +117,13 @@ func TestSharedWakeReservationWaitsForTeardown(t *testing.T) {
 	}
 	defer tx.Rollback()
 	blocker := postgres.BackendPID(t, ctx, tx)
-	if _, err := tx.ExecContext(ctx, `UPDATE environment_records.sandbox_record SET object='{"metadata":{"deletionTimestamp":"2026-01-01T00:00:00Z"}}' WHERE uid=$1`, uid); err != nil {
+	if _, err := tx.ExecContext(ctx, `SELECT uid FROM environment_records.sandbox_record WHERE uid=$1 FOR UPDATE`, uid); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM environment_records.environment_spec WHERE environment_uid=$1`, uid); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO environment_records.environment_spec VALUES ($1,now())`, uid); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
