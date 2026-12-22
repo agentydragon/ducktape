@@ -48,7 +48,6 @@ from agentplane.system_tests.k3s import baseline, pki_infrastructure
 from agentplane.system_tests.k3s.baseline import K3s, run
 from agentplane.system_tests.k3s.namespaces import CREDENTIALS_NAMESPACE
 from agentplane.system_tests.vm import guest_root
-from cluster.cdk8s.agentplane import central_sampler
 from cluster.cdk8s.agentplane.namespaces import kubernetes_accounts_namespace
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
@@ -358,10 +357,11 @@ def _baseline_clean(k3s: K3s, fixture: rendered_fixture.RenderedFixture) -> None
         for item in json.loads(k3s.kubectl("get", "pv", "-o", "json"))["items"]
         if item.get("spec", {}).get("claimRef", {}).get("namespace") in namespaces
     ]
+    sampler_name = "central-sampler"
     if any(
         doc["kind"] == "Deployment"
         and doc["metadata"].get("namespace") == fixture.namespace
-        and doc["metadata"]["name"] == central_sampler.NAME
+        and doc["metadata"]["name"] == sampler_name
         for doc in fixture.objects
     ):
         # Sampler still reads live work and releases Session ownership during drain.
@@ -371,7 +371,7 @@ def _baseline_clean(k3s: K3s, fixture: rendered_fixture.RenderedFixture) -> None
                 "-n",
                 fixture.namespace,
                 "delete",
-                f"deployment/{central_sampler.NAME}",
+                f"deployment/{sampler_name}",
                 "--cascade=foreground",
                 "--ignore-not-found=true",
                 "--wait=true",
