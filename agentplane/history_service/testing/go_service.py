@@ -161,6 +161,7 @@ class GoHistoryService:
     # serves it.
     policy_controllers: PolicyControllers
     _restart: RestartGoProcess
+    default_writer: ServiceAccountRef = WRITER
     _writer_credentials: dict[tuple[ServiceAccountRef, str | None, str | None], _WriterCredential] = field(
         default_factory=dict, init=False
     )
@@ -301,7 +302,7 @@ class GoHistoryService:
         session_id: UUID,
         entries: Sequence[event_log_pb2.EventEntry],
         *,
-        writer: ServiceAccountRef = WRITER,
+        writer: ServiceAccountRef | None = None,
         attached: session_pb2.Attached | None = None,
     ) -> int:
         """Push `entries` of the Session's journal as `writer`'s runner does, returning the cursor committed through.
@@ -315,7 +316,7 @@ class GoHistoryService:
             announce.CopyFrom(attached)
         announce.session_id = str(session_id)
         writer_credentials = await self.writer_channel_credentials(
-            writer,
+            writer or self.default_writer,
             identity_name=announce.execution_identity.name or None if announce.HasField("execution_identity") else None,
             identity_uid=announce.execution_identity.uid or None if announce.HasField("execution_identity") else None,
         )
@@ -420,6 +421,7 @@ async def go_history_service(
     policy_controllers: PolicyControllers,
     directory: Path,
     writer_namespaces: Sequence[str] = (WRITER.namespace,),
+    default_writer: ServiceAccountRef = WRITER,
     sampler_service_actor: str | None = None,
     actions_delegation: delegation_pb2.ServiceDelegation | None = None,
     svid_ca: CertificateAuthority | None = None,
@@ -512,6 +514,7 @@ async def go_history_service(
                 directory=directory,
                 policy_controller=policy_controller,
                 policy_controllers=policy_controllers,
+                default_writer=default_writer,
             )
             async with service.reader:
                 yield service

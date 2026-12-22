@@ -67,6 +67,7 @@ py_library(
     deps = [
         ":go_service",
         ":history",
+        "//agentplane:subjects",
         "//agentplane/net/peertls:config",
         "//agentplane/policy/testing:fixtures",
         "//agentplane/policy/testing:policy_controller_process",
