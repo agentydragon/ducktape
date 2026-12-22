@@ -531,11 +531,8 @@ A new commit returns `duplicate: false`.
 
 ### Durable receipt queue
 
-The GitHub Observer always queues stored deliveries. Keep `github.app.async_receipts: true` in
-the deployment settings while an older image that uses the setting can restart or be restored.
-Once every runnable image always queues receipts, remove the setting from deployed files.
-After those files roll out, reserve the field number and name in the settings schema.
-See [receipt and publication](docs/transactions.md#github-receipt-and-publication).
+The GitHub Observer always queues stored deliveries. See
+[receipt and publication](docs/transactions.md#github-receipt-and-publication).
 
 HTTP 202 confirms durable receipt for non-ping deliveries. Compare `github.ingest` transaction
 latency with `github.apply_receipt`. The queue metrics share the prefix
@@ -563,9 +560,11 @@ LEFT JOIN github_delivery d ON d.position = q.oldest_position;
 
 If the oldest position stops advancing, look for `GitHub receipt processing failed`.
 A persistent failure blocks later receipts. Fix the cause and let the worker retry.
-Redelivering a pending ID only confirms the duplicate. To roll back to the previous
-queue-capable image, keep `github.app.async_receipts: true` and the existing database schema.
-After the replicas come up, verify that the oldest position advances if work is pending.
+Redelivering a pending ID only confirms the duplicate. If rolling back to a queue-capable image
+older than the [queue-only release (`fd5fa4a`)](https://github.com/agentydragon/ducktape/pull/27186),
+restore `github.app.async_receipts: true` in `github-observer-settings` before starting the
+older image. Keep the existing database schema. After the replicas come up, verify that the
+oldest position advances if work is pending.
 
 ### Dispatcher watches
 

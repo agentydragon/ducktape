@@ -73,7 +73,6 @@ github:
     pr_api_request_burst: 24
     max_body_bytes: 1048576
     wake_policy: WAKE_MODE_SHADOW
-    async_receipts: true
     webhook_concurrency: 8
     webhook_queue_size: 16
     webhook_queue_wait: 0.175s
@@ -285,7 +284,7 @@ func TestGitHubAppDefaults(t *testing.T) {
 
 func TestGitHubAppRules(t *testing.T) {
 	for github, rules := range map[string][]string{
-		"  app: {async_receipts: true}\n":                                      {"required"},
+		"  app: {}\n": {"required"},
 		"  app: {app_id: 1234, freshness: 900s, pr_repair_interval: 600s}\n":   {"github_app.pr_repair_interval"},
 		"  app: {app_id: 1234, webhook_queue_wait: 5s, webhook_timeout: 5s}\n": {"github_app.webhook_deadlines"},
 		"  app: {app_id: 1234, webhook_queue_wait: 10s}\n":                     {"github_app.webhook_deadlines"},

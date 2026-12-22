@@ -4,8 +4,8 @@
 
 After the [receipt and reconciliation split](https://github.com/agentydragon/ducktape/pull/24268)
 and [staging enablement](https://github.com/agentydragon/ducktape/pull/24282), two ready replicas
-ran with `github.async_receipts` enabled. From 04:11 to 04:40 UTC, the
-[receiver and worker metrics](../README.md#github-webhook-troubleshooting) captured a burst.
+queued receipts. The [receiver and worker metrics](../README.md#github-webhook-troubleshooting)
+captured a burst from 04:11 to 04:40 UTC.
 
 - Webhook attempts rose by 4,412 and new acceptances by 4,410. CI accounted for 4,266 new
   receipts. The first `admission_timeout` sample was already 2 at 04:22:34 and stayed flat.
