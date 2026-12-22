@@ -5,7 +5,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -18,12 +17,11 @@ func getLaunch(t *testing.T, c client.Client) (*corev1.ConfigMap, *envconfig.Lau
 	if configMap == nil {
 		return nil, parsed
 	}
-	if err := protojson.Unmarshal([]byte(configMap.Data[LaunchFile]), parsed); err != nil {
-		t.Fatal(err)
+	if _, ok := configMap.Data["launch.json"]; ok {
+		t.Fatal("launch ConfigMap still contains JSON")
 	}
-	var binary envconfig.Launch
-	if err := proto.Unmarshal(configMap.BinaryData["launch.pb"], &binary); err != nil || !proto.Equal(parsed, &binary) {
-		t.Fatalf("launch formats disagree: %v", err)
+	if err := proto.Unmarshal(configMap.BinaryData[LaunchFile], parsed); err != nil {
+		t.Fatal(err)
 	}
 	return configMap, parsed
 }

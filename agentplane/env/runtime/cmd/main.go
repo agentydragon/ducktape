@@ -87,7 +87,7 @@ func internalMode(args []string) (bool, int) {
 func runService(ctx context.Context, args []string, logLevel zap.AtomicLevel) error {
 	flags := flag.NewFlagSet("agentplane-environment-runtime", flag.ContinueOnError)
 	configPath := flags.String("config", "", "Versioned environment configuration JSON")
-	launchPath := flags.String("launch-file", "", "Sandbox identity and bootstrap JSON")
+	launchPath := flags.String("launch-file", "", "Sandbox identity and bootstrap (binary Launch protobuf)")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
