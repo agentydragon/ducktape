@@ -57,7 +57,7 @@ async def request_registration(
                     credential_id=response.issued.credential_id,
                     uri=response.issued.uri,
                 )
-            await _issue_certificates(api, ca, request.owner.namespace)
+            await issue_certificates(api, ca, request.owner.namespace)
             await asyncio.sleep(0.05)
 
 
@@ -83,7 +83,7 @@ async def request_standing_registration(
             )
             if (await policy.get_standing_registration(owner)).ready:
                 break
-            await _issue_certificates(api, ca, owner.namespace)
+            await issue_certificates(api, ca, owner.namespace)
             await asyncio.sleep(0.05)
     # A standing registration's Secret, which its workloads mount, keeps its name across credential IDs.
     certificate = await cast(CustomObjectsClient, k8s_client.CustomObjectsApi(api.api)).get_namespaced_custom_object(
@@ -103,7 +103,7 @@ async def revoke_registration(
         await policy.revoke_workload_registration(owner, record_uid=current.record_uid)
 
 
-async def _issue_certificates(api: KubernetesApiServer, ca: CertificateAuthority, namespace: str) -> None:
+async def issue_certificates(api: KubernetesApiServer, ca: CertificateAuthority, namespace: str) -> None:
     """Do what cert-manager does for every Certificate in `namespace` not yet Ready: a key pair for its URI from `ca`
     in its Secret, labelled from its secretTemplate, then the Certificate Ready."""
     custom = cast(CustomObjectsClient, k8s_client.CustomObjectsApi(api.api))

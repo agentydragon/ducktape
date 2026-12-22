@@ -130,6 +130,7 @@ async def run_environment_service(
     environment_runtime_ca: CertificateAuthority | None = None,
     sandbox_namespace: str | None = None,
     runtime_proxy: bool = True,
+    reconcile: bool = False,
     assignment_timeout_s: int = 30,
     actions_delegation: bool = False,
     runtime_proxy_readers: Sequence[str] = (APP_URI, GATEWAY_SESSIONS_URI),
@@ -193,6 +194,7 @@ async def run_environment_service(
         environment = {
             **os.environ,
             "KUBECONFIG": str(kubeconfig),
+            "ENVIRONMENTS_TEST_RECONCILE": "1" if reconcile else "",
             "ENVIRONMENTS_TEST_NAMESPACE": sandbox_namespace or policy_controller.namespace,
             "ENVIRONMENTS_TEST_DATABASE_URL": go_postgres_url(database_url) + "&search_path=environment_records",
             "ENVIRONMENTS_TEST_POLICY_TARGET": policy_service.target,
