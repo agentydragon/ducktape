@@ -187,6 +187,7 @@ func TestTemplateFieldsUpgrade(t *testing.T) {
 	migratetest.UpTo(t, db, schema, 28)
 	class := "fast"
 	pod := templateSpec("state")
+	pod.Pod.Annotations = map[string]string{"example.test/note": "before\x00after\x01_\\u0000"}
 	pod.Pod.Spec.Containers = []corev1.Container{{Name: "runner", Image: "example.invalid/runner"}}
 	pod.StateVolume.Claim.StorageClassName = &class
 	vm := templateSpec("vm-state")
