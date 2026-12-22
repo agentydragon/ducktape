@@ -1,6 +1,30 @@
 # Original home: packages/excalidraw/element/resizeElements.ts (Excalidraw v0.18.1).
 source_matches:
   - match: |
+      var DECLARATORS_BEFORE,
+        transformElements = EXPR,
+        rotateSingleElement = EXPR,
+        rescalePointsInElement = EXPR,
+        measureFontSizeFromWidth = EXPR,
+        resizeSingleTextElement = EXPR,
+        rotateMultipleElements = EXPR,
+        getResizeOffsetXY = EXPR,
+        getResizeArrowDirection = EXPR,
+        getResizeAnchor = AST_CONTAINS_STRING("bottom-right"),
+        getResizedOrigin = EXPR,
+        resizeSingleElement = EXPR,
+        getNextSingleWidthAndHeightFromPointer = EXPR,
+        DECLARATORS_AFTER;
+    bindings:
+      [
+        transformElements,
+        resizeSingleTextElement,
+        rotateMultipleElements,
+        resizeSingleElement,
+        getNextSingleWidthAndHeightFromPointer,
+      ]
+
+  - match: |
       var DECLARATORS_BEFORE = null,
         rescalePointsInElement = EXPR,
         measureFontSizeFromWidth = (element, elementsMap, nextWidth) => { let width=element.width; STMT_LIST; },
@@ -54,6 +78,7 @@ source_matches:
 
 # Enter export first so that restore and points initialize before resize.
 imports:
+  - module: packages/excalidraw/element/resizetest
   - module: packages/utils/export
   - module: packages/excalidraw/constants
   - module: packages/math/angle
@@ -66,3 +91,7 @@ imports:
   - module: packages/excalidraw/element/textelement
   - module: packages/excalidraw/element/mutateelement
   - chunk: editor
+  - module: packages/excalidraw/utils
+  - module: packages/excalidraw/element/textmeasurements
+  - module: packages/excalidraw/element/textwrapping
+  - module: packages/excalidraw/element/binding

@@ -1,6 +1,28 @@
 # Original home: packages/excalidraw/element/elbowArrow.ts (Excalidraw v0.18.1).
 source_matches:
   - match: |
+      var DECLARATORS_BEFORE,
+        handleSegmentRenormalization = AST_CONTAINS_STRING("Invalid elbow points with fixed segments"),
+        handleSegmentRelease = EXPR,
+        handleSegmentMove = EXPR,
+        handleEndpointDrag = EXPR,
+        MAX_POS = EXPR,
+        updateElbowArrowPoints = EXPR,
+        getElbowArrowData = EXPR,
+        routeElbowArrow = EXPR,
+        DECLARATORS_AFTER;
+    bindings:
+      [
+        handleSegmentRenormalization,
+        handleSegmentRelease,
+        handleSegmentMove,
+        handleEndpointDrag,
+        updateElbowArrowPoints,
+        getElbowArrowData,
+        routeElbowArrow,
+      ]
+
+  - match: |
       var DECLARATORS_BEFORE = null,
         DEDUP_TRESHOLD = EXPR,
         BASE_PADDING = 40,
@@ -94,7 +116,8 @@ source_matches:
     bindings: [neighborIndexToHeading, getGlobalPoint, getBindPointHeading, getHoveredElement, gridAddressesEqual]
 
 imports:
-  - module: packages/utils/withinbounds/overlap
+  - module: packages/excalidraw/scene/export
+  - module: packages/utils/withinbounds
   - module: packages/excalidraw/renderer/staticscene
   - module: packages/math/utils
   - module: packages/math/vector
@@ -108,3 +131,4 @@ imports:
   - module: packages/excalidraw/element/distance
   - module: packages/excalidraw/shapes
   - chunk: editor
+  - chunk: build_environment

@@ -224,6 +224,18 @@ ts_library(
 )
 
 ts_library(
+    name = "history_migrations_client",
+    srcs = ["history_migrations_client.ts"],
+    tsconfig = "//agentplane/app/frontend:tsconfig",
+    deps = [
+        ":connect",
+        ":stream_reader",
+        "//:node_modules/@connectrpc/connect",
+        "//agentplane/proto:migrations_pb",
+    ],
+)
+
+ts_library(
     name = "session_dispatcher_client",
     srcs = ["session_dispatcher_client.ts"],
     tsconfig = "//agentplane/app/frontend:tsconfig",

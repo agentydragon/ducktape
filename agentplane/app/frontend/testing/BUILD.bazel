@@ -289,6 +289,7 @@ ts_library(
         "//agentplane/proto:event_pb",
         "//agentplane/proto:identity_pb",
         "//agentplane/proto:kubernetes_pb",
+        "//agentplane/proto:migrations_pb",
         "//agentplane/proto:session_pb",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
         "//agentplane/thread_service/api/threads:threads_pb",

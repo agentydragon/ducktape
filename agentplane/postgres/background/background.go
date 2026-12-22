@@ -6,6 +6,7 @@
 package background
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	_ "embed"
@@ -73,6 +74,9 @@ func New[C any](name string, batch Batch[C]) Migration {
 			if out.next, err = json.Marshal(result.Next); err != nil {
 				return step{}, fmt.Errorf("encode cursor: %w", err)
 			}
+			if bytes.Equal(cursor, out.next) {
+				return step{}, errors.New("batch did not advance its cursor")
+			}
 		}
 		return out, nil
 	}}
@@ -111,42 +115,23 @@ func (s Set) Enqueue(name string) func(context.Context, *sql.Tx) error {
 	}
 }
 
-const (
-	// inlineLease bounds how long a crashed startup's claim on a migration delays the Runner. Each batch renews it.
-	inlineLease = time.Minute
-	// inlineLockTimeout matches the lock timeout migrate.Run gives other migration statements.
-	inlineLockTimeout = 5 * time.Second
-)
-
-// RequireFinished returns the Goose migration that a later release runs before relying on name's result. It
-// finishes any remaining work inline within the migration deadline, so a fresh database, which applies every
-// version in one startup, passes at once. Otherwise startup fails with the progress so far, and the previous
-// release keeps serving and running the migration; every committed batch remains.
-func (s Set) RequireFinished(name string) func(context.Context, *sql.DB) error {
+// RequireFinished runs remaining work within the startup deadline, using the same
+// limits as the serving Runner. A paused or leased migration blocks the contract step.
+func (s Set) RequireFinished(name string, options Options) func(context.Context, *sql.DB) error {
 	return func(ctx context.Context, db *sql.DB) error {
 		migration, err := s.migration(name)
 		if err != nil {
 			return err
 		}
-		d := s.driver(db, migration, inlineLease, inlineLockTimeout)
-		held, finished, err := d.acquire(ctx)
-		var heldErr *lease.HeldError
-		if errors.As(err, &heldErr) {
-			return fmt.Errorf("background migration %q is running elsewhere: %w", name, d.withProgress(ctx, err))
-		}
-		if err != nil || finished {
+		r, err := s.Runner(db, options)
+		if err != nil {
 			return err
 		}
-		defer d.release(ctx, held)
-		for {
-			outcome, err := d.batch(ctx, &held)
-			if err != nil {
-				return fmt.Errorf("finish background migration %q: %w", name, d.withProgress(ctx, err))
-			}
-			if outcome.finished {
-				return nil
-			}
+		d := s.driver(db, migration, options.Lease, options.LockTimeout)
+		if err := r.finish(ctx, d); err != nil {
+			return fmt.Errorf("finish background migration %q: %w", name, d.withProgress(ctx, err))
 		}
+		return nil
 	}
 }
 
@@ -200,7 +185,7 @@ type driver struct {
 	table     string
 	lease     lease.Table
 	leaseFor  time.Duration
-	// lockTimeout bounds each batch's lock waits, in whole milliseconds.
+	// lockTimeout bounds acquisition and batch lock waits, in whole milliseconds.
 	lockTimeout time.Duration
 }
 
@@ -211,13 +196,23 @@ type outcome struct {
 	rowsDone            int64
 }
 
+func (d driver) setLockTimeout(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx, "SELECT set_config('lock_timeout', $1, true)", fmt.Sprintf("%dms", d.lockTimeout.Milliseconds()))
+	return err
+}
+
 // acquire leases the migration's row unless it is finished. It fails with ErrNotEnqueued for a missing row and with
 // *lease.HeldError while another holder's lease is live.
 func (d driver) acquire(ctx context.Context) (lease.Lease, bool, error) {
 	var held lease.Lease
 	var finished bool
 	err := postgres.Transaction(ctx, d.db, sql.TxOptions{}, func(tx *sql.Tx) error {
-		err := tx.QueryRowContext(ctx, fmt.Sprintf("SELECT finished_at IS NOT NULL FROM %s WHERE name = $1", d.table),
+		if err := d.setLockTimeout(ctx, tx); err != nil {
+			return err
+		}
+		// Serialize the completion check with acquisition. A final batch can commit
+		// and release its lease while this replica is waiting for the row.
+		err := tx.QueryRowContext(ctx, fmt.Sprintf("SELECT finished_at IS NOT NULL FROM %s WHERE name = $1 FOR UPDATE", d.table),
 			d.migration.Name).Scan(&finished)
 		if errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("%w: %q", ErrNotEnqueued, d.migration.Name)
@@ -236,8 +231,7 @@ func (d driver) acquire(ctx context.Context) (lease.Lease, bool, error) {
 func (d driver) batch(ctx context.Context, held *lease.Lease) (outcome, error) {
 	var result outcome
 	err := postgres.NamedTransaction(ctx, d.db, sql.TxOptions{}, "background_migration."+d.migration.Name, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, "SELECT set_config('lock_timeout', $1, true)",
-			fmt.Sprintf("%dms", d.lockTimeout.Milliseconds())); err != nil {
+		if err := d.setLockTimeout(ctx, tx); err != nil {
 			return err
 		}
 		renewed, err := d.lease.Renew(ctx, tx, *held, d.leaseFor)
@@ -246,8 +240,11 @@ func (d driver) batch(ctx context.Context, held *lease.Lease) (outcome, error) {
 		}
 		var cursor []byte
 		var skipped int64
-		if err := tx.QueryRowContext(ctx, fmt.Sprintf("SELECT cursor, pass_skipped FROM %s WHERE name = $1", d.table),
-			d.migration.Name).Scan(&cursor, &skipped); err != nil {
+		if err := tx.QueryRowContext(ctx, fmt.Sprintf("SELECT cursor, pass_skipped FROM %s WHERE name = $1 AND finished_at IS NULL", d.table),
+			d.migration.Name).Scan(&cursor, &skipped); errors.Is(err, sql.ErrNoRows) {
+			result.finished = true
+			return nil
+		} else if err != nil {
 			return err
 		}
 		done, err := d.migration.run(ctx, tx, cursor)

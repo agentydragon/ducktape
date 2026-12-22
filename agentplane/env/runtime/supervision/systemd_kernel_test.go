@@ -847,7 +847,13 @@ func loadSystemdProofConfiguration(t *testing.T) (*envconfig.Configuration, stri
 		t.Fatal("Environment Runtime configuration has no state_dir")
 	}
 	launch := &envconfig.Launch{}
-	readSystemdProofJSON(t, "/run/agentplane/sandbox/launch.json", launch)
+	data, err := os.ReadFile("/run/agentplane/sandbox/launch.pb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := proto.Unmarshal(data, launch); err != nil {
+		t.Fatal(err)
+	}
 	if launch.GetSandbox().GetUid() == "" {
 		t.Fatal("Sandbox launch has no owner UID")
 	}

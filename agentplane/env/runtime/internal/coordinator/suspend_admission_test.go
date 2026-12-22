@@ -51,7 +51,7 @@ func TestPrepareSuspendRechecksGenerationAfterObservingIdle(t *testing.T) {
 			}
 			observation := &firstRuntimeObservation{ctx: ctx}
 			if err := r.control.WatchState(&environmentruntimepb.WatchStateRequest{
-				SandboxUid: "sandbox-uid", IncarnationUid: "test-incarnation", ObserveOnly: true,
+				EnvironmentUid: "sandbox-uid", IncarnationUid: "test-incarnation", ObserveOnly: true,
 			}, observation); !errors.Is(err, io.EOF) {
 				t.Fatalf("Controller WatchState = %v, want EOF after first observation", err)
 			}
@@ -107,7 +107,7 @@ func TestSuspendAdmissionFencePersistsAcrossIndependentWatchAndGeneration(t *tes
 	watch := func() *environmentruntimepb.WatchStateResponse {
 		t.Helper()
 		stream, err := client.WatchState(ctx, &environmentruntimepb.WatchStateRequest{
-			SandboxUid: "sandbox-uid", IncarnationUid: "pod-uid-1",
+			EnvironmentUid: "sandbox-uid", IncarnationUid: "pod-uid-1",
 		})
 		if err != nil {
 			t.Fatal(err)

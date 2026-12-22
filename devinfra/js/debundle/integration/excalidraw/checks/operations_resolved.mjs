@@ -20,13 +20,25 @@ const modulesRoot = path.join(path.dirname(specTemplate), "modules");
 const publication = process.argv[2] === "--check-publication";
 const deployment = specFiles.find((file) => file.endsWith("/spec/deployment.json"));
 if (publication) assert(deployment, "missing Window deployment");
-const leading = process.argv.slice(publication ? 3 : 2);
+const editor = process.argv[2] === "--check-editor";
+const leading = process.argv.slice(publication || editor ? 3 : 2);
+let config = specConfig;
+if (editor) {
+  // Keep the original main chunk and its cross-chunk requests. Only the
+  // placements inside main are outside this editor equivalence check.
+  const graph = parse(readFileSync(specConfig, "utf8"));
+  delete graph.module_roots.main;
+  graph.import_order.main = [];
+  graph.chunk_imports.main = graph.chunk_imports.main.filter(({ chunk }) => chunk);
+  config = path.join(process.env.TEST_TMPDIR, "editor.yaml");
+  writeFileSync(config, JSON.stringify(graph));
+}
 const output = path.join(process.env.TEST_TMPDIR, "split");
 const args = [
   ...(publication ? ["--renames=on", "--deployment", deployment] : ["--placement-only", "--renames=on"]),
   ...leading,
   "--spec-config",
-  specConfig,
+  config,
   "--modules-root",
   modulesRoot,
   ...Array.from(new Set(Object.values(parse(readFileSync(specTemplate, "utf8")).module_roots))).flatMap((chunk) => [
@@ -42,6 +54,17 @@ const elapsedMs = Math.round(performance.now() - start);
 assert.ifError(result.error);
 assert.equal(result.signal, null, result.stderr);
 const verdict = JSON.parse(result.stdout);
+if ((publication || editor) && result.status === 0) {
+  const order = (a, b) => a.chunk.localeCompare(b.chunk) || a.owner.localeCompare(b.owner);
+  const pin = JSON.parse(readFileSync(new URL("./operations_accepted_placements.json", import.meta.url), "utf8"));
+  const placements = verdict.moves.map(({ chunk, owner, units }) => ({ chunk, owner, units }));
+  assert.deepEqual(placements.sort(order), pin.filter(({ chunk }) => !editor || chunk !== "main").sort(order));
+}
+if (editor) {
+  assert.equal(result.status, 0, verdict.reason);
+  assert.equal(verdict.status, "accepted");
+  assert.equal(verdict.guarantee, "all-outcomes", JSON.stringify(verdict.allOutcomesFailure));
+}
 if (publication) {
   assert.ok(verdict.reference, verdict.reason);
   assert.equal(verdict.reference.world, "deployment");
@@ -53,10 +76,6 @@ if (publication) {
     assert.equal(verdict.certificateStartup.end, "normal");
     assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
     assert(existsSync(path.join(output, "main.js")));
-    const order = (a, b) => a.chunk.localeCompare(b.chunk) || a.owner.localeCompare(b.owner);
-    const pin = JSON.parse(readFileSync(new URL("./operations_accepted_placements.json", import.meta.url), "utf8"));
-    const placements = verdict.moves.map(({ chunk, owner, units }) => ({ chunk, owner, units }));
-    assert.deepEqual(placements.sort(order), pin.sort(order));
   } else {
     assert.equal(result.status, 1, result.stderr);
     assert.equal(verdict.status, "rejected");

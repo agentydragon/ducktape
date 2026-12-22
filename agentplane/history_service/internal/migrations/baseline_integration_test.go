@@ -24,7 +24,7 @@ func baselineDB(t *testing.T) *sql.DB {
 func TestHistoryBaselineCreatesUsableHistory(t *testing.T) {
 	db := baselineDB(t)
 	for range 2 {
-		if err := Up(t.Context(), db); err != nil {
+		if err := testSchema.Up(t.Context(), db); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -54,7 +54,7 @@ func TestHistoryBaselineCreatesUsableHistory(t *testing.T) {
 
 func TestHistoryBaselinePreservesDeployedHistory(t *testing.T) {
 	db := baselineDB(t)
-	if err := Up(t.Context(), db); err != nil {
+	if err := testSchema.Up(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
 	id := uuid.New()
@@ -66,7 +66,7 @@ func TestHistoryBaselinePreservesDeployedHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 2 {
-		if err := Up(t.Context(), db); err != nil {
+		if err := testSchema.Up(t.Context(), db); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -90,7 +90,7 @@ func TestHistoryBaselineSerializesConcurrentCreation(t *testing.T) {
 	failures := make(chan error, 2)
 	for range 2 {
 		workers.Add(1)
-		go func() { defer workers.Done(); failures <- Up(t.Context(), db) }()
+		go func() { defer workers.Done(); failures <- testSchema.Up(t.Context(), db) }()
 	}
 	workers.Wait()
 	close(failures)
@@ -106,12 +106,12 @@ func TestHistoryBaselineSerializesConcurrentCreation(t *testing.T) {
 
 func TestBinaryAttachments(t *testing.T) {
 	db := baselineDB(t)
-	migratetest.UpTo(t, db, schema, 37)
+	migratetest.UpTo(t, db, testSchema, 37)
 	id := uuid.New()
 	postgres.Exec(t, db, `INSERT INTO thread_history_summary(thread_id,attached) VALUES
  ($1,'{"lastCursor":"123","executionPrincipal":{"name":"legacy"}}'),($2,NULL),($3,'{}')`, id, uuid.New(), uuid.New())
 	postgres.Exec(t, db, `INSERT INTO session_history(id,last_cursor,source_id) VALUES($1,123,'fixture-source')`, id)
-	if err := Up(t.Context(), db); err != nil {
+	if err := testSchema.Up(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
 	var raw []byte
@@ -132,10 +132,10 @@ func TestBinaryAttachments(t *testing.T) {
 
 func TestBinaryAttachmentsRejectsUnrecognizedData(t *testing.T) {
 	db := baselineDB(t)
-	migratetest.UpTo(t, db, schema, 37)
+	migratetest.UpTo(t, db, testSchema, 37)
 	postgres.Exec(t, db, `INSERT INTO thread_history_summary(thread_id,attached) VALUES
  ($1,'{"executionPrincipal":{},"unrecognized":"retain"}')`, uuid.New())
-	if err := Up(t.Context(), db); err == nil {
+	if err := testSchema.Up(t.Context(), db); err == nil {
 		t.Fatal("discarded an unrelated field")
 	}
 	if postgres.Count(t, db, "SELECT count(*) FROM thread_history_summary WHERE attached->>'unrecognized'='retain'") != 1 {
@@ -145,11 +145,11 @@ func TestBinaryAttachmentsRejectsUnrecognizedData(t *testing.T) {
 
 func TestBinaryEntities(t *testing.T) {
 	db := baselineDB(t)
-	migratetest.UpTo(t, db, schema, 38)
+	migratetest.UpTo(t, db, testSchema, 38)
 	postgres.Exec(t, db, `INSERT INTO thread_entity(thread_id,projection_epoch,entity_kind,entity_id,cursor,revision_cursor,pending,entity_index,state)
  SELECT $1,'epoch',kind,'one',1,2,false,n,CASE WHEN kind='item' THEN '{"turnId":"retained"}'::json ELSE '{}'::json END
  FROM unnest(ARRAY['item','command','lifecycle','confirmed_input','view_state']) WITH ORDINALITY AS variants(kind,n)`, uuid.New())
-	if err := Up(t.Context(), db); err != nil {
+	if err := testSchema.Up(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
 	var raw []byte
@@ -167,7 +167,7 @@ func TestBinaryEntities(t *testing.T) {
 
 func TestBinaryEntityBatches(t *testing.T) {
 	db := baselineDB(t)
-	migratetest.UpTo(t, db, schema, 38)
+	migratetest.UpTo(t, db, testSchema, 38)
 	const count = 513
 	postgres.Exec(t, db, `INSERT INTO thread_entity(thread_id,projection_epoch,entity_kind,entity_id,cursor,revision_cursor,pending,entity_index,state)
  SELECT $1,'epoch','item',n::text,1,2,false,n,json_build_object('turnId',n::text)
@@ -175,14 +175,14 @@ func TestBinaryEntityBatches(t *testing.T) {
 	// A failed conversion must leave the JSON intact and the migration retryable.
 	postgres.Exec(t, db, `INSERT INTO thread_entity(thread_id,projection_epoch,entity_kind,entity_id,cursor,revision_cursor,pending,entity_index,state)
  VALUES ($1,'epoch','item','invalid',1,2,false,1,'{"unknown":true}')`, uuid.New())
-	if err := Up(t.Context(), db); err == nil {
+	if err := testSchema.Up(t.Context(), db); err == nil {
 		t.Fatal("accepted unknown entity data")
 	}
 	if postgres.Count(t, db, "SELECT count(*) FROM thread_entity WHERE state->>'turnId'=entity_id") != count {
 		t.Fatal("failed migration did not preserve the original entities")
 	}
 	postgres.Exec(t, db, "DELETE FROM thread_entity WHERE entity_id='invalid'")
-	if err := Up(t.Context(), db); err != nil {
+	if err := testSchema.Up(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
 	rows, err := db.QueryContext(t.Context(), "SELECT entity_id,state FROM thread_entity")

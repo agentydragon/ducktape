@@ -330,6 +330,7 @@ beforeEach(async () => {
         batchGetAcknowledgements(request, signal)
       ),
       rpcRoute(AppService.method.listCommandNoticeAcknowledgements, (request) => listAcknowledgements(request)),
+      rpcRoute(SessionDispatcher.method.listSubscriptions, () => ({ subscriptions: [] })),
       rpcRoute(SessionDispatcher.method.batchGetDispatches, (request) => {
         receiptBatchRequests.push(request);
         const sessionId = request.sessionId || THREAD.metadata.threadId;

@@ -10,6 +10,9 @@ from cluster.cdk8s.gitlab import image_automation
 
 # PGDG's postgresql-18-squeeze 1.9.6 (//third_party/pg_squeeze) needs PostgreSQL 18.7 or newer.
 POSTGRES_IMAGE = "ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie@sha256:aa612272d7842711011a266d763111ff0ada3a61b7c040d1e6905654fdd5b0f5"
+# The library and extension name. The library refuses to load unless it is preloaded, so
+# CREATE EXTENSION fails on an instance started without it; CNPG's Database controller retries.
+NAME = "pg_squeeze"
 # Flux's kustomize image pins rewrite container images only: bump this reference by hand.
 EXTENSION = ClusterSpecPostgresqlExtensions(
     name="pg-squeeze",

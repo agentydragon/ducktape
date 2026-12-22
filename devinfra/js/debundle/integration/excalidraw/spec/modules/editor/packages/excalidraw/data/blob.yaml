@@ -1,6 +1,23 @@
 # Upstream: packages/excalidraw/data/blob.ts (Excalidraw v0.18.1).
 source_matches:
   - match: |
+      var DECLARATORS_BEFORE,
+        parseFileContents = AST_CONTAINS_STRING("IMAGE_NOT_CONTAINS_SCENE_DATA"),
+        getFileHandleType = EXPR,
+        isImageFileHandleType = EXPR,
+        isImageFileHandle = EXPR,
+        isSupportedImageFileType = EXPR,
+        isSupportedImageFile = EXPR,
+        loadSceneOrLibraryFromBlob = EXPR,
+        loadFromBlob = AST_CONTAINS_STRING("Error: invalid file"),
+        parseLibraryJSON = EXPR,
+        loadLibraryFromBlob = EXPR,
+        canvasToBlob = EXPR,
+        generateIdFromFile = EXPR,
+        DECLARATORS_AFTER;
+    bindings: [parseFileContents, loadSceneOrLibraryFromBlob, loadLibraryFromBlob, canvasToBlob, generateIdFromFile]
+
+  - match: |
       var isImageFileHandleType = (type) => type === "png" || type === "svg";
     bindings: [isImageFileHandleType]
   - match: |
@@ -83,9 +100,16 @@ source_matches:
         DECLARATORS_AFTER;
     bindings: [createFile, normalizeFile, blobToArrayBuffer]
 imports:
+  - module: packages/excalidraw/element/index
   - module: packages/excalidraw/data/json
   - module: vendor/browser_fs_access/dist/index
   - module: packages/excalidraw/constants
   - module: packages/excalidraw/data/restore
   - module: packages/excalidraw/data/encode
   - chunk: editor
+  - module: packages/excalidraw/errors
+  - module: vendor/nanoid/index.browser
+  - module: packages/excalidraw/appstate
+  - module: packages/excalidraw/utils
+  - module: packages/excalidraw/scene/scroll
+  - module: packages/excalidraw/scene/export

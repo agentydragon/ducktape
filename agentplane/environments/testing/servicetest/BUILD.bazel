@@ -37,5 +37,6 @@ go_library(
         "@io_k8s_apimachinery//pkg/util/sets",
         "@io_k8s_sigs_controller_runtime//pkg/client",
         "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_protobuf//proto",
     ],
 )

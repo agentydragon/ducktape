@@ -27,6 +27,7 @@ import_order:
     - vendor/react/cjs/react_jsx_runtime.production
     - vendor/react/jsx_runtime
     - vendor/braintree/sanitize_url/dist/index
+    - generated/interop/editor_png
     - packages/excalidraw/data/image
     - vendor/pako/dist/pako.esm
     - vendor/open-color/open-color
@@ -84,23 +85,16 @@ import_order:
     - packages/excalidraw/element/image
     - packages/excalidraw/binaryheap
     - packages/utils/withinbounds
-    - packages/utils/withinbounds/overlap
     - packages/utils/bbox
     - packages/excalidraw/actions/register
     - packages/excalidraw/element/showselectedshapeactions
     - packages/excalidraw/element/elementlink
-    - packages/excalidraw/workers
+    - packages/excalidraw/errors
+    # Keep workers.ts together in the entry: WorkerPool compares import.meta.url.
     # Keep subset-main in the editor body. Its caches initialize after the
     # Worker feature probe, and its private loaders write those live cells.
-    - packages/excalidraw/fonts/cascadia/index
-    - packages/excalidraw/fonts/comicshanns/index
-    - packages/excalidraw/fonts/excalifont/index
-    - packages/excalidraw/fonts/liberation/index
-    - packages/excalidraw/fonts/lilita/index
-    - packages/excalidraw/fonts/nunito/index
-    - packages/excalidraw/fonts/virgil/index
     - packages/excalidraw/element/collision
-    - packages/excalidraw/fonts/xiaolai/index
+    - packages/excalidraw/keys
     - packages/excalidraw/shapes
     - packages/excalidraw/fractionalindex
     - packages/excalidraw/data/filesystem
@@ -451,7 +445,9 @@ chunk_imports:
     - module: vendor/react/cjs/react_jsx_runtime.production
     - module: vendor/react/jsx_runtime
     - module: vendor/braintree/sanitize_url/dist/index
+    - module: generated/interop/editor_png
     - module: packages/excalidraw/data/image
+    - module: packages/excalidraw/keys
     - module: vendor/pako/dist/pako.esm
     - module: vendor/open-color/open-color
     - module: vendor/nanoid/index.browser
@@ -531,19 +527,10 @@ chunk_imports:
     - module: packages/excalidraw/renderer/staticsvgscene
     - module: packages/excalidraw/element/transformhandles
     - module: packages/excalidraw/element/resizetest
-    - module: packages/excalidraw/binaryheap
     - module: packages/utils/withinbounds
     - module: packages/excalidraw/element/showselectedshapeactions
     - module: packages/excalidraw/element/elementlink
-    - module: packages/excalidraw/workers
-    - module: packages/excalidraw/fonts/cascadia/index
-    - module: packages/excalidraw/fonts/comicshanns/index
-    - module: packages/excalidraw/fonts/excalifont/index
-    - module: packages/excalidraw/fonts/liberation/index
-    - module: packages/excalidraw/fonts/lilita/index
-    - module: packages/excalidraw/fonts/nunito/index
-    - module: packages/excalidraw/fonts/virgil/index
-    - module: packages/excalidraw/fonts/xiaolai/index
+    - module: packages/excalidraw/errors
     - module: packages/utils/export
     - module: packages/excalidraw/element/resizeelements
     - module: packages/excalidraw/element/dragelements
@@ -557,6 +544,7 @@ chunk_imports:
   main:
     - chunk: locale_percentages
     - chunk: locale_en
+    - { chunk: editor, module: packages/excalidraw/data/image }
     - { chunk: editor, module: packages/excalidraw/data/encode }
     - chunk: editor
     - chunk: build_environment

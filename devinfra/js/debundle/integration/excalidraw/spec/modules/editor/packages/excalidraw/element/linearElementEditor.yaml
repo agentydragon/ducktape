@@ -43,3 +43,4 @@ imports:
   - module: packages/excalidraw/element/mutateelement
   - module: packages/excalidraw/element/sizehelpers
   - chunk: editor
+  - module: packages/excalidraw/keys

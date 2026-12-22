@@ -392,3 +392,31 @@ py_proto_library_with_mypy_stubs(
     name = "journal_stats_pb2",
     deps = [":journal_stats_proto"],
 )
+
+proto_library(
+    name = "migrations_proto",
+    srcs = ["migrations.proto"],
+    deps = [
+        ":browser_access_proto",
+        "@protobuf//:timestamp_proto",
+    ],
+)
+
+ts_proto_library(
+    name = "migrations_pb",
+    copy_files = False,
+    node_modules = "//:node_modules",
+    proto = ":migrations_proto",
+    deps = [":browser_access_pb"],
+)
+
+go_proto_library(
+    name = "migrations_go_proto",
+    compilers = [
+        "@io_bazel_rules_go//proto:go_proto",
+        "@io_bazel_rules_go//proto:go_grpc_v2",
+    ],
+    importpath = "github.com/agentydragon/ducktape/agentplane/proto/migrationspb",
+    proto = ":migrations_proto",
+    deps = [":browser_access_go_proto"],
+)

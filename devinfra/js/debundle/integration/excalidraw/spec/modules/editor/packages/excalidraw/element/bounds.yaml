@@ -1,6 +1,20 @@
 # Upstream owner: packages/excalidraw/element/bounds.ts (Excalidraw v0.18.1)
 source_matches:
   - match: |
+      var DECLARATORS_BEFORE,
+        getArrowheadPoints = AST_CONTAINS_STRING("Op data length is not 6"),
+        generateLinearElementShape = EXPR,
+        getLinearElementRotatedBounds = EXPR,
+        getElementBounds = EXPR,
+        getCommonBounds = EXPR,
+        getDraggedElementsBounds = EXPR,
+        getResizedElementAbsoluteCoords = EXPR,
+        getElementPointsCoords = EXPR,
+        getClosestElementBounds = EXPR,
+        DECLARATORS_AFTER;
+    bindings: [getClosestElementBounds]
+
+  - match: |
       var getVisibleSceneBounds = ({ scrollX, scrollY, width, height, zoom }) => [
         -scrollX,
         -scrollY,
@@ -174,6 +188,7 @@ source_matches:
       publicField(_ElementBounds, "boundsCache", new WeakMap());
     claim_statement: true
 imports:
+  - module: packages/excalidraw/points
   - module: packages/excalidraw/scene/shape
   - chunk: package_runtime
   - chunk: vendor/roughjs_lib
@@ -184,6 +199,5 @@ imports:
   - module: packages/excalidraw/element/typechecks
   - module: packages/excalidraw/scene/shapecache
   - module: packages/utils/geometry/shape
-  - module: packages/excalidraw/points
   - module: packages/excalidraw/element/linearelementeditor
   - module: packages/excalidraw/element/textelement

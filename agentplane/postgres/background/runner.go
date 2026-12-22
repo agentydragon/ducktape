@@ -9,11 +9,12 @@ import (
 	"slices"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/postgres/background/backgroundconfig"
 	"github.com/agentydragon/ducktape/agentplane/postgres/lease"
 	"github.com/lib/pq"
 )
 
-// Options are a Runner's limits. Each comes from the service's settings.
+// Options are a Runner's limits. Each comes from the service's settings (runner.proto).
 type Options struct {
 	// Lease bounds how long a stopped replica's claim on a migration blocks the others. Each batch renews it.
 	Lease time.Duration
@@ -28,6 +29,18 @@ type Options struct {
 	// MaxRetainedWAL pauses batches while any replication slot retains more WAL bytes than this, so a backfill
 	// cannot invalidate a lagging logical slot or replica.
 	MaxRetainedWAL int64
+}
+
+// OptionsFromConfig reads a service's runner.proto settings.
+func OptionsFromConfig(settings *backgroundconfig.Runner) Options {
+	return Options{
+		Lease:          settings.GetLease().AsDuration(),
+		LockTimeout:    settings.GetLockTimeout().AsDuration(),
+		BatchDelay:     settings.GetBatchDelay().AsDuration(),
+		PassDelay:      settings.GetPassDelay().AsDuration(),
+		Poll:           settings.GetPoll().AsDuration(),
+		MaxRetainedWAL: settings.GetMaxRetainedWalBytes(),
+	}
 }
 
 func (o Options) validate() error {
@@ -115,44 +128,55 @@ func (r *Runner) drive(ctx context.Context, d driver) (bool, error) {
 	if paused, err := r.pause(ctx); paused || err != nil {
 		return false, err
 	}
-	held, finished, err := d.acquire(ctx)
+	err := r.finish(ctx, d)
 	var heldErr *lease.HeldError
-	if errors.As(err, &heldErr) {
+	if errors.As(err, &heldErr) || errors.Is(err, lease.ErrLost) || errors.Is(err, errPaused) || ctx.Err() != nil {
 		return false, nil
 	}
+	return err == nil, err
+}
+
+var errPaused = errors.New("background migration paused for replication")
+
+// finish shares the lease, replication checks and pacing between serving and startup.
+// Only a completed migration returns nil: Goose must not proceed on a pause or lost lease.
+func (r *Runner) finish(ctx context.Context, d driver) error {
+	held, finished, err := d.acquire(ctx)
 	if err != nil || finished {
-		return finished, err
+		return err
 	}
 	defer d.release(ctx, held)
 	logged := time.Now()
 	for {
-		if paused, err := r.pause(ctx); paused || err != nil {
-			return false, err
+		if paused, err := r.pause(ctx); err != nil {
+			return err
+		} else if paused {
+			return fmt.Errorf("%w: %s", errPaused, r.paused)
 		}
 		outcome, err := d.batch(ctx, &held)
-		if errors.Is(err, lease.ErrLost) || ctx.Err() != nil {
-			return false, nil
-		}
 		if err != nil {
-			return false, errors.Join(fmt.Errorf("background migration %q: %w", d.migration.Name, err), d.recordError(ctx, held, err))
+			if errors.Is(err, lease.ErrLost) || ctx.Err() != nil {
+				return err
+			}
+			return errors.Join(fmt.Errorf("background migration %q: %w", d.migration.Name, err), d.recordError(ctx, held, err))
 		}
 		log := d.log().With("pass", outcome.pass, "rows_done", outcome.rowsDone)
 		switch {
 		case outcome.finished:
 			log.InfoContext(ctx, "Background migration finished")
-			return true, nil
+			return nil
 		case outcome.passEnded:
 			log.InfoContext(ctx, "Background migration pass left rows for another pass")
-			if wait(ctx, r.options.PassDelay) != nil {
-				return false, nil
+			if err := wait(ctx, r.options.PassDelay); err != nil {
+				return err
 			}
 		default:
 			if time.Since(logged) >= time.Minute {
 				log.InfoContext(ctx, "Background migration progressing")
 				logged = time.Now()
 			}
-			if wait(ctx, r.options.BatchDelay) != nil {
-				return false, nil
+			if err := wait(ctx, r.options.BatchDelay); err != nil {
+				return err
 			}
 		}
 	}
@@ -160,32 +184,24 @@ func (r *Runner) drive(ctx context.Context, d driver) (bool, error) {
 
 // pause reports whether replication health requires batches to wait, logging when that changes.
 func (r *Runner) pause(ctx context.Context) (bool, error) {
-	var retained int64
-	var losing sql.NullString
-	// pg_replication_slots is readable without privileges; it lists every slot in the cluster. A lost slot's
-	// restart_lsn is NULL, so only its wal_status shows that its replica or subscriber can no longer catch up.
-	if err := r.db.QueryRowContext(ctx, `SELECT COALESCE(max(pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn)), 0)::bigint,
-		string_agg(slot_name, ', ' ORDER BY slot_name) FILTER (WHERE wal_status IN ('unreserved', 'lost'))
-		FROM pg_replication_slots`).Scan(&retained, &losing); err != nil {
-		return false, fmt.Errorf("check replication slots: %w", err)
+	p, err := checkPause(ctx, r.db, r.options.MaxRetainedWAL)
+	if err != nil {
+		return false, err
 	}
 	reason := ""
-	switch {
-	case losing.Valid:
-		reason = "replication slot is losing or has lost WAL"
-	case retained > r.options.MaxRetainedWAL:
-		reason = "replication slot retains too much WAL"
+	if p != nil {
+		reason = p.reason()
 	}
 	if reason != r.paused {
-		if reason == "" {
+		if p == nil {
 			slog.InfoContext(ctx, "Background migrations resumed")
 		} else {
-			slog.WarnContext(ctx, "Background migrations paused", "reason", reason, "retained_wal_bytes", retained,
-				"losing_slots", losing.String)
+			slog.WarnContext(ctx, "Background migrations paused", "reason", reason, "retained_wal_bytes", p.RetainedWAL,
+				"losing_slots", p.LosingSlots)
 		}
 		r.paused = reason
 	}
-	return reason != "", nil
+	return p != nil, nil
 }
 
 func wait(ctx context.Context, delay time.Duration) error {

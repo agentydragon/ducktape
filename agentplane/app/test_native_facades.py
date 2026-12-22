@@ -290,6 +290,8 @@ async def test_draft_presence_requires_the_requested_session(http: httpx.AsyncCl
             "accountKey"
         ] == account
         body = {"accountKey": account, "revisionId": str(uuid4()), "text": "unsent"}
+        assert (await rpc(http, "app", "WriteThreadDraft", {"threadId": thread, **body})).status_code == 400
+        body["revisionId"] = "11111111-1111-8111-8111-111100000001"
         (await rpc(http, "app", "WriteThreadDraft", {"threadId": thread, **body})).raise_for_status()
     assert set((await rpc(http, "app", "ListDraftThreads")).raise_for_status().json()["threadIds"]) == {visible, hidden}
     del peer.service.sessions[hidden]

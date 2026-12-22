@@ -225,7 +225,8 @@ requires explicit supervision: `pid1` for a Pod PID namespace or `systemd` with 
 in memory. The Pod execution companion retains its separate external ownership socket.
 
 VM service configuration is mounted at `/run/agentplane/config/environment-runtime.json`, with
-launch identity at `/run/agentplane/sandbox/launch.json`. `--vm-resource-properties` remains the
+binary launch identity at `/run/agentplane/sandbox/launch.pb`. The legacy argument names the JSON
+path for older runners; the Runtime reads only its binary sibling. `--vm-resource-properties` remains the
 systemd prestart interface for calculating the resource envelope. Native protocol probing and the
 live Execution owner determine readiness independently of a previously published observation.
 

@@ -313,11 +313,18 @@ func compose(f *envconfig.Configuration, launchPath string) (Resolved, map[strin
 	if err := loadLaunch(launchPath, launch); err != nil {
 		return Resolved{}, nil, fmt.Errorf("invalid Sandbox launch file: %w", err)
 	}
-	var harnessStoreUID string
-	storeUID, err := os.ReadFile(launchPath + ".harness-store-uid")
+	harnessStoreUID := launch.GetHarnessStoreUid()
+	if launch.HarnessStoreUid != nil && !canonicaluuid.Valid(harnessStoreUID) {
+		return Resolved{}, nil, errors.New("invalid launch HarnessStore Volume UID")
+	}
+	// The controller keeps the original sidecar key during the runner rollout.
+	storeUID, err := os.ReadFile(strings.TrimSuffix(binaryLaunchPath(launchPath), ".pb") + ".json.harness-store-uid")
 	if err == nil {
 		if !canonicaluuid.Valid(string(storeUID)) {
 			return Resolved{}, nil, errors.New("invalid HarnessStore Volume UID")
+		}
+		if harnessStoreUID != "" && harnessStoreUID != string(storeUID) {
+			return Resolved{}, nil, errors.New("HarnessStore Volume UID disagrees with launch file")
 		}
 		harnessStoreUID = string(storeUID)
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -365,14 +372,17 @@ func runtimeLogLevel(f *envconfig.Configuration) zapcore.Level {
 	return zapcore.InfoLevel
 }
 
-// Keep the existing --launch-file argument until both guest and controller images have rolled.
-// A corrupt binary must fail startup even if an older JSON copy is still mounted.
-func loadLaunch(path string, launch *envconfig.Launch) error {
-	binaryPath := strings.TrimSuffix(path, ".json") + ".pb"
-	data, err := os.ReadFile(binaryPath)
-	if errors.Is(err, os.ErrNotExist) {
-		return protosettings.Load(path, launch)
+// Deployed Pod and guest commands still pass launch.json. Resolve that argument
+// to the binary sibling without ever opening the legacy JSON payload.
+func binaryLaunchPath(path string) string {
+	if base, ok := strings.CutSuffix(path, ".json"); ok {
+		return base + ".pb"
 	}
+	return path
+}
+
+func loadLaunch(path string, launch *envconfig.Launch) error {
+	data, err := os.ReadFile(binaryLaunchPath(path))
 	if err != nil {
 		return err
 	}

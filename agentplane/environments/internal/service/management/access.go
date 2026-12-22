@@ -4,7 +4,6 @@ package management
 import (
 	"context"
 	"crypto/rand"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -25,7 +24,6 @@ import (
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -51,8 +49,9 @@ type Access struct {
 type Records interface {
 	// Reader reads the Sandboxes where the writes go.
 	Reader() client.Reader
+	MatchesCreation(ctx context.Context, uid, caller string, request *environmentpb.CreateEnvironmentRequest) (bool, error)
 	WriteBinding(context.Context, *sandboxapi.Sandbox, func(context.Context) error) error
-	Create(ctx context.Context, sandbox *sandboxapi.Sandbox) error
+	CreateWithReceipt(ctx context.Context, sandbox *sandboxapi.Sandbox, caller string, request *environmentpb.CreateEnvironmentRequest) error
 	WriteSpec(ctx context.Context, sandbox *sandboxapi.Sandbox, change func(*sandboxapi.SandboxSpec)) error
 	RequestDeletion(ctx context.Context, sandbox *sandboxapi.Sandbox) error
 }
@@ -104,13 +103,8 @@ func (a *Access) Create(ctx context.Context, request *environmentpb.CreateEnviro
 	if expected := request.GetActingIdentityUid(); expected != identity.UID {
 		return nil, &InvalidSandboxError{Reason: fmt.Sprintf("Identity %s no longer has the requested UID", identity.Name)}
 	}
-	intent, err := encodeCreateIntent(request, a.actor, identity.UID)
-	if err != nil {
-		return nil, &InvalidSandboxError{Reason: "create request cannot be recorded"}
-	}
-
-	resource := sandboxForCreate(request, a.namespace, intent, identity)
-	if err := a.records.Create(ctx, resource); err != nil {
+	resource := sandboxForCreate(request, a.namespace, identity)
+	if err := a.records.CreateWithReceipt(ctx, resource, a.actor.ServiceSPIFFEID, request); err != nil {
 		existing, retryErr := a.retry(ctx, request)
 		if retryErr != nil {
 			return nil, retryErr
@@ -400,7 +394,14 @@ func (a *Access) retry(ctx context.Context, request *environmentpb.CreateEnviron
 		}
 		return nil, err
 	}
-	if resource.DeletionTimestamp != nil || !sameIntent(resource.Annotations[sandboxapi.CreateIntentAnnotation], request, a.actor) {
+	if resource.DeletionTimestamp != nil {
+		return nil, &SandboxConflictError{Name: name}
+	}
+	matches, err := a.records.MatchesCreation(ctx, string(resource.UID), a.actor.ServiceSPIFFEID, request)
+	if err != nil {
+		return nil, err
+	}
+	if !matches {
 		return nil, &SandboxConflictError{Name: name}
 	}
 	return resource, nil
@@ -431,10 +432,8 @@ func (a *Access) read(ctx context.Context, name string) (*sandboxapi.Sandbox, er
 func sandboxForCreate(
 	request *environmentpb.CreateEnvironmentRequest,
 	namespace string,
-	intent string,
 	identity auth.Identity,
 ) *sandboxapi.Sandbox {
-	annotations := map[string]string{sandboxapi.CreateIntentAnnotation: intent}
 	labels := map[string]string{}
 	if request.Preset != nil {
 		labels[view.PresetLabel] = request.GetPreset()
@@ -443,7 +442,7 @@ func sandboxForCreate(
 	resource := &sandboxapi.Sandbox{
 		TypeMeta: metav1.TypeMeta{APIVersion: sandboxapi.GroupVersion.String(), Kind: reference.SandboxKind},
 		ObjectMeta: metav1.ObjectMeta{
-			Namespace: namespace, Name: request.GetName(), Annotations: annotations,
+			Namespace: namespace, Name: request.GetName(),
 		},
 		Spec: sandboxapi.SandboxSpec{
 			WorkspaceVolumeUID: request.GetWorkspaceVolumeUid(), HarnessStoreUID: request.GetHarnessStoreUid(),
@@ -513,82 +512,6 @@ func validLabelValue(value string) bool {
 
 func isAlphaNumeric(value byte) bool {
 	return value >= 'a' && value <= 'z' || value >= 'A' && value <= 'Z' || value >= '0' && value <= '9'
-}
-
-// createIntent is the receipt a create records on its Sandbox: the caller and the request it made.
-// The encoding needs only to be decodable; retries are matched by sameIntent, never by its bytes.
-type createIntent struct {
-	Actor       *intentActor    `json:"actor,omitempty"`
-	Caller      *intentCaller   `json:"caller,omitempty"`
-	Request     json.RawMessage `json:"request"`
-	IdentityUID string          `json:"identity_uid,omitempty"`
-}
-
-type intentActor struct {
-	Kind            string `json:"kind"`
-	ServiceSPIFFEID string `json:"service_spiffe_id,omitempty"`
-}
-
-type intentCaller struct {
-	Namespace string `json:"namespace"`
-	Name      string `json:"name"`
-}
-
-func encodeCreateIntent(request *environmentpb.CreateEnvironmentRequest, actor Actor, identityUID string) (string, error) {
-	// Proto field names, as receipts have always spelled them and readers of the annotation expect.
-	requestJSON, err := (protojson.MarshalOptions{UseProtoNames: true}).Marshal(withoutActingIdentity(request))
-	if err != nil {
-		return "", err
-	}
-	intent := createIntent{Request: requestJSON, IdentityUID: identityUID}
-	intent.Actor = &intentActor{Kind: "service", ServiceSPIFFEID: actor.ServiceSPIFFEID}
-	encoded, err := json.Marshal(intent)
-	if err != nil {
-		return "", err
-	}
-	return string(encoded), nil
-}
-
-// sameIntent reports whether recorded is a create by caller of request. A receipt that does not decode is
-// someone else's.
-func sameIntent(recorded string, request *environmentpb.CreateEnvironmentRequest, actor Actor) bool {
-	var intent createIntent
-	if err := json.Unmarshal([]byte(recorded), &intent); err != nil {
-		return false
-	}
-	if intent.Caller != nil || intent.Actor == nil || intent.Actor.Kind != "service" || intent.Actor.ServiceSPIFFEID != actor.ServiceSPIFFEID {
-		return false
-	}
-	if request.GetActingIdentityUid() == "" || intent.IdentityUID != request.GetActingIdentityUid() {
-		return false
-	}
-	var recordedRequest environmentpb.CreateEnvironmentRequest
-	// Pre-cutover receipts contain a routing name. Only discard that field,
-	// after confirming the separately recorded, immutable Identity UID above.
-	var fields map[string]json.RawMessage
-	if json.Unmarshal(intent.Request, &fields) != nil || fields == nil {
-		return false
-	}
-	delete(fields, "identity")
-	canonical, err := json.Marshal(fields)
-	if err != nil {
-		return false
-	}
-	if err := protojson.Unmarshal(canonical, &recordedRequest); err != nil {
-		return false
-	}
-	return proto.Equal(&recordedRequest, withoutActingIdentity(request))
-}
-
-// The confirmed UID lives beside the request so an older replica can still read the request
-// proto in a receipt written by a newer replica.
-func withoutActingIdentity(request *environmentpb.CreateEnvironmentRequest) *environmentpb.CreateEnvironmentRequest {
-	if request.GetActingIdentityUid() == "" {
-		return request
-	}
-	legacy := proto.CloneOf(request)
-	legacy.ActingIdentityUid = ""
-	return legacy
 }
 
 func uniqueSorted(values []string) []string {

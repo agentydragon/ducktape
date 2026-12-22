@@ -1,11 +1,11 @@
 -- name: PolicyByName :one
-SELECT * FROM policy_object WHERE kind = $1 AND name = $2;
+SELECT kind, name, uid, revision, identity_uid, identity_owned, object FROM policy_object WHERE kind = $1 AND name = $2;
 
 -- name: PolicyByUID :one
-SELECT * FROM policy_object WHERE kind = $1 AND uid = $2;
+SELECT kind, name, uid, revision, identity_uid, identity_owned, object FROM policy_object WHERE kind = $1 AND uid = $2;
 
 -- name: Policies :many
-SELECT * FROM policy_object WHERE kind = $1 ORDER BY name;
+SELECT kind, name, uid, revision, identity_uid, identity_owned, object FROM policy_object WHERE kind = $1 ORDER BY name;
 
 -- name: PolicyRevision :one
 SELECT revision FROM policy_revision;
@@ -26,18 +26,18 @@ SELECT uid, name, description, revision FROM identity WHERE uid = $1 AND deleted
 
 -- name: InsertPolicy :execrows
 INSERT INTO policy_object (kind, name, uid, revision, object, identity_uid,
-    identity_owned,binding_expires_at,binding_projection_supplied)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,true) ON CONFLICT DO NOTHING;
+    identity_owned,binding_expires_at)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING;
 
 -- name: UpdatePolicy :execrows
 UPDATE policy_object SET revision=$4, object=$5, identity_uid=$6,
-identity_owned=$7, binding_expires_at=$8, binding_projection_supplied=true WHERE kind=$1 AND name=$2 AND uid=$3;
+identity_owned=$7, binding_expires_at=$8 WHERE kind=$1 AND name=$2 AND uid=$3;
 
 -- name: DeletePolicy :execrows
 DELETE FROM policy_object WHERE kind=$1 AND name=$2 AND uid=$3;
 
 -- name: CreatedPolicy :one
-SELECT * FROM policy_object
+SELECT kind, name, uid, revision, identity_uid, identity_owned, object FROM policy_object
 WHERE uid = (SELECT record_uid FROM policy_create_key k WHERE k.kind = $1 AND k.name = $2 AND k.caller = $3 AND k.key = $4);
 
 -- name: PolicyKey :one

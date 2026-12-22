@@ -4637,6 +4637,7 @@ lean_library(
     srcs = ["Checker/Machine/RegionFrontier.lean"],
     module_system = True,
     deps = [
+        ":checker_machine_declaration",
         ":checker_machine_frontier",
         ":checker_machine_live_bindings",
     ],

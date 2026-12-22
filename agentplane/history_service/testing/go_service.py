@@ -41,6 +41,7 @@ from agentplane.net.peertls.config import (
 from agentplane.policy.v1 import policy_service_pb2
 from agentplane.policy_controller.testing.policy_controller_process import PolicyController, PolicyControllers
 from agentplane.policy_controller.testing.workload_registrations import request_registration, revoke_registration
+from agentplane.postgres.background import runner_pb2
 from agentplane.proto import event_log_pb2, identity_pb2, session_pb2
 from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.go_process import GoProcess, RestartGoProcess, WhileStopped, restartable_grpc_service
@@ -62,6 +63,18 @@ _PROGRESS_BOUND_SECONDS = 30
 _UNCOVERED_CURSOR = 2**62
 
 WRITER = ServiceAccountRef(namespace="test-sandbox-namespace", name="test-sandbox-runner")
+
+
+# Tests run every background migration at once: their databases are small and have no replication slots.
+_BACKGROUND_MIGRATIONS = runner_pb2.Runner(
+    lease=Duration(seconds=60),
+    lock_timeout=Duration(seconds=1),
+    batch_delay=Duration(),
+    pass_delay=Duration(),
+    poll=Duration(seconds=1),
+    max_retained_wal_bytes=1 << 30,
+    status_interval=Duration(seconds=1),
+)
 
 
 def _listener(listen_address: str, *, cert_file: Path, key_file: Path, ca_file: Path) -> listener_pb2.Listener:
@@ -99,6 +112,7 @@ def migrate_history_database(database_url: str) -> None:
                 commit_byte_limit=1 << 20,
                 frame_queue_limit=16,
             ),
+            background_migrations=_BACKGROUND_MIGRATIONS,
         )
         config = directory / "history-service.yaml"
         config.write_text(json_format.MessageToJson(settings, preserving_proto_field_name=True))
@@ -464,6 +478,7 @@ async def go_history_service(
             ),
             # The fold also runs when a commit announces itself; the interval only bounds a missed notice.
             fold_interval=Duration(nanos=50_000_000),
+            background_migrations=_BACKGROUND_MIGRATIONS,
         )
         config.write_text(json_format.MessageToJson(settings, preserving_proto_field_name=True))
 

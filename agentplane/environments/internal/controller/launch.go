@@ -1,16 +1,13 @@
 package sandboxcontroller
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"slices"
 
 	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	corev1 "k8s.io/api/core/v1"
 	corev1ac "k8s.io/client-go/applyconfigurations/core/v1"
@@ -26,7 +23,7 @@ const (
 	// LaunchFile is the key of the Sandbox's launch ConfigMap that the Environment Runtime reads.
 	// A VM guest finds the same file on the disk of serial
 	// LaunchDiskSerial, mounted at the same LaunchMountPath by agentplane/env/images/vm.nix.
-	LaunchFile       = "launch.json"
+	LaunchFile       = "launch.pb"
 	LaunchDiskSerial = "agentplane-launch"
 
 	launchVolume = "agentplane-launch"
@@ -49,29 +46,20 @@ func (r *KubernetesBackend) ensureLaunch(ctx context.Context, sandbox *sandboxap
 	if sandbox.Spec.Bootstrap != "" {
 		file.Bootstrap = proto.String(sandbox.Spec.Bootstrap)
 	}
-	// During the migration old images still read launch.json from this volume.
+	// Keep the UID key stable for runners mounted before the controller rolls.
+	data := map[string]string{}
+	if uid := sandbox.Spec.HarnessStoreUID; uid != "" {
+		file.HarnessStoreUid = proto.String(uid)
+		data["launch.json.harness-store-uid"] = uid
+	}
 	binary, err := proto.MarshalOptions{Deterministic: true}.Marshal(file)
 	if err != nil {
 		return nil, err
 	}
-	marshaled, err := protojson.Marshal(file)
-	if err != nil {
-		return nil, err
-	}
-	// protojson varies its whitespace between builds; compact output keeps the ConfigMap stable across releases.
-	var content bytes.Buffer
-	if err := json.Compact(&content, marshaled); err != nil {
-		return nil, err
-	}
-	// Keep this outside launch.json: older Runtime images reject unknown JSON fields.
-	data := map[string]string{LaunchFile: content.String()}
-	if uid := sandbox.Spec.HarnessStoreUID; uid != "" {
-		data[LaunchFile+".harness-store-uid"] = uid
-	}
 	return r.applyOwned(ctx, sandbox,
 		corev1ac.ConfigMap(LaunchConfigMapName(sandbox.Name), sandbox.Namespace).
 			WithLabels(sandboxLabels(sandbox)).
-			WithBinaryData(map[string][]byte{"launch.pb": binary}).WithData(data), "ConfigMapConflict")
+			WithBinaryData(map[string][]byte{LaunchFile: binary}).WithData(data), "ConfigMapConflict")
 }
 
 // withLaunch mounts the Sandbox's launch ConfigMap into the template's Environment Runtime container.

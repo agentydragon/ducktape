@@ -80,17 +80,13 @@ test("equivalence-only refuses a weaker preview before publishing files", () => 
   assert.equal(existsSync(refused.out), false);
 });
 
-test("an opaque prefix prevents an otherwise exact exchange of closures", () => {
+test("closures can exchange even after an opaque prefix", () => {
   for (const prefix of ["0;", "document.foo();"]) {
     const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "swap-"));
     const source = path.join(dir, "entry.mjs");
     writeFileSync(source, prefix + "var a=x=>x, b=y=>y; export {a,b};");
     const move = operationsFile(0, { ...probeLeaf, units: [0, 2] });
-    const { verdict, out } = run(["--report-exchanges"], move, prefix === "0;" ? 0 : 1, source);
-    if (prefix === "0;") assert.equal(verdict.guarantee, "all-outcomes");
-    else {
-      assert.deepEqual(verdict.allOutcomesFailure.exchangeInventory.refusals[0], [1, 2]);
-      assert(!existsSync(out));
-    }
+    const { verdict } = run([], move, 0, source);
+    assert.equal(verdict.guarantee, "all-outcomes");
   }
 });

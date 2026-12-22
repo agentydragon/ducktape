@@ -46,24 +46,11 @@ func TestALaunchCreatesItsSandboxAndGrantsTheCallerWhatItNames(t *testing.T) {
 	if launched.Sandbox != (contract.SandboxRef{Name: "test-worker", UID: uid}) {
 		t.Errorf("launch answered %v, want the Sandbox %s", launched.Sandbox, uid)
 	}
-	var intent struct {
-		Actor struct {
-			Kind            string `json:"kind"`
-			ServiceSPIFFEID string `json:"service_spiffe_id"`
-		} `json:"actor"`
-		Request struct {
-			LaunchOrigin struct {
-				CallerIdentity store.Identity `json:"caller_identity"`
-				ActionGroup    string         `json:"action_group"`
-			} `json:"launch_origin"`
-		} `json:"request"`
-	}
-	if err := json.Unmarshal([]byte(f.records.CreateIntent(t, types.NamespacedName{Namespace: f.namespace, Name: "test-worker"})), &intent); err != nil {
-		t.Fatal(err)
-	}
-	if intent.Actor.Kind != "service" || intent.Actor.ServiceSPIFFEID != peertls.ActionsURI ||
-		intent.Request.LaunchOrigin.CallerIdentity != f.caller.Identity || intent.Request.LaunchOrigin.ActionGroup != testGroup {
-		t.Errorf("launch attribution = %+v", intent)
+	actor, intent := f.records.CreateIntent(t, types.NamespacedName{Namespace: f.namespace, Name: "test-worker"})
+	origin := intent.GetLaunchOrigin()
+	id := origin.GetCallerIdentity()
+	if actor != peertls.ActionsURI || id.GetName() != f.caller.Identity.Name || id.GetUid() != f.caller.Identity.UID || origin.GetActionGroup() != testGroup {
+		t.Errorf("launch actor %q, origin %v", actor, origin)
 	}
 	if want := []string{"send_message", "session_read"}; !slices.Equal(launched.LauncherGrants, want) {
 		t.Errorf("launch granted %q, want %q", launched.LauncherGrants, want)
@@ -208,22 +195,11 @@ func TestIdentityLauncherRetriesAndGrantsRemainBoundToItsIncarnation(t *testing.
 		binding.Labels[policyapi.IdentityUIDLabel] != string(launcher.UID) {
 		t.Fatalf("launcher grant owners = %+v, labels %v", binding.OwnerReferences, binding.Labels)
 	}
-	var intent struct {
-		Actor struct {
-			Kind            string `json:"kind"`
-			ServiceSPIFFEID string `json:"service_spiffe_id"`
-		} `json:"actor"`
-		Request struct {
-			LaunchOrigin struct {
-				CallerIdentity store.Identity `json:"caller_identity"`
-			} `json:"launch_origin"`
-		} `json:"request"`
-	}
-	if err := json.Unmarshal([]byte(f.records.CreateIntent(t, types.NamespacedName{Namespace: f.namespace, Name: "test-worker"})), &intent); err != nil {
-		t.Fatal(err)
-	}
-	if intent.Actor.Kind != "service" || intent.Actor.ServiceSPIFFEID != peertls.ActionsURI || intent.Request.LaunchOrigin.CallerIdentity != caller.Identity {
-		t.Fatalf("actor and effective launcher attribution = %+v", intent)
+	actor, intent := f.records.CreateIntent(t, types.NamespacedName{Namespace: f.namespace, Name: "test-worker"})
+	origin := intent.GetLaunchOrigin()
+	id := origin.GetCallerIdentity()
+	if actor != peertls.ActionsURI || id.GetName() != caller.Identity.Name || id.GetUid() != caller.Identity.UID {
+		t.Errorf("launch actor %q, origin %v", actor, origin)
 	}
 	f.identities.DeleteIdentityAndWait(t, auth.Identity{Name: launcher.Name, UID: string(launcher.UID)})
 	replacement := f.createIdentity(t, launcher.Name)
