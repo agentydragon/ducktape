@@ -5,12 +5,14 @@ import Operations.StaticSegment
 open CoreJS EsmSplit.Approaches.Operations
 
 /-- Check the interval itself so that a successful adjacent replay cannot
-hide a gap in the scan. Only the array can read a cell not yet initialized. -/
+hide a gap in the scan. Only the last allocation can read an uninitialized cell. -/
 private def mixed : IO Unit := do
-  for name in ["seed","copy"] do
+  for (field,name) in [(false,"seed"), (false,"copy"), (true,"seed"), (true,"copy")] do
+    let array := fun v => Stmt.decl .const "array" (.arr [v])
+    let record := fun v => Stmt.decl .const "obj" (.obj [.init (.str "x") v])
+    let (other,reader) := if field then (array,record) else (record,array)
     let p := Program.single [.decl .var "seed" (.num 7), .decl .const "copy" (.var "seed"),
-      .decl .const "obj" (.obj [.init (.str "x") (.num 1)]), .decl .var "marker" (.bool true),
-      .decl .const "array" (.arr [.var name])]
+      other (.num 1), .decl .var "marker" (.bool true), reader (.var name)]
     let .ok linked state := link p (initialState World.probe p.regions []) | throw (IO.userError "mixed link")
     let seed :: body := unitsOf linked | throw (IO.userError "mixed rows")
     let .ok () ready := Machine.runUnits 32 [seed] state | throw (IO.userError "mixed prefix")
@@ -29,7 +31,7 @@ private def mixed : IO Unit := do
             | .throw (.error .reference _) _ => pure false
             | _ => throw (IO.userError "unexpected mixed execution")
           unless interval.isOk == expected do
-            throw (IO.userError s!"mixed {name} read at {target.map LinkedUnit.id}")
+            throw (IO.userError s!"mixed {name} read (field={field}) at {target.map LinkedUnit.id}")
 
 private def barrier : IO Unit := do
   let p := Program.single [.decl .var "x" (.num 1), .decl .const "a" (.arr []),

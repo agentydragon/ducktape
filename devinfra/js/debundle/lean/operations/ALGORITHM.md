@@ -2717,7 +2717,11 @@ leaves two possibilities at each budget: success with the same state
 or exhaustion. Locality transfers success in both directions at that
 budget, so exhaustion also coincides.
 
-A copy can supply a later array element even across other allocations.
+A copy can supply a later array element or single data property even
+across other allocations. The [row proof](Operations/Machine/RegionExchange.lean)
+uses the same linked source for a scalar and a property value. In
+`{x: y}`, PropertyDefinitionEvaluation reads `y` after allocation.
+The allocation changes only the heap, so the source cell remains initialized.
 For each read, use the binding facts immediately after the last writer
 to the source region, or the entry facts if there is no writer. Later
 writes to other regions preserve that cell. The rank check still keeps
