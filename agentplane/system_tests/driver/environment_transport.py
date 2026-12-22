@@ -16,7 +16,7 @@ from google.protobuf.message import Message
 from agentplane.controlplane.environments.testing.environment_inventory import EnvironmentInventory
 from agentplane.controlplane.environments.testing.environment_ref import EnvironmentRef
 from agentplane.controlplane.environments.v1 import environment_service_pb2, environment_service_pb2_grpc
-from agentplane.grpc.calls import call_unary, dial, raise_status
+from agentplane.grpc.calls import ServiceError, call_unary, dial, raise_status
 from agentplane.proto import identity_pb2
 
 RECONNECT_PAUSE_SECONDS = 2.0
@@ -72,6 +72,16 @@ class EnvironmentServiceClient:
         target = identity_pb2.EnvironmentTarget(name=created.name, uid=created.uid)
         self._require_target(target)
         return target
+
+    async def find_environment(self, name: str) -> environment_service_pb2.EnvironmentDescriptor | None:
+        try:
+            return await self.unary(
+                self.stub.GetEnvironmentByName, environment_service_pb2.GetEnvironmentByNameRequest(name=name)
+            )
+        except ServiceError as error:
+            if error.code != grpc.StatusCode.NOT_FOUND:
+                raise
+            return None
 
     async def get_environment(self, target: EnvironmentRef) -> environment_service_pb2.EnvironmentDescriptor:
         requested = self._copy_target(target)

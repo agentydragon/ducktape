@@ -25,13 +25,13 @@ from agentplane.proto import identity_pb2
 from agentplane.sandbox_resource import SANDBOX_UID_LABEL
 from agentplane.system_tests.driver.cleanup_diagnostics import cleanup_without_masking
 from agentplane.system_tests.driver.cluster import Cluster
-from agentplane.system_tests.driver.environment_records import sandbox_record
 from agentplane.system_tests.driver.identity import (
     LAUNCH_DEFAULT_POLICY_SETS,
     ScenarioIdentity,
     create_scenario_identity,
     delete_scenario_identity,
 )
+from agentplane.system_tests.driver.native_platform import native_environment_client
 from agentplane.system_tests.driver.runtime_kind import RunnerCredentialKind, runner_credential_kind
 from agentplane.system_tests.driver.sandbox import (
     ENVIRONMENT_RUNTIME_CONTAINER,
@@ -332,14 +332,14 @@ async def suspend_and_delete(cluster: Cluster, client: Client, name: str, uid: s
 
 
 async def _wait_for_sandbox_deletion(cluster: Cluster, name: str, uid: str) -> None:
-    while True:
-        record = await sandbox_record(cluster, name)
-        if record is None:
-            return
-        observed_uid = record["metadata"]["uid"]
-        if observed_uid != uid:
-            raise SandboxNotReadyError(f"{name} has been replaced: expected {uid}, observed {observed_uid}")
-        await asyncio.sleep(0.25)
+    async with native_environment_client(cluster) as environment:
+        while True:
+            view = await environment.find_environment(name)
+            if view is None:
+                return
+            if view.uid != uid:
+                raise SandboxNotReadyError(f"{name} has been replaced: expected {uid}, observed {view.uid}")
+            await asyncio.sleep(0.25)
 
 
 async def _write_sandbox_diagnostics(
@@ -380,19 +380,21 @@ async def _write_sandbox_diagnostics(
         except Exception as error:
             return {"error": repr(error)}
 
-    async def record() -> dict[str, Any]:
+    async def current_environment() -> dict[str, Any]:
         try:
-            return {"record": await sandbox_record(cluster, name)}
+            async with asyncio.timeout(10), native_environment_client(cluster) as environment:
+                view = await environment.find_environment(name)
+                return {"environment": MessageToDict(view) if view is not None else None}
         except Exception as error:
             return {"error": repr(error)}
 
     resource, pods, controller_logs, gateway_logs = await asyncio.gather(
-        record(),
+        current_environment(),
         kubectl("get", "pods", "-l", f"{GROUP}/sandbox={name}", "-o", "json"),
         kubectl("logs", "deployment/sessions", "--all-pods=true", "--tail=100", "--since=10m"),
         kubectl("logs", "deployment/sessions", "--all-pods=true", "--tail=100", "--since=10m"),
     )
-    diagnostic["sandbox_record"] = resource
+    diagnostic["environment_service"] = resource
     diagnostic["sandbox_pods"] = pods
     diagnostic["sandbox_controller_logs"] = controller_logs
     diagnostic["runner_gateway_logs"] = gateway_logs
