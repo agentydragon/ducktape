@@ -9,6 +9,7 @@ load(
     "DELETION_TEST_DISK_IMAGE",
     "ENVIRONMENT_TOOLS_REFERENCE",
     "FIRECRACKER_GUEST_IMAGES",
+    "FIRECRACKER_RUNNER_DISK_IMAGE",
     "GENERIC_DEVICE_PLUGIN_IMAGE",
     "HARNESSES_IMAGES",
     "K3S_EXEC_PROPERTIES",
@@ -103,7 +104,7 @@ image_manifest(
 image_manifest(
     name = "firecracker_image_manifest",
     testonly = True,
-    fixture = BACKEND_SERVICE_IMAGES | RUNNER_DISK_IMAGE,
+    fixture = BACKEND_SERVICE_IMAGES | FIRECRACKER_RUNNER_DISK_IMAGE,
     guest = FIRECRACKER_GUEST_IMAGES,
     pki = PKI_IMAGES,
     vm = GENERIC_DEVICE_PLUGIN_IMAGE,
