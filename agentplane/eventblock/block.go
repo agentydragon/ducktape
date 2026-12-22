@@ -128,7 +128,7 @@ func (p *Packer) Encode(frames [][]byte) ([]byte, error) {
 	return p.encoder.EncodeAll(raw, dst), nil
 }
 
-// IsBlock distinguishes the versioned format family from legacy gzip.
+// IsBlock recognizes the APB family, including unsupported versions.
 func IsBlock(b []byte) bool { return bytes.HasPrefix(b, []byte("APB")) }
 
 var decoder = sync.OnceValues(func() (*zstd.Decoder, error) {

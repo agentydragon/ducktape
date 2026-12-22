@@ -463,13 +463,12 @@ func TestInventoryValidatesOwnerCoverageAndEncodingClasses(t *testing.T) {
 	}
 }
 
-func TestRepackPreservesMisplacedSingletonForRecovery(t *testing.T) {
+func TestReplayAndRepackRejectMisplacedSingleton(t *testing.T) {
 	for _, misplaced := range []string{"APB in event row", "event in block row"} {
 		t.Run(misplaced, func(t *testing.T) {
 			store := newTestStore(t)
 			session := openSessionForStore(t, store, "")
 			appendAPBTestJournalThrough(t, store, session.ID, 3)
-			want := eventFrames(t, store, session.ID, 1, 3)
 			if misplaced == "APB in event row" {
 				replaceRowsWithBlock(t, store, session.ID, 2, 2)
 				postgres.Exec(t, store.DB(), `WITH moved AS (
@@ -489,7 +488,9 @@ func TestRepackPreservesMisplacedSingletonForRecovery(t *testing.T) {
 			if err != nil || len(inventory.Issues) != 1 || inventory.Issues[0].Classification != journalUnsupported || inventory.Issues[0].First != 2 {
 				t.Fatalf("inventory after repack attempts: %+v, %v", inventory.Issues, err)
 			}
-			assertFramesEqual(t, eventFrames(t, store, session.ID, 1, 3), want)
+			if _, err := journalFrames(t.Context(), store.DB(), session.ID, 1, 3); err == nil {
+				t.Fatal("replayed a misplaced singleton")
+			}
 		})
 	}
 }

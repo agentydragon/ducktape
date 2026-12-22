@@ -75,9 +75,8 @@ can commit before a block fills. Prefer a background sealer on immutable prefixe
 inside append delays the session lock. Enumerating kinds saves little if recovery immediately
 needs every kind. Test a split by kind as a challenger, with its required cursor locator and
 merge cost included. The [current reader](../sampler/internal/sessionstore/event_journal.go)
-recognizes APB v1 by its versioned prefix, keeps legacy gzip blocks and standalone rows readable,
-and bounds backward lookup by the maximum 256-entry span. Migration 23 permits that span and APB
-singletons before the separate default-off writer gate can be enabled.
+requires APB for every block, even a singleton. It reads standalone rows with the
+event codec and bounds backward lookup by the maximum 256-entry span.
 
 **History.** Make all 29 concrete journal event kinds eligible, grouped by session and kind.
 The [existing packer](../history_service/internal/storage/blocks.go) supports only six.
