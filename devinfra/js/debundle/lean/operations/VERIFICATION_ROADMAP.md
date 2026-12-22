@@ -127,6 +127,13 @@ report in `certified_startup_test` and `joint_decision_axioms_test`.
 for the existing writable property and the separate absent-key rule.
 Run `//devinfra/js/debundle/lean:writable_global_axioms_test` for assignment
 to an ordinary writable global and the saved-value comparison.
+Run `machine_own_write_axioms_test` and `operations_effect_bridge_test` for
+the reached statement. Check the fuel boundary, the new value through an
+alias and both orders against another field, object, allocation, RHS
+read and overwrite. Keep the refusal cases for missing or non-writable
+properties, accessors, arrays and proxies. In `reached_fields_test`, split
+an exported snapshot across an aliased write and change the snapshot
+to read the overwritten property.
 
 **Binding updates.** Run `operations_effect_bridge_test` on the alias of
 a fresh object and a read through the alias. Moving the read across the

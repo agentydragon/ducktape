@@ -2748,6 +2748,22 @@ a guarded `writeObj`, including the object’s enumeration revision.
 The [global binding case](../EsmSplit/CoreJS/WritableGlobal.lean)
 discharges the guard with its own unsealed-global premise.
 
+For an expression statement `base.x = rhs`, the [reached row](Operations/Machine/OwnWrite.lean)
+evaluates the receiver before the RHS and calls PutValue on that saved
+object. Both operands must have read-only derivations at the current cut.
+Require a non-root receiver, no proxy, array or integer view, and an
+existing writable own data property. The machine uses the two operand
+costs plus seven transitions for assignment and three for statement
+entry, discard and return. Prove exhaustion just below that boundary and
+normal completion at it. Fuel monotonicity covers every other budget.
+
+The [linked pair comparison](Operations/LinkedExchange.lean) resolves
+the receiver and RHS again at each position in each order. Compare both
+the threshold and the full final state, including heap and binding values.
+For `alias = obj`, a read of `obj.y` can therefore move across
+`alias.x = 2` even though a read of `obj.x` may change. The static
+scan still treats such a write as a barrier.
+
 A [retained call](Operations/Machine/Declaration.lean) produces the same
 update as a nonallocating declaration. It reads the callee cell and the
 cells reached through the closure. The heap premise is equality of the
