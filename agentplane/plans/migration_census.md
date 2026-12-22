@@ -73,7 +73,7 @@ before converting any historical reply.
   should return zero. Check that migration 14 removed the packed table with
   `SELECT to_regclass('public.thread_draft_legacy_replay') IS NULL`. Visible drafts
   can retain their original IDs until edited or discarded.
-- Policy: check every supported writer supplies the expiry projection before dropping
-  the JSON branch of `policy_binding_project_expiry`. The trigger resets the supplied flag.
+- Policy: after all replicas run the Goose 32 queries, drop `binding_projection_supplied`.
+  Check deployed revisions: older generated SQL reads and writes the column.
 - GitHub Observer: trace `github_legacy_projection` in triggers and branch and fanout
   queries. Current webhook inputs can still require the function.
