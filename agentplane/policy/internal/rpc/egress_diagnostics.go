@@ -2,7 +2,6 @@ package rpc
 
 import (
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
 	"github.com/agentydragon/ducktape/agentplane/policy/resolution"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
@@ -15,20 +14,15 @@ func egressDiagnostics(records []identitystore.PolicyRecord) (func(*policypb.Pol
 	catalog := resolution.New(ruleTypes[0], resources.ParseRule, ruleTypes[1:]...)
 	identities := make(map[string]*policypb.PolicyResourceIdentity, len(records))
 	for _, record := range records {
-		var set policyapi.PolicySet
-		if err := record.Decode(&set); err != nil {
+		set, err := setRecordMessage(record)
+		if err != nil {
 			return nil, err
 		}
-		_ = catalog.Replace(catalog.Parse(&set)) // Refusals are retained in the catalog and reported per binding.
-		identities[set.Name] = identity(set.ObjectMeta)
+		_ = catalog.Replace(catalog.Parse(set)) // Refusals are retained in the catalog and reported per binding.
+		identities[set.GetIdentity().GetName()] = set.GetIdentity()
 	}
 	return func(binding *policypb.PolicyBinding) {
-		spec := binding.GetSpec()
-		var refs []policyapi.SetReference
-		for _, ref := range spec.GetPolicySetRefs() {
-			refs = append(refs, policyapi.SetReference{Name: ref.GetName(), UID: ref.GetUid()})
-		}
-		resolved := catalog.ResolvePinned(refs)
+		resolved := catalog.ResolvePinned(binding.GetSpec().GetPolicySetRefs())
 		diagnostics := &policypb.EgressBindingDiagnostics{MissingSets: resolved.Missing}
 		for _, set := range resolved.Refused {
 			diagnostics.InvalidSets = append(diagnostics.InvalidSets, &policypb.EgressBindingDiagnostics_InvalidSet{

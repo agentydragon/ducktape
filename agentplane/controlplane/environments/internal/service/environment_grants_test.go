@@ -4,6 +4,9 @@ import (
 	"errors"
 	"testing"
 
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/access"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/resume"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/lifecycle"
@@ -11,12 +14,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 )
 
 func TestIdentityResumeProjectionAndDelegatedAdmissionFollowCurrentGrant(t *testing.T) {
@@ -51,8 +51,8 @@ func TestIdentityResumeProjectionAndDelegatedAdmissionFollowCurrentGrant(t *test
 		t.Fatalf("ungranted own resume = %v", err)
 	}
 	const policySetUID = "00000000-0000-4000-8000-00000000000d"
-	rules.PutPolicySet(&policyapi.PolicySet{ObjectMeta: metav1.ObjectMeta{Name: "test-resume", UID: types.UID(policySetUID)}, Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: "environment", Operations: []string{"resume"}, Environments: []policyapi.EnvironmentSelector{{BoundIdentity: &policyapi.BoundIdentitySelector{Self: true}}}}}}})
-	rules.PutBinding(&policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Name: "test-binding"}, Spec: policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{UID: identity.UID}}, PolicySetRefs: []policyapi.SetReference{{UID: policySetUID}}}})
+	rules.PutPolicySet(&policypb.PolicySet{Identity: &policypb.PolicyResourceIdentity{Name: "test-resume", Uid: policySetUID}, Spec: &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{Type: "environment", Operations: []string{"resume"}, Environments: []*resourcepb.EnvironmentSelector{{BoundIdentity: &resourcepb.BoundIdentitySelector{Self: true}}}}}}})
+	rules.PutBinding(&policypb.PolicyBinding{Identity: &policypb.PolicyResourceIdentity{Name: "test-binding"}, Spec: &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: identity.UID}}, PolicySetRefs: []*resourcepb.SetReference{{Uid: policySetUID}}}})
 	view, err = rpc.GetEnvironment(ctx, get)
 	if err != nil || view.GetActions().GetResumeToken() != token || view.GetActions().GetWakeGeneration() != sandbox.Spec.WakeGeneration {
 		t.Fatalf("granted projection = %v, %v", view, err)
@@ -121,10 +121,10 @@ func TestDelegatedEnvironmentRead(t *testing.T) {
 	}
 	check(false)
 	const setUID = "00000000-0000-4000-8000-00000000000d"
-	rules.PutBinding(&policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Name: "test-binding"}, Spec: policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{UID: identity.UID}}, PolicySetRefs: []policyapi.SetReference{{UID: setUID}}}})
-	selector := policyapi.EnvironmentSelector{Sandbox: &policyapi.SandboxTarget{Name: sandbox.Name, UID: sandbox.UID}}
+	rules.PutBinding(&policypb.PolicyBinding{Identity: &policypb.PolicyResourceIdentity{Name: "test-binding"}, Spec: &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: identity.UID}}, PolicySetRefs: []*resourcepb.SetReference{{Uid: setUID}}}})
+	selector := &resourcepb.EnvironmentSelector{Sandbox: &resourcepb.SandboxTarget{Name: sandbox.Name, Uid: string(sandbox.UID)}}
 	grant := func(op string) {
-		rules.PutPolicySet(&policyapi.PolicySet{ObjectMeta: metav1.ObjectMeta{Name: "test-read", UID: types.UID(setUID)}, Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: "environment", Operations: []string{op}, Environments: []policyapi.EnvironmentSelector{selector}}}}})
+		rules.PutPolicySet(&policypb.PolicySet{Identity: &policypb.PolicyResourceIdentity{Name: "test-read", Uid: setUID}, Spec: &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{Type: "environment", Operations: []string{op}, Environments: []*resourcepb.EnvironmentSelector{selector}}}}})
 	}
 	grant("resume")
 	check(false)
@@ -136,13 +136,13 @@ func TestDelegatedEnvironmentRead(t *testing.T) {
 	policyError = errors.New("watch unavailable")
 	check(false)
 	policyError = nil
-	selector.Sandbox = &policyapi.SandboxTarget{Name: sandbox.Name, UID: "another-uid"}
+	selector.Sandbox = &resourcepb.SandboxTarget{Name: sandbox.Name, Uid: "another-uid"}
 	grant("read")
 	check(false)
-	selector = policyapi.EnvironmentSelector{BoundIdentity: &policyapi.BoundIdentitySelector{Name: worker.Name, UID: identity.UID}}
+	selector = &resourcepb.EnvironmentSelector{BoundIdentity: &resourcepb.BoundIdentitySelector{Name: worker.Name, Uid: identity.UID}}
 	grant("read")
 	check(false)
-	selector.BoundIdentity = &policyapi.BoundIdentitySelector{Name: worker.Name, UID: worker.UID}
+	selector.BoundIdentity = &resourcepb.BoundIdentitySelector{Name: worker.Name, Uid: worker.UID}
 	grant("read")
 	check(true)
 	rules.DeleteBinding("test-binding")

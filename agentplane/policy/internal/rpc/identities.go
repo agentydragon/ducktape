@@ -13,6 +13,7 @@ import (
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
+	"github.com/agentydragon/ducktape/agentplane/policy/resolution"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc/codes"
@@ -221,7 +222,7 @@ func (s *Service) GrantIdentityPolicyBinding(ctx context.Context, request *polic
 		ObjectMeta: metav1.ObjectMeta{
 			Namespace: s.namespace, GenerateName: identity.Name + "-", Annotations: record,
 			// DeleteIdentity removes this grant in the transaction that tombstones the Identity.
-			Labels: map[string]string{policyapi.IdentityUIDLabel: uid},
+			Labels: map[string]string{resolution.IdentityUIDLabel: uid},
 		},
 		Spec: policyapi.PolicyBindingSpec{
 			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: identity.Name}},
@@ -273,7 +274,7 @@ func (s *Service) RevokeIdentityPolicyBinding(ctx context.Context, request *poli
 	if _, managed := binding.Labels[policyapi.FluxKustomizationNameLabel]; managed {
 		return nil, status.Error(codes.Aborted, "PolicyBinding is managed by Flux")
 	}
-	if binding.Labels[policyapi.IdentityUIDLabel] != uid || !binding.Spec.Subject.Identity.Matches(identity.Name, identity.UID.String()) || len(binding.OwnerReferences) != 0 {
+	if binding.Labels[resolution.IdentityUIDLabel] != uid || !binding.Spec.Subject.Identity.Matches(identity.Name, identity.UID.String()) || len(binding.OwnerReferences) != 0 {
 		return nil, status.Error(codes.Aborted, "PolicyBinding is not owned by this Identity")
 	}
 	if err := s.removeBinding(ctx, binding); err != nil {

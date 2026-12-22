@@ -4,6 +4,9 @@ import (
 	"testing"
 	"time"
 
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxclaims"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/observedstate"
 
@@ -15,7 +18,6 @@ import (
 	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
@@ -24,7 +26,6 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/sets"
 )
@@ -71,18 +72,18 @@ func TestServiceDelegatedResumeUsesEffectiveIdentityGrant(t *testing.T) {
 			rules.PutIdentity(caller)
 			if tc.grant {
 				const policySetUID = "00000000-0000-4000-8000-00000000000e"
-				rules.PutPolicySet(&policyapi.PolicySet{
-					ObjectMeta: metav1.ObjectMeta{Namespace: discoveryNamespace, Name: "test-resume", UID: types.UID(policySetUID)},
-					Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{
+				rules.PutPolicySet(&policypb.PolicySet{
+					Identity: &policypb.PolicyResourceIdentity{Namespace: discoveryNamespace, Name: "test-resume", Uid: policySetUID},
+					Spec: &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{
 						Type: "environment", Operations: []string{"resume"},
-						Environments: []policyapi.EnvironmentSelector{{BoundIdentity: &policyapi.BoundIdentitySelector{Self: true}}},
+						Environments: []*resourcepb.EnvironmentSelector{{BoundIdentity: &resourcepb.BoundIdentitySelector{Self: true}}},
 					}}},
 				})
-				rules.PutBinding(&policyapi.PolicyBinding{
-					ObjectMeta: metav1.ObjectMeta{Namespace: discoveryNamespace, Name: "test-binding"},
-					Spec: policyapi.PolicyBindingSpec{
-						Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{UID: caller.UID}},
-						PolicySetRefs: []policyapi.SetReference{{UID: policySetUID}},
+				rules.PutBinding(&policypb.PolicyBinding{
+					Identity: &policypb.PolicyResourceIdentity{Namespace: discoveryNamespace, Name: "test-binding"},
+					Spec: &resourcepb.PolicyBindingSpec{
+						Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: caller.UID}},
+						PolicySetRefs: []*resourcepb.SetReference{{Uid: policySetUID}},
 					},
 				})
 			}

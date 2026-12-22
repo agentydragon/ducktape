@@ -6,8 +6,9 @@ import (
 	"fmt"
 	"slices"
 
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
+	"github.com/agentydragon/ducktape/agentplane/policy/resolution"
 	"k8s.io/apimachinery/pkg/types"
 )
 
@@ -20,7 +21,7 @@ const (
 
 // Ready is the condition kept on bindings whose environment rules this reader enforces.
 var Ready = reader.Condition{
-	Type: policyapi.EnvironmentReady, Rules: "environment rules",
+	Type: "EnvironmentReady", Rules: "environment rules",
 	Reason: "Enforced",
 }
 
@@ -28,7 +29,7 @@ var Ready = reader.Condition{
 // current Environment on every lookup, so boundIdentity:self follows the caller's Identity.
 type Rule struct {
 	Operations   []string
-	Environments []policyapi.EnvironmentSelector
+	Environments []*resourcepb.EnvironmentSelector
 }
 
 // NewIndex returns the shared Identity grant index for environment rules.
@@ -37,7 +38,7 @@ func NewIndex() *reader.Index[Rule] {
 }
 
 // ParseRule reads one environment rule, refusing operations or fields this slice cannot enforce.
-func ParseRule(rule policyapi.Rule) (Rule, error) {
+func ParseRule(rule *resourcepb.Rule) (Rule, error) {
 	if rule.Type != ruleType {
 		return Rule{}, fmt.Errorf("rule type %q is not %q", rule.Type, ruleType)
 	}
@@ -66,12 +67,12 @@ func ParseRule(rule policyapi.Rule) (Rule, error) {
 		if seen[bindSession] && selector.Sandbox != nil && selector.BoundIdentity == nil {
 			return Rule{}, fmt.Errorf("environments[%d].sandbox must also name boundIdentity for bind_session", i)
 		}
-		if selector.Sandbox != nil && !selector.Sandbox.Valid() {
+		if selector.Sandbox != nil && !resolution.SandboxTargetPinned(selector.Sandbox) {
 			return Rule{}, fmt.Errorf("environments[%d].sandbox requires a UID", i)
 		}
 		if selector.BoundIdentity != nil {
 			identity := selector.BoundIdentity
-			if (identity.UID != "") == identity.Self {
+			if (identity.Uid != "") == identity.Self {
 				return Rule{}, fmt.Errorf("environments[%d].boundIdentity requires exactly one of UID or self", i)
 			}
 			if identity.Self && identity.Name != "" {
@@ -131,10 +132,10 @@ func Evaluate(index *reader.Index[Rule], caller reader.Identity, operation strin
 	return grant
 }
 
-func matches(selector policyapi.EnvironmentSelector, caller reader.Identity, environment Environment) bool {
+func matches(selector *resourcepb.EnvironmentSelector, caller reader.Identity, environment Environment) bool {
 	if selector.Sandbox != nil {
 		target := selector.Sandbox
-		if !target.Matches(environment.Name, environment.UID) {
+		if !resolution.SandboxTargetMatches(target, environment.Name, string(environment.UID)) {
 			return false
 		}
 	}
@@ -142,7 +143,7 @@ func matches(selector policyapi.EnvironmentSelector, caller reader.Identity, env
 		if environment.Identity == nil {
 			return false
 		}
-		identity := reader.Identity{Name: selector.BoundIdentity.Name, UID: selector.BoundIdentity.UID}
+		identity := reader.Identity{Name: selector.BoundIdentity.Name, UID: selector.BoundIdentity.Uid}
 		if selector.BoundIdentity.Self {
 			identity = caller
 		}

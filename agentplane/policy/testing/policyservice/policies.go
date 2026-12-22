@@ -18,33 +18,28 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func encodeSpec(t *testing.T, spec any, wire proto.Message) {
-	t.Helper()
-	if _, err := resourceproto.Encode(spec, wire); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // SeedDatabasePolicyBinding creates Identity bindings through the policy manager.
 // ServiceAccount fixtures represent persisted records from before Identity-only admission.
-func (f *Fixture) SeedDatabasePolicyBinding(t *testing.T, name string, spec policyapi.PolicyBindingSpec) {
+func (f *Fixture) SeedDatabasePolicyBinding(t *testing.T, name string, spec *resourcepb.PolicyBindingSpec) {
 	t.Helper()
-	if spec.Subject.Identity == nil && spec.Subject.Namespace != "" && spec.Subject.Name != "" {
+	if subject := spec.GetSubject(); subject.GetIdentity() == nil && subject.GetNamespace() != "" && subject.GetName() != "" {
 		f.seedLegacyBinding(t, name, spec)
 		return
 	}
-	wire := &resourcepb.PolicyBindingSpec{}
-	encodeSpec(t, spec, wire)
-	if _, err := f.manager.CreatePolicyBinding(t.Context(), &policypb.CreatePolicyBindingRequest{Name: name, Spec: wire}); err != nil {
+	if _, err := f.policyManager(t).CreatePolicyBinding(t.Context(), &policypb.CreatePolicyBindingRequest{Name: name, Spec: spec}); err != nil {
 		t.Fatalf("create PolicyBinding %q: %v", name, err)
 	}
 }
 
-// Reader tests still need pre-upgrade records until ServiceAccount readers retire.
-func (f *Fixture) seedLegacyBinding(t *testing.T, name string, spec policyapi.PolicyBindingSpec) {
+// Reader tests still need pre-upgrade records until ServiceAccount readers retire. The row is the stored
+// Kubernetes-object JSON the Policy Controller keeps.
+func (f *Fixture) seedLegacyBinding(t *testing.T, name string, wire *resourcepb.PolicyBindingSpec) {
 	t.Helper()
 	uid := uuid.New()
-	binding := &policyapi.PolicyBinding{Spec: *spec.DeepCopy()}
+	binding := &policyapi.PolicyBinding{}
+	if err := resourceproto.Decode(wire, &binding.Spec); err != nil {
+		t.Fatal(err)
+	}
 	binding.Name, binding.Namespace, binding.UID, binding.Generation = name, f.namespace, types.UID(uid.String()), 1
 	err := f.records.PolicyTransaction(t.Context(), func(tx *identitystore.PolicyTx) error {
 		for i, ref := range binding.Spec.PolicySetRefs {
@@ -77,44 +72,40 @@ func (f *Fixture) seedLegacyBinding(t *testing.T, name string, spec policyapi.Po
 	}
 }
 
-func (f *Fixture) DatabasePolicySet(t *testing.T, name string) *policyapi.PolicySet {
+// DatabasePolicySet reads a PolicySet as PolicyService serves it.
+func (f *Fixture) DatabasePolicySet(t *testing.T, name string) *policypb.PolicySet {
 	t.Helper()
-	result := &policyapi.PolicySet{}
-	record, err := f.records.Policy(t.Context(), identitystore.Set, name)
+	response, err := f.policyManager(t).GetPolicySet(t.Context(), &policypb.GetPolicySetRequest{Name: name})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := record.Decode(result); err != nil {
-		t.Fatal(err)
-	}
-	return result
+	return response.GetPolicySet()
 }
 
-func (f *Fixture) DatabasePolicyBinding(t *testing.T, name string) *policyapi.PolicyBinding {
+// DatabasePolicyBinding reads a PolicyBinding as PolicyService serves it.
+func (f *Fixture) DatabasePolicyBinding(t *testing.T, name string) *policypb.PolicyBinding {
 	t.Helper()
-	result := &policyapi.PolicyBinding{}
-	record, err := f.records.Policy(t.Context(), identitystore.Binding, name)
+	response, err := f.policyManager(t).GetPolicyBinding(t.Context(), &policypb.GetPolicyBindingRequest{Name: name})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := record.Decode(result); err != nil {
-		t.Fatal(err)
-	}
-	return result
+	return response.GetBinding()
 }
 
-func (f *Fixture) UpdateDatabasePolicySet(t *testing.T, set *policyapi.PolicySet) {
+func (f *Fixture) UpdateDatabasePolicySet(t *testing.T, set *policypb.PolicySet) {
 	t.Helper()
-	wire := &resourcepb.PolicySetSpec{}
-	encodeSpec(t, set.Spec, wire)
-	if _, err := f.manager.UpdatePolicySet(t.Context(), &policypb.UpdatePolicySetRequest{Name: set.Name, RecordUid: string(set.UID), Spec: wire}); err != nil {
+	if _, err := f.policyManager(t).UpdatePolicySet(t.Context(), &policypb.UpdatePolicySetRequest{
+		Name: set.GetIdentity().GetName(), RecordUid: set.GetIdentity().GetUid(), Spec: set.GetSpec(),
+	}); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func (f *Fixture) DeleteDatabasePolicySet(t *testing.T, set *policyapi.PolicySet) {
+func (f *Fixture) DeleteDatabasePolicySet(t *testing.T, set *policypb.PolicySet) {
 	t.Helper()
-	if _, err := f.manager.DeletePolicySet(t.Context(), &policypb.DeletePolicySetRequest{Name: set.Name, RecordUid: string(set.UID)}); err != nil {
+	if _, err := f.policyManager(t).DeletePolicySet(t.Context(), &policypb.DeletePolicySetRequest{
+		Name: set.GetIdentity().GetName(), RecordUid: set.GetIdentity().GetUid(),
+	}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -124,22 +115,21 @@ func (f *Fixture) ReportBindingCondition(t *testing.T, name string, condition *r
 	t.Helper()
 	binding := f.DatabasePolicyBinding(t, name)
 	if _, err := f.policy.ReportPolicyBindingCondition(t.Context(), &policypb.ReportPolicyBindingConditionRequest{
-		Name: name, Uid: string(binding.UID), Generation: binding.Generation, Condition: condition,
+		Name: name, Uid: binding.GetIdentity().GetUid(), Generation: binding.GetGeneration(), Condition: condition,
 	}); err != nil {
 		t.Fatal(err)
 	}
 }
 
-// SeedPolicies creates policy records for reader tests. The objects are only
-// typed spec builders; nothing is sent to Kubernetes.
-func (f *Fixture) SeedPolicies(t *testing.T, objects ...interface{ GetName() string }) {
+// SeedPolicies creates the given PolicySets and PolicyBindings by their names and specs.
+func (f *Fixture) SeedPolicies(t *testing.T, objects ...proto.Message) {
 	t.Helper()
 	for _, object := range objects {
 		switch object := object.(type) {
-		case *policyapi.PolicySet:
-			f.SeedDatabasePolicySet(t, object.Name, object.Spec)
-		case *policyapi.PolicyBinding:
-			f.SeedDatabasePolicyBinding(t, object.Name, object.Spec)
+		case *policypb.PolicySet:
+			f.SeedDatabasePolicySet(t, object.GetIdentity().GetName(), object.GetSpec())
+		case *policypb.PolicyBinding:
+			f.SeedDatabasePolicyBinding(t, object.GetIdentity().GetName(), object.GetSpec())
 		default:
 			t.Fatalf("unsupported policy fixture resource %T", object)
 		}

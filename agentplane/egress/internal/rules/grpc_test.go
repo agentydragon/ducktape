@@ -21,7 +21,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	"github.com/agentydragon/ducktape/agentplane/policy/resolution"
 	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
@@ -156,9 +157,9 @@ func TestGetRulesDiscoversPostgresTargetWithoutCredentialMaterial(t *testing.T) 
 	workload := rulesWorkload(t, "db-reader")
 	index := policy.NewIndex()
 	index.Rules.PutIdentity(workload.Identity)
-	index.Rules.PutPolicySet(policytest.Set(workload.policy.Namespace(), "database", policyapi.Rule{
-		Type: resources.PostgresRuleType, CredentialRef: &policyapi.CredentialRef{Name: "db-reader", UID: "credential-uid"},
-		Postgres: &policyapi.PostgresRule{
+	index.Rules.PutPolicySet(policytest.Set(workload.policy.Namespace(), "database", &resourcepb.Rule{
+		Type: resources.PostgresRuleType, CredentialRef: &resourcepb.CredentialRef{Name: "db-reader", Uid: "credential-uid"},
+		Postgres: &resourcepb.PostgresRule{
 			Host: "postgres.example.test", Port: 6432, Databases: []string{"application", "analytics"},
 			Username: "app-reader", ClusterInternal: true,
 		},
@@ -202,15 +203,15 @@ func TestGetRulesDiscoversPostgresTargetWithoutCredentialMaterial(t *testing.T) 
 func TestGetRulesDoesNotAdvertiseUnpinnedCredential(t *testing.T) {
 	for name, uid := range map[string]string{
 		"empty UID":      "",
-		"unresolved UID": policyapi.UnresolvedCredentialUID,
+		"unresolved UID": resolution.UnresolvedCredentialUID,
 	} {
 		t.Run(name, func(t *testing.T) {
 			workload := rulesWorkload(t, "sb")
 			index := policy.NewIndex()
 			index.Rules.PutIdentity(workload.Identity)
-			index.Rules.PutPolicySet(policytest.Set(workload.policy.Namespace(), "github", policyapi.Rule{
+			index.Rules.PutPolicySet(policytest.Set(workload.policy.Namespace(), "github", &resourcepb.Rule{
 				Type: resources.EgressRuleType, Hosts: []string{"api.github.com"},
-				CredentialRef: &policyapi.CredentialRef{Name: githubCredential.Name, UID: uid},
+				CredentialRef: &resourcepb.CredentialRef{Name: githubCredential.Name, Uid: uid},
 			}))
 			index.Rules.PutBinding(binding(workload.policy.Namespace(), workload.Identity, "grant", "github"))
 			index.PutCredential(githubCredential)
@@ -274,7 +275,7 @@ func TestGetRulesKeepsAnEmptyListDistinctFromAnAbsentOne(t *testing.T) {
 	workload := rulesWorkload(t, "sb")
 	index := policy.NewIndex()
 	index.Rules.PutIdentity(workload.Identity)
-	index.Rules.PutPolicySet(policytest.Set(workload.policy.Namespace(), "none", policyapi.Rule{
+	index.Rules.PutPolicySet(policytest.Set(workload.policy.Namespace(), "none", &resourcepb.Rule{
 		Type: resources.EgressRuleType, Hosts: []string{"a.example.com"}, Methods: []string{}, Paths: []string{},
 	}))
 	index.Rules.PutBinding(binding(workload.policy.Namespace(), workload.Identity, "b", "none"))

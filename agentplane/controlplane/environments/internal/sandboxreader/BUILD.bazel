@@ -31,7 +31,6 @@ go_test(
         "//agentplane/controlplane/environments/sandboxapi",
         "//agentplane/identity/auth",
         "//agentplane/net/peertls",
-        "//agentplane/policy/api/v1alpha1",
         "//agentplane/policy/testing/policyservice",
         "//agentplane/proto:identity_go_proto",
         "//agentplane/testing/kubeapiserver",

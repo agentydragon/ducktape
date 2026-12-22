@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy/resolution"
 )
 
 var ErrCredentialReference = errors.New("EgressCredential reference could not be resolved")
@@ -38,7 +39,7 @@ func (p *PolicyTx) PinPolicySetCredentials(spec, previous *policyapi.PolicySetSp
 				ref.UID = uid
 			}
 		}
-		if _, retained := pins[ref.UID]; retained || ref.UID == policyapi.UnresolvedCredentialUID {
+		if _, retained := pins[ref.UID]; retained || ref.UID == resolution.UnresolvedCredentialUID {
 			continue
 		}
 
@@ -49,7 +50,7 @@ func (p *PolicyTx) PinPolicySetCredentials(spec, previous *policyapi.PolicySetSp
 			case err == nil:
 				live = record.UID.String()
 			case errors.Is(err, ErrPolicyNotFound):
-				live = policyapi.UnresolvedCredentialUID
+				live = resolution.UnresolvedCredentialUID
 			default:
 				return err
 			}

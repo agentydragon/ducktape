@@ -12,14 +12,15 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
+	"github.com/agentydragon/ducktape/agentplane/policy/resolution"
+	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyspec"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
-	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/wait"
 )
 
@@ -43,23 +44,23 @@ func (s *served) submitAs(t *testing.T, token string, request *action_servicepb.
 	return response.GetActionRequest(), err
 }
 
-func actionPolicy(policy policyapi.ActionPolicy) policyapi.Rule {
-	return policyapi.Rule{Type: "action_auto_approve", Policy: &policy}
+func actionPolicy(policy *resourcepb.ActionPolicy) *resourcepb.Rule {
+	return &resourcepb.Rule{Type: "action_auto_approve", Policy: policy}
 }
 
-func exactActions(group string, names ...string) policyapi.Rule {
-	return actionPolicy(policyapi.ActionPolicy{Type: "exact_actions", Actions: map[string]policyapi.ActionNames{group: names}})
+func exactActions(group string, names ...string) *resourcepb.Rule {
+	return actionPolicy(&resourcepb.ActionPolicy{Type: "exact_actions", Actions: map[string]*structpb.ListValue{group: policyspec.ActionNames(names...)}})
 }
 
 // bind grants the caller the rules through one PolicySet and one PolicyBinding in the served API's policy namespace,
 // and returns once the policy index resolves the binding.
-func (s *served) bind(t *testing.T, rules ...policyapi.Rule) {
+func (s *served) bind(t *testing.T, rules ...*resourcepb.Rule) {
 	t.Helper()
-	s.namespace.identities.SeedDatabasePolicySet(t, "test-set", policyapi.PolicySetSpec{Rules: rules})
+	s.namespace.identities.SeedDatabasePolicySet(t, "test-set", &resourcepb.PolicySetSpec{Rules: rules})
 	subject := reader.Identity(s.caller.Identity)
 	s.removeCallerBinding(t)
-	s.namespace.identities.SeedDatabasePolicyBinding(t, testPolicyBinder, policyapi.PolicyBindingSpec{
-		Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: subject.Name}}, PolicySetRefs: policyapi.RequestedSets([]string{"test-set"}),
+	s.namespace.identities.SeedDatabasePolicyBinding(t, testPolicyBinder, &resourcepb.PolicyBindingSpec{
+		Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: subject.Name}}, PolicySetRefs: policyspec.RequestedSets("test-set"),
 	})
 	if err := wait.PollUntilContextTimeout(t.Context(), 20*time.Millisecond, callDeadline, true, func(context.Context) (bool, error) {
 		bindings := s.index.ResolveBindings(subject)
@@ -126,11 +127,11 @@ sessions:
 	}
 	s := serveWith(t, configured)
 	callerRule := exactActions("sessions", "change", "single")
-	callerRule.Policy.ExecutionProfileID = new("caller")
-	serviceRule := policyapi.Rule{Type: policyapi.ActionAutoApproveRuleType, Policy: &policyapi.ActionPolicy{
-		Type: "argument_schema", Actions: map[string]policyapi.ActionNames{"sessions": {"change"}},
-		ExecutionProfileID: new("service"),
-		Schema:             &runtime.RawExtension{Raw: []byte(`{"properties":{"target":{"const":"reviewed"}},"required":["target"]}`)},
+	callerRule.Policy.ExecutionProfileId = new("caller")
+	serviceRule := &resourcepb.Rule{Type: resolution.ActionAutoApproveRuleType, Policy: &resourcepb.ActionPolicy{
+		Type: "argument_schema", Actions: map[string]*structpb.ListValue{"sessions": policyspec.ActionNames("change")},
+		ExecutionProfileId: new("service"),
+		Schema:             policyspec.Object(`{"properties":{"target":{"const":"reviewed"}},"required":["target"]}`),
 	}}
 	s.bind(t, exactActions("sessions", "change"), callerRule, serviceRule)
 
@@ -234,8 +235,8 @@ func TestASubmissionAPolicyAllowsArrivesAllowedWithTheObjectsItWasDecidedOn(t *t
 
 func TestAPublicRepositoryPolicyAllowsOnlyWhatGitHubConfirmsPublic(t *testing.T) {
 	s := serve(t)
-	s.bind(t, actionPolicy(policyapi.ActionPolicy{
-		Type: "github_public_repository", Actions: map[string]policyapi.ActionNames{"test-github": {"get_file_contents"}},
+	s.bind(t, actionPolicy(&resourcepb.ActionPolicy{
+		Type: "github_public_repository", Actions: map[string]*structpb.ListValue{"test-github": policyspec.ActionNames("get_file_contents")},
 	}))
 	submit := func(key, owner, repository string) *action_servicepb.ActionRequest {
 		t.Helper()
@@ -297,9 +298,9 @@ func TestUnvalidatedToolStillEnforcesArgumentPolicy(t *testing.T) {
 		inspected.GetAction().GetInputSchemaValidation().GetReason() != action_servicepb.InputSchemaValidationReason_INPUT_SCHEMA_VALIDATION_REASON_SCHEMA_COMPILE_FAILED {
 		t.Fatalf("unvalidated Action status = %v, %v", inspected, err)
 	}
-	s.bind(t, actionPolicy(policyapi.ActionPolicy{
-		Type: "argument_schema", Actions: map[string]policyapi.ActionNames{"test-broken": {"test-action"}},
-		Schema: &runtime.RawExtension{Raw: []byte(`{"type":"object","properties":{"safe":{"const":true}},"required":["safe"]}`)},
+	s.bind(t, actionPolicy(&resourcepb.ActionPolicy{
+		Type: "argument_schema", Actions: map[string]*structpb.ListValue{"test-broken": policyspec.ActionNames("test-action")},
+		Schema: policyspec.Object(`{"type":"object","properties":{"safe":{"const":true}},"required":["safe"]}`),
 	}))
 	denied := envelope(t, "test-unvalidated-denied", "test-broken", "test-action", map[string]any{"safe": false})
 	denied.DecidedOnly = true
@@ -497,9 +498,9 @@ func TestSubmitReportsPatternEvaluationFailureAsUnavailable(t *testing.T) {
 func TestPolicyEvaluationFailureStopsLaterAutoApproval(t *testing.T) {
 	const definitions = `{"test-group":{"title":"t","description":"d","executor":{"executor_kind":"EXECUTOR_KIND_MCP","description":"e"},"actions":{"test-action":{"description":"d","input_schema":{"type":"object"}}}}}`
 	s := serveWith(t, newCatalog(t, definitions))
-	s.bind(t, actionPolicy(policyapi.ActionPolicy{
-		Type: "argument_schema", Actions: map[string]policyapi.ActionNames{"test-group": {"test-action"}},
-		Schema: &runtime.RawExtension{Raw: []byte(`{"properties":{"value":{"not":{"pattern":"^(?=a)(a+)+$"}}}}`)},
+	s.bind(t, actionPolicy(&resourcepb.ActionPolicy{
+		Type: "argument_schema", Actions: map[string]*structpb.ListValue{"test-group": policyspec.ActionNames("test-action")},
+		Schema: policyspec.Object(`{"properties":{"value":{"not":{"pattern":"^(?=a)(a+)+$"}}}}`),
 	}), exactActions("test-group", "test-action"))
 	args := map[string]any{"value": strings.Repeat("a", 96) + "!"}
 	request := envelope(t, "test-policy-pattern-timeout", "test-group", "test-action", args)

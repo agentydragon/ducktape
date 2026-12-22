@@ -15,7 +15,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/reference"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
@@ -47,7 +46,7 @@ func TestMain(m *testing.M) {
 func runWithAPIServer(m *testing.M) int {
 	return kubeapiserver.Run(m, func(server *kubeapiserver.Server) (err error) {
 		scheme := runtime.NewScheme()
-		for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, policyapi.AddToScheme} {
+		for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme} {
 			if err := add(scheme); err != nil {
 				return err
 			}

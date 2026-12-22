@@ -12,6 +12,7 @@ import (
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
+	"github.com/agentydragon/ducktape/agentplane/policy/resolution"
 	"github.com/agentydragon/ducktape/agentplane/policy/sessionaccess/sessionrule"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/proto/resourceproto"
@@ -112,7 +113,7 @@ func canonicalPolicyRules(spec *resourcepb.PolicySetSpec) (*resourcepb.PolicySet
 		case resourcepb.RuleKind_RULE_KIND_EGRESS:
 			tag = "egress"
 		case resourcepb.RuleKind_RULE_KIND_ACTION_AUTO_APPROVE:
-			tag = policyapi.ActionAutoApproveRuleType
+			tag = resolution.ActionAutoApproveRuleType
 		case resourcepb.RuleKind_RULE_KIND_SESSION_INBOX_ACCESS:
 			tag = "session_inbox_access"
 		case resourcepb.RuleKind_RULE_KIND_SESSION_ACCESS:
@@ -261,7 +262,7 @@ func (s *Service) UpdatePolicyBinding(ctx context.Context, request *policypb.Upd
 		if err != nil {
 			return false, err
 		}
-		if (len(current.OwnerReferences) != 0 || current.Labels[policyapi.IdentityUIDLabel] != "") && !proto.Equal(actual.GetSubject(), requested.GetSubject()) {
+		if (len(current.OwnerReferences) != 0 || current.Labels[resolution.IdentityUIDLabel] != "") && !proto.Equal(actual.GetSubject(), requested.GetSubject()) {
 			return false, status.Error(codes.FailedPrecondition, "an owned grant cannot change its subject")
 		}
 		current.Spec = desired.Spec
@@ -545,11 +546,11 @@ func (s *Service) policySetSpec(name string, wire *resourcepb.PolicySetSpec) (*p
 	if err := checkedPolicyName(name); err != nil {
 		return nil, err
 	}
-	var spec policyapi.PolicySetSpec
-	if err := decodeSpec(wire, &spec); err != nil {
+	if err := validateRules(wire.GetRules()); err != nil {
 		return nil, err
 	}
-	if err := validateRules(spec.Rules); err != nil {
+	var spec policyapi.PolicySetSpec
+	if err := decodeSpec(wire, &spec); err != nil {
 		return nil, err
 	}
 	return &policyapi.PolicySet{ObjectMeta: newPolicyMeta(s.namespace, name), Spec: spec}, nil
@@ -586,7 +587,7 @@ func validateSubject(subject policyapi.Subject) error {
 	return status.Error(codes.InvalidArgument, "PolicyBinding subject must name only an Identity")
 }
 
-func validateRules(rules []policyapi.Rule) error {
+func validateRules(rules []*resourcepb.Rule) error {
 	if len(rules) < 1 || len(rules) > 256 {
 		return status.Error(codes.InvalidArgument, "a PolicySet needs 1 to 256 rules")
 	}
@@ -599,8 +600,8 @@ func validateRules(rules []policyapi.Rule) error {
 		case "egress":
 			valid = len(rule.Hosts) > 0 && len(rule.Hosts) <= 256 && !slices.Contains(rule.Hosts, "") &&
 				(!slices.Contains(rule.Hosts, "*") || (!rule.ClusterInternal && rule.CredentialRef == nil))
-		case policyapi.ActionAutoApproveRuleType:
-			valid = rule.Policy != nil && rule.Policy.ValidExecutionProfileID() && rule.Policy.Type != "" && len(rule.Policy.Actions) != 0
+		case resolution.ActionAutoApproveRuleType:
+			valid = rule.Policy != nil && resolution.ValidExecutionProfileID(rule.Policy) && rule.Policy.Type != "" && len(rule.Policy.Actions) != 0
 		case sessionrule.RuleType:
 			_, err := sessionrule.ParseRule(rule)
 			valid = err == nil
@@ -609,7 +610,7 @@ func validateRules(rules []policyapi.Rule) error {
 				(rule.Targets.AllSandboxes || len(rule.Targets.Sandboxes) != 0 || len(rule.Targets.InboxTags) != 0)
 			if rule.Targets != nil {
 				for _, target := range rule.Targets.Sandboxes {
-					valid = valid && target.Valid()
+					valid = valid && resolution.SandboxTargetPinned(target)
 				}
 			}
 		case "environment":
@@ -620,10 +621,10 @@ func validateRules(rules []policyapi.Rule) error {
 			for _, target := range rule.Environments {
 				valid = valid && (target.Sandbox != nil || target.BoundIdentity != nil)
 				if bound := target.BoundIdentity; bound != nil {
-					valid = valid && ((bound.Name != "" || bound.UID != "") != bound.Self)
+					valid = valid && ((bound.Name != "" || bound.Uid != "") != bound.Self)
 				}
 				if target.Sandbox != nil {
-					valid = valid && target.Sandbox.Valid() && (!slices.Contains(rule.Operations, "bind_session") || target.BoundIdentity != nil)
+					valid = valid && resolution.SandboxTargetPinned(target.Sandbox) && (!slices.Contains(rule.Operations, "bind_session") || target.BoundIdentity != nil)
 				}
 			}
 		}
@@ -631,13 +632,13 @@ func validateRules(rules []policyapi.Rule) error {
 			if len(validation.IsDNS1123Subdomain(ref.Name)) != 0 {
 				valid = false
 			}
-			if ref.UID != "" && ref.UID != policyapi.UnresolvedCredentialUID {
-				valid = valid && canonicaluuid.Valid(ref.UID)
+			if ref.Uid != "" && ref.Uid != resolution.UnresolvedCredentialUID {
+				valid = valid && canonicaluuid.Valid(ref.Uid)
 			}
 		}
 		if rule.TargetIdentity != nil && rule.Type != sessionrule.RuleType ||
-			rule.GitSmartHTTP != nil && rule.Type != resources.GitSmartHTTPRuleType ||
-			rule.GitHubAPI != nil && rule.Type != resources.GitHubAPIRuleType ||
+			rule.GitSmartHttp != nil && rule.Type != resources.GitSmartHTTPRuleType ||
+			rule.GithubApi != nil && rule.Type != resources.GitHubAPIRuleType ||
 			rule.Postgres != nil && rule.Type != resources.PostgresRuleType {
 			valid = false
 		}

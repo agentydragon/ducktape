@@ -205,19 +205,15 @@ func (f *Fixture) View() *identitycache.Cache {
 }
 
 // SeedDatabasePolicySet writes a starting PolicySet as the fixture's policy manager.
-func (f *Fixture) SeedDatabasePolicySet(t *testing.T, name string, spec policyapi.PolicySetSpec) {
+func (f *Fixture) SeedDatabasePolicySet(t *testing.T, name string, spec *resourcepb.PolicySetSpec) {
 	t.Helper()
-	if f.manager == nil {
-		t.Fatal("fixture has no policy manager")
-	}
-	wire := &resourcepb.PolicySetSpec{}
-	encodeSpec(t, spec, wire)
-	if _, err := f.manager.CreatePolicySet(t.Context(), &policypb.CreatePolicySetRequest{Name: name, Spec: wire}); err != nil {
+	if _, err := f.policyManager(t).CreatePolicySet(t.Context(), &policypb.CreatePolicySetRequest{Name: name, Spec: spec}); err != nil {
 		t.Fatal(err)
 	}
 }
 
-// DatabasePolicySets reads the fixture's policy records with their stored metadata.
+// DatabasePolicySets reads the fixture's stored PolicySet records with their stored metadata, such as owner
+// references, which PolicyService does not serve.
 func (f *Fixture) DatabasePolicySets(t *testing.T) []policyapi.PolicySet {
 	t.Helper()
 	records := f.policyRecords(t, identitystore.Set)
@@ -230,7 +226,7 @@ func (f *Fixture) DatabasePolicySets(t *testing.T) []policyapi.PolicySet {
 	return result
 }
 
-// DatabasePolicyBindings reads the fixture's binding records with their stored metadata.
+// DatabasePolicyBindings reads the fixture's stored PolicyBinding records with their stored metadata.
 func (f *Fixture) DatabasePolicyBindings(t *testing.T) []policyapi.PolicyBinding {
 	t.Helper()
 	records := f.policyRecords(t, identitystore.Binding)
@@ -241,6 +237,14 @@ func (f *Fixture) DatabasePolicyBindings(t *testing.T) []policyapi.PolicyBinding
 		}
 	}
 	return result
+}
+
+func (f *Fixture) policyManager(t *testing.T) policypb.PolicyServiceClient {
+	t.Helper()
+	if f.manager == nil {
+		t.Fatal("fixture has no policy manager")
+	}
+	return f.manager
 }
 
 func (f *Fixture) policyRecords(t *testing.T, kind identitystore.PolicyKind) []identitystore.PolicyRecord {
@@ -258,15 +262,8 @@ func (f *Fixture) policyRecords(t *testing.T, kind identitystore.PolicyKind) []i
 // DeleteDatabasePolicyBinding simulates an operator deleting a grant out of band.
 func (f *Fixture) DeleteDatabasePolicyBinding(t *testing.T, name string) {
 	t.Helper()
-	if f.manager == nil {
-		t.Fatal("fixture has no policy manager")
-	}
-	observed, err := f.manager.GetPolicyBinding(t.Context(), &policypb.GetPolicyBindingRequest{Name: name})
-	if err != nil {
-		t.Fatal(err)
-	}
-	uid := observed.GetBinding().GetIdentity().GetUid()
-	if _, err := f.manager.DeletePolicyBinding(t.Context(), &policypb.DeletePolicyBindingRequest{Name: name, RecordUid: uid}); err != nil {
+	uid := f.DatabasePolicyBinding(t, name).GetIdentity().GetUid()
+	if _, err := f.policyManager(t).DeletePolicyBinding(t.Context(), &policypb.DeletePolicyBindingRequest{Name: name, RecordUid: uid}); err != nil {
 		t.Fatal(err)
 	}
 }

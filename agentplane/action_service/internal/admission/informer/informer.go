@@ -9,7 +9,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/policies"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
@@ -27,7 +27,7 @@ type Index struct {
 // NewIndex returns an empty Index. It is unavailable until an Informer has listed every kind, and while any kind fails
 // to list or watch. patternBudget bounds argument_schema policies' regex matches.
 func NewIndex(patternBudget time.Duration) *Index {
-	parse := func(rule policyapi.Rule) (policies.Policy, error) { return policies.ParseRule(rule, patternBudget) }
+	parse := func(rule *resourcepb.Rule) (policies.Policy, error) { return policies.ParseRule(rule, patternBudget) }
 	return &Index{Rules: reader.NewIndex(policies.RuleType, parse), Health: watchhealth.New()}
 }
 
@@ -65,11 +65,12 @@ func (i *Index) ResolveBindings(caller reader.Subject) []policies.Binding {
 	var bindings []policies.Binding
 	for _, bound := range resolved {
 		binding := policies.Binding{
-			Namespace: bound.Binding.Namespace, Name: bound.Binding.Name, ResourceVersion: bound.Binding.ResourceVersion,
+			Namespace: bound.Binding.GetIdentity().GetNamespace(), Name: bound.Binding.GetIdentity().GetName(),
+			ResourceVersion: bound.Binding.GetResourceVersion(),
 		}
 		for _, set := range bound.Sets {
 			binding.PolicySets = append(binding.PolicySets, policies.PolicySet{
-				Namespace: bound.Binding.Namespace, Name: set.Name, Generation: set.Generation, Policies: set.Rules,
+				Namespace: bound.Binding.GetIdentity().GetNamespace(), Name: set.Name, Generation: set.Generation, Policies: set.Rules,
 			})
 		}
 		bindings = append(bindings, binding)

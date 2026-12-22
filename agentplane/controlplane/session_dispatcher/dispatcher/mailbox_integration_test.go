@@ -12,9 +12,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/inboxaccess"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
@@ -23,7 +24,6 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/sets"
 )
 
@@ -264,17 +264,17 @@ func TestIdentityWorkloadMessagesASessionOnlyWithItsGrant(t *testing.T) {
 	}); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("a spoofed sender: %v", err)
 	}
-	sendRules.PutPolicySet(&policyapi.PolicySet{
-		ObjectMeta: metav1.ObjectMeta{Name: "mailbox-send", UID: "00000000-0000-4000-8000-00000000000f"},
-		Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{
-			Type: "session_inbox_access", Operations: []string{"send_message"}, Targets: &policyapi.SandboxTargets{Sandboxes: []policyapi.SandboxTarget{{UID: owner.Sandbox.UID}}},
+	sendRules.PutPolicySet(&policypb.PolicySet{
+		Identity: &policypb.PolicyResourceIdentity{Name: "mailbox-send", Uid: "00000000-0000-4000-8000-00000000000f"},
+		Spec: &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{
+			Type: "session_inbox_access", Operations: []string{"send_message"}, Targets: &resourcepb.SandboxTargets{Sandboxes: []*resourcepb.SandboxTarget{{Uid: string(owner.Sandbox.UID)}}},
 		}}},
 	})
-	sendRules.PutBinding(&policyapi.PolicyBinding{
-		ObjectMeta: metav1.ObjectMeta{Name: "mailbox-send"},
-		Spec: policyapi.PolicyBindingSpec{
-			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{UID: string(sender.Identity.UID)}},
-			PolicySetRefs: []policyapi.SetReference{{UID: "00000000-0000-4000-8000-00000000000f"}},
+	sendRules.PutBinding(&policypb.PolicyBinding{
+		Identity: &policypb.PolicyResourceIdentity{Name: "mailbox-send"},
+		Spec: &resourcepb.PolicyBindingSpec{
+			Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: string(sender.Identity.UID)}},
+			PolicySetRefs: []*resourcepb.SetReference{{Uid: "00000000-0000-4000-8000-00000000000f"}},
 		},
 	})
 	granted, err := send(sender.URI, "granted")

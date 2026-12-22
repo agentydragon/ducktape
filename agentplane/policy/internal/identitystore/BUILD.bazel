@@ -28,6 +28,7 @@ go_library(
         "//agentplane/policy/api/v1alpha1",
         "//agentplane/policy/internal/identitystore/records:records_go_proto",
         "//agentplane/policy/internal/sqlcdb",
+        "//agentplane/policy/resolution",
         "//agentplane/postgres",
         "//agentplane/postgres/lease",
         "//agentplane/postgres/migrate",

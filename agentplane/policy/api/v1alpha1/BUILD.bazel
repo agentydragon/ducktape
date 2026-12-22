@@ -48,9 +48,7 @@ ts_proto_library(
 go_library(
     name = "v1alpha1",
     srcs = [
-        "conditions.go",
         "doc.go",
-        "expiry.go",
         "metadata.go",
         "scheme.go",
         "set_references.go",
@@ -60,6 +58,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1",
     visibility = ["//agentplane:__subpackages__"],
     deps = [
+        "//agentplane/policy/resolution",
         "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
         "@io_k8s_apimachinery//pkg/runtime",
         "@io_k8s_apimachinery//pkg/runtime/schema",

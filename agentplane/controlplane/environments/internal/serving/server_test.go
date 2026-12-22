@@ -30,9 +30,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
+	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyspec"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -93,19 +94,19 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	identityName := "delegated-owner"
 	created := policyFixture.CreateIdentityAndWait(t, identityName)
 	policyIdentity := created
-	policySet := &policyapi.PolicySet{
-		ObjectMeta: metav1.ObjectMeta{Namespace: servingTestNamespace, Name: "delegated-resume"},
-		Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{
+	policySet := &policypb.PolicySet{
+		Identity: &policypb.PolicyResourceIdentity{Namespace: servingTestNamespace, Name: "delegated-resume"},
+		Spec: &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{
 			Type: "environment", Operations: []string{"resume"},
-			Environments: []policyapi.EnvironmentSelector{{BoundIdentity: &policyapi.BoundIdentitySelector{Self: true}}},
+			Environments: []*resourcepb.EnvironmentSelector{{BoundIdentity: &resourcepb.BoundIdentitySelector{Self: true}}},
 		}}},
 	}
 	policyFixture.SeedPolicies(t, policySet)
-	policyBinding := &policyapi.PolicyBinding{
-		ObjectMeta: metav1.ObjectMeta{Namespace: servingTestNamespace, Name: "delegated-resume"},
-		Spec: policyapi.PolicyBindingSpec{
-			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: identityName}},
-			PolicySetRefs: policyapi.RequestedSets([]string{policySet.Name}),
+	policyBinding := &policypb.PolicyBinding{
+		Identity: &policypb.PolicyResourceIdentity{Namespace: servingTestNamespace, Name: "delegated-resume"},
+		Spec: &resourcepb.PolicyBindingSpec{
+			Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: identityName}},
+			PolicySetRefs: policyspec.RequestedSets(policySet.GetIdentity().GetName()),
 		},
 	}
 	policyFixture.SeedPolicies(t, policyBinding)
@@ -325,7 +326,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	eventually.Eventually(t, "the second replica to be ready again", func() bool { return second.server.Check(nil) == nil })
 	waitForHealthStatus(t, healthClient, grpc_health_v1.HealthCheckResponse_SERVING)
 	eventuallyResumeOutcome(t, delegatedClient, delegatedRequest, environmentpb.ResumeOutcome_RESUME_OUTCOME_ALREADY_RUNNING)
-	policyFixture.DeleteDatabasePolicyBinding(t, policyBinding.Name)
+	policyFixture.DeleteDatabasePolicyBinding(t, policyBinding.GetIdentity().GetName())
 	eventuallyRPCCode(t, delegatedClient, delegatedRequest, codes.PermissionDenied)
 	sandbox = read()
 	if sandbox.Spec.WakeGeneration != initialGeneration+1 {

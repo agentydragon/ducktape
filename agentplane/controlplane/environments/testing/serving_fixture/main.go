@@ -26,7 +26,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	"github.com/agentydragon/ducktape/agentplane/observability"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/servicecmd"
 	"google.golang.org/protobuf/proto"
@@ -71,7 +70,7 @@ func run(ctx context.Context, _ *sql.DB, _ *component.Policy, ready chan<- servi
 	if err := sandboxapi.AddToScheme(scheme); err != nil {
 		return err
 	}
-	for _, add := range []func(*runtime.Scheme) error{policyapi.AddToScheme, workloadapi.AddToScheme} {
+	for _, add := range []func(*runtime.Scheme) error{workloadapi.AddToScheme} {
 		if err := add(scheme); err != nil {
 			return err
 		}

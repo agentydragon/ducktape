@@ -5,13 +5,16 @@ import (
 	"encoding/json"
 	"testing"
 
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyspec"
+	"google.golang.org/protobuf/types/known/structpb"
+
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/testing/inventory"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/testing/delegation"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/google/uuid"
@@ -28,10 +31,11 @@ func TestExternalConnectionCannotControlAnotherIdentityEnvironment(t *testing.T)
 	policy := externalPolicy(t, ca)
 	caller := policy.CreateIdentityAndWait(t, "delegated-caller")
 	foreign := policy.CreateIdentityAndWait(t, "foreign-owner")
-	policy.SeedDatabasePolicySet(t, "delegate-reads-and-create", policyapi.PolicySetSpec{Rules: []policyapi.Rule{{
-		Type: "action_auto_approve", Policy: &policyapi.ActionPolicy{
-			Type: "exact_actions", Actions: map[string]policyapi.ActionNames{
-				"environments": {"list", "get"}, "sessions": {"create"},
+	policy.SeedDatabasePolicySet(t, "delegate-reads-and-create", &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{
+		Type: "action_auto_approve", Policy: &resourcepb.ActionPolicy{
+			Type: "exact_actions", Actions: map[string]*structpb.ListValue{
+				"environments": policyspec.ActionNames("list", "get"),
+				"sessions":     policyspec.ActionNames("create"),
 			},
 		},
 	}}})

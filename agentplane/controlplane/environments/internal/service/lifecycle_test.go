@@ -25,10 +25,11 @@ import (
 	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
@@ -36,6 +37,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -265,24 +267,24 @@ func newExecutionIdentity(t *testing.T, objects lifecycleObjects) (*policyservic
 
 // selfResumeRules lets the execution Identity resume the Sandboxes bound to itself until expiresAt, or
 // without expiry when it is nil.
-func selfResumeRules(caller auth.Identity, expiresAt *metav1.Time) *reader.Index[access.Rule] {
-	return identityResumeRules(caller, []policyapi.EnvironmentSelector{{BoundIdentity: &policyapi.BoundIdentitySelector{Self: true}}}, expiresAt)
+func selfResumeRules(caller auth.Identity, expiresAt *timestamppb.Timestamp) *reader.Index[access.Rule] {
+	return identityResumeRules(caller, []*resourcepb.EnvironmentSelector{{BoundIdentity: &resourcepb.BoundIdentitySelector{Self: true}}}, expiresAt)
 }
 
-func identityResumeRules(identity auth.Identity, selectors []policyapi.EnvironmentSelector, expiresAt *metav1.Time) *reader.Index[access.Rule] {
+func identityResumeRules(identity auth.Identity, selectors []*resourcepb.EnvironmentSelector, expiresAt *timestamppb.Timestamp) *reader.Index[access.Rule] {
 	rules := access.NewIndex()
 	rules.PutIdentity(identity)
-	rules.PutPolicySet(&policyapi.PolicySet{
-		ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: "resume-targets", UID: types.UID(resumePolicySetUID)},
-		Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{
+	rules.PutPolicySet(&policypb.PolicySet{
+		Identity: &policypb.PolicyResourceIdentity{Namespace: testNamespace, Name: "resume-targets", Uid: resumePolicySetUID},
+		Spec: &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{
 			Type: "environment", Operations: []string{"resume"}, Environments: selectors,
 		}}},
 	})
-	rules.PutBinding(&policyapi.PolicyBinding{
-		ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: "resume-grant"},
-		Spec: policyapi.PolicyBindingSpec{
-			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{UID: identity.UID}},
-			PolicySetRefs: []policyapi.SetReference{{UID: resumePolicySetUID}}, ExpiresAt: expiresAt,
+	rules.PutBinding(&policypb.PolicyBinding{
+		Identity: &policypb.PolicyResourceIdentity{Namespace: testNamespace, Name: "resume-grant"},
+		Spec: &resourcepb.PolicyBindingSpec{
+			Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: identity.UID}},
+			PolicySetRefs: []*resourcepb.SetReference{{Uid: resumePolicySetUID}}, ExpiresAt: expiresAt,
 		},
 	})
 	return rules
@@ -347,7 +349,7 @@ func TestIdentityGrantCanResumeForeignSandbox(t *testing.T) {
 	target := policy.CreateIdentityAndWait(t, sandbox.Spec.Identity.Name)
 	sandbox.Spec.Identity.UID = target.UID
 	recordstoretesting.Record(t, objects.db, sandbox)
-	rules := identityResumeRules(caller, []policyapi.EnvironmentSelector{{Sandbox: &policyapi.SandboxTarget{UID: sandbox.UID}}}, nil)
+	rules := identityResumeRules(caller, []*resourcepb.EnvironmentSelector{{Sandbox: &resourcepb.SandboxTarget{Uid: string(sandbox.UID)}}}, nil)
 	h := newIdentityHarness(t, policy, objects, nil, rules, func() error { return nil })
 	request := resumeRequest(testSandboxUID, 4)
 
@@ -383,7 +385,7 @@ func TestIdentityGrantSubjectUIDAndExpiryAreChecked(t *testing.T) {
 		objects := testObjects(t, sandbox, executionUID)
 		policy, current := newExecutionIdentity(t, objects)
 		indexed := auth.Identity{Name: current.Name, UID: "old-identity-uid"}
-		rules := identityResumeRules(indexed, []policyapi.EnvironmentSelector{{BoundIdentity: &policyapi.BoundIdentitySelector{Self: true}}}, nil)
+		rules := identityResumeRules(indexed, []*resourcepb.EnvironmentSelector{{BoundIdentity: &resourcepb.BoundIdentitySelector{Self: true}}}, nil)
 		h := newIdentityHarness(t, policy, objects, nil, rules, func() error { return nil })
 		ctx := delegatedContextFor(t, current)
 		_, err := environmentpb.NewEnvironmentServiceClient(h.conn).ResumeEnvironment(ctx, resumeRequest(testSandboxUID, 2))
@@ -396,8 +398,7 @@ func TestIdentityGrantSubjectUIDAndExpiryAreChecked(t *testing.T) {
 		sandbox := suspendedSandbox(&sandboxapi.ResumePolicy{}, true, observedstate.SuspendedByIdle, 2)
 		objects := testIdentityObjects(t, sandbox, executionUID)
 		policy, caller := newExecutionIdentity(t, objects)
-		expiresAt := metav1.NewTime(time.Now().Add(-time.Second))
-		rules := selfResumeRules(caller, &expiresAt)
+		rules := selfResumeRules(caller, timestamppb.New(time.Now().Add(-time.Second)))
 		h := newIdentityHarness(t, policy, objects, nil, rules, func() error { return nil })
 		err := h.delegatedResume(t, caller, 2)
 		if status.Code(err) != codes.PermissionDenied {
@@ -469,7 +470,7 @@ func TestIdentityResumeRechecksPolicyAndTargetIdentityAfterConflict(t *testing.T
 		target := policy.CreateIdentityAndWait(t, "target-agent")
 		sandbox.Spec.Identity.UID = target.UID
 		recordstoretesting.Record(t, objects.db, sandbox)
-		rules := identityResumeRules(caller, []policyapi.EnvironmentSelector{{BoundIdentity: &policyapi.BoundIdentitySelector{Name: "target-agent", UID: target.UID}}}, nil)
+		rules := identityResumeRules(caller, []*resourcepb.EnvironmentSelector{{BoundIdentity: &resourcepb.BoundIdentitySelector{Name: "target-agent", Uid: target.UID}}}, nil)
 		patches := 0
 		faulty := objects.withFaults(func(context.Context) error {
 			patches++
@@ -492,7 +493,7 @@ func TestIdentityResumeRechecksPolicyAndTargetIdentityAfterConflict(t *testing.T
 		sandbox.Spec.Identity.UID = target.UID
 		recordstoretesting.Record(t, objects.db, sandbox)
 		replacement := policy.CreateIdentityAndWait(t, "replacement-agent")
-		rules := identityResumeRules(caller, []policyapi.EnvironmentSelector{{BoundIdentity: &policyapi.BoundIdentitySelector{Name: "target-agent", UID: target.UID}}}, nil)
+		rules := identityResumeRules(caller, []*resourcepb.EnvironmentSelector{{BoundIdentity: &resourcepb.BoundIdentitySelector{Name: "target-agent", Uid: target.UID}}}, nil)
 		patches := 0
 		// The rebinding changes the row under the resume's write, which then conflicts.
 		faulty := objects.withFaults(func(ctx context.Context) error {

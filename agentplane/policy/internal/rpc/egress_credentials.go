@@ -25,7 +25,7 @@ func (s *Service) egressCredential(name string, wire *policypb.EgressCredentialS
 	if err := decodeSpec(wire, &object.Spec); err != nil {
 		return nil, status.Error(codes.InvalidArgument, "invalid credential spec")
 	}
-	if _, err := resources.CredentialFromAPI(object); err != nil {
+	if _, err := resources.CredentialFromAPI(&policypb.EgressCredential{Identity: &policypb.PolicyResourceIdentity{Name: name}, Spec: wire}); err != nil {
 		// Never echo the submitted fields in errors or server logs.
 		return nil, status.Error(codes.InvalidArgument, "invalid credential source or presentation")
 	}
