@@ -19,8 +19,8 @@ for how the palette initializes before the defaults.
 
 ## Reproduce the historical placement
 
-Start with the [editor spec at `368bc9fa`](https://github.com/agentydragon/ducktape/tree/368bc9fad420ba4bcda94422073d5d28c8085fd9/devinfra/js/debundle/integration/excalidraw/spec/modules/editor).
-Use the [four original proposal files](https://github.com/agentydragon/ducktape/tree/5806c8ae5f85a536e7fa195e5f8afb663f56491d/devinfra/js/debundle/integration/excalidraw/checks/proposals/new_element/packages/excalidraw)
+Start with the [editor spec at `368bc9fa`](https://github.com/agentydragon/ducktape/tree/368bc9fad420ba4bcda94422073d5d28c8085fd9/devinfra/js/debundle/excalidraw/spec/modules/editor).
+Use the [four original proposal files](https://github.com/agentydragon/ducktape/tree/5806c8ae5f85a536e7fa195e5f8afb663f56491d/devinfra/js/debundle/lean/integration/excalidraw/proposals/new_element/packages/excalidraw)
 in a scratch checkout.
 
 1. Copy `colors.yaml` and `random.yaml` into the editor's `packages/excalidraw/`.

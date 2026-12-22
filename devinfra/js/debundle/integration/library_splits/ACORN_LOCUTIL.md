@@ -103,7 +103,7 @@ initialization cycle, and the full strict proof still stops at eager
 
 The [recorded replay](https://app.buildbuddy.io/invocation/7a03b1ae-304b-4bc6-9996-949ed34f516d)
 produced `acorn-locutil.json` and `acorn-locutil-spec.json`. The
-[historical harness](https://github.com/agentydragon/ducktape/blob/d3e2a6c8/devinfra/js/debundle/integration/library_splits/source_ownership_test.mjs)
+[historical harness](https://github.com/agentydragon/ducktape/blob/d3e2a6c8/devinfra/js/debundle/lean/integration/library_splits/source_ownership_test.mjs)
 contains the exact replay used for these measurements.
 
 ## Observe the first eager constructor on disk

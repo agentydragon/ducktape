@@ -37,7 +37,7 @@ the stopped states differ outside the [promised worlds](ALGORITHM.md#independent
 
 Record every reached attempt, including losers, as refusal, `endings`,
 `upToStop` or `allOutcomes`. With `new WeakMap([])` and `{id: 7}`,
-both chose retained at `allOutcomes`. The [legacy check](https://github.com/agentydragon/ducktape/blob/7d7e5659d22c1f9d12e7a9f4e481ff00ba4d4620/devinfra/js/debundle/cli/Debundle/RetainedSelectionTest.lean)
+both chose retained at `allOutcomes`. The [legacy check](https://github.com/agentydragon/ducktape/blob/7d7e5659d22c1f9d12e7a9f4e481ff00ba4d4620/devinfra/js/debundle/lean/operations/Operations/RetainedSelectionTest.lean)
 accepted plain at `upToStop`; the common checker refused it with
 `conflicting schedule`. Preserve or account for that weaker acceptance
 for non-strict callers. It cannot authorize strict publication.
@@ -180,7 +180,7 @@ flag and reasons. The revised driver caught all eleven mutations per trace,
 including changed occurrence IDs. It checks the ordered attempts, suppression
 reason, winner and each validator's cause against fixed expectations.
 
-In the [raw operation-log control](https://github.com/agentydragon-agent/ducktape/blob/1e4a88f99407e468f830c79b26e2442315b5649c/devinfra/js/debundle/cli/retained_requests_test.mjs), retention
+In the [raw operation-log control](https://github.com/agentydragon-agent/ducktape/blob/1e4a88f99407e468f830c79b26e2442315b5649c/devinfra/js/debundle/lean/operations/retained_requests_test.mjs), retention
 changes module order at operation 3. Both attempts fail: the CLI exits 1 with
 no output tree and reports IDs 0/1 in `refusal.scheduleFailure` and 2/3 in
 the nested `retainedRequestsFailure.scheduleFailure`. The offline trace checks
@@ -303,7 +303,7 @@ facts separately from ownership and target checks.
 The [interactive path experiment](https://app.buildbuddy.io/invocation/9f9e0cbd-11df-47ec-b597-f0be3a0f5c07)
 reproduces the six existing protocol checks with machine requests at
 the linked sites. A read followed by a call does not cover the plans
-accepted by [the old scheduler](https://github.com/agentydragon/ducktape/blob/0c4c4725cf89fa675e310ae2ac655f4d40a6a3cc/devinfra/js/debundle/EsmSplit/CoreJS/InteractiveSchedule.lean).
+accepted by [the old scheduler](https://github.com/agentydragon/ducktape/blob/0c4c4725cf89fa675e310ae2ac655f4d40a6a3cc/devinfra/js/debundle/lean/EsmSplit/CoreJS/InteractiveSchedule.lean).
 At budget 100, compare each program with itself:
 
 - An empty program with two empty plans certifies. Searching for an
@@ -576,7 +576,7 @@ that behavior is modeled.
 
 [MakeSuperPropertyReference](https://tc39.es/ecma262/#sec-makesuperpropertyreference)
 reads the home object's prototype after the key expression runs. The
-[evaluator](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/EsmSplit/CoreJS/Eval.lean) and the
+[evaluator](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/EsmSplit/CoreJS/Eval.lean) and the
 [machine](../EsmSplit/CoreJS/Machine/Machine.lean) now build assignment targets
 with [makeSuperRef](../EsmSplit/CoreJS/Runtime/EvalOps.lean). The
 [scope proof](../EsmSplit/CoreJS/ScopeKernel.lean) shows that the
@@ -619,7 +619,7 @@ environments. [Region locality](../checker/Checker/Machine/Region.lean) still
 needs proof that the stack cannot recover from a throw. A successful
 run could otherwise come from the handler.
 
-The evaluator's [fuel](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/EsmSplit/CoreJS/EvalFuel.lean) and
+The evaluator's [fuel](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/EsmSplit/CoreJS/EvalFuel.lean) and
 [reachability](../EsmSplit/CoreJS/StatementFrame.lean) proofs use
 `execStmt_tryCatch` and `execStmt_tryFinally`. Both see the same
 `attempt` interface. Only a normal finalizer restores the saved result.
@@ -831,7 +831,7 @@ dispatch to refuse it. Its unchanged sibling still returns the original
 slice. A proxy or an arrow carrying the same site also fails.
 
 The heap lookup needs neither Eval nor Schedule. Graph placement still
-uses the schedule. [RecursiveSource](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/cli/Debundle/RecursiveSource.lean)
+uses the schedule. [RecursiveSource](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/operations/Operations/RecursiveSource.lean)
 owns the comparison with stock recursive evaluation, including the
 proof that substituting the stock dispatcher recovers every outcome.
 
@@ -860,7 +860,7 @@ edited closure still stops with the same reason.
 
 An initialized mutable cell admits an earlier write if the read succeeded.
 A visible capture pointing into the private row rules out the swap.
-[Recursive replay](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/cli/Debundle/SourceEvidenceReplay.lean) supplies its
+[Recursive replay](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/operations/Operations/SourceEvidenceReplay.lean) supplies its
 own call frame to the same proof. The machine proof covers only the
 intrinsic after operand evaluation.
 
@@ -910,7 +910,7 @@ When a helper reads the verified source during startup,
 ordered scopes and first actions before transferring the call and job
 drain. The [test](../checker/Checker/Test/SharedPresentationTest.lean) reflects the
 renamed function after a normal return and after its name becomes the
-message of a thrown TypeError. The [recursive proof](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/cli/Debundle/RecursiveSharedPresentation.lean)
+message of a thrown TypeError. The [recursive proof](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/operations/Operations/RecursiveSharedPresentation.lean)
 retains its own audit.
 
 ## 2026-12-17: reflecting a live export after startup
@@ -918,7 +918,7 @@ retains its own audit.
 [SharedPresentation.Client.reflection](../checker/Checker/SharedPresentation.lean)
 uses [Evidence.reflect](../checker/Checker/PresentedCall.lean) to read a live
 cell, get the name and call the intrinsic on that same function. Its
-ordinary calls use the machine. [StartupPresentation](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/cli/Debundle/StartupPresentation.lean)
+ordinary calls use the machine. [StartupPresentation](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/operations/Operations/StartupPresentation.lean)
 retains the recursive startup comparison. At positive fuel both dispatchers
 agree on the intrinsic, including a refusal. Zero fuel and ordinary callees
 go to the supplied dispatcher with their original budget.
@@ -976,9 +976,9 @@ into a protected row fails even if the helper preserves the reader.
 machine call from the linked factory through parameter binding and
 allocation of the returned closure. The reader call and the source
 read use that same address, in sequence.
-[SourceStartupOrigin](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/cli/Debundle/SourceStartupOrigin.lean) uses this
+[SourceStartupOrigin](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/operations/Operations/SourceStartupOrigin.lean) uses this
 pair at the reached initializer. The recursive factory and reader
-comparisons have a [separate audit](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/cli/Debundle/RecursiveAllocation.lean).
+comparisons have a [separate audit](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/operations/Operations/RecursiveAllocation.lean).
 
 [MachineSourceFactory](../checker/Checker/Machine/Source/Factory.lean) connects that
 allocation to the declaration `const reader = make(7)`. At 17 statement
@@ -1024,11 +1024,11 @@ now has its own [dependency check](BUILD.bazel); the
 [staged proof](../checker/Checker/Machine/Startup.lean) still needs exact layout,
 readback and a transferred checkpoint before the job drain.
 
-At `b02acee4be`, [GraphOpenCall](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/cli/Debundle/GraphOpenCall.lean) covers
+At `b02acee4be`, [GraphOpenCall](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/operations/Operations/GraphOpenCall.lean) covers
 arbitrary dispatch for prefixes and terminal exports. Graph and Main
 pass `operations_graph_no_open_call_test` but
 [`ExportRead` in Graph](../checker/Checker/Graph.lean) still uses DirectCallSchedule.
-Even without that observer, [ordered link equality](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/EsmSplit/CoreJS/HoistedFunctionLink.lean)
+Even without that observer, [ordered link equality](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/EsmSplit/CoreJS/HoistedFunctionLink.lean)
 specializes arbitrary dispatch to `callFn`. Removing one import would
 leave the second path intact. The [scan below](#2026-12-17-counting-evaluator-dependencies)
 at this commit counts 98 CLI dependents of Eval, 90 of Schedule and 25
@@ -1050,7 +1050,7 @@ receiver. [Startup](../checker/Checker/Callback/Startup.lean) and the
 route and remaining budget. The [regression](../EsmSplitTest/CallbackHandleTest.lean)
 seeds the table with a duplicate, echoes the original object, throws a
 new one and returns the original through the older alias. The
-[open-call proof](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/EsmSplit/CoreJS/HostDispatch.lean) uses the same
+[open-call proof](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/EsmSplit/CoreJS/HostDispatch.lean) uses the same
 conversion evidence and retains its recursive continuation theorem.
 
 ## 2026-12-17: callback delivery at a reached request
@@ -1066,15 +1066,15 @@ before and after draining jobs. It certifies only the supplied reply.
 The [test](../checker/Checker/Callback/Test/DeliveryTest.lean) moves and renames a
 writer. After a return or a caught exception, the next request must
 carry the new value. A rethrow preserves the write and skips that
-request. The [recursive interpreter](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/cli/Debundle/RecursiveCallbackDelivery.lean)
+request. The [recursive interpreter](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/operations/Operations/RecursiveCallbackDelivery.lean)
 retains a separate audit of the same delivery checks.
 
 ## 2026-12-17: looking up a function's source method
 
 [SourceMethod](../checker/Checker/Source/Method.lean) checks an ordinary
 `toString` descriptor for any dispatcher.
-[SourceCallFrame](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/cli/Debundle/SourceCallFrame.lean) requires that proof.
-[SourceStartupOrigin](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/cli/Debundle/SourceStartupOrigin.lean) can also
+[SourceCallFrame](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/operations/Operations/SourceCallFrame.lean) requires that proof.
+[SourceStartupOrigin](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/operations/Operations/SourceStartupOrigin.lean) can also
 run a getter or proxy lookup and check the complete resulting state.
 
 The [machine test](../checker/Checker/Source/Test/MethodTest.lean) exercises an
@@ -1098,7 +1098,7 @@ original and reinstalled graph. A getter redirects the export to a
 sibling with the same return value. The addition still reads the first
 function's text and retains the write. A throw or a changed intrinsic
 also preserves the getter's effects.
-[ImplicitSource](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/cli/Debundle/ImplicitSource.lean) checks agreement with
+[ImplicitSource](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/operations/Operations/ImplicitSource.lean) checks agreement with
 recursive evaluation separately.
 
 [MachineArgumentSource](../checker/Checker/Machine/ArgumentSource.lean) selects a
@@ -1131,7 +1131,7 @@ The [test](../checker/Checker/Machine/Test/FreshSourceTest.lean) reads a binding
 changed by the prefix through the new closure. The stock machine stops
 at the host intrinsic. With authenticated source, the declaration
 receives the original spelling and the next unit copies it.
-[FreshSource](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/cli/Debundle/FreshSource.lean) checks the recursive expression
+[FreshSource](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/operations/Operations/FreshSource.lean) checks the recursive expression
 separately, using its own prefix and budget.
 
 ## 2026-12-17: local closure dispatch
@@ -1173,7 +1173,7 @@ prefix scopes as identical.
 The [region](../EsmSplit/CoreJS/Footprint/RegionFrame.lean) and
 [request](../EsmSplit/CoreJS/Request/Frame.lean) proofs now stand
 apart from recursive execution. Seven CLI modules lost both old
-dependencies. [Request.EvalFrame](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/EsmSplit/CoreJS/Request/EvalFrame.lean)
+dependencies. [Request.EvalFrame](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/EsmSplit/CoreJS/Request/EvalFrame.lean)
 still needs them, giving a net reduction of six. In particular the
 conversation example must import the recursive proof directly.
 
@@ -1196,11 +1196,11 @@ values can hide different saved references, as the
 ## 2026-12-17: retiring CoreJS.Schedule
 
 The last five importers on `d026571459` needed laws about linked rows,
-not a second implementation of scheduling. [LinkedStep](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/EsmSplit/CoreJS/LinkedStep.lean)
-owns the single step and its fuel condition. [LinkedImage](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/EsmSplit/CoreJS/LinkedImage.lean)
+not a second implementation of scheduling. [LinkedStep](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/EsmSplit/CoreJS/LinkedStep.lean)
+owns the single step and its fuel condition. [LinkedImage](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/EsmSplit/CoreJS/LinkedImage.lean)
 uses the shared append law and [state images](../EsmSplit/CoreJS/StateImage.lean)
 to prove preservation and reordering. The image argument only compares
-successful endpoints. [ThrowEquivalent](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/EsmSplit/CoreJS/ThrowEquivalent.lean)
+successful endpoints. [ThrowEquivalent](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/EsmSplit/CoreJS/ThrowEquivalent.lean)
 still proves the separate throw and stop cases. [RegistrationFrame](../checker/Checker/RegistrationFrame.lean)
 uses preservation to show that a successful prefix resets the region.
 
@@ -1348,7 +1348,7 @@ passed the retained witness test, axiom audit and dependency check.
 The [terminal export test](../checker/Checker/Graph/Test/TraceTest.lean) runs the
 machine on both the output and a wrong destination. The separate
 [graph proof](../checker/Checker/Graph.lean) still uses
-[DirectCallSchedule](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/EsmSplit/CoreJS/DirectCallSchedule.lean) for
+[DirectCallSchedule](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/EsmSplit/CoreJS/DirectCallSchedule.lean) for
 `applyAll_terminalExport` and `ExportRead`. It quantifies over dispatchers
 and can observe a write made before a throw. Running a concrete callback
 does not replace that claim. The CLI already uses the
@@ -2029,7 +2029,7 @@ Audit baseline: [080e1c3341](https://github.com/agentydragon/ducktape/commit/080
 - **Production.** In [Main](Cli/Main.lean), both the operation log
   and the authored route check the final graph. `ReportSink.check` requires
   a normal [source run](../checker/Checker/Reference.lean), the final layout's
-  [all-outcomes proof](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/EsmSplit/CoreJS/ThrowEquivalent.lean) and
+  [all-outcomes proof](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/EsmSplit/CoreJS/ThrowEquivalent.lean) and
   [startup transfer](../checker/Checker/Startup/Transfer.lean). Matching unknown
   outcomes alone cannot supply the first premise. File publication checks
   the staged decode. With `--keep-going`, inspect the retained operations:
@@ -2041,7 +2041,7 @@ Audit baseline: [080e1c3341](https://github.com/agentydragon/ducktape/commit/080
   the certificate field for strict publication. Make preview and certified
   results distinct types so a reporter cannot confuse them.
 - **Reachability.** [MachineStartup](../checker/Checker/Machine/Startup.lean) and
-  [OrderedPublication](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/cli/Debundle/OrderedPublication.lean) have test clients.
+  [OrderedPublication](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/operations/Operations/OrderedPublication.lean) have test clients.
   Do not count a theorem there as a CLI feature without tracing its use
   through the publication decision. Remove the unused private `checkLog`
   and `applyOperations` path in Main after checking its callers.

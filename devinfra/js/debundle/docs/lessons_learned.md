@@ -109,7 +109,7 @@ Numbers are for one production bundle of 9,707 units and its reviewed tree of 2,
 
 ## Retired CoreJS experiments
 
-The [research sources and proof tests](https://github.com/agentydragon/ducktape/tree/9ee23cfb1611736936e9f13b68148e42e54c2ae2/devinfra/js/debundle/x/corejs_research)
+The [research sources and proof tests](https://github.com/agentydragon/ducktape/tree/9ee23cfb1611736936e9f13b68148e42e54c2ae2/devinfra/js/debundle/lean/x/corejs_research)
 compiled against evaluator internals, but no shipped checker used their rules.
 Recover a proof together with its assumptions and test it against the current
 model before using it for a move.
