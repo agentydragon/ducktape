@@ -15,7 +15,6 @@ import grpc
 from google.protobuf import duration_pb2, json_format
 from google.protobuf.message import Message
 from python.runfiles import Runfiles
-from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
 from agentplane.harness_host import harness_host_pb2, harness_host_pb2_grpc
 from agentplane.identity.auth import listener_pb2
@@ -28,6 +27,7 @@ from agentplane.sampler.api import sampler_admin_pb2_grpc, sampler_pb2
 from agentplane.sampler.testing_store import CommandSnapshot, Store
 from agentplane.testing.go_process import GrpcHealth, go_process
 from agentplane.testing.postgres_url import go_postgres_url
+from agentplane.testing.retry import assertion_attempts
 from agentplane.testing.tls import issue_workload_leaf, make_ca
 from testing.sqlalchemy_engines import postgres_async_engine
 from util.net import listen_tcp
@@ -314,12 +314,7 @@ async def wait_for_command(
         assert command.outcome == outcome, f"{command_id=} {outcome=} {command=}"
         return command
 
-    return await AsyncRetrying(
-        stop=stop_after_delay(timeout_s),
-        wait=wait_fixed(0.05),
-        retry=retry_if_exception_type(AssertionError),
-        reraise=True,
-    )(read_command)
+    return await assertion_attempts(timeout=timeout_s, interval=0.05, reraise=True)(read_command)
 
 
 @dataclass

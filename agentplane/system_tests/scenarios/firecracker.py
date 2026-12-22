@@ -33,6 +33,7 @@ from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.driver.session import Session
 from agentplane.system_tests.driver.session_spec import environment_session_spec
 from agentplane.system_tests.driver.workload_registrations import live_registration
+from agentplane.testing.retry import assertion_attempts
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 # gazelle:include_dep @pypi//protobuf
@@ -125,9 +126,7 @@ async def _renew_credentials(cluster: Cluster, secret_name: str) -> tuple[str, s
     # cert-manager remains the issuer. Deleting this disposable test Secret
     # exercises real reissuance, kubelet projection and live Workload API updates.
     await cluster.kubectl("delete", "secret", secret_name)
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(90), wait=wait_fixed(1), retry=retry_if_exception_type(AssertionError), reraise=True
-    ):
+    async for attempt in assertion_attempts(timeout=90, interval=1, reraise=True):
         with attempt:
             encoded = await cluster.kubectl("get", "secret", secret_name, "--ignore-not-found", "-o", "json")
             assert encoded, "cert-manager has not recreated the Secret"
@@ -235,9 +234,7 @@ async def preserves_live_guest(
     assert pod_json["status"]["qosClass"] == "Burstable"
 
     async def wait_for_checkpoint(cycle: int) -> dict[str, object]:
-        async for attempt in AsyncRetrying(
-            stop=stop_after_delay(300), wait=wait_fixed(1), retry=retry_if_exception_type(AssertionError), reraise=True
-        ):
+        async for attempt in assertion_attempts(timeout=300, interval=1, reraise=True):
             with attempt:
                 # Use the launcher's cgroup, which includes the VMM and buffered snapshot writes.
                 # The kernel high-water mark captures spikes between samples.

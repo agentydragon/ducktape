@@ -86,6 +86,7 @@ py_library(
         "//cluster/cdk8s:__pkg__",
     ],
     deps = [
+        ":retry",
         "//agentplane:subjects",
         "//devinfra/testing:undeclared_outputs",
         "@pypi//kubernetes_asyncio",
@@ -99,6 +100,7 @@ py_library(
     name = "go_process",
     srcs = ["go_process.py"],
     deps = [
+        ":retry",
         "//devinfra/testing:undeclared_outputs",
         "//util:net",
         "@pypi//grpcio",
@@ -296,4 +298,14 @@ py_library(
         "@pypi//kubernetes_asyncio",
         "@pypi//pytest",
     ],
+)
+
+py_library(
+    name = "retry",
+    srcs = ["retry.py"],
+    visibility = _TEST_VISIBILITY + [
+        "//agentplane/native/claude:__pkg__",
+        "//agentplane/x/native_contracts:__pkg__",
+    ],
+    deps = ["@pypi//tenacity"],
 )

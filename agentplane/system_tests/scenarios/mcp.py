@@ -16,7 +16,6 @@ import httpx
 import pytest
 from google.protobuf import json_format
 from more_itertools import one
-from tenacity import AsyncRetrying, stop_after_delay, wait_fixed
 
 from agentplane.action_service.api.contracts import action_service_pb2, operator_action_service_pb2
 from agentplane.app.testing.client import Client
@@ -42,6 +41,7 @@ from agentplane.system_tests.driver.policy_service import policy_client
 from agentplane.system_tests.driver.sandbox import ENVIRONMENT_RUNTIME_CONTAINER, POD_TEMPLATE, Sandboxes
 from agentplane.system_tests.driver.scripted_agent import ScriptedAgent, play_cli_turn
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
+from agentplane.testing.retry import exception_attempts
 from agentplane.testing.scripted_model import ShellCall, Text
 
 # The key of the orchestration_v1 group in every deployment that offers it (cluster/cdk8s/agentplane/actions.py).
@@ -137,7 +137,7 @@ async def _verify_action_replay(agent: ScriptedAgent, request_id: str) -> None:
             return one(line for block in output.blocks for line in block.splitlines() if line.startswith("{"))
 
         subscription = json.loads(await command(subscribe))["id"]
-        async for attempt in AsyncRetrying(stop=stop_after_delay(30), wait=wait_fixed(1), reraise=True):
+        async for attempt in exception_attempts(timeout=30, interval=1):
             with attempt:
                 raw = await command(
                     json_command("notifications", "inbox", "read", session, "--after", "0", "--limit", "100")
@@ -285,7 +285,7 @@ async def launcher_drives_only_the_sandbox_it_launched(
         )
         assert own.state == action_service_pb2.ACTION_STATE_SUCCEEDED, own
         assert "error" not in json_format.MessageToDict(own.execution.result), own
-        async for attempt in AsyncRetrying(stop=stop_after_delay(TURN_SECONDS), wait=wait_fixed(1), reraise=True):
+        async for attempt in exception_attempts(timeout=TURN_SECONDS, interval=1):
             with attempt:
                 thread = await client.wait_for_thread_projection(UUID(session_id), timeout_s=RUNNER_ANSWERS_SECONDS)
                 assert thread.last_turn_status == "TURN_STATUS_COMPLETED", thread
@@ -327,9 +327,7 @@ async def launcher_drives_only_the_sandbox_it_launched(
         deleted = True
         # Retained History is independent of Sandbox deletion. Wait for the
         # History policy reader to observe withdrawal of the launcher grant.
-        async for attempt in AsyncRetrying(
-            stop=stop_after_delay(POLICY_SYNC_SECONDS), wait=wait_fixed(1), reraise=True
-        ):
+        async for attempt in exception_attempts(timeout=POLICY_SYNC_SECONDS, interval=1):
             with attempt:
                 revoked = await launcher.submit(
                     "history", "get_session_summary", session, title="Check revoked History read", wait=True

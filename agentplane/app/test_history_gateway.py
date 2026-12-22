@@ -8,7 +8,6 @@ from google.protobuf.json_format import MessageToDict
 
 from agentplane.app.testing.client import Client
 from agentplane.app.testing.history import SessionHistory
-from agentplane.app.testing.retry import assertion_attempts
 from agentplane.env.e2e.testing import launches
 from agentplane.env.e2e.testing.process import RunningRunner
 from agentplane.harness_host import harness_host_pb2
@@ -23,6 +22,7 @@ from agentplane.session_dispatcher.dispatcher.testing_client import (
     create_and_wait,
 )
 from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
+from agentplane.testing.retry import assertion_attempts
 from agentplane.testing.scripted_model import ScriptedModel, Text
 
 # gazelle:include_dep @pypi//protobuf

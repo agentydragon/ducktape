@@ -23,8 +23,8 @@ py_library(
         "//agentplane/env/e2e/testing:events",
         "//agentplane/history_service/testing:go_service",
         "//agentplane/proto:event_log_pb2",
+        "//agentplane/testing:retry",
         "@pypi//protobuf",
-        "@pypi//tenacity",
     ],
 )
 
@@ -55,12 +55,12 @@ runtime_integration_test(
         "//agentplane/session_dispatcher:client",
         "//agentplane/session_dispatcher/dispatcher:testing_client",
         "//agentplane/session_dispatcher/testing:dispatcher_process",
+        "//agentplane/testing:retry",
         "//agentplane/testing:scripted_model",
         "@pypi//grpcio",
         "@pypi//protobuf",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
-        "@pypi//tenacity",
     ],
 )
 
@@ -85,12 +85,12 @@ runtime_integration_test(
         "//agentplane/sandboxes/testing:kubernetes",
         "//agentplane/session_dispatcher/dispatcher:testing_client",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
+        "//agentplane/testing:retry",
         "//agentplane/testing:scripted_model",
         "//devinfra/testing:undeclared_outputs",
         "@pypi//protobuf",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
-        "@pypi//tenacity",
         "@rules_python//python/runfiles",
     ],
 )
@@ -125,12 +125,12 @@ runtime_integration_test(
         "//agentplane/session_dispatcher/dispatcher:testing_client",
         "//agentplane/session_dispatcher/testing:dispatcher_process",
         "//agentplane/testing:native_gateway_fixtures",
+        "//agentplane/testing:retry",
         "//agentplane/testing:scripted_model",
         "//devinfra/testing:undeclared_outputs",
         "@pypi//protobuf",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
-        "@pypi//tenacity",
         "@rules_python//python/runfiles",
     ],
 )

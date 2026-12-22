@@ -9,8 +9,6 @@ import subprocess
 from dataclasses import dataclass, field
 from uuid import UUID, uuid4
 
-from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
-
 from agentplane.app.testing.client import Client
 from agentplane.app.testing.history_reads import SessionEventReader
 from agentplane.environments.v1 import environment_service_pb2
@@ -37,6 +35,7 @@ from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.driver.suspension import assert_history_prefix, wait_until_suspended_without_pod
 from agentplane.system_tests.driver.tracing import tracer
 from agentplane.testing.codex_model import CodexModel
+from agentplane.testing.retry import assertion_attempts
 from agentplane.testing.scripted_model import Text
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
@@ -149,9 +148,7 @@ class _ResumeRun:
             with attempt:
                 snapshot = await self.client.runtime_diagnostics(self.view)
         self.initial_boot_id = snapshot.environment_runtime_boot_id
-        async for attempt in AsyncRetrying(
-            stop=stop_after_delay(30), wait=wait_fixed(0.1), retry=retry_if_exception_type(AssertionError)
-        ):
+        async for attempt in assertion_attempts(timeout=30, interval=0.1):
             with attempt:
                 reserved = next(
                     (row for row in await self._host_sessions() if row.session_id == str(agent.thread_id)), None

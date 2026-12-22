@@ -12,7 +12,7 @@ from uuid import uuid4
 import grpc
 import pytest
 from kubernetes_asyncio import client as k8s
-from tenacity import AsyncRetrying, retry_if_exception, retry_if_exception_type, stop_after_delay, wait_fixed
+from tenacity import AsyncRetrying, retry_if_exception, stop_after_delay, wait_fixed
 
 from agentplane.environments.v1 import environment_service_pb2
 from agentplane.grpc.calls import ServiceError, dial
@@ -39,6 +39,7 @@ from agentplane.system_tests.driver.sandbox_cleanup import delete_sandbox
 from agentplane.system_tests.driver.sandbox_diagnostics import container_mount_sources
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.driver.session_spec import environment_session_spec
+from agentplane.testing.retry import assertion_attempts
 from agentplane.testing.scripted_model import Text
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
@@ -158,9 +159,7 @@ async def _retain_quiesced_pod(cluster: Cluster, name: str, uid: str, artifact: 
                     ],
                 },
             )
-            async for attempt in AsyncRetrying(
-                stop=stop_after_delay(30), wait=wait_fixed(0.1), retry=retry_if_exception_type(AssertionError)
-            ):
+            async for attempt in assertion_attempts(timeout=30, interval=0.1):
                 with attempt:
                     refusal = None
                     try:
@@ -387,9 +386,7 @@ async def deployed_session_command_cannot_cross_deletion(
         )
 
         try:
-            async for attempt in AsyncRetrying(
-                stop=stop_after_delay(120), wait=wait_fixed(0.05), retry=retry_if_exception_type(AssertionError)
-            ):
+            async for attempt in assertion_attempts(timeout=120, interval=0.05):
                 with attempt:
                     if call.done():
                         await call
@@ -413,9 +410,7 @@ async def deployed_session_command_cannot_cross_deletion(
                 await environment.delete_environment(sandbox)
                 evidence["deleted_while_held"] = True
                 # A new mutation is refused while the earlier call stays held.
-                async for attempt in AsyncRetrying(
-                    stop=stop_after_delay(30), wait=wait_fixed(0.1), retry=retry_if_exception_type(AssertionError)
-                ):
+                async for attempt in assertion_attempts(timeout=30, interval=0.1):
                     with attempt:
                         with pytest.raises(grpc.aio.AioRpcError) as refused:
                             await runner.ChangeReasoningEffort(
@@ -453,9 +448,7 @@ async def deployed_session_command_cannot_cross_deletion(
                 evidence["delayed_rpc_code"] = refused.value.code().name
                 evidence["delayed_rpc_details"] = refused.value.details()
                 result = gate / "result"
-                async for attempt in AsyncRetrying(
-                    stop=stop_after_delay(15), wait=wait_fixed(0.1), retry=retry_if_exception_type(AssertionError)
-                ):
+                async for attempt in assertion_attempts(timeout=15, interval=0.1):
                     with attempt:
                         assert result.exists()
                         assert result.read_text() == "FailedPrecondition"
@@ -481,9 +474,7 @@ async def deployed_session_command_cannot_cross_deletion(
         # Removing the policy lets the unmodified controller finish deleting the old environment.
         await environment.wait_for_environment_removal(sandbox, timeout_s=DELETE_SECONDS)
         await cluster.kubectl("wait", f"pod/{incarnation['name']}", "--for=delete", "--timeout=120s")
-        async for attempt in AsyncRetrying(
-            stop=stop_after_delay(120), wait=wait_fixed(0.1), retry=retry_if_exception_type(AssertionError)
-        ):
+        async for attempt in assertion_attempts(timeout=120, interval=0.1):
             with attempt:
                 retained = await dispatcher.GetSession(
                     session_dispatcher_pb2.GetSessionRequest(session_id=session), timeout=15

@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
-
 from agentplane.app.testing.client import Client
 from agentplane.environments.testing.environment_ref import EnvironmentRef
 from agentplane.environments.v1 import environment_service_pb2
 from agentplane.proto import event_log_pb2
+from agentplane.testing.retry import assertion_attempts
 
 # gazelle:include_dep @pypi//protobuf
 
@@ -26,12 +25,7 @@ async def wait_until_suspended_without_pod(
     client: Client, target: EnvironmentRef, *, idle: bool = False
 ) -> environment_service_pb2.EnvironmentDescriptor:
     """Wait for Pod removal and, for idle suspension, the controller's final stop stage."""
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(POD_TRANSITION_SECONDS),
-        wait=wait_fixed(1 if idle else 2),
-        retry=retry_if_exception_type(AssertionError),
-        reraise=True,
-    ):
+    async for attempt in assertion_attempts(timeout=POD_TRANSITION_SECONDS, interval=1 if idle else 2, reraise=True):
         with attempt:
             view = await client.get_environment(target)
             assert view.observed_state.operating_mode == environment_service_pb2.OPERATING_MODE_SUSPENDED, (

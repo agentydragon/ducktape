@@ -25,7 +25,6 @@ import textwrap
 from datetime import UTC, datetime
 
 from pydantic import BaseModel, ConfigDict, Field
-from tenacity import AsyncRetrying, stop_after_delay, wait_fixed
 
 from agentplane.app.testing.client import Client
 from agentplane.egress.api.admin.egress_admin_pb2 import Decision
@@ -49,6 +48,7 @@ from agentplane.system_tests.scenarios.egress_platform import (
     decision_for,
     wait_for_kubernetes_probe,
 )
+from agentplane.testing.retry import exception_attempts
 from agentplane.testing.scripted_model import Text
 from cluster.cdk8s.agentplane.namespaces import kubernetes_accounts_namespace
 
@@ -229,9 +229,7 @@ async def a_policy_granted_after_the_sandbox_is_running_takes_effect(
         with tracer.start_as_current_span(
             "system_test.egress.policy_binding.observe", record_exception=False, set_status_on_exception=False
         ):
-            async for attempt in AsyncRetrying(
-                stop=stop_after_delay(BINDING_SECONDS), wait=wait_fixed(1), reraise=True
-            ):
+            async for attempt in exception_attempts(timeout=BINDING_SECONDS, interval=1):
                 with attempt:
                     after = datetime.now(UTC)
                     turn = await model.run_shell(agent.run, command)

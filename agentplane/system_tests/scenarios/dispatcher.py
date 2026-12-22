@@ -16,7 +16,7 @@ import pytest
 import yaml
 from google.protobuf.duration_pb2 import Duration
 from kubernetes_asyncio import client as k8s
-from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
+from tenacity import AsyncRetrying, retry_if_exception_type, wait_fixed
 
 from agentplane.environments.v1 import environment_service_pb2 as environments_pb, environment_service_pb2_grpc
 from agentplane.grpc.calls import dial
@@ -50,6 +50,7 @@ from agentplane.system_tests.driver.sandbox_diagnostics import (
 from agentplane.system_tests.driver.session_spec import environment_session_spec
 from agentplane.system_tests.driver.tls import service_credentials
 from agentplane.system_tests.driver.tracing import tracer
+from agentplane.testing.retry import assertion_attempts
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 WORKLOAD = "sessions"
@@ -172,12 +173,7 @@ async def _held_database_gate(cluster: Cluster, database: str, setup: str, relea
 
 async def _wait_for_blocked_settlement(cluster: Cluster, command: str) -> dict[str, object]:
     command = str(UUID(command))
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(BOUND_SECONDS),
-        wait=wait_fixed(0.1),
-        retry=retry_if_exception_type(AssertionError),
-        reraise=True,
-    ):
+    async for attempt in assertion_attempts(timeout=BOUND_SECONDS, interval=0.1, reraise=True):
         with attempt:
             query = f"""
 SELECT json_build_object('state', d.state_value, 'attempted', d.delivery_attempted,
@@ -211,9 +207,7 @@ def _crashed_dispatcher_process(
 
 
 async def _wait_for_dispatcher_replicas(cluster: Cluster, count: int) -> list[dict[str, Any]]:
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(120), wait=wait_fixed(0.25), retry=retry_if_exception_type(AssertionError), reraise=True
-    ):
+    async for attempt in assertion_attempts(timeout=120, interval=0.25, reraise=True):
         with attempt:
             pods = json.loads(
                 await cluster.kubectl("get", "pods", "-l", f"app.kubernetes.io/name={WORKLOAD}", "-o", "json")
@@ -915,12 +909,7 @@ async def _wakes_only_opted_in_sandbox(
                 assert admitted.admission.event.command_admitted.command.submit_input.text == (
                     f"LATE_DIAGNOSTIC_PAYLOAD_{sandbox} Reply with exactly OK and do not use tools."
                 )
-                async for attempt in AsyncRetrying(
-                    stop=stop_after_delay(BOUND_SECONDS),
-                    wait=wait_fixed(1),
-                    retry=retry_if_exception_type(AssertionError),
-                    reraise=True,
-                ):
+                async for attempt in assertion_attempts(timeout=BOUND_SECONDS, interval=1, reraise=True):
                     with attempt:
                         session_status = await stub.GetSession(pb.GetSessionRequest(session_id=session), timeout=15)
                         materialization = session_status.session.status.materialization
@@ -1057,9 +1046,7 @@ async def controller_succession(cluster: Cluster) -> None:
     sandbox = f"succession-{uuid4().hex[:8]}"
 
     async def holder(previous: str = "") -> str:
-        async for attempt in AsyncRetrying(
-            stop=stop_after_delay(90), wait=wait_fixed(1), retry=retry_if_exception_type(AssertionError), reraise=True
-        ):
+        async for attempt in assertion_attempts(timeout=90, interval=1, reraise=True):
             with attempt:
                 owner = await _sandbox_owner(cluster, sandbox)
                 assert owner.startswith(WORKLOAD + "-")

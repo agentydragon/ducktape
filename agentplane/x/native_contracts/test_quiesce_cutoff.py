@@ -12,7 +12,6 @@ from uuid import uuid4
 import pytest
 import pytest_bazel
 from python.runfiles import Runfiles
-from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
 from agentplane.env import config_pb2
 from agentplane.env.e2e.testing import events, launches
@@ -30,6 +29,7 @@ from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, admitted, create_and_wait
 from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 from agentplane.testing.native_gateway_fixtures import runtime_control
+from agentplane.testing.retry import assertion_attempts
 from agentplane.testing.scripted_model import ScriptedModel, Text
 from agentplane.x.native_contracts.history import recorded
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
@@ -92,12 +92,7 @@ async def start_runtime(
             processes.push_async_callback(stop, process)
             await bind_incarnation(control, sandbox.uid, incarnation_uid, controller_credentials)
             boot_id: str | None = None
-            async for attempt in AsyncRetrying(
-                stop=stop_after_delay(15),
-                wait=wait_fixed(0.05),
-                retry=retry_if_exception_type(AssertionError),
-                reraise=True,
-            ):
+            async for attempt in assertion_attempts(timeout=15, interval=0.05, reraise=True):
                 with attempt:
                     try:
                         status = await remote.runner_unary(
@@ -151,9 +146,7 @@ async def _history_page(history: GoHistoryService, session_id: str):
 async def _wait_for_quiesced(
     runtime_client: SandboxControlClient, sandbox: SandboxCluster, incarnation_uid: str, boot_id: str
 ) -> None:
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(30), wait=wait_fixed(0.05), retry=retry_if_exception_type(AssertionError), reraise=True
-    ):
+    async for attempt in assertion_attempts(timeout=30, interval=0.05, reraise=True):
         with attempt:
             status = await runtime_client.runner_unary(
                 sandbox.destination,
@@ -174,9 +167,7 @@ async def _wait_for_session_status(
     *,
     expected_harness_state: int | None = None,
 ) -> harness_host_pb2.Session:
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(30), wait=wait_fixed(0.05), retry=retry_if_exception_type(AssertionError), reraise=True
-    ):
+    async for attempt in assertion_attempts(timeout=30, interval=0.05, reraise=True):
         with attempt:
             status = await runtime_client.runner_unary(
                 sandbox.destination,

@@ -11,7 +11,6 @@ from google.protobuf.json_format import MessageToDict, ParseDict
 from agentplane.app import app_service_pb2
 from agentplane.app.testing.client import Client
 from agentplane.app.testing.connect import rpc
-from agentplane.app.testing.retry import assertion_attempts
 from agentplane.env.e2e.testing.process import RunningRunner
 from agentplane.history_service.api.history import history_service_pb2
 from agentplane.proto import session_pb2
@@ -22,6 +21,7 @@ from agentplane.session_dispatcher.dispatcher.testing_client import (
     accepted_session,
     create_and_wait,
 )
+from agentplane.testing.retry import assertion_attempts
 
 # These plugins provide the real App, Dispatcher, History, Sandbox, and Go Runtime fixtures.
 # gazelle:include_dep //agentplane/app/testing:integration_fixtures

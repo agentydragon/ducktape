@@ -11,7 +11,6 @@ import grpc
 import pytest
 import pytest_bazel
 from more_itertools import one
-from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
 from agentplane.env.e2e.testing import events, launches
 from agentplane.env.e2e.testing.config import RunnerTestConfig
@@ -31,6 +30,7 @@ from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispa
 from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
+from agentplane.testing.retry import assertion_attempts
 from agentplane.testing.scripted_model import ScriptedModel, Text
 
 # gazelle:include_dep @pypi//protobuf
@@ -174,9 +174,7 @@ async def rejected_opening(
         session_dispatcher_pb2.CreateSessionRequest(session_id=session_id, identity=identity, spec=spec),
     )
     # Native validation is a delivery outcome after durable Dispatcher admission.
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(30), wait=wait_fixed(0.1), retry=retry_if_exception_type(AssertionError), reraise=True
-    ):
+    async for attempt in assertion_attempts(timeout=30, interval=0.1, reraise=True):
         with attempt:
             session = await dispatcher.get_session(session_id)
             assert session.status.materialization == session_dispatcher_pb2.SessionStatus.MATERIALIZATION_FAILED, (
@@ -301,9 +299,7 @@ async def test_launch_delivery_and_restart_preserve_evidence_and_configuration(
     )
     session = created.session_id
     assert not (await destination.status()).processes
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(15), wait=wait_fixed(0.05), retry=retry_if_exception_type(AssertionError), reraise=True
-    ):
+    async for attempt in assertion_attempts(timeout=15, interval=0.05, reraise=True):
         with attempt:
             assert setup_started_marker.exists()
     opened = await inspect(destination, session)
@@ -312,9 +308,7 @@ async def test_launch_delivery_and_restart_preserve_evidence_and_configuration(
     assert not status.processes
     assert opened.environment_hosted.harness.state == harness_host_pb2.HarnessAttachment.STATE_DETACHED
     setup_release_marker.touch()
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(15), wait=wait_fixed(0.05), retry=retry_if_exception_type(AssertionError), reraise=True
-    ):
+    async for attempt in assertion_attempts(timeout=15, interval=0.05, reraise=True):
         with attempt:
             opened = await inspect(destination, session)
             assert opened.environment_hosted.setup == session_pb2.SETUP_STATE_SUCCEEDED
@@ -430,9 +424,7 @@ async def test_failed_setup_reports_command_failure(
         spec=spec,
         setup_script="exit 42",
     )
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(15), wait=wait_fixed(0.05), retry=retry_if_exception_type(AssertionError), reraise=True
-    ):
+    async for attempt in assertion_attempts(timeout=15, interval=0.05, reraise=True):
         with attempt:
             opened = await inspect(destination, created.session_id)
             assert opened.environment_hosted.setup != session_pb2.SETUP_STATE_RUNNING
