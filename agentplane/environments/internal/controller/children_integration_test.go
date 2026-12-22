@@ -19,7 +19,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/issuer"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/go-logr/logr"

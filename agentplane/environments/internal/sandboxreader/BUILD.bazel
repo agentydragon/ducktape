@@ -32,7 +32,7 @@ go_test(
         "//agentplane/identity/auth",
         "//agentplane/net/peertls",
         "//agentplane/policy/api/v1alpha1",
-        "//agentplane/policy_controller/testing/policyservice",
+        "//agentplane/policy/testing/policyservice",
         "//agentplane/proto:identity_go_proto",
         "//agentplane/testing/kubeapiserver",
         "@io_k8s_api//core/v1:core",

@@ -55,7 +55,7 @@ py_library(
         "//agentplane/environments/testing:environment_service_process",
         "//agentplane/environments/testing:sandbox_records",
         "//agentplane/net/peertls:config",
-        "//agentplane/policy_controller/testing:policy_controller_process",
+        "//agentplane/policy/testing:policy_controller_process",
         "//agentplane/testing:kubernetes_apiserver",
         "//agentplane/testing:postgres_url",
         "//testing:postgres",

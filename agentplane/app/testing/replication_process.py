@@ -48,7 +48,7 @@ from agentplane.net.peertls.config import (
     SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
 )
-from agentplane.policy_controller.testing.policy_controller_process import PolicyController
+from agentplane.policy.testing.policy_controller_process import PolicyController
 from agentplane.testing.go_process import GoProcess, HttpReadiness, go_process
 from agentplane.testing.postgres_url import go_postgres_url
 from agentplane.testing.tls import CertificateAuthority

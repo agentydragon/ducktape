@@ -29,7 +29,7 @@ from agentplane.net.peertls.config import (
     POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
 )
-from agentplane.policy_controller.testing.policy_controller_process import PolicyController
+from agentplane.policy.testing.policy_controller_process import PolicyController
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.testing.go_process import RestartGoProcess, WhileStopped, restartable_grpc_service
 from agentplane.testing.postgres_url import go_postgres_url

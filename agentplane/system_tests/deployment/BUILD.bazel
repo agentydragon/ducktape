@@ -277,7 +277,7 @@ py_library(
         "//agentplane/identity/operator:config_pb2",
         "//agentplane/net/peertls:config",
         "//agentplane/net/peertls:config_pb2",
-        "//agentplane/policy_controller:config_pb2",
+        "//agentplane/policy:config_pb2",
         "//agentplane/proto:session_pb2",
         "//agentplane/sampler:config_pb2",
         "//agentplane/system_tests/driver:native_auth",
@@ -584,7 +584,7 @@ image_manifest(
     fixture = {
         label: BACKEND_SERVICE_IMAGES[label]
         for label in [
-            "//agentplane/policy_controller:image",
+            "//agentplane/policy:image",
             "@postgres_18_minimal_linux_amd64",
         ]
     } | {
@@ -615,10 +615,10 @@ py_test(
         "//agentplane/identity/auth:listener_pb2",
         "//agentplane/net/peertls:config",
         "//agentplane/net/peertls:config_pb2",
+        "//agentplane/policy:config_pb2",
+        "//agentplane/policy/testing:policy_client",
         "//agentplane/policy/v1:policy_service_pb2",
         "//agentplane/policy/v1:policy_service_pb2_grpc",
-        "//agentplane/policy_controller:config_pb2",
-        "//agentplane/policy_controller/testing:policy_client",
         "//agentplane/system_tests:conftest",
         "//agentplane/system_tests/driver:cluster",
         "//agentplane/system_tests/driver:port_forward",

@@ -21,7 +21,7 @@ from agentplane.history_service.fold.models import ThreadCheckpoint, ThreadEntit
 from agentplane.history_service.testing.go_service import WRITER, GoHistoryService, go_history_service
 from agentplane.history_service.testing.protojson import thread_entity_from_record, thread_entity_state_bytes
 from agentplane.net.peertls.config import HISTORY_SERVICE_URI
-from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
+from agentplane.policy.testing.policy_controller_process import PolicyControllers
 from agentplane.proto import event_log_pb2, session_pb2
 from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer

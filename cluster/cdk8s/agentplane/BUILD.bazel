@@ -397,8 +397,8 @@ py_library(
         ":workload_tls",
         "//agentplane/net/peertls:config",
         "//agentplane/net/peertls:config_pb2",
-        "//agentplane/policy_controller:config_pb2",
-        "//agentplane/policy_controller:settings",
+        "//agentplane/policy:config_pb2",
+        "//agentplane/policy:settings",
         "//cluster/cdk8s:cilium",
         "//cluster/cdk8s:config_format",
         "//cluster/cdk8s:node_scheduling",
@@ -1115,7 +1115,7 @@ py_library(
         "//agentplane/llm_ingress:config_pb2",
         "//agentplane/net/peertls:config",
         "//agentplane/net/peertls:config_pb2",
-        "//agentplane/policy_controller:config_pb2",
+        "//agentplane/policy:config_pb2",
         "//agentplane/sampler:config_pb2",
         "//cluster/cdk8s:agent_access_profiles",
         "//cluster/cdk8s:api_objects",
@@ -1183,7 +1183,7 @@ py_library(
         ":mcp_edge",
         ":sandbox_controller",
         "//agentplane/egress:settings",
-        "//agentplane/policy_controller:settings",
+        "//agentplane/policy:settings",
         "//cluster/cdk8s/testing:manifests",
     ],
 )
@@ -1560,7 +1560,7 @@ py_test(
     ],
 )
 
-# The names are the Policy Controller envtest's (agentplane/policy_controller/internal/controller/controller_test.go).
+# The names are the Policy Controller envtest's (agentplane/policy/internal/controller/controller_test.go).
 py_test(
     name = "test_policy_controller_rbac",
     # Synthesizes the staging chart to check the controller's RBAC against its settings.
@@ -1576,7 +1576,7 @@ py_test(
         "//:conftest",
         "//agentplane:crd_group",
         "//agentplane/net/peertls:config",
-        "//agentplane/policy_controller:config_pb2",
+        "//agentplane/policy:config_pb2",
         "//cluster/cdk8s:agent_rbac_test_support",
         "//cluster/cdk8s:conftest",
         "//cluster/cdk8s/testing:manifests",

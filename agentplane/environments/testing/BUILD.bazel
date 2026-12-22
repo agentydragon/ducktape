@@ -20,7 +20,7 @@ py_library(
         "//agentplane/grpc:calls",
         "//agentplane/net/peertls:config",
         "//agentplane/net/peertls:config_pb2",
-        "//agentplane/policy_controller/testing:policy_controller_process",
+        "//agentplane/policy/testing:policy_controller_process",
         "//agentplane/session_dispatcher:client",
         "//agentplane/testing:go_process",
         "//agentplane/testing:postgres_url",
@@ -62,7 +62,7 @@ py_library(
     deps = [
         "//agentplane/net/peertls:config",
         "//agentplane/net/peertls:config_pb2",
-        "//agentplane/policy_controller:config_pb2",
+        "//agentplane/policy:config_pb2",
         "//agentplane/testing:tls",
         "//util:net",
         "@pypi//protobuf",

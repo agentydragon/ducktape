@@ -250,8 +250,8 @@
       "registries": ["gitlab"]
     },
     "agentplane-policy-controller": {
-      "target": "//agentplane/policy_controller:image",
-      "test": "//agentplane/policy_controller/...",
+      "target": "//agentplane/policy:image",
+      "test": "//agentplane/policy/...",
       "registries": ["gitlab"]
     },
     "agentplane-runtime-gateway": {

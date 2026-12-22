@@ -27,7 +27,7 @@ go_library(
         "//agentplane/environments/templatespec",
         "//agentplane/environments/v1:environment_service_go_proto",
         "//agentplane/net/peertls",
-        "//agentplane/policy_controller/testing/policyservice",
+        "//agentplane/policy/testing/policyservice",
         "//agentplane/proto:identity_go_proto",
         "//agentplane/testing/grpcmethods",
         "@io_k8s_api//core/v1:core",

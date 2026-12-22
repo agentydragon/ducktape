@@ -116,8 +116,8 @@ Review the Pod platform, catalog, PostgreSQL PolicyService and native RBAC, and 
 bbr test \
   //agentplane/system_tests/suites:test_pod_platform \
   //cluster/cdk8s/agentplane:test_policy_controller_rbac \
-  //agentplane/policy_controller/internal/rpc:rpc_test \
-  //agentplane/policy_controller/internal/controller:controller_test \
+  //agentplane/policy/internal/rpc:rpc_test \
+  //agentplane/policy/internal/controller:controller_test \
   //cluster/providers/agentplane/internal/policy:policy_test
 ```
 

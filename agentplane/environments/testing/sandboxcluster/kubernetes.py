@@ -18,9 +18,9 @@ from kubernetes_asyncio import client as k8s_client
 from agentplane import sandbox_resource
 from agentplane.environments.testing.sandbox_records import SandboxRecords
 from agentplane.environments.testing.sandboxcluster.identity import SandboxIdentity
+from agentplane.policy.testing.policy_controller_process import PolicyController, PolicyControllers
+from agentplane.policy.testing.workload_registrations import request_registration
 from agentplane.policy.v1 import policy_service_pb2
-from agentplane.policy_controller.testing.policy_controller_process import PolicyController, PolicyControllers
-from agentplane.policy_controller.testing.workload_registrations import request_registration
 from agentplane.proto.identity_pb2 import EnvironmentTarget, Identity, SandboxDestination, ServiceAccount
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 

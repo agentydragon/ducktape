@@ -102,7 +102,7 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
   namespaced ServiceAccount, or `identity: {name}` -- and `PolicySet` names, and grants the sets'
   `egress` rules while the binding is live. A missing set leaves other sets on the binding
   effective. The shared policy reader checks expiry even while the Policy Controller is down.
-  [Binding expiry](../policy_controller/SPEC.md#expiry)
+  [Binding expiry](../policy/SPEC.md#expiry)
   The forward listener resolves a Sandbox workload to its Identity. Sandboxes that share an
   Identity share its egress grants. A namespaced ServiceAccount is a distinct policy subject. An
   Identity binding answers only while the live Identity of its name is the one the caller's record

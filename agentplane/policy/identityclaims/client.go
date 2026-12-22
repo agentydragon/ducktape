@@ -1,6 +1,6 @@
 // Package identityclaims is the one client through which an object owner (the Sandbox Controller, the Session
 // Dispatcher, the MCP edge) claims the Identity incarnation its objects name, so that PolicyService refuses to
-// delete the Identity while the object exists (agentplane/policy_controller/SPEC.md, "Identity claims").
+// delete the Identity while the object exists (agentplane/policy/SPEC.md, "Identity claims").
 //
 // The caller's SVID, on the connection the owner already uses for Identity lookups, decides the claim kind on the
 // server; nothing here names it.

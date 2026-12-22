@@ -86,12 +86,12 @@ binaries that read the legacy column cannot.
 
 These migrations landed on `devel`. The staging checks above cover the sampler only.
 
-| Store                                                               | Plain JSON cutover and cleanup                                                                                                                                  |
-| ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [Actions](../../action_service/migrations/actions)                  | 15–17 moved request arguments and execution results and errors. 18–20 moved MCP OAuth scopes. 21 dropped all six legacy copies.                                 |
-| [History](../../history_service/internal/migrations/history)        | 22–27 moved summary attachments, endings and entity state. 28 dropped the three legacy copies.                                                                  |
-| [MCP edge](../../mcp_edge/migrations/mcp_edge)                      | 3–5 moved registered OAuth client metadata. 6 dropped the legacy copy.                                                                                          |
-| [Policy](../../policy_controller/internal/identitystore/migrations) | 10–14 moved policy documents and retired the PolicyBinding copy. 15–18 moved workload registrations, indexed typed subject fields and dropped the old document. |
+| Store                                                        | Plain JSON cutover and cleanup                                                                                                                                  |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Actions](../../action_service/migrations/actions)           | 15–17 moved request arguments and execution results and errors. 18–20 moved MCP OAuth scopes. 21 dropped all six legacy copies.                                 |
+| [History](../../history_service/internal/migrations/history) | 22–27 moved summary attachments, endings and entity state. 28 dropped the three legacy copies.                                                                  |
+| [MCP edge](../../mcp_edge/migrations/mcp_edge)               | 3–5 moved registered OAuth client metadata. 6 dropped the legacy copy.                                                                                          |
+| [Policy](../../policy/internal/identitystore/migrations)     | 10–14 moved policy documents and retired the PolicyBinding copy. 15–18 moved workload registrations, indexed typed subject fields and dropped the old document. |
 
 ## Caller-controlled fields
 
@@ -118,7 +118,7 @@ covers the remaining columns. These source checks do not establish deployment.
   condition types in Go, writes the typed expiry and carries the original `json` into PostgreSQL.
   Migration 19 retains the old checks and expiry projection for overlapping writers on previously
   representable documents. Older binaries still reject updates to documents containing these escapes.
-  [PolicyBinding writes](../../policy_controller/internal/identitystore/policies.go)
+  [PolicyBinding writes](../../policy/internal/identitystore/policies.go)
 - MCP enrollment and rebind require an exact selectable Identity and recheck the live
   incarnation. The persisted name is a PolicyService DNS subdomain and the Identity store
   assigns the UID. The grant and enrollment JSONB snapshots retain those identifiers.
@@ -149,8 +149,8 @@ opaque JSON and retained binary records respectively.
 - [Action request and decision envelopes](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/action_service/migrations/actions/00023_baseline.sql)
   store length-checked title, description, notes and idempotency keys as text. This is a separate
   write path from profile snapshots and effect payloads.
-- [Policy create receipts](../../policy_controller/internal/identitystore/policies.go)
-  and [Identity create](../../policy_controller/internal/identitystore/identities.go) still
+- [Policy create receipts](../../policy/internal/identitystore/policies.go)
+  and [Identity create](../../policy/internal/identitystore/identities.go) still
   store length-bounded idempotency keys as text. Identity descriptions are also text. In
   Environments, a template reference on Sandbox create is only checked for nonemptiness before
   the controller later uses it in a [text lookup](../../environments/internal/recordstore/templates.go).

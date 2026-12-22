@@ -211,7 +211,7 @@ providers retry their appends. Reads stay available.
 
 With `identity_claims: enabled`, the Dispatcher claims the exact Identity incarnation every open Session executes as at
 PolicyService, keyed by Session ID, so PolicyService refuses to delete that Identity while the Session is open
-([PolicyService identity claims](../../policy_controller/SPEC.md#identity-claims)). With `disabled` it makes no claim call. The setting is
+([PolicyService identity claims](../../policy/SPEC.md#identity-claims)). With `disabled` it makes no claim call. The setting is
 required, with `identity_claim_sync_interval` and `identity_claim_timeout` required exactly when enabled.
 PolicyService derives the claim kind from the Sessions SVID (`claim_owner_kinds` maps `spiffe://agentplane/sessions` to `CLAIM_OWNER_KIND_SESSION`).
 

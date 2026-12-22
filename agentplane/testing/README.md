@@ -65,7 +65,7 @@ here or in the owning service's `testing/`.
   See `Open`, `Exec`, `Count`, `RejectWrite`, `BackendPID`, `WaitForBlocker` and `EnsureElectricRole`.
 - [`migratetest`](../postgres/migrate/migratetest/) prepares a database at a chosen version with `UpTo`.
 - [`kubefault`](kubefault/) intercepts selected Kubernetes `Get`, `List` or `Watch` calls. Writes pass through.
-- [`policy_controller/testing/policyservice`](../policy_controller/testing/policyservice/): production PolicyService
+- [`policy/testing/policyservice`](../policy/testing/policyservice/): production PolicyService
   over PostgreSQL. Wrap the package's `TestMain` in `policyservice.RunTests` and tag its Bazel test
   `requires_docker`. Each fixture clones that database for its Identities, PolicySets and PolicyBindings.
   Use `SeedDatabasePolicySet` and `SeedDatabasePolicyBinding` to create policies through the manager RPCs.
@@ -117,12 +117,12 @@ here or in the owning service's `testing/`.
     [`unstored_ranges.py`](../history_service/testing/unstored_ranges.py),
     [`protojson.py`](../history_service/testing/protojson.py): correction-aware event paging, unstored ranges,
     ThreadEntity ProtoJSON.
-- `policy_controller/testing/`
-  - [`fixtures.py`](../policy_controller/testing/fixtures.py) shares a
-    [Policy Controller process](../policy_controller/testing/policy_controller_process.py) per policy namespace.
+- `policy/testing/`
+  - [`fixtures.py`](../policy/testing/fixtures.py) shares a
+    [Policy Controller process](../policy/testing/policy_controller_process.py) per policy namespace.
     The process uses PostgreSQL and optionally a Kubernetes API server.
-  - [`PolicyClient`](../policy_controller/testing/policy_client.py) operates over the launcher's PolicyService channel.
-    [Workload registration helpers](../policy_controller/testing/workload_registrations.py) request credentials
+  - [`PolicyClient`](../policy/testing/policy_client.py) operates over the launcher's PolicyService channel.
+    [Workload registration helpers](../policy/testing/workload_registrations.py) request credentials
     through PolicyService and play cert-manager using a throwaway CA.
 - [Environments fixtures](../environments/testing/README.md) cover production Python-launched peers, Runtime proxy
   readiness, Sandbox record writes, watch inventories and Go clients with Actions or Dispatcher permissions.

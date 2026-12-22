@@ -10,7 +10,7 @@ from google.protobuf import duration_pb2
 
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
 from agentplane.net.peertls.config import POLICY_CONTROLLER_URI, SANDBOX_CONTROLLER_URI
-from agentplane.policy_controller import config_pb2
+from agentplane.policy import config_pb2
 from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, make_ca, write_ca
 from util.net import Listener, listen_tcp
 
