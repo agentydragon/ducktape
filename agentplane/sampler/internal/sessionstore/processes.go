@@ -298,7 +298,7 @@ func readExecutionState(ctx context.Context, tx *sql.Tx, conversationID string) 
 	state := &ExecutionState{}
 	// Handle snapshots and scheduling never inspect buffered output. Keep the payload on the
 	// keyed Process read path, including for exited handles whose output remains unread.
-	// sampler_process_snapshot_idx (migration 0068) has this filter as its predicate; change both.
+	// sampler_process_snapshot_idx has this filter as its predicate; change both.
 	processRows, err := tx.QueryContext(ctx, `SELECT id,status,tty,exit_code,model_session_id
 		FROM sampler_process WHERE conversation_id=$1 AND status NOT IN ('exited','abandoned')`, conversationID)
 	if err != nil {
