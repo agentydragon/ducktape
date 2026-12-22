@@ -11,6 +11,8 @@ from more_itertools import one
 from pydantic import AnyHttpUrl
 
 from agentplane.app import config_pb2, public_config_pb2
+from agentplane.environments.runtimeconfig import catalog_pb2
+from agentplane.environments.runtimeconfig.model_catalog import WORKSPACE_ROOT, ModelCatalog, ModelOption, RouteGroup
 from agentplane.net.peertls.config import (
     APP_URI,
     EGRESS_PROXY_URI,
@@ -20,8 +22,6 @@ from agentplane.net.peertls.config import (
     THREADS_URI,
 )
 from agentplane.proto import session_pb2
-from agentplane.sandboxes.runtimeconfig import catalog_pb2
-from agentplane.sandboxes.runtimeconfig.model_catalog import WORKSPACE_ROOT, ModelCatalog, ModelOption, RouteGroup
 
 # The names of the objects other modules create. `settings()` below grants the public-coder
 # preset its selected baseline and execution policies, so it refers to them; each comes from the

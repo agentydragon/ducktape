@@ -6,10 +6,10 @@ import (
 	"context"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/lifecycle"
+	"github.com/agentydragon/ducktape/agentplane/environments/sandboxapi"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"

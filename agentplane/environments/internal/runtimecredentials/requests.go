@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 )
 
 const runtimeCredentialRetry = 5 * time.Second

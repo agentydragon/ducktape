@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/runtimeconfig"
 	pb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	"github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"

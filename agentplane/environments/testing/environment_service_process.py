@@ -19,6 +19,7 @@ from agentplane.environments.testing.environment_service_endpoint import (
     EnvironmentServiceEndpoint,
     environment_service_endpoint,
 )
+from agentplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
 from agentplane.grpc.calls import ServiceError
 from agentplane.net.peertls import config_pb2
 from agentplane.net.peertls.config import (
@@ -29,7 +30,6 @@ from agentplane.net.peertls.config import (
     SANDBOX_CONTROLLER_URI,
 )
 from agentplane.policy_controller.testing.policy_controller_process import PolicyController
-from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.testing.go_process import RestartGoProcess, WhileStopped, restartable_grpc_service
 from agentplane.testing.postgres_url import go_postgres_url

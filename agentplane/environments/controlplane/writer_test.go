@@ -11,11 +11,11 @@ import (
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 	"github.com/agentydragon/ducktape/agentplane/environments/reference"
+	"github.com/agentydragon/ducktape/agentplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/environments/testing/testscheme"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
-	"github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -55,11 +55,11 @@ func testWriterLoss(t *testing.T, duringInspect bool, want error) {
 	req := reconcile.Request{NamespacedName: key}
 	policy := policyservicetesting.New(t, key.Namespace, peertls.SandboxControllerURI)
 	identity := policy.CreateIdentityAndWait(t, "worker")
-	sb := &api.Sandbox{
+	sb := &sandboxapi.Sandbox{
 		ObjectMeta: metav1.ObjectMeta{Namespace: key.Namespace, Name: key.Name, Generation: 1},
-		Spec: api.SandboxSpec{
+		Spec: sandboxapi.SandboxSpec{
 			Template: "runner", TemplateUID: "00000000-0000-4000-8000-000000000001",
-			Identity: &api.IdentityRef{Name: identity.Name, UID: identity.UID},
+			Identity: &sandboxapi.IdentityRef{Name: identity.Name, UID: identity.UID},
 		},
 	}
 	recordstoretesting.Record(t, db, sb)
@@ -87,8 +87,8 @@ func testWriterLoss(t *testing.T, duringInspect bool, want error) {
 	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
 		Namespace: key.Namespace, Name: key.Name, UID: "late-pod",
 		Labels: map[string]string{
-			reference.SandboxUIDLabel:                   string(sb.UID),
-			api.EnvironmentRuntimeCredentialMetadataKey: "0123456789abcdef0123456789abcdef",
+			reference.SandboxUIDLabel:                          string(sb.UID),
+			sandboxapi.EnvironmentRuntimeCredentialMetadataKey: "0123456789abcdef0123456789abcdef",
 		},
 	}}
 	takeOver := func() {

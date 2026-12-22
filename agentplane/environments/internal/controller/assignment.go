@@ -5,8 +5,8 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/compute"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/kubeobserve"
+	"github.com/agentydragon/ducktape/agentplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 )
 
 // Publish only accepted incarnations for the Runtime gateway to dial.

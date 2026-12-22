@@ -11,6 +11,8 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from agentplane.app.testing.history import SessionHistory
 from agentplane.app.testing.replication_process import AppProcess, GatewayAccess, SandboxesAccess, app_process
 from agentplane.app.testing.thread_test_support import ThreadHTTP
+from agentplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
+from agentplane.environments.testing.sandboxcluster.sandbox_namespace import SandboxNamespace
 from agentplane.history_service.testing.fixtures import (
     history_certificate_crd,
     history_on,
@@ -22,8 +24,6 @@ from agentplane.history_service.testing.fixtures import (
 from agentplane.history_service.testing.go_service import WRITER, GoHistoryService
 from agentplane.history_service.testing.history import History
 from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
-from agentplane.sandboxes.testing.kubernetes import SandboxCluster
-from agentplane.sandboxes.testing.sandbox_namespace import SandboxNamespace
 from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.electric_role import ensure_electric_role

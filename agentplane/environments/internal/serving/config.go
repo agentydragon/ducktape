@@ -6,9 +6,9 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/environments/environmentsconfig"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/resourcemetrics"
+	"github.com/agentydragon/ducktape/agentplane/environments/runtimeconfig"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	"github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig"
 )
 
 // Validate checks what config.proto cannot express in an `environment_service` block protovalidate has checked.

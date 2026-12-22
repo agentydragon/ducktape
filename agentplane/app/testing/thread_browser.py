@@ -34,6 +34,7 @@ from agentplane.app.testing.replication_source import (
     add_replication_source,
 )
 from agentplane.app.testing.thread_test_support import ThreadHTTP
+from agentplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
 from agentplane.history_service.testing.electric_service import (
     BrowserPostgres,
     ElectricService,
@@ -43,7 +44,6 @@ from agentplane.history_service.testing.electric_service import (
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.history_service.testing.history import History
 from agentplane.proto import event_log_pb2, event_pb2
-from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, accepted_session

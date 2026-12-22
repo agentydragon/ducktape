@@ -10,7 +10,7 @@ package(default_visibility = ["//agentplane:__subpackages__"])
 go_library(
     name = "runtimeconfig",
     srcs = ["catalog.go"],
-    importpath = "github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig",
+    importpath = "github.com/agentydragon/ducktape/agentplane/environments/runtimeconfig",
     deps = [
         ":catalog_go_proto",
         "@org_golang_google_protobuf//types/known/structpb",
@@ -25,8 +25,8 @@ py_library(
         "//cluster/cdk8s:__subpackages__",
     ],
     deps = [
+        "//agentplane/environments/runtimeconfig:catalog_pb2",
         "//agentplane/proto:session_pb2",
-        "//agentplane/sandboxes/runtimeconfig:catalog_pb2",
         "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
         "@pypi//pydantic",
     ],
@@ -43,7 +43,7 @@ proto_library(
 
 go_proto_library(
     name = "catalog_go_proto",
-    importpath = "github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig/catalogconfig",
+    importpath = "github.com/agentydragon/ducktape/agentplane/environments/runtimeconfig/catalogconfig",
     proto = ":catalog_proto",
     deps = [
         "@build_buf_gen_go_bufbuild_protovalidate_protocolbuffers_go//buf/validate",

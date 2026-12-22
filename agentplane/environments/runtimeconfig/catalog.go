@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig/catalogconfig"
+	"github.com/agentydragon/ducktape/agentplane/environments/runtimeconfig/catalogconfig"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 

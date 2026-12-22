@@ -1,4 +1,4 @@
-package api
+package sandboxapi
 
 const (
 	// CreateIntentAnnotation is the receipt a Sandbox's creator writes with it, so that its retry of the same create

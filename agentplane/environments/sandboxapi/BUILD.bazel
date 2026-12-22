@@ -2,7 +2,7 @@ load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_path")
 load("//devinfra/go:controller_gen.bzl", "controller_deepcopy")
 
 go_library(
-    name = "api",
+    name = "sandboxapi",
     srcs = [
         "constants.go",
         "doc.go",
@@ -10,7 +10,7 @@ go_library(
         "types.go",
         ":deepcopy",
     ],
-    importpath = "github.com/agentydragon/ducktape/agentplane/sandboxes/api",
+    importpath = "github.com/agentydragon/ducktape/agentplane/environments/sandboxapi",
     visibility = ["//agentplane/environments:__subpackages__"],
     deps = [
         "//agentplane/environments/observedstate",
@@ -30,7 +30,7 @@ go_library(
         "doc.go",
         "types.go",
     ],
-    importpath = "github.com/agentydragon/ducktape/agentplane/sandboxes/api",
+    importpath = "github.com/agentydragon/ducktape/agentplane/environments/sandboxapi",
     visibility = ["//visibility:private"],
     deps = [
         "//agentplane/environments/observedstate",
@@ -49,5 +49,5 @@ go_path(
 controller_deepcopy(
     name = "deepcopy",
     gopath = ":deepcopy_gopath",
-    importpath = "github.com/agentydragon/ducktape/agentplane/sandboxes/api",
+    importpath = "github.com/agentydragon/ducktape/agentplane/environments/sandboxapi",
 )

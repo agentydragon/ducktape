@@ -6,7 +6,7 @@ go_library(
         "client.go",
         "proxy.go",
     ],
-    importpath = "github.com/agentydragon/ducktape/agentplane/sandboxes/environmentruntimeclient",
+    importpath = "github.com/agentydragon/ducktape/agentplane/environments/environmentruntimeclient",
     visibility = ["//agentplane:__subpackages__"],
     deps = [
         "//agentplane/env/runtime/control:environment_runtime_go_proto",

@@ -6,8 +6,8 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/observability"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 

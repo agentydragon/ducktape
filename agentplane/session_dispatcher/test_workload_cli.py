@@ -13,11 +13,11 @@ from google.protobuf.json_format import MessageToDict, MessageToJson
 from python.runfiles import Runfiles
 
 from agentplane.egress.testing.sidecar_process import workload_cli_origin
+from agentplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
 from agentplane.history_service.testing.fixtures import workload_policy_controllers
 from agentplane.net.peertls.config import GATEWAY_SESSIONS_URI, SESSION_DISPATCHER_URI
 from agentplane.policy_controller.testing.policy_controller_process import POLICY_MANAGER_URI
 from agentplane.proto import session_pb2
-from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 
