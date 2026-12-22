@@ -407,6 +407,10 @@ export async function rememberFailedAndUnknownDispatches(): Promise<void> {
     state: DeliveryState.UNKNOWN,
     reason: "Connection to the runner closed before it returned a receipt",
   });
+  await rememberDispatched(RUNNING_THREAD, "runner-refused-dispatch", "Input the runner refused.", {
+    state: DeliveryState.FAILED,
+    reason: "runner FailedPrecondition: session is blocked. Check the session status and history for recovery details",
+  });
 }
 
 export async function savedDeliveryIssueOutsideWorkset(): Promise<void> {

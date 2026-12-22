@@ -130,8 +130,8 @@ finished commands. A pending History command shows its unresolved delivery statu
 row. The message gutter holds the progress dots, short state, and dismissal without changing the
 bubble's maximum width. The dots follow
 submission, Dispatcher delivery, runner admission, and the observed effect. Red identifies a
-confirmed error at its boundary. A recorded delivery-attempt error can be red while the outcome
-remains unknown. Unknown outcomes without such an error leave the first unverified stage dashed.
+confirmed error at its boundary: a runner's refusal reads "Runner refused" and is red at runner
+admission. A recorded delivery-attempt error can be red while the outcome remains unknown. Unknown outcomes without such an error leave the first unverified stage dashed.
 The state opens its reason without resizing the message row. Admissions and cancellations outside
 the conversation are available in Delivery history.
 The browser reports stale delivery updates, clipped active work or issues, and expired receipt
