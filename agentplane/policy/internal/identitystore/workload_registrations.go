@@ -3,7 +3,6 @@ package identitystore
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -11,7 +10,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
-	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
 	"k8s.io/apimachinery/pkg/api/equality"
@@ -88,45 +86,27 @@ func readRegistration(ctx context.Context, tx *sql.Tx, namespace, name string) (
 	return decodeRegistration(sqlcdb.New(tx).ReadRegistration(ctx, namespace, name))
 }
 
-func decodeRegistration(row sqlcdb.ReadRegistrationRow, err error) (Registration, error) {
-	var result Registration
-	result.Version.UID, result.Version.Revision = row.UID, row.Revision
-	object := row.Object
+func decodeRegistration(row sqlcdb.WorkloadRegistration, err error) (Registration, error) {
 	if errors.Is(err, sql.ErrNoRows) {
-		return result, ErrRegistrationNotFound
+		return Registration{}, ErrRegistrationNotFound
 	}
 	if err != nil {
-		return result, err
+		return Registration{}, err
 	}
-	result.Record = new(workloadapi.WorkloadCredential)
-	return result, json.Unmarshal(object, result.Record)
+	record, err := recordOf(row)
+	return Registration{Version: RegistrationVersion{UID: row.UID, Revision: row.Revision}, Record: record}, err
 }
 
-func encodeRegistration(record *workloadapi.WorkloadCredential) (uuid.UUID, []byte, error) {
+func registrationColumnsOf(record *workloadapi.WorkloadCredential) (uuid.UUID, registrationColumns, error) {
 	if record == nil || record.Namespace == "" || record.Name == "" || len(record.Name) > 200 || record.Generation < 1 {
-		return uuid.Nil, nil, errors.New("invalid workload registration metadata")
+		return uuid.Nil, registrationColumns{}, errors.New("invalid workload registration metadata")
 	}
 	uid, err := uuid.Parse(string(record.UID))
 	if err != nil || uid == uuid.Nil {
-		return uuid.Nil, nil, errors.New("invalid workload registration UID")
+		return uuid.Nil, registrationColumns{}, errors.New("invalid workload registration UID")
 	}
-	status := record.Status
-	if status.URI != "" || status.CredentialID != "" {
-		id := workloadid.ID{Namespace: record.Namespace, Name: record.Name, CredentialID: status.CredentialID}
-		uri, err := id.URI()
-		if err != nil || status.URI != uri {
-			return uuid.Nil, nil, errors.New("workload registration status has an inconsistent credential ID and URI")
-		}
-	}
-	// Only data used by registration/provisioning crosses the boundary; never store
-	// managed fields, nor annotations such as kubectl's arbitrary last-applied object.
-	object := record.DeepCopy()
-	object.ResourceVersion = ""
-	object.ManagedFields = nil
-	object.Annotations = nil
-	object.Finalizers = nil
-	data, err := json.Marshal(object)
-	return uid, data, err
+	columns, err := columnsOf(record)
+	return uid, columns, err
 }
 
 func rememberRegistrationURI(ctx context.Context, tx *sql.Tx, uri string, uid uuid.UUID) error {
@@ -143,39 +123,12 @@ func rememberRegistrationURI(ctx context.Context, tx *sql.Tx, uri string, uid uu
 	return nil
 }
 
-// registrationSubjectColumns projects a pinned Identity subject into the indexed columns.
-func registrationSubjectColumns(subject workloadapi.Subject) (string, uuid.UUID, error) {
-	if subject.Identity == nil || subject.Identity.Name == "" {
-		return "", uuid.Nil, errors.New("registration must name an Identity")
-	}
-	name := subject.Identity.Name
-	if subject.Identity.UID == "" {
-		return "", uuid.Nil, errors.New("registration must pin an Identity UID")
-	}
-	pin, err := canonicaluuid.ParseCanonical(string(subject.Identity.UID))
-	if err != nil {
-		return "", uuid.Nil, errors.New("invalid workload registration subject UID")
-	}
-	return name, pin, nil
-}
-
 func insertRegistration(ctx context.Context, tx *sql.Tx, record *workloadapi.WorkloadCredential) (RegistrationVersion, error) {
-	uid, data, err := encodeRegistration(record)
+	uid, columns, err := registrationColumnsOf(record)
 	if err != nil {
 		return RegistrationVersion{}, err
 	}
-	subjectName, subjectUID, err := registrationSubjectColumns(record.Spec.Subject)
-	if err != nil {
-		return RegistrationVersion{}, err
-	}
-	result, err := sqlcdb.New(tx).InsertRegistration(ctx, sqlcdb.InsertRegistrationParams{
-		Namespace:           record.Namespace,
-		Name:                record.Name,
-		UID:                 uid,
-		Object:              data,
-		SubjectIdentityName: subjectName,
-		SubjectIdentityUID:  &subjectUID,
-	})
+	result, err := sqlcdb.New(tx).InsertRegistration(ctx, columns.insert(record.Namespace, record.Name, uid))
 	if err != nil {
 		return RegistrationVersion{}, err
 	}
@@ -285,21 +238,18 @@ func (s *Store) changeRegistration(ctx context.Context, epoch int64, namespace, 
 		if equality.Semantic.DeepEqual(old, current.Record) {
 			return nil
 		}
-		uid, object, err := encodeRegistration(current.Record)
+		_, before, err := registrationColumnsOf(old)
 		if err != nil {
 			return err
 		}
-		subjectName, subjectUID, err := registrationSubjectColumns(current.Record.Spec.Subject)
+		uid, columns, err := registrationColumnsOf(current.Record)
 		if err != nil {
 			return err
 		}
-		result, err := sqlcdb.New(tx).UpdateRegistration(ctx, sqlcdb.UpdateRegistrationParams{
-			UID:                 uid,
-			Revision:            expected.Revision,
-			Object:              object,
-			SubjectIdentityName: subjectName,
-			SubjectIdentityUID:  &subjectUID,
-		})
+		if !columns.sameHolder(before) {
+			return errors.New("a workload registration's holder never changes")
+		}
+		result, err := sqlcdb.New(tx).UpdateRegistration(ctx, columns.update(expected))
 		if err := checkRegistrationWrite(result, err); err != nil {
 			return err
 		}
@@ -370,11 +320,14 @@ func checkRegistrationWrite(result int64, err error) error {
 }
 
 func requireRegistrationSubject(ctx context.Context, tx *sql.Tx, subject workloadapi.Subject) error {
-	name, uid, err := registrationSubjectColumns(subject)
-	if err != nil {
-		return err
+	if subject.Identity == nil || subject.Identity.Name == "" || subject.Identity.UID == "" {
+		return errors.New("registration must pin an Identity")
 	}
-	row, err := lock(ctx, tx, name)
+	uid, err := canonicaluuid.ParseCanonical(string(subject.Identity.UID))
+	if err != nil {
+		return errors.New("invalid workload registration subject UID")
+	}
+	row, err := lock(ctx, tx, subject.Identity.Name)
 	if err != nil {
 		return err
 	}
@@ -430,7 +383,7 @@ func (s *Store) WorkloadRegistrationInventory(ctx context.Context, epoch int64, 
 		}
 
 		for _, saved := range rows {
-			row, err := decodeRegistration(sqlcdb.ReadRegistrationRow(saved), nil)
+			row, err := decodeRegistration(saved, nil)
 			if err != nil {
 				return err
 			}

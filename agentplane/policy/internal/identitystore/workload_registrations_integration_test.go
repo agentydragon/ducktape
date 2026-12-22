@@ -7,7 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/reference"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 
@@ -26,18 +28,18 @@ func fixtureRegistration(t *testing.T, name, uid, subjectUID string, bound bool)
 	record := &workloadapi.WorkloadCredential{
 		ObjectMeta: metav1.ObjectMeta{
 			Name: name, Namespace: id.Namespace, UID: types.UID(uid), Generation: 3,
-			Labels: map[string]string{"declared-by": "fixture"},
+			Labels: map[string]string{requester.UnownedLabel: "true", StandingWorkloadLabel: "test-declaration-uid"},
 		},
 		Spec: workloadapi.WorkloadCredentialSpec{
 			Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: "agent", UID: types.UID(subjectUID)}},
 		},
 		Status: workloadapi.WorkloadCredentialStatus{
 			CredentialID: id.CredentialID, URI: uri, SecretName: "svid-" + name, ObservedGeneration: 3,
-			Conditions: []metav1.Condition{{Type: workloadapi.ConditionReady, Status: metav1.ConditionTrue, Reason: "Issued"}},
+			Conditions: []metav1.Condition{{Type: workloadapi.ConditionReady, Status: metav1.ConditionTrue, Reason: "Issued", ObservedGeneration: 3}},
 		},
 	}
 	if bound {
-		record.OwnerReferences = []metav1.OwnerReference{{Kind: "Sandbox", APIVersion: "example.test/v1", Name: name, UID: "owner-uid", Controller: new(true)}}
+		record.Labels = map[string]string{reference.SandboxLabel: name, reference.SandboxUIDLabel: "test-sandbox-uid"}
 		record.Spec.Binding = &workloadapi.Binding{PodUID: firstUID}
 		record.Spec.Pod = &workloadapi.PodRef{Name: name, UID: firstUID}
 		record.Status.AcceptedBinding = record.Spec.Binding.DeepCopy()
@@ -62,7 +64,7 @@ func TestWorkloadRegistrationRebindingAndRevocationAreFenced(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	issued.ObservedGeneration = 1
+	issued.ObservedGeneration, issued.Conditions[0].ObservedGeneration = 1, 1
 	if err := store.ReportWorkloadRegistration(ctx, 2, old.Namespace, old.Name, created, issued); err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +94,7 @@ func TestWorkloadRegistrationRebindingAndRevocationAreFenced(t *testing.T) {
 		t.Fatalf("stale issuer write: %v", err)
 	}
 	replay := *issued.DeepCopy()
-	replay.ObservedGeneration = rebound.Record.Generation
+	replay.ObservedGeneration, replay.Conditions[0].ObservedGeneration = rebound.Record.Generation, rebound.Record.Generation
 	if err := store.ReportWorkloadRegistration(ctx, 2, old.Namespace, old.Name, rebound.Version, replay); !errors.Is(err, ErrRegistrationExists) {
 		t.Fatalf("old URI was reissued: %v", err)
 	}
@@ -227,7 +229,7 @@ func TestFreshPostgresRegistrationsStartEmptyAndWakeTheProvisioner(t *testing.T)
 	channeltest.ReceiveWithin(t, 30*time.Second, changes, "provisioner wakeup after registration")
 }
 
-func TestWorkloadRegistrationAcceptsOpaqueStatus(t *testing.T) {
+func TestIssuerStatusReadsBackAndPinsTheSubject(t *testing.T) {
 	ctx := t.Context()
 	store := openMigrated(t)
 	subject, err := store.Create(ctx, "agent", "live Identity", nil)
@@ -244,8 +246,8 @@ func TestWorkloadRegistrationAcceptsOpaqueStatus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	issued.ObservedGeneration = 1
-	issued.Conditions[0].Message = "before\x00after"
+	issued.ObservedGeneration, issued.Conditions[0].ObservedGeneration = 1, 1
+	issued.Conditions[0].Message = "test issued message"
 	if err := store.ReportWorkloadRegistration(ctx, 2, record.Namespace, record.Name, registered, issued); err != nil {
 		t.Fatal(err)
 	}

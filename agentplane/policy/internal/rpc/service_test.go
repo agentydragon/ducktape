@@ -17,6 +17,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/issuer"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
@@ -117,6 +118,9 @@ func newTestServiceWithRoles(t *testing.T, readers, writers []string, claimOwner
 	}
 	return service, methods, &serviceState{policies: store, environments: environments}
 }
+
+// testStandingLabels hold a registration for a standing workload declaration no test declares.
+var testStandingLabels = map[string]string{requester.UnownedLabel: "true", identitystore.StandingWorkloadLabel: "test-other-declaration-uid"}
 
 // seedRegistration stores record as PolicyService's writers leave it: created unissued with a fresh UID unless it
 // names one, then given its issuer status, if any.
@@ -649,7 +653,7 @@ func identityBinding(name, identity string) *policyapi.PolicyBinding {
 
 func identityCredential(namespace, name string, identity *identitySeed) *workloadapi.WorkloadCredential {
 	return &workloadapi.WorkloadCredential{
-		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name},
+		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name, Labels: testStandingLabels},
 		Spec: workloadapi.WorkloadCredentialSpec{
 			Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: identity.Name, UID: types.UID(identity.UID)}},
 		},
@@ -1032,7 +1036,7 @@ func TestWorkloadWritersUseLiveOwnerAndFenceActionRevocation(t *testing.T) {
 	sandbox := &sandboxRecord{namespace: "policies", name: "agent", uid: sandboxUID, identity: "agent"}
 	service, _, state := newTestService(t, nil, nil, subject, sandbox)
 	standing := &workloadapi.WorkloadCredential{
-		ObjectMeta: metav1.ObjectMeta{Namespace: "policies", Name: "standing", UID: oldUID},
+		ObjectMeta: metav1.ObjectMeta{Namespace: "policies", Name: "standing", UID: oldUID, Labels: testStandingLabels},
 		Spec: workloadapi.WorkloadCredentialSpec{
 			Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: subject.Name, UID: types.UID(subject.UID)}},
 		},
@@ -1158,7 +1162,7 @@ func TestWorkloadWritersUseLiveOwnerAndFenceActionRevocation(t *testing.T) {
 	}
 	newStanding := row.Record
 	if string(newStanding.Spec.Subject.Identity.UID) != subject.UID || newStanding.Spec.Subject.Identity.Name != subject.Name ||
-		newStanding.Spec.Binding != nil || newStanding.Labels[standingOwnerLabel] != sandboxUID {
+		newStanding.Spec.Binding != nil || newStanding.Labels[identitystore.StandingWorkloadLabel] != sandboxUID {
 		t.Fatalf("standing registration missing pin or provenance: %+v", newStanding)
 	}
 	standingRequest.RecordUid = newUID
@@ -1192,7 +1196,7 @@ func TestWorkloadReaderNamespacesFenceRegistrationLookup(t *testing.T) {
 	makeRecord := func(namespace, name, identityName string) *workloadapi.WorkloadCredential {
 		const id = "0123456789abcdef0123456789abcdef"
 		return &workloadapi.WorkloadCredential{
-			ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name},
+			ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name, Labels: testStandingLabels},
 			Spec: workloadapi.WorkloadCredentialSpec{
 				Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: identityName, UID: types.UID(subject.UID)}},
 			},

@@ -270,7 +270,7 @@ func localProcessOwner(t *testing.T, namespace, uri string) model.Identity {
 		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: id.Name},
 		Spec: workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{
 			Identity: &workloadapi.IdentitySubject{Name: identity.Name, UID: types.UID(identity.UID)},
-		}, Binding: binding},
+		}, Binding: binding, Pod: &workloadapi.PodRef{Name: "notification-process", UID: binding.PodUID}},
 		Status: workloadapi.WorkloadCredentialStatus{
 			CredentialID: id.CredentialID, URI: uri,
 			AcceptedBinding: binding,

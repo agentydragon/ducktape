@@ -9,6 +9,7 @@ import (
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -18,8 +19,6 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation"
 )
-
-const standingOwnerLabel = "agentplane.allegedly.works/standing-workload-declaration-uid"
 
 func (s *Service) standingOwner(ctx context.Context, owner *policypb.StandingWorkloadRegistration) (types.NamespacedName, error) {
 	var key types.NamespacedName
@@ -39,7 +38,7 @@ func (s *Service) standingOwner(ctx context.Context, owner *policypb.StandingWor
 }
 
 func isStandingRegistrationOwnedBy(record *workloadapi.WorkloadCredential, uid string) bool {
-	return record.Labels[standingOwnerLabel] == uid &&
+	return record.Labels[identitystore.StandingWorkloadLabel] == uid &&
 		record.Labels[requester.UnownedLabel] == "true" && len(record.OwnerReferences) == 0 &&
 		record.Spec.Binding == nil && record.Spec.Pod == nil && record.Status.AcceptedBinding == nil &&
 		record.Spec.Subject.Identity != nil
@@ -95,7 +94,7 @@ func (s *Service) EnsureStandingWorkloadRegistration(ctx context.Context, reques
 		record = &workloadapi.WorkloadCredential{
 			ObjectMeta: metav1.ObjectMeta{
 				Namespace: key.Namespace, Name: key.Name,
-				Labels: map[string]string{standingOwnerLabel: owner.GetDeclarationUid(), requester.UnownedLabel: "true"},
+				Labels: map[string]string{identitystore.StandingWorkloadLabel: owner.GetDeclarationUid(), requester.UnownedLabel: "true"},
 			},
 			Spec: workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: subject, UID: types.UID(uid)}}},
 		}
