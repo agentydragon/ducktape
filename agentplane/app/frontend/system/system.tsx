@@ -1,6 +1,6 @@
-import { Badge, Box, Code, Stack, Table, Text, Title } from "@mantine/core";
+import { Badge, Box, Code, Group, Paper, Stack, Table, Text, Title } from "@mantine/core";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
-import { type JSX, type ReactNode, useEffect, useState } from "react";
+import { type JSX, type ReactNode, useEffect, useId, useState } from "react";
 
 import { displayableError } from "../transport/client";
 import { followHistoryMigrations } from "../transport/history_migrations_client";
@@ -42,53 +42,47 @@ export function SystemStatus(): JSX.Element {
   }, []);
 
   return (
-    <Stack>
+    <Stack gap="lg">
       <TopbarTitle>
         <Title order={1} size="h4">
           System
         </Title>
       </TopbarTitle>
-      <Text c="dimmed" size="sm">
-        Whether each service the app depends on answers a health check. Refreshes every {REFRESH_SECONDS} seconds.
-      </Text>
-      {error !== null && (
-        <Text c="red" size="sm" role="alert">
-          Could not read the system status: {error}
+      <Stack gap="xs">
+        <Title order={2} size="h4">
+          Health checks
+        </Title>
+        <Text c="dimmed" size="sm">
+          Whether each service the app depends on answers a health check. Refreshes every {REFRESH_SECONDS} seconds.
         </Text>
-      )}
-      {components === null ? (
-        error === null && (
-          <Text c="dimmed" size="sm">
-            Checking…
+        {error !== null && (
+          <Text c="red" size="sm" role="alert">
+            Could not read the system status: {error}
           </Text>
-        )
-      ) : (
-        <Table className="agentplane-system-status-table">
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>Component</Table.Th>
-              <Table.Th>Status</Table.Th>
-              <Table.Th>Detail</Table.Th>
-              <Table.Th>Checked</Table.Th>
-            </Table.Tr>
-          </Table.Thead>
-          {components.map((component) => {
-            const store =
-              component.journalStore === JournalStore.HISTORY
-                ? "history"
-                : component.journalStore === JournalStore.SAMPLER
-                  ? "sampler"
-                  : undefined;
-            return (
+        )}
+        {components === null ? (
+          error === null && (
+            <Text c="dimmed" size="sm">
+              Checking…
+            </Text>
+          )
+        ) : (
+          <Table className="agentplane-system-status-table">
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>Component</Table.Th>
+                <Table.Th>Status</Table.Th>
+                <Table.Th>Detail</Table.Th>
+                <Table.Th>Checked</Table.Th>
+              </Table.Tr>
+            </Table.Thead>
+            {components.map((component) => (
               <Table.Tbody key={component.name}>
                 <Table.Tr>
                   <Table.Td className="agentplane-system-status-component">{component.name}</Table.Td>
                   <Table.Td className="agentplane-system-status-state">
                     <span className="agentplane-system-status-mobile-label">Status: </span>
-                    {/* Keep the status readable if its table cell gets narrower than the badge label. */}
-                    <Badge color={component.state === SystemComponentState.OK ? "green" : "red"} miw="max-content">
-                      {component.state === SystemComponentState.OK ? "ok" : "down"}
-                    </Badge>
+                    <StateBadge state={component.state} />
                   </Table.Td>
                   <Table.Td
                     className="agentplane-system-status-detail"
@@ -107,22 +101,62 @@ export function SystemStatus(): JSX.Element {
                     <TimeAgo value={timestampDate(component.checkedAt)} />
                   </Table.Td>
                 </Table.Tr>
-                {store !== undefined && (
-                  <Table.Tr className="agentplane-system-storage-row">
-                    <Table.Td colSpan={4}>
-                      <Stack gap="md">
-                        <JournalStorage store={store} journal={journal} />
-                        {store === "history" && <HistoryMigrations />}
-                      </Stack>
-                    </Table.Td>
-                  </Table.Tr>
-                )}
               </Table.Tbody>
-            );
-          })}
-        </Table>
-      )}
+            ))}
+          </Table>
+        )}
+      </Stack>
+      {components?.map((component) => {
+        const store =
+          component.journalStore === JournalStore.HISTORY
+            ? "history"
+            : component.journalStore === JournalStore.SAMPLER
+              ? "sampler"
+              : undefined;
+        return (
+          store !== undefined && (
+            <ServiceDetails key={component.name} component={component} store={store} journal={journal} />
+          )
+        );
+      })}
     </Stack>
+  );
+}
+
+function StateBadge({ state }: { state: SystemComponentState }): JSX.Element {
+  const ok = state === SystemComponentState.OK;
+  // Keep the status readable if its table cell gets narrower than the badge label.
+  return (
+    <Badge color={ok ? "green" : "red"} miw="max-content">
+      {ok ? "ok" : "down"}
+    </Badge>
+  );
+}
+
+/** One service's own storage and migrations, under its name so each table reads as that service's. */
+function ServiceDetails({
+  component,
+  store,
+  journal,
+}: {
+  component: CheckedComponentStatus;
+  store: "sampler" | "history";
+  journal: JournalRead;
+}): JSX.Element {
+  const heading = useId();
+  return (
+    <Paper component="section" aria-labelledby={heading} withBorder radius="md" p="md">
+      <Stack gap="md">
+        <Group gap="xs" wrap="nowrap">
+          <Title id={heading} order={2} size="h4">
+            {component.name}
+          </Title>
+          <StateBadge state={component.state} />
+        </Group>
+        <JournalStorage store={store} journal={journal} />
+        {store === "history" && <HistoryMigrations />}
+      </Stack>
+    </Paper>
   );
 }
 
@@ -180,10 +214,10 @@ function JournalStorage({
   const m = stats?.[store];
   const at = m?.measuredAt && timestampDate(m.measuredAt);
   return (
-    <Stack gap={4}>
-      <Text fw={600} size="sm">
+    <Stack gap="xs">
+      <Title order={3} size="h6">
         Journal storage
-      </Text>
+      </Title>
       {error !== undefined && (
         <Text size="sm" c="red" role="alert">
           Could not refresh journal storage: {error}
@@ -274,10 +308,10 @@ function HistoryMigrations(): JSX.Element {
       </Box>
     );
   return (
-    <Stack gap={4}>
-      <Text fw={600} size="sm">
+    <Stack gap="xs">
+      <Title order={3} size="h6">
         Migrations
-      </Text>
+      </Title>
       {body}
     </Stack>
   );

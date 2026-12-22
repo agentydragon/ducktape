@@ -405,13 +405,16 @@ async def test_thread_view_recording_contains_thread_scope_layouts(view: VisualP
 
 @DESKTOP_AND_MOBILE
 async def test_system_status_page(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
-    """The System page shows each component and its reason in desktop and phone layouts."""
+    """The System page shows each component's health, then each service's own tables under its name."""
     await app.mount_app("/")
     await view.check(context="fixture ready")
     page = view.page
     await _open_phone_navigation(page)
     await page.get_by_role("button", name="System status").click()
-    await expect(page.get_by_role("table", name="sampler journal storage")).to_contain_text("APB v1")
+    sampler = page.get_by_role("region", name="Sampler")
+    await expect(sampler.get_by_role("table", name="sampler journal storage")).to_contain_text("APB v1")
+    history = page.get_by_role("region", name="History Service")
+    await expect(history.get_by_role("table", name="History background migrations")).to_contain_text("running_backfill")
     rows = page.locator(".agentplane-system-status-table > tbody > tr")
     healthy = rows.filter(has_text=re.compile("Sampler"))
     down = rows.filter(has_text=re.compile("History Service"))

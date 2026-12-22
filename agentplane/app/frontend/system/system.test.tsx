@@ -73,6 +73,15 @@ function answer(...lists: CheckedComponentStatus[][]) {
   return get;
 }
 
+/** The section a service's own name heads. */
+function sectionOf(container: HTMLElement, name: string): HTMLElement {
+  const section = [...container.querySelectorAll("section")].find(
+    (candidate) => candidate.querySelector("h2")?.textContent === name
+  );
+  if (section === undefined) throw new Error(`no section for ${name}`);
+  return section;
+}
+
 function rowOf(container: HTMLElement, name: string): HTMLElement {
   const row = [...container.querySelectorAll("tbody tr")].find((candidate) => candidate.textContent?.includes(name));
   if (!(row instanceof HTMLElement)) throw new Error(`no row for ${name}`);
@@ -121,8 +130,8 @@ it("keeps APB sizes, unknown metadata, and a missing store distinct", async () =
     })
   );
   const view = await render();
-  const sampler = rowOf(view, HEALTHY.name).closest("tbody")!;
-  const history = rowOf(view, DOWN.name).closest("tbody")!;
+  const sampler = sectionOf(view, HEALTHY.name);
+  const history = sectionOf(view, DOWN.name);
   expect(history.textContent).toContain("No measurement available");
   expect(history.textContent).not.toContain("APB v1");
   const apb = rowOf(sampler.querySelector("table")!, "APB v1");
@@ -138,7 +147,9 @@ it("keeps APB sizes, unknown metadata, and a missing store distinct", async () =
 const HISTORY: CheckedComponentStatus = { ...HEALTHY, name: "History", journalStore: JournalStore.HISTORY };
 
 function migrationsOf(container: HTMLElement): HTMLElement {
-  const heading = [...container.querySelectorAll("p")].find((p) => p.textContent === "Migrations");
+  const heading = [...sectionOf(container, HISTORY.name).querySelectorAll("h3")].find(
+    (h3) => h3.textContent === "Migrations"
+  );
   if (!(heading?.parentElement instanceof HTMLElement)) throw new Error("no Migrations section");
   return heading.parentElement;
 }
