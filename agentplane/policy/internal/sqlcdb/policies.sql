@@ -26,12 +26,12 @@ SELECT uid, name, description, revision FROM identity WHERE uid = $1 AND deleted
 
 -- name: InsertPolicy :execrows
 INSERT INTO policy_object (kind, name, uid, revision, object, identity_uid,
-    identity_owned,binding_expires_at)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING;
+    identity_owned,binding_expires_at,record)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT DO NOTHING;
 
 -- name: UpdatePolicy :execrows
 UPDATE policy_object SET revision=$4, object=$5, identity_uid=$6,
-identity_owned=$7, binding_expires_at=$8 WHERE kind=$1 AND name=$2 AND uid=$3;
+identity_owned=$7, binding_expires_at=$8, record=$9 WHERE kind=$1 AND name=$2 AND uid=$3;
 
 -- name: DeletePolicy :execrows
 DELETE FROM policy_object WHERE kind=$1 AND name=$2 AND uid=$3;

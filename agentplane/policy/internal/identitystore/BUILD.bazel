@@ -26,6 +26,7 @@ go_library(
         "//agentplane/identity/credentials/api/v1alpha1",
         "//agentplane/identity/credentials/workloadid",
         "//agentplane/policy/api/v1alpha1",
+        "//agentplane/policy/internal/identitystore/records:records_go_proto",
         "//agentplane/policy/internal/sqlcdb",
         "//agentplane/postgres",
         "//agentplane/postgres/lease",
@@ -36,6 +37,7 @@ go_library(
         "@io_k8s_apimachinery//pkg/api/equality",
         "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
         "@io_k8s_apimachinery//pkg/types",
+        "@org_golang_google_protobuf//proto",
     ],
 )
 
@@ -55,6 +57,7 @@ go_test(
     deps = [
         "//agentplane/identity/credentials/api/v1alpha1",
         "//agentplane/identity/credentials/workloadid",
+        "//agentplane/policy/internal/identitystore/records:records_go_proto",
         "//agentplane/postgres/migrate",
         "//agentplane/testing/channeltest",
         "//agentplane/testing/postgres",

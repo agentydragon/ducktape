@@ -150,6 +150,9 @@ func seedPolicy(t *testing.T, store *identitystore.Store, object client.Object) 
 		t.Fatal(err)
 	}
 	row.Object = data
+	if row.Proto, err = StoredPolicy(object); err != nil {
+		t.Fatal(err)
+	}
 	if err := store.PolicyTransaction(t.Context(), func(tx *identitystore.PolicyTx) error { return tx.Insert(&row) }); err != nil {
 		t.Fatal(err)
 	}

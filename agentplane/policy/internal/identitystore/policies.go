@@ -9,10 +9,12 @@ import (
 	"strconv"
 	"time"
 
+	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/sqlcdb"
 
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
+	"google.golang.org/protobuf/proto"
 )
 
 const PoliciesChannel = "policy_changes"
@@ -35,13 +37,33 @@ var (
 
 // PolicyRecord holds the policy data and ownership independent of Kubernetes resource versions.
 type PolicyRecord struct {
-	Kind          PolicyKind
-	Name          string
-	UID           uuid.UUID
-	Revision      int64
-	Object        json.RawMessage
+	Kind     PolicyKind
+	Name     string
+	UID      uuid.UUID
+	Revision int64
+	Object   json.RawMessage
+	// Proto is the `records.proto` message of Kind that a write stores beside Object. Reads leave
+	// it nil until every row has one.
+	Proto         proto.Message
 	IdentityUID   uuid.NullUUID
 	IdentityOwned bool
+}
+
+// storedProto encodes the record's message of its kind.
+func (p PolicyRecord) storedProto() ([]byte, error) {
+	var ok bool
+	switch p.Kind {
+	case Binding:
+		_, ok = p.Proto.(*recordspb.PolicyBinding)
+	case Set:
+		_, ok = p.Proto.(*recordspb.PolicySet)
+	case Credential:
+		_, ok = p.Proto.(*recordspb.EgressCredential)
+	}
+	if !ok {
+		return nil, fmt.Errorf("store %s %q: record proto is %T", p.Kind, p.Name, p.Proto)
+	}
+	return proto.Marshal(p.Proto)
 }
 
 func (p PolicyRecord) Decode(out interface{ SetResourceVersion(string) }) error {
@@ -242,6 +264,10 @@ func (p *PolicyTx) write(record *PolicyRecord, insert bool) error {
 	if err != nil {
 		return err
 	}
+	stored, err := record.storedProto()
+	if err != nil {
+		return err
+	}
 	revision, err := p.nextRevision()
 	if err != nil {
 		return err
@@ -249,7 +275,7 @@ func (p *PolicyTx) write(record *PolicyRecord, insert bool) error {
 	params := sqlcdb.InsertPolicyParams{
 		Kind: string(record.Kind), Name: record.Name, UID: record.UID, Revision: revision,
 		Object: record.Object, IdentityUID: ownerID(record.IdentityUID),
-		IdentityOwned: record.IdentityOwned, BindingExpiresAt: expires,
+		IdentityOwned: record.IdentityOwned, BindingExpiresAt: expires, Record: stored,
 	}
 	if insert {
 		n, err := p.q.InsertPolicy(p.ctx, params)
