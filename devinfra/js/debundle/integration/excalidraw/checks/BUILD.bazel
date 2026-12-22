@@ -194,6 +194,27 @@ js_test(
     },
 )
 
+js_test(
+    name = "operations_equivalence_test",
+    size = "large",
+    data = [
+        "chunk_paths.mjs",
+        "operations_accepted_placements.json",
+        "//:node_modules/yaml",
+        "//devinfra/js/debundle",
+        "//devinfra/js/debundle/integration/excalidraw:bundle",
+        "//devinfra/js/debundle/integration/excalidraw:inputs",
+        "//devinfra/js/debundle/integration/excalidraw:selector_spec_inputs",
+    ],
+    entry_point = "operations_equivalence_test.mjs",
+    env = {
+        "EXCALIDRAW_INPUTS": "$(rootpaths //devinfra/js/debundle/integration/excalidraw:inputs)",
+        "EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/integration/excalidraw:bundle)",
+        "DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)",
+        "EXCALIDRAW_SPEC_FILES": "$(rootpaths //devinfra/js/debundle/integration/excalidraw:selector_spec_inputs)",
+    },
+)
+
 # The same run, timed: `elapsedMs` in the test log and `report.json`. Run it before and
 # after a change to the Operations checker (README § Timing).
 js_test(
