@@ -23,8 +23,9 @@ The [17 November qualification](../../debug/kvm_docker_recycling.md) initially r
 under the executor's 2-GB default. A higher-cap follow-up passed two full warm actions, an ordinary
 same-worker action alongside the paused baseline, and explicit disposal. See the linked CI reports for the subsequent paired measurements.
 
-The required `test_vm` target runs those same two scenarios and permits the existing fixture to retain K3s, PKI and KubeVirt controllers between
-actions while recreating workloads, credentials and workspace storage. Its K3s data lives at
+The required [`test_vm`](../../suites/BUILD.bazel) runs both scenarios with `retain_k3s = False`.
+Teardown stops K3s, PKI and KubeVirt controllers. A recycled runner keeps its image store, so
+the next action can skip importing unchanged images. Its K3s data lives at
 `/var/lib/k3s-recycled`, mounted from a private sparse ext4 file inside the retained Docker container.
 K3s's overlay snapshotter cannot use Docker's overlay filesystem directly. Bazel prepares the empty
 32-GiB filesystem using its declared e2fsprogs closure and uploads a sparse archive; no bootstrap
@@ -34,9 +35,8 @@ mount is unsuitable for a live retained baseline because other actions can reset
 
 The pinned executor subtracts a cgroup-v1 cache field from Docker's memory usage. On these cgroup-v2
 workers it consequently counts file cache against retention. The [worker config](../../../../devinfra/buildbuddy/kvm/worker/executor.yaml)
-sets 10,000,000,000 bytes; the pinned executor clamps this to its advertised allocation, currently
-7 GiB. This does not increase guest RAM or active-task capacity. Existing executor processes need a
-restart to load the pool limit. After successful fixture
+limits paused runners to 2 GiB each and 2 GiB in total. Each active suite requests 5 GiB
+of the worker's advertised 7 GiB. After successful fixture
 cleanup the probe records cgroup memory, asks the kernel to reclaim file cache in this runner's private
 cgroup (`memory.reclaim`, `swappiness=0`), and records the result. The pool's limits remain authoritative;
 reclamation can be partial, and the executor can still discard a runner that exceeds its cap. The
@@ -57,8 +57,9 @@ remote action in that invocation, so prebuild without it and inspect the executi
 confirm that only the intended test executes. The pin fails if that executor is unavailable.
 
 Compare `recycled-runner.json`, `persistence-suite.json` and `test-spans.jsonl` from successive
-uncached actions. Reuse requires the same runner receipt, process and node identities, a warm
-fixture outcome and complete cleanup, with new workload and credential identities. A successful
+uncached actions. Check that `previous_action` links to the earlier `action_instance`, the runner
+identity is unchanged and the image import spans report skips for unchanged inputs. Check
+fresh workload and credential identities and complete cleanup. Expect K3s to restart. A successful
 test alone does not prove reuse.
 
 Finish with the same target, executor pin and recycling key plus
