@@ -21,7 +21,7 @@ The System tier's k3s fixtures stay single-replica; a two-replica nested k3s rol
 Use the named synchronization point before injecting a fault. Check recovery on the same
 Session. A successful follow-up alone cannot prove what happened to the original operation.
 
-- **Dispatcher lost after admission.** [test_replica_dies_after_runtime_admission_and_peer_recovers_session](../system_tests/suites/test_dispatcher.py)
+- **Dispatcher lost after admission.** [test_replica_dies_after_runtime_admission_and_peer_recovers_session](../system_tests/suites/test_dispatcher_crash.py)
   holds settlement in PostgreSQL until the delivering Pod is killed. The peer's receipt
   must match the single admission in the archived Runtime journal. A second command must
   advance its cursor. This tests command admission, not exactly-once external execution.

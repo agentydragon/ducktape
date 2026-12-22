@@ -1,4 +1,4 @@
-"""Executable dispatcher scenarios sharing one k3s stack."""
+"""Dispatcher scenarios sharing one k3s stack per Bazel shard."""
 
 from __future__ import annotations
 
