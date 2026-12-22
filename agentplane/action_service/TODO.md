@@ -83,11 +83,6 @@ Every external Connection sees the same configured `direct_tools`, narrowed only
 ServiceAccount's policy. A client that should see a different set, or a workload that should see
 any, needs a per-caller selection, e.g. on the ServiceAccount or the Connection.
 
-## Consider a shared GitHub observation service
-
-See [`GITHUB_OBSERVATION_SERVICE`](../plans/task_dag.md#github_observation_service--shared-github-observations)
-for the design decision, including Actions' anonymous repository-visibility checks.
-
 ## Expose Actions as MCP tasks only once every harness supports the extension
 
 Added 2026-12-10 after closing PR #9673, which implements `start_action_task` and `tasks/get`

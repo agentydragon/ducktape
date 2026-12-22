@@ -59,3 +59,13 @@ runtime_heartbeat_timeout: 30s
 The listener, EnvironmentService client and Runtime client use the `spiffe://agentplane/runtime-proxy` identity. EnvironmentService must admit that identity to WatchRuntimeAssignments. The Runtime assignment watch remains read-only. Only the controller binds the Runtime. The gateway can request a read-only lifecycle check from Environments.
 
 The Bazel image target is `//agentplane/runtime_gateway:image`; its image name is `agentplane-runtime-gateway`.
+
+## Metrics
+
+The [Runtime Gateway dashboard](../../cluster/cdk8s/monitoring/dashboards/agentplane_runtime_gateway.py)
+reads `agentplane_runtime_gateway_snapshot_age_seconds`,
+`agentplane_runtime_gateway_authenticated_connections`,
+`agentplane_runtime_gateway_watch_reconnects_total` and
+`agentplane_runtime_gateway_admission_rejections_total` from each replica's metrics listener. The
+rejection counter appears after a replica's first rejection. On 2026-12-22 both ready staging
+replicas reported the snapshot-age, connection and reconnect series.

@@ -305,17 +305,19 @@ cancel and renew of a managed row refused with a defined code, and the manager's
 
 ### `GITHUB_OBSERVATION_SERVICE` — shared GitHub observations
 
-**Unscheduled design decision.** Notifications ingests signed GitHub webhooks and refreshes
-repository, App-access and subject observations. Actions separately checks public repository
-visibility, and egress reads PR details and stack membership before forwarding writes. Decide
-whether these consumers should share GitHub webhook ingestion, normalization, reads, refresh,
-backoff and invalidation in one service.
+**Unscheduled design decision.** [GitHub Observer](../github_observer/README.md) (formerly
+Notifications) ingests signed GitHub webhooks and refreshes repository, App-access and subject
+observations. Since [#26854](https://github.com/agentydragon/ducktape/pull/26854) it also answers
+Actions' anonymous public-repository checks and runs the linked reader for Actions previews.
+Egress still reads PR details and stack membership itself before forwarding writes. Decide
+whether egress should share GitHub webhook ingestion, normalization, reads, refresh, backoff and
+invalidation with GitHub Observer.
 
 Compare a shared service with keeping the services independent and sharing client or normalization
 code where useful. Start with a narrow observation contract: record which credential context
 produced each fact and when, and keep anonymous visibility, App-installation access, operator
 access and scoped egress credentials distinct. Actions and egress retain their policy decisions;
-Dispatcher owns subscription records and delivery eligibility; Notifications keeps GitHub matching,
+Dispatcher owns subscription records and delivery eligibility; GitHub Observer keeps GitHub matching,
 scheduling and source progress; Actions publishes its own request events. An observation from a webhook or another credential must not
 authorize an egress write. Keep fresh credentialed checks for mutable facts such as stack
 membership and auto-merge unless the reviewed design establishes an equivalent guarantee.
@@ -1272,7 +1274,6 @@ flowchart LR
     STRUCTURED_TOOL_OUTPUT -. multi-block output .-> CODEX_CODE_MODE_CELLS[Unscheduled: Codex code-mode cells as runner items]
     SAMPLER_READ_LOCKS[Conditional: shorten transcript loads under lock]
     CENTRAL_SAMPLER_STREAM_LAG[Remeasure provider streaming through the UI]
-    CENTRAL_SAMPLER_MODEL_CAPABILITIES[Unscheduled: retarget or close the standard-mode route check]
     SAMPLER_OPENAI_INCREMENTAL_INPUT[In progress: send only new items on Responses routes]
     SAMPLER_RESPONSES_WS_LANES[Unscheduled: evaluate WebSocket lanes and forks]
     SAMPLER_RESPONSES_WS_LANES -. a forked lane could carry it .-> CENTRAL_SAMPLER_BACKGROUND_COMPACTION
@@ -1297,7 +1298,6 @@ flowchart LR
     CENTRAL_SAMPLER_DYNAMIC_TOOLS[Deferred: dynamic tool definitions when needed]
     CODE_MODE_HOST_DESIGN[Decision, unscheduled: keep Codex's code-mode host or own one]
     CLAUDE_REMOTE_EXECUTION_SPIKE[Stale PR: gated native Claude remote tools]
-    CLAUDE_CUSTOM_SAMPLER[Stale PR: custom Claude sampler evidence]
 ```
 
 ### CI cost and Session resilience
@@ -1319,10 +1319,6 @@ can feed `DAILY_CI_AGENT` without waiting for scheduled wake. Use the
   and browser startup, per-case time and teardown separately. Reproduce the case where all
   pass markers precede the target timeout. Compare repeated runs before and after reducing
   the dominant cost, preserving isolated logins, storage and databases across cases.
-- **`RUNTIME_GATEWAY_SIGNAL_CHECK` — confirm ingestion.** Once Flux has synced the
-  [dashboard](https://github.com/agentydragon/ducktape/pull/26478), verify recent staging
-  samples for each ready Gateway replica. Distinguish absent series from idle traffic.
-  Close on confirmed signal delivery.
 
 ### Session navigation and operator recovery
 
@@ -1607,20 +1603,6 @@ sampling durations against rollout latency. A staging roll interrupted a streami
 when the drain deadline expired. Any increase also needs compatible shutdown cleanup budget and Pod
 termination grace; it cannot guarantee every response completes.
 
-### `CENTRAL_SAMPLER_MODEL_CAPABILITIES` — live route check for standard-mode routes
-
-**Unscheduled; the reported route is gone.** On 2026-10-29 the route
-`ollama/oai-chat/qwen3.8-flash-next-iq4xs-256k` returned HTTP 400 through LiteLLM:
-`input[0]: unknown input item type: "additional_tools"`. Each route now declares its Responses
-dialect and exec encoding; standard mode sends top-level function tools and rejects compaction
-([SPEC](../sampler/SPEC.md)). #18589 removed that route. Remaining: retarget the bounded live check
-to a current standard-mode route (the standard/JSON path is covered only by deterministic fixtures),
-or close this node. Compaction for standard-mode routes is `CENTRAL_SAMPLER_PROMPT_COMPACTION`.
-
-Do not silently strip required tool behavior, retry arbitrary HTTP 400s with progressively different
-payloads, or replay already dispatched effects. Independent of the [deployed Anthropic adapter](../sampler/docs/anthropic_acceptance.md);
-no implementation or rollout is scheduled by this entry.
-
 ### `SAMPLER_OPENAI_INCREMENTAL_INPUT` — send only new items on Responses routes
 
 **In progress (operator request 2026-12-18).** [Plan](../sampler/plans/incremental_input.md#responses):
@@ -1843,15 +1825,6 @@ and is not the acceptance outcome. Preserve exact binary versions and captures p
 remote read makes root/nested `CLAUDE.md` appear in the next model request; file access alone does
 not establish that. Exit: reproducible native-feature evidence or blocker and recommendation.
 Independent of the Codex v1 implementation; no live account changes or runtime cutover authorized.
-
-### `CLAUDE_CUSTOM_SAMPLER` — custom Claude loop and shared code-mode compatibility
-
-**Stale PR: [#12211](https://github.com/agentydragon/ducktape/pull/12211) is open and conflicting,
-untouched since 2026-10-27.** Record scripted custom sampler evidence and CLIProxyAPI/CLI-shaped
-(subscription) compatibility limits. API-key routes already run through the sampler's
-[Anthropic Messages adapter](../sampler/docs/anthropic_acceptance.md). Preserve wrapped official harnesses as
-an independent transitional backend. History must retain backend-specific evidence and expose a
-purpose-specific common display fold without inventing details absent from a harness JSON API.
 
 ### `PLATFORM_SERVICE_NAMES_DESIGN` — stable sidecar names for platform services
 
@@ -2219,8 +2192,6 @@ flowchart TD
     CENTRAL_EXECUTOR_LIFECYCLE_DESIGN[Decision: central Session execution and Sandbox lifecycle]
     SANDBOX_QUIESCENCE_DESIGN[Decision: Sandbox stop, Session settlement and unused-Sandbox deletion]
     SESSION_ARCHIVE_CONTRACT[Deferred decision: what archiving a Session means]
-    SANDBOX_WRITER_MARKER[Candidate: a dead writer's marker wedges the Sandbox Controller]
-    SANDBOX_WRITER_MARKER -. related controller lifecycle .-> SANDBOX_QUIESCENCE_DESIGN
     CENTRAL_EXECUTOR_LIFECYCLE_DESIGN -. related execution lifetime .-> SANDBOX_QUIESCENCE_DESIGN
     VM_RAM_SUSPEND -. related suspend semantics .-> SANDBOX_QUIESCENCE_DESIGN
     RUNNER_BUSY_TRACKING -. related .-> CENTRAL_EXECUTOR_LIFECYCLE_DESIGN
@@ -2642,16 +2613,6 @@ boundary, the unused-Sandbox deletion behavior, a supported recovery or deletion
 unavailable Runtime or storage, and a testable migration from current guarantees.
 Select implementation separately after that decision.
 
-### `SANDBOX_WRITER_MARKER` — retire the global Sandbox writer Lease
-
-**Resolved.** A legacy writer killed mid-pass left a non-expiring Lease that
-blocked every Sandbox and claim sync across elections. Staging recovered after
-the stale marker was removed. [Scoped writers](../controlplane/environments/controlplane/writer.go)
-now use PostgreSQL transaction locks without consulting a compatibility marker.
-`TestScopedWriterHandoff` covers concurrent keys, drain and connection loss.
-See [Controller election handoff](control_plane_rollout.md#controller-election-handoff)
-for rollout and rollback constraints.
-
 ### `SESSION_ACTIVITY_STREAM` — schedule inbox notices by Session idleness
 
 **Unscheduled.** History folds `idle_since` into `SessionSummary` and the app displays it. The
@@ -2693,8 +2654,10 @@ allowlisted. Do not extend that exception to agents or other services, except th
 2026-10-26: the [`orchestration_v1` group's executor](../action_service/orchestration_v1/README.md), which acts only on Action Decisions,
 until its final consumer migrates. Define delegated caller proof, destination and operation scope,
 wake checks and queued revocation for trusted services. Identity callers already use
-[Session control](session_send_authority.md) with rechecks before wake and claim. The
-resolved environment UID or placement-generation fence is part of `DELIVERY_DESTINATION_CONTRACT`, independent of sender policy.
+[Session control](session_send_authority.md) with rechecks before wake and claim. Dispatcher
+already refuses admission through a deleted Environment's exact UID and records each Session's
+placement generation ([deletion admission fence](../controlplane/session_dispatcher/dispatcher/SPEC.md#deletion-admission-fence)).
+Both are independent of sender policy.
 
 ### `RESUME_CREDENTIALS_VALID` — grants and tokens still valid after a long suspension
 
@@ -3155,7 +3118,6 @@ flowchart LR
     SESSION_AND_INBOX_LIFETIME[Decision: Session and inbox lifetimes after environment deletion]
     MAILBOX_NOTICE_DELETED_ENVIRONMENT[Blocked: remove the notice-scan band-aid at the root fix]
     SANDBOX_DELETE_OPEN_SESSIONS[Decision, not released: Sandbox deletion with open Sessions]
-    DELIVERY_DESTINATION_CONTRACT[Verify command fencing across placement changes]
     SESSION_HISTORY_PRESENTATION[Blocked: Session history and environment presentation]
     TURN_STATE_PLACEMENT_DESIGN[Unscheduled: decide where turn states live]
     SESSION_IDENTITY_CONTRACT --> CENTRAL_SESSION_WITHOUT_ENVIRONMENT
@@ -3200,7 +3162,6 @@ flowchart LR
     IDLE_SUSPEND_UI_DRIVE[Operator: remaining VM idle-suspend/send-to-wake UI drive, section 7]
     RUNNER_HARNESS_OBJECTS_DESIGN[Decision: process diagnostics and placement, section 3]
     CNPG_FREE_K3S_INTEGRATION_TIER[Blocked: add a PostgreSQL-free K3s tier]
-    DELIVERY_DESTINATION_AUTHORITY_DESIGN --> DELIVERY_DESTINATION_CONTRACT
     RUNNER_STORE_SESSION_IDENTITY --> RUNNER_IDENTITY_LEGACY_CLEANUP
     HARNESS_IDENTITY_DESIGN --> RUNNER_STORE_SESSION_IDENTITY
     HARNESS_IDENTITY_DESIGN --> RUNNER_HARNESS_OBJECTS_DESIGN
@@ -3748,9 +3709,10 @@ must validate a generation or equivalent fence before admitting delayed work. A 
 source access, and its scope does not decide command send or wake authority. Service sender
 grants and their queued-work revocation are tracked by `DISPATCHER_SEND_AUTHORIZATION_GENERALIZE`.
 
-**Exit:** a reviewed authority and race contract for `DELIVERY_DESTINATION_CONTRACT`. Cover
-unavailable placement, same-name replacement, queued work during revocation or deletion, and
-recovery after an unknown outcome. Central Session authority remains a separate decision.
+**Exit:** a reviewed authority and race contract, with implementation nodes for the chosen
+design. Cover unavailable placement, same-name replacement, queued work during revocation or
+deletion, conflicting retries, callers with distinct privileges and recovery after an unknown
+outcome. Central Session authority remains a separate decision.
 
 ### `COMMAND_ADMISSION_REFUSAL_DESIGN` — distinguish refusal from unknown admission
 
@@ -3821,22 +3783,6 @@ delegation contract permits the app to use it? **Exit:** a reviewed API, authori
 contract covering allowed and denied callers, ownership isolation, revocation, concurrent recovery,
 stale cursor and lease fencing, retained audit evidence and failure behavior. This decision does
 not itself grant access or authorize implementation.
-
-### `DELIVERY_DESTINATION_CONTRACT` — send commands to a Session ID
-
-**Public addressing shipped.** Session commands use the Session UUID
-([#23682](https://github.com/agentydragon/ducktape/pull/23682)). Dispatcher resolves placement.
-Creation and attachment select a destination explicitly. The [address inventory](session_environment_model.md#session-address-inventory-and-follow-up-work)
-distinguishes those calls from broker compatibility and inbox authorization.
-
-**Remaining:** verify that accepted work retains its receipt and exact-incarnation fence
-across Environment deletion and placement changes.
-Keep command IDs, no-replay recovery, sender/receiver and wake authorization, and explicit unknown,
-failed and suspended outcomes. Cover unavailable owners, same-name replacement, concurrent deletion,
-conflicting retries and callers with distinct privileges. Follow the reviewed
-[command authority](session_send_authority.md), including queue-acceptance versus Runtime-admission
-semantics and the enforced Gateway proxy boundary. Retain History and actual harness stores.
-This does not decide central attachment policy.
 
 ### `SESSION_AND_INBOX_LIFETIME` — decide Session and inbox lifetimes
 
@@ -4088,8 +4034,7 @@ rollout before changing live addresses.
 
 ### `RUNNER_IDENTITY_LEGACY_CLEANUP` — retire only obsolete identity assumptions
 
-**Blocked on `RUNNER_STORE_SESSION_IDENTITY` rollout; public address cleanup remains with
-`DELIVERY_DESTINATION_CONTRACT` and its own caller gates.** Audit running/saved templates, pinned runner
+**Blocked on `RUNNER_STORE_SESSION_IDENTITY` rollout.** Audit running/saved templates, pinned runner
 wheels and every caller before removing old per-Session-process assumptions and stale docs/protos.
 Do not delete retained runner stores, native conversations or History. Confirm exact UID/Session
 routing to the private store, suspended-queue retry and restart on the deployed images before retiring
@@ -4124,7 +4069,6 @@ flowchart LR
     IDENTITY_OWNERSHIP_DESIGN -. binding shape .-> POLICY_SUBJECTS_IDENTITY_ONLY
     POLICY_SUBJECTS_IDENTITY_ONLY -. launcher grant shape .-> ORCHESTRATION_V1_BACKEND_GRANTS
     IDENTITY_OWNERSHIP_DESIGN -. cross-store invariants .-> RECORD_COLOCATION_DESIGN
-    IDENTITY_DB_CUTOVER[Verify Identity consumers on staging]
     IDENTITY_CLAIMS_RETIRE[Unscheduled: retire the Identity claims mechanism]
     ENVIRONMENT_DECLARATIONS[Unscheduled: declare Environments through Crossplane]
     ENVIRONMENT_RECORD_GRANULARITY[Unscheduled: reconsider the Environment record's granularity]
@@ -4163,17 +4107,6 @@ Decide who finishes agent teardown after a partial failure and how a Session cha
 Session release also depends on the [archive contract](#session_archive_contract--what-archiving-a-session-means).
 The [record colocation decision](#record_colocation_design--which-records-share-a-database-or-service)
 covers which live references should block deletion.
-
-### `IDENTITY_DB_CUTOVER` — verify Identity consumers on staging
-
-Identities serve from the PostgreSQL record store; the replacement GitOps declarations reported
-Ready and Synced after the cutover ([#21211](https://github.com/agentydragon/ducktape/pull/21211)). Use existing evidence where available for the remaining consumer checks:
-
-- Verify that the `claude-ai` Connection is bound to the post-cutover UID.
-- Check that `claude-ai` and `haku-agent` Sandboxes receive working credentials for their new
-  Identity UIDs, and that the standing `haku-ui` and `haku-gitlab-ci-egress` callers still authenticate.
-
-For the five staging Identity declarations, confirm each reported UID matches the PolicyService record.
 
 ### `IDENTITY_CLAIMS_RETIRE` — retire the Identity claims mechanism
 
@@ -4700,9 +4633,9 @@ Dispatch reviewed migrations separately, rather than coupling them to package-di
 - **`CENTRAL_SESSION_CREATION_CONTRACT` ([#15436](https://github.com/agentydragon/ducktape/pull/15436),
   recommendation A):** `central_sampler_v1` is retired in the cutover that adds the `central_sampler`
   placement: `CentralSamplerV1Placement` in `proto/session.proto`,
-  `session_dispatcher/internal/placement/placement.go`'s `CentralSampler`,
+  `controlplane/session_dispatcher/internal/placement/placement.go`'s `CentralSampler`,
   the `central_sampler_v1` cases in `app/testing/client.py` and
-  `session_dispatcher/dispatcher/testing_client.py`, `sampler/testing.py` and
+  `controlplane/session_dispatcher/dispatcher/testing_client.py`, `sampler/testing.py` and
   `system_tests/scenarios/central_sampler.py`; each V1 row becomes a `central_sampler` Session with
   one `executor` attachment. The plan file `central_session_contract.md` burns down with its three decisions.
 - **The observation naming layer** (`Event.observation`, Runtime's observation handling, History's
@@ -4749,16 +4682,14 @@ state and routing metadata remain in scope.
 
 Status from the staging inventory and GitHub, 2026-12-22 11:21 UTC:
 
-- **ACTION_RESULT_AUDIT** (Threads verifier in [#27304](https://github.com/agentydragon/ducktape/pull/27304)).
-  Map each historical method to its response type and field selection. Compare the original
+- **ACTION_RESULT_AUDIT** (Threads verifier merged in [#27304](https://github.com/agentydragon/ducktape/pull/27304);
+  Sessions, History and Environments remain). Map each historical method to its response type and field selection. Compare the original
   JSON with binary replay for Threads, Sessions, History and Environments. Include methods
   with no new calls. Report ambiguous cases before changing them.
-- **ACTION_RESULT_BACKFILL** (per method after verification). Convert verified replies in
+- **ACTION_RESULT_BACKFILL** (per method after verification; the Threads backfill merged in
+  [#27331](https://github.com/agentydragon/ducktape/pull/27331)). Convert verified replies in
   bounded batches and check replay. Retire typed JSON reads once all historical methods
   are accounted for. Preserve opaque tool JSON.
-- **POLICY_EXPIRY_COLUMN** ([draft #27296](https://github.com/agentydragon/ducktape/pull/27296)).
-  Wait for every Policy Controller to run the Goose 32 queries before dropping
-  `binding_projection_supplied`. Older queries still reference it.
 - **SAMPLER_RECEIPT_ENCODING** (design needed). Define binary Action receipts in BoundaryRecord
   evidence. Prove reconstruction across the switch preserves correlation and fragment ordering.
 
@@ -4768,10 +4699,9 @@ Keep the existing Environment UIDs and the [control plane continuity checks](con
 The [record granularity decision](#environment_record_granularity--reconsider-the-environment-records-granularity)
 addresses which resources have independent lifetimes and can proceed separately.
 
-- **ENVIRONMENT_CREATE_ANNOTATIONS** ([draft #27293](https://github.com/agentydragon/ducktape/pull/27293)).
-  Wait for all Sessions replicas to use the binary-only writer from
-  [#27287](https://github.com/agentydragon/ducktape/pull/27287). Verify both pins and the
-  decoded request under lock before deleting each annotation. Check retry after a lost reply.
+- **ENVIRONMENT_CREATE_ANNOTATIONS** (Goose 23 merged in [#27293](https://github.com/agentydragon/ducktape/pull/27293)).
+  It deletes each annotation only after verifying the binary receipt under lock. After every
+  Sessions replica runs it, check that no legacy create annotations remain.
 - **ENVIRONMENT_TYPED_READS** (prototype). Before switching production reads, check
   [spec and lifecycle coverage](migration_census.md#environments-and-dispatcher-session_dispatcher)
   and confirm no object-only writers remain. If one returns, repeat the
