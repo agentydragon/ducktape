@@ -56,9 +56,16 @@ The canonical `gh-pages` branch holds one latest snapshot per report namespace.
 Each snapshot uses `index.html`, `evidence.json` and `manifest.json`, with
 `attribution.json` only when attribution was measured. If attribution was not
 measured, remove any stale `attribution.json` from that namespace. Both skills
-package the shared publisher as `scripts/publish.py`. It copies already-authored
-HTML as-is; it does not render the report, inspect the evidence or validate the
-diagnosis. Review both before using it.
+package the shared publisher as `scripts/publish.py`. It writes `evidence_sha256`
+and `report_sha256` in the manifest from the exact bytes it publishes. Evidence is
+formatted with two-space indentation and a trailing newline. The publisher copies
+the authored HTML byte-for-byte.
+
+When the report verifies its evidence at load time, run the publisher in a scratch
+directory first. Set `evidenceSha` in the authored HTML to the resulting
+`evidence_sha256`, then publish with the updated HTML. Check that the two values
+match before opening the report PR. The report uses this digest to fetch and
+verify evidence before rendering.
 
 Fetch the branch before publishing and submitting the report PR. Compare windows
 only within the same namespace and do not replace a newer snapshot with an older
