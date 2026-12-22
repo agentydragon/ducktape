@@ -4185,64 +4185,6 @@ spec:
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: egress-go-settings
-  namespace: agentplane-staging
-data:
-  settings.yaml: |
-    rules_namespace: agentplane-staging
-    credentials_namespace: agentplane-staging-egress-credentials
-    allowed_service_account_namespaces:
-      - agentplane-staging
-      - haku-gitlab-ci
-      - haku-sandbox
-    tls_passthrough_targets:
-      - egress-admin.agentplane-staging.svc.cluster.local:8081
-      - history-service.agentplane-staging.svc.cluster.local:8080
-      - llm-ingress.agentplane-staging.svc.cluster.local:8080
-      - sessions.agentplane-staging.svc.cluster.local:8080
-      - actions.agentplane-staging.svc.cluster.local:8080
-      - docs.agentplane-staging.svc.cluster.local:8443
-    feature_gates:
-      git_smart_http: true
-    forward:
-      listen_address: 0.0.0.0:8888
-      tls:
-        cert_file: /etc/agentplane-egress/svid/tls.crt
-        key_file: /etc/agentplane-egress/svid/tls.key
-      spiffe:
-        ca_file: /etc/agentplane-egress/svid-ca/ca-certificates.crt
-    admin_listen_address: 0.0.0.0:8081
-    admin_grpc_service_callers:
-      - spiffe://agentplane/app
-    ca_cert: /etc/agentplane-egress/ca/tls.crt
-    ca_key: /etc/agentplane-egress/ca/tls.key
-    upstream_ca_file: /etc/agentplane-egress/upstream-ca/ca-certificates.crt
-    decision_history_size: 200
-    decision_queue_size: 2000
-    decision_batch_size: 100
-    local_api_server:
-      host: kubernetes.default.svc.cluster.local
-      port: 443
-      token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
-    policy_service:
-      target: policy-controller.agentplane-staging.svc.cluster.local:8083
-      tls:
-        ca_file: /etc/agentplane-egress/svid-ca/ca-certificates.crt
-        server_uri: spiffe://agentplane/policy-controller
-        cert_file: /etc/agentplane-egress/svid/tls.crt
-        key_file: /etc/agentplane-egress/svid/tls.key
-        client_uri: spiffe://agentplane/egress-proxy
-    idle_timeout: 120s
-    read_header_timeout: 30s
-    decision_retention: 604800s
-    github_api:
-      author_timeout: 5s
-      stack_pr_lookup_parallelism: 4
-immutable: false
----
-apiVersion: v1
-kind: ConfigMap
-metadata:
   name: egress-go-settings-postgres
   namespace: agentplane-staging
 data:
