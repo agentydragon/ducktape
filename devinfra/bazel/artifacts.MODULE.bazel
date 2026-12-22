@@ -121,6 +121,20 @@ http_archive(
     urls = ["https://snapshot.debian.org/archive/debian/20260301T000000Z/pool/main/c/ca-certificates/ca-certificates_20250419_all.deb"],
 )
 
+# PGDG's pg_squeeze for PostgreSQL 18 on trixie, packaged by //third_party/pg_squeeze as a CNPG
+# extension image. The package requires a postgresql-18 newer than 18.7, so the Cluster that
+# mounts it must run an 18.7 or newer operand. apt-archive keeps the file after the pool drops it.
+http_archive(
+    name = "postgresql_18_squeeze_deb",
+    build_file_content = 'exports_files(["data.tar.xz"])',
+    sha256 = "a235b909f2559a6adf17696e43401b09fd9de2465a6ec4162fbd6cfab233564c",
+    type = "deb",
+    urls = [
+        "https://apt.postgresql.org/pub/repos/apt/pool/main/p/pg-squeeze/postgresql-18-squeeze_1.9.6-1.pgdg13+1_amd64.deb",
+        "https://apt-archive.postgresql.org/pub/repos/apt/pool/main/p/pg-squeeze/postgresql-18-squeeze_1.9.6-1.pgdg13+1_amd64.deb",
+    ],
+)
+
 # NLTK data for the Wordle environment (//x/rl_finetune:wordle_env), pinned to an nltk_data
 # commit so its tests need no network. NLTK reads <root>/corpora/words/ and
 # <root>/taggers/averaged_perceptron_tagger_eng/ as directories (its zip lookup does not cover the
