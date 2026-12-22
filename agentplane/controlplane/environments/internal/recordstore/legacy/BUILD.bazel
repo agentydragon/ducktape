@@ -1,0 +1,10 @@
+# gazelle:ignore
+load("//devinfra/go:sqlc.bzl", "sqlc_go_library")
+
+# Only migrations 21–26 may reference the old object column.
+sqlc_go_library(
+    name = "legacy",
+    db_types = {"uuid": "string"},
+    schema = "//agentplane/controlplane/environments/internal/recordstore:legacy_schema",
+    visibility = ["//agentplane/controlplane/environments/internal/recordstore:__pkg__"],
+)

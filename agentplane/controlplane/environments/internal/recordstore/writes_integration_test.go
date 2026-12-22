@@ -433,9 +433,7 @@ func TestDeleteDrainsPersistedRuntimeAssignment(t *testing.T) {
 	if err := store.WriteStatus(t.Context(), sb); err != nil {
 		t.Fatal(err)
 	}
-	if got := postgres.Count(t, store.db, `SELECT count(*) FROM sandbox_record WHERE object #> '{status,runtimeAssignment}' IS NOT NULL`); got != 0 {
-		t.Fatalf("found %d JSON assignments", got)
-	}
+
 	var assignmentGeneration int64
 	if err := store.db.QueryRowContext(t.Context(), `SELECT generation FROM runtime_assignment WHERE environment_uid=$1`, sb.UID).Scan(&assignmentGeneration); err != nil || assignmentGeneration != 7 {
 		t.Fatalf("typed assignment generation after status write: %d, %v", assignmentGeneration, err)
@@ -505,7 +503,7 @@ func TestRuntimeAssignmentWritesFenceGenerationsAndRetainWithdrawal(t *testing.T
 	}
 }
 
-func TestRuntimeAssignmentWriteRollsBackJSONWhenTypedWriteFails(t *testing.T) {
+func TestRuntimeAssignmentWriteRollsBackStatusWhenAssignmentFails(t *testing.T) {
 	store := openMigrated(t)
 	sb := create(t, store, "assignment-transaction")
 	version := sb.ResourceVersion
@@ -521,7 +519,7 @@ func TestRuntimeAssignmentWriteRollsBackJSONWhenTypedWriteFails(t *testing.T) {
 	}
 	got := get(t, store, sb)
 	if got.ResourceVersion != version || got.Status.RuntimeAssignment != nil {
-		t.Fatalf("failed typed update committed JSON: %+v", got)
+		t.Fatalf("failed assignment update committed status: %+v", got)
 	}
 	if count := postgres.Count(t, store.db, `SELECT count(*) FROM runtime_assignment WHERE environment_uid=$1`, sb.UID); count != 0 {
 		t.Fatalf("failed transaction left %d typed assignment rows", count)

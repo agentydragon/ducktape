@@ -8,6 +8,7 @@ import (
 	"time"
 
 	detailspb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/details"
+	legacy "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/legacy"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/reference"
@@ -219,7 +220,7 @@ func verifyDetails(ctx context.Context, tx *sql.Tx) error {
 
 func checkInventory(ctx context.Context, tx *sql.Tx, backfill bool) error {
 	q := sqlcdb.New(tx)
-	rows, err := q.LockEnvironmentInventory(ctx)
+	rows, err := legacy.New(tx).LockEnvironmentInventory(ctx)
 	if err != nil {
 		return err
 	}
