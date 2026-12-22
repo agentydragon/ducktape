@@ -25,7 +25,12 @@ module it bundles. Every other chunk is `inline_in_entry`.
 
 ## Spec
 
-[`spec/`](spec) is the Lean spec. `:operations_split` resolves it and checks
+Use `checks:operations_equivalence_test` to extend the
+[`--equivalence-only` split](../../README.md#getting-started). It checks
+the 141- and 153-module layouts and two larger refusals on the full bundle.
+
+For separate deployment coverage, `:operations_split` resolves
+[`spec/`](spec) and checks
 moves against the production bundle. It requires exact CoreJS equivalence and
 a complete modeled startup. The current full layout still falls short of that
 gate. Build `:operations_split` explicitly while it has the `manual` tag.

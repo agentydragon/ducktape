@@ -18,6 +18,7 @@ a second priority queue.
 
 ### Remaining dispatch order
 
+For [real bundles](README.md#getting-started), use `--equivalence-only`.
 Start with a fixed source, authored owners and ordered requests. A strict
 success must certify the installed files. Keep a native client and a nearby
 unsafe control for every new rule. The [architecture](ARCHITECTURE.md)
@@ -39,11 +40,12 @@ and [proof map](PROOF_MAP.md) identify the checks to extend.
    missing expression from a complete input to extend the [shared proof](cli/ALGORITHM.md#composition-of-exact-rows).
    Check the reached operands in each order and pair the split with an
    unsafe control.
-4. **Certify the full editor.** [Excalidraw](integration/excalidraw/checks/README.md#browser-smoke)
-   has two independent blockers. Check Window property membership against a
-   browser, then follow the next source stop. Separately isolate the first
-   missing all-outcomes proof for the fixed layout. Require a normal startup
-   certificate and run drawing and undo on that certified tree.
+4. **Extend the equivalent editor split.** Start from the 153-module
+   [Excalidraw](integration/excalidraw/checks/README.md#browser-smoke)
+   split. Keep location-sensitive imports in place and isolate the
+   `Math.min` capture refusal without host promises. Run the editor on
+   the emitted files. Window membership blocks the separate deployment
+   check; it need not block this work.
 5. **Try a new complete library.** The [nine strict examples](integration/library_splits/COMPLEXITY_LADDER.md#strict-checks-on-complete-bundles)
    are controls. Try a complete minified Immer entry. Call `produce` with
    a nested update and check that the original is intact and an untouched

@@ -97,7 +97,7 @@ the editor chunk.
   fixture with an unsafe variation. Rerun the complete spec after fixing the
   general rule. Compare readable placement and execute the published tree.
 
-The production Debundle build requires `all-outcomes` and normal modeled
+The separate deployment build requires `all-outcomes` and normal modeled
 startup for the complete [active spec](../spec). The current
 full layout earns `up-to-stop`. The browser smoke uses a test-only placement
 preview. Code outside the requested moves stays in the original chunks.
@@ -197,7 +197,7 @@ The 392-owner request and the 336-owner variant retaining location-sensitive
 vendors must both fail without publishing files. None of these checks runs
 a reference startup.
 
-`operations_publication_test` exercises the production gate separately. It runs
+`operations_publication_test` exercises the deployment gate separately. It runs
 the full spec with the [Window deployment](../spec/deployment.json)
 and checks either certified output or refusal without a tree. Read the
 [verdict](operations_resolved.mjs) even when the test passes. The
