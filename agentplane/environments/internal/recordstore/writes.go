@@ -88,6 +88,12 @@ func (s *Store) create(ctx context.Context, sandbox *sandboxapi.Sandbox, default
 		if err := attachVolumes(ctx, q, created, defaults); err != nil {
 			return err
 		}
+		if err := projectEnvironment(ctx, q, created); err != nil {
+			return err
+		}
+		if err := projectReceipt(ctx, q, created); err != nil {
+			return err
+		}
 		*sandbox = *created
 		return postgres.Notify(ctx, tx, Channel, key(created.Namespace, created.Name))
 	})
@@ -198,6 +204,9 @@ func (s *Store) write(
 			IdentityUID:  identityUID,
 		})
 		if err != nil {
+			return err
+		}
+		if err := projectEnvironment(ctx, q, next); err != nil {
 			return err
 		}
 		*sandbox = *next

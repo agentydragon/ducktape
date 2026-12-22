@@ -12,6 +12,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/createintent"
+
 	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -515,33 +517,14 @@ func isAlphaNumeric(value byte) bool {
 	return value >= 'a' && value <= 'z' || value >= 'A' && value <= 'Z' || value >= '0' && value <= '9'
 }
 
-// createIntent is the receipt a create records on its Sandbox: the caller and the request it made.
-// The encoding needs only to be decodable; retries are matched by sameIntent, never by its bytes.
-type createIntent struct {
-	Actor       *intentActor    `json:"actor,omitempty"`
-	Caller      *intentCaller   `json:"caller,omitempty"`
-	Request     json.RawMessage `json:"request"`
-	IdentityUID string          `json:"identity_uid,omitempty"`
-}
-
-type intentActor struct {
-	Kind            string `json:"kind"`
-	ServiceSPIFFEID string `json:"service_spiffe_id,omitempty"`
-}
-
-type intentCaller struct {
-	Namespace string `json:"namespace"`
-	Name      string `json:"name"`
-}
-
 func encodeCreateIntent(request *environmentpb.CreateEnvironmentRequest, actor Actor, identityUID string) (string, error) {
 	// Proto field names, as receipts have always spelled them and readers of the annotation expect.
 	requestJSON, err := (protojson.MarshalOptions{UseProtoNames: true}).Marshal(withoutActingIdentity(request))
 	if err != nil {
 		return "", err
 	}
-	intent := createIntent{Request: requestJSON, IdentityUID: identityUID}
-	intent.Actor = &intentActor{Kind: "service", ServiceSPIFFEID: actor.ServiceSPIFFEID}
+	intent := createintent.Receipt{Request: requestJSON, IdentityUID: identityUID}
+	intent.Actor = &createintent.Actor{Kind: "service", ServiceSPIFFEID: actor.ServiceSPIFFEID}
 	encoded, err := json.Marshal(intent)
 	if err != nil {
 		return "", err
@@ -552,32 +535,9 @@ func encodeCreateIntent(request *environmentpb.CreateEnvironmentRequest, actor A
 // sameIntent reports whether recorded is a create by caller of request. A receipt that does not decode is
 // someone else's.
 func sameIntent(recorded string, request *environmentpb.CreateEnvironmentRequest, actor Actor) bool {
-	var intent createIntent
-	if err := json.Unmarshal([]byte(recorded), &intent); err != nil {
-		return false
-	}
-	if intent.Caller != nil || intent.Actor == nil || intent.Actor.Kind != "service" || intent.Actor.ServiceSPIFFEID != actor.ServiceSPIFFEID {
-		return false
-	}
-	if request.GetActingIdentityUid() == "" || intent.IdentityUID != request.GetActingIdentityUid() {
-		return false
-	}
-	var recordedRequest environmentpb.CreateEnvironmentRequest
-	// Pre-cutover receipts contain a routing name. Only discard that field,
-	// after confirming the separately recorded, immutable Identity UID above.
-	var fields map[string]json.RawMessage
-	if json.Unmarshal(intent.Request, &fields) != nil || fields == nil {
-		return false
-	}
-	delete(fields, "identity")
-	canonical, err := json.Marshal(fields)
-	if err != nil {
-		return false
-	}
-	if err := protojson.Unmarshal(canonical, &recordedRequest); err != nil {
-		return false
-	}
-	return proto.Equal(&recordedRequest, withoutActingIdentity(request))
+	intent, original := createintent.Decode(recorded)
+	return intent != nil && intent.Actor.ServiceSPIFFEID == actor.ServiceSPIFFEID &&
+		intent.IdentityUID == request.GetActingIdentityUid() && proto.Equal(original, withoutActingIdentity(request))
 }
 
 // The confirmed UID lives beside the request so an older replica can still read the request

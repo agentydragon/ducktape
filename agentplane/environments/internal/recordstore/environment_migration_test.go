@@ -1,0 +1,84 @@
+package recordstore
+
+import (
+	"encoding/json"
+	"fmt"
+	"testing"
+	"time"
+
+	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrate/migratetest"
+	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	"github.com/google/uuid"
+	"google.golang.org/protobuf/proto"
+	"k8s.io/apimachinery/pkg/types"
+)
+
+func TestEnvironmentFieldsUpgrade(t *testing.T) {
+	ctx := t.Context()
+	url := integrationDatabase.Clone(t)
+	db := postgres.Open(t, url)
+	migratetest.UpTo(t, db, schema, 19)
+	var first *sandboxapi.Sandbox
+	for i := range 400 {
+		s := testSandbox(fmt.Sprintf("env-%d", i), types.UID(uuid.NewString()), "template", "")
+		s.Spec.Bootstrap = "before\x00after"
+		s.Spec.InboxTags = []string{"one", "two"}
+		s.Annotations = map[string]string{sandboxapi.CreateIntentAnnotation: fmt.Sprintf(`{"actor":{"kind":"service","service_spiffe_id":"spiffe://example.org/service"},"identity_uid":"%s","request":{"name":"%s","identity":"old","wake_on_send":true}}`, secondUID, s.Name)}
+		raw, err := json.Marshal(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		postgres.Exec(t, db, `INSERT INTO sandbox_record(uid,namespace,name,object,resource_version) VALUES ($1,$2,$3,$4,nextval('sandbox_record_version'))`, s.UID, s.Namespace, s.Name, raw)
+		if i == 0 {
+			first = s
+		}
+	}
+	start := time.Now()
+	if err := Up(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("400 environments: %v", time.Since(start))
+	if got := postgres.Count(t, db, `SELECT count(*) FROM environment_spec e JOIN environment_lifecycle l USING(environment_uid)
+ JOIN environment_create_receipt r USING(environment_uid) WHERE e.bootstrap_utf8=decode('6265666f7265006166746572','hex')`); got != 400 {
+		t.Fatalf("projected %d rows", got)
+	}
+	var data []byte
+	if err := db.QueryRowContext(ctx, "SELECT request_proto FROM environment_create_receipt WHERE environment_uid=$1", first.UID).Scan(&data); err != nil {
+		t.Fatal(err)
+	}
+	var req environmentpb.CreateEnvironmentRequest
+	if err := proto.Unmarshal(data, &req); err != nil || req.GetName() != first.Name || !req.GetWakeOnSend() {
+		t.Fatalf("receipt: %v %v", &req, err)
+	}
+	store, err := Open(ctx, url, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	first.Spec.Running = false
+	raw, err := json.Marshal(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	postgres.Exec(t, db, "UPDATE sandbox_record SET object=$2,resource_version=resource_version+1 WHERE uid=$1", first.UID, raw)
+	if got := postgres.Count(t, db, "SELECT count(*) FROM environment_inbox_tag"); got != 798 {
+		t.Fatalf("legacy update: %d tags", got)
+	}
+	next := get(t, store, first)
+	next.Spec.WakeGeneration++
+	if err := store.WriteSpec(ctx, next); err != nil {
+		t.Fatal(err)
+	}
+	if got := postgres.Count(t, db, "SELECT count(*) FROM environment_spec WHERE NOT desired_running AND wake_generation=1"); got != 1 {
+		t.Fatalf("updated %d", got)
+	}
+	if got := postgres.Count(t, db, "SELECT count(*) FROM environment_create_receipt"); got != 400 {
+		t.Fatalf("receipts after update: %d", got)
+	}
+	postgres.Exec(t, db, "DELETE FROM sandbox_record WHERE uid=$1", first.UID)
+	if got := postgres.Count(t, db, "SELECT count(*) FROM environment_create_receipt"); got != 399 {
+		t.Fatalf("receipts after delete: %d", got)
+	}
+}
