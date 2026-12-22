@@ -46,10 +46,10 @@ class _WatchStateInterceptor(grpc.aio.ServerInterceptor):
         ) -> AsyncIterator[environment_runtime_pb2.WatchStateResponse]:
             if _proxy_peer_uri(context) != GATEWAY_RUNTIME_PROXY_URI:
                 await context.abort(grpc.StatusCode.PERMISSION_DENIED, "peer is not the Runtime proxy")
-            if not request.sandbox_uid or not request.incarnation_uid:
+            if not request.environment_uid or not request.incarnation_uid:
                 await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Sandbox and incarnation are required")
             response = environment_runtime_pb2.WatchStateResponse(
-                sandbox_uid=request.sandbox_uid,
+                environment_uid=request.environment_uid,
                 incarnation_uid=request.incarnation_uid,
                 environment_runtime_boot_id=self.boot_id,
                 facts=environment_runtime_state_pb2.EnvironmentRuntimeFacts(),

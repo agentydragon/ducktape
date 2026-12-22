@@ -46,7 +46,7 @@ type observationGateway struct {
 func (g *observationGateway) Observe(req *environmentruntimepb.ObserveBoundRuntimeRequest, stream grpc.ServerStreamingServer[environmentruntimepb.WatchStateResponse]) error {
 	g.binding <- req
 	if err := stream.Send(&environmentruntimepb.WatchStateResponse{
-		SandboxUid: req.EnvironmentUid, IncarnationUid: req.IncarnationUid, EnvironmentRuntimeBootId: req.BootId,
+		EnvironmentUid: req.EnvironmentUid, IncarnationUid: req.IncarnationUid, EnvironmentRuntimeBootId: req.BootId,
 		Facts: &environmentruntimestatepb.EnvironmentRuntimeFacts{}, Resources: &environmentruntimepb.RuntimeResources{},
 	}); err != nil {
 		return err
@@ -76,7 +76,7 @@ func TestRuntimeWatcherBindsDirectlyAndForwardsOnlyGatewayFacts(t *testing.T) {
 	runtime := &passiveRuntime{
 		requests: make(chan *environmentruntimepb.WatchStateRequest, 1),
 		response: &environmentruntimepb.WatchStateResponse{
-			SandboxUid: "sandbox-uid", IncarnationUid: "pod-uid", EnvironmentRuntimeBootId: "runtime-boot",
+			EnvironmentUid: "sandbox-uid", IncarnationUid: "pod-uid", EnvironmentRuntimeBootId: "runtime-boot",
 			Facts: &environmentruntimestatepb.EnvironmentRuntimeFacts{},
 		},
 	}
@@ -114,7 +114,7 @@ func TestRuntimeWatcherBindsDirectlyAndForwardsOnlyGatewayFacts(t *testing.T) {
 
 	select {
 	case request := <-runtime.requests:
-		if request.GetSandboxUid() != pin.EnvironmentUID || request.GetIncarnationUid() != pin.IncarnationUID ||
+		if request.GetEnvironmentUid() != pin.EnvironmentUID || request.GetIncarnationUid() != pin.IncarnationUID ||
 			!request.GetObserveOnly() {
 			t.Fatalf("WatchState request = %v, want passive watch for this Sandbox incarnation", request)
 		}
