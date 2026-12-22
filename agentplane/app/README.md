@@ -388,6 +388,12 @@ the original device before upgrading an old browser.
 Migration 14 removes the packed UUIDv4 replay groups, lookup and guard. Deploy it
 only after all App replicas and rollback images use the migration 13 queries.
 
+Migration 15 compacts all retired revisions into `thread_draft_replay`, including
+rows retired after migration 11 that still have a null body. The 12-byte writer key
+and 4-byte ordinal preserve the entire ID even for an older random revision.
+Visible drafts keep their IDs for pending edits and submission receipts. Once
+retired, they follow the same compaction path as new drafts.
+
 ### Inventory snapshots
 
 The Volumes page and Sandbox form use binary Connect for `ListVolumes`, `CreateVolume` and
