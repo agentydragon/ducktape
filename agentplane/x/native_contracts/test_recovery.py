@@ -40,12 +40,11 @@ async def test_runtime_transport_outage_retains_history_and_accepts_next_input(
     sandbox: SandboxCluster,
     config: RunnerTestConfig,
     start_runtime: Callable[[], Awaitable[RunnerProcess]],
+    started_session: tuple[RunnerProcess, str],
     model: ScriptedModel,
-    spec: session_pb2.SessionSpec,
 ) -> None:
     remote = gateway_service.environment_runtime_client(request_timeout_s=2)
-    process = await start_runtime()
-    session_id = await create_and_wait(dispatcher, spec, sandbox.execution_identity)
+    process, session_id = started_session
     first_id = str(uuid4())
     first = await dispatcher.submit_input(session_id, first_id, "Reply FIRST")
     first_receipt = (await admitted(dispatcher, first)).admission
@@ -100,11 +99,10 @@ async def test_runtime_admission_is_idempotent_after_restart_without_dispatcher_
     history_service: GoHistoryService,
     sandbox: SandboxCluster,
     start_runtime: Callable[[], Awaitable[RunnerProcess]],
+    started_session: tuple[RunnerProcess, str],
     model: ScriptedModel,
-    spec: session_pb2.SessionSpec,
 ) -> None:
-    process = await start_runtime()
-    session_id = await create_and_wait(dispatcher, spec, sandbox.execution_identity)
+    process, session_id = started_session
     remote = gateway_service.environment_runtime_client("spiffe://agentplane/sessions")
     command_id = str(uuid4())
     request = harness_host_pb2.SubmitInputRequest(session_id=session_id, command_id=command_id, text="Reply ORIGINAL")
@@ -160,11 +158,11 @@ async def test_active_runtime_crash_preserves_history_and_does_not_resubmit_the_
     sandbox: SandboxCluster,
     config: RunnerTestConfig,
     start_runtime: Callable[[], Awaitable[RunnerProcess]],
+    started_session: tuple[RunnerProcess, str],
     model: ScriptedModel,
     spec: session_pb2.SessionSpec,
 ) -> None:
-    process = await start_runtime()
-    session_id = await create_and_wait(dispatcher, spec, sandbox.execution_identity)
+    process, session_id = started_session
     seed_id, active_id, next_id = (str(uuid4()) for _ in range(3))
     seed = await dispatcher.submit_input(session_id, seed_id, "Reply SEED")
     seed_receipt = (await admitted(dispatcher, seed)).admission
@@ -231,12 +229,10 @@ async def test_history_outage_replays_the_runtime_journal_and_resumes_the_reader
     dispatcher: SessionDispatcherClient,
     history_service: GoHistoryService,
     sandbox: SandboxCluster,
-    start_runtime: Callable[[], Awaitable[RunnerProcess]],
+    started_session: tuple[RunnerProcess, str],
     model: ScriptedModel,
-    spec: session_pb2.SessionSpec,
 ) -> None:
-    await start_runtime()
-    session_id = await create_and_wait(dispatcher, spec, sandbox.execution_identity)
+    _, session_id = started_session
     first_id, second_id = (str(uuid4()) for _ in range(2))
     first = await dispatcher.submit_input(session_id, first_id, "Reply FIRST")
     first_receipt = (await admitted(dispatcher, first)).admission
