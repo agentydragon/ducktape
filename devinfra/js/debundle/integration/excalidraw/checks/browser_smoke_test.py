@@ -2,6 +2,7 @@
 
 # gazelle:include_dep //testing/frontend_visual:fixtures
 
+import asyncio
 import json
 import os
 import subprocess
@@ -118,6 +119,7 @@ async def smoke(playwright_driver: Playwright, origin: str, targets: dict[str, P
         page.on("pageerror", on_page_error)
         page.on("response", on_response)
         page.on("requestfailed", on_request_failed)
+        await page.add_init_script("delete window.showSaveFilePicker; delete window.showOpenFilePicker;")
         await page.goto(origin)
         assert await page.evaluate("location.origin") == origin
         await expect(page.locator(".App-toolbar")).to_be_visible()
@@ -132,9 +134,42 @@ async def smoke(playwright_driver: Playwright, origin: str, targets: dict[str, P
             await page.mouse.move(box["x"] + 600, box["y"] + 450, steps=5)
             await page.mouse.up()
             await expect(undo).to_be_enabled()
+            if tool == "ellipse":
+                break
             await undo.click()
             await expect(undo).to_be_disabled()
 
+        async with page.expect_download(timeout=8000) as saved:
+            await page.keyboard.press("Control+s")
+        scene = await (await saved.value).path()
+        assert scene is not None
+        elements = json.loads(scene.read_text())["elements"]
+        assert [e["type"] for e in elements if not e["isDeleted"]] == ["ellipse"]
+        await page.wait_for_load_state("networkidle")
+        if targets is not None:
+            await check_split_scripts(responses, targets)
+        responses.clear()
+        await page.reload()
+        await expect(page.locator(".App-toolbar")).to_be_visible()
+        await expect(undo).to_be_disabled()
+        transfer = await page.evaluate_handle(
+            """text => {
+              const data = new DataTransfer();
+              data.items.add(new File([text], "scene.excalidraw", {type: "application/json"}));
+              return data;
+            }""",
+            scene.read_text(),
+        )
+        await canvas.dispatch_event("drop", {"dataTransfer": transfer})
+        await expect(undo).to_be_enabled(timeout=8000)
+        await canvas.click(position={"x": 100, "y": 220})
+        async with page.expect_download(timeout=8000) as again:
+            await page.keyboard.press("Control+s")
+        restored = await (await again.value).path()
+        assert restored is not None
+        assert [e["id"] for e in json.loads(restored.read_text())["elements"] if not e["isDeleted"]] == [
+            e["id"] for e in elements if not e["isDeleted"]
+        ]
         await page.wait_for_load_state("networkidle")
         assert errors == []
         if targets is not None:
@@ -226,11 +261,13 @@ async def test_original_editor(playwright_driver: Playwright, editor_app: Starle
 async def test_operations_split_editor(
     playwright_driver: Playwright, editor_app: Starlette, editor_source: Path, runfiles: Runfiles
 ) -> None:
-    """Serve the placement preview over the stock app and exercise the actual split."""
-    report = json.loads(resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS_REPORT"]).read_text())
+    """Exercise the files accepted by the equivalence gate."""
+    proc = await asyncio.create_subprocess_exec(str(resolve(runfiles, os.environ["EQUIVALENT_SPLIT"])), "--browser")
+    assert await proc.wait() == 0
+    report = json.loads((Path(os.environ["TEST_UNDECLARED_OUTPUTS_DIR"]) / "verdict-43-12.json").read_text())
     assert report["status"] == "accepted", report
-    assert report["mode"] == "placement-only"
-    tree = resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS_TREE"])
+    assert report["guarantee"] == "all-outcomes"
+    tree = Path(os.environ["TEST_TMPDIR"]) / "split-43-12"
     replacements = {move["source"] for move in report["moves"]}
     targets = {move["target"] for move in report["moves"]}
     overlay = {name: tree / name for name in replacements | targets}

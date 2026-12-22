@@ -146,6 +146,27 @@ js_test(
     },
 )
 
+js_binary(
+    name = "equivalent_split",
+    testonly = True,
+    data = [
+        "chunk_paths.mjs",
+        "operations_accepted_placements.json",
+        "//:node_modules/yaml",
+        "//devinfra/js/debundle",
+        "//devinfra/js/debundle/integration/excalidraw:bundle",
+        "//devinfra/js/debundle/integration/excalidraw:inputs",
+        "//devinfra/js/debundle/integration/excalidraw:selector_spec_inputs",
+    ],
+    entry_point = "operations_equivalence_test.mjs",
+    env = {
+        "EXCALIDRAW_INPUTS": "$(rootpaths //devinfra/js/debundle/integration/excalidraw:inputs)",
+        "EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/integration/excalidraw:bundle)",
+        "DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)",
+        "EXCALIDRAW_SPEC_FILES": "$(rootpaths //devinfra/js/debundle/integration/excalidraw:selector_spec_inputs)",
+    },
+)
+
 # The same run, timed: `elapsedMs` in the test log and `report.json`. Run it before and
 # after a change to the Operations checker (README § Timing).
 js_test(
@@ -266,14 +287,10 @@ py_test(
         "-k",
         "test_operations_split_editor",
     ],
-    data = _EXCALIDRAW_BROWSER_DATA + [
-        "//devinfra/js/debundle/integration/excalidraw:operations_placement_preview",
-        "//devinfra/js/debundle/integration/excalidraw:operations_placement_preview.json",
-    ],
+    data = _EXCALIDRAW_BROWSER_DATA + [":equivalent_split"],
     env = dict(
         _EXCALIDRAW_BROWSER_ENV,
-        EXCALIDRAW_OPERATIONS_REPORT = "$(rlocationpath //devinfra/js/debundle/integration/excalidraw:operations_placement_preview.json)",
-        EXCALIDRAW_OPERATIONS_TREE = "$(rlocationpath //devinfra/js/debundle/integration/excalidraw:operations_placement_preview)",
+        EQUIVALENT_SPLIT = "$(rlocationpath :equivalent_split)",
     ),
     main = _EXCALIDRAW_BROWSER_PY,
     deps = _EXCALIDRAW_BROWSER_DEPS,

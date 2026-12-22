@@ -111,5 +111,7 @@ function exercise(count, main, expected) {
 }
 // Keep all bundle inputs. Vary only the requested placements.
 exercise(43, 12, { owners: 84 });
-exercise(119, 0, { owners: 148, reason: /all-outcomes proof/, exchange: [3420, 3421] });
-exercise(119, 251, { owners: 399, reason: /unit 23 uses import/ });
+if (!process.argv.includes("--browser")) {
+  exercise(119, 0, { owners: 148, reason: /all-outcomes proof/, exchange: [3420, 3421] });
+  exercise(119, 251, { owners: 399, reason: /unit 23 uses import/ });
+}
