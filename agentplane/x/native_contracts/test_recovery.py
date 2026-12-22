@@ -12,6 +12,14 @@ import grpc
 import pytest
 import pytest_bazel
 
+from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
+from agentplane.controlplane.session_dispatcher.client import SandboxControlClient
+from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import (
+    SessionDispatcherClient,
+    admitted,
+    create_and_wait,
+)
+from agentplane.controlplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 from agentplane.env import config_pb2
 from agentplane.env.e2e.testing import events
 from agentplane.env.e2e.testing.claude_transcript import wait_for_claude_transcript
@@ -22,10 +30,6 @@ from agentplane.harness_host import harness_host_pb2
 from agentplane.history_service.client import HistoryServiceClient
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.proto import event_log_pb2, session_pb2
-from agentplane.sandboxes.testing.kubernetes import SandboxCluster
-from agentplane.session_dispatcher.client import SandboxControlClient
-from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, admitted, create_and_wait
-from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 from agentplane.testing.retry import assertion_attempts
 from agentplane.testing.scripted_model import ScriptedModel, Text
 from agentplane.x.native_contracts.history import recorded

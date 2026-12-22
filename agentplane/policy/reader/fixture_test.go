@@ -8,18 +8,17 @@ import (
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
+	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
+	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyspec"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
-	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"k8s.io/apimachinery/pkg/api/meta"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 // testRuleType is a real rule type, so the API server admits the sets these tests create. What its
@@ -31,7 +30,7 @@ var testCondition = Condition{Type: "SessionMailboxAccessReady", Rules: "test ru
 
 var (
 	subject        = ServiceAccount{Namespace: "test-subject", Name: "test-workload"}
-	bindingSubject = policyapi.Subject{Namespace: subject.Namespace, Name: subject.Name}
+	bindingSubject = &resourcepb.Subject{Namespace: subject.Namespace, Name: subject.Name}
 )
 
 func TestMain(m *testing.M) { os.Exit(policyservicetesting.RunTests(m.Run)) }
@@ -135,10 +134,10 @@ func newFixture(t *testing.T) *fixture {
 func (f *fixture) create(object any) {
 	f.t.Helper()
 	switch resource := object.(type) {
-	case *policyapi.PolicySet:
-		f.policy.SeedDatabasePolicySet(f.t, resource.Name, resource.Spec)
-	case *policyapi.PolicyBinding:
-		f.policy.SeedDatabasePolicyBinding(f.t, resource.Name, resource.Spec)
+	case *policypb.PolicySet:
+		f.policy.SeedDatabasePolicySet(f.t, resource.GetIdentity().GetName(), resource.Spec)
+	case *policypb.PolicyBinding:
+		f.policy.SeedDatabasePolicyBinding(f.t, resource.GetIdentity().GetName(), resource.Spec)
 	default:
 		f.t.Fatalf("unsupported policy fixture resource %T", object)
 	}
@@ -172,43 +171,53 @@ func (f *fixture) eventually(what string, condition func() bool) {
 	eventually.Eventually(f.t, what, condition)
 }
 
-func (f *fixture) binding(name string) *policyapi.PolicyBinding {
+func (f *fixture) binding(name string) *policypb.PolicyBinding {
 	f.t.Helper()
 	return f.policy.DatabasePolicyBinding(f.t, name)
 }
 
 // eventuallyCondition waits for the binding's condition to satisfy accept, and returns it.
-func (f *fixture) eventuallyCondition(name string, accept func(*metav1.Condition) bool) *metav1.Condition {
+func (f *fixture) eventuallyCondition(name string, accept func(*resourcepb.Condition) bool) *resourcepb.Condition {
 	f.t.Helper()
-	var condition *metav1.Condition
+	var condition *resourcepb.Condition
 	f.eventually(testCondition.Type+" of "+name, func() bool {
-		condition = meta.FindStatusCondition(f.binding(name).Status.Conditions, testCondition.Type)
+		condition = testConditionOf(f.binding(name))
 		return condition != nil && accept(condition)
 	})
 	return condition
 }
 
-func (f *fixture) policySet(name string, rules ...policyapi.Rule) *policyapi.PolicySet {
-	return &policyapi.PolicySet{
-		ObjectMeta: metav1.ObjectMeta{Namespace: f.namespace, Name: name},
-		Spec:       policyapi.PolicySetSpec{Rules: rules},
+// testConditionOf is the binding's condition of the test reader, or nil.
+func testConditionOf(binding *policypb.PolicyBinding) *resourcepb.Condition {
+	for _, condition := range binding.GetStatus().GetConditions() {
+		if condition.GetType() == testCondition.Type {
+			return condition
+		}
+	}
+	return nil
+}
+
+func (f *fixture) policySet(name string, rules ...*resourcepb.Rule) *policypb.PolicySet {
+	return &policypb.PolicySet{
+		Identity: &policypb.PolicyResourceIdentity{Namespace: f.namespace, Name: name},
+		Spec:     &resourcepb.PolicySetSpec{Rules: rules},
 	}
 }
 
-func (f *fixture) policyBinding(name string, sets ...string) *policyapi.PolicyBinding {
-	return &policyapi.PolicyBinding{
-		ObjectMeta: metav1.ObjectMeta{Namespace: f.namespace, Name: name},
-		Spec:       policyapi.PolicyBindingSpec{Subject: bindingSubject, PolicySetRefs: policyapi.RequestedSets(sets)},
+func (f *fixture) policyBinding(name string, sets ...string) *policypb.PolicyBinding {
+	return &policypb.PolicyBinding{
+		Identity: &policypb.PolicyResourceIdentity{Namespace: f.namespace, Name: name},
+		Spec:     &resourcepb.PolicyBindingSpec{Subject: bindingSubject, PolicySetRefs: policyspec.RequestedSets(sets...)},
 	}
 }
 
 // testRule is a rule of the test type, which the API server admits and parseHosts reads.
-func testRule() policyapi.Rule {
-	return policyapi.Rule{Type: testRuleType, Hosts: []string{"reader-test.invalid"}}
+func testRule() *resourcepb.Rule {
+	return &resourcepb.Rule{Type: testRuleType, Hosts: []string{"reader-test.invalid"}}
 }
 
 // parseHosts reads a rule as its hosts, refusing one with none.
-func parseHosts(rule policyapi.Rule) ([]string, error) {
+func parseHosts(rule *resourcepb.Rule) ([]string, error) {
 	if len(rule.Hosts) == 0 {
 		return nil, errors.New("names no host")
 	}

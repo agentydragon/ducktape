@@ -1,8 +1,8 @@
-import type { EnvironmentDescriptor } from "../../../environments/v1/environment_service_pb";
+import type { EnvironmentDescriptor } from "../../../controlplane/environments/v1/environment_service_pb";
 import {
   SessionStatus_Admission,
   SessionStatus_RequiredEnvironment,
-} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import {
   ActionIcon,
   Anchor,

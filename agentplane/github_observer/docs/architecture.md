@@ -1,6 +1,6 @@
 # GitHub Observer internals
 
-Client-visible behavior belongs in the [API reference](../../notifications/docs/api.md); deployment and recovery procedures
+Client-visible behavior belongs in the [API reference](../../subscriptions/docs/api.md); deployment and recovery procedures
 belong in the [service README](../README.md). The subscription store holds durable subscription and source-scheduling decisions. The source coordinator processes due
 subscriptions and appends their events to Session mailboxes, which the Session Dispatcher owns. The integration app is only a client.
 
@@ -59,7 +59,7 @@ See [`sources`](../internal/sources/worker.go), [`subscriptionstore`](../interna
 Sources append each event to the Session's Dispatcher mailbox with a `source_event_key` and the matching
 subscription IDs, then advance their own checkpoint. A crash between the two repeats an idempotent
 append. The Dispatcher owns entry cursors, notices, acknowledgement and quotas
-([mailbox contract](../../session_dispatcher/dispatcher/README.md)); this service keeps subscriptions,
+([mailbox contract](../../controlplane/session_dispatcher/dispatcher/README.md)); this service keeps subscriptions,
 source cursors and retry state.
 
 The Dispatcher submits each notice as an ordinary input command. Mailbox status uses that command's
@@ -102,7 +102,7 @@ base push, then a stale `false`/`dirty` after the base was restored, before `nul
 `Cache-Control: private, max-age=60`; the probe could not separate HTTP caching from computation
 lag. Hence the service validates a positive's test-merge parents against freshly read refs, reports
 a negative only as GitHub's answer at `observedAt`, and schedules
-[bounded rechecks](../../notifications/docs/api.md#session-subscription-diagnostics). When those stop, the
+[bounded rechecks](../../subscriptions/docs/api.md#session-subscription-diagnostics). When those stop, the
 [subscription keeps its periodic deadline](../internal/sources/github/provider_integration_test.go).
 Neither mechanism guarantees freshness.
 
@@ -113,7 +113,7 @@ background workers and PostgreSQL store against the shared fake GitHub API and a
 peer. It restarts the service with a pending catch-up job. The workers append check-run,
 commit-status, review and lifecycle entries to the Dispatcher peer. Later observations of the same
 facts retain their source event keys without allocating duplicate mailbox entries.
-[Dispatcher integration tests](../../session_dispatcher/dispatcher/mailbox_integration_test.go)
+[Dispatcher integration tests](../../controlplane/session_dispatcher/dispatcher/mailbox_integration_test.go)
 exercise notice submission and mailbox acknowledgement at their owner.
 
 ## Service identities

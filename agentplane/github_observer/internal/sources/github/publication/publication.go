@@ -17,8 +17,8 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/wakeup"
-	githubmodel "github.com/agentydragon/ducktape/agentplane/notifications/github/model"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
+	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model"
 )
 
 // Mode is validated at startup. An unconfigured adapter keeps the legacy App-wide schedule.

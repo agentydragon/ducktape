@@ -36,7 +36,7 @@ BOOT_IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-environment-firecra
 LAUNCHER_IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-firecracker-launcher:unset"
 GATEWAY = "192.0.2.1"
 # Settings fields the Sandbox controller sets in the launcher Pod's environment
-# (agentplane/environments/internal/controller/firecracker.go); the rendered file leaves them out.
+# (agentplane/controlplane/environments/internal/controller/firecracker.go); the rendered file leaves them out.
 POD_ENVIRONMENT_FIELDS = frozenset(
     {"pod_uid", "sandbox_uid", "vcpu_count", "memory_mib", "boot_image", "runner_image", "workspace_kind"}
 )

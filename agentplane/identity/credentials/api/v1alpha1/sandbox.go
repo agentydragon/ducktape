@@ -1,7 +1,7 @@
 package v1alpha1
 
 import (
-	"github.com/agentydragon/ducktape/agentplane/environments/reference"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/reference"
 	"k8s.io/apimachinery/pkg/types"
 )
 

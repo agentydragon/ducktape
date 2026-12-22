@@ -21,7 +21,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -115,9 +115,9 @@ func TestPostgresCancellationWorksDuringPolicyWatchFailure(t *testing.T) {
 	}
 	l.index.PutCredential(credential)
 	l.index.PutSecret(resources.NewSecret("postgres", map[string]string{"password": postgresProxyTestPassword}))
-	l.allow(policyapi.Rule{
-		Type: resources.PostgresRuleType, CredentialRef: &policyapi.CredentialRef{Name: credential.Name, UID: credential.UID},
-		Postgres: &policyapi.PostgresRule{
+	l.allow(&resourcepb.Rule{
+		Type: resources.PostgresRuleType, CredentialRef: &resourcepb.CredentialRef{Name: credential.Name, Uid: credential.UID},
+		Postgres: &resourcepb.PostgresRule{
 			Host: postgresProxyTestHost, Port: portNumber, Username: postgresProxyTestUser,
 			Databases: []string{postgresProxyTestDatabase},
 		},

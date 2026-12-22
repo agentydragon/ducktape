@@ -1,33 +1,3 @@
-# Equivalence-only experiment
-
-This branch accepts JavaScript with an operation log or an authored spec.
-Run `debundle SOURCE.js OPERATIONS.json OUT` without a verification flag.
-Publication requires a fully lowered graph, checked placement and exports,
-and all-outcomes equivalence on the reinstalled files at every budget
-under a common display and world. There are no host promises. The checker
-can diagnose a weaker proof but cannot publish it.
-
-A successful split can still reach the same model limit on both sides.
-It does not establish successful startup or browser compatibility.
-
-Reproduce from the repository root:
-
-```sh
-bbr test //devinfra/js/debundle/cli:equivalence_only_test //devinfra/js/debundle/integration/excalidraw/checks:operations_publication_test --test_output=all
-```
-
-The Excalidraw test varies only the placement requests on the complete bundle.
-All 112 editor owners, 12 main owners and 29 other owners publish 1,667 units.
-The editor-only regression leaves main intact and publishes 1,655 units across
-141 owners. Requesting all 392 owners fails the module-location check in main.
-Keeping the location-sensitive vendors and their importers in main leaves
-195 main placements and exposes a Math.min capture. Each run saves its verdict
-in the test outputs.
-
-The reference below and tests for the previous CLI describe the baseline.
-Startup, preview and host configuration options are unavailable on this branch.
-Shared checker libraries still contain those proof types.
-
 # Operation-driven debundling approach
 
 Start with a JavaScript bundle and YAML describing which implementations
@@ -178,8 +148,8 @@ An accepted verdict reports `mode: "equivalence-only"` and
 `agreement: "all-budget-runs"`. For every CoreJS world, common display and
 evaluator budget, the suspending machine gives equal results for the original
 and the graph reinstalled from the staged files. This includes model stops.
-The reference run is diagnostic: it can stop at `document` and there is no
-`certificateStartup`. The proof does not establish that the model covers every
+Equivalence skips reference execution and omits `reference`, `referenceFuel`
+and `certificateStartup`. The proof does not establish that the model covers every
 browser behavior.
 
 This mode requires file output, full lowering and an atomic request without

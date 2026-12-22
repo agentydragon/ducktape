@@ -23,7 +23,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	policyservice "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+	policyservice "github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"

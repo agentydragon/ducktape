@@ -11,13 +11,13 @@ from uuid import UUID, uuid4
 
 from agentplane.app.testing.client import Client
 from agentplane.app.testing.history_reads import SessionEventReader
-from agentplane.environments.v1 import environment_service_pb2
+from agentplane.controlplane.environments.v1 import environment_service_pb2
+from agentplane.controlplane.session_dispatcher.client import SandboxControlClient
+from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.harness_host import harness_host_pb2
 from agentplane.native.codex.testing import responses_sse
 from agentplane.proto import event_log_pb2, identity_pb2, session_pb2
 from agentplane.sandbox_resource import SANDBOX_UID_LABEL
-from agentplane.session_dispatcher.client import SandboxControlClient
-from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.system_tests.driver.agent import (
     TURN_SECONDS,
     WORKING_DIRECTORY,

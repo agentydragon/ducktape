@@ -111,7 +111,7 @@ keep a cluster case only for the part of the contract that crosses these boundar
   policy on a live Pod, call the Dispatcher with a workload SVID, and exchange messages
   between two distinct Sandbox identities. The preset case checks suspension removes
   the Pod. Credential renewal, instruction compaction, shared context and idle resume
-  exercise replacement. The [dispatcher CLI component test](../session_dispatcher/test_workload_cli.py)
+  exercise replacement. The [dispatcher CLI component test](../controlplane/session_dispatcher/test_workload_cli.py)
   covers listing, creation authority and receipt replay after grant removal with a registered workload SVID.
 - [Platform](suites/test_pod_platform.py): present wrong-issuer leaves at deployed listeners,
   exercise CLI and command-box SVIDs, delete a cert-manager Secret, prune a workload
@@ -122,10 +122,10 @@ keep a cluster case only for the part of the contract that crosses these boundar
 - [Dispatcher](#dispatcher-queue-and-replicas): replace the owner before or after admission,
   watch deletion from two replicas, rebind a stopped Sandbox and check opt-in wake with a
   new incarnation. Ordinary admission belongs to
-  [TestOnlyRunnerAdmissionRecordsAdmission](../session_dispatcher/internal/store/store_integration_test.go).
+  [TestOnlyRunnerAdmissionRecordsAdmission](../controlplane/session_dispatcher/internal/store/store_integration_test.go).
 - [Actions](scenarios/mcp.py): use the launcher grant from a Pod and the linked OAuth
   service through the workload CLI. Keep a subscribe/read/ack round trip there;
-  [TestSubscriptionLifecycle](../session_dispatcher/dispatcher/subscriptions_integration_test.go)
+  [TestSubscriptionLifecycle](../controlplane/session_dispatcher/dispatcher/subscriptions_integration_test.go)
   owns retry identity and [TestOwnerAndLostReceipt](../action_service/internal/subscriptions/provider_test.go)
   checks ordered Action events, routing and recovery across workers.
 - [Central sampler](scenarios/central_sampler.py): replace the executor Pod or the sampler Pod
@@ -253,7 +253,7 @@ singleton identifies the delivering process. The test checks the retained attemp
 one Runtime journal admission for the replayed command ID, and a subsequent admitted command.
 Both cases restore Sessions to one replica.
 
-The [Dispatcher guide](../session_dispatcher/dispatcher/README.md) owns the command delivery contract.
+The [Dispatcher guide](../controlplane/session_dispatcher/dispatcher/README.md) owns the command delivery contract.
 
 ## Phase tracing
 

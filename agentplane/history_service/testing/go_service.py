@@ -38,9 +38,9 @@ from agentplane.net.peertls.config import (
     POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
 )
+from agentplane.policy.testing.policy_controller_process import PolicyController, PolicyControllers
+from agentplane.policy.testing.workload_registrations import request_registration, revoke_registration
 from agentplane.policy.v1 import policy_service_pb2
-from agentplane.policy_controller.testing.policy_controller_process import PolicyController, PolicyControllers
-from agentplane.policy_controller.testing.workload_registrations import request_registration, revoke_registration
 from agentplane.postgres.background import runner_pb2
 from agentplane.proto import event_log_pb2, identity_pb2, session_pb2
 from agentplane.subjects import ServiceAccountRef

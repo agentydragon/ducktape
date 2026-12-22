@@ -1,0 +1,233 @@
+load("@io_bazel_rules_go//proto:def.bzl", "go_proto_library")
+load("@protobuf//bazel:proto_library.bzl", "proto_library")
+load("//agentplane/env/e2e:defs.bzl", "runtime_integration_test")
+load("//devinfra/python:defs.bzl", "py_library", "py_test")
+load("//devinfra/python:proto.bzl", "py_proto_library_with_mypy_stubs")
+
+# gazelle:resolve py agentplane.controlplane.environments.v1.environment_service_pb2 //agentplane/controlplane/environments/v1:environment_service_pb2
+# gazelle:resolve py agentplane.controlplane.environments.v1.environment_service_pb2_grpc //agentplane/controlplane/environments/v1:environment_service_pb2_grpc
+
+package(default_visibility = ["//agentplane:__subpackages__"])
+
+py_library(
+    name = "api",
+    srcs = ["api.py"],
+    visibility = [
+        "//agentplane:__subpackages__",
+        "//cluster/cdk8s/agentplane:__pkg__",
+    ],
+)
+
+py_library(
+    name = "client",
+    srcs = ["client.py"],
+    deps = [
+        ":api",
+        "//agentplane/env/runtime/control:environment_runtime_pb2_grpc",
+        "//agentplane/grpc:calls",
+        "//agentplane/harness_host:harness_host_pb2",
+        "//agentplane/harness_host:harness_host_pb2_grpc",
+        "//agentplane/proto:identity_pb2",
+        "//agentplane/proto:session_pb2",
+        "@pypi//grpcio",
+        "@pypi//protobuf",
+    ],
+)
+
+py_library(
+    name = "runner_client_fixtures",
+    testonly = True,
+    srcs = ["runner_client_fixtures.py"],
+    deps = [
+        "//agentplane/env/e2e/testing:fixtures",
+        "//agentplane/history_service/testing:fixtures",
+        "//agentplane/policy/testing:fixtures",
+        "//agentplane/testing:kubernetes_apiserver_fixtures",
+        "//agentplane/testing:native_gateway_fixtures",
+        "//agentplane/testing:runtime_fixtures",
+        "//agentplane/testing:sandbox_fixtures",
+        "//testing:postgres_fixtures",
+    ],
+)
+
+runtime_integration_test(
+    name = "test_client",
+    size = "medium",
+    srcs = ["test_client.py"],
+    data = ["//agentplane/native:pinned_clis"],  # keep
+    deps = [
+        ":client",
+        "//:conftest",
+        "//agentplane/controlplane/environments/testing/sandboxcluster:kubernetes",
+        "//agentplane/controlplane/session_dispatcher:runner_client_fixtures",
+        "//agentplane/env/e2e/testing:process",
+        "//agentplane/grpc:calls",
+        "//agentplane/proto:identity_pb2",
+        "@pypi//protobuf",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+runtime_integration_test(
+    name = "test_grpc_native",
+    size = "large",
+    srcs = ["test_grpc_native.py"],
+    data = ["//agentplane/native:pinned_clis"],  # keep
+    deps = [
+        ":client",
+        "//:conftest",
+        "//agentplane:subjects",
+        "//agentplane/controlplane/environments/testing/sandboxcluster:kubernetes",
+        "//agentplane/controlplane/session_dispatcher:runner_client_fixtures",
+        "//agentplane/controlplane/session_dispatcher/dispatcher:testing_client",
+        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
+        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2_grpc",
+        "//agentplane/controlplane/session_dispatcher/testing:dispatcher_process",
+        "//agentplane/env/e2e/testing:config",
+        "//agentplane/env/e2e/testing:events",
+        "//agentplane/env/e2e/testing:launches",
+        "//agentplane/env/e2e/testing:process",
+        "//agentplane/env/runtime/execution:executor_pb2",
+        "//agentplane/env/runtime/execution:executor_pb2_grpc",
+        "//agentplane/grpc:calls",
+        "//agentplane/harness_host:harness_host_pb2",
+        "//agentplane/history_service/testing:fixtures",
+        "//agentplane/history_service/testing:go_service",
+        "//agentplane/net/peertls:config",
+        "//agentplane/proto:command_pb2",
+        "//agentplane/proto:event_log_pb2",
+        "//agentplane/proto:identity_pb2",
+        "//agentplane/proto:session_pb2",
+        "//agentplane/testing:kubernetes_apiserver",
+        "//agentplane/testing:retry",
+        "//agentplane/testing:scripted_model",
+        "@pypi//grpcio",
+        "@pypi//more_itertools",
+        "@pypi//protobuf",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+runtime_integration_test(
+    name = "test_gateway_continuity",
+    size = "large",
+    srcs = ["test_gateway_continuity.py"],
+    deps = [
+        ":api",
+        ":client",
+        "//:conftest",
+        "//agentplane/controlplane/environments/testing:environment_service_process",
+        "//agentplane/controlplane/environments/testing/sandboxcluster:kubernetes",
+        "//agentplane/controlplane/environments/v1:environment_service_pb2",
+        "//agentplane/controlplane/environments/v1:environment_service_pb2_grpc",
+        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
+        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2_grpc",
+        "//agentplane/controlplane/session_dispatcher/testing:dispatcher_process",
+        "//agentplane/env/e2e/testing:config",
+        "//agentplane/env/e2e/testing:fixtures",
+        "//agentplane/env/e2e/testing:process",
+        "//agentplane/env/runtime/control:environment_runtime_pb2_grpc",
+        "//agentplane/env/runtime/execution:executor_pb2",
+        "//agentplane/env/runtime/execution:executor_pb2_grpc",
+        "//agentplane/env/runtime/execution/testing:executor_companion",
+        "//agentplane/env/runtime/execution/testing:process_output",
+        "//agentplane/grpc:calls",
+        "//agentplane/harness_host:harness_host_pb2",
+        "//agentplane/harness_host:harness_host_pb2_grpc",
+        "//agentplane/history_service/testing:fixtures",
+        "//agentplane/net/peertls:config",
+        "//agentplane/policy/testing:policy_controller_process",
+        "//agentplane/proto:session_pb2",
+        "//agentplane/testing:kubernetes_apiserver",
+        "//agentplane/testing:native_gateway_fixtures",
+        "//agentplane/testing:retry",
+        "//agentplane/testing:runtime_fixtures",
+        "//agentplane/testing:tls",
+        "@pypi//grpcio",
+        "@pypi//protobuf",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+proto_library(
+    name = "config_proto",
+    srcs = ["config.proto"],
+    deps = [
+        "//agentplane/identity/auth:delegation_proto",
+        "//agentplane/identity/auth:listener_proto",
+        "//agentplane/net/peertls:config_proto",
+        "@protobuf//:duration_proto",
+        "@protovalidate//proto/protovalidate/buf/validate:validate_proto",
+    ],
+)
+
+go_proto_library(
+    name = "config_go_proto",
+    importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcherconfig",
+    proto = ":config_proto",
+    deps = [
+        "//agentplane/identity/auth:delegation_go_proto",
+        "//agentplane/identity/auth:listener_go_proto",
+        "//agentplane/net/peertls:config_go_proto",
+        "@build_buf_gen_go_bufbuild_protovalidate_protocolbuffers_go//buf/validate",
+        "@org_golang_google_protobuf//types/known/durationpb",
+    ],
+)
+
+py_proto_library_with_mypy_stubs(
+    name = "config_pb2",
+    visibility = [
+        "//agentplane:__subpackages__",
+        "//cluster/cdk8s:__subpackages__",
+    ],
+    deps = [
+        ":config_proto",
+        "@protovalidate//proto/protovalidate/buf/validate:validate_proto",
+    ],
+)
+
+py_test(
+    name = "test_config",
+    srcs = ["test_config.py"],
+    deps = [
+        "//:conftest",
+        "//agentplane/controlplane/session_dispatcher:config_pb2",
+        "//agentplane/identity/auth:delegation_pb2",
+        "//agentplane/identity/auth:listener_pb2",
+        "//agentplane/net/peertls:config_pb2",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
+        "@pypi//protovalidate",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_workload_cli",
+    size = "medium",
+    srcs = ["test_workload_cli.py"],
+    data = [
+        "//agentplane/cli/cmd:agentplane",
+        "//agentplane/egress/sidecar:egress-sidecar",
+    ],
+    requires_docker = True,
+    deps = [
+        "//:conftest",
+        "//agentplane/controlplane/environments/testing/sandboxcluster:kubernetes",
+        "//agentplane/controlplane/session_dispatcher/dispatcher:testing_client",
+        "//agentplane/controlplane/session_dispatcher/testing:dispatcher_process",
+        "//agentplane/egress/testing:sidecar_process",
+        "//agentplane/history_service/testing:fixtures",
+        "//agentplane/net/peertls:config",
+        "//agentplane/policy/testing:policy_controller_process",
+        "//agentplane/proto:session_pb2",
+        "//agentplane/testing:native_gateway_fixtures",
+        "@pypi//protobuf",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@rules_python//python/runfiles",
+    ],
+)

@@ -8,11 +8,13 @@ package main
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"net"
 	"net/http"
+	"os"
 	"slices"
 	"sync"
 	"time"
@@ -45,7 +47,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/sandbox"
 	sessiondispatcher "github.com/agentydragon/ducktape/agentplane/action_service/session_dispatcher"
 	threadactions "github.com/agentydragon/ducktape/agentplane/action_service/threads"
-	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
 	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
@@ -53,6 +55,7 @@ import (
 	workloadgrpc "github.com/agentydragon/ducktape/agentplane/identity/auth/grpc"
 	threadspb "github.com/agentydragon/ducktape/agentplane/thread_service/api/threads/threadspb"
 	// Aliased: agentplane/net/listener is also `listener`.
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	authlistener "github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/identity/operator"
@@ -68,7 +71,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres/probes"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	"github.com/agentydragon/ducktape/agentplane/servicecmd"
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"google.golang.org/grpc"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"k8s.io/client-go/kubernetes"
@@ -746,7 +748,45 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 	return result
 }
 
+func auditThreadResults() error {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	url := os.Getenv(databaseURLSecretEnv)
+	if url == "" {
+		return fmt.Errorf("%s is required", databaseURLSecretEnv)
+	}
+	db, err := openDatabase(ctx, url)
+	if err != nil {
+		return errors.New("cannot open Actions database")
+	}
+	defer db.Close()
+	counts, err := migrations.AuditThreadResults(ctx, db)
+	if err != nil {
+		return err
+	}
+	if err := json.NewEncoder(os.Stdout).Encode(counts); err != nil {
+		return err
+	}
+	for _, count := range counts {
+		if count.Unverified != 0 {
+			return errors.New("some Thread results did not round-trip")
+		}
+	}
+	return nil
+}
+
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "audit-thread-results" {
+		if len(os.Args) != 2 {
+			fmt.Fprintln(os.Stderr, "usage: actions audit-thread-results")
+			os.Exit(2)
+		}
+		if err := auditThreadResults(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	servicecmd.Command[config]{
 		Name: "Action Service", TelemetryName: "action-service",
 		DatabaseURLEnv: databaseURLSecretEnv, Up: migrations.Up,

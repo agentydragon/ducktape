@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   SessionSchema,
   SessionStatus_Admission,
-} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { HarnessAttachment_State } from "../../../harness_host/harness_host_pb";
 import { TurnStatus } from "../../../proto/event_pb";
 import { HarnessState, SetupState } from "../../../proto/session_pb";

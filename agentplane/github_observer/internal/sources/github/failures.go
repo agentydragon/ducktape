@@ -8,8 +8,8 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/client"
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
-	model "github.com/agentydragon/ducktape/agentplane/notifications/model"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
+	model "github.com/agentydragon/ducktape/agentplane/subscriptions/model"
 )
 
 // refreshFailed records a failed refresh on its shared row and returns the deferral that ends the reconcile until

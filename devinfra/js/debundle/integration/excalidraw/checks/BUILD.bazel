@@ -129,6 +129,7 @@ js_test(
     size = "large",
     args = [
         "--check-editor",
+        "--lower-all",
     ],
     data = [
         "chunk_paths.mjs",
@@ -139,7 +140,7 @@ js_test(
         "//devinfra/js/debundle/integration/excalidraw:inputs",
         "//devinfra/js/debundle/integration/excalidraw:selector_spec_inputs",
     ],
-    entry_point = "operations_equivalence_test.mjs",
+    entry_point = "operations_resolved.mjs",
     env = {
         "EXCALIDRAW_INPUTS": "$(rootpaths //devinfra/js/debundle/integration/excalidraw:inputs)",
         "EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/integration/excalidraw:bundle)",
@@ -148,9 +149,53 @@ js_test(
     },
 )
 
-# Check both publication and refusal on the full bundle.
+# Exercise default publication against the complete authored placement.
 js_test(
     name = "operations_publication_test",
+    size = "large",
+    args = [
+        "--check-publication",
+        "--host-promise",
+        "ecmascript",
+        "--host-promise",
+        "import-meta-absent-env",
+        "--host-promise",
+        "window-startup",
+        "--host-promise",
+        "typeof-require-undefined",
+        "--host-promise",
+        "typeof-undefined:DO_NOT_EXPORT_CRC",
+        "--host-promise",
+        "typeof-undefined:Buffer",
+        "--host-promise",
+        "window-property-undefined:EXCALIDRAW_EXPORT_SOURCE",
+        "--host-promise",
+        "typeof-undefined:global",
+        "--host-promise",
+        "typeof-undefined:define",
+        "--host-promise",
+        "typeof-undefined:__REACT_DEVTOOLS_GLOBAL_HOOK__",
+    ],
+    data = [
+        "chunk_paths.mjs",
+        "operations_accepted_placements.json",
+        "//:node_modules/yaml",
+        "//devinfra/js/debundle",
+        "//devinfra/js/debundle/integration/excalidraw:bundle",
+        "//devinfra/js/debundle/integration/excalidraw:inputs",
+        "//devinfra/js/debundle/integration/excalidraw:selector_spec_inputs",
+    ],
+    entry_point = "operations_resolved.mjs",
+    env = {
+        "EXCALIDRAW_INPUTS": "$(rootpaths //devinfra/js/debundle/integration/excalidraw:inputs)",
+        "EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/integration/excalidraw:bundle)",
+        "DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)",
+        "EXCALIDRAW_SPEC_FILES": "$(rootpaths //devinfra/js/debundle/integration/excalidraw:selector_spec_inputs)",
+    },
+)
+
+js_test(
+    name = "operations_equivalence_test",
     size = "large",
     data = [
         "chunk_paths.mjs",

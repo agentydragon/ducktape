@@ -9,7 +9,7 @@ import {
   EnvironmentService,
   OperatingMode,
   type EnvironmentDescriptor,
-} from "../../../environments/v1/environment_service_pb";
+} from "../../../controlplane/environments/v1/environment_service_pb";
 
 import { changedSandbox, readySandbox, type SandboxChanges } from "../testing/sandbox";
 import { type JSX, act } from "react";
@@ -24,7 +24,7 @@ import { FeedStatus } from "../../../history_service/api/history/history_service
 import {
   SessionDispatcher,
   DeliveryState,
-} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { HarnessAttachment_State } from "../../../harness_host/harness_host_pb";
 import { HarnessState, LaunchOutcome, SetupState, Harness } from "../../../proto/session_pb";
 import { RoutedThreadsLiveProvider } from "../sessions/live";

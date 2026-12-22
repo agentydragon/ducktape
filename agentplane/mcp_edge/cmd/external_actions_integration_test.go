@@ -33,9 +33,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
-	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
+	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyspec"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
@@ -51,6 +52,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
+	"google.golang.org/protobuf/types/known/structpb"
 	"gopkg.in/yaml.v3"
 )
 
@@ -75,10 +77,10 @@ func TestAnExternalMCPConnectionRunsAnAutoApprovedRemoteActionWithoutKubernetes(
 
 	policy := externalPolicy(t, ca)
 	identity := policy.CreateIdentityAndWait(t, "external-mcp-caller-"+uuid.NewString())
-	policy.SeedDatabasePolicySet(t, "remote-echo", policyapi.PolicySetSpec{Rules: []policyapi.Rule{{
+	policy.SeedDatabasePolicySet(t, "remote-echo", &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{
 		Type: "action_auto_approve",
-		Policy: &policyapi.ActionPolicy{
-			Type: "exact_actions", Actions: map[string]policyapi.ActionNames{"remote": {"echo"}},
+		Policy: &resourcepb.ActionPolicy{
+			Type: "exact_actions", Actions: map[string]*structpb.ListValue{"remote": policyspec.ActionNames("echo")},
 		},
 	}}})
 	policy.GrantIdentityPolicy(t, identity, "remote-echo")

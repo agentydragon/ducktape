@@ -22,7 +22,7 @@ import {
   ListVolumesRequestSchema,
   ListVolumesResponseSchema,
   VolumeSchema,
-} from "../../../environments/v1/environment_service_pb";
+} from "../../../controlplane/environments/v1/environment_service_pb";
 import { PolicyService } from "../../../policy/v1/policy_service_pb";
 
 import {

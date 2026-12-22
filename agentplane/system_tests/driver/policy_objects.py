@@ -13,7 +13,7 @@ from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, w
 
 from agentplane.action_service.api.contracts import action_service_pb2
 from agentplane.action_service.policies.resources import ACTION_RULE_TYPE
-from agentplane.environments.v1 import environment_service_pb2
+from agentplane.controlplane.environments.v1 import environment_service_pb2
 from agentplane.policy.v1 import policy_service_pb2
 from agentplane.system_tests.driver.cleanup import finish_cleanup
 from agentplane.system_tests.driver.cluster import Cluster

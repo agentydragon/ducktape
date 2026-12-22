@@ -235,7 +235,7 @@ func TestConnectionDelegationUsesAnExactIdentityAndRechecksItOnActionStreams(t *
 	wantCode(t, "an Action method without Connection delegation", err, codes.Unauthenticated)
 
 	set := namespace.policySet(t, "connection-subject-set", exactActions("other-group", "not-this-action"))
-	namespace.identities.GrantIdentityPolicy(t, identity, set.Name)
+	namespace.identities.GrantIdentityPolicy(t, identity, set.GetIdentity().GetName())
 
 	eventually.Eventually(t, "Identity PolicyBinding", func() bool {
 		admitted, _ := s.index.AdmitsIdentity(identity)
@@ -288,7 +288,7 @@ func TestConnectionDelegationUsesAnExactIdentityAndRechecksItOnActionStreams(t *
 	}
 
 	// A separately admitted sampler watch also rechecks its exact Session-profile Identity.
-	namespace.identities.GrantIdentityPolicy(t, successor, set.Name)
+	namespace.identities.GrantIdentityPolicy(t, successor, set.GetIdentity().GetName())
 
 	eventually.Eventually(t, "replacement Identity PolicyBinding", func() bool {
 		admitted, _ := s.index.AdmitsIdentity(successor)

@@ -65,3 +65,47 @@ func TestBaselineKeepsOpaqueValues(t *testing.T) {
 		t.Fatal("plain JSON payloads changed")
 	}
 }
+
+func TestAuditThreadResults(t *testing.T) {
+	db := cloneDatabase(t)
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	seed(t, db)
+	postgres.Exec(t, db, `INSERT INTO action_execution(id,request_id,state,created_at,result)
+		SELECT gen_random_uuid(),id,'succeeded',now(),'{}' FROM action_request`)
+	for _, tc := range []struct {
+		method, raw string
+		want        ThreadResultCounts
+	}{
+		{"read_thread", `{"messages":[{"body":"a\u0000b"}],"thread":{"last_change":"9007199254740993"}}`, ThreadResultCounts{Verified: 1}},
+		{"read_message", `{"message":{"message_id":"id","body":"hello"}}`, ThreadResultCounts{Verified: 1}},
+		{"post_message", `{"message":{"revision":"1"}}`, ThreadResultCounts{Verified: 1}},
+		{"edit_message", `{"message":{"revision":"2"}}`, ThreadResultCounts{Verified: 1}},
+		{"read_thread", `{"messages":[]}`, ThreadResultCounts{Unverified: 1}},
+		{"read_thread", `{"thread":{"lastChange":"5"}}`, ThreadResultCounts{Unverified: 1}},
+		{"read_message", `{"message":{"position":9007199254740993}}`, ThreadResultCounts{Unverified: 1}},
+		{"post_message", `{"message":{"body":"one","body":"two"}}`, ThreadResultCounts{Unverified: 1}},
+		{"edit_message", `{"retired":"field"}`, ThreadResultCounts{Unverified: 1}},
+	} {
+		postgres.Exec(t, db, "UPDATE action_request SET action_group='threads', action_name=$1", tc.method)
+		postgres.Exec(t, db, "UPDATE action_execution SET result=$1", tc.raw)
+		counts, err := AuditThreadResults(t.Context(), db)
+		if err != nil || len(counts) != 1 || counts[tc.method] != tc.want {
+			t.Fatalf("%s %s: %v, %v", tc.method, tc.raw, counts, err)
+		}
+	}
+	postgres.Exec(t, db, "UPDATE action_request SET action_name='retired'")
+	if counts, err := AuditThreadResults(t.Context(), db); err != nil || counts["unknown"].Unverified != 1 {
+		t.Fatalf("unknown method missed: %v, %v", counts, err)
+	}
+	postgres.Exec(t, db, "UPDATE action_execution SET result=NULL, result_proto='binary'")
+	if counts, err := AuditThreadResults(t.Context(), db); err != nil || len(counts) != 0 {
+		t.Fatalf("binary reply included: %v, %v", counts, err)
+	}
+	postgres.Exec(t, db, "UPDATE action_execution SET result='{}', result_proto=NULL")
+	postgres.Exec(t, db, "UPDATE action_request SET action_group='tool'")
+	if counts, err := AuditThreadResults(t.Context(), db); err != nil || len(counts) != 0 {
+		t.Fatalf("opaque tool included: %v, %v", counts, err)
+	}
+}

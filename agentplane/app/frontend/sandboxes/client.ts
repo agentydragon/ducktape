@@ -14,7 +14,7 @@ import {
   type EnvironmentDescriptor,
   type RuntimeAssignment,
   ResumeOutcome,
-} from "../../../environments/v1/environment_service_pb";
+} from "../../../controlplane/environments/v1/environment_service_pb";
 import type { EnvironmentRuntimeStatus } from "../../../proto/session_pb";
 
 export type { RuntimeAssignment };

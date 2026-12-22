@@ -21,8 +21,8 @@ go_library(
     deps = [
         "//agentplane/github_observer:config_go_proto",
         "//agentplane/github_observer/internal/durations",
-        "//agentplane/notifications/github/model",
         "//agentplane/observability",
+        "//agentplane/subscriptions/github/model",
         "@com_github_bradleyfalzon_ghinstallation_v2//:ghinstallation",
         "@com_github_google_go_github_v88//github",
         "@com_github_google_go_github_v93//github",
@@ -45,7 +45,7 @@ go_test(
     deps = [
         "//agentplane/github_observer:config_go_proto",
         "//agentplane/github_observer/internal/sources/github/testing",
-        "//agentplane/notifications/github/model",
+        "//agentplane/subscriptions/github/model",
         "@com_github_google_go_github_v93//github",
         "@org_golang_google_protobuf//proto",
         "@org_golang_google_protobuf//types/known/durationpb",

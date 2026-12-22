@@ -11,8 +11,8 @@ from google.protobuf.duration_pb2 import Duration
 from pydantic import AnyHttpUrl
 
 from agentplane.app import config_pb2, public_config_pb2
+from agentplane.controlplane.environments.runtimeconfig import catalog_pb2
 from agentplane.proto import session_pb2
-from agentplane.sandboxes.runtimeconfig import catalog_pb2
 from cluster.cdk8s import agent_access_profiles, headlamp
 from cluster.cdk8s.agentplane import gaffer_archive, kubernetes_account_ref
 from cluster.cdk8s.agentplane.actions_staging_policies import (

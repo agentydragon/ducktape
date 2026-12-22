@@ -10,7 +10,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
-	githubmodel "github.com/agentydragon/ducktape/agentplane/notifications/github/model"
+	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model"
 )
 
 // A branch-head observation is a current-state snapshot, not a reconstructed GitHub push. Per-subscription

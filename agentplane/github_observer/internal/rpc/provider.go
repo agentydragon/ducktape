@@ -5,13 +5,13 @@ import (
 	"errors"
 	"time"
 
+	pb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sourceadapter"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/subscriptionstore"
-	"github.com/agentydragon/ducktape/agentplane/notificationprovider"
-	"github.com/agentydragon/ducktape/agentplane/notifications/api/notificationspb"
-	"github.com/agentydragon/ducktape/agentplane/notifications/model"
-	"github.com/agentydragon/ducktape/agentplane/notifications/sourcecodec"
-	pb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	"github.com/agentydragon/ducktape/agentplane/subscriptions/api/notificationspb"
+	"github.com/agentydragon/ducktape/agentplane/subscriptions/model"
+	"github.com/agentydragon/ducktape/agentplane/subscriptions/notificationprovider"
+	"github.com/agentydragon/ducktape/agentplane/subscriptions/sourcecodec"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
 )

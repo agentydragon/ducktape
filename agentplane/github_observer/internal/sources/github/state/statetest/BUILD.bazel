@@ -8,6 +8,6 @@ go_library(
     visibility = ["//agentplane/github_observer/internal/sources/github:__subpackages__"],
     deps = [
         "//agentplane/github_observer/internal/sources/github/state",
-        "//agentplane/notifications/github/model",
+        "//agentplane/subscriptions/github/model",
     ],
 )

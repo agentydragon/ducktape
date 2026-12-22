@@ -10,8 +10,8 @@ import pytest
 from opentelemetry import trace
 
 from agentplane.app.testing.client import Client
+from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.proto import session_pb2
-from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.system_tests.driver import native_artifacts, scenario
 from agentplane.system_tests.driver.app_sandbox import sandbox_scope
 from agentplane.system_tests.driver.cluster import Cluster

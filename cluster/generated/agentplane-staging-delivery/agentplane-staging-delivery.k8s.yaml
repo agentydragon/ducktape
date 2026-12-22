@@ -109,7 +109,7 @@ spec:
               value: /etc/agentplane-environments/config.yaml
             - name: AGENTPLANE_SESSIONS_CONFIG_FILE
               value: /etc/agentplane-sessions/settings/settings.yaml
-          image: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-sessions:unset
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-control-plane:unset
           imagePullPolicy: IfNotPresent
           livenessProbe:
             exec:

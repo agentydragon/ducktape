@@ -28,7 +28,7 @@ The optional `dispatcher` settings enable the `threads` notification provider. C
 target, mTLS from the Threads SVID to the Session Dispatcher SVID and a reconciliation timeout.
 Deploy Dispatcher support before enabling the provider or issuing Thread subscriptions.
 
-The [shared provider client](../notificationprovider/client.go) reconciles subscriptions on
+The [shared provider client](../subscriptions/notificationprovider/client.go) reconciles subscriptions on
 assignment, reconnect and its ten-second refresh. Allow for mailbox batching and wake after
 that. Each subscription starts after its requested change and advances through revisions in
 order, skipping the subscriber's own posts and edits. Each delivery carries the Thread and

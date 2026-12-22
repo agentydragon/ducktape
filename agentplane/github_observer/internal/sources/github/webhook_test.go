@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/facts"
-	githubmodel "github.com/agentydragon/ducktape/agentplane/notifications/github/model" // Distinguishes GitHub-owned types from common notification model types.
+	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common notification model types.
 
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 	fixture "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/testing"   // Shared fake API server; avoids colliding with Go testing.

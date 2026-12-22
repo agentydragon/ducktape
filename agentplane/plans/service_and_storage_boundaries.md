@@ -292,7 +292,7 @@ example, after a restore, an open Session should still block deletion of its Ide
 
 ### Who matches observations and who delivers them?
 
-**Dispatcher owns the subscription** ([subscription management](../session_dispatcher/README.md#subscription-management)),
+**Dispatcher owns the subscription** ([subscription management](../controlplane/session_dispatcher/README.md#subscription-management)),
 its destination Session, expiry and cancellation. Each provider reads the active subscriptions for its sources, interprets
 their typed specifications and decides which observations match. It submits a stable
 observation key, payload and matching subscription IDs. Dispatcher resolves the inboxes,
@@ -478,16 +478,16 @@ open until those cases are settled.
 PolicyService already implements several lifetime rules for PostgreSQL records. Kubernetes
 does not collect these records, even when they carry Kubernetes-style owner references.
 
-- **Identity grants.** [Binding insertion](../policy_controller/internal/rpc/sandbox_bindings.go)
+- **Identity grants.** [Binding insertion](../policy/internal/rpc/sandbox_bindings.go)
   pins the subject in `identity_uid` and sets `identity_owned` when the
   [identity-uid label](../policy/api/v1alpha1/metadata.go) matches. The
-  [store](../policy_controller/internal/identitystore/policies.go) distinguishes bindings that
+  [store](../policy/internal/identitystore/policies.go) distinguishes bindings that
   block Identity deletion from owned bindings removed in the deletion transaction.
-- **Sandbox launcher grants.** The [writer](../policy_controller/internal/rpc/launcher.go)
+- **Sandbox launcher grants.** The [writer](../policy/internal/rpc/launcher.go)
   puts a Sandbox owner reference on both the PolicySet and PolicyBinding. For an Identity
   subject it **also** sets the ownership label on the binding. Deleting that Identity can
   therefore remove the binding while the Sandbox and PolicySet remain. In the other direction,
-  the [owner sweep](../policy_controller/internal/controller/database.go) treats a deleting
+  the [owner sweep](../policy/internal/controller/database.go) treats a deleting
   Sandbox as live until its exact UID is gone. It retains a record if any recognized owner
   is live and defers collection on lookup errors. It does not count the Identity label as an
   owner reference.
@@ -500,7 +500,7 @@ same decision from the same links.
 Test both deletion orders for the launcher grant: should losing **either** party
 end the grant, or should it survive until the **last** owner disappears? Simply moving the
 Identity label into the owner list could change that answer. Specify what happens to the
-remaining PolicySet, who can [revoke the binding](../policy_controller/internal/rpc/identities.go)
+remaining PolicySet, who can [revoke the binding](../policy/internal/rpc/identities.go)
 while both parties exist, and how to keep a same-name replacement from inheriting a grant.
 
 ### Stuck Sessions and Sandboxes
@@ -538,7 +538,7 @@ is still open. Separately, decide [which cleanup belongs to each owner](#what-mu
 | Connection                  |                                                                               | No delete. Unbind revokes its grants; Action requests it already made are still decided and dispatched.                                                                                                                                                                                           |
 | Session                     |                                                                               | No delete. Close holds the queue and keeps the claim, mailbox and subscriptions.                                                                                                                                                                                                                  |
 
-[`DeleteIdentity`](../policy_controller/internal/rpc/identities.go) · [Owner sweep](../policy_controller/internal/controller/database.go) · [Sandbox deletion](../environments/SPEC.md#deletion) · [`EndSandbox`](../session_dispatcher/internal/store/terminal.go) · [`UnbindConnection`](../mcp_edge/api/connection/connection_service.proto)
+[`DeleteIdentity`](../policy/internal/rpc/identities.go) · [Owner sweep](../policy/internal/controller/database.go) · [Sandbox deletion](../controlplane/environments/SPEC.md#deletion) · [`EndSandbox`](../controlplane/session_dispatcher/internal/store/terminal.go) · [`UnbindConnection`](../mcp_edge/api/connection/connection_service.proto)
 
 ### Four kinds of link
 
@@ -566,7 +566,7 @@ Operator direction, 2026-12-14:
 - **Inbox:** treat the inbox as part of one Session. Consider using the Session ID as
   the inbox ID everywhere. Defer standalone or shared inboxes until several Sessions
   actually need to receive messages jointly.
-- **Subscription:** require a delivery destination. [Subscriptions](../notifications/docs/api.md)
+- **Subscription:** require a delivery destination. [Subscriptions](../subscriptions/docs/api.md)
   already target a Session by ID. A stopped Session still has an inbox, even if it
   cannot process a message immediately.
 - **Policy binding:** require a current subject. A binding has no independent use once
@@ -622,7 +622,7 @@ Identities deleted since PolicyService's database became the store have one. Not
 rows back: `GetIdentity` looks up live names, `WatchIdentities` lists live records and reports a
 deletion only for UIDs the reader holds, and the web UI lists live Identities.
 
-[Identity table](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/policy_controller/internal/identitystore/migrations/00019_baseline.sql) · [Store](../policy_controller/internal/identitystore/identities.go)
+[Identity table](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/policy_controller/internal/identitystore/migrations/00019_baseline.sql) · [Store](../policy/internal/identitystore/identities.go)
 
 Showing deactivated Identities would take:
 
@@ -645,11 +645,11 @@ A Sandbox can tell the recipient where the sender ran. It should be optional pro
 Two Sandboxes can share one Identity, and an Identity can act without either. Never infer
 an old sender UID from a current name or let a caller supply its own verified provenance.
 
-**Direct messages.** [Dispatcher admission](../session_dispatcher/dispatcher/mailbox.go)
+**Direct messages.** [Dispatcher admission](../controlplane/session_dispatcher/dispatcher/mailbox.go)
 rejects caller-supplied attribution from an Identity workload. It takes the sender Identity
 from authentication and requires a named Sandbox controller owner even when the recipient
 Session runs as that same Identity. The trusted service path supplies the sender and Sandbox
-name itself. Both the [store](../session_dispatcher/internal/store/mailbox.go) and the
+name itself. Both the [store](../controlplane/session_dispatcher/internal/store/mailbox.go) and the
 [mailbox schema](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/session_dispatcher/migrations/dispatcher/00042_baseline.sql) require the
 name. Only the Sandbox UID is optional today.
 
@@ -675,7 +675,7 @@ pins both on first push. Central Sessions use the sampler service writer and ann
 Sandbox. Reassignment needs an authorized change of execution host that fences the old
 writer; sharing an Identity does not authorize a second host to append.
 
-**Launcher grants.** [PolicyService](../policy_controller/internal/rpc/launcher.go)
+**Launcher grants.** [PolicyService](../policy/internal/rpc/launcher.go)
 checks the launcher Identity UID as the grantee. The launched Sandbox owns the grant's
 lifetime and is the exact target for mail. Session read, control and create grants target
 the child execution Identity, so their scope can include other Sessions of that Identity.
@@ -690,7 +690,7 @@ The Dispatcher can commit a mailbox entry and lose the reply before the provider
 progress. Both the [Action source](../action_service/internal/subscriptions/provider.go)
 and [GitHub fanout](../github_observer/internal/sources/github/publication/fanout/deliveries.go)
 append before advancing their source checkpoints. Replaying that work is safe because
-[`AppendMailboxEvent`](../session_dispatcher/internal/store/mailbox.go) looks up the Session,
+[`AppendMailboxEvent`](../controlplane/session_dispatcher/internal/store/mailbox.go) looks up the Session,
 provider and source event key in the same transaction that assigns the mailbox cursor. Equal
 payload bytes reuse the entry and add any newly matching subscription; different bytes under
 that key are a conflict. Acknowledging a cursor does not delete the entry.
@@ -783,15 +783,15 @@ revocation and expiry deny one caller while another keeps using the same account
 
 **Staging after the [handoff](control_plane_rollout.md).** Two deployments serve this path:
 
-- [Sessions](../session_dispatcher/README.md) serves Dispatcher (`sessions:8080`) and
-  [EnvironmentService](../environments/README.md) (`sessions:8080`) on the same replicas.
+- [Sessions](../controlplane/session_dispatcher/README.md) serves Dispatcher (`sessions:8080`) and
+  [EnvironmentService](../controlplane/environments/README.md) (`sessions:8080`) on the same replicas.
   Dispatcher persists Sessions, placement, inboxes and queued commands in `session_dispatcher`.
   A delivery worker resolves placement under a lease and requests automatic wakes through
   EnvironmentService. The same database holds templates, desired compute and volume
   reservations in `environment_records`. The elected controller reconciles Kubernetes
   workloads and binds their incarnations. EnvironmentService publishes assignments.
 
-- [Runtime Gateway](../environments/runtimegateway/SPEC.md) (`runtime-gateway:8082`)
+- [Runtime Gateway](../runtime_gateway/SPEC.md) (`runtime-gateway:8082`)
   watches assignments and verifies each Runtime connection locally. It forwards native
   HarnessHost calls from Sessions and Executor calls from Central Sampler. It relays
   controller lifecycle calls and ongoing Runtime observations. It has no
@@ -845,7 +845,7 @@ Recheck ownership and UID pins before mutations and resynchronize after watch ga
 A failed read never proves removal. Volume creation already uses [durable allocation recovery](control_plane_components.md#storage-and-recovery) across provider calls.
 
 Use authenticated gRPC for the Runtime gateway. The control plane authorizes registration
-and incarnation changes. Gateway replicas [watch assignments](../environments/internal/service/SPEC.md#runtime-assignments) independently. The migration-only
+and incarnation changes. Gateway replicas [watch assignments](../controlplane/environments/internal/service/SPEC.md#runtime-assignments) independently. The migration-only
 observation reports have been retired; binding observation still belongs to the elected controller. Operators can inspect expected endpoints even when all replicas are down. Losing a connection proves neither shutdown nor safe takeover. Define
 replacement and revocation before supporting Runtime-initiated connections.
 
@@ -872,7 +872,7 @@ The runtime reports readiness when it attaches. A request to start or stop compu
 A locally started process should be able to attach without a Kubernetes object.
 
 **Records.** Sandbox records and templates are rows in the Environment schema
-([Environments](../environments/README.md)); Kubernetes owns the concrete Pods or VMs and reports
+([Environments](../controlplane/environments/README.md)); Kubernetes owns the concrete Pods or VMs and reports
 their state. Git-authored `EnvironmentTemplate` declarations write through EnvironmentService; an
 Environment kind is [`ENVIRONMENT_DECLARATIONS`](task_dag.md#environment_declarations--declare-environments-through-crossplane).
 The operator chose (December 4) to start with today's monolithic record and revisit granularity
@@ -905,9 +905,9 @@ be deleted and let the operator keep either one. Consider whether the App can re
 each selected Volume's deletion after the Environment releases it, and how to report
 any Volume that remains because another Environment attached it.
 
-**[Independent Volumes](../environments/internal/service/SPEC.md#independent-volumes).** Environments Postgres records the Volume ID, purpose,
+**[Independent Volumes](../controlplane/environments/internal/service/SPEC.md#independent-volumes).** Environments Postgres records the Volume ID, purpose,
 desired configuration and exact backing reference. Kubernetes answers whether the
-referenced PVC still exists. Extend the [current claim UID and layout checks](../environments/SPEC.md#state-pvc)
+referenced PVC still exists. Extend the [current claim UID and layout checks](../controlplane/environments/SPEC.md#state-pvc)
 to independently managed Volumes. Show the last observation and its age separately
 from the operator's intent to keep or delete the Volume.
 
@@ -969,11 +969,11 @@ tracking the same obligations on the Environment record.
 
 The Sandbox UID still fences Dispatcher placement and is retained in History. The controller seals
 Sessions and deletes workload resources by UID label before removing the Sandbox row; it does not
-rely on Kubernetes garbage collection. [Environments](../environments/README.md#design-notes)
+rely on Kubernetes garbage collection. [Environments](../controlplane/environments/README.md#design-notes)
 
 With Identity claims enabled, Environments registers its Sandbox claims with PolicyService.
 PolicyService refuses Identity deletion while a claim exists, and the owner periodically syncs
-its claims across the database boundary. [Identity claims](../policy_controller/SPEC.md#identity-claims)
+its claims across the database boundary. [Identity claims](../policy/SPEC.md#identity-claims)
 
 Consider two ways the same Environment could become available. In one, Agentplane is asked
 to keep it running; a provisioner creates the Pod or container. In the other, an operator
@@ -1026,7 +1026,7 @@ Session closes. What signals that the caller is done, and who cleans up if it di
 **Open design question.** Why should deleting an Environment require one operation that
 coordinates compute shutdown, Session admission, journal sealing and delivery to History?
 For each dependency, name the guarantee that would fail without it. Compare the current
-[deletion protocol](../environments/SPEC.md#deletion) with a design where each owner can
+[deletion protocol](../controlplane/environments/SPEC.md#deletion) with a design where each owner can
 finish its own work after another owner goes offline.
 
 Consider whether hosting Sessions has a lifetime of its own alongside registration,
@@ -1160,7 +1160,7 @@ Today `sandbox/create` starts a plain Pod from an offered template for the reque
 and the caller's Identity UID. A hosted Environment has a separate inventory and creation path.
 Its Executor proxy admits configured service peers. The runtime-model plan already proposes shared
 provisioning where the contracts match, and the freezer records eventual convergence.
-[Action box contract](../action_service/sandbox/README.md) · [Executor proxy authorization](../environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization) · [Convergence proposal](task_freezer.md#sandbox_box_convergence--sandboxes-and-action-boxes-as-one-object-type)
+[Action box contract](../action_service/sandbox/README.md) · [Executor proxy authorization](../controlplane/environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization) · [Convergence proposal](task_freezer.md#sandbox_box_convergence--sandboxes-and-action-boxes-as-one-object-type)
 
 Consider an MCP agent asking for a disposable build Environment. The user approves a create
 Action showing the template, resources, acting Identity and any grants being requested. Actions
@@ -1379,8 +1379,8 @@ Service SPIFFE IDs, inbox tags, Action groups and launch presets are names by de
 configuration rather than records that are deleted and recreated.
 [Policy schema](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/policy_controller/internal/identitystore/migrations/00019_baseline.sql) ·
 [Dispatcher schema](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/session_dispatcher/migrations/dispatcher/00042_baseline.sql) ·
-[EnvironmentService](../environments/v1/environment_service.proto) ·
-[Sandbox types](../sandboxes/api/types.go)
+[EnvironmentService](../controlplane/environments/v1/environment_service.proto) ·
+[Sandbox types](../controlplane/environments/sandboxapi/types.go)
 
 #### Where a name is the durable reference
 
@@ -1390,7 +1390,7 @@ Most of these come from Kubernetes, where namespace and name are an object's key
    record stores its exact UID. The controller compares that pair with the live record at start and
    its credential pins the UID; a same-name successor does not satisfy the old reference. Creates and
    rebinds require the acting Identity UID. A bound Sandbox's claim makes `DeleteIdentity` refuse.
-   [`readIdentity`](../environments/internal/controller/identity.go) · [Credential subject](../environments/internal/runtimecredentials/requests.go)
+   [`readIdentity`](../controlplane/environments/internal/controller/identity.go) · [Credential subject](../controlplane/environments/internal/runtimecredentials/requests.go)
 2. **A Sandbox's template.** The spec retains a template name for display and watch routing, while
    the record stores the template UID and the controller reads by UID. A same-name template does
    not satisfy an unresolved reference. Staging verified these stored UIDs and the absence of the
@@ -1406,7 +1406,7 @@ Most of these come from Kubernetes, where namespace and name are an object's key
    The delete policy for a dangling UID reference remains
    [open](task_dag.md#policy_delete_referenced--what-deleting-a-policy-record-that-others-name-does).
    Kubernetes RBAC still names its Role.
-   [Policy deletion](../policy_controller/internal/rpc/policy_crud.go)
+   [Policy deletion](../policy/internal/rpc/policy_crud.go)
 4. **Declarative subjects.** Crossplane resolves Identity names before writing policy bindings
    and standing registrations. PolicyService refuses Identity deletion while an unowned binding
    or active registration still references that Identity UID. Staging verified the current pins;
@@ -1418,7 +1418,7 @@ Most of these come from Kubernetes, where namespace and name are an object's key
 5. **Historical attribution.** The exact Identity filter excludes legacy egress decisions
    without a UID. The name filter can span incarnations. Mail pins the sender Identity and
    may also carry the sender Sandbox name and UID. Keep missing provenance distinguishable.
-   [Decision filter](../egress/api/admin/egress_admin.proto) · [`MailboxMessage`](../session_dispatcher/dispatcher/api/session/session_dispatcher.proto)
+   [Decision filter](../egress/api/admin/egress_admin.proto) · [`MailboxMessage`](../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher.proto)
 6. **No record can be renamed.** PolicySets, bindings and the other policy records use their name
    in the primary key. A Crossplane Identity's external name is fixed at creation. A Sandbox's Pod,
    PVCs and WorkloadCredential take its name. A rename means a new record and a rewrite of every
@@ -1485,15 +1485,15 @@ compatibility.
 
 **Current mechanism.** [Staging](../../cluster/cdk8s/agentplane/service_database.py) puts
 Identities, Sandbox records and Sessions in three databases: `policy`, `environments` and
-`session_dispatcher`. A [claim](../policy_controller/SPEC.md#identity-claims) reserves an
+`session_dispatcher`. A [claim](../policy/SPEC.md#identity-claims) reserves an
 exact Identity UID against deletion. It neither grants privileges nor makes the claimant
 an owner of the Identity. Multiple claimants can use the same Identity.
 
-- [Environments](../environments/internal/service/management/access.go) creates the Sandbox
-  first to obtain its UID, then registers the claim. The [controller](../environments/internal/controller/identity_claim.go)
+- [Environments](../controlplane/environments/internal/service/management/access.go) creates the Sandbox
+  first to obtain its UID, then registers the claim. The [controller](../controlplane/environments/internal/controller/identity_claim.go)
   gates workload start on the claim. If registration fails, creation attempts to delete the Sandbox.
-- [Dispatcher](../session_dispatcher/dispatcher/session_claims.go) registers before committing
-  a Session and releases on a failed commit. Its [claim query](../session_dispatcher/internal/store/claims.go)
+- [Dispatcher](../controlplane/session_dispatcher/dispatcher/session_claims.go) registers before committing
+  a Session and releases on a failed commit. Its [claim query](../controlplane/session_dispatcher/internal/store/claims.go)
   tests `environment_deleted_at IS NULL`, not `closed_at`. Closing a Session alone therefore
   leaves its claim blocking Identity deletion. Both services periodically reconcile claims.
 
@@ -1573,7 +1573,7 @@ reference in the Identity database could enforce that rule in one transaction. I
 may outlive its Identity and lose access, that rule falls away. Neither choice requires its
 transcript to share the database. Running components in one process is a further decision about
 deployment cost and privileges.
-[Dispatcher Identity claims](../session_dispatcher/dispatcher/SPEC.md#identity-claims)
+[Dispatcher Identity claims](../controlplane/session_dispatcher/dispatcher/SPEC.md#identity-claims)
 
 ### Must History participate when a native Session changes hosts?
 
@@ -1600,7 +1600,7 @@ A native move from A to B involves two kinds of writes:
   native Sessions.
 
 For legacy records Runtime quiescence waits for acknowledgement of the sealed journal. Without a
-History client, [Dispatcher disables reattachment](../session_dispatcher/dispatcher/attach.go).
+History client, [Dispatcher disables reattachment](../controlplane/session_dispatcher/dispatcher/attach.go).
 With one, it pins B and asks History to [transfer the sealed journal](../history_service/internal/storage/store.go).
 History checks the Identity, host, seal and final cursor, then changes the authorized
 host without reopening the journal or rewriting earlier events. Dispatcher records
@@ -1712,8 +1712,9 @@ and `correlation_id`. Reconstructing the request also needs the sampler's frozen
 attempt identity, HTTP status, provider request IDs, parsed stream evidence, results and
 continuation state. Historical wire events keep their cursors and fragment digests.
 [Removing the recordings](storage_representations.md#complete-the-historical-http-body-migration)
-leaves the separate question of [duplicate parsed results](storage_representations.md#remove-redundant-response-capture)
-open. If an incident calls for exact bytes, revisit a
+left [duplicate parsed results](storage_representations.md#remove-redundant-response-capture),
+decided December 22: [Sampler and History keep response summaries](../docs/adr_provider_recording.md).
+If an incident calls for exact bytes, revisit a
 [short-lived recorder](task_freezer.md#llm_http_recorder--short-lived-raw-http-debugging) at the LiteLLM boundary.
 
 The [app's Langfuse searches](../app/frontend/observability/langfuse_search.ts) filter by
@@ -1790,7 +1791,7 @@ would exclude deferred cleanup on the harness volume.
 
 Which service tracks unfinished work and retries it after recovery? Use that question
 to judge whether grouping Session records would simplify their lifetime.
-[Dispatcher](../session_dispatcher/README.md) · [Notifications](../github_observer/README.md) · [Central sampler](../sampler/README.md)
+[Dispatcher](../controlplane/session_dispatcher/README.md) · [Notifications](../github_observer/README.md) · [Central sampler](../sampler/README.md)
 
 ### Where does an egress credential get its value?
 
@@ -1939,7 +1940,7 @@ sandbox. Terminating the request at central changes who must vouch for the calle
   effective Identity and its current authority. The current Dispatcher delegation
   profile requires Action provenance. A gateway forwarding ordinary sandbox traffic has no
   Action receipt.
-  [Dispatcher caller proof](../session_dispatcher/dispatcher/SPEC.md#caller-proof) · [Delegated authorization](../docs/delegated_authorization.md)
+  [Dispatcher caller proof](../controlplane/session_dispatcher/dispatcher/SPEC.md#caller-proof) · [Delegated authorization](../docs/delegated_authorization.md)
 
 A mixed design is also open. For inference the combined process owns the handler and could pass
 it the Identity authenticated on the sidecar connection. Sessions has a separate receiver that
@@ -1997,7 +1998,7 @@ Kubernetes ServiceAccount at the target API server. Its current first-party CONN
 carries the sandbox's proof to Agentplane. It has no configured grant to assert that Identity
 to Dispatcher. Review new grants against the concrete operation they enable, the source of
 the UID, and what the receiver can verify if the actor is wrong.
-[Credential issuance](../docs/workload_authentication.md#workload-registrations) · [Orchestration broker](../action_service/orchestration_v1/README.md#the-contract) · [Wake authority](../environments/lifecycle/SPEC.md) · [Egress decisions](../egress/SPEC.md#decision)
+[Credential issuance](../docs/workload_authentication.md#workload-registrations) · [Orchestration broker](../action_service/orchestration_v1/README.md#the-contract) · [Wake authority](../controlplane/environments/lifecycle/SPEC.md) · [Egress decisions](../egress/SPEC.md#decision)
 
 ### How should the proxy read policy?
 

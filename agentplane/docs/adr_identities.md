@@ -60,7 +60,7 @@ detaches environments, and a standing agent moves between Sandboxes. The creator
 lifetime: Flux for a standing agent, the app at launch until the operator finishes the agent.
 Deleting an environment never deletes its Identity. Deleting an Identity is refused while a
 Sandbox, open Session or Connection names it (2026-11-30;
-[Policy Controller SPEC](../policy_controller/SPEC.md)).
+[Policy Controller SPEC](../policy/SPEC.md)).
 
 ## Isolation
 

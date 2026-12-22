@@ -13,9 +13,9 @@ from uuid import uuid4
 from google.protobuf.json_format import MessageToDict
 
 from agentplane.app.testing.client import Client
-from agentplane.environments.v1 import environment_service_pb2
+from agentplane.controlplane.environments.v1 import environment_service_pb2
+from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.proto import event_pb2, session_pb2
-from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.system_tests.driver.action_cli import CLI
 from agentplane.system_tests.driver.agent import WORKING_DIRECTORY, Agent, history_through_turn
 from agentplane.system_tests.driver.app_sandbox import wait_until_running

@@ -8,7 +8,7 @@ import (
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state"
 	githubstoragecodec "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/storagecodec"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/storagepb"
-	"github.com/agentydragon/ducktape/agentplane/notifications/model"
+	"github.com/agentydragon/ducktape/agentplane/subscriptions/model"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
 )

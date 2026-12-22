@@ -4,7 +4,6 @@ credentials for managed roles.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal
 
@@ -29,12 +28,14 @@ from cnpg_database_crds.io.cnpg.postgresql import (
     DatabaseSpecExtensionsEnsure,
 )
 from constructs import Construct
+from google.protobuf.duration_pb2 import Duration
 from python.runfiles import Runfiles
 
+from agentplane.postgres.background import runner_pb2
 from cluster.cdk8s.agentplane import pg_squeeze
-from cluster.cdk8s.agentplane.database_reader import grant_job, grant_network_policy
+from cluster.cdk8s.agentplane.database_reader import ReaderTables, grant_job, grant_network_policy
 from cluster.cdk8s.agentplane.environment import Environment
-from cluster.cdk8s.agentplane.service_database import READER_ROLE, SHADOW_ROLE, Database, role_secret_name
+from cluster.cdk8s.agentplane.service_database import READER_ROLE, Database, role_secret_name
 from cluster.cdk8s.cnpg import cluster as cnpg  # Local `cluster` parameters shadow the module name.
 from cluster.cdk8s.cnpg.cluster import ClusterPlacement
 from cluster.cdk8s.cnpg.role_credentials import mint_db_role_secret
@@ -46,6 +47,21 @@ _HTTP_BODY_MONITOR_ROLE = "http_body_monitor"
 _SAMPLER_WAL_METRICS_CONFIG_MAP = "postgres-sampler-wal-queries"
 # PostgreSQL invalidates a replication slot that retains more WAL than this.
 MAX_SLOT_WAL_KEEP_BYTES = 16 << 30
+
+
+def background_migrations() -> runner_pb2.Runner:
+    """Background migration limits for a service whose database is on this Cluster."""
+    return runner_pb2.Runner(
+        lease=Duration(seconds=60),
+        lock_timeout=Duration(seconds=1),
+        batch_delay=Duration(nanos=500_000_000),
+        pass_delay=Duration(seconds=60),
+        poll=Duration(seconds=30),
+        # Well under the slot limit, so a lagging slot keeps room to catch up after a pause, and at most
+        # 1 GiB, above Electric's usual lag of up to a few hundred MB.
+        max_retained_wal_bytes=min(MAX_SLOT_WAL_KEEP_BYTES // 2, 1 << 30),
+        status_interval=Duration(seconds=5),
+    )
 
 
 def postgres(env: Environment) -> cnpg.PostgresRef:
@@ -91,8 +107,7 @@ class DbProps:
     # Log completed statements slower than this environment's configured threshold.
     log_min_duration_statement: str | None = None
     http_body_monitor: bool = False
-    retire_environment_database: bool = False
-    database_reader: Mapping[Database, tuple[str, ...]] | None = None
+    database_reader: ReaderTables | None = None
     # PostgreSQL 18's wal_compression setting; None leaves the PostgreSQL default unchanged.
     wal_compression: Literal["off", "pglz", "lz4", "zstd"] | None = None
     # PostgreSQL's own page cache, shared by every database in the Cluster, in MiB. Size the
@@ -112,8 +127,6 @@ class Db(Construct):
         databases = [role for role in Database if role != Database.CENTRAL_SAMPLER or env.central_sampler is not None]
         if not env.threads:
             databases.remove(Database.THREADS)
-        if props.retire_environment_database:
-            databases.remove(Database.ENVIRONMENTS)
         roles = [role for role in databases if role != Database.APP]
 
         for role in roles:
@@ -121,15 +134,8 @@ class Db(Construct):
         _role_credentials(self, "role-credentials-electric", cluster=cluster, role=_ELECTRIC_ROLE, database_name="app")
 
         auxiliary_roles: list[ClusterSpecManagedRoles] = []
-        if props.retire_environment_database or props.database_reader is not None:
-            grant_network_policy(self, cluster)
-        if props.retire_environment_database:
-            # Retain ownership of the frozen archive without issuing login credentials.
-            auxiliary_roles.extend(
-                ClusterSpecManagedRoles(name=name, ensure=ClusterSpecManagedRolesEnsure.PRESENT, login=False)
-                for name in (SHADOW_ROLE, Database.ENVIRONMENTS)
-            )
         if props.database_reader is not None:
+            grant_network_policy(self, cluster)
             _role_credentials(
                 self, "role-credentials-reader", cluster=cluster, role=READER_ROLE, database_name=Database.APP
             )
@@ -146,9 +152,9 @@ class Db(Construct):
                     self,
                     cluster=cluster,
                     database=database,
-                    tables=props.database_reader[database],
-                    records=props.database_reader[Database.ENVIRONMENTS]
-                    if props.retire_environment_database and database == Database.SESSION_DISPATCHER
+                    tables=props.database_reader.public[database],
+                    records=props.database_reader.environment_records
+                    if database == Database.SESSION_DISPATCHER
                     else (),
                 )
         if props.http_body_monitor:
@@ -285,18 +291,12 @@ class Db(Construct):
                 name=role,
                 owner=role,
                 # Disabling the optional sampler must preserve its authored conversations; the Policy
-                # Controller's database holds Identity records. Preserve both locations for Sandbox
-                # records throughout the database move.
+                # Controller's database holds Identity records and the Session Dispatcher's holds
+                # Environment records.
                 database_reclaim_policy=(
                     DatabaseSpecDatabaseReclaimPolicy.RETAIN
                     if role
-                    in {
-                        Database.THREADS,
-                        Database.CENTRAL_SAMPLER,
-                        Database.POLICY,
-                        Database.ENVIRONMENTS,
-                        Database.SESSION_DISPATCHER,
-                    }
+                    in {Database.THREADS, Database.CENTRAL_SAMPLER, Database.POLICY, Database.SESSION_DISPATCHER}
                     else DatabaseSpecDatabaseReclaimPolicy.DELETE
                 ),
                 extensions=[

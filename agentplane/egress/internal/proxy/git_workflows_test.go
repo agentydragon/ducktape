@@ -21,7 +21,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policytest"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 )
 
 func TestGitSmartHTTPWorkflows(t *testing.T) {
@@ -123,11 +123,11 @@ func TestGitSmartHTTPWorkflows(t *testing.T) {
 	}
 	l.index.PutCredential(credential)
 	l.index.PutSecret(resources.NewSecret("scm", map[string]string{"token": "fixture-token"}))
-	l.allow(policyapi.Rule{
-		Type: resources.GitSmartHTTPRuleType, CredentialRef: &policyapi.CredentialRef{Name: credential.Name, UID: credential.UID},
-		GitSmartHTTP: &policyapi.GitSmartHTTPRule{
-			RepositoryURL: origin, Fetch: true,
-			Push: []policyapi.GitPushRule{{Refs: "refs/heads/agent/*", Operations: []string{"create"}}},
+	l.allow(&resourcepb.Rule{
+		Type: resources.GitSmartHTTPRuleType, CredentialRef: &resourcepb.CredentialRef{Name: credential.Name, Uid: credential.UID},
+		GitSmartHttp: &resourcepb.GitSmartHTTPRule{
+			RepositoryUrl: origin, Fetch: true,
+			Push: []*resourcepb.GitPushRule{{Refs: "refs/heads/agent/*", Operations: []string{"create"}}},
 		},
 	})
 	l.options.FeatureGates.GitSmartHTTP = true

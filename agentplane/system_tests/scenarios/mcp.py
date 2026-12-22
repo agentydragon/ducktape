@@ -20,10 +20,10 @@ from more_itertools import one
 from agentplane.action_service.api.contracts import action_service_pb2, operator_action_service_pb2
 from agentplane.app.testing.client import Client
 from agentplane.app.testing.connect import rpc
+from agentplane.controlplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
+from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.crd_group import GROUP
 from agentplane.proto import identity_pb2, session_pb2
-from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
-from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.system_tests.deployment import mcp_servers
 from agentplane.system_tests.driver.action_cli import CLI, json_command, submission
 from agentplane.system_tests.driver.action_requests import assert_echoed_result, decide_pending_action

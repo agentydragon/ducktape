@@ -25,15 +25,15 @@ from agentplane.app import app_service_pb2
 from agentplane.app.testing.connect import procedure
 from agentplane.app.testing.connect_stream import ConnectStreamError, data_frames, rpc_stream
 from agentplane.app.testing.models import ThreadView, thread_view_from_proto_json
-from agentplane.environments.testing.environment_inventory import EnvironmentInventory
-from agentplane.environments.testing.environment_ref import EnvironmentRef
-from agentplane.environments.v1 import environment_service_pb2
+from agentplane.controlplane.environments.runtimeconfig.model_catalog import ModelCatalog
+from agentplane.controlplane.environments.testing.environment_inventory import EnvironmentInventory
+from agentplane.controlplane.environments.testing.environment_ref import EnvironmentRef
+from agentplane.controlplane.environments.v1 import environment_service_pb2
+from agentplane.controlplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
+from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.grpc.calls import ServiceError
 from agentplane.history_service.api.history import history_service_pb2
 from agentplane.proto import identity_pb2, session_pb2
-from agentplane.sandboxes.runtimeconfig.model_catalog import ModelCatalog
-from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
-from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 
 # The generated protocol stubs' own stub chain, which the mypy aspect resolves for direct deps only.
 

@@ -17,7 +17,7 @@ from google.protobuf.json_format import MessageToDict
 from kubernetes_asyncio import client as k8s
 from opentelemetry.trace import Span
 
-from agentplane.environments.v1 import environment_service_pb2
+from agentplane.controlplane.environments.v1 import environment_service_pb2
 from agentplane.grpc.calls import RefusedError, ServiceError
 from agentplane.proto import identity_pb2, session_pb2
 from agentplane.sandbox_resource import SANDBOX_UID_LABEL

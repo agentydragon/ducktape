@@ -39,8 +39,8 @@ from agentplane.mcp_edge import config_pb2
 from agentplane.mcp_edge.api.connection import connection_service_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
 from agentplane.net.peertls.config import ACTIONS_URI, APP_URI, MCP_EDGE_URI
-from agentplane.policy_controller import config_pb2 as policy_config_pb2  # collides with this module's config_pb2
-from agentplane.policy_controller.testing.policy_controller_process import POLICY_MANAGER_URI, policy_controller
+from agentplane.policy import config_pb2 as policy_config_pb2  # collides with this module's config_pb2
+from agentplane.policy.testing.policy_controller_process import POLICY_MANAGER_URI, policy_controller
 from agentplane.system_tests.driver.action_requests import action_request, assert_echoed_result, decision_response
 from agentplane.system_tests.driver.mcp_connection import connected_session
 from agentplane.testing.go_process import GrpcHealth, HttpReadiness, Readiness, go_process

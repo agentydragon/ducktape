@@ -9,7 +9,7 @@ Issues and resolves the SVIDs Agentplane workloads present
   only together with a new binding.
 - `workloadid`: the canonical SPIFFE URI codec for a workload's namespace, name and credential ID.
 - `issuer`: the reconciler the Policy Controller hosts
-  ([its contract](../../policy_controller/SPEC.md#workload-credentials)).
+  ([its contract](../../policy/SPEC.md#workload-credentials)).
 - `requester`: how a Go owner asks for a credential (`Requester.Ensure`, `Requester.Revoke`). It
   tells its record from another's by the Sandbox labels it writes, or, for a record nothing owns
   (an Identity's Action box), by other labels it writes and checks; it never adopts another's. It reads

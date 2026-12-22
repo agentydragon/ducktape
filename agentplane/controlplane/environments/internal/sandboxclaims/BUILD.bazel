@@ -1,0 +1,49 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "sandboxclaims",
+    srcs = ["owner.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxclaims",
+    visibility = ["//agentplane/controlplane/environments:__subpackages__"],
+    deps = [
+        "//agentplane/controlplane/environments/sandboxapi",
+        "//agentplane/identity/auth",
+        "//agentplane/policy/identityclaims",
+        "@io_k8s_apimachinery//pkg/types",
+        "@org_golang_x_sync//semaphore",
+    ],
+)
+
+go_test(
+    name = "sandboxclaims_test",
+    srcs = ["owner_test.go"],
+    embed = [":sandboxclaims"],
+    deps = [
+        "//agentplane/controlplane/environments/sandboxapi",
+        "//agentplane/identity/auth",
+        "//agentplane/policy/identityclaims",
+        "//agentplane/policy/identityclaims/testing",
+        "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
+        "@io_k8s_apimachinery//pkg/types",
+    ],
+)
+
+go_test(
+    name = "sandboxclaims_database_test",
+    size = "medium",
+    srcs = ["owner_database_test.go"],
+    embed = [":sandboxclaims"],
+    tags = ["requires_docker"],
+    deps = [
+        "//agentplane/controlplane/environments/sandboxapi",
+        "//agentplane/identity/auth",
+        "//agentplane/net/peertls",
+        "//agentplane/policy/identityclaims",
+        "//agentplane/policy/testing/policyservice",
+        "//agentplane/policy/v1:policy_service_go_proto",
+        "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
+        "@io_k8s_apimachinery//pkg/types",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//status",
+    ],
+)

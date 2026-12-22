@@ -21,8 +21,8 @@ from agentplane.history_service.testing.go_service import (
 )
 from agentplane.history_service.testing.history import History, scripted_history
 from agentplane.net.peertls.config import HISTORY_SERVICE_URI
-from agentplane.policy_controller.testing.fixtures import run_policy_controllers
-from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
+from agentplane.policy.testing.fixtures import run_policy_controllers
+from agentplane.policy.testing.policy_controller_process import PolicyControllers
 from agentplane.testing.certificate_crd import install_certificate_crd
 from agentplane.testing.electric_role import ensure_electric_role
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer

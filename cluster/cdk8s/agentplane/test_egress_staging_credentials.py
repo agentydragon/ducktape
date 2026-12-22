@@ -280,7 +280,6 @@ def test_agentplane_postgres_is_replica_only(credentials: list[dict[str, Any]]) 
                 "session_dispatcher",
                 "central_sampler",
                 "policy",
-                "environments",
             ],
             "username": "agentplane_reader",
             "clusterInternal": True,

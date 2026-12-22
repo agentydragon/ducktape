@@ -34,7 +34,7 @@ import {
   SessionStatusSchema,
   SessionDispatcher,
   DeliveryState,
-} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import {
   HistoryService,
   FeedStatus,

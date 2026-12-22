@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
@@ -85,7 +85,7 @@ func (f *fixture) identityGranted(agent string) Identity {
 	seed := f.policy.CreateIdentityAndWait(f.t, agent)
 	f.create(f.policySet("test-set", testRule()))
 	grant := f.policyBinding("test-identity-grant", "test-set")
-	grant.Spec.Subject = policyapi.Subject{Identity: &policyapi.IdentityRef{Name: agent}}
+	grant.Spec.Subject = &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: agent}}
 	f.create(grant)
 	return Identity(seed)
 }

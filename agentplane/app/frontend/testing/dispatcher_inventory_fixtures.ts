@@ -39,7 +39,7 @@ import {
   type HistoricalThread,
   type Session,
   type SessionActivity,
-} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 
 type SessionThreadState = {
   mapThread: (thread: ThreadView) => ThreadView;

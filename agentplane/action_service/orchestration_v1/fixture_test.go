@@ -13,14 +13,15 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/orchestration_v1/contract"
 	"github.com/agentydragon/ducktape/agentplane/action_service/testing/executortest"
-	"github.com/agentydragon/ducktape/agentplane/environments/testing/servicetest"
-	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/testing/servicetest"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
-	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
@@ -75,7 +76,7 @@ func newFixture(t *testing.T) fixture {
 	objects := fake.NewClientBuilder().WithScheme(scheme).Build()
 	identities := policyservice.New(t, namespace, peertls.ActionsURI)
 	for _, name := range []string{testDefaultPolicy, testExtraPolicy} {
-		identities.SeedDatabasePolicySet(t, name, policyapi.PolicySetSpec{Rules: []policyapi.Rule{{
+		identities.SeedDatabasePolicySet(t, name, &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{
 			Type: "egress", Hosts: []string{"test.invalid"},
 		}}})
 	}

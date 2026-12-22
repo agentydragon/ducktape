@@ -8,8 +8,8 @@ from playwright.async_api import expect
 from agentplane.app.testing.connect import procedure
 from agentplane.app.testing.replication_process import GatewayAccess
 from agentplane.app.testing.thread_browser import BrowserApp
-from agentplane.environments.v1 import environment_service_pb2
-from agentplane.sandboxes.testing.kubernetes import SandboxCluster
+from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
+from agentplane.controlplane.environments.v1 import environment_service_pb2
 from testing.frontend_visual.capture import VisualPage
 
 

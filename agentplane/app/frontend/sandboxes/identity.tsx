@@ -2,7 +2,7 @@ import { Alert, Anchor, Button, Group, Select, Stack, Text, Title } from "@manti
 import { type JSX, useEffect, useMemo, useState } from "react";
 import { ConnectError } from "@connectrpc/connect";
 
-import type { EnvironmentDescriptor } from "../../../environments/v1/environment_service_pb";
+import type { EnvironmentDescriptor } from "../../../controlplane/environments/v1/environment_service_pb";
 import { displayableError } from "../transport/client";
 import { useIdentities } from "../policy/watch";
 import { type EnvironmentRef, getEnvironmentIdentityRecord, setEnvironmentIdentity } from "./client";

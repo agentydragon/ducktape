@@ -4,7 +4,7 @@ import { type JSX, useEffect, useState } from "react";
 import { displayableError } from "../transport/client";
 import { listRuntimeAssignments, type RuntimeAssignment } from "./client";
 
-import { RuntimeAdmission } from "../../../environments/v1/environment_service_pb";
+import { RuntimeAdmission } from "../../../controlplane/environments/v1/environment_service_pb";
 
 export function RuntimeAssignments({ onOpen }: { onOpen: (name: string) => void }): JSX.Element {
   const [items, setItems] = useState<RuntimeAssignment[] | null>(null);

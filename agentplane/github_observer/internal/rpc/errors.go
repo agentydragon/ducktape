@@ -5,7 +5,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/client"
-	"github.com/agentydragon/ducktape/agentplane/notifications/model"
+	"github.com/agentydragon/ducktape/agentplane/subscriptions/model"
 )
 
 var errGitHubDisabled = errors.New("GitHub provider is disabled")

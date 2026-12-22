@@ -6,7 +6,7 @@ import { AppService, type WriteThreadDraftRequest } from "../../app_service_pb";
 import {
   SessionDispatcher,
   DeliveryState,
-} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { Operation } from "../../../proto/command_pb";
 import { rpcRoute, rpcFetch } from "../testing/connect_fetch";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";

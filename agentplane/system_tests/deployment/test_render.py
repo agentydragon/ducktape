@@ -15,6 +15,7 @@ from more_itertools import one
 from pydantic import AnyHttpUrl
 from python.runfiles import Runfiles
 
+from agentplane.controlplane.environments.runtimeconfig.model_catalog import ModelCatalog
 from agentplane.egress.settings import CONFIG_FILE_ENV, DATABASE_URL_ENV
 from agentplane.mcp_edge import config_pb2
 from agentplane.net.peertls.config import (
@@ -34,7 +35,6 @@ from agentplane.proto import session_pb2
 
 # Aliased: the MCP edge schema module is also `config_pb2`.
 from agentplane.sampler import config_pb2 as sampler_config
-from agentplane.sandboxes.runtimeconfig.model_catalog import ModelCatalog
 from agentplane.system_tests.deployment import fixture_chart, fixture_database, rendered_fixture
 from agentplane.system_tests.deployment.rendered_fixture import LocalModel, McpInputs, RuntimeInputs
 from agentplane.system_tests.driver.fixture_database import POSTGRES_NAME

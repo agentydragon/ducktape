@@ -5,7 +5,7 @@ import {
   EnvironmentPhase,
   OperatingMode,
   ReadinessState,
-} from "../../../environments/v1/environment_service_pb";
+} from "../../../controlplane/environments/v1/environment_service_pb";
 import { clone, create, type MessageInitShape } from "@bufbuild/protobuf";
 import {
   AppService,
@@ -41,7 +41,7 @@ import { EgressAdmin, type WatchDecisionsRequest } from "../../../egress/api/adm
 import {
   SessionDispatcher,
   SessionStatus_Materialization,
-} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { rpcFetch, rpcRoute } from "../testing/connect_fetch";
 import { rpcWatch } from "../testing/network";
 import { act } from "react";

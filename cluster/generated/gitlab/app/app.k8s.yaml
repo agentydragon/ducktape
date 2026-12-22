@@ -324,6 +324,10 @@ spec:
       namespace: flux-system
     - apiVersion: image.toolkit.fluxcd.io/v1
       kind: ImageRepository
+      name: agentplane-control-plane
+      namespace: flux-system
+    - apiVersion: image.toolkit.fluxcd.io/v1
+      kind: ImageRepository
       name: agentplane-egress-proxy
       namespace: flux-system
     - apiVersion: image.toolkit.fluxcd.io/v1
@@ -381,10 +385,6 @@ spec:
     - apiVersion: image.toolkit.fluxcd.io/v1
       kind: ImageRepository
       name: agentplane-sandbox-build
-      namespace: flux-system
-    - apiVersion: image.toolkit.fluxcd.io/v1
-      kind: ImageRepository
-      name: agentplane-sessions
       namespace: flux-system
     - apiVersion: image.toolkit.fluxcd.io/v1
       kind: ImageRepository

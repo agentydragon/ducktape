@@ -14,8 +14,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/git_smart_http"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/github_api"
 
-	egressapi "github.com/agentydragon/ducktape/agentplane/egress/api/v1alpha1"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"golang.org/x/net/http/httpguts"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/util/validation"
@@ -37,6 +37,19 @@ const (
 	maxFieldLength  = 256
 )
 
+// TargetMethod names a Target variant where an EgressCredential declares it.
+type TargetMethod string
+
+const (
+	MethodWholeValue       TargetMethod = "wholeValue"
+	MethodSchemeToken      TargetMethod = "schemeToken"
+	MethodBasicUsername    TargetMethod = "basicUsername"
+	MethodBasicPassword    TargetMethod = "basicPassword"
+	MethodBasicWhole       TargetMethod = "basicWhole"
+	MethodJSONField        TargetMethod = "jsonField"
+	MethodPostgresPassword TargetMethod = "postgresPassword"
+)
+
 // EgressRuleTypes is the complete set of PolicySet rule types parsed by egress enforcement and
 // PolicyService diagnostics. It returns a fresh slice so callers cannot change the shared catalog.
 func EgressRuleTypes() []string {
@@ -55,7 +68,7 @@ func Placeholder(credentialName string) string { return PlaceholderPrefix + cred
 type Target interface {
 	isTarget()
 	// ToAPI is the target as an EgressCredential declares it, which is also how a sandbox is told it.
-	ToAPI() egressapi.Target
+	ToAPI() *policypb.EgressCredentialSpec_Target
 }
 
 // WholeValue is `<credential>`: the header value is the credential and nothing else.
@@ -87,32 +100,32 @@ func (BasicWhole) isTarget()       {}
 func (JSONField) isTarget()        {}
 func (PostgresPassword) isTarget() {}
 
-func (PostgresPassword) ToAPI() egressapi.Target {
-	return egressapi.Target{Method: egressapi.PostgresPassword}
+func (PostgresPassword) ToAPI() *policypb.EgressCredentialSpec_Target {
+	return &policypb.EgressCredentialSpec_Target{Method: string(MethodPostgresPassword)}
 }
 
-func (t WholeValue) ToAPI() egressapi.Target {
-	return egressapi.Target{Method: egressapi.WholeValue, Header: t.Header}
+func (t WholeValue) ToAPI() *policypb.EgressCredentialSpec_Target {
+	return &policypb.EgressCredentialSpec_Target{Method: string(MethodWholeValue), Header: t.Header}
 }
 
-func (t SchemeToken) ToAPI() egressapi.Target {
-	return egressapi.Target{Method: egressapi.SchemeToken, Header: t.Header, Scheme: t.Scheme}
+func (t SchemeToken) ToAPI() *policypb.EgressCredentialSpec_Target {
+	return &policypb.EgressCredentialSpec_Target{Method: string(MethodSchemeToken), Header: t.Header, Scheme: t.Scheme}
 }
 
-func (t BasicUsername) ToAPI() egressapi.Target {
-	return egressapi.Target{Method: egressapi.BasicUsername, Header: t.Header}
+func (t BasicUsername) ToAPI() *policypb.EgressCredentialSpec_Target {
+	return &policypb.EgressCredentialSpec_Target{Method: string(MethodBasicUsername), Header: t.Header}
 }
 
-func (t BasicPassword) ToAPI() egressapi.Target {
-	return egressapi.Target{Method: egressapi.BasicPassword, Header: t.Header}
+func (t BasicPassword) ToAPI() *policypb.EgressCredentialSpec_Target {
+	return &policypb.EgressCredentialSpec_Target{Method: string(MethodBasicPassword), Header: t.Header}
 }
 
-func (t BasicWhole) ToAPI() egressapi.Target {
-	return egressapi.Target{Method: egressapi.BasicWhole, Header: t.Header}
+func (t BasicWhole) ToAPI() *policypb.EgressCredentialSpec_Target {
+	return &policypb.EgressCredentialSpec_Target{Method: string(MethodBasicWhole), Header: t.Header}
 }
 
-func (t JSONField) ToAPI() egressapi.Target {
-	return egressapi.Target{Method: egressapi.JSONField, Field: t.Field}
+func (t JSONField) ToAPI() *policypb.EgressCredentialSpec_Target {
+	return &policypb.EgressCredentialSpec_Target{Method: string(MethodJSONField), Field: t.Field}
 }
 
 // Source is where a credential's value comes from: a closed set of variants.
@@ -157,26 +170,27 @@ func (c Credential) HasJSONFieldTarget() bool {
 }
 
 // CredentialFromAPI reads one EgressCredential into the closed variants the proxy dispatches on.
-// The CRD schema rejects what is malformed before it is stored; this is the proxy's own check,
-// because a credential read wrongly is a placeholder forwarded raw or a secret sent where it
+// PolicyService runs it before it stores a credential, and the proxy again on every credential it
+// reads, because a credential read wrongly is a placeholder forwarded raw or a secret sent where it
 // should not go.
-func CredentialFromAPI(credential *egressapi.EgressCredential) (Credential, error) {
-	name := credential.Name
+func CredentialFromAPI(credential *policypb.EgressCredential) (Credential, error) {
+	name := credential.GetIdentity().GetName()
 	if name == "" {
-		return Credential{}, errors.New("EgressCredential: metadata.name is required")
+		return Credential{}, errors.New("EgressCredential: identity.name is required")
 	}
-	if credential.Spec.Description == "" {
+	spec := credential.GetSpec()
+	if spec.GetDescription() == "" {
 		return Credential{}, fmt.Errorf("EgressCredential %s: spec.description is required", name)
 	}
-	if len(credential.Spec.Targets) == 0 {
+	if len(spec.GetTargets()) == 0 {
 		return Credential{}, fmt.Errorf("EgressCredential %s: spec.targets needs at least one target", name)
 	}
-	source, err := sourceFromAPI(credential.Spec.Source)
+	source, err := sourceFromAPI(spec.GetSource())
 	if err != nil {
 		return Credential{}, fmt.Errorf("EgressCredential %s: spec.source: %w", name, err)
 	}
-	parsed := Credential{UID: string(credential.UID), Name: name, Description: credential.Spec.Description, Source: source}
-	for i, target := range credential.Spec.Targets {
+	parsed := Credential{UID: credential.GetIdentity().GetUid(), Name: name, Description: spec.GetDescription(), Source: source}
+	for i, target := range spec.GetTargets() {
 		targeted, err := targetFromAPI(target)
 		if err != nil {
 			return Credential{}, fmt.Errorf("EgressCredential %s: spec.targets[%d]: %w", name, i, err)
@@ -202,71 +216,70 @@ func onlyAuthorizationBearer(targets []Target) bool {
 	return ok && strings.EqualFold(bearer.Header, "Authorization") && strings.EqualFold(bearer.Scheme, "Bearer")
 }
 
-func sourceFromAPI(source egressapi.CredentialSource) (Source, error) {
-	var parsed []Source
-	if source.SecretRef != nil {
-		if len(validation.IsDNS1123Subdomain(source.SecretRef.Name)) != 0 || len(validation.IsConfigMapKey(source.SecretRef.Key)) != 0 {
+func sourceFromAPI(source *policypb.EgressCredentialSpec_Source) (Source, error) {
+	switch source := source.GetSource().(type) {
+	case *policypb.EgressCredentialSpec_Source_SecretRef:
+		ref := source.SecretRef
+		if len(validation.IsDNS1123Subdomain(ref.GetName())) != 0 || len(validation.IsConfigMapKey(ref.GetKey())) != 0 {
 			return nil, errors.New("secretRef must name a valid Secret and key")
 		}
-		parsed = append(parsed, SecretKey{Name: source.SecretRef.Name, Key: source.SecretRef.Key})
-	}
-	if account := source.KubernetesServiceAccount; account != nil {
+		return SecretKey{Name: ref.GetName(), Key: ref.GetKey()}, nil
+	case *policypb.EgressCredentialSpec_Source_KubernetesServiceAccount_:
+		account := source.KubernetesServiceAccount
 		// The API server builds the username from these, so a name it would not accept must not reach a header.
-		if problems := validation.IsDNS1123Label(account.Namespace); len(problems) > 0 {
-			return nil, fmt.Errorf("kubernetesServiceAccount.namespace %q: %s", account.Namespace, strings.Join(problems, "; "))
+		if problems := validation.IsDNS1123Label(account.GetNamespace()); len(problems) > 0 {
+			return nil, fmt.Errorf("kubernetesServiceAccount.namespace %q: %s", account.GetNamespace(), strings.Join(problems, "; "))
 		}
-		if problems := validation.IsDNS1123Subdomain(account.Name); len(problems) > 0 {
-			return nil, fmt.Errorf("kubernetesServiceAccount.name %q: %s", account.Name, strings.Join(problems, "; "))
+		if problems := validation.IsDNS1123Subdomain(account.GetName()); len(problems) > 0 {
+			return nil, fmt.Errorf("kubernetesServiceAccount.name %q: %s", account.GetName(), strings.Join(problems, "; "))
 		}
-		parsed = append(parsed, KubernetesServiceAccount{Namespace: account.Namespace, Name: account.Name})
+		return KubernetesServiceAccount{Namespace: account.GetNamespace(), Name: account.GetName()}, nil
 	}
-	if len(parsed) != 1 {
-		return nil, errors.New("source must set exactly one of secretRef or kubernetesServiceAccount")
-	}
-	return parsed[0], nil
+	return nil, errors.New("source must set one of secretRef or kubernetesServiceAccount")
 }
 
-func targetFromAPI(target egressapi.Target) (Target, error) {
-	if target.Method == egressapi.PostgresPassword {
-		if target.Header != "" || target.Field != "" || target.Scheme != "" {
+func targetFromAPI(target *policypb.EgressCredentialSpec_Target) (Target, error) {
+	method, header, field, scheme := TargetMethod(target.GetMethod()), target.GetHeader(), target.GetField(), target.GetScheme()
+	if method == MethodPostgresPassword {
+		if header != "" || field != "" || scheme != "" {
 			return nil, errors.New("postgresPassword takes no arguments")
 		}
 		return PostgresPassword{}, nil
 	}
-	if target.Method == egressapi.JSONField {
-		if target.Header != "" || target.Scheme != "" {
+	if method == MethodJSONField {
+		if header != "" || scheme != "" {
 			return nil, errors.New("jsonField takes only a field")
 		}
-		if target.Field == "" || len(target.Field) > maxFieldLength {
+		if field == "" || len(field) > maxFieldLength {
 			return nil, fmt.Errorf("jsonField.field must be 1 to %d characters", maxFieldLength)
 		}
-		return JSONField{Field: target.Field}, nil
+		return JSONField{Field: field}, nil
 	}
-	if !httpguts.ValidHeaderFieldName(target.Header) {
+	if !httpguts.ValidHeaderFieldName(header) {
 		return nil, errors.New("valid header name is required")
 	}
-	if target.Field != "" {
-		return nil, fmt.Errorf("%s takes no field", target.Method)
+	if field != "" {
+		return nil, fmt.Errorf("%s takes no field", method)
 	}
-	if target.Method != egressapi.SchemeToken && target.Scheme != "" {
-		return nil, fmt.Errorf("%s takes no scheme", target.Method)
+	if method != MethodSchemeToken && scheme != "" {
+		return nil, fmt.Errorf("%s takes no scheme", method)
 	}
-	switch target.Method {
-	case egressapi.WholeValue:
-		return WholeValue{Header: target.Header}, nil
-	case egressapi.SchemeToken:
-		if target.Scheme == "" {
+	switch method {
+	case MethodWholeValue:
+		return WholeValue{Header: header}, nil
+	case MethodSchemeToken:
+		if scheme == "" {
 			return nil, errors.New("schemeToken needs a scheme")
 		}
-		return SchemeToken{Header: target.Header, Scheme: target.Scheme}, nil
-	case egressapi.BasicUsername:
-		return BasicUsername{Header: target.Header}, nil
-	case egressapi.BasicPassword:
-		return BasicPassword{Header: target.Header}, nil
-	case egressapi.BasicWhole:
-		return BasicWhole{Header: target.Header}, nil
+		return SchemeToken{Header: header, Scheme: scheme}, nil
+	case MethodBasicUsername:
+		return BasicUsername{Header: header}, nil
+	case MethodBasicPassword:
+		return BasicPassword{Header: header}, nil
+	case MethodBasicWhole:
+		return BasicWhole{Header: header}, nil
 	}
-	return nil, fmt.Errorf("unknown target method %q", target.Method)
+	return nil, fmt.Errorf("unknown target method %q", method)
 }
 
 // Rule is an egress rule of a PolicySet: the hosts, methods and paths it admits and the credential
@@ -280,7 +293,7 @@ type Rule struct {
 	// empty list admits none.
 	Paths []PathGlob
 	// CredentialRef identifies the EgressCredential this rule substitutes.
-	CredentialRef *policyapi.CredentialRef
+	CredentialRef *resourcepb.CredentialRef
 	// ClusterInternal declares the hosts are inside the cluster and meant to be, so the proxy's
 	// refusal of private addresses does not apply to them.
 	ClusterInternal   bool
@@ -288,7 +301,7 @@ type Rule struct {
 	GitSmartHTTP      *gitsmarthttp.SmartHTTPPolicy
 	GitHubAPI         *githubapi.PullRequestPolicy
 	GitHubGraphQLPath string
-	Postgres          *policyapi.PostgresRule
+	Postgres          *resourcepb.PostgresRule
 }
 
 // PathGlob is a path pattern compiled once.
@@ -330,11 +343,11 @@ func (g PathGlob) Matches(path string) bool {
 }
 
 // ParseRule validates one egress rule of a PolicySet.
-func ParseRule(rule policyapi.Rule) (Rule, error) {
+func ParseRule(rule *resourcepb.Rule) (Rule, error) {
 	if rule.Type == PostgresRuleType {
 		cfg := rule.Postgres
 		if cfg == nil || rule.CredentialRef == nil || rule.CredentialRef.Name == "" ||
-			rule.GitSmartHTTP != nil || rule.GitHubAPI != nil || rule.Hosts != nil ||
+			rule.GitSmartHttp != nil || rule.GithubApi != nil || rule.Hosts != nil ||
 			rule.Methods != nil || rule.Paths != nil || rule.ClusterInternal || rule.Role != nil ||
 			rule.Namespaces != nil || rule.ClusterRole != "" || rule.Policy != nil ||
 			rule.Operations != nil || rule.Targets != nil || rule.Environments != nil ||
@@ -360,7 +373,7 @@ func ParseRule(rule policyapi.Rule) (Rule, error) {
 	if rule.Type == GitSmartHTTPRuleType || rule.Type == GitHubAPIRuleType {
 		return parseProtocolRule(rule)
 	}
-	if rule.GitSmartHTTP != nil || rule.GitHubAPI != nil {
+	if rule.GitSmartHttp != nil || rule.GithubApi != nil {
 		return Rule{}, errors.New("protocol settings must match the rule type")
 	}
 	if len(rule.Hosts) == 0 || len(rule.Hosts) > maxHostsPerRule {
@@ -395,7 +408,7 @@ func validPostgresName(value string) bool {
 	return len(value) > 0 && len(value) <= 63 && !strings.ContainsRune(value, '\x00')
 }
 
-func parseProtocolRule(raw policyapi.Rule) (Rule, error) {
+func parseProtocolRule(raw *resourcepb.Rule) (Rule, error) {
 	if raw.CredentialRef == nil || raw.CredentialRef.Name == "" || raw.Hosts != nil ||
 		raw.Methods != nil || raw.Paths != nil || raw.ClusterInternal || raw.Role != nil ||
 		raw.Namespaces != nil || raw.ClusterRole != "" || raw.Policy != nil ||
@@ -406,11 +419,11 @@ func parseProtocolRule(raw policyapi.Rule) (Rule, error) {
 	var err error
 	switch raw.Type {
 	case GitSmartHTTPRuleType:
-		cfg := raw.GitSmartHTTP
-		if cfg == nil || raw.GitHubAPI != nil {
+		cfg := raw.GitSmartHttp
+		if cfg == nil || raw.GithubApi != nil {
 			return Rule{}, errors.New("expected gitSmartHttp settings")
 		}
-		p := gitsmarthttp.SmartHTTPPolicy{RepositoryURL: cfg.RepositoryURL, Fetch: cfg.Fetch}
+		p := gitsmarthttp.SmartHTTPPolicy{RepositoryURL: cfg.RepositoryUrl, Fetch: cfg.Fetch}
 		for _, push := range cfg.Push {
 			permission := gitsmarthttp.PushPermission{Refs: push.Refs}
 			for _, action := range push.Operations {
@@ -436,20 +449,20 @@ func parseProtocolRule(raw policyapi.Rule) (Rule, error) {
 		rule.Methods = []string{"GET", "POST"}
 		rule.Paths = []PathGlob{NewPathGlob(path + "/info/refs"), NewPathGlob(path + "/git-upload-pack"), NewPathGlob(path + "/git-receive-pack")}
 	case GitHubAPIRuleType:
-		cfg := raw.GitHubAPI
-		if cfg == nil || raw.GitSmartHTTP != nil {
+		cfg := raw.GithubApi
+		if cfg == nil || raw.GitSmartHttp != nil {
 			return Rule{}, errors.New("expected githubApi settings")
 		}
 		pr := cfg.PullRequests
 		var principalID int64
-		if cfg.CredentialPrincipalID != "" {
-			principalID, err = strconv.ParseInt(cfg.CredentialPrincipalID, 10, 64)
-			if err != nil || principalID <= 0 || strconv.FormatInt(principalID, 10) != cfg.CredentialPrincipalID {
+		if cfg.CredentialPrincipalId != "" {
+			principalID, err = strconv.ParseInt(cfg.CredentialPrincipalId, 10, 64)
+			if err != nil || principalID <= 0 || strconv.FormatInt(principalID, 10) != cfg.CredentialPrincipalId {
 				return Rule{}, errors.New("invalid GitHub credential principal ID")
 			}
 		}
 		p := githubapi.PullRequestPolicy{
-			APIBaseURL: cfg.APIBaseURL, Repository: cfg.Repository,
+			APIBaseURL: cfg.ApiBaseUrl, Repository: cfg.Repository,
 			CredentialPrincipalID: principalID,
 		}
 		if pr != nil {
@@ -460,7 +473,7 @@ func parseProtocolRule(raw policyapi.Rule) (Rule, error) {
 				}
 				p.CreateHeadRefs = pr.Create.HeadRefs
 			}
-			for _, auth := range []*policyapi.GitHubPRAuthor{pr.Edit, pr.Close} {
+			for _, auth := range []*resourcepb.GitHubPRAuthor{pr.Edit, pr.Close} {
 				if auth != nil && auth.Author != "credentialPrincipal" {
 					return Rule{}, errors.New("unsupported PR author selector")
 				}
