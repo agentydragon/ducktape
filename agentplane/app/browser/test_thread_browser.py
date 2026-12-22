@@ -239,15 +239,17 @@ async def _seed_navigation_threads(
     store: ThreadHTTP,
     session_dispatcher: SessionDispatcherClient,
     sandbox: SandboxCluster,
+    *,
+    count: int,
 ) -> tuple[list[UUID], list[ReplicationSource]]:
-    """Two threads of 130 messages, "Thread N message M", named "Test navigation thread N".
+    """Threads of 130 messages, "Thread N message M", named "Test navigation thread N".
 
     Every message's row is numbered above the rows of the thread's opening and view state, so the newest 120 rows
     are messages 129 down to 10.
     """
     threads: list[UUID] = []
     sources: list[ReplicationSource] = []
-    for number in range(2):
+    for number in range(count):
         source = ReplicationSource(sandbox_uid=sandbox.uid)
         source.attached.session_id = f"test-navigation-session-{number}"
         source.append(event_pb2.Event(harness_started=event_pb2.HarnessStarted(pid=123)))
@@ -291,7 +293,7 @@ async def navigation(
     session_dispatcher: SessionDispatcherClient,
 ) -> AsyncIterator[Navigation]:
     """The seeded navigation threads and their sources, with `page` logged in to the app's ingress."""
-    threads, sources = await _seed_navigation_threads(event_logs, history, store, session_dispatcher, sandbox)
+    threads, sources = await _seed_navigation_threads(event_logs, history, store, session_dispatcher, sandbox, count=2)
     async with browser_app as (app, ingress):
         await app.login(page)
         yield threads, sources, ingress
@@ -375,11 +377,35 @@ async def _reload_from_checkpoint(page: Page, thread: str, ingress: Ingress) -> 
     assert query["offset"] == [position["offset"]]
 
 
+type CachedThread = tuple[str, Ingress]
+
+
+@pytest.fixture
+async def cached_thread(
+    page: Page,
+    browser_app: BrowserApp,
+    store: ThreadHTTP,
+    event_logs: SessionHistory,
+    history: History,
+    sandbox: SandboxCluster,
+    session_dispatcher: SessionDispatcherClient,
+) -> AsyncIterator[CachedThread]:
+    """Open one thread and wait for its first saved window."""
+    (thread_id,), _ = await _seed_navigation_threads(event_logs, history, store, session_dispatcher, sandbox, count=1)
+    thread = str(thread_id)
+    async with browser_app as (app, ingress):
+        await app.login(page)
+        await install_cache_probe(page)
+        await page.goto(f"{ingress.url}/#/threads/{thread}")
+        # The first visit bootstraps the Electric shape before the tail can render.
+        await page.get_by_text("Thread 0 message 129", exact=True).wait_for(state="visible")
+        await page.wait_for_function("thread => window.cacheProbe.populated(thread)", arg=thread)
+        yield thread, ingress
+
+
 @pytest.mark.parametrize("missing", ["interior", "legacy"])
-async def test_reload_repairs_incomplete_saved_window(page: Page, navigation: Navigation, missing: str) -> None:
-    await _open_cached_thread(page, navigation)
-    threads, _, ingress = navigation
-    thread = str(threads[0])
+async def test_reload_repairs_incomplete_saved_window(page: Page, cached_thread: CachedThread, missing: str) -> None:
+    thread, ingress = cached_thread
     tail = page.get_by_text("Thread 0 message 129", exact=True)
     # Stop the app before editing its database so a late checkpoint cannot overwrite the edit.
     await page.goto(f"{ingress.url}/auth/me")
@@ -413,18 +439,9 @@ async def test_reload_repairs_incomplete_saved_window(page: Page, navigation: Na
         )
 
 
-async def _open_cached_thread(page: Page, navigation: Navigation) -> None:
-    await install_cache_probe(page)
-    threads, _, ingress = navigation
-    await page.goto(f"{ingress.url}/#/threads/{threads[0]}")
-    # The first visit bootstraps the Electric shape before the tail can render.
-    await page.get_by_text("Thread 0 message 129", exact=True).wait_for(state="visible")
-    await page.wait_for_function("thread => window.cacheProbe.populated(thread)", arg=str(threads[0]))
-
-
-async def test_storage_settings_show_cached_thread_usage(review_view: VisualPage, navigation: Navigation) -> None:
+@pytest.mark.usefixtures("cached_thread")
+async def test_storage_settings_show_cached_thread_usage(review_view: VisualPage) -> None:
     page = review_view.page
-    await _open_cached_thread(page, navigation)
     await page.get_by_role("button", name="Settings", exact=True).click()
     await page.get_by_role("tab", name="Storage", exact=True).click()
     storage = page.get_by_role("tabpanel", name="Storage", exact=True)
@@ -432,15 +449,13 @@ async def test_storage_settings_show_cached_thread_usage(review_view: VisualPage
     await review_view.capture(name="settings-thread-cache", target=page.get_by_role("dialog"))
 
 
-async def test_disk_cache_resumes_rows_and_reads_only_the_missing_body(page: Page, navigation: Navigation) -> None:
-    await _open_cached_thread(page, navigation)
-    threads, _, ingress = navigation
-    thread = threads[0]
+async def test_disk_cache_resumes_rows_and_reads_only_the_missing_body(page: Page, cached_thread: CachedThread) -> None:
+    thread, ingress = cached_thread
     await page.goto(f"{ingress.url}/auth/me")
     tail = page.get_by_text("Thread 0 message 129", exact=True)
     # Drop one complete revision while leaving its row in the saved window.
     await page.evaluate(
-        "args => window.cacheProbe.dropBody(args)", {"thread": str(thread), "item": "test-navigation-item-128"}
+        "args => window.cacheProbe.dropBody(args)", {"thread": thread, "item": "test-navigation-item-128"}
     )
     requests: list[Request] = []
 
@@ -456,7 +471,7 @@ async def test_disk_cache_resumes_rows_and_reads_only_the_missing_body(page: Pag
 
     await route_once(page, f"**/threads/{thread}/sync/entities?*", hold_log)
     try:
-        await _reload_from_checkpoint(page, str(thread), ingress)
+        await _reload_from_checkpoint(page, thread, ingress)
         await expect(tail).to_be_visible()
         await expect(page.get_by_text("Thread 0 message 128", exact=True)).to_be_visible()
         assert not any(request.method == "POST" and "/sync/entities?" in request.url for request in requests)
@@ -465,9 +480,8 @@ async def test_disk_cache_resumes_rows_and_reads_only_the_missing_body(page: Pag
         release.set()
 
 
-async def test_cross_tab_logout_clears_history_but_preserves_drafts(page: Page, navigation: Navigation) -> None:
-    await _open_cached_thread(page, navigation)
-    _, _, ingress = navigation
+async def test_cross_tab_logout_clears_history_but_preserves_drafts(page: Page, cached_thread: CachedThread) -> None:
+    _, ingress = cached_thread
     await page.reload(wait_until="domcontentloaded")
     await expect(page.get_by_text("Thread 0 message 129", exact=True)).to_be_visible()
     # Sign out from another tab while the restored window still has an open database.
