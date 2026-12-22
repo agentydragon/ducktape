@@ -53,7 +53,7 @@ func (w RuntimeWatcher) Watch(ctx context.Context, pin sandboxcontroller.Runtime
 	return streaming.ReceiveWithHeartbeat(streamCtx, runtimeWatchHeartbeatTimeout,
 		errors.New("gateway Runtime observation timed out"), watch.Recv, nil,
 		func(frame *environmentruntimepb.WatchStateResponse) error {
-			if frame.GetEnvironmentRuntimeBootId() != boot || frame.GetSandboxUid() != pin.EnvironmentUID ||
+			if frame.GetEnvironmentRuntimeBootId() != boot || frame.GetEnvironmentUid() != pin.EnvironmentUID ||
 				frame.GetIncarnationUid() != pin.IncarnationUID || frame.GetFacts() == nil {
 				return errors.New("gateway observation does not match controller binding")
 			}
@@ -81,7 +81,7 @@ func (w RuntimeWatcher) bindBoot(ctx context.Context, pin sandboxcontroller.Runt
 	watchCtx, cancel := context.WithTimeout(ctx, runtimeWatchHeartbeatTimeout)
 	defer cancel()
 	watch, err := environmentruntimepb.NewEnvironmentRuntimeClient(conn).WatchState(watchCtx, &environmentruntimepb.WatchStateRequest{
-		SandboxUid: pin.EnvironmentUID, IncarnationUid: pin.IncarnationUID, ObserveOnly: true,
+		EnvironmentUid: pin.EnvironmentUID, IncarnationUid: pin.IncarnationUID, ObserveOnly: true,
 	})
 	if err != nil {
 		return "", fmt.Errorf("start observe-only Runtime state watch: %w", err)
@@ -94,7 +94,7 @@ func (w RuntimeWatcher) bindBoot(ctx context.Context, pin sandboxcontroller.Runt
 	if err := w.Security.AuthorizePeer(watch.Context(), peerURI); err != nil {
 		return "", fmt.Errorf("authenticate Runtime peer: %w", err)
 	}
-	if response.GetSandboxUid() != pin.EnvironmentUID || response.GetIncarnationUid() != pin.IncarnationUID ||
+	if response.GetEnvironmentUid() != pin.EnvironmentUID || response.GetIncarnationUid() != pin.IncarnationUID ||
 		response.GetFacts() == nil || response.GetEnvironmentRuntimeBootId() == "" {
 		return "", errors.New("Environment Runtime binding has invalid identity or facts")
 	}

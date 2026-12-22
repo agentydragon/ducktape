@@ -71,9 +71,8 @@
       stored Action arguments, frontend↔`app` ProtoJSON, CLI output, MCP input schemas. Stage
       each as expand → readers → contract, as in #24908/#24918/#24919 and #25110/#25111/#25112.
       Remaining:
-  - Start with the [UID consumer inventory](plans/environment_uid_consumers.md) and the Runtime watch pair.
-  - Runtime and app protos: `sandbox_uid` in `env/runtime/control/environment_runtime.proto`
-    and `env/runtime/execution/executor.proto` (`SandboxIncarnationChanged`); `sandbox_uid` in
+  - [Runtime and app consumers](plans/environment_uid_consumers.md): `sandbox_uid` in
+    `env/runtime/execution/executor.proto` (`SandboxIncarnationChanged`); `sandbox_uid` in
     `app/app_service.proto`; `sandbox_identity{,_uid}_metadata_key` in `app/public_config.proto`.
   - RPCs and messages named for Sandbox: `RevokeSandboxPolicyBinding` and
     `PutSandboxLauncherGrant` (`policy/v1/policy_service.proto`); `ListSandboxPresets`,

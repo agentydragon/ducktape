@@ -57,12 +57,12 @@ type observedRuntime struct {
 }
 
 func (r *observedRuntime) WatchState(request *environmentruntimepb.WatchStateRequest, stream grpc.ServerStreamingServer[environmentruntimepb.WatchStateResponse]) error {
-	if request.GetSandboxUid() != r.sandboxUID || request.GetIncarnationUid() != r.incarnationUID ||
+	if request.GetEnvironmentUid() != r.sandboxUID || request.GetIncarnationUid() != r.incarnationUID ||
 		request.GetObserveOnly() {
 		return status.Error(codes.FailedPrecondition, "invalid Runtime observation fence")
 	}
 	if err := stream.Send(&environmentruntimepb.WatchStateResponse{
-		SandboxUid:               request.SandboxUid,
+		EnvironmentUid:           request.EnvironmentUid,
 		EnvironmentRuntimeBootId: r.bootID, IncarnationUid: request.IncarnationUid,
 		Facts: r.facts,
 	}); err != nil {
@@ -174,7 +174,7 @@ func testAnyReplicaObservesAndCallsOneRuntime(t *testing.T, uri string) {
 	directConn := grpcserver.NewClient(t, destinationA.target, grpc.WithTransportCredentials(credentials), grpc.WithNoProxy())
 	directClient := environmentruntimepb.NewEnvironmentRuntimeClient(directConn)
 	staleWatch, err := directClient.WatchState(t.Context(), &environmentruntimepb.WatchStateRequest{
-		SandboxUid: string(f.sandbox.UID), IncarnationUid: "replaced-incarnation",
+		EnvironmentUid: string(f.sandbox.UID), IncarnationUid: "replaced-incarnation",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -260,7 +260,7 @@ func startProductionRuntime(t *testing.T, f *sandboxFixture, g *Server) (runtime
 	controllerCtx, stopController := context.WithCancel(t.Context())
 	t.Cleanup(stopController)
 	controllerWatch, err := environmentruntimepb.NewEnvironmentRuntimeClient(controllerConn).WatchState(controllerCtx, &environmentruntimepb.WatchStateRequest{
-		SandboxUid: destination.identity.Uid, IncarnationUid: destination.podUID, ObserveOnly: true,
+		EnvironmentUid: destination.identity.Uid, IncarnationUid: destination.podUID, ObserveOnly: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -269,7 +269,7 @@ func startProductionRuntime(t *testing.T, f *sandboxFixture, g *Server) (runtime
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bound.GetSandboxUid() != destination.identity.Uid || bound.GetIncarnationUid() != destination.podUID || bound.GetEnvironmentRuntimeBootId() != "shared-runtime-boot" {
+	if bound.GetEnvironmentUid() != destination.identity.Uid || bound.GetIncarnationUid() != destination.podUID || bound.GetEnvironmentRuntimeBootId() != "shared-runtime-boot" {
 		t.Fatalf("Runtime did not bind its Controller-observed identity: %v", bound)
 	}
 	return destination, backend
@@ -560,13 +560,13 @@ type reconnectingRuntime struct {
 }
 
 func (r *reconnectingRuntime) WatchState(request *environmentruntimepb.WatchStateRequest, stream grpc.ServerStreamingServer[environmentruntimepb.WatchStateResponse]) error {
-	if request.GetSandboxUid() != r.sandboxUID || request.GetIncarnationUid() != r.incarnationUID ||
+	if request.GetEnvironmentUid() != r.sandboxUID || request.GetIncarnationUid() != r.incarnationUID ||
 		request.GetObserveOnly() {
 		return status.Error(codes.FailedPrecondition, "invalid Runtime observation fence")
 	}
 	observation := r.observations.Add(1)
 	if err := stream.Send(&environmentruntimepb.WatchStateResponse{
-		SandboxUid: request.SandboxUid, IncarnationUid: request.IncarnationUid,
+		EnvironmentUid: request.EnvironmentUid, IncarnationUid: request.IncarnationUid,
 		EnvironmentRuntimeBootId: fmt.Sprintf("boot-%d", observation),
 		Facts:                    &environmentruntimestatepb.EnvironmentRuntimeFacts{},
 	}); err != nil {
@@ -757,7 +757,7 @@ func (r *heartbeatingRuntime) WatchState(request *environmentruntimepb.WatchStat
 	defer ticker.Stop()
 	for {
 		if err := stream.Send(&environmentruntimepb.WatchStateResponse{
-			SandboxUid: request.SandboxUid, IncarnationUid: request.IncarnationUid,
+			EnvironmentUid: request.EnvironmentUid, IncarnationUid: request.IncarnationUid,
 			EnvironmentRuntimeBootId: "test-heartbeating-boot", Facts: &environmentruntimestatepb.EnvironmentRuntimeFacts{},
 		}); err != nil {
 			return err
@@ -883,11 +883,11 @@ type incarnationRuntime struct {
 }
 
 func (r *incarnationRuntime) WatchState(request *environmentruntimepb.WatchStateRequest, stream grpc.ServerStreamingServer[environmentruntimepb.WatchStateResponse]) error {
-	if request.GetSandboxUid() != r.sandboxUID || request.GetObserveOnly() {
+	if request.GetEnvironmentUid() != r.sandboxUID || request.GetObserveOnly() {
 		return status.Error(codes.FailedPrecondition, "invalid Runtime observation fence")
 	}
 	if err := stream.Send(&environmentruntimepb.WatchStateResponse{
-		SandboxUid: request.SandboxUid, IncarnationUid: request.IncarnationUid,
+		EnvironmentUid: request.EnvironmentUid, IncarnationUid: request.IncarnationUid,
 		EnvironmentRuntimeBootId: "test-boot-" + request.IncarnationUid, Facts: &environmentruntimestatepb.EnvironmentRuntimeFacts{},
 	}); err != nil {
 		return err

@@ -170,7 +170,7 @@ func (s *RuntimeStates) observe(ctx context.Context, key types.NamespacedName, o
 		observation.generation = generation
 		s.mu.Unlock()
 		err := s.Watcher.Watch(ctx, observation.target, func(response *environmentruntimepb.WatchStateResponse) error {
-			if response.GetSandboxUid() != observation.target.EnvironmentUID || response.GetIncarnationUid() != observation.target.IncarnationUID ||
+			if response.GetEnvironmentUid() != observation.target.EnvironmentUID || response.GetIncarnationUid() != observation.target.IncarnationUID ||
 				response.GetEnvironmentRuntimeBootId() == "" || response.GetFacts() == nil {
 				return fmt.Errorf("Runtime state has invalid incarnation or facts")
 			}

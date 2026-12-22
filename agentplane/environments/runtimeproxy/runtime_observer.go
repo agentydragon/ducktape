@@ -261,7 +261,7 @@ func (g *Server) observeRuntime(ctx context.Context, destination runtimeDestinat
 		_ = conn.Close()
 	}()
 	watch, err := environmentruntimepb.NewEnvironmentRuntimeClient(conn).WatchState(ctx, &environmentruntimepb.WatchStateRequest{
-		SandboxUid: destination.identity.Uid, IncarnationUid: destination.podUID, IncludeResources: true,
+		EnvironmentUid: destination.identity.Uid, IncarnationUid: destination.podUID, IncludeResources: true,
 	})
 	if err != nil {
 		return err
@@ -277,7 +277,7 @@ func (g *Server) observeRuntime(ctx context.Context, destination runtimeDestinat
 			if err := g.config.RunnerSecurity.AuthorizePeer(watch.Context(), destination.peerURI); err != nil {
 				return status.Error(codes.Unauthenticated, "Environment Runtime certificate is no longer valid")
 			}
-			if response.GetEnvironmentRuntimeBootId() == "" || response.GetSandboxUid() != destination.identity.Uid || response.GetIncarnationUid() != destination.podUID {
+			if response.GetEnvironmentRuntimeBootId() == "" || response.GetEnvironmentUid() != destination.identity.Uid || response.GetIncarnationUid() != destination.podUID {
 				return status.Error(codes.InvalidArgument, "Environment Runtime state has invalid identity")
 			}
 			if connection != nil && connection.bootID != response.EnvironmentRuntimeBootId {
