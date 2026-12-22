@@ -847,11 +847,6 @@ spec:
       name: talos-cloud-controller-manager
       originRevision: "@repo"
     - copy:
-        - from: "@repo/cluster/generated/tetragon/**"
-          to: "@artifact/cluster/generated/tetragon/"
-      name: tetragon
-      originRevision: "@repo"
-    - copy:
         - from: "@repo/cluster/k8s/user-agentydragon/**"
           to: "@artifact/cluster/k8s/user-agentydragon/"
       name: user-agentydragon
