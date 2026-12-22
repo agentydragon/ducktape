@@ -182,7 +182,7 @@ it.each([false, true])("times out before the initial checkpoint with partial row
   if (partialRows) first.send(dispatchFrame("a", DeliveryState.QUEUED_IN_DISPATCHER, "partial-row"));
 
   const start = Date.now();
-  if (partialRows) await vi.waitFor(() => expect(store.getSnapshot().commands[0].dispatch?.updatedAt).toBeDefined());
+  await vi.waitFor(() => expect(store.getSnapshot().commands[0].dispatch?.updatedAt !== undefined).toBe(partialRows));
   await vi.advanceTimersByTimeAsync(59_999 - (Date.now() - start));
   expect(store.getSnapshot().dispatchWatchError).toBeNull();
   expect(first.signal?.aborted).toBe(false);
