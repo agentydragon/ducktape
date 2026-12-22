@@ -11,21 +11,23 @@ import (
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	"github.com/google/uuid"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 )
+
+// diagnosticSetUID is the UID egressDiagnosticRecord gives the set name.
+func diagnosticSetUID(name string) uuid.UUID { return uuid.NewSHA1(uuid.Nil, []byte(name)) }
 
 func egressDiagnosticRecord(t *testing.T, name string, rules ...policyapi.Rule) identitystore.PolicyRecord {
 	t.Helper()
-	set := policyapi.PolicySet{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Generation: 4, UID: types.UID("uid-" + name)},
+	stored, err := StoredPolicy(&policyapi.PolicySet{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Generation: 4},
 		Spec:       policyapi.PolicySetSpec{Rules: rules},
-	}
-	object, err := json.Marshal(set)
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return identitystore.PolicyRecord{Kind: identitystore.Set, Name: name, Revision: 4, Object: object}
+	return identitystore.PolicyRecord{Kind: identitystore.Set, Name: name, UID: diagnosticSetUID(name), Revision: 4, Proto: stored}
 }
 
 func TestLegacyJSONProjectionsDoNotSupplyStoredReferences(t *testing.T) {
@@ -42,7 +44,7 @@ func TestLegacyJSONProjectionsDoNotSupplyStoredReferences(t *testing.T) {
 	}
 	project, err := egressDiagnostics([]identitystore.PolicyRecord{
 		egressDiagnosticRecord(t, "web", policyapi.Rule{Type: resources.EgressRuleType, Hosts: []string{"example.org"}}),
-	})
+	}, "policy-test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,15 +69,15 @@ func TestEgressDiagnosticsIncludesPostgresAndRefusesMixedInvalidSets(t *testing.
 		egressDiagnosticRecord(t, "postgres-only", postgres),
 		egressDiagnosticRecord(t, "invalid-postgres", http, invalidPostgres),
 		egressDiagnosticRecord(t, "invalid-http", postgres, invalidHTTP),
-	})
+	}, "policy-test")
 	if err != nil {
 		t.Fatal(err)
 	}
 	binding := &policypb.PolicyBinding{Spec: &resourcepb.PolicyBindingSpec{
 		PolicySetRefs: []*resourcepb.SetReference{
-			{Uid: "uid-postgres-only"},
-			{Uid: "uid-invalid-postgres"},
-			{Uid: "uid-invalid-http"},
+			{Uid: diagnosticSetUID("postgres-only").String()},
+			{Uid: diagnosticSetUID("invalid-postgres").String()},
+			{Uid: diagnosticSetUID("invalid-http").String()},
 		},
 	}}
 	project(binding)

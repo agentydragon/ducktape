@@ -219,7 +219,7 @@ func (f *Fixture) DatabasePolicySets(t *testing.T) []policyapi.PolicySet {
 	records := f.policyRecords(t, identitystore.Set)
 	result := make([]policyapi.PolicySet, len(records))
 	for i, record := range records {
-		if err := record.Decode(&result[i]); err != nil {
+		if err := policyrpc.DecodePolicy(record, f.namespace, &result[i]); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -232,7 +232,7 @@ func (f *Fixture) DatabasePolicyBindings(t *testing.T) []policyapi.PolicyBinding
 	records := f.policyRecords(t, identitystore.Binding)
 	result := make([]policyapi.PolicyBinding, len(records))
 	for i, record := range records {
-		if err := record.Decode(&result[i]); err != nil {
+		if err := policyrpc.DecodePolicy(record, f.namespace, &result[i]); err != nil {
 			t.Fatal(err)
 		}
 	}

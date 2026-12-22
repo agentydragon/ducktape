@@ -9,12 +9,12 @@ import (
 
 // egressDiagnostics builds the same parsed set index as enforcement, over one catalog
 // snapshot. The callback projects resolution without starting watches or reporting status.
-func egressDiagnostics(records []identitystore.PolicyRecord) (func(*policypb.PolicyBinding), error) {
+func egressDiagnostics(records []identitystore.PolicyRecord, namespace string) (func(*policypb.PolicyBinding), error) {
 	ruleTypes := resources.EgressRuleTypes()
 	catalog := resolution.New(ruleTypes[0], resources.ParseRule, ruleTypes[1:]...)
 	identities := make(map[string]*policypb.PolicyResourceIdentity, len(records))
 	for _, record := range records {
-		set, err := setRecordMessage(record)
+		set, err := setRecordMessage(record, namespace)
 		if err != nil {
 			return nil, err
 		}

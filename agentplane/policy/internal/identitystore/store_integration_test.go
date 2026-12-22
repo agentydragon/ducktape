@@ -11,6 +11,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
+	"google.golang.org/protobuf/proto"
 )
 
 const (
@@ -149,8 +150,8 @@ func TestBindingWritesKeepOpaqueStringsAndProjectExpiry(t *testing.T) {
 	check := func(wantExpiry bool) {
 		t.Helper()
 		got, err := store.Policy(ctx, record.Kind, record.Name)
-		if err != nil || string(got.Object) != string(record.Object) {
-			t.Fatalf("read binding = %s, %v; want %s", got.Object, err, record.Object)
+		if err != nil || !proto.Equal(got.Proto, record.Proto) {
+			t.Fatalf("read binding = %v, %v; want %v", got.Proto, err, record.Proto)
 		}
 		var matches bool
 		if err := store.db.QueryRowContext(ctx, `SELECT binding_expires_at IS NOT DISTINCT FROM

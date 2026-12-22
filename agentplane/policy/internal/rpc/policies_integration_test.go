@@ -12,6 +12,7 @@ import (
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
+	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
 	"github.com/agentydragon/ducktape/agentplane/policy/resolution"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
@@ -810,10 +811,11 @@ func TestBindingPreservesPinsThroughRetryAndUpdate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw := string(record.Object)
-	if strings.Contains(raw, `"policySets"`) || strings.Contains(raw, `"policySetUids"`) || !strings.Contains(raw, `"policySetRefs"`) {
-		t.Fatalf("expected only direct references in storage: %s", raw)
+	stored, ok := record.Proto.(*recordspb.PolicyBinding)
+	if !ok {
+		t.Fatalf("stored binding record is %T", record.Proto)
 	}
+	check(&policypb.PolicyBinding{Spec: stored.GetSpec()}, first)
 	if _, err := f.provider.DeletePolicySet(ctx, &policypb.DeletePolicySetRequest{Name: "base", RecordUid: first}); err != nil {
 		t.Fatal(err)
 	}

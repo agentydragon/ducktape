@@ -72,7 +72,7 @@ func (s *Service) GetPolicySet(ctx context.Context, request *policypb.GetPolicyS
 	if err != nil {
 		return nil, policyError(ctx, err)
 	}
-	message, err := setRecordMessage(record)
+	message, err := setRecordMessage(record, s.namespace)
 	return &policypb.GetPolicySetResponse{PolicySet: message}, policyError(ctx, err)
 }
 
@@ -81,21 +81,21 @@ func (s *Service) GetPolicyBinding(ctx context.Context, request *policypb.GetPol
 	if err != nil {
 		return nil, policyError(ctx, err)
 	}
-	message, err := bindingRecordMessage(record)
+	message, err := bindingRecordMessage(record, s.namespace)
 	return &policypb.GetPolicyBindingResponse{Binding: message}, policyError(ctx, err)
 }
 
-func setRecordMessage(record identitystore.PolicyRecord) (*policypb.PolicySet, error) {
+func setRecordMessage(record identitystore.PolicyRecord, namespace string) (*policypb.PolicySet, error) {
 	var set policyapi.PolicySet
-	if err := record.Decode(&set); err != nil {
+	if err := DecodePolicy(record, namespace, &set); err != nil {
 		return nil, err
 	}
 	return policySetMessage(&set)
 }
 
-func bindingRecordMessage(record identitystore.PolicyRecord) (*policypb.PolicyBinding, error) {
+func bindingRecordMessage(record identitystore.PolicyRecord, namespace string) (*policypb.PolicyBinding, error) {
 	var binding policyapi.PolicyBinding
-	if err := record.Decode(&binding); err != nil {
+	if err := DecodePolicy(record, namespace, &binding); err != nil {
 		return nil, err
 	}
 	return bindingMessageWithRecord(record, &binding)
@@ -151,7 +151,7 @@ func (s *Service) CreatePolicySet(ctx context.Context, request *policypb.CreateP
 	if err != nil {
 		return nil, err
 	}
-	message, err := setRecordMessage(record)
+	message, err := setRecordMessage(record, s.namespace)
 	return &policypb.CreatePolicySetResponse{PolicySet: message}, policyError(ctx, err)
 }
 
@@ -164,7 +164,7 @@ func (s *Service) CreatePolicyBinding(ctx context.Context, request *policypb.Cre
 	if err != nil {
 		return nil, err
 	}
-	message, err := bindingRecordMessage(record)
+	message, err := bindingRecordMessage(record, s.namespace)
 	return &policypb.CreatePolicyBindingResponse{Binding: message}, policyError(ctx, err)
 }
 
@@ -240,7 +240,7 @@ func (s *Service) UpdatePolicySet(ctx context.Context, request *policypb.UpdateP
 	if err != nil {
 		return nil, err
 	}
-	message, err := setRecordMessage(record)
+	message, err := setRecordMessage(record, s.namespace)
 	return &policypb.UpdatePolicySetResponse{PolicySet: message}, policyError(ctx, err)
 }
 
@@ -271,7 +271,7 @@ func (s *Service) UpdatePolicyBinding(ctx context.Context, request *policypb.Upd
 	if err != nil {
 		return nil, err
 	}
-	message, err := bindingRecordMessage(record)
+	message, err := bindingRecordMessage(record, s.namespace)
 	return &policypb.UpdatePolicyBindingResponse{Binding: message}, policyError(ctx, err)
 }
 
@@ -295,7 +295,7 @@ func updatePolicy[T any, O interface {
 		if record.UID != expected {
 			return identitystore.ErrPolicyChanged
 		}
-		if err := record.Decode(current); err != nil {
+		if err := DecodePolicy(record, s.namespace, current); err != nil {
 			return err
 		}
 		if err := pinReferences(tx, desired, current); err != nil {

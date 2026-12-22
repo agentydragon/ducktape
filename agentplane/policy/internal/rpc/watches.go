@@ -46,9 +46,11 @@ func (s *Service) WatchPolicyBindings(request *policypb.WatchPolicyBindingsReque
 	}
 	var decorate func([]identitystore.PolicyRecord) (func(*policypb.PolicyBinding), error)
 	if request.GetIncludeEgressDiagnostics() {
-		decorate = egressDiagnostics
+		decorate = func(sets []identitystore.PolicyRecord) (func(*policypb.PolicyBinding), error) {
+			return egressDiagnostics(sets, s.namespace)
+		}
 	}
-	return servePolicyWatch(stream, s.policies, identitystore.Binding, decorate,
+	return servePolicyWatch(stream, s.policies, s.namespace, identitystore.Binding, decorate,
 		func(record identitystore.PolicyRecord, binding *policyapi.PolicyBinding) bool {
 			return selected(record, binding.Spec.Subject)
 		}, bindingMessageWithRecord, "invalid policy binding",
@@ -113,7 +115,7 @@ func (s *Service) WatchPolicySets(_ *policypb.WatchPolicySetsRequest, stream grp
 	if err := s.requireReader(stream.Context()); err != nil {
 		return err
 	}
-	return servePolicyWatch(stream, s.policies, identitystore.Set, nil,
+	return servePolicyWatch(stream, s.policies, s.namespace, identitystore.Set, nil,
 		func(_ identitystore.PolicyRecord, _ *policyapi.PolicySet) bool { return true },
 		func(_ identitystore.PolicyRecord, set *policyapi.PolicySet) (*policypb.PolicySet, error) {
 			return policySetMessage(set)
@@ -155,7 +157,7 @@ func servePolicyWatch[T any, O interface {
 	policyObject
 	client.Object
 }, W policyResource, F any](
-	stream grpc.ServerStreamingServer[F], store *identitystore.Store, kind identitystore.PolicyKind,
+	stream grpc.ServerStreamingServer[F], store *identitystore.Store, namespace string, kind identitystore.PolicyKind,
 	decorate func([]identitystore.PolicyRecord) (func(W), error),
 	keep func(identitystore.PolicyRecord, O) bool, convert func(identitystore.PolicyRecord, O) (W, error),
 	invalid string, frames watchFrames[W, F],
@@ -197,7 +199,7 @@ func servePolicyWatch[T any, O interface {
 		out := make(map[string]W, len(records))
 		for _, record := range records {
 			object := O(new(T))
-			if err := record.Decode(object); err != nil {
+			if err := DecodePolicy(record, namespace, object); err != nil {
 				return nil, unavailable(ctx, err)
 			}
 			if keep(record, object) {

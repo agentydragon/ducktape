@@ -47,7 +47,7 @@ func (s *Service) ReportPolicyBindingCondition(ctx context.Context, request *pol
 			return err
 		}
 		var binding policyapi.PolicyBinding
-		if err := record.Decode(&binding); err != nil {
+		if err := DecodePolicy(record, s.namespace, &binding); err != nil {
 			return err
 		}
 		if string(binding.UID) != request.GetUid() || binding.Generation != request.GetGeneration() {

@@ -13,12 +13,14 @@ import (
 	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
+	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/rpc"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -41,13 +43,17 @@ func TestStaleBindingCannotExpire(t *testing.T) {
 	expires := metav1.NewTime(now.Add(-time.Minute))
 	binding := &policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Name: "renewed"}, Spec: policyapi.PolicyBindingSpec{ExpiresAt: &expires, Subject: policyapi.Subject{Namespace: "tools", Name: "bound"}, PolicySetRefs: []policyapi.SetReference{{UID: uuid.NewString()}}}}
 	insertPolicy(t, store, binding)
-	oldGeneration := *binding
+	oldGeneration, err := store.Policy(ctx, identitystore.Binding, binding.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
 	binding.Spec.ExpiresAt = nil
 	updateStoredPolicy(t, store, binding)
 	oldUID := oldGeneration
-	oldUID.Generation = binding.Generation
-	oldUID.UID = types.UID(uuid.NewString())
-	for change, stale := range map[string]*policyapi.PolicyBinding{"generation": &oldGeneration, "uid": &oldUID} {
+	stored := proto.CloneOf(oldGeneration.Proto.(*recordspb.PolicyBinding))
+	stored.Generation = binding.Generation
+	oldUID.Proto, oldUID.UID = stored, uuid.New()
+	for change, stale := range map[string]identitystore.PolicyRecord{"generation": oldGeneration, "uid": oldUID} {
 		if _, _, err := expireBinding(ctx, store, stale, now); !errors.Is(err, identitystore.ErrPolicyChanged) {
 			t.Fatalf("expiry with stale %s: %v", change, err)
 		}
