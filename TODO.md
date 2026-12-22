@@ -190,12 +190,15 @@ Post-cutover gaps from the Forgejo-to-GitLab move:
 - [ ] **haku-jupyter has no image.** haku-state's GitLab CI publishes `ui` and `anki`, but
       `registry-gitlab.allegedly.works/haku/haku-state/jupyter` has no tags, so `haku-sandbox/haku-jupyter` is in
       `ImagePullBackOff`. Publish it from haku-state's `.gitlab-ci.yml`.
-- [ ] **Agentplane environment VM/Firecracker images are not on GitLab.** The devel `nix-images.yml` publish jobs for
-      `agentplane-environment-{vm,firecracker}` (also `environment-tools`, `cpap-gateway` and
-      `buildbuddy-kvm-worker-spike` container disks) hit the 60-minute job timeout while copying the image tarball
-      (1.7 GiB for Firecracker) from `cache.allegedly.works` to the GitHub runner. Their GitLab repositories don't
-      exist, so both ImagePolicies fail. `agentplane/env/images/{container-disk,firecracker-image}.nix` still name
-      `git.allegedly.works/ducktape-ci/...`.
+- [ ] **Verify first GitLab publication of the Agentplane VM and Firecracker images.** On 2026-12-22,
+      [both publish jobs](https://github.com/agentydragon/ducktape/actions/runs/51184571028) failed at
+      `skopeo list-tags` after earlier 60-minute Attic download timeouts (1.7 GiB for Firecracker).
+      Flux reported `NAME_UNKNOWN` for both repositories. CPAP and environment-tools had tags.
+      After the next successful publication,
+      check that both `agentplane-environment-{vm,firecracker}` ImageRepositories and ImagePolicies in
+      `flux-system` are Ready and [staging pins](cluster/k8s/agentplane-staging/image-pins/kustomization.yaml)
+      have advanced past the December 15 tags. Also check whether the
+      `buildbuddy-kvm-worker-spike-container-disk` publish still times out.
 - [ ] **CPAP scheduled sync.** `cpap-sync` CronJob runs failed on 2026-12-16 and 12-17; last success 12-15. Find the
       cause and verify a scheduled push to GitLab `datasets/cpap-data`.
 - [ ] **Thrive scrape.** Last success 2026-12-12; the 12-14 run failed on the expired Thrive session (Platform

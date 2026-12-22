@@ -24,8 +24,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from devinfra.ci.image_registry import Registry, repo_for
+from devinfra.ci.image_registry import Registry, registry_digest, repo_for
 from devinfra.ci.push_image import pinned_tag
+from devinfra.oci.crane import Crane
 
 CONFIG = Path(__file__).with_name("nix_images.json")
 WORKFLOW = "nix-images.yml"
@@ -210,16 +211,14 @@ def _identity(ref: str) -> tuple[str | None, str]:
     )
 
 
-def already_published(local: tuple[str | None, str], repository: str) -> bool:
-    """Whether `repository:latest` holds the same image: same source label if it has one, else same config.
-
-    `latest` is moved only by `publish`, onto what it just pushed (as devinfra/ci/image_registry.py
-    does for Bazel images), so this needs no knowledge of how Flux orders pinned tags.
-    """
-    if "latest" not in _json_output("skopeo", "list-tags", f"docker://{repository}")["Tags"]:
+def already_published(crane: Crane, archive: str, repository: str) -> bool:
+    """Compare the archive with the manifest that latest named at lookup time."""
+    manifest = registry_digest(crane, repository)
+    if manifest is None:
         return False
-    label, digest = _identity(f"docker://{repository}:latest")
-    return (local[0] is not None and local[0] == label) or local[1] == digest
+    local_label, local_config = _identity(archive)
+    remote_label, remote_config = _identity(f"docker://{repository}@{manifest}")
+    return local_config == remote_config or (local_label is not None and local_label == remote_label)
 
 
 def publish(image: Image, sha: str) -> None:
@@ -230,7 +229,7 @@ def publish(image: Image, sha: str) -> None:
     subprocess.run(["nix", "build", f".#{image.attr}", "--out-link", "result"], check=True)
     archive = f"docker-archive:{Path('result').resolve()}"
     summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
-    if already_published(_identity(archive), image.repository):
+    if already_published(Crane(), archive, image.repository):
         with summary.open("a") as f:
             f.write(f"{image.repository}:latest already holds {out}; not pushing\n")
         return
