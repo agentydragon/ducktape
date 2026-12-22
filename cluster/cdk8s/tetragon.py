@@ -1,14 +1,19 @@
 """Tetragon (https://tetragon.io), the eBPF agent that records every process exec and exit on each
-node, host processes included. The agent writes JSON events to a file, and the chart's
+node, host processes included. The agent writes JSON events to a memory-backed emptyDir, and the chart's
 `hubble-export-stdout` sidecar prints them, so the node-local Alloy's pod-log collection ships them
 to Loki with no extra scrape or hostPath wiring.
 
 Scope: every in-service node (control plane and roaming nodes included), exec and exit events only,
-no `TracingPolicy`, no metrics scrape. Event-field and export-volume settings are in `_values`."""
+no `TracingPolicy`, no metrics scrape. Alloy removes node_labels before sending events to Loki."""
 
 from __future__ import annotations
 
 from cdk8s import App, Chart
+from flux_helm.io.fluxcd.toolkit.helm import (
+    HelmReleaseSpecPostRenderers,
+    HelmReleaseSpecPostRenderersKustomize,
+    HelmReleaseSpecPostRenderersKustomizePatches,
+)
 
 from cluster.cdk8s import namespaces
 from cluster.cdk8s.helm import RETRY_FAILED_INSTALL, helm_release, https_helm_repository
@@ -18,6 +23,26 @@ from cluster.cdk8s.namespaces import PRIVILEGED_POD_SECURITY, Vpa
 NAME = "tetragon"
 NAMESPACE = "tetragon"
 OUTPUT_DIR = f"{GENERATED_ROOT}/tetragon"
+
+
+# Chart 1.8.0 hardcodes a hostPath for the agent and stdout sidecar. Patch the shared
+# volume by name. Allow for the current 10 MiB file, five backups and rotation overlap.
+_EXPORT_LOGS_PATCH = """\
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: tetragon
+  namespace: tetragon
+spec:
+  template:
+    spec:
+      volumes:
+        - name: export-logs
+          hostPath: null
+          emptyDir:
+            medium: Memory
+            sizeLimit: 80Mi
+"""
 
 
 def _values() -> dict[str, object]:
@@ -46,17 +71,12 @@ def _values() -> dict[str, object]:
             "exportDenyList": '{"health_check":true}',
             # Command lines can carry tokens and passwords; a program inventory needs only the
             # binary. Dropping `arguments` also cuts event size.
-            # Gotcha: every event also carries `node_labels`, the node's whole label set (about
-            # 5.7 of 6.8 KB on rugged), and a field filter cannot remove it: filters apply only to
-            # the event payload, and Tetragon copies `node_name`, `time`, `cluster_name` and
-            # `node_labels` through unchanged (pkg/fieldfilters/fields.go, v1.8.0; observed on the
-            # cluster: the filter was applied and every event still had the field). Left as is.
-            # If Loki ingest or stored size becomes a problem, strip the object in Alloy for the
-            # export-stdout stream, or ask upstream for an option to omit it.
+            # Field filters cannot remove top-level node_labels. Alloy strips them in
+            # monitoring/pod-logs.alloy after the sidecar reads the raw events.
+            # Once https://github.com/cilium/tetragon/pull/6232 ships, exclude node_labels here.
             "fieldFilters": '{"fields":"process.arguments,parent.arguments","action":"EXCLUDE"}',
-            # TODO: raise the memory request. Agents used about 273 MiB each on 9 nodes (`kubectl top`,
-            # 2026-12-18), so 128Mi under-reserves for the scheduler. Pick the value from a busy day.
-            "resources": {"requests": {"cpu": "50m", "memory": "128Mi"}, "limits": {"memory": "512Mi"}},
+            # The writer pays for tmpfs pages. The 3-day peak before tmpfs was 505 MiB.
+            "resources": {"requests": {"cpu": "50m", "memory": "448Mi"}, "limits": {"memory": "640Mi"}},
         },
         "export": {
             "mode": "stdout",
@@ -82,6 +102,13 @@ def chart(app: App) -> Chart:
         version="1.8.0",
         interval="30m",
         install=RETRY_FAILED_INSTALL,
+        post_renderers=[
+            HelmReleaseSpecPostRenderers(
+                kustomize=HelmReleaseSpecPostRenderersKustomize(
+                    patches=[HelmReleaseSpecPostRenderersKustomizePatches(patch=_EXPORT_LOGS_PATCH)]
+                )
+            )
+        ],
         values=_values(),
     )
     return chart

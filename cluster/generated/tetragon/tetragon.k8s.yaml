@@ -36,6 +36,24 @@ spec:
     remediation:
       retries: 3
   interval: 30m
+  postRenderers:
+    - kustomize:
+        patches:
+          - patch: |
+              apiVersion: apps/v1
+              kind: DaemonSet
+              metadata:
+                name: tetragon
+                namespace: tetragon
+              spec:
+                template:
+                  spec:
+                    volumes:
+                      - name: export-logs
+                        hostPath: null
+                        emptyDir:
+                          medium: Memory
+                          sizeLimit: 80Mi
   values:
     export:
       mode: stdout
@@ -60,10 +78,10 @@ spec:
       fieldFilters: '{"fields":"process.arguments,parent.arguments","action":"EXCLUDE"}'
       resources:
         limits:
-          memory: 512Mi
+          memory: 640Mi
         requests:
           cpu: 50m
-          memory: 128Mi
+          memory: 448Mi
     tetragonOperator:
       resources:
         limits:

@@ -1620,6 +1620,7 @@ py_library(
         ":helm",
         ":manifest_roots",
         ":namespaces",
+        "//cluster/cdk8s/providers/flux:helmrelease",
         "@pypi//cdk8s",
     ],
 )
