@@ -588,6 +588,12 @@ Keep `writable_intrinsic_snapshot_test` for writes hidden behind local calls.
 
 ## Recheck after a change
 
+For ordered segment certification run `checker_static_segment_test` and
+`ordered_local_read_test`. Check that a pausing initializer requires equal
+environments even after a row that allows different scopes. Audit
+`OrderedMachine.compatible_eq_cached` in `checker_ordered_machine_axioms_test`
+and the segment callers in `checker_static_segment_axioms_test`.
+
 For prefix composition run `operations_shared_prefix_test`,
 `operations_shared_prefix_axioms_test` and `exchanged_export_read_test`.
 Check the saved callee at its actual machine threshold and the suspended

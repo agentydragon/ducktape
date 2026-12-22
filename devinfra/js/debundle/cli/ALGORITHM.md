@@ -2503,6 +2503,11 @@ For exact agreement the two prefixes must have equal exhaustion thresholds
 and successor states. Check the remaining crossings at that successor.
 A static segment certifies independent writes together. Other crossings
 need a proof at every state reachable through their preceding actions.
+When checking the reordered segment against the target, [scope
+compatibility](../checker/Checker/Ordered/Execution.lean) reuses the last
+environment comparison while both schedules stay in their respective
+scopes. Each statement still needs its own scope proof if those environments
+differ. The check of syntax and captured cells runs first as before.
 The [lift](../checker/Checker/Machine/Schedule.lean) checks the suffix, first tick
 and empty schedules before saving an all-budget proof.
 

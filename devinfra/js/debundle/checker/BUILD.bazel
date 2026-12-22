@@ -2800,6 +2800,7 @@ lean_proof_test(
     required_theorems = [
         "Debundle.Checker.OrderedMachine.arrayValues",
         "Debundle.Checker.OrderedMachine.beforeDrain",
+        "Debundle.Checker.OrderedMachine.compatible_eq_cached",
         "Debundle.Checker.OrderedMachine.direct_same",
         "Debundle.Checker.OrderedMachine.evidence",
         "Debundle.Checker.OrderedMachine.runUnits_from_two",
