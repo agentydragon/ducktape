@@ -15,28 +15,17 @@ import (
 // ReserveWakeAttempt counts distinct guarded wake generations per authenticated
 // caller across replicas. A retry of the same generation spends no new budget.
 func (s *Store) ReserveWakeAttempt(ctx context.Context, caller wake.WakeBudgetKey, sandboxUID string, generation int64) (time.Duration, error) {
-	return s.reserveWakeAttempt(ctx, caller, sandboxUID, generation, false)
-}
-
-// SharedWakeBudget also participates in a guarded Environment record write.
-type SharedWakeBudget struct{ Store *Store }
-
-func (b SharedWakeBudget) ReserveWakeAttempt(ctx context.Context, caller wake.WakeBudgetKey, sandboxUID string, generation int64) (time.Duration, error) {
-	return b.Store.reserveWakeAttempt(ctx, caller, sandboxUID, generation, true)
-}
-
-func (s *Store) reserveWakeAttempt(ctx context.Context, caller wake.WakeBudgetKey, sandboxUID string, generation int64, shared bool) (time.Duration, error) {
 	var delay time.Duration
 	err := s.transaction(ctx, func(_ *sql.Tx, q *sqlcdb.Queries) error {
 		var err error
-		delay, err = reserveInTx(ctx, q, caller, sandboxUID, generation, shared)
+		delay, err = s.reserveInTx(ctx, q, caller, sandboxUID, generation)
 		return err
 	})
 	return delay, err
 }
 
-func (b SharedWakeBudget) Debit(ctx context.Context, tx *sql.Tx, caller wake.WakeBudgetKey, uid string, generation int64) (time.Duration, error) {
-	return reserveInTx(ctx, b.Store.q.WithTx(tx), caller, uid, generation, true)
+func (s *Store) Debit(ctx context.Context, tx *sql.Tx, caller wake.WakeBudgetKey, uid string, generation int64) (time.Duration, error) {
+	return s.reserveInTx(ctx, s.q.WithTx(tx), caller, uid, generation)
 }
 
 // wakeBudget is a caller's attempts in the window and whether one already spent this generation.
@@ -46,7 +35,7 @@ type wakeBudget struct {
 	duplicate bool
 }
 
-func reserveInTx(ctx context.Context, q *sqlcdb.Queries, caller wake.WakeBudgetKey, sandboxUID string, generation int64, shared bool) (time.Duration, error) {
+func (s *Store) reserveInTx(ctx context.Context, q *sqlcdb.Queries, caller wake.WakeBudgetKey, sandboxUID string, generation int64) (time.Duration, error) {
 	var lockKey string
 	if caller.ServiceSPIFFEID != "" {
 		if caller.Namespace != "" || caller.Name != "" || caller.UID != "" {
@@ -66,13 +55,11 @@ func reserveInTx(ctx context.Context, q *sqlcdb.Queries, caller wake.WakeBudgetK
 	if err := q.AdvisoryXactLock(ctx, lockKey); err != nil {
 		return 0, err
 	}
-	if shared {
-		if err := lockLiveSandbox(ctx, q, sandboxUID, true); err != nil {
-			if errors.Is(err, ErrSandboxDeleted) {
-				return 0, wake.ErrTargetGone
-			}
-			return 0, err
+	if err := s.lockAdmission(ctx, q, sandboxUID); err != nil {
+		if errors.Is(err, ErrSandboxDeleted) {
+			return 0, wake.ErrTargetGone
 		}
+		return 0, err
 	}
 	now, err := q.ClockTimestamp(ctx)
 	if err != nil {

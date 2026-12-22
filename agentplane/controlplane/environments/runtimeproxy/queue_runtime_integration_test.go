@@ -136,7 +136,7 @@ func TestQueuedDeliveryThroughRuntimeProxy(t *testing.T) {
 	catalog := queueCatalog{dispatcher.SandboxSnapshot{
 		Name: testSandbox, Namespace: f.namespace, UID: sandboxUID, Incarnation: string(f.pod.UID),
 	}}
-	service := dispatcher.NewService(db, 4)
+	service := dispatcher.NewIsolatedServiceForTest(db, 4)
 	service.Sandboxes = catalog
 	service.DispatcherServices = sets.New(peertls.AppURI)
 	rule, err := auth.Services([]string{peertls.AppURI})

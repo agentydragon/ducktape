@@ -64,7 +64,7 @@ func ownerMatch(ctx context.Context, tx *sql.Tx, q *sqlcdb.Queries, owner Sessio
 		return false, err
 	}
 	// Existing owners must still record in-flight results until EndSandbox classifies them.
-	if err := lockLiveSandbox(ctx, q, sandboxUID, false); err != nil {
+	if err := lockBeforeCleanup(ctx, q, sandboxUID); err != nil {
 		if errors.Is(err, ErrSandboxDeleted) {
 			return false, nil
 		}

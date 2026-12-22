@@ -103,7 +103,7 @@ func TestSharedWakeReservationWaitsForTeardown(t *testing.T) {
 	defer cancel()
 	s, url := testStoreWithURL(t, 3)
 	writer, pid := connectStore(t, ctx, url)
-	budget := SharedWakeBudget{Store: writer}
+	budget := NewStore(writer.DB, 3)
 	key := identityWakeKey("test", "caller", "caller-uid")
 	uid := uuid.NewString()
 	createSharedEnvironment(t, s, uid)

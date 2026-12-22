@@ -72,7 +72,7 @@ func TestAdmissionIsDurableAndIdempotent(t *testing.T) {
 		t.Fatalf("unexpected accepted row: %+v", first)
 	}
 	// A different store instance models a retry after a lost reply/restart.
-	restarted := NewStore(store.DB, 3)
+	restarted := NewIsolatedStoreForTest(store.DB, 3)
 	again, err := enqueueWithSession(t, restarted, ctx, "session-a", "sandbox-a", sandboxUID, input("a", "hello"))
 	if err != nil || again.Position != first.Position {
 		t.Fatalf("retry: row=%+v err=%v", again, err)
@@ -151,7 +151,7 @@ func TestCreateSessionCreatesOneMailboxAndRetryKeepsIt(t *testing.T) {
 	if count != 1 {
 		t.Fatalf("new Session has %d mailboxes", count)
 	}
-	if _, err := createSession(NewStore(store.DB, 3), ctx, "session-mailbox", "sandbox-b", sandboxUID, spec, nil); err != nil {
+	if _, err := createSession(NewIsolatedStoreForTest(store.DB, 3), ctx, "session-mailbox", "sandbox-b", sandboxUID, spec, nil); err != nil {
 		t.Fatal(err)
 	}
 	if again, count := mailbox("session-mailbox"); count != 1 || again != first {
@@ -745,7 +745,7 @@ func TestServiceProofSurvivesLostReplies(t *testing.T) {
 
 	// Retry from a new process with a new Action envelope. Both receipts must
 	// carry the originally admitted proof, including the distinct creator UID.
-	restarted := NewStore(store.DB, 3)
+	restarted := NewIsolatedStoreForTest(store.DB, 3)
 	caller.Proof = IdentityServiceDelegation{ActorSPIFFEID: peertls.ActionsURI, Action: ActionCorrelation{
 		RequestID: uuid.NewString(), ExecutionID: uuid.NewString(),
 	}}
@@ -893,8 +893,7 @@ func createSharedEnvironment(t *testing.T, s *Store, uid string) {
 
 func TestSharedAdmissionRejectsTeardownBeforeDispatcherCleanup(t *testing.T) {
 	ctx := t.Context()
-	s := testStore(t, 3)
-	s.SharedEnvironments = true
+	s := NewStore(postgres.Open(t, integrationDatabase.Clone(t)), 3)
 	createSharedEnvironment(t, s, sandboxUID)
 	if _, err := createSession(s, ctx, uuid.NewString(), "host", sandboxUID, &sessionpb.SessionSpec{}, nil); err == nil || errors.Is(err, ErrSandboxDeleted) {
 		t.Fatalf("missing projection must fail without reporting deletion: %v", err)
@@ -911,5 +910,29 @@ func TestSharedAdmissionRejectsTeardownBeforeDispatcherCleanup(t *testing.T) {
 		if err := s.CompleteHandoff(ctx, h, testStoreCaller()); !errors.Is(err, ErrSandboxDeleted) {
 			t.Fatalf("complete on unavailable UID: %v", err)
 		}
+	}
+}
+
+func TestTeardownRejectsNewWorkButAllowsSettlement(t *testing.T) {
+	ctx := t.Context()
+	s := NewStore(postgres.Open(t, integrationDatabase.Clone(t)), 3)
+	createSharedEnvironment(t, s, sandboxUID)
+	postgres.Exec(t, s.DB, `INSERT INTO environment_records.environment_spec VALUES ($1,NULL)`, sandboxUID)
+	head, err := enqueueWithSession(t, s, ctx, "session", "host", sandboxUID, input("first", "hello"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := claimSessionOwner(t, s, head.SessionID)
+	if _, err := s.Settle(ctx, head.CommandID, owner, []dispatcherpb.DeliveryState{QueueState}, DeliveringState, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	postgres.Exec(t, s.DB, `UPDATE environment_records.environment_spec SET delete_requested_at=now() WHERE environment_uid=$1`, sandboxUID)
+	if _, err := s.Enqueue(ctx, head.SessionID, "host", sandboxUID, input("second", "later"), testStoreCaller()); !errors.Is(err, ErrSandboxDeleted) {
+		t.Fatalf("enqueue during teardown: %v", err)
+	}
+	receipt := &eventlogpb.EventEntry{Cursor: 17}
+	got, err := s.Settle(ctx, head.CommandID, owner, []dispatcherpb.DeliveryState{DeliveringState}, AdmittedState, "", receipt)
+	if err != nil || got == nil || got.State != AdmittedState || !proto.Equal(got.Admission, receipt) {
+		t.Fatalf("settlement during teardown: %+v, %v", got, err)
 	}
 }

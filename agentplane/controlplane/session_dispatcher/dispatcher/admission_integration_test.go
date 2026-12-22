@@ -177,9 +177,9 @@ func TestCloseBetweenCommandClaimAndForwardingReturnsTheCommandToTheQueue(t *tes
 			closeDB := postgres.Open(t, databaseURL)
 			closeDB.SetMaxOpenConns(1)
 			closePID := postgres.BackendPID(t, ctx, closeDB)
-			closer := store.NewStore(closeDB, 3)
+			closer := store.NewIsolatedStoreForTest(closeDB, 3)
 			host := &recordingDelivery{}
-			worker := &DeliveryWorker{Store: store.NewStore(deliveryDB, 3), Catalog: testCatalog{sandbox: sandbox}, Delivery: host}
+			worker := &DeliveryWorker{Store: store.NewIsolatedStoreForTest(deliveryDB, 3), Catalog: testCatalog{sandbox: sandbox}, Delivery: host}
 			worker.init()
 			defer worker.queue.ShutDown()
 

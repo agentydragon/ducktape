@@ -147,7 +147,7 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	dsn := deliveryDatabase.Clone(t)
 	return &deliveryFixture{
 		plane: plane,
-		ctx:   ctx, queueStore: store.NewStore(postgres.Open(t, dsn), 256), dsn: dsn, records: records, sandbox: sandbox,
+		ctx:   ctx, queueStore: store.NewIsolatedStoreForTest(postgres.Open(t, dsn), 256), dsn: dsn, records: records, sandbox: sandbox,
 		identity: identity, runtime: receiver,
 		catalog: &observedCatalog{Inventory: catalog},
 		sender: &dispatcher.HarnessHostClient{
