@@ -123,7 +123,7 @@ These bounds come from the implementation, not ECMAScript. Reaching a model boun
 
 - [String replacement](EsmSplit/CoreJS/Runtime/ECMAScript/String/Replace.lean): report expansion work separately from a missing `Symbol.replace` assumption. Preserve the operation and source site through the CLI.
 - [Proxy property access](EsmSplit/CoreJS/Runtime/Object/Properties.lean): `proxyGetDispatchLimit` and `proxySetDispatchLimit` each allow 32 Proxy dispatches. A longer chain can be valid. Replace the fixed depth with an explicit evaluation budget and test exhaustion separately from exceptions thrown by a trap.
-- [Typed array allocation](EsmSplit/CoreJS/Runtime/ECMAScript/TypedArrays/Debundle.lean) now checks `maxBufferBytes`. Keep [allocation and copy](model/TypedArraysTest.lean) distinct from invalid lengths when surfacing the budget through the verdict. [Apply](EsmSplit/CoreJS/Runtime/ECMAScript/Function/Apply.lean) already meters visited indices; keep the [early getter and fuel controls](cli/tests/reporting/resource_limits_test.mjs).
+- [Typed array allocation](EsmSplit/CoreJS/Runtime/ECMAScript/TypedArrays/Operations.lean) now checks `maxBufferBytes`. Keep [allocation and copy](model/TypedArraysTest.lean) distinct from invalid lengths when surfacing the budget through the verdict. [Apply](EsmSplit/CoreJS/Runtime/ECMAScript/Function/Apply.lean) already meters visited indices; keep the [early getter and fuel controls](cli/tests/reporting/resource_limits_test.mjs).
 - [Exchange checking](checker/Checker/Schedule.lean): measure time and peak memory on long schedules with many crossing pairs and live receivers. Check that adding unrelated declarations cannot change the verdict.
 
 ## Other work

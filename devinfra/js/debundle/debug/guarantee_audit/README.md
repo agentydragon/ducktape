@@ -2,7 +2,7 @@
 
 This audit found that `Preserves` alone can be vacuous when execution stops
 at `unknown` before the moved units. The
-[original investigation and its 2026-12-05 fixture and Excalidraw measurements](https://github.com/agentydragon/ducktape/blob/cc87e424504d47d294eebf0541f431171deac525/devinfra/js/debundle/debug/guarantee_audit/README.md)
+[original investigation and its 2026-12-05 fixture and Excalidraw measurements](https://github.com/agentydragon/ducktape/blob/cc87e424504d47d294eebf0541f431171deac525/devinfra/js/debundle/lean/debug/guarantee_audit/README.md)
 are historical: subsequent changes model more host operations and strengthen
 some checks. Do not treat its stop counts or individual stop causes as current.
 

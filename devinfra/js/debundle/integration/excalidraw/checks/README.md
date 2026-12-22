@@ -23,7 +23,7 @@ packages/
 
 For this slice, check two things independently:
 
-- **Did we recover the intended files?** In the [pinned inventory](https://github.com/agentydragon/ducktape/blob/97abdb945d92bc9373ad80a9bc667f3bba3fe57a/devinfra/js/debundle/integration/excalidraw/startup_source_inventory.tsv),
+- **Did we recover the intended files?** In the [pinned inventory](https://github.com/agentydragon/ducktape/blob/97abdb945d92bc9373ad80a9bc667f3bba3fe57a/devinfra/js/debundle/excalidraw/startup_source_inventory.tsv),
   editor unit 490 defines the conversion and 1225–1236 belong to the heading
   module. Check where each declaration actually landed. Putting the conversion
   in the heading file might preserve behavior but would miss its upstream home.

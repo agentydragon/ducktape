@@ -81,8 +81,8 @@ retried the 15 remaining positive `checkMove` calls with no flags at
 `193ba57c34`. Fourteen stopped on host reads (12 report, one Object, one
 factory). Only the caught throw in [nested_member_read](../cli/tests/runtime/nested_member_read_test.mjs)
 completed normally. Its [earlier refusal](https://app.buildbuddy.io/invocation/68cad8b4-86bd-480a-82cf-5b11166d778b)
-required a stronger exchange proof. The [caught allocation rule](../EsmSplit/CoreJS/CaughtAllocation.lean)
-now proves equal outcomes at every fuel bound. The [strict run](https://app.buildbuddy.io/invocation/7baccf77-cba2-47f8-bcb5-0fce656cd9cc)
+required a stronger exchange proof. The [caught allocation rule](https://github.com/agentydragon/ducktape/blob/ff804e970a/devinfra/js/debundle/lean/EsmSplit/CoreJS/CaughtAllocation.lean)
+proved equal outcomes at every fuel bound. The [strict run](https://app.buildbuddy.io/invocation/7baccf77-cba2-47f8-bcb5-0fce656cd9cc)
 certifies the move and Node observes `labels: ["ready"]` in the original
 and published entries. Rethrowing instead of returning fails the guard:
 only the reordered program allocates the record before the throw.

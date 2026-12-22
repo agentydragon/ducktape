@@ -255,10 +255,10 @@ At `4b6b4fce91`, both unsplit entries passed their Node API checks.
 The debundle CLI rejected both while constructing the initial state,
 before applying a move or writing any modules. **Upstream files recovered: 0 in each package.**
 
-| Input                                                                                                                | First upstream file requested                                                                                                                                                                                                                                                                                                                         | First blocker                                                                                                                     |
-| -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| Acorn 8.19.0, published `dist/acorn.mjs` (234,658 bytes, 444 units)                                                  | [Unicode identifier continuation table](https://github.com/acornjs/acorn/blob/0e0ece7cc7202624d4aca531be4b515b0114b5d0/acorn/src/generated/astralIdentifierCodes.js), unit 0 in [the historical move request](https://github.com/agentydragon/ducktape/blob/d3e2a6c8/devinfra/js/debundle/integration/library_splits/operations_ladder/acorn.json)    | Unit 0 is `var astralIdentifierCodes = […]`. Both the declaration kind and the array initializer exceed the supported move rules. |
-| semver 7.8.6, complete CommonJS `index.js` bundled as ESM by esbuild 0.28.2 (47 input files, 70,852 bytes, 50 units) | [Internal constants](https://github.com/npm/node-semver/blob/b37b033b585ad5e575afeccadb426ea41bc6cea4/internal/constants.js), unit 2. [The move request](https://github.com/agentydragon/ducktape/blob/bf3c84b36d/devinfra/js/debundle/integration/library_splits/operations_ladder/semver.json) puts its two bundler helpers in `runtime.mjs` first. | Unit 0 is `var __getOwnPropNames = Object.getOwnPropertyNames`. Selecting only the constants wrapper also fails at unit 0.        |
+| Input                                                                                                                | First upstream file requested                                                                                                                                                                                                                                                                                                                              | First blocker                                                                                                                     |
+| -------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Acorn 8.19.0, published `dist/acorn.mjs` (234,658 bytes, 444 units)                                                  | [Unicode identifier continuation table](https://github.com/acornjs/acorn/blob/0e0ece7cc7202624d4aca531be4b515b0114b5d0/acorn/src/generated/astralIdentifierCodes.js), unit 0 in [the historical move request](https://github.com/agentydragon/ducktape/blob/d3e2a6c8/devinfra/js/debundle/lean/integration/library_splits/operations_ladder/acorn.json)    | Unit 0 is `var astralIdentifierCodes = […]`. Both the declaration kind and the array initializer exceed the supported move rules. |
+| semver 7.8.6, complete CommonJS `index.js` bundled as ESM by esbuild 0.28.2 (47 input files, 70,852 bytes, 50 units) | [Internal constants](https://github.com/npm/node-semver/blob/b37b033b585ad5e575afeccadb426ea41bc6cea4/internal/constants.js), unit 2. [The move request](https://github.com/agentydragon/ducktape/blob/bf3c84b36d/devinfra/js/debundle/lean/integration/library_splits/operations_ladder/semver.json) puts its two bundler helpers in `runtime.mjs` first. | Unit 0 is `var __getOwnPropNames = Object.getOwnPropertyNames`. Selecting only the constants wrapper also fails at unit 0.        |
 
 The CLI reports `unsupported source unit 0` for both entries. It [summarizes every input unit](../../checker/Checker/Move.lean) before checking a move. Picking a different first file therefore cannot bypass this refusal.
 
@@ -272,7 +272,7 @@ The [diagnostic runs](https://app.buildbuddy.io/invocation/c190fa7f-b6cd-403d-b0
 
 | Accepted input                                                                     |   Input size | Moves | Emitted files | Median wall time |    Min–max |
 | ---------------------------------------------------------------------------------- | -----------: | ----: | ------------: | ---------------: | ---------: |
-| [Retrier 0.4.3](retrier/README.md#operations-split), complete published ESM entry  | 13,779 bytes |     1 |             2 |           315 ms | 286–357 ms |
+| [Retrier 0.4.3](retrier/README.md#debundle-split), complete published ESM entry    | 13,779 bytes |     1 |             2 |           315 ms | 286–357 ms |
 | semver diagnostic above, three declarations changed to `const` plus a local export |  1,490 bytes |     2 |             3 |           286 ms | 263–307 ms |
 
 Measured on Linux x86-64 (AMD Ryzen 9 9950X3D) at `9053d98ad9`.
@@ -331,7 +331,7 @@ constants as the original and returned the same object on repeated calls.
 ### Full semver split
 
 With default-export expressions supported, the unchanged full semver entry
-accepted [four moves](https://github.com/agentydragon/ducktape/blob/c2900a608f/devinfra/js/debundle/integration/library_splits/operations_ladder/semver.json). Units 0–1 become the shared
+accepted [four moves](https://github.com/agentydragon/ducktape/blob/c2900a608f/devinfra/js/debundle/x/split_proof/integration/library_splits/operations_ladder/semver.json). Units 0–1 become the shared
 bundler runtime. Units 2–4 recover [`internal/constants.js`](https://github.com/npm/node-semver/blob/b37b033b585ad5e575afeccadb426ea41bc6cea4/internal/constants.js),
 [`internal/debug.js`](https://github.com/npm/node-semver/blob/b37b033b585ad5e575afeccadb426ea41bc6cea4/internal/debug.js),
 and [`internal/re.js`](https://github.com/npm/node-semver/blob/b37b033b585ad5e575afeccadb426ea41bc6cea4/internal/re.js).
@@ -349,7 +349,7 @@ All 24 timed runs passed the Node checks. Measurements use the same host and
 
 ### Recovering all 47 bundled semver files
 
-The [48-move request](https://github.com/agentydragon/ducktape/blob/bf3c84b36d/devinfra/js/debundle/integration/library_splits/operations_ladder/semver.json) places each bundled upstream file
+The [48-move request](https://github.com/agentydragon/ducktape/blob/bf3c84b36d/devinfra/js/debundle/lean/integration/library_splits/operations_ladder/semver.json) places each bundled upstream file
 in its own module at the corresponding `.mjs` path, including `index.mjs`.
 Two generated helpers go into `runtime.mjs`. The public `entry.mjs` imports the
 modules in evaluation order and calls `require_index()` once for its default

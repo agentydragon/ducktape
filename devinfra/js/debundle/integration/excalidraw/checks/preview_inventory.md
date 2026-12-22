@@ -15,7 +15,7 @@ tree-shaken declarations, types, or code inside an individual bundled unit.
 The [inventory](preview_inventory.mjs) uses the original ordinal within
 each chunk. A variable declarator counts once, including destructuring.
 The 1,937 comprise 1,774 declarators, 73 functions and 90 effect statements.
-The [pinned source evidence](https://github.com/agentydragon/ducktape/blob/97abdb945d92bc9373ad80a9bc667f3bba3fe57a/devinfra/js/debundle/integration/excalidraw/startup_source_inventory.tsv)
+The [pinned source evidence](https://github.com/agentydragon/ducktape/blob/97abdb945d92bc9373ad80a9bc667f3bba3fe57a/devinfra/js/debundle/excalidraw/startup_source_inventory.tsv)
 supplies the origin, location and name only. Its output paths describe an
 older split and are ignored. The production build disables source maps;
 see the [map reconstruction](../deferred_placements.md)

@@ -1,6 +1,6 @@
 # Historical placement workload checkpoints
 
-These measurements describe the retired checker. The [Debundle examples](COMPLEXITY_LADDER.md#operations-cli-on-two-full-package-entries) show current package splits.
+These measurements describe the retired checker. The [Debundle examples](COMPLEXITY_LADDER.md#debundle-cli-on-two-full-package-entries) show current package splits.
 
 ## What is pinned
 
@@ -21,7 +21,7 @@ The [original source-file counts](COMPLEXITY_LADDER.md#original-source-files-by-
   original editor bytes and a two-owner placement. The historical heading,
   geometry, and transform-handle subsets required earlier proof routes and
   browser contracts. They are not current constructor successes.
-- The [archived corpus report](https://github.com/agentydragon/ducktape/blob/606c71be8a/devinfra/js/debundle/debundle_cases/README.md) had 207 authored
+- The [archived corpus report](https://github.com/agentydragon/ducktape/blob/606c71be8a/devinfra/js/debundle/lean/debundle_cases/README.md) had 207 authored
   entries in its saved report. The ordinary certification runner selected
   122 previously `agree-accept` rows. The dedicated catchall export fixture
   supplied a separate known-good compiled-constructor request.

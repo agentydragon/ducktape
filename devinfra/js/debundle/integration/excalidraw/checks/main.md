@@ -10,7 +10,7 @@ its static closure. The renderer probe checks the issued `beginPath`,
 
 The [pinned main trial](https://app.buildbuddy.io/invocation/8c4a747d-bf15-47bb-a118-23752040cdd1)
 selected `strokeEllipseWithRotation` in its canonical owner
-[`packages/excalidraw/renderer/interactiveScene.ts`](https://github.com/agentydragon/ducktape/blob/957926c0b9b54fa8a9868afc5f6ad31906cb8210/devinfra/js/debundle/integration/excalidraw/spec/modules/main/packages/excalidraw/renderer/interactiveScene.yaml).
+[`packages/excalidraw/renderer/interactiveScene.ts`](https://github.com/agentydragon/ducktape/blob/957926c0b9b54fa8a9868afc5f6ad31906cb8210/devinfra/js/debundle/excalidraw/spec/modules/main/packages/excalidraw/renderer/interactiveScene.yaml).
 Rust placed unit 1486 of 1,628. Lean checked the original esbuild entry at its public URL with its real providers
 and the browser deployment. Before emission it rejected **retained** unit 23: `expected import.meta.url`.
 A function there reads `import.meta.env.MODE`. Selecting a different renderer cannot remove that read from the source.
@@ -61,7 +61,7 @@ A checked `import.meta.url` contributes no cell. Neither check supplies the modu
 A [CoreJS closure](../../../EsmSplit/CoreJS/ObjectModel.lean) retains lexical bindings and its receiver;
 an opaque closure retains its code and binding slots. The opaque world can store state, but
 passing the same code ordinal to that world does not prove how a JavaScript metadata read resolves.
-The [stable host read](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/EsmSplit/CoreJS/StableIntrinsic.lean) predicate requires the same result
+The [stable host read](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/EsmSplit/CoreJS/StableIntrinsic.lean) predicate requires the same result
 without effects in every host state. Even a getter that always returns the same value can violate that requirement.
 
 A narrow rule could use a hidden capability for the metadata object:

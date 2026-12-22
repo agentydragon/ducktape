@@ -32,7 +32,7 @@ comparison of action wall time. Profile individual declarations before rewriting
 
 ## Debundle build after the request-frame split
 
-On 2026-12-08, compare `//devinfra/js/debundle_core` at
+On 2026-12-08, compare `//devinfra/js/debundle/lean:operations_core` at
 `4f86b50f` (before #22933 and #22934) and `099ce673` (after both). Warm the
 remote action cache for each tree, then in each make the same proof-body edit:
 change `frames_pure`'s `Preserves.refl` term in `OpaqueFrame.lean` to

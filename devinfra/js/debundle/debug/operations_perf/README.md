@@ -6,7 +6,7 @@ Tools behind the 2026-11-30 profile of `//devinfra/js/debundle` on a private pro
 - [`phase.py`](phase.py) `SAMPLES` buckets samples by CLI phase: frontend wait, JSON reads, input decode, move check, output decode.
 - [`sub.py`](sub.py) `SAMPLES KEY [DEPTH]` gives the innermost-frame distribution of the samples whose stack contains `KEY`.
 
-Use `perf record` without `-g` for flat per-symbol shares. Build the binary in its own output base and copy it out before timing. Other worktrees share the session output base and can overwrite `operations_core` mid-run.
+Use `perf record` without `-g` for flat per-symbol shares. Build the binary in its own output base and copy it out before timing. Other worktrees share the session output base and can overwrite `debundle_core` mid-run.
 
 ## Lean caller stacks with perf on Linux
 
@@ -23,7 +23,7 @@ profile_root="${TMPDIR:-/tmp}/agents/$(date +%Y_%m_%d)/operations-frame-pointers
 mkdir -p "$profile_root"
 
 # Materialize the repository with the checkout's existing rules_lean patches.
-bazelisk build //devinfra/js/debundle_core
+bazelisk build //devinfra/js/debundle:debundle_core
 output_base=$(bazelisk info output_base)
 cp -aL "$output_base/external/rules_lean+" "$profile_root/rules_lean"
 
@@ -41,12 +41,12 @@ PYTHON
 
 bazelisk build --remote_download_outputs=all \
   --override_repository="rules_lean+=$profile_root/rules_lean" \
-  //devinfra/js/debundle_core
-cp -L bazel-bin/devinfra/js/debundle/cli_core "$profile_root/operations_core"
+  //devinfra/js/debundle:debundle_core
+cp -L bazel-bin/devinfra/js/debundle/debundle_core "$profile_root/debundle_core"
 
-# Replace the arguments after operations_core with those of the workload.
+# Replace the arguments after debundle_core with those of the workload.
 MIMALLOC_ALLOW_THP=0 perf record -e cpu-clock:u -F 97 --call-graph fp \
-  -o "$profile_root/perf.data" -- "$profile_root/operations_core" SOURCE.js OPS.json OUT
+  -o "$profile_root/perf.data" -- "$profile_root/debundle_core" SOURCE.js OPS.json OUT
 perf report --stdio -i "$profile_root/perf.data"
 perf script -i "$profile_root/perf.data" > "$profile_root/stacks.txt"
 ```

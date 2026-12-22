@@ -75,7 +75,7 @@ Validate each rule against a positive corpus slice and a crossed effect that obs
 At `78e5390a38`, advancing editor 682 (`PlusPromoIcon`) into the existing
 icons module puts its initializer before editor 675. That earlier unit installs
 the ShapeCache static fields. In the Debundle refusal they appear as linked
-units 2351 and 2344 respectively. The [pinned runtime test at #24032](https://github.com/agentydragon/ducktape/blob/727936ec0e50e7b4647a15a515b94aabb5474293/devinfra/js/debundle/integration/excalidraw/checks/icon_jsx_footprint_test.mjs)
+units 2351 and 2344 respectively. The [pinned runtime test at #24032](https://github.com/agentydragon/ducktape/blob/727936ec0e50e7b4647a15a515b94aabb5474293/devinfra/js/debundle/lean/integration/excalidraw/icon_jsx_footprint_test.mjs)
 executed both orders with the original field installer, RoughJS constructor,
 React JSX namespace, clsx, icon factory and all five SVG children.
 
