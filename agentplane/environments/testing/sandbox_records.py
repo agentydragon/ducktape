@@ -68,6 +68,7 @@ class SandboxRecords:
                 _identity_name(spec, identity_uid) if identity_uid is not None else None,
                 identity_uid,
             )
+            await _project_spec(connection, sandbox)
             await connection.execute("SELECT pg_notify($1, $2)", _CHANNEL, f"{namespace}/{name}")
         return _with_version(sandbox, version)
 
@@ -199,9 +200,33 @@ async def _update(connection: asyncpg.Connection, sandbox: dict[str, Any], *, id
         _identity_name(sandbox["spec"], identity_uid),
         identity_uid,
     )
+    await _project_spec(connection, sandbox)
     metadata = sandbox["metadata"]
     await connection.execute("SELECT pg_notify($1, $2)", _CHANNEL, f"{metadata['namespace']}/{metadata['name']}")
     return version
+
+
+async def _project_spec(connection: asyncpg.Connection, sandbox: dict[str, Any]) -> None:
+    """Republish the Dispatcher admission fields after the object update invalidates the spec."""
+    metadata = sandbox["metadata"]
+    spec = sandbox["spec"]
+    await connection.execute(
+        """INSERT INTO environment_spec (
+            environment_uid, created_at, delete_requested_at, spec_generation, template_name, desired_running,
+            wake_on_send, allow_service_account_resume, wake_generation, scope_runtime_state, bootstrap_utf8
+        ) VALUES ($1, $2::text::timestamptz, $3::text::timestamptz, $4, $5, $6, $7, $8, $9, $10, $11)""",
+        metadata["uid"],
+        metadata.get("creationTimestamp"),
+        metadata.get("deletionTimestamp"),
+        metadata["generation"],
+        spec.get("template", ""),
+        spec.get("running", False),
+        spec.get("wakeOnSend", False),
+        (spec.get("resumePolicy") or {}).get("allowOwnServiceAccount", False),
+        spec.get("wakeGeneration", 0),
+        spec.get("scopeRuntimeState", False),
+        spec.get("bootstrap", "").encode(),
+    )
 
 
 def _identity_name(spec: dict[str, Any], identity_uid: str | None) -> str | None:
