@@ -164,3 +164,49 @@ func TestBinaryEntities(t *testing.T) {
 		t.Fatal("lost empty messages")
 	}
 }
+
+func TestBinaryEntityBatches(t *testing.T) {
+	db := baselineDB(t)
+	migratetest.UpTo(t, db, schema, 38)
+	const count = 513
+	postgres.Exec(t, db, `INSERT INTO thread_entity(thread_id,projection_epoch,entity_kind,entity_id,cursor,revision_cursor,pending,entity_index,state)
+ SELECT $1,'epoch','item',n::text,1,2,false,n,json_build_object('turnId',n::text)
+ FROM generate_series(1,$2::int) AS n`, uuid.New(), count)
+	// A failed conversion must leave the JSON intact and the migration retryable.
+	postgres.Exec(t, db, `INSERT INTO thread_entity(thread_id,projection_epoch,entity_kind,entity_id,cursor,revision_cursor,pending,entity_index,state)
+ VALUES ($1,'epoch','item','invalid',1,2,false,1,'{"unknown":true}')`, uuid.New())
+	if err := Up(t.Context(), db); err == nil {
+		t.Fatal("accepted unknown entity data")
+	}
+	if postgres.Count(t, db, "SELECT count(*) FROM thread_entity WHERE state->>'turnId'=entity_id") != count {
+		t.Fatal("failed migration did not preserve the original entities")
+	}
+	postgres.Exec(t, db, "DELETE FROM thread_entity WHERE entity_id='invalid'")
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := db.QueryContext(t.Context(), "SELECT entity_id,state FROM thread_entity")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	seen := 0
+	for rows.Next() {
+		var id string
+		var raw []byte
+		if err := rows.Scan(&id, &raw); err != nil {
+			t.Fatal(err)
+		}
+		var item historypb.ThreadItem
+		if err := proto.Unmarshal(raw, &item); err != nil || item.GetTurnId() != id {
+			t.Fatalf("entity %s: got %v: %v", id, &item, err)
+		}
+		seen++
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if seen != count {
+		t.Fatalf("converted %d entities, want %d", seen, count)
+	}
+}

@@ -14,6 +14,7 @@ go_library(
         "//agentplane/history_service/api/history:history_service_go_proto",
         "//agentplane/postgres/migrate",
         "//agentplane/proto:session_go_proto",
+        "@com_github_lib_pq//:pq",
         "@com_github_pressly_goose_v3//:goose",
         "@org_golang_google_protobuf//encoding/protojson",
         "@org_golang_google_protobuf//proto",
