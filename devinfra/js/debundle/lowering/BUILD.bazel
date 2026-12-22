@@ -1,0 +1,51 @@
+load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_library", "js_test")
+
+js_binary(
+    name = "prefix",
+    testonly = True,
+    data = [
+        "//devinfra/js/debundle/frontend:scope_metadata",
+        "//devinfra/js/debundle/native_js",
+        "//devinfra/js/debundle/native_js:parse_module",
+    ],
+    entry_point = "prefix.mjs",
+    env = {"NATIVE_JS": "$(rootpath //devinfra/js/debundle/native_js:native_js)"},
+    tags = ["manual"],
+)
+
+js_binary(
+    name = "compare_footprints",
+    data = [
+        "scope_footprints.mjs",
+        "statement_shape.mjs",
+        "//devinfra/js/debundle/frontend:parser",
+        "//devinfra/js/debundle/frontend:scope_metadata",
+        "//devinfra/js/debundle/x/translation_validation:lower",
+    ],
+    entry_point = "compare.mjs",
+    env = {"LOWER": "$(rootpath //devinfra/js/debundle/x/translation_validation:lower)"},
+    tags = ["manual"],
+)
+
+js_test(
+    name = "scope_footprints_test",
+    data = [
+        "scope_footprints.mjs",
+        "//devinfra/js/debundle/frontend:parser",
+        "//devinfra/js/debundle/frontend:scope_metadata",
+        "//devinfra/js/debundle/x/translation_validation:lower",
+    ],
+    entry_point = "scope_footprints_test.mjs",
+    env = {"LOWER": "$(rootpath //devinfra/js/debundle/x/translation_validation:lower)"},
+)
+
+# The torture file and subpackage entries are inputs to the experiment.
+js_library(
+    name = "lint_sources",
+    testonly = True,
+    srcs = glob(
+        ["*.mjs"],
+        exclude = ["torture.mjs"],
+    ),
+    visibility = ["//devinfra/js/debundle:__pkg__"],
+)

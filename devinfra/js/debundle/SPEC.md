@@ -2,7 +2,7 @@
 
 What `debundle` guarantees to spec authors: spec scope, selector resolution and
 assignment, as implemented by the Lean Operations
-checker. Operations' acceptance contract: <lean/SPEC.md>. How to write
+checker. Operations' acceptance contract: <operations/SPEC.md>. How to write
 selectors: <docs/selectors.md>. Selector-resolution implementation:
 <docs/selector_resolution.md>.
 
@@ -27,15 +27,15 @@ modules and names. Prove that the files actually emitted realize the
 requested split and preserve observable behavior under the stated contract.
 Verbose YAML is an acceptable cost.
 
-The required [execution contract](lean/SPEC.md#acceptance) uses one
+The required [execution contract](operations/SPEC.md#acceptance) uses one
 suspending machine. Compare the original and reinstalled split before
 jobs and through the FIFO drain at every original budget, including zero
 and one, in each admitted world and common display. Preserve public live
-cells and [certify normal startup](lean/SPEC.md#what-success-must-mean).
+cells and [certify normal startup](operations/SPEC.md#what-success-must-mean).
 The recursive evaluator's depth is no longer a contract. See the
-[implementation gaps](lean/operations/PLAN.md#current-priorities).
+[implementation gaps](operations/PLAN.md#current-priorities).
 Equivalence under arbitrary subsequent client interactions is a
-[research objective](lean/operations/PLAN.md#research-client-interaction-equivalence).
+[research objective](operations/PLAN.md#research-client-interaction-equivalence).
 Test real consumers now, and extend the guarantee one observation at a time.
 
 A sequence of individually proved operations is one implementation choice.
@@ -153,7 +153,7 @@ alpha-renamed. In order, it is:
 2. a **reference** to the spec entity exported under that name: by the
    template's own module if it exports one, else by the one other module that
    does. A name several other modules export makes the template `invalid`;
-3. a name from the [selector globals](lean/selectors/globals.json)
+3. a name from the [selector globals](selectors/globals.json)
    (`Object`, `window`, `console`, …) if the chunk neither declares nor imports it at top
    level. It matches only itself. This list is independent of the host model.
 4. otherwise alpha-renamed.
@@ -246,7 +246,7 @@ resolve normally.
 
 `name:` on a member and the name assigned to `source_matches[].bindings[]`
 respell the spec-owned binding in its logical module
-([Operations § Renaming bindings](lean/operations/README.md#renaming-bindings)).
+([Operations § Renaming bindings](operations/README.md#renaming-bindings)).
 An original chunk's public export names do not change: the printer writes
 `export { count as b }`.
 

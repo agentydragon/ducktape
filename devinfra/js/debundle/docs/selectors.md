@@ -2,7 +2,7 @@
 
 How to write `source_matches[]` selectors that stay valid across minified
 rebuilds. Check selectors with an
-[Operations](../lean/operations/README.md) run.
+[Operations](../operations/README.md) run.
 
 ## The contract and the ladder
 
@@ -178,7 +178,7 @@ the anchor; a note for a pattern it covers is stale.
    stable anchors that distinguish its purpose.
 2. Write a selector following the contract and ladder above, grouping bindings
    from one declaration when useful.
-3. Check it with an [Operations](../lean/operations/README.md) run.
+3. Check it with an [Operations](../operations/README.md) run.
 4. If no purpose-bearing anchor is expressible, keep the name pin and record
    the missing capability as [selector debt](#selector-debt).
 
@@ -581,7 +581,7 @@ source_matches:
 ```
 
 This matches a string literal AST node, not arbitrary source text. The pattern
-uses [`SelectorRegex`](../lean/selector_regex/SelectorRegex.lean) syntax against the decoded string literal value, so it is
+uses [`SelectorRegex`](../selector_regex/SelectorRegex.lean) syntax against the decoded string literal value, so it is
 unanchored unless you write `^` / `$`. Escape the regex as a JavaScript string
 inside the selector source; for example, write `"\\d+"` when the regex should
 see `\d+`.

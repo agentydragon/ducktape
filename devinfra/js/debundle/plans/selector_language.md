@@ -5,7 +5,7 @@ name pin (`selector.binding.name`, debt) or a reference. § 2 awaits owner
 review; § 3 is the language work beyond it.
 
 Constraints: skeletons, never unit ordinals; nothing bakes output-module
-contiguity in (<../lean/SPEC.md> § "Contiguous modules are not a requirement");
+contiguity in (<../operations/SPEC.md> § "Contiguous modules are not a requirement");
 readable for spec authors.
 
 ## 2. One template language (for owner review)

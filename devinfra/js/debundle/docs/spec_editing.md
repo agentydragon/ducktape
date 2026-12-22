@@ -1,7 +1,7 @@
 # Spec layout and authoring fields
 
 Spec tree layout, declared imports and `comment:`/`note:` fields. Edit the YAML
-directly, then check it with [Operations](../lean/operations/README.md).
+directly, then check it with [Operations](../operations/README.md).
 
 ## Tree spec configuration
 
@@ -64,7 +64,7 @@ chunk_renames:
 - Entry renames live in config `chunk_renames`; module YAMLs hold member names.
   The example assumes `print` has a top-level function named `a`. See the
   [entry rename contract](../SPEC.md#entities); check a spec with
-  [Operations](../lean/operations/README.md).
+  [Operations](../operations/README.md).
 
 ## Declaring a module's imports
 

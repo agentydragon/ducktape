@@ -1,0 +1,34 @@
+main_chunk_id: main
+module_roots:
+  main: main
+inputs:
+  root: .
+  js_list_path: devinfra/js/debundle/integration/library_splits/marked/js-files.txt
+unassigned_mode:
+  main: { kind: inline_in_entry }
+import_order:
+  main:
+    - defaults
+    - rules
+    - helpers
+    - Tokenizer
+    - Lexer
+    - Renderer
+    - TextRenderer
+    - Parser
+    - Hooks
+    - Instance
+chunk_imports:
+  main:
+    [
+      { module: defaults },
+      { module: rules },
+      { module: helpers },
+      { module: Tokenizer },
+      { module: Lexer },
+      { module: Renderer },
+      { module: TextRenderer },
+      { module: Parser },
+      { module: Hooks },
+      { module: Instance },
+    ]
