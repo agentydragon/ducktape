@@ -128,6 +128,32 @@ a deleted Sandbox's row once its teardown ends; it is woken by row notices and r
 the LISTEN connection returns. Rows have no admission, so EnvironmentService checks what the CRD did: an
 Identity changes only while nothing runs.
 
+### Typed Environment fields
+
+Goose 20 adds typed tables alongside `sandbox_record`. Goose 21 projects the current
+inventory under row locks. The service still reads the original object during the
+rollout. Existing UIDs, version checks, controller ownership, assignments and volume
+reservations stay on their existing keys. Dispatcher still locks the parent for admission.
+
+A write to the object invalidates its dependent fields in that transaction. New writers
+replace them after the final volume binding or status change. A legacy writer leaves a
+gap instead of a stale projection. Rolling back the service is safe while the object
+remains authoritative. After all writers have rolled, check for gaps:
+
+```sql
+SELECT r.uid FROM sandbox_record r
+LEFT JOIN environment_spec s ON s.environment_uid = r.uid
+LEFT JOIN environment_lifecycle l ON l.environment_uid = r.uid
+WHERE s.environment_uid IS NULL OR l.environment_uid IS NULL;
+```
+
+Before switching readers, run a final versioned catch-up for legacy writes, including
+creates missing a binary receipt. Check receipt equivalence against the original caller,
+initial Identity UID and decoded request. Missing or unrecognized receipts never authorize
+a retry. Validate live Runtime observations separately; readiness expires and cannot be
+recovered from an old condition. Retire the invalidation trigger and object writer only
+after all readers, including Dispatcher and rollback images, use the typed fields.
+
 ### Runtime assignment storage
 
 Migration 16 makes `runtime_assignment` the only stored copy. Updates still take the

@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/createintent"
+
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
@@ -245,8 +247,8 @@ func TestCreateIntentKeepsServiceActorsAndRefusesUnpinnedReceipts(t *testing.T) 
 		t.Fatal("service could not retry its create")
 	}
 	// Older writers stored the name inside the request and the UID alongside it.
-	preCutover, err := json.Marshal(createIntent{
-		Actor:       &intentActor{Kind: "service", ServiceSPIFFEID: actor.ServiceSPIFFEID},
+	preCutover, err := json.Marshal(createintent.Receipt{
+		Actor:       &createintent.Actor{Kind: "service", ServiceSPIFFEID: actor.ServiceSPIFFEID},
 		Request:     json.RawMessage(`{"name":"created-sandbox","template":"pod","identity":"agent"}`),
 		IdentityUID: "expected-uid",
 	})
@@ -265,7 +267,7 @@ func TestCreateIntentKeepsServiceActorsAndRefusesUnpinnedReceipts(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	legacy, err := json.Marshal(createIntent{Caller: &intentCaller{Namespace: namespace, Name: "app"}, Request: requestJSON})
+	legacy, err := json.Marshal(createintent.Receipt{Caller: &createintent.Caller{Namespace: namespace, Name: "app"}, Request: requestJSON})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,8 +278,8 @@ func TestCreateIntentKeepsServiceActorsAndRefusesUnpinnedReceipts(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	legacyService, err := json.Marshal(createIntent{
-		Actor:   &intentActor{Kind: "service", ServiceSPIFFEID: actor.ServiceSPIFFEID},
+	legacyService, err := json.Marshal(createintent.Receipt{
+		Actor:   &createintent.Actor{Kind: "service", ServiceSPIFFEID: actor.ServiceSPIFFEID},
 		Request: legacyRequestJSON,
 	})
 	if err != nil {
