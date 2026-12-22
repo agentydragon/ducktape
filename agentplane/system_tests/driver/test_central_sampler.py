@@ -4,10 +4,12 @@ import asyncio
 from typing import cast
 from unittest.mock import AsyncMock, create_autospec
 
+import grpc
 import pytest
 import pytest_bazel
 
 # gazelle:include_dep @pypi//protobuf
+from agentplane.grpc.calls import ServiceError
 from agentplane.proto.identity_pb2 import EnvironmentTarget
 from agentplane.system_tests.driver import central_sampler, sandbox_cleanup
 from agentplane.system_tests.driver.cluster import Cluster
@@ -32,19 +34,48 @@ def _environment(created: EnvironmentTarget | BaseException) -> EnvironmentServi
 OWNED = EnvironmentTarget(name="owned-sandbox", uid="owned-uid")
 
 
-async def test_unknown_create_outcome_is_not_replayed_or_assumed_gone(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_fresh_identity_can_reach_the_watch_after_initial_refusal(monkeypatch: pytest.MonkeyPatch) -> None:
+    environment = _environment(OWNED)
+    create = cast(AsyncMock, environment.create_environment)
+    create.side_effect = [ServiceError(grpc.StatusCode.INVALID_ARGUMENT, "unknown identity UID"), OWNED]
+    identity = {"namespace": "test", "name": "owned-identity", "uid": "identity-uid"}
+    monkeypatch.setattr(central_sampler, "create_scenario_identity", AsyncMock(return_value=identity))
+    monkeypatch.setattr(central_sampler, "delete_scenario_identity", AsyncMock())
+    release = AsyncMock()
+    monkeypatch.setattr(sandbox_cleanup, "delete_sandbox", release)
+
+    async with central_sampler._owned_native_sandbox(_cluster(), environment, OWNED.name, "pod") as (target, actor):
+        assert target == OWNED
+        assert actor.uid == identity["uid"]
+
+    first, second = create.await_args_list
+    assert first == second
+    assert first.args[0].acting_identity_uid == identity["uid"]
+    release.assert_awaited_once_with(environment, OWNED)
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        TimeoutError("create response was lost"),
+        ServiceError(grpc.StatusCode.UNAVAILABLE, "create response was lost"),
+        ServiceError(grpc.StatusCode.INVALID_ARGUMENT, "invalid template"),
+    ],
+)
+async def test_other_create_failures_are_not_replayed(monkeypatch: pytest.MonkeyPatch, failure: Exception) -> None:
     cluster = _cluster()
-    environment = _environment(TimeoutError("create response was lost"))
+    environment = _environment(failure)
     identity = {"namespace": "test", "name": "owned-identity", "uid": "identity-uid"}
     create_identity = AsyncMock(return_value=identity)
     delete_identity = AsyncMock()
     monkeypatch.setattr(central_sampler, "create_scenario_identity", create_identity)
     monkeypatch.setattr(central_sampler, "delete_scenario_identity", delete_identity)
 
-    with pytest.raises(TimeoutError, match="response was lost"):
+    with pytest.raises(type(failure)) as caught:
         async with central_sampler._owned_native_sandbox(cluster, environment, "owned-sandbox", "pod"):
             pytest.fail("an unknown create must not enter the Sandbox scope")
 
+    assert caught.value is failure
     create_identity.assert_awaited_once()
     cast(AsyncMock, environment.create_environment).assert_awaited_once()
     delete_identity.assert_not_awaited()

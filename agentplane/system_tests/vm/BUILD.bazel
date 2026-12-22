@@ -245,11 +245,11 @@ py_test(
         "//agentplane/system_tests/driver:cluster",
         "//agentplane/testing:kubernetes_apiserver",
         "//agentplane/testing:kubernetes_apiserver_fixtures",
+        "//agentplane/testing:retry",
         "@pypi//aiohttp",
         "@pypi//kubernetes_asyncio",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
-        "@pypi//tenacity",
     ],
 )
 
@@ -268,6 +268,7 @@ py_library(
     deps = [
         ":env_flags",
         "//agentplane/system_tests/driver:tracing",
+        "//agentplane/system_tests/k3s:operator_releases",
         "//agentplane/system_tests/k3s:release_manifests",
         "@pypi//pyyaml",
     ],

@@ -22,7 +22,7 @@ import (
 )
 
 // runtimeProxy owns a replica-local inventory and callable Runtime connections. It never
-// uses the manager's leader-scoped cache or the Controller's observe-only binding watch.
+// uses the manager's reconciliation cache or the Controller's observe-only binding watch.
 type runtimeProxy struct {
 	server *runtimeproxy.Server
 	cache  cache.Cache

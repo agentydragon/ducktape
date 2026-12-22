@@ -2,10 +2,13 @@ package state
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
 	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/publication"
 
@@ -89,7 +92,7 @@ func completeCommit[T any](ctx context.Context, g *State, lease RefreshLease, fe
 		}
 		// leased already checked the parent generation and SHA under the GitHub lock.
 		at := now()
-		if err := settleRefresh(ctx, tx, lease.Key, at); err != nil || len(observations) == 0 {
+		if err := settleRefresh(ctx, tx.Queries, lease.Key, at); err != nil || len(observations) == 0 {
 			return err
 		}
 		var err error
@@ -115,11 +118,14 @@ func completeCommit[T any](ctx context.Context, g *State, lease RefreshLease, fe
 		}
 		// Advance even unchanged checks, but only the exact attempts returned by this poll.
 		if len(ids) != 0 {
-			if _, err := tx.ExecContext(ctx, `UPDATE github_commit_current c SET poll_through_position = $1
-				FROM unnest($2::bigint[]) AS seen(id)
-				WHERE c.app_id = $3 AND c.installation_id = $4 AND c.repository_id = $5
-					AND c.head_sha = $6 AND c.event = 'check_run' AND c.entity_key = seen.id::text
-					AND c.poll_through_position < $1`, lease.pendingThrough, ids, commit.AppID, commit.InstallationID, commit.Subject.RepositoryID, lease.HeadSHA); err != nil {
+			if err := tx.Queries.CompleteCommitStatuses(ctx, sqlcdb.CompleteCommitStatusesParams{
+				PollThroughPosition: int64(lease.pendingThrough),
+				CheckIds:            ids,
+				AppID:               int64(commit.AppID),
+				InstallationID:      int64(commit.InstallationID),
+				RepositoryID:        int64(commit.Subject.RepositoryID),
+				HeadSha:             lease.HeadSHA,
+			}); err != nil {
 				return err
 			}
 		}
@@ -141,11 +147,18 @@ func (f AccessFence) matches(appID, installationID int64, subject SubjectKey) bo
 }
 
 // settleRefresh records a successful refresh of the row at `at`, clearing its failure and retry.
-func settleRefresh(ctx context.Context, tx transaction.Tx, key RefreshKey, at time.Time) error {
-	table, where, args := refreshWhere(key)
-	_, err := tx.ExecContext(ctx, fmt.Sprintf(`UPDATE %s SET last_success_at = $%d, api_wait_since = NULL, error_kind = NULL, error = NULL,
-		error_since = NULL, error_observed_at = NULL, next_attempt = NULL WHERE %s`, table, len(args)+1, where), append(args, at)...)
-	return err
+func settleRefresh(ctx context.Context, q *sqlcdb.Queries, key RefreshKey, at time.Time) error {
+	switch k := key.(type) {
+	case SubjectKey:
+		return q.SettleSubjectRefresh(ctx, sqlcdb.SettleSubjectRefreshParams{RepositoryID: k.RepositoryID, Kind: k.Kind, SubjectKey: k.Key, At: at})
+	case ReviewRefreshKey:
+		return q.SettleReviewRefresh(ctx, sqlcdb.SettleReviewRefreshParams{AppID: k.AppID, InstallationID: k.InstallationID, RepositoryID: k.Subject.RepositoryID, SubjectKind: k.Subject.Kind, SubjectKey: k.Subject.Key, At: at})
+	case CommentRefreshKey:
+		return q.SettleCommentRefresh(ctx, sqlcdb.SettleCommentRefreshParams{AppID: k.AppID, InstallationID: k.InstallationID, RepositoryID: k.Subject.RepositoryID, SubjectKind: k.Subject.Kind, SubjectKey: k.Subject.Key, Event: string(k.Event), At: at})
+	case CommitRefreshKey:
+		return q.SettleCommitRefresh(ctx, sqlcdb.SettleCommitRefreshParams{AppID: k.AppID, InstallationID: k.InstallationID, RepositoryID: k.Subject.RepositoryID, SubjectKind: k.Subject.Kind, SubjectKey: k.Subject.Key, Event: string(k.Event), At: at})
+	}
+	panic("unknown refresh key")
 }
 
 // CompleteReviews commits the current submitted and dismissed reviews under their independent refresh lease.
@@ -190,7 +203,7 @@ func (g *State) CompleteReviews(ctx context.Context, lease RefreshLease, fence A
 				return err
 			}
 		}
-		if err := settleRefresh(ctx, tx, lease.Key, at); err != nil {
+		if err := settleRefresh(ctx, tx.Queries, lease.Key, at); err != nil {
 			return err
 		}
 		if changed {
@@ -205,11 +218,15 @@ func (g *State) CompleteReviews(ctx context.Context, lease RefreshLease, fence A
 }
 
 func (lease RefreshLease) markPRPoll(ctx context.Context, tx transaction.Tx, app, installation int64, subject SubjectKey, event githubmodel.EventName, ids []int64) error {
-	_, err := tx.ExecContext(ctx, `UPDATE github_pr_state_current SET poll_through_position = $1
-		WHERE app_id = $2 AND installation_id = $3 AND repository_id = $4 AND pull_request_number = $5
-			AND event = $6 AND entity_id = ANY($7::bigint[]) AND poll_through_position < $1`,
-		lease.pendingThrough, app, installation, subject.RepositoryID, PRNumber(subject), string(event), ids)
-	return err
+	return tx.Queries.MarkPRPoll(ctx, sqlcdb.MarkPRPollParams{
+		PollThroughPosition: int64(lease.pendingThrough),
+		AppID:               app,
+		InstallationID:      installation,
+		RepositoryID:        int64(subject.RepositoryID),
+		PullRequestNumber:   int64(PRNumber(subject)),
+		Event:               string(event),
+		EntityIds:           ids,
+	})
 }
 
 // SubjectObservation holds the state returned by a successful subject refresh.
@@ -265,7 +282,7 @@ func (g *State) CompleteSubject(ctx context.Context, lease RefreshLease, fence A
 				return err
 			}
 		}
-		if err := settleRefresh(ctx, tx, lease.Key, at); err != nil {
+		if err := settleRefresh(ctx, tx.Queries, lease.Key, at); err != nil {
 			return err
 		}
 		if observation.PullRequest != nil {
@@ -307,33 +324,20 @@ func (g *State) CompleteAccess(ctx context.Context, lease RefreshLease, reposito
 		if _, ok := lease.Key.(AccessKey); !ok {
 			return errors.New("access observations require an access refresh lease")
 		}
-		table, where, args := refreshWhere(lease.Key)
+		key := lease.Key.(AccessKey)
 		at := now()
-		successPlaceholder := len(args) + 1
-		settledArgs := append(append([]any(nil), args...), at)
-		settled := fmt.Sprintf(`last_success_at = $%d, api_wait_since = NULL, app_api_wait_since = NULL, error_kind = NULL, error = NULL, error_since = NULL,
-   error_observed_at = NULL, next_attempt = NULL`, successPlaceholder)
 		if lease.InstallationGeneration == nil {
 			return errors.New("an access lease holds the installation generation it was claimed under")
 		}
 		if repositoryName != nil {
-			result, err := tx.ExecContext(ctx, `UPDATE github_repository SET full_name = $2 WHERE repository_id = $1`,
-				args[2], *repositoryName)
+			result, err := tx.Queries.CompleteAccess(ctx, lease.Key.(AccessKey).RepositoryID, *repositoryName)
 			if err != nil {
 				return err
 			}
-			if updated, err := result.RowsAffected(); err != nil || updated != 1 {
-				return fmt.Errorf("github_repository %v: %d rows renamed: %w", args[2], updated, err)
+			if updated := result; updated != 1 {
+				return fmt.Errorf("github_repository %v: %d rows renamed", key.RepositoryID, updated)
 			}
 		}
-		checkedPlaceholder := successPlaceholder + 1
-		validUntilPlaceholder := checkedPlaceholder + 1
-		installationGenerationPlaceholder := validUntilPlaceholder + 1
-		query := fmt.Sprintf("UPDATE %s SET %s, checked_at = $%d, valid_until = $%d, "+
-			"validated_installation_generation = $%d WHERE %s", table, settled, checkedPlaceholder,
-			validUntilPlaceholder, installationGenerationPlaceholder, where)
-		settledArgs = append(settledArgs, at, at.Add(g.freshness), *lease.InstallationGeneration)
-		_, err := tx.ExecContext(ctx, query, settledArgs...)
-		return err
+		return tx.Queries.ValidateGrant(ctx, sqlcdb.ValidateGrantParams{AppID: key.AppID, InstallationID: key.InstallationID, RepositoryID: key.RepositoryID, Observed: sql.NullTime{Time: at, Valid: true}, Expires: at.Add(g.freshness), ValidatedInstallationGeneration: sql.NullInt64{Int64: *lease.InstallationGeneration, Valid: true}})
 	})
 }

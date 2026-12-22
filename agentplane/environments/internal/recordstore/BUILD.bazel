@@ -1,10 +1,12 @@
 load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+load("//devinfra/go:sqlc.bzl", "sqlc_migrations")
 
 go_library(
     name = "recordstore",
     srcs = [
         "children.go",
         "migrations.go",
+        "ownership.go",
         "published.go",
         "reader.go",
         "records.go",
@@ -14,10 +16,11 @@ go_library(
         "volumes.go",
         "writes.go",
     ],
-    embedsrcs = glob(["migrations/*.sql"]),
+    embedsrcs = [":sql"],
     importpath = "github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore",
     visibility = ["//agentplane/environments:__subpackages__"],
     deps = [
+        "//agentplane/environments/internal/sqlcdb",
         "//agentplane/environments/reference",
         "//agentplane/environments/templatespec",
         "//agentplane/environments/v1:environment_service_go_proto",
@@ -53,8 +56,10 @@ go_test(
     deps = [
         "//agentplane/environments/templatespec",
         "//agentplane/environments/testing/testscheme",
+        "//agentplane/harness_host:harness_host_go_proto",
         "//agentplane/sandboxes/api",
         "//agentplane/session_dispatcher/migrations",
+        "//agentplane/testing/channeltest",
         "//agentplane/testing/postgres",
         "@com_github_google_uuid//:uuid",
         "@io_k8s_api//core/v1:core",
@@ -65,5 +70,13 @@ go_test(
         "@io_k8s_apimachinery//pkg/types",
         "@io_k8s_sigs_controller_runtime//pkg/client",
         "@io_k8s_sigs_controller_runtime//pkg/client/fake",
+        "@org_golang_google_protobuf//proto",
     ],
+)
+
+sqlc_migrations(
+    name = "sql",
+    srcs = glob(["migrations/*.sql"]),
+    probe_table = "environment_template",
+    visibility = ["//agentplane/environments/internal/sqlcdb:__pkg__"],
 )

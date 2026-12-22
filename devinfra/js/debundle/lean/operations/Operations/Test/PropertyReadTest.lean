@@ -1,6 +1,7 @@
 module
 
 import Operations.Machine.Capture
+import Operations.Schedule.Capture
 import Operations.PropertyRead
 import Operations.Startup.Transfer
 
@@ -99,7 +100,56 @@ private def checkMixed : IO Unit := do
       | throw (IO.userError "mixed rotation lost the admitted machine proof")
     have _drained := fun w hw d fuel => MachineCheckpoint.transfer (family.before w hw d fuel)
 
+private def checkEntryOutput : IO Unit := do
+  let log := Expr.callMethod (.prim (.globalRef "console") []) (.str "log") [.str "first"]
+  let input := Program.single [
+    .expr (.assign (.member (.prim (.globalRef "console") []) (.str "log")) .undef),
+    .expr log, .decl .var "saved" (.get (.prim (.globalRef "Math") []) (.str "min"))]
+  let .ok linked _ := link input (initialState World.probe input.regions []) | throw (IO.userError "missing link")
+  let [store,output,read] := unitsOf linked | throw (IO.userError "missing capture rows")
+  let conflicts := Schedule.captureConflicts [.ecmascript]
+  unless (conflicts [output,read] [read,output]).isEmpty do
+    throw (IO.userError "lost a promised read across entry output")
+  if (conflicts [store,output,read] [store,read,output]).isEmpty then
+    throw (IO.userError "assumed a replaced logger was still an entry output")
+
+private def checkIndependentReads : IO Unit := do
+  let read := Expr.get (.prim (.globalRef "Object") []) (.str "freeze")
+  let ps := [HostPromise.ecmascript, .intrinsic .objectDefineProperty, .intrinsic .objectFreeze]
+  let peer := Stmt.expr (.prim (.globalRef "report") [])
+  for flip in [false, true] do
+    let pair ← IO.ofExcept (checkProbePair (program flip peer read) (program (!flip) peer read))
+    let rows := OrderedMachine.scheduleRows pair
+    let conflicts := Schedule.captureConflicts ps rows.before.full rows.after.full
+    let remaining := (HostPromise.withoutReads (conflicts.map (·.read)) ps).1
+    let methods := HostPromise.intrinsics remaining
+    unless methods.contains .objectDefineProperty && !methods.contains .objectFreeze do
+      throw (IO.userError "a displaced capture must invalidate only its own method")
+
+private def checkAliasedStore : IO Unit := do
+  let ps := [HostPromise.ecmascript, .intrinsic .objectDefineProperty, .intrinsic .objectFreeze]
+  let read := Expr.get (.var "copy") (.str "freeze")
+  let p := Program.single [
+    .decl .var "root" (.prim (.globalRef "Object") []),
+    .decl .var "copy" (.var "root"),
+    .decl .var "before" read,
+    .expr (.assign (.member (.var "root") (.str "freeze")) .undef),
+    .decl .var "after" read]
+  let .ok linked _ := link p (initialState World.probe p.regions []) | throw (IO.userError "missing link")
+  let units := unitsOf linked
+  let [root,copy,first,store,last] := units | throw (IO.userError "missing alias rows")
+  let kept := fun id => HostPromise.intrinsics (HostPromise.withoutReads (writtenBefore ps units id) ps).1
+  unless (kept first.id).contains .objectFreeze && !(kept last.id).contains .objectFreeze &&
+      (kept last.id).contains .objectDefineProperty do
+    throw (IO.userError "aliased write invalidated the wrong capture")
+  let conflicts := Schedule.captureConflicts ps units [root,copy,store,first,last]
+  unless conflicts.any (fun c => c.method == .objectFreeze) do
+    throw (IO.userError "lost a capture crossing an aliased write")
+
 public def main : IO Unit := do
+  checkAliasedStore
+  checkEntryOutput
+  checkIndependentReads
   checkReachedPrefix
   checkRotation
   checkMixed

@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
+
 	"github.com/google/uuid"
 
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notifications/github/model" // Distinguishes GitHub-owned types from common notification model types.
@@ -55,7 +57,7 @@ type Status struct {
 
 // LoadStatus returns the shared source state read within q's snapshot. The caller supplies the binding stored on
 // the generic subscription; all GitHub-owned row reads stay behind this package boundary.
-func LoadStatus(ctx context.Context, q Querier, appID, installationID int64, subject SubjectKey) (Status, error) {
+func LoadStatus(ctx context.Context, q *sqlcdb.Queries, appID, installationID int64, subject SubjectKey) (Status, error) {
 	key := AccessKey{AppID: appID, InstallationID: installationID, RepositoryID: subject.RepositoryID}
 	grant, err := loadRefresh(ctx, q, key)
 	if err != nil {
@@ -66,11 +68,11 @@ func LoadStatus(ctx context.Context, q Querier, appID, installationID int64, sub
 		return Status{}, err
 	}
 	access := AccessStatus{RefreshStatus: refresh, Key: key, CurrentlyValid: grant.accessValid(now())}
-	if grant.checkedAt.Valid {
-		access.CheckedAt = utc(grant.checkedAt.Time)
+	if grant.CheckedAt.Valid {
+		access.CheckedAt = utc(grant.CheckedAt.Time)
 	}
-	if grant.validUntil.Valid {
-		access.ValidUntil = utc(grant.validUntil.Time)
+	if grant.ValidUntil.Valid {
+		access.ValidUntil = utc(grant.ValidUntil.Time)
 	}
 	status := Status{Subject: SubjectStatus{Key: subject}, Access: []AccessStatus{access}}
 	row, err := loadRefresh(ctx, q, subject)
@@ -116,10 +118,10 @@ func (g *State) ResourceStatus(ctx context.Context, key ResourceKey) (*RefreshSt
 	if err := key.validate(); err != nil {
 		return nil, err
 	}
-	return loadResourceStatus(ctx, g.db, key)
+	return loadResourceStatus(ctx, g.queries, key)
 }
 
-func loadResourceStatus(ctx context.Context, q Querier, key ResourceKey) (*RefreshStatus, error) {
+func loadResourceStatus(ctx context.Context, q *sqlcdb.Queries, key ResourceKey) (*RefreshStatus, error) {
 	row, err := loadRefresh(ctx, q, key)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -136,34 +138,36 @@ func loadResourceStatus(ctx context.Context, q Querier, key ResourceKey) (*Refre
 
 func (row refreshRow) status() (RefreshStatus, error) {
 	status := RefreshStatus{}
-	if row.lastSuccessAt.Valid {
-		status.LastSuccessAt = utc(row.lastSuccessAt.Time)
+	if row.LastSuccessAt.Valid {
+		status.LastSuccessAt = utc(row.LastSuccessAt.Time)
 	}
-	if row.errorMessage.Valid {
-		kind, err := model.ParseSourceFailureKind(row.errorKind.String)
+	if row.Error.Valid {
+		kind, err := model.ParseSourceFailureKind(row.ErrorKind.String)
 		if err != nil {
 			return RefreshStatus{}, err
 		}
 		status.Failure = &model.SourceFailure{
-			Kind: kind, Message: row.errorMessage.String, Since: row.errorSince.Time.UTC(), ObservedAt: row.errorObservedAt.Time.UTC(),
+			Kind: kind, Message: row.Error.String, Since: row.ErrorSince.Time.UTC(), ObservedAt: row.ErrorObservedAt.Time.UTC(),
 		}
 	}
-	if row.nextAttempt.Valid {
-		status.RetryAt = utc(row.nextAttempt.Time)
+	if row.NextAttempt.Valid {
+		status.RetryAt = utc(row.NextAttempt.Time)
 	}
-	if row.claim.Valid && row.claimUntil.Valid {
-		status.RefreshingUntil = utc(row.claimUntil.Time)
+	if row.Claim != nil && row.ClaimUntil.Valid {
+		status.RefreshingUntil = utc(row.ClaimUntil.Time)
 	}
 	return status, nil
 }
 
-func LoadSubscriptionStatus(ctx context.Context, q Querier, id uuid.UUID) (Status, error) {
-	var app, installation, repository int64
+func LoadSubscriptionStatus(ctx context.Context, q *sqlcdb.Queries, id uuid.UUID) (Status, error) {
 	subject := SubjectKey{}
-	if err := q.QueryRowContext(ctx, `
-		SELECT github_app_id, github_installation_id, github_repository_id, github_subject_kind, github_subject_key
-		FROM subscription WHERE id = $1`, id).
-		Scan(&app, &installation, &repository, &subject.Kind, &subject.Key); err != nil {
+	subscriptionStatusRow, err := q.SubscriptionStatus(ctx, id)
+	app := subscriptionStatusRow.GithubAppID.Int64
+	installation := subscriptionStatusRow.GithubInstallationID.Int64
+	repository := subscriptionStatusRow.GithubRepositoryID.Int64
+	subject.Kind = subscriptionStatusRow.GithubSubjectKind.String
+	subject.Key = subscriptionStatusRow.GithubSubjectKey.String
+	if err != nil {
 		return Status{}, fmt.Errorf("subscription %s GitHub binding: %w", id, err)
 	}
 	subject.RepositoryID = repository

@@ -502,6 +502,8 @@ message SessionStatus {
   bool accepts_detached_input = 11;
   // A continuation is pinned. Destination storage and seal still require verification.
   bool has_native_continuation = 12;
+  // Retained storage, independent of current placement. Never a native conversation ID.
+  string harness_store_uid = 13;
   enum Admission {
     ADMISSION_UNSPECIFIED = 0;
     ADMISSION_OPEN = 1;
@@ -592,6 +594,19 @@ message UnarchiveSessionResponse {
 
 message CreateSessionResponse {
   Session session = 1;
+}
+
+// History ingress only. This grants no read or control access to a Session.
+service JournalAuthorization {
+  rpc CheckJournalExporter(CheckJournalExporterRequest) returns (google.protobuf.Empty) {}
+}
+
+message CheckJournalExporterRequest {
+  string session_id = 1;
+  agentplane.proto.Identity execution_identity = 2;
+  string environment_uid = 3;
+  string harness_store_uid = 4;
+  int64 placement_generation = 5;
 }
 
 message AttachSessionRequest {

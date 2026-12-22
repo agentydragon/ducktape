@@ -25,7 +25,7 @@ only checks a particular bound and cannot supply this certificate. -/
 def CheckedSchedule.checkedFor? (layout : CheckedSchedule ps p q) :
     Option (PLift (MachineFamily.CheckedFor (HostPromise.Worlds ps) p q)) :=
   match layout.proof with
-  | .behavioral plan => plan.checkedFor? layout.pair
+  | .behavioral plan => plan.checkedFor?
   | _ => layout.machineRoute.checkedFor? ps layout.pair
 
 def scheduleBefore? (ps : List HostPromise) (l : CheckedLink p w d)
@@ -86,10 +86,10 @@ structure StartupDecision (ps : List HostPromise) (p q : Program) (d : Display) 
     Except String (PLift (MachineFamily.CheckedFor (HostPromise.Worlds ps) p q))
 
 def CheckedSchedule.prepareStartup (layout : CheckedSchedule ps p q)
-    (completed : StartupCompletes ps p d w referenceFuel)
-    (_level : layout.proof.strength = .allOutcomes) : StartupDecision ps p q d w :=
+    (completed : StartupCompletes ps p d w referenceFuel) :
+    layout.proof.strength = .allOutcomes → StartupDecision ps p q d w :=
   match layout.proof with
-  | .ordered saved =>
+  | .ordered saved => fun _ =>
     ⟨completed.orderedAtReference layout.pair saved.machine, fun accepted => do
       have present : saved.machine.isSome = true := by
         cases h : saved.machine <;> simp_all [StartupCompletes.orderedAtReference, Except.isOk,
@@ -97,21 +97,18 @@ def CheckedSchedule.prepareStartup (layout : CheckedSchedule ps p q)
       let some ⟨family⟩ := MachineFamily.orderedFromWitness? ps layout.pair saved present
         | throw "cannot publish ordered layout: first machine tick not certified"
       return ⟨family⟩⟩
-  | .certified family =>
+  | .certified family => fun _ =>
     ⟨.ok ⟨completed.transfer (family.before w d referenceFuel)⟩,
       fun _ => .ok ⟨family.sameExports, fun w _ => family.before w⟩⟩
-  | .initial same =>
+  | .initial same => fun _ =>
     match MachineFamily.initialFor? ps layout.pair same with
     | some ⟨family⟩ =>
       ⟨.ok ⟨completed.transfer (family.before w completed.1 d referenceFuel)⟩, fun _ => .ok ⟨family⟩⟩
     | none =>
       ⟨.error "unresolved entry exports", fun _ => .error "unresolved entry exports"⟩
-  | .behavioral plan =>
-    match plan.checkedFor? layout.pair with
-    | some ⟨family⟩ =>
-      ⟨.ok ⟨completed.transfer (family.before w completed.1 d referenceFuel)⟩, fun _ => .ok ⟨family⟩⟩
-    | none =>
-      ⟨.error "exchange has no all-budget family", fun _ => .error "exchange has no all-budget family"⟩
+  | .behavioral plan => fun exactLevel =>
+    let family := plan.family exactLevel
+    ⟨.ok ⟨completed.transfer (family.before w completed.1 d referenceFuel)⟩, fun _ => .ok ⟨family⟩⟩
 
 def checkStartupAt (completed : StartupCompletes ps p d w referenceFuel)
     (layout : CheckedSchedule ps p q) (level : layout.proof.strength = .allOutcomes) :=
@@ -131,16 +128,15 @@ theorem publicationFamily_ordered_iff (completed : StartupCompletes ps p d w ref
   cases h : linkedStart pair <;>
     simp [CheckedSchedule.prepareStartup, MachineFamily.orderedFromWitness?, h, Except.isOk, Except.toBool, pure, Except.pure, throw]
 
-/-- A successful reference transfer cannot upgrade a bounded exchange
-script to a publication proof. The saved evidence must cover all budgets. -/
-theorem publicationFamily_behavioral_iff (completed : StartupCompletes ps p d w referenceFuel)
+/-- For an exact exchange the same family supports both reference transfer
+and publication, without another dynamic check. -/
+theorem publicationFamily_behavioral (completed : StartupCompletes ps p d w referenceFuel)
     (pair : CheckedProbePair p q)
-    (plan : ExchangePlan ps p q) (exactLevel : plan.strength = .allOutcomes)
-    (accepted : (checkStartupAt completed ⟨pair, .behavioral plan⟩ exactLevel).isOk = true) :
-    ((CheckedSchedule.prepareStartup ⟨pair, .behavioral plan⟩ completed exactLevel).publicationFamily
-      accepted).isOk ↔ (plan.checkedFor? pair).isSome := by
-  cases h : plan.checkedFor? pair <;>
-    simp [CheckedSchedule.prepareStartup, h, Except.isOk, Except.toBool]
+    (plan : ExchangePlan ps p q) (exactLevel : plan.strength = .allOutcomes) :
+    ∃ accepted : (checkStartupAt completed ⟨pair, .behavioral plan⟩ exactLevel).isOk = true,
+      ((CheckedSchedule.prepareStartup ⟨pair, .behavioral plan⟩ completed exactLevel).publicationFamily
+        accepted).isOk = true :=
+  ⟨rfl, rfl⟩
 
 /-- A strict publication also requires an exact placement and a
 completed reference run in the admitted world. -/

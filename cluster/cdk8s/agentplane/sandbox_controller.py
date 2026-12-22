@@ -517,7 +517,6 @@ def mount_settings(
         namespace=namespace,
         metrics_bind_address=f":{_EMBEDDED_METRICS.number}" if embedded else f":{_METRICS_PORT.number}",
         health_probe_bind_address=f":{_HEALTH_PORT}",
-        runner_gateway_target=environment_service.peer(namespace, embedded=embedded).authority,
         lifecycle_gateway_target=runtime_gateway.service(namespace).authority,
         record_store=config_pb2.RecordStore(database_max_connections=_DATABASE_CONNECTIONS),
     )

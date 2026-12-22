@@ -21,7 +21,6 @@ from google.protobuf.duration_pb2 import Duration
 from more_itertools import one
 from playwright.async_api import Playwright, expect
 from python.runfiles import Runfiles
-from tenacity import AsyncRetrying, stop_after_delay, wait_fixed
 
 # Aliased: the MCP edge's config_pb2 is also imported.
 from agentplane.action_service import config_pb2 as action_config_pb2
@@ -47,6 +46,7 @@ from agentplane.system_tests.driver.mcp_connection import connected_session
 from agentplane.testing.go_process import GrpcHealth, HttpReadiness, Readiness, go_process
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from agentplane.testing.postgres_url import go_postgres_url
+from agentplane.testing.retry import exception_attempts
 from agentplane.testing.tls import issue_workload_leaf, make_ca
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from testing.asgi import serve_app_in_loop
@@ -340,7 +340,7 @@ async def external_mcp(
             async with httpx.AsyncClient(
                 base_url=app_url, verify=app.login_ca, cookies=app.cookies, headers={"Origin": app_url}, timeout=15
             ) as bff:
-                async for attempt in AsyncRetrying(stop=stop_after_delay(15), wait=wait_fixed(0.1), reraise=True):
+                async for attempt in exception_attempts(timeout=15, interval=0.1):
                     with attempt:
                         response = await rpc(bff, "actions", "ListActionGroups")
                         assert response.status_code == 200
@@ -449,7 +449,7 @@ async def test_external_mcp_connection_uses_its_consented_identity(
         terminal_state = (
             action_service_pb2.ACTION_STATE_SUCCEEDED if allowed else action_service_pb2.ACTION_STATE_DENIED
         )
-        async for attempt in AsyncRetrying(stop=stop_after_delay(20), wait=wait_fixed(0.2), reraise=True):
+        async for attempt in exception_attempts(timeout=20, interval=0.2):
             with attempt:
                 receipt_response = await rpc(
                     operator_bff,

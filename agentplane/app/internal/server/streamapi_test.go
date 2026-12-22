@@ -16,6 +16,7 @@ import (
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/proto"
@@ -323,11 +324,7 @@ func TestEnvironmentGetCancelsUpstreamWithRequest(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("request cancellation did not reach EnvironmentService Get")
 	}
-	select {
-	case <-done:
-	case <-time.After(time.Second):
-		t.Fatal("EnvironmentService Get did not finish after request cancellation")
-	}
+	channeltest.ClosedWithin(t, time.Second, done, "EnvironmentService Get cancellation")
 }
 
 func (s *typedHistoryServer) WatchSessionSummaries(req *historypb.WatchSessionSummariesRequest, stream grpc.ServerStreamingServer[historypb.WatchSessionSummariesResponse]) error {

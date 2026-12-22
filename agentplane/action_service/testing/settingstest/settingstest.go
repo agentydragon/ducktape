@@ -3,9 +3,15 @@
 package settingstest
 
 import (
+	"crypto/ecdh"
+	"crypto/rand"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/pem"
 	"errors"
 	"os"
 	"strings"
+	"testing"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
@@ -66,4 +72,22 @@ func svid(server string) *peertlsconfig.ClientTLS {
 
 func peer(target, server string) *actionconfig.ServicePeer {
 	return &actionconfig.ServicePeer{Target: new(target), RequestTimeout: durationpb.New(5 * time.Second), Tls: svid(server)}
+}
+
+// WebPush returns fresh settings, the configured PKCS #8 PEM, and the public key a browser subscribes with.
+func WebPush(t testing.TB) (*actionconfig.WebPush, string, string) {
+	t.Helper()
+	private, err := ecdh.P256().GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := &actionconfig.WebPush{
+		Subject: new("mailto:test-vapid@agentplane.test"), PublicBaseUrl: new("https://app.test/"), AllowedPushHosts: []string{"push.test"},
+	}
+	return settings, string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})),
+		base64.RawURLEncoding.EncodeToString(private.PublicKey().Bytes())
 }

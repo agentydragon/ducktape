@@ -15,6 +15,7 @@ import httpx
 from google.protobuf.json_format import MessageToDict
 from google.protobuf.message import Message
 from opentelemetry import trace
+from tenacity import AsyncRetrying, retry_if_exception, stop_after_attempt, wait_fixed
 
 from agentplane.app.testing.client import Client
 from agentplane.crd_group import GROUP
@@ -282,7 +283,15 @@ async def suspend_and_delete(cluster: Cluster, client: Client, name: str, uid: s
         "system_test.sandbox.cleanup", attributes={"sandbox.name": name, "sandbox.uid": uid}
     ) as cleanup:
         target = identity_pb2.EnvironmentTarget(name=name, uid=uid)
-        await client.suspend_sandbox(target)
+        # Suspend sets running=false on the exact UID, even if a prior call lost its reply.
+        async for attempt in AsyncRetrying(
+            retry=retry_if_exception(lambda e: isinstance(e, httpx.HTTPStatusError) and e.response.status_code == 503),
+            stop=stop_after_attempt(3),
+            wait=wait_fixed(1),
+            reraise=True,
+        ):
+            with attempt:
+                await client.suspend_sandbox(target)
         cleanup.add_event("suspend.accepted")
         # Deletion admission reads effective mode, which the controller publishes after the spec write.
         delete_requested = False

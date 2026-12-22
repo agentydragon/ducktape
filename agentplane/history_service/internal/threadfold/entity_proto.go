@@ -4,7 +4,6 @@ import (
 	"fmt"
 
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -43,7 +42,7 @@ func EntityKindOf(e *historypb.ThreadEntity) (EntityKind, error) {
 	}
 }
 
-// EntityState returns the canonical variant message stored as ProtoJSON.
+// EntityState returns the canonical variant message stored as binary protobuf.
 func EntityState(e *historypb.ThreadEntity) (proto.Message, error) {
 	switch v := e.Entity.(type) {
 	case *historypb.ThreadEntity_ViewState:
@@ -61,7 +60,7 @@ func EntityState(e *historypb.ThreadEntity) (proto.Message, error) {
 	}
 }
 
-// ParseEntity reads indexed columns and their canonical variant ProtoJSON.
+// ParseEntity reads indexed columns and their canonical variant binary protobuf.
 func ParseEntity(e *historypb.ThreadEntity, kind EntityKind, pending bool, state []byte) error {
 	var value proto.Message
 	switch kind {
@@ -83,7 +82,7 @@ func ParseEntity(e *historypb.ThreadEntity, kind EntityKind, pending bool, state
 	default:
 		return fmt.Errorf("unknown entity kind %q", kind)
 	}
-	if err := protojson.Unmarshal(state, value); err != nil {
+	if err := proto.Unmarshal(state, value); err != nil {
 		return fmt.Errorf("%s row %s: %w", kind, e.EntityId, err)
 	}
 	return ValidateEntity(e, pending)
@@ -130,7 +129,7 @@ func ValidateOperational(o *historypb.ThreadOperational) error {
 
 func ReadViewState(data []byte) (*historypb.ThreadViewState, error) {
 	v := &historypb.ThreadViewState{}
-	if err := protojson.Unmarshal(data, v); err != nil {
+	if err := proto.Unmarshal(data, v); err != nil {
 		return nil, err
 	}
 	if v.Controls == nil {

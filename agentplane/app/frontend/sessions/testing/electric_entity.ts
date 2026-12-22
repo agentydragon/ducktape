@@ -1,4 +1,4 @@
-import { toJson, type JsonValue } from "@bufbuild/protobuf";
+import { toBinary } from "@bufbuild/protobuf";
 
 import {
   ThreadCommandOutcome,
@@ -26,7 +26,7 @@ export const ELECTRIC_SCHEMAS: Record<string, Columns> = {
     cursor: { type: "int8", not_null: true },
     revision_cursor: { type: "int8", not_null: true },
     pending: { type: "bool", not_null: true },
-    state: { type: "jsonb", not_null: true },
+    state: { type: "bytea", not_null: true },
   },
   thread_payload_chunk: {
     thread_id: { type: "uuid", not_null: true, pk_index: 0 },
@@ -44,22 +44,22 @@ export const ELECTRIC_SCHEMAS: Record<string, Columns> = {
 export function electricEntityVariant(entity: ThreadEntity["entity"]): {
   kind: string;
   pending: boolean;
-  state: JsonValue;
+  state: Uint8Array;
 } {
   switch (entity.case) {
     case "viewState":
-      return { kind: "view_state", pending: false, state: toJson(ThreadViewStateSchema, entity.value) };
+      return { kind: "view_state", pending: false, state: toBinary(ThreadViewStateSchema, entity.value) };
     case "item":
-      return { kind: "item", pending: false, state: toJson(ThreadItemSchema, entity.value) };
+      return { kind: "item", pending: false, state: toBinary(ThreadItemSchema, entity.value) };
     case "confirmedInput":
-      return { kind: "confirmed_input", pending: false, state: toJson(ThreadConfirmedInputSchema, entity.value) };
+      return { kind: "confirmed_input", pending: false, state: toBinary(ThreadConfirmedInputSchema, entity.value) };
     case "lifecycle":
-      return { kind: "lifecycle", pending: false, state: toJson(ThreadLifecycleSchema, entity.value) };
+      return { kind: "lifecycle", pending: false, state: toBinary(ThreadLifecycleSchema, entity.value) };
     case "command":
       return {
         kind: "command",
         pending: entity.value.outcome === ThreadCommandOutcome.PENDING,
-        state: toJson(ThreadCommandSchema, entity.value),
+        state: toBinary(ThreadCommandSchema, entity.value),
       };
     case undefined:
       throw new Error("Fixture entity has no variant.");

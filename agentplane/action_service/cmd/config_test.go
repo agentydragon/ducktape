@@ -1,10 +1,6 @@
 package main
 
 import (
-	"crypto/ecdh"
-	"crypto/rand"
-	"crypto/x509"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"slices"
@@ -14,6 +10,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
+	"github.com/agentydragon/ducktape/agentplane/action_service/testing/settingstest"
 	"github.com/agentydragon/ducktape/agentplane/identity/operator"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
@@ -218,15 +215,7 @@ func TestWebPushIsOffUnlessConfiguredAndReadsItsKeyFromTheEnvironment(t *testing
 	if c, err := loadTestConfig(t, requiredFile); err != nil || c.settings.GetWebPush() != nil {
 		t.Errorf("Web Push without settings: %v, %v", c.settings.GetWebPush(), err)
 	}
-	private, err := ecdh.P256().GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	der, err := x509.MarshalPKCS8PrivateKey(private)
-	if err != nil {
-		t.Fatal(err)
-	}
-	key := string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
+	_, key, _ := settingstest.WebPush(t)
 	c, err := loadTestConfig(t, requiredFile+testWebPush, webPushPrivateKeyEnv+"="+key)
 	if err != nil {
 		t.Fatal(err)

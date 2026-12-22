@@ -81,7 +81,7 @@ func run(ctx context.Context, c *threadconfig.Settings) error {
 	timeout := c.GetRequestTimeout().AsDuration()
 	opts := append(methods.ServerOptions(timeout), observability.GRPCServerOption(), grpc.Creds(security))
 	server := grpc.NewServer(opts...)
-	pb.RegisterThreadServiceServer(server, &rpc.Service{Store: store.Store{DB: db}, Timeout: timeout, Poll: c.GetWatchPollInterval().AsDuration(), Lease: c.GetWatchLease().AsDuration()})
+	pb.RegisterThreadServiceServer(server, &rpc.Service{Store: store.New(db), Timeout: timeout, Poll: c.GetWatchPollInterval().AsDuration(), Lease: c.GetWatchLease().AsDuration()})
 	h := health.NewServer()
 	healthpb.RegisterHealthServer(server, h)
 	stopGate := identitycache.GateHealth(ctx, h, ids.WaitCurrent)

@@ -7,18 +7,11 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
+
 	"github.com/agentydragon/ducktape/agentplane/postgres"
-	"github.com/prometheus/client_golang/prometheus"
-	"sigs.k8s.io/controller-runtime/pkg/metrics"
 )
 
 const writerTimeout = 45 * time.Second
-
-var lastPass = prometheus.NewGauge(prometheus.GaugeOpts{Name: "agentplane_sandbox_last_success_timestamp_seconds", Help: "Unix time of the last successful Sandbox reconciliation on this replica."})
-
-func init() {
-	metrics.Registry.MustRegister(lastPass)
-}
 
 type writerGate struct {
 	namespace string
@@ -35,9 +28,9 @@ func (g *writerGate) run(ctx context.Context, name string, work func(context.Con
 	}
 	drain, cancel := context.WithTimeout(context.WithoutCancel(ctx), writerTimeout)
 	defer cancel()
-	err := postgres.Transaction(drain, g.locks, sql.TxOptions{}, func(tx *sql.Tx) error {
-		var acquired bool
-		if err := tx.QueryRowContext(drain, `SELECT pg_try_advisory_xact_lock(hashtextextended($1,0))`, recordstore.WriterKey(g.namespace, name)).Scan(&acquired); err != nil {
+	return postgres.Transaction(drain, g.locks, sql.TxOptions{}, func(tx *sql.Tx) error {
+		acquired, err := recordstore.TrySandboxLock(drain, tx, g.namespace, name)
+		if err != nil {
 			return err
 		}
 		if !acquired {
@@ -48,8 +41,4 @@ func (g *writerGate) run(ctx context.Context, name string, work func(context.Con
 		}
 		return work(drain)
 	})
-	if err == nil && name != "" {
-		lastPass.SetToCurrentTime()
-	}
-	return err
 }

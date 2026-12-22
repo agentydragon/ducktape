@@ -31,8 +31,8 @@ func (s *Store) Follow(ctx context.Context, id uuid.UUID, owner Owner, source so
 		if err := watchrow.LockWatch(ctx, tx, id); err != nil {
 			return err
 		}
-		var existing bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM subscription WHERE id=$1)`, id).Scan(&existing); err != nil {
+		existing, err := tx.Queries.HasWatch(ctx, id)
+		if err != nil {
 			return err
 		}
 		if existing {
@@ -50,10 +50,7 @@ func (s *Store) Follow(ctx context.Context, id uuid.UUID, owner Owner, source so
 func (s *Store) RefreshFollow(ctx context.Context, id uuid.UUID, owner Owner, expires time.Time) (bool, error) {
 	var found bool
 	err := s.runner.RunNamed(ctx, transaction.OperationSourceSchedule, func(tx transaction.Tx) error {
-		var expired bool
-		err := tx.QueryRowContext(ctx, `SELECT expires_at<=now() FROM subscription
-			WHERE id=$1 AND owner_identity_name=$2 AND owner_identity_uid=$3 FOR UPDATE`,
-			id, owner.Identity.Name, owner.Identity.UID).Scan(&expired)
+		expired, err := tx.Queries.WatchExpired(ctx, id, owner.Identity.Name, owner.Identity.UID)
 		if errors.Is(err, sql.ErrNoRows) {
 			found = false
 			return nil
@@ -63,14 +60,12 @@ func (s *Store) RefreshFollow(ctx context.Context, id uuid.UUID, owner Owner, ex
 		}
 		found = true
 		if expired {
-			if _, err := tx.ExecContext(ctx, `UPDATE subscription SET expires_at=$2, next_attempt=now(), due_reason=$3, due_reason_at=now() WHERE id=$1`,
-				id, expires, DueFollow); err != nil {
+			if err := tx.Queries.ExtendWatch(ctx, id, expires, new(string(DueFollow))); err != nil {
 				return err
 			}
 			return watchrow.Notify(ctx, tx)
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE subscription SET expires_at=$2 WHERE id=$1`, id, expires)
-		return err
+		return tx.Queries.RefreshWatch(ctx, id, expires)
 	})
 	return found, err
 }

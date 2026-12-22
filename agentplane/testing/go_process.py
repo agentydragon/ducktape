@@ -16,6 +16,7 @@ import httpx
 from grpc_health.v1 import health_pb2, health_pb2_grpc
 from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
+from agentplane.testing.retry import exception_attempts
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from util.net import Listener
 
@@ -83,9 +84,7 @@ class GoProcess:
         )
         async with channel:
             stub = health_pb2_grpc.HealthStub(channel)
-            async for attempt in AsyncRetrying(
-                stop=stop_after_delay(_READY_SECONDS), wait=wait_fixed(0.05), reraise=True
-            ):
+            async for attempt in exception_attempts(timeout=_READY_SECONDS, interval=0.05):
                 with attempt:
                     assert self.process.returncode is None, (
                         f"process exited with {self.process.returncode}:\n{await asyncio.to_thread(self.stderr.read_text)}"

@@ -7,6 +7,8 @@ import (
 	"errors"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
+
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notifications/github/model"
 )
@@ -15,32 +17,17 @@ import (
 // checkpoints let an idle follower converge, while the stable version makes mailbox retries idempotent.
 func (r *Recording) readBranchHead(ctx context.Context, tx transaction.Tx) (page, error) {
 	subscriptionID, subject, appID := r.SubscriptionID, r.Subject, r.Fence.Key.AppID
-	var version int64
-	var repository, branch string
-	var head, previous sql.NullString
-	var observedAt time.Time
-	var webhookSeen sql.NullBool
-	err := tx.QueryRowContext(ctx, `SELECT b.version, b.repository_name, b.branch_name, b.head_sha,
-		b.previous_head_sha, b.observed_at, b.webhook_seen
-		FROM github_branch_observation b LEFT JOIN github_branch_subscription_checkpoint c ON c.subscription_id = $3
-		WHERE b.repository_id = $1 AND b.branch_name = $2 AND b.app_id = $4 AND (c.version IS NULL OR c.version < b.version)`,
-		subject.RepositoryID, subject.Key, subscriptionID, appID).Scan(&version, &repository, &branch, &head, &previous, &observedAt, &webhookSeen)
+	row, err := tx.Queries.BranchHead(ctx, sqlcdb.BranchHeadParams{
+		RepositoryID:   int64(subject.RepositoryID),
+		BranchName:     subject.Key,
+		SubscriptionID: subscriptionID,
+		AppID:          int64(appID),
+	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return page{}, nil
 	}
 	if err != nil {
 		return page{}, err
-	}
-	var headValue, previousValue *string
-	var seenValue *bool
-	if head.Valid {
-		headValue = &head.String
-	}
-	if previous.Valid {
-		previousValue = &previous.String
-	}
-	if webhookSeen.Valid {
-		seenValue = &webhookSeen.Bool
 	}
 	payload, err := json.Marshal(struct {
 		Kind            string    `json:"kind"`
@@ -50,17 +37,15 @@ func (r *Recording) readBranchHead(ctx context.Context, tx transaction.Tx) (page
 		PreviousHeadSHA *string   `json:"previousHeadSha"`
 		ObservedAt      time.Time `json:"observedAt"`
 		WebhookSeen     *bool     `json:"webhookSeen"`
-	}{"branch_head_observation", repository, branch, headValue, previousValue, observedAt.UTC(), seenValue})
+	}{"branch_head_observation", row.RepositoryName, row.BranchName, row.HeadSha, row.PreviousHeadSha, row.ObservedAt.UTC(), row.WebhookSeen})
 	if err != nil {
 		return page{}, err
 	}
-	identity := githubmodel.ObservationEvent{AppID: appID, RepositoryID: subject.RepositoryID, Event: "branch_head", Sequence: version}
+	identity := githubmodel.ObservationEvent{AppID: appID, RepositoryID: subject.RepositoryID, Event: "branch_head", Sequence: row.Version}
 	return page{
 		entries: []entry{{key: identity.SourceEventKey(), payload: payload}},
 		commits: []func(context.Context, transaction.Tx) error{func(ctx context.Context, tx transaction.Tx) error {
-			_, err := tx.ExecContext(ctx, `INSERT INTO github_branch_subscription_checkpoint (subscription_id, version)
-				VALUES ($1, $2) ON CONFLICT (subscription_id) DO UPDATE SET version = GREATEST(github_branch_subscription_checkpoint.version, EXCLUDED.version)`, subscriptionID, version)
-			return err
+			return tx.Queries.RecordBranch(ctx, subscriptionID, row.Version)
 		}},
 	}, nil
 }

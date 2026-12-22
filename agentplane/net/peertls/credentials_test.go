@@ -19,8 +19,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	environmentruntimetransporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
+
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/health"
@@ -659,12 +661,7 @@ func assertGRPCClientReconnectsAfterExpiry(
 	if err := invoke(); err != nil {
 		t.Fatalf("initial Health.Check: %v", err)
 	}
-	var initialCertificate []byte
-	select {
-	case initialCertificate = <-peerCertificates:
-	case <-time.After(time.Second):
-		t.Fatal("server did not observe initial client certificate")
-	}
+	initialCertificate := channeltest.ReceiveWithin(t, time.Second, peerCertificates, "initial client certificate observation")
 	streamCtx, cancelStream := context.WithCancel(context.Background())
 	defer cancelStream()
 	stream, err := grpc_health_v1.NewHealthClient(client).Watch(streamCtx, &grpc_health_v1.HealthCheckRequest{})

@@ -654,28 +654,26 @@ func TestUnreachableDatabaseIsUnavailable(t *testing.T) {
 		expectRefusal(t, http.StatusServiceUnavailable, backendDown)
 }
 
-func TestNoFollowersDoNotNeedWorkerWakeups(t *testing.T) {
-	r := newRoute(t, nil)
-	observe := testwakeups.Observe(t, r.db, integrationDatabase.URL, wakeup.WorkChannel)
-	wakes := func(d delivery, want string) bool {
+func TestOnlyNewReceiptsWakeTheReceiptWorker(t *testing.T) {
+	dsn := integrationDatabase.Clone(t)
+	db := openDatabase(t, dsn)
+	url := serve(t, newHandler(db, nil))
+	observe := testwakeups.Observe(t, db, dsn, wakeup.GitHubReceiptChannel, wakeup.WorkChannel)
+	check := func(d delivery, want string, wantReceiptWake bool) {
 		t.Helper()
-		return observe(func() { d.post(t, r.URL).expect(t, http.StatusAccepted, want) })[wakeup.WorkChannel]
+		woken := observe(func() { d.post(t, url).expect(t, http.StatusAccepted, want) })
+		if woken[wakeup.GitHubReceiptChannel] != wantReceiptWake || woken[wakeup.WorkChannel] {
+			t.Errorf("wakeups for response %s = %v, want receipt wake %t and no subscription wake", want, woken, wantReceiptWake)
+		}
 	}
 	d := signedDelivery("issue_comment", issueComment(7, "wakes"))
-	if wakes(d, acceptedBody) {
-		t.Error("a delivery without followers woke workers")
-	}
-	if wakes(d, duplicateBody) {
-		t.Error("a redelivery woke the workers")
-	}
+	check(d, acceptedBody, true)
+	check(d, duplicateBody, false)
 }
 
 func TestReceiptDoesNotWaitForReconciliation(t *testing.T) {
 	db := openDatabase(t, integrationDatabase.Clone(t))
-	handler := newHandler(db, func(s *observerconfig.GitHubApp, retention *observerconfig.GitHub) {
-		discardPayloads(s, retention)
-		s.AsyncReceipts = proto.Bool(true)
-	})
+	handler := newHandler(db, discardPayloads)
 	url := serve(t, handler)
 	d := signedDelivery("issue_comment", issueComment(7, "pending"))
 	err := transaction.New(db).Run(t.Context(), func(tx transaction.Tx) error {

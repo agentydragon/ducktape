@@ -13,6 +13,7 @@ import (
 	pb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/native"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/typedbackend"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -396,11 +397,7 @@ func TestCloseDoesNotWaitForBlockedResponseSend(t *testing.T) {
 		close(stream.release)
 		t.Fatal("close blocked on the response send")
 	}
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("open did not return")
-	}
+	channeltest.ReceiveWithin(t, 2*time.Second, done, "OpenSession return")
 }
 
 func TestClosedHandlesDoNotAccumulate(t *testing.T) {

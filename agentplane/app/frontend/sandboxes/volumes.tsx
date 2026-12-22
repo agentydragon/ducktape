@@ -2,6 +2,7 @@ import { Anchor, Button, Modal, Table, TextInput, Group, Stack, Text, Title } fr
 import { type JSX, useEffect, useState } from "react";
 import { Link } from "react-router";
 import type { CreateVolumeRequest, Volume } from "../../../environments/v1/environment_service_pb";
+import { listIdentitySessions } from "../sessions/session_client";
 import { TopbarTitle } from "../shell/topbar";
 import { displayableError } from "../transport/client";
 import { deleteVolume, listVolumes } from "./client";
@@ -90,6 +91,28 @@ function VolumeTable({
   | { onPick?: never; onDelete: (request: CreateVolumeRequest) => void }
 )): JSX.Element {
   const [query, setQuery] = useState("");
+  const [references, setReferences] = useState<Map<string, string[]> | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  useEffect(() => {
+    if (!onDelete || !items.some((v) => v.request?.purpose === "HarnessStore")) return;
+    let active = true;
+    void listIdentitySessions()
+      .then((sessions) => {
+        if (!active) return;
+        const byStore = new Map<string, string[]>();
+        for (const session of sessions) {
+          const uid = session.status?.harnessStoreUid;
+          if (uid) byStore.set(uid, [...(byStore.get(uid) ?? []), session.sessionId]);
+        }
+        setReferences(byStore);
+      })
+      .catch((error) => {
+        if (active) setFailure(displayableError(error));
+      });
+    return () => {
+      active = false;
+    };
+  }, [items, onDelete]);
   const visible = items.filter((v) =>
     [
       v.request?.uid,
@@ -133,6 +156,8 @@ function VolumeTable({
               {visible.map((v) => {
                 const r = v.request;
                 if (!r) return null;
+                const linked = references?.get(r.uid) ?? [];
+                const needsSessions = r.purpose === "HarnessStore";
                 return (
                   <Table.Tr key={r.uid}>
                     <Table.Td>
@@ -168,7 +193,21 @@ function VolumeTable({
                     </Table.Td>
                     {onDelete && (
                       <Table.Td>
-                        {canDeleteVolume(v) && (
+                        {needsSessions && !references && (
+                          <Text size="xs">{failure ? "Session lookup failed: " + failure : "Checking Sessions…"}</Text>
+                        )}
+                        {linked.map((id) => (
+                          <Anchor
+                            key={id}
+                            display="block"
+                            size="xs"
+                            component={Link}
+                            to={"/threads/" + encodeURIComponent(id)}
+                          >
+                            Session {id.slice(0, 8)}
+                          </Anchor>
+                        ))}
+                        {canDeleteVolume(v) && (!needsSessions || (references && linked.length === 0)) && (
                           <Button
                             size="compact-xs"
                             variant="light"

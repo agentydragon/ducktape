@@ -7,51 +7,40 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sqlcdb"
+
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 )
 
-type runtimeAssignmentRowScanner interface {
-	Scan(...any) error
-}
+type runtimeAssignmentColumns sqlcdb.GetAssignedRow
 
-type runtimeAssignmentColumns struct {
-	generation      sql.NullInt64
-	incarnationUID  sql.NullString
-	host            sql.NullString
-	port            sql.NullInt64
-	expectedPeerURI sql.NullString
-	admission       sql.NullString
-	acceptedBootID  sql.NullString
-}
-
-func scanRuntimeAssignmentColumns(scanner runtimeAssignmentRowScanner, object *[]byte, version *string,
-	templateUID *sql.NullString, identityName, identityUID *string, assignment *runtimeAssignmentColumns,
-) error {
-	return scanner.Scan(object, version, templateUID, identityName, identityUID,
-		&assignment.generation, &assignment.incarnationUID, &assignment.host, &assignment.port,
-		&assignment.expectedPeerURI, &assignment.admission, &assignment.acceptedBootID)
+func optionalText(x *string) string {
+	if x != nil {
+		return *x
+	}
+	return ""
 }
 
 func (c runtimeAssignmentColumns) value() (*sandboxapi.RuntimeAssignment, error) {
-	if !c.generation.Valid {
+	if !c.Generation.Valid {
 		return nil, nil
 	}
-	if !c.admission.Valid {
+	if c.Admission == nil {
 		return nil, errors.New("typed Runtime assignment has no admission")
 	}
-	admissionValue, ok := environmentpb.RuntimeAdmission_value["RUNTIME_ADMISSION_"+c.admission.String]
+	admissionValue, ok := environmentpb.RuntimeAdmission_value["RUNTIME_ADMISSION_"+*c.Admission]
 	if !ok {
-		return nil, fmt.Errorf("typed Runtime assignment has unknown admission %q", c.admission.String)
+		return nil, fmt.Errorf("typed Runtime assignment has unknown admission %q", *c.Admission)
 	}
 	assignment := &sandboxapi.RuntimeAssignment{
-		Generation:      c.generation.Int64,
-		IncarnationUID:  c.incarnationUID.String,
-		Host:            c.host.String,
-		Port:            int32(c.port.Int64),
-		ExpectedPeerURI: c.expectedPeerURI.String,
+		Generation:      c.Generation.Int64,
+		IncarnationUID:  optionalText(c.IncarnationUID),
+		Host:            optionalText(c.Host),
+		Port:            c.Port.Int32,
+		ExpectedPeerURI: optionalText(c.ExpectedPeerURI),
 		Admission:       environmentpb.RuntimeAdmission(admissionValue),
-		AcceptedBootID:  c.acceptedBootID.String,
+		AcceptedBootID:  optionalText(c.AcceptedBootID),
 	}
 	return normalizeRuntimeAssignment(assignment)
 }
@@ -104,10 +93,7 @@ func runtimeAssignmentsEqual(a, b *sandboxapi.RuntimeAssignment) (bool, error) {
 	return *first == *second, nil
 }
 
-func (s *Store) syncRuntimeAssignment(ctx context.Context, tx *sql.Tx, current, next *sandboxapi.Sandbox) error {
-	if !s.typedAssignments {
-		return nil
-	}
+func (s *Store) syncRuntimeAssignment(ctx context.Context, q *sqlcdb.Queries, current, next *sandboxapi.Sandbox) error {
 	stored := current.Status.RuntimeAssignment
 	desired := next.Status.RuntimeAssignment
 	if desired == nil && stored != nil {
@@ -147,17 +133,27 @@ func (s *Store) syncRuntimeAssignment(ctx context.Context, tx *sql.Tx, current, 
 		}
 	}
 	if stored == nil {
-		_, err = tx.ExecContext(ctx, `INSERT INTO runtime_assignment
-			(environment_uid, generation, incarnation_uid, host, port, expected_peer_uri, admission, accepted_boot_id)
-			VALUES ($1, $2, NULLIF($3, ''), NULLIF($4, ''), NULLIF($5, 0), NULLIF($6, ''), $7, NULLIF($8, ''))`,
-			next.UID, encoded.Generation, encoded.IncarnationUID, encoded.Host, encoded.Port,
-			encoded.ExpectedPeerURI, runtimeAdmissionName(encoded.Admission), encoded.AcceptedBootID)
+		err = q.InsertAssignment(ctx, sqlcdb.InsertAssignmentParams{
+			EnvironmentUID:  string(next.UID),
+			Generation:      encoded.Generation,
+			IncarnationUID:  string(encoded.IncarnationUID),
+			Host:            encoded.Host,
+			Port:            int32(encoded.Port),
+			ExpectedPeerURI: encoded.ExpectedPeerURI,
+			Admission:       runtimeAdmissionName(encoded.Admission),
+			AcceptedBootID:  string(encoded.AcceptedBootID),
+		})
 	} else {
-		_, err = tx.ExecContext(ctx, `UPDATE runtime_assignment SET generation = $2, incarnation_uid = NULLIF($3, ''),
-			host = NULLIF($4, ''), port = NULLIF($5, 0), expected_peer_uri = NULLIF($6, ''), admission = $7,
-			accepted_boot_id = NULLIF($8, '') WHERE environment_uid = $1`,
-			next.UID, encoded.Generation, encoded.IncarnationUID, encoded.Host, encoded.Port,
-			encoded.ExpectedPeerURI, runtimeAdmissionName(encoded.Admission), encoded.AcceptedBootID)
+		err = q.UpdateAssignment(ctx, sqlcdb.UpdateAssignmentParams{
+			EnvironmentUID:  string(next.UID),
+			Generation:      encoded.Generation,
+			IncarnationUID:  string(encoded.IncarnationUID),
+			Host:            encoded.Host,
+			Port:            int32(encoded.Port),
+			ExpectedPeerURI: encoded.ExpectedPeerURI,
+			Admission:       runtimeAdmissionName(encoded.Admission),
+			AcceptedBootID:  string(encoded.AcceptedBootID),
+		})
 	}
 	return err
 }
@@ -166,11 +162,11 @@ func runtimeAdmissionName(admission environmentpb.RuntimeAdmission) string {
 	return strings.TrimPrefix(admission.String(), "RUNTIME_ADMISSION_")
 }
 
-func scanExistingRuntimeAssignment(ctx context.Context, tx *sql.Tx, uid any, columns *runtimeAssignmentColumns) error {
-	err := tx.QueryRowContext(ctx, `SELECT generation, incarnation_uid, host, port, expected_peer_uri, admission, accepted_boot_id
-		FROM runtime_assignment WHERE environment_uid = $1 FOR UPDATE`, uid).Scan(
-		&columns.generation, &columns.incarnationUID, &columns.host, &columns.port,
-		&columns.expectedPeerURI, &columns.admission, &columns.acceptedBootID)
+func scanExistingRuntimeAssignment(ctx context.Context, q *sqlcdb.Queries, uid string, columns *runtimeAssignmentColumns) error {
+	row, err := q.LockAssignment(ctx, uid)
+	if err == nil {
+		*columns = runtimeAssignmentColumns{Generation: sql.NullInt64{Int64: row.Generation, Valid: true}, IncarnationUID: row.IncarnationUID, Host: row.Host, Port: row.Port, ExpectedPeerURI: row.ExpectedPeerURI, Admission: &row.Admission, AcceptedBootID: row.AcceptedBootID}
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}

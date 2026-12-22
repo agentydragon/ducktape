@@ -41,7 +41,7 @@ export function watchCommandOwnership(
         for (const result of results) {
           if (signal.aborted) return;
           if (!requested.delete(result.commandId)) continue;
-          store.transferToDispatcher(result);
+          await store.transferToDispatcher(result);
         }
       }
     } catch {

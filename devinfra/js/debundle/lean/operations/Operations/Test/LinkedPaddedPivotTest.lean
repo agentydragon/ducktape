@@ -28,7 +28,7 @@ private def check (mixed : Bool) : IO Unit := do
   checkPivotExport machine "token" 7
   let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
   let steps := ExchangeScript.scriptFor work.rows.before.units work.rows.after.units
-  unless plan.strength == .allOutcomes && (plan.checkedFor? pair).isSome &&
+  unless plan.strength == .allOutcomes && plan.checkedFor?.isSome &&
       steps == some (if mixed then [2,1] else [1]) do
     throw (IO.userError "unexpected padded read script")
   if (MachineRoute.before? [] pair.before pair.after 0 (some (.script work (some [0])))).isSome then

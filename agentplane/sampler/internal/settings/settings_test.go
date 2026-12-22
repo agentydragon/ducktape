@@ -91,7 +91,7 @@ func TestSettingsAcceptSupportedConfigurations(t *testing.T) {
 			c.Actions = &samplerconfig.Actions{Target: proto.String("actions.fixture.invalid:8081"), Tls: &peertlsconfig.TLS{WorkloadApiSocket: proto.String("unix:///fixture/api.sock")}}
 		},
 		"context group of one API shape": func(c *samplerconfig.Settings) {
-			other := responsesModel()
+			other := testsupport.ResponsesModel()
 			other.ProviderModel = proto.String("other-model")
 			c.Models["other"] = other
 			c.ContextCompatibilityRouteGroups = map[string]*samplerconfig.RouteGroup{"fixture": {Routes: []string{"test-model", "other"}}}
@@ -406,7 +406,7 @@ func TestProviderLeasesCoverPhasesAndTheLongerDatabaseSlack(t *testing.T) {
 	if got, want := s.ProviderAttemptLease(route), 1080*time.Second; got != want {
 		t.Fatalf("route attempt lease %s, want route header + idle + three database intervals %s", got, want)
 	}
-	if got, want := s.ProviderAttemptLease(responsesModel()), 840*time.Second; got != want {
+	if got, want := s.ProviderAttemptLease(testsupport.ResponsesModel()), 840*time.Second; got != want {
 		t.Fatalf("other route attempt lease %s, want %s", got, want)
 	}
 }
@@ -510,7 +510,7 @@ func TestContextCompatibleRoutes(t *testing.T) {
 func TestContextCompatibilityRouteGroupRules(t *testing.T) {
 	groups := func(members map[string][]string) func(*samplerconfig.Settings) {
 		return func(c *samplerconfig.Settings) {
-			other, standard := responsesModel(), responsesModel()
+			other, standard := testsupport.ResponsesModel(), testsupport.ResponsesModel()
 			standard.Responses.ApiDialect = samplerconfig.ResponsesDialect_RESPONSES_DIALECT_STANDARD.Enum()
 			c.Models["other"], c.Models["standard"], c.Models["chat"] = other, standard, chatModel()
 			c.ContextCompatibilityRouteGroups = map[string]*samplerconfig.RouteGroup{}
@@ -750,7 +750,7 @@ func TestLoadSettingsReadsTheFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.GetHealthListen() != ":8081" || !proto.Equal(got.GetModels()["test-model"], responsesModel()) {
+	if got.GetHealthListen() != ":8081" || !proto.Equal(got.GetModels()["test-model"], testsupport.ResponsesModel()) {
 		t.Fatalf("loaded %v", got.Settings)
 	}
 }

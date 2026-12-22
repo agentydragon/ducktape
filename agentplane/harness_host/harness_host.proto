@@ -53,10 +53,13 @@ message InspectHandoffRequest {
 }
 
 message InspectHandoffResponse {
+  // The Runtime checked local closure; no History cursor crosses this RPC.
+  bool local_closure = 2;
   agentplane.proto.Sealed seal = 1;
 }
 
 message RestoreHandoffRequest {
+  bool local_closure = 3;
   InspectHandoffRequest handoff = 1;
   agentplane.proto.Sealed seal = 2;
 }

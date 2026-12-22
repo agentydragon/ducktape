@@ -33,7 +33,7 @@ Deletion first has the runner seal every
 Session: the controller calls `GatewayLifecycle.Quiesce` through the Runtime Gateway and sets the
 `Quiesced` condition. Suspension seals the same way before the Pod stops, recorded as
 `status.quiescedIncarnation`. The controller uses `lifecycle_gateway_target` with the client certificate
-from `runner_gateway_tls`. Older settings may still contain the unused `runner_gateway_target`.
+from `runner_gateway_tls`.
 `identity_claims` is a required setting (`disabled: {}`, or `enabled` with `request_timeout` and `sync_interval`) for the Sandboxes' claims on their Identities; see [SPEC](SPEC.md#identity).
 Storage layouts, compatible attachments and retained identities: [Sandbox storage](../docs/sandbox_storage.md).
 
@@ -218,9 +218,15 @@ for blocked creates and mixed-version rollback.
 
 Each replica repairs missed events by requeuing all rows at the Identity sync
 interval (one minute with claims disabled), plus up to 20% jitter. It also reports
-UID-labelled children without parents, without deleting them. Monitor each replica's
-`agentplane_sandbox_last_success_timestamp_seconds` against pending work and `agentplane_sandbox_orphan_children`
-on the controller metrics listener, separately from serving readiness.
+UID-labelled children without parents, without deleting them. On the controller metrics listener:
+
+- Compare `agentplane_sandbox_last_success_timestamp_seconds` with `agentplane_sandbox_ownership{state="local"}`.
+  Only successful passes on owned rows count. An idle replica can own no rows.
+- Use the maximum across replicas for `agentplane_sandbox_ownership` states `expired` and `unclaimed`
+  and for `agentplane_sandbox_oldest_expired_seconds`. These sample the same namespace; a growing
+  delay indicates pending takeovers. Check `agentplane_sandbox_ownership_audit_timestamp_seconds` for freshness.
+- `agentplane_sandbox_claim_total` counts acquired, renewed, skipped and error outcomes.
+  Skips are normal on peers. Inspect errors alongside `agentplane_sandbox_orphan_children`.
 
 ## Design notes
 

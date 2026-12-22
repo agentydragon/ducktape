@@ -2,7 +2,7 @@
 
 import asyncio
 import shlex
-from collections.abc import AsyncIterator, Callable
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -11,7 +11,6 @@ import grpc
 import pytest
 import pytest_bazel
 from more_itertools import one
-from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
 from agentplane.env.e2e.testing import events, launches
 from agentplane.env.e2e.testing.config import RunnerTestConfig
@@ -19,10 +18,9 @@ from agentplane.env.e2e.testing.process import RunningRunner
 from agentplane.env.runtime.execution import executor_pb2, executor_pb2_grpc
 from agentplane.grpc.calls import ServiceError, dial
 from agentplane.harness_host import harness_host_pb2
+from agentplane.history_service.testing.fixtures import workload_policy_controllers
 from agentplane.history_service.testing.go_service import wait_for_history_session, wait_for_history_snapshot
 from agentplane.net.peertls.config import APP_URI, GATEWAY_SESSIONS_URI, HISTORY_SERVICE_URI
-from agentplane.policy_controller.testing.fixtures import run_policy_controllers
-from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
 from agentplane.proto import command_pb2, event_log_pb2, session_pb2
 from agentplane.proto.identity_pb2 import Identity, SandboxDestination
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
@@ -32,30 +30,15 @@ from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispa
 from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
+from agentplane.testing.retry import assertion_attempts
 from agentplane.testing.scripted_model import ScriptedModel, Text
-from testing.postgres import DatabaseNames
 
 # gazelle:include_dep @pypi//protobuf
 # gazelle:include_dep //agentplane/session_dispatcher:runner_client_fixtures
 pytest_plugins = ("agentplane.session_dispatcher.runner_client_fixtures",)
 
 
-@pytest.fixture
-async def policy_controllers(
-    api_server: KubernetesApiServer,
-    tmp_path: Path,
-    postgres_admin_url: str,
-    database_names: DatabaseNames,
-    history_certificate_crd: None,
-) -> AsyncIterator[PolicyControllers]:
-    async with run_policy_controllers(
-        api_server,
-        tmp_path,
-        postgres_admin_url,
-        database_names,
-        workload_readers=frozenset({GATEWAY_SESSIONS_URI, HISTORY_SERVICE_URI}),
-    ) as controllers:
-        yield controllers
+policy_controllers = workload_policy_controllers(GATEWAY_SESSIONS_URI, HISTORY_SERVICE_URI)
 
 
 @pytest.fixture
@@ -191,9 +174,7 @@ async def rejected_opening(
         session_dispatcher_pb2.CreateSessionRequest(session_id=session_id, identity=identity, spec=spec),
     )
     # Native validation is a delivery outcome after durable Dispatcher admission.
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(30), wait=wait_fixed(0.1), retry=retry_if_exception_type(AssertionError), reraise=True
-    ):
+    async for attempt in assertion_attempts(timeout=30, interval=0.1, reraise=True):
         with attempt:
             session = await dispatcher.get_session(session_id)
             assert session.status.materialization == session_dispatcher_pb2.SessionStatus.MATERIALIZATION_FAILED, (
@@ -318,9 +299,7 @@ async def test_launch_delivery_and_restart_preserve_evidence_and_configuration(
     )
     session = created.session_id
     assert not (await destination.status()).processes
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(15), wait=wait_fixed(0.05), retry=retry_if_exception_type(AssertionError), reraise=True
-    ):
+    async for attempt in assertion_attempts(timeout=15, interval=0.05, reraise=True):
         with attempt:
             assert setup_started_marker.exists()
     opened = await inspect(destination, session)
@@ -329,9 +308,7 @@ async def test_launch_delivery_and_restart_preserve_evidence_and_configuration(
     assert not status.processes
     assert opened.environment_hosted.harness.state == harness_host_pb2.HarnessAttachment.STATE_DETACHED
     setup_release_marker.touch()
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(15), wait=wait_fixed(0.05), retry=retry_if_exception_type(AssertionError), reraise=True
-    ):
+    async for attempt in assertion_attempts(timeout=15, interval=0.05, reraise=True):
         with attempt:
             opened = await inspect(destination, session)
             assert opened.environment_hosted.setup == session_pb2.SETUP_STATE_SUCCEEDED
@@ -447,9 +424,7 @@ async def test_failed_setup_reports_command_failure(
         spec=spec,
         setup_script="exit 42",
     )
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(15), wait=wait_fixed(0.05), retry=retry_if_exception_type(AssertionError), reraise=True
-    ):
+    async for attempt in assertion_attempts(timeout=15, interval=0.05, reraise=True):
         with attempt:
             opened = await inspect(destination, created.session_id)
             assert opened.environment_hosted.setup != session_pb2.SETUP_STATE_RUNNING

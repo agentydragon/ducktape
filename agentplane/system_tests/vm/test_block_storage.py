@@ -16,12 +16,12 @@ import pytest
 import pytest_bazel
 from kubernetes_asyncio import client as k8s
 from kubernetes_asyncio.client.exceptions import ApiException
-from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.vm import block_storage
 from agentplane.system_tests.vm.block_storage import CLAIM_CAPACITY, STORAGE_CLASS, BlockStorage
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
+from agentplane.testing.retry import assertion_attempts
 
 # gazelle:include_dep //agentplane/testing:kubernetes_apiserver_fixtures
 # Scoped to this module, not a package conftest: envtest would join every vm/ unit test's runfiles.
@@ -76,9 +76,7 @@ def workspace_claim(name: str, *, storage_class: str = STORAGE_CLASS) -> k8s.V1P
 
 
 async def wait_for_volumes(core: k8s.CoreV1Api, count: int) -> list[k8s.V1PersistentVolume]:
-    async for attempt in AsyncRetrying(
-        retry=retry_if_exception_type(AssertionError), stop=stop_after_delay(20), wait=wait_fixed(0.05), reraise=True
-    ):
+    async for attempt in assertion_attempts(timeout=20, interval=0.05, reraise=True):
         with attempt:
             volumes = await core.list_persistent_volume()
             assert len(volumes.items) == count

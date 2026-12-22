@@ -9,6 +9,8 @@ import (
 
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
+
 	"github.com/google/uuid"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -222,11 +224,7 @@ func TestFreshPostgresRegistrationsStartEmptyAndWakeTheProvisioner(t *testing.T)
 	if _, err := store.CreateWorkloadRegistration(ctx, 2, record); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case <-changes:
-	case <-time.After(30 * time.Second):
-		t.Fatal("a new registration did not wake the provisioner")
-	}
+	channeltest.ReceiveWithin(t, 30*time.Second, changes, "provisioner wakeup after registration")
 }
 
 func TestWorkloadRegistrationAcceptsOpaqueStatus(t *testing.T) {

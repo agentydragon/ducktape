@@ -14,6 +14,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/publication"
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state/statetest"
 	githubtesting "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/testing"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notifications/github/model" // Distinguishes GitHub-owned types from common notification model types.
 	"github.com/agentydragon/ducktape/agentplane/notifications/model"
@@ -104,11 +105,8 @@ func (g githubFixture) tryObservePullRequest(t *testing.T, sub githubSubscriptio
 
 func (g githubFixture) tryCompletePullRequestRefresh(t *testing.T, sub githubSubscription, observation githubmodel.PullRequestObservation) error {
 	t.Helper()
-	lease, err := g.state.Acquire(t.Context(), sub.Subject)
-	if err != nil || lease == nil {
-		t.Fatalf("pull request refresh lease = %v, %v", lease, err)
-	}
-	base := g.validate(t, g.access())
+	lease := statetest.Acquire(t, g.state, sub.Subject)
+	base := statetest.Validate(t, g.state, g.access())
 	return g.state.CompleteSubject(t.Context(), *lease, base, githubstate.SubjectObservation{PullRequest: &observation})
 }
 
@@ -238,11 +236,8 @@ func TestPendingMergeabilityRetrySurvivesStateReconstructionAndKeepsLastResult(t
 
 	postgres.Exec(t, g.db, `UPDATE github_subject SET next_attempt = now() - interval '1 second'
 		WHERE repository_id = $1 AND kind = $2 AND subject_key = $3`, sub.Subject.RepositoryID, sub.Subject.Kind, sub.Subject.Key)
-	lease, err = g.state.Acquire(t.Context(), sub.Subject)
-	if err != nil || lease == nil {
-		t.Fatalf("refresh after pending deadline = %v, %v", lease, err)
-	}
-	if err := g.state.CompleteSubject(t.Context(), *lease, g.validate(t, g.access()), githubstate.SubjectObservation{PullRequest: &githubmodel.PullRequestObservation{
+	lease = statetest.Acquire(t, g.state, sub.Subject)
+	if err := g.state.CompleteSubject(t.Context(), *lease, statetest.Validate(t, g.state, g.access()), githubstate.SubjectObservation{PullRequest: &githubmodel.PullRequestObservation{
 		BaseRef: "main", HeadSHA: commitC, BaseSHA: commitB,
 		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.Conflicting,
 	}}); err != nil {
@@ -723,18 +718,15 @@ func TestBranchChangeSkipsEmptyPRCachesButFencesFirstRead(t *testing.T) {
 	// A CI delivery can establish a PR subject without ever fetching its base.
 	postgres.Exec(t, g.db, `INSERT INTO github_subject (repository_id, kind, subject_key, generation)
 		SELECT $1, 'pull_request', n::text, 0 FROM generate_series(100, 2099) n`, g.repository)
-	lease, err := g.state.Acquire(t.Context(), sub.Subject)
-	if err != nil || lease == nil {
-		t.Fatalf("initial PR read = %v, %v", lease, err)
-	}
+	lease := statetest.Acquire(t, g.state, sub.Subject)
 	g.deliver(t, "push", onBranch("main"), atCommit(commitC))
-	err = g.state.CompleteSubject(t.Context(), *lease, g.validate(t, g.access()), githubstate.SubjectObservation{
+	err := g.state.CompleteSubject(t.Context(), *lease, statetest.Validate(t, g.state, g.access()), githubstate.SubjectObservation{
 		PullRequest: &githubmodel.PullRequestObservation{
 			BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,
 			State: githubmodel.PullRequestOpen, Mergeability: githubmodel.Conflicting,
 		},
 	})
-	requireDeferred(t, err)
+	statetest.RequireDeferred(t, err)
 	g.deliver(t, "delete", onBranch("main"))
 	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_subject
 		WHERE repository_id = $1 AND kind = 'pull_request' AND generation <> 0`, g.repository); got != 1 {
@@ -758,10 +750,7 @@ func TestBaseBranchPushInvalidatesAndFencesAnInFlightPullRequestRefresh(t *testi
 		t.Fatal(err)
 	}
 	g.forcePullRequestRefreshDue(t, sub)
-	lease, err := g.state.Acquire(t.Context(), sub.Subject)
-	if err != nil || lease == nil {
-		t.Fatalf("in-flight refresh lease = %v, %v", lease, err)
-	}
+	lease := statetest.Acquire(t, g.state, sub.Subject)
 	postgres.Exec(t, g.db, `UPDATE subscription SET next_attempt = now() + interval '1 hour' WHERE id = $1`, sub.ID)
 
 	g.deliver(t, "push", onBranch("main"), atCommit(commitC), labelled("base branch moved"))
@@ -775,7 +764,7 @@ func TestBaseBranchPushInvalidatesAndFencesAnInFlightPullRequestRefresh(t *testi
 	if next := g.subscriptionState(t, sub.ID).nextAttempt; !next.Valid || next.Time.After(time.Now()) {
 		t.Errorf("subscription next attempt = %v, want it due after the base push", next)
 	}
-	err = g.state.CompleteSubject(t.Context(), *lease, g.validate(t, g.access()), githubstate.SubjectObservation{PullRequest: &githubmodel.PullRequestObservation{
+	err = g.state.CompleteSubject(t.Context(), *lease, statetest.Validate(t, g.state, g.access()), githubstate.SubjectObservation{PullRequest: &githubmodel.PullRequestObservation{
 		BaseRef: "main", HeadSHA: commitC, BaseSHA: commitC,
 		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.Conflicting,
 	}})
@@ -798,10 +787,7 @@ func TestBaseBranchPushPreservesPullRequestRefreshFailureBackoff(t *testing.T) {
 		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.Conflicting,
 	})
 	g.forcePullRequestRefreshDue(t, sub)
-	lease, err := g.state.Acquire(t.Context(), sub.Subject)
-	if err != nil || lease == nil {
-		t.Fatalf("failed refresh lease = %v, %v", lease, err)
-	}
+	lease := statetest.Acquire(t, g.state, sub.Subject)
 	retryAt, err := g.state.Fail(t.Context(), *lease, model.FailureRateLimited, "rate limited", protosettings.Fixed(time.Hour))
 	if err != nil {
 		t.Fatal(err)
@@ -820,7 +806,7 @@ func TestBaseBranchPushPreservesPullRequestRefreshFailureBackoff(t *testing.T) {
 		t.Errorf("subject after base push = %+v, want invalidated from %+v", after, before)
 	}
 	blocked, err := g.state.Acquire(t.Context(), sub.Subject)
-	deferred := requireDeferred(t, err)
+	deferred := statetest.RequireDeferred(t, err)
 	if blocked != nil || !deferred.Until.Equal(retryAt) {
 		t.Errorf("refresh during rate-limit backoff = %v, %v; want it held until %v", blocked, deferred.Until, retryAt)
 	}
@@ -835,13 +821,10 @@ func TestRetargetedPullRequestBasePushFencesInFlightRefresh(t *testing.T) {
 	})
 	// The PR webhook schedules a refresh, but the saved snapshot still names main.
 	g.deliver(t, "pull_request", onPullRequest(7), withAction("edited"))
-	lease, err := g.state.Acquire(t.Context(), sub.Subject)
-	if err != nil || lease == nil {
-		t.Fatalf("retarget refresh lease = %v, %v", lease, err)
-	}
+	lease := statetest.Acquire(t, g.state, sub.Subject)
 	// A release push arrives while the API read is in flight and the read discovers the retarget.
 	g.deliver(t, "push", onBranch("release"), atCommit(commitC))
-	err = g.state.CompleteSubject(t.Context(), *lease, g.validate(t, g.access()), githubstate.SubjectObservation{PullRequest: &githubmodel.PullRequestObservation{
+	err := g.state.CompleteSubject(t.Context(), *lease, statetest.Validate(t, g.state, g.access()), githubstate.SubjectObservation{PullRequest: &githubmodel.PullRequestObservation{
 		BaseRef: "release", HeadSHA: commitA, BaseSHA: commitB,
 		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.Mergeable, MergeCommit: testMergeCommit(commitB, commitA),
 	}})

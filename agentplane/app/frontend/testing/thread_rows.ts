@@ -1,4 +1,4 @@
-import { create, fromJson, toJson, type JsonValue, type MessageInitShape } from "@bufbuild/protobuf";
+import { create, fromBinary, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
 import { EventSchema, ItemKind, RecoveryDisposition, TurnStatus, type Event } from "../../../proto/event_pb";
 import { Operation } from "../../../proto/command_pb";
 import {
@@ -19,7 +19,7 @@ import {
 import { electricEntityVariant } from "../sessions/testing/electric_entity";
 import { IDLE_THREAD, SUSPENDED_THREAD, UNNAMED_STOPPED_THREAD } from "./thread_ids";
 import { CONVERSATION_EPOCH } from "./thread_fixture";
-import { THREADS, THREADS_WITH_SANDBOXES } from "./threads";
+import { THREADS, threadById } from "./threads";
 import { shellCallFixtureData } from "./shell_call_data";
 
 export const CONVERSATION_SOURCE = "visual-runner";
@@ -219,7 +219,7 @@ export const fixtureStderr: Event = fixtureEvent({
 
 export function standardRows(threadId: string): Record<string, unknown>[] {
   const suspended = threadId === SUSPENDED_THREAD;
-  const thread = THREADS_WITH_SANDBOXES.find((candidate) => candidate.metadata.threadId === threadId);
+  const thread = threadById(threadId);
   if (!thread) throw new Error(`Unknown fixture Thread: ${threadId}`);
   const rows = [
     viewState(
@@ -793,8 +793,8 @@ export function recoveryRows(threadId: string, kind: "messages" | "tools" | "qui
           ),
         ];
   if (kind === "tools") {
-    const state = fromJson(ThreadItemSchema, rows[0].state as JsonValue);
-    rows[0].state = toJson(
+    const state = fromBinary(ThreadItemSchema, rows[0].state as Uint8Array);
+    rows[0].state = toBinary(
       ThreadItemSchema,
       create(ThreadItemSchema, {
         ...state,

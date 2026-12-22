@@ -18,6 +18,7 @@ import (
 	"time"
 
 	runtimetesting "github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/testing"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
@@ -312,11 +313,7 @@ func TestCodeModeHostStampsOpenedHostWhenItFailsBeforeStamp(t *testing.T) {
 		_, err := manager.Manager.OpenSession(t.Context(), session.ConversationID, journal, (&CodeMode{}).delegate)
 		opened <- err
 	}()
-	select {
-	case <-atStamp:
-	case <-time.After(3 * time.Second):
-		t.Fatal("host did not reach the post-ready stamp")
-	}
+	channeltest.ClosedWithin(t, 3*time.Second, atStamp, "post-ready stamp")
 	peer := peers()[0]
 	// Hold the stamp after session/ready while the actual host exits.
 	if err := peer.Close(); err != nil {
@@ -451,19 +448,11 @@ func TestCodeModeDelegateCancelUsesGlobalIDWithoutSessionID(t *testing.T) {
 	if err := peer.SendDelegate(3001, code.ID()); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case <-started:
-	case <-time.After(3 * time.Second):
-		t.Fatal("delegate did not start")
-	}
+	channeltest.ReceiveWithin(t, 3*time.Second, started, "delegate start")
 	if err := peer.Send(codemode.Frame{Type: codemode.DelegateCancel, ID: new(int64(3001))}); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case <-finished:
-	case <-time.After(3 * time.Second):
-		t.Fatal("delegate/cancel did not cancel the delegate routed by global ID")
-	}
+	channeltest.ClosedWithin(t, 3*time.Second, finished, "delegate cancellation by global ID")
 	if err := code.Detach(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -982,11 +971,7 @@ func TestForegroundObservationYieldsOnlyWhenTheHostAcknowledgesIt(t *testing.T) 
 				close(done)
 			}()
 			id := receiveOperationRequest(t, peer, code.ID())
-			select {
-			case <-code.ForegroundStarted():
-			case <-time.After(3 * time.Second):
-				t.Fatal("wait request did not signal foreground entry")
-			}
+			channeltest.ReceiveWithin(t, 3*time.Second, code.ForegroundStarted(), "foreground entry on wait")
 			sent, err := code.YieldForeground(ctx)
 			if err != nil || sent != (test.next == "operation/yield") {
 				t.Fatalf("yield sent=%v err=%v", sent, err)

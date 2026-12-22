@@ -102,6 +102,21 @@ export function request(state: ActionState, index: number): ActionRequest {
   });
 }
 
+/** A request fixture with an Action identity and scenario-specific fields. */
+export function actionRequest(
+  state: ActionState,
+  index: number,
+  group: string,
+  name: string,
+  fields: Partial<ActionRequest> = {}
+): ActionRequest {
+  return {
+    ...request(state, index),
+    ...fields,
+    action: create(ActionIdentitySchema, { group, name }),
+  };
+}
+
 /** Arguments the ssh group's `exec` Action takes. */
 export const SSH_EXEC_ARGUMENTS: JsonObject = {
   host: "test-host.example",

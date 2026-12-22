@@ -57,7 +57,6 @@ func TestLoadConfigReadsYAMLAndIgnoresPerSettingEnvironment(t *testing.T) {
 		HealthProbeBindAddress: proto.String(":9091"),
 		LifecycleGatewayTarget: proto.String("runtime-gateway:8443"),
 		EnvironmentService:     c.settings.GetEnvironmentService(),
-		RunnerGatewayTarget:    proto.String("environments.{namespace}.svc:8082"),
 		RunnerGatewayTls: &peertlsconfig.ClientTLS{
 			CaFile:    proto.String("/run/agentplane/workload-trust/ca.crt"),
 			ServerUri: proto.String(peertls.SessionDispatcherURI),

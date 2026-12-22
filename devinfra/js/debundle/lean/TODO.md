@@ -15,8 +15,6 @@ These bounds come from the implementation, not ECMAScript. Reaching a model boun
 
 - **Deferred async functions and methods.** An async function body whose `await`s are all top-level statements (`await e;`, `x = await e;` for a local `x`, `const x = await e;`) runs to its first `await` and leaves the continuation as a Promise reaction; the continuation does not run yet. Other `await`s, async methods and async arrows with expression bodies stay deferred until the general suspension design. Stack and callable-source inspection need their own later contract.
 
-- **Remaining Rust resolver consumers.** The stock Operations CLI resolves the authored Excalidraw spec directly. Track remaining imported-placement consumers and the Rust deletion gate in the [Operations plan](operations/PLAN.md).
-
 - **Lean formatter and optional linter.** Evaluate [`lean-fmt`](https://github.com/jcreinhold/lean-fmt), pinned to the project's Lean toolchain ([`lean-toolchain`](lean-toolchain); `v4.36.0` has matching releases). As of 2026-11-21, nixpkgs code search finds no package and our pinned nixpkgs lacks `pkgs/by-name/le/lean-fmt/package.nix`; package it through the shared Nix tool environment if still absent. Check idempotence and compile the formatted corpus before adding pre-commit hooks; land the reformat separately from proof changes. Assess lint rules individually. Keep compilation and axiom audits in Bazel/CI. Existing hooks already check trailing whitespace and final newlines.
 - **Incomplete remote proof-build logs.** On 2026-11-21, `bbr` exited 1 with its streamed log ending during runner cleanup of the checkout, while [invocation c308531d](https://app.buildbuddy.io/invocation/c308531d-d73d-4f83-9b7b-16dc12991c4b) had completed with Lean errors. BuildBuddy's `GetInvocation` and `GetLog` recovered the diagnostics. A later run also lost its execution-tool websocket; the failing layer is not established. Investigate the execution transport and CLI stream; until then, check authoritative invocation logs before classifying a silent exit as a runner failure.
 
@@ -33,6 +31,13 @@ These bounds come from the implementation, not ECMAScript. Reaching a model boun
 - **Residual atomic-group inventory.** `atoms`, `--full-report residual_atomic_groups`: what must move together. `cli/inspection_commands.rs`, `peel/plan`. Operations refuses `per_atomic_group` for unclaimed units.
 - **Gate diagnosis with suggested cuts.** `gate list/describe/cut/diagnose` over saved reports. `cli/gate.rs`.
 - **Skills.** `debundle_{architect,explain,intake,integrator,lane_worker,mint_names,orchestrator,plan_work,stabilize}`, built on the commands above. `skills/`.
+
+The standalone Rust resolver and its libraries (`resolver/`, `selectors/`, `spec/`, `source/`, `artifacts/`) were deleted after [`953b1bcb86`](https://github.com/agentydragon/ducktape/tree/953b1bcb86/devinfra/js/debundle). Operations resolves selectors in Lean; these resolver outputs have no Lean equivalent yet:
+
+- **Outcome report.** `--outcomes-out`: one record per spec entity, including near misses for `no_match`.
+- **Static spec-gap report.** `--spec-gaps-out`: owners reading bindings left unclaimed (`unclaimed`), declared by a later owner (`later`), or runs of unclaimed units between one owner's units (`sandwiched`, a hint); `--proposal-fragments` ordering.
+- **Ownership subset export.** `--ownership-subset`/`--canonical-out`: resolved placement JSON for a named subset of owners.
+- **Independent selector oracle.** `lean/selector_oracle/` compared Lean placements and outcomes against the Rust resolver.
 
 ## Lean build and runtime wiring
 

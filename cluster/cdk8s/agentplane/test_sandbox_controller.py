@@ -469,7 +469,6 @@ def test_runtime_gateway_allows_runtime_clients_without_controller_authority(
         client = find_resource(staging_manifests, "CiliumNetworkPolicy", client_name)["spec"]
         assert client["endpointSelector"]["matchLabels"] == caller.selector
         assert client["egress"] == [{"toEndpoints": [{"matchLabels": gateway.pods.cilium}], "toPorts": rpc_ports}]
-    assert controller_settings.runner_gateway_target == runner_gateway.sessions_service(staging.ENV.namespace).authority
 
 
 if __name__ == "__main__":

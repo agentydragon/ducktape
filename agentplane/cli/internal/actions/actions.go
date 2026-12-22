@@ -3,8 +3,6 @@ package actions
 import (
 	"context"
 	"encoding/json"
-	"io"
-	"os"
 	"strings"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionstate"
@@ -361,20 +359,12 @@ Without --wait it prints the receipt and exits 0 once the request is recorded, w
 }
 
 func (a *commands) readArguments(spec string) (*structpb.Struct, error) {
-	var data []byte
-	var err error
-	switch {
-	case spec == "":
+	if spec == "" {
 		return structpb.NewStruct(map[string]any{})
-	case spec == "-":
-		data, err = io.ReadAll(a.Stdin())
-	case strings.HasPrefix(spec, "@"):
-		data, err = os.ReadFile(spec[1:])
-	default:
-		data = []byte(spec)
 	}
+	data, err := a.ReadValue("--arguments", spec)
 	if err != nil {
-		return nil, invocation.UsageFailure("--arguments: %v", err)
+		return nil, err
 	}
 	var object map[string]any
 	if err := json.Unmarshal(data, &object); err != nil || object == nil {

@@ -15,7 +15,7 @@ export interface ThreadComposerProps {
   canResumeSandbox: boolean;
   composerPlaceholder: string;
   onResumeSandbox: () => void;
-  onSubmit: (text: string, commandId?: string) => boolean;
+  onSubmit: (text: string, commandId?: string) => boolean | Promise<boolean>;
   onInterrupt: (turnId: string) => void;
   children?: ReactNode;
   activity?: ReactNode;
@@ -45,8 +45,11 @@ export function ThreadComposer({
   function submit(): void {
     if (!draft.trim() || !canSend || submitting.current) return;
     submitting.current = true;
-    if (onSubmit(draft, drafts.editor?.revisionId)) drafts.sent();
-    else submitting.current = false;
+    const revision = drafts.editor?.revisionId;
+    void Promise.resolve(onSubmit(draft, revision)).then((saved) => {
+      if (saved) drafts.sent(revision);
+      else submitting.current = false;
+    });
   }
 
   function composerKey(event: KeyboardEvent<HTMLTextAreaElement>): void {

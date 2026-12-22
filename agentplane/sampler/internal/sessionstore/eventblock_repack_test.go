@@ -19,7 +19,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
-	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
@@ -284,13 +284,22 @@ func TestRepackKeepsLiveReadsAndAppendsAvailableDuringBoundedLock(t *testing.T) 
 
 	readerDB := postgres.Open(t, dsn)
 	reader := New(readerDB, 30*time.Second, nil)
-	postgres.Exec(t, store.DB(), `CREATE FUNCTION delay_repack_delete() RETURNS trigger LANGUAGE plpgsql AS $$
-		BEGIN
-			IF OLD.sequence=1 THEN PERFORM pg_sleep(0.10); END IF;
-			RETURN OLD;
-		END; $$`)
-	postgres.Exec(t, store.DB(), `CREATE TRIGGER delay_repack_delete BEFORE DELETE ON sampler_event
-		FOR EACH ROW EXECUTE FUNCTION delay_repack_delete()`)
+	// Hold the first source row so the repack stalls on DELETE while it owns the Session lock.
+	observer := postgres.Open(t, dsn)
+	gate, err := observer.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gate.Rollback()
+	if _, err := gate.ExecContext(t.Context(), `SELECT sequence FROM sampler_event WHERE session_id=$1 AND sequence=1 FOR UPDATE`, session.ID); err != nil {
+		t.Fatal(err)
+	}
+	store.DB().SetMaxOpenConns(1)
+	readerDB.SetMaxOpenConns(1)
+	repackPID := postgres.BackendPID(t, t.Context(), store.DB())
+	livePID := postgres.BackendPID(t, t.Context(), readerDB)
+	gatePID := postgres.BackendPID(t, t.Context(), gate)
+	budget := JournalLockBudget{Wait: DefaultJournalLockWait, Hold: 5 * time.Second}
 
 	type repackOutcome struct {
 		result JournalCompactionResult
@@ -299,42 +308,28 @@ func TestRepackKeepsLiveReadsAndAppendsAvailableDuringBoundedLock(t *testing.T) 
 	repackDone := make(chan repackOutcome, 1)
 	go func() {
 		result, err := store.CompactJournalWithOptions(t.Context(), session.ID, true, JournalCompactionOptions{
-			ContentionRetries: 2, RetryDelay: 10 * time.Millisecond,
+			LockBudget: budget,
 		})
 		repackDone <- repackOutcome{result: result, err: err}
 	}()
 
-	eventually.Within(t, 5*time.Second, func() (bool, string) {
-		var active bool
-		err := reader.DB().QueryRowContext(t.Context(), `SELECT EXISTS(
-			SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND state='active'
-			AND query LIKE 'DELETE FROM sampler_event WHERE session_id%')`).Scan(&active)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return active, "repack batch transaction did not enter its bounded lock window"
-	})
-
-	readStart := time.Now()
+	ctx, cancel := context.WithTimeout(t.Context(), budget.Hold)
+	defer cancel()
+	postgres.WaitForBlocker(t, ctx, observer, repackPID, gatePID)
 	assertFramesEqual(t, eventFrames(t, reader, session.ID, 1, 64), want)
-	if time.Since(readStart) >= 100*time.Millisecond {
-		t.Fatalf("reader was blocked by repack lock for %s", time.Since(readStart))
-	}
 	appendDone := make(chan error, 1)
-	appendStart := time.Now()
 	go func() { appendDone <- appendOneJournalEvent(t.Context(), reader, session.ID) }()
-
-	var outcome repackOutcome
-	select {
-	case outcome = <-repackDone:
-	case <-time.After(5 * time.Second):
-		t.Fatal("repack did not finish its bounded lock transaction")
+	postgres.WaitForBlocker(t, ctx, observer, livePID, repackPID)
+	if err := gate.Rollback(); err != nil {
+		t.Fatal(err)
 	}
+
+	outcome := channeltest.ReceiveWithin(t, 5*time.Second, repackDone, "bounded repack transaction")
 	if outcome.err != nil || !outcome.result.Completed {
 		t.Fatalf("concurrent repack result=%+v err=%v", outcome.result, outcome.err)
 	}
-	if outcome.result.LockHoldMax <= 0 || outcome.result.LockHoldMax > DefaultJournalLockHold {
-		t.Fatalf("measured lock hold=%s, limit=%s", outcome.result.LockHoldMax, DefaultJournalLockHold)
+	if outcome.result.LockHoldMax <= 0 || outcome.result.LockHoldMax > budget.Hold {
+		t.Fatalf("measured lock hold=%s, limit=%s", outcome.result.LockHoldMax, budget.Hold)
 	}
 	select {
 	case err := <-appendDone:
@@ -343,9 +338,6 @@ func TestRepackKeepsLiveReadsAndAppendsAvailableDuringBoundedLock(t *testing.T) 
 		}
 	case <-time.After(time.Second):
 		t.Fatal("live append did not complete after the short repack commit")
-	}
-	if time.Since(appendStart) > time.Second {
-		t.Fatalf("live append waited %s for repack", time.Since(appendStart))
 	}
 	current, err := reader.CurrentCursor(t.Context(), session.ID)
 	if err != nil || current != 65 {
@@ -620,15 +612,7 @@ func TestRepackBlockLimitPreservesCrossingSourceBetweenCommits(t *testing.T) {
 func TestRepackSplitBlockPreservesPendingSamplingProjection(t *testing.T) {
 	store, session, owner := claimedSession(t)
 	const commandID = "split-block-test"
-	admitInput(t, store, session.ID, commandID, "Start")
-	if _, err := store.NextCommand(t.Context(), owner, session.ID); err != nil {
-		t.Fatal(err)
-	}
-	request, prepare := providerAttemptTestPreparation(PendingIntentSampling)
-	intentID, _, err := store.Begin(t.Context(), owner, request, prepare, providerAttemptTestPolicyPointer())
-	if err != nil {
-		t.Fatal(err)
-	}
+	intentID := beginRecoverySampling(t, store, session.ID, owner, commandID)
 	dispatchSequence := func() int {
 		t.Helper()
 		var seq int

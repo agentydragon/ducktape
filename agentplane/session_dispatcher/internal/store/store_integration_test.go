@@ -17,8 +17,10 @@ import (
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
+
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -425,11 +427,7 @@ func TestDeletedSandboxWakesReplicasAndRetainsSessionCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	for replica, sub := range subscribers {
-		select {
-		case <-sub:
-		case <-time.After(5 * time.Second):
-			t.Fatalf("replica %d missed Sandbox deletion wakeup", replica)
-		}
+		channeltest.ReceiveWithin(t, 5*time.Second, sub, fmt.Sprintf("Sandbox deletion wakeup for replica %d", replica))
 	}
 	if uids, err := store.ListSandboxUIDs(ctx); err != nil || len(uids) != 0 {
 		t.Fatalf("cleanup still scans deleted Environment: %v, %v", uids, err)
@@ -798,6 +796,11 @@ func TestWorkloadProofKeepsPodProvenance(t *testing.T) {
 }
 
 func TestDetachedHandoffRetainsTerminalReceiptsAndMovesOnlyPendingWork(t *testing.T) {
+	t.Run("legacy", func(t *testing.T) { testDetachedHandoff(t, true) })
+	t.Run("local", func(t *testing.T) { testDetachedHandoff(t, false) })
+}
+
+func testDetachedHandoff(t *testing.T, legacy bool) {
 	ctx := t.Context()
 	store := testStore(t, 3)
 	id := uuid.NewString()
@@ -813,11 +816,12 @@ func TestDetachedHandoffRetainsTerminalReceiptsAndMovesOnlyPendingWork(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	pin, err := Wire(&harnesshostpb.NativeContinuation{HarnessStoreUid: uuid.NewString(), Harness: sessionpb.Harness_HARNESS_CODEX, NativeSessionId: "conversation"})
+	storeUID := uuid.New()
+	pin, err := Wire(&harnesshostpb.NativeContinuation{HarnessStoreUid: storeUID.String(), Harness: sessionpb.Harness_HARNESS_CODEX, NativeSessionId: "conversation"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DB.ExecContext(ctx, "UPDATE session SET native_continuation=$2 WHERE session_id=$1", id, pin); err != nil {
+	if _, err := store.DB.ExecContext(ctx, "UPDATE session SET native_continuation=$2, harness_store_uid=$3 WHERE session_id=$1", id, pin, storeUID); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.EndSandbox(ctx, sandboxUID); err != nil {
@@ -828,6 +832,9 @@ func TestDetachedHandoffRetainsTerminalReceiptsAndMovesOnlyPendingWork(t *testin
 		t.Fatal(err)
 	}
 	h := &Handoff{SessionID: id, Generation: 1, PreviousUID: sandboxUID, Destination: &sessionpb.ExactEnvironment{Name: "replacement", Uid: uuid.NewString()}, Seal: &sessionpb.Sealed{Cursor: 17, IncarnationUid: proto.String(uuid.NewString())}}
+	if !legacy {
+		h.Seal = nil
+	}
 	if err := store.BeginHandoff(ctx, h, caller); err != nil {
 		t.Fatal(err)
 	}
@@ -839,11 +846,17 @@ func TestDetachedHandoffRetainsTerminalReceiptsAndMovesOnlyPendingWork(t *testin
 	if _, err := store.CloseSession(ctx, h.SessionID, caller); !errors.Is(err, ErrHandoff) {
 		t.Fatalf("close during restore: %v", err)
 	}
-	if err := store.CompleteHandoff(ctx, h, caller); !errors.Is(err, ErrHandoff) {
-		t.Fatalf("premature completion: %v", err)
+	retried, err := store.ReadHandoff(ctx, id, 1)
+	if err != nil || !proto.Equal(retried.Seal, h.Seal) {
+		t.Fatalf("reserved handoff: %+v %v", retried, err)
 	}
-	if err := store.RecordHistoryTransfer(ctx, h); err != nil {
-		t.Fatal(err)
+	if legacy {
+		if err := store.CompleteHandoff(ctx, h, caller); !errors.Is(err, ErrHandoff) {
+			t.Fatalf("premature completion: %v", err)
+		}
+		if err := store.RecordHistoryTransfer(ctx, h); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := store.CompleteHandoff(ctx, h, caller); err != nil {
 		t.Fatal(err)

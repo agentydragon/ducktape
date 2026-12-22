@@ -34,6 +34,7 @@ from agentplane.environments.testing.environment_service_process import (
 )
 from agentplane.grpc.calls import dial
 from agentplane.history_service.api.history import history_service_pb2
+from agentplane.history_service.testing.fixtures import workload_policy_controllers
 from agentplane.history_service.testing.go_service import (
     GoHistoryService,
     go_history_service,
@@ -60,7 +61,6 @@ from agentplane.net.peertls.config import (
     HISTORY_SERVICE_URI,
     SANDBOX_CONTROLLER_URI,
 )
-from agentplane.policy_controller.testing.fixtures import run_policy_controllers
 from agentplane.policy_controller.testing.policy_controller_process import POLICY_MANAGER_URI, PolicyControllers
 from agentplane.proto import event_log_pb2, event_pb2, session_pb2
 from agentplane.sampler import config_pb2 as sampler_config_pb2  # collides with the Dispatcher's config_pb2
@@ -77,7 +77,7 @@ from agentplane.sampler.testing import (
     wait_for_command,
 )
 from agentplane.sampler.testing_store import Store
-from agentplane.sandboxes.testing.kubernetes import SandboxCluster, sandbox_cluster
+from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher import config_pb2
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, admitted, create_and_wait
@@ -87,17 +87,19 @@ from agentplane.system_tests.driver.action_cli import submission
 from agentplane.testing.electric_role import ensure_electric_role
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
-from testing.postgres import DatabaseNames, create_temporary_database
+from testing.postgres import create_temporary_database
 from testing.sqlalchemy_engines import postgres_async_engine
 
 # gazelle:include_dep //agentplane/env/runtime/execution/testing:executor_companion
 # gazelle:include_dep //agentplane/history_service/testing:fixtures
+# gazelle:include_dep //agentplane/testing:sandbox_fixtures
 # gazelle:include_dep //agentplane/testing:codex_fixtures
 # gazelle:include_dep //agentplane/testing:kubernetes_apiserver_fixtures
 # gazelle:include_dep //testing:postgres_fixtures
 pytest_plugins = (
     "agentplane.env.runtime.execution.testing.executor_companion",
     "agentplane.history_service.testing.fixtures",
+    "agentplane.testing.sandbox_fixtures",
     "agentplane.testing.codex_fixtures",
     "agentplane.testing.kubernetes_apiserver_fixtures",
     "testing.postgres_fixtures",
@@ -105,23 +107,7 @@ pytest_plugins = (
 logger = logging.getLogger(__name__)
 
 
-@pytest.fixture
-async def policy_controllers(
-    api_server: KubernetesApiServer,
-    tmp_path: Path,
-    postgres_admin_url: str,
-    database_names: DatabaseNames,
-    history_certificate_crd: None,
-) -> AsyncIterator[PolicyControllers]:
-    """The Gateway and History share a test PolicyService with the production History reader scope."""
-    async with run_policy_controllers(
-        api_server,
-        tmp_path,
-        postgres_admin_url,
-        database_names,
-        workload_readers=frozenset({HISTORY_SERVICE_URI, ACTIONS_URI}),
-    ) as controllers:
-        yield controllers
+policy_controllers = workload_policy_controllers(HISTORY_SERVICE_URI, ACTIONS_URI)
 
 
 @asynccontextmanager
@@ -149,14 +135,6 @@ async def capture_sampler_failure(store: Store, session_id: str) -> AsyncIterato
             except OSError:
                 logger.exception("Could not retain sampler diagnostics collection error")
         raise
-
-
-@pytest.fixture
-async def sandbox(
-    api_server: KubernetesApiServer, policy_controllers: PolicyControllers
-) -> AsyncIterator[SandboxCluster]:
-    async with sandbox_cluster(api_server, policy_controllers) as sandbox:
-        yield sandbox
 
 
 async def assert_history_ready(history: GoHistoryService, session_id: str, through: int) -> None:
@@ -193,7 +171,7 @@ def actions_delegation(prefix: str, *methods: str) -> delegation_pb2.ServiceDele
     )
 
 
-@asynccontextmanager
+@pytest.fixture
 async def gateway_stack(
     sandbox: SandboxCluster,
     database_url: str,
@@ -203,8 +181,7 @@ async def gateway_stack(
     executor_companion: ExecutorCompanion,
     code_mode_host: str,
     tmp_path: Path,
-    *,
-    delegated: bool = False,
+    delegated: bool,
 ) -> AsyncIterator[GatewayStack]:
     sampler = ServiceAccountRef(namespace="test-central", name="sampler")
     policy_controller = await policy_controllers.serving(sandbox.namespace)
@@ -337,15 +314,13 @@ async def gateway_stack(
                     )
 
 
+@pytest.fixture
+def delegated() -> bool:
+    return False
+
+
 async def test_gateway_shell_patch_and_history_survive_executor_loss(
-    sandbox: SandboxCluster,
-    database_url: str,
-    postgres_admin_url: str,
-    api_server: KubernetesApiServer,
-    policy_controllers: PolicyControllers,
-    executor_companion: ExecutorCompanion,
-    code_mode_host: str,
-    tmp_path: Path,
+    sandbox: SandboxCluster, gateway_stack: GatewayStack, executor_companion: ExecutorCompanion, tmp_path: Path
 ) -> None:
     request = create_request(tmp_path / "workspace")
     request.spec.placement.central_sampler_v1.executor_environment.name = sandbox.name
@@ -354,19 +329,8 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
         "printf before > artifact.txt\nprintf 'gateway setup stdout\\n'\nprintf 'gateway setup stderr\\n' >&2\n"
     )
     session_id = request.session_id
-    async with (
-        gateway_stack(
-            sandbox,
-            database_url,
-            postgres_admin_url,
-            api_server,
-            policy_controllers,
-            executor_companion,
-            code_mode_host,
-            tmp_path,
-        ) as stack,
-        capture_sampler_failure(stack.store, session_id),
-    ):
+    stack = gateway_stack
+    async with capture_sampler_failure(stack.store, session_id):
         stub, endpoint, dispatcher = stack.sampler, stack.endpoint, stack.dispatcher
         environments, remote, running_runner = stack.environments, stack.remote, stack.runner
         history, store = stack.history, stack.store
@@ -605,28 +569,12 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
         assert summary.environment_uid == sandbox.uid
 
 
+@pytest.mark.parametrize("delegated", [True])
 async def test_parent_cli_delegates_to_native_and_central_children(
-    sandbox: SandboxCluster,
-    database_url: str,
-    postgres_admin_url: str,
-    api_server: KubernetesApiServer,
-    policy_controllers: PolicyControllers,
-    executor_companion: ExecutorCompanion,
-    code_mode_host: str,
-    tmp_path: Path,
+    sandbox: SandboxCluster, gateway_stack: GatewayStack, postgres_admin_url: str, tmp_path: Path
 ) -> None:
+    stack = gateway_stack
     async with (
-        gateway_stack(
-            sandbox,
-            database_url,
-            postgres_admin_url,
-            api_server,
-            policy_controllers,
-            executor_companion,
-            code_mode_host,
-            tmp_path,
-            delegated=True,
-        ) as stack,
         workload_actions(
             sandbox, stack.dispatcher_service, stack.history, postgres_admin_url, tmp_path / "actions"
         ) as actions,

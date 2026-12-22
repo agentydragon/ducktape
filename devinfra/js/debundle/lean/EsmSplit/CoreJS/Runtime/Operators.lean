@@ -72,34 +72,60 @@ def bigintBitwise (f : Bool → Bool → Bool) (a b : Int) : Int :=
   let r := Nat.bitwise f (enc a) (enc b) % m
   if r ≥ m / 2 then (r : Int) - m else r
 
-/-- `x * 2 ^ shift`, rounding toward −∞ for a negative shift (BigInt::leftShift). -/
+/-- Magnitude bits, excluding the sign. -/
+def bigintBits (x : Int) : Nat :=
+  if x == 0 then 0 else x.natAbs.log2 + 1
+
+def boundedBigint (x : Int) : Except Abort Int :=
+  if bigintBits x ≤ bigintBitLimit then pure x
+  else .error (.unknown "BigInt arithmetic exceeds the modeled size")
+
+/-- BigInt::leftShift. Sign extension settles a sufficiently large right
+shift without ever constructing a divisor proportional to the count. -/
 def bigintShift (x shift : Int) : Except Abort Int :=
-  if shift < 0 then pure (Int.fdiv x (2 ^ shift.natAbs))
-  else if x == 0 then pure 0
-  else if x.natAbs.log2 + shift.toNat ≤ bigintBitLimit then pure (x * 2 ^ shift.toNat)
+  if x == 0 then pure 0
+  else if shift < 0 then
+    if shift.natAbs ≥ bigintBits x then pure (if x < 0 then -1 else 0)
+    else boundedBigint (Int.fdiv x (2 ^ shift.natAbs))
+  else if bigintBits x + shift.toNat ≤ bigintBitLimit then pure (x * 2 ^ shift.toNat)
   else .error (.unknown "BigInt shift exceeds the modeled size")
 
-/-- BigInt::exponentiate. -/
-def bigintPow (base exponent : Int) : Except Abort Int :=
-  if exponent < 0 then .error (.error .range "BigInt exponent must be non-negative")
-  else if base == 0 then pure (if exponent == 0 then 1 else 0)
-  else if base == 1 then pure 1
-  else if base == -1 then pure (if exponent % 2 == 0 then 1 else -1)
-  else if (base.natAbs.log2 + 1) * exponent.toNat ≤ bigintBitLimit then pure (base ^ exponent.toNat)
-  else .error (.unknown "BigInt exponentiation exceeds the modeled size")
+/-- Nonzero products have either m+n-1 or m+n bits. Reject definite
+overflow first; only the boundary case can allocate one extra bit. -/
+def bigintMul (a b : Int) : Except Abort Int :=
+  if a == 0 || b == 0 then pure 0
+  else if bigintBits a + bigintBits b > bigintBitLimit + 1 then
+    .error (.unknown "BigInt multiplication exceeds the modeled size")
+  else boundedBigint (a * b)
+
+/-- BigInt::exponentiate by squaring, checking actual products. For
+absolute bases ≥ 2, every intermediate is bounded by the final magnitude. -/
+def bigintPow (base exponent : Int) : Except Abort Int := do
+  if exponent < 0 then throw (.error .range "BigInt exponent must be non-negative")
+  if exponent == 0 then return 1
+  if base == 0 || base == 1 then return base
+  if base == -1 then return if exponent % 2 == 0 then 1 else -1
+  if exponent.toNat ≥ bigintBitLimit then
+    throw (.unknown "BigInt exponentiation exceeds the modeled size")
+  let mut product := 1
+  for i in [:bigintBits exponent] do
+    product ← bigintMul product product
+    if exponent.toNat.testBit (exponent.natAbs.log2 - i) then
+      product ← bigintMul product base
+  return product
 
 /-- The arithmetic and bitwise operators on two BigInts. -/
 def bigintArith (op : BinOp) (a b : Int) : Except Abort Val :=
   .bigint <$> match op with
-  | .add => pure (a + b)
-  | .sub => pure (a - b)
-  | .mul => pure (a * b)
-  | .div => if b == 0 then .error (.error .range "BigInt division by zero") else pure (a.tdiv b)
-  | .mod => if b == 0 then .error (.error .range "BigInt division by zero") else pure (a.tmod b)
+  | .add => boundedBigint (a + b)
+  | .sub => boundedBigint (a - b)
+  | .mul => bigintMul a b
+  | .div => if b == 0 then .error (.error .range "BigInt division by zero") else boundedBigint (a.tdiv b)
+  | .mod => if b == 0 then .error (.error .range "BigInt division by zero") else boundedBigint (a.tmod b)
   | .exp => bigintPow a b
-  | .bitAnd => pure (bigintBitwise (· && ·) a b)
-  | .bitOr => pure (bigintBitwise (· || ·) a b)
-  | .bitXor => pure (bigintBitwise (· != ·) a b)
+  | .bitAnd => boundedBigint (bigintBitwise (· && ·) a b)
+  | .bitOr => boundedBigint (bigintBitwise (· || ·) a b)
+  | .bitXor => boundedBigint (bigintBitwise (· != ·) a b)
   | .shl => bigintShift a b
   | .shr => bigintShift a (-b)
   | .ushr => .error (.error .type "BigInts have no unsigned right shift")
@@ -337,7 +363,7 @@ def unop (s : State W) (op : UnOp) (v : Val) : Except Abort Val :=
   match op with
   | .neg =>
     match v with
-    | .bigint n => pure (.bigint (-n))
+    | .bigint n => .bigint <$> boundedBigint (-n)
     | _ => (fun x => .num (-x)) <$> toNumber v
   | .pos =>
     match v with
@@ -346,7 +372,7 @@ def unop (s : State W) (op : UnOp) (v : Val) : Except Abort Val :=
   | .not => (fun b => .bool !b) <$> toBoolean v W.hostObject
   | .bitNot =>
     match v with
-    | .bigint n => pure (.bigint (-n - 1))
+    | .bigint n => .bigint <$> boundedBigint (-n - 1)
     | _ => (fun x => ofInt32 (-(Num.toInt32 x) - 1)) <$> toNumber v
   | .typeof => (fun name => .str name) <$> typeOf s v
   | .void => pure .undef

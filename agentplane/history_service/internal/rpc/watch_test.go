@@ -11,6 +11,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
+
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -87,11 +89,7 @@ func (s testServer) settled(t *testing.T) {
 	}
 	defer unsubscribe()
 	s.notifySummaries(t)
-	select {
-	case <-barrier:
-	case <-time.After(callDeadline):
-		t.Fatal("the hub never passed on the notification")
-	}
+	channeltest.ReceiveWithin(t, callDeadline, barrier, "hub notification delivery")
 }
 
 func (s testServer) notifySummaries(t *testing.T) {

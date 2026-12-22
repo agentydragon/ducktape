@@ -124,7 +124,7 @@ func TestCycleFoldsOnlySessionsWhoseHistoryChanged(t *testing.T) {
 				f.recordFeed(t, sessionID, &sessionpb.Attached{LastCursor: 1})
 			},
 			folded: func(t *testing.T, f projectorFixture, sessionID uuid.UUID) bool {
-				return f.summary(t, sessionID).attached != nil
+				return f.summary(t, sessionID).Attached != nil
 			},
 		},
 	} {
@@ -297,14 +297,13 @@ func TestAFoldBugStopsTheFoldAndReportsItWhileTheServerKeepsServing(t *testing.T
 	}
 }
 
-// This models a retained attachment written before execution_principal was reserved.
 func TestPermanentAttachmentFailureParksOnlyItsPendingVersion(t *testing.T) {
 	f := newProjectorFixture(t)
 	emptyDatabase(t, f.db)
 	failed := f.discoverable(t, f.history, harnessStarted(1))
 	runner := NewFoldRunner(f.db, f.history, 2, testPageSize)
 	f.cycle(t, runner)
-	if _, err := f.db.Exec(`UPDATE thread_history_summary SET attached = '{"lastCursor":"1","executionPrincipal":{"account":{"namespace":"test","name":"old-writer"},"uid":"old-uid"}}'::jsonb WHERE thread_id=$1`, failed); err != nil {
+	if _, err := f.db.Exec(`UPDATE thread_history_summary SET attached = decode('ff','hex') WHERE thread_id=$1`, failed); err != nil {
 		t.Fatal(err)
 	}
 	f.appendTo(t, f.history, failed, harnessStarted(2))
@@ -316,7 +315,7 @@ func TestPermanentAttachmentFailureParksOnlyItsPendingVersion(t *testing.T) {
 	// A database failure while retaining the diagnostic must remain retryable, even
 	// though the original decode failure is permanent.
 	if _, err := f.db.Exec(`ALTER TABLE thread_entity ADD CONSTRAINT test_reject_failure
-		CHECK (state #>> '{operational,status}' IS DISTINCT FROM 'THREAD_FEED_STATUS_FAILED') NOT VALID`); err != nil {
+		CHECK (entity_kind <> 'view_state' OR thread_id <> '` + failed.String() + `') NOT VALID`); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
@@ -346,7 +345,7 @@ func TestPermanentAttachmentFailureParksOnlyItsPendingVersion(t *testing.T) {
 	if postgres.Count(t, f.db, "SELECT count(*) FROM session_event WHERE session_id=$1", failed) != 2 || postgres.Count(t, f.db, "SELECT count(*) FROM session_fold_pending WHERE session_id=$1", failed) != 1 {
 		t.Fatal("permanent failure removed retained history or its pending mark")
 	}
-	if !strings.Contains(logs.String(), "executionPrincipal") {
+	if !strings.Contains(logs.String(), "saved attachment") {
 		t.Fatalf("failure log lost the decoder cause: %s", logs.String())
 	}
 	// Unrelated history changes and periodic cycles must not retry this version.

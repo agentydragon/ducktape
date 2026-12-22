@@ -9,6 +9,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/app/internal/auth/session"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 )
@@ -33,11 +34,7 @@ func integrationHub(t *testing.T, dsn string) *wakeups.Hub {
 
 func awaitSignal(t *testing.T, signal <-chan struct{}) {
 	t.Helper()
-	select {
-	case <-signal:
-	case <-time.After(5 * time.Second):
-		t.Fatal("timed out waiting for operator session notification")
-	}
+	channeltest.ReceiveWithin(t, 5*time.Second, signal, "operator session notification")
 }
 
 func TestSessionPersistenceMergeLogoutAndNotifications(t *testing.T) {

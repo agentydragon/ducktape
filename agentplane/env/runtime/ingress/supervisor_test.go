@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/retained"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 )
 
 // inventorySignals mimics the Session manager's subscribe-before-snapshot contract.
@@ -73,20 +74,20 @@ func TestSupervisorStartsOneWorkerPerUnsealedSessionAndJoinsOnCancel(t *testing.
 	runDone := make(chan error, 1)
 	go func() { runDone <- supervisor.supervise(runCtx, deliver) }()
 
-	if id := await(t, waitCtx, started, "the active Session worker"); id != active.ID {
+	if id := channeltest.Receive(t, waitCtx, started, "the active Session worker"); id != active.ID {
 		t.Fatalf("started Session = %q, want %q", id, active.ID)
 	}
 	signalChange()
-	await(t, waitCtx, secondScan, "a second discovery pass")
+	channeltest.Closed(t, waitCtx, secondScan, "a second discovery pass")
 	cancel()
-	await(t, waitCtx, exiting, "the worker to observe cancellation")
+	channeltest.Receive(t, waitCtx, exiting, "the worker to observe cancellation")
 	select {
 	case err := <-runDone:
 		t.Fatalf("supervisor returned before joining its worker: %v", err)
 	default:
 	}
 	releaseWorkers()
-	if err := await(t, waitCtx, runDone, "worker cancellation and join"); err != nil {
+	if err := channeltest.Receive(t, waitCtx, runDone, "worker cancellation and join"); err != nil {
 		t.Fatalf("supervisor shutdown: %v", err)
 	}
 
@@ -127,17 +128,17 @@ func TestSupervisorReportsDeliveryFailureAndRetriesUntilCancel(t *testing.T) {
 	}
 	runDone := make(chan error, 1)
 	go func() { runDone <- supervisor.supervise(runCtx, deliver) }()
-	if call := await(t, waitCtx, started, "the initial delivery worker"); call != 1 {
+	if call := channeltest.Receive(t, waitCtx, started, "the initial delivery worker"); call != 1 {
 		t.Fatalf("delivery call = %d, want 1", call)
 	}
-	if err := await(t, waitCtx, failure, "delivery failure propagation"); !errors.Is(err, wantErr) {
+	if err := channeltest.Receive(t, waitCtx, failure, "delivery failure propagation"); !errors.Is(err, wantErr) {
 		t.Fatalf("reported delivery error = %v, want %v", err, wantErr)
 	}
-	if call := await(t, waitCtx, started, "retry after delivery failure"); call != 2 {
+	if call := channeltest.Receive(t, waitCtx, started, "retry after delivery failure"); call != 2 {
 		t.Fatalf("retry call = %d, want 2", call)
 	}
 	cancel()
-	if err := await(t, waitCtx, runDone, "worker cancellation and join"); err != nil {
+	if err := channeltest.Receive(t, waitCtx, runDone, "worker cancellation and join"); err != nil {
 		t.Fatalf("supervisor shutdown: %v", err)
 	}
 }
@@ -175,7 +176,7 @@ func TestSupervisorReportsFailureBeforeBlockedSiblingJoinsAndIgnoresCancellation
 	}
 	runDone := make(chan error, 1)
 	go func() { runDone <- supervisor.supervise(runCtx, deliver) }()
-	if err := await(t, waitCtx, failures, "failure while sibling delivery is blocked"); !errors.Is(err, wantErr) {
+	if err := channeltest.Receive(t, waitCtx, failures, "failure while sibling delivery is blocked"); !errors.Is(err, wantErr) {
 		t.Fatalf("reported worker failure = %v, want %v", err, wantErr)
 	}
 	select {
@@ -185,7 +186,7 @@ func TestSupervisorReportsFailureBeforeBlockedSiblingJoinsAndIgnoresCancellation
 	}
 	cancel()
 	releaseSibling()
-	if err := await(t, waitCtx, runDone, "canceled sibling join"); err != nil {
+	if err := channeltest.Receive(t, waitCtx, runDone, "canceled sibling join"); err != nil {
 		t.Fatalf("supervisor cancellation = %v", err)
 	}
 	select {
@@ -233,19 +234,19 @@ func TestSupervisorDiscoversAddedAndReopenedSessions(t *testing.T) {
 	runDone := make(chan error, 1)
 	go func() { runDone <- supervisor.supervise(runCtx, deliver) }()
 
-	if id := await(t, waitCtx, started, "the newly added Session worker"); id != added.ID {
+	if id := channeltest.Receive(t, waitCtx, started, "the newly added Session worker"); id != added.ID {
 		t.Fatalf("started Session = %q, want %q", id, added.ID)
 	}
 	if err := store.WriteAcknowledgement(reopened.ID, retained.Acknowledgement{}); err != nil {
 		t.Fatal(err)
 	}
 	signalChange()
-	if id := await(t, waitCtx, started, "the reopened Session worker"); id != reopened.ID {
+	if id := channeltest.Receive(t, waitCtx, started, "the reopened Session worker"); id != reopened.ID {
 		t.Fatalf("started Session = %q, want %q", id, reopened.ID)
 	}
 
 	cancel()
-	if err := await(t, waitCtx, runDone, "worker cancellation and join"); err != nil {
+	if err := channeltest.Receive(t, waitCtx, runDone, "worker cancellation and join"); err != nil {
 		t.Fatalf("supervisor shutdown: %v", err)
 	}
 }

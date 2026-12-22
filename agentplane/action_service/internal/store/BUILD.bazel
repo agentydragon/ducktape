@@ -21,16 +21,14 @@ go_library(
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/action_service/internal/store",
     deps = [
+        "//agentplane/action_service/actionresult",
         "//agentplane/action_service/actionstate",
         "//agentplane/action_service/api/contracts:action_service_go_proto",
         "//agentplane/action_service/executionprofile",
+        "//agentplane/action_service/internal/sqlcdb",
         "//agentplane/postgres",
-        "//agentplane/proto:environment_lifecycle_go_proto",
         "//agentplane/proto:identity_go_proto",
         "@com_github_google_uuid//:uuid",
-        "@com_github_lib_pq//:pq",
-        "@org_golang_google_genproto_googleapis_rpc//code",
-        "@org_golang_google_protobuf//encoding/protojson",
         "@org_golang_google_protobuf//proto",
     ],
 )
@@ -48,11 +46,9 @@ go_test(
     deps = [
         "//agentplane/action_service/actionstate",
         "//agentplane/action_service/api/contracts:action_service_go_proto",
-        "//agentplane/proto:environment_lifecycle_go_proto",
         "//agentplane/proto:identity_go_proto",
         "//agentplane/testing/jsonassert",
         "@com_github_google_uuid//:uuid",
-        "@org_golang_google_genproto_googleapis_rpc//code",
         "@org_golang_google_protobuf//proto",
     ],
 )
@@ -78,8 +74,10 @@ go_test(
     embedsrcs = ["golden.json"],
     tags = ["requires_docker"],
     deps = [
+        "//agentplane/action_service/actionresult",
         "//agentplane/action_service/api/contracts:action_service_go_proto",
         "//agentplane/action_service/migrations",
+        "//agentplane/testing/channeltest",
         "//agentplane/testing/jsonassert",
         "//agentplane/testing/postgres",
         "//agentplane/testing/wakeups",

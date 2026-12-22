@@ -1,0 +1,66 @@
+2026-12-21T12:30:08.725365-08:00 rugged systemd[1]: Stopping Modem Manager...
+2026-12-21T12:30:08.725440-08:00 rugged ModemManager[403863]: <msg> caught signal, shutting down...
+2026-12-21T12:30:08.725748-08:00 rugged ModemManager[403863]: <msg> ModemManager is shut down
+2026-12-21T12:30:08.758946-08:00 rugged systemd[1]: ModemManager.service: Deactivated successfully.
+2026-12-21T12:30:08.759224-08:00 rugged systemd[1]: Stopped Modem Manager.
+2026-12-21T12:30:08.759273-08:00 rugged systemd[1]: ModemManager.service: Consumed 34.125s CPU time over 19h 45min 1.579s wall clock time, 18.2M memory peak, 2.2M memory swap peak, 78.7M read from disk, 4.3M written to disk.
+2026-12-21T12:30:08.761484-08:00 rugged systemd[1]: Starting Modem Manager...
+2026-12-21T12:30:08.799933-08:00 rugged ModemManager[2005105]: <msg> ModemManager (version 1.24.2) starting in system bus...
+2026-12-21T12:30:08.824959-08:00 rugged systemd[1]: Started Modem Manager.
+2026-12-21T12:30:10.843437-08:00 rugged ModemManager[2005105]: <msg> [wwan0qcdm0/probe] probe step: start
+2026-12-21T12:30:10.843444-08:00 rugged ModemManager[2005105]: <msg> [wwan0qcdm0/probe] probe step: QCDM
+2026-12-21T12:30:10.843457-08:00 rugged ModemManager[2005105]: <msg> [wwan0mbim0/probe] probe step: start
+2026-12-21T12:30:10.843461-08:00 rugged ModemManager[2005105]: <msg> [wwan0mbim0/probe] probe step: MBIM
+2026-12-21T12:30:10.843477-08:00 rugged ModemManager[2005105]: <msg> [wwan0at0/probe] probe step: start
+2026-12-21T12:30:10.843480-08:00 rugged ModemManager[2005105]: <msg> [wwan0at0/probe] probe step: AT open port
+2026-12-21T12:30:10.843504-08:00 rugged ModemManager[2005105]: <msg> [wwan0qcdm0/probe] probe step: done
+2026-12-21T12:30:10.858146-08:00 rugged ModemManager[2005105]: <msg> [wwan0at0/probe] probe step: AT
+2026-12-21T12:30:11.140350-08:00 rugged ModemManager[2005105]: <msg> [wwan0mbim0/mbim] Skipping QMI support check in MBIM device
+2026-12-21T12:30:11.140436-08:00 rugged ModemManager[2005105]: <msg> [wwan0mbim0/probe] probe step: done
+2026-12-21T12:30:12.843518-08:00 rugged ModemManager[2005105]: <msg> [base-manager] couldn't check support for device '/sys/devices/pci0000:00/0000:00:14.3': not supported by any plugin
+2026-12-21T12:30:29.090385-08:00 rugged ModemManager[2005105]: <msg> [wwan0at0/probe] probe step: AT close port
+2026-12-21T12:30:29.101146-08:00 rugged ModemManager[2005105]: <msg> [wwan0at0/probe] probe step: done
+2026-12-21T12:30:29.101184-08:00 rugged ModemManager[2005105]: <msg> [device /sys/devices/pci0000:00/0000:00:1c.0/0000:71:00.0] creating modem with plugin 'foxconn' and '4' ports (105b:105b:e11d)
+2026-12-21T12:30:29.101776-08:00 rugged ModemManager[2005105]: <wrn> [plugin/foxconn] could not grab port wwan0at0: Cannot add port 'wwan/wwan0at0', unhandled port type
+2026-12-21T12:30:29.101788-08:00 rugged ModemManager[2005105]: <msg> [base-manager] modem for device '/sys/devices/pci0000:00/0000:00:1c.0/0000:71:00.0' successfully created
+2026-12-21T12:30:29.101811-08:00 rugged ModemManager[2005105]: <msg> [base-manager] running setup for device '/sys/devices/pci0000:00/0000:00:1c.0/0000:71:00.0'...
+2026-12-21T12:30:29.288043-08:00 rugged ModemManager[2005105]: <msg> [modem0/wwan0mbim0/mbim] MBIM device is QMI capable
+2026-12-21T12:30:41.088559-08:00 rugged ModemManager[2005105]: <wrn> [modem0] couldn't load supported assistance data types: Failed to receive indication with the predicted orbits data source
+2026-12-21T12:30:41.120831-08:00 rugged ModemManager[2005105]: <msg> [modem0] state changed (unknown -> disabled)
+2026-12-21T12:30:41.133033-08:00 rugged ModemManager[2005105]: <msg> [modem0] state changed (disabled -> enabling)
+2026-12-21T12:30:41.137237-08:00 rugged ModemManager[2005105]: <msg> [modem0] simple connect started...
+2026-12-21T12:30:41.137249-08:00 rugged ModemManager[2005105]: <msg> [modem0] simple connect state (4/10): wait to get fully enabled
+2026-12-21T12:30:41.168202-08:00 rugged ModemManager[2005105]: <msg> [modem0] power state updated: on
+2026-12-21T12:30:41.198786-08:00 rugged ModemManager[2005105]: <msg> [modem0] 3GPP packet service state changed (unknown -> detached)
+2026-12-21T12:30:41.198853-08:00 rugged ModemManager[2005105]: <msg> [modem0] 3GPP packet service state changed (detached -> unknown)
+2026-12-21T12:30:41.199511-08:00 rugged ModemManager[2005105]: <msg> [modem0] state changed (enabling -> enabled)
+2026-12-21T12:30:41.199577-08:00 rugged ModemManager[2005105]: <msg> [modem0] simple connect state (5/10): wait after enabled
+2026-12-21T12:30:41.199614-08:00 rugged ModemManager[2005105]: <msg> [modem0] 3GPP registration state changed (unknown -> idle)
+2026-12-21T12:30:41.199659-08:00 rugged ModemManager[2005105]: <msg> [modem0] 3GPP packet service state changed (unknown -> detached)
+2026-12-21T12:30:41.199986-08:00 rugged ModemManager[2005105]: <wrn> [modem0] couldn't load operator code: Current operator MCC/MNC is still unknown
+2026-12-21T12:30:41.200019-08:00 rugged ModemManager[2005105]: <wrn> [modem0] couldn't load operator name: Current operator name is still unknown
+2026-12-21T12:30:41.203465-08:00 rugged ModemManager[2005105]: <wrn> [modem0] couldn't reload extended signal information: No signal details given
+2026-12-21T12:30:41.206433-08:00 rugged ModemManager[2005105]: <msg> [modem0] 3GPP packet service state changed (detached -> unknown)
+2026-12-21T12:30:41.211671-08:00 rugged ModemManager[2005105]: <msg> [modem0] 3GPP packet service state changed (unknown -> detached)
+2026-12-21T12:30:41.211726-08:00 rugged ModemManager[2005105]: <msg> [modem0] 3GPP packet service state changed (detached -> unknown)
+2026-12-21T12:30:41.299824-08:00 rugged ModemManager[2005105]: <msg> [modem0] simple connect state (6/10): register
+2026-12-21T12:30:41.314579-08:00 rugged ModemManager[2005105]: <msg> [modem0] 3GPP packet service state changed (unknown -> detached)
+2026-12-21T12:30:41.314613-08:00 rugged ModemManager[2005105]: <msg> [modem0] 3GPP packet service state changed (detached -> unknown)
+2026-12-21T12:30:41.333841-08:00 rugged ModemManager[2005105]: <msg> [modem0] 3GPP packet service state changed (unknown -> detached)
+2026-12-21T12:30:41.333885-08:00 rugged ModemManager[2005105]: <msg> [modem0] 3GPP packet service state changed (detached -> unknown)
+2026-12-21T12:30:42.343067-08:00 rugged ModemManager[2005105]: <msg> [modem0] 3GPP packet service state changed (unknown -> detached)
+2026-12-21T12:30:42.343110-08:00 rugged ModemManager[2005105]: <msg> [modem0] 3GPP packet service state changed (detached -> unknown)
+2026-12-21T12:30:42.343756-08:00 rugged ModemManager[2005105]: <wrn> [modem0] Network rejection received: reason 'missing-or-unknown-apn' (27), operator id '310260', operator name 'Google Fi', access technology 'unknown'
+2026-12-21T12:30:44.105407-08:00 rugged ModemManager[2005105]: <msg> [modem0] 3GPP packet service state changed (unknown -> detached)
+2026-12-21T12:30:44.105463-08:00 rugged ModemManager[2005105]: <msg> [modem0] 3GPP packet service state changed (detached -> unknown)
+2026-12-21T12:30:44.118705-08:00 rugged ModemManager[2005105]: <msg> [modem0] 3GPP registration state changed (idle -> registering)
+2026-12-21T12:30:44.119069-08:00 rugged ModemManager[2005105]: <msg> [modem0] 3GPP registration state changed (registering -> home)
+2026-12-21T12:30:44.119113-08:00 rugged ModemManager[2005105]: <msg> [modem0] state changed (enabled -> registered)
+2026-12-21T12:30:44.120360-08:00 rugged ModemManager[2005105]: <msg> [modem0] 3GPP packet service state changed (unknown -> detached)
+2026-12-21T12:30:44.255814-08:00 rugged ModemManager[2005105]: <msg> [modem0] 3GPP packet service state changed (detached -> attached)
+2026-12-21T12:30:47.103655-08:00 rugged ModemManager[2005105]: <msg> [modem0] simple connect state (7/10): wait to get packet service state attached
+2026-12-21T12:30:47.103719-08:00 rugged ModemManager[2005105]: <msg> [modem0] simple connect state (8/10): bearer
+2026-12-21T12:30:47.104216-08:00 rugged ModemManager[2005105]: <msg> [modem0] simple connect state (9/10): connect
+2026-12-21T12:30:47.104354-08:00 rugged ModemManager[2005105]: <msg> [modem0] state changed (registered -> connecting)
+2026-12-21T12:30:47.524494-08:00 rugged ModemManager[2005105]: <msg> [modem0] state changed (connecting -> connected)
+2026-12-21T12:30:47.524708-08:00 rugged ModemManager[2005105]: <msg> [modem0] simple connect state (10/10): all done

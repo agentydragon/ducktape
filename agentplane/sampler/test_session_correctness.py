@@ -37,6 +37,7 @@ from agentplane.sampler.testing import (
     with_fields,
 )
 from agentplane.sampler.testing_store import IntentSnapshot, Store, expire_retry_window
+from agentplane.testing.retry import assertion_attempts
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 # gazelle:include_dep //agentplane/sampler:testing_fixtures
@@ -44,9 +45,7 @@ pytest_plugins = ("agentplane.sampler.testing_fixtures",)
 
 
 def _store_retries() -> AsyncRetrying:
-    return AsyncRetrying(
-        stop=stop_after_delay(15), wait=wait_fixed(0.05), retry=retry_if_exception_type(AssertionError), reraise=True
-    )
+    return assertion_attempts(timeout=15, interval=0.05, reraise=True)
 
 
 async def assert_intents_settled(store: Store, session_id: str) -> None:

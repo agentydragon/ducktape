@@ -37,8 +37,7 @@ normally.
 ## Selector resolution
 
 Read <docs/selector_resolution.md> before touching
-`selectors/resolution/selector_resolve/` or `selectors/matching/source_match/`.
-Commands never decide exactly-one themselves; they call `selector_resolve`.
+[`lean/selectors/`](lean/selectors) or `lean/operations/Operations/Selector/`.
 § Rejected: tree matching as solver constraints and § Rejected: joint assignment
 are measured dead ends — reopen only with a new measurement.
 
@@ -79,39 +78,24 @@ are measured dead ends — reopen only with a new measurement.
 - Delete checks with no independent correctness claim. Avoid hashes of entire parser dumps:
   test the relevant syntax on a small input. An input digest can guard a workload whose
   move requests rely on a particular release.
-- Name changed Rust library targets explicitly in Bazel validation, alongside
-  their tests. Dependent E2E tests can pass without running a library's own
-  Clippy check. Remove orphaned production helpers with their callers.
+- Remove orphaned production helpers with their callers.
 - Synthetic fixtures use neutral descriptive names (`factory`, `lazyLoader`) or
   simple placeholders (`a`, `b`, `foo`, `bar`). Never carry arbitrary minified
   identifiers from the source being reproduced into a fixture.
 
-## Rust shapes
-
-- Typed structs/enums, not string discriminators or `Map<String, Value>` mirrors of
-  JSON. File roles are `FileRole`. Owned serialized enums use
-  `#[serde(rename_all = "snake_case")]` unless an external contract says otherwise.
-- `serde_json::Value` only for genuinely polymorphic values (spec args,
-  `#[serde(flatten)]` slots) or raw external input.
-- Owned JSON gets no compatibility envelopes (`kind`, `schema_version`, stage lists)
-  without a real external consumer. Flat specs carry inputs and author decisions
-  only; analysis provenance (`evidence`, `confidence`, `export_shape`) goes in docs
-  or diagnostic side outputs, not `VendorMark`.
-
 ## Spec
 
-- Flat spec top-level maps (`inputs`, `vendor`, `logical_modules`,
-  `unassigned_mode`, `chunk_renames`) are typed serde structs in <spec/spec.rs>;
-  transforms run in a fixed canonical order. Layout: <docs/spec_editing.md>.
-- Module-specifier path math uses `relative-path` and the artifact path helpers,
-  never hand-rolled segment splitting.
+- Spec layout: <docs/spec_editing.md>.
+- Owned JSON gets no compatibility envelopes (`kind`, `schema_version`, stage lists)
+  without a real external consumer. Specs carry inputs and author decisions
+  only; analysis provenance (`evidence`, `confidence`, `export_shape`) goes in docs
+  or diagnostic side outputs.
 - **Deviation** from STYLE.md (every field needs a reader): spec `note:` fields are a
   ratified exemption: authoring notes for humans, not read by tools.
 
 ## Enum names
 
 All Debundle-owned enum identifiers in specs, CLI values, and serialized
-reports use `snake_case`. Derive the spelling with `serde`, `strum`, or Clap
-rather than maintaining per-variant names or aliases. Human explanations and
+reports use `snake_case`. Do not maintain per-variant aliases. Human explanations and
 external JavaScript module specifiers may use their natural syntax; convert at
 the boundary. Update downstream consumers when changing enum names.

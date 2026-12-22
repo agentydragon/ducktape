@@ -49,6 +49,11 @@ func (r *KubernetesBackend) ensureLaunch(ctx context.Context, sandbox *sandboxap
 	if sandbox.Spec.Bootstrap != "" {
 		file.Bootstrap = proto.String(sandbox.Spec.Bootstrap)
 	}
+	// During the migration old images still read launch.json from this volume.
+	binary, err := proto.MarshalOptions{Deterministic: true}.Marshal(file)
+	if err != nil {
+		return nil, err
+	}
 	marshaled, err := protojson.Marshal(file)
 	if err != nil {
 		return nil, err
@@ -66,7 +71,7 @@ func (r *KubernetesBackend) ensureLaunch(ctx context.Context, sandbox *sandboxap
 	return r.applyOwned(ctx, sandbox,
 		corev1ac.ConfigMap(LaunchConfigMapName(sandbox.Name), sandbox.Namespace).
 			WithLabels(sandboxLabels(sandbox)).
-			WithData(data), "ConfigMapConflict")
+			WithBinaryData(map[string][]byte{"launch.pb": binary}).WithData(data), "ConfigMapConflict")
 }
 
 // withLaunch mounts the Sandbox's launch ConfigMap into the template's Environment Runtime container.

@@ -1,7 +1,6 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
 load("@bazel_skylib//rules:build_test.bzl", "build_test")
-load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library", "lean_proof_test")
-load("@rules_rust//rust:defs.bzl", "rust_binary")
+load("@rules_lean//lean:defs.bzl", "lean_library", "lean_proof_test")
 load("//devinfra/deps:check.bzl", "assert_no_deps")
 load("//devinfra/js/debundle/lean:executable_test.bzl", "executable_test", "test_runner")
 load("//devinfra/lint:linters.bzl", "eslint_test")
@@ -2570,6 +2569,7 @@ executable_test(
     deps = [
         ":operations_machine_capture",
         ":operations_property_read",
+        ":operations_schedule_capture",
         ":operations_startup_transfer",
     ],
 )
@@ -2673,7 +2673,6 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_machine_construction",
-        ":operations_machine_exchange",
         ":operations_machine_literal_budget",
         ":operations_machine_prefix",
         ":operations_machine_segments",
@@ -2685,13 +2684,17 @@ lean_proof_test(
     name = "operations_regexp_audit_axioms_test",
     modules = [
         "Operations.Machine.RegExpDirect",
+        "Operations.Machine.Test.RegExpExchange",
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineRegExp.direct_after_write",
         "EsmSplit.Approaches.Operations.MachineRegExp.directSwap_after_write",
         "EsmSplit.Approaches.Operations.MachineRegExp.directSwap?",
     ],
-    deps = [":operations_machine_regexp_direct"],
+    deps = [
+        ":operations_machine_regexp_direct",
+        ":operations_machine_test_regexp_exchange",
+    ],
 )
 
 executable_test(
@@ -2700,7 +2703,7 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_machine_compose",
-        ":operations_machine_regexp",
+        ":operations_machine_test_regexp_exchange",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
     ],
 )
@@ -2708,13 +2711,15 @@ executable_test(
 lean_proof_test(
     name = "operations_regexp_factory_audit_axioms_test",
     modules = [
-        "Operations.Machine.RegExp",
+        "Operations.Machine.Test.RegExpExchange",
     ],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineRegExp.factorySwap_after_write",
+        "EsmSplit.Approaches.Operations.MachineRegExp.factoryReader_after_write",
         "EsmSplit.Approaches.Operations.MachineRegExp.factorySwap?",
         "EsmSplit.Approaches.Operations.MachineRegExp.factoryReader?",
     ],
-    deps = [":operations_machine_regexp"],
+    deps = [":operations_machine_test_regexp_exchange"],
 )
 
 executable_test(
@@ -2723,7 +2728,7 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_machine_compose",
-        ":operations_machine_regexp",
+        ":operations_machine_test_regexp_exchange",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
     ],
 )
@@ -2732,7 +2737,10 @@ executable_test(
     name = "machine_regexp_dispatch_test",
     src = "Operations/Machine/Test/RegExpDispatchTest.lean",
     module_system = True,
-    deps = [":operations_machine_compose"],
+    deps = [
+        ":operations_machine_compose",
+        ":operations_machine_test_regexp_exchange",
+    ],
 )
 
 lean_library(
@@ -2745,7 +2753,6 @@ lean_library(
         ":operations_machine_intrinsic_budget",
         ":operations_machine_prefix",
         ":operations_machine_regexp_direct",
-        ":operations_machine_regexp_reader",
         ":operations_machine_segments",
     ],
 )
@@ -2756,8 +2763,6 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineRegExp.row?",
         "EsmSplit.Approaches.Operations.MachineRegExp.resolveFactory_after_write",
-        "EsmSplit.Approaches.Operations.MachineRegExp.factorySwap_after_write",
-        "EsmSplit.Approaches.Operations.MachineRegExp.factoryReader_after_write",
     ],
     deps = [":operations_machine_regexp"],
 )
@@ -2946,7 +2951,7 @@ lean_library(
     deps = [
         ":operations_machine_schedule",
         "//devinfra/js/debundle/lean:corejs_fragment",
-        "//devinfra/js/debundle/lean:corejs_host_promise",
+        "//devinfra/js/debundle/lean:corejs_host_write_filter",
     ],
 )
 
@@ -2968,9 +2973,9 @@ lean_library(
         ":operations_dense_decision",
         ":operations_forwarded_closure",
         ":operations_machine_call_row",
+        ":operations_machine_discard",
         ":operations_machine_prefix",
         ":operations_machine_regexp",
-        ":operations_machine_scope_check",
         ":operations_machine_string_append_placement",
         ":operations_record_rotation",
     ],
@@ -5350,7 +5355,7 @@ executable_test(
         ":operations_graph",
         ":operations_machine_compose",
         ":operations_machine_exchange",
-        ":operations_machine_regexp",
+        ":operations_machine_test_regexp_exchange",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
         "//devinfra/js/debundle/lean/native_js:input",
@@ -5358,27 +5363,28 @@ executable_test(
 )
 
 lean_library(
-    name = "operations_machine_regexp_reader",
-    testonly = False,
-    srcs = ["Operations/Machine/RegExpReader.lean"],
+    name = "operations_machine_test_regexp_exchange",
+    testonly = True,
+    srcs = ["Operations/Machine/Test/RegExpExchange.lean"],
     module_system = True,
     deps = [
+        ":operations_machine_exchange",
         ":operations_machine_object",
-        ":operations_machine_regexp_direct",
+        ":operations_machine_regexp",
     ],
 )
 
 lean_proof_test(
     name = "operations_regexp_reader_audit_axioms_test",
     modules = [
-        "Operations.Machine.RegExpReader",
+        "Operations.Machine.Test.RegExpExchange",
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineRegExp.readerSwap?",
         "EsmSplit.Approaches.Operations.MachineRegExp.directReader_after_write",
         "EsmSplit.Approaches.Operations.MachineRegExp.directReader?",
     ],
-    deps = [":operations_machine_regexp_reader"],
+    deps = [":operations_machine_test_regexp_exchange"],
 )
 
 executable_test(
@@ -5390,8 +5396,7 @@ executable_test(
         ":operations_linked_exchange",
         ":operations_machine_compose",
         ":operations_machine_exchange",
-        ":operations_machine_regexp",
-        ":operations_machine_regexp_reader",
+        ":operations_machine_test_regexp_exchange",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
         "//devinfra/js/debundle/lean/native_js:input",
@@ -5511,18 +5516,29 @@ executable_test(
 )
 
 lean_library(
+    name = "operations_machine_discard",
+    testonly = False,
+    srcs = ["Operations/Machine/Discard.lean"],
+    module_system = True,
+    deps = [":operations_machine_scope_check"],
+)
+
+lean_library(
     name = "operations_machine_literal_peer",
     testonly = False,
     srcs = ["Operations/Machine/LiteralPeer.lean"],
     module_system = True,
-    deps = [":operations_machine_read_window"],
+    deps = [
+        ":operations_machine_discard",
+        ":operations_machine_read_window",
+    ],
 )
 
 executable_test(
     name = "machine_literal_peer_test",
     src = "Operations/Machine/Test/LiteralPeerTest.lean",
     module_system = True,
-    deps = ["//devinfra/js/debundle/lean:corejs_machine"],
+    deps = [":operations_machine_statement"],
 )
 
 lean_proof_test(
@@ -5566,8 +5582,6 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineReadSequence.single",
         "EsmSplit.Approaches.Operations.MachineReadSequence.cross",
         "EsmSplit.Approaches.Operations.MachineReadSequence.crossLocal",
-        "EsmSplit.Approaches.Operations.MachineReadSequence.numberPad",
-        "EsmSplit.Approaches.Operations.MachineReadSequence.paddedDiscard",
     ],
     deps = [":operations_machine_read_sequence"],
 )
@@ -5577,7 +5591,10 @@ lean_library(
     testonly = False,
     srcs = ["Operations/Machine/MixedReads.lean"],
     module_system = True,
-    deps = [":operations_machine_read_sequence"],
+    deps = [
+        ":operations_machine_discard",
+        ":operations_machine_read_sequence",
+    ],
 )
 
 lean_proof_test(
@@ -5714,7 +5731,6 @@ lean_library(
     srcs = ["Operations/LinkedExchange.lean"],
     module_system = True,
     deps = [
-        ":operations_effect_bridge",
         ":operations_kept_crossing",
         ":operations_machine_live_bindings",
         ":operations_machine_prefix",
@@ -5755,11 +5771,12 @@ lean_proof_test(
     name = "machine_region_exchange_axioms_test",
     modules = ["Operations.Machine.LiveBindings"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineLiveBindings.evidence",
         "EsmSplit.Approaches.Operations.MachineLiveBindings.regionAt?",
         "EsmSplit.Approaches.Operations.MachineLiveBindings.Facts.afterPrefix",
         "EsmSplit.Approaches.Operations.MachineLiveBindings.linkedStep?",
         "EsmSplit.Approaches.Operations.MachineRegionExchange.commute",
-        "EsmSplit.Approaches.Operations.MachineRegionExchange.literalArray",
+        "EsmSplit.Approaches.Operations.MachineRegionExchange.sourceArray",
     ],
     deps = [":operations_machine_live_bindings"],
 )
@@ -6473,7 +6490,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineExchange.checkSegments?",
         "EsmSplit.Approaches.Operations.MachineExchange.transfer",
-        "EsmSplit.Approaches.Operations.MachineExchange.regionSegment?",
+        "EsmSplit.Approaches.Operations.MachineExchange.interval?",
         "EsmSplit.Approaches.Operations.MachineRegionExchange.exchange",
         "EsmSplit.Approaches.Operations.MachineLiveBindings.analyze",
     ],
@@ -6643,6 +6660,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.StartupCompletes.orderedAtReference",
         "EsmSplit.Approaches.Operations.ReferenceRun.strictSource_iff",
         "EsmSplit.Approaches.Operations.ExchangePlan.checkedFor?",
+        "EsmSplit.Approaches.Operations.ExchangePlan.checkedFor?_iff",
+        "EsmSplit.Approaches.Operations.ExchangePlan.family",
         "EsmSplit.Approaches.Operations.ExchangePlan.machineRoute",
         "EsmSplit.Approaches.Operations.ExchangePlan.mono",
         "EsmSplit.Approaches.Operations.MachineClassMembers.check?",
@@ -6671,7 +6690,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.checkStartupAt_ordered_iff",
         "EsmSplit.Approaches.Operations.CheckedSchedule.prepareStartup",
         "EsmSplit.Approaches.Operations.publicationFamily_ordered_iff",
-        "EsmSplit.Approaches.Operations.publicationFamily_behavioral_iff",
+        "EsmSplit.Approaches.Operations.publicationFamily_behavioral",
         "EsmSplit.Approaches.Operations.checkStartup",
         "EsmSplit.Approaches.Operations.checkWorldStartup",
         "EsmSplit.Approaches.Operations.checkLinkedStartup",
@@ -7813,27 +7832,14 @@ test_runner(
     ],
 )
 
-rust_binary(
-    name = "scalar_authored_capture",
-    testonly = True,
-    srcs = ["scalar_authored_capture.rs"],
-    edition = "2024",
-    deps = [
-        "//devinfra/js/debundle/artifacts:js_chunk",
-        "@crates//:anyhow",
-    ],
-)
-
 js_test(
     name = "scalar_authored_test",
     data = [
-        ":scalar_authored_capture",
         ":scalar_authored_runner",
     ] + glob(["fixtures/cli/scalar_authored/**"]),
     entry_point = "scalar_authored_test.mjs",
     env = {
         "SCALAR_AUTHORED": "$(rootpath :scalar_authored_runner)",
-        "SCALAR_CAPTURE": "$(rootpath :scalar_authored_capture)",
     },
 )
 
@@ -7851,13 +7857,11 @@ test_runner(
 js_test(
     name = "selected_receipt_test",
     data = [
-        ":scalar_authored_capture",
         ":selected_receipt_runner",
     ] + glob(["fixtures/cli/scalar_authored/**"]),
     entry_point = "scalar_authored_test.mjs",
     env = {
         "SCALAR_AUTHORED": "$(rootpath :selected_receipt_runner)",
-        "SCALAR_CAPTURE": "$(rootpath :scalar_authored_capture)",
     },
 )
 
@@ -7892,14 +7896,12 @@ test_runner(
 js_test(
     name = "scalar_authored_receipt_test",
     data = [
-        ":scalar_authored_capture",
         ":scalar_authored_receipt_runner",
         ":scalar_authored_runner",
     ] + glob(["fixtures/cli/scalar_authored/**"]),
     entry_point = "scalar_authored_receipt_test.mjs",
     env = {
         "SCALAR_AUTHORED": "$(rootpath :scalar_authored_runner)",
-        "SCALAR_CAPTURE": "$(rootpath :scalar_authored_capture)",
         "SCALAR_RECEIPT": "$(rootpath :scalar_authored_receipt_runner)",
     },
 )
@@ -10839,29 +10841,6 @@ executable_test(
 )
 
 lean_library(
-    name = "operations_selector_corpus_oracle_test_lib",
-    testonly = True,
-    srcs = ["Operations/Selector/Test/CorpusOracleTest.lean"],
-    module_system = True,
-    deps = [
-        ":operations_selector_candidates",
-        ":operations_selector_output",
-        ":operations_selector_spec_tree",
-        "//devinfra/js/debundle/lean/native_js:input",
-        "//devinfra/js/debundle/lean/selectors:export",
-        "@lean4_hash//:fast",
-        "@lean4_hash//:hex",
-    ],
-)
-
-lean_binary(
-    name = "operations_selector_corpus_oracle_runner",
-    testonly = True,
-    visibility = ["//devinfra/js/debundle/excalidraw:__pkg__"],
-    deps = [":operations_selector_corpus_oracle_test_lib"],
-)
-
-lean_library(
     name = "operations_selector_placement",
     testonly = False,
     srcs = ["Operations/Selector/Placement.lean"],
@@ -11220,14 +11199,13 @@ lean_proof_test(
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.LinkedExchange.prefixPair?",
-        "EsmSplit.Approaches.Operations.LinkedExchange.lexical?",
+        "EsmSplit.Approaches.Operations.LinkedExchange.stepAt?",
         "EsmSplit.Approaches.Operations.MachineDeclaration.lexicalBudget?",
         "EsmSplit.Approaches.Operations.MachinePrefix.PrefixBudgetFor.prepend",
         "EsmSplit.Approaches.Operations.MachinePrefix.compareBudgets?",
         "EsmSplit.Approaches.Operations.MachinePrefix.congrCons",
         "EsmSplit.Approaches.Operations.MachinePrefix.pair",
         "EsmSplit.Approaches.Operations.MachinePrefix.prefixBudgetFor?",
-        "EsmSplit.Approaches.Operations.MachinePrefix.lexicalBudget?",
     ],
     deps = [
         ":operations_linked_exchange",
@@ -12354,12 +12332,10 @@ js_test(
     name = "inspected_intent_test",
     data = [
         ":inspected_intent_runner",
-        ":scalar_authored_capture",
     ] + glob(["fixtures/cli/scalar_authored/**"]),
     entry_point = "inspected_intent_test.mjs",
     env = {
         "INSPECT_INTENT": "$(rootpath :inspected_intent_runner)",
-        "SCALAR_CAPTURE": "$(rootpath :scalar_authored_capture)",
     },
 )
 
