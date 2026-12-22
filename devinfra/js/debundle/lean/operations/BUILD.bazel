@@ -6490,7 +6490,6 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineExchange.checkSegments?",
         "EsmSplit.Approaches.Operations.MachineExchange.transfer",
-        "EsmSplit.Approaches.Operations.MachineExchange.regionSegment?",
         "EsmSplit.Approaches.Operations.MachineExchange.interval?",
         "EsmSplit.Approaches.Operations.MachineRegionExchange.exchange",
         "EsmSplit.Approaches.Operations.MachineLiveBindings.analyze",

@@ -787,8 +787,13 @@ read of a displaced capture across a potential effect, including grouped
 observations. Transport the remaining proof to the original world contract.
 
 **Statement evidence.** Derive each linked binding frame at its incoming facts.
-Keep only its lazy isolation proof for the region scan. Both scans prove the
-same run equality. On failure replay positions local to the interval, extending
+Retain the advance law and a lazy isolation proof with each row.
+[Choose the resource keys](Operations/StaticSegment.lean) before scanning
+the permutation. Use cell keys for binding frames alone. If the interval
+also needs allocations and every row has a region proof, use the containing
+region for **every** read and write, including copies. A cell access then
+conflicts with a write to its whole region. Otherwise keep unsupported
+actions as barriers. Scan the ranks once. On failure replay positions local to the interval, extending
 a shared checkpoint through the current local prefix. Its facts hold on every
 successful run. Compute an ordinary execution budget at the reached state
 only when neither the binding nor the region proof suffices. Calls require
@@ -2706,8 +2711,11 @@ allocation by its own region and the region of any required source cell.
 Disjoint writes preserve both the region table size and the other row's
 source initialization. Successful steps at different budgets also succeed
 at their maximum, so the swapped pair reaches the same state for its tail.
-A read from an already written region needs more precise evidence and
-leaves this scan.
+A copy can supply a later array read in the same interval. Use the
+initialization facts established at the read by the binding analysis.
+If a barrier discarded those facts, the entry facts suffice only for
+regions untouched so far. The rank check still keeps writers ahead of
+their readers.
 
 A [retained call](Operations/Machine/Declaration.lean) produces the same
 update as a nonallocating declaration. It reads the callee cell and the

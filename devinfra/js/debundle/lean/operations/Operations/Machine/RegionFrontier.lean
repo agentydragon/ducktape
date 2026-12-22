@@ -104,30 +104,38 @@ theorem exchange : ExchangeLaw (Enabled (w := w)) := by
 
 /-- Track which regions already received a local write. Initialization
 evidence from the incoming cut can still be used outside those regions. -/
-structure Block (f : Facts) (size : Nat) (seen : Std.HashSet Nat) (us : List LinkedUnit) where
+structure Block (f current : Facts) (size : Nat) (seen : Std.HashSet Nat) (us : List LinkedUnit) where
   actions : List Action
   units : execute actions = us
-  ready : ∀ {w} (entry s : State w), f.Holds entry → s.heap.size = size →
+  ready : ∀ {w} (entry s : State w), f.Holds entry → current.Holds s → s.heap.size = size →
     (∀ c : Addr, c.region ∉ seen → Initialized (some c) entry → Initialized (some c) s) →
     ReadyFor Enabled actions s
 
 def collect (f : Facts) (size : Nat) (seen : Std.HashSet Nat) :
-    (us : List LinkedUnit) → Rows us → Option (Block f size seen us)
-  | [], .nil => some ⟨[],rfl,fun _ _ _ _ _ => trivial⟩
-  | u :: us, .cons info more => do
+    {current : Facts} → (us : List LinkedUnit) → Rows current us → Option (Block f current size seen us)
+  | _, [], .nil => some ⟨[],rfl,fun _ _ _ _ _ _ => trivial⟩
+  | current, u :: us, .cons info advance more => do
     let ⟨src,⟨law⟩⟩ ← info.get
-    let ⟨live⟩ ← f.initialized? src
-    if ok : u.id+1 < size ∧ (src.any fun c => seen.contains c.region) = false then
+    let live : PLift (∀ {w} (entry s : State w), f.Holds entry → current.Holds s →
+        (∀ c : Addr, c.region ∉ seen → Initialized (some c) entry → Initialized (some c) s) →
+        Initialized src s) ←
+      if let some ⟨hit⟩ := current.initialized? src then
+        some ⟨fun _ s _ h _ => hit s h⟩
+      else do
+        let ⟨hit⟩ ← f.initialized? src
+        let .isTrue ok := decEq (src.any fun c => seen.contains c.region) false | none
+        pure ⟨by
+          intro w entry s h _ valid c eq
+          have unseen : c.region ∉ seen := by simpa [eq] using ok
+          exact valid c unseen (by rw [← eq]; exact hit entry h) c rfl⟩
+    if ok : u.id+1 < size then
       let rest ← collect f size (seen.insert (u.id+1)) us more
       return ⟨⟨u,some (footprint u src)⟩ :: rest.actions, congrArg (u :: ·) rest.units, by
-        intro w entry s h eq valid
+        intro w entry s h now eq valid
         rw [ReadyFor]
-        refine ⟨⟨src,rfl,law,eq.symm ▸ ok.1,?_⟩,?_⟩
-        · intro c hit
-          have unseen : c.region ∉ seen := by simpa [hit] using ok.2
-          exact valid c unseen (by rw [← hit]; exact live entry h) c rfl
+        refine ⟨⟨src,rfl,law,eq.symm ▸ ok, live.down entry s h now valid⟩,?_⟩
         · intro n t ran
-          refine rest.ready entry t h ((prefixStore ran).1.trans eq) ?_
+          refine rest.ready entry t h (advance now ran) ((prefixStore ran).1.trans eq) ?_
           intro c unseen active
           simp only [Std.HashSet.mem_insert, not_or] at unseen
           let peer := (src.map Addr.region).getD 0

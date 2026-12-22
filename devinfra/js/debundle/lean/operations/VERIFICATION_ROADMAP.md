@@ -221,7 +221,13 @@ with an array and a literal. `machine_region_exchange_axioms_test` checks
 both the region law and its application to the shared facts.
 `operations_static_segment_test` checks 256
 shared reads in reverse directly through the scan and refuses a reversed
-read/write dependency. Audit `operations_static_segment_axioms_test`,
+read/write dependency. In its [mixed case](Operations/Test/StaticSegmentTest.lean)
+compare the interval verdict with machine execution for every permutation
+of a copy, an array, a marker and a record. With one shared seed, all 24
+orders must pass. Make the array read the copy and only the 12 orders
+preserving that dependency may pass. The [original scan](https://app.buildbuddy.io/invocation/c114ccac-7dbc-4385-9d4e-d5a91980e480)
+accepted only the original order in each group.
+Audit `operations_static_segment_axioms_test`,
 `operations_schedule_index_axioms_test`, `operations_schedule_frontier_axioms_test`
 and `joint_decision_axioms_test`. Keep the explicit-script controls in
 `machine_exchange_test` and `machine_literal_script_test`.

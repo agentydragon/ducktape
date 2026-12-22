@@ -131,6 +131,27 @@ theorem readArray {env : Env} {x y : Name} {dst src : Addr} {id peer : Nat}
     exact ok
   exact ⟨_, _, _, by omega, inRegion_of ran⟩
 
+/-- A copy touches only its own destination region and the linked
+source. Initialization is checked at the incoming cut, never inferred
+from the spelling or from a previous execution. -/
+private theorem copy {env : Env} {x y : Name} {id peer : Nat} {dst src : Addr}
+    (bound : env.vars.lookup x = some dst) (own : dst.region = id+1)
+    (source : env.vars.lookup y = some src) (away : src.region ≠ peer+1) :
+    Row w (id,.decl .const x (.var y),env) peer (some src) := by
+  refine ⟨by intro c h; cases h; exact away, fun n => MachineRegion.declaration
+    (MachineRegion.Operand.read (fun c h => by rw [source] at h; cases h; exact away))
+    (fun c h => by rw [bound] at h; cases h; exact own) _ n, ?_⟩
+  intro n s live _
+  obtain ⟨v, m, cell⟩ := live src rfl
+  have read : MachineProjection.Reads {s with region := id+1} env (.var y) 1 v :=
+    MachineProjection.Reads.named (by
+      have h : ({s with region := id+1} : State w).cellAt src = _ := cell
+      simp only [readVar, source, M.bind_apply, getState, h]
+      rfl)
+  refine ⟨n+4, .normal, {s.assign dst v with region := 0}, by omega, ?_⟩
+  exact (read.declarationBudget (kind := .const) (id := id) (s := s) bound
+    (by intro h; cases h) (n+4)).trans (ite_eq_right (by omega))
+
 private theorem primitive {env : Env} {x : Name} {e : Expr} {v : Val} {dst : Addr} {id peer : Nat}
     (lit : e.literalValue? = some v) (bound : env.vars.lookup x = some dst) (own : dst.region = id+1) :
     Row w (id,.decl .const x e,env) peer := by
@@ -216,6 +237,9 @@ def classify? : (u : LinkedUnit) → Option ((src : Option Addr) × PLift (Isola
         let ⟨key, decoded⟩ ← text.toString?.attach
         let ⟨_, value⟩ ← rhs.literalValue?.attach
         return ⟨none, ⟨fun _ _ _ => shape ▸ oneField decoded value bound own⟩⟩
+      | .var y =>
+        let ⟨src,found⟩ ← (env.vars.lookup y).attach
+        return ⟨some src, ⟨fun _ _ away => shape ▸ copy bound own found (away src rfl)⟩⟩
       | .arr [.var y] =>
         let ⟨src,found⟩ ← (env.vars.lookup y).attach
         return ⟨some src, ⟨fun _ _ away => shape ▸ readArray bound own found (away src rfl)⟩⟩

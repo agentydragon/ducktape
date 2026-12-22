@@ -4,7 +4,35 @@ import Operations.StaticSegment
 
 open CoreJS EsmSplit.Approaches.Operations
 
+/-- Check the interval itself so that a successful adjacent replay cannot
+hide a gap in the scan. Only the array can read a cell not yet initialized. -/
+private def mixed : IO Unit := do
+  for name in ["seed","copy"] do
+    let p := Program.single [.decl .var "seed" (.num 7), .decl .const "copy" (.var "seed"),
+      .decl .const "array" (.arr [.var name]), .decl .const "marker" (.bool true),
+      .decl .const "obj" (.obj [.init (.str "x") (.num 1)])]
+    let .ok linked state := link p (initialState World.probe p.regions []) | throw (IO.userError "mixed link")
+    let seed :: body := unitsOf linked | throw (IO.userError "mixed rows")
+    let .ok () ready := Machine.runUnits 32 [seed] state | throw (IO.userError "mixed prefix")
+    let facts := MachineLiveBindings.Facts.linked ready
+    let path := MachineLiveBindings.analyze facts none body
+    for a in body do
+      for b in body.filter (·.id != a.id) do
+        for c in body.filter (fun u => u.id != a.id && u.id != b.id) do
+          let some d := body.find? (fun u => ![a.id,b.id,c.id].contains u.id)
+            | throw (IO.userError "missing fourth row")
+          let target := [a,b,c,d]
+          let some slots := Schedule.inventory? body target | throw (IO.userError "mixed inventory")
+          let interval := MachineExchange.interval? body target facts ready.heap.size slots path
+          let expected ← match Machine.runUnits 32 target ready with
+            | .ok () _ => pure true
+            | .throw (.error .reference _) _ => pure false
+            | _ => throw (IO.userError "unexpected mixed execution")
+          unless interval.isOk == expected do
+            throw (IO.userError s!"mixed {name} read at {target.map LinkedUnit.id}")
+
 public def main : IO Unit := do
+  mixed
   -- One rank per occurrence; the proof need not materialize the
   -- 32,640 adjacent exchanges of this permutation.
   let many := Program.single ((List.range 256).map fun i => .decl .const s!"v{i}" (.num 1))
@@ -40,9 +68,8 @@ public def main : IO Unit := do
     let some slots := Schedule.inventory? body body.reverse | throw (IO.userError "array index")
     let facts := MachineLiveBindings.Facts.linked state
     let path := MachineLiveBindings.analyze facts none body
-    let region := MachineExchange.regionSegment? body body.reverse facts state.heap.size slots path.rows
     let interval := MachineExchange.interval? body body.reverse facts state.heap.size slots path
-    unless region.isOk == (source == "seed") && interval.isOk == region.isOk do
+    unless interval.isOk == (source == "seed") do
       throw (IO.userError "wrong array region dependency")
   let p := Program.single [.decl .const "a" (.num 1), .decl .const "b" (.num 2),
     .decl .const "c" (.num 3), .expr (.var "a")]
