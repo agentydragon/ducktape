@@ -14,8 +14,8 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sourceadapter"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
-	"github.com/agentydragon/ducktape/agentplane/notifications/model"
 	"github.com/agentydragon/ducktape/agentplane/postgres/lease"
+	"github.com/agentydragon/ducktape/agentplane/subscriptions/model"
 	"github.com/google/uuid"
 )
 

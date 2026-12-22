@@ -4,7 +4,7 @@ import (
 	"fmt"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/storagepb"
-	"github.com/agentydragon/ducktape/agentplane/notifications/github/model"
+	"github.com/agentydragon/ducktape/agentplane/subscriptions/github/model"
 )
 
 // EncodeSubscriptionSource converts the GitHub source variant without changing its persisted protobuf shape.

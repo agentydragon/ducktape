@@ -12,8 +12,8 @@ import (
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/wakeup"
-	githubmodel "github.com/agentydragon/ducktape/agentplane/notifications/github/model"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
+	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model"
 )
 
 // CatchUp revisits existing followers when rolling back to broad scheduling. Page by ID so

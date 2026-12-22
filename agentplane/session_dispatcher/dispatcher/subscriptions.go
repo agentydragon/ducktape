@@ -8,10 +8,10 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	"github.com/agentydragon/ducktape/agentplane/notifications/api/notificationspb"
-	"github.com/agentydragon/ducktape/agentplane/notifications/sourcecodec"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
+	"github.com/agentydragon/ducktape/agentplane/subscriptions/api/notificationspb"
+	"github.com/agentydragon/ducktape/agentplane/subscriptions/sourcecodec"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"

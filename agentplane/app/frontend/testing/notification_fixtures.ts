@@ -21,7 +21,7 @@ import {
   type MailboxSubscriptionSchema,
   SessionDispatcher,
 } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
-import { SourceFailureKind, type SubscriptionSchema } from "../../../notifications/api/notifications_pb";
+import { SourceFailureKind, type SubscriptionSchema } from "../../../subscriptions/api/notifications_pb";
 
 type MailboxStatusInit = MessageInitShape<typeof MailboxStatusSchema>;
 

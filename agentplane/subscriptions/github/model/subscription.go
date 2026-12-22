@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/agentydragon/ducktape/agentplane/notifications/model"
+	"github.com/agentydragon/ducktape/agentplane/subscriptions/model"
 )
 
 // Source follows one GitHub subject.

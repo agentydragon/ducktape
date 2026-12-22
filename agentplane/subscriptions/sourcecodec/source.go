@@ -4,9 +4,9 @@ package sourcecodec
 import (
 	"fmt"
 
-	"github.com/agentydragon/ducktape/agentplane/notifications/api/notificationspb"
-	githubmodel "github.com/agentydragon/ducktape/agentplane/notifications/github/model"
-	"github.com/agentydragon/ducktape/agentplane/notifications/model"
+	"github.com/agentydragon/ducktape/agentplane/subscriptions/api/notificationspb"
+	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model"
+	"github.com/agentydragon/ducktape/agentplane/subscriptions/model"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
 )

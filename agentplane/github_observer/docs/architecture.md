@@ -1,6 +1,6 @@
 # GitHub Observer internals
 
-Client-visible behavior belongs in the [API reference](../../notifications/docs/api.md); deployment and recovery procedures
+Client-visible behavior belongs in the [API reference](../../subscriptions/docs/api.md); deployment and recovery procedures
 belong in the [service README](../README.md). The subscription store holds durable subscription and source-scheduling decisions. The source coordinator processes due
 subscriptions and appends their events to Session mailboxes, which the Session Dispatcher owns. The integration app is only a client.
 
@@ -102,7 +102,7 @@ base push, then a stale `false`/`dirty` after the base was restored, before `nul
 `Cache-Control: private, max-age=60`; the probe could not separate HTTP caching from computation
 lag. Hence the service validates a positive's test-merge parents against freshly read refs, reports
 a negative only as GitHub's answer at `observedAt`, and schedules
-[bounded rechecks](../../notifications/docs/api.md#session-subscription-diagnostics). When those stop, the
+[bounded rechecks](../../subscriptions/docs/api.md#session-subscription-diagnostics). When those stop, the
 [subscription keeps its periodic deadline](../internal/sources/github/provider_integration_test.go).
 Neither mechanism guarantees freshness.
 

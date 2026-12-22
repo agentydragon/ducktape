@@ -3,7 +3,7 @@ package model
 import (
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/notifications/model"
+	"github.com/agentydragon/ducktape/agentplane/subscriptions/model"
 )
 
 // CheckRunStatus uses GitHub's CheckRunStatus vocabulary.

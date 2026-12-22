@@ -239,7 +239,7 @@ Notifications and Threads over mTLS. Each subscription pins its provider's SPIFF
 
 1. Open `WatchProviderSubscriptions` for `github`, `actions` or `threads`. Replace the local set on
    reconnect, then process upserts and removals. Retry pending work from that local set.
-   Decode `source_spec` as a [Source](../notifications/api/notifications.proto).
+   Decode `source_spec` as a [Source](../subscriptions/api/notifications.proto).
    Verify the Session Identity's UID and source access, including ownership of an Action request,
    before accepting a watch or disclosing source data. A missing Identity cannot authorize access.
 2. Call `DecideProviderSubscription` with the subscription ID and initial state or a safe rejection

@@ -3,7 +3,7 @@ package model
 import (
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/notifications/model"
+	"github.com/agentydragon/ducktape/agentplane/subscriptions/model"
 )
 
 // CommentObservation is one issue comment or pull request review comment returned by GitHub.

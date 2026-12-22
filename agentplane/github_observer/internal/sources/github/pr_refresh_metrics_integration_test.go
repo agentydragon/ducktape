@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	fixture "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/testing" // Shared fake API package defines the test App ID.
-	"github.com/agentydragon/ducktape/agentplane/notifications/github/model"
+	"github.com/agentydragon/ducktape/agentplane/subscriptions/github/model"
 	"github.com/agentydragon/ducktape/agentplane/testing/metrics"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"go.opentelemetry.io/otel/attribute"

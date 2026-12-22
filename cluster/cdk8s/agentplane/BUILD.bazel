@@ -993,7 +993,7 @@ py_library(
         "//agentplane/egress/docs:guide_files",
         "//agentplane/guides:index.md",
         "//agentplane/guides:platform.md",
-        "//agentplane/notifications/docs:guide_files",
+        "//agentplane/subscriptions/docs:guide_files",
     ],
     deps = [
         ":egress",

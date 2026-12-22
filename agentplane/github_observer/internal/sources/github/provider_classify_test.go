@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/client"
-	model "github.com/agentydragon/ducktape/agentplane/notifications/model"
+	model "github.com/agentydragon/ducktape/agentplane/subscriptions/model"
 )
 
 // Only a rate limit names its own wait; every other failure leaves it to the configured source_failure_retry.

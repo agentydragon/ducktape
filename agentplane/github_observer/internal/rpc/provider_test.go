@@ -8,9 +8,9 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/mailbox"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources"
-	"github.com/agentydragon/ducktape/agentplane/notificationprovider"
-	"github.com/agentydragon/ducktape/agentplane/notifications/model"
 	pb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	"github.com/agentydragon/ducktape/agentplane/subscriptions/model"
+	"github.com/agentydragon/ducktape/agentplane/subscriptions/notificationprovider"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/proto"

@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/notifications/api/notificationspb"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcherconfig"
+	"github.com/agentydragon/ducktape/agentplane/subscriptions/api/notificationspb"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"

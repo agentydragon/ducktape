@@ -8,7 +8,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources"
 	fixture "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/testing"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/subscriptionstore"
-	githubmodel "github.com/agentydragon/ducktape/agentplane/notifications/github/model"
+	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"google.golang.org/protobuf/types/known/durationpb"
 )

@@ -5,7 +5,7 @@ syntax = "proto3";
 package agentplane.runner_gateway.dispatcher;
 
 import "agentplane/harness_host/harness_host.proto";
-import "agentplane/notifications/api/notifications.proto";
+import "agentplane/subscriptions/api/notifications.proto";
 import "agentplane/proto/command.proto";
 import "agentplane/proto/event_log.proto";
 import "agentplane/proto/identity.proto";
