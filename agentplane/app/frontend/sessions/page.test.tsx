@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { IDBDatabase, IDBFactory } from "fake-indexeddb";
 import { rpcFetch, rpcRoute } from "../testing/connect_fetch";
 import type * as ThreadClientModule from "./client";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -20,7 +21,7 @@ import {
   type EnvironmentDescriptor,
 } from "../../../environments/v1/environment_service_pb";
 
-import { create, fromJson, toJson, type MessageInitShape, type MessageShape } from "@bufbuild/protobuf";
+import { create, fromJson, type MessageInitShape, type MessageShape } from "@bufbuild/protobuf";
 import { AppService } from "../../app_service_pb";
 import { FrontendConfigSchema, TraceSearchSchema, type LangfuseSearch, type TraceSearch } from "../../public_config_pb";
 import { TEST_REASONING_EFFORTS, testModelCatalog } from "./testing/model_catalog";
@@ -31,6 +32,7 @@ import { cleanupMounted, mountReact, renderWithMantine } from "../../../../util/
 import { mountWithTopbar } from "../testing/topbar";
 
 import { CommandSchema, Operation, type Command } from "../../../proto/command_pb";
+
 import { EventEntrySchema, type EventEntry } from "../../../proto/event_log_pb";
 import { ItemKind, RecoveryDisposition } from "../../../proto/event_pb";
 import { HarnessState, LaunchOutcome, SetupState } from "../../../proto/session_pb";
@@ -200,7 +202,18 @@ function dispatcherSnapshotThreads(): ThreadView[] {
   return [...unique.values()];
 }
 
-beforeEach(() => {
+// A commit can start another transaction (persist, claim, then acknowledge).
+// Let React flush effects between batches without advancing delivery timers.
+const commits: Promise<void>[] = [];
+async function settleOutbox(): Promise<void> {
+  do {
+    await act(async () => {
+      await Promise.all(commits.splice(0));
+    });
+  } while (commits.length);
+}
+
+beforeEach(async () => {
   document.title = "Agentplane";
   favicon = document.createElement("link");
   favicon.id = "agentplane-favicon";
@@ -208,6 +221,23 @@ beforeEach(() => {
   favicon.href = "/favicon.svg";
   document.head.append(favicon);
   localStorage.clear();
+  vi.stubGlobal("indexedDB", new IDBFactory());
+  await restoredStore(THREAD.metadata.threadId);
+  commits.length = 0;
+  const start = IDBDatabase.prototype.transaction;
+  vi.spyOn(IDBDatabase.prototype, "transaction").mockImplementation(function (
+    this: IDBDatabase,
+    ...args: Parameters<typeof start>
+  ) {
+    const tx = start.apply(this, args);
+    commits.push(
+      new Promise<void>((resolve) => {
+        tx.addEventListener("complete", () => resolve());
+        tx.addEventListener("abort", () => resolve());
+      })
+    );
+    return tx;
+  });
   sandboxes = [inventorySandbox()];
   inventoryFresh = true;
   inventoryDrops = false;
@@ -451,11 +481,15 @@ function page(
 }
 
 async function render(state?: ThreadState): Promise<HTMLDivElement> {
-  return (await mountWithTopbar(page(state))).container;
+  const { container } = await mountWithTopbar(page(state));
+  await settleOutbox();
+  return container;
 }
 
 async function renderAfterThreadsSnapshot(state?: ThreadState): Promise<HTMLDivElement> {
-  return (await mountWithTopbar(page(state, { afterThreadsSnapshot: true }))).container;
+  const { container } = await mountWithTopbar(page(state, { afterThreadsSnapshot: true }));
+  await settleOutbox();
+  return container;
 }
 
 function composer(container: HTMLDivElement): HTMLTextAreaElement {
@@ -475,6 +509,7 @@ async function press(field: HTMLTextAreaElement, init: KeyboardEventInit): Promi
   await act(async () => {
     field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, ...init }));
   });
+  await settleOutbox();
 }
 
 function button(container: HTMLDivElement, label: string): HTMLButtonElement {
@@ -585,7 +620,7 @@ it("keeps distinct model activity and idle ages visible", async () => {
 });
 
 it("counts down from the controller deadline on the UI clock without reconnecting inventory", async () => {
-  vi.useFakeTimers();
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
   vi.setSystemTime(Date.parse("2026-01-01T12:00:00Z"));
   sandboxes = [autosuspendSandbox("2026-01-01T12:12:00Z")];
   const container = await render();
@@ -887,7 +922,7 @@ async function expectDraftRetained(container: HTMLDivElement): Promise<void> {
   await type(field, draft);
   await press(field, {});
   expect(composer(container).value).toBe(draft);
-  expect(new LocalCommands(THREAD.metadata.threadId).getSnapshot().commands).toEqual([]);
+  expect((await restoredStore(THREAD.metadata.threadId)).getSnapshot().commands).toEqual([]);
 }
 
 it.each([SetupState.FAILED, SetupState.INTERRUPTED])(
@@ -939,6 +974,8 @@ it("submits once for two Enters before the cleared draft renders, then takes the
     enter();
     enter();
   });
+  await settleOutbox();
+
   expect(sentOperations()).toMatchObject([{ case: "submitInput", value: { text: "hello" } }]);
   await type(field, "second");
   await press(field, {});
@@ -953,6 +990,8 @@ it("sends the draft from the Send button, which an empty draft disables", async 
   expect(button(container, "Send").disabled).toBe(true);
   await type(composer(container), "hello");
   await act(async () => button(container, "Send").click());
+  await settleOutbox();
+
   expect(sentOperations()).toMatchObject([{ case: "submitInput", value: { text: "hello" } }]);
 });
 
@@ -1309,7 +1348,7 @@ it.each<[string, Inventory, { fresh?: boolean; droppedFor?: number }, string | n
   ["a running sandbox on a stream down a minute", [RUNNING], { droppedFor: STALE_AFTER_MS }, null],
   ["a suspended sandbox on a stream down a minute", [SUSPENDED], { droppedFor: STALE_AFTER_MS }, "and Pod: Suspended."],
 ])("explains %s in the header", async (_, inventory, { fresh = true, droppedFor }, status) => {
-  vi.useFakeTimers();
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
   sandboxes = inventory;
   inventoryFresh = fresh;
   inventoryDrops = droppedFor !== undefined;
@@ -1337,6 +1376,8 @@ it.each(["running", "dormant", "setup", "suspended", "waking"])(
     );
     expect(high).toBeDefined();
     await act(async () => high?.click());
+    await settleOutbox();
+
     expect(sentOperations()).toContainEqual({
       case: "changeReasoningEffort",
       value: expect.objectContaining({ effort: "high" }),
@@ -1433,19 +1474,20 @@ function retry(container: HTMLDivElement, commandId: string): HTMLButtonElement 
 }
 
 it("does not send a retained command whose admission it already holds", async () => {
-  const store = new LocalCommands(THREAD.metadata.threadId);
+  const store = await restoredStore(THREAD.metadata.threadId);
   const command = message("retained-admitted");
-  // Older tabs saved bare admission evidence before commands returned a Dispatch.
-  localStorage.setItem(
-    `agentplane.pending:${encodeURIComponent(THREAD.metadata.threadId)}:${command.commandId}`,
-    JSON.stringify({
-      command,
-      submittedAt: 1,
-      admission: toJson(EventEntrySchema, admission(command)),
+  await store.remember(command);
+  await store.acknowledgeDispatch(
+    command,
+    create(DispatchSchema, {
+      commandId: command.commandId,
+      sessionId: THREAD.metadata.threadId,
+      state: DeliveryState.RUNNER_ADMITTED,
+      admission: admission(command),
     })
   );
   // Its unadmitted sibling being sent shows the mount's delivery ran.
-  store.remember(message("retained-unadmitted"));
+  await store.remember(message("retained-unadmitted"));
   vi.mocked(submitInput).mockImplementation(admit);
   const container = await render();
   expect(sentIds()).toEqual(["retained-unadmitted"]);
@@ -1468,7 +1510,7 @@ it.each([
   ],
 ])("shows a queued Dispatcher receipt for %s without offering a retry", async (reason, expectedLabel) => {
   const queued = message("queued-by-dispatcher");
-  new LocalCommands(THREAD.metadata.threadId).remember(queued);
+  await (await restoredStore(THREAD.metadata.threadId)).remember(queued);
   vi.mocked(submitInput).mockResolvedValue(
     create(DispatchSchema, {
       commandId: queued.commandId,
@@ -1492,7 +1534,7 @@ it.each([
 
 it("shows the cause when a send-triggered Sandbox wake misses its deadline", async () => {
   const failed = message("wake-deadline");
-  new LocalCommands(THREAD.metadata.threadId).remember(failed);
+  await (await restoredStore(THREAD.metadata.threadId)).remember(failed);
   const reason = "wake_deadline_expired: Ready=False/Unschedulable: 0/2 nodes are available: PVC is not bound";
   const dispatch = create(DispatchSchema, {
     commandId: failed.commandId,
@@ -1560,6 +1602,7 @@ async function sendDispatches(rows: Dispatch[]): Promise<void> {
       watch.send({ frame: { case: "dispatch", value: dispatch }, resumeToken: `page-dispatch-${index}` });
     watch.send({ frame: { case: "caughtUp", value: {} }, resumeToken: "page-dispatch-checkpoint" });
   });
+  await settleOutbox();
 }
 
 function selectedWorksetWatch(
@@ -1655,10 +1698,10 @@ it("releases verified originals from the live thread owner without recovering dr
   sendWorksetOnOpen = false;
   const command = message("guarded-transfer");
   const draft = message("never-posted");
-  const store = new LocalCommands(sessionId);
-  store.remember(command);
-  store.markAttempted(command.commandId);
-  store.remember(draft);
+  const store = await restoredStore(sessionId);
+  await store.remember(command);
+  await store.markAttempted(command.commandId);
+  await store.remember(draft);
   selectedReceipts = [
     {
       commandId: command.commandId,
@@ -1675,8 +1718,8 @@ it("releases verified originals from the live thread owner without recovering dr
   const watch = await selectedWorksetWatch();
   expect(receiptBatchRequests).toEqual([]);
   await act(async () => watch.send(worksetFrame({ workset: { sessionId }, resumeToken: "1" })));
-  await vi.waitFor(() =>
-    expect(new LocalCommands(sessionId).getSnapshot().commands.map((value) => value.command.commandId)).toEqual([
+  await vi.waitFor(async () =>
+    expect((await restoredStore(sessionId)).getSnapshot().commands.map((value) => value.command.commandId)).toEqual([
       draft.commandId,
     ])
   );
@@ -1763,7 +1806,7 @@ it("shows server delivery for a fresh browser and defers to settled History", as
   expect(container.querySelector('[data-command-id="remote-effort"]')).toBeNull();
   expect(container.textContent).not.toContain("Intermediate delivery receipt");
   expect(buttonIn(container, "Older delivery issues")).toBeDefined();
-  expect(new LocalCommands(THREAD.metadata.threadId).getSnapshot().commands).toHaveLength(0);
+  expect((await restoredStore(THREAD.metadata.threadId)).getSnapshot().commands).toHaveLength(0);
 });
 
 it("keeps one History bubble for an unresolved receipt across dismissal and a newer revision", async () => {
@@ -1811,7 +1854,7 @@ it("shows the Dispatcher input when an unspecified History command has no render
 
 it("leaves a locally retained command with its existing browser row", async () => {
   const local = message("local-workset");
-  new LocalCommands(THREAD.metadata.threadId).remember(local);
+  await (await restoredStore(THREAD.metadata.threadId)).remember(local);
   const container = await render();
   const watch = await selectedWorksetWatch();
   await act(async () => {
@@ -1833,7 +1876,7 @@ it("leaves a locally retained command with its existing browser row", async () =
   });
   expect(pendingRow(container, local.commandId)).not.toBeNull();
   expect(container.querySelectorAll(`[data-command-id="${local.commandId}"]`)).toHaveLength(1);
-  expect(new LocalCommands(THREAD.metadata.threadId).getSnapshot().commands).toHaveLength(1);
+  expect((await restoredStore(THREAD.metadata.threadId)).getSnapshot().commands).toHaveLength(1);
 });
 
 const ISSUE_TIMESTAMP = "2026-11-20T12:00:00.123456Z";
@@ -1868,9 +1911,12 @@ it("acknowledges only the exact revision, including a matching local notice, and
   const first = issueReceipt(local.commandId, 9007199254740993n);
   const newer = issueReceipt(local.commandId, 9007199254740994n, "Dispatcher found a new problem");
   selectedReceipts = [first];
-  const store = new LocalCommands(THREAD.metadata.threadId);
-  store.remember(local);
-  store.updateDispatch(local.commandId, create(DispatchSchema, { ...first, sessionId: THREAD.metadata.threadId }));
+  const store = await restoredStore(THREAD.metadata.threadId);
+  await store.remember(local);
+  await store.updateDispatch(
+    local.commandId,
+    create(DispatchSchema, { ...first, sessionId: THREAD.metadata.threadId })
+  );
   const writes: AcknowledgeNoticeRequest[] = [];
   acknowledgeNotice = (request) => {
     writes.push(request);
@@ -1887,7 +1933,7 @@ it("acknowledges only the exact revision, including a matching local notice, and
     { threadId: THREAD.metadata.threadId, notice: { commandId: local.commandId, receiptVersion: 9007199254740993n } },
   ]);
   expect(container.querySelector(`[data-command-id="${local.commandId}"]`)).toBeNull();
-  expect(new LocalCommands(THREAD.metadata.threadId).getSnapshot().commands).toHaveLength(1);
+  expect((await restoredStore(THREAD.metadata.threadId)).getSnapshot().commands).toHaveLength(1);
   await showIssues(watch);
   expect(container.querySelector(`[data-command-id="${local.commandId}"]`)).toBeNull();
   expect(receiptBatchRequests.at(-1)?.commandIds).toEqual([local.commandId]);
@@ -1902,9 +1948,9 @@ it("reconciles an old synthetic missing receipt by exact ID and original content
   const local = message("old-deletion", ".");
   const unrelated = message("other-old-deletion", ".");
   for (const command of [local, unrelated]) {
-    const store = new LocalCommands(THREAD.metadata.threadId);
-    store.remember(command);
-    store.updateDispatch(
+    const store = await restoredStore(THREAD.metadata.threadId);
+    await store.remember(command);
+    await store.updateDispatch(
       command.commandId,
       create(DispatchSchema, {
         commandId: command.commandId,
@@ -1941,15 +1987,18 @@ it("reconciles an old synthetic missing receipt by exact ID and original content
     "Dispatcher did not return a receipt for this command"
   );
   expect(buttonIn(unmatched, "Dismiss")).toBeUndefined();
-  expect(new LocalCommands(THREAD.metadata.threadId).getSnapshot().commands).toHaveLength(2);
+  expect((await restoredStore(THREAD.metadata.threadId)).getSnapshot().commands).toHaveLength(2);
 });
 
 it("keeps a saved local failure with no authoritative receipt for acknowledgement", async () => {
   const local = message("unverified-saved-issue");
   const receipt = issueReceipt(local.commandId, 51n, "Saved local failure");
-  const store = new LocalCommands(THREAD.metadata.threadId);
-  store.remember(local);
-  store.updateDispatch(local.commandId, create(DispatchSchema, { ...receipt, sessionId: THREAD.metadata.threadId }));
+  const store = await restoredStore(THREAD.metadata.threadId);
+  await store.remember(local);
+  await store.updateDispatch(
+    local.commandId,
+    create(DispatchSchema, { ...receipt, sessionId: THREAD.metadata.threadId })
+  );
   const request = vi.fn(() => ({
     acknowledgements: [{ notice: { commandId: receipt.commandId, receiptVersion: receipt.receiptVersion } }],
   }));
@@ -1959,17 +2008,17 @@ it("keeps a saved local failure with no authoritative receipt for acknowledgemen
   expect((await openDeliveryDetails(row)).textContent).toContain(receipt.reason);
   expect(buttonIn(row, "Dismiss")).toBeUndefined();
   expect(request).not.toHaveBeenCalled();
-  expect(new LocalCommands(THREAD.metadata.threadId).getSnapshot().commands).toHaveLength(1);
+  expect((await restoredStore(THREAD.metadata.threadId)).getSnapshot().commands).toHaveLength(1);
 });
 
 it("bounds exact lookup and shared acknowledgement batches when a browser has over 100 saved issues", async () => {
-  const store = new LocalCommands(THREAD.metadata.threadId);
+  const store = await restoredStore(THREAD.metadata.threadId);
   for (let index = 1; index <= 105; index++) {
     const command = message(`saved-issue-${index}`);
     const receipt = issueReceipt(command.commandId, BigInt(index));
     selectedReceipts.push(receipt);
-    store.remember(command);
-    store.updateDispatch(
+    await store.remember(command);
+    await store.updateDispatch(
       command.commandId,
       create(DispatchSchema, { ...receipt, sessionId: THREAD.metadata.threadId })
     );
@@ -1984,7 +2033,7 @@ it("bounds exact lookup and shared acknowledgement batches when a browser has ov
   expect(largeBatches).toEqual([16, 16, 16, 16, 16, 16, 9]);
   expect(appBatchSizes).toEqual([100, 5]);
   expect(container.querySelector('[data-command-id="saved-issue-105"]')).toBeNull();
-  expect(new LocalCommands(THREAD.metadata.threadId).getSnapshot().commands).toHaveLength(105);
+  expect((await restoredStore(THREAD.metadata.threadId)).getSnapshot().commands).toHaveLength(105);
 });
 
 it("keeps unseen delivery issues visible when acknowledgement reads or writes fail", async () => {
@@ -2089,7 +2138,7 @@ it("keeps older issues actionable after every recent issue is acknowledged", asy
     );
   });
   expect(container.textContent).not.toContain("Already acknowledged");
-  expect(new LocalCommands(THREAD.metadata.threadId).getSnapshot().commands).toHaveLength(0);
+  expect((await restoredStore(THREAD.metadata.threadId)).getSnapshot().commands).toHaveLength(0);
   await act(async () => buttonIn(container, "Older delivery issues")!.click());
   const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
   await act(async () => buttonIn(dialog, "Older")!.click());
@@ -2109,9 +2158,12 @@ it("keeps older issues actionable after every recent issue is acknowledged", asy
 it("refreshes saved receipts and dismissals on return to the tab and ignores the superseded lookup", async () => {
   const local = message("saved-while-away");
   const issue = issueReceipt(local.commandId, 9007199254740993n);
-  const store = new LocalCommands(THREAD.metadata.threadId);
-  store.remember(local);
-  store.updateDispatch(local.commandId, create(DispatchSchema, { ...issue, sessionId: THREAD.metadata.threadId }));
+  const store = await restoredStore(THREAD.metadata.threadId);
+  await store.remember(local);
+  await store.updateDispatch(
+    local.commandId,
+    create(DispatchSchema, { ...issue, sessionId: THREAD.metadata.threadId })
+  );
   selectedReceipts = [issue];
   const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
   let failFirst!: (error: ConnectError) => void;
@@ -2267,6 +2319,8 @@ it("reads a full legacy reason by command ID and retains the view across expired
   expect(container.textContent).toContain("Some earlier delivery receipts may have expired.");
   expect(panel.textContent).toContain(reason);
   await act(async () => window.dispatchEvent(new Event("online")));
+  await settleOutbox();
+
   const replacement = await selectedWorksetWatch(watch);
   expect(replacement.request.resumeToken).toBe("");
   await act(async () =>
@@ -2279,7 +2333,7 @@ it("reads a full legacy reason by command ID and retains the view across expired
 
 it("replaces a queued Dispatcher receipt with the failure its stream reports", async () => {
   const waiting = message("queued-then-failed");
-  new LocalCommands(THREAD.metadata.threadId).remember(waiting);
+  await (await restoredStore(THREAD.metadata.threadId)).remember(waiting);
   const queued = dispatchReceipt(
     waiting.commandId,
     DeliveryState.QUEUED_IN_DISPATCHER,
@@ -2306,7 +2360,7 @@ it("replaces a queued Dispatcher receipt with the failure its stream reports", a
 
 it("follows the dispatches of queued commands only until they settle", async () => {
   const waiting = message("followed-until-admitted");
-  new LocalCommands(THREAD.metadata.threadId).remember(waiting);
+  await (await restoredStore(THREAD.metadata.threadId)).remember(waiting);
   const queued = dispatchReceipt(
     waiting.commandId,
     DeliveryState.QUEUED_IN_DISPATCHER,
@@ -2327,7 +2381,7 @@ it("follows the dispatches of queued commands only until they settle", async () 
 
 it("keeps a missing Dispatcher receipt unconfirmed, as after Sandbox deletion", async () => {
   const waiting = message("row-deleted-with-sandbox");
-  new LocalCommands(THREAD.metadata.threadId).remember(waiting);
+  await (await restoredStore(THREAD.metadata.threadId)).remember(waiting);
   vi.mocked(submitInput).mockResolvedValue(
     dispatchReceipt(waiting.commandId, DeliveryState.QUEUED_IN_DISPATCHER, "sandbox_not_ready", "2026-10-17T12:26:30Z")
   );
@@ -2347,7 +2401,7 @@ it("keeps a missing Dispatcher receipt unconfirmed, as after Sandbox deletion", 
 });
 
 it("opens compact command detail on touch and closes on blur or Escape", async () => {
-  new LocalCommands(THREAD.metadata.threadId).remember(message("touch"));
+  await (await restoredStore(THREAD.metadata.threadId)).remember(message("touch"));
   const container = await render();
   const progress = pendingRow(container, "touch").querySelector<HTMLElement>(".agentplane-command-progress");
   const indicator = progress?.querySelector<HTMLButtonElement>(".agentplane-command-progress-hit");
@@ -2379,33 +2433,37 @@ it("opens compact command detail on touch and closes on blur or Escape", async (
 
 it("lets the browser cancel only a locally queued, never-sent message", async () => {
   const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
-  new LocalCommands(THREAD.metadata.threadId).remember(message("unsent"));
+  await (await restoredStore(THREAD.metadata.threadId)).remember(message("unsent"));
   const container = await render();
   expect(vi.mocked(submitInput)).not.toHaveBeenCalled();
   const row = pendingRow(container, "unsent");
   expect(buttonIn(row, "Cancel")).toBeDefined();
   expect(buttonIn(row, "Retry")).toBeUndefined();
   await act(async () => buttonIn(row, "Cancel")?.click());
-  expect(new LocalCommands(THREAD.metadata.threadId).getSnapshot().commands).toEqual([]);
+  expect((await restoredStore(THREAD.metadata.threadId)).getSnapshot().commands).toEqual([]);
   online.mockReturnValue(true);
   await act(async () => window.dispatchEvent(new Event("online")));
+  await settleOutbox();
+
   expect(vi.mocked(submitInput)).not.toHaveBeenCalled();
 });
 
 it("does not offer Cancel once an offline command has begun its first HTTP attempt", async () => {
   const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
-  new LocalCommands(THREAD.metadata.threadId).remember(message("queued"));
+  await (await restoredStore(THREAD.metadata.threadId)).remember(message("queued"));
   const container = await render();
   expect(buttonIn(pendingRow(container, "queued"), "Cancel")).toBeDefined();
   online.mockReturnValue(true);
   await act(async () => window.dispatchEvent(new Event("online")));
+  await settleOutbox();
+
   expect(sentIds()).toEqual(["queued"]);
-  expect(new LocalCommands(THREAD.metadata.threadId).cancelUnsent("queued")).toBe(false);
+  expect(await (await restoredStore(THREAD.metadata.threadId)).cancelUnsent("queued")).toBe(false);
   expect(buttonIn(pendingRow(container, "queued"), "Cancel")).toBeUndefined();
 });
 
 it("checks an ambiguous submission against the stored command without resending it", async () => {
-  new LocalCommands(THREAD.metadata.threadId).remember(message("hung"));
+  await (await restoredStore(THREAD.metadata.threadId)).remember(message("hung"));
   let expire!: (reason: unknown) => void;
   vi.mocked(submitInput).mockReturnValueOnce(
     new Promise((_resolve, reject) => {
@@ -2437,6 +2495,8 @@ it("checks an ambiguous submission against the stored command without resending 
   expect(sentIds()).toEqual(["hung"]);
 
   await act(async () => retry(container, "hung").click());
+  await settleOutbox();
+
   expect(sentIds()).toEqual(["hung"]);
   expect(getDispatch).toHaveBeenCalledWith(THREAD.metadata.threadId, "hung", expect.any(AbortSignal));
   expect(progressLabel(container, "hung")).toContain("Runner accepted · waiting for agent confirmation");
@@ -2444,7 +2504,7 @@ it("checks an ambiguous submission against the stored command without resending 
 });
 
 it("leaves a command whose delivery reply was lost unconfirmed", async () => {
-  new LocalCommands(THREAD.metadata.threadId).remember(message("lost"));
+  await (await restoredStore(THREAD.metadata.threadId)).remember(message("lost"));
   vi.mocked(submitInput).mockRejectedValueOnce(new Error("Command admission unconfirmed: 503"));
   const container = await render();
   expect(progressLabel(container, "lost")).toBe("Dispatcher receipt unconfirmed");
@@ -2456,27 +2516,29 @@ it("leaves a command whose delivery reply was lost unconfirmed", async () => {
 it("keeps authored input when reconnect cannot recover its receipt", async () => {
   vi.mocked(getDispatch).mockRejectedValue(new Error("receipt lookup unavailable"));
   const command = message("offline");
-  new LocalCommands(THREAD.metadata.threadId).remember(command);
+  await (await restoredStore(THREAD.metadata.threadId)).remember(command);
   vi.mocked(submitInput).mockRejectedValueOnce(new Error("lost reply"));
   const container = await render();
   expect((await openDeliveryDetails(pendingRow(container, "offline"))).textContent).toContain("lost reply");
   await act(async () => window.dispatchEvent(new Event("online")));
+  await settleOutbox();
+
   expect(getDispatch).toHaveBeenCalledWith(THREAD.metadata.threadId, command.commandId, expect.any(AbortSignal));
   expect(sentIds()).toEqual(["offline"]);
   expect((await openDeliveryDetails(pendingRow(container, "offline"))).textContent).toContain(
     "receipt lookup unavailable"
   );
-  expect(new LocalCommands(THREAD.metadata.threadId).getSnapshot().commands[0].command).toEqual(command);
+  expect((await restoredStore(THREAD.metadata.threadId)).getSnapshot().commands[0].command).toEqual(command);
 });
 
 it.each([
   ["missing payload", undefined],
   ["conflicting payload", message("uncertain", "different authored text")],
 ])("keeps an attempted command after reload with a %s", async (_label, returnedCommand) => {
-  const store = new LocalCommands(THREAD.metadata.threadId);
+  const store = await restoredStore(THREAD.metadata.threadId);
   const command = message("uncertain");
-  store.remember(command);
-  expect(store.markAttempted(command.commandId)).toBe(true);
+  await store.remember(command);
+  expect(await store.markAttempted(command.commandId)).toBe(true);
   vi.mocked(getDispatch).mockResolvedValue(
     create(DispatchSchema, {
       commandId: command.commandId,
@@ -2490,7 +2552,7 @@ it.each([
   expect(sentIds()).toEqual([]);
   expect(getDispatch).toHaveBeenCalledWith(THREAD.metadata.threadId, command.commandId, expect.any(AbortSignal));
   expect(pendingRow(container, command.commandId).querySelector('[data-stage="unconfirmed"]')).not.toBeNull();
-  expect(new LocalCommands(THREAD.metadata.threadId).getSnapshot().commands[0]).toMatchObject({
+  expect((await restoredStore(THREAD.metadata.threadId)).getSnapshot().commands[0]).toMatchObject({
     command,
     dispatch: null,
   });
@@ -2498,9 +2560,9 @@ it.each([
 
 it("does not retry an old Session after leaving while its recovery read is pending", async () => {
   const command = message("navigate-during-recovery");
-  const store = new LocalCommands(THREAD.metadata.threadId);
-  store.remember(command);
-  expect(store.markAttempted(command.commandId)).toBe(true);
+  const store = await restoredStore(THREAD.metadata.threadId);
+  await store.remember(command);
+  expect(await store.markAttempted(command.commandId)).toBe(true);
   let finishRecovery!: () => void;
   vi.mocked(getDispatch).mockReturnValueOnce(
     new Promise<null>((resolve) => {
@@ -2508,6 +2570,8 @@ it("does not retry an old Session after leaving while its recovery read is pendi
     })
   );
   const view = await mountWithTopbar(page());
+
+  await settleOutbox();
   const call = vi.mocked(getDispatch).mock.calls[0];
   expect(call).toEqual([THREAD.metadata.threadId, command.commandId, expect.any(AbortSignal)]);
   vi.mocked(getThread).mockImplementation(async (threadId) =>
@@ -2522,13 +2586,16 @@ it("does not retry an old Session after leaving while its recovery read is pendi
 
 it("moves a local control into chronological history once projected and retains its effected outcome", async () => {
   const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
-  new LocalCommands(THREAD.metadata.threadId).remember(
+  await (
+    await restoredStore(THREAD.metadata.threadId)
+  ).remember(
     create(CommandSchema, {
       commandId: "inline-model",
       operation: { case: "changeModel", value: { model: "next-model" } },
     })
   );
   const { container, rerender } = await mountWithTopbar(page());
+  await settleOutbox();
   const local = pendingRow(container, "inline-model");
   expect(local.closest('[aria-label="Thread history"]')).not.toBeNull();
   expect(local.querySelector('[data-stage="local"]')).not.toBeNull();
@@ -2546,6 +2613,7 @@ it("moves a local control into chronological history once projected and retains 
   projected.entityId = "inline-model";
   projected.cursor = 2n;
   await rerender(page(threadState({ rows: [viewState(), projected] })));
+  await settleOutbox();
   expect(container.querySelectorAll('[data-command-id="inline-model"]')).toHaveLength(1);
   const settled = pendingRow(container, "inline-model");
   expect(settled).not.toBeNull();
@@ -2553,7 +2621,7 @@ it("moves a local control into chronological history once projected and retains 
   expect(settled.querySelector('[data-stage="local"]')).toBeNull();
   expect(settled.querySelector(".agentplane-command-check")).not.toBeNull();
   expect(settled.textContent).toContain("Set model: next-model");
-  expect(new LocalCommands(THREAD.metadata.threadId).getSnapshot().commands).toHaveLength(0);
+  expect((await restoredStore(THREAD.metadata.threadId)).getSnapshot().commands).toHaveLength(0);
   online.mockRestore();
 });
 
@@ -2995,3 +3063,9 @@ it("keeps delivery history reachable before the conversation has any History win
   await act(async () => buttonIn(container, "Delivery history")!.click());
   expect(document.querySelector('[role="dialog"]')?.textContent).toContain("No retained receipts.");
 });
+
+async function restoredStore(session: string) {
+  const store = new LocalCommands(session);
+  await store.ready;
+  return store;
+}

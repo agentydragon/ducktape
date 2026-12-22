@@ -214,13 +214,12 @@ export class ComposerDrafts extends Listeners {
     this.setEditor(text ? edit : null, { notice: null });
   };
 
-  sent = (): void => {
-    const editor = this.snapshot.editor;
-    if (!editor) return;
+  sent = (revisionId: string | undefined = this.snapshot.editor?.revisionId): void => {
+    if (!revisionId) return;
     // Send has persisted only the local outbox. Keep the picker copy until
     // Dispatcher returns the same original under this revision's command ID.
-    this.submitted.add(editor.revisionId);
-    this.setEditor(null, { notice: null });
+    this.submitted.add(revisionId);
+    if (this.snapshot.editor?.revisionId === revisionId) this.setEditor(null, { notice: null });
     this.schedule();
   };
 
@@ -482,7 +481,7 @@ export interface ComposerDraftState extends Snapshot {
   setPickerOpen: (opened: boolean) => void;
   open: (draft: Draft | null) => void;
   change: (text: string) => void;
-  sent: () => void;
+  sent: (revisionId?: string) => void;
 }
 
 export function useComposerDrafts(threadId: string, local: LocalCommandSnapshot): ComposerDraftState {

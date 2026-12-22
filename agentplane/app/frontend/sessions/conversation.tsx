@@ -264,7 +264,7 @@ function ConversationBody({
   const sessionClosed = thread.session?.status?.admission === SessionStatus_Admission.CLOSED;
   const commands = useThreadCommands(thread, entities, delivery);
   const onInputEchoLoaded = useCallback(
-    (commandId: string) => commands.store.acknowledgeEcho(commandId),
+    (commandId: string) => void commands.store.acknowledgeEcho(commandId),
     [commands.store]
   );
   const openDebug = useOpenChronologicalDebug();
@@ -342,7 +342,7 @@ function ConversationBody({
         value={appliedModel}
         placeholder={modelPlaceholder}
         disabled={!canSend}
-        onChange={(model) => model && commands.changeModel(model)}
+        onChange={(model) => model && void commands.changeModel(model)}
       />
       {effortOptions.length > 0 && (
         <Select
@@ -354,7 +354,7 @@ function ConversationBody({
           value={appliedEffort}
           placeholder="Effort"
           disabled={!canSend}
-          onChange={(effort) => effort && commands.changeReasoningEffort(effort)}
+          onChange={(effort) => effort && void commands.changeReasoningEffort(effort)}
         />
       )}
     </>
@@ -590,7 +590,7 @@ function ConversationBody({
           composerPlaceholder={composerPlaceholder}
           onResumeSandbox={onResumeSandbox}
           onSubmit={commands.submitInput}
-          onInterrupt={commands.interruptTurn}
+          onInterrupt={(id) => void commands.interruptTurn(id)}
           activity={
             <Stack className="agentplane-composer-activity" align="flex-end" gap={0}>
               <AutosuspendHint

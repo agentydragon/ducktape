@@ -18,6 +18,6 @@ export function followConnect<T>(
   { onOpen, ...handlers }: FrameHandlers<T> & { onOpen?: () => void }
 ): () => void {
   return followFrames<T>(async (signal, deliver) => {
-    for await (const frame of open({ signal, onHeader: onOpen })) deliver(frame);
+    for await (const frame of open({ signal, onHeader: onOpen })) await deliver(frame);
   }, handlers);
 }

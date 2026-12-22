@@ -44,8 +44,8 @@ export interface FrameHandlers<F> {
   initialFrameReady?: (frame: F) => boolean;
   /** Abort and retry if an established stream stops delivering frames. */
   idleTimeoutMs?: number;
-  /** One frame, which makes the stream live. Throwing ends the connection. */
-  onFrame: (frame: F) => void;
+  /** Await each handler before reading another frame. Throwing or rejecting ends the connection. */
+  onFrame: (frame: F) => unknown;
   /** Called with the opening `connecting` at once, then on every change. */
   onConnection: (connection: StreamConnection) => void;
   /** Called for a failed connection before it is retried. */
@@ -69,14 +69,14 @@ export function followResponse<F>(
     for (;;) {
       const { done, value } = await reader.read();
       if (done) return;
-      deliver(value);
+      await deliver(value);
     }
   }, handlers);
 }
 
 /** Share cancellation, connection state and retry policy across HTTP and Connect streams. */
 export function followFrames<F>(
-  readFrames: (signal: AbortSignal, deliver: (frame: F) => void) => Promise<void>,
+  readFrames: (signal: AbortSignal, deliver: (frame: F) => Promise<void>) => Promise<void>,
   { initialFrameTimeoutMs, initialFrameReady, idleTimeoutMs, onFrame, onConnection, onError }: FrameHandlers<F>
 ): () => void {
   const initialTimeoutMessage = initialFrameReady
@@ -101,12 +101,12 @@ export function followFrames<F>(
         : window.setTimeout(() => attempt.abort(new Error(initialTimeoutMessage)), initialFrameTimeoutMs);
     let idleTimeout: number | undefined;
     try {
-      await readFrames(attempt.signal, (value) => {
+      await readFrames(attempt.signal, async (value) => {
         if (connection.phase !== "live") {
           retries = 0;
           report({ phase: "live", since: Date.now() });
         }
-        onFrame(value);
+        await onFrame(value);
         if (initialTimeout !== undefined && (initialFrameReady?.(value) ?? true)) {
           window.clearTimeout(initialTimeout);
           initialTimeout = undefined;

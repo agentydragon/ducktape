@@ -158,6 +158,7 @@ import {
   commandRoutes,
   dispatchWorkset,
   outstandingCommandConversation,
+  recordDispatchCoverageLoss,
   rememberDispatch,
   rememberFailedAndUnknownDispatches,
   rememberInput,
@@ -1076,8 +1077,8 @@ const visualHarness = {
   autosuspendBusy(): void {
     autosuspendBusy(threadState);
   },
-  autosuspendStarting(): void {
-    autosuspendStarting(threadState, rememberDispatch);
+  autosuspendStarting(): Promise<void> {
+    return autosuspendStarting(threadState, rememberDispatch);
   },
   addProvisioningSandbox,
   addSuspendedSandboxes,
@@ -1198,14 +1199,15 @@ const visualHarness = {
   commandOutcomes(): void {
     threadState.threadEntityRows = (id) => statesRows(id, true);
   },
-  rememberPendingInput(): void {
-    rememberInput("Continue when ready. This message has no saved confirmation yet.");
+  rememberPendingInput(): Promise<void> {
+    return rememberInput("Continue when ready. This message has no saved confirmation yet.");
   },
-  rememberInputEcho(): void {
-    rememberInput("This browser already knows the text it sent.");
+  rememberInputEcho(): Promise<void> {
+    return rememberInput("This browser already knows the text it sent.");
   },
   rememberSettledCommands,
   enableSuspendedSandboxWakeOnMessage,
+  recordDispatchCoverageLoss,
   rememberDispatch,
   rememberShortRefusedWake,
   rememberFailedAndUnknownDispatches,
