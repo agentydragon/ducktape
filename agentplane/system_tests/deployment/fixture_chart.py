@@ -713,7 +713,7 @@ def add_backend_services(
     orchestration_caller = actions.orchestration_callers(env)
     actions_actor = ServiceAccountRef(namespace=env.namespace, name=actions.NAME)
     gateway_callers = platform_callers | notifications_caller
-    environment_database_url = Database.ENVIRONMENTS.url(chart, namespace=env.namespace)
+    sessions_url = Database.SESSION_DISPATCHER.url(chart, namespace=env.namespace)
     control_plane_workload.add_service(chart, env)
     control_plane_workload.ControlPlane(
         chart,
@@ -722,8 +722,7 @@ def add_backend_services(
         dispatcher_callers=gateway_callers | orchestration_caller | actions.session_dispatcher_callers(env),
         orchestration_callers=orchestration_caller,
         delegation_actor=actions_actor if actions.session_dispatcher_delegation_enabled(env) else None,
-        database_url=Database.SESSION_DISPATCHER.url(chart, namespace=env.namespace),
-        environment_database_url=environment_database_url if env.embed_environment_controller else None,
+        database_url=sessions_url,
         sessions_image="registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-sessions:unset",
         handoff_history_target=history_service.service(env.namespace).authority
         if include_history_and_notifications
@@ -764,7 +763,9 @@ def add_backend_services(
             delegate_to_actions=actions.environment_service_delegation_enabled(env),
         ),
         runtime_proxy_readers=(RUNTIME_PROXY_TEST_READER_URI,),
-        database_url=environment_database_url,
+        database_url=sessions_url
+        if env.embed_environment_controller
+        else Database.ENVIRONMENTS.url(chart, namespace=env.namespace),
         # The stack seeds the rendered templates as the provider's stand-in (add_policy_controller).
         template_writers={CROSSPLANE_PROVIDER_AGENTPLANE_URI},
         crossplane_provider_agentplane=None,
