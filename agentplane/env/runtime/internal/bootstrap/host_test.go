@@ -15,6 +15,7 @@ import (
 	"time"
 
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/cosistate"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
@@ -379,11 +380,7 @@ func (r *hostTestRuntime) startController(t *testing.T) {
 func (r *hostTestRuntime) stopController(t *testing.T) {
 	t.Helper()
 	r.engineCancel()
-	select {
-	case <-r.done:
-	case <-time.After(bootstrapTestTimeout):
-		t.Fatal("bootstrap controller runtime did not stop")
-	}
+	channeltest.ClosedWithin(t, bootstrapTestTimeout, r.done, "bootstrap runtime shutdown")
 }
 
 func (r *hostTestRuntime) close(t *testing.T) {
@@ -502,11 +499,7 @@ func TestCompletedBootstrapSignalSurvivesControllerRestart(t *testing.T) {
 	if err := r.host.Request(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case <-signalState.publishing:
-	case <-time.After(bootstrapTestTimeout):
-		t.Fatal("bootstrap completion signal was not published")
-	}
+	channeltest.ClosedWithin(t, bootstrapTestTimeout, signalState.publishing, "bootstrap completion publication")
 	r.stopController(t)
 	releasePublication()
 	r.workers.Wait()

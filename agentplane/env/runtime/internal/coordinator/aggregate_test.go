@@ -742,12 +742,7 @@ func TestSessionComponentFailureStillFencesExecution(t *testing.T) {
 		return handle, err
 	}
 	r := newLifecycleRuntime(t, config)
-	var execution *localExecutionHandle
-	select {
-	case execution = <-started:
-	case <-time.After(lifecycleTestTimeout):
-		t.Fatal("Execution service did not start")
-	}
+	execution := waitResult(t, started, "Execution startup")
 	r.fail(errors.New("simulated Session component failure"))
 	closeCtx, cancel := context.WithTimeout(context.Background(), lifecycleTestTimeout)
 	defer cancel()

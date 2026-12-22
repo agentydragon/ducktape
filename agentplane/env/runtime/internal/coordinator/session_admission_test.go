@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/cosistate"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/retained"
@@ -620,11 +621,7 @@ func closeAfterPublicationFailure(t *testing.T, r *Runtime) error {
 		return err
 	case <-time.After(2 * time.Second):
 		r.lifecycleCancel()
-		select {
-		case <-closeDone:
-		case <-time.After(time.Second):
-			t.Fatal("Close did not return after Host cancellation")
-		}
+		channeltest.ReceiveWithin(t, time.Second, closeDone, "Close after Host cancellation")
 		t.Fatal("Close hung after operation publication failure")
 		return nil
 	}

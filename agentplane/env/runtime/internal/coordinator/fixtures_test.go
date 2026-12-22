@@ -215,13 +215,9 @@ func adoptAsync(ctx context.Context, r *Runtime, uid string) <-chan error {
 	return done
 }
 
-func waitSignal[T any](t *testing.T, ch <-chan T, failure string) {
+func waitSignal(t *testing.T, ch <-chan struct{}, failure string) {
 	t.Helper()
-	select {
-	case <-ch:
-	case <-time.After(lifecycleTestTimeout):
-		t.Fatal(failure)
-	}
+	channeltest.ClosedWithin(t, lifecycleTestTimeout, ch, failure)
 }
 
 // Require an explicit result. A receive from a closed error channel would otherwise return nil.

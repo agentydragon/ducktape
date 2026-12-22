@@ -14,6 +14,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/app/internal/federation"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/sandboxes"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 )
 
 func TestConsoleRelayFlushesBinaryOutputIncludingBytesReturnedWithEOF(t *testing.T) {
@@ -189,11 +190,7 @@ func TestUpstreamFacadeForwarderPassesCancellation(t *testing.T) {
 		t.Fatal("upstream was not called")
 	}
 	cancel()
-	select {
-	case <-done:
-	case <-time.After(time.Second):
-		t.Fatal("upstream forwarder did not return after request cancellation")
-	}
+	channeltest.ClosedWithin(t, time.Second, done, "upstream forwarder cancellation")
 }
 
 // A History summaries watch and an Electric live shape must end at drain, not at the HTTP
@@ -232,17 +229,9 @@ func TestHistoryAndElectricStreamsEndAtDrain(t *testing.T) {
 				serve(routes, httptest.NewRecorder(), request, entered)
 				close(done)
 			}()
-			select {
-			case <-entered:
-			case <-time.After(time.Second):
-				t.Fatal("stream was not opened")
-			}
+			channeltest.ClosedWithin(t, time.Second, entered, "stream open")
 			close(drain)
-			select {
-			case <-done:
-			case <-time.After(time.Second):
-				t.Fatal("stream outlived drain")
-			}
+			channeltest.ClosedWithin(t, time.Second, done, "stream termination during drain")
 		})
 	}
 }

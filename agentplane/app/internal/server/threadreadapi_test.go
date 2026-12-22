@@ -17,6 +17,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/app/internal/server/testauth"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/threads"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -194,11 +195,7 @@ func TestThreadMetadataConnect(t *testing.T) {
 					t.Fatalf("drained watch: %v, %v", stream.Msg(), stream.Err())
 				}
 			}
-			select {
-			case <-changes.unsubscribed:
-			case <-time.After(5 * time.Second):
-				t.Fatal("watch did not unsubscribe")
-			}
+			channeltest.ClosedWithin(t, 5*time.Second, changes.unsubscribed, "watch unsubscribe")
 		})
 	}
 }

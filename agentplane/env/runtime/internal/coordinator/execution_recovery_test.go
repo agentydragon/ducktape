@@ -12,6 +12,7 @@ import (
 	executorpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/cosi"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	cosiruntime "github.com/cosi-project/runtime/pkg/controller/runtime"
 	"github.com/cosi-project/runtime/pkg/state"
 	"github.com/cosi-project/runtime/pkg/state/impl/inmem"
@@ -173,11 +174,7 @@ func TestExecutionControllerFencesBeforeReplacementAndDoesNotReplay(t *testing.T
 	}
 	first := waitResult(t, started, "initial Execution start")
 	first.exited <- childExit{}
-	select {
-	case <-fenceEntered:
-	case <-time.After(time.Second):
-		t.Fatal("backend loss did not begin fence")
-	}
+	channeltest.ClosedWithin(t, time.Second, fenceEntered, "backend loss fence")
 	current := waitExecutionStatus(t, r, func(s executionStatus) bool { return s.Phase == executionStopping })
 	if current.FencedGeneration == current.Generation || starts.Load() != 1 {
 		t.Fatalf("successor before fence proof: state=%+v starts=%d", current, starts.Load())
@@ -189,11 +186,7 @@ func TestExecutionControllerFencesBeforeReplacementAndDoesNotReplay(t *testing.T
 		t.Fatal("lost backend remained ready while fence was pending")
 	}
 	releaseFence()
-	select {
-	case <-started:
-	case <-time.After(3 * time.Second):
-		t.Fatal("fenced loss did not launch successor")
-	}
+	channeltest.ReceiveWithin(t, 3*time.Second, started, "successor launch after fencing")
 	waitExecutionReplacement(t, r, 2)
 	if starts.Load() != 2 {
 		t.Fatalf("unexpected replay or launch: starts=%d", starts.Load())
@@ -342,11 +335,7 @@ func TestExecutionControllerStopSuppressesRecoveryAndJoinsCanceledWait(t *testin
 	}
 	first := waitResult(t, started, "initial Execution start")
 	first.exited <- childExit{}
-	select {
-	case <-fenceEntered:
-	case <-time.After(time.Second):
-		t.Fatal("loss did not begin fence")
-	}
+	channeltest.ClosedWithin(t, time.Second, fenceEntered, "loss fence")
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	if err := r.stopExecution(ctx); !errors.Is(err, context.Canceled) {
@@ -483,11 +472,7 @@ func TestExecutionControllerCanceledStartupJoinsFenceBeforeNewEpoch(t *testing.T
 	defer cancel()
 	waiter := make(chan error, 1)
 	go func() { waiter <- r.startExecutionForUID(ctx, "incarnation") }()
-	select {
-	case <-started:
-	case <-time.After(time.Second):
-		t.Fatal("initial startup did not begin")
-	}
+	channeltest.ClosedWithin(t, time.Second, started, "initial startup")
 	cancel()
 	if err := waitResult(t, waiter, "canceled Execution startup"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled startup waiter = %v", err)
@@ -580,11 +565,7 @@ func TestExecutionControllerProvedStopJoinsWatcherWithoutExitNotification(t *tes
 	}
 	joined := make(chan struct{})
 	go func() { r.lifecycleWorkers.Wait(); close(joined) }()
-	select {
-	case <-joined:
-	case <-time.After(time.Second):
-		t.Fatal("proved stop left ProcessExit watcher blocked")
-	}
+	channeltest.ClosedWithin(t, time.Second, joined, "ProcessExit watcher shutdown")
 }
 
 func TestExecutionControllerDoesNotPublishStaleSameUIDStart(t *testing.T) {
@@ -604,11 +585,7 @@ func TestExecutionControllerDoesNotPublishStaleSameUIDStart(t *testing.T) {
 	defer cancel()
 	firstDone := make(chan error, 1)
 	go func() { firstDone <- r.startExecutionForUID(ctx, "incarnation") }()
-	select {
-	case <-startEntered:
-	case <-time.After(time.Second):
-		t.Fatal("first start was not admitted")
-	}
+	channeltest.ClosedWithin(t, time.Second, startEntered, "first start admission")
 	input, _, err := cosi.Read(context.Background(), r.lifecycleState, executionSignalResource(executionSignal{}))
 	if err != nil {
 		t.Fatal(err)
