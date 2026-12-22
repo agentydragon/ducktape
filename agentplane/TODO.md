@@ -50,18 +50,20 @@
       with the `WIRE_JSON` rules against `devel`, since settings files are keyed by field name. Needs
       `buf` in the repository first.
 
-- [ ] Remove remaining ProtoJSON persistence. Track each writer together with its readers:
-  - History: convert summary attachments and entity variants to binary, including Electric and its browser cache.
-  - Actions: convert execution errors and typed service results. Keep caller and MCP JSON opaque.
-    After a separate staging retention decision, remove legacy result rows and the legacy reader.
+- [ ] Remove remaining ProtoJSON persistence. Track each writer together with its readers. Use
+      [background migrations](postgres/background/README.md) for growing tables and keep old
+      readers working until the backfill and rollout are complete.
+  - Actions: decide retention for legacy typed results in `action_execution.result` before
+    retiring those rows and their reader. New typed results use `result_proto`. Keep caller and MCP JSON opaque.
   - Environments: decide whether the control plane database should own create receipts before
     replacing the Sandbox annotation. Preserve atomic creation, identity fencing and retry semantics.
-  - Runtime: store binary Firecracker settings and launch files. Retire launch JSON only after
-    older runtimes and mounted configurations have rolled.
+  - Runtime: retire the controller's `launch.json` write and the Runtime's JSON fallback only
+    after all Pod and VM images understand `launch.pb` and all launch volumes supply it.
+    Update the guest contracts, launch arguments and `launch.json.harness-store-uid` lookup together.
   - Dispatcher: decide the inbox representation before changing cancellation events with embedded Sources.
   - Sampler: decide how to encode Action receipts in BoundaryRecord evidence while retaining
-    correlation and fragment ordering. See `sampler/internal/sessionstore/evidence.go`.
-  - Browser: replace ProtoJSON admission and dispatch records in local command recovery.
+    correlation and fragment ordering. See `recordActionReceipt` in
+    `sampler/internal/residentruntime/session/codemode_actions.go` and `sampler/internal/sessionstore/evidence.go`.
 
 - [ ] Finish renaming Sandbox to Environment. Reference an Environment by bare `environment_uid`;
       carry a name only for an explicit search by name. Agentplane has one namespace, so drop
