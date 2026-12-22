@@ -18,7 +18,7 @@ go_library(
         "//agentplane/action_service/internal/worker",
         "//agentplane/action_service/orchestration_v1/contract",
         "//agentplane/controlplane/environments/v1:environment_service_go_proto",
-        "//agentplane/policy/api/v1alpha1:policy_types_go_proto",
+        "//agentplane/policy/api/resourcev1:policy_types_go_proto",
         "//agentplane/policy/v1:policy_service_go_proto",
         "//agentplane/proto:identity_go_proto",
         "@com_github_google_uuid//:uuid",

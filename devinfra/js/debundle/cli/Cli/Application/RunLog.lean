@@ -103,6 +103,11 @@ def runSource (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out w
   IO.ofExcept (EsmSplit.validateModulePaths [name])
   let files ← timedStage "discover" fun _ => discover entry deps root standIns (requests.flatMap (·.modules))
     absentKeys emptyMap guarantees.frameMap.isSome profile
+  -- A later move or batch can restore the original order. Only the last
+  -- layout must be exact; renames preserve the current proof.
+  let exactAt := if guarantees.exactFinal && !keepGoing then
+    requests.countP (fun op => !(op matches .rename ..)) else 0
+  let files := { files with exactAt }
   let ⟨initial, graph, refused, initialized, applied, partialRun⟩ ←
     timedStage "log" fun _ => checkedGraphLog promises name files requests existing keepGoing refusal guarantees record expected
   let accepted := if keepGoing then acceptedOperations requests refused else requests

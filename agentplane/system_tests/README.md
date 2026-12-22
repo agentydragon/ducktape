@@ -24,10 +24,11 @@ of truth for exact case membership.
 
 ## Suite entrypoints
 
-Each k3s system-test target starts one fixture stack. Scenarios share it only when their resource
-changes are compatible. `test_dispatcher` owns a separate native stack because it scales the
-`sessions` Deployment and deletes one of its Pods. The fixture client presents the App service
-SVID for the Dispatcher RPCs.
+Each Bazel shard starts its own k3s fixture stack. Scenarios share a stack only when their
+resource changes are compatible. `test_dispatcher` uses two shards so ownership leases can
+expire in parallel. Each shard runs its cases serially because they change the same Deployment
+and install database triggers. `test_dispatcher_crash` tests command delivery on a separate stack.
+The fixture client presents the App service SVID for the Dispatcher RPCs.
 
 | Target                                                                 | Coverage                                              |
 | ---------------------------------------------------------------------- | ----------------------------------------------------- |
@@ -36,7 +37,8 @@ SVID for the Dispatcher RPCs.
 | `//agentplane/system_tests/suites:test_pod_platform`                   | Native Pod workload trust, Egress and CLI routes      |
 | `//agentplane/system_tests/suites:test_workload_reader_roll`           | Live Session continuity through workload reader rolls |
 | `//agentplane/system_tests/suites:test_session_deletion`               | Session deletion and native CLI History reads         |
-| `//agentplane/system_tests/suites:test_dispatcher`                     | Dispatcher queue, wake and replicas                   |
+| `//agentplane/system_tests/suites:test_dispatcher`                     | Dispatcher wake and controller succession             |
+| `//agentplane/system_tests/suites:test_dispatcher_crash`               | Peer recovery before and after Runtime admission      |
 | `//agentplane/system_tests/suites/mcp:test_actions`                    | MCP Actions and operator decisions                    |
 | `//agentplane/system_tests/suites/mcp:test_services`                   | History Service endpoint recovery                     |
 | `//agentplane/system_tests/suites/mcp:test_services_central`           | Native central-sampler service paths                  |

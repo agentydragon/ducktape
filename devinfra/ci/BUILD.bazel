@@ -247,7 +247,10 @@ py_library(
     srcs = ["nix_images.py"],
     data = ["nix_images.json"],
     visibility = ["//:__subpackages__"],
-    deps = [":push_image"],
+    deps = [
+        ":image_registry",
+        ":push_image",
+    ],
 )
 
 py_library(

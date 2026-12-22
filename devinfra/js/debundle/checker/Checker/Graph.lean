@@ -77,6 +77,8 @@ structure CheckedLayout (promises : List HostPromise) (baseline : Program)
   /-- The accepted selections, in request order, independent of the planner's modules. -/
   moves : List MoveOperation := []
   allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none
+  /-- Remaining layout checks through the one requiring exact evidence. -/
+  exactAt : Nat := 0
 
 @[expose]
 def CheckedLayout.strength {ps baseline originals} (layout : CheckedLayout ps baseline originals) : Strength :=
@@ -219,7 +221,7 @@ def GraphState.init (promises : List HostPromise) (entry : String) (input : Grap
            originalLink := original.map fun link =>
              ⟨link, Thunk.mk fun _ => IncomingRegions.prepare? link.ready⟩
            bindings := Thunk.mk fun _ => BindingCache.ofProgram before
-           layout := { installed, link := original, proof := .initial rfl
+           layout := { installed, link := original, proof := .initial rfl, exactAt := input.exactAt
                        publicExports := preservesPublicExports_refl before.modules installed } }
 
 private theorem GraphState.init_installed {ps entry input state}
@@ -543,7 +545,7 @@ private def PreparedLayout.finish {state : GraphState} (prep : PreparedLayout st
       if a.Perm b then none else some (backEdges prep.parts original prep.program a b)
     | _, _ => none
   let checked ← (checkMoveNaming state.promises pair (allowInitializerSwap := true)
-      (incoming := prep.incoming)).mapError
+      (incoming := prep.incoming) (exactOnly := state.layout.exactAt == 1)).mapError
     fun (refused : MoveRefusal) =>
       let changes := mismatches ()
       ({ reason := refused.reason, units := refused.units.map GraphUnitId.ofNat,
@@ -554,6 +556,7 @@ private def PreparedLayout.finish {state : GraphState} (prep : PreparedLayout st
     installed := prep.candidate
     link := .ok pair.after
     moves := prep.moves
+    exactAt := state.layout.exactAt - 1
     proof := checked.proof
     allOutcomesFailure := checked.allOutcomesFailure.map fun detail =>
       Thunk.mk fun _ => detail.get.withSources state.nodes

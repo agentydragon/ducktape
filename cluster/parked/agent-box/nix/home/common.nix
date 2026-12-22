@@ -34,6 +34,7 @@
   # home-manager sops-nix decrypts this user's secrets with its planted id.
   sops.age.sshKeyPaths = [ "${config.home.homeDirectory}/.ssh/id_ed25519" ];
 
+  nix.settings = (import ../../../../../nix/lib/nix-settings.nix).home;
   ducktape.attic = {
     enable = true;
     sopsFile = ../../../../../secrets/hosts/agent-box-attic.yaml;
