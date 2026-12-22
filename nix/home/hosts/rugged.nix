@@ -2,7 +2,6 @@
 {
   config,
   pkgs,
-  pkgsUnstable,
   ducktapePackages,
   ...
 }:
@@ -28,7 +27,7 @@
   ducktape.codex.chatgptPackage = ducktapePackages.chatgpt;
 
   programs.gnome-shell.extensions = [
-    { package = pkgsUnstable.gnomeExtensions.battery-time-3; }
+    { package = pkgs.gnomeExtensions.battery-time-3; }
   ];
 
   ducktape.sessionBackup = {

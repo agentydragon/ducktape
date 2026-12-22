@@ -19,15 +19,6 @@ let
     inherit lib pkgs pkgsUnstable;
     artifacts = ducktape-artifacts;
   };
-  # The nixos-26.05 channel packaged the October 2025 Pop Shell snapshot,
-  # which only declares support through GNOME 49. The already-pinned unstable
-  # package carries upstream's GNOME 50 support; keep release packages on older
-  # GNOME hosts so this compatibility override is no broader than necessary.
-  popShellPackage =
-    if lib.versionAtLeast pkgs.gnome-shell.version "50" then
-      pkgsUnstable.gnomeExtensions.pop-shell
-    else
-      pkgs.gnomeExtensions.pop-shell;
   inherit (ducktapePackages)
     difftree
     gmail-archiver
@@ -636,9 +627,9 @@ in
       # and rewrites that file on startup; it has no GSettings/Nix config, so a
       # Nix-store-backed setting for its Todo applet is unsafe.
       # { package = pkgs.gnomeExtensions.cronomix; }
-      { package = popShellPackage; }
+      { package = pkgs.gnomeExtensions.pop-shell; }
       { package = pkgs.gnomeExtensions.gsconnect; }
-      { package = pkgsUnstable.gnomeExtensions.just-perfection; }
+      { package = pkgs.gnomeExtensions.just-perfection; }
       { package = pkgs.gnomeExtensions.user-themes; }
     ];
   };
