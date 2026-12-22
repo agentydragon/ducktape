@@ -44,7 +44,7 @@ Deleting an Identity is still refused while workload registrations reference it;
 
 ### Open design questions
 
-- [Must History participate when a native Session changes hosts?](#must-history-participate-when-a-native-session-changes-hosts) Compare the current handshake with checking writer authority during ingestion or exporting from a durable queue.
+- [Must History participate when a native Session changes hosts?](#must-history-participate-when-a-native-session-changes-hosts) Let the current Runtime export the retained journal and check placement at ingestion.
 - Which live references should block Identity deletion? Which records can keep the old UID for attribution after revocation? [Identity claims](#when-is-a-distributed-identity-claim-worth-keeping)
 - How should one Environment model cover both Action-created Pods and hosted Sessions? Which parts need independent lifetimes, and which API admits commands? [Environment model](#what-is-an-environment-across-backends) · [Command authorization](#who-can-run-commands-in-an-environment)
 - What survives Session deletion or loss of its Environment? Which central Sessions can run with zero Environments? [Session deletion](#delete-one-session-by-id) · [Simplifications to review](#simplifications-to-review-next)
@@ -347,7 +347,7 @@ Environment commands through Actions, those commands will depend on Actions too.
 
 Today History serves two purposes: it supplies the Thread view users follow and records
 detailed harness traffic and sampler requests and responses. Separating those purposes could make History
-optional for some workflows. [Native reattachment](#must-history-participate-when-a-native-session-changes-hosts) still depends on it.
+optional for some workflows. Legacy [native reattachment](#must-history-participate-when-a-native-session-changes-hosts) still depends on it.
 
 - **Authored conversation (experimental).** Users and Sessions participate in a shared thread.
   If the thread is unavailable, attempts to post or edit messages should fail visibly.
@@ -1576,19 +1576,16 @@ deployment cost and privileges.
 
 ### Must History participate when a native Session changes hosts?
 
-**Open, 2026-12-21.** Consider a headless agent and an agent that communicates through
-[authored Threads](thread_spike.md#history-while-threads-mature). Neither necessarily
-needs a central transcript to do its work. The operator still uses the History view to
-follow model context. Keep that view available during the experiment. A shift toward
-diagnostic logs is a direction, not a decision to retire History or its projections.
+**Design decision, 2026-12-21.** A native Session should be able to move while
+History is offline. The current Runtime exports the retained journal, including
+earlier hosts' backlog. History checks placement at ingestion. New Sessions on scoped HarnessStores use this path. Older records keep the handshake below.
 
-Decide separately whether an installation needs History, whether a Session records to
-it, and whether a move must wait for it. Requiring History for moves of recorded
-Sessions is acceptable to consider. Prefer a way to authenticate incoming events
-without making History availability a prerequisite for moving compute, if it preserves
-the promised record. Keep the recovery protocol open until we choose that promise.
+A headless agent or an agent using [authored Threads](thread_spike.md#history-while-threads-mature)
+may need no central transcript. Keep the operator's History view available during
+the experiment. Whether an installation needs History and which Sessions record
+to it remain separate questions.
 
-#### What the current handshake protects
+#### What the legacy handshake protects
 
 A native move from A to B involves two kinds of writes:
 
@@ -1601,7 +1598,7 @@ A native move from A to B involves two kinds of writes:
   Sessions. Central sampler ingress has a different writer; this example concerns
   native Sessions.
 
-Today Runtime quiescence waits for acknowledgement of the sealed journal. Without a
+For legacy records Runtime quiescence waits for acknowledgement of the sealed journal. Without a
 History client, [Dispatcher disables reattachment](../session_dispatcher/dispatcher/attach.go).
 With one, it pins B and asks History to [transfer the sealed journal](../history_service/internal/storage/store.go).
 History checks the Identity, host, seal and final cursor, then changes the authorized
@@ -1612,38 +1609,56 @@ If History commits but its reply is lost, retrying the same transfer while seale
 is safe. If B disappears, a missing reply cannot tell us whether B ever reopened
 the journal. Removing the transfer RPC alone would still leave the wait at quiescence.
 
-#### How could History verify a sender?
+#### Protocol for new native Sessions
 
-Consider A sealing at event 500 while History has only received through 480. B has
-the retained store. Who can submit 481–500, and who can start at 501?
+Keep local closure and export progress separate. Suppose A owns placement
+generation 7. History goes offline after acknowledging event 480.
 
-1. **Keep the handshake for recorded Sessions.** Wait for 500 and change the host
-   in History before B resumes. This preserves a single ordered stream and simplifies
-   writer checks. An outage delays the move. Supporting unrecorded Sessions still
-   requires a local completion condition for quiescence and recovery.
-2. **Check placement at ingestion.** The control plane records the Session, execution
-   Identity, host UID, placement generation and sealed cursor range for each tenure.
-   History can query that record or follow a durable feed. A lookup adds a dependency
-   to ingestion; a replica must detect gaps and hold unverifiable events until caught
-   up. Current placement alone cannot authorize late A events. Record who may replay
-   A's sealed prefix if B uploads it, preserving A as the source.
-3. **Send proof with the events.** The control plane could issue a verifiable grant
-   for a Session, generation and authenticated uploader, plus a final receipt binding
-   the retired host to its sealed range. History could check these offline. A grant
-   issued before A stopped cannot by itself tell History where A's authority ended.
-   Specify how to reject superseded grants and verify the contents of a replayed
-   prefix. This adds issuance and revocation work to the control plane.
-4. **Export from a durable queue.** An authorized collector takes custody of the sealed
-   prefix and its provenance. History authenticates the collector and checks ordering
-   and duplicates. A move can proceed once custody is durable. This shifts the wait
-   to the queue unless the retained store itself holds the backlog. Specify who drains
-   it after A is gone, what happens when full and when the last copy can be reclaimed.
+1. **Record locally.** Runtime appends events in Session cursor order to the
+   HarnessStore and preserves the generation that produced them. A background
+   exporter reads from that journal. It retries later if History or the placement
+   lookup is unavailable.
+2. **Close locally.** The control plane stops dispatching input and asks A to
+   quiesce. A drains, saves recovery state, closes its journal at 500 and reports
+   completion. The control plane authenticates that report. It records neither
+   journal cursors nor seal fingerprints.
+3. **Restore on B.** The control plane verifies A can no longer write the store.
+   B inspects the retained state and checks the local seal. Once granted generation
+   8, B restores and can append 501. Release queued input after successful restore.
+   Neither a sealed History acknowledgement nor a `TransferSealed` call is required.
+4. **Resume export.** B opens [`SessionJournalIngress.Push`](../history_service/api/ingress/session_ingress.proto)
+   through the [existing CONNECT tunnel](../env/runtime/stream/tunnel.go). The local
+   egress sidecar or VM relay and the central egress proxy carry end-to-end mTLS
+   between Runtime and History. B announces the Session, store and current generation.
+   History authenticates B and asks the control plane whether this exact host and execution
+   Identity may export that Session from that store at generation 8. History returns
+   its committed cursor (480 here, zero on first contact).
+5. **Catch up in order.** B sends 481–500 from generation 7, then 501 from
+   generation 8. History rechecks authorization before each batch commit. Serialize
+   generation changes and appends per Session so an old stream cannot commit once
+   History admits B. Accept identical retries, reject gaps and conflicts, and
+   acknowledge only a contiguous committed prefix.
 
-For any asynchronous option, reject stale A writes past 500, accept identical retries
-once and reject conflicting bytes at the same cursor. Never report a complete prefix
-through 501 while 481–500 are missing. Decide whether lossless recording blocks storage
-reclamation until export or whether a visible gap is ever permitted. Disabling export
-must still preserve continuation, command receipts and uncertain outcomes.
+History trusts the authorized Runtime to relay earlier events faithfully. Keep
+the producing generation distinct from the uploader. This trust has a cost: if a
+consistent snapshot ends at 490 and B resumes at 491, History could miss the loss
+of A's last ten events. Revisit independent evidence of the seal if diagnostic
+logs must detect rollback or rewriting by the successor.
+
+For lossless recording, retain the last unacknowledged copy across moves and pause
+before the disk fills. Decide how to drain the store when no successor takes over.
+Disabling recording skips export but still preserves continuation, command receipts
+and uncertain outcomes.
+
+#### Alternatives and trade-offs
+
+- Keeping the legacy handshake simplifies writer checks but delays moves during
+  an outage.
+- A durable placement feed could avoid a lookup per batch. History would have to
+  detect gaps and hold unverifiable writes until caught up. Offline grants would
+  need a way to reject superseded uploaders.
+- A separate durable queue could release the last store before History catches
+  up. The queue would have to accept custody first and handle its own backlog.
 
 #### Where should ingestion run?
 
@@ -1652,8 +1667,8 @@ A separate History worker could consume those decisions without putting log queu
 large event writes and retention jobs on the Session admission path. Combining both
 services could simplify startup and remove an RPC, but a log backlog or storage outage
 could then delay placement and delivery. Compare process and database choices separately.
-Test an installation without recording, a recorded move during an outage, a lost
-transfer reply and a restore behind an acknowledged cursor. Check the next input,
+Test an installation without recording, the move above with a delayed write from A,
+a lost upload acknowledgement and a restore behind an acknowledged cursor. Check the next input,
 exclusive host access and the evidence visible to an authorized reader in each case.
 
 ### Who retains raw events for each harness?

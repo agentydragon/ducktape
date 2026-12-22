@@ -596,6 +596,19 @@ message CreateSessionResponse {
   Session session = 1;
 }
 
+// History ingress only. This grants no read or control access to a Session.
+service JournalAuthorization {
+  rpc CheckJournalExporter(CheckJournalExporterRequest) returns (google.protobuf.Empty) {}
+}
+
+message CheckJournalExporterRequest {
+  string session_id = 1;
+  agentplane.proto.Identity execution_identity = 2;
+  string environment_uid = 3;
+  string harness_store_uid = 4;
+  int64 placement_generation = 5;
+}
+
 message AttachSessionRequest {
   string session_id = 1;
   int64 expected_generation = 2;

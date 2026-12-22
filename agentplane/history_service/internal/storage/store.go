@@ -214,10 +214,11 @@ func marshal(message proto.Message) ([]byte, error) {
 }
 
 type historyRow struct {
-	sourceID         *string
-	lastCursor       uint64
-	protectedThrough uint64
-	feedState        []byte
+	exporterGeneration int64
+	sourceID           *string
+	lastCursor         uint64
+	protectedThrough   uint64
+	feedState          []byte
 	// writer is nil while no push has bound the Session.
 	writer            Writer
 	environmentUID    *string
@@ -225,6 +226,7 @@ type historyRow struct {
 }
 
 type nativeBinding struct {
+	generation     int64
 	sessionID      uuid.UUID
 	writer         IdentityWriter
 	environmentUID string
@@ -233,7 +235,14 @@ type nativeBinding struct {
 // ForNativeStream scopes subsequent journal mutations to the authenticated
 // binding. A stream can outlive the binding it acquired at announcement.
 func (s Store) ForNativeStream(id uuid.UUID, writer IdentityWriter, environment Environment) *Store {
-	s.nativeWriter = &nativeBinding{id, writer, environment.UID}
+	s.nativeWriter = &nativeBinding{sessionID: id, writer: writer, environmentUID: environment.UID}
+	return &s
+}
+
+// ForPlacedStream is used only after the control plane has authorized this
+// host for the generation. An older stream cannot rebind after a newer one.
+func (s Store) ForPlacedStream(id uuid.UUID, writer IdentityWriter, environment Environment, generation int64) *Store {
+	s.nativeWriter = &nativeBinding{sessionID: id, writer: writer, environmentUID: environment.UID, generation: generation}
 	return &s
 }
 
@@ -248,7 +257,7 @@ func (s *Store) lockJournal(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID
 	if sessionID != binding.sessionID || row.writer != binding.writer {
 		return nil, ErrWriterMismatch
 	}
-	if row.environmentUID == nil || *row.environmentUID != binding.environmentUID {
+	if row.exporterGeneration != binding.generation || row.environmentUID == nil || *row.environmentUID != binding.environmentUID {
 		return nil, ErrEnvironmentMismatch
 	}
 	return row, nil
@@ -260,10 +269,10 @@ func lockRow(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID) (*historyRow,
 	var namespace, name, uid *string
 	var serviceURI *string
 	var identityName, identityUID, executionIdentityName, executionIdentityUID *string
-	err := tx.QueryRowContext(ctx, `SELECT source_id, last_cursor, protected_through, feed_state, writer_namespace, writer_name, writer_uid, writer_service_uri, environment_uid,
+	err := tx.QueryRowContext(ctx, `SELECT exporter_generation, source_id, last_cursor, protected_through, feed_state, writer_namespace, writer_name, writer_uid, writer_service_uri, environment_uid,
 		writer_identity_name, writer_identity_uid, execution_identity_name, execution_identity_uid
 		FROM session_history WHERE id = $1 FOR UPDATE`, sessionID).
-		Scan(&row.sourceID, &row.lastCursor, &row.protectedThrough, &row.feedState, &namespace, &name, &uid, &serviceURI, &row.environmentUID,
+		Scan(&row.exporterGeneration, &row.sourceID, &row.lastCursor, &row.protectedThrough, &row.feedState, &namespace, &name, &uid, &serviceURI, &row.environmentUID,
 			&identityName, &identityUID, &executionIdentityName, &executionIdentityUID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("%w: %s", ErrNotFound, sessionID)
@@ -414,6 +423,23 @@ func (s *Store) bindWriter(ctx context.Context, sessionID uuid.UUID, writer Writ
 			changed = true
 		case row.writer != writer:
 			return fmt.Errorf("%w: %s", ErrWriterMismatch, sessionID)
+		}
+		var generation int64
+		if binding := s.nativeWriter; binding != nil {
+			if binding.sessionID != sessionID || binding.writer != writer || binding.environmentUID != environmentUID {
+				return ErrWriterMismatch
+			}
+			generation = binding.generation
+		}
+		if generation < row.exporterGeneration {
+			return ErrEnvironmentMismatch
+		}
+		if generation > row.exporterGeneration {
+			if _, err := tx.ExecContext(ctx, "UPDATE session_history SET exporter_generation=$2,environment_name=$3,environment_uid=$4 WHERE id=$1", sessionID, generation, name, environmentUID); err != nil {
+				return err
+			}
+			row.environmentUID = optionalString(environmentUID)
+			changed = true
 		}
 		if row.writer != nil && row.writer == writer {
 			switch {
@@ -705,6 +731,9 @@ func (s *Store) TransferSealedNative(ctx context.Context, id uuid.UUID, owner Id
 		if err != nil {
 			return err
 		}
+		if row.exporterGeneration != 0 {
+			return ErrEnvironmentMismatch
+		}
 		if row.executionIdentity == nil || *row.executionIdentity != owner || row.writer != (IdentityWriter{owner}) {
 			return ErrWriterMismatch
 		}
@@ -855,6 +884,11 @@ func mergeFeedState(next, prior *historypb.SessionFeedState) error {
 		sameExceptHarness.HarnessState = next.GetAttached().GetHarnessState()
 		// A later incarnation announces again at the cursor the earlier one ended at.
 		sameExceptHarness.IncarnationUid = next.GetAttached().IncarnationUid
+		if next.GetAttached().GetExporterGeneration() > prior.GetAttached().GetExporterGeneration() && sameExceptHarness.GetSpec().GetPlacement().GetEnvironmentHosted() != nil {
+			sameExceptHarness.ExporterGeneration = next.GetAttached().GetExporterGeneration()
+			sameExceptHarness.HarnessStoreUid = next.GetAttached().GetHarnessStoreUid()
+			sameExceptHarness.GetSpec().GetPlacement().GetEnvironmentHosted().Environment = next.GetAttached().GetSpec().GetPlacement().GetEnvironmentHosted().GetEnvironment()
+		}
 		if !proto.Equal(sameExceptHarness, next.GetAttached()) {
 			return conflict("conflicting attachment snapshots at one cursor")
 		}

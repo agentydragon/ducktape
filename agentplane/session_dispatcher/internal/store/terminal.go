@@ -148,7 +148,9 @@ func (s *Store) ReadHandoff(ctx context.Context, id string, generation int64) (*
 	if err != nil {
 		return nil, err
 	}
-	if err := proto.Unmarshal(data, h.Seal); err != nil {
+	if data == nil {
+		h.Seal = nil
+	} else if err := proto.Unmarshal(data, h.Seal); err != nil {
 		return nil, err
 	}
 	return h, nil
@@ -157,9 +159,13 @@ func (s *Store) ReadHandoff(ctx context.Context, id string, generation int64) (*
 // BeginHandoff commits the chosen target before either remote side effect.
 // Conflicting retries must never redirect a possibly committed transfer.
 func (s *Store) BeginHandoff(ctx context.Context, h *Handoff, caller Caller) error {
-	data, err := Wire(h.Seal)
-	if err != nil {
-		return err
+	var data []byte
+	if h.Seal != nil {
+		var err error
+		data, err = Wire(h.Seal)
+		if err != nil {
+			return err
+		}
 	}
 	return transaction(ctx, s.DB, func(tx *sql.Tx) error {
 		if err := lockLiveSandbox(ctx, tx, h.Destination.Uid); err != nil {
@@ -175,7 +181,7 @@ func (s *Store) BeginHandoff(ctx context.Context, h *Handoff, caller Caller) err
 		}
 		if row.ClosedAt != nil || !row.RetainDetachedInput || row.SandboxUID != h.PreviousUID ||
 			row.PlacementGeneration != h.Generation || row.Continuation.GetNativeSessionId() == "" ||
-			row.Continuation.GetHarnessStoreUid() == "" || h.Seal.GetIncarnationUid() == "" {
+			row.Continuation.GetHarnessStoreUid() == "" || (h.Seal != nil && h.Seal.GetIncarnationUid() == "") {
 			return ErrHandoff
 		}
 		result, err := tx.ExecContext(ctx, `INSERT INTO session_handoff(session_id,generation,previous_uid,destination_name,destination_uid,seal)
@@ -230,7 +236,7 @@ func (s *Store) CompleteHandoff(ctx context.Context, h *Handoff, caller Caller) 
 		}
 		result, err := tx.ExecContext(ctx, `UPDATE session_handoff SET completed_at=now() WHERE session_id=$1
 			AND generation=$2 AND previous_uid=$3 AND destination_name=$4 AND destination_uid=$5
-			AND history_transferred AND completed_at IS NULL`, h.SessionID, h.Generation, h.PreviousUID, h.Destination.Name, h.Destination.Uid)
+			AND (seal IS NULL OR history_transferred) AND completed_at IS NULL`, h.SessionID, h.Generation, h.PreviousUID, h.Destination.Name, h.Destination.Uid)
 		if err != nil {
 			return err
 		}

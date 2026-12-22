@@ -771,6 +771,44 @@ var (
 	testIdentitySandbox = Environment{Name: "test-sandbox", UID: "test-sandbox-uid"}
 )
 
+func TestPlacedSuccessorReplaysBacklogAndFencesOpenStream(t *testing.T) {
+	store := testStore(t)
+	ctx := t.Context()
+	id := uuid.New()
+	owner := testIdentityWriter.Identity
+	old := testIdentitySandbox
+	next := Environment{Name: old.Name, UID: uuid.NewString()}
+	a := store.ForPlacedStream(id, testIdentityWriter, old, 7)
+	if _, err := a.BindIdentityWriter(ctx, id, testIdentityWriter, old, &owner); err != nil {
+		t.Fatal(err)
+	}
+	original := entries(1, 501)
+	for _, e := range original {
+		e.Origin.PlacementGeneration = 7
+	}
+	original[500].Origin.PlacementGeneration = 8
+	appendEntries(t, a, id, original[:480]...)
+	b := store.ForPlacedStream(id, testIdentityWriter, next, 8)
+	checkpoint, err := b.BindIdentityWriter(ctx, id, testIdentityWriter, next, &owner)
+	if err != nil || checkpoint.Cursor != 480 {
+		t.Fatalf("resume: %+v %v", checkpoint, err)
+	}
+	_, err = a.Append(ctx, id, original[480:481])
+	assertError(t, err, ErrEnvironmentMismatch)
+	_, err = a.BindIdentityWriter(ctx, id, testIdentityWriter, old, &owner)
+	assertError(t, err, ErrEnvironmentMismatch)
+	_, err = store.BindIdentityWriter(ctx, id, testIdentityWriter, next, &owner)
+	assertError(t, err, ErrEnvironmentMismatch)
+	appendEntries(t, b, id, original[480:]...)
+	// The acknowledgement was lost. Replay both producer generations.
+	appendEntries(t, b, id, original[480:]...)
+	page := readPage(t, store, id, 480, 100)
+	assertEntries(t, page.Entries, original[480:]...)
+	if page.LastCursor != 501 {
+		t.Fatalf("replay advanced cursor to %d", page.LastCursor)
+	}
+}
+
 func TestTransferRequiresExactSealAndRetainsHistory(t *testing.T) {
 	store := testStore(t)
 	ctx := t.Context()

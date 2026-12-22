@@ -12,6 +12,8 @@ import (
 	"log/slog"
 	"time"
 
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
@@ -32,6 +34,7 @@ import (
 type Service struct {
 	session_ingresspb.UnimplementedSessionJournalIngressServer
 	History          *storage.Store
+	Placement        dispatcherpb.JournalAuthorizationClient
 	CommitEntryLimit int
 	CommitByteLimit  int
 	FrameQueueLimit  int
@@ -123,6 +126,7 @@ func newIdentityPusher(caller auth.IdentityPrincipal) (identityPusher, error) {
 }
 
 type pushCall struct {
+	exporter     *dispatcherpb.CheckJournalExporterRequest
 	history      *storage.Store
 	silenceLimit time.Duration
 	stream       pushStream
@@ -135,10 +139,18 @@ type pushCall struct {
 }
 
 func (c *pushCall) revalidateStream(ctx context.Context) error {
-	if c.revalidate != nil {
-		return c.revalidate(ctx)
+	check := c.revalidate
+	if check == nil {
+		check = auth.RevalidateStream
 	}
-	return auth.RevalidateStream(ctx)
+	if err := check(ctx); err != nil {
+		return err
+	}
+	if c.exporter != nil {
+		_, err := c.service.Placement.CheckJournalExporter(ctx, c.exporter)
+		return err
+	}
+	return nil
 }
 
 func (c *pushCall) run(ctx context.Context, caller pusher) error {
@@ -224,14 +236,24 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 		return status.Error(codes.PermissionDenied, "the announced Session is not the one the delegation names")
 	}
 	c.log = c.log.With("session_id", sessionID)
+	if announce.GetExporterGeneration() != 0 || announce.GetHarnessStoreUid() != "" {
+		host := announce.GetSpec().GetPlacement().GetEnvironmentHosted().GetEnvironment()
+		if sampler != nil || executionIdentity == nil || announce.GetExporterGeneration() < 1 || announce.GetHarnessStoreUid() == "" || host.GetUid() != sandboxUID {
+			return status.Error(codes.InvalidArgument, "incomplete native exporter")
+		}
+		if c.service == nil || c.service.Placement == nil {
+			return status.Error(codes.Unavailable, "native placement authorization unavailable")
+		}
+		c.exporter = &dispatcherpb.CheckJournalExporterRequest{SessionId: announce.SessionId, ExecutionIdentity: announce.ExecutionIdentity, EnvironmentUid: sandboxUID, HarnessStoreUid: announce.HarnessStoreUid, PlacementGeneration: announce.ExporterGeneration}
+	}
 	var checkpoint storage.Checkpoint
 	if err := c.revalidateStream(ctx); err != nil {
 		return err
 	}
 	switch caller := caller.(type) {
 	case identityPusher:
+		c.history = c.history.ForPlacedStream(sessionID, caller.writer, caller.environment, announce.GetExporterGeneration())
 		checkpoint, err = c.history.BindIdentityWriter(ctx, sessionID, caller.writer, caller.environment, executionIdentity)
-		c.history = c.history.ForNativeStream(sessionID, caller.writer, caller.environment)
 	case serviceSamplerPusher:
 		executor := sampler.GetExecutor()
 		checkpoint, err = c.history.BindServiceWriter(ctx, sessionID, caller.actor, storage.Environment{
@@ -245,6 +267,9 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 	}
 	if err != nil {
 		return err
+	}
+	if c.exporter != nil && checkpoint.Cursor > announce.LastCursor {
+		return status.Error(codes.FailedPrecondition, "journal behind committed history")
 	}
 	if checkpoint.Seal != nil && announce.IncarnationUid != nil {
 		// An incarnation other than the one that sealed continues the journal; the same one gets the seal back.
@@ -425,6 +450,8 @@ type journal struct {
 
 func (j *journal) take(entry *eventlogpb.EventEntry, size int) error {
 	switch {
+	case entry.GetOrigin().GetPlacementGeneration() < 0 || entry.GetOrigin().GetPlacementGeneration() > j.announce.GetExporterGeneration():
+		return status.Error(codes.InvalidArgument, "invalid producing generation")
 	case !j.started && (entry.GetCursor() < 1 || entry.GetCursor() > j.committed+1):
 		return status.Error(codes.InvalidArgument, "the first entry leaves a gap")
 	case j.started && entry.GetCursor() != j.last+1:
