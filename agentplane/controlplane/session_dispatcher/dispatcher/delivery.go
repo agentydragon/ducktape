@@ -541,6 +541,18 @@ func (w *DeliveryWorker) deliveryFailure(sessionID, workID, uid, incarnation str
 	return store.FailedState, fmt.Sprintf("runner %s: %s", grpcStatus.Code(), grpcStatus.Message())
 }
 
+// refusal reports the codes a HarnessHost command RPC returns only when the call admitted nothing.
+// gRPC itself returns the others after a server may have acted, for example ResourceExhausted
+// for a reply over the receive limit.
+func refusal(code codes.Code) bool {
+	switch code {
+	case codes.InvalidArgument, codes.FailedPrecondition, codes.OutOfRange, codes.NotFound, codes.AlreadyExists,
+		codes.PermissionDenied, codes.Unauthenticated, codes.Unimplemented:
+		return true
+	}
+	return false
+}
+
 // The central sampler may validate mutable configuration before checking an earlier reservation.
 // A later validation failure therefore cannot prove that an earlier timed-out attempt did not commit.
 func (w *DeliveryWorker) sessionFailure(session *store.Session, sandbox SandboxSnapshot, err error) (dispatcherpb.SessionStatus_Materialization, string, *status.Status) {
@@ -654,8 +666,8 @@ func (w *DeliveryWorker) deliverCommand(ctx context.Context, head *store.Dispatc
 	state, reason := store.AdmittedState, ""
 	if callErr != nil {
 		state, reason = w.deliveryFailure(head.SessionID, head.CommandID, head.SandboxUID, sandbox.Incarnation, callErr)
-		// A bare RPC error proves neither non-admission nor the outcome of an earlier attempt.
-		if state == store.FailedState {
+		// A refusal proves only that this call admitted nothing; an earlier attempt may have.
+		if state == store.FailedState && (claimed.DeliveryAttempted || !refusal(status.Code(callErr))) {
 			state = store.UnknownState
 		}
 	}

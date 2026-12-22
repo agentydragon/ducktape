@@ -128,16 +128,12 @@ func (s oneSandbox) GetSandbox(_ context.Context, name string) (SandboxSnapshot,
 }
 
 type rejectingRuntime struct {
-	command  *commandpb.Command
-	err      error
-	admitted map[string]bool
+	command *commandpb.Command
+	err     error
 }
 
 func (r *rejectingRuntime) Deliver(_ context.Context, _ SandboxSnapshot, _ string, command *commandpb.Command) (*eventlogpb.EventEntry, error) {
 	r.command = command
-	if r.admitted != nil {
-		r.admitted[command.CommandId] = true
-	}
 	return nil, r.err
 }
 
@@ -543,7 +539,7 @@ func TestInterruptTurnQueuesAndReconcilesExactTurn(t *testing.T) {
 		t.Fatal("worker did not attempt interrupt")
 	}
 	row, err := queueStore.GetDispatch(ctx, request.CommandId)
-	if err != nil || row.State != store.UnknownState || runtime.command.GetInterruptTurn().GetTurnId() != request.TurnId {
+	if err != nil || row.State != store.FailedState || runtime.command.GetInterruptTurn().GetTurnId() != request.TurnId {
 		t.Fatalf("stale interrupt result: %+v %v", row, err)
 	}
 }
@@ -1647,7 +1643,8 @@ func TestUncertainAttemptCannotBecomeKnownFailedOnRetryRefusal(t *testing.T) {
 	}
 }
 
-func TestFirstCommandAttemptDoesNotInferNonAdmissionFromRPCCode(t *testing.T) {
+// gRPC can return the uncertain codes after the host admitted the command; a refusal admitted nothing.
+func TestFirstCommandAttemptFailsOnlyOnRefusal(t *testing.T) {
 	for _, test := range []struct {
 		code codes.Code
 		want dispatcherpb.DeliveryState
@@ -1656,7 +1653,9 @@ func TestFirstCommandAttemptDoesNotInferNonAdmissionFromRPCCode(t *testing.T) {
 		{codes.Unknown, store.UnknownState},
 		{codes.Internal, store.UnknownState},
 		{codes.ResourceExhausted, store.UnknownState},
-		{codes.FailedPrecondition, store.UnknownState},
+		{codes.FailedPrecondition, store.FailedState},
+		{codes.InvalidArgument, store.FailedState},
+		{codes.PermissionDenied, store.FailedState},
 	} {
 		t.Run(test.code.String(), func(t *testing.T) {
 			ctx := t.Context()
@@ -1666,8 +1665,7 @@ func TestFirstCommandAttemptDoesNotInferNonAdmissionFromRPCCode(t *testing.T) {
 				t.Fatal(err)
 			}
 			deliveryOwner := claimSessionOwner(t, queueStore, head.SessionID)
-			// The fake external owner commits before returning an error code.
-			runtime := &rejectingRuntime{err: status.Error(test.code, "response unavailable"), admitted: map[string]bool{}}
+			runtime := &rejectingRuntime{err: status.Error(test.code, "host answer")}
 			session, err := queueStore.GetSession(ctx, head.SessionID)
 			if err != nil {
 				t.Fatal(err)
@@ -1678,12 +1676,16 @@ func TestFirstCommandAttemptDoesNotInferNonAdmissionFromRPCCode(t *testing.T) {
 			if !worker.deliverCommand(ctx, head, SandboxSnapshot{UID: sandboxUID}, deliveryOwner, session) {
 				t.Fatal("worker did not attempt delivery")
 			}
-			if !runtime.admitted[head.CommandID] {
-				t.Fatal("external admission was not exercised")
+			if runtime.command.GetCommandId() != head.CommandID {
+				t.Fatal("worker did not call the host")
 			}
 			row, err := queueStore.GetDispatch(ctx, head.CommandID)
 			if err != nil || row.State != test.want {
 				t.Fatalf("first attempt result: %+v, %v; want %s", row, err, test.want)
+			}
+			// The app parses this prefix to tell a runner's answer from other reasons.
+			if want := fmt.Sprintf("runner %s: host answer", test.code); row.Reason != want {
+				t.Fatalf("reason = %q, want %q", row.Reason, want)
 			}
 		})
 	}
