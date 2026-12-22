@@ -2007,20 +2007,36 @@ lean_library(
     module_system = True,
     deps = [
         ":checker_second_site",
+    ],
+)
+
+lean_library(
+    name = "checker_registration_selected",
+    testonly = False,
+    srcs = ["Checker/Registration/Selected.lean"],
+    module_system = True,
+    deps = [
+        ":checker_registration_config",
         ":checker_selector_realization",
     ],
 )
 
 lean_proof_test(
     name = "registration_config_axioms_test",
-    modules = ["Checker.Registration.Config"],
+    modules = [
+        "Checker.Registration.Config",
+        "Checker.Registration.Selected",
+    ],
     required_theorems = [
         "Debundle.Checker.RegistrationConfig.Checked.published",
         "Debundle.Checker.RegistrationConfig.Checked.readback",
         "Debundle.Checker.RegistrationConfig.Checked.replayed",
         "Debundle.Checker.RegistrationConfig.selected",
     ],
-    deps = [":checker_registration_config"],
+    deps = [
+        ":checker_registration_config",
+        ":checker_registration_selected",
+    ],
 )
 
 lean_proof_test(
@@ -5893,9 +5909,17 @@ lean_library(
     testonly = False,
     srcs = ["Checker/SpecComments.lean"],
     module_system = True,
+    deps = ["//devinfra/js/debundle:estree_print"],
+)
+
+lean_library(
+    name = "checker_selector_comments",
+    testonly = False,
+    srcs = ["Checker/Selector/Comments.lean"],
+    module_system = True,
     deps = [
         ":checker_selector_resolution",
-        "//devinfra/js/debundle:estree_print",
+        ":checker_spec_comments",
     ],
 )
 
@@ -10644,6 +10668,17 @@ assert_no_deps(
         "//devinfra/js/debundle/checker:checker_graph_replay",
         "//devinfra/js/debundle/checker:checker_selector_candidates",
     ],
+)
+
+assert_no_deps(
+    name = "operation_log_no_selector_publication_test",
+    forbidden = [
+        "//devinfra/js/debundle/checker:checker_registration_selected$",
+        "//devinfra/js/debundle/checker:checker_selector_comments$",
+        "//devinfra/js/debundle/checker:checker_selector_realization$",
+        "//devinfra/js/debundle/checker:checker_selector_resolution$",
+    ],
+    targets = ["//devinfra/js/debundle/cli:cli_application_run_log"],
 )
 
 assert_no_deps(

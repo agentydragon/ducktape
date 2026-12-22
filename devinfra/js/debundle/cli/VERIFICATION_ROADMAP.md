@@ -609,6 +609,11 @@ For physical publication run `keep_going_test` (refused then accepted rename and
 `operations_graph_realization_test` (stale physical spelling), `authored_spec_test` and
 `certified_startup_test`. See the [proof map](../PROOF_MAP.md).
 
+For the authored publication boundary, run `selector_registration_test`,
+`spec_comments_test` and `registration_config_axioms_test`. The
+`operation_log_no_selector_publication_test` checks that shared publication
+can compile independently of selector resolution and realization.
+
 For request changes, check `Operation.parseLog` and `Operation.checkEntry` before
 `GraphState.apply`. Run `:operation_log_no_checker_test` in this package to
 keep decoding independent of graph execution and CoreJS. Replay and export
