@@ -29,3 +29,16 @@ test("lean_debundle publishes the requested split with a normal deployment witne
   assert.equal(input.adjust(25), 42);
   for (const value of [-17, 0, 25]) assert.equal(emitted.adjust(value), input.adjust(value));
 });
+
+test("equivalence publishes without a deployment and preserves a startup throw", async () => {
+  const verdict = JSON.parse(read("equivalent_split.json"));
+  assert.equal(verdict.mode, "equivalence-only");
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.agreement, "all-budget-runs");
+  assert.equal(verdict.reference, undefined);
+  assert.equal(verdict.certificateStartup, undefined);
+  assert.match(read("equivalent_split/entry.mjs"), /main\/math\/offset\.mjs/);
+  Object.defineProperty(globalThis, "navigator", { value: { userAgent: "other" }, configurable: true });
+  await assert.rejects(import("../../fixtures/strict_action/entry.mjs?throws"), (value) => value === 1);
+  await assert.rejects(import("../../equivalent_split/entry.mjs"), (value) => value === 1);
+});

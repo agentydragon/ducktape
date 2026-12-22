@@ -32,7 +32,9 @@ def main() -> None:
     parser.add_argument("--host-promise", action="append", default=[])
     parser.add_argument("--renames", choices=("on", "off"), required=True)
     parser.add_argument("--frame-map", action="store_true")
-    parser.add_argument("--placement-only", action="store_true")
+    goal = parser.add_mutually_exclusive_group()
+    goal.add_argument("--placement-only", action="store_true")
+    goal.add_argument("--equivalence-only", action="store_true")
     args = parser.parse_args()
 
     # A failed retry must not leave an earlier success verdict beside the output tree.
@@ -40,7 +42,9 @@ def main() -> None:
     command = [str(args.debundle), f"--renames={args.renames}"]
     if args.frame_map:
         command.append("--frame-map")
-    if args.placement_only:
+    if args.equivalence_only:
+        command.append("--equivalence-only")
+    elif args.placement_only:
         command.append("--placement-only")
     if args.deployment is not None:
         command.extend(["--deployment", str(args.deployment)])
