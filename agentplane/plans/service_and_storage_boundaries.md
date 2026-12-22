@@ -26,6 +26,7 @@ in this document. The following parts still need a data or process decision.
 - **Agent delegation.** Trace a worker launch, assignment and reply across Identities, Sandboxes and Sessions. [Who may delegate work to another agent?](#who-may-delegate-work-to-another-agent)
 - **Action authority.** The Action Service fronts both caller-authorized operations and brokered operations that use broader service or operator authority. Decide how callers select and receive approval for each. [How should an Action choose its authority?](#how-should-an-action-choose-its-authority)
 - **Deletion of linked records.** Each delete chose its own rule. Choose one rule per kind of link: ownership, live use, configuration reference and attribution. [Deletion rules](#how-should-deleting-a-record-treat-the-records-linked-to-it)
+- **Binary placement for the Policy Controller and Actions.** The Dispatcher and Environments now share the `control-plane` binary. Neither PolicyService nor the Action Service has been reviewed for the same question (operator, 2026-12-22): should either merge into another binary, and which failure, permission or scaling boundary would argue against it? [Policy Controller](#services-with-a-postgresql-database) · [Control plane](#control-plane-kubernetes-backend-and-runtime-gateway)
 - **Deferred topics.** The Git index is parked. [Authored Threads](thread_spike.md) are experimental. Revisit their ownership after the trial. [UI, replication and optional components](#ui-replication-and-optional-components)
 
 ### Agreed work still pending
