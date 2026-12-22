@@ -85,7 +85,7 @@ def add_database(scope: Construct, *, namespace: str, databases: Sequence[Databa
             )
         )
     if Database.SESSION_DISPATCHER in databases:
-        # RunEmbedded only serves a published schema. Service startup runs the migrations.
+        # The control plane migrates the published Environment schema on startup.
         bootstrap_statements.extend(
             (
                 f"\\connect {Database.SESSION_DISPATCHER}",

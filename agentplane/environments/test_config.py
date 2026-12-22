@@ -89,10 +89,10 @@ def test_runtime_gateway_settings() -> None:
             tls=listener_pb2.TLS(cert_file="/run/test/tls.crt", key_file="/run/test/tls.key"),
             spiffe=listener_pb2.SpiffeAuth(ca_file="/run/test/ca.crt"),
         ),
-        environments_target="environments.test.svc:8082",
+        environments_target="sessions.test.svc:8080",
         environments_tls=peertls_pb2.ClientTLS(
             ca_file="/run/test/ca.crt",
-            server_uri=_CONTROLLER,
+            server_uri="spiffe://agentplane/session-dispatcher",
             cert_file="/run/test/tls.crt",
             key_file="/run/test/tls.key",
             client_uri="spiffe://agentplane/runtime-proxy",
@@ -107,7 +107,7 @@ def test_runtime_gateway_settings() -> None:
     gateway.environments_tls.server_uri = "spiffe://agentplane/app"
     with pytest.raises(protovalidate.ValidationError):
         protovalidate.validate(gateway)
-    gateway.environments_tls.server_uri = "spiffe://agentplane/session-dispatcher"
+    gateway.environments_tls.server_uri = _CONTROLLER
     protovalidate.validate(gateway)
     gateway.environments_tls.client_uri = _CONTROLLER
     with pytest.raises(protovalidate.ValidationError):

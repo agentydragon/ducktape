@@ -37,10 +37,10 @@ rpc:
     key_file: /run/agentplane/runtime-gateway/tls.key
   spiffe:
     ca_file: /run/agentplane/workload-trust/ca.crt
-environments_target: environments.agentplane.svc:8082
+environments_target: sessions.agentplane.svc:8080
 environments_tls:
   ca_file: /run/agentplane/workload-trust/ca.crt
-  server_uri: spiffe://agentplane/sandbox-controller
+  server_uri: spiffe://agentplane/session-dispatcher
   cert_file: /run/agentplane/runtime-gateway/tls.crt
   key_file: /run/agentplane/runtime-gateway/tls.key
   client_uri: spiffe://agentplane/runtime-proxy
