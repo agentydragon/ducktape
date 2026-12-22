@@ -48,7 +48,7 @@ the result by replay, accounting for any skipped ranges.
 History's `session_event_block` and Sampler's `sampler_event_block` record the
 versioned `block_format` and `uncompressed_bytes` when a block is written.
 The byte count is the size of the uncompressed codec input, including framing.
-Both triggers use the APB v1 header. Other headers are classified as unknown.
+Both triggers use the APB v1 header. Both reject other headers on write.
 These fields describe the encoding; replay still verifies its contents.
 
 Historical rows can have NULL metadata. History classifies them with its `event_block_metadata`
@@ -65,5 +65,4 @@ FROM session_event_block
 GROUP BY block_format;
 ```
 
-Only declare the old format gone when there are no NULL, `unknown`, or
-`legacy_gzip` blocks across both stores and every writer emits the new format.
+Require only `apb_v1` with sizes in both inventories before upgrading.

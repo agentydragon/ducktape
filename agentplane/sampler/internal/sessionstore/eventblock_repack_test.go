@@ -475,6 +475,8 @@ func TestReplayAndRepackRejectMisplacedSingleton(t *testing.T) {
 					DELETE FROM sampler_event_block WHERE session_id=$1 AND first_sequence=2 RETURNING payload)
 					INSERT INTO sampler_event(session_id,sequence,entry) SELECT $1,2,payload FROM moved`, session.ID)
 			} else {
+				// Simulate a misplaced row predating the APB write guard.
+				postgres.Exec(t, store.DB(), "ALTER TABLE sampler_event_block DISABLE TRIGGER set_block_metadata")
 				postgres.Exec(t, store.DB(), `WITH moved AS (
 					DELETE FROM sampler_event WHERE session_id=$1 AND sequence=2 RETURNING entry)
 					INSERT INTO sampler_event_block(session_id,first_sequence,last_sequence,payload) SELECT $1,2,2,entry FROM moved`, session.ID)
@@ -716,11 +718,9 @@ func TestRepackedBlockInventoryColumns(t *testing.T) {
 		t.Fatal("APB block missing from format and size inventory")
 	}
 	// The old classifier inferred a size from the last four bytes of a gzip member.
-	postgres.Exec(t, store.DB(), `UPDATE sampler_event_block SET payload=decode('1f8b080000000000000303000000000000000000','hex')
-		WHERE session_id=$1 AND first_sequence=1`, session.ID)
-	if got := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_event_block WHERE session_id=$1
-		AND block_format='unknown' AND uncompressed_bytes IS NULL`, session.ID); got != 1 {
-		t.Fatal("gzip payload retained recognized block metadata")
+	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_event_block SET payload=decode('1f8b080000000000000303000000000000000000','hex')
+		WHERE session_id=$1 AND first_sequence=1`, session.ID); err == nil {
+		t.Fatal("accepted gzip block")
 	}
 }
 
