@@ -647,17 +647,32 @@ def running_stack(
             elif guest_setup_image_references:
                 k3s.import_images({image: infrastructure_images[image] for image in guest_setup_image_references})
             cleanup.callback(certificates.report, k3s.kubectl, cert_manager + trust_manager)
-            # Import the next group's images during apply/readiness work for the preceding group. A single
-            # worker preserves blob deduplication and joins before k3s teardown, including on setup failure.
-            with ThreadPoolExecutor(max_workers=1, thread_name_prefix="image-import") as importing:
+
+            def prepare_virtualization(infrastructure: RetainedInfrastructure) -> None:
+                if install_baseline:
+                    infrastructure.install(k3s)
+                    setup.add_event("KubeVirt and Kyverno applied")
+                infrastructure.wait_for_apis(k3s)
+
+            # KubeVirt and Kyverno use the infrastructure images imported above. Their CRDs
+            # and webhook can start during PKI setup. Keep imports serial for blob deduplication
+            # and join both workers before k3s teardown, including on setup failure.
+            with (
+                ThreadPoolExecutor(max_workers=1, thread_name_prefix="image-import") as importing,
+                ThreadPoolExecutor(max_workers=1, thread_name_prefix="virtualization") as virtualization,
+            ):
                 pki_import = (
                     importing.submit(contextvars.copy_context().run, k3s.import_images, pki_images)
                     if install_baseline
                     else None
                 )
-                if retained_infrastructure is not None and install_baseline:
-                    retained_infrastructure.install(k3s)
-                    setup.add_event("KubeVirt and Kyverno applied")
+                apis = (
+                    virtualization.submit(
+                        contextvars.copy_context().run, prepare_virtualization, retained_infrastructure
+                    )
+                    if retained_infrastructure is not None
+                    else None
+                )
                 if runtime_setup is not None:
                     runtime_setup.install(k3s)
                 # Applying a workload before its image is imported would pull it from the registry.
@@ -686,8 +701,8 @@ def running_stack(
                     # The raw boot disk's cold unpack competes with PostgreSQL initialization and
                     # k3s SQLite writes on the KVM worker. Finish it before starting app workloads.
                     guest_import.result()
-                if retained_infrastructure is not None:
-                    retained_infrastructure.wait_for_apis(k3s)
+                if apis is not None:
+                    apis.result()
                 if runtime_setup is not None:
                     runtime_setup.wait_for_apis(k3s)
                 setup.add_event("APIs ready")
