@@ -4652,7 +4652,8 @@ The gate is a decision not yet made or a track not started; nothing here is disp
 
 **Future; operator, 2026-11-12: revisit after the source moves.** Inventory Agentplane-owned
 `.proto` package declarations against their filesystem locations, including the History read API.
-Decide a consistent naming scheme and document deliberate exceptions; moving a file does not by itself require a wire rename.
+Operator, 2026-12-22: for now, no version in package names or directories. Decide the rest of the scheme and document deliberate exceptions;
+moving a file does not by itself require a wire rename.
 A package rename changes fully qualified message and service names, including gRPC method paths and
 `Any` type URLs, even if field numbers stay the same. Before each proposed migration, inventory
 clients, persisted or queued payloads, descriptors, reflection, authorization rules and mixed-version
