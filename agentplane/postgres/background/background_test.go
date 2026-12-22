@@ -258,6 +258,48 @@ func TestRunnerPausesWhileSlotRetainsWAL(t *testing.T) {
 	}
 }
 
+func TestRunnerPausesWhileSlotLosesWAL(t *testing.T) {
+	admin, db := clone(t)
+	runner, err := testSet().Runner(db, testOptions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	testpostgres.Exec(t, admin, `SELECT pg_create_physical_replication_slot('test_background_lost', true)`)
+	t.Cleanup(func() {
+		if _, err := admin.Exec(`SELECT pg_drop_replication_slot('test_background_lost')`); err != nil {
+			t.Error(err)
+		}
+	})
+	if paused, err := runner.pause(t.Context()); paused || err != nil {
+		t.Fatalf("paused=%t err=%v with a reserved slot under the retention limit", paused, err)
+	}
+	// The smallest slot limit keeps no segment for the slot once WAL moves to the next one.
+	setSlotLimit(t, admin, "1MB")
+	for id := range 2 { // pg_switch_wal does nothing without WAL since the last switch
+		testpostgres.Exec(t, admin, `INSERT INTO test_item (id, value) VALUES ($1, 'wal')`, id)
+		testpostgres.Exec(t, admin, `SELECT pg_switch_wal()`)
+	}
+	testpostgres.Exec(t, admin, `CHECKPOINT`)
+	if paused, err := runner.pause(t.Context()); !paused || err != nil {
+		t.Fatalf("paused=%t err=%v with a slot past max_slot_wal_keep_size", paused, err)
+	}
+}
+
+// setSlotLimit sets the cluster's max_slot_wal_keep_size until the test ends.
+func setSlotLimit(t *testing.T, admin *sql.DB, limit string) {
+	t.Helper()
+	testpostgres.Exec(t, admin, `ALTER SYSTEM SET max_slot_wal_keep_size = '`+limit+`'`)
+	testpostgres.Exec(t, admin, `SELECT pg_reload_conf()`)
+	t.Cleanup(func() {
+		if _, err := admin.Exec(`ALTER SYSTEM RESET max_slot_wal_keep_size`); err != nil {
+			t.Error(err)
+		}
+		if _, err := admin.Exec(`SELECT pg_reload_conf()`); err != nil {
+			t.Error(err)
+		}
+	})
+}
+
 func TestEnqueueRefusesUnregisteredMigration(t *testing.T) {
 	admin, _ := clone(t)
 	err := postgres.Transaction(t.Context(), admin, sql.TxOptions{}, func(tx *sql.Tx) error {
