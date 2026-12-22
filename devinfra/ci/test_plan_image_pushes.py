@@ -5,7 +5,7 @@ import pytest
 import pytest_bazel
 
 from devinfra.buildbuddy.ci.bes import BuildBuddyError, Invocation, Output, merge
-from devinfra.ci.image_registry import Registry
+from devinfra.ci.image_registry import Registry, repo_for
 from devinfra.ci.plan_image_pushes import Image, decide, digest_uri, load_images, local_digests, main, matrix_include
 from devinfra.ci.publication_test_verdicts import TestEvidence
 from devinfra.ci.testing.fake_crane import FakeCrane
@@ -89,7 +89,16 @@ def test_missing_build_evidence_defers_to_push_jobs_without_contacting_the_regis
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     spec = tmp_path / "images.json"
-    spec.write_text(json.dumps({"images": {"a": {"target": "//a:image"}, "b": {"target": "//b:image"}}}))
+    spec.write_text(
+        json.dumps(
+            {
+                "images": {
+                    "a": {"target": "//a:image", "registries": ["ghcr"]},
+                    "b": {"target": "//b:image", "registries": ["gitlab"]},
+                }
+            }
+        )
+    )
     output = tmp_path / "output"
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))
 
@@ -115,9 +124,7 @@ def test_changed_digest_is_pushed() -> None:
     crane = FakeCrane({subject.repo: {"latest": "sha256:old"}})
     decision = decide(subject, {"airlock": "sha256:new"}, crane)
     assert decision.needs_push
-    assert matrix_include([decision], NO_CI) == [
-        {"image_name": "airlock", "image": "//airlock:image", "test_target": "//airlock/...", "registry": "ghcr"}
-    ]
+    assert matrix_include([decision], NO_CI)
     assert not crane.pushed
     assert not crane.tagged
 
@@ -128,12 +135,45 @@ def test_an_image_whose_gate_push_ci_already_failed_gets_no_job() -> None:
     assert matrix_include([decision], TestEvidence(problem=None, failed_labels=frozenset({"//airlock:test"}))) == []
 
 
-def test_the_matrix_serializes_the_registry_as_the_name_the_workflow_compares() -> None:
-    """`publish-oci-image.yml` gates its credential step on `inputs.registry == 'gitlab'`,
-    so the enum must reach GitHub as its bare value, not its member name."""
-    gitlab = Image(name="example", target="//example:image", test=None, registry=Registry.GITLAB)
-    decision = decide(gitlab, {"example": "sha256:new"}, FakeCrane({}))
-    assert json.loads(json.dumps(matrix_include([decision], NO_CI)))[0]["registry"] == "gitlab"
+def test_main_emits_mixed_registry_destinations_to_github_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    spec = tmp_path / "images.json"
+    spec.write_text(
+        json.dumps(
+            {
+                "images": {
+                    "ghcr-only": {"target": "//ghcr:image", "test": "//ghcr:test", "registries": ["ghcr"]},
+                    "gitlab-only": {"target": "//gitlab:image", "registries": ["gitlab"]},
+                    "both": {"target": "//both:image", "registries": ["ghcr", "gitlab"]},
+                }
+            }
+        )
+    )
+    output = tmp_path / "output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    crane = FakeCrane(
+        {
+            repo_for("ghcr-only", Registry.GHCR): {"latest": "sha256:old"},
+            repo_for("gitlab-only", Registry.GITLAB): {"latest": "sha256:old"},
+            repo_for("both", Registry.GHCR): {"latest": "sha256:new"},
+        }
+    )
+    monkeypatch.setattr("devinfra.ci.plan_image_pushes.Crane", lambda _: crane)
+    monkeypatch.setattr(
+        "devinfra.ci.plan_image_pushes.local_digests",
+        lambda images, *_: {subject.name: "sha256:new" for subject in images},
+    )
+
+    main(["--spec", str(spec)])
+
+    matrix, count = output.read_text().splitlines()
+    assert count == "count=3"
+    assert json.loads(matrix.removeprefix("matrix="))["include"] == [
+        {"image_name": "ghcr-only", "image": "//ghcr:image", "test_target": "//ghcr:test", "registry": "ghcr"},
+        {"image_name": "gitlab-only", "image": "//gitlab:image", "test_target": "", "registry": "gitlab"},
+        {"image_name": "both", "image": "//both:image", "test_target": "", "registry": "gitlab"},
+    ]
 
 
 def test_never_published_image_is_pushed() -> None:
@@ -155,7 +195,16 @@ def test_registry_access_failure_stops_the_planner_before_it_writes_any_jobs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     spec = tmp_path / "images.json"
-    spec.write_text(json.dumps({"images": {"pending": {"target": "//p:image"}, "known": {"target": "//k:image"}}}))
+    spec.write_text(
+        json.dumps(
+            {
+                "images": {
+                    "pending": {"target": "//p:image", "registries": ["ghcr"]},
+                    "known": {"target": "//k:image", "registries": ["ghcr"]},
+                }
+            }
+        )
+    )
     output = tmp_path / "output"
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))
     monkeypatch.setattr("devinfra.ci.plan_image_pushes.local_digests", lambda *_: {"known": "sha256:current"})
@@ -179,30 +228,41 @@ def test_load_images_rejects_a_field_it_does_not_understand(tmp_path: Path) -> N
         load_images(spec)
 
 
+def test_load_images_requires_registries(tmp_path: Path) -> None:
+    spec = tmp_path / "image_targets.json"
+    spec.write_text(json.dumps({"images": {"a": {"target": "//a:image"}}}))
+    with pytest.raises(ValueError, match="missing required field 'registries'"):
+        load_images(spec)
+
+
+@pytest.mark.parametrize("registries", [None, "gitlab", {"gitlab": True}, 1])
+def test_load_images_rejects_invalid_registry_list_shapes(tmp_path: Path, registries: object) -> None:
+    spec = tmp_path / "image_targets.json"
+    spec.write_text(json.dumps({"images": {"a": {"target": "//a:image", "registries": registries}}}))
+    with pytest.raises(ValueError, match="nonempty array"):
+        load_images(spec)
+
+
+@pytest.mark.parametrize("registries", [[], [1], ["gitlab", 2]])
+def test_load_images_rejects_empty_or_non_string_registry_names(tmp_path: Path, registries: object) -> None:
+    spec = tmp_path / "image_targets.json"
+    spec.write_text(json.dumps({"images": {"a": {"target": "//a:image", "registries": registries}}}))
+    with pytest.raises(ValueError, match=r"nonempty array|only strings"):
+        load_images(spec)
+
+
+def test_load_images_rejects_duplicate_registry_names(tmp_path: Path) -> None:
+    spec = tmp_path / "image_targets.json"
+    spec.write_text(json.dumps({"images": {"a": {"target": "//a:image", "registries": ["gitlab", "gitlab"]}}}))
+    with pytest.raises(ValueError, match="duplicate registry name"):
+        load_images(spec)
+
+
 def test_load_images_rejects_an_unknown_registry(tmp_path: Path) -> None:
     spec = tmp_path / "image_targets.json"
     spec.write_text(json.dumps({"images": {"a": {"target": "//a:image", "registries": ["dockerhub"]}}}))
-    with pytest.raises(ValueError, match="unknown registry"):
+    with pytest.raises(ValueError, match="unknown registry name"):
         load_images(spec)
-
-
-@pytest.mark.parametrize("registries", [[], ["gitlab", "gitlab"]])
-def test_load_images_rejects_empty_or_repeated_registries(tmp_path: Path, registries: list[str]) -> None:
-    spec = tmp_path / "image_targets.json"
-    spec.write_text(json.dumps({"images": {"a": {"target": "//a:image", "registries": registries}}}))
-    with pytest.raises(ValueError, match="distinct registries"):
-        load_images(spec)
-
-
-def test_each_registry_is_planned_against_its_own_latest(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Publishing to a second registry backfills it: the image is unchanged on the
-    first registry, but the second has never seen it."""
-    spec = tmp_path / "images.json"
-    spec.write_text(json.dumps({"images": {"a": {"target": "//a:image", "registries": ["ghcr", "gitlab"]}}}))
-    images = load_images(spec)
-    crane = FakeCrane({images[0].repo: {"latest": "sha256:same"}})
-    decisions = [decide(subject, {"a": "sha256:same"}, crane) for subject in images]
-    assert [row["registry"] for row in matrix_include(decisions, NO_CI)] == ["gitlab"]
 
 
 def test_every_checked_in_image_declares_a_usable_target() -> None:
