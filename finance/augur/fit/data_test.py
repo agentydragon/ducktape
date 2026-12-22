@@ -7,28 +7,37 @@ import numpy as np
 import pytest
 import pytest_bazel
 
-from finance.augur.fit import evidence_data
 from finance.augur.fit.data import aligned_as_of_observations, load_evidence, load_evidence_segments
 from finance.augur.model.conditioning import ObservationUnits
 from finance.augur.model.series import SP500_KEY, HomeValueKey, RentKey
-from finance.evidence import sources
+from finance.evidence import loading, sources
 
 
-def test_configured_evidence_source_errors_raise_by_default(
-    monkeypatch: pytest.MonkeyPatch, synthetic_evidence_dir: Path
-) -> None:
-    real_source_bytes = evidence_data._source_bytes
-
-    # Redirect only the SPY adjusted-close source to malformed bytes (other sources
-    # resolve normally); the loader must surface the JSON parse error, not swallow it.
-    def fake_source_bytes(source: sources.EvidenceSource) -> bytes:
-        if source is sources.YAHOO_SPY:
-            return b"{not json"
-        return real_source_bytes(source)
-
-    monkeypatch.setattr(evidence_data, "_source_bytes", fake_source_bytes, raising=True)
-
+def test_configured_evidence_source_errors_raise_by_default(synthetic_evidence_dir: Path) -> None:
+    (synthetic_evidence_dir / sources.YAHOO_SPY.output_filename).write_text("{not json")
     with pytest.raises(json.JSONDecodeError):
+        load_evidence()
+
+
+def test_spy_needs_daily_depth_even_with_enough_months(synthetic_evidence_dir: Path) -> None:
+    path = synthetic_evidence_dir / sources.YAHOO_SPY.output_filename
+    payload = json.loads(path.read_text())
+    result = payload["chart"]["result"][0]
+    result["timestamp"] = result["timestamp"][::4]
+    closes = result["indicators"]["adjclose"][0]
+    closes["adjclose"] = closes["adjclose"][::4]
+    path.write_text(json.dumps(payload))
+    with pytest.raises(ValueError, match="1000"):
+        load_evidence()
+
+
+def test_full_fit_requires_36_returns_but_fred_only_accepts_36_levels(synthetic_evidence_dir: Path) -> None:
+    path = synthetic_evidence_dir / sources.FRED_CPI.output_filename
+    header, *rows = path.read_text().splitlines()
+    path.write_text("\n".join([header, *rows[-36:]]) + "\n")
+    history, _ = load_evidence(fred_only=True)
+    assert len(history.months) == 36
+    with pytest.raises(ValueError, match="35 aligned"):
         load_evidence()
 
 
@@ -48,22 +57,6 @@ def test_explicit_fred_only_evidence_uses_fred_anchors(synthetic_evidence_dir: P
             assert point.source_id == f"public:{sources.FRED_SFXRSA.provenance_label}"
 
 
-def test_fred_only_dated_levels_preserve_gap_without_fabricating_a_return(synthetic_evidence_dir: Path) -> None:
-    cpi_path = synthetic_evidence_dir / sources.FRED_CPI.output_filename
-    lines = cpi_path.read_text().splitlines()
-    cpi_path.write_text("\n".join(line for line in lines if not line.startswith("2025-10-")) + "\n")
-
-    history, evidence = load_evidence_segments(fred_only=True)
-
-    assert history.gaps[0].before_month == "2025-09"
-    assert history.gaps[0].after_month == "2025-11"
-    assert history.gaps[0].missing_months == ("2025-10",)
-    assert all(len(segment.months) == segment.end_index - segment.start_index + 1 for segment in history.segments)
-    assert "2025-10" not in evidence.monthly_return_months
-    assert "2025-11" not in evidence.monthly_return_months
-    assert "2025-12" in evidence.monthly_return_months
-
-
 def test_full_evidence_history_keeps_each_return_on_its_calendar_month(synthetic_evidence_dir: Path) -> None:
     historical, evidence = load_evidence()
 
@@ -72,15 +65,18 @@ def test_full_evidence_history_keeps_each_return_on_its_calendar_month(synthetic
 
 
 @pytest.mark.parametrize("fred_only", [False, True])
-def test_missing_cpi_month_is_rejected_by_both_loaders(synthetic_evidence_dir: Path, fred_only: bool) -> None:
-    cpi_path = synthetic_evidence_dir / sources.FRED_CPI.output_filename
-    lines = cpi_path.read_text().splitlines()
-    cpi_path.write_text("\n".join(line for line in lines if not line.startswith("2025-10-")) + "\n")
-
+@pytest.mark.usefixtures("missing_october_cpi")
+def test_missing_cpi_month_is_rejected_by_both_loaders(fred_only: bool) -> None:
     with pytest.raises(ValueError, match="calendar gaps"):
         load_evidence(fred_only=fred_only)
 
     segmented, evidence = load_evidence_segments(fred_only=fred_only)
+    assert segmented.gaps[0].before_month == "2025-09"
+    assert segmented.gaps[0].after_month == "2025-11"
+    assert all(len(segment.months) == segment.end_index - segment.start_index + 1 for segment in segmented.segments)
+    assert "2025-10" not in evidence.monthly_return_months
+    assert "2025-11" not in evidence.monthly_return_months
+    assert "2025-12" in evidence.monthly_return_months
     assert segmented.gaps[0].missing_months == ("2025-10",)
     assert segmented.transition_pairs
     assert len(segmented.transition_pairs) == len(evidence.monthly_return_months)
@@ -146,20 +142,25 @@ def test_vecm_anchors_use_one_common_month_and_spy_adjusted_levels(synthetic_evi
 def test_full_evidence_reads_each_zillow_table_once_for_all_cities(
     monkeypatch: pytest.MonkeyPatch, synthetic_evidence_dir: Path
 ) -> None:
-    original = evidence_data._source_bytes
+    original = loading.source_bytes
     reads: list[sources.EvidenceSource] = []
 
-    def track(source: sources.EvidenceSource) -> bytes:
+    def track(evidence_dir: Path, source: sources.EvidenceSource) -> bytes:
         reads.append(source)
-        return original(source)
+        return original(evidence_dir, source)
 
-    monkeypatch.setattr(evidence_data, "_source_bytes", track)
+    monkeypatch.setattr(loading, "source_bytes", track)
     _, evidence = load_evidence()
     assert reads.count(sources.ZILLOW_ZHVI) == 1
     assert reads.count(sources.ZILLOW_ZORI) == 1
-    home = [point.value for key, point in evidence.latest_observations.items() if isinstance(key, HomeValueKey)]
-    assert len(home) == 2
-    assert home[0] != home[1]
+    assert len(reads) == len(set(reads))
+    for kind in (HomeValueKey, RentKey):
+        by_city = {
+            (point.region_name, point.region_state): point.value
+            for key, point in evidence.latest_observations.items()
+            if isinstance(key, kind)
+        }
+        assert by_city["San Francisco", "CA"] != by_city["Vallejo", "CA"]
 
 
 if __name__ == "__main__":

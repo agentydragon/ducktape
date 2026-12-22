@@ -18,11 +18,11 @@ import yaml
 from pydantic import TypeAdapter
 
 from finance.augur.fit.data import load_evidence, load_evidence_segments
-from finance.augur.fit.evidence_data import load_exogenous_evidence
+from finance.augur.fit.evidence_data import ZILLOW_REGIONS, load_exogenous_evidence
 from finance.augur.fit.metrics import ScoredHeldOutResult, held_out_predictive_score
 from finance.augur.model.conditioning import ObservationUnits
 from finance.augur.model.exogenous import ExogenousSamplingRequest, level_series_request_channels
-from finance.augur.model.series import HomeValueKey, InflationKey, LevelSeriesKey, RentKey
+from finance.augur.model.series import HomeValueKey, InflationKey, RentKey
 from finance.augur.x.models.provider_config import ProviderConfig
 from finance.augur.x.models.state_space import StateSpaceProviderConfig
 from finance.augur.x.models.state_space_fit import fit_state_space_artifact
@@ -33,93 +33,52 @@ from finance.evidence import sources
 _ADAPTER: TypeAdapter[ProviderConfig] = TypeAdapter(ProviderConfig)
 
 
-@pytest.mark.parametrize("model_label", ["vecm"])
-def test_train_then_load_and_sample(model_label: str, tmp_path: Path, synthetic_evidence_dir: Path) -> None:
+@pytest.mark.parametrize("model_label", ["vecm", "state_space"])
+@pytest.mark.usefixtures("synthetic_evidence_dir")
+def test_train_then_load_and_sample(model_label: str, tmp_path: Path) -> None:
     out_manifest = tmp_path / "exogenous_provider.yaml"
-    train_main(["--model", model_label, "--out-provider-config", str(out_manifest)])
-
-    assert out_manifest.exists()
+    out_blob = tmp_path / "trained_state_space.json"
+    args = ["--model", model_label, "--out-provider-config", str(out_manifest)]
+    if model_label == "state_space":
+        args.extend(["--out-blob", str(out_blob)])
+    train_main(args)
 
     parsed = _ADAPTER.validate_python(yaml.safe_load(out_manifest.read_text(encoding="utf-8")))
-    # Trainer only emits the active trained provider config; narrow away the
-    # other discriminated-union variants so the trained-provider fields are
-    # accessible below.
-    assert isinstance(parsed, VecmProviderConfig)
     assert parsed.type == model_label
-    # Fitted state is embedded directly in the manifest — no separate blob to point at.
-    assert parsed.trained_state.factor_names
-    assert parsed.trained_state.params
-    assert set(parsed.latest_observations) == set(parsed.trained_state.factor_names)
-    assert all(point.source_id and point.units for point in parsed.latest_observations.values())
+    if model_label == "vecm":
+        assert isinstance(parsed, VecmProviderConfig)
+        assert parsed.trained_state.factor_names
+        assert parsed.trained_state.params
+        assert set(parsed.latest_observations) == set(parsed.trained_state.factor_names)
+        assert all(point.source_id and point.units for point in parsed.latest_observations.values())
+    else:
+        assert isinstance(parsed, StateSpaceProviderConfig)
+        assert parsed.trained_artifact_path == out_blob
+        assert parsed.conditioning.observations
+        artifact = json.loads(out_blob.read_text(encoding="utf-8"))
+        assert artifact["schema_version"] == 4
+        assert "source_manifest" not in artifact
+        assert "prior_manifest" not in artifact
+        assert "filtered_log_state_mean" not in artifact
+        assert "filtered_log_state_cov" not in artifact
 
+    # Request the input cities independently of what survived training and serialization.
+    required = {kind(location_id=loc) for kind in (HomeValueKey, RentKey) for loc in ZILLOW_REGIONS}
     model = parsed.realize_model()
-    # Post-collapse the model's typed factors ARE the level keys; derive the home-value and
-    # rent locations directly from them (there is no location_series_sources to consult).
-    home_locations = sorted(factor.location_id for factor in model.factor_names if isinstance(factor, HomeValueKey))
-    rent_locations = sorted(factor.location_id for factor in model.factor_names if isinstance(factor, RentKey))
-    required_level_series: frozenset[LevelSeriesKey] = frozenset(
-        {HomeValueKey(location_id=loc) for loc in home_locations} | {RentKey(location_id=loc) for loc in rent_locations}
-    )
     sampled = model.sample(
-        ExogenousSamplingRequest(
-            rollout_seeds=(7, 8), horizon_months=12, **level_series_request_channels(required_level_series)
-        )
+        ExogenousSamplingRequest(rollout_seeds=(7, 8), horizon_months=12, **level_series_request_channels(required))
     )
-
     assert str(sampled.provenance["model_version_id"]).startswith("model_version:")
-    assert sampled.levels.series_keys() == set(required_level_series)
-    for home_loc in home_locations:
-        assert sampled.level_matrix(HomeValueKey(location_id=home_loc), rollout_count=2, horizon_months=12).shape == (
-            2,
-            13,
-        )
-    for rent_loc in rent_locations:
-        assert sampled.level_matrix(RentKey(location_id=rent_loc), rollout_count=2, horizon_months=12).shape == (2, 13)
+    if model_label == "vecm":
+        assert sampled.levels.series_keys() == required
+    else:
+        assert sampled.levels.series_keys() >= required
+    for key in required:
+        assert sampled.level_matrix(key, rollout_count=2, horizon_months=12).shape == (2, 13)
 
 
-@pytest.mark.parametrize("model_label", ["state_space"])
-def test_train_state_space_then_load_and_sample(model_label: str, tmp_path: Path, synthetic_evidence_dir: Path) -> None:
-    out_manifest = tmp_path / "exogenous_provider.yaml"
-    out_blob = tmp_path / f"trained_{model_label}.json"
-    train_main(["--model", model_label, "--out-provider-config", str(out_manifest), "--out-blob", str(out_blob)])
-
-    assert out_manifest.exists()
-    assert out_blob.exists()
-    artifact = json.loads(out_blob.read_text(encoding="utf-8"))
-    assert artifact["schema_version"] == 4
-    assert "source_manifest" not in artifact
-    assert "prior_manifest" not in artifact
-    assert "filtered_log_state_mean" not in artifact
-    assert "filtered_log_state_cov" not in artifact
-
-    parsed = _ADAPTER.validate_python(yaml.safe_load(out_manifest.read_text(encoding="utf-8")))
-    assert isinstance(parsed, StateSpaceProviderConfig)
-    assert parsed.type == model_label
-    assert parsed.trained_artifact_path == out_blob
-    assert parsed.conditioning.observations
-
-    model = parsed.realize_model()
-    home_locations = sorted(factor.location_id for factor in model.factor_names if isinstance(factor, HomeValueKey))
-    rent_locations = sorted(factor.location_id for factor in model.factor_names if isinstance(factor, RentKey))
-    required_level_series: frozenset[LevelSeriesKey] = frozenset(
-        {HomeValueKey(location_id=loc) for loc in home_locations} | {RentKey(location_id=loc) for loc in rent_locations}
-    )
-    sampled = model.sample(
-        ExogenousSamplingRequest(
-            rollout_seeds=(7, 8), horizon_months=12, **level_series_request_channels(required_level_series)
-        )
-    )
-
-    assert str(sampled.provenance["model_version_id"]).startswith("model_version:")
-    assert sampled.levels.series_keys() >= set(required_level_series)
-
-
-def test_state_space_training_uses_dated_one_month_returns_across_a_cpi_gap(
-    tmp_path: Path, synthetic_evidence_dir: Path
-) -> None:
-    cpi_path = synthetic_evidence_dir / sources.FRED_CPI.output_filename
-    lines = cpi_path.read_text().splitlines()
-    cpi_path.write_text("\n".join(line for line in lines if not line.startswith("2025-10-")) + "\n")
+@pytest.mark.usefixtures("missing_october_cpi")
+def test_state_space_training_uses_dated_one_month_returns_across_a_cpi_gap(tmp_path: Path) -> None:
     evidence = load_exogenous_evidence()
     september_index = evidence.monthly_return_months.index("2025-09")
     assert evidence.monthly_return_months[september_index + 1] == "2025-12"
@@ -134,12 +93,10 @@ def test_state_space_training_uses_dated_one_month_returns_across_a_cpi_gap(
     assert artifact["monthly_log_return_mu"][InflationKey().wire_id] == pytest.approx(expected_mu)
 
 
+@pytest.mark.usefixtures("missing_october_cpi")
 def test_gapped_evidence_trains_and_scores_vecm_from_real_dated_levels(
-    tmp_path: Path, synthetic_evidence_dir: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    cpi_path = synthetic_evidence_dir / sources.FRED_CPI.output_filename
-    lines = cpi_path.read_text().splitlines()
-    cpi_path.write_text("\n".join(line for line in lines if not line.startswith("2025-10-")) + "\n")
     historical, _ = load_evidence_segments()
     assert historical.gaps[0].missing_months == ("2025-10",)
 

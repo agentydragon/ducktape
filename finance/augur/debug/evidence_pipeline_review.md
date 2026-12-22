@@ -65,18 +65,14 @@ cities, frequencies and units for each consumer. A source with multiple sections
 named tables. Prediction-market snapshot objects need not become dataframes merely for a
 common interface.
 
-### E. Cache ownership remains fragmented
+### E. Cache ownership
 
-Historical replay and structural-macro fitting create operation-scoped `EvidenceFrameCache`
-instances. The main [`load_exogenous_evidence`](../fit/evidence_data.py) still uses separate
-byte and parser helpers. It now parses each Zillow source table once per load and selects both
-cities from that table; it no longer reparses the source for each city. Calibration's
-absolute-level loader reads through `read_monthly_levels` separately.
-
-Migrate one complete fit or calibration operation to a shared operation-scoped source cache,
-keeping consumer-specific validation and selection explicit. Measure before adding persistent
-caching; a persistent parsed cache would need to account for source contents, parser version
-and selection parameters.
+Historical replay, structural-macro fitting and [the full and FRED-only fits](../fit/evidence_data.py)
+use an operation-scoped [`EvidenceFrameCache`](../../evidence/loading.py). The fit checks SPY
+depth before monthly resampling and selects cities from each parsed Zillow table.
+Calibration's absolute-level loader still reads through `read_monthly_levels` separately.
+Measure before adding persistent caching. It would need to account for source contents,
+parser version and selection parameters.
 
 ### F. Fit inputs remain with the operator
 
@@ -115,32 +111,16 @@ calibration have different needs. Avoid silently refreshing a caller's input or 
 market snapshot as current. Fetch time is not necessarily observation time and does not by
 itself prove which snapshot bytes were read.
 
-## Proposed composition
+## Source and model boundaries
 
-A source is approximately a Polars table, or a small set of named tables when an upstream
-archive naturally contains several. A consumer selects the data it needs and decides when to
-align it. The following illustrates existing loading functions and a hypothetical fit boundary:
-
-```python
-cache = EvidenceFrameCache(evidence_dir)
-factors = cache.frame(FRENCH_FACTORS)
-zillow = cache.frame(ZILLOW_ZHVI)
-
-us_equity = compound_monthly_returns(french_market_returns(factors), return_column="market_total_return")
-sf_home_values = zillow_city_series_frame(zillow, ZILLOW_ZHVI, region_name="San Francisco", state="CA")
-
-# The consumer chooses the series and alignment; the model owns its numerical requirements.
-training = align_monthly_frames({"equity": us_equity, "home_value": sf_home_values}, value_column="value")
-artifact = fit_model(training)  # illustrative, not an existing API
-```
-
+See [the fit loader](../fit/evidence_data.py) for source selection, unit assignment and
+alignment, and [structural macro fitting](../x/models/structural_macro_fit.py) for French factors.
 Keep source tables, consumer-selected observations and sampled runtime paths distinct. The
 existing [`LevelFrames`](../model/exogenous.py) are long-form sampled output keyed by rollout
 and month; they need not have the same schema as historical evidence. Preserve series identity,
 units and observation semantics without turning every dataset into one universal table or
 embedding training-source notes in every fitted artifact.
 
-Next, settle the CPI starting-anchor policy, then migrate one complete fitting path through the
-source-table and operation-scoped cache boundary. Compare the output with the existing path,
-including gaps and nonpositive rates, before migrating the remaining consumers. A real-evidence
-fit, additional source coverage and multi-equity modeling are separate follow-ups.
+The CPI starting-anchor policy remains open. Compare any further loader changes on
+the same inputs, including gaps and nonpositive rates. A real-evidence fit, additional
+source coverage and multi-equity modeling are separate follow-ups.

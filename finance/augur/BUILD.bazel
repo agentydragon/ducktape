@@ -2,9 +2,7 @@ load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
 package(default_visibility = ["//visibility:public"])
 
-# Shared `augur_config` fixture for every augur test tree (api, product). pytest discovers it by
-# walking up from each test; the per-package conftests depend on this target so it lands in their
-# runfiles.
+# Gazelle adds this target to Augur tests so pytest finds the shared fixtures in runfiles.
 py_library(
     name = "conftest",
     testonly = True,
