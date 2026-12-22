@@ -7,9 +7,9 @@ import (
 	"os"
 	"testing"
 
+	pb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-	pb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	notificationspb "github.com/agentydragon/ducktape/agentplane/subscriptions/api/notificationspb"
 	"github.com/agentydragon/ducktape/agentplane/subscriptions/notificationprovider"
 	pgtest "github.com/agentydragon/ducktape/agentplane/testing/postgres"

@@ -74,7 +74,7 @@
     `GetSandboxForm`, `SandboxPreset` and `NewSandboxDefaults` (`app/`); `SandboxDestination`
     (`proto/identity.proto`).
   - Dispatcher columns: `mailbox_entry.sender_sandbox{,_uid}` and the `sandbox_name`/`sandbox_uid`
-    columns ([baseline](session_dispatcher/migrations/dispatcher/00056_baseline.sql)). Rename them in new
+    columns ([baseline](controlplane/session_dispatcher/migrations/dispatcher/00056_baseline.sql)). Rename them in new
     migrations that old and new replicas can both run against.
   - Decide where History gets Environment names, so `ExactEnvironment.name`
     (`proto/session.proto`) can go and the sampler executor shrinks to a UID. Proposal: History
@@ -170,10 +170,10 @@
       and last upstream error; and make upstream body/error text consistent across error construction paths
       (showing the upstream text is acceptable). Design TBD.
 
-- [ ] Expand [Sandbox resource readings](environments/SPEC.md#sandbox-resource-readings) to
+- [ ] Expand [Sandbox resource readings](controlplane/environments/SPEC.md#sandbox-resource-readings) to
       Firecracker checkpoint headroom, custom guest mounts, and writable scratch pressure. Keep guest,
       launcher, backing filesystem, and storage pool readings separate.
-- [ ] Verify that [staging's enabled Mimir queries](environments/SPEC.md#sandbox-resource-readings)
+- [ ] Verify that [staging's enabled Mimir queries](controlplane/environments/SPEC.md#sandbox-resource-readings)
       return fresh cAdvisor memory and kubelet filesystem PVC readings for a running Sandbox.
 - [ ] Show recent OOM and eviction evidence with its source and retain it across workload replacement.
 - [ ] Defer historical Sandbox charts until needed. A Grafana dashboard may suffice.

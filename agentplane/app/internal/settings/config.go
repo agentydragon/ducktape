@@ -12,7 +12,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/app/appconfig"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/auth"
 	"github.com/agentydragon/ducktape/agentplane/app/publicconfig"
-	"github.com/agentydragon/ducktape/agentplane/environments/runtimeconfig"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeconfig"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
 )
 

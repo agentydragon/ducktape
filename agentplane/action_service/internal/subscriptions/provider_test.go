@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/migrations"
+	pb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-	pb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	npb "github.com/agentydragon/ducktape/agentplane/subscriptions/api/notificationspb"
 	"github.com/agentydragon/ducktape/agentplane/subscriptions/notificationprovider"
 	"github.com/agentydragon/ducktape/agentplane/testing/metrics"

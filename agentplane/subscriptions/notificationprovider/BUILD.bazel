@@ -10,7 +10,7 @@ go_library(
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/subscriptions/notificationprovider",
     deps = [
-        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
+        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
         "@io_opentelemetry_go_otel//:otel",
         "@io_opentelemetry_go_otel//attribute",
         "@io_opentelemetry_go_otel_metric//:metric",
@@ -25,7 +25,7 @@ go_test(
     srcs = ["client_test.go"],
     embed = [":notificationprovider"],
     deps = [
-        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
+        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
         "//agentplane/testing/metrics",
         "@io_opentelemetry_go_otel_sdk_metric//metricdata",
         "@org_golang_google_grpc//:grpc",

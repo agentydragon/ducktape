@@ -7,13 +7,13 @@ import (
 	"fmt"
 	"net"
 
-	environments "github.com/agentydragon/ducktape/agentplane/environments/controlplane"
+	environments "github.com/agentydragon/ducktape/agentplane/controlplane/environments/controlplane"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/component"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/migrations"
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/agentydragon/ducktape/agentplane/servicecmd"
-	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/component"
-	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/migrations"
 	"golang.org/x/sync/errgroup"
 )
 

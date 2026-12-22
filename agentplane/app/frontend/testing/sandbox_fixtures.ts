@@ -26,14 +26,14 @@ import {
   ResourceStatus,
   type EnvironmentDescriptor,
   type GetEnvironmentResourcesResponse,
-} from "../../../environments/v1/environment_service_pb";
+} from "../../../controlplane/environments/v1/environment_service_pb";
 import { AutosuspendBlockerSchema } from "../../../proto/environment_lifecycle_pb";
 import { ServiceAccountIdentitySchema } from "../../../proto/identity_pb";
 import { OwnerReferenceSchema } from "../../../proto/kubernetes_pb";
 import {
   SessionActivitySchema,
   type SessionActivity,
-} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { FeedStatus } from "../../../history_service/api/history/history_service_pb";
 import type { ThreadView } from "../sessions/client";
 import { identities } from "./identities";

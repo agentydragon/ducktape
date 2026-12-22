@@ -2,10 +2,10 @@
 
 The Runtime [watch request and response](../env/runtime/control/environment_runtime.proto)
 use `environment_uid` on tag 1 and `incarnation_uid` on tag 2. The [Runtime server](../env/runtime/control/server.go),
-[controller](../environments/internal/controller/runtime_states.go),
-[lifecycle observer](../environments/internal/runtimecontrol/observer.go),
-[Runtime observer](../environments/runtimeproxy/runtime_observer.go) and
-[assignment observer](../environments/runtimeproxy/assignment_observer.go) exchange
+[controller](../controlplane/environments/internal/controller/runtime_states.go),
+[lifecycle observer](../controlplane/environments/internal/runtimecontrol/observer.go),
+[Runtime observer](../controlplane/environments/runtimeproxy/runtime_observer.go) and
+[assignment observer](../controlplane/environments/runtimeproxy/assignment_observer.go) exchange
 binary gRPC messages. Older peers use the same tags. Direct calls still carry
 the separate `agentplane-sandbox-uid` metadata key.
 
@@ -24,12 +24,12 @@ Leave reserved names and numbers reserved.
 
 1. **[SandboxIncarnationChanged](../env/runtime/execution/executor.proto), tag 1.**
    [Runtime](../env/runtime/internal/coordinator/forward.go) and
-   [Runtime Gateway](../environments/runtimeproxy/executor.go) attach this status
+   [Runtime Gateway](../controlplane/environments/runtimeproxy/executor.go) attach this status
    detail. The [sampler](../sampler/internal/executor/transport/incarnation_fence.go)
    compares it with the destination UID before rebinding. Keep the message's full
    name: changing it also changes the type URL inside the gRPC status.
 2. **[Firecracker settings](../firecracker/config.proto), tag 2.** The
-   [controller](../environments/internal/controller/firecracker.go) supplies
+   [controller](../controlplane/environments/internal/controller/firecracker.go) supplies
    `SANDBOX_UID` to the [host](../firecracker/host/config.go). The
    [chart](../../cluster/cdk8s/agentplane/environment_firecracker.py) names the setting.
    The [checkpoint reader](../firecracker/host/storage.go) rejects unknown fields
@@ -51,18 +51,18 @@ Leave reserved names and numbers reserved.
   [executor intent](../sampler/internal/executor/transport/session.go) and
   `sandbox_uid` in [recovery evidence](../sampler/internal/sessionstore/recovery.go).
   A generated accessor rename leaves these literal keys intact.
-- **Workload labels.** The [controller label](../environments/reference/sandbox.go)
+- **Workload labels.** The [controller label](../controlplane/environments/reference/sandbox.go)
   `agentplane.allegedly.works/sandbox-uid` is read by the
   [launcher relay](../../cluster/cdk8s/agentplane/launcher_relay.py) and
   [app console](../app/internal/sandboxes/console.go). Existing workloads can outlive
   a rollout. The [Langfuse settings](../app/frontend/observability/langfuse_search.ts)
   instead select the acting Identity UID.
-- **Database.** The [Dispatcher baseline](../session_dispatcher/migrations/dispatcher/00056_baseline.sql)
+- **Database.** The [Dispatcher baseline](../controlplane/session_dispatcher/migrations/dispatcher/00056_baseline.sql)
   stores `sandbox_uid` in `session`, `dispatch`, `deleted_sandbox`, `sandbox_activity_watch`,
   `wake_attempt` and `service_wake_attempt`. The `mailbox_entry` view exposes
   `mailbox_delivery.sender_sandbox_uid`; include its insert trigger. Environment
-  records also use the column on [environment_volume](../environments/internal/sqlcdb/volumes.sql)
-  and [sandbox_child_create](../environments/internal/sqlcdb/children.sql).
+  records also use the column on [environment_volume](../controlplane/environments/internal/sqlcdb/volumes.sql)
+  and [sandbox_child_create](../controlplane/environments/internal/sqlcdb/children.sql).
   Use new migrations that allow mixed replicas. Preserve wake uniqueness and
   teardown checks throughout the transition.
 

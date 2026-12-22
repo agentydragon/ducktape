@@ -9,9 +9,9 @@ from pathlib import Path
 from google.protobuf import json_format, struct_pb2
 from python.runfiles import Runfiles
 
+from agentplane.controlplane.environments.testing.sandboxcluster.identity import SandboxIdentity
 from agentplane.env import config_pb2
 from agentplane.env.e2e.testing.config import NativeLaunch, RunnerTestConfig, SandboxLaunch
-from agentplane.environments.testing.sandboxcluster.identity import SandboxIdentity
 from agentplane.native.claude.testing import model as claude_model
 from agentplane.native.codex.testing import model as codex_model
 from agentplane.proto import session_pb2

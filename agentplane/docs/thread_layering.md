@@ -246,9 +246,9 @@ History Service has.
 
 ## Command queue ownership
 
-The [Session Dispatcher](../session_dispatcher/dispatcher/README.md) owns the durable sender queue.
+The [Session Dispatcher](../controlplane/session_dispatcher/dispatcher/README.md) owns the durable sender queue.
 For a hosted Session it wakes an eligible suspended Sandbox, waits for readiness and delivers
-through the [Runtime Gateway](../environments/runtimegateway/SPEC.md). The App keeps Thread
+through the [Runtime Gateway](../runtime_gateway/SPEC.md). The App keeps Thread
 presentation state. The browser keeps unconfirmed submissions locally.
 
 ### Message sketches used below
@@ -279,7 +279,7 @@ Direct archive readers use History's cursor-based reads or native `FollowSession
 ### Dispatcher admission, runner result
 
 The browser saves the command before posting it to the
-[Dispatcher facade](../session_dispatcher/dispatcher/api/session/session_dispatcher.proto).
+[Dispatcher facade](../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher.proto).
 The Session UUID goes in the path. The body carries the command ID and operation arguments.
 A returned `Dispatch` confirms durable sender intent. The browser watches queued and delivering
 receipts for changes. History separately records runner admission and the eventual effect.

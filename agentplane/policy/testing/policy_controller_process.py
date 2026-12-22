@@ -21,11 +21,11 @@ from kubernetes_asyncio import client as k8s_client
 from kubernetes_asyncio.config import new_client_from_config
 from python.runfiles import Runfiles
 
-from agentplane.environments.testing.environment_service_endpoint import (
+from agentplane.controlplane.environments.testing.environment_service_endpoint import (
     EnvironmentServiceEndpoint,
     environment_service_endpoint,
 )
-from agentplane.environments.testing.sandbox_records import SandboxRecords
+from agentplane.controlplane.environments.testing.sandbox_records import SandboxRecords
 from agentplane.identity.auth import listener_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
 from agentplane.net.peertls.config import (

@@ -71,8 +71,8 @@ from trust_manager_crds.io.cert_manager.trust import (
 from agentplane.action_service import config_pb2 as action_config
 from agentplane.action_service.api.contracts import executor_kind_pb2
 from agentplane.app import config_pb2 as app_config, public_config_pb2
+from agentplane.controlplane.environments.runtimeconfig import catalog_pb2
 from agentplane.env import config_pb2 as env_config
-from agentplane.environments.runtimeconfig import catalog_pb2
 from agentplane.identity.operator import config_pb2 as operator_config_pb2  # collides with this module's config_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
 from agentplane.net.peertls.config import (

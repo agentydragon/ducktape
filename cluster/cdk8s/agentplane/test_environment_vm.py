@@ -11,8 +11,8 @@ import pytest_bazel
 from google.protobuf import duration_pb2, json_format
 from python.runfiles import Runfiles
 
+from agentplane.controlplane.environments.runtimeconfig.model_catalog import WORKSPACE_ROOT
 from agentplane.env import config_pb2
-from agentplane.environments.runtimeconfig.model_catalog import WORKSPACE_ROOT
 from cluster.cdk8s import piraeus_storage
 from cluster.cdk8s.agentplane import environment_guest, environment_vm, guest_contract, launcher_relay, staging
 from cluster.cdk8s.agentplane.codex_config import PRODUCTION_CONFIG

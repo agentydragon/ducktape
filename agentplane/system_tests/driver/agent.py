@@ -24,11 +24,11 @@ from tenacity import AsyncRetrying, retry_if_exception, retry_if_result, stop_af
 from agentplane.app.testing.client import REQUEST_SECONDS, Client
 from agentplane.app.testing.history_reads import SessionEventReader
 from agentplane.app.testing.models import ThreadView
-from agentplane.environments.v1 import environment_service_pb2
+from agentplane.controlplane.environments.v1 import environment_service_pb2
+from agentplane.controlplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
+from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.history_service.api.history import history_service_pb2
 from agentplane.proto import event_log_pb2, session_pb2
-from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
-from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.system_tests.driver.scripted_turn import drive_scripted_turn
 from agentplane.system_tests.driver.session_spec import environment_session_spec
 from agentplane.system_tests.driver.tracing import tracer

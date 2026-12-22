@@ -28,7 +28,7 @@ agent and service callers use native gRPC at the owning backend.
   constructs the URL itself. Use a generated client route when available, preserving JSON presence
   semantics and reconciliation by Session ID for uncertain responses.
 - **Attribution.** Dispatcher charges automatic wakes to the
-  [requester's budget](../session_dispatcher/dispatcher/wake/budget.go). Requests made as
+  [requester's budget](../controlplane/session_dispatcher/dispatcher/wake/budget.go). Requests made as
   the App service share its SPIFFE ID. Per-operator attribution needs an explicit identity
   and authorization design.
 - **Git index.** Its `/search` gets a facade with its Go port, if an agent needs it.

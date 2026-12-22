@@ -114,7 +114,7 @@ genrule(
     outs = ["environmenttemplates.agentplane.m.allegedly.works.yaml"],
     cmd = "cp $(location :crds)/agentplane.m.allegedly.works_environmenttemplates.yaml $@",
     visibility = [
-        "//agentplane/environments/templatespec:__pkg__",
+        "//agentplane/controlplane/environments/templatespec:__pkg__",
         "//cluster:__subpackages__",
     ],
 )
@@ -130,8 +130,8 @@ genrule(
 # The provider uses its own Kubernetes and KubeVirt dependency versions.
 go_library(
     name = "environment_template_spec",
-    srcs = ["//agentplane/environments/templatespec:provider_api_sources"],
-    importpath = "github.com/agentydragon/ducktape/agentplane/environments/templatespec",
+    srcs = ["//agentplane/controlplane/environments/templatespec:provider_api_sources"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec",
     visibility = ["//cluster/providers/agentplane:__subpackages__"],
     deps = [
         "@agentplane_provider_k8s_api//core/v1:core",

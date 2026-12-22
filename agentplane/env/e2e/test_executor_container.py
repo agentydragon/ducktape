@@ -18,6 +18,7 @@ import pytest_bazel
 from python.runfiles import Runfiles
 from tenacity import AsyncRetrying, Retrying, retry, retry_if_exception_type, stop_after_delay, wait_fixed
 
+from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
 from agentplane.env import config_pb2
 from agentplane.env.e2e.testing import events, launches
 from agentplane.env.e2e.testing.config import RunnerTestConfig
@@ -33,7 +34,6 @@ from agentplane.env.runtime.execution.testing.executor_companion import (
     inspect_executor_companion,
 )
 from agentplane.env.runtime.execution.testing.process_output import ProcessOutput
-from agentplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
 from agentplane.proto import event_pb2, identity_pb2, session_pb2
 from agentplane.testing.scripted_model import ScriptedModel, ShellCall, Text
 from devinfra.oci.oci import load_oci_image

@@ -1,0 +1,46 @@
+load("//devinfra/python:defs.bzl", "py_library")
+
+package(
+    default_testonly = True,
+    default_visibility = ["//agentplane:__subpackages__"],
+)
+
+py_library(
+    name = "dispatcher_process",
+    srcs = ["dispatcher_process.py"],
+    data = ["//agentplane/controlplane/environments/testing/serving_fixture"],
+    deps = [
+        "//agentplane/controlplane/environments/testing:environment_service_process",
+        "//agentplane/controlplane/session_dispatcher:client",
+        "//agentplane/controlplane/session_dispatcher:config_pb2",
+        "//agentplane/identity/auth:delegation_pb2",
+        "//agentplane/identity/auth:listener_pb2",
+        "//agentplane/net/peertls:config",
+        "//agentplane/net/peertls:config_pb2",
+        "//agentplane/policy/testing:policy_controller_process",
+        "//agentplane/testing:go_process",
+        "//agentplane/testing:postgres_url",
+        "//agentplane/testing:tls",
+        "//devinfra/testing:undeclared_outputs",
+        "//util:net",
+        "@pypi//grpcio",
+        "@pypi//protobuf",
+        "@pypi//types_protobuf",  # keep: mypy follows generated protobuf interfaces
+        "@rules_python//python/runfiles",
+    ],
+)
+
+py_library(
+    name = "runner_server",
+    srcs = ["runner_server.py"],
+    deps = [
+        "//agentplane/env/runtime/control:environment_runtime_pb2",
+        "//agentplane/net/peertls:config",
+        "//agentplane/net/peertls:config_pb2",
+        "//agentplane/proto:environment_runtime_state_pb2",
+        "@pypi//cryptography",
+        "@pypi//grpcio",
+        "@pypi//protobuf",
+        "@pypi//types_protobuf",  # keep: mypy follows generated protobuf interfaces
+    ],
+)

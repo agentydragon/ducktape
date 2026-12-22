@@ -6,7 +6,7 @@ _SRCS = [
 ]
 
 _DEPS = [
-    "//agentplane/environments/v1:environment_service_go_proto",
+    "//agentplane/controlplane/environments/v1:environment_service_go_proto",
     "//agentplane/policy/api/v1alpha1",
     "//agentplane/policy/internal/identitystore",
     "//agentplane/policy/internal/rpc",
@@ -16,7 +16,7 @@ _DEPS = [
     "@io_k8s_sigs_controller_runtime//pkg/client",
     "@org_golang_google_grpc//codes",
     "@org_golang_google_grpc//status",
-    "//agentplane/environments/reference",
+    "//agentplane/controlplane/environments/reference",
 ]
 
 go_library(
@@ -36,8 +36,8 @@ go_test(
     embed = [":controller"],
     tags = ["requires_docker"],
     deps = [
-        "//agentplane/environments/reference",
-        "//agentplane/environments/v1:environment_service_go_proto",
+        "//agentplane/controlplane/environments/reference",
+        "//agentplane/controlplane/environments/v1:environment_service_go_proto",
         "//agentplane/policy/api/v1alpha1",
         "//agentplane/policy/internal/identitystore",
         "//agentplane/testing/postgres",

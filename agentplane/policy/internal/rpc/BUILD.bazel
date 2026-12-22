@@ -27,7 +27,7 @@ _DEPS = [
     "//agentplane/proto/resourceproto",
     "//agentplane/egress/api/v1alpha1",
     "//agentplane/egress/resources",
-    "//agentplane/environments/v1:environment_service_go_proto",
+    "//agentplane/controlplane/environments/v1:environment_service_go_proto",
     "//agentplane/grpc/streaming",
     "//agentplane/identity/auth",
     "//agentplane/identity/credentials/api/v1alpha1",
@@ -61,7 +61,7 @@ _DEPS = [
     "@org_golang_google_protobuf//proto",
     "@org_golang_google_protobuf//types/known/emptypb",
     "@org_golang_google_protobuf//types/known/timestamppb",
-    "//agentplane/environments/reference",
+    "//agentplane/controlplane/environments/reference",
 ]
 
 go_library(
@@ -91,8 +91,8 @@ go_test(
     embed = [":rpc"],
     tags = ["requires_docker"],
     deps = [
-        "//agentplane/environments/reference",
-        "//agentplane/environments/v1:environment_service_go_proto",
+        "//agentplane/controlplane/environments/reference",
+        "//agentplane/controlplane/environments/v1:environment_service_go_proto",
         "//agentplane/identity/auth",
         "//agentplane/identity/auth:listener_go_proto",
         "//agentplane/identity/auth/listener",

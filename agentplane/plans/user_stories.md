@@ -26,7 +26,7 @@ Standing under it:
   Decision, automatic at-most-one Execution, a namespaced Action catalog with MCP executors, and
   Action policies that auto-approve within reviewed scope.
 - Submission is non-blocking. Agents can follow Decision/result events through an SA-authorized
-  Session mailbox and machine notices from the [Dispatcher](../session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes).
+  Session mailbox and machine notices from the [Dispatcher](../controlplane/session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes).
 - [External access](task_freezer.md#access--delegated-versus-brokered-external-access) (deferred): delegated identity where the target's RBAC can
   express the boundary, brokered credential where it cannot, agent-requested grants, and the
   revocation gate (placeholder token, substitution only while the ledger and the apiserver agree).
@@ -81,7 +81,7 @@ Standing under it:
   not follow every native frame.
 - Messaging in any topology: a `session_inbox_access` rule grants one direction of sends to tagged
   or named Sandboxes, independently of transcript reads
-  ([API](../session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes)).
+  ([API](../controlplane/session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes)).
 
 Missing:
 

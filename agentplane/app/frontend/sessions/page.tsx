@@ -1,11 +1,11 @@
 import { Box, Button, Checkbox, Select, Group, Stack, Text } from "@mantine/core";
 import { type JSX, useEffect, useState } from "react";
 
-import type { EnvironmentDescriptor } from "../../../environments/v1/environment_service_pb";
+import type { EnvironmentDescriptor } from "../../../controlplane/environments/v1/environment_service_pb";
 import { displayableError } from "../transport/client";
 import { type ThreadView, attachSession, getThread, sessionEnvironment, summaryEnvironment } from "./client";
 import { Harness } from "../../../proto/session_pb";
-import { SessionStatus_Materialization } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import { SessionStatus_Materialization } from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { attachedHarness, harnessBehavior } from "./harness_behavior";
 import { harnessLabel } from "./model_catalog";
 import { resumeSandbox } from "../sandboxes/client";

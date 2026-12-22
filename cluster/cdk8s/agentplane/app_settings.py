@@ -11,8 +11,13 @@ from more_itertools import one
 from pydantic import AnyHttpUrl
 
 from agentplane.app import config_pb2, public_config_pb2
-from agentplane.environments.runtimeconfig import catalog_pb2
-from agentplane.environments.runtimeconfig.model_catalog import WORKSPACE_ROOT, ModelCatalog, ModelOption, RouteGroup
+from agentplane.controlplane.environments.runtimeconfig import catalog_pb2
+from agentplane.controlplane.environments.runtimeconfig.model_catalog import (
+    WORKSPACE_ROOT,
+    ModelCatalog,
+    ModelOption,
+    RouteGroup,
+)
 from agentplane.net.peertls.config import (
     APP_URI,
     EGRESS_PROXY_URI,

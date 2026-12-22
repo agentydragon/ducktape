@@ -6,7 +6,10 @@ import { create } from "@bufbuild/protobuf";
 import { cleanupMounted, renderWithMantine } from "../../../../util/frontend/testing/react";
 import * as sandboxClient from "./client";
 import { RuntimeAssignments } from "./runtime_assignments";
-import { RuntimeAssignmentSchema, RuntimeAdmission } from "../../../environments/v1/environment_service_pb";
+import {
+  RuntimeAssignmentSchema,
+  RuntimeAdmission,
+} from "../../../controlplane/environments/v1/environment_service_pb";
 
 afterEach(async () => {
   await cleanupMounted();

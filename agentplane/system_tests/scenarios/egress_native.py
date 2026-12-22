@@ -14,10 +14,10 @@ from google.protobuf import json_format
 from more_itertools import one
 
 from agentplane.action_service.api.contracts import action_service_pb2
+from agentplane.controlplane.environments.v1 import environment_service_pb2
 from agentplane.egress import sidecar_config
 from agentplane.egress.api.admin.egress_admin_pb2 import Decision
 from agentplane.egress.resources import placeholder_of
-from agentplane.environments.v1 import environment_service_pb2
 from agentplane.policy.v1 import policy_service_pb2
 from agentplane.proto import identity_pb2
 from agentplane.system_tests.deployment import svid_box

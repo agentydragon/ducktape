@@ -3,7 +3,7 @@
 import pytest
 import pytest_bazel
 
-from agentplane.environments.runtimeconfig.model_catalog import ModelCatalog
+from agentplane.controlplane.environments.runtimeconfig.model_catalog import ModelCatalog
 from agentplane.proto import session_pb2
 from agentplane.system_tests.driver.tabbyapi_catalog import tabbyapi_cases
 

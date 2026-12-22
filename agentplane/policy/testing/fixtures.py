@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from agentplane.environments.testing.environment_service_endpoint import EnvironmentServiceEndpoint
-from agentplane.environments.testing.environment_service_process import (
+from agentplane.controlplane.environments.testing.environment_service_endpoint import EnvironmentServiceEndpoint
+from agentplane.controlplane.environments.testing.environment_service_process import (
     EnvironmentServiceProcess,
     run_environment_service,
 )

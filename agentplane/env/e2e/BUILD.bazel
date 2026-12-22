@@ -267,6 +267,7 @@ runtime_integration_test(
     deps = [
         ":conftest",
         "//:conftest",
+        "//agentplane/controlplane/environments/testing/sandboxcluster:kubernetes",
         "//agentplane/env:config_pb2",
         "//agentplane/env/e2e/testing:config",
         "//agentplane/env/e2e/testing:driver",
@@ -281,7 +282,6 @@ runtime_integration_test(
         "//agentplane/env/runtime/execution/companion/control:control_pb2_grpc",
         "//agentplane/env/runtime/execution/testing:executor_companion",
         "//agentplane/env/runtime/execution/testing:process_output",
-        "//agentplane/environments/testing/sandboxcluster:kubernetes",
         "//agentplane/proto:event_pb2",
         "//agentplane/proto:identity_pb2",
         "//agentplane/proto:session_pb2",
@@ -348,11 +348,11 @@ runtime_integration_test(
     deps = [
         ":conftest",
         "//:conftest",
+        "//agentplane/controlplane/environments/testing/sandboxcluster:kubernetes",
         "//agentplane/env/e2e/testing:config",
         "//agentplane/env/e2e/testing:driver",
         "//agentplane/env/e2e/testing:events",
         "//agentplane/env/e2e/testing:launches",
-        "//agentplane/environments/testing/sandboxcluster:kubernetes",
         "//agentplane/proto:event_pb2",
         "//agentplane/proto:session_pb2",
         "//model_catalog:catalog",

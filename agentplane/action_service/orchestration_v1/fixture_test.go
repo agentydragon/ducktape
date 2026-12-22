@@ -13,8 +13,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/orchestration_v1/contract"
 	"github.com/agentydragon/ducktape/agentplane/action_service/testing/executortest"
-	"github.com/agentydragon/ducktape/agentplane/environments/testing/servicetest"
-	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/testing/servicetest"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"

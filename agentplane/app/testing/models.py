@@ -9,7 +9,7 @@ from uuid import UUID
 from pydantic import AliasGenerator, BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
-from agentplane.environments.runtimeconfig.model_catalog import HarnessField
+from agentplane.controlplane.environments.runtimeconfig.model_catalog import HarnessField
 from agentplane.proto import session_pb2
 
 SUBSET_ROW_LIMIT = 200

@@ -238,7 +238,7 @@ Fact cleanup skips receipts awaiting [publication](docs/transactions.md#github-r
 Once published, an expired receipt and its links are eligible for deletion even if a subscription
 has yet to match it. Indefinite `retention.facts` disables that cleanup while the body
 setting still applies independently. Neither setting deletes
-[Dispatcher mailbox entries](../session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes).
+[Dispatcher mailbox entries](../controlplane/session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes).
 
 Fact cleanup uses the same page size independently for receipts, mergeability transitions,
 CI transitions, review/lifecycle transitions and obsolete CI head facts. Unconsumed transitions

@@ -1,0 +1,33 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "kubeobserve",
+    srcs = ["workload.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/kubeobserve",
+    visibility = ["//agentplane/controlplane/environments:__subpackages__"],
+    deps = [
+        "//agentplane/controlplane/environments/internal/compute",
+        "//agentplane/controlplane/environments/reference",
+        "//agentplane/controlplane/environments/sandboxapi",
+        "@io_k8s_api//core/v1:core",
+        "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
+        "@io_k8s_sigs_controller_runtime//pkg/client",
+        "@io_kubevirt_api//core/v1:core",
+    ],
+)
+
+go_test(
+    name = "kubeobserve_test",
+    srcs = ["workload_test.go"],
+    embed = [":kubeobserve"],
+    deps = [
+        "//agentplane/controlplane/environments/internal/compute",
+        "//agentplane/controlplane/environments/reference",
+        "//agentplane/controlplane/environments/sandboxapi",
+        "//agentplane/controlplane/environments/testing/testscheme",
+        "@io_k8s_api//core/v1:core",
+        "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
+        "@io_k8s_sigs_controller_runtime//pkg/client/fake",
+        "@io_kubevirt_api//core/v1:core",
+    ],
+)

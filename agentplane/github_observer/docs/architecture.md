@@ -59,7 +59,7 @@ See [`sources`](../internal/sources/worker.go), [`subscriptionstore`](../interna
 Sources append each event to the Session's Dispatcher mailbox with a `source_event_key` and the matching
 subscription IDs, then advance their own checkpoint. A crash between the two repeats an idempotent
 append. The Dispatcher owns entry cursors, notices, acknowledgement and quotas
-([mailbox contract](../../session_dispatcher/dispatcher/README.md)); this service keeps subscriptions,
+([mailbox contract](../../controlplane/session_dispatcher/dispatcher/README.md)); this service keeps subscriptions,
 source cursors and retry state.
 
 The Dispatcher submits each notice as an ordinary input command. Mailbox status uses that command's
@@ -113,7 +113,7 @@ background workers and PostgreSQL store against the shared fake GitHub API and a
 peer. It restarts the service with a pending catch-up job. The workers append check-run,
 commit-status, review and lifecycle entries to the Dispatcher peer. Later observations of the same
 facts retain their source event keys without allocating duplicate mailbox entries.
-[Dispatcher integration tests](../../session_dispatcher/dispatcher/mailbox_integration_test.go)
+[Dispatcher integration tests](../../controlplane/session_dispatcher/dispatcher/mailbox_integration_test.go)
 exercise notice submission and mailbox acknowledgement at their owner.
 
 ## Service identities

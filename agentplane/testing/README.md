@@ -35,7 +35,7 @@ here or in the owning service's `testing/`.
 - [`certificate_crd.py`](certificate_crd.py) installs the cert-manager Certificate CRD for workload credential tests.
 - [`kubernetes.py`](kubernetes.py): `CustomObjectsClient` Protocol, typed cast of the dynamic custom-object API (adds
   `_content_type` for JSON Patch).
-- [`sandbox_fixtures.py`](sandbox_fixtures.py) exposes [`sandbox_cluster`](../environments/testing/sandboxcluster/kubernetes.py) as
+- [`sandbox_fixtures.py`](sandbox_fixtures.py) exposes [`sandbox_cluster`](../controlplane/environments/testing/sandboxcluster/kubernetes.py) as
   `sandbox`. The Sandbox lives in PostgreSQL, its execution Identity in PolicyService and its runner Pod on `api_server`.
 - [`native_gateway_fixtures.py`](native_gateway_fixtures.py): real Dispatcher + Environments (`gateway_service`),
   envtest, Sandbox and PostgreSQL fixtures for app and native contracts (`dispatcher`, `runtime_client`, `control`).
@@ -124,23 +124,23 @@ here or in the owning service's `testing/`.
   - [`PolicyClient`](../policy/testing/policy_client.py) operates over the launcher's PolicyService channel.
     [Workload registration helpers](../policy/testing/workload_registrations.py) request credentials
     through PolicyService and play cert-manager using a throwaway CA.
-- [Environments fixtures](../environments/testing/README.md) cover production Python-launched peers, Runtime proxy
+- [Environments fixtures](../controlplane/environments/testing/README.md) cover production Python-launched peers, Runtime proxy
   readiness, Sandbox record writes, watch inventories and Go clients with Actions or Dispatcher permissions.
-  [`testscheme`](../environments/testing/README.md#go-clients) is private to Environments.
+  [`testscheme`](../controlplane/environments/testing/README.md#go-clients) is private to Environments.
 - [`sidecar_process`](../egress/testing/sidecar_process.py) launches the Go egress sidecar with HTTP readiness.
 - `session_dispatcher/testing/`
-  - [`dispatcher_process.py`](../session_dispatcher/testing/dispatcher_process.py): Sessions + its Environments peer against
+  - [`dispatcher_process.py`](../controlplane/session_dispatcher/testing/dispatcher_process.py): Sessions + its Environments peer against
     a supplied API server and PostgreSQL (`run_dispatcher_with_environment`).
-  - [`runner_server.py`](../session_dispatcher/testing/runner_server.py): scripted Runtime served to the Environments
+  - [`runner_server.py`](../controlplane/session_dispatcher/testing/runner_server.py): scripted Runtime served to the Environments
     proxy over mTLS.
-  - [`delegation.Start`](../session_dispatcher/testing/delegation/) serves creation and lookup against the real
+  - [`delegation.Start`](../controlplane/session_dispatcher/testing/delegation/) serves creation and lookup against the real
     Dispatcher store and a supplied inventory, without a delivery worker.
 - `environments/testing/sandboxcluster/`
-  - [`sandbox_cluster`](../environments/testing/sandboxcluster/kubernetes.py) creates the records behind the `sandbox` fixture.
+  - [`sandbox_cluster`](../controlplane/environments/testing/sandboxcluster/kubernetes.py) creates the records behind the `sandbox` fixture.
     Tests supply status and can replace the runner Pod.
-  - [`sandbox_namespace.py`](../environments/testing/sandboxcluster/sandbox_namespace.py): one test's namespace and the objects Sandbox
+  - [`sandbox_namespace.py`](../controlplane/environments/testing/sandboxcluster/sandbox_namespace.py): one test's namespace and the objects Sandbox
     readers find there.
-  - [`identity.py`](../environments/testing/sandboxcluster/identity.py): `SandboxIdentity` (namespace, name, UID).
+  - [`identity.py`](../controlplane/environments/testing/sandboxcluster/identity.py): `SandboxIdentity` (namespace, name, UID).
 - [Runner fixtures](../env/e2e/README.md#test-infrastructure) cover direct control, Go History ingress,
   scripted models, restart and failure evidence. For tests of the Runtime proxy, use the
   [Environments path](../env/e2e/README.md#tests-through-environments).

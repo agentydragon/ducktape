@@ -1,0 +1,17 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+package(default_visibility = ["//agentplane/controlplane/environments:__subpackages__"])
+
+go_library(
+    name = "lifecycle",
+    srcs = ["engine.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/lifecycle",
+    deps = ["//agentplane/controlplane/environments/internal/compute"],
+)
+
+go_test(
+    name = "lifecycle_test",
+    srcs = ["engine_test.go"],
+    embed = [":lifecycle"],
+    deps = ["//agentplane/controlplane/environments/internal/compute"],
+)

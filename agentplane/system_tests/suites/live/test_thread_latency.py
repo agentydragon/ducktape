@@ -48,12 +48,12 @@ from pydantic import BaseModel, Field
 from agentplane.app.testing.client import REQUEST_SECONDS, Client
 from agentplane.app.testing.connect import rpc
 from agentplane.app.testing.models import SUBSET_ROW_LIMIT, SubsetRequest
+from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.history_service.api.history import history_service_pb2
 from agentplane.history_service.testing.protojson import thread_entity_from_record
 from agentplane.native.claude import wire as claude_wire  # Both harnesses name their frame module `wire`.
 from agentplane.native.codex import wire as codex_wire
 from agentplane.proto import event_pb2, session_pb2
-from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.system_tests.driver.agent import Agent
 from agentplane.system_tests.driver.sandbox import Sandboxes
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir

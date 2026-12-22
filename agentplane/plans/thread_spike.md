@@ -82,7 +82,7 @@ confirmed Session execution Identity. Subscribe that Session to the Thread from 
 Use the Session's subscription list for the reverse link. The app can retain a navigation link
 for Inspect Session; it grants no access and does not control delivery.
 
-[Subscription management](../session_dispatcher/README.md#subscription-management) currently
+[Subscription management](../controlplane/session_dispatcher/README.md#subscription-management) currently
 requires the owner Identity. The app's service caller can observe subscriptions but can't
 create one. For the trial, allow a one-off Dispatcher setup path for the logged-in operator
 to subscribe the newly created Session to its Thread. Set `lifetime_days = 30` explicitly

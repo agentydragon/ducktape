@@ -34,7 +34,15 @@ from agentplane.app.testing.replication_source import (
     add_replication_source,
 )
 from agentplane.app.testing.thread_test_support import ThreadHTTP
-from agentplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
+from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
+from agentplane.controlplane.session_dispatcher.client import SandboxControlClient
+from agentplane.controlplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
+from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import (
+    SessionDispatcherClient,
+    accepted_session,
+)
+from agentplane.controlplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
+from agentplane.controlplane.session_dispatcher.testing.runner_server import runner_server
 from agentplane.history_service.testing.electric_service import (
     BrowserPostgres,
     ElectricService,
@@ -44,11 +52,6 @@ from agentplane.history_service.testing.electric_service import (
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.history_service.testing.history import History
 from agentplane.proto import event_log_pb2, event_pb2
-from agentplane.session_dispatcher.client import SandboxControlClient
-from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
-from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, accepted_session
-from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
-from agentplane.session_dispatcher.testing.runner_server import runner_server
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from testing.frontend_visual.context import deterministic_browser_context, disable_animations_script
 from testing.frontend_visual.viewports import DESKTOP, Viewport

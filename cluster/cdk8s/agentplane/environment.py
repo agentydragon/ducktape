@@ -22,11 +22,11 @@ from agentplane.action_service.catalog import Key
 
 # Aliased: the LLM Ingress's config_pb2 below holds this module's other config messages.
 from agentplane.app import config_pb2 as app_config
+from agentplane.controlplane.environments.runtimeconfig import catalog_pb2
 from agentplane.egress.config_pb2 import FeatureGates, GitHubAPI
 
 # Aliased: the LLM ingress schema module is also `config_pb2`.
 from agentplane.env import config_pb2 as env_config
-from agentplane.environments.runtimeconfig import catalog_pb2
 from agentplane.history_service import config_pb2 as history_config
 from agentplane.identity.operator import config_pb2 as operator_config_pb2  # collides with the service config_pb2
 from agentplane.llm_ingress import config_pb2

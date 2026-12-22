@@ -63,7 +63,7 @@ Claude turn, [wait for the native transcript](testing/claude_transcript.py) befo
 ### Tests through Environments
 
 Use [`runtime_fixtures.py`](../../testing/runtime_fixtures.py) when the proxy is part of the contract,
-as in the [App](../../app/test_bridge.py) and [Dispatcher](../../session_dispatcher/test_gateway_continuity.py)
+as in the [App](../../app/test_bridge.py) and [Dispatcher](../../controlplane/session_dispatcher/test_gateway_continuity.py)
 tests. [`run_runtime_with_history`](testing/runtime_with_history.py) waits for the Runner through
 Environments. A second History replica trusts the Environments CA for Runtime ingress. Both
 replicas use the same database. The [native contract fixtures](../../testing/native_service_fixtures.py)

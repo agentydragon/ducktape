@@ -24,7 +24,7 @@ registration reads still serve Sandbox provisioning and the Environment identity
 Actions retains typed delegation. The App-only `GetRuntimeDiagnostics` reads through the
 replica-local Runtime transport with incarnation and boot fences and never wakes an environment.
 
-The standalone [Runtime Gateway](../environments/runtimegateway/SPEC.md) serves HarnessHost
+The standalone [Runtime Gateway](../runtime_gateway/SPEC.md) serves HarnessHost
 for Sessions and Executor for Central Sampler at `runtime-gateway:8082`. Each replica watches
 assignments from Environments and authenticates the assigned Runtime boots locally.
 
@@ -230,14 +230,14 @@ flowchart LR
 
 
     click app href "../app/internal/server/server.go" "Integration app API server"
-    click gw href "../session_dispatcher/dispatcher/SPEC.md" "Session Dispatcher"
+    click gw href "../controlplane/session_dispatcher/dispatcher/SPEC.md" "Session Dispatcher"
     click hs href "../history_service/api/history/history_service.proto" "History Service API"
     click notif href "../github_observer/README.md" "GitHub Observer"
     click actions href "../action_service/api/contracts/action_service.proto" "Action Service API"
     click edge href "../mcp_edge/api/connection/connection_service.proto" "Connection API"
     click policy href "../policy/README.md" "Policy Controller"
-    click sandboxctl href "../environments/internal/controller/controller.go" "Sandbox Controller"
-    click runtimeGateway href "../environments/runtimegateway/SPEC.md" "Runtime Gateway"
+    click sandboxctl href "../controlplane/environments/internal/controller/controller.go" "Sandbox Controller"
+    click runtimeGateway href "../runtime_gateway/SPEC.md" "Runtime Gateway"
     click egress href "../egress/internal/proxy/proxy.go" "Egress proxy"
     click llm href "../llm_ingress/internal/server/server.go" "LLM ingress"
     click electric href "../../cluster/cdk8s/agentplane/electric.py" "Electric deployment"
@@ -551,7 +551,7 @@ flowchart LR
 
 ## Environment control and native Sessions
 
-The [method grants](../environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization)
+The [method grants](../controlplane/environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization)
 separate lifecycle operations on Environments from native HarnessHost and Executor calls on
 Runtime Gateway. The gateway watches assignments; the controller binds the workload.
 
@@ -881,9 +881,9 @@ flowchart LR
 
 ## Service definitions
 
-- gRPC: [Actions](../action_service/api/contracts/action_service.proto), [operator Actions](../action_service/api/contracts/operator_action_service.proto), [Connections](../mcp_edge/api/connection/connection_service.proto), [Web Push](../action_service/api/web_push/web_push_service.proto), [Environment Service](../environments/v1/environment_service.proto), [Environment Runtime](../env/runtime/control/environment_runtime.proto), [HarnessHost](../harness_host/harness_host.proto), [Executor](../env/runtime/execution/executor.proto), [SessionJournalIngress](../history_service/api/ingress/session_ingress.proto), [Session Dispatcher](../session_dispatcher/dispatcher/api/session/session_dispatcher.proto), [History Service](../history_service/api/history/history_service.proto), and the [shared notifications](../subscriptions/api/notifications.proto) API (the browser calls Dispatcher over Connect and workloads use native gRPC). Sessions serves Dispatcher and standard gRPC health, and Environments serves the lifecycle proxy. Runtime Gateway forwards HarnessHost and Executor over mTLS.
+- gRPC: [Actions](../action_service/api/contracts/action_service.proto), [operator Actions](../action_service/api/contracts/operator_action_service.proto), [Connections](../mcp_edge/api/connection/connection_service.proto), [Web Push](../action_service/api/web_push/web_push_service.proto), [Environment Service](../controlplane/environments/v1/environment_service.proto), [Environment Runtime](../env/runtime/control/environment_runtime.proto), [HarnessHost](../harness_host/harness_host.proto), [Executor](../env/runtime/execution/executor.proto), [SessionJournalIngress](../history_service/api/ingress/session_ingress.proto), [Session Dispatcher](../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher.proto), [History Service](../history_service/api/history/history_service.proto), and the [shared notifications](../subscriptions/api/notifications.proto) API (the browser calls Dispatcher over Connect and workloads use native gRPC). Sessions serves Dispatcher and standard gRPC health, and Environments serves the lifecycle proxy. Runtime Gateway forwards HarnessHost and Executor over mTLS.
 - HTTP and streaming APIs: [Integration app](../app/) (Bazel target: `//agentplane/app/cmd:agentplane-app`), [Electric proxy](../app/internal/electricproxy/electric.go), [Action Service generated facade](../action_service/api/contracts/action_service.proto), [LLM ingress](../llm_ingress/internal/server/server.go), and [Git index](../x/indexing/app.py).
-- Controllers and egress: [Sandbox Controller](../environments/internal/controller/controller.go), [Policy Controller](../policy/internal/controller/controller.go), [central egress proxy](../egress/internal/proxy/proxy.go), [Go sidecar](../egress/sidecar/cmd/main.go), and [sidecar settings schema](../egress/sidecar/config.proto).
+- Controllers and egress: [Sandbox Controller](../controlplane/environments/internal/controller/controller.go), [Policy Controller](../policy/cmd/main.go), [central egress proxy](../egress/internal/proxy/proxy.go), [Go sidecar](../egress/sidecar/cmd/main.go), and [sidecar settings schema](../egress/sidecar/config.proto).
 
 ## Policy and Egress Admin certificate admission
 

@@ -18,7 +18,7 @@ import {
   type MailboxEntry,
   type MailboxStatus,
   type MailboxSubscription,
-} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { clockTime, isoTime, timeAgo } from "../ui/format_time";
 import type { StreamConnection } from "../transport/stream_reader";
 import {

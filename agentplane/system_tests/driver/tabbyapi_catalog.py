@@ -1,6 +1,6 @@
 """Select live-smoke cases from the model catalog offered by Agentplane."""
 
-from agentplane.environments.runtimeconfig.model_catalog import ModelCatalog
+from agentplane.controlplane.environments.runtimeconfig.model_catalog import ModelCatalog
 from agentplane.proto import session_pb2
 
 # gazelle:include_dep @pypi//protobuf

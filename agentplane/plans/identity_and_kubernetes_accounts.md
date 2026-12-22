@@ -41,9 +41,9 @@ Broader History reads remain held by `THREAD_READ_POLICY_DESIGN`.
 Review [changing the Environment and its Sessions together](identity_ownership.md#changing-identity-together),
 including whether pausing the Environment is necessary or sufficient.
 
-Deployed: [Environments SPEC § Identity](../environments/SPEC.md#identity) (admission, credentials),
-[EnvironmentService SPEC](../environments/internal/service/SPEC.md#caller-and-object-authorization)
-(rebind) and [Dispatcher SPEC](../session_dispatcher/dispatcher/SPEC.md#session-binding) (retained Sessions).
+Deployed: [Environments SPEC § Identity](../controlplane/environments/SPEC.md#identity) (admission, credentials),
+[EnvironmentService SPEC](../controlplane/environments/internal/service/SPEC.md#caller-and-object-authorization)
+(rebind) and [Dispatcher SPEC](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-binding) (retained Sessions).
 
 ## Central Sessions with no environment
 
@@ -55,7 +55,7 @@ covers how a central Session names an existing Identity independently of placeme
 is a separate decision. Today Dispatcher admits an Identity caller at `CreateSession` for
 `environment_hosted` placement with a current `bind_session` grant. Central placement stays
 restricted to configured service callers and derives its Identity from the required executor
-([Dispatcher SPEC](../session_dispatcher/dispatcher/SPEC.md#session-binding)).
+([Dispatcher SPEC](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-binding)).
 
 The central sampler already delegates its History and service calls, including the code-mode Action
 `tools` namespace, for the central Session as that Identity, authenticating with its own service

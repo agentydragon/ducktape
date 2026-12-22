@@ -27,13 +27,13 @@ from agentplane.app.testing.connect import procedure
 from agentplane.app.testing.connect_stream import encode_frame, frame
 from agentplane.app.testing.history_reads import SessionEventReader
 from agentplane.app.testing.models import thread_view_from_proto_json
-from agentplane.environments.v1 import environment_service_pb2
+from agentplane.controlplane.environments.v1 import environment_service_pb2
+from agentplane.controlplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
+from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.grpc.calls import ServiceError
 from agentplane.history_service.api.history import history_service_pb2
 from agentplane.history_service.testing.session_events import covered_cursor
 from agentplane.proto import event_log_pb2, identity_pb2, session_pb2
-from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
-from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 
 # A server answers one connection per call: `(after_cursor, writer)`. Raw sockets let the tests
 # observe the exact Connect request and response.

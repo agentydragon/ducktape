@@ -13,9 +13,9 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from agentplane.environments.testing.environment_service_endpoint import environment_service_endpoint
-from agentplane.environments.testing.environment_service_process import run_environment_service
-from agentplane.environments.testing.sandbox_records import SandboxRecords
+from agentplane.controlplane.environments.testing.environment_service_endpoint import environment_service_endpoint
+from agentplane.controlplane.environments.testing.environment_service_process import run_environment_service
+from agentplane.controlplane.environments.testing.sandbox_records import SandboxRecords
 from agentplane.net.peertls.config import EGRESS_PROXY_URI, SANDBOX_CONTROLLER_URI
 from agentplane.policy.testing.policy_controller_process import (
     LAUNCHED_SERVICE_URIS,
