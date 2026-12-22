@@ -21,6 +21,7 @@ from agentplane.policy.testing.policy_controller_process import PolicyController
 from agentplane.policy.v1 import policy_service_pb2
 from agentplane.testing.kubernetes import CustomObjectsClient
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
+from agentplane.testing.retry import assertion_attempts
 from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, make_ca
 
 # gazelle:include_dep @pypi//protobuf
@@ -47,18 +48,19 @@ async def request_registration(
     """Request `request` as the Sandbox Controller until the controller issues it, accepting its binding if any."""
     ca = make_ca("cert-manager test issuer")
     async with controller.client(SANDBOX_CONTROLLER_URI) as policy, asyncio.timeout(_ISSUANCE_TIMEOUT_SECONDS):
-        while True:
-            response = await policy.ensure_workload_registration(request)
-            if response.HasField("issued") and (response.issued.accepted or not request.HasField("binding")):
-                inspected = await policy.inspect_workload_registration(request.owner)
-                assert inspected is not None
-                return Registration(
-                    record_uid=inspected.record_uid,
-                    credential_id=response.issued.credential_id,
-                    uri=response.issued.uri,
-                )
-            await issue_certificates(api, ca, request.owner.namespace)
-            await asyncio.sleep(0.05)
+        credential: tuple[str, str] | None = None
+        async for attempt in assertion_attempts(timeout=_ISSUANCE_TIMEOUT_SECONDS, interval=0.05, reraise=True):
+            with attempt:
+                response = await policy.ensure_workload_registration(request)
+                if response.HasField("issued") and (response.issued.accepted or not request.HasField("binding")):
+                    credential = (response.issued.credential_id, response.issued.uri)
+                    break
+                await issue_certificates(api, ca, request.owner.namespace)
+                raise AssertionError("workload registration is not issued yet")
+        assert credential is not None
+        inspected = await policy.inspect_workload_registration(request.owner)
+        assert inspected is not None
+        return Registration(record_uid=inspected.record_uid, credential_id=credential[0], uri=credential[1])
 
 
 async def request_standing_registration(
@@ -77,20 +79,25 @@ async def request_standing_registration(
         identity = await policy.get_identity(identity_name)
         if identity is None:
             raise LookupError(f"standing registration Identity {identity_name!r} does not exist")
-        while True:
-            registration = await policy.ensure_standing_registration(
-                owner, identity_name=identity_name, identity_uid=identity.identity.uid
-            )
-            if (await policy.get_standing_registration(owner)).ready:
+        registration_uid: str | None = None
+        async for attempt in assertion_attempts(timeout=_ISSUANCE_TIMEOUT_SECONDS, interval=0.05, reraise=True):
+            with attempt:
+                registration = await policy.ensure_standing_registration(
+                    owner, identity_name=identity_name, identity_uid=identity.identity.uid
+                )
+                ready = (await policy.get_standing_registration(owner)).ready
+                if not ready:
+                    await issue_certificates(api, ca, owner.namespace)
+                assert ready, owner
+                registration_uid = registration.uid
                 break
-            await issue_certificates(api, ca, owner.namespace)
-            await asyncio.sleep(0.05)
+        assert registration_uid is not None
     # A standing registration's Secret, which its workloads mount, keeps its name across credential IDs.
     certificate = await cast(CustomObjectsClient, k8s_client.CustomObjectsApi(api.api)).get_namespaced_custom_object(
         *_CERT_MANAGER, owner.namespace, _CERTIFICATES_PLURAL, f"svid-{owner.name}"
     )
     uri = certificate["spec"]["uris"][0]
-    return Registration(record_uid=registration.uid, credential_id=uri.rsplit("/", 1)[1], uri=uri)
+    return Registration(record_uid=registration_uid, credential_id=uri.rsplit("/", 1)[1], uri=uri)
 
 
 async def revoke_registration(
