@@ -29,6 +29,17 @@ _POLICY_CONTROLLER = "deployment/policy-controller"
 _OVERLAP_SECONDS = 90
 
 
+@asynccontextmanager
+async def _cleanup_after(cleanup: Callable[[], Awaitable[None]]) -> AsyncIterator[None]:
+    try:
+        yield
+    except BaseException as error:
+        await cleanup_without_masking(error, cleanup)
+        raise
+    else:
+        await cleanup()
+
+
 async def _policy_pods(cluster: Cluster) -> set[str]:
     pods = json.loads(
         await cluster.kubectl("get", "pods", "-l", "app.kubernetes.io/name=policy-controller", "-o", "json")
@@ -58,14 +69,9 @@ async def _overlapping_policy_replicas(cluster: Cluster) -> AsyncIterator[Callab
     async def restore() -> None:
         await apply(original["replicas"], original["strategy"])
 
-    try:
+    async with _cleanup_after(restore):
         await apply(2, {"type": "RollingUpdate", "rollingUpdate": {"maxUnavailable": 0, "maxSurge": 1}})
         yield restore
-    except BaseException as error:
-        await cleanup_without_masking(error, restore)
-        raise
-    else:
-        await restore()
 
 
 async def _mounted_config_map(cluster: Cluster, deployment: str, container: str, config_env: str) -> str:
@@ -150,14 +156,9 @@ async def _roll_settings(
         await apply(config_map)
         await cluster.kubectl("delete", "configmap", replacement)
 
-    try:
+    async with _cleanup_after(restore):
         await apply(replacement)
         yield
-    except BaseException as error:
-        await cleanup_without_masking(error, restore)
-        raise
-    else:
-        await restore()
 
 
 async def _wait_for_ready_overlap(cluster: Cluster, deployment: str, original: str, replacement: str) -> None:
@@ -251,15 +252,10 @@ async def _without_notifications_direct_reads(cluster: Cluster) -> AsyncIterator
         await check_access(True)
 
     await check_access(True)
-    try:
+    async with _cleanup_after(restore):
         await cluster.kubectl("delete", "rolebinding/github-observer")
         await check_access(False)
         yield
-    except BaseException as error:
-        await cleanup_without_masking(error, restore)
-        raise
-    else:
-        await restore()
 
 
 async def _subscription_probe(cluster: Cluster, running: LiveWorkloadSession) -> Callable[[], Awaitable[None]]:
@@ -348,14 +344,9 @@ async def _check_actions_workload(cluster: Cluster, running: LiveWorkloadSession
             result = await submit("sandbox", "dispose", box)
             assert result.execution.result.struct_value.fields["existed"].bool_value
 
-        try:
+        async with _cleanup_after(dispose):
             await submit("sandbox", "create", {**box, "template": svid_box.TEMPLATE})
             await submit("sandbox", "get", box)
-        except BaseException as error:
-            await cleanup_without_masking(error, dispose)
-            raise
-        else:
-            await dispose()
 
 
 async def live_session_continues_after_the_reader_roll(
