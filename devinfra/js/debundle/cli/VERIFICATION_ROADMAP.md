@@ -588,6 +588,10 @@ Keep `writable_intrinsic_snapshot_test` for writes hidden behind local calls.
 
 ## Recheck after a change
 
+Run `//devinfra/js/debundle:linked_pivot_check_test` for unit matching.
+Check shadowed bindings and the first mismatched capture across direct
+and indexed lookups in a two-row schedule.
+
 For callback publication, `registration_config_axioms_test` checks
 `SecondSite.published` and its caller `Checked.published`. Run it with
 `second_site_axioms_test`, `ordered_delivery_axioms_test` and
