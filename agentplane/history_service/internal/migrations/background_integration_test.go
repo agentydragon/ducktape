@@ -59,6 +59,9 @@ func TestMetadataContractFinishesPendingScan(t *testing.T) {
 	if n := postgres.Count(t, db, "SELECT count(*) FROM session_event_block WHERE block_format='unknown' AND uncompressed_bytes IS NULL"); n != 1 {
 		t.Fatal("contract did not classify the retained block")
 	}
+	if _, err := db.ExecContext(t.Context(), `UPDATE session_event_block SET payload=decode('1f8b080000000000000303000000000000000000','hex')`); err == nil {
+		t.Fatal("accepted gzip block")
+	}
 	// Simulate a writer bypassing the trigger. The constraint itself must reject both gaps.
 	postgres.Exec(t, db, "ALTER TABLE session_event_block DISABLE TRIGGER set_block_metadata")
 	for _, format := range []any{nil, "apb_v1", "legacy_gzip"} {
