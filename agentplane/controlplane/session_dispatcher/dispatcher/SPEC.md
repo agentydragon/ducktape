@@ -387,6 +387,9 @@ to replay unknown native effects or target a replacement environment.
 Cancellation is available only before possible forwarding. A later identity/policy/wake failure or
 bare RPC error cannot prove that a prior attempt had no effects. Unavailable/deadline replies keep
 the existing same-ID journal reconciliation; other unproven terminal RPC errors become `UNKNOWN`.
+A HarnessHost refusal code ([`harness_host.proto`](../../../harness_host/harness_host.proto)) proves that its
+call admitted nothing: on a command's first attempt it ends `FAILED` with `runner <Code>: <message>`, after an
+earlier attempt `UNKNOWN`.
 An actual returned Runtime admission remains admission evidence. An admitted input can have an
 unknown later execution/effect outcome on deletion; its terminal snapshot retains the admission
 entry and cursor. `UNKNOWN` does not negate that proven journal acceptance. An unmarked command, including a claimed row still before the forwarding marker, can fail
