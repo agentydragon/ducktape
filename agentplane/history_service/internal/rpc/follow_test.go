@@ -18,7 +18,9 @@ import (
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
+
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -544,11 +546,7 @@ func TestFollowSessionDoesNotReconnectAfterAWriteIsCanceledByItsLease(t *testing
 		t.Fatal("FollowSession did not send its opening caught_up frame")
 	}
 	appendFollowEntries(t, server, sessionID, testEntry(1))
-	select {
-	case <-stream.writeStarted:
-	case <-time.After(5 * time.Second):
-		t.Fatal("FollowSession did not start writing the entry frame")
-	}
+	channeltest.ClosedWithin(t, 5*time.Second, stream.writeStarted, "FollowSession entry frame write start")
 	select {
 	case err := <-done:
 		if got := status.Code(err); got != codes.DeadlineExceeded {
@@ -561,11 +559,7 @@ func TestFollowSessionDoesNotReconnectAfterAWriteIsCanceledByItsLease(t *testing
 		t.Fatalf("Send calls = %d, want only opening caught_up and the blocked entry frame", got)
 	}
 	stream.releaseWrite()
-	select {
-	case <-stream.writeFinished:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the fake blocked Send did not return after cleanup release")
-	}
+	channeltest.ClosedWithin(t, 5*time.Second, stream.writeFinished, "blocked Send completion after cleanup release")
 }
 
 func TestFollowSessionBoundsEntryFramesAndAllowsOneOversizedEntry(t *testing.T) {

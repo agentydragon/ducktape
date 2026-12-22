@@ -33,6 +33,7 @@ go_test(
         "//agentplane/env/firecracker:management_go_proto",
         "//agentplane/firecracker:config_go_proto",
         "//agentplane/net/peertls/testing",
+        "//agentplane/testing/channeltest",
         "//agentplane/testing/eventually",
         "//agentplane/testing/grpcserver",
         "@org_golang_google_grpc//:grpc",

@@ -12,20 +12,18 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/facts"
+	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state/statetest"
+	githubfixture "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/testing" // Golden vector loader shared with webhook tests.
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/wakeup"
+	githubmodel "github.com/agentydragon/ducktape/agentplane/notifications/github/model" // Distinguishes GitHub-owned types from common notification model types.
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
+	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 
-	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
-
-	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/facts"
-	githubfixture "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/testing" // Golden vector loader shared with webhook tests.
-
-	githubmodel "github.com/agentydragon/ducktape/agentplane/notifications/github/model" // Distinguishes GitHub-owned types from common notification model types.
-
-	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
-	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state/statetest"
-	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
 	"github.com/google/uuid"
 )
 
@@ -639,11 +637,7 @@ func TestPublicationFailurePreservesQueuedReceiptAndRollsBackWake(t *testing.T) 
 	defer stop()
 	done := make(chan error, 1)
 	go func() { done <- restarted.RunReceipts(ctx, nil) }()
-	select {
-	case <-signals[wakeup.WorkChannel]:
-	case <-time.After(awaitBound):
-		t.Fatal("restarted worker never published pending receipt")
-	}
+	channeltest.ReceiveWithin(t, awaitBound, signals[wakeup.WorkChannel], "pending receipt publication after worker restart")
 	stop()
 	if err := <-done; err != nil {
 		t.Fatal(err)

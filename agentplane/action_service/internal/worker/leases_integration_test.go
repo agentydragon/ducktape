@@ -8,6 +8,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/dispatchtest"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
 )
 
@@ -107,18 +108,10 @@ func TestHoldEndsTheWorkWhenItCannotRenewTheLease(t *testing.T) {
 	// A renewal waits at most a second; the lease outlasts the test, and the sweep is not due within it.
 	timing.Lease = 3 * time.Second
 	run(t, f.Store, &executor{step: step}, timing, nil)
-	select {
-	case <-started:
-	case <-time.After(dispatchtest.AwaitBound):
-		t.Fatal("the work never started")
-	}
+	channeltest.ClosedWithin(t, dispatchtest.AwaitBound, started, "work start")
 
 	release := f.lock(t, lockExecution, id)
-	select {
-	case <-ended:
-	case <-time.After(dispatchtest.AwaitBound):
-		t.Fatal("the work outlived a renewal that could not happen")
-	}
+	channeltest.ClosedWithin(t, dispatchtest.AwaitBound, ended, "work shutdown after the missed renewal")
 	release()
 	if kind := dispatchtest.ErrorKind(t, f.Await(t, id, action_servicepb.ActionState_ACTION_STATE_EXECUTION_UNKNOWN)); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_EXECUTION_OUTCOME_UNKNOWN {
 		t.Errorf("kind %v", kind)

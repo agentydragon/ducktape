@@ -41,6 +41,7 @@ go_test(
     ],
     embed = [":observability"],
     deps = [
+        "//agentplane/testing/channeltest",
         "//agentplane/testing/grpcserver",
         "//agentplane/testing/metrics",
         "@io_opentelemetry_go_otel//:otel",

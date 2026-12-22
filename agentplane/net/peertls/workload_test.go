@@ -15,7 +15,9 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	environmentruntimetransporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
+
 	"github.com/spiffe/go-spiffe/v2/proto/spiffe/workload"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -241,11 +243,7 @@ func (s *workloadAPITestServer) waitForStreamsToClose(t *testing.T) {
 	}
 streamsStarted:
 	for range seen {
-		select {
-		case <-s.streamDone:
-		case <-time.After(time.Second):
-			t.Fatal("closing opened security left a Workload API stream running")
-		}
+		channeltest.ReceiveWithin(t, time.Second, s.streamDone, "Workload API stream shutdown")
 	}
 }
 

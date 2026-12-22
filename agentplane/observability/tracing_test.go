@@ -11,7 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
+
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
@@ -141,12 +143,7 @@ func TestOTLPMetricsExporterFlushesRuntimeAndCustomMetricsAtShutdown(t *testing.
 	))
 	shutdown()
 
-	var request *metricspb.ExportMetricsServiceRequest
-	select {
-	case request = <-receiver.requests:
-	case <-time.After(3 * time.Second):
-		t.Fatal("metric provider shutdown did not flush to the OTLP receiver")
-	}
+	request := channeltest.ReceiveWithin(t, 3*time.Second, receiver.requests, "OTLP metric export during shutdown")
 	var foundHistogram bool
 	var foundGoroutines, foundHeapAlloc, foundGCCount, foundGCPause bool
 	var memoryLimitObserved int64

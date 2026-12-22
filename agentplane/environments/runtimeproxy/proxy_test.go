@@ -15,7 +15,9 @@ import (
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/environmentruntimeclient"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
+
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
@@ -348,11 +350,7 @@ func TestRuntimeProxyAuthenticatesCallerAndSandboxIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatalf("start HarnessHost watch for connection invalidation: %v", err)
 	}
-	select {
-	case <-host.watchStarted:
-	case <-time.After(5 * time.Second):
-		t.Fatal("Runtime did not start the HarnessHost watch")
-	}
+	channeltest.ClosedWithin(t, 5*time.Second, host.watchStarted, "HarnessHost watch startup")
 
 	// The controller can still seal a live Runtime while a held suspend is visible in the
 	// Server's cache. Other proxy methods remain unavailable in that phase.
