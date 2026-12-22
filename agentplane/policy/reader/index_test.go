@@ -227,7 +227,7 @@ func closed(changed <-chan struct{}) bool {
 }
 
 func testSet(name string, rules int) *policypb.PolicySet {
-	set := &policypb.PolicySet{Identity: &policypb.PolicyResourceIdentity{Name: name, Uid: "uid-" + name}}
+	set := &policypb.PolicySet{Identity: &policypb.PolicyResourceIdentity{Name: name, Uid: "uid-" + name}, Spec: &resourcepb.PolicySetSpec{}}
 	for range rules {
 		set.Spec.Rules = append(set.Spec.Rules, testRule())
 	}
