@@ -6,6 +6,7 @@ public import Checker.Discover
 import Checker.Graph.SourceIndex
 public import Checker.Resolved
 public import Checker.Selector.Candidates
+import Checker.Selector.Comments
 public import Checker.Selector.Coverage
 public import Checker.Selector.Output
 public import Checker.Selector.Readback
@@ -13,6 +14,7 @@ public import Checker.Selector.Realization
 public import Checker.Selector.Resolution
 public import Checker.Selector.SpecTree
 public import Checker.Receipt
+public import Checker.Registration.Selected
 import Hash.Sha256.Fast
 import Hash.Sha256.Hex
 public import EsmSplit.ModuleFiles

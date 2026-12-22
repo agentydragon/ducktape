@@ -2521,6 +2521,12 @@ successful operation. [Publication](Cli/Application/PublishGraph.lean)
 keeps the selected tree, reinstallation and preview evidence tied to one
 decode. The [staging fixtures](../checker/Checker/Graph/Test/Staging.lean) reprint
 every part and use the same verifier with no imported writer allowed.
+The [authored entry](Cli/Application/RunAuthored.lean) supplies
+[selector-derived comments](../checker/Checker/Selector/Comments.lean)
+and proves [registration against the selected files](../checker/Checker/Registration/Selected.lean).
+The common publisher receives comment text by source position. The log entry
+uses the registration witnesses from the [checked configuration](../checker/Checker/Registration/Config.lean).
+
 Recheck `graph_realization_axioms_test`, `keep_going_test`,
 `operations_graph_retained_reply_test` and `registration_frame_test`.
 
