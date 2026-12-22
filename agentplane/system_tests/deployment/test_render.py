@@ -891,7 +891,7 @@ def test_central_sampler_fixture_renders_app_ingress_gateway_and_history_wiring(
     gateway = find_resource(docs, "Deployment", "runtime-gateway")
     assert gateway["spec"]["replicas"] == 1
     history_config = mounted_settings.history(docs)
-    assert history_config["migration_timeout"] == "600s"
+    assert history_config["migration_timeout"] == "3600s"
     assert history_config["fold_concurrency"] == 4
     assert history_config["native_frame_read_batch_size"] == 200
     assert "database_url" not in history_config

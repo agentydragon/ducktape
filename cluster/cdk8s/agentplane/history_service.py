@@ -125,7 +125,8 @@ class HistoryService(Construct):
             },
             readiness=health.readiness(),
             liveness=health.liveness(),
-            startup=health.startup(failure_threshold=180),
+            # Covers the 2-minute connect bound plus `migration_timeout` at 5 s per probe.
+            startup=health.startup(failure_threshold=780),
             resources=ContainerResources(
                 cpu=CpuResources(request=Cpu.millis(20)),
                 memory=MemoryResources(request=memory_request, limit=memory_limit),
@@ -154,7 +155,10 @@ class HistoryService(Construct):
             reader_service_callers=sorted(reader_service_callers),
             service_delegation=service_delegation,
             request_timeout=Duration(seconds=15),
-            migration_timeout=Duration(seconds=600),
+            # CLEANUP(added 2026-12-22): Restore 600 s and failure_threshold=180 once History
+            #   migration 39 is applied on staging (history_service_goose_version reaches 40).
+            #   Staging's single-transaction thread_entity conversion exceeds 600 s.
+            migration_timeout=Duration(seconds=3600),
             rpc=serving_tls.spiffe_listener(endpoint.pod_port),
             policy_namespace=env.namespace,
             policy_service=policy_service,

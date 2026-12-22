@@ -5612,7 +5612,7 @@ spec:
                 - /run/agentplane/workload-trust/ca-certificates.crt
                 - --server-uri
                 - spiffe://agentplane/history-ingress
-            failureThreshold: 180
+            failureThreshold: 780
             initialDelaySeconds: 0
             periodSeconds: 5
             timeoutSeconds: 5
@@ -5772,7 +5772,7 @@ data:
     fold_page_size: 1000
     native_frame_read_batch_size: 200
     request_timeout: 15s
-    migration_timeout: 600s
+    migration_timeout: 3600s
     fold_interval: 2s
     watch_lease: 300s
     journal_placement:
