@@ -32,9 +32,8 @@ The fixture client presents the App service SVID for the Dispatcher RPCs.
 | Target                                                                 | Coverage                                              |
 | ---------------------------------------------------------------------- | ----------------------------------------------------- |
 | `//agentplane/system_tests/suites:test_pod`                            | App-backed Pod Sandbox scenarios                      |
-| `//agentplane/system_tests/suites:test_pod_storage`                    | Native Pod workspace replacement                      |
+| `//agentplane/system_tests/suites:test_pod_storage`                    | Native Pod workspace replacement and Session deletion |
 | `//agentplane/system_tests/suites:test_pod_platform`                   | Native Pod workload trust, Egress and CLI routes      |
-| `//agentplane/system_tests/suites:test_session_deletion`               | Session deletion and native CLI History reads         |
 | `//agentplane/system_tests/suites:test_dispatcher`                     | Dispatcher wake and controller succession             |
 | `//agentplane/system_tests/suites:test_dispatcher_crash`               | Peer recovery before and after Runtime admission      |
 | `//agentplane/system_tests/suites/mcp:test_actions`                    | OAuth MCP server linkage through Dex                  |
@@ -121,7 +120,7 @@ keep a cluster case only for the part of the contract that crosses these boundar
   a standing registration and its prune are
   [test_a_standing_registration_authenticates_its_subject_without_a_pod](../egress/test_proxy.py).
   [Storage](suites/test_pod_storage.py) checks mounts across Pod replacement and volume retention across deletion.
-- [Deletion](scenarios/session_deletion.py) uses admission policy to hold a quiesced Pod.
+- [Deletion](scenarios/session_deletion.py), a case of the storage suite, uses admission policy to hold a quiesced Pod.
 - [Dispatcher](#dispatcher-queue-and-replicas): replace the owner before or after admission,
   watch deletion from two replicas, rebind a stopped Sandbox and check opt-in wake with a
   new incarnation. Ordinary admission belongs to

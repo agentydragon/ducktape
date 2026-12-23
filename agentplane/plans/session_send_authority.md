@@ -53,7 +53,7 @@ same-ID and conflict behavior across restarts; denial of commands, including int
 absent Session for privileged and ordinary callers; queue/deletion and same-name replacement races;
 failed directory read before wake; suspended, unavailable and unknown Runtime outcomes; and
 unknown-result reconciliation. Use deterministic integration tests for the transaction and race
-boundary; the deployed [Session deletion suite](../system_tests/suites/test_session_deletion.py)
+boundary; the deployed [Session deletion case](../system_tests/scenarios/session_deletion.py)
 covers the Gateway/Runtime UID fence.
 
 ## Inbox sends after the required Environment is gone
