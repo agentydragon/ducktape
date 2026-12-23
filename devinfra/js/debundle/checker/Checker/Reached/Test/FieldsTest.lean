@@ -197,18 +197,60 @@ private def batch (source : String) (ids : List Nat) (expected : Bool)
   if (cuts.bind (HostRotation.batch? work [])).isSome != expected then
     throw (IO.userError s!"unexpected machine batch verdict for {source}")
 
+/-- Region 2 has a cell but no heap row. Only the cell or a handoff to
+the host can expose the object in region 1. -/
+private def peerRoots : IO Unit := do
+  let cell : Addr := ⟨2,0⟩
+  let object : Addr := ⟨1,0⟩
+  let env : Env := ⟨[("value",cell)],.undef,none⟩
+  let peer : LinkedUnit := (1,.varDecl "value",env)
+  let some roots := HostRotation.PeerRoots.ofList? [peer]
+    | throw (IO.userError "missing roots for a variable declaration")
+  let base := initialState World.probe 1 []
+  let state := {base with
+    heap := base.heap.set! 1 #[{proto := none, props := []}]
+    cells := base.cells.push #[⟨some .undef,true⟩]}
+  let visible := Std.HashSet.ofList [0,cell.region]
+  unless (roots.check? state visible).isSome do
+    throw (IO.userError "rejected a closed cell beyond the heap bounds")
+  let assigned := state.assign cell (.obj object)
+  let handed := {state with world := {state.world with handed := #[object]}}
+  for (source,s) in [("cell",assigned), ("host handoff",handed)] do
+    if (roots.check? s visible).isSome then
+      throw (IO.userError s!"ignored an object exposed by a {source}")
+    unless (roots.check? s (visible.insert object.region)).isSome do
+      throw (IO.userError s!"rejected the closed envelope for a {source}")
+  let read := Expr.var "value"
+  unless (roots.extend? [(0,.expr read,env)]).isSome do
+    throw (IO.userError "could not extend roots with a read")
+  let pause := Expr.prim (.await (.assign "value")) [read]
+  if (roots.extend? [(0,.expr pause,env)]).isSome then
+    throw (IO.userError "extended roots through an await that retains its environment")
+
 /-- A saved allocation frame must still protect a binding reached through
 a hoisted function, even after two unrelated initializations. -/
 private def allocationFrame : IO Unit := do
-  let source := "function read() { return target; } report(read); var a = 1; var b = 2; var target = 3;"
+  let source := "function read() { return target; } report(read); var a = 1; var b = 2; var target = 3; report(a);"
   let parsed ← IO.ofExcept (NativeJs.resolveSource source)
   let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
   let input ← IO.ofExcept (({} : GraphInput).push file)
   let graph ← IO.ofExcept (GraphState.init [] "entry.mjs" input)
   let linked ← IO.ofExcept (checkLink graph.installed)
-  let [call,a,b,target] := OrderedMachine.active linked | throw (IO.userError "unexpected allocation window")
+  let [call,a,b,target,later] := OrderedMachine.active linked | throw (IO.userError "unexpected allocation window")
   let some ⟨first,frame⟩ := HostRotation.allocation? [] linked.ready [call] a
     | throw (IO.userError "missing allocation frame")
+  let some roots := HostRotation.PeerRoots.ofList? [call]
+    | throw (IO.userError "missing direct capture index")
+  unless (roots.check? first.next frame.visible).isSome do
+    throw (IO.userError "independent initialization broke the frame")
+  if (roots.check? first.next (frame.visible.erase (target.id+1))).isSome then
+    throw (IO.userError "accepted an envelope missing the hoisted reader's target")
+  let some more := roots.extend? [later] | throw (IO.userError "could not extend the capture index")
+  let extended := frame.visible.insert (later.id+1)
+  if (more.check? first.next extended).isSome then
+    throw (IO.userError "ignored the later call's capture")
+  unless (more.check? first.next (extended.insert (a.id+1))).isSome do
+    throw (IO.userError "rejected the extended envelope")
   let some ⟨second,next⟩ := HostRotation.allocation? [] first.next [call] b (some frame)
     | throw (IO.userError "lost the independent initialization")
   if (HostRotation.allocation? [] second.next [call] target (some next)).isSome then
@@ -247,6 +289,7 @@ private def aliasOverwrite : IO Unit := do
 
 public def main : IO Unit := do
   aliasOverwrite
+  peerRoots
   allocationFrame
   let captured := "var shared = 0; report(shared); var first = 2; var second = 3; "
   let after := "var last = 4; console.log(first,second,last);"

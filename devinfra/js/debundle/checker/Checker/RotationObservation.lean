@@ -93,10 +93,11 @@ private inductive Window (s : State World.probe) (pending : List LinkedUnit) whe
 private structure Cursor where
   state : State World.probe
   pending : List LinkedUnit
+  roots : Option (PeerRoots pending)
   cache : Window state pending := .unchecked
 
 private def advanceWindow? (work : Prepared p q) (ps : List HostPromise) (s : State World.probe)
-    (pending : List LinkedUnit) (cache : Window s pending) (row : LinkedUnit) :
+    (pending : List LinkedUnit) (roots : Option (PeerRoots pending)) (cache : Window s pending) (row : LinkedUnit) :
     Option ((h : Across ps s pending row) × Window h.next pending) := do
   if empty : pending = [] then
     let b ← completionStep? ps s row
@@ -104,6 +105,7 @@ private def advanceWindow? (work : Prepared p q) (ps : List HostPromise) (s : St
       intro w hw d n enough
       rw [empty,List.nil_append,cons _ row,M.bind_apply,b.run w hw d n enough]
       exact .refl _⟩,.unchecked⟩
+  let scopes := Thunk.mk fun _ => roots
   if row.stmt matches .decl .. then
     match cache with
     | .allocation saved =>
@@ -112,12 +114,12 @@ private def advanceWindow? (work : Prepared p q) (ps : List HostPromise) (s : St
     | _ =>
       let frame := Thunk.mk fun _ => match cache with
         | .reading kept => some ⟨kept⟩
-        | _ => peerFrame? s pending
+        | _ => roots.bind (peerFrame? s pending)
       if let some ⟨h,kept⟩ := acrossReading? ps pending s row frame then
         return ⟨h,.reading kept⟩
-      if let some ⟨h,next⟩ := allocation? ps s pending row then
+      if let some ⟨h,next⟩ := allocation? ps s pending row (roots := scopes) then
         return ⟨h.across,.allocation next⟩
-  let h ← commute? work ps s pending row
+  let h ← commute? work ps s pending row scopes
   return ⟨h,.unchecked⟩
 
 /-- A sufficient-bound cursor carries earlier opaque effects verbatim.
@@ -125,14 +127,14 @@ Only a proof against every one of them can advance the current row. -/
 private def observationLaws (held : Std.HashSet Nat) (work : Prepared p q) (ps : List HostPromise) :
     Compose.Driver Cursor (fun c xs => Residual ps c.state (c.pending ++ xs)) where
   stop := fun c xs => ⟨0,c.state,c.pending ++ xs,fun _ _ _ _ _ => .refl _⟩
-  step := fun ⟨s,pending,cache⟩ row => do
+  step := fun ⟨s,pending,roots,cache⟩ row => do
     if pending.isEmpty && (terminal? [row]).isSome then none
-    let step? := if held.contains row.id then none else advanceWindow? work ps s pending cache row
+    let step? := if held.contains row.id then none else advanceWindow? work ps s pending roots cache row
     match step? with
-    | none => return ⟨⟨s,pending ++ [row],.unchecked⟩,fun xs tail => by
+    | none => return ⟨⟨s,pending ++ [row],roots.bind (·.extend? [row]),.unchecked⟩,fun xs tail => by
         simpa only [List.append_assoc,List.singleton_append] using tail⟩
     | some ⟨h,next⟩ =>
-      return ⟨⟨h.next,pending,next⟩,fun xs tail =>
+      return ⟨⟨h.next,pending,roots,next⟩,fun xs tail =>
         ⟨max h.ticks tail.ticks,tail.next,tail.pending,by
           intro w hw d n enough
           have one := (h.move w hw d n (by omega)).bind (fun _ => Machine.runUnits (n+2) xs)
@@ -148,7 +150,7 @@ private def continueAt (held : Std.HashSet Nat) (work : Prepared p q) (ps : List
     {s xs} (cut : Compose.Front (Compose.Budget ps) s xs) : Residual ps s xs :=
   let start := cut.budget.2
   let tail : Residual ps start.next cut.rest :=
-    (observationLaws held work ps).scan {state := start.next, pending := []} cut.rest
+    (observationLaws held work ps).scan {state := start.next, pending := [], roots := some .empty} cut.rest
   ⟨max start.threshold tail.ticks,tail.next,tail.pending,by
     intro w hw d n enough
     conv => lhs; rw [cut.split, MachineExchange.append, M.bind_apply,

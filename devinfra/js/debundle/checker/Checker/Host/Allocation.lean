@@ -1,5 +1,6 @@
 module
 
+import Std.Data.HashSet.Lemmas
 import EsmSplit.CoreJS.Footprint.Reachability
 public import Checker.Host.Preservation
 public import EsmSplit.CoreJS.Host.HostWriteFilter
@@ -33,7 +34,7 @@ structure Advances (ps : List HostPromise) (s : State World.probe) (calls : List
 abbrev Advance (ps : List HostPromise) (s : State World.probe) (call row : LinkedUnit) :=
   Advances ps s [call] row
 
-def visibleToCall (keep : Nat → Prop) [DecidablePred keep] (x : HeapNode) : Bool :=
+@[expose] def visibleToCall (keep : Nat → Prop) [DecidablePred keep] (x : HeapNode) : Bool :=
   decide (¬ keep x.addr.region)
 
 open CoreJS.Machine in
@@ -65,6 +66,38 @@ private theorem frameOutside {keep : Nat → Prop} [DecidablePred keep] {r : Nat
   rw [MachineScope.statement (w := w) (Agree.capture u.env u.stmt.free) supported n] at frame
   exact frame
 
+/-- The delayed actions' regions and direct captures depend only on
+the linked rows. Keep them when a new action invalidates a heap frame. -/
+structure PeerRoots (peers : List LinkedUnit) where
+  regions : Std.HashSet Nat
+  covers : ∀ u ∈ peers, MachineScope.supported u.stmt ∧ u.id+1 ∈ regions ∧
+    ∀ node ∈ (u.env.capture u.stmt.free).nodes, node.addr.region ∈ regions
+
+def PeerRoots.empty : PeerRoots [] := ⟨{},by simp⟩
+
+def PeerRoots.extend? {peers} (roots : PeerRoots peers) (more : List LinkedUnit) :
+    Option (PeerRoots (peers ++ more)) := do
+  if supported : more.all (fun u => MachineScope.supported u.stmt) then
+    let direct := fun u : LinkedUnit =>
+      (u.id+1) :: (u.env.capture u.stmt.free).nodes.map (fun n => n.addr.region)
+    let added := more.flatMap direct
+    return ⟨roots.regions.insertMany added,by
+      intro u mem
+      have keep {r : Nat} (h : r ∈ roots.regions) : r ∈ roots.regions.insertMany added :=
+        Std.HashSet.mem_insertMany_list.mpr (.inl h)
+      rcases List.mem_append.mp mem with old | new
+      · obtain ⟨ok,own,nodes⟩ := roots.covers u old
+        exact ⟨ok,keep own,fun n h => keep (nodes n h)⟩
+      have add {r : Nat} (h : r ∈ direct u) : r ∈ roots.regions.insertMany added :=
+        Std.HashSet.mem_insertMany_list.mpr (.inr (List.contains_iff_mem.mpr
+          (List.mem_flatMap.mpr ⟨u,new,h⟩)))
+      exact ⟨List.all_eq_true.mp supported u new,add (.head _),
+        fun n h => add (.tail _ (List.mem_map.mpr ⟨n,h,rfl⟩))⟩⟩
+  none
+
+def PeerRoots.ofList? (peers : List LinkedUnit) : Option (PeerRoots peers) :=
+  PeerRoots.empty.extend? peers
+
 /-- A checked envelope of delayed calls. Its complement must include the
 destination and all the inputs required by the allocation plan. -/
 abbrev ClosedWindow (keep : Nat → Prop) [DecidablePred keep] (s : State World.probe)
@@ -82,14 +115,14 @@ def planWindow? (ps : List HostPromise) (s : State World.probe) (calls : List Li
     {keep : Nat → Prop} [DecidablePred keep] {native : Bool} (plan : MachinePathArray.PlanOn keep s row native)
     (startNative : native → NativeArrayIteration s)
     (promised : native → HostPromise.nativeArrayIteration ∈ ps)
-    (cached : Option (PLift (ClosedWindow keep s calls)) := none) :
+    (checked : Thunk (Option (PLift (ClosedWindow keep s calls))) := Thunk.mk fun _ =>
+      if h : ClosedWindow keep s calls then some ⟨h⟩ else none) :
     Option {h : Advances ps s calls row // ClosedWindow keep h.next calls} := do
   have linked (w : World) (d : Display) (h : native = true) :
       NativeArrayIteration (linkState w d s) := by
     obtain ⟨⟨a,atA,pa,ia⟩,⟨b,atB,pb,ib⟩⟩ := startNative h
     exact ⟨⟨a,atA,pa,ia⟩,⟨b,atB,pb,ib⟩⟩
-  let ⟨ok⟩ ← cached.orElse fun _ =>
-    if h : ClosedWindow keep s calls then some ⟨h⟩ else none
+  let ⟨ok⟩ ← checked.get
   let .isTrue safe := (inferInstance : Decidable (¬ keep 0 ∧ keep (row.id+1))) | none
   have away : Away (row.id+1) (fun _ => False) (fun x => visibleToCall keep x = true) := by
     refine ⟨?_,fun _ _ h => h⟩
@@ -159,13 +192,51 @@ private partial def followRegions (s : State World.probe) (seen : Std.HashSet Na
         b.nodes.foldl (init := acc) fun out n => out.insert n.addr.region
       followRegions s (seen.insert r) (next.toList ++ rest)
 
-/-- Only propose a mask. planWindow? independently checks the heap,
-queued roots, and every peer before the plan can be used. -/
-private def exposed (s : State World.probe) (peers : List LinkedUnit) : Std.HashSet Nat :=
-  let roots := peers.foldl (init := ({} : Std.HashSet Nat)) fun seen u =>
-    (u.env.capture u.stmt.free).nodes.foldl (init := seen.insert (u.id+1)) fun acc n =>
-      acc.insert n.addr.region
-  followRegions s {} (0 :: roots.toList)
+/-- An edge out of the envelope must start in one of the indexed
+regions. Check those rows in both stores, including all handed roots. -/
+private def visibleAccess? (s : State World.probe) (visible : Std.HashSet Nat) :
+    Option (PLift (accessOk s [] (visibleToCall (fun r => r ∉ visible)) = true)) := do
+  let allowed := visibleToCall (fun r => r ∉ visible)
+  let .isTrue ok := (inferInstance : Decidable (
+    s.world.handed.all (fun a => allowed (.obj a)) ∧ visible.toList.all (fun r =>
+      (s.heap[r]?.getD #[]).all (fun o => o.allNodes allowed) &&
+      (s.cells[r]?.getD #[]).all (fun b => b.nodes.all allowed)))) | none
+  return ⟨accessOk_iff.mpr (by
+    refine ⟨Array.all_eq_true_iff_forall_mem.mp ok.1,by simp,?_⟩
+    intro src dst hsrc edge
+    have mem : src.addr.region ∈ visible := by simpa [visibleToCall] using hsrc
+    have checked := List.all_eq_true.mp ok.2 _ (Std.HashSet.mem_toList.mpr mem)
+    rw [Bool.and_eq_true] at checked
+    cases edge with
+    | @obj a o _ found node =>
+      obtain ⟨row,hr,hi⟩ := Option.bind_eq_some_iff.mp found
+      have objects := checked.1
+      simp only [HeapNode.addr,hr,Option.getD_some] at objects
+      have safe := Array.all_eq_true_iff_forall_mem.mp objects o (Array.mem_of_getElem? hi)
+      rw [Obj.allNodes_eq] at safe
+      exact List.all_eq_true.mp safe _ node
+    | @cell a b _ found node =>
+      obtain ⟨row,hr,hi⟩ := Option.bind_eq_some_iff.mp found
+      have bindings := checked.2
+      simp only [HeapNode.addr,hr,Option.getD_some] at bindings
+      exact List.all_eq_true.mp
+        (Array.all_eq_true_iff_forall_mem.mp bindings b (Array.mem_of_getElem? hi)) _ node)⟩
+
+/-- Recheck the proposed mask against the reached store. The index
+supplies only direct roots, never a claim about the store's edges. -/
+def PeerRoots.check? {peers} (roots : PeerRoots peers) (s : State World.probe)
+    (visible : Std.HashSet Nat) : Option (PLift (ClosedWindow (fun r => r ∉ visible) s peers)) := do
+  let keep := fun r => r ∉ visible
+  let .isTrue ok := (inferInstance : Decidable (s.region = 0 ∧
+    roots.regions.toList.all (fun r => decide (r ∈ visible)))) | none
+  let ⟨closed⟩ ← visibleAccess? s visible
+  return ⟨ok.1,closed,by
+    intro u mem
+    obtain ⟨supported,own,nodes⟩ := roots.covers u mem
+    have seen {r : Nat} (h : r ∈ roots.regions) : ¬ keep r := by
+      exact fun absent => absent (of_decide_eq_true
+        (List.all_eq_true.mp ok.2 r (Std.HashSet.mem_toList.mpr h)))
+    exact ⟨seen own,List.all_eq_true.mpr fun n h => decide_eq_true (seen (nodes n h)),supported⟩⟩
 
 /-- Reject impossible initializers before scanning the store and peers.
 Include the scalar and projection cases of MachineNestedArray.element?,
@@ -178,14 +249,17 @@ private def allocationCandidate : Expr → Bool
 /-- All ordinary allocations, including nested arrays and objects, use
 the same reached-state proof regardless of the number of peers. -/
 def allocation? (ps : List HostPromise) (s : State World.probe) (peers : List LinkedUnit)
-    (row : LinkedUnit) (cached : Option (AllocationFrame s peers) := none) :
+    (row : LinkedUnit) (cached : Option (AllocationFrame s peers) := none)
+    (roots : Thunk (Option (PeerRoots peers)) := Thunk.mk fun _ => PeerRoots.ofList? peers) :
     Option ((h : Advances ps s peers row) × AllocationFrame h.next peers) := do
   let .decl _ _ init := row.stmt | none
   guard (allocationCandidate init)
-  let ⟨visible,proof⟩ : (v : Std.HashSet Nat) × Option (PLift (ClosedWindow (fun r => r ∉ v) s peers)) :=
-    match cached with
-    | some f => ⟨f.visible,some ⟨f.closed⟩⟩
-    | none => ⟨exposed s peers,none⟩
+  let ⟨visible,proof⟩ ← show Option ((v : Std.HashSet Nat) ×
+      Thunk (Option (PLift (ClosedWindow (fun r => r ∉ v) s peers)))) from do
+    if let some f := cached then return ⟨f.visible,Thunk.mk fun _ => some ⟨f.closed⟩⟩
+    let direct ← roots.get
+    let v := followRegions s {} (0 :: direct.regions.toList)
+    return ⟨v,Thunk.mk fun _ => direct.check? s v⟩
   let keep := fun g => g ∉ visible
   if let some plan := MachineNestedArray.planOn? keep s row <|> MachineDerived.planOn? keep s row then
     let ⟨h,next⟩ ← planWindow? ps s peers row plan (by simp) (by simp) proof
