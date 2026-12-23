@@ -1,7 +1,9 @@
 /* The Sandbox-grouped thread list (`thread_list.tsx`), in the sidebar and on the landing page.
    Mantine's own CSS variables, so colors follow the same light/dark scheme as the rest of the app. */
 
-.agentplane-thread-list {
+.agentplane-thread-list,
+.agentplane-thread-list-filters,
+.agentplane-thread-list-results {
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -182,9 +184,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 6px 4px;
-  margin-top: 4px;
-  border-top: 1px solid var(--mantine-color-default-border);
+  padding: 4px 6px;
 }
 
 .agentplane-thread-metadata {
