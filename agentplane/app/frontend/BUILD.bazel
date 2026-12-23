@@ -219,6 +219,7 @@ agentplane_visual_test(
         "//agentplane/app/frontend/testing:history_interactions",
         "//agentplane/app/testing:thread_view_marks",
         "//agentplane/proto:event_pb2",
+        "@pypi//protobuf",
     ],
     title = "Agentplane: live history",
 )

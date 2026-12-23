@@ -142,6 +142,7 @@ py_library(
     deps = [
         "//agentplane/proto:event_pb2",
         "@pypi//playwright",
+        "@pypi//protobuf",
     ],
 )
 

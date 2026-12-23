@@ -11,6 +11,8 @@ from playwright.async_api import Page, expect
 
 from agentplane.proto import event_pb2
 
+# gazelle:include_dep @pypi//protobuf
+
 IDLE_THREAD = "5f1c4a2e-0000-4000-8000-000000000001"
 RUNNING_THREAD = "5f1c4a2e-0000-4000-8000-000000000002"
 UNNAMED_THREAD = "5f1c4a2e-0000-4000-8000-000000000000"
@@ -123,7 +125,7 @@ class LiveThread:
             )
         )
 
-    async def item_started(self, item_id: str, kind: event_pb2.ItemKind.ValueType, tool_name: str = "") -> int:
+    async def item_started(self, item_id: str, kind: event_pb2.ItemKind, tool_name: str = "") -> int:
         return await self._append("itemStarted", item_id, kind, tool_name)
 
     async def text_delta(self, item_id: str, text: str) -> int:
