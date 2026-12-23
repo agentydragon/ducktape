@@ -2,9 +2,9 @@
 // Development server: Vite, which proxies API requests to the backend that this also starts.
 
 import { spawn } from "child_process";
-import { existsSync, mkdtempSync } from "fs";
+import { existsSync, mkdtempSync, realpathSync } from "fs";
 import { tmpdir } from "os";
-import { delimiter, dirname, join, resolve } from "path";
+import { delimiter, dirname, join, relative, resolve } from "path";
 import { fileURLToPath } from "url";
 import { createServer } from "vite";
 
@@ -100,18 +100,24 @@ if (!skipBackend) {
   });
 }
 
-// Bazel links the npm packages into this directory, but Vite follows the source links into the
-// workspace, which has none. Tailwind resolves CSS imports itself and reads NODE_PATH as it loads.
+// Vite follows the source links into the workspace, which has neither the npm packages nor the
+// generated files that Bazel puts beside those links. Tailwind resolves CSS imports itself and reads
+// NODE_PATH as it loads.
 process.env.NODE_PATH = [resolve(root, "node_modules"), resolve(root, "../../node_modules"), process.env.NODE_PATH]
   .filter(Boolean)
   .join(delimiter);
 const { default: tailwindcss } = await import("@tailwindcss/vite");
-const bazelNodeModules = {
-  name: "bazel-node-modules",
+const workspaceRoot = dirname(realpathSync(join(root, "index.html")));
+const bazelInputs = {
+  name: "bazel-inputs",
   enforce: "pre",
   resolveId(source, importer, options) {
-    if (!/^[@\w]/.test(source) || importer?.includes("/node_modules/")) return null;
-    return this.resolve(source, join(root, "index.html"), { ...options, skipSelf: true });
+    if (!importer || importer.includes("/node_modules/")) return null;
+    if (/^[@\w]/.test(source)) return this.resolve(source, join(root, "index.html"), { ...options, skipSelf: true });
+    if (!source.startsWith(".")) return null;
+    const file = resolve(dirname(importer), source);
+    const generated = join(root, relative(workspaceRoot, file));
+    return !existsSync(file) && existsSync(generated) ? generated : null;
   },
 };
 
@@ -121,7 +127,7 @@ const server = await createServer({
   root,
   cacheDir: mkdtempSync(join(tmpdir(), "props-vite-")),
   plugins: [
-    bazelNodeModules,
+    bazelInputs,
     tailwindcss(),
     {
       // The page names the compiled entry that the bundle uses. Serve the source, so that edits show.
