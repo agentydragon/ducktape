@@ -16,7 +16,50 @@ private def members (input : Name) : List ClassMember := [
 private def child (name parent input : Name) : Stmt :=
   .decl .const "Child" (.derived (.fixed name) true (.var parent) (members input) none)
 
+private def keyedChild (name : Name) : Stmt :=
+  .decl .const "Child" (.derived (.fixed name) true (.var "Alias") [
+    .method false (.var "key") (.mk (.fixed "") .normal false [] []),
+    .field true (.var "key") (.num 7)] none)
+
+private def checkComputed : IO Unit := do
+  let p := Program.single [
+    .decl .const "Base" (.cls (.fixed "Base") true (.mk (.fixed "Base") .classCtor false [] []) []),
+    .decl .const "Alias" (.var "Base"),
+    .decl .let_ "source" (.str "tag"),
+    .decl .const "key" (.var "source"),
+    .decl .const "peer" (.bool true),
+    keyedChild "Child"]
+  let .ok linked ready := link p (initialState World.probe p.regions []) | throw (IO.userError "key link")
+  let [base, alias, source, key, peer, cls] := unitsOf linked | throw (IO.userError "key declarations")
+  let pre := [base, alias, source]
+  let .ok () beforeKey := Machine.runUnits 8 pre ready | throw (IO.userError "alias prefix")
+  require (MachineDeclaration.derivedClass? beforeKey cls).isNone "accepted a key in the TDZ"
+  require (MachineExchange.checkSchedule? [key, cls] [cls, key] 8 beforeKey).isNone "crossed key declaration"
+  let .ok () reached := Machine.runUnits 8 [key] beforeKey | throw (IO.userError "key initialization")
+  for owner in [base, alias, key] do
+    require (MachineHeritage.reduce? owner.id reached 8 cls).isNone "unstable parent or key"
+  require (MachineHeritage.reduce? source.id reached 8 cls).isSome "copied key still depends on its source"
+  let shadow : LinkedUnit := (cls.id, keyedChild "key", cls.env)
+  require (MachineDeclaration.derivedClass? reached shadow).isNone "class name did not shadow outer key"
+  require (MachineHeritage.reduce? peer.id reached 8 shadow).isNone "shadowed key was considered live"
+  let some cell := cls.env.vars.lookup "key" | throw (IO.userError "key cell")
+  for (value, expected) in [(Val.str "tag", PropertyKey.str "tag"),
+      (.symbol (.wellKnown .iterator), .symbol (.wellKnown .iterator))] do
+    let state := reached.assign cell value
+    let rows := [peer, cls]
+    require (MachineExchange.checkSchedule? rows rows.reverse 8 state).isSome "computed heritage exchange"
+    require (MachinePrefix.compare? state rows rows.reverse false).isSome "computed heritage budget"
+    let .fuel := Machine.runUnits 15 rows state | throw (IO.userError "derived class completed early")
+    let .ok () done := Machine.runUnits 16 rows state | throw (IO.userError "derived class cutoff")
+    let .ok (.obj c) _ := readVar cls.env "Child" done | throw (IO.userError "computed child")
+    let some obj := done.objAt c | throw (IO.userError "computed constructor")
+    require (obj.props.lookup expected == some (.data (.num 7) true true true)) "computed field"
+    let some (.data (.obj proto) ..) := obj.props.lookup (.str "prototype") | throw (IO.userError "prototype")
+    let some methods := done.objAt proto | throw (IO.userError "computed prototype")
+    require (methods.props.lookup expected).isSome "computed method"
+
 public def main : IO Unit := do
+  checkComputed
   let p := Program.single [
     .decl .const "Base" (.cls (.fixed "Base") true (.mk (.fixed "Base") .classCtor false [] []) []),
     .decl .const "flag" (.bool false),

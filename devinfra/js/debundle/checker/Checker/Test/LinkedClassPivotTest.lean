@@ -65,3 +65,15 @@ public def main : IO Unit := do
       | .fuel => unless n < 10 do throw (IO.userError "class did not complete at ten")
       | .ok () _ => unless n == 10 do throw (IO.userError "class completed early")
       | _ => throw (IO.userError "unexpected class outcome")
+  let key := (0, Stmt.decl .const "key" (.str "tag"))
+  let independent := (1, Stmt.decl .const "independent" (.bool true))
+  let base := (2, Stmt.decl .let_ "Base" (.cls (.fixed "Base") true
+    (.mk (.fixed "Base") .classCtor false [] []) []))
+  let keyed := (3, Stmt.decl .let_ "Box" (.derived name true (.var "Base")
+    [.field true (.var "key") (.num 1)] none))
+  let source := program [base, key, independent, keyed]
+  let family ← IO.ofExcept (MachineFamily.check source (program [base, key, keyed, independent]))
+  checkPivotExport family "Box" 12
+  let beforeKey ← IO.ofExcept (checkProbePair source (program [base, keyed, key, independent]))
+  if (checkLinkedMove [] beforeKey true).isOk then
+    throw (IO.userError "moved the class before the computed key was initialized")

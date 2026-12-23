@@ -3174,6 +3174,7 @@ lean_library(
     srcs = ["Checker/Machine/Heritage.lean"],
     module_system = True,
     deps = [
+        ":checker_machine_class_members",
         ":checker_machine_reduction",
         ":checker_machine_region",
         "//devinfra/js/debundle:corejs_class_parent_lookup",
@@ -4089,6 +4090,7 @@ lean_library(
     module_system = True,
     deps = [
         ":checker_effect_bridge",
+        ":checker_machine_class_members",
         ":checker_machine_construction",
         ":checker_machine_declaration",
         ":checker_machine_dense_spread",
@@ -4314,6 +4316,30 @@ lean_library(
         ":checker_machine_class_world",
         ":checker_machine_iterator_key",
         ":checker_machine_region",
+        "//devinfra/js/debundle:corejs_read_eval",
+    ],
+)
+
+lean_proof_test(
+    name = "checker_machine_class_members_axioms_test",
+    modules = ["Checker.Machine.ClassMembers"],
+    required_theorems = [
+        "Debundle.Checker.MachineClassMembers.propertyKey?",
+        "Debundle.Checker.MachineClassMembers.keyAt?",
+        "Debundle.Checker.MachineClassMembers.scoped?",
+        "Debundle.Checker.MachineClassMembers.local?",
+        "Debundle.Checker.MachineClassMembers.check?",
+    ],
+    deps = [":checker_machine_class_members"],
+)
+
+executable_test(
+    name = "checker_machine_class_members_test",
+    src = "Checker/Machine/Test/ClassMembersTest.lean",
+    module_system = True,
+    deps = [
+        ":checker_machine_exchange",
+        ":checker_machine_prefix",
     ],
 )
 
