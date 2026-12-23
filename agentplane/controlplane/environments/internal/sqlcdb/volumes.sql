@@ -26,7 +26,7 @@ WHERE uid=$1 AND deleting AND allocation_started_at IS NULL AND NOT allocation_u
 SELECT uid FROM environment_volume WHERE NOT retired AND uid>$1 ORDER BY uid LIMIT $2;
 
 -- name: VolumeTemplate :one
-SELECT name,uid,spec FROM environment_template WHERE name=$1 FOR SHARE;
+SELECT * FROM template_fields WHERE name = $1 FOR SHARE;
 
 -- name: BindVolume :one
 UPDATE environment_volume v SET sandbox_uid=$1

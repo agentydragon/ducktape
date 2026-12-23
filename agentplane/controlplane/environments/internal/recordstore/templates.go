@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sqlcdb"
@@ -46,16 +47,47 @@ func (k TemplateCreateKey) databaseValues() (text *string, binary []byte) {
 	return &k.Key, nil
 }
 
-func scanTemplate(row sqlcdb.EnvironmentTemplate, err error) (Template, error) {
+func scanTemplate(row sqlcdb.TemplateField, err error) (Template, error) {
 	t := Template{Name: row.Name, UID: row.UID}
-	spec := row.Spec
 	if errors.Is(err, sql.ErrNoRows) {
 		return t, ErrTemplateNotFound
 	}
 	if err != nil {
 		return t, err
 	}
-	return t, json.Unmarshal(spec, &t.Spec)
+	state := &t.Spec.StateVolume
+	state.Name = row.StateName
+	state.Layout.Type = templatespec.VolumeLayoutType(row.StateLayout)
+	if row.StateFilesystem != nil {
+		state.Layout.Filesystem = *row.StateFilesystem
+	}
+	if err := json.Unmarshal(row.StateClaim, &state.Claim); err != nil {
+		return t, err
+	}
+	if row.WorkspaceName != nil {
+		w := &templatespec.WorkspaceVolume{Name: *row.WorkspaceName}
+		w.Layout.Type = templatespec.VolumeLayoutType(*row.WorkspaceLayout)
+		if row.WorkspaceFilesystem != nil {
+			w.Layout.Filesystem = *row.WorkspaceFilesystem
+		}
+		if err := json.Unmarshal(row.WorkspaceClaim, &w.Claim); err != nil {
+			return t, err
+		}
+		t.Spec.WorkspaceVolume = w
+	}
+	switch row.Backend {
+	case "pod":
+		err = json.Unmarshal(row.Pod, &t.Spec.Pod)
+	case "vm":
+		err = json.Unmarshal(row.Vm, &t.Spec.VM)
+	case "firecracker":
+		fc := &templatespec.FirecrackerTemplate{BootImage: *row.BootImage, RunnerImage: *row.RunnerImage, VCPUCount: row.VcpuCount.Int32, MemoryMiB: row.MemoryMib.Int64}
+		err = json.Unmarshal(row.Pod, &fc.Pod)
+		t.Spec.Firecracker = fc
+	default:
+		return t, fmt.Errorf("unknown backend %q for template %q", row.Backend, t.Name)
+	}
+	return t, err
 }
 
 // Template returns the template of this name.
