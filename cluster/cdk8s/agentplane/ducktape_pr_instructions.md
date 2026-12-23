@@ -16,6 +16,8 @@ For **authorized native stacks**, read `cluster/cdk8s/agentplane/native_stacks.m
 before creating branches. Use the target repository's scoped credential for Git and API calls.
 Request the narrow grant if absent. Fork PRs cannot join a native stack. The scope excludes merging.
 
+For every PR you open or take over, immediately follow `agentplane guide /notifications/github.md`.
+
 ## Checkout and worker handoff
 
 Ducktape Threads already use upstream `https://github.com/agentydragon/ducktape.git` as `origin`.

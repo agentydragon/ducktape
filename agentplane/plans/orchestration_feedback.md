@@ -1,5 +1,12 @@
 # Agent orchestration feedback
 
+## 2026-12-23 · Observation: repeated guide calls with discarded output
+
+The operator has seen agents repeatedly run `agentplane guide` while effectively
+discarding the output, as if redirected to `/dev/null`. One possibility is that agents
+interpret an instruction to understand the GitHub workflow as a requirement to run a
+command before every GitHub request. The wording responsible, if any, is unknown.
+
 ## 2026-12-23 · Open: agents need reminders to fix CI on their own PRs
 
 **Observed.** The operator often has to ask an agent to return to a PR it opened and
@@ -30,6 +37,21 @@ Only then inspect the relevant events around PR creation, failure and follow-up:
 Compare with PRs handled without reminders. Use the first missing step to decide whether
 to change guidance, automate watch creation, repair delivery or improve follow-up. Mark
 missing evidence as unknown. Keep private transcripts out of public reports.
+
+**Options to compare.** Check whether explicit instructions at PR creation suffice. If
+watches are still missing, consider using a successful PR creation observed by the egress
+proxy or GitHub Observer to nudge the owning Session or subscribe it automatically.
+First establish which Session owns follow-up: multiple Sessions can share a workload
+Identity and GitHub account. Check for an existing watch before acting.
+
+**Longer-term design question.** If each Session had its own Identity and no two Sessions
+shared one, an Identity on an egress request could identify the originating Session.
+Consider this when revisiting [Session identity and shared Environments](task_dag.md#session_identity_contract--session-identity-and-shared-environment-admission).
+This would change the authorization model. Shared Environments would need to distinguish
+each Session's requests. Some self-orchestration works without approval today because the
+Sessions share an Identity. Before changing that, work through a parent launching a worker,
+sending follow-ups, receiving replies and inspecting progress. Which relationship or grant
+would let those actions proceed without prompting the operator each time?
 
 ## 2026-12-23 · Open: every message to a worker needs an approval
 
