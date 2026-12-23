@@ -104,9 +104,10 @@ DEBUNDLE_PROFILE=1 debundle --equivalence-only --renames=on --trial-batch layout
 
 Read [each row](../cli/README.md#try-authored-layouts-before-publishing),
 including successes when the process exits 1. Check that the row count
-matches the request. Parsing and discovery are shared; each layout still
-pays for selection and checking. Putting every prefix of a growing spec in
-the batch still costs one check per prefix.
+matches the request. Parsing, discovery and the original link are shared.
+Each layout still pays for selection and checking its candidate graph.
+Putting every prefix of a growing spec in the batch still costs one check
+per prefix.
 
 - **Missing or ambiguous:** inspect the closest alternatives. Keep a
   discriminating operation or relationship, then retry the affected group.

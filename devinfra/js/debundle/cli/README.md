@@ -187,9 +187,10 @@ debundle --equivalence-only --renames=on --trial-batch layouts.json main.js
 ]
 ```
 
-Keep sources and dependencies fixed for the invocation. Trials reuse the
-parsed entry and fully lowered graph. Each starts a new selection and proof
-with its own receipts. The CLI prints one JSON line per layout in order,
+Keep sources and dependencies fixed for the invocation. Trials share the
+parsed entry, fully lowered graph and original link. Each proposal starts
+from that graph and checks its own selection, candidate link and proof
+with fresh receipts. The CLI prints one JSON line per layout in order,
 continues after refusals and exits 1 if any layout was rejected. Trials
 exclude `--frame-map`, `--max-import-depth` and `--report-exchanges`.
 

@@ -2516,6 +2516,17 @@ preserves the earlier state through construction.
 
 ## Design updates
 
+[Authored trials](Cli/Application/RunAuthored.lean) defer `GraphState.init`
+until a proposal reaches linking. The batch shares its result and the
+equation identifying the initial state with the fixed input. Every proposal
+still checks its own candidate link. In a synthetic batch, 16 proposals
+moved one declaration to different owners. The entry imported a sum from
+a provider with 128 dependencies. The [baseline](https://app.buildbuddy.io/invocation/ae3c28c3-fcea-41aa-8736-bc74609d59d6)
+and [optimized run](https://app.buildbuddy.io/invocation/1a1e555c-5416-4018-bf11-10fc76c28ef9)
+produced byte-identical output. Callgrind measured a drop from 16
+initializations to one, from 4,160 calls to `Program.resolveImportCellWith`
+to 2,225 and from 791 million instructions to 571 million overall.
+
 [Registration configuration](../checker/Checker/Registration/Config.lean)
 validates the host and retains the staged readback for both publication
 paths. Only [operation-log replay](../checker/Checker/Registration/Replay.lean)

@@ -199,16 +199,27 @@ private def indexSources (files : GraphInput) : Std.HashMap String IndexedSource
       digest := Thunk.mk fun _ => Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 file.source.toUTF8)
       facts := Thunk.mk fun _ => RenameFacts.ofNodes file.nodes }
 
-/-- Apply selector placements derived from the exact `GraphInput` the caller supplies. -/
-private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
-    (root out work : System.FilePath) (files : GraphInput) (byFile : Std.HashMap String IndexedSource)
+/-- One invocation fixes the entry and parsing options. Equivalence trials
+fully lower dependencies, so discovery and the original link are independent
+of selector ownership. Selector-only rows never force the link. -/
+structure TrialInput where
+  parsed : ParsedModule
+  files : GraphInput
+  byFile : Std.HashMap String IndexedSource
+  promises : List CoreJS.HostPromise
+  name : String
+  initial : Thunk (Except String { s // GraphState.init promises name files = .ok s })
+
+/-- Apply each placement to the same original graph, retaining the initialization
+equation for publication. Candidate links and proofs belong to this row. -/
+private def applyResolved (input : TrialInput) (root out work : System.FilePath)
     (loaded : AuthoredSpec.Tree)
-    (sources : List (CertifiedChunk loaded files))
+    (sources : List (CertifiedChunk loaded input.files))
     (chunkModules : List Resolved.ChunkModule)
     (maxImportDepth : Option Nat) (renameMembers : Bool)
-    (originalParse : Option NativeJs.ResolvedProgram)
     (report : IO.Ref Receipt.History) (refusal : IO.Ref (Option LogRefusal))
     (guarantees : ReportSink) (trial : Bool) : IO (Option (Completion guarantees.toCheckContext true)) := do
+  let files := input.files
   let decisions := layoutDecisions sources
   let record (history : Receipt.History) := report.set { history with layoutDecisions := some decisions }
   record {}
@@ -220,14 +231,11 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
   let resolved := batch.moves.map Prod.snd
   -- Targets do not depend on which earlier moves were applied.
   let existing ← (resolved.map (·.operation.target)).filterM fun (target : String) => (root / target).pathExists
-  let initResult ← timedStage "link" fun _ => IO.ofExcept (show Except String { s // GraphState.init promises name files = .ok s } from
-    match GraphState.init promises name files with
-    | .error why => .error why
-    | .ok init => .ok ⟨init, rfl⟩)
+  let initResult ← timedStage "link" fun _ => IO.ofExcept input.initial.get
   let init := initResult.val
   -- Selection can change between rows. Only selected chunks use original facts.
   let chunkFacts := Std.HashMap.ofList <| chunks.filterMap fun chunk =>
-    (byFile[chunk.file]?).map fun item => (chunk.file, item.facts)
+    (input.byFile[chunk.file]?).map fun item => (chunk.file, item.facts)
   let facts (file : GraphModule) : RenameFacts :=
     match chunkFacts[file.name]? with
     | some facts => facts.get
@@ -239,7 +247,8 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     let verify ← verifyAuthored guarantees loaded sources chunkModules layout plan initResult.property
     let ⟨evidence, source⟩ ← timedStage "startup" fun _ => names.state.report guarantees levels
     let comments ← IO.ofExcept (SpecComments.ofAuthored authored)
-    publishGraph (comments := comments) guarantees ⟨names.state, evidence, source⟩ files out work maxImportDepth originalParse
+    publishGraph (comments := comments) guarantees ⟨names.state, evidence, source⟩ files out work maxImportDepth
+      input.parsed.resolvedWithSpans
       init (SelectorReadback.operations run.steps.toList)
       (AuthoredPublication guarantees.toCheckContext loaded sources chunkModules plan) verify
       (fun _ _ publication full => by
@@ -267,13 +276,6 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     return none
   return some (← publish run plan (numberLevels (batch.check.toList.map (·.ids.head!)) found))
 
-/-- One invocation fixes the entry and parsing options. Equivalence trials
-fully lower dependencies, so discovery does not depend on selector ownership. -/
-structure TrialInput where
-  parsed : ParsedModule
-  files : GraphInput
-  byFile : Std.HashMap String IndexedSource
-
 /-- Resolve authored selectors against the very same ASTs used by Operations.
 The resulting placements stay in memory throughout the matching and move path. -/
 def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out work : System.FilePath)
@@ -299,7 +301,15 @@ def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out
     return fun boundSources => do
       let files ← timedStage "discover" fun _ => discover entry deps root standIns boundSources
         (CoreJS.HostPromise.importMetaAbsentKeys promises) emptyMap guarantees.frameMap.isSome guarantees.deployment.profile
-      let input : TrialInput := { parsed, files, byFile := indexSources files }
+      -- SelectorReadback.execute checks one atomic batch. Display renames preserve its layout.
+      let files := { files with repeatSelections := true, exactAt := if guarantees.exactFinal then 1 else 0 }
+      let input : TrialInput := {
+        parsed, files, byFile := indexSources files, promises, name
+        initial := Thunk.mk fun _ =>
+          match GraphState.init promises name files with
+          | .error why => .error why
+          | .ok init => .ok ⟨init, rfl⟩
+      }
       if let some cache := trial then cache.set (some input)
       pure input
   -- Resolution filters import priority to owners with claims. Check the
@@ -327,9 +337,6 @@ def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out
   unless boundSources.Nodup do throw (IO.userError "multiple authored chunks are bound to the same module")
   let input ← prepare boundSources
   let files := input.files
-  -- SelectorReadback.execute checks the entire placement as one batch.
-  -- Subsequent display renames preserve its layout.
-  let files := { files with repeatSelections := true, exactAt := if guarantees.exactFinal then 1 else 0 }
   let fromSelector {α : Type} (r : Except SelectorOutput.SelectorRefusal α) : IO α := do
     match r with
     | .ok x => return x
@@ -363,8 +370,8 @@ def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out
     let origin ← timedStage "select" fun _ => fromSelector (SelectorResolution.certifyWithOriginsDetailed files file input)
     certified := ⟨file, input, rfl, rfl, rfl, rfl, origin⟩ :: certified
   if selectorsOnly && trial.isSome then return none
-  applyResolved promises name root out work files byFile tree certified.reverse chunkModules
-    maxImportDepth renameMembers input.parsed.resolvedWithSpans report refusal guarantees trial.isSome
+  applyResolved input root out work tree certified.reverse chunkModules
+    maxImportDepth renameMembers report refusal guarantees trial.isSome
 
 end Debundle.Cli
 
