@@ -17,13 +17,18 @@ Operator, 2026-12-23 19:59 UTC: streaming, range fetches, filtering ("be able to
 without heavy tool call input and output when not needed"), a cheap jump to the current tail on
 reload from stale content, and syncing the on-device cache.
 
-| Goal                 | Mechanism                                                                                     |
-| -------------------- | --------------------------------------------------------------------------------------------- |
-| Streaming            | `WatchThread` pushes row changes and budgeted body appends after each fold commit             |
-| Range fetches        | `ReadThreadEntities` by position range, keys or tail                                          |
-| Filtering            | byte budgets per field and item kind; a body over budget arrives as a reference with its size |
-| Tail jump from stale | the open sends the tail, then only held rows that changed; it never replays a change log      |
-| On-device cache sync | the cache stores exactly what `WatchThread` takes as `held`, valid for the projection epoch   |
+Operator, 21:22 UTC: loading tool output only when asked for "would probably give us most of the
+bang for the buck"; maybe a limited load for visible reasoning, which on Qwen "can also be big and
+stream a lot of bytes"; and "save the streaming if i'm not looking at a ongoing streaming
+reasoning block in expanded view".
+
+| Goal                 | Mechanism                                                                                             |
+| -------------------- | ----------------------------------------------------------------------------------------------------- |
+| Streaming            | `WatchThread` pushes row changes and budgeted body appends after each fold commit                     |
+| Range fetches        | `ReadThreadEntities` by position range, keys or tail                                                  |
+| Filtering            | byte budgets per field and item kind: a body comes whole, as a capped prefix, or as a sized reference |
+| Tail jump from stale | the open sends the tail, then only held rows that changed; it never replays a change log              |
+| On-device cache sync | the cache stores exactly what `WatchThread` takes as `held`, valid for the projection epoch           |
 
 ## Why replace Electric
 
@@ -41,20 +46,26 @@ reload from stale content, and syncing the on-device cache.
 
 ## Staging sizes
 
-Read-only sample of the History database on the standby, 2026-12-23 20:03 UTC: the newest 90 rows
-of 38 threads active in the last 7 days, uncompressed body bytes.
+Read-only samples of the History database on the standby, 2026-12-23 21:36 UTC: the newest 90 rows
+of each thread active in the last 30 days, uncompressed body bytes per 90 rows. The model family
+comes from the model ids in each thread's lifecycle rows: 232 GPT threads, 40 Qwen (local), 4 Claude,
+2 Gemini, 10 unknown. GPT shows only reasoning summaries; Qwen streams its reasoning in full.
 
-| Field                    | Share | Per thread | p50   | p90    | p99    | Max     |
-| ------------------------ | ----- | ---------- | ----- | ------ | ------ | ------- |
-| Tool output              | 88%   | 163 KB     | 909 B | 5.3 KB | 20 KB  | 2.6 MB  |
-| Tool arguments           | 9%    | 17 KB      | 264 B | 1.0 KB | 3.8 KB | 9.5 KB  |
-| Reply and reasoning text | 3%    | 5.1 KB     | 0 B   | 239 B  | 2.0 KB | 14.7 KB |
-| Command input            | <1%   | 0.6 KB     | 139 B | 141 B  | 141 B  | 664 B   |
+| Body           | GPT    | Qwen   | GPT p50 / p90 / p99     | Qwen p50 / p90 / p99    |
+| -------------- | ------ | ------ | ----------------------- | ----------------------- |
+| Tool output    | 124 KB | 69 KB  | 778 B / 6.4 KB / 34 KB  | 719 B / 5.2 KB / 14 KB  |
+| Tool arguments | 20 KB  | 25 KB  | 333 B / 1.1 KB / 4.0 KB | 482 B / 1.5 KB / 4.6 KB |
+| Reasoning text | 0.5 KB | 81 KB  | 0 B / 41 B / 112 B      | 835 B / 5.7 KB / 21 KB  |
+| Reply text     | 3.3 KB | 5.9 KB | 229 B / 783 B / 2.4 KB  | 129 B / 2.4 KB / 5.9 KB |
+| Command input  | 0.9 KB | 0.3 KB | 139 B / 141 B / 1.2 KB  | 124 B / 139 B / 506 B   |
+| All bodies     | 149 KB | 181 KB |                         |                         |
 
-An item row's stored state averages 165 bytes (p99 331), so 90 rows are about 15 KB. Rows plus text
-are about 20 KB per thread; every body is about 200 KB. The newest position across 498 threads is
-p50 904, p90 7,446, p99 41,147 and at most 115,898. Over all stored revisions, output is p99 265 KB
-and at most 50 MB, so body reads need byte bounds.
+The largest tail bodies are a 2.6 MB GPT tool output and a 54 KB Qwen reasoning block.
+
+From an earlier sample (20:03 UTC): an item row's stored state averages 165 bytes (p99 331), so 90
+rows are about 15 KB. The newest position across 498 threads is p50 904, p90 7,446, p99 41,147 and
+at most 115,898. Over all stored revisions, output is p99 265 KB and at most 50 MB, so body reads
+need byte bounds.
 
 ## Model
 
@@ -132,10 +143,14 @@ message BodyBudget {
   repeated agentplane.proto.ItemKind item_kinds = 2;
   // Bodies up to this size come whole. At most 256 KiB.
   uint32 max_bytes = 3;
+  // Longer bodies come as their first prefix_bytes, cut on a character boundary, and
+  // stream no further: enough for a folded reasoning line. 0 sends only the reference.
+  // At most max_bytes.
+  uint32 prefix_bytes = 4;
 }
 
 // Text of one body revision from offset on. It reaches the reference's
-// content_bytes unless a byte bound cut it short.
+// content_bytes unless a byte bound or a prefix budget cut it short.
 message ThreadBody {
   ThreadPayloadReference reference = 1;
   uint64 offset = 2;
@@ -228,12 +243,13 @@ message ReadThreadBodiesResponse {
 2. The tail: the newest `tail` rows the client does not hold, whole, with their budgeted bodies.
 3. The view state row and the newest 200 pending command rows, where not held or changed (P9).
 4. Held rows whose `revision_cursor` passed the held watermark, with the new text of held bodies that
-   grew (S4, D1).
+   grew, up to their budget (S4, D1).
 5. `caught_up` at the watermark of the open's single database snapshot (S3).
 6. Live, after each fold commit for the Session: every changed row, then `caught_up`. A body comes
    with its row only if the row is at or after the open's tail start and its budget admits it, or it
-   is in `follow_bodies` (D4). A body that grows past its budget stops streaming; its row updates
-   still arrive.
+   is in `follow_bodies` (D4). A body that grows past its budget stops streaming, at its prefix if
+   the budget has one; its row updates still arrive. So a running reasoning block or tool output
+   streams in full only while it is open in the expanded view.
 
 Live rows outside the held ranges arrive as metadata only. They are rare and small, and they keep a
 page the client reads later current without reopening the stream. Rows are never removed within an
@@ -245,10 +261,12 @@ naming a replaced epoch.
 
 ## Cases
 
-Byte figures use the staging medians above, uncompressed.
+Byte figures use the staging sample above, uncompressed.
 
-- **Fresh open.** `WatchThread` with `tail = 90`, budgets text 64 KiB, arguments 2 KiB, input
-  16 KiB, output none: about 37 KB instead of about 200 KB with every body, in one request. It also
+- **Fresh open.** `WatchThread` with `tail = 90`, budgets reply text 64 KiB, reasoning a 512 B
+  prefix, arguments 2 KiB, input 16 KiB, output none, in one request. Rows and bodies come to about
+  35 KB for a GPT thread instead of 164 KB with every body, and about 55 KB for a Qwen thread instead
+  of 196 KB (estimated from the percentiles for bodies over budget). It also
   carries the epoch, so the scope read and summary watch of the Electric path go away.
 - **Reload from a stale cache.** Cached positions 1,000 to 1,089 at watermark W; the agent has added
   2,000 rows. Cached rows show at once, marked as not yet current. The open sends positions 3,000 to
@@ -261,6 +279,9 @@ Byte figures use the staging medians above, uncompressed.
   the first 64 KiB with `ReadThreadBodies`; "show more" reads on from the returned offset;
   `last_bytes` shows the end of a long command first. A still-running call reopens the stream with
   that body in `follow_bodies`.
+- **Streaming reasoning.** Folded, a visible reasoning block such as Qwen's streams its first
+  512 B, enough for its folded line, then only row updates. Expanding it reopens the stream with it
+  in `follow_bodies`, which sends the rest and follows it; collapsing it reopens without it.
 - **Reconnect, roll, lease end.** Reopen with everything held at the last `through_cursor`. Same
   request as a reload.
 - **Fold-format deploy.** The open answers `reset`, then a fresh tail; old rows stay on screen until
@@ -328,16 +349,20 @@ blocks, not the fold tables these steps read.
 
 - The History representation change; `ThreadEntity` may change with it.
 - Sending streamed text before the fold commits it (limits, item 2).
+- Run-exact body loading. Steps inside a closed run still get their arguments and reasoning prefix:
+  at most about 15 KB of a 90-row GPT open and 35 KB of a Qwen one on staging. Sending only lone
+  steps' bodies needs an extra round trip or the UI's folding rule in History.
 - Compacting finished bodies (D5). Without Electric it sends followers nothing, so it becomes cheap
   to do later.
 
 ## Open questions
 
-- **Default budgets.** Proposed client constants: reply text 64 KiB, reasoning 16 KiB, tool arguments
-  2 KiB, input 16 KiB, tool output none; tuned after step 4's measurement.
-- **Folded tool-call line.** A 2 KiB argument budget covers shell commands (p99 3.8 KB in the tail
-  sample, so a few spill over). A large argument such as a file write shows the tool name and size
-  until opened. A fold-computed summary would avoid even that, but changes what the fold stores.
+- **Default budgets.** Proposed client constants: reply text 64 KiB, reasoning a 512 B prefix, tool
+  arguments 2 KiB, input 16 KiB, tool output none; tuned per model family after step 4's
+  measurement, since visible reasoning (Qwen) and hidden reasoning (GPT) differ in size.
+- **Folded tool-call line.** A 2 KiB argument budget covers most calls (p90 1.1 KB for GPT and
+  1.5 KB for Qwen; p99 4.0 and 4.6 KB, so a few spill over). A large argument such as a file write
+  shows the tool name and size until opened. A fold-computed summary would avoid even that, but changes what the fold stores.
 - **Reopening for `follow_bodies`.** Opening a still-running output costs one stream reopen; step 4
   measures whether that is noticeable on a phone.
 - **Older pending commands.** The open carries the newest 200 pending command rows, as Electric's
