@@ -14,9 +14,6 @@
 and delete it here when it lands. Serve Python apps with
 [`ViteBundleFiles`](../util/vite_bundle_files.py). Also check `gaffer-private` for `spa_bundle` users.
 
-- [ ] `props/frontend`: `esbuild_config.mjs` holds the Tailwind plugin, two aliases and `.svg` as
-      text; the backend serves the bundle under `/dist/`. Vite's dev server can replace the
-      hand-written `dev.mjs`.
 - [ ] `finance/augur/frontend`: one unsplit `main.js` without `minify`, a separate Tailwind CLI step,
       relative asset URLs, and its own nginx image.
 - [ ] `haku/console/frontend`: hashed names under `/_console/` come from `spa_bundle(fingerprint = True)`.
