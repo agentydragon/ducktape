@@ -147,21 +147,10 @@ func TestFollowSessionFilteredCursorReconnectHasNoGapOrDuplicate(t *testing.T) {
 	}
 }
 
-func TestFollowSessionStartsBackAndAtTail(t *testing.T) {
+func TestFollowSessionStartsAtTail(t *testing.T) {
 	server := newServer(t, time.Minute)
 	sessionID, _ := server.record(t)
 	appendFollowEntries(t, server, sessionID, testEntry(1), testEntry(2), testTurnCompletedEntry(3), testEntry(4))
-
-	back := server.follow(t, &historypb.FollowSessionRequest{
-		SessionId: sessionID.String(), Start: &historypb.FollowSessionRequest_Back{Back: &historypb.StartBack{
-			Kind: historypb.EventKind_EVENT_KIND_HARNESS_STDERR, Count: 2,
-		}},
-	})
-	back.wantEntries(2, 3, 4)
-	back.wantCaughtUp(4)
-	if _, err := back.stream.Recv(); err != io.EOF {
-		t.Fatalf("non-following back read should end after caught_up, got %v", err)
-	}
 
 	tail := server.follow(t, &historypb.FollowSessionRequest{
 		SessionId: sessionID.String(), Start: &historypb.FollowSessionRequest_Tail{Tail: &emptypb.Empty{}}, Follow: true,
@@ -199,12 +188,6 @@ func TestFollowSessionRejectsMissingHistoryAndInvalidInputs(t *testing.T) {
 			request: &historypb.FollowSessionRequest{
 				SessionId: sessionID.String(), Start: &historypb.FollowSessionRequest_AfterCursor{AfterCursor: 0}, Kinds: []historypb.EventKind{historypb.EventKind_EVENT_KIND_UNSPECIFIED},
 			},
-			want: codes.InvalidArgument,
-		},
-		"zero back count": {
-			request: &historypb.FollowSessionRequest{SessionId: sessionID.String(), Start: &historypb.FollowSessionRequest_Back{Back: &historypb.StartBack{
-				Kind: historypb.EventKind_EVENT_KIND_HARNESS_STDERR,
-			}}},
 			want: codes.InvalidArgument,
 		},
 	}

@@ -84,12 +84,6 @@ func TestCompactionBeforeCompletionPreservesAllReadContracts(t *testing.T) {
 		}
 	}
 	assertEntries(t, filtered.Entries, native[:FollowEntriesLimit]...)
-	start, err := reader.ResolveFollowStart(t.Context(), sessionID, &historypb.FollowSessionRequest{
-		Start: &historypb.FollowSessionRequest_Back{Back: &historypb.StartBack{Kind: historypb.EventKind_EVENT_KIND_NATIVE, Count: 3}},
-	})
-	if err != nil || start != native[len(native)-3].Cursor-1 {
-		t.Fatalf("back start: %d, %v", start, err)
-	}
 	for _, reverse := range []bool{false, true} {
 		var before, after *uint64
 		want := prefix[37:54]

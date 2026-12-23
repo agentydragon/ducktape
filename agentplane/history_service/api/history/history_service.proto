@@ -20,6 +20,10 @@ service HistoryService {
   }
   // Reads committed raw entries, optionally continuing as new entries commit.
   rpc FollowSession(FollowSessionRequest) returns (stream FollowSessionResponse);
+  // The Session's turns, newest first, with their cursors, status and entry counts by kind.
+  rpc ListSessionTurns(ListSessionTurnsRequest) returns (ListSessionTurnsResponse) {
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
+  }
   rpc ReadSessionObservations(ReadSessionObservationsRequest) returns (ReadSessionObservationsResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
@@ -53,11 +57,12 @@ service HistoryService {
 }
 
 message FollowSessionRequest {
+  reserved 3;
+  reserved "back";
   string session_id = 1;
   oneof start {
     // Exclusive. Zero starts at the beginning; above the committed tail is OUT_OF_RANGE.
     uint64 after_cursor = 2;
-    StartBack back = 3;
     // Only entries committed after the opening snapshot.
     google.protobuf.Empty tail = 4;
   }
@@ -65,13 +70,6 @@ message FollowSessionRequest {
   repeated EventKind kinds = 5;
   // False ends successfully after caught_up; true ends with reconnect_required.
   bool follow = 6;
-}
-
-message StartBack {
-  EventKind kind = 1;
-  // Start at the count-th most recent retained entry of kind, inclusively; fewer starts at zero.
-  // Zero is INVALID_ARGUMENT.
-  uint32 count = 2;
 }
 
 // Event.observation's wire field numbers. Keep in sync when adding observation cases.
@@ -130,6 +128,42 @@ message FollowSessionResponse {
   // Highest cursor covered by entries or caught_up, including filtered entries. Retain this to
   // resume without gaps or duplicates; correction frames retain the last covered cursor.
   uint64 through_cursor = 6;
+}
+
+message ListSessionTurnsRequest {
+  string session_id = 1;
+  // 1 to 100.
+  uint32 limit = 2;
+  // Lists the turns that started before this one; NOT_FOUND if the Session has no such turn. Empty
+  // lists from the newest turn.
+  string before_turn_id = 3;
+}
+
+message ListSessionTurnsResponse {
+  // Newest first.
+  repeated SessionTurn turns = 1;
+  // The committed tail of the listing's snapshot.
+  uint64 through_cursor = 2;
+}
+
+// The entries from a TurnStarted through its TurnCompleted. A turn without a TurnCompleted runs
+// until the next turn starts, or through through_cursor if it is the newest.
+message SessionTurn {
+  string turn_id = 1;
+  // Its TurnStarted entry.
+  uint64 first_cursor = 2;
+  // Its TurnCompleted entry; absent while the turn runs.
+  optional uint64 completed_cursor = 3;
+  // Unspecified without a TurnCompleted.
+  .agentplane.proto.TurnStatus status = 4;
+  // Retained entries in the turn's cursor range, by kind, ascending kind; kinds with none are left
+  // out. A reader sizes an unread turn from them.
+  repeated KindCount counts = 5;
+}
+
+message KindCount {
+  EventKind kind = 1;
+  uint64 count = 2;
 }
 
 message ReadSessionEventsRequest {

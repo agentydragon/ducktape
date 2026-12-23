@@ -38,21 +38,16 @@ func validEventKind(kind historypb.EventKind) bool {
 	return kind != historypb.EventKind_EVENT_KIND_UNSPECIFIED && exists
 }
 
-// ResolveFollowStart resolves the inclusive back start into an exclusive resume cursor. Tail is
-// resolved against one committed snapshot, so subsequent reads include every later commit.
+// ResolveFollowStart resolves the start into an exclusive resume cursor. Tail is resolved against one
+// committed snapshot, so subsequent reads include every later commit.
 func (s *Store) ResolveFollowStart(ctx context.Context, sessionID uuid.UUID, request *historypb.FollowSessionRequest) (uint64, error) {
 	for _, kind := range request.GetKinds() {
 		if !validEventKind(kind) {
 			return 0, invalid("event kind")
 		}
 	}
-	switch start := request.GetStart().(type) {
-	case *historypb.FollowSessionRequest_AfterCursor:
-	case *historypb.FollowSessionRequest_Back:
-		if start.Back.GetCount() == 0 || !validEventKind(start.Back.GetKind()) {
-			return 0, invalid("back start")
-		}
-	case *historypb.FollowSessionRequest_Tail:
+	switch request.GetStart().(type) {
+	case *historypb.FollowSessionRequest_AfterCursor, *historypb.FollowSessionRequest_Tail:
 	default:
 		return 0, invalid("missing follow start")
 	}
@@ -70,21 +65,6 @@ func (s *Store) ResolveFollowStart(ctx context.Context, sessionID uuid.UUID, req
 			after = start.AfterCursor
 		case *historypb.FollowSessionRequest_Tail:
 			after = last
-		case *historypb.FollowSessionRequest_Back:
-			upper, remaining := last, uint64(start.Back.GetCount())
-			for remaining > 0 {
-				count := int(min(remaining, 1000))
-				references, err := eventReferences(ctx, tx, sessionID, 0, upper, []historypb.EventKind{start.Back.GetKind()}, count, true)
-				if err != nil {
-					return err
-				}
-				if len(references) < count {
-					return nil
-				}
-				upper = references[len(references)-1].cursor - 1
-				remaining -= uint64(count)
-			}
-			after = upper
 		}
 		return nil
 	})
