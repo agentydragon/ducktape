@@ -24,13 +24,13 @@ bang for the buck"; maybe a limited load for visible reasoning, which on Qwen "c
 stream a lot of bytes"; and "save the streaming if i'm not looking at a ongoing streaming
 reasoning block in expanded view".
 
-| Goal                 | Mechanism                                                                                               |
-| -------------------- | ------------------------------------------------------------------------------------------------------- |
-| Streaming            | `FollowSession` with a view filter: Events as they commit, deltas only for items still running          |
-| Range fetches        | `ReadSessionEvents` forward or back by cursor, or by `item_id`, under the same filter                   |
-| Filtering            | superseded deltas dropped; byte budgets per field and item kind: whole, a capped prefix, or only a size |
-| Tail jump from stale | start at the n-th last item with the window's context first; then only items the cache held as running  |
-| On-device cache sync | the cache holds Events by cursor; it syncs by `after_cursor` and drops settled and removed ranges       |
+| Goal                 | Mechanism                                                                                                           |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Streaming            | `FollowSession` with a view filter: Events as they commit, deltas only for items still running                      |
+| Range fetches        | `ReadSessionEvents` by turn ID, item ID or cursor, under the same filter                                            |
+| Filtering            | superseded deltas dropped; byte budgets per field and item kind: whole, a capped prefix, or only a size             |
+| Tail jump from stale | list the newest turn IDs, then read them with the window's context first; then only items the cache held as running |
+| On-device cache sync | the cache holds Events by cursor; it syncs by `after_cursor` and drops settled and removed ranges                   |
 
 ## Why replace Electric
 
@@ -60,9 +60,9 @@ more and friendly display lives mainly in the authored-thread view.
 - **One fold.** The browser's is the only one. Operator, 22:19 UTC: "it's not good to try to do
   fold-like jobs in two places (actions service and history, be that history's frontend or
   backend)", and Action Service actions should be "thin wrappers around history grpcs". So
-  `read_turns` stops running its own `TurnProjection` and wraps the filtered Event read. Agents
-  still read one format across harnesses: normalized Events are one schema for Codex, Claude and
-  the Sampler.
+  `history/read_turns` and its `TurnProjection` go. Agents list turn IDs and read them through thin
+  wrappers of the History RPCs below. Agents still read
+  one format across harnesses: normalized Events are one schema for Codex, Claude and the Sampler.
 - **Cost.** About 1.3 to 1.4 times the bytes of a fold-row API per open (below), and a TypeScript port
   of `threadfold`: 1,308 lines of Go plus 1,231 of tests. Its `golden.json` corpus already carried one
   port, from the Python fold to Go.
@@ -109,15 +109,18 @@ fold position across 498 threads is p50 904, p90 7,446, p99 41,147 and at most 1
 ## Model
 
 - **Position:** the entry cursor. Cursors are sparse: settlements, removals and filtered kinds leave
-  gaps. Each journal block holds one kind and lists its cursors, so History counts entries of a kind
-  below a cursor without decoding payloads. The frontend sizes an unloaded gap from those counts.
+  gaps.
+- **Turn:** the entries from a `TurnStarted` to its `TurnCompleted`, and the confirmed inputs that
+  name it. Turns are what a reader lists and reads by ID. Each journal block holds one kind and lists
+  its cursors, so History counts a turn's entries by kind without decoding payloads; the frontend
+  sizes unread turns from those counts.
 - **Item:** the entries sharing an `item_id`: `ItemStarted`, its deltas, `ToolArguments`,
   `ItemCompleted`, and `ConversationReconciled` entries that name it. `ItemCompleted` and
   `ToolArguments` carry the whole content, so a completed item's deltas add nothing. History takes an
   item's kind from its `ItemStarted`; `ItemCompleted` carries none.
 - **Watermark:** `through_cursor`, as `FollowSession` reports it today.
-- **Held state:** cursor ranges held in full under one view filter, the entries in them, and the
-  items in them that had not completed.
+- **Held state:** the turn list, the turns held in full under one view filter, their entries, and
+  the items in them that had not completed.
 
 Client rules: entries never change, so a repeated entry is the same entry. Settled and removed
 ranges delete held entries. A cut body is replaced by a read of more of it.
@@ -128,38 +131,87 @@ it has sent, so any replica serves any stream (O2), and a reconnect is the same 
 ## API
 
 Changes to `history_service/api/history/history_service.proto`; RPCs not shown are unchanged.
-`FollowSession` gains `BROWSER_ACCESS_CALLER`.
+`FollowSession` gains `BROWSER_ACCESS_CALLER`. Reads name absolute IDs. Operator, 22:28 UTC: "the
+api should be more like "give me ID 123456" or "tell me last 20 turn IDs"", not "give me whatever
+turn is 3 turns ago from the current one". So `StartBack` goes; it has no caller outside History's
+tests.
 
 ```proto
 service HistoryService {
-  // Changed: a view filter, window context, and browser access.
+  // Changed: a view filter, window context, browser access; no back start.
   rpc FollowSession(FollowSessionRequest) returns (stream FollowSessionResponse);
-  // Changed: a view filter, backward reads and item reads.
+  // Changed: a view filter, and reads by turn, item or end cursor.
   rpc ReadSessionEvents(ReadSessionEventsRequest) returns (ReadSessionEventsResponse);
+  // New: the Session's turn IDs, newest first.
+  rpc ListSessionTurns(ListSessionTurnsRequest) returns (ListSessionTurnsResponse);
   // New: body text of entries, in byte-bounded parts.
   rpc ReadEventBodies(ReadEventBodiesRequest) returns (ReadEventBodiesResponse);
 }
 
 message FollowSessionRequest {
-  // Fields 1 to 6 unchanged.
+  // Fields 1, 2 and 4 to 6 unchanged.
+  // Removed: the StartBack start.
+  reserved 3;
   // New: filters for a thread view. Absent keeps today's stream.
   ViewFilter view = 7;
 }
 
 message ReadSessionEventsRequest {
-  // Fields 1 to 4 unchanged.
+  string session_id = 1;
+  // Changed: one selection. after_cursor keeps its number.
+  oneof select {
+    uint64 after_cursor = 2;
+    // New: the newest limit matching entries before this cursor.
+    uint64 before_cursor = 6;
+    // New: these turns' entries. At most 20.
+    TurnIds turns = 7;
+    // New: these items' entries wherever they are, with the ConversationReconciled
+    // entries that name them. At most 32.
+    ItemIds items = 8;
+  }
+  // Fields 3 and 4 unchanged.
   ViewFilter view = 5;
-  // New: the entries before this cursor, newest limit of them. Not with after_cursor.
-  optional uint64 before_cursor = 6;
-  // New: only these items' entries, wherever they are. At most 32. Not with a cursor bound.
-  repeated string item_ids = 7;
+}
+
+message TurnIds {
+  repeated string turn_ids = 1;
+}
+
+message ItemIds {
+  repeated string item_ids = 1;
 }
 
 message ReadSessionEventsResponse {
   // Fields 1 to 5 unchanged.
   // New, with a view filter.
   repeated BodyCut cuts = 6;
-  repeated KindCount counts_before = 7;
+  // New: with view.window_context.
+  WindowContext context = 7;
+}
+
+message ListSessionTurnsRequest {
+  string session_id = 1;
+  // At most 100.
+  uint32 limit = 2;
+  // Absent lists from the newest turn.
+  string before_turn_id = 3;
+}
+
+message ListSessionTurnsResponse {
+  // Newest first.
+  repeated SessionTurn turns = 1;
+  uint64 through_cursor = 2;
+}
+
+message SessionTurn {
+  string turn_id = 1;
+  // Its TurnStarted entry.
+  uint64 first_cursor = 2;
+  // Its TurnCompleted entry; absent while the turn runs.
+  optional uint64 completed_cursor = 3;
+  agentplane.proto.TurnStatus status = 4;
+  // The turn's entries by kind, to size it before reading it.
+  repeated KindCount counts = 5;
 }
 
 message ViewFilter {
@@ -174,7 +226,8 @@ message ViewFilter {
   // has open. Each names the bytes already held; an open first sends the item's later
   // deltas past them. At most 32.
   repeated FollowedItem follow_items = 3;
-  // For a back or tail start: send a context frame before the window's entries.
+  // Send what the view needs from before the read's first entry: a context frame on
+  // FollowSession, the context field on ReadSessionEvents.
   bool window_context = 4;
 }
 
@@ -216,7 +269,6 @@ message BodyCut {
 
 message KindCount {
   EventKind kind = 1;
-  // Retained entries of kind below the response's first cursor.
   uint64 count = 2;
 }
 
@@ -229,7 +281,7 @@ message Entries {
 message FollowSessionResponse {
   oneof frame {
     // Fields 1 to 5 unchanged.
-    // New: only as the first frame of a back or tail start with window_context.
+    // New: only as the first frame, with window_context.
     WindowContext context = 7;
   }
   // Field 6 unchanged.
@@ -244,8 +296,6 @@ message WindowContext {
   // start: no confirmation, failure or no-op names them yet.
   repeated .agentplane.proto.EventEntry entries = 1;
   repeated BodyCut cuts = 2;
-  // For the request's kinds.
-  repeated KindCount counts_before = 3;
 }
 
 message ReadEventBodiesRequest {
@@ -283,25 +333,29 @@ message EventBody {
 
 With `skip_superseded_deltas`, a live stream still sends a running item's deltas up to its budget,
 then its completion. Errors follow the other History reads: `NOT_FOUND` for a missing or
-out-of-scope Session, `INVALID_ARGUMENT` for a bound or a conflicting start, `OUT_OF_RANGE` for a
-cursor past the tail.
+out-of-scope Session or turn, `INVALID_ARGUMENT` for a bound, `OUT_OF_RANGE` for a cursor past the
+tail.
 
 ## Cases
 
 Byte figures use the staging sample above, uncompressed, with these budgets: reply text 64 KiB,
 reasoning a 512 B prefix, arguments 2 KiB, input 16 KiB, output only its size.
 
-- **Fresh open.** `FollowSession` from `StartBack{ITEM_STARTED, 90}` with the view kinds, the
-  budgets, `skip_superseded_deltas`, `window_context` and `follow`. About 49 KB for a GPT thread and
-  69 KB for a Qwen one (estimated from the per-kind sizes), against 35 and 55 KB for a fold-row API
-  and 164 and 196 KB with every body. An item costs two envelopes, start and completion, where a fold
-  row is one.
-- **Reload from a stale cache.** Cached cursors C1 to C2 at watermark W; the agent has run on. Cached
-  Events fold and show at once, marked as not yet current. The open sends the tail with its context.
-  Items the cache held as running come by `item_ids`. Below the tail, `counts_before` sizes the gap
-  down to C2, which loads only if the reader scrolls there (E2, E5).
-- **Scroll back.** `ReadSessionEvents` with `before_cursor` at the oldest held cursor, the same filter
-  (E4). An item split across pages joins in the cache. Adjacent ranges merge.
+- **Fresh open.** `ListSessionTurns` for the newest 20 turns, then `FollowSession` from the first
+  cursor of the oldest turn that, by the counts, fills about 90 rows, with the view kinds, the budgets,
+  `skip_superseded_deltas`, `window_context` and `follow`. About 49 KB for a GPT thread and 69 KB for
+  a Qwen one (estimated from the per-kind sizes), against 35 and 55 KB for a fold-row API and 164 and
+  196 KB with every body. An item costs two envelopes, start and completion, where a fold row is one.
+  The list costs one more round trip. A newest turn too long to show whole is read from its end with
+  `before_cursor`, then followed.
+- **Reload from a stale cache.** Cached turns at watermark W; the agent has run on. Cached Events
+  fold and show at once, marked as not yet current. `ListSessionTurns` names the new turns; the open
+  follows from the oldest of them it shows. Items the cache held as running come by item ID. Turns
+  between the cache and the tail are sized from their counts and load only if the reader scrolls
+  there (E2, E5).
+- **Scroll back.** `ReadSessionEvents` for the next turn IDs in the list, with the same filter (E4),
+  listing further back with `before_turn_id` when the list runs out. An item split across turns
+  joins in the cache.
 - **Open a large tool output.** The folded row shows its size from `BodyCut`. Opening reads the first
   64 KiB with `ReadEventBodies`; "show more" reads on from the returned offset; `last_bytes` shows
   the end of a long command first. A still-running call reopens the stream with it in
@@ -322,16 +376,16 @@ reasoning a 512 B prefix, arguments 2 KiB, input 16 KiB, output only its size.
 - `sessions/fold/` ports `threadfold` to TypeScript and emits the same `ThreadEntity` messages, so
   `thread_cards.tsx` and the row views render unchanged. Vitest specs run the `golden.json` scenarios
   against it.
-- The fold is incremental: entries apply in cursor order, and an entry outside the held ranges (an
+- The fold is incremental: entries apply in cursor order, and an entry outside the held turns (an
   item read, a window context) applies as the Go fold applies an out-of-order batch.
 - The evidence view takes an item's cursors from the fold. `ReadNativeFrames` reads by observation
   cursor; its entity key and epoch fields go when `ReadEntityEvidence` does.
 
 ## Browser cache
 
-- An entry per Session stores the held ranges, the view filter they were read with, entries as binary
-  `EventEntry`, body cuts, extra body text read by offset, the watermark and the gap counts. Folded rows
-  live in memory only.
+- An entry per Session stores the turn list, the held turns and the view filter they were read with,
+  entries as binary `EventEntry`, body cuts, extra body text read by offset, and the watermark.
+  Folded rows live in memory only.
 - One IndexedDB transaction writes a frame's entries with the watermark they are current to, so a
   saved watermark never claims entries the cache lacks.
 - A changed default budget leaves held entries valid: a cut body reads more on demand.
@@ -339,20 +393,20 @@ reasoning a 512 B prefix, arguments 2 KiB, input 16 KiB, output only its size.
   `agentplane-history-v1` without awaiting it. Never delete object stores in `upgradeneeded`: on
   2026-12-22 that most likely held every thread on "Loading thread…" while a 784 MB cache upgraded.
 - Eviction stays as it is (bodies first, then threads, least recently used) in the
-  `agentplane-history` bucket that logout clears. A client may drop a held range far from the reader.
+  `agentplane-history` bucket that logout clears. A client may drop held turns far from the reader.
   D6 stays deferred.
 
 ## App and authorization
 
-- The App adds `FollowSession` and `ReadEventBodies` to its `history` upstream binding, the caller
-  facade that forwards `ReadSessionEvents` and `WatchSessionSummaries`. No App handler, cache or RPC.
-  It sets its `Agentplane-Cache-Account` header on `FollowSession`, as on `ReadThreadEntities`. The
-  browser uses binary Connect through `followConnect`.
+- The App adds `FollowSession`, `ListSessionTurns` and `ReadEventBodies` to its `history` upstream
+  binding, the caller facade that forwards `ReadSessionEvents` and `WatchSessionSummaries`. No App
+  handler, cache or RPC. It sets its `Agentplane-Cache-Account` header on `FollowSession`, as on
+  `ReadThreadEntities`. The browser uses binary Connect through `followConnect`.
 - History applies the caller's Identity scope as for `ReadSessionEvents`. `FollowSession` already
   ends with `reconnect_required` at its lease or a drain, so a revoked reader is refused at its next
   open.
-- Bounds: 32 followed items, 32 item reads, budgets at most 256 KiB, body reads 4 MiB. Frames stay
-  at 128 entries or 1 MiB, as today.
+- Bounds: 100 listed turns, 20 turn reads, 32 item reads, 32 followed items, budgets at most
+  256 KiB, body reads 4 MiB. Frames stay at 128 entries or 1 MiB, as today.
 
 ## Rollout
 
@@ -361,17 +415,20 @@ Each step ships alone. Electric keeps serving until step 6, which removes the ro
 incompatible cutover that requires a frontend reload", so the frontend switches in one change with
 no side-by-side period.
 
-1. **History view filter:** `ViewFilter` on `FollowSession` and `ReadSessionEvents`, backward and
-   item reads, `WindowContext`, counts, `ReadEventBodies`. Go component tests over Postgres; no
-   k3s. Tests: a delta is dropped only when its completion is covered; a running item stops at its
-   prefix and resumes with `follow_items`; the window context carries open commands and continued
-   items; counts match the entries below.
-2. **App routing** of the two procedures and the cache-account header.
-3. **Agent reads:** `history/read_turns` becomes a thin wrapper of a bounded `FollowSession`: back
-   from the n-th last `TurnStarted`, `follow` off, the view filter, Events in the result. Older pages
-   read with `before_cursor`. Delete `TurnProjection` (`action_service/internal/sessionclient/turns.go`);
-   the App's rendering of `read_turns` results (`app/frontend/actions/rendering/orchestration.tsx`)
-   follows the new shape. `wait_for_turn` already wraps `FollowSession`.
+1. **History reads:** `ViewFilter` on `FollowSession` and `ReadSessionEvents`; turn, item and
+   `before_cursor` reads; `ListSessionTurns`; `WindowContext`; `ReadEventBodies`; `StartBack`
+   removed. Go component tests over Postgres; no k3s. Tests: a delta is dropped only when its
+   completion is covered; a running item stops at its prefix and resumes with `follow_items`; the
+   window context carries open commands and continued items; a turn read includes its confirmed
+   inputs; turn counts match the turn's entries.
+2. **App routing** of the three procedures and the cache-account header.
+3. **Agent reads:** `history/read_session_events` passes the new selection and view filter through
+   and returns History's response as is; a new `history/list_session_turns` wraps
+   `ListSessionTurns`. Remove `history/read_turns` and
+   its `ReadTurns` and `TurnProjection` (`action_service/internal/sessionclient/`); the agent guides
+   (`action_service/docs/agents/session_delegation.md`, `action_service/session_delegation/README.md`)
+   and the App's `read_turns` notification and rendering move to `read_session_events`.
+   `wait_for_turn` already wraps `FollowSession`.
 4. **Frontend fold** in `sessions/fold/`, passing the golden scenarios. Nothing uses it yet.
 5. **Frontend cutover:** `sessions/history_sync/` replaces `sessions/electric/` as the `ThreadSync`
    implementation (`sessions/thread_sync.ts`), folding with step 4, with the new IndexedDB database;
