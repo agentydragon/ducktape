@@ -158,6 +158,7 @@ from cluster.cdk8s.agentplane.environment import (
     McpEdgeProps,
     OrchestrationProps,
     ReplicaProfile,
+    ServiceActionGroupProps,
 )
 from cluster.cdk8s.agentplane.kubernetes_accounts import KubernetesAccounts
 from cluster.cdk8s.agentplane.model_selections import HarnessRoutes, model_configs
@@ -421,6 +422,9 @@ def actions_props(
         orchestration_v1=OrchestrationProps(
             presets=app_settings.orchestration_presets(sandbox_presets=_SANDBOX_PRESETS, thread_presets=_THREAD_PRESETS)
         ),
+        # A launcher drives the Session it opens in its launched Sandbox through these groups.
+        sessions=ServiceActionGroupProps(),
+        history=ServiceActionGroupProps(),
     )
 
 
