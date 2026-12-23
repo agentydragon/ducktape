@@ -464,7 +464,19 @@ async def test_storage_settings_show_cached_thread_usage(review_view: VisualPage
     await page.get_by_role("button", name="Settings", exact=True).click()
     await page.get_by_role("tab", name="Storage", exact=True).click()
     storage = page.get_by_role("tabpanel", name="Storage", exact=True)
-    await expect(storage.get_by_text("1 thread window · 90 message bodies", exact=True)).to_be_visible()
+    usage = storage.get_by_text("1 thread window · 90 message bodies", exact=True)
+    await expect(usage).to_be_visible()
+    await expect(storage.get_by_text("used (estimated)")).to_be_visible()
+
+    # Chromium's origin-wide estimate fluctuates with unrelated writes. Give only the
+    # visual refresh a fixed estimate and keep reading the actual Thread cache.
+    await page.evaluate("navigator.storage.estimate = async () => ({usage: 1.5 * 2 ** 20, quota: 4 * 2 ** 30})")
+    try:
+        await storage.get_by_role("button", name="Refresh").click()
+        await expect(storage.get_by_text("1.5 MiB of 4 GiB used (estimated)", exact=True)).to_be_visible()
+    finally:
+        await page.evaluate("delete navigator.storage.estimate")
+    await expect(usage).to_be_visible()
     await review_view.capture(name="settings-thread-cache", target=page.get_by_role("dialog"))
 
 
