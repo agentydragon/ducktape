@@ -29,6 +29,7 @@ import { threadSync } from "../sessions/electric/sync";
 import { DraftPresenceProvider } from "../sessions/draft_presence";
 import { ThreadSyncContext } from "../sessions/thread_sync";
 import { TopbarContext, TopbarTitle, type TopbarSlots } from "./topbar";
+import { NewVersionNotice } from "./new_version";
 import { appDocumentTitle } from "./tab_metadata";
 import "./shell.css";
 
@@ -196,6 +197,7 @@ function AppRoutes(): JSX.Element {
               <div className="agentplane-topbar-actions" ref={actionsRef} />
               <ConnectionIndicator />
             </div>
+            <NewVersionNotice />
             {/* The sidebar carries the queue while it is open, and the Actions pages are the queue. */}
             <ActionsAttentionBar visible={!sidebarOpen && actionsRoute === null} />
             <div className={`agentplane-shell-main-content${fullBleed ? " agentplane-shell-fullbleed" : ""}`}>

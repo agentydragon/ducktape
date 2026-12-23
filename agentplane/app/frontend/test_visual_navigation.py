@@ -430,6 +430,20 @@ async def test_system_status_page(view: VisualPage, app: AgentplaneFixture, view
     await view.capture(target=page.locator("#app"))
 
 
+@DESKTOP_AND_MOBILE
+async def test_new_version_notice(view: VisualPage, app: AgentplaneFixture) -> None:
+    """A tab returning to the foreground after a rollout offers a reload under the topbar."""
+    await app.serve_new_build()
+    await app.mount_app("/")
+    await view.check(context="fixture ready")
+    page = view.page
+    await page.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
+    notice = page.get_by_role("region", name="New version")
+    await expect(notice.get_by_role("button", name="Reload")).to_be_visible()
+    await wait_for_stable(page)
+    await view.capture()
+
+
 async def open_phone_drawer(view: VisualPage, app: AgentplaneFixture) -> Page:
     """Mount the thread list and open its navigation drawer."""
     await app.mount_app("/")

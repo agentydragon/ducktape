@@ -2,6 +2,9 @@
 
 nginx's own ETag is the file's mtime and size. Bazel normalizes mtimes, so two builds whose file has
 the same size would share one; the ETag here comes from the file's bytes instead.
+
+One page also gets a build ID meta tag, a hash of every other served file. An open tab compares its
+own with the served page's to offer a reload (`shell/new_version.tsx`).
 """
 
 from __future__ import annotations
@@ -26,33 +29,46 @@ class SiteFile:
     etag: str
 
 
-def assemble_site(inputs: list[Path], out_dir: Path) -> list[SiteFile]:
-    """Copy `inputs` (files, or directories whose contents land at the root) into `out_dir`."""
-    sources: dict[Path, Path] = {}
+def assemble_site(inputs: list[Path], out_dir: Path, build_id_page: str) -> list[SiteFile]:
+    """Copy `inputs` (files, or directories whose contents land at the root) into `out_dir`.
+
+    `build_id_page` is the served path of the HTML page to stamp with the build ID.
+    """
+    sources: dict[str, Path] = {}
     for source in inputs:
         files = sorted(p for p in source.rglob("*") if p.is_file()) if source.is_dir() else [source]
         for path in files:
-            relative = path.relative_to(source) if source.is_dir() else Path(path.name)
-            if relative in sources:
-                raise ValueError(f"two inputs serve the same path: {relative=} {sources[relative]=} {path=}")
-            sources[relative] = path
+            uri = "/" + (path.relative_to(source) if source.is_dir() else Path(path.name)).as_posix()
+            if uri in sources:
+                raise ValueError(f"two inputs serve the same path: {uri=} {sources[uri]=} {path=}")
+            if not SERVED_PATH.fullmatch(uri) or uri.endswith(".gz"):
+                raise ValueError(f"cannot serve {uri=} from {path=}")
+            sources[uri] = path
+    if build_id_page not in sources:
+        raise ValueError(f"no input serves {build_id_page=}")
 
-    site = []
-    for relative, path in sorted(sources.items()):
-        uri = "/" + relative.as_posix()
-        if not SERVED_PATH.fullmatch(uri) or uri.endswith(".gz"):
-            raise ValueError(f"cannot serve {uri=} from {path=}")
-        content = path.read_bytes()
-        out = out_dir / relative
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_bytes(content)
-        if relative.suffix in COMPRESSIBLE_SUFFIXES:
-            compressed = gzip.compress(content, compresslevel=9, mtime=0)
-            if len(compressed) < len(content):
-                out.with_name(out.name + ".gz").write_bytes(compressed)
-        # Weak: the gzip and identity responses share it, as the same content in two encodings.
-        site.append(SiteFile(uri=uri, etag=f'W/"{hashlib.sha256(content).hexdigest()[:32]}"'))
-    return site
+    site = [serve(uri, path.read_bytes(), out_dir) for uri, path in sorted(sources.items()) if uri != build_id_page]
+    build = hashlib.sha256("".join(f"{f.uri} {f.etag}\n" for f in site).encode()).hexdigest()[:32]
+    page = sources[build_id_page].read_text(encoding="utf-8")
+    if page.count("</head>") != 1:
+        raise ValueError(f"{build_id_page=} needs exactly one </head> to stamp")
+    # shell/new_version.tsx reads this meta tag by name.
+    stamped = page.replace("</head>", f'  <meta name="agentplane-build" content="{build}" />\n  </head>')
+    site.append(serve(build_id_page, stamped.encode(), out_dir))
+    return sorted(site, key=lambda f: f.uri)
+
+
+def serve(uri: str, content: bytes, out_dir: Path) -> SiteFile:
+    """Write `content` at `uri`, with a gzip copy where it is a text format that gzip shrinks."""
+    out = out_dir / uri.removeprefix("/")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_bytes(content)
+    if out.suffix in COMPRESSIBLE_SUFFIXES:
+        compressed = gzip.compress(content, compresslevel=9, mtime=0)
+        if len(compressed) < len(content):
+            out.with_name(out.name + ".gz").write_bytes(compressed)
+    # Weak: the gzip and identity responses share it, as the same content in two encodings.
+    return SiteFile(uri=uri, etag=f'W/"{hashlib.sha256(content).hexdigest()[:32]}"')
 
 
 def nginx_etag_maps(site: list[SiteFile]) -> str:
@@ -70,13 +86,16 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out-dir", type=Path, required=True)
     parser.add_argument("--etags", type=Path, required=True, help="nginx include file to write")
+    parser.add_argument("--build-id-page", required=True, help="served path of the page to stamp")
     parser.add_argument("inputs", type=Path, nargs="+")
     args = parser.parse_args()
 
     if args.out_dir.exists():
         shutil.rmtree(args.out_dir)
     args.out_dir.mkdir(parents=True)
-    args.etags.write_text(nginx_etag_maps(assemble_site(args.inputs, args.out_dir)), encoding="utf-8")
+    args.etags.write_text(
+        nginx_etag_maps(assemble_site(args.inputs, args.out_dir, args.build_id_page)), encoding="utf-8"
+    )
 
 
 if __name__ == "__main__":

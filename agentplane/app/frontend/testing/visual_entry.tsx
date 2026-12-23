@@ -1042,6 +1042,24 @@ const visualHarness = {
     window.location.hash = route;
     mount(<App />);
   },
+  /** This page runs one build while the server holds another, as in a tab left open over a rollout. */
+  serveNewBuild(): void {
+    const meta = document.createElement("meta");
+    meta.name = "agentplane-build";
+    meta.content = "running-build";
+    document.head.append(meta);
+    registerRoutes([
+      "GET",
+      /^\/$/u,
+      () =>
+        new Response(
+          '<!doctype html><html><head><meta name="agentplane-build" content="served-build" /></head></html>',
+          {
+            headers: { "Content-Type": "text/html" },
+          }
+        ),
+    ]);
+  },
   asVmSandbox,
   setRunningSandboxConditions,
   addRealisticPolicyGrants(): void {

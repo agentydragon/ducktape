@@ -111,6 +111,7 @@ ts_library(
     ],
     tsconfig = "//agentplane/app/frontend:tsconfig",
     deps = [
+        ":new_version",
         ":shell_css",
         ":sidebar",
         ":tab_metadata",
@@ -143,6 +144,31 @@ ts_library(
         "//agentplane/app/frontend/system",
         "//agentplane/app/frontend/transport:stream_status",
         "//agentplane/app/frontend/ui:icons",
+    ],
+)
+
+ts_library(
+    name = "new_version",
+    srcs = ["new_version.tsx"],
+    tsconfig = "//agentplane/app/frontend:tsconfig",
+    deps = [
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//util/frontend:chunk_load",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "new_version_test",
+    srcs = ["new_version.test.tsx"],
+    deps = [
+        ":new_version",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/vitest",
+        "//util/frontend:chunk_load",
+        "//util/frontend:react_test_utils",
     ],
 )
 

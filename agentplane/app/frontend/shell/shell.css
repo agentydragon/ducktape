@@ -77,6 +77,18 @@
   flex: 0 0 auto;
 }
 
+.agentplane-new-version {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+  flex: 0 0 auto;
+  padding: 4px var(--mantine-spacing-sm);
+  border-bottom: 1px solid var(--mantine-color-blue-5);
+  background: var(--mantine-color-body);
+}
+
 @media (min-width: 48em) {
   .action-decision-button {
     min-width: 7rem;

@@ -44,6 +44,8 @@ def test_static_image_serves_compressed_assets_with_content_validators() -> None
         assert shell.text == index.text
         assert 'href="/main.css"' in shell.text
         assert 'src="/main.js"' in shell.text
+        # shell/new_version.tsx compares this tag with its own page's to offer a reload.
+        assert re.search(r'<meta name="agentplane-build" content="[0-9a-f]{32}" />\s*</head>', shell.text)
         assert shell.headers["etag"] == index.headers["etag"]
         assert shell.headers["cache-control"] == "no-cache"
         # The content ETag is the only validator: Bazel's fixed mtimes would make Last-Modified match every build.
