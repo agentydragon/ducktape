@@ -325,66 +325,70 @@ export function ThreadList({
 
   return (
     <div className="agentplane-thread-list">
-      <TextInput
-        size="xs"
-        placeholder="Search threads"
-        aria-label="Search threads"
-        leftSection={<IconSearch size={12} />}
-        value={searchInput}
-        onChange={(event) => setSearchInput(event.currentTarget.value)}
-      />
-      {error && (
-        <Text c="red" size="xs" px={4}>
-          {error}
-        </Text>
-      )}
-      {data === null && !error && (
-        <Text c="dimmed" size="xs" px={4}>
-          Loading threads…
-        </Text>
-      )}
-      {data !== null && groups.length === 0 && (
-        <Text c="dimmed" size="xs" px={4}>
-          {listing.search === null ? "No threads yet." : "No matching threads."}
-        </Text>
-      )}
-      {groups.map((group) => (
-        <ThreadGroupSection
-          inventoryFresh={sandboxInventoryFresh(sandboxesLive)}
-          key={group.identity}
-          group={group}
-          fresh={fresh}
-          current={current}
-          currentSandbox={group.sandbox !== null && sandboxRoute?.params.name === group.sandboxName}
-          detailed={detailed}
-          notices={notices}
-          onNavigate={onNavigate}
-          onOpen={(thread) => void openThread(thread)}
-          onToggleArchived={(thread) => void toggleArchived(thread)}
+      <div className="agentplane-thread-list-filters">
+        <TextInput
+          size="xs"
+          placeholder="Search threads"
+          aria-label="Search threads"
+          leftSection={<IconSearch size={12} />}
+          value={searchInput}
+          onChange={(event) => setSearchInput(event.currentTarget.value)}
         />
-      ))}
-      {data?.more && (
-        <Button
-          variant="subtle"
-          size="compact-xs"
-          onClick={() => setListing({ ...listing, limit: listing.limit + THREAD_PAGE })}
-        >
-          Show more threads
-        </Button>
-      )}
-      {(archived > 0 || listing.includeArchived) && (
-        <div className="agentplane-thread-list-archived-toggle">
-          <Text size="xs">Show archived ({archived})</Text>
-          <Switch
-            size="xs"
-            checked={listing.includeArchived}
-            onChange={(event) =>
-              setListing({ ...listing, includeArchived: event.currentTarget.checked, limit: THREAD_PAGE })
-            }
-            aria-label="Show archived threads"
+        {(archived > 0 || listing.includeArchived) && (
+          <div className="agentplane-thread-list-archived-toggle">
+            <Text size="xs">Show archived ({archived})</Text>
+            <Switch
+              size="xs"
+              checked={listing.includeArchived}
+              onChange={(event) =>
+                setListing({ ...listing, includeArchived: event.currentTarget.checked, limit: THREAD_PAGE })
+              }
+              aria-label="Show archived threads"
+            />
+          </div>
+        )}
+      </div>
+      <div className="agentplane-thread-list-results">
+        {error && (
+          <Text c="red" size="xs" px={4}>
+            {error}
+          </Text>
+        )}
+        {data === null && !error && (
+          <Text c="dimmed" size="xs" px={4}>
+            Loading threads…
+          </Text>
+        )}
+        {data !== null && groups.length === 0 && (
+          <Text c="dimmed" size="xs" px={4}>
+            {listing.search === null ? "No threads yet." : "No matching threads."}
+          </Text>
+        )}
+        {groups.map((group) => (
+          <ThreadGroupSection
+            inventoryFresh={sandboxInventoryFresh(sandboxesLive)}
+            key={group.identity}
+            group={group}
+            fresh={fresh}
+            current={current}
+            currentSandbox={group.sandbox !== null && sandboxRoute?.params.name === group.sandboxName}
+            detailed={detailed}
+            notices={notices}
+            onNavigate={onNavigate}
+            onOpen={(thread) => void openThread(thread)}
+            onToggleArchived={(thread) => void toggleArchived(thread)}
           />
-        </div>
-      )}
+        ))}
+        {data?.more && (
+          <Button
+            variant="subtle"
+            size="compact-xs"
+            onClick={() => setListing({ ...listing, limit: listing.limit + THREAD_PAGE })}
+          >
+            Show more threads
+          </Button>
+        )}
+      </div>
     </div>
   );
 }
