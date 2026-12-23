@@ -22,6 +22,7 @@ from agentplane.env.runtime.execution import executor_pb2, executor_pb2_grpc
 from agentplane.env.runtime.execution.testing.executor_companion import ExecutorCompanion, inspect_executor_companion
 from agentplane.grpc.calls import dial
 from agentplane.history_service.api.history import history_service_pb2
+from agentplane.history_service.testing.fixtures import workload_policy_controllers
 from agentplane.history_service.testing.go_service import wait_for_history_session
 from agentplane.native.codex.testing.requests import InputMessage, ResponsesRequest
 from agentplane.native.codex.testing.responses_sse import (
@@ -32,7 +33,7 @@ from agentplane.native.codex.testing.responses_sse import (
     response_stream,
 )
 from agentplane.native.testing.model_endpoint import ModelExchange
-from agentplane.net.peertls.config import CENTRAL_SAMPLER_URI
+from agentplane.net.peertls.config import ACTIONS_URI, CENTRAL_SAMPLER_URI, HISTORY_SERVICE_URI
 from agentplane.policy.testing.policy_controller_process import POLICY_MANAGER_URI
 from agentplane.proto import event_log_pb2, event_pb2, session_pb2
 from agentplane.sampler.api import sampler_admin_pb2, sampler_pb2
@@ -42,6 +43,8 @@ from agentplane.sampler.testing import Request, create_request, turn_completed, 
 from agentplane.system_tests.driver.action_cli import submission
 
 pytest_plugins = ("agentplane.sampler.gateway_stack",)
+
+policy_controllers = workload_policy_controllers(HISTORY_SERVICE_URI, ACTIONS_URI)
 
 
 async def test_gateway_shell_patch_and_history_survive_executor_loss(

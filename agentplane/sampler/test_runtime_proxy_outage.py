@@ -18,9 +18,11 @@ from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes impo
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import admitted, create_and_wait
 from agentplane.env.runtime.execution.testing.executor_companion import ExecutorCompanion
 from agentplane.history_service.api.history import history_service_pb2
+from agentplane.history_service.testing.fixtures import workload_policy_controllers
 from agentplane.native.codex.testing.requests import InputMessage, InputText, ResponsesRequest
 from agentplane.native.codex.testing.responses_sse import CustomToolCall, FunctionCall, Message, response_stream
 from agentplane.native.testing.model_endpoint import ModelExchange
+from agentplane.net.peertls.config import HISTORY_SERVICE_URI
 from agentplane.proto import event_log_pb2, event_pb2
 from agentplane.sampler.api import sampler_pb2
 from agentplane.sampler.gateway_stack import GatewayStack, assert_history_ready, capture_sampler_failure
@@ -31,8 +33,12 @@ from agentplane.sampler.testing_store import Store
 # gazelle:include_dep @pypi//protobuf
 pytest_plugins = ("agentplane.sampler.gateway_stack",)
 
+policy_controllers = workload_policy_controllers(HISTORY_SERVICE_URI)
+
 MODEL = "test-model"
 FIRST_TURN = "outage-turn"
+# The process appends a line here once per start; Code Mode's own host process never names it.
+MARKER = "outage-marker"
 
 
 @dataclass(frozen=True)
@@ -176,7 +182,7 @@ async def _start_live_read(stack: GatewayStack, sandbox: SandboxCluster, tmp_pat
         await stack.dispatcher.submit_input(session_id, FIRST_TURN, "Run one process across a Runtime proxy outage."),
     )
     command = (
-        f"printf 'once\\n' >> marker; while [ ! -f {shlex.quote(release.name)} ]; do sleep 0.1; done; "
+        f"printf 'once\\n' >> {MARKER}; while [ ! -f {shlex.quote(release.name)} ]; do sleep 0.1; done; "
         "printf 'finished\\n'"
     )
     await _send_cell(
@@ -203,7 +209,12 @@ async def _start_live_read(stack: GatewayStack, sandbox: SandboxCluster, tmp_pat
             initializes.add(correlation)
         elif direction == "result" and correlation in initializes and payload.get("outcome") == "completed":
             native_session_id = payload["execution_session_id"]
-        elif direction == "dispatch" and payload.get("method") == "process/start" and isinstance(params, dict):
+        elif (
+            direction == "dispatch"
+            and payload.get("method") == "process/start"
+            and isinstance(params, dict)
+            and MARKER in json.dumps(params)
+        ):
             process_ids.append(params["processId"])
     (process_id,) = process_ids
     assert isinstance(native_session_id, str)
@@ -289,7 +300,7 @@ async def test_live_read_resumes_across_runtime_proxy_outage(
         assert "Script completed" in read, read
         assert "finished\\n" in read, read
         assert '"exit_code":0' in read, read
-        assert (live.workspace / "marker").read_text() == "once\n", "the process start was replayed or lost"
+        assert (live.workspace / MARKER).read_text() == "once\n", "the process start was replayed or lost"
         await _finish_and_accept_next_input(stack, live, exchange, after=f"a Runtime proxy {stop}")
 
 
@@ -322,7 +333,7 @@ async def test_outage_past_resume_budget_reports_unknown_outcome(
         assert "The command was not replayed" in read, read
 
         await stack.environments.wait_for_runner(stack.remote, sandbox)
-        await _send_cell(exchange, "probe", 'text((await tools.exec_command({cmd: "cat marker"})).output);')
+        await _send_cell(exchange, "probe", f'text((await tools.exec_command({{cmd: "cat {MARKER}"}})).output);')
         exchange, probe = await _settled_cell(stack, await stack.endpoint.next_after_cold_tool(), "probe")
         assert "Script completed" in probe, probe
         assert "once\n" in probe, "the process start was replayed or lost: " + probe
@@ -349,16 +360,13 @@ async def test_exec_server_loss_during_outage_notifies_model(
         await proxy.restart(while_stopped=while_stopped)
         exchange, _ = await _settled_cell(stack, await stack.endpoint.next_after_cold_tool(), "read")
         visible = json.dumps(exchange.request.body)
+        fresh = f"printf 'fresh\\n' >> {MARKER}; cat {MARKER}"
         assert "retained exec-server session was definitively lost" in visible, visible
         assert "no mutation was replayed" in visible, visible
-        await _send_cell(
-            exchange,
-            "fresh",
-            "text((await tools.exec_command({cmd: \"printf 'fresh\\\\n' >> marker; cat marker\"})).output);",
-        )
-        exchange, fresh = await _settled_cell(stack, await stack.endpoint.next_after_cold_tool(), "fresh")
-        assert "Script completed" in fresh, fresh
-        assert "once\nfresh\n" in fresh, fresh
+        await _send_cell(exchange, "fresh", f"text((await tools.exec_command({{cmd: {json.dumps(fresh)}}})).output);")
+        exchange, output = await _settled_cell(stack, await stack.endpoint.next_after_cold_tool(), "fresh")
+        assert "Script completed" in output, output
+        assert "once\nfresh\n" in output, output
         await _native_session(
             stack.store, live.session_id, after=live.cursor, original=live.native_session_id, expect="replacement"
         )

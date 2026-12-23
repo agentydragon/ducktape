@@ -1,6 +1,8 @@
 """The real central sampling stack on the host: Gateway, Runner, exec-server, Environments, History, Dispatcher.
 
-Register per module (`pytest_plugins`): every test using it starts the whole stack.
+Register per module (`pytest_plugins`): every test using it starts the whole stack. The test module defines
+`policy_controllers` with `workload_policy_controllers`, History among its readers. It must be the module's:
+defined here, the History plugin's fixture of that name, registered after this one, would win.
 """
 
 import asyncio
@@ -32,7 +34,6 @@ from agentplane.env.e2e.testing.history_ingress import history_ingress
 from agentplane.env.e2e.testing.process import RunningRunner
 from agentplane.env.runtime.execution.testing.executor_companion import ExecutorCompanion, inspect_executor_companion
 from agentplane.history_service.api.history import history_service_pb2
-from agentplane.history_service.testing.fixtures import workload_policy_controllers
 from agentplane.history_service.testing.go_service import GoHistoryService, go_history_service, migrate_history_database
 from agentplane.identity.auth import delegation_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
@@ -42,7 +43,6 @@ from agentplane.net.peertls.config import (
     CENTRAL_SAMPLER_URI,
     GATEWAY_RUNTIME_PROXY_URI,
     GATEWAY_SESSIONS_URI,
-    HISTORY_SERVICE_URI,
     SANDBOX_CONTROLLER_URI,
 )
 from agentplane.policy.testing.policy_controller_process import PolicyControllers
@@ -72,9 +72,6 @@ pytest_plugins = (
     "testing.postgres_fixtures",
 )
 logger = logging.getLogger(__name__)
-
-
-policy_controllers = workload_policy_controllers(HISTORY_SERVICE_URI, ACTIONS_URI)
 
 
 @asynccontextmanager
