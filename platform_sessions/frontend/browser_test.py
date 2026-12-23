@@ -744,7 +744,8 @@ async def test_unauthorized_api_response_redirects_to_login(
     context = await browser.new_context(color_scheme="light")
     page = await context.new_page()
     await page.goto(origin, wait_until="domcontentloaded")
-    await expect(page.get_by_text("Connected").first).to_be_visible()
+    # A status request still in flight would get the 401 and redirect before the click.
+    await expect(page.get_by_text("Connected", exact=True)).to_have_count(len(state["instances"]))
     state["signed_out"] = True
     async with page.expect_navigation(url="**/auth/login"):
         await page.get_by_role("button", name="Check again").first.click()
