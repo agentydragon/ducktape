@@ -112,6 +112,19 @@ Object.assign(window, {
         // The seeded tail has three pages of 30 complete messages.
         return refs.length >= 90 && refs.every((ref) => ids.has(bodyId(saved.id, ref)));
       }),
+    // What populated() found, for a wait that timed out. False: no cache database.
+    describe: (thread: string) =>
+      inspect(async (store) => {
+        const ids = new Set(await read(store.getAllKeys()));
+        return (await windows(store, thread)).map(({ id, value }) => {
+          const refs = textRefs(value.rows);
+          return {
+            highest: value.highest,
+            textRefs: refs.length,
+            missingBodies: refs.filter((ref) => !ids.has(bodyId(id, ref))).length,
+          };
+        });
+      }),
     dropBody: ({ thread, item }: { thread: string; item: string }) =>
       edit(async (entries, tx) => {
         const saved = await windows(entries, thread);

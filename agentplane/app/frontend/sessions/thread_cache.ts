@@ -171,7 +171,8 @@ export class ThreadCache {
     if (!account) return null;
     try {
       return new ThreadCache(await database(), JSON.stringify([account, threadId, epoch]));
-    } catch {
+    } catch (error) {
+      console.warn("Thread cache unavailable", error);
       return null;
     }
   }
@@ -229,8 +230,11 @@ export class ThreadCache {
         }
         const old = entries.get(id);
         old.onsuccess = () => {
-          if ((old.result?.version ?? null) !== this.version) this.writable = false;
-          else put();
+          if ((old.result?.version ?? null) === this.version) put();
+          else {
+            console.warn("The saved thread window was changed or removed elsewhere: no longer saving it");
+            this.writable = false;
+          }
         };
       };
       await done;
@@ -252,7 +256,8 @@ export class ThreadCache {
       // Without an explicit page boundary, missing tail rows cannot be detected reliably.
       const saved = await this.read<Partial<SavedWindow>>("window");
       return saved && saved.highest !== undefined ? (saved as SavedWindow) : null;
-    } catch {
+    } catch (error) {
+      console.warn("Could not read the saved thread window", error);
       return null;
     }
   }
@@ -260,22 +265,25 @@ export class ThreadCache {
     if (this.writable)
       try {
         await this.write("window", window);
-      } catch {
+      } catch (error) {
+        console.warn("Could not save the thread window: it stops being saved", error);
         this.writable = false;
       }
   }
   async readBody(id: string): Promise<string[] | null> {
     try {
       return await this.read<string[]>(id);
-    } catch {
+    } catch (error) {
+      console.warn("Could not read a saved message body", error);
       return null;
     }
   }
   async saveBody(id: string, chunks: string[]): Promise<void> {
     try {
       await this.write(id, chunks);
-    } catch {
-      /* Disk storage is optional. */
+    } catch (error) {
+      // Disk storage is optional.
+      console.warn("Could not save a message body", error);
     }
   }
 }
