@@ -12,15 +12,13 @@ from contextlib import AbstractAsyncContextManager, asynccontextmanager, context
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
-from typing import cast
-from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 import httpx
 import pytest
-from playwright.async_api import Locator, Page, TimeoutError as PlaywrightTimeoutError, async_playwright
-from python.runfiles import Runfiles
+from playwright.async_api import Locator, Page, async_playwright
 
+from agentplane.app.frontend.testing.history_interactions import expect_projected_cursor, thread_page_script
 from agentplane.app.testing import history_probe, thread_view_marks
 from agentplane.app.testing.browser_certificate import BrowserCertificate, browser_certificate
 from agentplane.app.testing.history import SessionHistory
@@ -226,9 +224,7 @@ async def page(
         await context.add_init_script(path=thread_view_marks.script_path())
         if capture_geometry:
             await context.add_init_script(path=history_probe.script_path())
-        await context.add_init_script(
-            path=Runfiles.CreateOrRaise().root() / "ducktape/agentplane/app/testing/thread_page.js"
-        )
+        await context.add_init_script(path=thread_page_script())
         await context.tracing.start(screenshots=True, snapshots=True, sources=True)
         opened = await context.new_page()
         await history_probe.throttle_cpu(context, opened)
@@ -246,16 +242,6 @@ async def page(
                 opened, undeclared_outputs_dir() / f"{request.node.name}-thread-view-marks.jsonl"
             )
             await context.tracing.stop(path=undeclared_outputs_dir() / f"{request.node.name}-trace.zip")
-
-
-async def expect_projected_cursor(page: Page, cursor: int) -> None:
-    await page.wait_for_function(
-        """cursor => {
-            const value = document.querySelector('[data-projection-cursor]')?.dataset.projectionCursor;
-            return value !== undefined && BigInt(value) >= BigInt(cursor);
-        }""",
-        arg=str(cursor),
-    )
 
 
 @dataclass
@@ -522,60 +508,3 @@ def append_items(thread_browser: ThreadBrowser, prefix: str, numbers: range) -> 
 
 def message_composer(page: Page) -> Locator:
     return page.get_by_role("textbox", name="Message", exact=True)
-
-
-async def capture_reading_anchor(area: Locator) -> dict[str, str | float]:
-    """The first row whose bottom is below the viewport top, and its position -- the reader's
-    place, sampled once two consecutive frames agree so a pending re-measure right after a
-    just-ended gesture cannot register as a false position."""
-    return cast("dict[str, str | float]", await area.evaluate("area => window.__threadPage.settledAnchor(area)"))
-
-
-async def wheel_and_capture_anchor_at_scrollend(page: Page, area: Locator, delta_y: float) -> dict[str, str | float]:
-    """Wheel `area` and return the reader's place as the gesture's scrollend event sees it -- the
-    instant the app adopts it. capture_reading_anchor samples frames later, which is too late when
-    older pages land right after the scrollend: it can catch the position part-way through the
-    scroll restorations they trigger, not the one the reader left."""
-    gesture = await area.evaluate_handle("area => window.__threadPage.anchorAtScrollend(area)")
-    await page.mouse.wheel(0, delta_y)
-    async with asyncio.timeout(30):
-        anchor = cast("dict[str, str | float]", await gesture.evaluate("gesture => gesture.anchor"))
-    await gesture.dispose()
-    return anchor
-
-
-async def expect_reading_anchor(page: Page, anchor: dict[str, str | float]) -> None:
-    try:
-        await page.wait_for_function(
-            """anchor => {
-            const area = document.querySelector('[aria-label="Thread history"]');
-            const item = area.querySelector(`[data-thread-anchor="${anchor.cursor}"]`);
-            return item !== null && Math.abs(
-                item.getBoundingClientRect().top - area.getBoundingClientRect().top - anchor.offset
-            ) <= 2;
-        }""",
-            arg=anchor,
-        )
-    except PlaywrightTimeoutError:
-        geometry = await page.evaluate(
-            """expected => {
-                const area = document.querySelector('[aria-label="Thread history"]');
-                const top = area.getBoundingClientRect().top;
-                return {
-                    expected,
-                    scrollTop: area.scrollTop,
-                    scrollHeight: area.scrollHeight,
-                    viewportHeight: area.clientHeight,
-                    viewportWidth: area.clientWidth,
-                    rows: [...area.querySelectorAll('[data-thread-anchor]')].map(item => ({
-                        cursor: item.dataset.threadAnchor,
-                        offset: item.getBoundingClientRect().top - top,
-                        height: item.getBoundingClientRect().height,
-                    })),
-                };
-            }""",
-            anchor,
-        )
-        thread_id = urlsplit(page.url).fragment.split("/")[-1]
-        (undeclared_outputs_dir() / f"reading-anchor-{thread_id}.json").write_text(json.dumps(geometry, indent=2))
-        raise

@@ -1,7 +1,7 @@
 import type { Route } from "./fetch_mock";
-import { electricLive, electricShape, electricSubset } from "./network";
+import { electricLive, electricShape, electricSubset, publishShapeChanges } from "./network";
 import { CONVERSATION_EPOCH } from "./thread_fixture";
-import { payloadBodies } from "./thread_rows";
+import { payloadBodies, payloadKey } from "./thread_rows";
 
 /** Encode the database-facing Electric row, including PostgreSQL bytea and bool columns. */
 function electricEntity(row: Record<string, unknown>): Record<string, unknown> {
@@ -54,7 +54,11 @@ function entitySubset(rows: Record<string, unknown>[], subset: Subset): Record<s
   return selected.slice(0, subset.limit);
 }
 
-function shapeRow(relation: string, value: Record<string, unknown>) {
+function shapeRow(
+  relation: string,
+  value: Record<string, unknown>,
+  operation: "insert" | "update" | "delete" = "insert"
+) {
   const identity =
     relation === "thread_entity"
       ? [value.thread_id, value.projection_epoch, value.entity_kind, value.entity_id]
@@ -68,10 +72,78 @@ function shapeRow(relation: string, value: Record<string, unknown>) {
           value.chunk_index,
         ];
   return {
-    headers: { relation: ["public", relation] as ["public", string], operation: "insert" as const },
+    headers: { relation: ["public", relation] as ["public", string], operation },
     key: `"public"."${relation}"/${identity.map((part) => JSON.stringify(String(part))).join("/")}`,
     // PostgreSQL JSON columns arrive as their JSON representation; ShapeStream parses this scalar.
     value: relation === "thread_payload_chunk" ? { ...value, text: JSON.stringify(value.text) } : value,
+  };
+}
+
+function entitiesHandle(threadId: string): string {
+  return `visual-entities-${threadId}`;
+}
+
+function chunksHandle(threadId: string, field: string): string {
+  return `visual-chunks-${threadId}-${field}`;
+}
+
+/** A thread entity row History's fold wrote, at its position in the thread's write order. */
+export interface EntityWrite {
+  operation: "insert" | "update";
+  row: Record<string, unknown>;
+  index: number;
+}
+
+/** Publish one fold commit's entity rows, as Electric delivers them on the thread's open entity shape. */
+export function publishEntityWrites(threadId: string, writes: readonly EntityWrite[]): void {
+  publishShapeChanges(
+    entitiesHandle(threadId),
+    writes.map(({ operation, row, index }) =>
+      shapeRow("thread_entity", electricEntity({ ...row, entity_index: String(index) }), operation)
+    )
+  );
+}
+
+/**
+ * Append a chunk to a payload generation, for later subsets and on the thread's open chunk shape.
+ * `field` is the payload table's name for it.
+ */
+export function publishChunk(
+  threadId: string,
+  owner: { cursor: number; id: string },
+  field: string,
+  generation: number,
+  text: string
+): void {
+  const key = payloadKey(owner.id, field, String(generation));
+  const body = payloadBodies.get(key) ?? { ownerCursor: owner.cursor, chunks: [] };
+  payloadBodies.set(key, body);
+  body.chunks.push(text);
+  publishShapeChanges(chunksHandle(threadId, field), [
+    shapeRow(
+      "thread_payload_chunk",
+      chunkRow(threadId, owner.id, field, String(generation), body, body.chunks.length - 1)
+    ),
+  ]);
+}
+
+function chunkRow(
+  threadId: string,
+  ownerId: string,
+  field: string,
+  generation: string,
+  body: { ownerCursor: number; chunks: string[] },
+  index: number
+): Record<string, unknown> {
+  return {
+    thread_id: threadId,
+    projection_epoch: CONVERSATION_EPOCH,
+    owner_cursor: String(body.ownerCursor),
+    owner_id: ownerId,
+    field,
+    generation,
+    chunk_index: String(index),
+    text: body.chunks[index],
   };
 }
 
@@ -86,10 +158,10 @@ export function electricRoutes(
       /^\/threads\/([0-9a-f-]+)\/sync\/entities$/,
       (match, query, signal) =>
         query.get("live") !== "true"
-          ? electricShape([], `visual-entities-${match[1]}`)
+          ? electricShape([], entitiesHandle(match[1]))
           : flags.has("entityStreamDisconnected")
             ? Response.json({ detail: "thread shape is temporarily unavailable" }, { status: 503 })
-            : electricLive(`visual-entities-${match[1]}`, undefined, signal),
+            : electricLive(entitiesHandle(match[1]), query.get("offset"), undefined, signal),
     ],
     [
       "POST",
@@ -106,7 +178,7 @@ export function electricRoutes(
           );
         return electricSubset(
           entitySubset(rows, subsetOf(query, body)).map((row) => shapeRow("thread_entity", row)),
-          `visual-entities-${match[1]}`,
+          entitiesHandle(match[1]),
           "thread_entity"
         );
       },
@@ -116,8 +188,8 @@ export function electricRoutes(
       /^\/threads\/([0-9a-f-]+)\/sync\/chunks\/([a-z_]+)$/,
       (match, query, signal) =>
         query.get("live") === "true"
-          ? electricLive(`visual-chunks-${match[1]}-${match[2]}`, "thread_payload_chunk", signal)
-          : electricShape([], `visual-chunks-${match[1]}-${match[2]}`, "thread_payload_chunk"),
+          ? electricLive(chunksHandle(match[1], match[2]), query.get("offset"), "thread_payload_chunk", signal)
+          : electricShape([], chunksHandle(match[1], match[2]), "thread_payload_chunk"),
     ],
     [
       "POST",
@@ -128,23 +200,12 @@ export function electricRoutes(
           ownerId: params[String(2 * index + 1)],
           generation: params[String(2 * index + 2)],
         })).flatMap(({ ownerId, generation }) => {
-          const text = payloadBodies.get(`${ownerId}:${match[2]}:${generation}`);
-          return text === undefined
-            ? []
-            : [
-                shapeRow("thread_payload_chunk", {
-                  thread_id: match[1],
-                  projection_epoch: CONVERSATION_EPOCH,
-                  owner_cursor: "0",
-                  owner_id: ownerId,
-                  field: match[2],
-                  generation,
-                  chunk_index: "0",
-                  text,
-                }),
-              ];
+          const body = payloadBodies.get(payloadKey(ownerId, match[2], generation));
+          return (body?.chunks ?? []).map((_, index) =>
+            shapeRow("thread_payload_chunk", chunkRow(match[1], ownerId, match[2], generation, body!, index))
+          );
         });
-        return electricSubset(rows, `visual-chunks-${match[1]}-${match[2]}`, "thread_payload_chunk");
+        return electricSubset(rows, chunksHandle(match[1], match[2]), "thread_payload_chunk");
       },
     ],
   ];

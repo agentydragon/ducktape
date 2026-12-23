@@ -139,7 +139,10 @@ ts_library(
 py_library(
     name = "app",
     srcs = ["app.py"],
-    deps = ["@pypi//playwright"],
+    deps = [
+        "//agentplane/proto:event_pb2",
+        "@pypi//playwright",
+    ],
 )
 
 typed_lint_sources(
@@ -150,9 +153,12 @@ typed_lint_sources(
 py_library(
     name = "history_interactions",
     srcs = ["history_interactions.py"],
+    data = ["thread_page.js"],
     deps = [
         "//agentplane/app/testing:thread_view_marks",
+        "//devinfra/testing:undeclared_outputs",
         "@pypi//playwright",
+        "@rules_python//python/runfiles",
     ],
 )
 
@@ -210,6 +216,7 @@ ts_library(
         "dispatcher_inventory_fixtures.ts",
         "draft_fixtures.ts",
         "electric_fixtures.ts",
+        "live_thread.ts",
         "notification_fixtures.ts",
         "sandbox_fixtures.ts",
         "switch_probe.ts",

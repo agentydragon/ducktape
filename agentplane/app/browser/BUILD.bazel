@@ -48,7 +48,7 @@ py_test(
     data = ["//agentplane/app/frontend/testing:bundled/cache_probe.js"],
     exec_properties = _BROWSER_IMAGE_EXEC_PROPERTIES,
     requires_docker = True,
-    shard_count = 16,
+    shard_count = 12,
     tags = ["visual"],
     deps = [
         ":conftest",

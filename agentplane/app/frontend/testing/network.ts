@@ -4,7 +4,7 @@ import type { DescMethodServerStreaming, MessageInitShape } from "@bufbuild/prot
 import { Code, ConnectError } from "@connectrpc/connect";
 import { ELECTRIC_SCHEMAS } from "../sessions/testing/electric_entity";
 import { RpcStream } from "./connect_fetch";
-import { controllableStream } from "./stream_lifecycle";
+import { controllableStream, type ControllableStream } from "./stream_lifecycle";
 
 /** A real Electric HTTP shape batch: row operations followed by a completed-snapshot control. */
 export interface ElectricShapeMessage {
@@ -32,7 +32,7 @@ function shapeHeaders(handle: string, schema: (typeof ELECTRIC_SCHEMAS)[string])
     "content-type": "application/json",
     "electric-cursor": "1674440",
     "electric-handle": handle,
-    "electric-offset": "0_0",
+    "electric-offset": `${shapeLog(handle).length}_0`,
     "electric-schema": JSON.stringify(schema),
     "electric-has-data": "true",
   };
@@ -53,13 +53,41 @@ export function electricShape(rows: readonly ElectricShapeMessage[], handle: str
 }
 
 /**
- * A live SSE response that has not carried a change yet. Fetch itself settles, while Electric's
- * event reader waits until the store closes the shape.
+ * Each shape's published change batches, as SSE text: batch `n` ends at offset `n + 1`. A shape's
+ * live connection closes while the stream reads a subset, so a reconnect resumes from its offset.
  */
-export function electricLive(handle: string, relation?: string, signal?: AbortSignal): Response {
+const shapeLogs = new Map<string, string[]>();
+const liveShapes = new Map<string, Set<ControllableStream<Uint8Array>>>();
+
+function shapeLog(handle: string): string[] {
+  let log = shapeLogs.get(handle);
+  if (log === undefined) shapeLogs.set(handle, (log = []));
+  return log;
+}
+
+/** Deliver one batch of changes on the shape as Electric does: an event each, then up-to-date. */
+export function publishShapeChanges(handle: string, changes: readonly ElectricShapeMessage[]): void {
+  const log = shapeLog(handle);
+  const upToDate = { headers: { control: "up-to-date", global_last_seen_lsn: String(log.length + 1) } };
+  const batch = [...changes, upToDate].map((message) => `data: ${JSON.stringify(message)}\n\n`).join("");
+  log.push(batch);
+  for (const stream of liveShapes.get(handle) ?? []) stream.send(new TextEncoder().encode(batch));
+}
+
+/**
+ * A live SSE response: the batches published after the request's offset, then each one published
+ * while it is open. Fetch itself settles, while Electric's event reader waits until the store closes
+ * the shape.
+ */
+export function electricLive(handle: string, offset: string | null, relation?: string, signal?: AbortSignal): Response {
   const schema = ELECTRIC_SCHEMAS[relation ?? "thread_entity"];
   if (schema === undefined) throw new Error(`no Electric schema for ${relation}`);
-  const body = controllableStream<Uint8Array>(signal);
+  const open = liveShapes.get(handle) ?? new Set<ControllableStream<Uint8Array>>();
+  liveShapes.set(handle, open);
+  const body: ControllableStream<Uint8Array> = controllableStream<Uint8Array>(signal, () => open.delete(body));
+  open.add(body);
+  const from = offset === null || offset === "now" ? shapeLog(handle).length : Number.parseInt(offset);
+  for (const batch of shapeLog(handle).slice(from)) body.send(new TextEncoder().encode(batch));
   return new Response(body.stream, {
     headers: { ...shapeHeaders(handle, schema), "content-type": "text/event-stream" },
   });
@@ -143,7 +171,7 @@ export function electricSubset(rows: readonly ElectricShapeMessage[], handle: st
       data,
       metadata: {
         snapshot_mark: snapshotMark,
-        database_lsn: "25413256",
+        database_lsn: String(shapeLog(handle).length),
         xip_list: [],
         xmax: "761",
         xmin: "761",
@@ -152,7 +180,6 @@ export function electricSubset(rows: readonly ElectricShapeMessage[], handle: st
     {
       headers: {
         ...shapeHeaders(handle, schema),
-        "electric-offset": "0_inf",
         "electric-snapshot": "true",
       },
     }

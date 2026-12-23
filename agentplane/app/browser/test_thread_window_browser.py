@@ -14,17 +14,15 @@ import pytest
 import pytest_bazel
 from playwright.async_api import CDPSession, Page, Request, Route, TimeoutError as PlaywrightTimeoutError, expect
 
-from agentplane.app.frontend.testing.history_interactions import frames
-from agentplane.app.testing import thread_view_marks
-from agentplane.app.testing.history_requests import older_page_bound
-from agentplane.app.testing.thread_browser import (
-    ThreadBrowser,
-    append_items,
+from agentplane.app.frontend.testing.history_interactions import (
     capture_reading_anchor,
     expect_reading_anchor,
-    message_composer,
+    frames,
     wheel_and_capture_anchor_at_scrollend,
 )
+from agentplane.app.testing import thread_view_marks
+from agentplane.app.testing.history_requests import older_page_bound
+from agentplane.app.testing.thread_browser import ThreadBrowser, append_items, message_composer
 from agentplane.history_service.api.history import history_service_pb2
 from agentplane.proto import event_log_pb2, event_pb2
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir

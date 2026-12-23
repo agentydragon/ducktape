@@ -9,6 +9,8 @@ from typing import Literal, NotRequired, TypedDict
 
 from playwright.async_api import Page, expect
 
+from agentplane.proto import event_pb2
+
 IDLE_THREAD = "5f1c4a2e-0000-4000-8000-000000000001"
 RUNNING_THREAD = "5f1c4a2e-0000-4000-8000-000000000002"
 UNNAMED_THREAD = "5f1c4a2e-0000-4000-8000-000000000000"
@@ -104,9 +106,55 @@ class ToolCall(TypedDict):
     output: NotRequired[str]
 
 
+class LiveThread:
+    """`RUNNING_THREAD`, mid-turn, extended one protocol event per call as History folds it.
+
+    Each call returns the event's cursor; the history's projection cursor reaches it once the app
+    has applied the event.
+    """
+
+    def __init__(self, page: Page) -> None:
+        self.page = page
+
+    async def _append(self, method: str, *arguments: object) -> int:
+        return int(
+            await self.page.evaluate(
+                "([method, args]) => window.agentplaneVisual.live()[method](...args)", [method, list(arguments)]
+            )
+        )
+
+    async def item_started(self, item_id: str, kind: event_pb2.ItemKind.ValueType, tool_name: str = "") -> int:
+        return await self._append("itemStarted", item_id, kind, tool_name)
+
+    async def text_delta(self, item_id: str, text: str) -> int:
+        return await self._append("textDelta", item_id, text)
+
+    async def text_completed(self, item_id: str, text: str) -> int:
+        return await self._append("textCompleted", item_id, text)
+
+    async def tool_arguments(self, item_id: str, arguments_json: str) -> int:
+        return await self._append("toolArguments", item_id, arguments_json)
+
+    async def tool_output_delta(self, item_id: str, text: str) -> int:
+        return await self._append("toolOutputDelta", item_id, text)
+
+    async def tool_completed(self, item_id: str, output: str, *, succeeded: bool) -> int:
+        return await self._append("toolCompleted", item_id, output, succeeded)
+
+    async def message(self, item_id: str, text: str) -> int:
+        """A finished assistant message: started, then completed with `text`."""
+        await self.item_started(item_id, event_pb2.ITEM_KIND_ASSISTANT_TEXT)
+        return await self.text_completed(item_id, text)
+
+
 class AgentplaneFixture:
     def __init__(self, page: Page) -> None:
         self.page = page
+
+    async def live_thread(self) -> LiveThread:
+        """Serve `RUNNING_THREAD` as an empty running turn that the returned handle extends."""
+        await self.page.evaluate("() => window.agentplaneVisual.liveThread()")
+        return LiveThread(self.page)
 
     async def add_session(self, session: dict[str, object]) -> None:
         await self.page.evaluate("session => window.agentplaneVisual.addSession(session)", session)
