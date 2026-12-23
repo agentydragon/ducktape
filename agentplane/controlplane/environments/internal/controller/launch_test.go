@@ -32,6 +32,7 @@ func setBootstrap(t *testing.T, r *Reconciler, bootstrap string) {
 }
 
 func TestRuntimeContainerMountsTheSandboxsLaunchFile(t *testing.T) {
+	t.Parallel()
 	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
 	setBootstrap(t, r, "echo test-bootstrap")
 	reconcileOnce(t, r)
@@ -68,6 +69,7 @@ func TestRuntimeContainerMountsTheSandboxsLaunchFile(t *testing.T) {
 }
 
 func TestSandboxWithoutBootstrapLaunchesWithoutOne(t *testing.T) {
+	t.Parallel()
 	r, c := newReconciler(t, false, testTemplate("test-image:v1"))
 	reconcileOnce(t, r)
 
@@ -77,6 +79,7 @@ func TestSandboxWithoutBootstrapLaunchesWithoutOne(t *testing.T) {
 }
 
 func TestChangedBootstrapReachesTheLaunchFileAndKeepsTheRunningPod(t *testing.T) {
+	t.Parallel()
 	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
 	setBootstrap(t, r, "echo first")
 	reconcileOnce(t, r)
@@ -94,6 +97,7 @@ func TestChangedBootstrapReachesTheLaunchFileAndKeepsTheRunningPod(t *testing.T)
 }
 
 func TestVMGetsTheLaunchFileAsADisk(t *testing.T) {
+	t.Parallel()
 	r, c := newReconciler(t, true, testVMTemplate("test-guest:v1"))
 	reconcileOnce(t, r)
 
@@ -117,6 +121,7 @@ func TestVMGetsTheLaunchFileAsADisk(t *testing.T) {
 }
 
 func TestLaunchPublishesHarnessStorePin(t *testing.T) {
+	t.Parallel()
 	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
 	box := getSandbox(t, r)
 	box.Spec.HarnessStoreUID = "00000000-0000-4000-8000-000000000001"

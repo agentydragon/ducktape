@@ -236,6 +236,7 @@ func receive(t *testing.T, changes <-chan event.GenericEvent) string {
 }
 
 func TestIdentityChangeEnqueuesEverySandbox(t *testing.T) {
+	t.Parallel()
 	view := newControllableView(t)
 	changes := startIdentityChangeSource(t, view, testSandboxes(t, "a", "b"))
 	view.setIdentity("any", "uid")
@@ -247,6 +248,7 @@ func TestIdentityChangeEnqueuesEverySandbox(t *testing.T) {
 
 // A change landing while the previous change is still being enqueued must start another round.
 func TestIdentityChangeDuringEnqueueIsNotLost(t *testing.T) {
+	t.Parallel()
 	view := newControllableView(t)
 	objects := &listCounter{Reader: testSandboxes(t, "only")}
 	changes := startIdentityChangeSource(t, view, objects)
@@ -265,6 +267,7 @@ func TestIdentityChangeDuringEnqueueIsNotLost(t *testing.T) {
 }
 
 func TestIdentityChangeRetriesAFailedList(t *testing.T) {
+	t.Parallel()
 	view := newControllableView(t)
 	var mu sync.Mutex
 	failures := 0
@@ -282,6 +285,7 @@ func TestIdentityChangeRetriesAFailedList(t *testing.T) {
 // A Sandbox whose start is held as IdentityUnknown is requeued when the real view goes stale and again when it
 // resyncs, so the held start retries once the view answers; a Reconcile in between reads Unknown, then the live Identity.
 func TestAHeldStartIsRequeuedWhenTheViewGoesStaleAndRecovers(t *testing.T) {
+	t.Parallel()
 	view := newControllableViewWithGrace(t, 50*time.Millisecond)
 	view.setIdentity(defaultTestIdentity, "00000000-0000-4000-8000-00000000000a")
 	changes := startIdentityChangeSource(t, view, testSandboxes(t, "held"))

@@ -173,6 +173,7 @@ func controllerRef(kind, name string, uid types.UID) metav1.OwnerReference {
 }
 
 func TestVMTemplateGetsARunningVMWithStateOverVirtiofs(t *testing.T) {
+	t.Parallel()
 	contract := readVMGuestContract(t)
 	r, c := newReconciler(t, true, testVMTemplate("test-guest:v1"))
 	reconcileOnce(t, r)
@@ -256,6 +257,7 @@ func TestVMTemplateGetsARunningVMWithStateOverVirtiofs(t *testing.T) {
 }
 
 func TestRenderVMRejectsVirtiofsTagsOverQEMULimit(t *testing.T) {
+	t.Parallel()
 	template := testVMTemplate("test-guest:v1")
 	template.Spec.StateVolume.Name = strings.Repeat("s", maxVirtiofsTagBytes-1) + "é"
 	sandbox := &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: sandboxName}}
@@ -270,6 +272,7 @@ func TestRenderVMRejectsVirtiofsTagsOverQEMULimit(t *testing.T) {
 }
 
 func TestRunningVMReportsItsLauncherPodAsTheIncarnation(t *testing.T) {
+	t.Parallel()
 	r, c := newReconciler(t, true, testVMTemplate("test-guest:v1"))
 	reconcileOnce(t, r)
 	_, launcher := startVMI(t, c, kubevirtv1.Running)
@@ -283,6 +286,7 @@ func TestRunningVMReportsItsLauncherPodAsTheIncarnation(t *testing.T) {
 }
 
 func TestVMSandboxIsReadyWhenItsLauncherPodIsReady(t *testing.T) {
+	t.Parallel()
 	r, c := newReconciler(t, true, testVMTemplate("test-guest:v1"))
 	reconcileOnce(t, r)
 	_, launcher := startVMI(t, c, kubevirtv1.Running)
@@ -306,6 +310,7 @@ func TestVMSandboxIsReadyWhenItsLauncherPodIsReady(t *testing.T) {
 }
 
 func TestStopHaltsTheVMAndKeepsIt(t *testing.T) {
+	t.Parallel()
 	r, c := newReconciler(t, true, testVMTemplate("test-guest:v1"))
 	reconcileOnce(t, r)
 	vmi, _ := startVMI(t, c, kubevirtv1.Running)
@@ -331,6 +336,7 @@ func TestStopHaltsTheVMAndKeepsIt(t *testing.T) {
 }
 
 func TestSuspendVMWithUnscheduledLauncher(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name               string
 		legacyPublished    bool
@@ -430,6 +436,7 @@ func TestSuspendVMWithUnscheduledLauncher(t *testing.T) {
 }
 
 func TestStartRendersAHaltedVMFromTheTemplateAsItIsThen(t *testing.T) {
+	t.Parallel()
 	r, c := newReconciler(t, false, testVMTemplate("test-guest:v1"))
 	reconcileOnce(t, r)
 	setRunning(t, r, true)
@@ -451,6 +458,7 @@ func TestStartRendersAHaltedVMFromTheTemplateAsItIsThen(t *testing.T) {
 }
 
 func TestSwitchToAPodTemplateDeletesTheVMBeforeThePodStarts(t *testing.T) {
+	t.Parallel()
 	template := testVMTemplate("test-guest:v1")
 	// A VM without persistent guest disks can switch kinds without discarding their contents.
 	template.Spec.VM.DataVolumeTemplates = nil
@@ -477,6 +485,7 @@ func TestSwitchToAPodTemplateDeletesTheVMBeforeThePodStarts(t *testing.T) {
 }
 
 func TestVMDeletionWaitsForTheVMIBeforeTheStateVolume(t *testing.T) {
+	t.Parallel()
 	r, c := newReconciler(t, true, testVMTemplate("test-guest:v1"))
 	reconcileOnce(t, r)
 	vmi, launcher := startVMI(t, c, kubevirtv1.Running)
@@ -517,6 +526,7 @@ func TestVMDeletionWaitsForTheVMIBeforeTheStateVolume(t *testing.T) {
 }
 
 func TestWorkspaceVolumeIsAPVCOfTheSandboxAttachedToTheVM(t *testing.T) {
+	t.Parallel()
 	template := testWorkspaceVMTemplate("test-guest:v1")
 	r, c := newReconciler(t, true, template)
 	reconcileOnce(t, r)
@@ -541,6 +551,7 @@ func TestWorkspaceVolumeIsAPVCOfTheSandboxAttachedToTheVM(t *testing.T) {
 }
 
 func TestHaltedVMKeepsItsWorkspaceVolume(t *testing.T) {
+	t.Parallel()
 	r, c := newReconciler(t, true, testWorkspaceVMTemplate("test-guest:v1"))
 	reconcileOnce(t, r)
 	pvc := getWorkspacePVC(t, c)

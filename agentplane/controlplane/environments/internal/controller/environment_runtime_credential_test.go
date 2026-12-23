@@ -109,8 +109,7 @@ func newCredentialReconciler(t *testing.T, objects ...client.Object) (*Reconcile
 	scheme := testscheme.New(t)
 	addCertificateKind(scheme)
 	rows, db := recordstoretesting.Listening(t)
-	recordDatabases[rows] = db
-	t.Cleanup(func() { delete(recordDatabases, rows) })
+	rememberRecordDatabase(t, rows, db)
 	var others []client.Object
 	var sandboxes []*sandboxapi.Sandbox
 	for _, object := range objects {
@@ -165,6 +164,7 @@ func registered(t *testing.T, r *Reconciler, key client.ObjectKey) bool {
 }
 
 func TestPodEnvironmentRuntimeTLSVolumeUsesCredentialSpecificSecret(t *testing.T) {
+	t.Parallel()
 	template := &recordstore.Template{Name: "environment-runtime"}
 	podSpec := corev1.PodSpec{
 		Containers: []corev1.Container{
@@ -205,6 +205,7 @@ func TestPodEnvironmentRuntimeTLSVolumeUsesCredentialSpecificSecret(t *testing.T
 }
 
 func TestPodEnvironmentRuntimeTLSWithoutEgressSidecarMountsOnlyRuntime(t *testing.T) {
+	t.Parallel()
 	template := &recordstore.Template{Name: "runtime-only"}
 	podSpec := corev1.PodSpec{Containers: []corev1.Container{{Name: EnvironmentRuntimeContainer}, {Name: "workload"}}}
 	if blocked := withEnvironmentRuntimeTLS(template, &podSpec, runtimeCredentialTestSecret); blocked != nil {
@@ -222,6 +223,7 @@ func TestPodEnvironmentRuntimeTLSWithoutEgressSidecarMountsOnlyRuntime(t *testin
 }
 
 func TestPodEnvironmentRuntimeTLSRejectsOtherContainersClaimingReservedMount(t *testing.T) {
+	t.Parallel()
 	template := &recordstore.Template{Name: "environment-runtime"}
 	cases := []struct {
 		name          string
@@ -295,6 +297,7 @@ func acceptVMI(t *testing.T, r *Reconciler, sandbox *sandboxapi.Sandbox, vmiUID 
 }
 
 func TestAcceptedVMRunnerCredentialPublishesIncarnation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	sandbox := credentialTestSandbox()
 	r, c := newCredentialReconciler(t, sandbox)
@@ -330,6 +333,7 @@ func TestAcceptedVMRunnerCredentialPublishesIncarnation(t *testing.T) {
 // A VMI KubeVirt recreated from the accepted one's template is never accepted: the VM halts and the
 // record unbinds, which revokes the credential the template carries and rotates the ID.
 func TestUnexpectedVMReplacementRotatesCredentialAndHaltsVM(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	sandbox := credentialTestSandbox()
 	r, c := newCredentialReconciler(t, sandbox)
@@ -394,6 +398,7 @@ func TestUnexpectedVMReplacementRotatesCredentialAndHaltsVM(t *testing.T) {
 // A stopped VM whose last VMI was accepted restarts only with a fresh credential, written into its
 // template before it runs.
 func TestFinalizerRotatesStoppedVMRunnerCredentialBeforeRestart(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	sandbox := credentialTestSandbox()
 	r, c := newCredentialReconciler(t, sandbox)
@@ -438,6 +443,7 @@ func TestFinalizerRotatesStoppedVMRunnerCredentialBeforeRestart(t *testing.T) {
 }
 
 func TestDeletingVMRetainsOnlyPreviouslyPublishedLauncher(t *testing.T) {
+	t.Parallel()
 	deletionTimestamp := metav1.NewTime(testNow)
 	for _, tc := range []struct {
 		name       string
@@ -469,6 +475,7 @@ func TestDeletingVMRetainsOnlyPreviouslyPublishedLauncher(t *testing.T) {
 }
 
 func TestPodCredentialMismatchDoesNotPublishReplacementDuringFinalization(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	sandbox := credentialTestSandbox()
 	sandbox.Status.RunnerCredential = &sandboxapi.RunnerCredential{Kind: sandboxapi.RunnerCredentialKindPod, PodUID: "pod-old"}
@@ -489,6 +496,7 @@ func TestPodCredentialMismatchDoesNotPublishReplacementDuringFinalization(t *tes
 
 // A Pod started with a credential the record no longer issues is replaced, never accepted.
 func TestPodWithARotatedCredentialIsReplaced(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	sandbox := credentialTestSandbox()
 	r, c := newCredentialReconciler(t, sandbox)
@@ -554,6 +562,7 @@ func getRuntimeCredential(t *testing.T, r *Reconciler, sandbox *sandboxapi.Sandb
 }
 
 func TestStatusBindingIgnoresRunnerCredentialAnnotations(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	// A Sandbox writer holding patch but not sandboxes/status sets the VM credential annotations on
 	// the Sandbox, pointing at another generation.
@@ -584,6 +593,7 @@ func TestStatusBindingIgnoresRunnerCredentialAnnotations(t *testing.T) {
 }
 
 func TestVMChildWriteSurvivesFailedCredentialStatusWrite(t *testing.T) {
+	t.Parallel()
 	for _, restart := range []bool{false, true} {
 		name := "accept-vmi"
 		if restart {

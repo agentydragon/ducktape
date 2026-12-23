@@ -17,6 +17,7 @@ import (
 )
 
 func TestPodProxyFirecrackerStatusReaderBoundsStalledRequest(t *testing.T) {
+	t.Parallel()
 	requestStarted := make(chan string, 1)
 	requestCanceled := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

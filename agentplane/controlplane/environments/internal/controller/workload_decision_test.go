@@ -9,6 +9,7 @@ import (
 )
 
 func TestReplacementRequiresStorageCheck(t *testing.T) {
+	t.Parallel()
 	sb := &sandboxapi.Sandbox{}
 	uid := "sealed"
 	sb.Status.QuiescedIncarnation = &uid
@@ -29,6 +30,7 @@ func TestReplacementRequiresStorageCheck(t *testing.T) {
 }
 
 func TestMissingLauncherPrecedesStartGate(t *testing.T) {
+	t.Parallel()
 	sb := &sandboxapi.Sandbox{}
 	sb.Status.RunnerCredential = &sandboxapi.RunnerCredential{PodUID: "gone"}
 	gate := &unready{reason: "RunnerCredentialMissing"}
@@ -42,6 +44,7 @@ func TestMissingLauncherPrecedesStartGate(t *testing.T) {
 }
 
 func TestPodTransitionWaitsForVMIAndPreservesDisks(t *testing.T) {
+	t.Parallel()
 	sb := &sandboxapi.Sandbox{}
 	w := workload{vm: &kubevirtv1.VirtualMachine{Spec: *testVMTemplate("guest").Spec.VM}, vmi: &kubevirtv1.VirtualMachineInstance{}}
 	if got := decideWorkload(sb, w, true, nil, nil, true); got.action != keepWorkload || got.checkWorkspace {

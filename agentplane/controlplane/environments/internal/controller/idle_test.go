@@ -94,6 +94,7 @@ func expectedIdleRecheck(r *Reconciler, remaining time.Duration) time.Duration {
 }
 
 func TestARuntimeIdleForIdleSuspendAfterSuspendsItsSandbox(t *testing.T) {
+	t.Parallel()
 	r, c, now := idleRuntime(t, durationPtr(idleSuspendAfter))
 	quiescer := r.Quiescer.(*fakeQuiescer)
 	quiescer.result = QuiesceResult{Quiescing: true}
@@ -140,6 +141,7 @@ func TestARuntimeIdleForIdleSuspendAfterSuspendsItsSandbox(t *testing.T) {
 }
 
 func TestIdleSuspensionIsOffUnlessTheSandboxAsksForIt(t *testing.T) {
+	t.Parallel()
 	r, _, now := idleRuntime(t, durationPtr(idleSuspendAfter))
 	reconcileOnce(t, r)
 	if getSandbox(t, r).Status.IdleSuspendAt == nil {
@@ -159,6 +161,7 @@ func TestIdleSuspensionIsOffUnlessTheSandboxAsksForIt(t *testing.T) {
 }
 
 func TestIdleSuspendAtDoesNotCauseStatusWritesAsTheCountdownAdvances(t *testing.T) {
+	t.Parallel()
 	r, _, now := idleRuntime(t, durationPtr(idleSuspendAfter))
 	*now = now.Add(123 * time.Millisecond)
 
@@ -185,6 +188,7 @@ func TestIdleSuspendAtDoesNotCauseStatusWritesAsTheCountdownAdvances(t *testing.
 }
 
 func TestIdleSuspendDeadlineRestartsWithControllerMemoryTimer(t *testing.T) {
+	t.Parallel()
 	r, _, now := idleRuntime(t, durationPtr(idleSuspendAfter))
 	*now = now.Add(123 * time.Millisecond)
 	reconcileOnce(t, r)
@@ -217,6 +221,7 @@ func TestIdleSuspendDeadlineRestartsWithControllerMemoryTimer(t *testing.T) {
 }
 
 func TestRuntimeReconnectWithSameIdleSinceRestartsTheFullIdleCountdown(t *testing.T) {
+	t.Parallel()
 	r, _, now := idleRuntime(t, durationPtr(idleSuspendAfter))
 	quiescer := r.Quiescer.(*fakeQuiescer)
 	reconcileOnce(t, r)
@@ -251,6 +256,7 @@ func TestRuntimeReconnectWithSameIdleSinceRestartsTheFullIdleCountdown(t *testin
 }
 
 func TestIdleSuspendAtClearsWhenConvergenceIsBlocked(t *testing.T) {
+	t.Parallel()
 	r, c, _ := idleRuntime(t, durationPtr(idleSuspendAfter))
 	reconcileOnce(t, r)
 	sandbox := getSandbox(t, r)
@@ -268,6 +274,7 @@ func TestIdleSuspendAtClearsWhenConvergenceIsBlocked(t *testing.T) {
 }
 
 func TestSettingIdleSuspendAfterOnAnAlreadyIdleSandboxCountsFromWhenTheControllerFirstSawItIdle(t *testing.T) {
+	t.Parallel()
 	r, _, now := idleRuntime(t, nil)
 	reconcileOnce(t, r)
 	*now = now.Add(time.Hour)
@@ -280,6 +287,7 @@ func TestSettingIdleSuspendAfterOnAnAlreadyIdleSandboxCountsFromWhenTheControlle
 }
 
 func TestARuntimeThatWorksAgainRestartsTheIdleTimer(t *testing.T) {
+	t.Parallel()
 	r, _, now := idleRuntime(t, durationPtr(idleSuspendAfter))
 	quiescer := r.Quiescer.(*fakeQuiescer)
 	reconcileOnce(t, r)
@@ -313,6 +321,7 @@ func TestARuntimeThatWorksAgainRestartsTheIdleTimer(t *testing.T) {
 }
 
 func TestARuntimeThatRefusesToQuiesceKeepsItsSandboxRunningAndTheTimerStartsOver(t *testing.T) {
+	t.Parallel()
 	r, _, now := idleRuntime(t, durationPtr(idleSuspendAfter))
 	quiescer := r.Quiescer.(*fakeQuiescer)
 	quiescer.err = status.Error(codes.Aborted, "the Sandbox is busy")
@@ -343,6 +352,7 @@ func TestARuntimeThatRefusesToQuiesceKeepsItsSandboxRunningAndTheTimerStartsOver
 }
 
 func TestAnUnreachableIdleRuntimeIsAskedAgainAtTheQuiesceDeadline(t *testing.T) {
+	t.Parallel()
 	r, _, now := idleRuntime(t, durationPtr(idleSuspendAfter))
 	quiescer := r.Quiescer.(*fakeQuiescer)
 	quiescer.err = errors.New("Environment Runtime unreachable")
@@ -379,6 +389,7 @@ func TestAnUnreachableIdleRuntimeIsAskedAgainAtTheQuiesceDeadline(t *testing.T) 
 // A wake that lands while the Environment Runtime enters lameduck leaves it refusing every Session, so it is sealed
 // and replaced rather than recorded as an idle suspension the wake would never end.
 func TestAWakeDuringTheIdleQuiesceReplacesTheIncarnation(t *testing.T) {
+	t.Parallel()
 	r, c, now := idleRuntime(t, durationPtr(idleSuspendAfter))
 	quiescer := r.Quiescer.(*fakeQuiescer)
 	quiescer.result = QuiesceResult{Quiescing: true}
@@ -414,6 +425,7 @@ func TestAWakeDuringTheIdleQuiesceReplacesTheIncarnation(t *testing.T) {
 }
 
 func TestSuspendedBySaysWhoStoppedTheSandbox(t *testing.T) {
+	t.Parallel()
 	r, _, now := idleRuntime(t, durationPtr(idleSuspendAfter))
 	if by := getSandbox(t, r).Status.SuspendedBy; by != nil {
 		t.Fatalf("a running Sandbox is suspended by %s", *by)
@@ -446,6 +458,7 @@ func TestSuspendedBySaysWhoStoppedTheSandbox(t *testing.T) {
 }
 
 func TestIdleProbePublishesDrainAndAttemptTogether(t *testing.T) {
+	t.Parallel()
 	r, _ := runningWithRuntime(t)
 	sb := getSandbox(t, r)
 	pod := &corev1.Pod{
