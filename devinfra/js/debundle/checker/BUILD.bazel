@@ -4462,6 +4462,8 @@ lean_proof_test(
     modules = ["Checker.RotationObservation"],
     required_theorems = [
         "Debundle.Checker.HostRotation.firstArgument",
+        "Debundle.Checker.HostRotation.PeerRoots.extend?",
+        "Debundle.Checker.HostRotation.PeerRoots.check?",
         "Debundle.Checker.HostRotation.peerIndex_eq",
         "Debundle.Checker.HostRotation.acrossReading?",
         "Debundle.Checker.HostRotation.planWindow?",

@@ -168,15 +168,18 @@ structure PeerFrame (s : State World.probe) (peers : List LinkedUnit) : Prop whe
   scopes : peers.all (peerSafe (peerNode peers))
   closed : accessOk s [] (peerNode peers)
 
-def peerFrame? (s : State World.probe) (peers : List LinkedUnit) :
+def peerFrame? (s : State World.probe) (peers : List LinkedUnit) (roots : PeerRoots peers) :
     Option (PLift (PeerFrame s peers)) := do
-  let index := peerIndex peers
-  let allowed := fun node : HeapNode => decide (node.addr.region ∈ index)
-  let .isTrue ok := (inferInstance : Decidable (peers.all (peerSafe allowed) ∧ accessOk s [] allowed)) | none
+  let ⟨_,closed,scopes⟩ ← roots.check? s (peerIndex peers)
   return ⟨by
-    have same : allowed = peerNode peers := funext fun node => peerIndex_eq peers node.addr.region
-    rw [same] at ok
-    exact ⟨ok.1,ok.2⟩⟩
+    have same : visibleToCall (fun r => r ∉ peerIndex peers) = peerNode peers := by
+      funext node
+      simpa [visibleToCall,peerNode] using peerIndex_eq peers node.addr.region
+    rw [same] at closed
+    refine ⟨List.all_eq_true.mpr ?_,closed⟩
+    intro u mem
+    rw [peerSafe,← same,Bool.and_eq_true]
+    exact (scopes u mem).2⟩
 
 def acrossReading? (ps : List HostPromise) (peers : List LinkedUnit)
     (s : State World.probe) (row : LinkedUnit) (frame : Thunk (Option (PLift (PeerFrame s peers)))) :
@@ -307,14 +310,24 @@ the transitive closure against the current store and every delayed action.
 This also covers closures held through an arbitrary chain of aliases. -/
 private def privateStep? (ps : List HostPromise)
     (s : State World.probe) (pending : List LinkedUnit) (row : LinkedUnit)
-    (init : MachineCollection.Declaration ps s row) : Option (Across ps s pending row) := do
+    (init : MachineCollection.Declaration ps s row) (roots : PeerRoots pending)
+    (away : row.id+1 ∉ roots.regions) : Option (Across ps s pending row) := do
   let hidden ← observerClosure? s (row.id+1)
   let .isTrue ok := (inferInstance : Decidable (0 ∉ hidden ∧ accessOk s [] (outsideMask hidden row) ∧
-    pending.all (respects hidden row) ∧ s.region = 0)) | none
+    hidden.all (fun r => decide (r ∉ roots.regions)) ∧ s.region = 0)) | none
+  have safe : pending.all (respects hidden row) := by
+    have clear {r : Nat} (mem : r ∈ roots.regions) : r ∉ hidden ∧ r ≠ row.id+1 := by
+      exact ⟨fun h => (of_decide_eq_true (List.all_eq_true.mp ok.2.2.1 r h)) mem,
+        fun eq => away (eq ▸ mem)⟩
+    refine List.all_eq_true.mpr ?_
+    intro u mem
+    obtain ⟨supported,own,nodes⟩ := roots.covers u mem
+    simp only [respects,outsideMask,Bool.and_eq_true,decide_eq_true_eq,bne_iff_ne,List.all_eq_true]
+    exact ⟨⟨⟨(clear own).1,by simpa using (clear own).2⟩,fun n h => clear (nodes n h)⟩,supported⟩
   return ⟨init.ticks, init.next, fun w hw d n => init.step w hw d (n+2), by
     intro w hw d n enough
     exact maskedWindow (hidden := hidden) ok.1 pending (init.localStep w hw _)
-      (init.step w hw d _ enough) ok.2.1 ok.2.2.1 (by constructor <;> simp [linkState]) ok.2.2.2⟩
+      (init.step w hw d _ enough) ok.2.1 safe (by constructor <;> simp [linkState]) ok.2.2.2⟩
 
 @[expose] def Advances.across {ps s peers row} (h : Advances ps s peers row) : Across ps s peers row :=
   ⟨h.ticks, h.next, fun w _ => h.run w, by
@@ -326,7 +339,8 @@ private def privateStep? (ps : List HostPromise)
 /-- A delayed action stays in the residual word. A later action can
 advance only if it commutes with the entire word at the reached state. -/
 def commute? (work : Prepared p q) (ps : List HostPromise)
-    (s : State World.probe) (pending : List LinkedUnit) (row : LinkedUnit) :
+    (s : State World.probe) (pending : List LinkedUnit) (row : LinkedUnit)
+    (scopes : Thunk (Option (PeerRoots pending)) := Thunk.mk fun _ => PeerRoots.ofList? pending) :
     Option (Across ps s pending row) := do
   let single : (xs : List LinkedUnit) → Option (Across ps s xs row)
     | [call] => do
@@ -341,21 +355,29 @@ def commute? (work : Prepared p q) (ps : List HostPromise)
   -- Both declaration frames start at the same checkpoint, even when the
   -- intervening reading rule fails. A direct capture defeats either frame:
   -- masking additional regions can only exclude more nodes.
+  let roots ← scopes.get
   let init := (declaration? work ps s row).bind fun h =>
-    if ok : s.region = 0 ∧ pending.all (MachinePrivateReset.safe (row.id+1)) then
+    if ok : s.region = 0 ∧ row.id+1 ∉ roots.regions then
       some (h, PLift.up ok)
     else none
   if let some (h, proof) := init then
     if closed : accessOk s [] (outsideRegion (row.id+1)) then
       return ⟨h.ticks,h.next,fun w hw d n => h.step w hw d (n+2),fun w hw d n enough =>
         window pending (h.localStep w hw _) (h.step w hw d _ enough) (accessOk_outsideRegion closed)
-          (initial _ _ _ _) proof.down.1 proof.down.2⟩
-  if let some ⟨a,_⟩ := acrossReading? ps pending s row (Thunk.mk fun _ => peerFrame? s pending) then return a
-  if let some (h, _) := init then
-    if let some a := privateStep? ps s pending row h then return a
+          (initial _ _ _ _) proof.down.1 (by
+            refine List.all_eq_true.mpr ?_
+            intro u mem
+            obtain ⟨supported,own,nodes⟩ := roots.covers u mem
+            have clear {r : Nat} (h : r ∈ roots.regions) : r ≠ row.id+1 :=
+              fun eq => proof.down.2 (eq ▸ h)
+            simp only [MachinePrivateReset.safe,outsideRegion,Bool.and_eq_true,bne_iff_ne,List.all_eq_true]
+            exact ⟨⟨clear own,fun n h => clear (nodes n h)⟩,supported⟩)⟩
+  if let some ⟨a,_⟩ := acrossReading? ps pending s row (Thunk.mk fun _ => peerFrame? s pending roots) then return a
+  if let some (h, proof) := init then
+    if let some a := privateStep? ps s pending row h roots proof.down.2 then return a
   -- A single peer already used the same frame in acrossCall?.
   guard (pending.length != 1)
-  return (← allocation? ps s pending row).1.across
+  return (← allocation? ps s pending row (roots := scopes)).1.across
 
 end Debundle.Checker.HostRotation
 end

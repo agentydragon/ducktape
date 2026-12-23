@@ -3027,6 +3027,20 @@ an independent call cannot change the projected property. The write
 
 During [host rotation](../checker/Checker/RotationObservation.lean),
 try two reusable proofs for declarations crossing delayed actions.
+Both use [the same index](../checker/Checker/Host/Allocation.lean) of
+direct roots. When an action is delayed, `PeerRoots.extend?` records its
+own region and the regions captured by its linked environment. It checks
+scope support once for that action. An unsupported action prevents later
+use of the index. The index covers the entire delayed word, even when a
+new action invalidates the previous heap proof.
+
+For each proposed envelope, `PeerRoots.check?` checks that it contains
+the direct roots and the objects handed to the host. It reads both the
+object and binding rows for each included region in the current state.
+Every outgoing edge starts in one of those rows, so the resulting
+`Access` proof also covers the full store. A closure in a visible row
+can still expose a binding outside the proposal and defeat the check.
+
 The [reading rule](../checker/Checker/Host/Crossing.lean) checks the
 operand and execution budget, then checks that region zero and the
 peers' regions contain every peer capture and are closed under heap

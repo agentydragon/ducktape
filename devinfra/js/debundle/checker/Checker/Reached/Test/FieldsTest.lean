@@ -200,15 +200,27 @@ private def batch (source : String) (ids : List Nat) (expected : Bool)
 /-- A saved allocation frame must still protect a binding reached through
 a hoisted function, even after two unrelated initializations. -/
 private def allocationFrame : IO Unit := do
-  let source := "function read() { return target; } report(read); var a = 1; var b = 2; var target = 3;"
+  let source := "function read() { return target; } report(read); var a = 1; var b = 2; var target = 3; report(a);"
   let parsed ← IO.ofExcept (NativeJs.resolveSource source)
   let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
   let input ← IO.ofExcept (({} : GraphInput).push file)
   let graph ← IO.ofExcept (GraphState.init [] "entry.mjs" input)
   let linked ← IO.ofExcept (checkLink graph.installed)
-  let [call,a,b,target] := OrderedMachine.active linked | throw (IO.userError "unexpected allocation window")
+  let [call,a,b,target,later] := OrderedMachine.active linked | throw (IO.userError "unexpected allocation window")
   let some ⟨first,frame⟩ := HostRotation.allocation? [] linked.ready [call] a
     | throw (IO.userError "missing allocation frame")
+  let some roots := HostRotation.PeerRoots.ofList? [call]
+    | throw (IO.userError "missing direct capture index")
+  unless (roots.check? first.next frame.visible).isSome do
+    throw (IO.userError "independent initialization broke the frame")
+  if (roots.check? first.next (frame.visible.erase (target.id+1))).isSome then
+    throw (IO.userError "accepted an envelope missing the hoisted reader's target")
+  let some more := roots.extend? [later] | throw (IO.userError "could not extend the capture index")
+  let extended := frame.visible.insert (later.id+1)
+  if (more.check? first.next extended).isSome then
+    throw (IO.userError "ignored the later call's capture")
+  unless (more.check? first.next (extended.insert (a.id+1))).isSome do
+    throw (IO.userError "rejected the extended envelope")
   let some ⟨second,next⟩ := HostRotation.allocation? [] first.next [call] b (some frame)
     | throw (IO.userError "lost the independent initialization")
   if (HostRotation.allocation? [] second.next [call] target (some next)).isSome then
