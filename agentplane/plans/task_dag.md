@@ -2850,7 +2850,7 @@ implementation node only if the decision selects a protocol change.
 The History Service's [`FollowSession`](../history_service/README.md#read-and-follow-one-session)
 reads raw entries from a cursor, the tail or a number of matching observations back, with a kind
 filter and optional live follow. The browser follows Threads through Electric; the accepted
-[thread sync plan](thread_sync/README.md) replaces it in six steps, one node each. Remaining
+[thread sync plan](thread_sync/README.md) replaces it in five steps, one node each. Remaining
 consumers and decisions:
 
 ```mermaid
@@ -2876,9 +2876,7 @@ flowchart TD
     HISTORY_VIEW_FILTERED_READS[Ready: view-filtered History reads by turn and item ID]
     HISTORY_VIEW_FILTERED_READS -->|procedures exist| HISTORY_READS_APP_ROUTES[App routes the new History reads]
     HISTORY_VIEW_FILTERED_READS -->|selection and filter to wrap| AGENT_HISTORY_THIN_READS[Thin agent History reads, read_turns removed]
-    FRONTEND_THREAD_FOLD[Ready: thread fold in TypeScript]
-    HISTORY_READS_APP_ROUTES -->|browser reaches the reads| THREAD_SYNC_WITHOUT_ELECTRIC[Browser thread sync over History events]
-    FRONTEND_THREAD_FOLD -->|fold to render with| THREAD_SYNC_WITHOUT_ELECTRIC
+    HISTORY_READS_APP_ROUTES -->|browser reaches the reads| THREAD_SYNC_WITHOUT_ELECTRIC[Browser thread sync and fold over History events]
     THREAD_SYNC_WITHOUT_ELECTRIC -. hold: short rollback window .-> ELECTRIC_REMOVAL[Remove Electric]
     NATIVE_HARNESS_INTERFACES_DESIGN[Decision, unscheduled: native harness interfaces past the Runtime]
     JOURNAL_REPRESENTATION_DESIGN -. if (a): journal view before the Runtime stops deriving Events .-> NATIVE_HARNESS_INTERFACES_DESIGN
@@ -3168,30 +3166,26 @@ passes the selection and view filter through; a new `history/list_session_turns`
 and the App's `read_turns` rendering move to `read_session_events`. **Exit:** no Action Service
 code reshapes History responses.
 
-### `FRONTEND_THREAD_FOLD` — thread fold in TypeScript
-
-**Ready, no prerequisites.** Rollout step 4: port `threadfold` to `app/frontend/sessions/fold/`,
-emitting the same `ThreadEntity` messages from normalized Events. Nothing uses it until the cutover.
-**Exit:** vitest specs pass every `golden.json` scenario.
-
 ### `THREAD_SYNC_WITHOUT_ELECTRIC` — replace Electric with our own thread stream
 
-**After `HISTORY_READS_APP_ROUTES` and `FRONTEND_THREAD_FOLD`.** Rollout step 5:
-`sessions/history_sync/` replaces `sessions/electric/` as the browser's `ThreadSync`, with a new
-IndexedDB database. Operator, 2026-12-23 21:44 UTC: the change may invalidate the frontend's cache
+**After `HISTORY_READS_APP_ROUTES`.** Rollout step 4: port `threadfold` to
+`app/frontend/sessions/fold/`, emitting the same `ThreadEntity` messages from normalized Events, and
+`sessions/history_sync/` replaces `sessions/electric/` as the browser's `ThreadSync` and folds with
+it, with a new IndexedDB database. The port may start now but lands in the same merge as its
+caller. Operator, 2026-12-23 23:28 UTC: "i'd like to not land an unwired ts api first". Operator, 2026-12-23 21:44 UTC: the change may invalidate the frontend's cache
 and be "an incompatible cutover that requires a frontend reload". Rollback: revert the frontend
 image while Electric is still deployed. The [authored Thread trial](thread_spike.md) proceeds
 independently. Defer
 [frontend memory tuning](../app/frontend/TODO.md#bound-reading-thread-bodies-ahead-by-size) until
 this node is done.
 
-**Exit:** browser tests for authorized backfill, live follow and reconnect across a concurrent
+**Exit:** vitest specs pass every `golden.json` scenario; browser tests for authorized backfill, live follow and reconnect across a concurrent
 append, and denial after access is revoked. On staging, reload bytes and time to a usable tail
 under a slow mobile profile, before and after.
 
 ### `ELECTRIC_REMOVAL` — remove Electric
 
-**Hold after `THREAD_SYNC_WITHOUT_ELECTRIC`: a short rollback window.** Rollout step 6: remove the
+**Hold after `THREAD_SYNC_WITHOUT_ELECTRIC`: a short rollback window.** Rollout step 5: remove the
 App's `electricproxy` and `/threads/{id}/sync/` route, the Electric Deployment, replication slot and
 publication, settings and tests; rewrite `docs/thread_view_sync.md`, delete the Electric limits doc
 and the thread sync plan, and update the system overview and README diagrams. Dropping the slot is
