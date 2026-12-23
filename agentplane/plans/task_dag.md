@@ -442,9 +442,23 @@ flowchart LR
     SUBSCRIPTION_AUTHORIZATION_DESIGN[Deferred: subscription authorization]
     SUBSCRIPTION_AUTHORIZATION[Blocked: enforce reviewed creation and continuing source grants]
     SUBSCRIPTION_AUTHORIZATION_DESIGN --> SUBSCRIPTION_AUTHORIZATION
+    SESSION_UPDATE_SUBSCRIPTION[Unscheduled: subscribe to updates from a Session]
+    SESSION_UPDATE_SUBSCRIPTION -. authorization example .-> SUBSCRIPTION_AUTHORIZATION_DESIGN
     GITHUB_MERGEABILITY_FRESHNESS[Ready: current mergeability after base-only changes]
     GITHUB_SUBSCRIBE_COMMENT_REMINDER[Unscheduled: remind agents to read existing PR feedback]
 ```
+
+### `SESSION_UPDATE_SUBSCRIPTION` — subscribe to updates from a Session
+
+**Operator request, 2026-12-23; unscheduled.** Let an orchestrator subscribe to a particular
+worker Session so it can learn when the worker finishes or needs attention without polling
+or asking the worker to send progress messages. Define which changes to report and what
+the inbox entry contains. Keep the subscription tied to the Session even if its
+[Thread attachments](thread_feedback.md) change.
+
+**Exit:** Subscribe to one of two workers, observe an update from that worker in the
+orchestrator's inbox, cancel, and verify later updates stop. Check that the other worker's
+activity never appears.
 
 ### `SUBSCRIPTION_AUTHORIZATION_DESIGN` — auto-allow and operator-approved subscriptions
 
@@ -456,6 +470,11 @@ Review which callers may subscribe to which sources, targets, fields/filters, de
 lifetimes, and who can approve/delegate that access. Subscription creation approval is distinct
 from continuing source access and from ownership of the destination inbox. Define renewal, scope
 expansion, policy changes/revocation and what happens to already-retained entries.
+
+For Session updates, the operator favors automatic approval within one Identity, as with
+inbox messages. Review how subscriptions fit existing permission and RBAC checks, including
+which updates a caller may read, when a cross-Identity request needs approval and when
+it must be denied. Permission to send inbox mail alone does not confer access to Session history.
 
 Use Kubernetes as a concrete design case: namespace/resource/UID scope, object/status/event/log
 content, name reuse and whether grants delegate the caller's existing read authority or explicitly

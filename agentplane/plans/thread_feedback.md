@@ -4,6 +4,24 @@ Use this log for bugs and usability observations from the [Thread experiment](th
 For each entry, include the date, a Session link, what the operator expected, what happened,
 and how to tell whether a fix works. Keep open design questions separate from observations.
 
+## 2026-12-23 · Open: find a Thread independently of its Sessions
+
+**Observed.** In the [Thread messenger](../app/frontend/SPEC.md#authored-threads), selecting
+a Session can open its attached Thread. The Thread offers a single Inspect Session link.
+Together these make a conversation and a Session look like a one-to-one pair.
+
+**Expected.** A Thread is a sequence of messages with its own identity and history. The
+operator should be able to find it even when no Session is attached, and keep it when
+moving to a Session in another Environment. From a Thread, show which Sessions are attached
+so the operator can inspect each agent's processing. From a Session, show which Threads
+it participates in. Both directions should handle zero, one or several links.
+
+**Design option.** Offer separate Threads and Sessions views in the sidebar.
+
+**How to verify.** Detach the only Session, reopen the Thread from the list, then attach a
+different Session. The Thread URL and messages should stay the same. With several attachments
+in each direction, follow every link and verify the UI never silently chooses one.
+
 ## 2026-12-22 · Open bug: a follow-up went unnoticed after Session closure
 
 [Inspect Session `d8a517aa-0575-4985-b776-415ed6a9886d`](https://agentplane-staging.allegedly.works/#/threads/d8a517aa-0575-4985-b776-415ed6a9886d)
