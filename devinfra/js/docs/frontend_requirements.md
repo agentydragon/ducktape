@@ -19,7 +19,7 @@
 
 - Workspace members: [`pnpm-workspace.yaml`](../../../pnpm-workspace.yaml); each member has its own `package.json`
 - aspect_rules_js for Bazel integration
-- esbuild via [`spa_bundle`](../spa_bundle.bzl), or Vite via [`vite_bundle`](../vite_bundle.bzl)
+- Vite via [`vite_bundle`](../vite_bundle.bzl)
 - A React component harness with Playwright visual render-health tests (props/frontend)
 
 ## Known Problems

@@ -93,7 +93,7 @@ const coreRules = {
   // names (e.g. `RequestInit`) and ambient globals, so defer to the compiler.
   "no-undef": "off",
   // zod's `z` export (also its default) is one object holding all of zod, so importing it keeps every
-  // locale (about 260 KB) in the bundle. The namespace import lets esbuild drop what a file doesn't use.
+  // locale (about 260 KB) in the bundle. The namespace import lets the bundler drop what a file doesn't use.
   // (no-restricted-imports can't allow the namespace form while banning the `z` binding.)
   "no-restricted-syntax": [
     "error",

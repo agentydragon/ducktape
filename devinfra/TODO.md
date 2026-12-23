@@ -7,17 +7,6 @@
       Preserve the shared Nix-owned policy, activation, worktree behavior, and
       behavioral tests if changing the implementation.
 
-## Move the remaining frontends to Vite
-
-**Operator direction, 2026-12-23.** Keep one frontend toolchain,
-[`vite_bundle`](js/vite_bundle.bzl); everything below still uses esbuild. Convert one entry per PR
-and delete it here when it lands. Serve Python apps with
-[`ViteBundleFiles`](../util/vite_bundle_files.py). Also check `gaffer-private` for `spa_bundle` users.
-
-- [ ] Then delete `spa_bundle.bzl`, `spa_fingerprint.py`, `aspect_rules_esbuild` and the esbuild npm
-      dependencies. `//devinfra/js/debundle/integration/excalidraw:bundle` uses esbuild's output as
-      its test corpus; decide whether it keeps esbuild.
-
 ## `@pytest.mark.asyncio` ban
 
 - [ ] Consider enforcing the existing `@pytest.mark.asyncio` ban (pytest-asyncio auto mode is on
