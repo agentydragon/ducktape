@@ -40,6 +40,7 @@ py_library(
         "//agentplane/egress:settings",
         "//agentplane/testing:go_process",
         "//agentplane/testing:postgres_url",
+        "//devinfra/testing:undeclared_outputs",
         "//util:net",
         "@pypi//grpcio",
         "@pypi//protobuf",

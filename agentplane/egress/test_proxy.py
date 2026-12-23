@@ -16,10 +16,12 @@ import json
 import ssl
 import tarfile
 import time
+from collections import Counter
 from collections.abc import AsyncIterator, Iterator
 from contextlib import ExitStack, asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
@@ -1398,12 +1400,25 @@ async def test_two_process_replicas_diverge_fail_closed_and_share_decisions(
                 ),
             )
         ]
+        # Connections the client opened, by replica proxy port. A replica that sees a revocation while relaying a
+        # request it admitted aborts the request by closing its connection, and aiohttp retries on a new one.
+        opened: Counter[int] = Counter()
+
+        async def count_connection(
+            _session: aiohttp.ClientSession, trace: SimpleNamespace, _params: aiohttp.TraceConnectionCreateEndParams
+        ) -> None:
+            opened[trace.trace_request_ctx["port"]] += 1
+
+        tracing = aiohttp.TraceConfig()
+        tracing.on_connection_create_end.append(count_connection)
         async with (
             go_replica(settings[0], database_url=history_db_url, directory=tmp_path) as first,
             go_replica(settings[1], database_url=history_db_url, directory=tmp_path) as second,
             # Keep the same connection across watch recovery. aiohttp's default 15s idle
             # timeout can expire while health() waits on the separate gRPC connection.
-            aiohttp.ClientSession(connector=aiohttp.TCPConnector(keepalive_timeout=120)) as client,
+            aiohttp.ClientSession(
+                connector=aiohttp.TCPConnector(keepalive_timeout=120), trace_configs=[tracing]
+            ) as client,
         ):
 
             async def get(
@@ -1418,6 +1433,7 @@ async def test_two_process_replicas_diverge_fail_closed_and_share_decisions(
                     f"http://{UPSTREAM_HOST}:{upstream.http_port}/public/{path}",
                     proxy=f"https://localhost:{replica.proxy_listener.port}",
                     ssl=context,
+                    trace_request_ctx={"port": replica.proxy_listener.port},
                 ) as response:
                     await response.read()
                     assert response.status == expected, dict(response.headers)
@@ -1466,10 +1482,12 @@ async def test_two_process_replicas_diverge_fail_closed_and_share_decisions(
                     rows = await asyncio.to_thread(_decisions_of, history_db_url, SUBJECT_A)
                     producers = {producer for producer, _, _ in rows}
                     assert len(producers) == 2
-                    assert all(
-                        len({connection for row_producer, connection, _ in rows if row_producer == producer}) == 1
+                    # Every decision names the client connection it arrived on.
+                    connections = [
+                        {connection for row_producer, connection, _ in rows if row_producer == producer}
                         for producer in producers
-                    )
+                    ]
+                    assert sorted(map(len, connections)) == sorted(opened.values())
 
 
 async def test_go_proxy_finishes_an_admitted_request_after_sigterm(egress: Egress) -> None:
