@@ -605,6 +605,7 @@ private def directSuper? (stmt : ESTree.Stmt) :
     | .expression e directive => some (e, (.expression · directive))
     | .if_ test consequent alternate => some (test, (.if_ · consequent alternate))
     | .return_ (some e) => some (e, (.return_ <| some ·))
+    | .throw e => some (e, .throw)
     | _ => none
   let operands :=
     match expr with
