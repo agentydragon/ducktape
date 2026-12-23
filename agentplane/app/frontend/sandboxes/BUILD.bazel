@@ -413,9 +413,7 @@ ts_library(
         "//agentplane/app/frontend/identities:client",
         "//agentplane/app/frontend/transport:environments_client",
         "//agentplane/controlplane/environments/v1:environment_service_pb",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
         "//agentplane/proto:identity_pb",
-        "//agentplane/proto:session_pb",
     ],
 )
 
@@ -430,7 +428,6 @@ agentplane_vitest_test(
         "//agentplane/app/frontend/testing:connect_fetch",
         "//agentplane/app/frontend/testing:connect_proto",
         "//agentplane/controlplane/environments/v1:environment_service_pb",
-        "//agentplane/proto:session_pb",
     ],
 )
 

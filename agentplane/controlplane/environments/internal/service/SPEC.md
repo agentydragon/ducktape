@@ -177,9 +177,9 @@ and accepted boot. The elected controller publishes accepted bindings; the
 [Runtime gateway](../../../../runtime_gateway/SPEC.md) watches assignments and authenticates each Runtime
 connection itself.
 
-- The App pages `ListRuntimeAssignments` and reads one assignment by Environment UID.
-  `WatchRuntimeAssignments` admits only the gateway service identity. Discovery grants no right to
-  change a binding or submit work.
+- The App and Runtime gateway can use `WatchRuntimeAssignments`. The App displays each complete
+  replacement snapshot on the Sandboxes page. Only the App can list assignments or read one
+  by Environment UID. Discovery grants no right to change a binding or submit work.
 - When reconciling a draining assignment, the controller publishes a boot ID only from a fresh
   authenticated snapshot matching the current target, even if the workload has lost readiness.
   Draining still blocks new work. A previous assignment alone cannot establish the boot ID.

@@ -3,19 +3,11 @@ import { connectProtoResponse } from "../testing/connect_proto";
 import { rpcFetch, rpcRoute } from "../testing/connect_fetch";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
-import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { afterEach, expect, it, vi } from "vitest";
 
 import {
-  EnvironmentRuntimeLifecycleBlockerKind,
-  EnvironmentRuntimeLifecycleMode,
-  EnvironmentRuntimeLifecycleStage,
-  EnvironmentRuntimeStatusSchema,
-} from "../../../proto/session_pb";
-import {
   EnvironmentService,
   CreateEnvironmentRequestSchema,
-  RuntimeAdmission,
   ResumeOutcome,
   CreateVolumeRequestSchema,
   DeleteVolumeRequestSchema,
@@ -27,17 +19,14 @@ import { PolicyService } from "../../../policy/v1/policy_service_pb";
 
 import {
   launchEnvironment,
-  getRuntimeDiagnostics,
   resumeSandbox,
   suspendEnvironment,
   deleteEnvironment,
   deleteVolume,
   createVolume,
   listVolumes,
-  getEnvironmentIdentityRecord,
   setEnvironmentIdentity,
   setEnvironmentIdleSuspend,
-  listRuntimeAssignments,
 } from "./client";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -253,203 +242,22 @@ it("sends the generated exact target to EnvironmentService over Connect", async 
   ]);
 });
 
-it("reads the current credential and patches an exact stopped Environment identity", async () => {
+it("sets and clears the Identity on the exact stopped Environment", async () => {
   const exact = { name: "box", uid: "opaque-uid" };
-  const calls: { method: string; request: unknown }[] = [];
+  const requests: unknown[] = [];
   vi.stubGlobal(
     "fetch",
     rpcFetch([
-      rpcRoute(EnvironmentService.method.getEnvironmentIdentityRecord, (request) => {
-        calls.push({ method: "GetEnvironmentIdentityRecord", request });
-        return create(EnvironmentService.method.getEnvironmentIdentityRecord.output, {
-          identity: { name: "prior", uid: "prior-uid" },
-        });
-      }),
       rpcRoute(EnvironmentService.method.setEnvironmentIdentity, (request) => {
-        calls.push({ method: "SetEnvironmentIdentity", request });
+        requests.push(request);
         return create(EnvironmentService.method.setEnvironmentIdentity.output, {});
       }),
     ])
   );
-  await expect(getEnvironmentIdentityRecord(exact)).resolves.toBe("prior");
   await setEnvironmentIdentity(exact, { name: "next", uid: "next-uid" });
   await setEnvironmentIdentity(exact, null);
-  expect(calls.map(({ method }) => method)).toEqual([
-    "GetEnvironmentIdentityRecord",
-    "SetEnvironmentIdentity",
-    "SetEnvironmentIdentity",
+  expect(requests).toMatchObject([
+    { environmentUid: exact.uid, actingIdentityUid: "next-uid" },
+    { environmentUid: exact.uid },
   ]);
-  expect(calls.map(({ request }) => request)).toMatchObject([
-    { environmentUid: "opaque-uid" },
-    { environmentUid: "opaque-uid", actingIdentityUid: "next-uid" },
-    { environmentUid: "opaque-uid" },
-  ]);
-});
-
-it("reads exact-target Runtime diagnostics and preserves lifecycle cursors", async () => {
-  const requests: unknown[] = [];
-  vi.stubGlobal(
-    "fetch",
-    rpcFetch([
-      rpcRoute(EnvironmentService.method.getRuntimeDiagnostics, (request) => {
-        requests.push(request);
-        return create(EnvironmentService.method.getRuntimeDiagnostics.output, {
-          environmentUid: "sandbox-uid",
-          incarnationUid: "fixture-incarnation",
-          observedAt: timestampFromDate(new Date("2026-01-01T00:00:00Z")),
-          status: create(EnvironmentRuntimeStatusSchema, {
-            environmentRuntimeBootId: "fixture-boot",
-            lifecycle: {
-              desiredMode: EnvironmentRuntimeLifecycleMode.QUIESCING,
-              desiredGeneration: 9223372036854775809n,
-              progressGeneration: 7n,
-              progressAvailable: true,
-              progressCurrent: false,
-              stage: EnvironmentRuntimeLifecycleStage.FLUSHING,
-              blocker: {
-                kind: EnvironmentRuntimeLifecycleBlockerKind.INGRESS_ACKNOWLEDGEMENT,
-                journalSealCursor: 9223372036854775811n,
-                acknowledgementCursor: 9223372036854775810n,
-              },
-            },
-          }),
-        });
-      }),
-    ])
-  );
-
-  const statusTarget = { name: "test", uid: "sandbox-uid" };
-  const status = await getRuntimeDiagnostics(statusTarget);
-
-  expect(requests).toMatchObject([{ environmentUid: "sandbox-uid" }]);
-  expect(status.environmentRuntimeBootId).toBe("fixture-boot");
-  expect(status.lifecycle?.desiredMode).toBe(EnvironmentRuntimeLifecycleMode.QUIESCING);
-  expect(status.lifecycle?.desiredGeneration).toBe(9223372036854775809n);
-  expect(status.lifecycle?.blocker?.kind).toBe(EnvironmentRuntimeLifecycleBlockerKind.INGRESS_ACKNOWLEDGEMENT);
-  expect(status.lifecycle?.blocker?.journalSealCursor).toBe(9223372036854775811n);
-  expect(status.processes).toEqual([]);
-});
-
-it.each([
-  { label: "UID", environmentUid: "replacement-uid" },
-  { label: "missing UID", environmentUid: "" },
-  { label: "missing incarnation", incarnationUid: "" },
-  { label: "missing observation", missingObservation: true },
-  { label: "missing boot ID", missingBootId: true },
-])("refuses mismatched or incomplete Runtime evidence: $label", async (invalid) => {
-  vi.stubGlobal(
-    "fetch",
-    rpcFetch([
-      rpcRoute(EnvironmentService.method.getRuntimeDiagnostics, () => {
-        return create(EnvironmentService.method.getRuntimeDiagnostics.output, {
-          environmentUid: invalid.environmentUid ?? "sandbox-uid",
-          incarnationUid: invalid.incarnationUid ?? "fixture-incarnation",
-          observedAt: invalid.missingObservation ? undefined : timestampFromDate(new Date("2026-01-01T00:00:00Z")),
-          status: invalid.missingBootId
-            ? create(EnvironmentRuntimeStatusSchema, {})
-            : create(EnvironmentRuntimeStatusSchema, { environmentRuntimeBootId: "fixture-boot" }),
-        });
-      }),
-    ])
-  );
-  await expect(getRuntimeDiagnostics({ name: "test", uid: "sandbox-uid" }), invalid.label).rejects.toThrow(
-    "incomplete or mismatched Runtime evidence"
-  );
-});
-
-it("rejects a truncated binary diagnostics response", async () => {
-  vi.stubGlobal("fetch", async () => connectProtoResponse(new Uint8Array([10, 5, 1])));
-  await expect(getRuntimeDiagnostics({ name: "test", uid: "sandbox-uid" })).rejects.toThrow();
-});
-
-it("requires the Environment UID before requesting diagnostics", async () => {
-  const fetchMock = vi.fn<typeof fetch>();
-  vi.stubGlobal("fetch", fetchMock);
-  await expect(getRuntimeDiagnostics({ name: "test", uid: "" })).rejects.toThrow();
-  expect(fetchMock).not.toHaveBeenCalled();
-});
-
-it("keeps backend diagnostics failures readable", async () => {
-  vi.stubGlobal(
-    "fetch",
-    rpcFetch([
-      rpcRoute(EnvironmentService.method.getRuntimeDiagnostics, () => {
-        throw new ConnectError("Runner is unavailable", Code.Unavailable);
-      }),
-    ])
-  );
-  await expect(getRuntimeDiagnostics({ name: "test", uid: "sandbox-uid" })).rejects.toMatchObject({
-    code: Code.Unavailable,
-    rawMessage: "Runner is unavailable",
-  });
-});
-
-it("reads the complete Runtime assignment inventory across tokenized pages", async () => {
-  const requests: unknown[] = [];
-  let page = 0;
-  vi.stubGlobal(
-    "fetch",
-    rpcFetch([
-      rpcRoute(EnvironmentService.method.listRuntimeAssignments, (request) => {
-        requests.push(request);
-        const response =
-          page++ === 0
-            ? {
-                items: [
-                  {
-                    environmentUid: "first-uid",
-                    environmentName: "first",
-                    generation: 9223372036854775809n,
-                    incarnationUid: "first-pod",
-                    host: "10.0.0.1",
-                    port: 7443,
-                    expectedPeerUri: "spiffe://agentplane.test/first",
-                    admission: RuntimeAdmission.SERVING,
-                    acceptedBootId: "first-boot",
-                  },
-                ],
-                nextPageToken: "next/page",
-              }
-            : {
-                items: [
-                  {
-                    environmentUid: "second-uid",
-                    environmentName: "second",
-                    generation: 3n,
-                    incarnationUid: "second-pod",
-                    host: "10.0.0.2",
-                    port: 7443,
-                    expectedPeerUri: "spiffe://agentplane.test/second",
-                    admission: RuntimeAdmission.DRAINING,
-                    acceptedBootId: "second-boot",
-                  },
-                ],
-              };
-        return create(EnvironmentService.method.listRuntimeAssignments.output, response);
-      }),
-    ])
-  );
-
-  const { items: assignments } = await listRuntimeAssignments();
-
-  expect(assignments).toHaveLength(2);
-  expect(assignments[0]?.generation).toBe(9223372036854775809n);
-  expect(assignments[1]?.admission).toBe(RuntimeAdmission.DRAINING);
-  expect(requests).toMatchObject([{ limit: 100 }, { limit: 100, pageToken: "next/page" }]);
-});
-
-it("stops when the Runtime assignment page token repeats", async () => {
-  let calls = 0;
-  vi.stubGlobal(
-    "fetch",
-    rpcFetch([
-      rpcRoute(EnvironmentService.method.listRuntimeAssignments, () => {
-        calls++;
-        return create(EnvironmentService.method.listRuntimeAssignments.output, { nextPageToken: "same" });
-      }),
-    ])
-  );
-
-  await expect(listRuntimeAssignments()).rejects.toThrow("repeated a Runtime assignment page token");
-  expect(calls).toBe(2);
 });
