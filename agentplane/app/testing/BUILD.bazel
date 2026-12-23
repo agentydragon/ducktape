@@ -145,6 +145,7 @@ py_library(
     visibility = [
         "//agentplane/app:__pkg__",
         "//agentplane/app/browser:__pkg__",
+        "//agentplane/app/frontend:__pkg__",
         "//agentplane/app/frontend/testing:__pkg__",
     ],
     deps = [
