@@ -6,7 +6,7 @@ opened from `file://`. An app that a server serves uses <vite_bundle.bzl>.
 
 load("@npm_ducktape//:vite/package_json.bzl", vite_bin = "bin")
 
-def vite_script(name, srcs, entry_point, out, out_css = None, development = False, testonly = False, visibility = None):
+def vite_script(name, srcs, entry_point, out, out_css = None, development = False, testonly = None, visibility = None):
     """Bundle an entry module and everything it imports into one IIFE script.
 
     Args:
