@@ -62,6 +62,13 @@ interface ThreadListingState {
   setHistoricalArchived: (threadId: string, archived: boolean) => void;
 }
 
+// The complete Dispatcher inventory, independent of Thread search, archive filters and pagination.
+const SessionInventoryContext = createContext<readonly Session[] | null>(null);
+
+export function useSessionInventory(): readonly Session[] | null {
+  return useContext(SessionInventoryContext);
+}
+
 const ThreadsLiveContext = createContext<Live<ThreadsSnapshot> | null>(null);
 const ThreadListingContext = createContext<ThreadListingState | null>(null);
 const DetailedThreadListingContext = createContext<((detailed: boolean) => void) | null>(null);
@@ -114,7 +121,8 @@ export function useThreadsLive(
   detailedListing = false,
   historicalOverrides: ReadonlyMap<string, boolean> = EMPTY_HISTORICAL_OVERRIDES,
   setHistoricalOverrides: Dispatch<SetStateAction<Map<string, boolean>>> = NOOP_SET_HISTORICAL_OVERRIDES
-): Live<ThreadsSnapshot> {
+): Live<ThreadsSnapshot> & { inventory: readonly Session[] | null } {
+  const [inventory, setInventory] = useState<readonly Session[] | null>(null);
   const [state, setState] = useState<Pick<Live<ThreadsSnapshot>, "snapshot" | "health">>({
     snapshot: null,
     health: null,
@@ -128,6 +136,7 @@ export function useThreadsLive(
   const enabled = listing !== null;
 
   useEffect(() => {
+    setInventory(null);
     setState({ snapshot: null, health: null });
     setRefreshError(null);
     if (!enabled) return;
@@ -172,6 +181,7 @@ export function useThreadsLive(
 
     function publishActivity(): void {
       const current = inventoryReady && inventoryConnection.phase === "live";
+      if (!current) setInventory(null);
       const complete = current ? new Map(sessions) : null;
       setState((previous) =>
         previous.snapshot === null
@@ -368,7 +378,10 @@ export function useThreadsLive(
             publishActivity();
             return;
         }
-        if (inventoryReady) refresh();
+        if (inventoryReady) {
+          setInventory([...sessions.values()]);
+          refresh();
+        }
       },
       onConnection: (next) => {
         if (next.phase !== "live") inventoryReady = false;
@@ -460,7 +473,7 @@ export function useThreadsLive(
       ? "thread updates disconnected; showing the last snapshot"
       : null;
   const stream = useStreamStatus("Threads", enabled ? connection : DISABLED_CONNECTION, enabled ? stalled : null);
-  return { ...state, stream };
+  return { ...state, stream, inventory };
 }
 
 /** Generated watches shared by navigation and the open composer. */
@@ -491,7 +504,9 @@ export function ThreadsLiveProvider({
   return (
     <ThreadListingContext.Provider value={{ listing, setListing, searchInput, setSearchInput, setHistoricalArchived }}>
       <DetailedThreadListingContext.Provider value={setDetailedListing}>
-        <ThreadsLiveContext.Provider value={live}>{children}</ThreadsLiveContext.Provider>
+        <SessionInventoryContext.Provider value={live.inventory}>
+          <ThreadsLiveContext.Provider value={live}>{children}</ThreadsLiveContext.Provider>
+        </SessionInventoryContext.Provider>
       </DetailedThreadListingContext.Provider>
     </ThreadListingContext.Provider>
   );

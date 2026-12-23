@@ -6,6 +6,9 @@ import {
   type EnvironmentChunk,
   type EnvironmentDescriptor,
   type EnvironmentRemoval,
+  type Volume,
+  type VolumeChunk,
+  type VolumeRemoval,
 } from "../../../controlplane/environments/v1/environment_service_pb";
 import {
   useWatchCollection,
@@ -106,4 +109,27 @@ export function useEnvironmentWatch(target: EnvironmentRef | undefined): {
     identity !== null && environment === null ? "Waiting for environment snapshot" : null
   );
   return { environment, stream };
+}
+
+const VOLUMES: CollectionConfig<Volume, VolumeRemoval> = {
+  kind: "Volume inventory",
+  key: (volume) => volume.request?.uid,
+  removal: { key: ({ uid }) => uid },
+};
+
+const volumeItems = (chunk: VolumeChunk): readonly Volume[] => chunk.volumes;
+
+function followVolumes(
+  handlers: CollectionWatchHandlers<CollectionFrame<Volume, VolumeChunk, VolumeRemoval>>
+): () => void {
+  return followConnect((options) => environments.watchVolumes({}, options), {
+    ...handlers,
+    onFrame: ({ frame }) => handlers.onFrame(frame),
+  });
+}
+
+export function useVolumeInventory(): { items: Volume[] | null; current: boolean } {
+  const { items, current, connection } = useWatchCollection(VOLUMES, followVolumes, volumeItems);
+  useStreamStatus("Volumes", connection, current ? null : "Waiting for volume snapshot");
+  return { items, current };
 }

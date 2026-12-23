@@ -350,22 +350,24 @@ controller's first unmet barrier and its resource/process identity, available ad
 journal seal identity, acknowledgement cursor, and surfaced lifecycle error. When progress belongs
 to an older generation, it is labeled as last progress and its blocker and error are withheld.
 
-The browser uses binary Connect to list, create and delete retained volumes. It follows the
-server's volume UID cursor through all pages and never retries mutations over JSON.
+The browser uses binary Connect to watch, list, create and delete retained volumes.
+List reads follow the volume UID cursor through all pages. Mutations never retry over JSON.
 The new Sandbox form fetches retained volumes automatically on open and after volume creation.
 Workspace and harness store pickers share the inventory. A failed read offers a retry without
-blocking launches using template defaults. The Volumes page (/volumes) lists all retained volumes,
+blocking launches using template defaults. The Volumes page (/volumes) watches all retained volumes,
 including attached and deleting ones, with links to the attached Sandboxes. Only the inventory
 offers deletion. An unattached volume with a pinned pending, bound, lost or missing claim can be
 deleted after confirming its full ID and storage details. The service rechecks attachment and claim
-ownership. A confirmed deletion removes just that row, preserving the search and expanded
-details. An uncertain result refreshes the inventory in place and offers a retry for unfinished
-deletions, including claims still terminating. The page never retries a deletion automatically.
+ownership. The watch updates and removes individual rows, preserving search and expanded details.
+While reconnecting, the last complete inventory remains visible and deletion is disabled until
+the replacement snapshot is complete. The page offers an explicit retry for unfinished deletions,
+including claims still terminating. It never retries a deletion automatically.
 
 **Delete unused** includes eligible volumes matching the current search, across the whole
 inventory when the search is empty. It skips attached volumes, deletions already in progress,
-claims with uncertain ownership and harness stores without a successful Session lookup or
-with retained Sessions. The confirmation lists the exact volumes and total capacity.
+claims with uncertain ownership and harness stores referenced by retained Sessions or whose
+Session inventory watch is not current. The confirmation lists the exact volumes and total
+capacity. A volume that becomes ineligible disables an open confirmation.
 Each deletion is checked independently. Failures identify the affected volumes.
 
 The Sandboxes list includes a Runtime assignments table from the EnvironmentService's paginated

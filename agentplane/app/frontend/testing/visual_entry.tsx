@@ -560,9 +560,26 @@ registerRoutes(
   rpcRoute(EnvironmentService.method.listVolumes, () =>
     create(ListVolumesResponseSchema, { volumes: retainedVolumes })
   ),
+  rpcRoute(EnvironmentService.method.watchVolumes, (_input, signal) => {
+    let previous = new Set(retainedVolumes.map((v) => v.request!.uid));
+    return liveRpcWatch(
+      EnvironmentService.method.watchVolumes,
+      [{ frame: { case: "snapshot", value: { volumes: [...retainedVolumes] } } }, snapshotComplete],
+      () => {
+        const current = new Set(retainedVolumes.map((v) => v.request!.uid));
+        const removed = [...previous]
+          .filter((uid) => !current.has(uid))
+          .map((uid) => ({ frame: { case: "removed" as const, value: { uid } } }));
+        previous = current;
+        return [...removed, ...retainedVolumes.map((value) => ({ frame: { case: "upsert" as const, value } }))];
+      },
+      signal
+    );
+  }),
   rpcRoute(EnvironmentService.method.createVolume, (request) => {
     const volume = create(VolumeSchema, { request, claimUid: "created-claim", backingState: "Pending" });
     retainedVolumes.push(volume);
+    publishStreams(EnvironmentService.method.watchVolumes);
     return volume;
   }),
   rpcRoute(EnvironmentService.method.deleteVolume, ({ uid }) => {
@@ -570,6 +587,7 @@ registerRoutes(
     if (index === -1 || retainedVolumes[index]!.environmentUid)
       throw new ConnectError("Volume unavailable", Code.Aborted);
     retainedVolumes.splice(index, 1);
+    publishStreams(EnvironmentService.method.watchVolumes);
     return {};
   }),
   rpcRoute(EnvironmentService.method.listRuntimeAssignments, () => ({

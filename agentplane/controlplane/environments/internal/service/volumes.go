@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"log/slog"
+	"strings"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/volumebacking"
@@ -12,8 +14,10 @@ import (
 	pb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/google/uuid"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -21,6 +25,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/apimachinery/pkg/util/wait"
+	"k8s.io/apimachinery/pkg/watch"
 	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
@@ -245,4 +250,110 @@ func (s *Service) DeleteVolume(ctx context.Context, r *pb.DeleteVolumeRequest) (
 		return nil, status.Error(codes.Internal, "retiring volume failed")
 	}
 	return &emptypb.Empty{}, nil
+}
+
+// WatchVolumes subscribes before listing. Both sources are hints: always
+// re-read the volume and its pinned claim before sending an update.
+func (s *Service) WatchVolumes(_ *pb.WatchVolumesRequest, stream grpc.ServerStreamingServer[pb.WatchVolumesResponse]) error {
+	ctx := stream.Context()
+	if err := s.volumeManager(ctx); err != nil {
+		return err
+	}
+	changed := newNameQueue()
+	gap, stop, err := s.records.SubscribeVolumes(changed.add)
+	if err != nil {
+		return watchFailure(ctx, err)
+	}
+	defer stop()
+	if err := s.records.Ready(); err != nil {
+		return watchFailure(ctx, err)
+	}
+	claims, err := s.watchCollection(ctx, &corev1.PersistentVolumeClaimList{}, s.namespace, "")
+	if err != nil {
+		return err
+	}
+	defer claims.Stop()
+	send := func(frame *pb.WatchVolumesResponse) error {
+		return sendEnvironmentWatch(ctx, stream.Send, frame)
+	}
+	seen := make(map[string]*pb.Volume)
+	for after := ""; ; {
+		page, err := s.ListVolumes(ctx, &pb.ListVolumesRequest{AfterUid: after})
+		if err != nil {
+			return err
+		}
+		for _, v := range page.Volumes {
+			seen[v.Request.Uid] = v
+		}
+		if len(page.Volumes) > 0 {
+			chunk := &pb.VolumeChunk{Volumes: page.Volumes}
+			if err := send(&pb.WatchVolumesResponse{Frame: &pb.WatchVolumesResponse_Snapshot{Snapshot: chunk}}); err != nil {
+				return err
+			}
+		}
+		after = page.NextAfterUid
+		if after == "" {
+			break
+		}
+	}
+	if err := send(&pb.WatchVolumesResponse{Frame: &pb.WatchVolumesResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}}}); err != nil {
+		return err
+	}
+	recheck := time.NewTicker(s.collectionAuthInterval)
+	defer recheck.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return status.FromContextError(ctx.Err()).Err()
+		case <-gap:
+			return watchFailure(ctx, errors.New("volume notification gap"))
+		case <-recheck.C:
+			if err := auth.RevalidateStream(ctx); err != nil {
+				return err
+			}
+			// A transient claim read failure need not produce a PVC event.
+			// Retry only indeterminate rows; healthy inventory stays event-driven.
+			for uid, v := range seen {
+				if v.BackingState == string(volumebacking.Unknown) {
+					changed.add(uid)
+				}
+			}
+		case event, ok := <-claims.ResultChan():
+			if !ok || event.Type == watch.Error {
+				return watchFailure(ctx, errors.New("volume claim watch interrupted"))
+			}
+			if pvc, ok := event.Object.(*corev1.PersistentVolumeClaim); ok {
+				if uid, found := strings.CutPrefix(pvc.Name, "volume-"); found {
+					changed.add(uid)
+				}
+			}
+		case <-changed.pending():
+			for _, uid := range changed.take() {
+				id, err := uuid.Parse(uid)
+				if err != nil || id.String() != uid {
+					continue
+				}
+				v, err := s.readVolume(ctx, id)
+				frame := new(pb.WatchVolumesResponse)
+				switch {
+				case status.Code(err) == codes.NotFound:
+					if seen[uid] == nil {
+						continue
+					}
+					delete(seen, uid)
+					frame.Frame = &pb.WatchVolumesResponse_Removed{Removed: &pb.VolumeRemoval{Uid: uid}}
+				case err != nil:
+					return err
+				case proto.Equal(seen[uid], v):
+					continue
+				default:
+					seen[uid] = v
+					frame.Frame = &pb.WatchVolumesResponse_Upsert{Upsert: v}
+				}
+				if err := send(frame); err != nil {
+					return err
+				}
+			}
+		}
+	}
 }
