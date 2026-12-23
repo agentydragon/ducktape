@@ -80,6 +80,32 @@ js_test(
     entry_point = "mapped_bindings_test.mjs",
 )
 
+js_library(
+    name = "declaration_index_lib",
+    srcs = ["declaration_index.mjs"],
+    deps = [
+        ":node_modules/acorn",
+        ":node_modules/eslint-scope",
+        ":scope_metadata",
+    ],
+)
+
+js_binary(
+    name = "declaration_index",
+    entry_point = "declaration_index.mjs",
+    deps = [
+        ":node_modules/acorn",
+        ":node_modules/eslint-scope",
+        ":scope_metadata",
+    ],
+)
+
+js_test(
+    name = "declaration_index_test",
+    data = [":declaration_index_lib"],
+    entry_point = "declaration_index_test.mjs",
+)
+
 js_binary(
     name = "dump_ast",
     data = [":parser"],
