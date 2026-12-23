@@ -1,7 +1,7 @@
 # Plaid Spend web UI
 
 React/Mantine client for the authenticated Plaid Spend web view. `//finance/plaid/spend/ui:bundle` uses the shared
-`spa_bundle` macro; the Python service serves its `dist` under `/static` behind the session middleware. The tabs use
+`vite_bundle` macro; the Python service serves its `dist` under `/static` behind the session middleware. The tabs use
 hash URLs: `/#/spending`, `/#/transactions`, `/#/sustainability`, `/#/net-worth`, and `/#/configuration`. The browser handles tab history; the server serves
 only `/`. A signed-in browser can open these URLs directly; the existing sign-in flow returns to `/` after
 authentication. Spending data comes from `/api/v2/view` and `/api/v2/events`. The Spending chart uses

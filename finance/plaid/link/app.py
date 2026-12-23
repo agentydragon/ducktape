@@ -16,7 +16,6 @@ from uuid import UUID
 import uvicorn
 from fastapi import Depends, FastAPI, Header, HTTPException, Path as ApiPath, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, Response
-from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 
 from finance.plaid.db.client import InstitutionDetail, PlaidClient, PlaidClientError, PlaidCreds
@@ -36,6 +35,7 @@ from finance.plaid.link.webhooks import InvalidPlaidWebhookError, PlaidWebhookVe
 from finance.plaid.models import AccountDeletionPreview, ItemInventory
 from util.async_cleanup import finish_before_cancellation
 from util.oidc_login import LoginConfig, install_login
+from util.vite_bundle_files import ViteBundleFiles
 
 logger = logging.getLogger(__name__)
 
@@ -356,10 +356,10 @@ def create_app(
     @app.get("/link", response_class=HTMLResponse)
     @app.get("/link/callback", response_class=HTMLResponse)
     async def link_ui() -> FileResponse:
-        return FileResponse(_UI_DIR / "index.html", media_type="text/html")
+        return FileResponse(_UI_DIR / "index.html", headers={"Cache-Control": "no-store"})
 
     # Schema generation constructs the app before the frontend bundle exists.
-    app.mount("/static", StaticFiles(directory=_UI_DIR, check_dir=False), name="link-ui")
+    app.mount("/static", ViteBundleFiles(directory=_UI_DIR, check_dir=False), name="link-ui")
 
     @app.get("/favicon.ico", include_in_schema=False)
     async def favicon() -> Response:

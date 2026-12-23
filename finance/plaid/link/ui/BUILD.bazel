@@ -1,8 +1,8 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@aspect_rules_ts//ts:defs.bzl", "ts_config")
 load("//devinfra/js:openapi_js_library.bzl", "openapi_js_library")
-load("//devinfra/js:spa_bundle.bzl", "spa_bundle")
 load("//devinfra/js:ts_library.bzl", "ts_library")
+load("//devinfra/js:vite_bundle.bzl", "vite_bundle")
 
 ts_config(
     name = "tsconfig",
@@ -73,10 +73,12 @@ ts_library(
     ],
 )
 
-spa_bundle(
+vite_bundle(
     name = "bundle",
-    entry_point = "main.js",
-    jsx = "automatic",
+    srcs = [
+        "index.html",
+        ":main",
+    ],
+    base = "/static/",
     visibility = ["//finance/plaid/link:__pkg__"],
-    deps = [":main"],
 )

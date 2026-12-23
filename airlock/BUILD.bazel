@@ -97,6 +97,7 @@ py_library(
         "//airlock/oauth:refresh",
         "//airlock/oauth:routes",
         "//util:oidc_login",
+        "//util:vite_bundle_files",
         "@pypi//fastapi",
         "@pypi//itsdangerous",
         "@pypi//starlette",
