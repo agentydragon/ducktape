@@ -16,26 +16,7 @@ For **authorized native stacks**, read `cluster/cdk8s/agentplane/native_stacks.m
 before creating branches. Use the target repository's scoped credential for Git and API calls.
 Request the narrow grant if absent. Fork PRs cannot join a native stack. The scope excludes merging.
 
-## Follow every PR you open
-
-Immediately subscribe to each PR, including drafts and each PR in a stack. Use the base
-repository and PR number:
-
-```bash
-agentplane notifications subscribe github pr OWNER/REPO#NUMBER --checks --feedback --conflicts --lifecycle
-```
-
-Save the subscription ID and confirm the watch is active. Report any gap. Then read the
-PR on GitHub: conversation comments, inline comments, submitted reviews, checks and
-mergeability. Unchanged older comments stay quiet, even with `--feedback`.
-See `agentplane guide /notifications/github.md`.
-
-When delegating, pass on the operator's feedback and these instructions. At handoff,
-confirm who owns follow-up. A new owner must subscribe and read the PR too.
-
-Follow up without waiting for a reminder: verify the current head, fix CI failures and conflicts,
-address reviews and check the result after pushing. Report blockers. Once GitHub confirms merge
-or closure, run `agentplane notifications cancel SUBSCRIPTION_ID`.
+For every PR you open or take over, immediately follow `agentplane guide /notifications/github.md`.
 
 ## Checkout and worker handoff
 

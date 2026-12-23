@@ -1,6 +1,6 @@
 # Follow GitHub activity
 
-## PRs you open
+## PRs you open or take over
 
 Subscribe immediately in the Session responsible for follow-up. Do this for each PR,
 including drafts and individual stack entries. Use the **base repository** and PR number:
@@ -14,6 +14,9 @@ expiry and confirm the subscription was accepted. Then read the current checks,
 mergeability, conversation comments, inline comments and submitted reviews on GitHub.
 Unchanged comments from before the watch stay quiet, even with `--feedback`.
 If monitoring fails, report the gap and restore coverage.
+
+When delegating, pass on the operator's feedback and these instructions. At handoff,
+confirm who owns follow-up. The new owner must subscribe and read the PR too.
 
 On a notice, verify the PR's current head and state before acting. Investigate failing
 checks, address reviews and resolve conflicts without waiting for the operator to ask.
