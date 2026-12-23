@@ -620,7 +620,13 @@ it("ignores a late attachment lookup after selecting a different Session", async
   expect(location()).toBe("/threads/t-2");
 });
 
-it("hides archived threads until the switch is toggled, and archives a thread from its row action", async () => {
+async function openThreadFilters(): Promise<void> {
+  const filters = container.querySelector('button[aria-label="Thread filters"]');
+  if (!(filters instanceof HTMLButtonElement)) throw new Error("missing Thread filters menu");
+  await act(async () => filters.click());
+}
+
+it("shows archived threads through the filter menu and archives a thread from its row action", async () => {
   await render(
     [
       sandboxThread("t-1", "Active thread", "demo-a1b2"),
@@ -641,11 +647,13 @@ it("hides archived threads until the switch is toggled, and archives a thread fr
   );
 
   expect(container.textContent).not.toContain("Old spike");
-  expect(container.textContent).toContain("Show archived (1)");
+  expect(document.querySelector('[role="menuitem"]')).toBeNull();
 
-  const toggle = container.querySelector('input[aria-label="Show archived threads"]');
-  if (!(toggle instanceof HTMLInputElement)) throw new Error("missing archived switch");
-  await act(async () => toggle.click());
+  await openThreadFilters();
+  const show = document.querySelector('[role="menuitem"]');
+  if (!(show instanceof HTMLButtonElement)) throw new Error("missing Show archived action");
+  expect(show.textContent).toBe("Show archived (1)");
+  await act(async () => show.click());
   expect(container.textContent).toContain("Old spike");
   expect(container.querySelectorAll(".agentplane-thread-status-indicator[data-status='archived']")).toHaveLength(1);
 
@@ -682,7 +690,7 @@ it("grows the window a page at a time and narrows it to a search", async () => {
   expect(container.textContent).not.toContain("Listed thread 49");
 });
 
-it("keeps the open Thread in the list while it is archived and the archived switch is off", async () => {
+it("keeps the open Thread in the list while it is archived and the archive filter is off", async () => {
   await render(
     [
       sandboxThread("t-1", "Active thread", "demo-a1b2"),
@@ -717,7 +725,6 @@ it("keeps the open Thread in the list while it is archived and the archived swit
 
   expect(row("Open archive").className).toContain("current");
   expect(container.textContent).not.toContain("Other archive");
-  expect(container.textContent).toContain("Show archived (2)");
 
   await act(async () => row("Active thread").click());
   expect(container.textContent).not.toContain("Open archive");
@@ -800,7 +807,6 @@ it("keeps the last snapshot when archiving fails and reports the error", async (
   await act(async () => archiveButton.click());
   expect(row("Keep this thread")).toBeDefined();
   expect(container.textContent).toContain("Archive unavailable");
-  expect(container.textContent).not.toContain("Show archived (1)");
 });
 
 function footerButton(label: string): HTMLButtonElement {
