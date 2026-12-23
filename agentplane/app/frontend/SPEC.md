@@ -10,6 +10,7 @@ When enabled, a central sampler launch offers an authored Thread option checked 
 pairs independent Session and Thread IDs, creates the Session once and retries only the Thread
 and subscription setup. A tab remembers navigation IDs, never the setup script or instructions.
 
+The Thread list, messenger and composer use the full pane width, like Sessions.
 The messenger at `/t/:id` reads authored messages directly. The topbar title links to `/t` and shows
 the attached Session’s name, status icon and Inspect Session link. User messages use the Session’s
 verbatim bubbles; agent replies render Markdown. The composer shares the Session’s Interrupt and Send

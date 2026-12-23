@@ -109,7 +109,7 @@ export function ThreadIndex(): JSX.Element {
   }, [after]);
   const last = items.at(-1)?.thread.threadId;
   return (
-    <Stack w="100%" maw={740} mx="auto">
+    <Stack w="100%">
       <TopbarTitle>Authored Threads</TopbarTitle>
       <Title order={2}>Authored Threads</Title>
       {items.map(({ thread, preview }) => (
@@ -289,7 +289,7 @@ function Messenger({ id, session }: { id: string; session: string }): JSX.Elemen
   const conflict = edit && latest && edit.revision !== latest.revision;
   const canSend = !!body.trim() && !sending && !readError && !conflict;
   return (
-    <Stack flex={1} mih={0} pt="md" w="100%" maw={740} mx="auto" gap="md" style={{ overflowWrap: "anywhere" }}>
+    <Stack flex={1} mih={0} pt="md" w="100%" gap="md" style={{ overflowWrap: "anywhere" }}>
       <TopbarTitle>
         <Group gap="xs" wrap="nowrap" miw={0}>
           {linked && <ThreadStatusIndicator threadId={session} {...status} />}
