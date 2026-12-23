@@ -38,6 +38,26 @@ class ExecutorCompanion:
             response = connection.getresponse()
             assert response.status == 200, f"companion health returned {response.status}: {response.read()!r}"
 
+    def kill_native_backend(self) -> None:
+        """SIGKILL the native execution backend the companion started, leaving the companion to replace it."""
+        result = self.container.get_wrapped_container().exec_run(["/bin/sh", "-c", _KILL_NATIVE_BACKEND])
+        if result.exit_code:
+            raise RuntimeError(f"could not kill native execution service: {result.output!r}")
+
+
+_KILL_NATIVE_BACKEND = """
+for process in /proc/[0-9]*; do
+  args=$(tr '\\000' ' ' < "$process/cmdline" 2>/dev/null) || continue
+  case "$args" in
+    "/execution-service serve --listen "*)
+      kill -KILL "${process##*/}"
+      exit 0
+      ;;
+  esac
+done
+exit 1
+"""
+
 
 @dataclass(frozen=True)
 class ExecutorCompanionStatus:

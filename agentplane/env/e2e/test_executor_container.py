@@ -129,24 +129,6 @@ def _wait_for_host_pid(companion: ExecutorCompanion, marker: str) -> int:
     return pid
 
 
-def _kill_execution_backend(companion: ExecutorCompanion) -> None:
-    script = """
-    for process in /proc/[0-9]*; do
-      args=$(tr '\\000' ' ' < "$process/cmdline" 2>/dev/null) || continue
-      case "$args" in
-        "/execution-service serve --listen "*)
-          kill -KILL "${process##*/}"
-          exit 0
-          ;;
-      esac
-    done
-    exit 1
-    """
-    result = companion.container.get_wrapped_container().exec_run(["/bin/sh", "-c", script])
-    if result.exit_code:
-        raise RuntimeError(f"could not kill native execution service: {result.output!r}")
-
-
 def _wait_for_executor_file(path: Path) -> None:
     for attempt in Retrying(
         stop=stop_after_delay(30), wait=wait_fixed(0.01), retry=retry_if_exception_type(AssertionError), reraise=True
@@ -238,7 +220,7 @@ async def test_executor_companion_recovers_without_restarting_app_server(
     initial_app_server = await driver.codex_process()
     assert initial_app_server.HasField("pid")
 
-    await asyncio.to_thread(_kill_execution_backend, executor_companion)
+    await asyncio.to_thread(executor_companion.kill_native_backend)
     await asyncio.wait_for(wait_for_exit(detached_host_pid), timeout=30)
     # Runtime can reclaim the fresh idle generation before this poll observes it.
     restarted_executor = await _wait_for_generation(executor_companion.socket, initial_executor.generation, owned=True)
