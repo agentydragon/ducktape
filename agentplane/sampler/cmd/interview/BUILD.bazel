@@ -1,0 +1,67 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_binary", "go_library", "go_test")
+load("@rules_oci//oci:defs.bzl", "oci_image")
+load("@rules_pkg//pkg:mappings.bzl", "pkg_attributes", "pkg_files", "strip_prefix")
+load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
+
+go_library(
+    name = "interview_lib",
+    srcs = [
+        "interview.go",
+        "main.go",
+    ],
+    importpath = "github.com/agentydragon/ducktape/agentplane/sampler/cmd/interview",
+    visibility = ["//visibility:private"],
+    deps = [
+        "//agentplane/net/peertls",
+        "//agentplane/postgres",
+        "//agentplane/sampler/internal/sessionstore",
+        "//agentplane/sampler/protocol",
+        "//agentplane/sampler/providers/responses",
+    ],
+)
+
+go_test(
+    name = "interview_test",
+    srcs = ["interview_test.go"],
+    embed = [":interview_lib"],
+    deps = [
+        "//agentplane/identity/credentials/workloadid",
+        "//agentplane/net/peertls",
+        "//agentplane/net/peertls/testing",
+        "//agentplane/sampler/internal/sessionstore",
+        "//agentplane/sampler/protocol",
+        "//agentplane/sampler/providers/responses",
+        "//agentplane/testing/jsonassert",
+    ],
+)
+
+go_binary(
+    name = "interview",
+    embed = [":interview_lib"],
+    pure = "on",
+)
+
+pkg_files(
+    name = "binary_file",
+    srcs = [":interview"],
+    attributes = pkg_attributes(mode = "0755"),
+    prefix = "/usr/local/bin",
+    renames = {":interview": "sampler-interview"},
+    strip_prefix = strip_prefix.files_only(),
+)
+
+pkg_tar(
+    name = "binary_layer",
+    srcs = [":binary_file"],
+)
+
+oci_image(
+    name = "image",
+    base = "@distroless_static_debian13_linux_amd64",
+    entrypoint = ["/usr/local/bin/sampler-interview"],
+    labels = {"org.opencontainers.image.source": "https://github.com/agentydragon/ducktape"},
+    tars = [":binary_layer"],
+    user = "1000:1000",
+    visibility = ["//visibility:public"],
+    workdir = "/",
+)

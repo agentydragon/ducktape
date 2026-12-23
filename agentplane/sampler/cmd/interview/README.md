@@ -1,0 +1,38 @@
+# Interview a sampler attempt
+
+Ask one question at the input boundary of one historical Responses or Responses Lite sampling attempt.
+The selected attempt's **output is absent**. To ask about a particular decision, select a later input
+that already contains the decision. An answer is a retrospective explanation to compare with the
+record, not evidence of the original model's internal state.
+
+The sampler saves a full request recipe before transport can replace a prefix with a continuation.
+The command renders that recipe from a read-only database snapshot, including instructions, tool
+definitions, opaque items and ordered inputs, then appends one user message introducing the interview
+and the question. It sends one full HTTPS request to the original LLM ingress route, including for
+routes that can optimize subsequent calls over a WebSocket. It rejects missing content, external
+continuations, unsupported headers and route mismatches. It never runs tools or writes to the Session.
+
+## Run once
+
+Build `//agentplane/sampler/cmd/interview:image` and run the reviewed digest as a single Job
+(`restartPolicy: Never`, `backoffLimit: 0`). The Job needs its own authorized workload SVID,
+a read-only sampler database connection, read-only question and certificate mounts, and a restricted
+writable volume for the answer. The selector flags check consistency; they do not grant access.
+Confirm the model route still maps to the intended upstream before running. The stored route name
+cannot pin a provider's model revision.
+
+```sh
+sampler-interview \
+  --session-id "$SESSION_ID" --owner-key "$OWNER_KEY" --attempt-id "$ATTEMPT_ID" \
+  --model "$PROVIDER_MODEL" --ingress "$INGRESS_ORIGIN" --timeout 10m \
+  --database-url-file /input/database-url --question-file /input/question.txt \
+  --ca-file /tls/ca.crt --cert-file /tls/tls.crt --key-file /tls/tls.key \
+  --answer-file /result/answer.txt
+```
+
+Use the provider attempt's intent UUID, the Session's account UID or service SPIFFE ID, and the
+HTTPS ingress origin without a trailing slash. The command authenticates as the interview workload.
+The original request's provider storage and cache settings still apply. Protect the answer like
+the source context. Read it only after exit zero; the file must not already exist. A failed run
+may have reached inference. For another question, start again from the original attempt with a new
+answer path.
