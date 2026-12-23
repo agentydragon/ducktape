@@ -257,7 +257,8 @@ private def runOne (flagged : Flags) (args : List String)
       | _ => []
     finish done single
   catch e =>
-    guarantees.finding "refusal" (Json.mkObj [("reason", .str e.toString)])
+    if (← refusal.get).isNone then
+      guarantees.finding "refusal" (Json.mkObj [("reason", .str e.toString)])
     IO.println (verdict "rejected" (← report [("reason", .str e.toString)])).compress
     pure 1
 

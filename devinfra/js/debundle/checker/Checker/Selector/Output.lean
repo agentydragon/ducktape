@@ -22,6 +22,7 @@ open Debundle.Checker.AuthoredSpec
 structure SelectorRefusal where
   reason : String
   selectorFailure : Option Json := none
+  findings : Array Selector.Export.PlacementFinding := #[]
   deriving Inhabited
 
 instance : ToString SelectorRefusal := ⟨SelectorRefusal.reason⟩
@@ -352,6 +353,68 @@ private def settlePrepared (p : Prepared) (extra : ExtraPins) : Except String Se
     sourceChoices := ⟨sourceChoices, rfl⟩
   }
 
+/-- Gather cheap placement observations from successful target decisions. Keep
+each target as a separate claim so streaming consumers need not reconstruct
+groups from selector metadata. -/
+private def placementFindings (settled : SettledChunk) : Array Selector.Export.PlacementFinding := Id.run do
+  let mut claims : Array Selector.Export.PlacementClaim := #[]
+  for (info, entityIndex) in settled.infos.zipIdx do
+    let decisions := settled.table.choices[entityIndex]?.getD #[]
+    for (decision, targetPosition) in decisions.zipIdx do
+      if let .resolved place _ := decision then
+        claims := claims.push {
+          unit := place.unit.toNat
+          owner := info.placementModule
+          selectorKind := info.selectorKind
+          selectorIndex := info.selectorIndex
+          targetPosition
+        }
+  let sortedClaims := (claims.toList.mergeSort (fun left right => left.unit <= right.unit)).toArray
+  let mut findings : Array Selector.Export.PlacementFinding := #[]
+  let mut unitClaims : Array Selector.Export.PlacementClaim := #[]
+  for claim in sortedClaims do
+    if let some first := unitClaims[0]? then
+      if claim.unit != first.unit then
+        if unitClaims.size > 1 then
+          findings := findings.push { kind := .duplicateUnitClaim, claims := unitClaims }
+        unitClaims := #[claim]
+      else unitClaims := unitClaims.push claim
+    else unitClaims := #[claim]
+  if unitClaims.size > 1 then
+    findings := findings.push { kind := .duplicateUnitClaim, claims := unitClaims }
+
+  -- Collapse each ordinal to its owner only when that ordinal has one owner.
+  -- Overlaps already have their own finding and should not create a false
+  -- ordering transition.
+  let mut ownerRuns : Array (String × Array Selector.Export.PlacementClaim) := #[]
+  unitClaims := #[]
+  for claim in sortedClaims do
+    if let some first := unitClaims[0]? then
+      if claim.unit != first.unit then
+        if let some owner := unitClaims[0]?.map (·.owner) then
+          if unitClaims.all (·.owner == owner) then ownerRuns := ownerRuns.push (owner, unitClaims)
+        unitClaims := #[claim]
+      else unitClaims := unitClaims.push claim
+    else unitClaims := #[claim]
+  if let some owner := unitClaims[0]?.map (·.owner) then
+    if unitClaims.all (·.owner == owner) then ownerRuns := ownerRuns.push (owner, unitClaims)
+
+  let mut previous : Std.HashMap String Nat := {}
+  for (run, index) in ownerRuns.zipIdx do
+    if let some prior := previous[run.1]? then
+      if prior + 1 < index then
+        -- Three claims are a compact witness: this owner, an intervening
+        -- owner, and the owner returning later in source order.
+        let some earlierClaim := ownerRuns[prior]?.bind (·.2[0]?) | continue
+        let some interveningClaim := ownerRuns[prior + 1]?.bind (·.2[0]?) | continue
+        let some laterClaim := run.2[0]? | continue
+        findings := findings.push {
+          kind := .ownerInterleaving
+          claims := #[earlierClaim, interveningClaim, laterClaim]
+        }
+    previous := previous.insert run.1 index
+  return findings
+
 /-- Build selector diagnostics independently from canonical placement. A
 duplicate binding claim is included as a Rust-shaped outcome row here; callers
 that need executable placement must use `resolveOutput` or `resolveChunk`,
@@ -495,6 +558,7 @@ theorem Projected.backed {cs es rs hits} (proof : Projected cs es rs hits) {hit 
 
 structure Receipt where
   hits : List Matched
+  findings : Array Selector.Export.PlacementFinding := #[]
   chunkId : String
   source : Option String
   /-- The routing policy of the same generated chunk that supplied the selector decisions. -/
@@ -511,12 +575,13 @@ existing reason string. -/
 def resolvePrepared (p : Prepared) (extra : ExtraPins := {}) :
     Except SelectorRefusal (Debundle.Checker.Resolved.Placement × Receipt) := do
   let settled ← (settlePrepared p extra).mapError fun reason => { reason }
-  rejectDuplicateBindingClaims settled
-  let placement ← exportPlacementWithDiagnostics settled
+  let findings := placementFindings settled
+  (rejectDuplicateBindingClaims settled).mapError fun refusal => { refusal with findings }
+  let placement ← (exportPlacementWithDiagnostics settled).mapError fun refusal => { refusal with findings }
   let ⟨hits, projected⟩ ← (projectSaved settled.candidates.entities.toList settled.sourceEntities.toList
     settled.sourceResults.toList settled.sourceChoices.val settled.sourceChoices.property).mapError fun reason => { reason }
   return (Debundle.Checker.Resolved.Placement.fromSelector placement,
-    ⟨hits, settled.candidates.chunk, settled.candidates.program.sourceText, settled.candidates.mode,
+    ⟨hits, findings, settled.candidates.chunk, settled.candidates.program.sourceText, settled.candidates.mode,
       settled.candidates, _, _, settled.generated, rfl, rfl, rfl, settled.resolved, projected⟩)
 
 def resolveChunkWithDiagnostics (input : ChunkProgram) :

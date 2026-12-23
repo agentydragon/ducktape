@@ -201,6 +201,16 @@ patterns and overlapping claims before planning. A successful row can
 still fail scheduling, linking, renaming or publication. Use the full
 command with an output directory for a file verdict.
 
+The CLI flushes progress and findings to stderr as JSON lines. Read stdout
+for the verdict. A `progress` event names the stage starting; a `finding`
+event describes a refusal or a placement worth checking. For example,
+`duplicate_unit_claim` lists selectors claiming the same unit, and
+`owner_interleaving` shows three claims in source order whose owners are
+A, B, A. Both placement findings are advisory. Each claim includes its
+chunk, unit, owner, selector kind, selector index and target position.
+Batch findings include the proposal index. A `proposal` event gives that
+index, elapsed milliseconds and provisional or rejected status.
+
 ### Placement preview
 
 For placement development, pass `--placement-only` before the input arguments. This mode can emit a preview of checked moves with incomplete startup or a weaker proof. Its verdict reports `mode: "placement-only"`. The same mode is available to an explicitly configured preview materialization. [CLI regressions](tests/runtime/certified_startup_test.mjs)

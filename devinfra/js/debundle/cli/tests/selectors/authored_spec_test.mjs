@@ -30,7 +30,7 @@ function run(name, { entry = source, spec = config, owners = modules, flags = []
   );
   assert.ifError(result.error);
   assert.equal(result.signal, null, result.stderr);
-  return { out, status: result.status, verdict: JSON.parse(result.stdout) };
+  return { out, status: result.status, verdict: JSON.parse(result.stdout), stderr: result.stderr };
 }
 
 // Deployment checks and the model-stop control keep all moved declarations in order.
@@ -243,6 +243,12 @@ annotations:
   const refused = split("explicit-helper-part");
   assert.equal(refused.status, 1);
   assert.match(refused.verdict.reason, /duplicate_claim/);
+  const events = refused.stderr.trim().split("\n").map(JSON.parse);
+  const duplicate = events.find(({ kind }) => kind === "duplicate_unit_claim");
+  assert.ok(duplicate, refused.stderr);
+  assert.equal(new Set(duplicate.claims.map(({ owner }) => owner)).size, 2);
+  assert.ok(duplicate.claims.every(({ chunk, unit }) => chunk === "main" && unit === duplicate.claims[0].unit));
+  assert.equal(events.filter(({ kind }) => kind === "refusal").length, 1);
   assert.equal(existsSync(refused.out), false);
 
   writeFileSync(quantileSpec, config + '\nsource_matches: [{match: "const absent = 81;", bindings: [absent]}]');
