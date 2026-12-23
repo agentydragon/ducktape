@@ -61,11 +61,25 @@ more and friendly display lives mainly in the authored-thread view.
   fold-like jobs in two places (actions service and history, be that history's frontend or
   backend)", and Action Service actions should be "thin wrappers around history grpcs". So
   `history/read_turns` and its `TurnProjection` go. Agents list turn IDs and read them through thin
-  wrappers of the History RPCs below. Agents still read
-  one format across harnesses: normalized Events are one schema for Codex, Claude and the Sampler.
+  wrappers of the History RPCs below. They still read one format across harnesses: normalized Events
+  are one schema for Codex, Claude and the Sampler.
 - **Cost.** About 1.3 to 1.4 times the bytes of a fold-row API per open (below), and a TypeScript port
   of `threadfold`: 1,308 lines of Go plus 1,231 of tests. Its `golden.json` corpus already carried one
   port, from the Python fold to Go.
+
+**Considered: History serving fold rows.** A `WatchThread` stream over today's fold tables, with the
+same byte budgets, opens for about 35 KB (GPT) and 55 KB (Qwen), 20 to 30% less than this plan. It
+keeps the view in History, with a projection epoch and a refold on every fold change. The operator
+chose the frontend fold at 22:11 UTC.
+
+**Later: the translation joins the fold.** Today the Runtime adapters and the Sampler translate
+harness JSON into normalized Events, and History folds those into rows. Operator, 22:44 UTC: producing
+that "universal language" is part of the same "fold these N different harnesses into a roughly
+similar representation shape", "whether it happens in the history backend or if it happens inside
+the app frontend", and "eventually we should send into history basically _just_ the harness-specific
+events". But "actually moving all of this into one place, that would be too big a project. let's
+keep that part for later". So this plan moves only the row fold, and the adapters keep emitting
+Events.
 
 ## Staging sizes
 
@@ -113,7 +127,10 @@ fold position across 498 threads is p50 904, p90 7,446, p99 41,147 and at most 1
 - **Turn:** the entries from a `TurnStarted` to its `TurnCompleted`, and the confirmed inputs that
   name it. Turns are what a reader lists and reads by ID. Each journal block holds one kind and lists
   its cursors, so History counts a turn's entries by kind without decoding payloads; the frontend
-  sizes unread turns from those counts.
+  sizes unread turns from those counts. Turn IDs are opaque and come from the translation: Codex's
+  adapter passes the app-server's own turn IDs through; Claude Code has none, so its adapter mints
+  `turn-<uuid>` per input and ends the turn at Claude's `result` frame; the Sampler uses the input
+  command's ID.
 - **Item:** the entries sharing an `item_id`: `ItemStarted`, its deltas, `ToolArguments`,
   `ItemCompleted`, and `ConversationReconciled` entries that name it. `ItemCompleted` and
   `ToolArguments` carry the whole content, so a completed item's deltas add nothing. History takes an
@@ -456,6 +473,10 @@ which the view filter leaves out.
   at most about 15 KB of a 90-row GPT open and 35 KB of a Qwen one. Sending only lone steps' bodies
   needs an extra round trip or the UI's folding rule in History.
 - Merging an item's start and completion into one message to save an envelope per item.
+- Sending History only harness-specific events, with their translation to normalized Events moved
+  to where the fold runs. The operator deferred it (above);
+  [`JOURNAL_REPRESENTATION_DESIGN`](../task_dag.md#journal_representation_design--history-as-stored-journals)
+  holds it.
 
 ## Open questions
 

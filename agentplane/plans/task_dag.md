@@ -3104,6 +3104,13 @@ beside the `Event`s its adapters derive ([interfaces](native_harness_interfaces.
 History's raw log keeps both; the fold persists the derived projection. So the verbatim logs exist;
 the per-kind journal view, read-time projection and fold retirement do not.
 
+**Operator direction, not a release (2026-12-23 22:44 UTC):** "eventually we should send into history
+basically _just_ the harness-specific events"; producing the normalized Events is part of the same
+"fold these N different harnesses into a roughly similar representation shape", "whether it happens
+in the history backend or if it happens inside the app frontend". Moving it all into one place
+"would be too big a project. let's keep that part for later". Meanwhile
+[thread sync](thread_sync/README.md) moves only the row fold, into the browser.
+
 **Input side:** [`NATIVE_HARNESS_INTERFACES_DESIGN`](#native_harness_interfaces_design--expose-native-harness-interfaces-past-the-runtime);
 the operator, 2026-11-16 06:58 UTC, calls the command translation "kinda the input side of the same
 thing".
