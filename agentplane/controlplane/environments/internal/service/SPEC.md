@@ -88,11 +88,17 @@ mutation-time checks.
 
 ## Independent Volumes
 
-Direct service managers can create, get, list and delete Volumes without a Sandbox.
-The App lists these volumes on the Volumes page and fetches them automatically on the Sandboxes page. A reservation
+Direct service managers can create, get, list, watch and delete Volumes without a Sandbox.
+The App watches these volumes on the Volumes page and fetches them automatically on the Sandboxes page. A reservation
 shows the Environment name and UID even while it is suspended. The launch
 form offers unattached Bound and Pending claims; creation checks the requested
 slot and layout again. The App requires operator login for Volume routes.
+
+`WatchVolumes` subscribes to committed record changes and Kubernetes PVC changes
+before listing the initial inventory in chunks. After snapshot completion it sends
+individual upserts and removals keyed by Volume UID. Each change triggers a new read
+of the record, reservation and pinned claim. An interrupted source ends the stream;
+reconnecting starts a replacement snapshot.
 
 The CLI uses `agentplane environments volumes list` (continue with `--after`),
 `get UID` and `create UID --purpose Workspace --storage-class CLASS --bytes SIZE`.

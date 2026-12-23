@@ -90,6 +90,7 @@ func (c Callers) Methods(resolver *auth.SVIDResolver) (auth.Methods, error) {
 		environmentpb.EnvironmentService_CreateVolume_FullMethodName:                         managers,
 		environmentpb.EnvironmentService_GetVolume_FullMethodName:                            managers,
 		environmentpb.EnvironmentService_ListVolumes_FullMethodName:                          managers,
+		environmentpb.EnvironmentService_WatchVolumes_FullMethodName:                         managers,
 		environmentpb.EnvironmentService_DeleteVolume_FullMethodName:                         managers,
 		environmentpb.EnvironmentService_GetEnvironmentTemplate_FullMethodName:               writers,
 		environmentpb.EnvironmentService_CreateEnvironmentTemplate_FullMethodName:            writers,

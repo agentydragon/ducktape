@@ -95,6 +95,7 @@ func TestEnvironmentFacadeUsesExplicitBrowserAccessOptions(t *testing.T) {
 		environmentpb.EnvironmentService_CreateVolume_FullMethodName:                         true,
 		environmentpb.EnvironmentService_GetVolume_FullMethodName:                            true,
 		environmentpb.EnvironmentService_ListVolumes_FullMethodName:                          true,
+		environmentpb.EnvironmentService_WatchVolumes_FullMethodName:                         true,
 		environmentpb.EnvironmentService_DeleteVolume_FullMethodName:                         true,
 	}
 	if len(upstream) != len(want) {
