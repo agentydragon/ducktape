@@ -67,6 +67,7 @@ go_test(
         "codemode_actions_test.go",
         "codemode_test.go",
         "driver_drain_test.go",
+        "driver_test.go",
         "integration_testmain_test.go",
         "notification_test.go",
         "provider_compaction_control_test.go",

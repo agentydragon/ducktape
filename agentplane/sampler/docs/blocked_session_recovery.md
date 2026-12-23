@@ -97,6 +97,15 @@ host, the abandoned intents, cells and handles, and whether the Session was unbl
 then continues and the model decides what to do. Work scans also select a Session that an earlier
 owner had blocked whose recorded host is gone, so it settles when the next runtime starts.
 
+A block that nothing outside the sampler can still change settles the same way at the next claim,
+on any runtime: setup finished, no cell or process is live, and every unresolved intent is a
+provider sampling request. Such a block comes from a failure around that request, such as a database stall
+while the turn failed. Its turn's command stays `UNKNOWN`; new input continues the Session. A block
+with no remaining unresolved work is cleared with a `RECOVERY` boundary whose status is
+`block_without_unresolved_work_cleared`. If the settling transaction itself exceeds the store's
+operation timeout, as behind a table lock, the owner releases the Session with its work intact
+and the next claim retries.
+
 Reconcile any possibly completed external effect before asking the model to repeat it: the notice
 is the model's only signal that a nested `exec_command` or `apply_patch` may have run.
 
@@ -109,8 +118,9 @@ unconfirmed operations and potentially running processes. Check the external sys
 work. For an Action submission, use the tool intent ID as the idempotency key to recover its receipt.
 The sampler never repeats the operation during recovery.
 
-The operator path below applies to remaining blocks, including older Sessions and unresolved provider
-requests. If setup failed or was interrupted, inspect its retained output and open a new Session.
+The operator path below applies to remaining blocks: a live cell or process, or an unresolved
+cell, tool, executor or interrupt intent. If setup failed or was interrupted, inspect its retained
+output and open a new Session.
 
 The Code Mode host binding is independent of executor reachability. Attaching JavaScript does not
 open an executor stream or prepare the workspace; the sampler acquires execution when a command,
