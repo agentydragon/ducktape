@@ -1,27 +1,44 @@
 load("@rules_oci//oci:defs.bzl", "oci_image")
 load("@rules_pkg//pkg:mappings.bzl", "pkg_files", "strip_prefix")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
-load("//devinfra/python:defs.bzl", "py_test")
+load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
+load(":static_site.bzl", "static_site")
 
 package(default_visibility = ["//agentplane/app:__subpackages__"])
 
+py_library(
+    name = "static_site",
+    srcs = ["static_site.py"],
+)
+
+py_binary(
+    name = "static_site_bin",
+    main_module = "agentplane.app.frontend.serving.static_site",
+    deps = [":static_site"],
+)
+
+static_site(
+    name = "site",
+    srcs = [
+        "//agentplane/app/frontend:bundle",
+        "//agentplane/app/frontend/actions/push/service_worker:service_worker_js",
+    ],
+    etags = "asset_etags.conf",
+)
+
 pkg_files(
     name = "web_files",
-    srcs = ["//agentplane/app/frontend:bundle"],
+    srcs = [":site"],
     prefix = "/usr/share/nginx/html",
     strip_prefix = strip_prefix.files_only(),
 )
 
 pkg_files(
-    name = "service_worker_files",
-    srcs = ["//agentplane/app/frontend/actions/push/service_worker:service_worker_js"],
-    prefix = "/usr/share/nginx/html/dist",
-    strip_prefix = strip_prefix.files_only(),
-)
-
-pkg_files(
     name = "nginx_conf_files",
-    srcs = ["default.conf"],
+    srcs = [
+        "asset_etags.conf",
+        "default.conf",
+    ],
     prefix = "/etc/nginx/conf.d",
     strip_prefix = strip_prefix.files_only(),
 )
@@ -38,7 +55,6 @@ pkg_tar(
     srcs = [
         ":nginx_conf_files",
         ":nginx_global_conf_files",
-        ":service_worker_files",
         ":web_files",
     ],
 )
@@ -59,6 +75,17 @@ oci_image(
     tars = [":static_tar"],
     user = "1000:1000",
     visibility = ["//visibility:public"],
+)
+
+py_test(
+    name = "test_static_site",
+    srcs = ["test_static_site.py"],
+    deps = [
+        ":static_site",
+        "//:conftest",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
 )
 
 py_test(
