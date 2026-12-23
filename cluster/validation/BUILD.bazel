@@ -1,5 +1,6 @@
 # gazelle:ignore
 
+load("@artifact_pins//:pins.bzl", "AGENT_SANDBOX_CONTROLLER_BUNDLE_URLS", "CDI_OPERATOR_BUNDLE_URLS", "KUBEVIRT_OPERATOR_BUNDLE_URLS")
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
 package(default_visibility = [
@@ -261,6 +262,12 @@ py_test(
     ],
 )
 
+_RELEASE_BUNDLES = {
+    "@agent_sandbox_controller_bundle//file": AGENT_SANDBOX_CONTROLLER_BUNDLE_URLS,
+    "@cdi_operator_bundle//file": CDI_OPERATOR_BUNDLE_URLS,
+    "@kubevirt_operator_bundle//file": KUBEVIRT_OPERATOR_BUNDLE_URLS,
+}
+
 py_test(
     name = "test_cluster_integration",
     size = "medium",
@@ -271,7 +278,14 @@ py_test(
         "//cluster:generated_manifests",
         "@multitool//tools/flux",
         "@multitool//tools/kustomize",
-    ],
+    ] + _RELEASE_BUNDLES.keys(),
+    env = {
+        "KUSTOMIZE_RELEASES": json.encode({
+            url: "$(rlocationpath %s)" % label
+            for label, urls in _RELEASE_BUNDLES.items()
+            for url in urls
+        }),
+    },
     deps = [
         ":checks",
         ":cluster",

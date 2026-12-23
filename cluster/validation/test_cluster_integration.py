@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import json
+import os
 import shutil
 import subprocess
 import tempfile
@@ -63,7 +65,33 @@ async def _build_namespace_override(owner: str, spec: FluxKustomizationSpec, dir
     return load_k8s_resources(stdout)
 
 
+def _stage_release_resources(directory: Path, releases: dict[str, Path]) -> None:
+    """Resolve release URLs in the owner's private artifact before Kustomize applies its patches."""
+    path = directory / "kustomization.yaml"
+    if not path.is_file() or "https://" not in (contents := path.read_text()):
+        return
+    document = yaml.safe_load(contents)
+    resources = document.get("resources", [])
+    changed = False
+    for i, resource in enumerate(resources):
+        if not resource.startswith("https://"):
+            continue
+        if resource not in releases:
+            raise ValueError(f"{path}: missing Bazel pin for Kustomize resource {resource}")
+        release = releases[resource]
+        local = directory / release.name
+        with local.open("xb") as dest, release.open("rb") as src:
+            shutil.copyfileobj(src, dest)
+        resources[i] = local.name
+        changed = True
+    if changed:
+        path.write_text(yaml.safe_dump(document, sort_keys=False))
+
+
 def _build_cluster(parsed: ParsedCluster, repo_root: Path) -> ParsedCluster:
+    root = Runfiles.CreateOrRaise().root()
+    releases = {url: root / location for url, location in json.loads(os.environ["KUSTOMIZE_RELEASES"]).items()}
+
     async def build(owner: str, spec: FluxKustomizationSpec, directory: Path) -> tuple[str, list[K8sResource]]:
         # Flux temporarily rewrites kustomization.yaml. Give each namespace override a private source,
         # even when another owner builds the same path with a different targetNamespace.
@@ -77,6 +105,7 @@ def _build_cluster(parsed: ParsedCluster, repo_root: Path) -> ParsedCluster:
                 except (ValueError, FileNotFoundError, KeyError) as error:
                     raise ValueError(f"{owner}: cannot stage ExternalArtifact {key}: {error}") from error
                 directory = source / directory.relative_to(repo_root)
+                _stage_release_resources(directory, releases)
             elif spec.target_namespace:
                 shutil.copytree(repo_root, source, dirs_exist_ok=True)
                 directory = source / directory.relative_to(repo_root)
