@@ -1,7 +1,7 @@
 module
 
+public import Checker.Machine.Heritage
 public import Checker.Machine.NestedArray
-public import EsmSplit.CoreJS.ClassParentLookup
 
 public section
 
@@ -11,7 +11,7 @@ open CoreJS CoreJS.Machine CoreJS.LinkedBehavior MachinePathArray MachineNestedA
 
 variable {w : World} {r : Nat} {keep : Nat → Prop} {s : State World.probe} {env : Env}
 
-abbrev Constructor := Option (List Stmt × SuperCall × Func)
+open MachineHeritage (Constructor)
 
 /-- Check the parent's own data property in the state reached after the
 child's class-name scope has been established. -/
@@ -24,22 +24,12 @@ structure Parent (keep : Nat → Prop) (s : State World.probe) (env : Env) (x : 
 
 def parent? (keep : Nat → Prop) [DecidablePred keep] (s : State World.probe) (env : Env) (x : Name) :
     Option (Parent keep s env x) := do
-  let ⟨cell,bound⟩ ← (env.vars.lookup x).attach
-  let .isTrue safe := (inferInstance : Decidable (keep cell.region)) | none
-  match atCell : s.cellAt cell with
-  | some ⟨some (.obj a),_⟩ =>
-    let .isTrue away := (inferInstance : Decidable (keep a.region)) | none
-    let ⟨o,found⟩ ← (s.objAt a).attach
-    match code : o.code, own : o.props.lookup (PropertyKey.str "prototype") with
-    | some (.closure f _ _), some (.data (.obj p) _ _ _) =>
-      let .isTrue ok := (inferInstance : Decidable (o.proxy = none ∧ f.kind = .classCtor)) | none
-      return ⟨a,p,by
-        intro w t holds
-        constructor
-        · simp [readVar,bound,getState,M.bind_apply,holds.cells cell safe,atCell]; rfl
-        exact fun call => classParents_ownPrototype call ((holds.heap a away).trans found) ok.1 code ok.2 own⟩
-    | _, _ => none
-  | _ => none
+  let parent ← MachineHeritage.parent? s env x
+  if safe : keep parent.cell.region ∧ keep parent.base.region then
+    return ⟨parent.base, parent.proto, fun t holds =>
+      parent.live t env parent.bound (fun _ found => (holds.cells _ safe.1).trans found)
+        (fun _ found => (holds.heap _ safe.2).trans found)⟩
+  else none
 
 def build (env : Env) (name : DisplayName) (self : Bool) (ctor : Constructor) (a p : Addr) : M w Val := do
   let (_,c,_) ← derivedClassStart env name (a,some p) ctor

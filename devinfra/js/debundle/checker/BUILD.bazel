@@ -3169,13 +3169,47 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "checker_machine_heritage",
+    testonly = False,
+    srcs = ["Checker/Machine/Heritage.lean"],
+    module_system = True,
+    deps = [
+        ":checker_machine_reduction",
+        ":checker_machine_region",
+        "//devinfra/js/debundle:corejs_class_parent_lookup",
+        "//devinfra/js/debundle:corejs_frame",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_heritage_axioms_test",
+    modules = ["Checker.Machine.Heritage"],
+    required_theorems = [
+        "Debundle.Checker.MachineHeritage.Parent.enter",
+        "Debundle.Checker.MachineHeritage.localAction",
+        "Debundle.Checker.MachineHeritage.reduce?",
+    ],
+    deps = [":checker_machine_heritage"],
+)
+
+executable_test(
+    name = "machine_heritage_test",
+    src = "Checker/Machine/Test/HeritageTest.lean",
+    module_system = True,
+    deps = [
+        ":checker_machine_exchange",
+        ":checker_machine_prefix",
+    ],
+)
+
+lean_library(
     name = "checker_machine_derived",
     testonly = False,
     srcs = ["Checker/Machine/Derived.lean"],
     module_system = True,
     deps = [
+        ":checker_machine_heritage",
         ":checker_machine_nested_array",
-        "//devinfra/js/debundle:corejs_class_parent_lookup",
     ],
 )
 
@@ -4058,6 +4092,7 @@ lean_library(
         ":checker_machine_construction",
         ":checker_machine_declaration",
         ":checker_machine_dense_spread",
+        ":checker_machine_heritage",
         ":checker_machine_local_call",
         ":checker_machine_projection",
         ":checker_machine_reduction",
@@ -4215,6 +4250,7 @@ lean_proof_test(
     required_theorems = [
         "CoreJS.Machine.ReadEval.check?",
         "Debundle.Checker.MachineClassStatic.check?",
+        "Debundle.Checker.MachineClassStatic.derived?",
     ],
     deps = [":checker_machine_class_static"],
 )
@@ -4290,7 +4326,9 @@ lean_library(
         ":checker_machine_class_members",
         ":checker_machine_class_static",
         ":checker_machine_declaration",
+        ":checker_machine_heritage",
         ":checker_machine_object",
+        "//devinfra/js/debundle:corejs_suspending_fuel",
     ],
 )
 
@@ -4950,6 +4988,7 @@ lean_proof_test(
         "Debundle.Checker.ExchangePlan.mono",
         "Debundle.Checker.MachineClassMembers.check?",
         "Debundle.Checker.MachineDeclaration.baseClass?",
+        "Debundle.Checker.MachineDeclaration.derivedClass?",
         "Debundle.Checker.MachineDeclaration.allocation?",
         "Debundle.Checker.MachineDeclaration.literalObject?",
         "Debundle.Checker.MachineObject.check?",

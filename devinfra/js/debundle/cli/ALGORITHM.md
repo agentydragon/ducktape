@@ -3197,6 +3197,21 @@ It excludes cells in the crossed region. The field budget separately requires
 each read to succeed at the reached state. Instance fields run later. Open
 addition still needs evidence that coercing the operands cannot call user code.
 
+For `class Child extends Base`, the [heritage check](../checker/Checker/Machine/Heritage.lean)
+resolves the live binding and checks the constructor it names. Both the cell
+and the constructor must lie outside the crossed region, even when an alias
+separates them. The child’s name must leave that lookup unchanged. Require a
+non-proxy class constructor whose own data property `prototype` holds an
+object. Class creation copies the prototype address without reading its
+contents. It installs methods and saves instance initializers for later.
+
+The [declaration budget](../checker/Checker/Machine/BaseClass.lean) charges
+two extra transitions for reading the parent and resuming the heritage
+frame. Both class forms share the member, static field and publication
+budgets. The [linked example](../checker/Checker/Machine/Test/HeritageTest.lean)
+exhausts at 21 ticks and completes at 22 in either order, with the same
+constructor, prototype chain and static field value.
+
 For `const total = obj.x + 3`, the top-level property rule used to
 stop at the addition. The [operand derivation](../checker/Checker/Machine/Projection.lean)
 now uses GetValue and OrdinaryGet for each operand in its reached store.

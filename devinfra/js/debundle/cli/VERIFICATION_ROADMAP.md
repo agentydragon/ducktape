@@ -610,6 +610,13 @@ crossed region with `checker_machine_region_test` and
 `checker_machine_region_axioms_test`. The CLI's `authored_spec_test` checks
 that a class can cross an unrelated declaration but not its input.
 
+Run `machine_heritage_test` and `machine_heritage_axioms_test` in the checker
+package for a subclass crossing an unrelated declaration. Check the fuel
+boundary, the two prototype links and rejection of a shadowed parent,
+a prototype getter and aliases into the crossed region. Run
+`linked_class_pivot_test` for the exported subclass and refusal to move
+it before its base.
+
 Run `//devinfra/js/debundle:linked_pivot_check_test` for unit matching.
 Check shadowed bindings and the first mismatched capture across direct
 and indexed lookups in a two-row schedule.

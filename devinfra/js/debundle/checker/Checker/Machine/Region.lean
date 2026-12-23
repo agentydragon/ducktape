@@ -386,7 +386,7 @@ theorem simpleStatic_operand {m : ClassMember} (safe : simpleStatic m = true) :
     | true => exact closedOperand safe
   | _ => trivial
 
-private theorem staticFields {c : Addr} (own : c.region = r) (env : Env) (n : Nat)
+theorem staticFields {c : Addr} (own : c.region = r) (env : Env) (n : Nat)
     {ms : List ClassMember} (safe : ∀ m ∈ ms, StaticOperand w r R env m) (keys : List (Bool × PropertyKey)) :
     Local r R (evalStaticInitializers (fun e => Machine.run n (.expr env e, []) >>= Ret.val?)
       c (staticInitializers ms keys) : M w Unit) := by
@@ -414,6 +414,21 @@ private theorem staticFields {c : Addr} (own : c.region = r) (env : Env) (n : Na
             cases m <;> first | exact local_outOfFuel | exact local_pure _
           · intro v
             cases v <;> first | exact local_unknown _ | exact local_pure _
+
+theorem localInitSelf {s t : State w} {inner : Env} {name : Name} {self : Bool}
+    (region : s.region = r) (scope : selfScope env self name s = .ok inner t) (v : Val) :
+    Local r R (initSelf inner self name v : M w Unit) := by
+  unfold initSelf
+  split
+  · rename_i yes
+    rw [yes] at scope
+    obtain ⟨cell, found, own⟩ := selfScope_lookup scope
+    apply local_initVar
+    intro a lookup
+    rw [found] at lookup
+    cases lookup
+    exact own.trans region
+  · exact local_pure _
 
 /-- [ClassDefinitionEvaluation](https://tc39.es/ecma262/#sec-runtime-semantics-classdefinitionevaluation)
 for base classes with local keys and static field initializers.
@@ -450,17 +465,7 @@ theorem Operand.baseClassScoped (name : DisplayName) (self : Bool) (ctor : Func)
       unfold baseClassFinish
       refine (local_modifyObj ctorOwn _).bind' fun _ => ?_
       refine Local.bind' ?_ fun _ => ?_
-      · unfold initSelf
-        split
-        · rename_i yes
-          rw [yes] at scope
-          obtain ⟨cell, found, own⟩ := selfScope_lookup scope
-          apply local_initVar
-          intro a lookup
-          rw [found] at lookup
-          cases lookup
-          exact own.trans region
-        · exact local_pure _
+      · exact localInitSelf region scope _
       · exact (staticFields ctorOwn _ i (safe region scope c) keys).bind' fun _ => local_pure _
 
 /-- Host-backed keys still use closed static field initializers. -/
@@ -475,6 +480,23 @@ theorem Operand.baseClass (name : DisplayName) (self : Bool) (ctor : Func)
     Operand w r R env (.cls name self ctor ms) :=
   Operand.baseClassWith name self ctor (literalMembers plain) safe
 
+theorem uncaughtNil : Uncaught w [] := by
+  intro m err s v t
+  cases m <;> intro he <;> cases he
+
+theorem declarationFrame {x : Name} (own : ∀ c, env.vars.lookup x = some c → c.region = r)
+    (kind : DeclKind) (m : Nat) (v : Val) :
+    Local r R (Machine.run m (.ret (.val v), [.declStmt env kind x]) : M w Ret) := by
+  cases m with
+  | zero => exact local_outOfFuel
+  | succ m =>
+    have finish {op : M w Unit} (action : Local r R op) :=
+      advance (n := m) (next := fun _ => (.ret (.flow .normal), [])) uncaughtNil action fun _ _ => by
+        cases m with
+        | zero => exact local_outOfFuel
+        | succ m => exact local_pure _
+    cases kind <;> first | exact finish (local_writeVar own v) | exact finish (local_initVar own v)
+
 theorem declaration {e : Expr} {x : Name} (operand : Operand w r R env e)
     (own : ∀ c, env.vars.lookup x = some c → c.region = r) (kind : DeclKind) (n : Nat) :
     Local r R (Machine.execStmt n env (.decl kind x e) : M w Flow) := by
@@ -483,20 +505,7 @@ theorem declaration {e : Expr} {x : Name} (operand : Operand w r R env e)
   · cases n with
     | zero => exact local_outOfFuel
     | succ n =>
-      have h : Uncaught w [] := by
-        intro m err s v t
-        cases m <;> intro he <;> cases he
-      refine operand (h.cons (.declStmt env kind x) (fun _ _ => rfl)) ?_ n
-      intro m v
-      cases m with
-      | zero => exact local_outOfFuel
-      | succ m =>
-        have finish {op : M w Unit} (action : Local r R op) :=
-          advance (n := m) (next := fun _ => (.ret (.flow .normal), [])) h action fun _ _ => by
-            cases m with
-            | zero => exact local_outOfFuel
-            | succ m => exact local_pure _
-        cases kind <;> first | exact finish (local_writeVar own v) | exact finish (local_initVar own v)
+      exact operand (uncaughtNil.cons (.declStmt env kind x) (fun _ _ => rfl)) (declarationFrame own kind) n
   · intro v
     cases v <;> first | exact local_unknown _ | exact local_pure _
 

@@ -10,7 +10,20 @@ open CoreJS CoreJS.LinkedBehavior Debundle.Checker
 private def program (rows : List (Nat × Stmt)) : Program :=
   ⟨"entry", [⟨"entry", [], rows, [("Box","Box")]⟩]⟩
 
+private def checkHeritage : IO Unit := do
+  let base := (0, Stmt.decl .let_ "Base" (.cls (.fixed "Base") true
+    (.mk (.fixed "Base") .classCtor false [] []) []))
+  let peer := (1, Stmt.decl .const "flag" (.bool true))
+  let box := (2, Stmt.decl .let_ "Box" (.derived (.fixed "Box") true (.var "Base") [] none))
+  let source := program [base, peer, box]
+  let machine ← IO.ofExcept (MachineFamily.check source (program [base, box, peer]))
+  checkPivotExport machine "Box" 8
+  let unsafeOrder ← IO.ofExcept (checkProbePair source (program [peer, box, base]))
+  if (checkLinkedMove [] unsafeOrder true).isOk then
+    throw (IO.userError "moved Box before its parent was initialized")
+
 public def main : IO Unit := do
+  checkHeritage
   let seed := (0, Stmt.decl .const "seed" (.num 7))
   let read := (1, Stmt.expr (.var "seed"))
   let name := DisplayName.fixed "Box"
