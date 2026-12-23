@@ -32,7 +32,7 @@ def checkpoint {ready pre} (cut : LinkedCut ready pre) : Checkpoint ready pre :=
   ⟨cut, Thunk.mk fun _ => MachinePrefix.prefixBudget? ready pre false⟩
 
 def Checkpoint.extend {ready pre} (base : Checkpoint ready pre) (us : List LinkedUnit)
-    (path : Analysis base.cut.facts us) : Checkpoint ready (pre ++ us) :=
+    (path : FinalFacts base.cut.facts us) : Checkpoint ready (pre ++ us) :=
   ⟨base.cut.extend us path, Thunk.mk fun _ => do
     let start ← base.ordinary.get
     return start.extend (← MachinePrefix.prefixBudget? start.next us false)⟩

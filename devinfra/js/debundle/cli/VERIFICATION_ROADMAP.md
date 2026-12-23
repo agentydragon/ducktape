@@ -229,6 +229,10 @@ untrusted input to `JointDecision.replay`; final captures must still agree.
 different positions and checks that a one-sided completion remains pending
 on both sides. It also calls `Compose.compareOrders?` directly: a changed
 or unfinished declaration with the same ID must not earn a shared budget.
+Its registry fixture puts a conditional before or after 256 declarations.
+Check that the exact scan stops at the conditional in both orders, that
+the next interval can read a later supplier and that moving a read ahead
+of the registry initializer fails.
 [`linked_class_pivot_test`](../checker/Checker/Test/LinkedClassPivotTest.lean)
 checks a class reading an import after a long chain of copies in a provider.
 Moving it before the local copy must fail if the field reads that copy.

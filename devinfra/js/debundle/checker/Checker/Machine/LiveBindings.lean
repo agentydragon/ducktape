@@ -210,34 +210,52 @@ private def opaqueStep (f : Facts) : (u : LinkedUnit) → Step f u
   | u => barrier f u
 
 
+/-- What the following interval may assume after a successful run. -/
+structure FinalFacts (f : Facts) (us : List LinkedUnit) where
+  final : Facts
+  holds : ∀ {w} {s t : State w} {n}, f.Holds s → Machine.runUnits n us s = .ok () t → final.Holds t
 
-structure Analysis (f : Facts) (us : List LinkedUnit) where
+private def classifyRow (f : Facts) (prev : Option ScopeIndex) (u : LinkedUnit) :
+    ScopeIndex × Evidence f u × Step f u :=
+  let ⟨idx, vars⟩ := ScopeIndex.of u.env.vars prev
+  let info := indexedEvidence f u (fun x => idx.map[x]?) (fun x => (idx.exact x).trans (by rw [vars]))
+  let a := match info.binding with
+    | some r => written r
+    | none => opaqueStep f u
+  (idx,info,a)
+
+@[inline] private def FinalFacts.prepend {f u us} (a : Step f u) (tail : FinalFacts a.next us) :
+    FinalFacts f (u :: us) :=
+  ⟨tail.final, by
+    intro w s t n h ran
+    change Machine.runUnits n ([u] ++ us) s = _ at ran
+    rw [MachineExchange.append] at ran
+    obtain ⟨_,_,first,last⟩ := bind_ok ran
+    exact tail.holds (a.advance h first) last⟩
+
+/-- A checked, unchanged interval needs no exchange actions. Release each
+set of initialized bindings as soon as the next row has consumed it. -/
+def finalFacts (f : Facts) (prev : Option ScopeIndex) : (us : List LinkedUnit) → FinalFacts f us
+  | [] => ⟨f,by intro w s t n h ran; cases ran; exact h⟩
+  | u :: us =>
+    let (idx,_,a) := classifyRow f prev u
+    .prepend a (finalFacts a.next (some idx) us)
+
+structure Analysis (f : Facts) (us : List LinkedUnit) extends FinalFacts f us where
   rows : Rows f us
   actions : List Action
   units : execute actions = us
   ready : ∀ {w} (s : State w), f.Holds s → Ready actions s
-  final : Facts
-  holds : ∀ {w} {s t : State w} {n}, f.Holds s → Machine.runUnits n us s = .ok () t → final.Holds t
 
 /-- The index is shared by adjacent statements from the same linked scope.
 Each read is resolved before the corresponding write is recorded. -/
 def analyze (f : Facts) (prev : Option ScopeIndex) : (us : List LinkedUnit) → Analysis f us
-  | [] => ⟨.nil,[],rfl,fun _ _ => trivial,f,by intro w s t n h ran; cases ran; exact h⟩
+  | [] => ⟨finalFacts f prev [],.nil,[],rfl,fun _ _ => trivial⟩
   | u :: us =>
-    let ⟨idx, vars⟩ := ScopeIndex.of u.env.vars prev
-    let info := indexedEvidence f u (fun x => idx.map[x]?) (fun x => (idx.exact x).trans (by rw [vars]))
-    let a := match info.binding with
-      | some r => written r
-      | none => opaqueStep f u
+    let (idx,info,a) := classifyRow f prev u
     let tail := analyze a.next (some idx) us
-    ⟨.cons info a.advance tail.rows, ⟨u,a.effect⟩ :: tail.actions, congrArg (u :: ·) tail.units,
-      fun s h => ⟨a.enabled s h, fun _ t ran => tail.ready t (a.advance h ran)⟩, tail.final, by
-        intro w s t n h ran
-        change Machine.runUnits n ([u] ++ us) s = _ at ran
-        rw [MachineExchange.append] at ran
-        obtain ⟨_,_,first,last⟩ := bind_ok ran
-        exact tail.holds (a.advance h first) last⟩
-
+    ⟨.prepend a tail.toFinalFacts, .cons info a.advance tail.rows, ⟨u,a.effect⟩ :: tail.actions,
+      congrArg (u :: ·) tail.units, fun s h => ⟨a.enabled s h, fun _ t ran => tail.ready t (a.advance h ran)⟩⟩
 
 def Facts.known (f : Facts) (c : Addr) : Bool :=
   f.mutableAt c || f.initialized.contains c
@@ -269,7 +287,7 @@ private def stepAt? {starts : (w : World) → State w → Prop} {pre : List Link
   else none
 
 def step? {starts : (w : World) → State w → Prop} (pre : List LinkedUnit) (a b : LinkedUnit) :=
-  let path := analyze Facts.empty none pre
+  let path := finalFacts Facts.empty none pre
   let cut : Cut starts pre := ⟨path.final, fun _ _ s _ _ h => path.holds (Facts.begin s) h⟩
   stepAt? cut (evidence cut.facts a) (evidence cut.facts b)
 
@@ -278,7 +296,7 @@ abbrev LinkedCut (ready : State World.probe) :=
 
 /-- An adjacent swap only invalidates facts after the cut. -/
 def Cut.extend {starts pre} (cut : Cut starts pre) (us : List LinkedUnit)
-    (path : Analysis cut.facts us) : Cut starts (pre ++ us) :=
+    (path : FinalFacts cut.facts us) : Cut starts (pre ++ us) :=
   ⟨path.final, by
     intro w n s start mid ran
     rw [MachineExchange.append] at ran
@@ -286,7 +304,7 @@ def Cut.extend {starts pre} (cut : Cut starts pre) (us : List LinkedUnit)
     exact path.holds (cut.valid w n s start t h) g⟩
 
 def linkedCut (ready : State World.probe) (pre : List LinkedUnit) : LinkedCut ready pre :=
-  let path := analyze (Facts.linked ready) none pre
+  let path := finalFacts (Facts.linked ready) none pre
   ⟨path.final, fun _ _ _ start _ ran =>
     path.holds (Facts.afterPrefix (pre := []) (fuel := 0) start rfl) ran⟩
 
