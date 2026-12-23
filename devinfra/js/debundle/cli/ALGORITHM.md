@@ -2326,6 +2326,13 @@ thrown value and reachable state, including queued callbacks. A callback
 that captures the changed cell defeats that frame. The check proves a common
 observation, not equality of private cells or a successful startup.
 
+[ReadEval](../EsmSplit/CoreJS/Machine/ReadEval.lean) records the live cells
+an expression reads in a fixed environment. Replay needs agreement on those
+bindings, including initialization and mutability. Each run keeps its own
+state and takes the same number of transitions, even across host worlds.
+Copying an object reference needs no heap lookup. Adding that object could
+call user code, so the direct binary rule rejects it.
+
 For an allocating initializer, use its checked machine budget and compare
 the two throws at sufficient fuel. In the [array fixture](../checker/Checker/Test/PrivateThrowPivotTest.lean),
 `throw true` completes at four ticks while `const hidden = [null]` still
@@ -3164,6 +3171,24 @@ Spread iteration, binding initialization and host assumptions still
 belong to their respective callers. Recheck `reached_fields_test` for
 a dependent read, `dense_redirect_test` for a changed operand and
 `record_rotation_test` for a missing host premise.
+
+[Ordinary declarations](../checker/Checker/Machine/Declaration.lean) and
+[static fields](../checker/Checker/Machine/ClassStatic.lean) use
+[`ReadEval`](../EsmSplit/CoreJS/Machine/ReadEval.lean) for literals, live
+bindings and their unary and binary operations. Both `~(2 + -1)` and `~(input + -1)` take nine
+transitions when `input` holds 2. Only the second depends on that binding.
+The declaration takes three more transitions to enter, write and return.
+The prefix budget and the [exchange](../checker/Checker/Machine/Exchange.lean)
+use the same update. A `var` write also reads its live, mutable destination.
+Keep projections for property reads, conditional branches and operations
+that depend on the admitted host world.
+
+A class with `static enabled = !flag` can move across an unrelated class
+after `flag` is initialized. [Locality](../checker/Checker/Machine/Region.lean)
+checks the reads in the class scope, including shadowing by the class name.
+It excludes cells in the crossed region. The field budget separately requires
+each read to succeed at the reached state. Instance fields run later. Open
+addition still needs evidence that coercing the operands cannot call user code.
 
 For `const total = obj.x + 3`, the top-level property rule used to
 stop at the addition. The [operand derivation](../checker/Checker/Machine/Projection.lean)

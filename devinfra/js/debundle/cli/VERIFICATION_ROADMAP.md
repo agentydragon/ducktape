@@ -152,9 +152,15 @@ on a snapshot, RHS, intermediate receiver and root binding. Keep
 
 **Binding updates.** Run `checker_effect_bridge_test` on the alias of
 a fresh object and a read through the alias. Moving the read across the
-alias initializer must fail. Check `operations_shared_prefix_axioms_test`
-and `operations_machine_exchange_axioms_test` for the projections to
-the prefix budget and the exchange frame.
+alias initializer must fail. Audit `MachineDeclaration.Update.declaration`
+and its exchange caller with `checker_shared_prefix_axioms_test` and
+`checker_machine_exchange_axioms_test`. In `checker_machine_projection_test`,
+compare the prefix budget and exchange effect for `~(2 + -1)` at 11 and
+12 ticks across all declaration kinds. Replace `2` with a live binding and
+cross an independent declaration, then reject a write to that binding.
+Reject `void` of an uninitialized binding. Vary the host object's HTMLDDA
+flag and check that neither negation nor branch selection treats its
+truth value as independent of the world.
 
 **Statement rules.** Check `joint_decision_axioms_test` for the sequence
 law and `host_rotation_axioms_test` for the isolation requirement. Check
@@ -590,6 +596,15 @@ Recheck entry output with `math_member_test` and `reached_fields_test`;
 Keep `writable_intrinsic_snapshot_test` for writes hidden behind local calls.
 
 ## Recheck after a change
+
+Run `//devinfra/js/debundle:corejs_read_eval_axioms_test` for
+[`ReadEval.check?` and replay](../EsmSplitTest/ReadEvalExamples.lean).
+Check the exact cutoff after an unrelated write, both input cells, TDZ
+and object coercion. Run `checker_machine_class_static_test` in the checker
+package for the live and uninitialized flag cases. Check the class scope and
+crossed region with `checker_machine_region_test` and
+`checker_machine_region_axioms_test`. The CLI's `authored_spec_test` checks
+that a class can cross an unrelated declaration but not its input.
 
 Run `//devinfra/js/debundle:linked_pivot_check_test` for unit matching.
 Check shadowed bindings and the first mismatched capture across direct

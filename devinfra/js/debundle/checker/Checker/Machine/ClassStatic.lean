@@ -1,41 +1,13 @@
 module
 
 public import Checker.Machine.ClassWorld
-public import EsmSplit.CoreJS.Machine.MachineExpression
+public import EsmSplit.CoreJS.Machine.ReadEval
 
 public section
 
 namespace Debundle.Checker.MachineClassStatic
 
 open CoreJS CoreJS.LinkedBehavior
-
-private theorem literal {e : Expr} {v : Val} (hit : e.literalValue? = some v)
-    (w : World) (env : Env) (n : Nat) (s : State w) :
-    (Machine.hooks w n).expr env e s = if n < 2 then .fuel else .ok v s := by
-  cases n with
-  | zero => rfl
-  | succ n =>
-    change ((Machine.run (n+1) (.expr env e, []) >>= Machine.Ret.val?) s) = _
-    rw [Machine.literalStep hit]
-    cases n <;> rfl
-
-private structure Initializer (e : Expr) where
-  value : Val
-  ticks : Nat
-  run : ∀ w (env : Env) n (s : State w),
-    (Machine.hooks w n).expr env e s = if n < ticks then .fuel else .ok value s
-
-private def initializer? (e : Expr) : Option (Initializer e) := do
-  if let some v := e.literalValue?.attach then
-    return ⟨v.val, 2, literal v.property⟩
-  match eq : e with
-  | .unary .not (.num x) =>
-    return ⟨.bool (!(!(x == 0.0 || x.isNaN))), 4, by
-      subst e
-      intro w env n s
-      match n with
-      | 0 | 1 | 2 | 3 | _+4 => rfl⟩
-  | _ => none
 
 /-- All fields run in order with the same nested budget, so the
 threshold is the maximum of their individual costs. -/
@@ -46,16 +18,16 @@ private def fields? (env : Env) (c : Addr) (own : c.region ≠ 0) (s : State Wor
   | [] => some ⟨0, s, by intro w d n; simp [evalStaticInitializers] <;> rfl⟩
   | (none, _) :: _ => none
   | (some key, init) :: rest => do
-    let item ← initializer? init
+    let item ← Machine.ReadEval.check? s env init
     match made : createData c key item.value s with
     | .ok () u =>
       let some ⟨ticks, t, tail⟩ := fields? env c own u rest | none
-      return ⟨max item.ticks ticks, t, by
+      return ⟨max (item.cost + 1) ticks, t, by
         intro w d n
-        simp only [evalStaticInitializers, M.bind_apply, item.run]
-        by_cases short : n < item.ticks
-        · simp [short, show n < max item.ticks ticks by omega]
-        · simp [short, createData_from_probe own made w d, tail, show n < max item.ticks ticks ↔ n < ticks by omega]⟩
+        simp only [evalStaticInitializers, M.bind_apply, (item.exactRun (linkState w d s) (fun _ _ => rfl)).result]
+        by_cases short : n < (item.cost + 1)
+        · simp [short, show n < max (item.cost + 1) ticks by omega]
+        · simp [short, createData_from_probe own made w d, tail, show n < max (item.cost + 1) ticks ↔ n < ticks by omega]⟩
     | _ => none
 
 private def install (env : Env) (name : DisplayName) (self : Bool) (ctor : Func)
@@ -86,7 +58,7 @@ private theorem finish (w : World) (env : Env) (name : DisplayName) (self : Bool
   simp only [Machine.baseClassFinish, install, bind_assoc]
 
 /-- Check the actual instance field list, self binding and ordered static
-writes. Every field needs a key; static blocks have no literal budget. -/
+writes. Every field needs a key; static blocks have no expression budget. -/
 def check? (s : State World.probe) (env : Env) (name : DisplayName) (self : Bool)
     (ctor : Func) (ms : List ClassMember) (c : Addr) (closed : Env)
     (keys : List (Bool × PropertyKey)) (own : c.region ≠ 0) :

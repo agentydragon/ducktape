@@ -3243,7 +3243,9 @@ lean_library(
     deps = [
         ":checker_machine_advance",
         "//devinfra/js/debundle:corejs_fragment",
+        "//devinfra/js/debundle:corejs_machine_expression",
         "//devinfra/js/debundle:corejs_primitive_literal",
+        "//devinfra/js/debundle:corejs_program_link",
         "//devinfra/js/debundle:corejs_region_local",
     ],
 )
@@ -3257,9 +3259,19 @@ lean_proof_test(
         "Debundle.Checker.MachineRegion.advanceBind",
         "Debundle.Checker.MachineRegion.members",
         "Debundle.Checker.MachineRegion.Operand.baseClass",
+        "Debundle.Checker.MachineRegion.Operand.baseClassScoped",
+        "Debundle.Checker.MachineRegion.Readable.classScope",
+        "Debundle.Checker.MachineRegion.checkWith",
         "Debundle.Checker.MachineRegion.declaration",
         "Debundle.Checker.MachineRegion.local?",
     ],
+    deps = [":checker_machine_region"],
+)
+
+executable_test(
+    name = "checker_machine_region_test",
+    src = "Checker/Machine/Test/RegionTest.lean",
+    module_system = True,
     deps = [":checker_machine_region"],
 )
 
@@ -3824,6 +3836,7 @@ lean_library(
         ":checker_machine_projection",
         ":checker_machine_string_append",
         ":checker_shared_prefix",
+        "//devinfra/js/debundle:corejs_read_eval",
     ],
 )
 
@@ -4095,8 +4108,6 @@ lean_proof_test(
         "Debundle.Checker.MachineDenseSpread.sparseBudget?",
         "Debundle.Checker.MachineDenseSpread.reduce?",
         "Debundle.Checker.MachineReduction.commute",
-        "Debundle.Checker.MachineExchange.Scalar.finish",
-        "Debundle.Checker.MachineExchange.Scalar.check?",
         "Debundle.Checker.MachineExchange.append",
         "Debundle.Checker.MachineExchange.afterPrefix",
         "Debundle.Checker.MachineExchange.commute",
@@ -4176,6 +4187,7 @@ lean_proof_test(
         "Debundle.Checker.MachineDeclaration.update?",
         "Debundle.Checker.MachineDeclaration.Update.budget",
         "Debundle.Checker.MachineDeclaration.Update.call",
+        "Debundle.Checker.MachineDeclaration.Update.declaration",
         "Debundle.Checker.MachineDeclaration.varFunction?",
         "Debundle.Checker.MachineDeclaration.function?",
     ],
@@ -4193,14 +4205,17 @@ lean_library(
     module_system = True,
     deps = [
         ":checker_machine_class_world",
-        "//devinfra/js/debundle:corejs_machine_expression",
+        "//devinfra/js/debundle:corejs_read_eval",
     ],
 )
 
 lean_proof_test(
     name = "checker_machine_class_static_axioms_test",
     modules = ["Checker.Machine.ClassStatic"],
-    required_theorems = ["Debundle.Checker.MachineClassStatic.check?"],
+    required_theorems = [
+        "CoreJS.Machine.ReadEval.check?",
+        "Debundle.Checker.MachineClassStatic.check?",
+    ],
     deps = [":checker_machine_class_static"],
 )
 
