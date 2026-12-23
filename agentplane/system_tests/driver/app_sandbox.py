@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import AsyncIterator, Callable, Coroutine, Sequence
+from collections.abc import AsyncIterator, Callable, Coroutine
 from contextlib import AsyncExitStack, aclosing, asynccontextmanager
 from datetime import datetime
 from types import TracebackType
@@ -113,7 +113,6 @@ async def sandbox_scope(cluster: Cluster, client: Client, phase_tracer: trace.Tr
             policies: list[str] | None = None,
             preset: str | None = None,
             bootstrap: str = "",
-            inbox_tags: Sequence[str] = (),
             idle_suspend_after_seconds: int | None = None,
         ) -> environment_service_pb2.EnvironmentDescriptor:
             if template is None:
@@ -122,7 +121,7 @@ async def sandbox_scope(cluster: Cluster, client: Client, phase_tracer: trace.Tr
                 "system_test.sandbox.create", attributes={"sandbox.name": name, "sandbox.template": template}
             ):
                 request = environment_service_pb2.CreateEnvironmentRequest(
-                    name=name, template=template, inbox_tags=list(inbox_tags), bootstrap=bootstrap
+                    name=name, template=template, bootstrap=bootstrap
                 )
                 if preset is not None:
                     request.preset = preset

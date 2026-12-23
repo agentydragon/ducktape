@@ -38,11 +38,6 @@ py_library(
     srcs = ["runtime_grant.py"],
 )
 
-py_library(
-    name = "send_grant",
-    srcs = ["send_grant.py"],
-)
-
 # **Deviation:** production appends the runner disk's bin to PATH (agentplane/env/images/image.nix). Here
 # `agentplane` is linked into /usr/bin instead, because Codex runs commands in a login shell and
 # Debian's /etc/profile resets PATH.
@@ -258,7 +253,6 @@ py_library(
         ":local_models",
         ":rendered_fixture",
         ":runtime_grant",
-        ":send_grant",
         ":svid_box",
         "//agentplane:subjects",
         "//agentplane/action_service:config_pb2",

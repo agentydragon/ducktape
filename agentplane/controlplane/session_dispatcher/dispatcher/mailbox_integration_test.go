@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/access"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -222,7 +223,12 @@ func TestIdentityWorkloadMessagesASessionOnlyWithItsGrant(t *testing.T) {
 	sender := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "mailbox-sender")
 	ownerIdentity := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
 	ownerSandbox := SandboxSnapshot{Name: owner.Sandbox.Name, Namespace: owner.Sandbox.Namespace, UID: string(owner.Sandbox.UID)}
-	inventory := &authorityInventory{sandbox: ownerSandbox, identity: ownerIdentity}
+	// The recipient's Environment carries the inbox tag the grant names, as staging's inbox groups do.
+	const inboxTag = "test-mailbox-group"
+	inventory := &authorityInventory{sandbox: ownerSandbox, identity: ownerIdentity, environment: &environmentpb.EnvironmentDescriptor{
+		Name: ownerSandbox.Name, Uid: ownerSandbox.UID, IdentityName: new(ownerIdentity.GetName()), IdentityUid: new(ownerIdentity.GetUid()),
+		Configuration: &environmentpb.EnvironmentConfiguration{Running: true, InboxTags: []string{inboxTag}},
+	}}
 	sendRules := inboxaccess.NewRules()
 	sendRules.PutIdentity(sender.Identity)
 	var policyError error
@@ -267,7 +273,7 @@ func TestIdentityWorkloadMessagesASessionOnlyWithItsGrant(t *testing.T) {
 	sendRules.PutPolicySet(&policypb.PolicySet{
 		Identity: &policypb.PolicyResourceIdentity{Name: "mailbox-send", Uid: "00000000-0000-4000-8000-00000000000f"},
 		Spec: &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{
-			Type: "session_inbox_access", Operations: []string{"send_message"}, Targets: &resourcepb.SandboxTargets{Sandboxes: []*resourcepb.SandboxTarget{{Uid: string(owner.Sandbox.UID)}}},
+			Type: "session_inbox_access", Operations: []string{"send_message"}, Targets: &resourcepb.SandboxTargets{InboxTags: []string{inboxTag}},
 		}}},
 	})
 	sendRules.PutBinding(&policypb.PolicyBinding{
