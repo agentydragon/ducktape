@@ -3030,9 +3030,10 @@ try two reusable proofs for declarations crossing delayed actions.
 Both use [the same index](../checker/Checker/Host/Allocation.lean) of
 direct roots. When an action is delayed, `PeerRoots.extend?` records its
 own region and the regions captured by its linked environment. It checks
-scope support once for that action. An unsupported action prevents later
-use of the index. The index covers the entire delayed word, even when a
-new action invalidates the previous heap proof.
+scope support when extending the index. The single-call fallback can
+repeat that check. An unsupported action prevents later use of the index.
+The index covers the entire delayed word, even when a new action
+invalidates the previous heap proof.
 
 For each proposed envelope, `PeerRoots.check?` checks that it contains
 the direct roots and the objects handed to the host. It reads both the
