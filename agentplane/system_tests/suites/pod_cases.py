@@ -3,7 +3,6 @@
 import asyncio
 from collections.abc import Awaitable, Callable
 
-import httpx
 import pytest
 
 # gazelle:include_dep @pypi//protobuf
@@ -75,17 +74,10 @@ async def the_model_call_itself_goes_through_the_proxy(worker: Worker) -> None:
 async def a_launcher_drives_only_the_sandbox_it_launched(worker: Worker) -> None:
     # The launched Sandbox's harness does not matter to the orchestration Actions; the harness suites cover both.
     harness = session_pb2.HARNESS_CODEX
-    async with (
-        worker.fresh_sandboxes() as case,
-        httpx.AsyncClient(
-            base_url=worker.base_url, headers={"Authorization": f"Bearer {worker.token}"}, timeout=30
-        ) as operator,
-        PolicyObjects(worker.cluster) as policies,
-    ):
+    async with worker.fresh_sandboxes() as case, PolicyObjects(worker.cluster) as policies:
         models = await models_offered_for(case.client, [harness])
         await orchestration.launcher_drives_only_the_sandbox_it_launched(
             worker.cluster,
-            operator,
             case.client,
             worker.dispatcher,
             case.sandboxes,

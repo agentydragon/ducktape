@@ -10,7 +10,6 @@ from __future__ import annotations
 import json
 from uuid import UUID, uuid4
 
-import httpx
 from google.protobuf import json_format
 
 from agentplane.action_service.api.contracts import action_service_pb2
@@ -18,7 +17,6 @@ from agentplane.app.testing.client import Client
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.proto import identity_pb2, session_pb2
 from agentplane.system_tests.driver.action_cli import CLI, submission
-from agentplane.system_tests.driver.action_requests import decide_pending_action
 from agentplane.system_tests.driver.agent import RUNNER_ANSWERS_SECONDS, TURN_SECONDS, WORKING_DIRECTORY
 from agentplane.system_tests.driver.app_sandbox import suspend_and_delete, wait_until_running
 from agentplane.system_tests.driver.cluster import Cluster
@@ -35,7 +33,6 @@ ORCHESTRATION_GROUP = "orchestration_v1"
 
 async def launcher_drives_only_the_sandbox_it_launched(
     cluster: Cluster,
-    operator: httpx.AsyncClient,
     client: Client,
     dispatcher: SessionDispatcherClient,
     sandbox: Sandboxes,
@@ -45,12 +42,18 @@ async def launcher_drives_only_the_sandbox_it_launched(
     policy_objects: PolicyObjects,
     sandbox_prefix: str,
 ) -> None:
-    """Launch and drive a child by Identity, and revoke the launcher's grants by deleting the launch.
-
-    `operator` is an App client authenticated as the operator, who decides the launch."""
+    """Launch and drive a child by Identity, and revoke the launcher's grants by deleting the launch."""
     launcher_view = await sandbox(f"{sandbox_prefix}-launcher-{harness}")
+    # A rule of the operator's approves the launch. Operator decisions through the App are covered by
+    # `//agentplane/app:test_action_api` and `//agentplane/action_service/cmd:integration_test`.
+    set_name, binding_name = await policy_objects.bind(
+        launcher_view, "launch", [{"type": "exact_actions", "actions": {ORCHESTRATION_GROUP: ["launch_sandbox"]}}]
+    )
     launcher = await ScriptedAgent.create(
         client, dispatcher, launcher_view, harness=harness, model=offered_model, upstream=scripted
+    )
+    await policy_objects.wait_for_effective_policy(
+        launcher.read_action_policy, identity_name=launcher_view.identity_name, binding_sets={binding_name: {set_name}}
     )
     name = f"{sandbox_prefix}-launched-{harness}"
     launcher_grants = ["session_create", "session_control"]
@@ -66,7 +69,6 @@ async def launcher_drives_only_the_sandbox_it_launched(
         title="Launch a test Sandbox",
         wait=False,
     )
-    await decide_pending_action(operator, launch.id, action_service_pb2.VERDICT_ALLOW)
     launched = await launcher.run("actions", "wait", str(launch.id))
     assert launched.state == action_service_pb2.ACTION_STATE_SUCCEEDED, launched
     result = json_format.MessageToDict(launched.execution.result)

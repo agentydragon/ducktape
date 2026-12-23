@@ -513,7 +513,6 @@ py_library(
         "//agentplane/system_tests/scenarios:orchestration",
         "//agentplane/system_tests/scenarios:runner_credentials",
         "//agentplane/system_tests/scenarios:suspend_resume",
-        "@pypi//httpx",
         "@pypi//protobuf",
         "@pypi//pytest",
     ],

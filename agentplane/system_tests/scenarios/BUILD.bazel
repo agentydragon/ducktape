@@ -550,7 +550,6 @@ py_library(
         "//agentplane/proto:identity_pb2",
         "//agentplane/proto:session_pb2",
         "//agentplane/system_tests/driver:action_cli",
-        "//agentplane/system_tests/driver:action_requests",
         "//agentplane/system_tests/driver:agent",
         "//agentplane/system_tests/driver:app_sandbox",
         "//agentplane/system_tests/driver:cluster",
@@ -560,7 +559,6 @@ py_library(
         "//agentplane/system_tests/driver:scripted_agent",
         "//agentplane/system_tests/driver:scripted_upstream",
         "//agentplane/testing:retry",
-        "@pypi//httpx",
         "@pypi//protobuf",
     ],
 )
