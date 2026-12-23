@@ -11,8 +11,6 @@ import {
   ResumeOutcome,
   CreateVolumeRequestSchema,
   DeleteVolumeRequestSchema,
-  ListVolumesRequestSchema,
-  ListVolumesResponseSchema,
   VolumeSchema,
 } from "../../../controlplane/environments/v1/environment_service_pb";
 import { PolicyService } from "../../../policy/v1/policy_service_pb";
@@ -24,14 +22,13 @@ import {
   deleteEnvironment,
   deleteVolume,
   createVolume,
-  listVolumes,
   setEnvironmentIdentity,
   setEnvironmentIdleSuspend,
 } from "./client";
 
 afterEach(() => vi.unstubAllGlobals());
 
-it("pages through retained volumes and sends mutations once over binary Connect", async () => {
+it("sends retained volume mutations once over binary Connect", async () => {
   const volume = create(CreateVolumeRequestSchema, {
     uid: "98f6fba0-f271-4533-a721-b15667023ab1",
     purpose: "Workspace",
@@ -40,23 +37,18 @@ it("pages through retained volumes and sends mutations once over binary Connect"
     capacityBytes: 9007199254740993n,
   });
   const created = create(VolumeSchema, { request: volume, claimUid: "pinned" });
-  const first = create(ListVolumesResponseSchema, { volumes: [created], nextAfterUid: volume.uid });
-  const second = create(ListVolumesResponseSchema, { volumes: [{ claimUid: "second" }] });
   const fetchMock = vi
     .fn<typeof fetch>()
     .mockResolvedValueOnce(connectProtoResponse(toBinary(VolumeSchema, created)))
-    .mockResolvedValueOnce(connectProtoResponse(toBinary(ListVolumesResponseSchema, first)))
-    .mockResolvedValueOnce(connectProtoResponse(toBinary(ListVolumesResponseSchema, second)))
     .mockResolvedValueOnce(connectProtoResponse(new Uint8Array()));
   vi.stubGlobal("fetch", fetchMock);
   expect(await createVolume(volume)).toEqual(created);
-  expect((await listVolumes()).map((v) => v.claimUid)).toEqual(["pinned", "second"]);
   await deleteVolume(volume.uid);
 
   const requests = fetchMock.mock.calls.map(([input, init]) => new Request(input, init));
   const prefix = "/upstream/environments/agentplane.environments.v1.EnvironmentService/";
   expect(requests.map((request) => new URL(request.url).pathname)).toEqual(
-    ["CreateVolume", "ListVolumes", "ListVolumes", "DeleteVolume"].map((method) => prefix + method)
+    ["CreateVolume", "DeleteVolume"].map((method) => prefix + method)
   );
   for (const request of requests) {
     expect(request.method).toBe("POST");
@@ -65,9 +57,7 @@ it("pages through retained volumes and sends mutations once over binary Connect"
   }
   const bodies = await Promise.all(requests.map(async (request) => new Uint8Array(await request.arrayBuffer())));
   expect(fromBinary(CreateVolumeRequestSchema, bodies[0]!)).toEqual(volume);
-  expect(fromBinary(ListVolumesRequestSchema, bodies[1]!).afterUid).toBe("");
-  expect(fromBinary(ListVolumesRequestSchema, bodies[2]!).afterUid).toBe(volume.uid);
-  expect(fromBinary(DeleteVolumeRequestSchema, bodies[3]!).uid).toBe(volume.uid);
+  expect(fromBinary(DeleteVolumeRequestSchema, bodies[1]!).uid).toBe(volume.uid);
 });
 
 it("surfaces an unconfirmed deletion without replaying it over JSON", async () => {

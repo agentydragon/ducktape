@@ -132,17 +132,6 @@ function isDefiniteRefusal(error: unknown): error is ConnectError {
   ].includes(error.code);
 }
 
-export async function listVolumes(): Promise<Volume[]> {
-  const volumes: Volume[] = [];
-  let afterUid = "";
-  do {
-    const page = await environments.listVolumes({ afterUid });
-    volumes.push(...page.volumes);
-    afterUid = page.nextAfterUid;
-  } while (afterUid);
-  return volumes;
-}
-
 export function createVolume(request: CreateVolumeRequest): Promise<Volume> {
   return environments.createVolume(request);
 }

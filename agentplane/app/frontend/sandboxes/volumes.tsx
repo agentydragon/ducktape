@@ -1,5 +1,5 @@
 import { ActionIcon, Anchor, Button, Modal, Table, TextInput, Group, Stack, Text, Title } from "@mantine/core";
-import { type JSX, useEffect, useMemo, useState } from "react";
+import { type JSX, useMemo, useState } from "react";
 import { Link } from "react-router";
 import type { CreateVolumeRequest, Volume } from "../../../controlplane/environments/v1/environment_service_pb";
 import { useSessionInventory } from "../sessions/live";
@@ -7,7 +7,7 @@ import { useVolumeInventory } from "./live";
 import { TopbarTitle } from "../shell/topbar";
 import { displayableError } from "../transport/client";
 import { IconX } from "../ui/icons";
-import { deleteVolume, listVolumes } from "./client";
+import { deleteVolume } from "./client";
 import { formatBytes } from "./resources";
 
 function volumeAvailable(v: Volume): boolean {
@@ -23,48 +23,26 @@ function canDeleteVolume(v: Volume): boolean {
   );
 }
 
-export function useVolumes(): {
-  items: Volume[];
-  loading: boolean;
-  listError: JSX.Element | null;
-  refresh: () => void;
+export function useVolumeChoices(
+  workspace: string | null,
+  store: string | null
+): {
+  items: Volume[] | null;
+  current: boolean;
+  selectionError: string | null;
 } {
-  const [items, setItems] = useState<Volume[]>([]);
-  const [revision, setRevision] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setError(null);
-    void listVolumes()
-      .then((volumes) => {
-        if (active) setItems(volumes);
-      })
-      .catch((failure) => {
-        if (active) setError(displayableError(failure));
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [revision]);
-
-  const refresh = () => setRevision((current) => current + 1);
-  const listError =
-    error === null ? null : (
-      <Group gap="xs">
-        <Text c="red" role="alert">
-          Could not fetch volumes: {error}
-        </Text>
-        <Button variant="light" onClick={refresh}>
-          Retry
-        </Button>
-      </Group>
-    );
-  return { items, loading, listError, refresh };
+  const { items, current } = useVolumeInventory();
+  const available = useMemo(() => items?.filter(volumeAvailable) ?? null, [items]);
+  const selected = (id: string | null, purpose: string) =>
+    id === null || available?.some((v) => v.request?.uid === id && v.request.purpose === purpose);
+  let selectionError: string | null = null;
+  if ((workspace || store) && !current)
+    selectionError = "Waiting to verify selected volumes. You can switch to template defaults.";
+  else if (!selected(workspace, "Workspace"))
+    selectionError = "The selected workspace volume is unavailable. Choose another or use the template default.";
+  else if (!selected(store, "HarnessStore"))
+    selectionError = "The selected harness store is unavailable. Choose another or use the template default.";
+  return { items: available, current, selectionError };
 }
 
 function Attachment({ volume: v }: { volume: Volume }): JSX.Element {
@@ -180,6 +158,7 @@ function VolumeTable({
                           size="compact-xs"
                           variant="light"
                           aria-label={"Select " + r.uid}
+                          disabled={stale}
                           onClick={() => onPick(r.uid)}
                         >
                           Select
@@ -257,15 +236,13 @@ function VolumeTable({
 
 export function VolumePicker({
   items,
-  loading,
-  failed,
+  current,
   purpose,
   value,
   onChange,
 }: {
-  items: Volume[];
-  loading: boolean;
-  failed: boolean;
+  items: Volume[] | null;
+  current: boolean;
   purpose: "Workspace" | "HarnessStore";
   value: string | null;
   onChange: (uid: string | null) => void;
@@ -281,12 +258,12 @@ export function VolumePicker({
         <Button
           size="compact-sm"
           variant="light"
-          disabled={loading || failed}
+          disabled={!current && !open}
           aria-label={"Choose " + label}
           aria-expanded={open}
           onClick={() => setOpen(!open)}
         >
-          {open ? "Close" : loading ? "Loading volumes…" : value ? "Change" : "Choose"}
+          {open ? "Close" : items === null ? "Loading volumes…" : value ? "Change" : "Choose"}
         </Button>
         <Text size="sm" style={{ overflowWrap: "anywhere" }}>
           {value ?? "Template default"}
@@ -297,9 +274,10 @@ export function VolumePicker({
           </Button>
         )}
       </Group>
-      {open && !loading && !failed && (
+      {open && items !== null && (
         <VolumeTable
-          items={items.filter((v) => v.request?.purpose === purpose && volumeAvailable(v))}
+          stale={!current}
+          items={items.filter((v) => v.request?.purpose === purpose)}
           onPick={(uid) => {
             onChange(uid);
             setOpen(false);
