@@ -381,6 +381,15 @@ async def _reload_from_checkpoint(page: Page, thread: str, ingress: Ingress) -> 
     assert query["offset"] == [position["offset"]]
 
 
+async def wait_until_cached(page: Page, thread: str) -> None:
+    """Wait for the thread's saved window to hold the seeded tail and every body it references."""
+    try:
+        await wait_for_async_function(page, "thread => window.cacheProbe.populated(thread)", thread)
+    except TimeoutError:
+        saved = await page.evaluate("thread => window.cacheProbe.describe(thread)", thread)
+        raise AssertionError(f"The thread cache never held the seeded tail: {saved=}")
+
+
 type CachedThread = tuple[str, Ingress]
 
 
@@ -403,7 +412,7 @@ async def cached_thread(
         await page.goto(f"{ingress.url}/#/threads/{thread}")
         # The first visit bootstraps the Electric shape before the tail can render.
         await page.get_by_text("Thread 0 message 129", exact=True).wait_for(state="visible")
-        await wait_for_async_function(page, "thread => window.cacheProbe.populated(thread)", thread)
+        await wait_until_cached(page, thread)
         yield thread, ingress
 
 
@@ -429,7 +438,7 @@ async def test_reload_repairs_incomplete_saved_window(page: Page, cached_thread:
     assert full_syncs
 
     # The fresh checkpoint must replace the old entry despite the compare-and-swap guard.
-    await wait_for_async_function(page, "thread => window.cacheProbe.populated(thread)", thread)
+    await wait_until_cached(page, thread)
     await page.goto(f"{ingress.url}/auth/me")
     full_syncs.clear()
     await _reload_from_checkpoint(page, thread, ingress)
