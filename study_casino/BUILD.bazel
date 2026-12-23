@@ -339,7 +339,6 @@ py_test(
     deps = [
         ":app",
         ":app_fixtures",
-        ":config",
         ":conftest",
         "//:conftest",
         "@pypi//fastapi",
