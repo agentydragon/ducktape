@@ -44,11 +44,6 @@ RECOVERY_FIXTURE = k3s_fixture(
     manifests = "//agentplane/system_tests/suites:recovery_manifests.json",
 )
 
-GATEWAY_BUDGET_FIXTURE = k3s_fixture(
-    images = ":central_native_image_manifest",
-    manifests = "//agentplane/system_tests/suites:gateway_budget_manifests.json",
-)
-
 # Each OAuth harness owns its linkage; all five cases share two bounded slots.
 py_test(
     name = "test_actions",
@@ -89,56 +84,6 @@ py_test(
         "@pypi//protobuf",
         "@pypi//pytest",
         "@pypi//pytest_asyncio",
-        "@pypi//pytest_bazel",
-    ],
-)
-
-# Each disruptive Gateway case owns a stack so an aborted central turn cannot send an
-# unanswered model request into the following case's scripted upstream. Native fixtures
-# replace the App-backed ancestor conftests.
-py_test(
-    name = "test_gateway_crash",
-    size = "enormous",
-    srcs = ["test_gateway_crash.py"],
-    data = RECOVERY_FIXTURE.data,
-    env = RECOVERY_FIXTURE.env,
-    exec_properties = POD_EXEC_PROPERTIES,
-    tags = K3S_TAGS,
-    deps = [
-        ":conftest",
-        "//:conftest",
-        "//agentplane/system_tests:conftest",
-        "//agentplane/system_tests/deployment:pytest_plugin",
-        "//agentplane/system_tests/deployment:stack",
-        "//agentplane/system_tests/driver:cluster",
-        "//agentplane/system_tests/driver:executor",
-        "//agentplane/system_tests/driver:sandbox",
-        "//agentplane/system_tests/driver:scripted_upstream",
-        "//agentplane/system_tests/scenarios:gateway_recovery",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-    ],
-)
-
-py_test(
-    name = "test_gateway_budget",
-    size = "enormous",
-    srcs = ["test_gateway_budget.py"],
-    data = GATEWAY_BUDGET_FIXTURE.data,
-    env = GATEWAY_BUDGET_FIXTURE.env,
-    exec_properties = POD_EXEC_PROPERTIES,
-    tags = K3S_TAGS,
-    deps = [
-        ":conftest",
-        "//:conftest",
-        "//agentplane/system_tests:conftest",
-        "//agentplane/system_tests/deployment:pytest_plugin",
-        "//agentplane/system_tests/driver:cluster",
-        "//agentplane/system_tests/driver:executor",
-        "//agentplane/system_tests/driver:sandbox",
-        "//agentplane/system_tests/driver:scripted_upstream",
-        "//agentplane/system_tests/scenarios:gateway_recovery",
-        "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
 )
@@ -223,7 +168,6 @@ py_test(
         "//agentplane/system_tests/driver:sandbox",
         "//agentplane/system_tests/driver:scripted_upstream",
         "//agentplane/system_tests/scenarios:central_sampler",
-        "//agentplane/system_tests/scenarios:gateway_recovery",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],

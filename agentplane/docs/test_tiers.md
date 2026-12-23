@@ -43,9 +43,9 @@ Session. A successful follow-up alone cannot prove what happened to the original
   holds settlement in PostgreSQL until the delivering Pod is killed. The peer's receipt
   must match the single admission in the archived Runtime journal. A second command must
   advance its cursor. This tests command admission, not exactly-once external execution.
-- **Gateway lost during execution.** [test_gateway_crash_settles_live_central_read_and_accepts_next_input](../system_tests/suites/mcp/test_gateway_crash.py)
-  kills the proxy during a dispatched read. Check settlement or explicit loss, one marker
-  append and the next input. [TestMutationsAreNeverReplayedAfterLostReply](../sampler/internal/executor/transport/transport_test.go)
+- **Gateway lost during execution.** [test_live_read_resumes_across_runtime_proxy_outage](../sampler/test_runtime_proxy_outage.py)
+  rolls or kills the Runtime proxy during a dispatched read. Check the read resumes the same
+  native session, one marker append and the next input. [TestMutationsAreNeverReplayedAfterLostReply](../sampler/internal/executor/transport/transport_test.go)
   covers the ambiguous mutation reply on the host.
 - **Sampler lost with a pending tool.** [test_restart_settles_live_javascript_and_continues](../sampler/test_service.py)
   waits for a yielded cell to append a marker, then restarts the service. Check committed

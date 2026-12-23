@@ -112,18 +112,6 @@ async def wait_for_turn_status(
         raise TimeoutError(f"History stream ended before turn {turn_id} completed")
 
 
-async def wait_for_folded_turn(
-    deployed: CentralStack, session_id: str, command_id: str, *, turn_timeout_s: float = 60
-) -> None:
-    """Require the user-facing History projection to include a completed sampler turn."""
-    cursor = await wait_for_turn_status(
-        deployed, session_id, command_id, event_pb2.TURN_STATUS_COMPLETED, timeout_s=turn_timeout_s
-    )
-    summary = await wait_for_history_fold(deployed, session_id, cursor)
-    assert summary.last_turn_status == event_pb2.TURN_STATUS_COMPLETED
-    assert summary.feed_status == history_service_pb2.FEED_STATUS_ACTIVE, summary
-
-
 async def wait_for_history_fold(
     deployed: CentralStack, session_id: str, cursor: int, *, timeout_s: float = 60
 ) -> history_service_pb2.SessionSummary:
@@ -164,13 +152,6 @@ async def assert_single_command_settlement(deployed: CentralStack, session_id: s
         if cursor >= page.last_cursor:
             break
     assert counts == dict.fromkeys(command_ids, 1), counts
-
-
-async def assert_projected_ready_for_input(deployed: CentralStack, session_id: str) -> None:
-    entities = await read_thread_entities(deployed, session_id)
-    (view,) = [entity.view_state for entity in entities.entities if entity.HasField("view_state")]
-    assert view.operational.status == history_service_pb2.THREAD_FEED_STATUS_ACTIVE, view
-    assert not view.controls.HasField("active_turn_id"), view
 
 
 async def create_exact_codex_session(

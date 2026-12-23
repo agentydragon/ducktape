@@ -41,8 +41,6 @@ The fixture client presents the App service SVID for the Dispatcher RPCs.
 | `//agentplane/system_tests/suites/mcp:test_actions`                    | MCP Actions and operator decisions                    |
 | `//agentplane/system_tests/suites/mcp:test_services_central`           | Native central-sampler service paths                  |
 | `//agentplane/system_tests/suites/mcp:test_sampler_roll`               | Sampler replacement with live executor work           |
-| `//agentplane/system_tests/suites/mcp:test_gateway_crash`              | Abrupt Runtime proxy loss during a live executor read |
-| `//agentplane/system_tests/suites/mcp:test_gateway_budget`             | Service withdrawal through executor retry exhaustion  |
 | `//agentplane/system_tests/suites:test_vm`                             | Required Claude and Codex VM scenarios on hosted KVM  |
 | `//agentplane/system_tests/suites:test_vm_tcg`                         | Same VM cases on managed QEMU, manual comparison      |
 | `//agentplane/system_tests/suites:test_real_model`                     | Real-model egress and Kubernetes account access       |
@@ -128,10 +126,10 @@ keep a cluster case only for the part of the contract that crosses these boundar
   owns retry identity and [TestOwnerAndLostReceipt](../action_service/internal/subscriptions/provider_test.go)
   checks ordered Action events, routing and recovery across workers.
 - [Central sampler](scenarios/central_sampler.py): replace the executor Pod or the sampler Pod
-  while the other stays fixed. [Gateway and History](scenarios/gateway_recovery.py) withdraw
-  ready Service endpoints, kill the serving process or lose the native executor during the
-  outage. Keep the prolonged outage to verify model-visible settlement through the restored
-  Service. Test retries and forbidden dispatch directly in
+  while the other stays fixed. Runtime proxy outages (roll, crash, resume budget exhausted,
+  exec-server lost meanwhile) run on the host in
+  [`test_runtime_proxy_outage`](../sampler/test_runtime_proxy_outage.py). Test retries and
+  forbidden dispatch directly in
   [TestReconnectBudgetExhaustionIsNotDispatchedAndKeepsRetainedSession](../sampler/internal/executor/transport/transport_test.go).
 
 ## Behavior-specific anchors
@@ -168,24 +166,6 @@ keep a cluster case only for the part of the contract that crosses these boundar
   [`pod_cases.py`](suites/pod_cases.py)).
 - Test markers must agree with the selected stack backend; deployment setup rejects scripted-model
   cases on the real-model stack and vice versa ([`pytest_plugin.py`](deployment/pytest_plugin.py)).
-
-### Runtime proxy outages
-
-The `test_gateway_crash` and `test_gateway_budget` targets exercise the standalone Runtime
-Gateway on `runtime-gateway:8082`. The shared outage helper removes the Gateway Pod, proves its
-Service has no ready endpoint, and restores
-it after checking retained History progress and the selected failure/recovery boundary.
-
-The abrupt-crash case sends `SIGSTOP` to the exact `runtime-gateway` process, confirms it is
-stopped, scales that disposable test Deployment to zero, waits for the Pod's deletion timestamp
-and pending `SIGTERM`, then sends `SIGKILL` to the same container ID. The pending signal proves
-kubelet began termination. An open process status file guards against PID reuse; cleanup kills
-the stopped process even if an intermediate step fails. The `runtime-proxy-crash-{before,process,terminating}.json`
-outputs retain this evidence. There is no connection Lease or epoch.
-
-Budget exhaustion still requires an observed failed resume before the model-facing read settles,
-explicit uncertain-outcome reporting without mutation replay, continuing History and a subsequent
-successful input. Graceful-roll and native-server-loss cases use the same receiver outage helper.
 
 ## Model and egress evidence
 

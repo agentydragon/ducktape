@@ -27,6 +27,8 @@ from agentplane.sampler.gateway_stack import GatewayStack, assert_history_ready,
 from agentplane.sampler.testing import Request, create_request, turn_completed, wait_for_command
 from agentplane.sampler.testing_store import Store
 
+# The generated stubs resolve protobuf's own stubs through direct deps.
+# gazelle:include_dep @pypi//protobuf
 pytest_plugins = ("agentplane.sampler.gateway_stack",)
 
 MODEL = "test-model"

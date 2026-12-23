@@ -41,10 +41,9 @@ what an API-server-free configuration must replace or scope out.
 - **k3s system suites** ([system tests](../system_tests/README.md)) each start a stack. A Pod stack
   became ready 50–150 s after k3s started and a VM stack about 200 s, mostly image import
   ([stack timings](../system_tests/k3s/debug/stack_timings.md)).
-- **Central-sampler suites** (`test_sampler_roll`, `test_gateway_crash`, `test_gateway_budget`,
-  `test_services_central`) sample in the central sampler, not in a Sandbox. They use a Pod
-  only for the executor, because `central_sampler_v1` binds every central Session to a
-  Sandbox-backed executor, and for the services' own Deployments. The central creation contract in
+- **Central-sampler suites** (`test_sampler_roll`, `test_services_central`) sample in the central
+  sampler, not in a Sandbox. They use a Pod only for the executor, because `central_sampler_v1`
+  binds every central Session to a Sandbox-backed executor, and for the services' own Deployments. The central creation contract in
   review ([#15436](https://github.com/agentydragon/ducktape/pull/15436), open)
   proposes zero-environment central Sessions, which need no executor at all.
 - **Runtime tests already run without a kubelet.** The
