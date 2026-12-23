@@ -4,4 +4,4 @@ images:
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/haku-console
     newTag: devel-20261216025555-9e6bab8 # {"$imagepolicy": "flux-system:haku-console:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/haku-console-static
-    newTag: devel-20261216025759-9e6bab8 # {"$imagepolicy": "flux-system:haku-console-static:tag"}
+    newTag: devel-20261223224037-0d864e3 # {"$imagepolicy": "flux-system:haku-console-static:tag"}
