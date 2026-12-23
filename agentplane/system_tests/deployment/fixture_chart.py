@@ -348,9 +348,7 @@ def app_props(
     return AppProps(origin=app_origin, oidc_issuer=DEX_ISSUER, reach_incluster_authentik=False, config=config)
 
 
-def central_sampler_props(
-    models: Sequence[Route], *, executor_reconnect_timeout: duration_pb2.Duration | None = None
-) -> CentralSamplerProps:
+def central_sampler_props(models: Sequence[Route]) -> CentralSamplerProps:
     return CentralSamplerProps(
         actions=sampler_config.Actions(
             target=ACTIONS_SERVICE.authority,
@@ -384,7 +382,6 @@ def central_sampler_props(
         # Gateway reconnect has a bounded 120s window; a live turn must outlast it.
         rpc_timeout=duration_pb2.Duration(seconds=10),
         executor_initialize_timeout=duration_pb2.Duration(seconds=30),
-        executor_reconnect_timeout=executor_reconnect_timeout,
         # Roll and crash cases wait out a dead owner's lease. Renewal every ~8 s, bounded by
         # rpc_timeout, finishes by ~18 s.
         lease=duration_pb2.Duration(seconds=25),

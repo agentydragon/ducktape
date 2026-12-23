@@ -826,7 +826,6 @@ def test_central_sampler_fixture_renders_app_ingress_gateway_and_history_wiring(
     assert database_env["valueFrom"]["secretKeyRef"]["name"] == "postgres-central-sampler"
     sampler_settings = mounted_settings.central_sampler_json(docs)
     settings = json_format.Parse(sampler_settings, sampler_config.Settings())
-    assert not settings.HasField("executor_reconnect_timeout")
     assert settings.health_listen == f"0.0.0.0:{container_ports['health']}"
     assert settings.HasField("actions")
     assert settings.actions.target == fixture_chart.ACTIONS_SERVICE.authority

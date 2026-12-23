@@ -33,7 +33,6 @@ def render(
     include_central_sampler: bool = False,
     include_history_and_notifications: bool = True,
     guest_root_host_disk: bool = False,
-    executor_reconnect_timeout: duration_pb2.Duration | None = None,
     short_sandbox_claims: bool = False,
 ) -> RenderedFixture:
     if not include_history_and_notifications and (include_app or include_mcp_edge or include_central_sampler):
@@ -59,13 +58,7 @@ def render(
         if include_app
         else None
     )
-    sampler_props = (
-        fixture_chart.central_sampler_props(
-            routes.central_sampler, executor_reconnect_timeout=executor_reconnect_timeout
-        )
-        if include_central_sampler
-        else None
-    )
+    sampler_props = fixture_chart.central_sampler_props(routes.central_sampler) if include_central_sampler else None
     action_props = fixture_chart.actions_props(
         operator_oidc=operator_oidc if include_app else None,
         oauth_secret_items=("client-secret",) if include_app else (),

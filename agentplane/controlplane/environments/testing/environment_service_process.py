@@ -34,7 +34,7 @@ from agentplane.net.peertls.config import (
 )
 from agentplane.policy.testing.policy_controller_process import PolicyController
 from agentplane.proto.identity_pb2 import SandboxDestination
-from agentplane.testing.go_process import RestartGoProcess, WhileStopped, restartable_grpc_service
+from agentplane.testing.go_process import GoProcess, RestartGoProcess, WhileStopped, restartable_grpc_service
 from agentplane.testing.postgres_url import go_postgres_url
 from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf
 from util.db_url import render_postgresql_url
@@ -44,6 +44,27 @@ from util.net import listen_tcp
 class Runner(Protocol):
     @property
     def destination(self) -> SandboxDestination: ...
+
+
+@dataclass
+class RuntimeProxy:
+    """The standalone Runtime proxy, restartable on the listener its callers keep dialing."""
+
+    process: GoProcess
+    _restart: RestartGoProcess
+
+    async def restart(self, *, while_stopped: WhileStopped | None = None) -> None:
+        """Stop it as a rollout would, run `while_stopped` with nothing serving, then start a replacement.
+
+        The retained listener keeps accepting TCP connections in between, so callers time out rather than
+        being refused.
+        """
+        self.process = await self._restart(while_stopped)
+
+    async def crash(self, *, while_stopped: WhileStopped | None = None) -> None:
+        """SIGKILL it without a graceful shutdown, then recover as `restart` does."""
+        await self.process.kill()
+        await self.restart(while_stopped=while_stopped)
 
 
 @dataclass
@@ -62,6 +83,8 @@ class EnvironmentServiceProcess:
     process: asyncio.subprocess.Process
     log_path: Path
     _restart: RestartGoProcess
+    # Set once the proxy serves, unless `run_environment_service` ran without one.
+    runtime_proxy: RuntimeProxy | None = None
 
     @property
     def tls(self) -> config_pb2.ClientTLS:
@@ -264,7 +287,7 @@ async def run_environment_service(
                 settings.assignment_timeout.FromSeconds(assignment_timeout_s)
                 path = directory / "runtime-gateway.json"
                 path.write_text(MessageToJson(settings, preserving_proto_field_name=True))
-                await stack.enter_async_context(
+                proxy, restart_proxy = await stack.enter_async_context(
                     restartable_grpc_service(
                         Path(gateway),
                         env={**os.environ, "AGENTPLANE_RUNTIME_GATEWAY_CONFIG_FILE": str(path)},
@@ -273,6 +296,7 @@ async def run_environment_service(
                         log_name="runtime-gateway",
                     )
                 )
+                peer.runtime_proxy = RuntimeProxy(process=proxy, _restart=restart_proxy)
             yield peer
 
 

@@ -548,7 +548,6 @@ genrule(
     outs = [
         "dispatcher_manifests.json",
         "firecracker_manifests.json",
-        "gateway_budget_manifests.json",
         "history_manifests.json",
         "mcp_manifests.json",
         "pod_native_manifests.json",
@@ -728,6 +727,5 @@ py_library(
         "//agentplane/system_tests/deployment:rendered_fixture",
         "//agentplane/system_tests/deployment:suite_deployment",
         "//agentplane/system_tests/suites/mcp:mcp_deployment",
-        "@pypi//protobuf",
     ],
 )
