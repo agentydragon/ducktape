@@ -83,44 +83,6 @@ py_test(
 )
 
 py_library(
-    name = "operator_login",
-    testonly = True,
-    srcs = ["operator_login.py"],
-    deps = [
-        ":cluster",
-        ":tracing",
-        "//agentplane/action_service/api/contracts:action_service_pb2",
-        "//agentplane/app:oidc",
-        "//agentplane/app/testing:connect",
-        "@pypi//beautifulsoup4",
-        "@pypi//httpx",
-        "@pypi//protobuf",
-        "@pypi//pydantic",
-    ],
-)
-
-# Deliberate exception: this is an offline provider-adapter regression test, not evidence that a
-# deployed IdP or Agentplane is reachable. It remains here because login choreography is a
-# high-churn prerequisite for the MCP scenario and benefits from the same package/target.
-py_test(
-    name = "test_operator_login",
-    srcs = ["test_operator_login.py"],
-    deps = [
-        ":cluster",
-        ":mcp_connection",
-        ":operator_login",
-        "//:conftest",
-        "//agentplane/app:oidc",
-        "//agentplane/app/testing:connect",
-        "//agentplane/system_tests:conftest",
-        "@pypi//httpx",
-        "@pypi//pydantic",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-    ],
-)
-
-py_library(
     name = "history_fixtures",
     srcs = ["history_fixtures.py"],
     deps = [
@@ -589,7 +551,6 @@ py_library(
     name = "mcp_connection",
     srcs = ["mcp_connection.py"],
     deps = [
-        ":operator_login",
         "//agentplane/app/testing:connect",
         "//agentplane/mcp_edge/api/connection:connection_service_pb2",
         "//agentplane/proto:identity_pb2",
@@ -654,10 +615,8 @@ py_library(
     name = "action_requests",
     srcs = ["action_requests.py"],
     deps = [
-        ":tracing",
         "//agentplane/action_service/api/contracts:action_service_pb2",
         "//agentplane/action_service/api/contracts:operator_action_service_pb2",
-        "//agentplane/app/testing:connect",
         "@pypi//httpx",
         "@pypi//protobuf",
         "@pypi//pytest",
@@ -1073,5 +1032,18 @@ py_library(
         "//agentplane/proto:event_log_pb2",
         "//agentplane/testing:retry",
         "@pypi//protobuf",
+    ],
+)
+
+py_test(
+    name = "test_mcp_connection",
+    srcs = ["test_mcp_connection.py"],
+    deps = [
+        ":mcp_connection",
+        "//:conftest",
+        "//agentplane/system_tests:conftest",
+        "@pypi//httpx",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
     ],
 )

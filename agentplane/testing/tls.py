@@ -3,7 +3,7 @@
 The egress proxy tests use two CAs for the two trust relationships the deployed proxy has: the
 interception CA, whose leaves the client sees and which the runner container trusts, and an upstream
 CA, which signs the scripted upstream's certificate and which the proxy is told to trust for the far
-leg. The k3s fixture signs Dex's serving certificate with one.
+leg.
 """
 
 from __future__ import annotations

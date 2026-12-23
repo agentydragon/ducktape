@@ -3,20 +3,25 @@
 The model is scripted: each turn runs one `agentplane` CLI command, whose receipt the scenario reads back
 from what the harness sent the model. `//agentplane/action_service/orchestration_v1:executor_test` pins
 the Identity, PolicySet and PolicyBinding a launch writes; this scenario checks that they work on a
-running cluster."""
+running cluster. The launcher also subscribes to its finished launch and reads the replayed Action events
+from its mailbox."""
 
 from __future__ import annotations
 
+import asyncio
 import json
+import shlex
 from uuid import UUID, uuid4
 
 from google.protobuf import json_format
+from more_itertools import one
 
 from agentplane.action_service.api.contracts import action_service_pb2
 from agentplane.app.testing.client import Client
+from agentplane.controlplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.proto import identity_pb2, session_pb2
-from agentplane.system_tests.driver.action_cli import CLI, submission
+from agentplane.system_tests.driver.action_cli import CLI, json_command, submission
 from agentplane.system_tests.driver.agent import RUNNER_ANSWERS_SECONDS, TURN_SECONDS, WORKING_DIRECTORY
 from agentplane.system_tests.driver.app_sandbox import suspend_and_delete, wait_until_running
 from agentplane.system_tests.driver.cluster import Cluster
@@ -26,6 +31,7 @@ from agentplane.system_tests.driver.sandbox import ENVIRONMENT_RUNTIME_CONTAINER
 from agentplane.system_tests.driver.scripted_agent import ScriptedAgent, play_cli_turn
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.testing.retry import exception_attempts
+from agentplane.testing.scripted_model import ShellCall, Text
 
 # The key of the orchestration_v1 group in every deployment that offers it (cluster/cdk8s/agentplane/actions.py).
 ORCHESTRATION_GROUP = "orchestration_v1"
@@ -71,6 +77,7 @@ async def launcher_drives_only_the_sandbox_it_launched(
     )
     launched = await launcher.run("actions", "wait", str(launch.id))
     assert launched.state == action_service_pb2.ACTION_STATE_SUCCEEDED, launched
+    await _verify_action_replay(launcher, str(launch.id))
     result = json_format.MessageToDict(launched.execution.result)
     target = result["sandbox"]
     assert result["launcher_grants"] == sorted(launcher_grants)
@@ -197,3 +204,46 @@ async def launcher_drives_only_the_sandbox_it_launched(
 
 # `session_pb2.pyi` imports google.protobuf, which mypy follows for this direct dependency.
 # gazelle:include_dep @pypi//protobuf
+
+
+async def _verify_action_replay(agent: ScriptedAgent, request_id: str) -> None:
+    """Subscribe after completion. Keep the turn open until the replay is acknowledged, so the notice
+    wakes no new turn."""
+    session = str(agent.agent.thread_id)
+    body = json.dumps(
+        {
+            "sessionId": session,
+            "idempotencyKey": f"replay-{request_id}",
+            "source": {"actions": {"requestId": request_id, "afterSequence": 0}},
+        }
+    )
+    create = json_command("notifications", "subscribe", "create", "--request-file", "-")
+    subscribe = f"printf %s {shlex.quote(body)} | {create}"
+    async with asyncio.TaskGroup() as turns:
+        turns.create_task(agent.agent.run("Check delivery of the completed Action."))
+        request = await agent.model.request()
+
+        async def command(cmd: str) -> str:
+            nonlocal request
+            call = ShellCall(call_id=f"call-{uuid4().hex[:8]}", command=cmd)
+            await agent.model.reply(request, call)
+            request = await agent.model.request()
+            output = one(o for o in request.tool_outputs if o.call_id == call.call_id)
+            return one(line for block in output.blocks for line in block.splitlines() if line.startswith("{"))
+
+        subscription = json.loads(await command(subscribe))["id"]
+        async for attempt in exception_attempts(timeout=30, interval=1):
+            with attempt:
+                raw = await command(
+                    json_command("notifications", "inbox", "read", session, "--after", "0", "--limit", "100")
+                )
+                inbox = json_format.Parse(raw, session_dispatcher_pb2.ReadMailboxResponse())
+                events = [entry.event for entry in inbox.entries if entry.event.provider == "actions"]
+                assert events
+                assert json.loads(events[-1].payload)["state"] == "succeeded", events
+
+        assert list(events[-1].subscription_ids) == [subscription]
+        await command(
+            json_command("notifications", "inbox", "ack", session, "--through", str(inbox.entries[-1].cursor))
+        )
+        await agent.model.reply(request, Text("Read and acknowledged."))

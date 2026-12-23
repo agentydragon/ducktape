@@ -63,7 +63,6 @@ def test_vm_clean_certification_requires_empty_vm_inventory_and_removed_storage_
         namespace="systest",
         app_origin="http://app.test.invalid",
         browser_services=[],
-        mcp_fixtures=None,
         objects=[],
     )
     with contextlib.ExitStack() as resources, contextlib.ExitStack() as volumes:

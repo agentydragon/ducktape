@@ -170,7 +170,7 @@ is the operator admission boundary; the Action Service only accepts a valid toke
 target audience. Configure network reachability for BFF-to-token/JWKS/Action and Action-to-JWKS
 explicitly. No live cluster change or live-provider claim-mapping validation was performed here.
 
-The isolated testing issuer is Dex, not Authentik. Its pinned
+A testing issuer may be Dex rather than Authentik. Dex's pinned
 [v2.45.1 token implementation](https://github.com/dexidp/dex/blob/v2.45.1/server/oauth2.go#L249-L250)
 issues access tokens using its ID-token claim builder, which
 [omits `azp` for a single audience](https://github.com/dexidp/dex/blob/v2.45.1/server/oauth2.go#L363-L367).

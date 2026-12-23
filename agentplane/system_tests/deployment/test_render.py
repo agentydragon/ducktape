@@ -6,10 +6,8 @@ from pathlib import PurePosixPath
 from typing import Any, cast
 from urllib.parse import urlsplit
 
-import bcrypt
 import pytest
 import pytest_bazel
-import yaml
 from google.protobuf import json_format
 from more_itertools import one
 from pydantic import AnyHttpUrl
@@ -17,7 +15,6 @@ from python.runfiles import Runfiles
 
 from agentplane.controlplane.environments.runtimeconfig.model_catalog import ModelCatalog
 from agentplane.egress.settings import CONFIG_FILE_ENV, DATABASE_URL_ENV
-from agentplane.mcp_edge import config_pb2
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     CENTRAL_SAMPLER_URI,
@@ -32,11 +29,9 @@ from agentplane.net.peertls.config import (
     SESSION_DISPATCHER_URI,
 )
 from agentplane.proto import session_pb2
-
-# Aliased: the MCP edge schema module is also `config_pb2`.
-from agentplane.sampler import config_pb2 as sampler_config
+from agentplane.sampler import config_pb2
 from agentplane.system_tests.deployment import fixture_chart, fixture_database, rendered_fixture
-from agentplane.system_tests.deployment.rendered_fixture import LocalModel, McpInputs, RuntimeInputs
+from agentplane.system_tests.deployment.rendered_fixture import LocalModel, RuntimeInputs
 from agentplane.system_tests.driver.fixture_database import POSTGRES_NAME
 from agentplane.system_tests.k3s.namespaces import NAMESPACE
 from agentplane.system_tests.vm import guest_root, infrastructure as vm_infrastructure, sandboxes as vm_sandboxes
@@ -57,14 +52,6 @@ from cluster.cdk8s.testing.manifests import config_map_yaml, find_resource, moun
 
 _TEST_LOCAL_MODEL = LocalModel(url="http://scripted-model.k3s-fixture.invalid:4000")
 
-_MCP = McpInputs(
-    dex_ca_cert="dex-ca\n",
-    dex_cert="dex-cert\n",
-    dex_key="dex-key\n",
-    mcp_edge_origin="http://127.0.0.1:1",
-    app_origin="http://127.0.0.1:2",
-)
-
 
 def _template(docs: list[dict[str, Any]], name: str) -> dict[str, Any]:
     """The named template as Environments stores it: its EnvironmentTemplate declaration's `forProvider`."""
@@ -75,16 +62,16 @@ def _is_vm_template(doc: dict[str, Any]) -> bool:
     return doc["kind"] == "EnvironmentTemplate" and "vm" in doc["spec"]["forProvider"]
 
 
-def test_fixture_policy_sets_only_grant_identity_rules(mcp_fixture: rendered_fixture.RenderedFixture) -> None:
-    policies = [obj for obj in mcp_fixture.objects if obj["kind"] == "PolicySet"]
+def test_fixture_policy_sets_only_grant_identity_rules(full_fixture: rendered_fixture.RenderedFixture) -> None:
+    policies = [obj for obj in full_fixture.objects if obj["kind"] == "PolicySet"]
     assert policies
     for policy in policies:
         for rule in policy["spec"]["forProvider"]["rules"]:
             assert not rule["type"].startswith("kubernetes_"), policy["metadata"]["name"]
 
 
-def test_fixture_grants_no_tokenreviews(mcp_fixture: rendered_fixture.RenderedFixture) -> None:
-    docs = mcp_fixture.objects
+def test_fixture_grants_no_tokenreviews(full_fixture: rendered_fixture.RenderedFixture) -> None:
+    docs = full_fixture.objects
     for doc in docs:
         if doc["kind"] in {"Role", "ClusterRole"}:
             for rule in doc.get("rules", []):
@@ -93,8 +80,8 @@ def test_fixture_grants_no_tokenreviews(mcp_fixture: rendered_fixture.RenderedFi
             assert "token-reviewer" not in doc["roleRef"]["name"], doc["metadata"]["name"]
 
 
-def test_fixture_exposes_environments(mcp_fixture: rendered_fixture.RenderedFixture) -> None:
-    docs = mcp_fixture.objects
+def test_fixture_exposes_environments(full_fixture: rendered_fixture.RenderedFixture) -> None:
+    docs = full_fixture.objects
     deployment = find_resource(docs, "Deployment", "sessions")
     assert deployment["spec"]["replicas"] == 1
     certificate = find_resource(docs, "Certificate", "sessions-workload")["spec"]
@@ -118,8 +105,9 @@ def _read_fixture(runfiles: Runfiles, location: str) -> rendered_fixture.Rendere
 
 
 @pytest.fixture(scope="module")
-def mcp_fixture(runfiles: Runfiles) -> rendered_fixture.RenderedFixture:
-    return _read_fixture(runfiles, "K3S_FIXTURE_RLOCATION")
+def full_fixture(runfiles: Runfiles) -> rendered_fixture.RenderedFixture:
+    """The fixture with every optional component: the App, the MCP edge and the central sampler."""
+    return _read_fixture(runfiles, "K3S_CENTRAL_FIXTURE_RLOCATION")
 
 
 def _filled_fixture(cached: rendered_fixture.RenderedFixture) -> rendered_fixture.RenderedFixture:
@@ -129,7 +117,6 @@ def _filled_fixture(cached: rendered_fixture.RenderedFixture) -> rendered_fixtur
             ca_cert="fixture-ca\n", ca_key="fixture-key\n", system_roots="system-roots\n", cluster_ca="cluster-ca\n"
         ),
         _TEST_LOCAL_MODEL,
-        _MCP if cached.mcp_fixtures is not None else None,
         "test-operator-public-key" if cached.operator_tokens is not None else None,
     )
 
@@ -240,8 +227,8 @@ def test_pod_platform_fixture_keeps_native_trust_and_cli_routes(runfiles: Runfil
     assert passthrough == {"egress-admin", "actions", "sessions", "llm-ingress", "docs"}
 
 
-@pytest.mark.parametrize("location", ["K3S_DEFAULT_FIXTURE_RLOCATION", "K3S_FIXTURE_RLOCATION"])
-def test_default_and_mcp_profiles_keep_real_connection_service(runfiles: Runfiles, location: str) -> None:
+@pytest.mark.parametrize("location", ["K3S_DEFAULT_FIXTURE_RLOCATION", "K3S_CENTRAL_FIXTURE_RLOCATION"])
+def test_mcp_edge_profiles_keep_real_connection_service(runfiles: Runfiles, location: str) -> None:
     fixture = _read_fixture(runfiles, location)
     edge = find_resource(fixture.objects, "Deployment", "mcp-edge")
     assert any(
@@ -271,9 +258,9 @@ def test_virtualized_profiles_omit_unused_mcp_edge_and_database(runfiles: Runfil
 
 
 def test_disposable_postgres_bootstraps_the_database_in_each_service_uri(
-    mcp_fixture: rendered_fixture.RenderedFixture,
+    full_fixture: rendered_fixture.RenderedFixture,
 ) -> None:
-    docs = mcp_fixture.objects
+    docs = full_fixture.objects
     assert not any(doc["kind"] in {"Cluster", "Database"} for doc in docs)
     container, bootstrap = _postgres_bootstrap(docs)
     # History migration 18 grants to this non-login replication role.
@@ -309,8 +296,8 @@ def test_disposable_postgres_bootstraps_the_database_in_each_service_uri(
         assert uri.query == "sslmode=disable"
 
 
-def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rendered_fixture.RenderedFixture) -> None:
-    fixture = _filled_fixture(mcp_fixture)
+def test_direct_fixture_uses_sessions_and_embedded_migrations(full_fixture: rendered_fixture.RenderedFixture) -> None:
+    fixture = _filled_fixture(full_fixture)
     assert fixture.central_sampler
     assert "k3s-env-placeholder-" not in fixture.model_dump_json()
     docs = fixture.objects
@@ -575,48 +562,12 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
         )
         assert {"http_proxy", "https_proxy"} <= {entry["name"].lower() for entry in workload["env"]}
         assert all("secret" not in v for v in command_pod["volumes"])
-    # Dex accepts the operator's password: its hash is bcrypt of the password the Secret hands the test,
-    # at no less than the cost Dex requires.
-    assert fixture.mcp_fixtures is not None
-    operator = find_resource(docs, "Secret", fixture.mcp_fixtures.operator_secret)["stringData"]
-    (user,) = yaml.safe_load(operator["config.yaml"])["staticPasswords"]
-    assert bcrypt.checkpw(operator["password"].encode(), user["hash"].encode())
-    assert int(user["hash"].split("$")[2]) >= 10
+    # The stack mints operator tokens with the key the App pins.
+    assert fixture.operator_tokens is not None
+    app_oidc = mounted_settings.app(docs)["oidc"]
+    assert app_oidc["issuer"] == fixture.operator_tokens.issuer
+    assert app_oidc["static_ed25519_keys"] == ["test-operator-public-key"]
 
-    # The Dex clients' TLS verifies with a mounted bundle that holds the CA of Dex's certificate.
-    for workload in ("app", "actions", "mcp-edge"):
-        pod_spec = find_resource(docs, "Deployment", workload)["spec"]["template"]["spec"]
-        (container,) = pod_spec["containers"]
-        cert_file = PurePosixPath(
-            next(entry["value"] for entry in container["env"] if entry["name"] == "SSL_CERT_FILE")
-        )
-        mount = next(mount for mount in container["volumeMounts"] if mount["mountPath"] == str(cert_file.parent))
-        volume = next(volume for volume in pod_spec["volumes"] if volume["name"] == mount["name"])
-        bundle = find_resource(docs, "ConfigMap", volume["configMap"]["name"])["data"][cert_file.name]
-        assert bundle.endswith(_MCP.dex_ca_cert), workload
-
-    # Terraform/provider-owned OAuth settings and the upstream secret are projected from one Secret.
-    assert edge_config.get("oauth") is None
-    assert edge_config["oauth_file"] == "/etc/agentplane-mcp/oauth"
-    edge_secret_mount = next(
-        mount for mount in edge_container["volumeMounts"] if mount["mountPath"] == "/etc/agentplane-mcp"
-    )
-    edge_secret_volume = next(volume for volume in edge_pod["volumes"] if volume["name"] == edge_secret_mount["name"])[
-        "secret"
-    ]
-    assert edge_secret_volume["secretName"] == "agentplane-mcp-edge-oauth"
-    assert {"key": "client-secret", "path": "client-secret"} in edge_secret_volume["items"]
-    assert {"key": "oauth", "path": "oauth"} in edge_secret_volume["items"]
-    edge_secret = find_resource(docs, "Secret", edge_secret_volume["secretName"])["stringData"]
-    assert set(edge_secret) == {"oauth", "client-secret"}
-    edge_oauth = json_format.Parse(edge_secret["oauth"], config_pb2.OAuth())
-    assert edge_oauth.base_url == _MCP.mcp_edge_origin
-    assert edge_oauth.upstream_client_secret_file == "/etc/agentplane-mcp/client-secret"
-    assert edge_secret["client-secret"]
-    operator_config = yaml.safe_load(operator["config.yaml"])
-    clients = {client["id"]: client for client in operator_config["staticClients"]}
-    assert clients[edge_oauth.upstream_client_id]["redirectURIs"] == [f"{_MCP.mcp_edge_origin}/auth/callback"]
-    assert clients["test-mcp-linkage"]["redirectURIs"] == [f"{_MCP.app_origin}/mcp-linkage/callback"]
     controller = mounted_settings.policy_controller(docs)
     assert "identity_store" not in controller
     assert controller["database_max_connections"] == 8
@@ -629,13 +580,6 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
         GITHUB_OBSERVER_URI: {"namespaces": [NAMESPACE]},
         SANDBOX_CONTROLLER_URI: {"namespaces": [NAMESPACE]},
     }
-    policy = find_resource(docs, "PolicySet", "mcp-edge-test-caller-session-delegation")
-    assert policy["spec"]["forProvider"]["rules"] == [
-        {
-            "type": "action_auto_approve",
-            "policy": {"type": "exact_actions", "actions": {"environments": ["list", "get"], "sessions": ["create"]}},
-        }
-    ]
 
 
 def test_vm_native_profile_uses_single_manual_root_and_oom_only_sampling(
@@ -793,11 +737,10 @@ def test_vm_fixture_uses_raw_block_workspace_and_filesystem_state(vm_fixture: re
     }
 
 
-@pytest.mark.parametrize("location", ["K3S_FIXTURE_RLOCATION", "K3S_CENTRAL_FIXTURE_RLOCATION"])
 def test_central_sampler_fixture_renders_app_ingress_gateway_and_history_wiring(
-    runfiles: Runfiles, location: str
+    full_fixture: rendered_fixture.RenderedFixture,
 ) -> None:
-    fixture = _filled_fixture(_read_fixture(runfiles, location))
+    fixture = _filled_fixture(full_fixture)
     assert fixture.central_sampler
     assert fixture.runtime is not rendered_fixture.SandboxRuntime.KUBEVIRT
     docs = fixture.objects
@@ -825,7 +768,7 @@ def test_central_sampler_fixture_renders_app_ingress_gateway_and_history_wiring(
     database_env = next(entry for entry in container["env"] if entry["name"] == central_sampler.DATABASE_URL_ENV)
     assert database_env["valueFrom"]["secretKeyRef"]["name"] == "postgres-central-sampler"
     sampler_settings = mounted_settings.central_sampler_json(docs)
-    settings = json_format.Parse(sampler_settings, sampler_config.Settings())
+    settings = json_format.Parse(sampler_settings, config_pb2.Settings())
     assert settings.health_listen == f"0.0.0.0:{container_ports['health']}"
     assert settings.HasField("actions")
     assert settings.actions.target == fixture_chart.ACTIONS_SERVICE.authority
@@ -837,7 +780,7 @@ def test_central_sampler_fixture_renders_app_ingress_gateway_and_history_wiring(
     assert action_settings["session_delegation_service"] == CENTRAL_SAMPLER_URI
     ingress_connection = settings.connections["llm-ingress"]
     assert ingress_connection.base_url == (f"https://{llm_ingress.service(NAMESPACE).authority}")
-    assert ingress_connection.auth == sampler_config.Auth(agentplane_ingress=sampler_config.AgentplaneIngressAuth())
+    assert ingress_connection.auth == config_pb2.Auth(agentplane_ingress=config_pb2.AgentplaneIngressAuth())
     assert ingress_connection.HasField("tls")
     assert str(ingress_connection.tls.ca_file) == "/run/agentplane/workload-trust/ca-certificates.crt"
     assert ingress_connection.tls.server_uri == LLM_INGRESS_URI
@@ -904,42 +847,6 @@ def test_central_sampler_fixture_renders_app_ingress_gateway_and_history_wiring(
     assert history_database_env["valueFrom"]["secretKeyRef"]["name"] == "postgres-sandbox-service"
 
 
-def test_central_recovery_keeps_native_services_without_oauth_fixture_workloads(
-    runfiles: Runfiles, mcp_fixture: rendered_fixture.RenderedFixture
-) -> None:
-    central = _filled_fixture(_read_fixture(runfiles, "K3S_CENTRAL_FIXTURE_RLOCATION"))
-    assert central.mcp_fixtures is None
-    assert central.operator_tokens is not None
-    central_deployments = {doc["metadata"]["name"] for doc in central.objects if doc["kind"] == "Deployment"}
-    mcp_deployments = {doc["metadata"]["name"] for doc in mcp_fixture.objects if doc["kind"] == "Deployment"}
-    assert central_deployments == mcp_deployments - {"dex", "mcp-everything", "oauth-fixture"}
-
-    # This preset takes the existing test-operator issuer path. The full MCP fixture gets its
-    # operator token from Dex instead.
-    central_app = mounted_settings.app(central.objects)
-    mcp_app = mounted_settings.app(mcp_fixture.objects)
-    assert central_app["oidc"]["issuer"] == central.operator_tokens.issuer
-    assert central_app["oidc"]["static_ed25519_keys"] == ["test-operator-public-key"]
-    assert mcp_app["oidc"]["issuer"] == fixture_chart.DEX_ISSUER
-    assert "static_ed25519_keys" not in mcp_app["oidc"]
-    for component in ("central-sampler", "sessions", "history-service"):
-        for kind in ("Deployment", "Service"):
-            assert find_resource(central.objects, kind, component) == find_resource(
-                mcp_fixture.objects, kind, component
-            )
-    assert find_resource(central.objects, "ConfigMap", "central-sampler-settings") == find_resource(
-        mcp_fixture.objects, "ConfigMap", "central-sampler-settings"
-    )
-    # Both expose the service Actions a launcher drives its Session through.
-    for read_settings, grant in (
-        (mounted_settings.sessions, "dispatcher_service_delegation"),
-        (mounted_settings.history, "service_delegation"),
-    ):
-        settings = read_settings(central.objects)
-        assert settings[grant]["actors"] == [{"spiffe_id": ACTIONS_URI}]
-        assert settings == read_settings(mcp_fixture.objects)
-
-
 @pytest.mark.parametrize(
     ("location", "central_enabled"),
     [
@@ -955,7 +862,6 @@ def test_native_recovery_profile_uses_service_caller_without_app(
     assert fixture.central_sampler is central_enabled
     assert fixture.app_origin is None
     assert fixture.operator_tokens is None
-    assert fixture.mcp_fixtures is None
     assert fixture.browser_services == []
     docs = fixture.objects
     deployments = {doc["metadata"]["name"] for doc in docs if doc["kind"] == "Deployment"}

@@ -4,9 +4,8 @@ The fixture keeps the service contracts and settings authored in cluster/cdk8s/a
 It supplies bare-k3s dependencies (Secrets, local-path storage) as inputs
 and never reads or edits the production generated manifest.
 
-Browsers and services reach the app and Dex by their in-cluster Service names: Pods through the
-cluster DNS, the test process on the node through `/etc/hosts` (`stack.py`). In MCP fixtures the app
-and standalone edge use loopback HTTP origins for OAuth callbacks, served by port-forwards.
+Browsers and services reach the app by its in-cluster Service name: Pods through the cluster DNS,
+the test process on the node through `/etc/hosts` (`stack.py`).
 """
 
 from __future__ import annotations
@@ -179,7 +178,7 @@ class AppFixture:
     construct: Construct
     service: ServiceRef
     origin: str
-    operator_tokens: OperatorTokenIssuer | None
+    operator_tokens: OperatorTokenIssuer
 
     @property
     def browser_service(self) -> BrowserService:
@@ -201,16 +200,10 @@ APP_ORIGIN = APP_SERVICE.url
 ACTIONS_SERVICE = actions.service(NAMESPACE)
 MCP_EDGE_SERVICE = mcp_edge.tls_service(NAMESPACE)
 MCP_EDGE_HTTP_SERVICE = mcp_edge.http_service(NAMESPACE)
-DEX_HOST = dex.service().host
-DEX_ISSUER = dex.issuer(f"https://{DEX_HOST}:{dex.HTTPS_PORT.number}")
-# The fixture's own Dex clients.
 APP_CLIENT_ID = "test-app-login"
 APP_CLIENT_SECRET = "test-k3s-app-client-secret"
-_APP_LOGIN = dex.StaticClient(id=APP_CLIENT_ID, name="Test app login", redirect_uri=f"{APP_ORIGIN}/auth/callback")
-_MCP_LINKAGE = dex.StaticClient(
-    id="test-mcp-linkage", name="Test MCP linkage", redirect_uri=f"{APP_ORIGIN}/mcp-linkage/callback"
-)
-# Fixtures without Dex: the app's OIDC issuer is this test-only one, whose key the stack pins.
+_MCP_LINKAGE_CLIENT_ID = "test-mcp-linkage"
+# The app's OIDC issuer is this test-only one, whose key the stack pins.
 OPERATOR_TOKENS = OperatorTokenIssuer(
     issuer="https://test-operator-issuer.test",
     audience=APP_CLIENT_ID,
@@ -271,16 +264,8 @@ BACKEND_DATABASES = (
 )
 
 
-def login_client(app_origin: str) -> dex.StaticClient:
-    return replace(_APP_LOGIN, redirect_uri=f"{app_origin}/auth/callback")
-
-
-def linkage_client(app_origin: str) -> dex.StaticClient:
-    return replace(_MCP_LINKAGE, redirect_uri=f"{app_origin}/mcp-linkage/callback")
-
-
 def operator_oidc() -> operator_config_pb2.OperatorOidc:
-    return dex.operator_oidc(issuer=DEX_ISSUER, app_client_id=APP_CLIENT_ID)
+    return dex.operator_oidc(app_client_id=APP_CLIENT_ID)
 
 
 def runtime_catalog(routes: HarnessRoutes) -> catalog_pb2.Catalog:
@@ -297,11 +282,7 @@ def runtime_catalog(routes: HarnessRoutes) -> catalog_pb2.Catalog:
 
 
 def app_props(
-    *,
-    routes: HarnessRoutes,
-    operator_oidc: operator_config_pb2.OperatorOidc,
-    operator_token_key: str | None,
-    app_origin: str,
+    *, routes: HarnessRoutes, operator_oidc: operator_config_pb2.OperatorOidc, operator_token_key: str, app_origin: str
 ) -> AppProps:
     catalog = app_settings.model_catalog(routes, central_sampler_enabled=bool(routes.central_sampler))
     config = app_config.Settings(
@@ -325,9 +306,7 @@ def app_props(
         history_service_target=history_service.service(NAMESPACE).authority,
         history_service_tls=workload_tls.service_client_tls(HISTORY_SERVICE_URI, client_uri=APP_URI),
         listen_address="0.0.0.0:8080",
-        oidc=app_settings.oidc(issuer=DEX_ISSUER, public_base_url=app_origin)
-        if operator_token_key is None
-        else app_settings.oidc(
+        oidc=app_settings.oidc(
             issuer=OPERATOR_TOKENS.issuer, public_base_url=app_origin, static_ed25519_keys=[operator_token_key]
         ),
         action_federation=dex.action_federation(operator_oidc),
@@ -346,7 +325,9 @@ def app_props(
         ),
     )
     app_settings.write_service_timeouts(config)
-    return AppProps(origin=app_origin, oidc_issuer=DEX_ISSUER, reach_incluster_authentik=False, config=config)
+    return AppProps(
+        origin=app_origin, oidc_issuer=OPERATOR_TOKENS.issuer, reach_incluster_authentik=False, config=config
+    )
 
 
 def central_sampler_props(models: Sequence[Route]) -> CentralSamplerProps:
@@ -828,7 +809,7 @@ def add_app(chart: Chart, env: Environment) -> AppFixture:
     add_secret(
         chart,
         actions.mcp_oauth_secret(NAMESPACE).name,
-        {"client-id": _MCP_LINKAGE.id, "client-secret": "test-k3s-actions-client-secret"},
+        {"client-id": _MCP_LINKAGE_CLIENT_ID, "client-secret": "test-k3s-actions-client-secret"},
     )
     # Keep this policy probe off service-owned SVID routes, whose receivers authorize their
     # requests after opaque CONNECT. The app origin is an ordinary intercepted destination.
@@ -849,12 +830,7 @@ def add_app(chart: Chart, env: Environment) -> AppFixture:
             )
         ),
     )
-    return AppFixture(
-        construct=service,
-        service=APP_SERVICE,
-        origin=env.app.origin,
-        operator_tokens=(OPERATOR_TOKENS if env.app.config.oidc.static_ed25519_keys else None),
-    )
+    return AppFixture(construct=service, service=APP_SERVICE, origin=env.app.origin, operator_tokens=OPERATOR_TOKENS)
 
 
 def add_mcp_edge(chart: Chart, env: Environment) -> Construct:

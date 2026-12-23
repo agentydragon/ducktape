@@ -156,34 +156,6 @@ py_library(
 )
 
 py_library(
-    name = "mcp",
-    srcs = ["mcp.py"],
-    deps = [
-        "//agentplane/action_service/api/contracts:action_service_pb2",
-        "//agentplane/action_service/api/contracts:operator_action_service_pb2",
-        "//agentplane/app/testing:client",
-        "//agentplane/app/testing:connect",
-        "//agentplane/controlplane/session_dispatcher/dispatcher:testing_client",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
-        "//agentplane/proto:session_pb2",
-        "//agentplane/system_tests/deployment:mcp_servers",
-        "//agentplane/system_tests/driver:action_cli",
-        "//agentplane/system_tests/driver:action_requests",
-        "//agentplane/system_tests/driver:operator_login",
-        "//agentplane/system_tests/driver:policy_objects",
-        "//agentplane/system_tests/driver:sandbox",
-        "//agentplane/system_tests/driver:scripted_agent",
-        "//agentplane/system_tests/driver:scripted_upstream",
-        "//agentplane/testing:retry",
-        "//agentplane/testing:scripted_model",
-        "@pypi//httpx",
-        "@pypi//more_itertools",
-        "@pypi//protobuf",
-        "@pypi//pytest",
-    ],
-)
-
-py_library(
     name = "runner_identity",
     srcs = ["runner_identity.py"],
     deps = [
@@ -492,6 +464,7 @@ py_library(
         "//agentplane/action_service/api/contracts:action_service_pb2",
         "//agentplane/app/testing:client",
         "//agentplane/controlplane/session_dispatcher/dispatcher:testing_client",
+        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
         "//agentplane/proto:identity_pb2",
         "//agentplane/proto:session_pb2",
         "//agentplane/system_tests/driver:action_cli",
@@ -504,6 +477,8 @@ py_library(
         "//agentplane/system_tests/driver:scripted_agent",
         "//agentplane/system_tests/driver:scripted_upstream",
         "//agentplane/testing:retry",
+        "//agentplane/testing:scripted_model",
+        "@pypi//more_itertools",
         "@pypi//protobuf",
     ],
 )

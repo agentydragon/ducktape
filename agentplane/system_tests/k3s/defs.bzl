@@ -132,11 +132,6 @@ HARNESSES_IMAGES = {
 CENTRAL_IMAGES = {
     "//agentplane/sampler/cmd:service_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-central-sampler:unset",
 }
-MCP_FIXTURE_IMAGES = {
-    "@dex_linux_amd64": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-dex:unset",
-    "@mcp_everything_linux_amd64": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-mcp-everything:unset",
-    "//agentplane/action_service/testing:oauth_mcp_server_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-oauth-fixture:unset",
-}
 PKI_IMAGES = {
     "@cert_manager_controller_linux_amd64": CERT_MANAGER_CONTROLLER_REFERENCE,
     "@cert_manager_webhook_linux_amd64": CERT_MANAGER_WEBHOOK_REFERENCE,
