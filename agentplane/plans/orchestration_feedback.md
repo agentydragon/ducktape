@@ -26,3 +26,30 @@ service does not verify it.
 same-Identity worker and a reply. Without hints about messaging, it should use inbox mail in
 both directions. Check that the operator sees no approval requests for those exchanges and
 that each recipient can distinguish the agent messages from operator instructions.
+
+## 2026-12-23 · Open: an auto-approved worker launch gives no recovery guidance
+
+**Observed.** An orchestrator followed the [delegation guide](../action_service/docs/agents/session_delegation.md)
+to start GPT-6.3 Astra in its own running Environment. The Environment advertised both harnesses
+for `chatgpt-sub/oai-responses/gpt-6.3-astra`. The orchestrator chose a fresh Session ID and a
+separate worktree under the workspace root.
+
+1. `sessions__create` (`sessions/create`, profile `caller_identity`) was auto-approved. The
+   orchestrator tried `HARNESS_CENTRAL_SAMPLER` with reasoning effort omitted, then with
+   `high`, then `HARNESS_CODEX` with `high`. Every attempt returned
+   `EXECUTION_ERROR_KIND_BACKEND_REFUSED`: `Session Dispatcher refused the request`.
+2. Between attempts and after the last refusal, `sessions__get_session` for that ID returned
+   `EXECUTION_ERROR_KIND_TARGET_NOT_FOUND`: `Session Dispatcher read failed: NotFound`.
+3. The operator approved `agentplane actions submit sessions/create --profile action_service`
+   with the same ID, Environment, worktree and central sampler settings (`high`). Creation
+   succeeded. `sessions__submit_input` under `caller_identity` then queued the task.
+   `sessions__get_session` showed the command ID as the active turn.
+
+**Expected.** Explain that Action approval does not grant Dispatcher access. The
+[error mapping](../action_service/internal/serviceexec/result.go) combines authentication
+and permission failures, so the refusal alone does not identify a missing grant.
+
+**How to verify.** In an Environment where only the operator-reviewed profile can launch,
+the orchestrator should discover that path after the first refusal, confirm the original
+Session is absent and request approval without changing models or harnesses. Confirm that
+exactly one worker starts and consumes the task.
