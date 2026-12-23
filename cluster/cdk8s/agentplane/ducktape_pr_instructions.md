@@ -16,6 +16,21 @@ For **authorized native stacks**, read `cluster/cdk8s/agentplane/native_stacks.m
 before creating branches. Use the target repository's scoped credential for Git and API calls.
 Request the narrow grant if absent. Fork PRs cannot join a native stack. The scope excludes merging.
 
+## Follow every PR you open
+
+Immediately subscribe to each PR, including drafts and each PR in a stack. Use the base
+repository and PR number:
+
+```bash
+agentplane notifications subscribe github pr OWNER/REPO#NUMBER --checks --feedback --conflicts --lifecycle
+```
+
+Save the subscription ID, confirm the watch is active and read the current checks, feedback
+and mergeability. If the watch fails, report the gap. See `agentplane guide /notifications/github.md`.
+Follow up without waiting for a reminder: verify the current head, fix CI failures and conflicts,
+address reviews and check the result after pushing. Report blockers. Once GitHub confirms merge
+or closure, run `agentplane notifications cancel SUBSCRIPTION_ID`.
+
 ## Checkout and worker handoff
 
 Ducktape Threads already use upstream `https://github.com/agentydragon/ducktape.git` as `origin`.

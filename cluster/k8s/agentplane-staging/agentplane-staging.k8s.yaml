@@ -7124,6 +7124,21 @@ data:
           before creating branches. Use the target repository's scoped credential for Git and API calls.
           Request the narrow grant if absent. Fork PRs cannot join a native stack. The scope excludes merging.
 
+          ## Follow every PR you open
+
+          Immediately subscribe to each PR, including drafts and each PR in a stack. Use the base
+          repository and PR number:
+
+          ```bash
+          agentplane notifications subscribe github pr OWNER/REPO#NUMBER --checks --feedback --conflicts --lifecycle
+          ```
+
+          Save the subscription ID, confirm the watch is active and read the current checks, feedback
+          and mergeability. If the watch fails, report the gap. See `agentplane guide /notifications/github.md`.
+          Follow up without waiting for a reminder: verify the current head, fix CI failures and conflicts,
+          address reviews and check the result after pushing. Report blockers. Once GitHub confirms merge
+          or closure, run `agentplane notifications cancel SUBSCRIPTION_ID`.
+
           ## Checkout and worker handoff
 
           Ducktape Threads already use upstream `https://github.com/agentydragon/ducktape.git` as `origin`.
@@ -7228,6 +7243,21 @@ data:
           before creating branches. Use the target repository's scoped credential for Git and API calls.
           Request the narrow grant if absent. Fork PRs cannot join a native stack. The scope excludes merging.
 
+          ## Follow every PR you open
+
+          Immediately subscribe to each PR, including drafts and each PR in a stack. Use the base
+          repository and PR number:
+
+          ```bash
+          agentplane notifications subscribe github pr OWNER/REPO#NUMBER --checks --feedback --conflicts --lifecycle
+          ```
+
+          Save the subscription ID, confirm the watch is active and read the current checks, feedback
+          and mergeability. If the watch fails, report the gap. See `agentplane guide /notifications/github.md`.
+          Follow up without waiting for a reminder: verify the current head, fix CI failures and conflicts,
+          address reviews and check the result after pushing. Report blockers. Once GitHub confirms merge
+          or closure, run `agentplane notifications cancel SUBSCRIPTION_ID`.
+
           ## Checkout and worker handoff
 
           Ducktape Threads already use upstream `https://github.com/agentydragon/ducktape.git` as `origin`.
@@ -7288,6 +7318,21 @@ data:
           For **authorized native stacks**, read `cluster/cdk8s/agentplane/native_stacks.md` in Ducktape
           before creating branches. Use the target repository's scoped credential for Git and API calls.
           Request the narrow grant if absent. Fork PRs cannot join a native stack. The scope excludes merging.
+
+          ## Follow every PR you open
+
+          Immediately subscribe to each PR, including drafts and each PR in a stack. Use the base
+          repository and PR number:
+
+          ```bash
+          agentplane notifications subscribe github pr OWNER/REPO#NUMBER --checks --feedback --conflicts --lifecycle
+          ```
+
+          Save the subscription ID, confirm the watch is active and read the current checks, feedback
+          and mergeability. If the watch fails, report the gap. See `agentplane guide /notifications/github.md`.
+          Follow up without waiting for a reminder: verify the current head, fix CI failures and conflicts,
+          address reviews and check the result after pushing. Report blockers. Once GitHub confirms merge
+          or closure, run `agentplane notifications cancel SUBSCRIPTION_ID`.
 
           ## Checkout and worker handoff
 
@@ -7402,6 +7447,21 @@ data:
           For **authorized native stacks**, read `cluster/cdk8s/agentplane/native_stacks.md` in Ducktape
           before creating branches. Use the target repository's scoped credential for Git and API calls.
           Request the narrow grant if absent. Fork PRs cannot join a native stack. The scope excludes merging.
+
+          ## Follow every PR you open
+
+          Immediately subscribe to each PR, including drafts and each PR in a stack. Use the base
+          repository and PR number:
+
+          ```bash
+          agentplane notifications subscribe github pr OWNER/REPO#NUMBER --checks --feedback --conflicts --lifecycle
+          ```
+
+          Save the subscription ID, confirm the watch is active and read the current checks, feedback
+          and mergeability. If the watch fails, report the gap. See `agentplane guide /notifications/github.md`.
+          Follow up without waiting for a reminder: verify the current head, fix CI failures and conflicts,
+          address reviews and check the result after pushing. Report blockers. Once GitHub confirms merge
+          or closure, run `agentplane notifications cancel SUBSCRIPTION_ID`.
 
           ## Checkout and worker handoff
 
@@ -9403,6 +9463,29 @@ data:
       - `/notifications/messages.md` — exchange messages with other agents.
   notifications-github.md: |
     # Follow GitHub activity
+
+    ## PRs you open
+
+    Subscribe immediately in the Session responsible for follow-up. Do this for each PR,
+    including drafts and individual stack entries. Use the **base repository** and PR number:
+
+    ```bash
+    agentplane notifications subscribe github pr OWNER/REPO#NUMBER --checks --feedback --conflicts --lifecycle
+    ```
+
+    Keep the returned ID. Check `agentplane notifications subscription ID` for the target and
+    expiry and confirm the subscription was accepted. Then read the current checks, review
+    comments and mergeability on GitHub: a failure or comment may predate the watch.
+    If monitoring fails, report the gap and restore coverage.
+
+    On a notice, verify the PR's current head and state before acting. Investigate failing
+    checks, address reviews and resolve conflicts without waiting for the operator to ask.
+    After pushing, check the new head. If blocked, tell the operator what you need. Once the
+    watch is active and current issues are handled, you can end the turn while waiting for
+    updates. Cancel the watch with `agentplane notifications cancel ID` after confirming
+    merge or closure.
+
+    ## Subscription options
 
     A service without the GitHub App refuses a GitHub subscription with `PERMISSION_DENIED`, as it does a
     repository the App cannot read; no call lists enabled providers. The App's repository access and
@@ -12869,6 +12952,21 @@ data:
                     before creating branches. Use the target repository's scoped credential for Git and API calls.
                     Request the narrow grant if absent. Fork PRs cannot join a native stack. The scope excludes merging.
 
+                    ## Follow every PR you open
+
+                    Immediately subscribe to each PR, including drafts and each PR in a stack. Use the base
+                    repository and PR number:
+
+                    ```bash
+                    agentplane notifications subscribe github pr OWNER/REPO#NUMBER --checks --feedback --conflicts --lifecycle
+                    ```
+
+                    Save the subscription ID, confirm the watch is active and read the current checks, feedback
+                    and mergeability. If the watch fails, report the gap. See `agentplane guide /notifications/github.md`.
+                    Follow up without waiting for a reminder: verify the current head, fix CI failures and conflicts,
+                    address reviews and check the result after pushing. Report blockers. Once GitHub confirms merge
+                    or closure, run `agentplane notifications cancel SUBSCRIPTION_ID`.
+
                     ## Checkout and worker handoff
 
                     Ducktape Threads already use upstream `https://github.com/agentydragon/ducktape.git` as `origin`.
@@ -13052,6 +13150,21 @@ data:
                     before creating branches. Use the target repository's scoped credential for Git and API calls.
                     Request the narrow grant if absent. Fork PRs cannot join a native stack. The scope excludes merging.
 
+                    ## Follow every PR you open
+
+                    Immediately subscribe to each PR, including drafts and each PR in a stack. Use the base
+                    repository and PR number:
+
+                    ```bash
+                    agentplane notifications subscribe github pr OWNER/REPO#NUMBER --checks --feedback --conflicts --lifecycle
+                    ```
+
+                    Save the subscription ID, confirm the watch is active and read the current checks, feedback
+                    and mergeability. If the watch fails, report the gap. See `agentplane guide /notifications/github.md`.
+                    Follow up without waiting for a reminder: verify the current head, fix CI failures and conflicts,
+                    address reviews and check the result after pushing. Report blockers. Once GitHub confirms merge
+                    or closure, run `agentplane notifications cancel SUBSCRIPTION_ID`.
+
                     ## Checkout and worker handoff
 
                     Ducktape Threads already use upstream `https://github.com/agentydragon/ducktape.git` as `origin`.
@@ -13181,6 +13294,21 @@ data:
                     For **authorized native stacks**, read `cluster/cdk8s/agentplane/native_stacks.md` in Ducktape
                     before creating branches. Use the target repository's scoped credential for Git and API calls.
                     Request the narrow grant if absent. Fork PRs cannot join a native stack. The scope excludes merging.
+
+                    ## Follow every PR you open
+
+                    Immediately subscribe to each PR, including drafts and each PR in a stack. Use the base
+                    repository and PR number:
+
+                    ```bash
+                    agentplane notifications subscribe github pr OWNER/REPO#NUMBER --checks --feedback --conflicts --lifecycle
+                    ```
+
+                    Save the subscription ID, confirm the watch is active and read the current checks, feedback
+                    and mergeability. If the watch fails, report the gap. See `agentplane guide /notifications/github.md`.
+                    Follow up without waiting for a reminder: verify the current head, fix CI failures and conflicts,
+                    address reviews and check the result after pushing. Report blockers. Once GitHub confirms merge
+                    or closure, run `agentplane notifications cancel SUBSCRIPTION_ID`.
 
                     ## Checkout and worker handoff
 
@@ -13328,6 +13456,21 @@ data:
                     before creating branches. Use the target repository's scoped credential for Git and API calls.
                     Request the narrow grant if absent. Fork PRs cannot join a native stack. The scope excludes merging.
 
+                    ## Follow every PR you open
+
+                    Immediately subscribe to each PR, including drafts and each PR in a stack. Use the base
+                    repository and PR number:
+
+                    ```bash
+                    agentplane notifications subscribe github pr OWNER/REPO#NUMBER --checks --feedback --conflicts --lifecycle
+                    ```
+
+                    Save the subscription ID, confirm the watch is active and read the current checks, feedback
+                    and mergeability. If the watch fails, report the gap. See `agentplane guide /notifications/github.md`.
+                    Follow up without waiting for a reminder: verify the current head, fix CI failures and conflicts,
+                    address reviews and check the result after pushing. Report blockers. Once GitHub confirms merge
+                    or closure, run `agentplane notifications cancel SUBSCRIPTION_ID`.
+
                     ## Checkout and worker handoff
 
                     Ducktape Threads already use upstream `https://github.com/agentydragon/ducktape.git` as `origin`.
@@ -13473,6 +13616,21 @@ data:
                     For **authorized native stacks**, read `cluster/cdk8s/agentplane/native_stacks.md` in Ducktape
                     before creating branches. Use the target repository's scoped credential for Git and API calls.
                     Request the narrow grant if absent. Fork PRs cannot join a native stack. The scope excludes merging.
+
+                    ## Follow every PR you open
+
+                    Immediately subscribe to each PR, including drafts and each PR in a stack. Use the base
+                    repository and PR number:
+
+                    ```bash
+                    agentplane notifications subscribe github pr OWNER/REPO#NUMBER --checks --feedback --conflicts --lifecycle
+                    ```
+
+                    Save the subscription ID, confirm the watch is active and read the current checks, feedback
+                    and mergeability. If the watch fails, report the gap. See `agentplane guide /notifications/github.md`.
+                    Follow up without waiting for a reminder: verify the current head, fix CI failures and conflicts,
+                    address reviews and check the result after pushing. Report blockers. Once GitHub confirms merge
+                    or closure, run `agentplane notifications cancel SUBSCRIPTION_ID`.
 
                     ## Checkout and worker handoff
 

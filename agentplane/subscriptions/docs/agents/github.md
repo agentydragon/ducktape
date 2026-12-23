@@ -1,5 +1,28 @@
 # Follow GitHub activity
 
+## PRs you open
+
+Subscribe immediately in the Session responsible for follow-up. Do this for each PR,
+including drafts and individual stack entries. Use the **base repository** and PR number:
+
+```bash
+agentplane notifications subscribe github pr OWNER/REPO#NUMBER --checks --feedback --conflicts --lifecycle
+```
+
+Keep the returned ID. Check `agentplane notifications subscription ID` for the target and
+expiry and confirm the subscription was accepted. Then read the current checks, review
+comments and mergeability on GitHub: a failure or comment may predate the watch.
+If monitoring fails, report the gap and restore coverage.
+
+On a notice, verify the PR's current head and state before acting. Investigate failing
+checks, address reviews and resolve conflicts without waiting for the operator to ask.
+After pushing, check the new head. If blocked, tell the operator what you need. Once the
+watch is active and current issues are handled, you can end the turn while waiting for
+updates. Cancel the watch with `agentplane notifications cancel ID` after confirming
+merge or closure.
+
+## Subscription options
+
 A service without the GitHub App refuses a GitHub subscription with `PERMISSION_DENIED`, as it does a
 repository the App cannot read; no call lists enabled providers. The App's repository access and
 webhook installation coverage determine what can arrive. PR subscriptions follow CI in the base

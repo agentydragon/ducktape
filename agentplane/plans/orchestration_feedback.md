@@ -31,6 +31,21 @@ Compare with PRs handled without reminders. Use the first missing step to decide
 to change guidance, automate watch creation, repair delivery or improve follow-up. Mark
 missing evidence as unknown. Keep private transcripts out of public reports.
 
+**Options to compare.** Check whether explicit instructions at PR creation suffice. If
+watches are still missing, consider using a successful PR creation observed by the egress
+proxy or GitHub Observer to nudge the owning Session or subscribe it automatically.
+First establish which Session owns follow-up: multiple Sessions can share a workload
+Identity and GitHub account. Check for an existing watch before acting.
+
+**Longer-term design question.** If each Session had its own Identity and no two Sessions
+shared one, an Identity on an egress request could identify the originating Session.
+Consider this when revisiting [Session identity and shared Environments](task_dag.md#session_identity_contract--session-identity-and-shared-environment-admission).
+This would change the authorization model. Shared Environments would need to distinguish
+each Session's requests. Some self-orchestration works without approval today because the
+Sessions share an Identity. Before changing that, work through a parent launching a worker,
+sending follow-ups, receiving replies and inspecting progress. Which relationship or grant
+would let those actions proceed without prompting the operator each time?
+
 ## 2026-12-23 · Open: every message to a worker needs an approval
 
 **Observed.** In [this Session](https://agentplane-staging.allegedly.works/#/threads/d8a517aa-0575-4985-b776-415ed6a9886d),
