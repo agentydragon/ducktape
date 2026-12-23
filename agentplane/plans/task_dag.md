@@ -1270,6 +1270,7 @@ flowchart LR
     PLATFORM_SERVICE_NAMES_DESIGN -. related naming and transport choices .-> PLATFORM_SERVICE_ROUTING_DESIGN
     SESSION_RUNTIME_MODEL_DESIGN[Decision, unscheduled: Sessions, harness placement and execution attachments]
     AGENT_AUTHORED_CONVERSATIONS_DESIGN[Decision, unscheduled: conversations agents act on through tools]
+    AUTHORED_THREAD_DRAFTS[Unscheduled: recover unsent messages in authored Threads]
     STRUCTURED_TOOL_OUTPUT[Unscheduled: tool results as ordered text and image parts]
     STRUCTURED_TOOL_OUTPUT -. multi-block output .-> CODEX_CODE_MODE_CELLS[Unscheduled: Codex code-mode cells as runner items]
     SAMPLER_READ_LOCKS[Conditional: shorten transcript loads under lock]
@@ -1449,6 +1450,17 @@ Exit: reviewed vocabulary and lifecycle/API examples that represent both a CLI i
 environment and a central sampler with zero, one or multiple attached environments, including
 shared-host/multiple-Session operation, environment loss and host restart. Include a data-preserving
 transition proposal. Recording the broader model does not dispatch a worker or authorize a live migration.
+
+### `AUTHORED_THREAD_DRAFTS` — recover unsent messages in authored Threads
+
+**Operator request, 2026-12-23; unscheduled.** Give the authored Thread composer the same
+autosave, recovery and Drafts picker as the [Sessions view](../app/frontend/sessions/composer.tsx).
+Keep drafts private to the author and scoped to the Thread so switching Sessions within a
+Thread preserves the message in progress.
+
+**Exit:** In a browser, type different messages in two Threads, switch between them and reload.
+Each composer restores its own text. A failed send leaves the draft available to retry.
+If the author keeps typing while a send is pending, success clears only the submitted revision.
 
 ### `AGENT_AUTHORED_CONVERSATIONS_DESIGN` — conversations agents act on through tools
 
