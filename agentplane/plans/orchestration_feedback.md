@@ -1,5 +1,28 @@
 # Agent orchestration feedback
 
+## 2026-12-23 · Open: review what workers receive at launch
+
+**Reported.** A launching agent put a task constraint in a developer message. When the
+constraint proved wrong, the operator couldn't easily correct it with a user message.
+Separately, a custom briefing may omit useful preset instructions, such as how to follow
+notifications. We don't yet know which launches lost guidance.
+
+**Existing safeguards.** The [delegation guide](../action_service/docs/agents/session_delegation.md)
+separates standing `additional_instructions` from the first task sent via `sessions__submit_input`.
+The [shared composer](../session_instructions/README.md) preserves platform guidance.
+That alone doesn't establish which [preset instructions](session_delegation_workflows.md#instruction-composition-still-open)
+reached a worker. [Codex receives standing instructions as developer instructions](../env/runtime/docs/session_protocol.md#standing-instructions-across-a-resume).
+
+**Follow-up.** Sample agent launches before and after those safeguards. Compare the launch
+request, applicable preset or equivalent App launch, and first model-visible messages.
+Record the launch path and harness. Check which role carried the task, whether a later
+operator correction worked, and which notification instructions reached the worker.
+Distinguish missing guidance from guidance the worker received but didn't follow. Report
+patterns without publishing private prompts.
+
+Depending on the findings, consider reminding orchestrators what presets supply, making
+important defaults harder to drop accidentally, or changing the role of the initial task.
+
 ## 2026-12-23 · Observation: repeated guide calls with discarded output
 
 The operator has seen agents repeatedly run `agentplane guide` while effectively
