@@ -165,13 +165,13 @@ service-reader grant; browser-session authorization remains at the App boundary.
 Each request chooses exactly one start:
 
 - `after_cursor`: exclusive, with zero naming the beginning;
-- `back { kind, count }`: includes the count-th most recent retained entry of that kind, or starts
-  at the beginning if there are fewer;
 - `tail`: only entries committed after the opening snapshot.
+
+To start at a turn, list turns (below) and follow with `after_cursor` one below its `first_cursor`.
 
 An empty `kinds` filter sends every observation. `EventKind` numbers match the fields of the runner's
 `Event.observation` oneof. Ingest stores that number in `session_event.kind` (zero for no known
-observation); `(session_id, kind, cursor)` indexes filtered reads and back starts.
+observation); `(session_id, kind, cursor)` indexes filtered reads and turn listings.
 
 `entries` and `caught_up` frames report `through_cursor`, the highest cursor covered by sent entries
 or the filter. Correction frames retain the last such cursor. Resume with `after_cursor` equal to the
@@ -213,6 +213,13 @@ carries the Session ID and wakes only that Session's followers; reconnecting the
 wakes all of them to cover lost notifications. Cleanup writers must record removed ranges and notify
 that channel with the Session ID in the same transaction.
 
+`ListSessionTurns` lists a Session's turns newest first, at most 100 per call; `before_turn_id`
+continues with the turns that started before that one, and `NOT_FOUND` if the Session has no such
+turn. A turn runs from its `TurnStarted` through the first later `TurnCompleted` with its ID. Without
+one, it runs until the next turn starts, or through the listing's `through_cursor` if it is the
+newest. Each turn reports its first and completion cursors, its status and its retained entries by
+kind, counted from the row and block cursor indexes in the listing's snapshot.
+
 Normal read scope is applied in SQL before pagination, projection, or evidence lookup. It covers
 summary reads and batches, Sandbox discovery, raw event and observation pages, Thread entities,
 entity evidence, native frame lookup, follows and their removed ranges, and opened-Session watch
@@ -224,13 +231,13 @@ reads require a newly authorized call.
 Backend reads are granted by `reader_service_callers`; there is no `reader_accounts` setting, and the
 strict settings model refuses the key. Errors carry a gRPC status and fixed detail:
 
-| Status              | Cause                                                                             |
-| ------------------- | --------------------------------------------------------------------------------- |
-| `NOT_FOUND`         | The Session is missing or outside the caller's retained Identity scope.           |
-| `OUT_OF_RANGE`      | `after_cursor` exceeds the committed tail.                                        |
-| `INVALID_ARGUMENT`  | Invalid Session UUID, absent start, zero back count, or unspecified/unknown kind. |
-| `PERMISSION_DENIED` | The RPC method is not admitted by this service's method policy.                   |
-| `UNAUTHENTICATED`   | Missing or invalid caller credentials.                                            |
+| Status              | Cause                                                                                           |
+| ------------------- | ----------------------------------------------------------------------------------------------- |
+| `NOT_FOUND`         | The Session is missing or outside the caller's retained Identity scope, or has no such turn.    |
+| `OUT_OF_RANGE`      | `after_cursor` exceeds the committed tail.                                                      |
+| `INVALID_ARGUMENT`  | Invalid Session UUID, absent start, unspecified/unknown kind, or a turn limit outside 1 to 100. |
+| `PERMISSION_DENIED` | The RPC method is not admitted by this service's method policy.                                 |
+| `UNAUTHENTICATED`   | Missing or invalid caller credentials.                                                          |
 
 ## Session writer and execution Sandbox
 

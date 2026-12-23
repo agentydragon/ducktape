@@ -19,6 +19,7 @@ go_library(
         "repack_blocks.go",
         "settlement.go",
         "store.go",
+        "turns.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/history_service/internal/storage",
     deps = [
@@ -74,6 +75,7 @@ go_test(
         "settlement_helpers_test.go",
         "store_integration_test.go",
         "store_integration_testmain_test.go",
+        "turns_integration_test.go",
     ],
     embed = [":storage"],
     tags = ["requires_docker"],
@@ -93,6 +95,7 @@ go_test(
         "@com_github_google_uuid//:uuid",
         "@com_github_lib_pq//:pq",
         "@io_opentelemetry_go_otel_sdk_metric//metricdata",
+        "@org_golang_google_protobuf//encoding/prototext",
         "@org_golang_google_protobuf//encoding/protowire",
         "@org_golang_google_protobuf//proto",
         "@org_golang_google_protobuf//types/known/emptypb",
