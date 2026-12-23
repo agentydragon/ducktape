@@ -1739,6 +1739,9 @@ async def test_transferred_commands_show_unknown_and_queued_delivery_after_reloa
                     row.get_by_role("status", name="Queued in Dispatcher · waiting for runner")
                 ).to_be_visible()
                 await expect(dismiss).to_have_count(0)
+        # A sent input stays a draft until its Dispatcher receipt is read back. The reloaded
+        # document reads the receipts of its saved drafts at startup, then saves their retirement.
+        await expect(page.get_by_role("button", name=re.compile(r"^Drafts"))).to_have_accessible_name("Drafts")
         await review_view.capture(label=f"Transferred command delivery after reload on {viewport_name}")
         assert attempted.empty()
         assert source.runner.commands.empty()
