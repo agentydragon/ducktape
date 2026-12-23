@@ -4,16 +4,18 @@ import { afterEach, expect, it, vi } from "vitest";
 import { create } from "@bufbuild/protobuf";
 
 import { cleanupMounted, renderWithMantine } from "../../../../util/frontend/testing/react";
-import * as sandboxClient from "./client";
+import { stubRpcWatchFetch } from "../testing/rpc_watch";
 import { RuntimeAssignments } from "./runtime_assignments";
 import {
+  EnvironmentService,
   RuntimeAssignmentSchema,
   RuntimeAdmission,
 } from "../../../controlplane/environments/v1/environment_service_pb";
 
 afterEach(async () => {
   await cleanupMounted();
-  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 it("shows the EnvironmentService Runtime assignment fields and opens its Sandbox", async () => {
@@ -28,7 +30,12 @@ it("shows the EnvironmentService Runtime assignment fields and opens its Sandbox
     admission: RuntimeAdmission.SERVING,
     acceptedBootId: "runtime-boot-42",
   });
-  vi.spyOn(sandboxClient, "listRuntimeAssignments").mockResolvedValue({ items: [assignment] });
+  vi.useFakeTimers();
+  const { served } = stubRpcWatchFetch(EnvironmentService.method.watchRuntimeAssignments, (watch) => {
+    if (served.length > 1) return;
+    watch.send({ frame: { case: "snapshot", value: { assignments: [assignment] } } });
+    watch.send({ frame: { case: "snapshotComplete", value: {} } });
+  });
   const onOpen = vi.fn();
   const container = await renderWithMantine(<RuntimeAssignments onOpen={onOpen} />);
 
@@ -46,4 +53,21 @@ it("shows the EnvironmentService Runtime assignment fields and opens its Sandbox
   if (!environment) throw new Error("Missing Runtime assignment Environment link");
   await act(async () => environment.click());
   expect(onOpen).toHaveBeenCalledExactlyOnceWith("worker-sandbox");
+  const chunk = {
+    frame: { case: "snapshot" as const, value: { assignments: [{ ...assignment, acceptedBootId: "next-boot" }] } },
+  };
+  await act(async () => served[0]!.send(chunk));
+  expect(container.textContent).toContain("runtime-boot-42");
+  await act(async () => served[0]!.drop());
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(5000);
+  });
+  await act(async () => served[1]!.send(chunk));
+  expect(container.textContent).toContain("Last seen");
+  expect(environment.disabled).toBe(true);
+  await act(async () => served[1]!.send({ frame: { case: "snapshotComplete", value: {} } }));
+  expect(container.textContent).toContain("next-boot");
+  expect(container.querySelectorAll("tbody tr")).toHaveLength(1);
+  await act(async () => served[1]!.send({ frame: { case: "snapshotComplete", value: {} } }));
+  expect(container.textContent).toContain("No Runtime assignments");
 });

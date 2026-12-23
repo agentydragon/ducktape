@@ -1,63 +1,59 @@
-import { Button, Group, Stack, Table, Text, Title } from "@mantine/core";
-import { type JSX, useEffect, useState } from "react";
+import { Button, Stack, Table, Text, Title } from "@mantine/core";
+import type { JSX } from "react";
+import { RuntimeAdmission, type RuntimeAssignment } from "../../../controlplane/environments/v1/environment_service_pb";
+import { followConnect } from "../transport/connect";
+import { environments } from "../transport/environments_client";
+import { useStreamStatus } from "../transport/stream_status";
+import { useWatchValue, type ValueWatchHandlers } from "../transport/watch_value";
 
-import { displayableError } from "../transport/client";
-import { listRuntimeAssignments, type RuntimeAssignment } from "./client";
-
-import { RuntimeAdmission } from "../../../controlplane/environments/v1/environment_service_pb";
+// Repeated full snapshots share a stream. Publish only after all chunks arrive.
+function followAssignments(handlers: ValueWatchHandlers<RuntimeAssignment[]>): () => void {
+  let staged: RuntimeAssignment[] = [];
+  return followConnect((options) => environments.watchRuntimeAssignments({}, options), {
+    onOpen: () => {
+      staged = [];
+      handlers.onOpen();
+    },
+    onConnection: handlers.onConnection,
+    onFrame: ({ frame }) => {
+      switch (frame.case) {
+        case "snapshot":
+          staged.push(...frame.value.assignments);
+          break;
+        case "snapshotComplete":
+          handlers.onValue(staged);
+          staged = [];
+          break;
+        default:
+          throw new Error("Missing Runtime assignment watch frame");
+      }
+    },
+  });
+}
 
 export function RuntimeAssignments({ onOpen }: { onOpen: (name: string) => void }): JSX.Element {
-  const [items, setItems] = useState<RuntimeAssignment[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [refresh, setRefresh] = useState(0);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setLoading(true);
-    void listRuntimeAssignments(controller.signal)
-      .then(
-        (assignments) => {
-          if (controller.signal.aborted) return;
-          setItems(assignments.items);
-          setError(null);
-        },
-        (failure: unknown) => {
-          if (!controller.signal.aborted) setError(displayableError(failure));
-        }
-      )
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
-  }, [refresh]);
+  const { value: items, connection } = useWatchValue(followAssignments);
+  const stale = connection.phase !== "live";
+  useStreamStatus("Runtime assignments", connection);
 
   return (
     <Stack gap="xs" mt="xl" aria-labelledby="runtime-assignments-title">
-      <Group justify="space-between" align="center">
-        <Title id="runtime-assignments-title" order={2} size="h5">
-          Runtime assignments
-        </Title>
-        <Button variant="light" size="xs" loading={loading} onClick={() => setRefresh((value) => value + 1)}>
-          Refresh
-        </Button>
-      </Group>
+      <Title id="runtime-assignments-title" order={2} size="h5">
+        Runtime assignments
+      </Title>
       <Text size="sm" c="dimmed">
         Runtime placement and admission reported by EnvironmentService.
       </Text>
-      {error && (
-        <Text c="red" role="alert">
-          Could not load Runtime assignments: {error}
-          {items !== null ? " Showing the last successful inventory." : ""}
+      {items === null && <Text role="status">Loading Runtime assignments…</Text>}
+      {items !== null && stale && (
+        <Text role="status" c="dimmed">
+          Last seen Runtime assignments
         </Text>
       )}
-      {items === null && loading && <Text role="status">Loading Runtime assignments…</Text>}
-      {items !== null && items.length === 0 && !loading && !error && (
-        <Text c="dimmed">No Runtime assignments are currently reported.</Text>
-      )}
+      {items?.length === 0 && !stale && <Text c="dimmed">No Runtime assignments are currently reported.</Text>}
       {items !== null && items.length > 0 && (
         <Table.ScrollContainer minWidth={1050}>
-          <Table aria-label="Runtime assignments">
+          <Table opacity={stale ? 0.65 : 1} aria-label="Runtime assignments">
             <Table.Thead>
               <Table.Tr>
                 <Table.Th>Environment</Table.Th>
@@ -78,6 +74,7 @@ export function RuntimeAssignments({ onOpen }: { onOpen: (name: string) => void 
                         size="compact-sm"
                         px={0}
                         w="fit-content"
+                        disabled={stale}
                         onClick={() => onOpen(assignment.environmentName)}
                       >
                         {assignment.environmentName || "Unnamed environment"}

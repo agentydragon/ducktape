@@ -590,22 +590,34 @@ registerRoutes(
     publishStreams(EnvironmentService.method.watchVolumes);
     return {};
   }),
-  rpcRoute(EnvironmentService.method.listRuntimeAssignments, () => ({
-    items: [
-      {
-        environmentUid: "runtime-ready-sandbox-uid",
-        environmentName: "ready-sandbox",
-        generation: 12n,
-        incarnationUid: "runtime-ready-sandbox-pod",
-        host: "10.42.0.18",
-        port: 7443,
-        expectedPeerUri: "spiffe://agentplane.test/ns/sandboxes/sa/ready-sandbox",
-        admission: RuntimeAdmission.SERVING,
-        acceptedBootId: "runtime-boot-12",
-      },
-    ],
-    nextPageToken: "",
-  })),
+  rpcRoute(EnvironmentService.method.watchRuntimeAssignments, (_input, signal) =>
+    rpcWatch(
+      [
+        {
+          frame: {
+            case: "snapshot" as const,
+            value: {
+              assignments: [
+                {
+                  environmentUid: "runtime-ready-sandbox-uid",
+                  environmentName: "ready-sandbox",
+                  generation: 12n,
+                  incarnationUid: "runtime-ready-sandbox-pod",
+                  host: "10.42.0.18",
+                  port: 7443,
+                  expectedPeerUri: "spiffe://agentplane.test/ns/sandboxes/sa/ready-sandbox",
+                  admission: RuntimeAdmission.SERVING,
+                  acceptedBootId: "runtime-boot-12",
+                },
+              ],
+            },
+          },
+        },
+        snapshotComplete,
+      ],
+      signal
+    )
+  ),
   rpcRoute(EnvironmentService.method.listEnvironmentTemplates, () => ({ names: ["runner"] })),
   rpcRoute(AppService.method.getSandboxForm, () => ({
     policySets: [...TEST_CODER_POLICY_SETS, "pypi", "github-public"],
