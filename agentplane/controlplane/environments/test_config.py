@@ -48,6 +48,7 @@ def _settings() -> config_pb2.Settings:
             ),
             policy_namespace="test-policy",
             sandbox_ownership_duration=duration_pb2.Duration(seconds=120),
+            sandbox_writer_timeout=duration_pb2.Duration(seconds=45),
             service_operators=["spiffe://agentplane/app"],
             service_delegation=delegation_pb2.ServiceDelegation(
                 actors=[delegation_pb2.ServiceDelegator(spiffe_id="spiffe://agentplane/actions")], methods=[_RESUME]
@@ -118,8 +119,14 @@ def test_runtime_gateway_settings() -> None:
         protovalidate.validate(gateway)
 
 
+def _short_ownership(settings: config_pb2.Settings) -> None:
+    settings.environment_service.sandbox_ownership_duration.seconds = 30
+    settings.environment_service.sandbox_writer_timeout.seconds = 10
+
+
 @pytest.mark.parametrize(
-    "change", [pytest.param(lambda settings: None, id="svid caller"), _enabled_claims, _security_messages]
+    "change",
+    [pytest.param(lambda settings: None, id="svid caller"), _enabled_claims, _security_messages, _short_ownership],
 )
 def test_valid_settings(change: Callable[[config_pb2.Settings], None]) -> None:
     settings = _settings()
@@ -184,6 +191,10 @@ def _foreign_delegated_method(settings: config_pb2.Settings) -> None:
     settings.environment_service.service_delegation.methods.append("/other.Service/Method")
 
 
+def _ownership_within_two_writer_passes(settings: config_pb2.Settings) -> None:
+    settings.environment_service.sandbox_ownership_duration.seconds = 90
+
+
 def _unknown_service_caller(settings: config_pb2.Settings) -> None:
     settings.environment_service.service_operators.append("spiffe://agentplane/unknown")
 
@@ -198,6 +209,8 @@ def _repeated_service_caller(settings: config_pb2.Settings) -> None:
         _no_environment_service,
         lambda settings: settings.ClearField("lifecycle_gateway_target"),
         lambda settings: settings.environment_service.ClearField("sandbox_ownership_duration"),
+        lambda settings: settings.environment_service.ClearField("sandbox_writer_timeout"),
+        _ownership_within_two_writer_passes,
         _no_runner_gateway_caller,
         _ca_only_gateway_tls,
         _svid_of_another_role,

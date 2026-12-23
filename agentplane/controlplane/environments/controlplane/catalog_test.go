@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxclaims"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/testing/testscheme"
@@ -110,8 +111,8 @@ func TestConfiguredHarnessNamesRoundTripThroughEnvironmentService(t *testing.T) 
 
 func TestScopedWriterHandoff(t *testing.T) {
 	_, db := recordstoretesting.Listening(t)
-	old := &writerGate{namespace: "test", locks: db}
-	next := &writerGate{namespace: "test", locks: db}
+	old := &writerGate{namespace: "test", locks: db, timeout: time.Minute}
+	next := &writerGate{namespace: "test", locks: db, timeout: time.Minute}
 	forbidden := func(context.Context) error { t.Fatal("overlapping or stale writer"); return nil }
 	pass := func(ctx context.Context) error { return ctx.Err() }
 	ctx, cancel := context.WithCancel(t.Context())

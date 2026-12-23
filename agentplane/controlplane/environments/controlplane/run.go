@@ -104,6 +104,7 @@ func (c Config) run(ctx context.Context, ready chan<- EnvironmentAPI) error {
 	}
 	// Use a fresh identity per process, including restarts in the same Pod.
 	owner := "sessions-" + rand.Text()
+	writerTimeout := s.GetEnvironmentService().GetSandboxWriterTimeout().AsDuration()
 	drain := writerTimeout + 5*time.Second
 	options.GracefulShutdownTimeout = &drain
 	ownership := s.GetEnvironmentService().GetSandboxOwnershipDuration()
@@ -160,7 +161,7 @@ func (c Config) run(ctx context.Context, ready chan<- EnvironmentAPI) error {
 	}
 	reconciler := &sandboxcontroller.Reconciler{
 		Kube: sandboxcontroller.NewKubernetesBackend(mgr.GetClient(), mgr.GetAPIReader(), kubeVirt, records), Namespace: s.GetNamespace(),
-		WithWriter: (&writerGate{namespace: s.GetNamespace(), locks: locks}).run, Workers: workers, RepairInterval: claims.SyncInterval(),
+		WithWriter: (&writerGate{namespace: s.GetNamespace(), locks: locks, timeout: writerTimeout}).run, Workers: workers, RepairInterval: claims.SyncInterval(),
 		Ownership: sandboxcontroller.Ownership{Holder: owner, Duration: ownership.AsDuration()},
 		Quiescer:  gateway, States: states, Credentials: credentials, Identities: identities, Claims: claims, Now: time.Now,
 		FirecrackerStatus: sandboxcontroller.PodProxyFirecrackerStatusReader{Client: clientset},

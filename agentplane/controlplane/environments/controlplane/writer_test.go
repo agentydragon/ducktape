@@ -75,7 +75,7 @@ func testWriterLoss(t *testing.T, duringInspect bool, want error) {
 	replica := func(holder string, rows *recordstore.Store) *sandboxcontroller.Reconciler {
 		return &sandboxcontroller.Reconciler{
 			Ownership:  sandboxcontroller.Ownership{Holder: holder, Duration: 2 * time.Minute},
-			WithWriter: (&writerGate{namespace: key.Namespace, locks: db}).run,
+			WithWriter: (&writerGate{namespace: key.Namespace, locks: db, timeout: time.Minute}).run,
 			Kube:       sandboxcontroller.NewKubernetesBackend(objects, objects, false, rows),
 			Rows:       rows, Templates: rows, Namespace: key.Namespace, Now: time.Now,
 			Claims: sandboxclaims.Disabled(), Credentials: credentials, Identities: policy.View(),

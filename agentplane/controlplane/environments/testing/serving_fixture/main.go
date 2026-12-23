@@ -127,6 +127,7 @@ func run(ctx context.Context, _ *sql.DB, _ *component.Policy, ready chan<- servi
 	settings := &environmentsconfig.EnvironmentService{
 		SharedListenerOnly:       proto.Bool(ready != nil),
 		SandboxOwnershipDuration: &durationpb.Duration{Seconds: 120},
+		SandboxWriterTimeout:     &durationpb.Duration{Seconds: 45},
 		PolicyNamespace:          proto.String(namespace),
 		Rpc: &listenerconfig.Listener{
 			ListenAddress: proto.String(os.Getenv("ENVIRONMENTS_TEST_LISTEN_ADDRESS")),
