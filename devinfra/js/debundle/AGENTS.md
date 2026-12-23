@@ -11,6 +11,10 @@ Keep existing startup checks as separate coverage.
 
 ## Spec authoring
 
+- Follow the [feature workflow](docs/feature_workflow.md). Prioritize the
+  requested behavior, use semantic selectors independent of generated names,
+  and record timings for authoring, grouped checks, retries and publication.
+
 - Invest in tools and side-output analyses that make spec authoring cheap.
 - Record encountered tooling friction in this project's `TODO.md` or `debug/`
   and commit it: confusing or insufficient output, unproductive investigation
