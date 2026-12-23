@@ -47,7 +47,15 @@ async def a_live_session_continues_through_a_dispatcher_roll(worker: Worker) -> 
         harness = session_pb2.HARNESS_CODEX
         models = await models_offered_for(case.client, [harness])
         await dispatcher_roll.a_live_session_continues_through_a_dispatcher_roll(
-            worker.cluster, case.client, worker.dispatcher, case.sandboxes, harness, models[harness], worker.scripted
+            worker.cluster,
+            worker.base_url,
+            worker.token,
+            case.client,
+            worker.dispatcher,
+            case.sandboxes,
+            harness,
+            models[harness],
+            worker.scripted,
         )
 
 

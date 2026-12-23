@@ -58,6 +58,8 @@ async def _roll_with_overlap(cluster: Cluster) -> None:
 
 async def a_live_session_continues_through_a_dispatcher_roll(
     cluster: Cluster,
+    base_url: str,
+    token: str,
     client: Client,
     dispatcher: SessionDispatcherClient,
     sandboxes: Sandboxes,
@@ -81,11 +83,15 @@ async def a_live_session_continues_through_a_dispatcher_roll(
     )
 
     await _roll_with_overlap(cluster)
-    # A port-forward stays pinned to the Pod it first reached, which the roll replaced.
-    async with native_client(cluster) as rolled:
-        agent.reconnect(rolled)
+    # A port-forward stays pinned to the Pod it first reached, and the case's App client reads
+    # Sessions through its own forward. Both reached the Pod the roll replaced.
+    async with (
+        native_client(cluster) as rolled,
+        Client.connect(base_url=base_url, token=token, dispatcher=rolled) as rolled_client,
+    ):
+        agent.reconnect(rolled_client, rolled)
         turn, after_roll, _ = await scripted_turn_with_admission_and_history(
-            client,
+            rolled_client,
             agent,
             model=model,
             command_id=f"after-roll-{uuid4().hex[:8]}",

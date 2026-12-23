@@ -124,8 +124,9 @@ class Agent:
         await self.submit_input(command_id, prompt)
         return await self._collect(after=after, awaiting_command_id=command_id)
 
-    def reconnect(self, dispatcher: SessionDispatcherClient) -> None:
-        """Submit through `dispatcher` from now on, as after the Pod the earlier channel reached was replaced."""
+    def reconnect(self, client: Client, dispatcher: SessionDispatcherClient) -> None:
+        """Use these channels from now on, as after a roll replaced the Pod the earlier ones reached."""
+        self._client = client
         self._dispatcher = dispatcher
 
     async def submit_input(self, command_id: str, text: str) -> session_dispatcher_pb2.Dispatch:
