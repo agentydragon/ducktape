@@ -158,10 +158,20 @@ async def _select_first_rollout(page: Page) -> None:
     marker = page.locator("[data-product-rollout-event-marker]").last
     marker_month = await marker.get_attribute("data-product-rollout-event-marker-month")
     assert marker_month is not None
-    await marker.click()
-    await page.locator(
-        f"[data-product-rollout-event-month='{marker_month}'][data-product-rollout-event-month-selected='true']"
-    ).wait_for(state="visible", timeout=30_000)
+    # The chart draws a dashed hover line (3 px on, 2 px off) over the marker, so five presses 1 px apart hit
+    # dashes and gaps. Each one must toggle the marker.
+    for offset, selected in enumerate(("true", "false", "true", "false", "true")):
+        # Selecting a month scrolls the events table, which can move the marker out of view.
+        await marker.scroll_into_view_if_needed()
+        box = await marker.bounding_box()
+        assert box is not None
+        await page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2 + offset)
+        await page.locator(f"[data-product-fan-hover-month='{marker_month}']").wait_for(state="visible", timeout=30_000)
+        await page.mouse.down()
+        await page.mouse.up()
+        await page.locator(
+            f"[data-product-rollout-event-month='{marker_month}'][data-product-rollout-event-month-selected='{selected}']"
+        ).wait_for(state="visible", timeout=30_000)
     await marker.click()
     await page.locator(
         f"[data-product-rollout-event-month='{marker_month}'][data-product-rollout-event-month-selected='false']"
