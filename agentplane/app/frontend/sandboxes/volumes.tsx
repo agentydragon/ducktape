@@ -1,10 +1,11 @@
-import { Anchor, Button, Modal, Table, TextInput, Group, Stack, Text, Title } from "@mantine/core";
+import { ActionIcon, Anchor, Button, Modal, Table, TextInput, Group, Stack, Text, Title } from "@mantine/core";
 import { type JSX, useEffect, useState } from "react";
 import { Link } from "react-router";
 import type { CreateVolumeRequest, Volume } from "../../../controlplane/environments/v1/environment_service_pb";
 import { listIdentitySessions } from "../sessions/session_client";
 import { TopbarTitle } from "../shell/topbar";
 import { displayableError } from "../transport/client";
+import { IconX } from "../ui/icons";
 import { deleteVolume, listVolumes } from "./client";
 import { formatBytes } from "./resources";
 
@@ -91,7 +92,7 @@ function VolumeTable({
   stale = false,
 }: { items: Volume[]; stale?: boolean } & (
   | { onPick: (uid: string) => void; onDelete?: never }
-  | { onPick?: never; onDelete: (request: CreateVolumeRequest) => void }
+  | { onPick?: never; onDelete: (requests: CreateVolumeRequest[]) => void }
 )): JSX.Element {
   const [query, setQuery] = useState("");
   const [references, setReferences] = useState<Map<string, string[]> | null>(null);
@@ -132,17 +133,39 @@ function VolumeTable({
       v.backingState,
     ].some((value) => value?.toLowerCase().includes(query.trim().toLowerCase()))
   );
+  const deletable = (v: Volume) =>
+    canDeleteVolume(v) &&
+    (v.request?.purpose !== "HarnessStore" || (references !== null && !references.has(v.request.uid)));
+  const unused = visible.flatMap((v) =>
+    !v.deleting && v.request && ["Workspace", "HarnessStore"].includes(v.request.purpose) && deletable(v)
+      ? [v.request]
+      : []
+  );
   if (items.length === 0)
     return <Text size="sm">{onPick ? "No available volumes for this slot." : "No retained volumes."}</Text>;
   return (
     <Stack gap="xs">
-      <TextInput
-        type="search"
-        aria-label="Search volumes"
-        placeholder="Search volumes"
-        value={query}
-        onChange={(e) => setQuery(e.currentTarget.value)}
-      />
+      <Group gap="xs">
+        <TextInput
+          flex="1 1 12rem"
+          type="search"
+          aria-label="Search volumes"
+          placeholder="Search volumes"
+          value={query}
+          onChange={(e) => setQuery(e.currentTarget.value)}
+        />
+        {onDelete && (
+          <Button
+            color="red"
+            variant="light"
+            size="compact-sm"
+            disabled={stale || !unused.length || (needsReferences && !references && !failure)}
+            onClick={() => onDelete(unused)}
+          >
+            {query.trim() ? "Delete matching unused" : "Delete unused"} ({unused.length})
+          </Button>
+        )}
+      </Group>
       {visible.length === 0 ? (
         <Text size="sm">No matching volumes.</Text>
       ) : (
@@ -215,17 +238,17 @@ function VolumeTable({
                             Session {id.slice(0, 8)}
                           </Anchor>
                         ))}
-                        {canDeleteVolume(v) && (!needsSessions || (references && linked.length === 0)) && (
-                          <Button
-                            size="compact-xs"
-                            variant="light"
+                        {deletable(v) && (
+                          <ActionIcon
+                            variant="subtle"
                             color="red"
                             disabled={stale}
+                            title={v.deleting ? "Retry deletion" : "Delete volume"}
                             aria-label={`${v.deleting ? "Retry deleting" : "Delete"} volume ${r.uid}`}
-                            onClick={() => onDelete(r)}
+                            onClick={() => onDelete([r])}
                           >
-                            {v.deleting ? "Retry deletion" : "Delete"}
-                          </Button>
+                            <IconX size={16} aria-hidden="true" />
+                          </ActionIcon>
                         )}
                       </Table.Td>
                     )}
@@ -308,23 +331,30 @@ export function VolumePicker({
 
 export function VolumesPage(): JSX.Element {
   const { items, loading, listError, refresh, remove } = useVolumes();
-  const [target, setTarget] = useState<CreateVolumeRequest | null>(null);
-  const [pending, setPending] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
+  const [targets, setTargets] = useState<CreateVolumeRequest[]>([]);
+  const [progress, setProgress] = useState<number | null>(null);
+  const pending = progress !== null;
+  const [failures, setFailures] = useState<string[]>([]);
 
-  async function confirmDelete(request: CreateVolumeRequest): Promise<void> {
-    setPending(true);
-    setFailure(null);
-    try {
-      await deleteVolume(request.uid);
-      remove(request.uid);
-    } catch (error) {
-      setFailure(`Could not confirm deletion of volume ${request.uid}. ${displayableError(error)}`);
-      // An uncertain request can leave a claim terminating or reveal a new attachment.
+  async function confirmDelete(): Promise<void> {
+    setFailures([]);
+    const errors: string[] = [];
+    // Only submit the exact IDs shown in the dialog. Each delete rechecks
+    // attachment and claim ownership; one refusal need not block the others.
+    for (const [index, request] of targets.entries()) {
+      setProgress(index + 1);
+      try {
+        await deleteVolume(request.uid);
+        remove(request.uid);
+      } catch (error) {
+        errors.push(`Could not confirm deletion of volume ${request.uid}. ${displayableError(error)}`);
+      }
+    }
+    setProgress(null);
+    setTargets([]);
+    if (errors.length) {
+      setFailures(errors);
       refresh();
-    } finally {
-      setPending(false);
-      setTarget(null);
     }
   }
 
@@ -341,11 +371,11 @@ export function VolumesPage(): JSX.Element {
           Refresh
         </Button>
       </Group>
-      {failure && (
-        <Text role="alert" c="red" style={{ overflowWrap: "anywhere" }}>
+      {failures.map((failure) => (
+        <Text key={failure} role="alert" c="red" style={{ overflowWrap: "anywhere" }}>
           {failure}
         </Text>
-      )}
+      ))}
       {listError}
       {loading && !items.length && <Text role="status">Loading volumes…</Text>}
       {items.length > 0 && (loading || listError) && (
@@ -354,36 +384,48 @@ export function VolumesPage(): JSX.Element {
         </Text>
       )}
       {(items.length > 0 || (!loading && !listError)) && (
-        <VolumeTable items={items} onDelete={setTarget} stale={loading || !!listError} />
+        <VolumeTable items={items} onDelete={setTargets} stale={loading || !!listError} />
       )}
-      {target && (
+      {targets.length > 0 && (
         <Modal
           opened
-          title="Delete retained volume?"
+          title={targets.length === 1 ? "Delete retained volume?" : `Delete ${targets.length} unused volumes?`}
           onClose={() => {
-            if (!pending) setTarget(null);
+            if (!pending) setTargets([]);
           }}
           withCloseButton={!pending}
         >
           <Stack>
             <Text>
-              This permanently deletes the {target.purpose === "HarnessStore" ? "harness store" : "workspace"} volume
-              and its data. This cannot be undone.
+              {targets.length === 1
+                ? "This permanently deletes the volume and its data."
+                : `This permanently deletes the listed volumes and their data (${formatBytes(targets.reduce((sum, v) => sum + v.capacityBytes, 0n))} total).`}{" "}
+              This cannot be undone.
             </Text>
-            <Stack gap={4}>
-              <Text ff="monospace" size="sm" style={{ overflowWrap: "anywhere" }}>
-                {target.uid}
-              </Text>
-              <Text size="sm" c="dimmed">
-                {formatBytes(target.capacityBytes)} · {target.storageClass} · {target.layout}
-              </Text>
+            <Stack gap="sm" mah="45dvh" style={{ overflowY: "auto" }}>
+              {targets.map((target) => (
+                <Stack key={target.uid} gap={4}>
+                  <Text ff="monospace" size="sm" style={{ overflowWrap: "anywhere" }}>
+                    {target.uid}
+                  </Text>
+                  <Text size="sm" c="dimmed">
+                    {target.purpose === "HarnessStore" ? "Harness store" : target.purpose} ·{" "}
+                    {formatBytes(target.capacityBytes)} · {target.storageClass} · {target.layout}
+                  </Text>
+                </Stack>
+              ))}
             </Stack>
+            {pending && targets.length > 1 && (
+              <Text role="status">
+                Deleting {progress} of {targets.length}…
+              </Text>
+            )}
             <Group justify="flex-end">
-              <Button variant="default" disabled={pending} onClick={() => setTarget(null)} data-autofocus>
+              <Button variant="default" disabled={pending} onClick={() => setTargets([])} data-autofocus>
                 Cancel
               </Button>
-              <Button color="red" loading={pending} onClick={() => void confirmDelete(target)}>
-                Delete volume
+              <Button color="red" loading={pending} onClick={() => void confirmDelete()}>
+                {targets.length === 1 ? "Delete volume" : `Delete ${targets.length} volumes`}
               </Button>
             </Group>
           </Stack>

@@ -357,6 +357,17 @@ const retainedVolumes = create(ListVolumesResponseSchema, {
       environmentName: "ready-sandbox",
       environmentUid: "ready-sandbox-uid",
     },
+    {
+      request: {
+        uid: "fc25c091-bb49-4553-8bed-f4d704ed26c5",
+        purpose: "HarnessStore",
+        storageClass: "ssd",
+        capacityBytes: 10737418240n,
+        layout: "RawDiskImage",
+      },
+      claimUid: "claim-3",
+      backingState: "Bound",
+    },
   ],
 }).volumes;
 
