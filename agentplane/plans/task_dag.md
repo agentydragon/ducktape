@@ -2849,8 +2849,8 @@ implementation node only if the decision selects a protocol change.
 
 The History Service's [`FollowSession`](../history_service/README.md#read-and-follow-one-session)
 reads raw entries from a cursor, the tail or a number of matching observations back, with a kind
-filter and optional live follow. The browser follows Threads through Electric
-([thread sync](thread_sync/README.md)). Remaining consumers and decisions:
+filter and optional live follow. The browser follows Threads through Electric;
+[thread sync](thread_sync/README.md) plans its replacement. Remaining consumers and decisions:
 
 ```mermaid
 flowchart TD
@@ -2872,8 +2872,7 @@ flowchart TD
     JOURNAL_STORAGE_DESIGN[Decision: efficient retained event storage]
     JOURNAL_STORAGE_BASELINE -->|measured baseline for final comparison| JOURNAL_STORAGE_DESIGN
     JOURNAL_REPRESENTATION_DESIGN[Decision, unscheduled: History as stored journals]
-    THREAD_SYNC_WITHOUT_ELECTRIC[Decision, unscheduled: History gRPC stream for the Journal view]
-    JOURNAL_REPRESENTATION_DESIGN -. choose the Journal records first .-> THREAD_SYNC_WITHOUT_ELECTRIC
+    THREAD_SYNC_WITHOUT_ELECTRIC[Decision: History thread sync API over the fold]
     NATIVE_HARNESS_INTERFACES_DESIGN[Decision, unscheduled: native harness interfaces past the Runtime]
     JOURNAL_REPRESENTATION_DESIGN -. if (a): journal view before the Runtime stops deriving Events .-> NATIVE_HARNESS_INTERFACES_DESIGN
     SESSION_ACTIVITY_STREAM[Unscheduled: deliver on a Session's idle time, section 7]
@@ -3130,39 +3129,19 @@ a feature such as driver-hosted tools crosses the common set.
 
 ### `THREAD_SYNC_WITHOUT_ELECTRIC` — replace Electric with our own thread stream
 
-**Direction (operator, 2026-12-20), unscheduled.** Prefer to simplify History toward raw
-Journal records first, then replace Electric with History-owned gRPC reads and a resumable
-server stream through the app's browser watch facade. This task covers the Session inspector.
-The [authored Thread trial](thread_spike.md) can proceed independently.
-Defer [frontend memory tuning](../app/frontend/TODO.md#bound-reading-thread-bodies-ahead-by-size)
-until the browser has migrated.
+**Decision, plan proposed 2026-12-23:** [thread sync over a History API](thread_sync/README.md).
+Operator, 2026-12-23 20:05 UTC: "probably not bundling this together with a representation change
+of the database - we might do that part at some point later". The plan reads today's fold tables;
+[`JOURNAL_REPRESENTATION_DESIGN`](#journal_representation_design--history-as-stored-journals) stays
+separate. **Question for review:** adopt the plan's `WatchThread`, `ReadThreadEntities` and
+`ReadThreadBodies` contract and its rollout? Implementation nodes follow approval. The
+[authored Thread trial](thread_spike.md) proceeds independently. Defer
+[frontend memory tuning](../app/frontend/TODO.md#bound-reading-thread-bodies-ahead-by-size) until
+the browser has migrated.
 
-Electric replicates two History tables, `thread_entity` and `thread_payload_chunk`, per Thread and
-projection epoch, through the app's authorizing [proxy](../app/internal/electricproxy/electric.go), for
-the thread view alone ([`electric/sync.tsx`](../app/frontend/sessions/electric/sync.tsx)). Every
-other live browser view already follows gRPC watches through the app facade
-([`connect.ts`](../app/frontend/transport/connect.ts)). Its costs are:
-
-- a single-replica `Recreate` Deployment with a 5 GiB `emptyDir` ([exception](../docs/electric_single_replica.md));
-- a logical replication slot on the History database;
-- the mismatches in [Electric limits](../docs/thread_sync_electric_limits.md): every follower gets
-  the shape's whole live log, deltas exist only as committed rows, and compaction is re-sent to
-  followers.
-
-[Thread sync](thread_sync/README.md) already scores replacements; the moving window meets every
-requirement row where Electric is short. The [timing comparison](thread_sync/representation_timing.md)
-weighs building over the current fold against waiting for the journal decision, and describes the
-standard pagination, protobuf and watch contracts to prototype.
-
-**Decision after [Journal design](#journal_representation_design--history-as-stored-journals):**
-can `ReadSessionEvents` and `FollowSession` serve the inspector with bounded reads and gap-free
-reconnects, or does it need a dedicated window API? Prefer reusing the existing RPCs if they
-meet the [sync requirements](../docs/thread_sync_requirements.md). Keep Electric serving the
-current projection until its readers have migrated.
-
-**Exit:** document the selected contract and demonstrate authorized backfill, live follow and
-reconnect across a concurrent append, including denial after access is revoked. Identify the
-cutover and rollback point before retiring the Electric proxy, deployment and replication slot.
+**Exit:** authorized backfill, live follow and reconnect across a concurrent append, and denial
+after access is revoked, demonstrated against the selected contract. Name the cutover and rollback
+point before retiring the Electric proxy, deployment and replication slot.
 
 ## 13. Delivery boundaries, APIs and harness identity
 
