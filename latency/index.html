@@ -64,7 +64,7 @@
       import { html, mount } from "../report.js";
 
       const evidenceSha =
-        "1669962ddf1584c0c9201033fbb8cae1f44ebacdcc1d784e4f45357057f48638";
+        "b843f99f9e31ccbc30e2a808383574730a7c432dd7895895e42db52ed26016fe";
       const response = await fetch(`./evidence.json?v=${evidenceSha}`);
       if (!response.ok) throw new Error(`Evidence HTTP ${response.status}`);
       const bytes = await response.arrayBuffer();
@@ -142,7 +142,7 @@
           repo + "/blob/" + e.earlier_snapshot + "/" + k + "/index.html",
           label,
         );
-      const dates = "15–21 December 2026 · UTC";
+      const dates = "16–22 December 2026 · UTC";
       const start = (title, lead, sibling) =>
         html`<header>
           <${Stack} gap="xs">
@@ -160,19 +160,19 @@
           p(
             "We followed ",
             num(e.all.heads),
-            " distinct PR heads targeting devel, including trusted forks. The clock starts at PR creation or the synchronize event’s update time, a proxy for a push. We stop at the next head or six hours. We read six extra hours on each side of the week and left out six occurrences of reused SHAs.",
+            " distinct PR heads targeting devel, including trusted forks. The clock starts at PR creation or the synchronize event’s update time, a proxy for a push. We stop at the next head, six hours or the collection cutoff, whichever comes first. We left out eight occurrences of reused SHAs.",
           ),
           disclosure(
             "Clocks, policy and missing observations",
             html`<${Stack} gap="sm"
               >${p("CDviz stores GitHub job and run transitions. We joined completed job webhooks to PR workflows by run and to PR heads by SHA. At each completion we checked the latest created attempt for each required job. A missing webhook can hide an attempt. Jobs queued before job creation are invisible. Clocks have one-second resolution.")}
-              ${p("The three required contexts were ", e.gates.join(", "), ". The devel ruleset agreed with the stored policy polls. We saw no strict update rule, merge queue or general review minimum. Drafts, conflicts and extra approval conditions can still block a merge.")}
-              ${p("Of 3,047 heads, 2,195 reached green and 447 saw red without reaching green. Another 301 were replaced before a verdict, 102 ended with a cancellation and two had no observed jobs. Of the 492 heads with a failure, 45 later reached green. Median and p90 time to first failure were 361 and 1,512 seconds. Percentiles use nearest rank.")}
+              ${p("The three required contexts were ", e.gates.join(", "), ". The devel ruleset agreed with 676 stored policy observations. We saw no strict update rule, merge queue or general review minimum. Drafts, conflicts and extra approval conditions can still block a merge.")}
+              ${p("Of 3,059 heads, 2,172 reached green and 450 saw red without reaching green. Another 330 were replaced before a verdict, 105 ended with a cancellation and two had no observed verdict. Of 494 heads with a failure, 44 later reached green. Median and p90 time to first failure were 363 and 1,540 seconds. Percentiles use nearest rank.")}
               ${more}<//
             >`,
           ),
           p(
-            "Collected 22 December UTC. The inspected devel revision was ",
+            "Collected through December 23 at 00:34 UTC. The inspected devel revision was ",
             link(
               repo + "/tree/" + e.source_devel_commit,
               e.source_devel_commit,
@@ -186,6 +186,101 @@
             " · ",
             link("../", "All reports"),
           ),
+        );
+
+      const landed = e.rollout.prs.filter((x) => x.state === "MERGED");
+      const pending = e.rollout.prs.filter((x) => x.state === "OPEN");
+      const patch = (n) => e.rollout.prs.find((x) => x.number === n);
+      const previous = (k, label) =>
+        link(
+          repo + "/blob/" + e.previous_snapshot + "/" + k + "/evidence.json",
+          label,
+        );
+      const tag = (n) => [
+        pr(n),
+        patch(n).state === "OPEN" ? " (open)" : " (merged)",
+      ];
+      const cutoff = p(
+        "December 22 is provisional. We observed arrivals through midnight UTC and followed jobs through 00:34 on December 23. For 103 heads the cutoff shortened the six-hour follow-up. ",
+        link("#rollout", "See merged and open changes"),
+        ".",
+      );
+      const registry = () =>
+        disclosure(
+          "All reviewed PRs, tested heads and merge times",
+          html`<${Stack} gap="sm">
+            ${p("We selected CI changes and related fixes across the two reports. GitHub state as of ", e.rollout.as_of.slice(0, 16).replace("T", " "), " UTC. Merged commits are in the inspected devel revision. Deployment and recurrence need independent evidence. A count of three means all three required checks reported success on the PR head.")}
+            ${table(
+              ["PR", "Change", "State", "December UTC", "Head", "Checks"],
+              [
+                ...pending,
+                ...landed,
+                ...e.rollout.prs.filter((x) => x.state === "CLOSED"),
+              ].map((a) => [
+                pr(a.number),
+                a.title,
+                a.state.toLowerCase(),
+                a.mergedAt
+                  ? link(
+                      repo + "/commit/" + a.merge,
+                      a.mergedAt.slice(8, 16).replace("T", " "),
+                    )
+                  : "—",
+                link(
+                  repo + "/pull/" + a.number + "/commits/" + a.headRefOid,
+                  a.headRefOid.slice(0, 8),
+                ),
+                a.passed.filter(Boolean).length + " / 3",
+              ]),
+              795,
+            )}
+          <//>`,
+        );
+      const total = () =>
+        p(
+          "Of ",
+          e.rollout.prs.length,
+          " reviewed changes, ",
+          landed.length,
+          " merged and ",
+          pending.length,
+          " remain open as of ",
+          e.rollout.as_of.slice(8, 10),
+          " December at ",
+          e.rollout.as_of.slice(11, 16),
+          " UTC. ",
+          pr(27341),
+          " closed as a duplicate of ",
+          pr(26426),
+          ". The first fixes landed late on December 22. Six of the seven days predate this work.",
+        );
+      const followup = () =>
+        disclosure(
+          "Compare fresh attempts before and after each merge",
+          html`<${Stack} gap="sm">
+            ${p("We took 19 devel push jobs created from December 22 at 21:00 UTC through December 23 at 00:34 UTC that finished successfully or failed. We matched each tested commit and used merge ancestry to split exposure. We counted distinct new remote executions with matching uncached test events, including retries. Cancelled jobs are outside the sample.")}
+            ${table(
+              [
+                "Change",
+                "Target",
+                "Failed / total before",
+                "After",
+                "Median before (s)",
+                "After (s)",
+              ],
+              e.rollout.comparisons.map((x) => [
+                pr(x.pr),
+                x.label,
+                ...[x.before, x.after].map((v) =>
+                  v.process[0] ? v.failures + " / " + v.process[0] : "—",
+                ),
+                num(x.before.process[1]),
+                num(x.after.process[1]),
+              ]),
+              690,
+            )}
+            ${p("Medians measure individual test processes, including failed attempts. Several changes share the same runs. A missing denominator means no fresh execution. The Dispatcher changed from one action to two shards. Compare whole runs in ", link("../latency/#rollout", "the latency report"), ".")}
+          <//>`,
         );
 
       const get = (n) => e.sample.find((s) => s.pr === n);
@@ -290,14 +385,14 @@
       const content = () => [
         start(
           "Time to green",
-          "6m 27s at the median · 16m 26s at p90",
+          "6m 58s at the median · 17m 17s at p90",
           "Reliability",
         ),
         section(
           "week",
-          "Only 127 of 2,195 green heads finished in under two minutes",
+          "Only 92 of 2,172 green heads finished in under two minutes",
           p(
-            "The three required jobs passed on 2,195 of 3,047 PR heads. Bazel finished last on 1,759 greens, including ties. Lint became a second bottleneck. Its p90 rose from 116 seconds in the 5–11 December snapshot to 419 seconds this week.",
+            "The three required jobs passed on 2,172 of 3,059 PR heads. Bazel finished last on 1,771 greens, including ties. Lint became a second bottleneck. Its p90 rose from 116 seconds in the 5–11 December snapshot to 415 seconds this week.",
           ),
           sampleChart(
             e.workflow_days.map((d) => ({
@@ -312,41 +407,125 @@
             "Minutes from PR event to required green by first winning workflow creation day in December UTC",
           ),
           p(
-            "Minutes to green by workflow creation day in December UTC. All 2,195 first winning workflows began on the arrival day. On the 17th, 352 of 572 greens touched Debundle Lean. On the 21st, Agentplane accounted for 176 of 237. Both the work mix and time within each group can move the median.",
+            "Minutes to green by workflow creation day in December UTC. All 2,172 first winning workflows began on the arrival day. On the 17th, 352 of 572 greens touched Debundle Lean. On the 22nd, Agentplane accounted for 145 of 235. Both the work mix and time within each group can move the median.",
           ),
-          disclosure(
-            "Daily denominators and verdicts",
-            table(
-              [
-                "Dec",
-                "Arrivals",
-                "Green",
-                "Median / p90 (s)",
-                "Red only",
-                "Replaced",
-                "Cancelled",
-                "Unknown",
-              ],
-              e.daily.map((d) => [
-                d.day.slice(-2),
-                d.heads,
-                d.green[0],
-                pair(d.green),
-                ...["red", "superseded", "cancelled", "unresolved"].map(
-                  (k) => d.states[k] || 0,
-                ),
-              ]),
-              700,
-            ),
+          cutoff,
+          scrollTip,
+          table(
+            [
+              "Dec",
+              "Arrivals",
+              "Green",
+              "Median / p90 (s)",
+              "Red only",
+              "Replaced",
+              "Cancelled",
+              "Unknown",
+            ],
+            e.daily.map((d) => [
+              d.day.slice(-2),
+              d.heads,
+              d.green[0],
+              pair(d.green),
+              ...["red", "superseded", "cancelled", "unresolved"].map(
+                (k) => d.states[k] || 0,
+              ),
+            ]),
+            700,
           ),
           p(
-            "In the ",
-            older("latency", "5–11 December study"),
-            ", 1,670 of 2,380 reached green in 283 / 805 seconds. This week’s follow-up is capped at six hours per head and omits ambiguous reuse. Treat the difference as descriptive. ",
-            link("#opportunities", "Ranked experiments"),
+            "The ",
+            previous("latency", "15–21 December snapshot"),
+            " measured 387 / 986 s across 2,195 greens. This window replaces December 15 with December 22. The six shared days make this a rolling comparison. ",
+            link("#opportunities", "Next experiments"),
             " · ",
             link("#two-minutes", "Time budgets"),
           ),
+        ),
+        section(
+          "rollout",
+          "Dispatcher waits now overlap. Lean rebuilds touch fewer modules.",
+          total(),
+          sub("Dispatcher · 856 s to 510 s for the longest test process"),
+          p(
+            "Before ",
+            pr(27381),
+            ", three devel runs took a median 856 s each. Across five runs with two isolated K3s shards, the slower shard took a median 510 s. Median combined process time rose to 939 s. These clocks exclude queueing and worker preparation. Other changes landed during the sample.",
+          ),
+          p(
+            tag(27424),
+            " would shorten the fixture lease from 120 to 100 s. One six-case comparison reduced the interval across both shards from 530 to 480 s and summed worker time from 945 to 865 s. All four ownership losses still waited for natural expiry. Keep production at 120 s. Compare at least ten fresh pairs before adding more shards.",
+          ),
+          disclosure(
+            "Eight devel runs and their worker cost",
+            table(
+              ["Push", "Shard times (s)", "Longest", "Sum"],
+              e.dispatcher.map((d, i) => [
+                inv(d.inv, "Run " + (i + 1)),
+                d.shard_s.map(num).join(" + "),
+                num(d.longest_s),
+                num(d.total_s),
+              ]),
+              415,
+            ),
+          ),
+          sub("Lean · critical path in paired edits"),
+          table(
+            ["PR", "Edited code · work", "Actions", "Before (s)", "After (s)"],
+            e.experiments.map(([n, kind, counts, b, a, bi, ai]) => [
+              pr(n),
+              kind,
+              counts,
+              inv(bi, b),
+              inv(ai, a),
+            ]),
+            535,
+          ),
+          p(
+            "These merged changes build on ",
+            pr(27364),
+            " and ",
+            pr(27370),
+            ". Each row compares the same kind of edit with warm dependencies. The checked-job edit cut elapsed Bazel time from 404 to 103 s. All 408 emitted JavaScript files matched. The one-time split itself cost 399 s on the critical path. Each experiment has its own baseline. The savings cannot be added.",
+          ),
+          sub("Selection and fixture startup"),
+          p(
+            pr(27425),
+            " saved about six seconds on warm edits to existing sources. All seven ",
+            inv("38f4d5b6-03c8-4aa5-8f98-193f08bed8b8", "Python and Markdown"),
+            " and ",
+            inv("5dccf032-86cc-444b-a989-37f6c4b923f7", "other replay pairs"),
+            " matched the full selector on affected, build and test labels. Structural and mixed edits keep the full query.",
+          ),
+          p(
+            "Controller database templates in ",
+            pr(27418),
+            " reduced a matched run from ",
+            inv("5effe888-d643-4e76-8ed4-49e022ee1786", "247 s"),
+            " to ",
+            inv("18545b57-f8d6-49f4-9af0-0529995a6356", "200 s"),
+            " across the same 240 entries. Faster claim reconciliation in ",
+            pr(27367),
+            " cut Pod storage from 158–161 s to 92 s. Session deletion did not improve.",
+          ),
+          p(
+            "Thread browser setup overlapped the API server and PostgreSQL in ",
+            pr(27378),
+            ". Median setup fell from 60.4 to 56.1 s while the slowest attempt rose from 123 to 130 s. Reusing the Environments peer in ",
+            pr(27394),
+            " later cut the median Dispatcher-to-App phase from 3.8 to 2.5 s. Neither comparison establishes a faster PR tail.",
+          ),
+          p(
+            "For the ",
+            pending.length,
+            " open changes, the remaining latency questions are the lease and on-demand Rustfmt ",
+            tag(19640),
+            ". ",
+            link("../reliability/#rollout", "Reliability follow-up"),
+            " covers CLI retries, release downloads, quiesce and Settings.",
+          ),
+          followup(),
+          registry(),
         ),
         section(
           "classes",
@@ -388,9 +567,17 @@
             690,
           ),
           p(
-            "Seconds across 2,195 greens. Ready runs from the PR event to job completion. Assignment starts at job creation, run starts at assignment, and receipt measures delivery to CDviz after completion. Four heads tied. Parallel clocks overlap.",
+            "Seconds across 2,172 greens. Ready runs from the PR event to job completion. Assignment starts at job creation, run starts at assignment, and receipt measures delivery to CDviz after completion. Three heads tied. Parallel clocks overlap.",
           ),
-          sub("Test execution and the queue are separate costs"),
+          sub("Queue and execution · 15–21 December examples"),
+          p(
+            "We retained the ",
+            previous(
+              "latency",
+              "previous 27 timelines and four profile summaries",
+            ),
+            " to compare mechanisms. Their class ranks refer to that earlier sample.",
+          ),
           p(
             "The Firecracker test took 735 s on ",
             pr(26235),
@@ -402,7 +589,7 @@
           disclosure(
             "How the 27 examples were selected and when signals arrived",
             html`<${Stack}>
-              ${p("We took the p15, median and p90 green in each class with passes. Matched logs connect the tested merge to one outer invocation per job, with 19 linked ordinary-test invocations and eight empty selections. The sample overweights small classes.")}
+              ${p("For 15–21 December we took the p15, median and p90 green in each class with passes. Matched logs connect the tested merge to one outer invocation per job, with 19 linked ordinary-test invocations and eight empty selections. The sample overweights small classes.")}
               ${table(
                 ["Since head event", "n", "Median / p90 (s)"],
                 Object.entries(e.sample_clocks).map(([k, x]) => [
@@ -418,13 +605,13 @@
           disclosure(
             "Runner occupancy, test cost and worker readiness",
             html`<${Stack}>
-              ${p("Across 131,885 completed jobs overlapping the window, assigned concurrency peaked at 40. Of 10,080 minute samples, 308 reached 40 and 170 also had a waiting Bazel job. Only 170 of 1,808 samples with a Bazel wait met that condition. CodeQL overlapped none. This is sampled contention, without a quota or live pending-check census.")}
+              ${p("Across 129,687 completed jobs overlapping December 16–22, assigned concurrency peaked at 40. Of 10,080 minute samples, 303 reached 40 and 170 also had a waiting Bazel job. Only 170 of 1,758 samples with a Bazel wait met that condition. CodeQL overlapped none. This is sampled contention, without a quota or live pending-check census.")}
               ${table(
                 ["Workflow · all events", "Occupied hours"],
                 e.occupancy.top.map(([n, v]) => [n.split("/").pop(), v]),
                 370,
               )}
-              ${p("The 27 remote commands queued for a median 0.06 s. Across 1,054 distinct new TestRunner actions, median / p90 queue was 0.061 / 0.068 s and preparation 0.45 / 0.93 s. Process work overlaps. Missing CPU measurements are shown as unknown.")}
+              ${p("In the December 15–21 sample the 27 remote commands queued for a median 0.06 s. Across 1,054 distinct new TestRunner actions, median / p90 queue was 0.061 / 0.068 s and preparation 0.45 / 0.93 s. Process work overlaps. Missing CPU measurements are shown as unknown.")}
               ${table(
                 [
                   "Target",
@@ -442,62 +629,84 @@
                 ]),
                 640,
               )}
-              ${p("Mimir reported eight desired KVM workers at 2,677 of 5,012 observed two-minute points. At 1,572 of the 2,645 with registration data, fewer than eight registered. Eight registered and eight running tasks coincided at 168 points. Weekly recycling counters imply about 1,146 hits and 744 misses. A hit cannot establish a clean application baseline.")}
+              ${p("Mimir reported eight desired KVM workers at 2,439 of 5,014 observed two-minute points. At 1,031 of the 2,415 with registration data, fewer than eight registered. Eight registered and eight running tasks coincided at 182 points. Weekly recycling counters imply about 1,234 hits and 771 misses over December 16–22. Grouping by service, job and endpoint confirmed a single scrape source. A hit cannot establish a clean application baseline.")}
               ${p("During the ", path(26235, "390 s delay"), " on 18 December from 04:20:32 UTC, 24 of 27 fifteen-second samples had eight registered. Running tasks peaked at six and reservations at nine. The action could be waiting on placement, compatibility or scheduling. Its worker receipt could not be established from the queue clock. The ", source("cluster/cdk8s/buildbuddy_kvm_worker.py", "scaler"), " already allows backlog-driven scale-up to eight after ", pr(23700), " and ", pr(23919), ". The live pool showed seven of seven ready on 22 December.")}
             <//>`,
           ),
         ),
         section(
           "opportunities",
-          "What to optimize first",
-          sub("1. Shorten the Lean dependency chain"),
+          "Where the next minute could come from",
+          sub("1. Measure unused formatter setup"),
           p(
-            "Debundle Lean accounts for 944 greens. On ",
-            pr(25769),
-            ", Lean compilation occupied 179.59 s of a ",
-            path(25769, "180.15 s critical path"),
-            " and the longest individual compile took 17.38 s. Even removing the entire chain would leave at least 157 s because lint ended then.",
-          ),
-          p(
-            "Replay a private proof edit and a public definition control on the split CLI from ",
-            pr(27225),
-            ". Profile the longest import chain in both configurations. Move independent checks off the executable path only if axiom checks, refusals, CLI outputs and emitted JavaScript stay identical. Compare fresh actions, CPU and required green.",
-          ),
-          sub("2. Keep unused formatters off the lint setup path"),
-          p(
-            "Setup took 55 / 359 s and lasted at least five minutes on 267 greens. Lint alone kept 55 otherwise timely heads above the two-minute threshold. On ",
+            "Lint setup took 58 / 355 s at the median and p90. It exceeded or reached five minutes on 261 green heads. Lint alone kept 48 otherwise timely heads above two minutes. In the earlier sample, ",
             job(get(26389).lint, "#26389"),
-            " setup took 1,142 s, including a 999 s gap before Nix reported copying Rustfmt. The hook skipped. The gap does not isolate one download.",
+            " spent 1,142 s on setup while the Rustfmt hook skipped.",
           ),
           p(
-            "Revisit the pinned on-demand formatter in ",
-            pr(19640),
-            ". Compare cold and warm Rust and non-Rust changes, ensure offline developer use still works and fail closed when the pinned tool is unavailable. ",
-            pr(26523),
-            " already removed the build clients. Setup p90 was 399 s before its merge and 255 s after, on 1,569 and 626 greens with different cache exposure.",
-          ),
-          sub("3. Explain KVM admission before buying more slots"),
-          p(
-            "Compare reservation, registration, assignment and compatibility on another busy eight-worker burst. For long execution, replay warm and clean fixtures with identical layers and guest lifecycle checks. ",
-            path(26844, "#26844"),
+            "On ",
+            job(e.lint_followup[0], "#27434"),
             " and ",
-            path(26986, "#26986"),
-            " spent 747 and 441 s executing. Both retained profiles, but their fixture receipts returned HTTP 404. A warm or cold cause remains unverified.",
+            job(e.lint_followup[1], "#27435"),
+            ", setup took 636 and 107 s. The gaps before Nix mentioned Rustfmt were 462 and 71 s. Parallel downloads prevent attributing those gaps to one tool. Recheck ",
+            tag(19640),
+            " on matched cold and warm Rust and non-Rust edits. Require offline use, the same pinned formatter and a failing check when it is unavailable.",
+          ),
+          sub("2. Locate the delay before Firecracker starts"),
+          p(
+            "The fixture now overlaps image imports with service startup in ",
+            pr(27404),
+            ", uses a disk-only runner image in ",
+            pr(27420),
+            " and watches checkpoints in ",
+            pr(27416),
+            ". That removes 86.5 MiB of duplicate image content. The ",
+            inv("09a4fb29-3993-49f7-b24c-453dc18b1345", "checkpoint run"),
+            " preserved the guest process and boot ID across both resumes with zero OOM kills.",
           ),
           p(
-            "Keep the independent settings roll and the full suspend path. In ",
-            path(25058, "#25058"),
-            " the reader-roll action spent 581 s across a failed setup and a shared retry. ",
-            link("../reliability/", "Retry evidence"),
-            " separates teardown, token and cluster issues.",
+            "Four selected traces spent 2.63–39.94 s between launcher start and the first VMM log, 0.10–0.12 s configuring the VMM and 4.73–23.03 s from boot to thaw. Profile ",
+            source("agentplane/firecracker/host/storage.go", "Storage.Prepare"),
+            " alongside network setup on fresh and recycled workers. If directory sync dominates, test batching same-directory flushes before activation. Preserve file durability, state and workspace boundaries, and crash recovery.",
           ),
-          sub("4. Test incremental selection on narrow edits"),
+          disclosure(
+            "Guest startup spans in seconds",
+            table(
+              [
+                "Run",
+                "To launcher",
+                "To VMM",
+                "To boot",
+                "To thaw",
+                "To ready",
+              ],
+              e.startup.examples.map(([id, ...values]) => [
+                inv(id, id.slice(0, 8)),
+                ...values,
+              ]),
+              505,
+            ),
+          ),
           p(
-            "The eight empty selections still spent 62–120 s in the outer command. ",
-            job(get(26304), "#26304"),
-            " took 134 s to green, including 88 s in that command. Compare a versioned graph against the full ",
-            source("devinfra/ci/bazel_ci.py", "selector"),
-            " on both parents, generated inputs, module loads and defaults. Fall back to the full graph on uncertainty. Preserve exact merge validation.",
+            "For KubeVirt, ",
+            pr(27398),
+            " overlapped the API wait with 22 s of PKI setup. ",
+            pr(27397),
+            " reduced retained memory on a stopped worker. Verify the next guest actually reuses it. The canary and discard changes ",
+            pr(27412),
+            " and ",
+            pr(27413),
+            " need separate rollout evidence. Check reservation and assignment during another eight-worker burst before adding capacity.",
+          ),
+          sub("3. Check whether Lean still sets the deadline"),
+          p(
+            "Debundle Lean accounted for 828 greens. In the ",
+            previous("latency", "15–21 December sample"),
+            ", ",
+            pr(25769),
+            " spent 179.59 s compiling Lean on a ",
+            path(25769, "180.15 s path"),
+            ". Lint still took 157 s. Repeat public and private edit profiles on the new dependency graph. Split another import only if the same edge repeatedly delays the final gate and proof audits, refusals and generated bytes stay identical.",
           ),
           disclosure(
             "Earlier experiments that still constrain the decision",
@@ -519,7 +728,7 @@
             ),
             " tested weighted placement for the Action presentation suite. Both arms passed 529 cases in the ",
             inv("bbf765f9-0996-4b81-b8d8-d324217cb64f", "paired trial"),
-            ". The slowest process fell from 171.77 to 171.20 s. Keep the current placement. This week’s Thread browser test is a separate suite, with 5,799 process-seconds across 48 actions in the selected jobs. The ",
+            ". The slowest process fell from 171.77 to 171.20 s. Keep the current placement. The December 15–21 Thread browser sample covered a separate suite, with 5,799 process-seconds across 48 actions in the selected jobs. The ",
             pr(27339),
             " fix targets one reload race.",
           ),
@@ -545,12 +754,12 @@
             590,
           ),
           p(
-            "Subtract the budget from each named completion offset, floor at zero, then take the latest gate again for each head. These are optimistic scenarios. Even taking five minutes off Bazel would leave the median at 187 s. Reaching two minutes for most heads requires changes across selection, affected work and the parallel gates.",
+            "Subtract the budget from each named completion offset, floor at zero, then take the latest gate again for each head. These are optimistic scenarios. Even taking five minutes off Bazel would leave the median at 218 s. Reaching two minutes for most heads requires changes across selection, affected work and the parallel gates.",
           ),
         ),
         method(
           p(
-            "Path classes use base-to-head merge-base diffs. Text wins first, followed by Agentplane, Debundle, cluster or Terraform, CI tooling, Nix and other. The evidence contains the exact selected revisions, offsets and four profile summaries. The 27-job sample helps identify mechanisms. It overrepresents small classes.",
+            "Path classes use base-to-head merge-base diffs. Text wins first, followed by Agentplane, Debundle, cluster or Terraform, CI tooling, Nix and other. The evidence includes all current head offsets and the earlier profiles. The 27-job sample helps identify mechanisms. It overrepresents small classes.",
           ),
         ),
       ];

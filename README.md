@@ -10,9 +10,9 @@ report snapshots. The [report index](index.html) links each review and its obser
 
 - **CI test cost:** [test and fixture audit](ci-test-cost/index.html), with fresh Action and Thread browser costs, devel push controls, and a current dependency graph probe. [Evidence](ci-test-cost/evidence.json) · [Manifest](ci-test-cost/manifest.json)
 
-- **Latency (15–21 December UTC)** [Time to green](latency/index.html) reached 387 / 986 seconds at median and p90 across 2,195 greens. [PR timelines](latency/index.html#startup) · [Ranked experiments](latency/index.html#opportunities) · [Two-minute scenarios](latency/index.html#two-minutes) · [Evidence](latency/evidence.json) · [Manifest](latency/manifest.json)
+- **Latency (16–22 December UTC)** [Time to green](latency/index.html) reached 418 / 1,037 seconds at median and p90 across 2,172 greens. December 22 has shorter follow-up. [Merged and open changes](latency/index.html#rollout) · [PR timelines](latency/index.html#startup) · [Next experiments](latency/index.html#opportunities) · [Two-minute scenarios](latency/index.html#two-minutes) · [Evidence](latency/evidence.json) · [Manifest](latency/manifest.json)
 
-- **Reliability (15–21 December UTC)** [The weekly report](reliability/index.html) identifies 44 verified false-red heads and five PR test recoveries across two samples. [Test fixes](reliability/index.html#fixes) · [Checks at merge](reliability/index.html#merges) · [Evidence](reliability/evidence.json) · [Manifest](reliability/manifest.json)
+- **Reliability (16–22 December UTC)** [The weekly report](reliability/index.html) identifies 42 verified false-red heads and four test recoveries in a 70-head sample. [Rollout and open PRs](reliability/index.html#rollout) · [Test fixes](reliability/index.html#fixes) · [Checks at merge](reliability/index.html#merges) · [Evidence](reliability/evidence.json) · [Manifest](reliability/manifest.json)
 
 - **Visual reliability:** [report](visual-reliability/index.html), with a visual operation geometry failure, measured visual History cache exposure and current Chart.js patch applicability. [Evidence](visual-reliability/evidence.json) · [Manifest](visual-reliability/manifest.json)
 
