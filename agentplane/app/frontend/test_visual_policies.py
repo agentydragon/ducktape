@@ -1182,11 +1182,18 @@ async def test_volumes_inventory(view: VisualPage, app: AgentplaneFixture) -> No
     await view.capture(name="confirm_volume_deletion", target=dialog)
     await dialog.get_by_role("button", name="Cancel").click()
     await expect(dialog).to_have_count(0)
+    search = view.page.get_by_role("searchbox", name="Search volumes")
+    await search.fill("DirectoryTree")
+    details = table.locator("details").filter(has_text="de124a9d")
+    await details.locator("summary").click()
     await delete.click()
     await dialog.get_by_role("button", name="Delete volume", exact=True).click()
     await expect(dialog).to_have_count(0)
     await expect(table.get_by_role("link", name="ready-sandbox")).to_be_visible()
     await expect(table.get_by_text(uid[:8], exact=True)).to_have_count(0)
+    await expect(search).to_have_value("DirectoryTree")
+    await expect(details).to_have_js_property("open", True)
+    await view.capture(name="after_volume_deletion", target=view.page.locator("#app"))
 
 
 @DESKTOP_AND_MOBILE

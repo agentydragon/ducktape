@@ -357,8 +357,9 @@ blocking launches using template defaults. The Volumes page (/volumes) lists all
 including attached and deleting ones, with links to the attached Sandboxes. Only the inventory
 offers deletion. An unattached volume with a pinned pending, bound, lost or missing claim can be
 deleted after confirming its full ID and storage details. The service rechecks attachment and claim
-ownership. The page refreshes after each attempt and offers a retry for unfinished deletions,
-including claims still terminating. It never retries a deletion automatically.
+ownership. A confirmed deletion removes just that row, preserving the search and expanded
+details. An uncertain result refreshes the inventory in place and offers a retry for unfinished
+deletions, including claims still terminating. The page never retries a deletion automatically.
 
 The Sandboxes list includes a Runtime assignments table from the EnvironmentService's paginated
 inventory. It shows each Environment's Runtime generation, incarnation, host and port, expected peer

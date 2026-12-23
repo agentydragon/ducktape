@@ -26,6 +26,7 @@ export function useVolumes(): {
   loading: boolean;
   listError: JSX.Element | null;
   refresh: () => void;
+  remove: (uid: string) => void;
 } {
   const [items, setItems] = useState<Volume[]>([]);
   const [revision, setRevision] = useState(0);
@@ -62,7 +63,8 @@ export function useVolumes(): {
         </Button>
       </Group>
     );
-  return { items, loading, listError, refresh };
+  const remove = (uid: string) => setItems((current) => current.filter((v) => v.request?.uid !== uid));
+  return { items, loading, listError, refresh, remove };
 }
 
 function Attachment({ volume: v }: { volume: Volume }): JSX.Element {
@@ -86,16 +88,22 @@ function VolumeTable({
   items,
   onPick,
   onDelete,
-}: { items: Volume[] } & (
+  stale = false,
+}: { items: Volume[]; stale?: boolean } & (
   | { onPick: (uid: string) => void; onDelete?: never }
   | { onPick?: never; onDelete: (request: CreateVolumeRequest) => void }
 )): JSX.Element {
   const [query, setQuery] = useState("");
   const [references, setReferences] = useState<Map<string, string[]> | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
+  // Session references cover all stores. Removing one row does not invalidate
+  // the others; a fresh inventory read does.
+  const needsReferences = !!onDelete && items.some((v) => v.request?.purpose === "HarnessStore");
   useEffect(() => {
-    if (!onDelete || !items.some((v) => v.request?.purpose === "HarnessStore")) return;
+    if (!needsReferences || stale) return;
     let active = true;
+    setReferences(null);
+    setFailure(null);
     void listIdentitySessions()
       .then((sessions) => {
         if (!active) return;
@@ -112,7 +120,7 @@ function VolumeTable({
     return () => {
       active = false;
     };
-  }, [items, onDelete]);
+  }, [needsReferences, stale]);
   const visible = items.filter((v) =>
     [
       v.request?.uid,
@@ -212,6 +220,7 @@ function VolumeTable({
                             size="compact-xs"
                             variant="light"
                             color="red"
+                            disabled={stale}
                             aria-label={`${v.deleting ? "Retry deleting" : "Delete"} volume ${r.uid}`}
                             onClick={() => onDelete(r)}
                           >
@@ -298,7 +307,7 @@ export function VolumePicker({
 }
 
 export function VolumesPage(): JSX.Element {
-  const { items, loading, listError, refresh } = useVolumes();
+  const { items, loading, listError, refresh, remove } = useVolumes();
   const [target, setTarget] = useState<CreateVolumeRequest | null>(null);
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
@@ -308,13 +317,14 @@ export function VolumesPage(): JSX.Element {
     setFailure(null);
     try {
       await deleteVolume(request.uid);
+      remove(request.uid);
     } catch (error) {
       setFailure(`Could not confirm deletion of volume ${request.uid}. ${displayableError(error)}`);
+      // An uncertain request can leave a claim terminating or reveal a new attachment.
+      refresh();
     } finally {
       setPending(false);
       setTarget(null);
-      // Even a failed request can leave a claim terminating or reveal a new attachment.
-      refresh();
     }
   }
 
@@ -336,10 +346,15 @@ export function VolumesPage(): JSX.Element {
           {failure}
         </Text>
       )}
-      {loading ? (
-        <Text role="status">Loading volumes…</Text>
-      ) : (
-        (listError ?? <VolumeTable items={items} onDelete={setTarget} />)
+      {listError}
+      {loading && !items.length && <Text role="status">Loading volumes…</Text>}
+      {items.length > 0 && (loading || listError) && (
+        <Text size="sm" c="dimmed" role="status">
+          {loading ? "Refreshing volumes…" : "Last seen volumes"}
+        </Text>
+      )}
+      {(items.length > 0 || (!loading && !listError)) && (
+        <VolumeTable items={items} onDelete={setTarget} stale={loading || !!listError} />
       )}
       {target && (
         <Modal

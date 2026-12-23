@@ -92,6 +92,47 @@ func TestIndependentVolumeClasses(t *testing.T) {
 	}
 }
 
+// Simulate the protection controller releasing its finalizer just after the
+// first read observes the terminating claim.
+type protectedClaimServer struct{ claimServer }
+
+func (c protectedClaimServer) Get(ctx context.Context, key client.ObjectKey, o client.Object, opts ...client.GetOption) error {
+	if err := c.WithWatch.Get(ctx, key, o, opts...); err != nil {
+		return err
+	}
+	if pvc, ok := o.(*corev1.PersistentVolumeClaim); ok && pvc.DeletionTimestamp != nil {
+		released := pvc.DeepCopy()
+		released.Finalizers = nil
+		return c.WithWatch.Update(ctx, released)
+	}
+	return nil
+}
+
+func TestDeleteVolumeWaitsForClaimProtection(t *testing.T) {
+	objects := baseReader(t)
+	rpc := serveDiscovery(t, objects.reading(protectedClaimServer{claimServer{objects.objects}}), runtimeconfig.Catalog{})
+	ctx := serviceContext(t, peertls.ActionsURI)
+	r := &pb.CreateVolumeRequest{Uid: uuid.NewString(), Purpose: "Workspace", Layout: "DirectoryTree", StorageClass: "ssd", CapacityBytes: 1 << 30}
+	volume, err := rpc.CreateVolume(ctx, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pvc corev1.PersistentVolumeClaim
+	if err := objects.objects.Get(ctx, client.ObjectKey{Namespace: discoveryNamespace, Name: volume.ClaimName}, &pvc); err != nil {
+		t.Fatal(err)
+	}
+	pvc.Finalizers = []string{"kubernetes.io/pvc-protection"}
+	if err := objects.objects.Update(ctx, &pvc); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rpc.DeleteVolume(ctx, &pb.DeleteVolumeRequest{Uid: r.Uid}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rpc.GetVolume(ctx, &pb.GetVolumeRequest{Uid: r.Uid}); status.Code(err) != codes.NotFound {
+		t.Fatalf("after removal: %v", err)
+	}
+}
+
 type lostReply struct{ claimServer }
 
 func (c lostReply) Create(ctx context.Context, o client.Object, opts ...client.CreateOption) error {

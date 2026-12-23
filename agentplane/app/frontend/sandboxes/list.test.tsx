@@ -622,14 +622,17 @@ it("refreshes after an unconfirmed delete and lets the operator finish it explic
     [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
       (button) => button.textContent === "Delete volume"
     )!;
+  const search = container.querySelector('input[type="search"]');
   await act(async () => volumeButton(container, "Delete volume volume-a").click());
   expect(remove).not.toHaveBeenCalled();
   await act(async () => confirm().click());
   expect(remove).toHaveBeenCalledExactlyOnceWith("volume-a");
+  expect(container.querySelector('input[type="search"]')).toBe(search);
   expect(container.querySelector('[role="alert"]')?.textContent).toContain("PVC still terminating");
   await act(async () => volumeButton(container, "Retry deleting volume volume-a").click());
   await act(async () => confirm().click());
   expect(remove).toHaveBeenCalledTimes(2);
+  expect(sandboxClient.listVolumes).toHaveBeenCalledTimes(2);
   expect(container.textContent).toContain("No retained volumes.");
   expect(container.querySelector('[role="alert"]')).toBeNull();
 });
