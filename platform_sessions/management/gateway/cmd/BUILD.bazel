@@ -12,7 +12,6 @@ go_binary(
     importpath = "github.com/agentydragon/ducktape/platform_sessions/management/gateway/cmd",
     pure = "on",
     deps = [
-        "//platform_sessions/frontend",
         "//platform_sessions/management/gateway",
         "//platform_sessions/provider:session_provider_go_proto",
         "@io_bazel_rules_go//go/runfiles",

@@ -36,7 +36,6 @@ _MAX_REPLY_BYTES = 16 * 1024 * 1024
 _MAX_TARGET_LENGTH = 4096
 _METHODS = frozenset({"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"})
 _ISSUE_STATUS = {"sign_in_needed": 409, "challenge_required": 409, "busy": 409, "denied": 403, "upstream_error": 502}
-_VIEWER = "ducktape/attendant/viewer/dist"
 _AUTHORITY = re.compile(r"(?:[a-zA-Z0-9.-]+|\[[a-fA-F0-9:.]+\])(?::[0-9]{1,5})?")
 
 
@@ -117,13 +116,6 @@ def _reply_response(reply: Reply) -> Response:
     return Response(
         content=body, status_code=reply.status, media_type=media_type, headers={"Content-Disposition": "attachment"}
     )
-
-
-def _viewer_asset(filename: str, media_type: str) -> FileResponse:
-    path = Runfiles.CreateOrRaise().Rlocation(f"{_VIEWER}/{filename}")
-    if path is None or not Path(path).is_file():
-        raise HTTPException(status_code=503, detail="viewer_unavailable")
-    return FileResponse(Path(path), media_type=media_type)
 
 
 def owner_oidc_config(public_origin: str, env: Mapping[str, str]) -> LoginConfig:
@@ -251,11 +243,13 @@ def create_app(
         response.headers.setdefault("Content-Security-Policy", "default-src 'none'; sandbox; frame-ancestors 'none'")
         return response
 
+    viewer_dir = Path(str(Runfiles.CreateOrRaise().root() / "ducktape/attendant/viewer/dist"))
+
     @app.get("/")
     async def index(request: Request) -> Response:
         if oidc is not None and signed_in(request) is None:
             return RedirectResponse("/auth/login", status_code=303)
-        response = _viewer_asset("index.html", "text/html")
+        response = FileResponse(viewer_dir / "index.html")
         expected = origin(request)
         websocket_origin = "" if expected is None else " ws" + expected.removeprefix("http")
         response.headers["Content-Security-Policy"] = (
@@ -264,17 +258,9 @@ def create_app(
         )
         return response
 
-    @app.get("/main.js")
-    async def javascript(request: Request) -> FileResponse:
-        if oidc is not None:
-            await require_owner(request)
-        return _viewer_asset("main.js", "application/javascript")
-
-    @app.get("/main.css")
-    async def stylesheet(request: Request) -> FileResponse:
-        if oidc is not None:
-            await require_owner(request)
-        return _viewer_asset("main.css", "text/css")
+    viewer_files = APIRouter(dependencies=[] if oidc is None else [Depends(require_owner)])
+    viewer_files.frontend("/", directory=viewer_dir, fallback=None)
+    app.include_router(viewer_files)
 
     @app.get("/healthz")
     async def health() -> dict[str, bool]:

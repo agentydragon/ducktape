@@ -1,7 +1,7 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@aspect_rules_ts//ts:defs.bzl", "ts_config")
-load("//devinfra/js:spa_bundle.bzl", "spa_bundle")
 load("//devinfra/js:ts_library.bzl", "ts_library")
+load("//devinfra/js:vite_bundle.bzl", "vite_bundle")
 
 package(default_visibility = ["//attendant:__pkg__"])
 
@@ -27,6 +27,7 @@ ts_library(
     srcs = ["main.tsx"],
     tsconfig = ":tsconfig",
     deps = [
+        ":css",
         ":desktop",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
@@ -41,13 +42,10 @@ js_library(
     srcs = ["viewer.css"],
 )
 
-spa_bundle(
+vite_bundle(
     name = "bundle",
-    entry_point = "main.js",
-    jsx = "automatic",
-    sourcemap = False,
-    deps = [
-        ":css",
+    srcs = [
+        "index.html",
         ":main",
     ],
 )
