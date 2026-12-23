@@ -290,10 +290,9 @@ private theorem mem_placedMembers {chunk : ChunkPlacement} {i : Nat} {binding re
 /-- Exact membership supplies both inclusion checks. Only the owner and the
 source witness need to be checked separately for each selector. -/
 private theorem inclusions {chunk : ChunkPlacement} {index : Std.HashMap String (List Nat)}
-    {direct : List Pin} {hits : List Matched} {input : GraphInput}
+    {direct : List Pin} {hits : List Matched}
     (owners : direct.all (pinOwner chunk index) = true)
-    (rows : hits.all (hitOwner chunk) = true)
-    (observed : hits.all (witnessed input chunk.file) = true)
+    (rows : hits.all (placed chunk) = true)
     (members : (placedMembers chunk).Perm (requestedMembers index direct hits)) :
     direct.all (atRow chunk index) = true ∧ hits.all (placed chunk) = true := by
   have present {i binding readable} (h : ⟨i, binding, readable⟩ ∈ requestedMembers index direct hits) :
@@ -308,18 +307,7 @@ private theorem inclusions {chunk : ChunkPlacement} {index : Std.HashMap String 
       simp only [atRow, hi, owner, Bool.true_and]
       exact present (List.mem_append.mpr (.inl (List.mem_flatMap.mpr ⟨pin, hp, by simp [hi]⟩)))
     · contradiction
-  · refine List.all_eq_true.mpr fun hit hh => ?_
-    simp only [placed, List.all_eq_true.mp rows hit hh, Bool.true_and]
-    cases named : hit.target.names with
-    | none => rfl
-    | some pair =>
-      cases bound : hit.binding with
-      | none =>
-        have valid := List.all_eq_true.mp observed hit hh
-        cases node : sourceNode input chunk.file hit.ordinal <;>
-          simp [witnessed, node, witnesses, bound, named] at valid
-      | some binding =>
-        exact present (List.mem_append.mpr (.inr (List.mem_filterMap.mpr ⟨hit, hh, by simp [named, bound]⟩)))
+  · exact rows
 
 private def stalePin (chunk : ChunkPlacement) (pin : Pin) (i : Nat) :=
   s!"{chunk.chunk}::{pin.owner}: binding {pin.binding} has stale resolved ownership or alias at source ordinal {i}"
@@ -373,7 +361,7 @@ def certify (input : GraphInput) (modules : Array SelectorCandidates.ModuleSpec)
   let direct := pins modules
   if h : direct.all (pinOwner chunk index) = true then
     if complete : hits.map (·.target) = targets modules then
-      if placedAll : hits.all (hitOwner chunk) = true then
+      if placedAll : hits.all (placed chunk) = true then
         if observed : hits.all (witnessed input chunk.file) = true then
           let remaining := unclaimed input chunk.file index direct hits
           if let i :: _ := remaining then
@@ -385,7 +373,7 @@ def certify (input : GraphInput) (modules : Array SelectorCandidates.ModuleSpec)
             | _ => pure ()
           if assigned : remaining.all (routed chunk receipt.mode.catchall) = true then
             let ⟨members⟩ ← checkMembers chunk index direct hits
-            have valid := inclusions h placedAll observed members
+            have valid := inclusions h placedAll members
             return ⟨chunk, modules, receipt, origin, complete, valid.2, observed, index, rfl, valid.1,
               remaining, rfl, assigned, members⟩
           let some i := remaining.find? (fun i => !routed chunk receipt.mode.catchall i)
@@ -463,7 +451,8 @@ theorem Checked.witness (source : Checked input) {hit : Matched} (mem : hit ∈ 
 /-- An authored anonymous claim has a real statement at the owned ordinal,
 even when the same owner also requested named declarations. -/
 theorem Checked.anonymousStatement (source : Checked input) {target : MatchTarget}
-    (wanted : target ∈ targets source.modules) (unnamed : target.names = none) :
+    (wanted : target ∈ targets source.modules) (unnamed : target.names = none)
+    (ordinary : target.throughLeading = false) :
     ∃ hit ∈ source.receipt.hits, hit.target = target ∧ hit.binding = none ∧
       row source.chunk hit.ordinal = some (hit.ordinal, some target.owner) ∧
       ∃ node, sourceNode input source.chunk.file hit.ordinal = some node ∧
@@ -471,10 +460,10 @@ theorem Checked.anonymousStatement (source : Checked input) {target : MatchTarge
   obtain ⟨hit, mem, same, owned⟩ := source.matched wanted
   obtain ⟨node, found, valid⟩ := source.witness mem
   cases binding : hit.binding with
-  | some _ => simp [witnesses, same, unnamed, binding] at valid
+  | some _ => simp [witnesses, same, unnamed, ordinary, binding] at valid
   | none =>
-    exact ⟨hit, mem, same, binding, by simpa [placed, hitOwner, same, unnamed] using owned,
-      node, found, by simpa [witnesses, same, unnamed, binding] using valid⟩
+    exact ⟨hit, mem, same, binding, by simpa [placed, hitOwner, same, unnamed, ordinary] using owned,
+      node, found, by simpa [witnesses, same, unnamed, ordinary, binding] using valid⟩
 
 theorem Checked.binding (source : Checked input) (pin : Pin) (direct : pin ∈ pins source.modules) :
     ∃ i, (declarations input source.chunk.file).getD pin.binding [] = [i] ∧
