@@ -2605,5 +2605,7 @@ Set `DEBUNDLE_PROFILE=1` to record elapsed nanoseconds on stderr, one
 runs with the same input, options and `proofRoute`. Raw `log` includes
 `link` and `startup`; authored runs time `select` per chunk, then `plan`,
 `link`, `execute` and `startup` separately. Both time entry parsing,
-discovery and `publish` (including staged readback). Durations include
-waiting for I/O and can overlap; don't sum nested measurements.
+discovery and `publish` (including staged readback). Publication also reports
+`publish-write`, `publish-readback` (including reparsing emitted modules), and
+`publish-verify` (the graph checks over that readback). These are nested within
+`publish`. Durations include waiting for I/O; don't sum nested measurements.

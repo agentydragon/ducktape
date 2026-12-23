@@ -198,6 +198,17 @@ private def stageModule (stage : System.FilePath) (name text : String) : IO Unit
   IO.FS.createDirAll (file.parent.getD stage)
   IO.FS.writeFile file text
 
+/-- Emit opt-in publication substage timings on stderr without changing the
+normal CLI output. The caller's total `publish` timer remains the envelope. -/
+private def profilePublicationStage {α : Type} (name : String) (action : IO α) : IO α := do
+  unless (← IO.getEnv "DEBUNDLE_PROFILE") == some "1" do return ← action
+  let start ← IO.monoNanosNow
+  try
+    action
+  finally
+    let elapsed := (← IO.monoNanosNow) - start
+    IO.eprintln s!"debundle-profile publish-{name} {elapsed} ns"
+
 /-- Verify every staged module before publishing the directory by rename. -/
 def certifyOutput {α : Type} (parts : List OutputPart) (out work : System.FilePath)
     (check : Readback → IO (Except String α))
@@ -231,18 +242,20 @@ def certifyOutput {α : Type} (parts : List OutputPart) (out work : System.FileP
   IO.FS.createDir stage
   let promoted ← IO.mkRef false
   try
-    for (part, original) in originals do
-      if part.verbatim then
-        let [name] := part.programs.keys |
-          throw (IO.userError "expected one module for a verbatim source")
-        stageModule stage name part.source
-      else
-        let original ← IO.ofExcept original.get
-        for (name, program) in part.programs.toList do
-          let text ← IO.ofExcept ((ESTree.Print.program original program (part.leading.getD name #[])).mapError fun why =>
-            s!"printing {name}: {why}")
-          stageModule stage name text
-    let result ← compareDirectory originals stage collectConstructorOffsets >>= check
+    profilePublicationStage "write" do
+      for (part, original) in originals do
+        if part.verbatim then
+          let [name] := part.programs.keys |
+            throw (IO.userError "expected one output module for a verbatim source")
+          stageModule stage name part.source
+        else
+          let original ← IO.ofExcept original.get
+          for (name, program) in part.programs.toList do
+            let text ← IO.ofExcept ((ESTree.Print.program original program (part.leading.getD name #[])).mapError fun why =>
+              s!"printing {name}: {why}")
+            stageModule stage name text
+    let readback ← profilePublicationStage "readback" <| compareDirectory originals stage collectConstructorOffsets
+    let result ← profilePublicationStage "verify" <| check readback
     if result.isOk then
       IO.FS.rename stage out
       promoted.set true
