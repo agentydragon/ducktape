@@ -1,20 +1,14 @@
 #!/usr/bin/env node
-// Development server: esbuild watch + HTTP server + backend
+// Development server: Vite, which proxies API requests to the backend that this also starts.
 
 import { spawn } from "child_process";
-import esbuild from "esbuild";
-import { createServer, request } from "http";
-import { readFile } from "fs/promises";
+import { existsSync, mkdtempSync } from "fs";
+import { tmpdir } from "os";
+import { delimiter, dirname, join, resolve } from "path";
 import { fileURLToPath } from "url";
-import { delimiter, dirname, extname, join, resolve } from "path";
-import { existsSync } from "fs";
+import { createServer } from "vite";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
-// Tailwind's CSS resolver reads NODE_PATH at module load; these are Bazel's linked npm trees.
-const nodePaths = [resolve(__dirname, "node_modules"), resolve(__dirname, "../../node_modules")];
-process.env.NODE_PATH = [...nodePaths, process.env.NODE_PATH].filter(Boolean).join(delimiter);
-const { default: buildOptions } = await import("./esbuild_config.mjs");
+const root = dirname(fileURLToPath(import.meta.url));
 
 const FRONTEND_PORT = 5173;
 const BACKEND_PORT = 8000;
@@ -57,37 +51,6 @@ async function waitForBackend(timeoutMs = 30000) {
   }
   return false;
 }
-
-const CONTENT_TYPES = {
-  ".html": "text/html",
-  ".js": "application/javascript",
-  ".css": "text/css",
-  ".json": "application/json",
-  ".png": "image/png",
-  ".jpg": "image/jpeg",
-  ".svg": "image/svg+xml",
-  ".woff": "font/woff",
-  ".woff2": "font/woff2",
-  ".ico": "image/x-icon",
-};
-
-// Start esbuild in watch mode
-const ctx = await esbuild.context({
-  ...buildOptions,
-  entryPoints: [resolve(__dirname, "src/main.tsx")],
-  bundle: true,
-  nodePaths,
-  outdir: resolve(__dirname, "dist"),
-  format: "esm",
-  splitting: true,
-  sourcemap: true,
-  target: ["es2022"],
-  logLevel: "info",
-});
-
-await ctx.rebuild();
-await ctx.watch();
-console.log(`${C.yellow}[esbuild]${C.reset} watching for changes...`);
 
 // Start backend process
 let backendProcess = null;
@@ -137,77 +100,44 @@ if (!skipBackend) {
   });
 }
 
-const DIST_ROOT = resolve(__dirname, "dist");
-const FRONTEND_ROOT = resolve(__dirname);
+// Bazel links the npm packages into this directory, but Vite follows the source links into the
+// workspace, which has none. Tailwind resolves CSS imports itself and reads NODE_PATH as it loads.
+process.env.NODE_PATH = [resolve(root, "node_modules"), resolve(root, "../../node_modules"), process.env.NODE_PATH]
+  .filter(Boolean)
+  .join(delimiter);
+const { default: tailwindcss } = await import("@tailwindcss/vite");
+const bazelNodeModules = {
+  name: "bazel-node-modules",
+  enforce: "pre",
+  resolveId(source, importer, options) {
+    if (!/^[@\w]/.test(source) || importer?.includes("/node_modules/")) return null;
+    return this.resolve(source, join(root, "index.html"), { ...options, skipSelf: true });
+  },
+};
 
-function resolveSafe(root, urlPath) {
-  // Walk path segments and reject anything that could escape `root`:
-  // `..`, absolute segments, or null bytes. Then join — this avoids feeding
-  // user input through `path.resolve`, which CodeQL flags as a sink.
-  const segments = urlPath.split("/").filter((s) => s !== "" && s !== ".");
-  for (const segment of segments) {
-    if (segment === ".." || segment.includes("\0") || segment.includes("\\")) {
-      return null;
-    }
-  }
-  return segments.length === 0 ? root : join(root, ...segments);
-}
-
-// Start HTTP server
-const server = createServer(async (req, res) => {
-  let urlPath = req.url.split("?")[0];
-
-  // The browser uses same-origin API and auth URLs. Forward them before the
-  // SPA fallback so that the backend sees the original method, URL and headers.
-  if (["/api", "/auth"].some((prefix) => urlPath === prefix || urlPath.startsWith(`${prefix}/`))) {
-    const upstream = request(
-      { hostname: "127.0.0.1", port: BACKEND_PORT, method: req.method, path: req.url, headers: req.headers },
-      (response) => {
-        res.writeHead(response.statusCode, response.headers);
-        response.pipe(res);
-      }
-    );
-    upstream.on("error", (err) => {
-      console.error(`[dev-server] Backend request failed: ${err.message}`);
-      if (!res.headersSent) res.writeHead(502);
-      res.end();
-    });
-    req.pipe(upstream);
-    return;
-  }
-
-  // Serve index.html for root and all routes (SPA behavior)
-  if (urlPath === "/" || !urlPath.includes(".")) {
-    urlPath = "/index.html";
-  }
-
-  // Try to serve from dist first, then from root. Reject path-traversal.
-  let filePath = resolveSafe(DIST_ROOT, urlPath);
-  if (filePath === null || !existsSync(filePath)) {
-    filePath = resolveSafe(FRONTEND_ROOT, urlPath);
-  }
-
-  try {
-    if (filePath === null) {
-      const err = new Error("ENOENT");
-      err.code = "ENOENT";
-      throw err;
-    }
-    const content = await readFile(filePath);
-    const ext = extname(filePath);
-    res.setHeader("Content-Type", CONTENT_TYPES[ext] || "application/octet-stream");
-    res.writeHead(200);
-    res.end(content);
-  } catch (err) {
-    if (err.code === "ENOENT") {
-      res.writeHead(404);
-      res.end("Not found");
-    } else {
-      console.error("[dev-server] Unexpected error while serving request:", err);
-      res.writeHead(500);
-      res.end("Server error");
-    }
-  }
+const backend = `http://127.0.0.1:${BACKEND_PORT}`;
+const server = await createServer({
+  configFile: false,
+  root,
+  cacheDir: mkdtempSync(join(tmpdir(), "props-vite-")),
+  plugins: [
+    bazelNodeModules,
+    tailwindcss(),
+    {
+      // The page names the compiled entry that the bundle uses. Serve the source, so that edits show.
+      name: "source-entry",
+      transformIndexHtml: { order: "pre", handler: (html) => html.replace("/src/main.js", "/src/main.tsx") },
+    },
+  ],
+  optimizeDeps: { entries: ["src/main.tsx"] },
+  resolve: { extensions: [".tsx", ".ts", ".mjs", ".js", ".json"] },
+  server: {
+    host: HOST,
+    port: FRONTEND_PORT,
+    strictPort: true,
+    proxy: { "^/(api|auth)(/|$)": backend },
+    fs: { strict: false }, // Sources and packages lie outside `root`.
+  },
 });
 
 // Handle shutdown even while the child is still starting.
@@ -216,8 +146,7 @@ async function shutdown() {
   if (backendProcess && !backendProcess.killed) {
     backendProcess.kill("SIGTERM");
   }
-  if (server.listening) server.close();
-  await ctx.dispose();
+  await server.close();
   process.exit(0);
 }
 
@@ -225,13 +154,12 @@ process.once("SIGINT", shutdown);
 process.once("SIGTERM", shutdown);
 
 const backendHealthy = skipBackend || (await waitForBackend());
-server.listen(FRONTEND_PORT, HOST, () => {
-  console.log(`\n${"=".repeat(50)}`);
-  console.log(`${C.green}Dev servers ready:${C.reset}`);
-  console.log(`  Frontend: http://${HOST}:${FRONTEND_PORT}/`);
-  if (!skipBackend) {
-    const status = backendHealthy ? `${C.green}(healthy)${C.reset}` : `${C.yellow}(starting...)${C.reset}`;
-    console.log(`  Backend:  http://127.0.0.1:${BACKEND_PORT}/ ${status}`);
-  }
-  console.log(`${"=".repeat(50)}\n`);
-});
+await server.listen();
+console.log(`\n${"=".repeat(50)}`);
+console.log(`${C.green}Dev servers ready:${C.reset}`);
+console.log(`  Frontend: http://${HOST}:${FRONTEND_PORT}/`);
+if (!skipBackend) {
+  const status = backendHealthy ? `${C.green}(healthy)${C.reset}` : `${C.yellow}(starting...)${C.reset}`;
+  console.log(`  Backend:  ${backend}/ ${status}`);
+}
+console.log(`${"=".repeat(50)}\n`);

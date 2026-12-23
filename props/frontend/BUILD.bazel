@@ -1,12 +1,12 @@
 # gazelle:exclude test_visual.py
 # gazelle:exclude test_navigation.py
-load("@aspect_rules_esbuild//esbuild:defs.bzl", "esbuild")
 load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_library")
 load("@aspect_rules_ts//ts:defs.bzl", "ts_config")
 load("@npm_ducktape//:defs.bzl", "npm_link_all_packages")
-load("//devinfra/js:spa_bundle.bzl", "spa_bundle")
 load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:typed_eslint.bzl", "typed_eslint_test", "typed_lint_sources")
+load("//devinfra/js:vite_bundle.bzl", "vite_bundle")
+load("//devinfra/js:vite_script.bzl", "vite_script")
 load("//devinfra/js:vitest.bzl", "vitest_config")
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 load("//testing/frontend_visual:py_visual_test.bzl", "py_visual_test")
@@ -45,8 +45,6 @@ filegroup(
         ":node_modules/chart.js",
         ":node_modules/chartjs-chart-matrix",
         ":node_modules/date-fns",
-        ":node_modules/esbuild",
-        ":node_modules/esbuild-plugin-tailwindcss",
         ":node_modules/highlight.js",
         ":node_modules/openapi-fetch",
         ":node_modules/react",
@@ -73,11 +71,6 @@ typed_eslint_test(
 exports_files([
     "tsconfig.json",
 ])
-
-exports_files(
-    ["index.html"],
-    visibility = ["//props/backend:__pkg__"],
-)
 
 js_library(
     name = "app_css",
@@ -141,10 +134,10 @@ js_binary(
         "dev.mjs",
         "index.html",
         "tsconfig.json",
-        ":esbuild_config",
         ":main",
-        ":node_modules/esbuild",
         ":typed_lint_srcs",
+        "//:node_modules/@tailwindcss/vite",
+        "//:node_modules/vite",
         "//props/backend:backend_cli",
         "//props/frontend/src/lib:schema",
         "//util/frontend:typed_lint_srcs",
@@ -153,13 +146,15 @@ js_binary(
     env = {
         "PROPS_BACKEND_CLI_RLOCATION": "$(rlocationpath //props/backend:backend_cli)",
     },
-    # Keep workspace sources linked so esbuild observes edits during `bazel run`.
+    # Keep workspace sources linked so that Vite observes edits during `bazel run`.
     no_copy_to_bin = [
         "index.html",
         ":typed_lint_srcs",
         "//props/backend:backend_cli",
         "//util/frontend:typed_lint_srcs",
     ],
+    # The patched `fs` hides that a source links to the workspace, so Vite would watch the link.
+    patch_node_fs = False,
 )
 
 py_library(
@@ -207,33 +202,13 @@ py_test(
     ],
 )
 
-# Tailwind plugin and aliases for the native esbuild() rule (see spa_bundle).
-js_library(
-    name = "esbuild_config",
-    srcs = ["esbuild_config.mjs"],
-    deps = [
-        ":node_modules/esbuild-plugin-tailwindcss",
-        ":node_modules/react-dom",
-        ":node_modules/tailwindcss",
-    ],
-)
-
-# index.html is served separately by the backend (packaged at /frontend, with
-# the bundle under /frontend/dist).
-spa_bundle(
+vite_bundle(
     name = "bundle",
-    config = ":esbuild_config",
-    entry_point = "src/main.tsx",
-    # CSS imports are bundled by esbuild; keep the link in index.html for the emitted stylesheet.
-    sourcemap = "linked",
-    splitting = True,
-    visibility = ["//props/backend:__pkg__"],
-    deps = [
+    srcs = [
+        "index.html",
         ":main",
-        # Mantine hooks import react-dom as a peer dependency. Make that runtime
-        # package visible to esbuild's Bazel-aware resolver.
-        ":node_modules/react-dom",
     ],
+    visibility = ["//props/backend:__pkg__"],
 )
 
 ts_library(
@@ -267,19 +242,14 @@ ts_library(
     ],
 )
 
-esbuild(
+vite_script(
     name = "harness_bundle",
     testonly = True,
-    config = ":esbuild_config",
+    srcs = [":harness_lib"],
+    out = "tests/harness/dist/harness.js",
+    development = True,
     entry_point = "tests/harness/harness.js",
-    format = "iife",
-    minify = False,
-    output = "tests/harness/dist/harness.js",
-    output_css = "tests/harness/dist/harness.css",
-    platform = "browser",
-    sourcemap = "linked",
-    target = ["es2022"],
-    deps = [":harness_lib"],
+    out_css = "tests/harness/dist/harness.css",
 )
 
 # Visual regression tests.

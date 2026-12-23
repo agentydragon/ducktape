@@ -17,6 +17,9 @@ def vite_bundle(name, srcs, base = "/", visibility = None):
     and can be cached forever. Library code from the first load gets its own chunk, so editing app
     code leaves it cached. Vite adds the stylesheet and preload links to the page itself.
 
+    CSS that imports `tailwindcss` gets the utilities for the class names found in this package's
+    inputs. Name any other directory with `@source`.
+
     Args:
         name: Target name.
         srcs: `index.html`, which loads the entry module from the package root, such as `/main.js`;

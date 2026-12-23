@@ -17,10 +17,10 @@ import { Notifications } from "@mantine/notifications";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type FormEvent, type JSX } from "react";
 
-import RunDetail from "$components/RunDetail";
-import RunTriggerModal from "$components/RunTriggerModal";
+import RunDetail from "./components/RunDetail";
+import RunTriggerModal from "./components/RunTriggerModal";
 import { HashRouter, Link, Route, Routes, useLocation, useParams } from "react-router";
-import { RunModalContext } from "$lib/runModalContext";
+import { RunModalContext } from "./lib/runModalContext";
 import {
   clearToken,
   captureTokenFromUrl,
@@ -28,10 +28,10 @@ import {
   markSessionAuthenticated,
   setToken,
   useNeedsToken,
-} from "$lib/stores/token";
-import type { MeResponse } from "$lib/schema";
-import type { RunModalPrefill } from "$lib/types";
-import { createPropsQueryClient } from "$lib/queryClient";
+} from "./lib/stores/token";
+import type { MeResponse } from "./lib/schema";
+import type { RunModalPrefill } from "./lib/types";
+import { createPropsQueryClient } from "./lib/queryClient";
 import DefinitionDetailPage from "./pages/DefinitionDetailPage";
 import ExamplesPage from "./pages/ExamplesPage";
 import OverviewPage from "./pages/OverviewPage";

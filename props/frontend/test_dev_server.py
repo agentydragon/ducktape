@@ -30,10 +30,10 @@ class BackendHandler(BaseHTTPRequestHandler):
 
 def test_serves_built_frontend() -> None:
     with dev_server("/", "--frontend-only") as (client, index):
-        assert 'src="/dist/main.js"' in index.text
-        assert 'href="/dist/main.css"' in index.text
-        assert "createRoot" in client.get("/dist/main.js").raise_for_status().text
-        assert ".text-green-600" in client.get("/dist/main.css").raise_for_status().text
+        assert 'src="/src/main.tsx"' in index.text
+        assert "createRoot" in client.get("/src/main.tsx").raise_for_status().text
+        css = client.get("/src/app.css", headers={"Accept": "text/css"}).raise_for_status()
+        assert ".text-green-600" in css.text
 
         with serve_http_in_thread(ThreadingHTTPServer(("127.0.0.1", 8000), BackendHandler)):
             response = client.post(

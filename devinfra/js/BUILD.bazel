@@ -74,12 +74,14 @@ js_library(
     name = "vite_bundle_config",
     srcs = ["vite_bundle.config.mjs"],
     visibility = ["//visibility:public"],
+    deps = ["//:node_modules/@tailwindcss/vite"],
 )
 
 js_library(
     name = "vite_script_config",
     srcs = ["vite_script.config.mjs"],
     visibility = ["//visibility:public"],
+    deps = ["//:node_modules/@tailwindcss/vite"],
 )
 
 py_library(
