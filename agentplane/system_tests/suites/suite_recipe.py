@@ -31,6 +31,7 @@ def main() -> None:
         include_central_sampler: bool = False,
         guest_root_host_disk: bool = False,
         executor_reconnect_timeout: duration_pb2.Duration | None = None,
+        short_sandbox_claims: bool = False,
     ) -> None:
         fixture = suite_deployment.render(
             runtime=runtime,
@@ -40,6 +41,7 @@ def main() -> None:
             include_central_sampler=include_central_sampler,
             guest_root_host_disk=guest_root_host_disk,
             executor_reconnect_timeout=executor_reconnect_timeout,
+            short_sandbox_claims=short_sandbox_claims,
         )
         write_fixture(args.output_dir / filename, fixture, models=MODEL_PLACEHOLDERS[backend], mcp=None)
 
@@ -48,7 +50,7 @@ def main() -> None:
     render("vm_manifests.json", runtime=SandboxRuntime.KUBEVIRT, include_app=True)
     render("real_model_manifests.json", backend=Backend.PUBLIC_LITELLM, include_app=True, include_mcp_edge=True)
     render("pod_native_manifests.json", include_app=False)
-    render("dispatcher_manifests.json", include_app=False)
+    render("dispatcher_manifests.json", include_app=False, short_sandbox_claims=True)
     render("vm_native_manifests.json", runtime=SandboxRuntime.KUBEVIRT, include_app=False)
     render(
         "vm_native_host_root_manifests.json",

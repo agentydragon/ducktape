@@ -110,6 +110,12 @@ message EnvironmentService {
     expression: "this.shared_listener_only != has(this.rpc)"
   };
 
+  option (buf.validate.message).cel = {
+    id: "environment_service.sandbox_ownership_duration"
+    message: "sandbox_ownership_duration must exceed two sandbox_writer_timeout passes"
+    expression: "this.sandbox_ownership_duration > this.sandbox_writer_timeout + this.sandbox_writer_timeout"
+  };
+
   agentplane.identity.auth.listener.Listener rpc = 1;
   // Embedded Control Plane only. No separate TLS listener or certificate.
   bool shared_listener_only = 16;
@@ -169,10 +175,15 @@ message EnvironmentService {
     }
   }];
 
-  // Leave room to renew around a full writer pass.
+  // How long a Sandbox claim lasts. A pass renews it when it starts, so it must outlast that pass and the next renewal.
   google.protobuf.Duration sandbox_ownership_duration = 17 [
     (buf.validate.field).required = true,
-    (buf.validate.field).duration.gt = {seconds: 90}
+    (buf.validate.field).duration.gt = {}
+  ];
+  // Bounds one controller pass over a Sandbox, its lifecycle calls included. Shutdown waits this long plus 5 s.
+  google.protobuf.Duration sandbox_writer_timeout = 18 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
   ];
 
   // Retired; a file still carrying it gets the unknown-key warning.

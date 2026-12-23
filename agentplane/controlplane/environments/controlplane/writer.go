@@ -11,11 +11,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 )
 
-const writerTimeout = 45 * time.Second
-
 type writerGate struct {
 	namespace string
 	locks     *sql.DB
+	timeout   time.Duration
 }
 
 // A transaction-scoped lock excludes another pass on this key until drain
@@ -26,7 +25,7 @@ func (g *writerGate) run(ctx context.Context, name string, work func(context.Con
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	drain, cancel := context.WithTimeout(context.WithoutCancel(ctx), writerTimeout)
+	drain, cancel := context.WithTimeout(context.WithoutCancel(ctx), g.timeout)
 	defer cancel()
 	return postgres.Transaction(drain, g.locks, sql.TxOptions{}, func(tx *sql.Tx) error {
 		acquired, err := recordstore.TrySandboxLock(drain, tx, g.namespace, name)

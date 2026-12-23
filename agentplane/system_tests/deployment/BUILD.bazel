@@ -699,6 +699,7 @@ py_library(
         ":fixture_database",
         ":fixture_finalization",
         ":rendered_fixture",
+        "//cluster/cdk8s/agentplane:environment",
         "//cluster/cdk8s/agentplane:service_database",
         "@pypi//protobuf",
     ],

@@ -168,6 +168,7 @@ func TestRunnerGatewayCallerMustBeTheControllerSVID(t *testing.T) {
 
 const environmentServiceSettings = `environment_service:
   sandbox_ownership_duration: 120s
+  sandbox_writer_timeout: 45s
   policy_namespace: test-policy
   rpc:
     listen_address: ":8082"
@@ -184,6 +185,27 @@ const environmentServiceSettings = `environment_service:
       - spiffe_id: spiffe://agentplane/actions
     methods: [/agentplane.environments.v1.EnvironmentService/ResumeEnvironment]
 `
+
+// A pass renews the claim when it starts; the claim must outlast that pass and the next one.
+func TestSandboxOwnershipOutlastsTwoWriterPasses(t *testing.T) {
+	for _, tc := range []struct {
+		ownership, writer string
+		valid             bool
+	}{
+		{ownership: "30s", writer: "10s", valid: true},
+		{ownership: "20s", writer: "10s", valid: false},
+		{ownership: "90s", writer: "45s", valid: false},
+	} {
+		t.Run(tc.ownership+"/"+tc.writer, func(t *testing.T) {
+			settings := strings.Replace(environmentServiceSettings, "sandbox_ownership_duration: 120s", "sandbox_ownership_duration: "+tc.ownership, 1)
+			settings = strings.Replace(settings, "sandbox_writer_timeout: 45s", "sandbox_writer_timeout: "+tc.writer, 1)
+			t.Setenv(configFileEnv, settingsFile(t, baseSettings+settings))
+			if _, err := LoadConfig(); (err == nil) != tc.valid {
+				t.Fatalf("LoadConfig() error = %v, want valid %v", err, tc.valid)
+			}
+		})
+	}
+}
 
 const environmentRuntimeProxySettings = `  runtime_proxy:
     runner_security:
@@ -204,6 +226,7 @@ func TestEnvironmentServiceIsRequiredAndStrict(t *testing.T) {
 	for name, invalid := range map[string]string{
 		"absent":               "",
 		"no duration":          strings.Replace(environmentServiceSettings, "  sandbox_ownership_duration: 120s\n", "", 1),
+		"no writer timeout":    strings.Replace(environmentServiceSettings, "  sandbox_writer_timeout: 45s\n", "", 1),
 		"incomplete":           "environment_service: {}\n",
 		"unknown listener key": strings.Replace(environmentServiceSettings, "    listen_address:", "    misspelled_address:", 1),
 		"wrong service role":   strings.Replace(environmentServiceSettings, "[spiffe://agentplane/app]", "[spiffe://agentplane/test-unknown]", 1),
@@ -357,7 +380,7 @@ func TestSettingsIgnoreAdditions(t *testing.T) {
 }
 
 func TestSharedListenerRequiresControlPlane(t *testing.T) {
-	const shared = "environment_service:\n  sandbox_ownership_duration: 120s\n  policy_namespace: test-policy\n  shared_listener_only: true\n"
+	const shared = "environment_service:\n  sandbox_ownership_duration: 120s\n  sandbox_writer_timeout: 45s\n  policy_namespace: test-policy\n  shared_listener_only: true\n"
 	t.Setenv(configFileEnv, settingsFile(t, baseSettings+environmentServiceSettings+"  shared_listener_only: true\n"))
 	if _, err := LoadConfig(); err == nil {
 		t.Fatal("accepted conflicting listeners")
