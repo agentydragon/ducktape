@@ -1,14 +1,13 @@
 """Shared macro for bundling a single-page app with esbuild.
 
-`spa_bundle` is the one bundling pattern for browser SPAs in this repo. It wraps
-the native `esbuild()` rule from `rules_esbuild` (not a hand-rolled
-`esbuild.config.mjs` driver, and not Vite) plus the static-asset plumbing every
-app repeats: copy `index.html` and a `public/` tree next to the emitted JS/CSS
-into a single served `dist/` directory.
+`spa_bundle` wraps the native `esbuild()` rule from `rules_esbuild` (not a
+hand-rolled `esbuild.config.mjs` driver) plus the static-asset plumbing every app
+repeats: copy `index.html` and a `public/` tree next to the emitted JS/CSS into a
+single served `dist/` directory. esbuild cannot group modules into chunks; an app
+that wants library code cached across deploys uses <vite_bundle.bzl>.
 
-Why the native `esbuild()` rule: it ships a bazel-sandbox module resolver that
-understands `rules_js`'s symlinked `node_modules` layout. Vite/Rollup can follow
-those symlinks out of the sandbox, so esbuild is the hermetic choice under Bazel.
+The native rule ships a bazel-sandbox module resolver that understands
+`rules_js`'s symlinked `node_modules` layout.
 
 Two configuration paths:
 
@@ -106,7 +105,6 @@ def spa_bundle(
         config = None,
         jsx = None,
         splitting = False,
-        chunk_names = None,
         public = None,
         sourcemap = "linked",
         fingerprint = False,
@@ -131,9 +129,6 @@ def spa_bundle(
             sets instead.
         jsx: esbuild `jsx` mode, e.g. `"automatic"` for React. Inline-config path.
         splitting: Enable esbuild code splitting (emits shared chunks).
-        chunk_names: esbuild `chunkNames` template, e.g. `"chunks/[name]-[hash]"`
-            so a server can route every split chunk by one path prefix.
-            Inline-config path only.
         public: Files copied verbatim into `dist`, with the package's `public/`
             prefix stripped (e.g. `glob(["public/**/*"])` → `public/icon.svg`
             lands at `/icon.svg`).
@@ -154,8 +149,6 @@ def spa_bundle(
         fail("spa_bundle: fingerprint=True currently supports inline jsx config only")
     if fingerprint and index_html == None:
         fail("spa_bundle: fingerprint=True requires an index_html template")
-    if chunk_names != None and (config != None or fingerprint):
-        fail("spa_bundle: chunk_names requires the inline config path without fingerprint")
     if fingerprint and public:
         fail("spa_bundle: fingerprint=True does not yet support public=; pass files through fingerprinted_assets")
 
@@ -164,8 +157,6 @@ def spa_bundle(
         esbuild_config = {}
         if jsx != None:
             esbuild_config["jsx"] = jsx
-        if chunk_names != None:
-            esbuild_config["chunkNames"] = chunk_names
         if fingerprint:
             esbuild_config.update({
                 "assetNames": "assets/[name]-[hash]",

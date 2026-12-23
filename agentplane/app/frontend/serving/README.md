@@ -16,12 +16,14 @@ The UI uses hash routing, so `/#/threads/...` loads the root document. Existing 
 callbacks stay intact. nginx serves files only and has no API proxy, runtime credentials, Kubernetes
 token or outbound network access. The API owns authentication, CSRF protection and Electric access.
 
-The shell keeps its fixed `/main.js` and `/main.css` names. Code-split chunks are content-hashed
-under `/chunks/`. `:site` ([`static_site.py`](static_site.py)) merges the bundle and `sw.js`, writes a
-gzip copy of each text file for `gzip_static` (the Gateway does not compress), and writes an nginx map
-from each URI to an ETag of its content. nginx's own ETag (mtime and size) is off because Bazel
-normalizes mtimes, so two builds of the same size would share it; Last-Modified is cleared for the
-same reason.
+The shell keeps its fixed `/main.js` and `/main.css` names. Every other script and stylesheet is
+content-hashed under `/chunks/`, including the libraries from the first load, so a deploy that changes
+only app code leaves them cached ([`vite_bundle`](../../../../devinfra/js/vite_bundle.bzl)).
+
+`:site` ([`static_site.py`](static_site.py)) merges the bundle and `sw.js`, writes a gzip copy of each
+text file for `gzip_static` (the Gateway does not compress), and writes an nginx map from each URI to
+an ETag of its content. nginx's own ETag (mtime and size) is off because Bazel normalizes mtimes, so
+two builds of the same size would share it; Last-Modified is cleared for the same reason.
 
 | Response                        | `Cache-Control`                       |
 | ------------------------------- | ------------------------------------- |
@@ -30,8 +32,9 @@ same reason.
 | Errors, missing chunks included | `no-store`                            |
 
 A rollout reaches a browser on its next page load: `index.html`, `main.js` and `main.css` answer
-304 while unchanged. While Pods roll, those three can come from different versions, as before;
-revalidation does not keep the mix past the roll. `sw.js` revalidates too, so push handling updates.
+304 while unchanged. While Pods roll, those three and the chunks they name can come from different
+versions; revalidation does not keep the mix past the roll. `sw.js` revalidates too, so push handling
+updates.
 A tab left open across a deploy can still request a chunk the new Pods no longer serve. Missing assets
 return 404 instead of the HTML shell.
 

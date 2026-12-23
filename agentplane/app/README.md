@@ -143,7 +143,7 @@ keep working. Browser History watches reconnect and refresh summaries when the s
   the app and existing-environment discovery.
 - `testing/`: Go process fixtures, real service peers and test-only HTTP DTOs. Browser and Electric tests use
   Chromium, PostgreSQL, History and Electric with the Go API process. k3s tests deploy the packaged Go image.
-- `frontend/`: React SPA and visual scenarios on the repository's TypeScript/esbuild toolchain.
+- `frontend/`: React SPA and visual scenarios on the repository's TypeScript toolchain, bundled by Vite.
 
 ## Live views
 
