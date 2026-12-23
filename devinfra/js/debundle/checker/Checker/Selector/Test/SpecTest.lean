@@ -14,6 +14,7 @@ private def testModule : IO Unit := do
     "comment: >-",
     "  Public metadata remains available to the caller.",
     "note: \"module rationale\"",
+    "through_match: 'EXPR().install();'",
     "members:",
     "  - name: ReadableValue",
     "    selector:",
@@ -46,6 +47,7 @@ private def testModule : IO Unit := do
   check (module.members[0]!.binding.kind == some .variable_declarator)
     "member binding kind was not decoded into its typed variant"
   check (module.sourceMatches.size == 3) "module did not read all source_matches entries"
+  check (module.throughMatch == some "EXPR().install();") "module through_match was not retained"
   check (module.sourceMatches[0]!.matchSource == "var local = 1;\n") "literal selector block scalar changed"
   match module.sourceMatches[0]!.kind with
   | .bindings bindings =>
@@ -93,6 +95,7 @@ private def testModule : IO Unit := do
     "empty authored module collections were not accepted"
   check (!(parseModule "members: [{selector: {export: result, binding: {name: x}}}]").isOk)
     "accepted a selector with both public and local anchors"
+  check (!(parseModule "through_match: ''").isOk) "accepted an empty through_match"
 
 private def testConfig : IO Unit := do
   let asciiOnly ← IO.ofExcept <| canonicalModulePath "/Ä/Widgets/"

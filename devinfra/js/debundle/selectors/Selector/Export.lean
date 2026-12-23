@@ -27,6 +27,7 @@ inductive EntityName where
 inductive SelectorKind where
   | sourceMatches
   | anonymousStatement
+  | throughMatch
   | binding
   | unparsedMember
   | annotations
@@ -35,6 +36,7 @@ inductive SelectorKind where
 def SelectorKind.label : SelectorKind → String
   | .sourceMatches => "source_matches"
   | .anonymousStatement => "anonymous_statement"
+  | .throughMatch => "through_match"
   | .binding => "binding"
   | .unparsedMember => "unparsed_member"
   | .annotations => "annotations"

@@ -30,6 +30,7 @@ private def selectorKind : SelectorCandidates.SelectorKind → Selector.Export.S
   | .memberBinding => .binding
   | .sourceMatch => .sourceMatches
   | .claimStatement => .anonymousStatement
+  | .throughMatch => .throughMatch
 
 private def sourceMatchPreview (source : String) : String := Id.run do
   let mut words : Array String := #[]
@@ -100,7 +101,7 @@ private def sourceEntityInfo (chunk : ChunkCandidates) (candidate : Candidate) :
     Except String Selector.Export.EntityInfo := do
   let references ← candidate.entity.references.filterMapM (referenceInfo chunk candidate)
   let targets := candidate.identity.targets.map fun target => {
-    entity := if candidate.identity.kind == .claimStatement then
+    entity := if candidate.identity.kind == .claimStatement || candidate.identity.kind == .throughMatch then
       .anonymousStatement (candidate.identity.anonymousStatementIndex.getD 0)
     else .export target.exportName
     targetBinding := target.binding
@@ -360,12 +361,44 @@ def resolveReport (input : ChunkProgram) : Except String Selector.Export.Outcome
   let settled ← settlePrepared (← prepare input) {}
   outcomesWith settled (← duplicateClaims settled)
 
-private def exportPlacement (settled : SettledChunk) : Except String Selector.Export.Placement :=
-  Selector.Export.placementFrom settled.candidates.chunk settled.sourceSha256
+private def applyThroughMatches (settled : SettledChunk) (placement : Selector.Export.Placement) :
+    Except String Selector.Export.Placement := do
+  let mut units := placement.units
+  for (candidate, entityIndex) in settled.candidates.entities.zipIdx do
+    if candidate.identity.kind == .throughMatch then
+      let where_ := s!"{candidate.identity.modulePath}: through_match"
+      if settled.table.conflicts.contains entityIndex then
+        throw s!"{where_}: conflicts with another selector claim"
+      let some choices := settled.table.choices[entityIndex]? |
+        throw s!"{where_}: structural match has no decision"
+      let some decision := choices[0]? | throw s!"{where_}: structural match has no target"
+      let place ← match decision with
+        | .resolved place _ => pure place
+        | .ambiguous _ => throw s!"{where_}: structural match is ambiguous"
+        | .rejected .noMatch => throw s!"{where_}: structural match was not found"
+        | .rejected (.conflict _) => throw s!"{where_}: structural match conflicts with another selector"
+        | .rejected (.tooBroad count) => throw s!"{where_}: structural match is too broad ({count} candidates)"
+        | .rejected (.invalid reason) => throw s!"{where_}: invalid structural match: {reason}"
+      let endpoint := place.unit.toNat
+      unless endpoint < units.size do
+        throw s!"{where_}: structural match points outside the source unit table"
+      for ordinal in [:endpoint + 1] do
+        let some row := units[ordinal]? | throw s!"{where_}: source unit {ordinal} is missing"
+        match row.owner with
+        | none =>
+          units := units.set! ordinal { row with owner := some candidate.identity.canonicalModulePath }
+        | some owner =>
+          if owner == candidate.identity.canonicalModulePath then pure ()
+          else throw s!"{where_}: startup prefix conflicts at unit {ordinal}, already claimed by {owner}"
+  return { placement with units }
+
+private def exportPlacement (settled : SettledChunk) : Except String Selector.Export.Placement := do
+  let placement ← Selector.Export.placementFrom settled.candidates.chunk settled.sourceSha256
     settled.candidates.importOrder (settled.candidates.modules.map owner)
     settled.candidates.sourceIndex settled.table settled.infos (settled.candidates.chunkImports.map (·.map exportImport))
     (settled.candidates.mode.catchall.map fun owner =>
       (owner, CoreJS.LinkedInput.executableSlots settled.candidates.sourceIndex.byStatement.flatten))
+  applyThroughMatches settled placement
 
 private def exportPlacementWithDiagnostics (settled : SettledChunk) :
     Except SelectorRefusal Selector.Export.Placement := do
@@ -395,12 +428,14 @@ structure MatchTarget where
   selectorIndex : Nat
   pattern : String
   names : Option (String × String)
+  throughLeading : Bool := false
   deriving DecidableEq
 
 structure Matched where
   target : MatchTarget
   ordinal : Nat
   binding : Option String
+  throughLeading : Bool := false
 
 open Selector.Resolution
 
@@ -417,8 +452,8 @@ def chosen (entity : Entity) (result : Result) : Option (List Place) :=
 def project (id : Identity) (places : List Place) : List Matched :=
   id.targets.toList.zipWith (fun target place =>
     let names := target.binding.map (·, target.exportName)
-    ⟨⟨id.canonicalModulePath, id.selectorIndex, id.selectorPreview, names⟩,
-      place.unit.toNat, place.binding⟩) places
+    ⟨⟨id.canonicalModulePath, id.selectorIndex, id.selectorPreview, names, id.kind == .throughMatch⟩,
+      place.unit.toNat, place.binding, id.kind == .throughMatch⟩) places
 
 /-- Require a single whole candidate row, not unrelated per-position
 witnesses. Compare ordinals and bindings without relying on BEq for Place. -/

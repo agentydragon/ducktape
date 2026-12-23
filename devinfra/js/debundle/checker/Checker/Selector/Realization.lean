@@ -76,7 +76,7 @@ def declaredRequests (inputs : Declarations) (bindings : List ChunkModule) :
       let owner ← AuthoredSpec.canonicalModulePath m.path
       -- A declaration without claims produces no file. A catchall can
       -- still receive units even when it has no explicit selectors.
-      if m.spec.members.isEmpty && m.spec.sourceMatches.isEmpty &&
+      if m.spec.members.isEmpty && m.spec.sourceMatches.isEmpty && m.spec.throughMatch.isNone &&
           (!hasRemaining || spec.mode.catchall != some owner) && (m.spec.imports.getD #[]).isEmpty then
         continue
       let some imports := m.spec.imports | throw s!"{spec.chunk}::{owner}: missing imports"

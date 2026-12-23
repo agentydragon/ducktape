@@ -92,6 +92,9 @@ structure Module where
   privateHelpers : Bool := false
   members : Array Member := #[]
   sourceMatches : Array SourceMatch := #[]
+  /-- Structurally identify one startup statement and claim every source unit
+  from the beginning of the chunk through that statement. -/
+  throughMatch : Option String := none
   annotations : Yaml := .mapping #[]
   /-- `annotations[].comment`, keyed by the annotated member's export name. -/
   bindingComments : Array (String × String) := #[]
@@ -202,7 +205,7 @@ private def parseImportList (context : String) (value : Yaml) : Except String (A
 
 def parseModule (source : String) : Except String Module := do
   let raw ← Yaml.parse source
-  knownKeys raw "module spec" ["private_helpers", "members", "source_matches", "annotations", "comment", "note", "imports"]
+  knownKeys raw "module spec" ["private_helpers", "members", "source_matches", "through_match", "annotations", "comment", "note", "imports"]
   let members ← match ← Yaml.find? raw "members" with
     | none => pure #[]
     | some rows => do
@@ -213,6 +216,8 @@ def parseModule (source : String) : Except String Module := do
     | some rows => do
       let rows ← Yaml.valuesOrEmpty rows
       rows.mapM parseSourceMatch
+  let throughMatch ← optionalString raw "through_match"
+  if throughMatch.any String.isEmpty then throw "through_match: expected a nonempty structural source match"
   let annotations := (← Yaml.find? raw "annotations").getD (.mapping #[])
   let annotations := if annotations == .scalar "" || annotations == .scalar "null" || annotations == .scalar "~"
     then .mapping #[] else annotations
@@ -221,7 +226,7 @@ def parseModule (source : String) : Except String Module := do
   let comment ← optionalString raw "comment"
   let note ← optionalString raw "note"
   let privateHelpers ← optionalBool raw "private_helpers" false
-  pure { members, sourceMatches, annotations, bindingComments, imports, comment, note, privateHelpers }
+  pure { members, sourceMatches, throughMatch, annotations, bindingComments, imports, comment, note, privateHelpers }
 
 inductive UnassignedMode where
   | inlineInEntry

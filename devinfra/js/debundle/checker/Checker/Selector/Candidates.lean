@@ -33,6 +33,7 @@ inductive SelectorKind where
   | memberBinding
   | sourceMatch
   | claimStatement
+  | throughMatch
   deriving Repr, BEq, Inhabited
 
 structure Target where
@@ -379,14 +380,25 @@ private def targetPlace (context : SourceContext) (state : Selector.Alpha.State)
 
 /-- Check the aligned source, since even a bare `STMT` can match a declaration.
 The trailing gap added by normalization has no position of its own. -/
-private def claimUnit (context : SourceContext) (positions : Array (Option Nat)) :
+private def claimUnit (context : SourceContext) (positions : Array (Option Nat)) (throughLeading : Bool := false) :
     Except String Selector.Source.SourceUnitOrdinal := do
-  let some (some statement) := positions.pop.back? | throw "claim_statement alignment omitted its target statement"
+  let some (some statement) := positions.pop.back? |
+    throw (if throughLeading then "through_match alignment omitted its final statement"
+      else "claim_statement alignment omitted its target statement")
   let invalid := s!"claim_statement requires one anonymous statement at index {statement}. Use bindings for declarations."
-  let some #[unit] := context.unitsByStatement[statement]? | throw invalid
-  let some #[node] := context.index.byStatement[statement]? | throw invalid
-  unless Selector.Source.isAnonymousStatement node do throw invalid
-  return unit
+  let units := context.unitsByStatement[statement]?.getD #[]
+  let nodes := context.index.byStatement[statement]?.getD #[]
+  if throughLeading then
+    if let some unit := units.back? then
+      if nodes.size == units.size then return unit
+    throw s!"through_match requires a source unit at its final matched statement {statement} (found {units.size} source units and {nodes.size} split nodes)"
+  else
+    unless units.size == 1 && nodes.size == 1 do throw invalid
+    let unit := units[0]!
+    let node := nodes[0]!
+    unless Selector.Source.isAnonymousStatement node do throw invalid
+    return unit
+  throw invalid
 
 private def oneDeclaratorTemplate (template : Program) (parts : Array (Selector.Align.Part Selector.Match.Pattern))
     (targets : Array Target) : Bool := Id.run do
@@ -443,7 +455,7 @@ private def positionsForParts (index : SubjectPositionIndex)
 
 private def makeRows (context : SourceContext) (template : Program) (targets : Array Target)
     (freeNames : Array String) (patternParts : Array (Selector.Align.Part Selector.Match.Pattern))
-    (mode : Selector.Alpha.Mode) (budget : Nat) (claim useIndex : Bool)
+    (mode : Selector.Alpha.Mode) (budget : Nat) (claim useIndex throughLeading : Bool)
     (exports : ExportGuard) : Except String (Array Selector.Resolution.Row) := do
   checkedPatterns patternParts
   let mut rows : Matches := {}
@@ -499,7 +511,7 @@ private def makeRows (context : SourceContext) (template : Program) (targets : A
       Selector.Align.alignAllM matchItem normalized context.subjects initial budget
         "selector top-level alignment budget exhausted"
     for alignment in alignments do
-      let unit ← if claim then some <$> claimUnit context alignment.positions else pure none
+      let unit ← if claim then some <$> claimUnit context alignment.positions throughLeading else pure none
       rows ← appendMatch context targets exports alignment.state rows unit
   return rows.rows
 
@@ -531,25 +543,29 @@ private def exportGuard (template : Program) (source : List (String × String)) 
   return (template, {})
 
 private def makeDraft (chunk : String) (context : SourceContext) (module : ModuleSpec)
-    (selectorIndex : Nat) (sourceMatch : SourceMatch) (budget : Nat) (useIndex : Bool) : Except String (Option Draft) := do
+    (selectorIndex : Nat) (sourceMatch : SourceMatch) (budget : Nat) (useIndex : Bool)
+    (throughLeading : Bool := false) : Except String (Option Draft) := do
+  let where_ := if throughLeading then s!"{module.path}: through_match"
+    else s!"{module.path}: source_matches[{selectorIndex}]"
   let claimStatement := match sourceMatch.kind with
     | .bindings _ => false
     | .claimStatement .. => true
   let template ← (NativeJs.parse sourceMatch.matchSource
     (allowUninitializedDeclarator := Selector.Project.allowsUninitializedDeclarator)).mapError (fun why =>
-    s!"{module.path}: source_matches[{selectorIndex}] match parse: {why}")
+    s!"{where_} match parse: {why}")
   let (template, exports) ← (exportGuard template module.sourceExports claimStatement).mapError fun why =>
-    s!"{module.path}: source_matches[{selectorIndex}] {why}"
+    s!"{where_} {why}"
+  if claimStatement && !throughLeading && template.body.size > 1 &&
+      !(Lower.topDefs template.body[template.body.size - 1]!.item).isEmpty then
+    throw s!"{where_} anonymous claim ends in a binding declaration"
   let pattern ← (Selector.Project.patternWindow template.body).mapError (fun why =>
-    s!"{module.path}: source_matches[{selectorIndex}] projection: {why}")
+    s!"{where_} projection: {why}")
   let parts ← patternParts pattern
-  if parts.isEmpty then throw s!"{module.path}: source_matches[{selectorIndex}] has an empty match window"
+  if parts.isEmpty then throw s!"{where_} has an empty match window"
   if claimStatement then
     -- Only normalization may add the trailing search gap that claimUnit skips.
     unless parts.back? matches some (.item _) do
-      throw s!"{module.path}: source_matches[{selectorIndex}] claim_statement requires a fixed final statement"
-    if template.body.size > 1 && !(Lower.topDefs template.body[template.body.size - 1]!.item).isEmpty then
-      throw s!"{module.path}: source_matches[{selectorIndex}] anonymous claim ends in a binding declaration"
+      throw s!"{where_}: claim_statement requires a fixed final statement"
   -- Rust collects template free identifiers in a sorted set. Preserve that
   -- order in diagnostics as well as reference classification.
   let freeNames := (patternFreeNames pattern).toList.mergeSort (· ≤ ·) |>.toArray
@@ -562,7 +578,7 @@ private def makeDraft (chunk : String) (context : SourceContext) (module : Modul
       pure ({ exportName, binding := some localName } : Target)
   for target in targets do
     if (targets.filter (·.binding == target.binding)).size > 1 then
-      throw s!"{module.path}: source_matches[{selectorIndex}] repeats target {target.binding.getD ""}"
+      throw s!"{where_} repeats target {target.binding.getD ""}"
   let referenceNames := freeNames.filter fun name => !(targets.any fun target => target.binding == some name)
   let mode := match sourceMatch.kind with
     | .bindings _ => .alpha
@@ -582,7 +598,7 @@ private def makeDraft (chunk : String) (context : SourceContext) (module : Modul
     claim := claimStatement
   }
   let rows ← if anchors.isEmpty then
-    makeRows context template targets freeNames parts mode budget claimStatement useIndex exports
+    makeRows context template targets freeNames parts mode budget claimStatement useIndex throughLeading exports
   else pure #[]
   let targets := if claimStatement then
     #[{ exportName := String.singleton '\u0000' ++ s!"claim:{chunk}:{module.path}:{selectorIndex}", binding := none }]
@@ -593,7 +609,7 @@ private def makeDraft (chunk : String) (context : SourceContext) (module : Modul
       | .bindings .. => false
       | .claimStatement .. => true).size)
   else none
-  let kind := if claimStatement then .claimStatement else .sourceMatch
+  let kind := if throughLeading then .throughMatch else if claimStatement then .claimStatement else .sourceMatch
   let identity : Identity := {
     chunk
     modulePath := module.path
@@ -741,6 +757,15 @@ def prepareChunk (input : ChunkProgram) (budget := 100000) (useIndex := true) :
       match ← makeDraft input.chunk context module selectorIndex sourceMatch budget useIndex with
       | some draft => drafts := drafts.push draft
       | none => pure ()
+    if let some throughMatch := module.spec.throughMatch then
+      let selectorIndex := module.spec.sourceMatches.size
+      let sourceMatch : SourceMatch := {
+        matchSource := throughMatch
+        kind := .claimStatement false none
+      }
+      match ← makeDraft input.chunk context module selectorIndex sourceMatch budget useIndex true with
+      | some draft => drafts := drafts.push draft
+      | none => throw s!"{module.path}: through_match did not produce a structural source candidate"
   return ⟨input, context, drafts⟩
 
 def PreparedChunk.classify (prepared : PreparedChunk) (extra : ExtraPins := {}) :
@@ -816,7 +841,7 @@ def settleWithEntities (chunk : ChunkCandidates) :
     let boundPattern ← Selector.Project.bindAnchors data.pattern bindings
     let parts ← patternParts boundPattern
     makeRows context data.template data.targets data.freeNames parts data.mode data.budget
-      data.claim data.useIndex data.exports
+      data.claim data.useIndex false data.exports
   Selector.Deferred.settleWithEntities (chunk.entities.map (·.entity)) deferred resolveAnchor replay
 
 def settleCandidates (chunk : ChunkCandidates) : Except String (Array Selector.Resolution.Result) :=
