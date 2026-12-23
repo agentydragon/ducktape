@@ -171,6 +171,9 @@ VM_RUNNER_DISK_IMAGE = {
     "//agentplane/system_tests/vm:test_runner_disk_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-runner-disk:unset",
 }
 
+FIRECRACKER_RUNNER_DISK_IMAGE = {
+    "//agentplane/system_tests/firecracker:runner_disk_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-runner-disk:unset",
+}
 FIRECRACKER_GUEST_IMAGES = {
     "//agentplane/firecracker:image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-firecracker-launcher:unset",
     "//agentplane/system_tests/firecracker:boot_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-environment-firecracker:unset",

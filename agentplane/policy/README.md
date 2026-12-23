@@ -10,7 +10,8 @@ and ClusterRoleBindings. See the [API and realization contract](SPEC.md) and the
 The service is `cmd/`, `internal/` and `config.proto`, with its test fixtures under `testing/`.
 The other directories are PolicyService's API and the client libraries other services use:
 
-- `v1/`: the PolicyService API. `api/v1alpha1/`: the `agentplane.allegedly.works` policy, Identity and account types.
+- `v1/`: the PolicyService API. `api/resourcev1/`: the PolicySet and PolicyBinding messages that API, the store and the
+  Crossplane provider share.
 - `identitycache/`: a watched view of Identities for name lookups.
 - `identityclaims/`: claims that keep an Identity from being deleted while something uses it.
 - `reader/`, `resolution/`: binding lookups by Subject and resolution of the PolicySets a binding names.

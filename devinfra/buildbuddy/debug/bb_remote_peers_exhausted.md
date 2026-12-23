@@ -108,12 +108,15 @@ Gazelle entries, so these observations are not a population failure rate.
 
 ## Caller audit
 
-The tracked remote build steps in `release-artifact/action.yml` (unstamped
+At the time of the audit, the remote build steps in `release-artifact/action.yml` (unstamped
 and stamped), `nix-wheel-check.yml`, `push-images.yml`, and
 `bench-remote-bazel.yml` received no upload-policy override. Released wheels
 are `PyWheel` spawn outputs; the released Gazelle target is the compiled Go
-binary, not the template-expanded `//devinfra:gazelle` launcher. OCI layouts
+binary. The template-expanded `//devinfra:gazelle` launcher stays local. OCI layouts
 are directory outputs, which this flag does not cover.
+
+Release and Nix imports jobs now use [explicit artifact downloads](../../ci/docs/publish_planning.md#which-bytes-count).
+[OCI layout fetching](../../ci/TODO.md#fetch-publication-artifacts-explicitly-from-buildbuddy) remains open.
 
 The runner-layering build recipe (spike since deleted, #26293) opted in
 for `tools_rootfs`, whose Python locator module is written by

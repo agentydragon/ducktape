@@ -36,7 +36,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	policycontroller "github.com/agentydragon/ducktape/agentplane/policy/internal/controller"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
 	policyrpc "github.com/agentydragon/ducktape/agentplane/policy/internal/rpc"
@@ -193,9 +192,6 @@ func setupKubernetes(
 ) (manager.Manager, error) {
 	scheme := runtime.NewScheme()
 	if err := clientgoscheme.AddToScheme(scheme); err != nil {
-		return nil, err
-	}
-	if err := policyapi.AddToScheme(scheme); err != nil {
 		return nil, err
 	}
 	only := func(namespaces ...string) map[string]cache.Config {

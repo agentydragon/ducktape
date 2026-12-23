@@ -174,10 +174,11 @@ def verified_build(
     if release:
         if not invocation.successful:
             return False
-        expected = Counter(
+        expected = Counter([*common, f"--invocation_id={identity}"])
+        # Sync can select a source built before release jobs switched to --script.
+        # The old bb remote build injected this complete set of CLI flags.
+        previous = expected + Counter(
             [
-                *common,
-                f"--invocation_id={identity}",
                 "--config=buildbuddy_remote_cache",
                 "--config=buildbuddy_bes_results_url",
                 "--config=buildbuddy_bes_backend",
@@ -185,7 +186,8 @@ def verified_build(
                 "--remote_upload_local_results",
             ]
         )
-        return _options(invocation.explicit_cmd_line, "build") in (expected, expected + Counter(patterns))
+        actual = _options(invocation.explicit_cmd_line, "build")
+        return any(actual in (form, form + Counter(patterns)) for form in (expected, previous))
     expected = Counter(
         [*common, "--keep_going", "--build_metadata=ROLE=CI", "--build_metadata=DISABLE_TARGET_TRACKING=false"]
     )

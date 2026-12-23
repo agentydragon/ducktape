@@ -26,6 +26,42 @@ private theorem constructed {text : JSString} (read : Native w)
   simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, made]
   rfl
 
+/-- Concatenating two primitive strings is a state-preserving pattern
+expression. Keep this admitted source shape narrow: template interpolation
+and identifier reads need their own evaluation evidence. -/
+private theorem staticTextAdd {a b : JSString} (env : Env) (s : State w) :
+    Evaluates s env (.binary .add (.str a) (.str b)) 5 (.str (a ++ b)) s := by
+  intro k n
+  let left : Evaluates s env (.str a) 1 (.str a) s := fun k n =>
+    congrFun (literalStep (e := .str a) (v := .str a) rfl env k n) s
+  let right : Evaluates s env (.str b) 1 (.str b) s := fun k n =>
+    congrFun (literalStep (e := .str b) (v := .str b) rfl env k n) s
+  rw [show n+5 = (n+1) + (1+1+2) by omega, Evaluates.operands left right .add k (n+1)]
+  have operation : applyBinary (Machine.call n) .add (.str a) (.str b) s = .ok (.str (a ++ b)) s := by
+    simp [applyBinary, objectAddition, binop, binopNumeric, toStr]
+    rfl
+  exact resumeValue operation k n
+
+private theorem staticTextArguments {a b : JSString} (env : Env) (s : State w) (n : Nat) :
+    Arguments s env [.binary .add (.str a) (.str b)] [.str (a ++ b)] (n+11) (n+1) := by
+  intro k
+  have args : SharedPrefix.Arguments s env [.binary .add (.str a) (.str b)]
+      [.str (a ++ b)] 9 := SharedPrefix.Arguments.single rfl (staticTextAdd env s)
+  rw [show n+11 = (n+2)+9 by omega]
+  exact SharedPrefix.Arguments.at args k (n+2)
+
+/-- The constructor proof for one statically concatenated string argument. -/
+private theorem constructedStatic {a b : JSString} {data : RegExpData} (read : Native w)
+    (valid : regexpConstructorData [.str (a ++ b)] = .ok data)
+    (made : alloc (regexpObject data) s = .ok a₀ t)
+    (env : Env) (k : List Frame) (n : Nat) :
+    Machine.run (n+16) (.expr env (.new (.prim (.globalRef "RegExp") [])
+      [.binary .add (.str a) (.str b)]), k) s =
+      Machine.run (n+1) (.ret (.val (.obj a₀)), k) t := by
+  rw [evaluateNew read (by decide) (staticTextArguments env s n) (regexpConstruct valid n)]
+  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, made]
+  rfl
+
 /-- Save the actual host read and constructor result, not a padded expression. -/
 inductive Source (ps : List HostPromise) : Expr → RegExpData → Bool → Prop where
   | literal (data : RegExpData) : Source ps (.regexp data) data false
@@ -33,6 +69,10 @@ inductive Source (ps : List HostPromise) : Expr → RegExpData → Bool → Prop
       (read : ∀ w, HostPromise.Worlds ps w → Native w)
       (valid : regexpConstructorData [.str text] = .ok data) :
       Source ps (.new (.prim (.globalRef "RegExp") []) [.str text]) data true
+  | nativeStatic {a b : JSString} {data : RegExpData}
+      (read : ∀ w, HostPromise.Worlds ps w → Native w)
+      (valid : regexpConstructorData [.str (a ++ b)] = .ok data) :
+      Source ps (.new (.prim (.globalRef "RegExp") []) [.binary .add (.str a) (.str b)]) data true
 
 /-- Capture a write to the actual linked cell. For a RegExp retain the
 allocation state; a scalar peer writes directly into its fresh binding. -/
@@ -47,6 +87,10 @@ inductive Write (ps : List HostPromise) (s : State World.probe) :
   | scalar {id : Nat} {env : Env} {x : Name} {n : Float} {v : Val}
       (r : SharedPrefix.ResolvedWrite env x (.num n)) (value : r.source.Value s v) :
       Write ps s (id, .decl .const x (.num n), env) false {s.assign r.dest v with region := 0}
+  | text {id : Nat} {env : Env} {x : Name} {text : JSString}
+      (r : SharedPrefix.ResolvedWrite env x (.str text)) (value : r.source.Value s (.str text)) :
+      Write ps s (id, .decl .const x (.str text), env) false
+        {s.assign r.dest (.str text) with region := 0}
 
   | marker {u : LinkedUnit} (b : MachineDeclaration.Budget s u)
       (shape : match u.stmt with
@@ -106,6 +150,17 @@ def directWith? (ps : List HostPromise) (native : NativeRead ps) (s : State Worl
         (.native read h) (by
           intro w hw r t a made k n
           exact constructed (read w hw) h made env k n)
+  | (id, .decl kind x (.new (.prim (.globalRef "RegExp") [])
+      [.binary .add (.str a) (.str b)]), env) => do
+    match h : regexpConstructorData [.str (a ++ b)] with
+    | .error _ => none
+    | .ok data => do
+      let ⟨read⟩ ← native.get
+      allocation? ps s id env kind x
+        (.new (.prim (.globalRef "RegExp") []) [.binary .add (.str a) (.str b)]) data 16
+        (.nativeStatic read h) (by
+          intro w hw r t addr made k n
+          exact constructedStatic (read w hw) h made env k n)
   | _ => none
 
 @[expose] def direct? (ps : List HostPromise) (s : State World.probe) (u : LinkedUnit) :

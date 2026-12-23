@@ -99,6 +99,14 @@ def _git_output(*args: str) -> str:
     return _capture(["git", *args]).strip()
 
 
+def _changed_files(base: str, head: str) -> list[tuple[str, str]]:
+    # Report a rename as deletion + addition so a renamed-away manifest still forces
+    # a sweep. NUL delimiters avoid Git path quoting and preserve embedded newlines.
+    raw = subprocess.check_output(["git", "diff", "--name-status", "--no-renames", "-z", base, head, "--"])
+    fields = os.fsdecode(raw).split("\0")[:-1]
+    return list(zip(fields[::2], fields[1::2], strict=True))
+
+
 def graph_wide_change_reason(paths: list[str]) -> str | None:
     """Return the first reason a changed path requires a graph-wide sweep."""
     exact_paths = {
@@ -237,9 +245,8 @@ def _select_targets(temp_dir: Path) -> TargetSelection:
     print(f"pr-head:         {pr_head}")
     print(f"merge:           {head_sha}")
 
-    changed_files = temp_dir / "changed-files.txt"
-    changed_files.write_text(_capture(["git", "diff", "--name-only", base, head_sha]))
-    reason = graph_wide_change_reason(changed_files.read_text().splitlines())
+    changes = _changed_files(base, head_sha)
+    reason = graph_wide_change_reason([path for _, path in changes])
     if reason is not None:
         print(f"graph-wide change: {reason}")
         test_query.write_text("tests(//...)\n")
@@ -270,7 +277,7 @@ def _select_targets(temp_dir: Path) -> TargetSelection:
     # Base/head queries share warm Bazel state: time the whole driver, not just base.
     # Query flattens scalar select() values; fingerprint the raw attributes too.
     # Remaining omissions are documented in debug/bazel_diff_starlark.md.
-    # Each generate-hashes also fingerprints module repositories through `bazel mod`. A failing module extension makes
+    # Full hash generation fingerprints module repositories through `bazel mod`. A failing module extension makes
     # bazel-diff bisect those calls (37 Bazel commands per pass instead of 6); see debug/bazel_diff_selection_latency.md.
     hash_command = [
         "bazel-diff",
@@ -285,9 +292,18 @@ def _select_targets(temp_dir: Path) -> TargetSelection:
         "-b",
         "bazel",
     ]
+    # For edits to existing sources, let bazel-diff reuse this run's base query.
+    # It independently rejects e.g. edits to module inputs and symlink changes.
+    # Additions, deletions, renames and other file types keep the two full queries.
+    source_suffixes = (".go", ".lean", ".md", ".py", ".ts", ".tsx")
+    derive = bool(changes) and all(status == "M" and path.endswith(source_suffixes) for status, path in changes)
+    if derive:
+        hash_command.append("--partialGraph")
     _run(["git", "-c", "advice.detachedHead=false", "checkout", "--quiet", "--force", base])
     _run([*hash_command, str(base_hashes)])
     _run(["git", "-c", "advice.detachedHead=false", "checkout", "--quiet", "--force", head_sha])
+    if derive:
+        hash_command.extend(["--baseHashes", str(base_hashes)])
     _run([*hash_command, str(head_hashes)])
     affected_raw.write_text(
         _capture(

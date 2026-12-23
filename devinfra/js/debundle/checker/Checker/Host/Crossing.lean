@@ -1,5 +1,6 @@
 module
 
+import Std.Data.HashSet.Lemmas
 public import Checker.Host.Allocation
 public import Checker.Host.Completion
 public import Checker.Machine.BaseClass
@@ -111,19 +112,29 @@ def declaration? (work : Prepared p q) (ps : List HostPromise) (ready : State Wo
     MachineCollection.publish? kept ready (MachineSymbol.check? kept) first
   return ⟨h.ticks,h.next,fun w hw => h.localStep w (admit w hw),fun w hw => h.step w (admit w hw)⟩
 
-private def peerRegion (peers : List LinkedUnit) (r : Nat) : Bool :=
+def peerRegion (peers : List LinkedUnit) (r : Nat) : Bool :=
   r == 0 || peers.any (fun u => u.id+1 == r)
+
+/-- The shared region and the regions of this particular pending window. -/
+def peerIndex (peers : List LinkedUnit) : Std.HashSet Nat :=
+  Std.HashSet.ofList (0 :: peers.map (fun u => u.id+1))
+
+theorem peerIndex_eq (peers : List LinkedUnit) (r : Nat) :
+    decide (r ∈ peerIndex peers) = peerRegion peers r := by
+  apply Bool.eq_iff_iff.mpr
+  rw [decide_eq_true_eq, peerIndex, Std.HashSet.mem_ofList]
+  simp [peerRegion, List.any_eq_true]
 
 private def peerNode (peers : List LinkedUnit) (node : HeapNode) : Bool :=
   peerRegion peers node.addr.region
 
-private def peerSafe (peers : List LinkedUnit) (u : LinkedUnit) : Bool :=
-  (u.env.capture u.stmt.free).nodes.all (peerNode peers) && MachineScope.supported u.stmt
+private def peerSafe (allowed : HeapNode → Bool) (u : LinkedUnit) : Bool :=
+  (u.env.capture u.stmt.free).nodes.all allowed && MachineScope.supported u.stmt
 
 open CoreJS.Machine in
 private theorem peerFrame {peers : List LinkedUnit} {u : LinkedUnit} {r : Nat} {R : Addr → Prop}
     (away : Away r R (fun x => peerNode peers x = true))
-    (ok : peerSafe peers u) (n : Nat) (w : World) :
+    (ok : peerSafe (peerNode peers) u) (n : Nat) (w : World) :
     let A := fun x => peerNode peers x = true
     ReachFrame (fun g => peerRegion peers g = true) r R [] A (FlowSafe A)
       (Machine.execStmt (n+2) u.env u.stmt : M w Flow) := by
@@ -163,13 +174,17 @@ private def across? (work : Prepared p q) (ps : List HostPromise) (peers : List 
           (initial _ _ _ _) ok.2.1 ok.2.2⟩
   let ⟨localStep⟩ ← reading? peers row
   let b ← MachinePrefix.ordinary? false s row
+  let index := peerIndex peers
+  let allowed := fun node : HeapNode => decide (node.addr.region ∈ index)
   let .isTrue ok := (inferInstance : Decidable (peerRegion peers (row.id+1) ≠ true ∧
-    accessOk s [] (peerNode peers) ∧ s.region = 0 ∧ peers.all (peerSafe peers))) | none
+    peers.all (peerSafe allowed) ∧ s.region = 0 ∧ accessOk s [] allowed)) | none
   have run (w : World) (d : Display) (n : Nat) (enough : b.threshold ≤ n+2) :
       step (n+2) row (linkState w d s) = .ok .normal (linkState w d b.next) :=
     (b.run _ w trivial d).trans (ite_eq_right (Nat.not_lt.mpr enough))
   return ⟨b.threshold,b.next,fun w _ => run w,by
     intro w _ d n enough
+    have same : allowed = peerNode peers := funext fun node => peerIndex_eq peers node.addr.region
+    rw [same] at ok
     have away : Away (row.id+1) (fun c => peerNode peers (.cell c) ≠ true)
         (fun x => peerNode peers x = true) := by
       refine ⟨?_,fun _ allowed read => read allowed⟩
@@ -177,12 +192,12 @@ private def across? (work : Prepared p q) (ps : List HostPromise) (peers : List 
       unfold peerNode at allowed
       exact ok.1 (eq ▸ allowed)
     refine framedWindow (G := fun g => peerRegion peers g = true) peers (localStep w _)
-      (run w d n enough) away (accessOk_sound ok.2.1) (by constructor <;> simp [linkState]) ok.2.2.1 ?_
+      (run w d n enough) away (accessOk_sound ok.2.2.2) (by constructor <;> simp [linkState]) ok.2.2.1 ?_
     intro u mem
     have inside : peerRegion peers (u.id+1) = true :=
       by simp only [peerRegion, Bool.or_eq_true]; exact Or.inr (List.any_eq_true.mpr ⟨u,mem,by simp⟩)
     exact ⟨⟨fun eq => ok.1 (eq ▸ inside),inside⟩,
-      peerFrame away (List.all_eq_true.mp ok.2.2.2 u mem) n w⟩⟩
+      peerFrame away (List.all_eq_true.mp ok.2.1 u mem) n w⟩⟩
 
 open MachinePrivateReset in
 private def reader? (call : LinkedUnit) : (u : LinkedUnit) →

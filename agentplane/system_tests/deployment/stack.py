@@ -158,9 +158,13 @@ def _resolve_on_node(k3s: K3s, fixture: rendered_fixture.RenderedFixture) -> Non
     hosts.write_text("\n".join(kept) + "\n")
 
 
+def _container_images(spec: dict[str, Any]) -> set[str]:
+    return {container["image"] for container in spec.get("initContainers", []) + spec["containers"]}
+
+
 def _pod_images(spec: dict[str, Any]) -> set[str]:
     # The runner disk is mounted as an image volume, independently of the container image.
-    return {container["image"] for container in spec.get("initContainers", []) + spec["containers"]} | {
+    return _container_images(spec) | {
         volume["image"]["reference"] for volume in spec.get("volumes", []) if "image" in volume
     }
 
@@ -189,6 +193,17 @@ def _runtime_images(objects: list[dict[str, Any]]) -> set[str]:
 
 def _pod_template_images(objects: list[dict[str, Any]]) -> set[str]:
     return {image for doc in objects if doc["kind"] == "PodTemplate" for image in _pod_images(doc["template"]["spec"])}
+
+
+def _firecracker_container_images(objects: list[dict[str, Any]]) -> set[str]:
+    configs = [
+        config
+        for doc in objects
+        if doc["kind"] == "EnvironmentTemplate"
+        if (config := doc["spec"]["forProvider"].get("firecracker")) is not None
+    ]
+    disks = {config[field] for config in configs for field in ("bootImage", "runnerImage")}
+    return {image for config in configs for image in _container_images(config["pod"]["spec"])} - disks
 
 
 async def _seed_policies(cluster: Cluster, objects: list[dict[str, Any]]) -> None:
@@ -613,16 +628,21 @@ def running_stack(
                 raise ValueError(f"Guest images are used by Deployments: {sorted(used)}")
             if missing := deployment_images - fixture_images.keys():
                 raise ValueError(f"Fixture workloads lack OCI layouts for: {sorted(missing)}")
-            # PodTemplates do not start Pods when applied. Import their private images while
-            # the Deployments start, but join before the suite can create a Sandbox from them.
+            install_baseline = not baseline_warm
+            # Templates do not start Pods when published. Overlap their private container images
+            # with Deployment startup, keeping cold Firecracker disk unpack ahead of workload writes.
             template_images = _pod_template_images(fixture.objects) if runtime is None else set()
+            if install_baseline and fixture.runtime is rendered_fixture.SandboxRuntime.FIRECRACKER:
+                template_images = _firecracker_container_images(fixture.objects)
             deferred_images = {
                 image: layout
-                for image, layout in fixture_images.items()
+                for image, layout in (fixture_images | guest_images).items()
                 if image in template_images and image not in deployment_images
             }
             startup_images = {image: layout for image, layout in fixture_images.items() if image not in deferred_images}
-            install_baseline = not baseline_warm
+            startup_guest_images = {
+                image: layout for image, layout in guest_images.items() if image not in deferred_images
+            }
             # A later group may already have an ID alias while CRI is still publishing its tag.
             # Register every current runfile image before any of the import-group sweeps.
             declared_images = pki_images | infrastructure_images | fixture_images | guest_images
@@ -691,7 +711,7 @@ def running_stack(
                 if guest_images and not install_baseline:
                     # Opt-in sampling overlaps the VM root image import and joins at fixture teardown.
                     _start_containerd_import_profiles(k3s, cleanup, enabled=profile_image_imports, cold_baseline=False)
-                guest_import = importing.submit(contextvars.copy_context().run, k3s.import_images, guest_images)
+                guest_import = importing.submit(contextvars.copy_context().run, k3s.import_images, startup_guest_images)
                 deferred_import = (
                     importing.submit(contextvars.copy_context().run, k3s.import_images, deferred_images)
                     if deferred_images
@@ -733,7 +753,7 @@ def running_stack(
                 setup.add_event("workload CA issued and trust distributed")
                 # Guest images serve Sandboxes created after stack readiness, so they can import during apply.
                 guest_import.result()
-                if guest_images:
+                if guest_images and deferred_import is None:
                     setup.add_event("images imported")
                 deployments = [f"deployment/{d['metadata']['name']}" for d in rest if d["kind"] == "Deployment"]
                 with tracer.start_as_current_span("system_test.deployment.ready"):

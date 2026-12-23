@@ -3,22 +3,20 @@ package rpc
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"strings"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/reference"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
-	"github.com/google/uuid"
-
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
+	"github.com/agentydragon/ducktape/agentplane/policy/resolution"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/sets"
 )
 
@@ -26,86 +24,93 @@ import (
 // a retry resolves, or for a keyed grant, the binding an earlier call may have created.
 var errBindingNameTaken = status.Error(codes.Aborted, "PolicyBinding creation conflicted; try again")
 
-func (s *Service) createPolicyBinding(ctx context.Context, binding *policyapi.PolicyBinding, expiresAt *timestamppb.Timestamp, identityUID uuid.UUID) error {
+// createPolicyBinding inserts binding as name, pinning its subject to the Identity identityUID.
+func (s *Service) createPolicyBinding(ctx context.Context, name string, binding *recordspb.PolicyBinding, expiresAt *timestamppb.Timestamp, identityUID uuid.UUID) (record identitystore.PolicyRecord, err error) {
 	if expiresAt != nil {
 		if err := expiresAt.CheckValid(); err != nil {
-			return status.Error(codes.InvalidArgument, "expires_at must be a valid timestamp")
+			return record, status.Error(codes.InvalidArgument, "expires_at must be a valid timestamp")
 		}
-		converted := metav1.NewTime(expiresAt.AsTime().UTC())
-		binding.Spec.ExpiresAt = &converted
+		binding.Spec.ExpiresAt = expiresAt
 	}
-	err := s.policies.PolicyTransaction(ctx, func(tx *identitystore.PolicyTx) error {
-		return insertBinding(tx, binding, identityUID)
+	err = s.policies.PolicyTransaction(ctx, func(tx *identitystore.PolicyTx) error {
+		record, err = insertBinding(tx, name, binding, identityUID)
+		return err
 	})
 	if errors.Is(err, identitystore.ErrPolicyExists) {
-		return errBindingNameTaken
+		return record, errBindingNameTaken
 	}
-	return policyError(ctx, err)
+	return record, policyError(ctx, err)
+}
+
+// generatedBindingName is a fresh name beginning with prefix.
+func generatedBindingName(prefix string) string {
+	suffix := uuid.NewString()[:13]
+	prefix = strings.TrimRight(prefix, ".-")
+	if len(prefix) > 253-len(suffix)-1 {
+		prefix = strings.TrimRight(prefix[:253-len(suffix)-1], ".-")
+	}
+	return prefix + "-" + suffix
 }
 
 // insertBinding checks and pins the subject Identity in the same transaction that commits the grant.
-func insertBinding(tx *identitystore.PolicyTx, binding *policyapi.PolicyBinding, expected uuid.UUID) error {
-	name := binding.Name
-	if name == "" {
-		suffix := uuid.NewString()[:13]
-		prefix := strings.TrimRight(binding.GenerateName, ".-")
-		if len(prefix) > 253-len(suffix)-1 {
-			prefix = strings.TrimRight(prefix[:253-len(suffix)-1], ".-")
-		}
-		name = prefix + "-" + suffix
+func insertBinding(tx *identitystore.PolicyTx, name string, binding *recordspb.PolicyBinding, expected uuid.UUID) (identitystore.PolicyRecord, error) {
+	if err := pinBinding(tx, binding.GetSpec(), false); err != nil {
+		return identitystore.PolicyRecord{}, err
 	}
-	meta := newPolicyMeta(binding.Namespace, name)
-	binding.Name, binding.UID, binding.Generation = meta.Name, meta.UID, meta.Generation
-	binding.CreationTimestamp = meta.CreationTimestamp
-	if err := pinBinding(tx, &binding.Spec, nil); err != nil {
-		return err
+	if err := omitBindingNames(binding.GetSpec()); err != nil {
+		return identitystore.PolicyRecord{}, err
 	}
-	if err := omitBindingNames(&binding.Spec); err != nil {
-		return err
-	}
-	record, err := recordObject(binding, identitystore.Binding)
-	if err != nil {
-		return err
-	}
-	if binding.Spec.Subject.Identity != nil {
-		uid, err := parseRecordUID(binding.Spec.Subject.Identity.UID)
+	record := newRecord(identitystore.Binding, name, binding)
+	if subject := binding.GetSpec().GetSubject().GetIdentity(); subject != nil {
+		uid, err := parseRecordUID(subject.GetUid())
 		if err != nil {
-			return err
+			return record, err
 		}
 		if expected != uuid.Nil && uid != expected {
-			return identitystore.ErrChanged
+			return record, identitystore.ErrChanged
 		}
 		record.IdentityUID = uuid.NullUUID{UUID: uid, Valid: true}
-		record.IdentityOwned = binding.OwnedByIdentity(types.UID(uid.String()))
+		record.IdentityOwned = ownedByIdentity(binding, uid)
 	}
-	if err := tx.Insert(&record); err != nil {
-		return err
-	}
-	return DecodePolicy(record, binding.Namespace, binding)
+	return record, tx.Insert(&record)
 }
 
-func (s *Service) getBinding(ctx context.Context, name string) (*policyapi.PolicyBinding, error) {
-	binding := &policyapi.PolicyBinding{}
+// ownedByIdentity reports whether the identity-uid label names this Identity incarnation.
+func ownedByIdentity(binding *recordspb.PolicyBinding, uid uuid.UUID) bool {
+	return uid != uuid.Nil && binding.GetLabels()[resolution.IdentityUIDLabel] == uid.String()
+}
+
+// identityRefMatches requires the exact live UID and honors an additional legacy name.
+func identityRefMatches(ref *resourcepb.IdentityRef, name, uid string) bool {
+	return ref != nil && uid != "" && ref.GetUid() == uid && (ref.GetName() == "" || ref.GetName() == name)
+}
+
+func (s *Service) getBinding(ctx context.Context, name string) (identitystore.PolicyRecord, *recordspb.PolicyBinding, error) {
 	record, err := s.policies.Policy(ctx, identitystore.Binding, name)
 	if err != nil {
-		return nil, policyError(ctx, err)
+		return record, nil, policyError(ctx, err)
 	}
-	return binding, policyError(ctx, DecodePolicy(record, s.namespace, binding))
+	binding, err := storedAs[*recordspb.PolicyBinding](record)
+	return record, binding, policyError(ctx, err)
 }
 
-func (s *Service) removeBinding(ctx context.Context, binding *policyapi.PolicyBinding) error {
+// removeBinding deletes the revision of a binding that was read, and no later one.
+func (s *Service) removeBinding(ctx context.Context, read identitystore.PolicyRecord) error {
 	err := s.policies.PolicyTransaction(ctx, func(tx *identitystore.PolicyTx) error {
-		record, err := tx.Policy(identitystore.Binding, binding.Name)
+		record, err := tx.Policy(identitystore.Binding, read.Name)
 		if err != nil {
 			return err
 		}
-		if record.UID.String() != string(binding.UID) || binding.ResourceVersion != fmt.Sprint(record.Revision) {
+		if record.UID != read.UID || record.Revision != read.Revision {
 			return identitystore.ErrPolicyChanged
 		}
 		return tx.Delete(record)
 	})
 	return policyError(ctx, err)
 }
+
+// fluxKustomizationNameLabel marks a binding that Flux applied from Git.
+const fluxKustomizationNameLabel = "kustomize.toolkit.fluxcd.io/name"
 
 func (s *Service) RevokeSandboxPolicyBinding(ctx context.Context, request *policypb.RevokeSandboxPolicyBindingRequest) (*policypb.RevokeSandboxPolicyBindingResponse, error) {
 	if request.GetEnvironmentUid() == "" {
@@ -123,29 +128,29 @@ func (s *Service) RevokeSandboxPolicyBinding(ctx context.Context, request *polic
 	if err != nil {
 		return nil, err
 	}
-	binding, err := s.getBinding(ctx, name)
+	record, binding, err := s.getBinding(ctx, name)
 	if err != nil {
 		return nil, err
 	}
-	if string(binding.UID) != request.GetBindingUid() {
+	if record.UID.String() != request.GetBindingUid() {
 		return nil, status.Error(codes.Aborted, "PolicyBinding changed; refresh the Sandbox policy view")
 	}
-	if _, fromFlux := binding.Labels[policyapi.FluxKustomizationNameLabel]; fromFlux {
+	if _, fromFlux := binding.GetLabels()[fluxKustomizationNameLabel]; fromFlux {
 		return nil, status.Error(codes.Aborted, "PolicyBinding is managed by Flux")
 	}
 	// Only the legacy operator grant for this Sandbox incarnation: its one non-controller Sandbox owner reference.
 	ownedBySandbox := false
-	for _, owner := range binding.OwnerReferences {
-		if owner.Kind != reference.SandboxKind {
+	for _, owner := range binding.GetOwnerReferences() {
+		if owner.GetKind() != reference.SandboxKind {
 			continue
 		}
-		if owner.Controller != nil && *owner.Controller {
+		if owner.GetController() {
 			return nil, status.Error(codes.Aborted, "PolicyBinding is owned by the Sandbox controller")
 		}
-		if owner.APIVersion != reference.SandboxAPIVersion || (target.Name != "" && owner.Name != target.Name) || string(owner.UID) != target.Uid {
+		if owner.GetApiVersion() != reference.SandboxAPIVersion || (target.Name != "" && owner.GetName() != target.Name) || owner.GetUid() != target.Uid {
 			return nil, status.Error(codes.Aborted, "PolicyBinding belongs to another Sandbox incarnation")
 		}
-		target.Name = owner.Name
+		target.Name = owner.GetName()
 		ownedBySandbox = true
 	}
 	if !ownedBySandbox {
@@ -158,13 +163,10 @@ func (s *Service) RevokeSandboxPolicyBinding(ctx context.Context, request *polic
 	if err != nil {
 		return nil, err
 	}
-	if !binding.Spec.Subject.Identity.Matches(identity.Name, identity.UID.String()) {
+	if !identityRefMatches(binding.GetSpec().GetSubject().GetIdentity(), identity.Name, identity.UID.String()) {
 		return nil, status.Error(codes.Aborted, "PolicyBinding belongs to another Identity")
 	}
-	if binding.UID == "" || binding.ResourceVersion == "" {
-		return nil, status.Error(codes.Aborted, "PolicyBinding identity is unavailable; refresh the Sandbox policy view")
-	}
-	if err := s.removeBinding(ctx, binding); err != nil {
+	if err := s.removeBinding(ctx, record); err != nil {
 		return nil, err
 	}
 	return &policypb.RevokeSandboxPolicyBindingResponse{}, nil
@@ -197,14 +199,14 @@ func (s *Service) sandboxIdentity(ctx context.Context, target *identitypb.Enviro
 }
 
 func (s *Service) requireKnownPolicySets(ctx context.Context, names []string) error {
-	list, err := s.listSets(ctx)
+	records, err := s.policies.Policies(ctx, identitystore.Set)
 	if err != nil {
 		slog.ErrorContext(ctx, "PolicyService PolicySet read failed", "error", err)
 		return status.Error(codes.Unavailable, "PolicySet inventory is unavailable")
 	}
 	known := sets.New[string]()
-	for _, set := range list {
-		known.Insert(set.Name)
+	for _, record := range records {
+		known.Insert(record.Name)
 	}
 	missing, seen := sets.New[string](), sets.New[string]()
 	for _, name := range names {
@@ -227,18 +229,18 @@ func (s *Service) requireKnownPolicySets(ctx context.Context, names []string) er
 
 // Bindings can omit names only after admission has verified the pins.
 // A set deleted between request validation and insertion cannot be granted.
-func omitBindingNames(spec *policyapi.PolicyBindingSpec) error {
-	if subject := spec.Subject.Identity; subject != nil {
-		if _, err := parseRecordUID(subject.UID); err != nil {
+func omitBindingNames(spec *resourcepb.PolicyBindingSpec) error {
+	if subject := spec.GetSubject().GetIdentity(); subject != nil {
+		if _, err := parseRecordUID(subject.GetUid()); err != nil {
 			return err
 		}
 		subject.Name = ""
 	}
-	for i, ref := range spec.PolicySetRefs {
-		if _, err := parseRecordUID(ref.UID); err != nil {
+	for _, ref := range spec.GetPolicySetRefs() {
+		if _, err := parseRecordUID(ref.GetUid()); err != nil {
 			return identitystore.ErrPolicyNotFound
 		}
-		spec.PolicySetRefs[i].Name = ""
+		ref.Name = ""
 	}
 	return nil
 }

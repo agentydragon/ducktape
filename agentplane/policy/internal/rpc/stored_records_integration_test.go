@@ -5,7 +5,6 @@ import (
 	"time"
 
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
 	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
@@ -14,7 +13,6 @@ import (
 	"google.golang.org/protobuf/encoding/prototext"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 // Every write path stores the record proto that holds what PolicyService serves.
@@ -102,11 +100,9 @@ func writeEveryRecordShape(t *testing.T) (policyFixture, map[string]proto.Messag
 	keyed := want[grant.GetBinding().GetIdentity().GetUid()].(*recordspb.PolicyBinding)
 	unkeyed := proto.CloneOf(grantRequest)
 	unkeyed.IdempotencyKey = ""
-	digest, err := idempotencyRecord(grantRequest.IdempotencyKey, unkeyed)
-	if err != nil {
+	if keyed.Grant, err = keyedGrant(grantRequest.IdempotencyKey, unkeyed); err != nil {
 		t.Fatal(err)
 	}
-	keyed.Grant = &recordspb.KeyedRequest{IdempotencyKey: "launch", RequestDigest: digest[requestDigestAnnotation]}
 	want[credential.GetRecord().GetIdentity().GetUid()] = &recordspb.EgressCredential{
 		Generation: 1, Spec: credential.GetRecord().GetSpec(),
 	}
@@ -143,21 +139,5 @@ func checkStoredRecords(t *testing.T, database string, want map[string]proto.Mes
 	}
 	if err := rows.Err(); err != nil || seen != len(want) {
 		t.Fatalf("stored %d of %d records: %v", seen, len(want), err)
-	}
-}
-
-// A write fails rather than keep metadata in the JSON alone.
-func TestStoredRecordRefusesUnstoredMetadata(t *testing.T) {
-	deleted := metav1.Now()
-	for name, object := range map[string]policyObject{
-		"finalizer":        &policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Finalizers: []string{"fixture.test/hold"}}},
-		"deletion":         &policyapi.PolicySet{ObjectMeta: metav1.ObjectMeta{DeletionTimestamp: &deleted}},
-		"set label":        &policyapi.PolicySet{ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{"fixture.test/label": "x"}}},
-		"other annotation": &policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{"fixture.test/note": "x"}}},
-		"partial grant":    &policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{idempotencyKeyAnnotation: "launch"}}},
-	} {
-		if _, err := StoredPolicy(object); err == nil {
-			t.Errorf("%s: stored", name)
-		}
 	}
 }

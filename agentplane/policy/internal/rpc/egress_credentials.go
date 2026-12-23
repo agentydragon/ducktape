@@ -3,13 +3,12 @@ package rpc
 import (
 	"context"
 
-	egressapi "github.com/agentydragon/ducktape/agentplane/egress/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
+	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
-	"github.com/agentydragon/ducktape/agentplane/proto/resourceproto"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -17,38 +16,15 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
-func (s *Service) egressCredential(name string, wire *policypb.EgressCredentialSpec) (*egressapi.EgressCredential, error) {
+func checkedEgressCredential(name string, spec *policypb.EgressCredentialSpec) error {
 	if err := checkedPolicyName(name); err != nil {
-		return nil, err
+		return err
 	}
-	object := &egressapi.EgressCredential{ObjectMeta: newPolicyMeta(s.namespace, name)}
-	if err := decodeSpec(wire, &object.Spec); err != nil {
-		return nil, status.Error(codes.InvalidArgument, "invalid credential spec")
-	}
-	if _, err := resources.CredentialFromAPI(&policypb.EgressCredential{Identity: &policypb.PolicyResourceIdentity{Name: name}, Spec: wire}); err != nil {
+	if _, err := resources.CredentialFromAPI(&policypb.EgressCredential{Identity: &policypb.PolicyResourceIdentity{Name: name}, Spec: spec}); err != nil {
 		// Never echo the submitted fields in errors or server logs.
-		return nil, status.Error(codes.InvalidArgument, "invalid credential source or presentation")
+		return status.Error(codes.InvalidArgument, "invalid credential source or presentation")
 	}
-	return object, nil
-}
-
-func credentialMessage(object *egressapi.EgressCredential) (*policypb.EgressCredential, error) {
-	spec, err := resourceproto.Encode(object.Spec, &policypb.EgressCredentialSpec{})
-	if err != nil {
-		return nil, err
-	}
-	return &policypb.EgressCredential{
-		Identity: identity(object.ObjectMeta), Generation: object.Generation,
-		ResourceVersion: object.ResourceVersion, Spec: spec,
-	}, nil
-}
-
-func credentialRecordMessage(record identitystore.PolicyRecord, namespace string) (*policypb.EgressCredential, error) {
-	var object egressapi.EgressCredential
-	if err := DecodePolicy(record, namespace, &object); err != nil {
-		return nil, err
-	}
-	return credentialMessage(&object)
+	return nil
 }
 
 // Get is restricted to policy managers by Methods. Keyed lookups use the authenticated
@@ -72,7 +48,7 @@ func (s *Service) GetEgressCredential(ctx context.Context, req *policypb.GetEgre
 	if err != nil {
 		return nil, policyError(ctx, err)
 	}
-	out, err := credentialRecordMessage(record, s.namespace)
+	out, err := credentialMessage(record, s.namespace)
 	if err != nil {
 		return nil, status.Error(codes.Internal, "invalid stored credential definition")
 	}
@@ -80,15 +56,15 @@ func (s *Service) GetEgressCredential(ctx context.Context, req *policypb.GetEgre
 }
 
 func (s *Service) CreateEgressCredential(ctx context.Context, req *policypb.CreateEgressCredentialRequest) (*policypb.CreateEgressCredentialResponse, error) {
-	object, err := s.egressCredential(req.GetName(), req.GetSpec())
+	if err := checkedEgressCredential(req.GetName(), req.GetSpec()); err != nil {
+		return nil, err
+	}
+	stored := &recordspb.EgressCredential{Generation: 1, Spec: proto.CloneOf(req.GetSpec())}
+	record, err := createPolicy(ctx, s, identitystore.Credential, req.GetName(), stored, req.GetSpec(), req.GetIdempotencyKey())
 	if err != nil {
 		return nil, err
 	}
-	record, err := createPolicy(ctx, s, identitystore.Credential, object, req.GetSpec(), req.GetIdempotencyKey())
-	if err != nil {
-		return nil, err
-	}
-	out, err := credentialRecordMessage(record, s.namespace)
+	out, err := credentialMessage(record, s.namespace)
 	if err != nil {
 		return nil, status.Error(codes.Internal, "invalid stored credential definition")
 	}
@@ -102,25 +78,22 @@ func (s *Service) UpdateEgressCredential(ctx context.Context, req *policypb.Upda
 	if err != nil {
 		return nil, err
 	}
-	desired, err := s.egressCredential(name, req.GetSpec())
-	if err != nil {
+	if err := checkedEgressCredential(name, req.GetSpec()); err != nil {
 		return nil, err
 	}
-	record, err := updatePolicy(ctx, s, identitystore.Credential, req.GetRecordUid(), desired, func(current *egressapi.EgressCredential) (bool, error) {
-		if len(current.OwnerReferences) != 0 {
+	desired := &recordspb.EgressCredential{Spec: proto.CloneOf(req.GetSpec())}
+	record, err := updatePolicy(ctx, s, identitystore.Credential, name, req.GetRecordUid(), desired, func(current *recordspb.EgressCredential) (bool, error) {
+		if len(current.GetOwnerReferences()) != 0 {
 			return false, errOwnedCredential
 		}
-		previous, err := credentialMessage(current)
-		if err != nil {
-			return false, status.Error(codes.Internal, "invalid stored credential definition")
-		}
-		current.Spec = desired.Spec
-		return !proto.Equal(previous.GetSpec(), req.GetSpec()), nil
+		changed := !proto.Equal(current.GetSpec(), desired.GetSpec())
+		current.Spec = desired.GetSpec()
+		return changed, nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	out, err := credentialRecordMessage(record, s.namespace)
+	out, err := credentialMessage(record, s.namespace)
 	if err != nil {
 		return nil, status.Error(codes.Internal, "invalid stored credential definition")
 	}
@@ -147,11 +120,11 @@ func (s *Service) DeleteEgressCredential(ctx context.Context, req *policypb.Dele
 		if record.UID != uid {
 			return identitystore.ErrPolicyChanged
 		}
-		var object egressapi.EgressCredential
-		if err := DecodePolicy(record, s.namespace, &object); err != nil {
+		stored, err := storedAs[*recordspb.EgressCredential](record)
+		if err != nil {
 			return status.Error(codes.Internal, "invalid stored credential definition")
 		}
-		if len(object.OwnerReferences) != 0 {
+		if len(stored.GetOwnerReferences()) != 0 {
 			return errOwnedCredential
 		}
 		return tx.Delete(record)
@@ -171,11 +144,8 @@ func (s *Service) WatchEgressCredentials(_ *policypb.WatchEgressCredentialsReque
 	if !ok || caller.Caller.SPIFFEID != peertls.EgressProxyURI || !s.readerServices.Has(peertls.EgressProxyURI) {
 		return status.Error(codes.PermissionDenied, "only the configured egress proxy can watch credential definitions")
 	}
-	return servePolicyWatch(stream, s.policies, s.namespace, identitystore.Credential, nil,
-		func(_ identitystore.PolicyRecord, _ *egressapi.EgressCredential) bool { return true },
-		func(_ identitystore.PolicyRecord, credential *egressapi.EgressCredential) (*policypb.EgressCredential, error) {
-			return credentialMessage(credential)
-		}, "invalid stored credential definition",
+	return servePolicyWatch(stream, s.policies, s.namespace, identitystore.Credential, nil, nil,
+		credentialMessage, "invalid stored credential definition",
 		watchFrames[*policypb.EgressCredential, policypb.WatchEgressCredentialsResponse]{
 			snapshot: func(items []*policypb.EgressCredential) *policypb.WatchEgressCredentialsResponse {
 				return &policypb.WatchEgressCredentialsResponse{Frame: &policypb.WatchEgressCredentialsResponse_Snapshot{Snapshot: &policypb.EgressCredentialChunk{Credentials: items}}}

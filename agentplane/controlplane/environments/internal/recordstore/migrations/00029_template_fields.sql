@@ -21,17 +21,33 @@ ALTER TABLE environment_template
 -- +goose StatementBegin
 CREATE FUNCTION import_template_spec() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
-    fc json := NEW.spec->'firecracker';
-    state json := NEW.spec->'stateVolume';
-    workspace json := NEW.spec->'workspaceVolume';
+    doc json := NEW.spec;
+    marker text := '\u0001';
+    fc json;
+    state json;
+    workspace json;
 BEGIN
-    IF num_nonnulls(NEW.spec->'pod', NEW.spec->'vm', fc) <> 1 THEN
+    -- PostgreSQL accepts escaped NUL in json but rejects it when traversing
+    -- even unrelated fields. Use an absent escape sequence while extracting
+    -- the opaque API documents, then restore their original JSON text.
+    IF strpos(doc::text, '\u0000') > 0 THEN
+        WHILE strpos(doc::text, marker) > 0 LOOP
+            marker := marker || '_';
+        END LOOP;
+        doc := replace(doc::text, '\u0000', marker)::json;
+    ELSE
+        marker := NULL;
+    END IF;
+    fc := doc->'firecracker';
+    state := doc->'stateVolume';
+    workspace := doc->'workspaceVolume';
+    IF num_nonnulls(doc->'pod', doc->'vm', fc) <> 1 THEN
         RAISE EXCEPTION 'template % must have one backend', NEW.name;
     END IF;
     NEW.backend := CASE WHEN fc IS NOT NULL THEN 'firecracker'
-                        WHEN NEW.spec->'vm' IS NOT NULL THEN 'vm' ELSE 'pod' END;
-    NEW.pod := COALESCE(NEW.spec->'pod', fc->'pod');
-    NEW.vm := NEW.spec->'vm';
+                        WHEN doc->'vm' IS NOT NULL THEN 'vm' ELSE 'pod' END;
+    NEW.pod := COALESCE(doc->'pod', fc->'pod');
+    NEW.vm := doc->'vm';
     NEW.boot_image := fc->>'bootImage';
     NEW.runner_image := fc->>'runnerImage';
     NEW.vcpu_count := (fc->>'vcpuCount')::integer;
@@ -44,6 +60,12 @@ BEGIN
     NEW.workspace_claim := workspace->'claim';
     NEW.workspace_layout := workspace->'layout'->>'type';
     NEW.workspace_filesystem := workspace->'layout'->>'filesystem';
+    IF marker IS NOT NULL THEN
+        NEW.pod := replace(NEW.pod::text, marker, '\u0000')::json;
+        NEW.vm := replace(NEW.vm::text, marker, '\u0000')::json;
+        NEW.state_claim := replace(NEW.state_claim::text, marker, '\u0000')::json;
+        NEW.workspace_claim := replace(NEW.workspace_claim::text, marker, '\u0000')::json;
+    END IF;
     RETURN NEW;
 END $$;
 -- +goose StatementEnd
