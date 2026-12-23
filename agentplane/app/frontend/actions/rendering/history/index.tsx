@@ -1,6 +1,6 @@
 import { Stack, Text } from "@mantine/core";
 import type { ReactNode } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { name, sessionId, compactSessionRead } from "../session_action_presentation";
 import { SessionLink, TurnList, sentence, sessionTurn } from "../session_widgets";

@@ -16,7 +16,7 @@ import {
   zRolloutResponse,
   zSettingsResponse,
 } from "./lib/schema_zod";
-import type { z } from "zod";
+import type * as z from "zod";
 
 type FetchOptions = { signal?: AbortSignal };
 

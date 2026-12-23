@@ -1,6 +1,6 @@
 import { Stack } from "@mantine/core";
 import type { ReactNode } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Line } from "../../ui/line";
 import { defineCallPreview, definePreview } from "./entry";

@@ -1,6 +1,6 @@
 import { Anchor, Badge, Code, Stack, Text } from "@mantine/core";
 import { type JSX, useMemo } from "react";
-import { z } from "zod";
+import * as z from "zod";
 import { parseAllDocuments } from "yaml";
 
 import { isKubernetesResource } from "./schemas/kubernetes_admin/manifest";

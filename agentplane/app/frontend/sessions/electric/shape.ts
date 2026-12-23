@@ -8,7 +8,7 @@ import {
   type Row,
   type SubsetParams,
 } from "@electric-sql/client";
-import { z } from "zod";
+import * as z from "zod";
 import { displayableError, fetchWithLogin } from "../../transport/client";
 import type { ThreadCache } from "../thread_cache";
 import { backoff } from "../../transport/stream_reader";

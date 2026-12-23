@@ -2,7 +2,7 @@
 // paired with a widget over the parsed, typed value -- the result-side mirror of entry.tsx. Leaf
 // module, so index.tsx and every group's module import it without a cycle.
 import type { ReactNode } from "react";
-import type { z } from "zod";
+import type * as z from "zod";
 
 export type ResultPreview<S extends z.ZodType = z.ZodType> = {
   schema: S;

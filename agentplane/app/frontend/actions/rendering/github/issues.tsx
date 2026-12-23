@@ -1,6 +1,6 @@
 import { Badge, isLightColor, Stack, Text } from "@mantine/core";
 import type { JSX } from "react";
-import { z } from "zod";
+import * as z from "zod";
 import { useQuery } from "@tanstack/react-query";
 
 import { getGitHubLabelSummaries } from "../../client";

@@ -1,7 +1,7 @@
 import type { JSX } from "react";
 import { Badge, Code, Group, Paper, Stack, Text } from "@mantine/core";
 import { parseDocument } from "yaml";
-import { z } from "zod";
+import * as z from "zod";
 
 import { type ActionPresentation, expandsForDetails } from "../presentation";
 import { definePreview, type ArgumentsPreview } from "../entry";

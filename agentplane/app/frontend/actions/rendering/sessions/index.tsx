@@ -1,5 +1,5 @@
 import { Stack, Text } from "@mantine/core";
-import { z } from "zod";
+import * as z from "zod";
 
 import {
   dispatch,

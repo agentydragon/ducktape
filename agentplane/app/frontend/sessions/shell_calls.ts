@@ -1,7 +1,7 @@
 // The tool calls that run a shell command, in the two shapes the harnesses give them: Claude's
 // `Bash` tool and Codex's `commandExecution` item. Their arguments are parsed into one `ShellCall`
 // for the thread to draw as a command; any call that does not parse is drawn as its JSON.
-import { z } from "zod";
+import * as z from "zod";
 
 import { parsedJson } from "../transport/parsed_json";
 

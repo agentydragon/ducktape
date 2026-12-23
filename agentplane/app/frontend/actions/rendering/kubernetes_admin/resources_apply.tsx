@@ -1,6 +1,6 @@
 import { Code, Stack, Text } from "@mantine/core";
 import { Fragment, type JSX } from "react";
-import { z } from "zod";
+import * as z from "zod";
 import { resourceApplyArguments } from "../../schemas/kubernetes_admin/arguments";
 
 import type { ActionPresentation } from "../presentation";
