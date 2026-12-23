@@ -798,8 +798,8 @@ private def GraphState.settle (state : GraphState) (parts : Array GraphPart) :
       -- Other bare imports only order the module, so a list may drop them.
       let required := m.imports.filter fun req =>
         !req.names.isEmpty || (m.name == part.file.name && part.original.imports.any (·.source == req.source))
-      for req in required do
-        let source := req.source
+      let mut missing := []
+      for source in (required.map (·.source)).eraseDups do
         unless listed.contains source do
           let locals := (required.filter (·.source == source)).flatMap fun req => req.names.map (·.2)
           let readers := m.body.filterMap fun (id, stmt) => if stmt.free.any locals.contains then some id else none
@@ -810,8 +810,11 @@ private def GraphState.settle (state : GraphState) (parts : Array GraphPart) :
             return ordinal.toNat
           let why := if locals.isEmpty then "a side-effect import of the original module"
             else s!"read by units {readerOrdinals}"
-          throw { reason := s!"{m.name}: imports: missing {source} ({why})",
-                  units := readers.map GraphUnitId.ofNat }
+          missing := missing ++ [(source, why, readers)]
+      if !missing.isEmpty then
+        let details := missing.map fun (source, why, _) => s!"imports: missing {source} ({why})"
+        let units := (missing.flatMap fun (_, _, readers) => readers.map GraphUnitId.ofNat).eraseDups
+        throw { reason := s!"{m.name}: {String.intercalate "; " details}", units }
       for entry in order do
         unless names.contains entry do
           throw { reason := s!"{m.name}: imports: {entry} is not moved" }
