@@ -12,9 +12,29 @@ SELECT t.* FROM template_fields t
 JOIN environment_template_create_key k ON k.template_uid = t.uid
 WHERE k.name = $1 AND k.caller = $2 AND (k.key = $3 OR k.key_bytes = $4);
 
--- name: InsertTemplate :execrows
-INSERT INTO environment_template (name, uid, spec) VALUES ($1, $2, $3)
-ON CONFLICT (name) DO NOTHING;
+-- name: WriteTemplate :execrows
+INSERT INTO environment_template (
+    name, uid, backend, pod, vm, boot_image, runner_image, vcpu_count, memory_mib,
+    state_name, state_claim, state_layout, state_filesystem,
+    workspace_name, workspace_claim, workspace_layout, workspace_filesystem
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+ON CONFLICT (name) DO UPDATE SET
+    backend = EXCLUDED.backend,
+    pod = EXCLUDED.pod,
+    vm = EXCLUDED.vm,
+    boot_image = EXCLUDED.boot_image,
+    runner_image = EXCLUDED.runner_image,
+    vcpu_count = EXCLUDED.vcpu_count,
+    memory_mib = EXCLUDED.memory_mib,
+    state_name = EXCLUDED.state_name,
+    state_claim = EXCLUDED.state_claim,
+    state_layout = EXCLUDED.state_layout,
+    state_filesystem = EXCLUDED.state_filesystem,
+    workspace_name = EXCLUDED.workspace_name,
+    workspace_claim = EXCLUDED.workspace_claim,
+    workspace_layout = EXCLUDED.workspace_layout,
+    workspace_filesystem = EXCLUDED.workspace_filesystem
+WHERE sqlc.arg(replace_existing)::boolean AND environment_template.uid = EXCLUDED.uid;
 
 -- name: InsertTemplateKey :exec
 INSERT INTO environment_template_create_key (name, caller, key, key_bytes, digest, template_uid)
@@ -23,9 +43,6 @@ VALUES ($1, $2, $3, $4, $5, $6);
 -- name: TemplateKey :one
 SELECT digest, template_uid FROM environment_template_create_key
 WHERE name = $1 AND caller = $2 AND (key = $3 OR key_bytes = $4);
-
--- name: UpdateTemplate :exec
-UPDATE environment_template SET spec = $2 WHERE name = $1;
 
 -- name: DeleteTemplate :exec
 DELETE FROM environment_template WHERE name = $1;

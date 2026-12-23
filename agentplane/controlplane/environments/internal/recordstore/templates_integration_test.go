@@ -233,6 +233,16 @@ func TestTemplateFieldsUpgrade(t *testing.T) {
 		}
 	}
 
+	// Replacing a different backend must clear its optional fields and preserve the UID.
+	for name, spec := range specs {
+		if _, err := store.UpdateTemplate(ctx, "pod", ids["pod"], spec); err != nil {
+			t.Fatal(err)
+		}
+		got, err := store.Template(ctx, "pod")
+		if err != nil || got.UID != ids["pod"] || !equality.Semantic.DeepEqual(got.Spec, *spec) {
+			t.Fatalf("typed update %s: %+v, %v", name, got, err)
+		}
+	}
 	// A replica from before this migration can still replace the whole spec.
 	raw, err := json.Marshal(pod)
 	if err != nil {
