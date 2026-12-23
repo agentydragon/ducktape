@@ -5792,7 +5792,7 @@ data:
     background_migrations:
       lease: 60s
       lock_timeout: 1s
-      batch_delay: 0.500s
+      batch_delay: 0.050s
       pass_delay: 60s
       poll: 30s
       max_retained_wal_bytes: "1073741824"
@@ -6460,7 +6460,7 @@ data:
       "background_migrations": {
         "lease": "60s",
         "lock_timeout": "1s",
-        "batch_delay": "0.500s",
+        "batch_delay": "0.050s",
         "pass_delay": "60s",
         "poll": "30s",
         "max_retained_wal_bytes": 1073741824,
@@ -13918,7 +13918,7 @@ data:
     background_migrations:
       lease: 60s
       lock_timeout: 1s
-      batch_delay: 0.500s
+      batch_delay: 0.050s
       pass_delay: 60s
       poll: 30s
       max_retained_wal_bytes: "1073741824"
