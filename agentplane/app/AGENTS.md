@@ -1,10 +1,10 @@
 # Thread browser tests
 
 For a single case, pass `--test_sharding_strategy=disabled` with `--test_filter` so the other
-15 shards do not start just to deselect every case. Keep sharding for the full suite.
+11 shards do not start just to deselect every case. Keep sharding for the full suite.
 
 ```bash
-bbr test //agentplane/app/browser:test_thread_browser --test_sharding_strategy=disabled --test_filter=test_opening_a_call_while_output_streams_in_keeps_it_collapsible
+bbr test //agentplane/app/browser:test_thread_browser --test_sharding_strategy=disabled --test_filter=test_the_history_is_not_settled_while_a_row_is_still_loading_its_text
 ```
 
 The first visit to a seeded thread bootstraps its Electric shape before tail rows appear: wait for

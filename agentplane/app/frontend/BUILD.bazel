@@ -5,6 +5,7 @@
 # gazelle:exclude test_visual_identities.py
 # gazelle:exclude test_visual_environment_identity.py
 # gazelle:exclude test_visual_history_layout.py
+# gazelle:exclude test_visual_live_history.py
 # gazelle:exclude test_visual_policies.py
 # gazelle:exclude test_visual_policy_inventory.py
 # gazelle:exclude test_visual_navigation.py
@@ -208,6 +209,19 @@ agentplane_visual_test(
     shard_count = 2,
     test_deps = ["//agentplane/app/frontend/testing:history_interactions"],
     title = "Agentplane: history layout",
+)
+
+agentplane_visual_test(
+    name = "visual_live_history",
+    src = "test_visual_live_history.py",
+    shard_count = 2,
+    test_deps = [
+        "//agentplane/app/frontend/testing:history_interactions",
+        "//agentplane/app/testing:thread_view_marks",
+        "//agentplane/proto:event_pb2",
+        "@pypi//protobuf",
+    ],
+    title = "Agentplane: live history",
 )
 
 agentplane_visual_test(

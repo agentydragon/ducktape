@@ -32,6 +32,7 @@ import {
 } from "./dispatcher_inventory_fixtures";
 import { historyArchive } from "./history_archive";
 import { electricRoutes } from "./electric_fixtures";
+import { LiveThread } from "./live_thread";
 import { requiredThread, threadById, THREADS, THREADS_WITH_SANDBOXES } from "./threads";
 import {
   collapsibleCommandRows,
@@ -212,6 +213,8 @@ function withFailedTurn(thread: ThreadView): ThreadView {
       }
     : thread;
 }
+
+let currentLiveThread: LiveThread | null = null;
 
 const threadState: SandboxThreadFixtureState = {
   mapThread: (thread) => thread,
@@ -1263,6 +1266,21 @@ const visualHarness = {
   },
   shellCalls(): void {
     threadState.threadEntityRows = shellCallRows;
+  },
+  /** Serve the running thread from a `LiveThread`, empty and mid-turn, that `live()` extends. */
+  liveThread(): void {
+    const thread = new LiveThread(RUNNING_THREAD, "live-turn");
+    sessionActivityOverrides.set(
+      RUNNING_THREAD,
+      observedActivity(RUNNING_THREAD, { attached: true, activeTurnId: thread.turnId })
+    );
+    const others = threadState.threadEntityRows;
+    threadState.threadEntityRows = (id) => (id === RUNNING_THREAD ? thread.rows() : others(id));
+    currentLiveThread = thread;
+  },
+  live(): LiveThread {
+    if (currentLiveThread === null) throw new Error("no live thread: build the liveThread scene first");
+    return currentLiveThread;
   },
   streamingInterleaved(): void {
     sessionActivityOverrides.set(

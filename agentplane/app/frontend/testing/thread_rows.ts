@@ -23,10 +23,12 @@ import { THREADS, threadById } from "./threads";
 import { shellCallFixtureData } from "./shell_call_data";
 
 export const CONVERSATION_SOURCE = "visual-runner";
-export const payloadBodies: Map<string, string> = new Map<string, string>();
+/** Each payload generation's chunks and the cursor of its owner, keyed by `payloadKey`. */
+export const payloadBodies: Map<string, { ownerCursor: number; chunks: string[] }> = new Map();
 
-function payloadKey(ownerId: string, field: ThreadPayloadField, generation: string): string {
-  return `${ownerId}:${ThreadPayloadField[field].toLowerCase()}:${generation}`;
+/** `field` is the payload table's name for it, as a chunk shape's path and rows give it. */
+export function payloadKey(ownerId: string, field: ThreadPayloadField | string, generation: string): string {
+  return `${ownerId}:${typeof field === "string" ? field : ThreadPayloadField[field].toLowerCase()}:${generation}`;
 }
 
 export function payload(
@@ -45,7 +47,7 @@ export function payload(
     revisionCursor: BigInt(revisionCursor),
     chunkCount: 1n,
   });
-  payloadBodies.set(payloadKey(ownerId, field, ownerCursor.toString()), body);
+  payloadBodies.set(payloadKey(ownerId, field, ownerCursor.toString()), { ownerCursor, chunks: [body] });
   return reference;
 }
 

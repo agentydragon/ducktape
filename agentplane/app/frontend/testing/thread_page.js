@@ -1,5 +1,5 @@
-// Page-side helpers of the thread history browser tests, installed into every page before it loads
-// (thread_browser.py) and called by name through window.__threadPage.
+// Page-side helpers of the thread history browser tests, installed into each page before it mounts
+// the app (history_interactions.py) and called by name through window.__threadPage.
 //
 // The reader's place is the first row whose bottom is below the top of the history area, and how far
 // that row's top sits from the area's top. Tests record it, let the app react, and compare.
