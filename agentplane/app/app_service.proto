@@ -277,8 +277,8 @@ message DraftAttachment {
 }
 
 message ListThreadDraftsRequest {
-  reserved 1, 2;
-  DraftAttachment attachment = 3;
+  reserved 1;
+  DraftAttachment attachment = 2;
 }
 
 message ListThreadDraftsResponse {
@@ -288,8 +288,8 @@ message ListThreadDraftsResponse {
 }
 
 message WriteThreadDraftRequest {
-  reserved 1, 7;
-  DraftAttachment attachment = 8;
+  reserved 1;
+  DraftAttachment attachment = 7;
   // Compare with the current authenticated operator before applying queued offline work.
   string account_key = 2;
   string base_revision_id = 3;

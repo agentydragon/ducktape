@@ -5,6 +5,7 @@ import { IconPencil, IconPlayerStop, IconSend } from "../ui/icons";
 
 import { countUnsentDrafts, type ComposerDraftState } from "./composer_drafts";
 
+export const COMPOSER_MIN_ROWS = 4;
 export const DEFAULT_COMPOSER_PLACEHOLDER = "Enter sends, Shift+Enter or Ctrl+Enter for a new line";
 
 export interface ThreadComposerProps {
@@ -81,13 +82,7 @@ export function ThreadComposer({
             !canSend && composerPlaceholder === DEFAULT_COMPOSER_PLACEHOLDER ? "Write a draft…" : composerPlaceholder
           }
           autosize
-          minRows={
-            composerPlaceholder === DEFAULT_COMPOSER_PLACEHOLDER
-              ? 2
-              : composerPlaceholder.endsWith(DEFAULT_COMPOSER_PLACEHOLDER)
-                ? 4
-                : 3
-          }
+          minRows={COMPOSER_MIN_ROWS}
           maxRows={12}
           onKeyDown={composerKey}
         />

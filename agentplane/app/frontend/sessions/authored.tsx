@@ -12,7 +12,7 @@ import { interruptTurn } from "./client";
 import { UserMessage, VerbatimText } from "../../../../util/frontend/transcript/message";
 import "./authored.css";
 import { IconPencil } from "../ui/icons";
-import { ComposerActions, DraftPicker } from "./composer";
+import { COMPOSER_MIN_ROWS, ComposerActions, DraftPicker } from "./composer";
 import { useComposerDrafts, type ComposerDraftState } from "./composer_drafts";
 import { useRequiredThreadsLive } from "./live";
 import { threadDisplayStatus, sessionActivityFresh, observedSession } from "./thread_status";
@@ -424,10 +424,14 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
 
             <Textarea
               autosize
-              minRows={2}
+              minRows={COMPOSER_MIN_ROWS}
               maxRows={8}
               aria-label="Message"
-              placeholder={"Message " + (thread.agent?.name ?? "agent") + "…"}
+              placeholder={
+                edit
+                  ? "Enter saves, Shift+Enter for a new line"
+                  : "Message " + (thread.agent?.name ?? "agent") + "… Enter sends, Shift+Enter for a new line"
+              }
               value={body}
               readOnly={edit ? sending : !drafts.verified}
               onChange={(event) => {

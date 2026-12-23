@@ -1,7 +1,9 @@
 import { Code, ConnectError } from "@connectrpc/connect";
+import { create } from "@bufbuild/protobuf";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
+import { DraftAttachmentSchema, type DraftAttachment } from "../../app_service_pb";
 import { appServiceClient } from "../transport/app_service_client";
 import { Listeners } from "../transport/listeners";
 import { Operation } from "../../../proto/command_pb";
@@ -88,12 +90,18 @@ export class ComposerDrafts extends Listeners {
   private selectionChanged = false;
   private storageFailed = false;
 
+  private readonly attachment: DraftAttachment;
+
   constructor(
     private readonly threadId: string,
     private readonly presence: ReturnType<typeof useDraftPresence> = null,
-    private readonly kind: "session" | "authored" = "session"
+    kind: "session" | "authored" = "session"
   ) {
     super();
+    this.attachment = create(DraftAttachmentSchema, {
+      target:
+        kind === "authored" ? { case: "authoredThreadId", value: threadId } : { case: "sessionId", value: threadId },
+    });
     const account = presence?.verifiedAccount(this.scope);
     if (account) {
       try {
@@ -105,16 +113,7 @@ export class ComposerDrafts extends Listeners {
   }
 
   private get scope(): string {
-    return this.kind === "authored" ? "authored:" + this.threadId : this.threadId;
-  }
-
-  private get attachment() {
-    return {
-      target:
-        this.kind === "authored"
-          ? { case: "authoredThreadId" as const, value: this.threadId }
-          : { case: "sessionId" as const, value: this.threadId },
-    };
+    return this.attachment.target.case === "authoredThreadId" ? "authored:" + this.threadId : this.threadId;
   }
 
   private restorePartition(account: string): void {
@@ -260,7 +259,7 @@ export class ComposerDrafts extends Listeners {
 
   sent = (revisionId: string | undefined = this.snapshot.editor?.revisionId): void => {
     if (!revisionId) return;
-    if (this.kind === "authored") {
+    if (this.attachment.target.case === "authoredThreadId") {
       // PostThreadMessage has confirmed publication. Retire this revision
       // even if the editor has since moved on to another one.
       this.record(revisionId, "");
@@ -506,7 +505,7 @@ export class ComposerDrafts extends Listeners {
       await this.list();
       if (navigator.locks) await navigator.locks.request(this.prefix, () => this.drain());
       else await this.drain();
-      if (this.kind === "session") void this.checkReceipts();
+      if (this.attachment.target.case === "sessionId") void this.checkReceipts();
       this.publish({ problem: this.storageFailed ? "Couldn’t save the draft on this device." : null });
     } catch {
       this.publish({
@@ -514,7 +513,7 @@ export class ComposerDrafts extends Listeners {
           ? "Couldn’t save the draft."
           : this.account
             ? "Draft sync unavailable"
-            : this.kind === "authored"
+            : this.attachment.target.case === "authoredThreadId"
               ? "Draft sync unavailable · waiting to verify account"
               : "Draft sync unavailable · kept in this tab",
       });

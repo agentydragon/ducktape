@@ -31,6 +31,7 @@ The inspector hides direct message input while checking subscriptions. With a cu
 Thread attachment, only checking **Send directly to Session** reveals the input. If lookup fails,
 the inspector uses the link from Inspect Session or pending setup, leaving standalone input available.
 This choice lasts for the current visit and is never saved.
+The Session and Thread composers start at four rows.
 Enter sends the message or saves an edit; Shift+Enter inserts a newline. The messenger opens at
 the latest message and follows new messages until the reader scrolls up. Scrolling to the bottom
 or choosing Jump to latest resumes following.
