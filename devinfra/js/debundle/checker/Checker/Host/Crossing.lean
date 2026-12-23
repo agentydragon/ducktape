@@ -125,10 +125,10 @@ theorem peerIndex_eq (peers : List LinkedUnit) (r : Nat) :
   rw [decide_eq_true_eq, peerIndex, Std.HashSet.mem_ofList]
   simp [peerRegion, List.any_eq_true]
 
-private def peerNode (peers : List LinkedUnit) (node : HeapNode) : Bool :=
+def peerNode (peers : List LinkedUnit) (node : HeapNode) : Bool :=
   peerRegion peers node.addr.region
 
-private def peerSafe (allowed : HeapNode → Bool) (u : LinkedUnit) : Bool :=
+def peerSafe (allowed : HeapNode → Bool) (u : LinkedUnit) : Bool :=
   (u.env.capture u.stmt.free).nodes.all allowed && MachineScope.supported u.stmt
 
 open CoreJS.Machine in
@@ -162,34 +162,55 @@ private def reading? (peers : List LinkedUnit) : (row : LinkedUnit) →
       (fun _ found => LinkedBehavior.inRegion_owns own found) kind⟩
   | _ => none
 
-private def acrossReading? (ps : List HostPromise) (peers : List LinkedUnit)
-    (s : State World.probe) (row : LinkedUnit) : Option (Across ps s peers row) := do
-  let ⟨localStep⟩ ← reading? peers row
-  let b ← MachinePrefix.ordinary? false s row
+/-- The peer envelope depends on the delayed rows and their reachable
+store. A declaration local to another region preserves that envelope. -/
+structure PeerFrame (s : State World.probe) (peers : List LinkedUnit) : Prop where
+  scopes : peers.all (peerSafe (peerNode peers))
+  closed : accessOk s [] (peerNode peers)
+
+def peerFrame? (s : State World.probe) (peers : List LinkedUnit) :
+    Option (PLift (PeerFrame s peers)) := do
   let index := peerIndex peers
   let allowed := fun node : HeapNode => decide (node.addr.region ∈ index)
-  let .isTrue ok := (inferInstance : Decidable (peerRegion peers (row.id+1) ≠ true ∧
-    peers.all (peerSafe allowed) ∧ s.region = 0 ∧ accessOk s [] allowed)) | none
+  let .isTrue ok := (inferInstance : Decidable (peers.all (peerSafe allowed) ∧ accessOk s [] allowed)) | none
+  return ⟨by
+    have same : allowed = peerNode peers := funext fun node => peerIndex_eq peers node.addr.region
+    rw [same] at ok
+    exact ⟨ok.1,ok.2⟩⟩
+
+def acrossReading? (ps : List HostPromise) (peers : List LinkedUnit)
+    (s : State World.probe) (row : LinkedUnit) (frame : Thunk (Option (PLift (PeerFrame s peers)))) :
+    Option {h : Across ps s peers row // PeerFrame h.next peers} := do
+  let ⟨localStep⟩ ← reading? peers row
+  let b ← MachinePrefix.ordinary? false s row
+  let .isTrue ok := (inferInstance : Decidable (peerRegion peers (row.id+1) ≠ true ∧ s.region = 0)) | none
+  let ⟨checked⟩ ← frame.get
   have run (w : World) (d : Display) (n : Nat) (enough : b.threshold ≤ n+2) :
       step (n+2) row (linkState w d s) = .ok .normal (linkState w d b.next) :=
     (b.run _ w trivial d).trans (ite_eq_right (Nat.not_lt.mpr enough))
-  return ⟨b.threshold,b.next,fun w _ => run w,by
+  have away : Away (row.id+1) (fun c => peerNode peers (.cell c) ≠ true)
+      (fun x => peerNode peers x = true) := by
+    refine ⟨?_,fun _ allowed read => read allowed⟩
+    intro x allowed eq
+    unfold peerNode at allowed
+    exact ok.1 (eq ▸ allowed)
+  have next : PeerFrame b.next peers := by
+    refine ⟨checked.scopes, ?_⟩
+    obtain ⟨heap,cells,eq⟩ := (localStep World.probe (b.threshold+2)).inRegion_put
+      (run World.probe [] b.threshold (by omega))
+    change accessOk (linkState World.probe [] b.next) [] (peerNode peers) = true
+    rw [eq]
+    exact accessOk_iff.mpr (((accessOk_sound (s := linkState World.probe [] s) checked.closed).put
+      away heap cells).withRegion 0)
+  return ⟨⟨b.threshold,b.next,fun w _ => run w,by
     intro w _ d n enough
-    have same : allowed = peerNode peers := funext fun node => peerIndex_eq peers node.addr.region
-    rw [same] at ok
-    have away : Away (row.id+1) (fun c => peerNode peers (.cell c) ≠ true)
-        (fun x => peerNode peers x = true) := by
-      refine ⟨?_,fun _ allowed read => read allowed⟩
-      intro x allowed eq
-      unfold peerNode at allowed
-      exact ok.1 (eq ▸ allowed)
     refine framedWindow (G := fun g => peerRegion peers g = true) peers (localStep w _)
-      (run w d n enough) away (accessOk_sound ok.2.2.2) (by constructor <;> simp [linkState]) ok.2.2.1 ?_
+      (run w d n enough) away (accessOk_sound checked.closed) (by constructor <;> simp [linkState]) ok.2 ?_
     intro u mem
     have inside : peerRegion peers (u.id+1) = true :=
       by simp only [peerRegion, Bool.or_eq_true]; exact Or.inr (List.any_eq_true.mpr ⟨u,mem,by simp⟩)
     exact ⟨⟨fun eq => ok.1 (eq ▸ inside),inside⟩,
-      peerFrame away (List.all_eq_true.mp ok.2.1 u mem) n w⟩⟩
+      peerFrame away (List.all_eq_true.mp checked.scopes u mem) n w⟩⟩,next⟩
 
 open MachinePrivateReset in
 private def reader? (call : LinkedUnit) : (u : LinkedUnit) →
@@ -295,6 +316,13 @@ private def privateStep? (ps : List HostPromise)
     exact maskedWindow (hidden := hidden) ok.1 pending (init.localStep w hw _)
       (init.step w hw d _ enough) ok.2.1 ok.2.2.1 (by constructor <;> simp [linkState]) ok.2.2.2⟩
 
+@[expose] def Advances.across {ps s peers row} (h : Advances ps s peers row) : Across ps s peers row :=
+  ⟨h.ticks, h.next, fun w _ => h.run w, by
+    intro w hw d n enough
+    have move := h.rows w hw d n enough
+    rw [cons _ row, M.bind_apply, h.run w d n enough] at move
+    exact move⟩
+
 /-- A delayed action stays in the residual word. A later action can
 advance only if it commutes with the entire word at the reached state. -/
 def commute? (work : Prepared p q) (ps : List HostPromise)
@@ -322,17 +350,12 @@ def commute? (work : Prepared p q) (ps : List HostPromise)
       return ⟨h.ticks,h.next,fun w hw d n => h.step w hw d (n+2),fun w hw d n enough =>
         window pending (h.localStep w hw _) (h.step w hw d _ enough) (accessOk_outsideRegion closed)
           (initial _ _ _ _) proof.down.1 proof.down.2⟩
-  if let some a := acrossReading? ps pending s row then return a
+  if let some ⟨a,_⟩ := acrossReading? ps pending s row (Thunk.mk fun _ => peerFrame? s pending) then return a
   if let some (h, _) := init then
     if let some a := privateStep? ps s pending row h then return a
   -- A single peer already used the same frame in acrossCall?.
   guard (pending.length != 1)
-  let h ← allocation? ps s pending row
-  return ⟨h.ticks, h.next, fun w _ => h.run w, by
-    intro w hw d n enough
-    have move := h.rows w hw d n enough
-    rw [cons _ row, M.bind_apply, h.run w d n enough] at move
-    exact move⟩
+  return (← allocation? ps s pending row).1.across
 
 end Debundle.Checker.HostRotation
 end

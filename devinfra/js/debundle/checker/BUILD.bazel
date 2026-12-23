@@ -4463,6 +4463,9 @@ lean_proof_test(
     required_theorems = [
         "Debundle.Checker.HostRotation.firstArgument",
         "Debundle.Checker.HostRotation.peerIndex_eq",
+        "Debundle.Checker.HostRotation.acrossReading?",
+        "Debundle.Checker.HostRotation.planWindow?",
+        "Debundle.Checker.HostRotation.allocation?",
         "Debundle.Checker.HostRotation.window",
         "Debundle.Checker.HostRotation.frameLaw?",
         "Debundle.Checker.HostRotation.reordered?",
@@ -9323,6 +9326,7 @@ executable_test(
     src = "Checker/Reached/Test/FieldsTest.lean",
     module_system = True,
     deps = [
+        ":checker_host_allocation",
         ":checker_host_rotation",
         ":checker_machine_batch",
         ":checker_machine_private_reset",
