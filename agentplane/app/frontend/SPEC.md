@@ -134,7 +134,7 @@ clears, while retaining unchanged metadata; it also accepts full summary updates
 status fields for listed Sessions; detailed lists additionally watch last-event times, and the open
 Thread alone watches model activity and idle timestamps.
 The sidebar keeps Search threads and its filter menu above the scrolling list.
-Show archived is in the vertical-dots menu to the right of Search threads.
+The chevron to the right of Search threads expands the Show archived switch inline, above the results.
 
 The Thread page uses Dispatcher placement to identify the exact Environment before History exists.
 A detached native Session shows “Detached” separately from suspension. Its Environment
