@@ -3161,26 +3161,41 @@ The common lift restores the unchanged suffix and checks the link boundary.
 A record, array, lexical read, arithmetic initializer or forwarded closure
 needs no rule for the syntax of its neighbors.
 
-`Compose.scanPair` records the successful steps on each side. The
-largest target rank seen at position i tells whether all source rows
-through i have arrived. Select the last such cut reached on both sides;
-materializing its budget composes the stored steps without evaluating
-either tail again. This rule applies to exact prefixes. The observation
+`Compose.scanPair` finds the last closed cut reached on both sides. A
+cut after i rows is closed when the largest target rank seen so far is
+at most i. Moving one class to the front of a block leaves no closed
+interior cut. In that case `scanTails` needs only the two final budgets.
+If either order stops early, the entire block remains pending. When
+shorter cuts are possible, retain each successful step so the selected
+budget can be composed without reevaluating the tails. The observation
 continuation can advance across pending rows and needs a different join.
 For a supplied exchange word every adjacent exchange must remove an
 inversion, and the final ranks must be in order. This admits both shortest
 words for a three-row reversal while rejecting redundant round trips.
 
-If the source stalls inside the common ID prefix, `Compose.sharedCut`
-skips comparing its scopes and statements. The target starts at the
-original state and the source keeps its history. Otherwise, sharing
-requires agreement of the linked rows and the first machine transition.
-Failure still sends the target back to the original state. On success,
-the proof transfers the source prefix budget to the target. Only the
-target scans from that cut, so subtract the shared count from the source
-count when aligning the tails. [`PrefixBudgetFor.extend`](../checker/Checker/Machine/Prefix.lean)
-takes the maximum of the target prefix and tail thresholds.
-The domain includes the host premises used by the prefix and either tail.
+When an active declaration moves in the entry, the common ID prefix
+can include every statement of a large dependency. Keeping every
+intermediate state there retains a new copy of the linked cell array
+after each write. [`Compose.prefix?`](../checker/Checker/Machine/Compose.lean)
+carries the maximum threshold, accumulated host requirements and latest
+state through that prefix. `sharedCut` transfers the resulting budget
+only after checking both the linked rows and the first machine transition.
+Both tails then start at the shared cut. Each tail keeps its own
+proof, and [`PrefixBudgetFor.extend`](../checker/Checker/Machine/Prefix.lean)
+combines it with the corresponding prefix budget.
+
+If the source cannot finish that prefix, skip the scope comparison.
+In that case or on a failed comparison, both scans start at the
+original state so either side can still stop at an earlier closed cut.
+
+In a synthetic trial, 9,700 entry units imported 1,024 names from a
+provider with 12,000 declarations. Moving 650 functions to 300 modules
+took 1.36 s in the CLI's execute stage in both runs. Adding one class
+at entry position 830 raised that stage to
+[6.03 s with histories](https://app.buildbuddy.io/invocation/2ec4764a-0fa3-4023-a8ba-5e8fa6b6eb9d)
+and [2.15 s with streaming](https://app.buildbuddy.io/invocation/43d3178e-971e-4cb9-a237-e51868ac022d).
+Peak RSS for the class trial fell from 2,382,184 to 140,400 KiB.
+Both trials produced the same verdict hashes as before.
 
 The [record fixture](../checker/Checker/Test/RecordPrefixTest.lean) moves an
 allocation across three declarations after 101 shared rows. Changing

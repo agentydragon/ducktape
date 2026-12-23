@@ -229,6 +229,9 @@ untrusted input to `JointDecision.replay`; final captures must still agree.
 different positions and checks that a one-sided completion remains pending
 on both sides. It also calls `Compose.compareOrders?` directly: a changed
 or unfinished declaration with the same ID must not earn a shared budget.
+[`linked_class_pivot_test`](../checker/Checker/Test/LinkedClassPivotTest.lean)
+checks a class reading an import after a long chain of copies in a provider.
+Moving it before the local copy must fail if the field reads that copy.
 Audit `Compose.scanPair` with `checker_startup_transfer_axioms_test`.
 `machine_family_test` and `machine_literal_script_test`
 check shortest scripts and redundant steps. `dense_redirect_test` checks
