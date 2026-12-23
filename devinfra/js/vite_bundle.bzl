@@ -1,0 +1,38 @@
+"""Macro for bundling a browser SPA with Vite, using the one config in <vite_bundle.config.mjs>.
+
+This needs remote execution, the repository's default, where an undeclared import fails the build.
+**Gotcha:** a local sandbox holds symlinks to the inputs. Vite follows them out, so it can read
+undeclared files, and then fails because `index.html` lies outside its root.
+"""
+
+load("@npm_ducktape//:vite/package_json.bzl", vite_bin = "bin")
+
+def vite_bundle(name, srcs, visibility = None):
+    """Bundle the calling package's `index.html` and what it loads into a served `dist` directory.
+
+    `main.js` and `main.css` keep those names, so a server must revalidate them along with
+    `index.html`. Every other script and stylesheet is content-hashed under `chunks/` and can be
+    cached forever. Library code from the first load gets its own chunk, so editing app code leaves
+    it cached. Vite adds the stylesheet and preload links to the page itself.
+
+    Args:
+        name: Target name.
+        srcs: `index.html`, which loads `/main.js`; the `ts_library` emitting that `main.js`; and
+            files under `public/`, copied to the root of `dist` as they are.
+        visibility: Visibility of the directory target.
+    """
+    vite_bin.vite(
+        name = name,
+        srcs = srcs + [Label("//devinfra/js:vite_bundle_config")],
+        args = [
+            "build",
+            "--config",
+            "../" * len(native.package_name().split("/")) + "devinfra/js/vite_bundle.config.mjs",
+            # The default bundles the config and writes the result beside it.
+            "--configLoader",
+            "native",
+        ],
+        chdir = native.package_name(),
+        out_dirs = ["dist"],
+        visibility = visibility,
+    )

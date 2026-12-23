@@ -17,7 +17,7 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
-# Formats esbuild, the shell and the service worker emit that gzip shrinks.
+# Formats Vite, the shell and the service worker emit that gzip shrinks.
 COMPRESSIBLE_SUFFIXES = frozenset({".css", ".html", ".js", ".json", ".map", ".svg", ".txt"})
 # Served paths go into nginx map strings unescaped, so they are limited to characters that need no quoting.
 SERVED_PATH = re.compile(r"/[A-Za-z0-9._/-]+")

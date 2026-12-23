@@ -70,6 +70,12 @@ js_library(
     srcs = ["schema_remote_fetch_guard.mjs"],
 )
 
+js_library(
+    name = "vite_bundle_config",
+    srcs = ["vite_bundle.config.mjs"],
+    visibility = ["//visibility:public"],
+)
+
 py_library(
     name = "data_uri",
     srcs = ["data_uri.py"],

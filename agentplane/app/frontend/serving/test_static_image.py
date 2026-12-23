@@ -83,13 +83,15 @@ def test_static_image_serves_compressed_assets_with_content_validators() -> None
         assert identity.content == main_js.content
         assert identity.headers["etag"] == main_js.headers["etag"]
 
-        # Every split chunk main.js imports is served under the prefix the Gateway routes here.
-        chunks = set(re.findall(r"\./(chunks/[\w-]+\.js)", main_js.text))
-        assert chunks
-        for chunk in chunks:
+        # Every chunk that index.html loads or main.js imports is served under the prefix the Gateway routes here.
+        page_chunks = set(re.findall(r'"/(chunks/[^"]+)"', shell.text))
+        imported_chunks = set(re.findall(r"\./(chunks/[\w-]+\.js)", main_js.text))
+        assert page_chunks
+        assert imported_chunks
+        for chunk in page_chunks | imported_chunks:
             served = get(f"/{chunk}")
             assert served.status_code == 200, chunk
-            assert "javascript" in served.headers["content-type"], chunk
+            assert ("text/css" if chunk.endswith(".css") else "javascript") in served.headers["content-type"], chunk
             # Content-hashed names: a changed chunk always gets a new URL.
             assert served.headers["cache-control"] == "public, max-age=31536000, immutable", chunk
 

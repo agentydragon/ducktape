@@ -12,9 +12,9 @@
 # gazelle:exclude test_visual_scenes.py
 
 load("@aspect_rules_ts//ts:defs.bzl", "ts_config")
-load("//devinfra/js:spa_bundle.bzl", "spa_bundle")
 load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:typed_eslint.bzl", "typed_eslint_test", "typed_lint_sources")
+load("//devinfra/js:vite_bundle.bzl", "vite_bundle")
 load("//devinfra/js:vitest.bzl", "check_vitest_specs", "vitest_config")
 load("//devinfra/python:defs.bzl", "py_test")
 load(":visual_tests.bzl", "agentplane_visual_test")
@@ -150,14 +150,12 @@ ts_library(
 
 # The served directory: index.html beside main.js and main.css, mounted by the app.
 # Split chunks live under /chunks/, the one prefix the Gateway routes to the frontend.
-spa_bundle(
+vite_bundle(
     name = "bundle",
-    chunk_names = "chunks/[name]-[hash]",
-    entry_point = "main.js",
-    jsx = "automatic",
-    public = glob(["public/**/*"]),
-    splitting = True,
-    deps = [":main_lib"],
+    srcs = [
+        "index.html",
+        ":main_lib",
+    ] + glob(["public/**"]),
 )
 
 vitest_config(
