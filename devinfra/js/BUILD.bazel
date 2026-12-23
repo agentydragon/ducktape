@@ -76,6 +76,12 @@ js_library(
     visibility = ["//visibility:public"],
 )
 
+js_library(
+    name = "vite_script_config",
+    srcs = ["vite_script.config.mjs"],
+    visibility = ["//visibility:public"],
+)
+
 py_library(
     name = "data_uri",
     srcs = ["data_uri.py"],

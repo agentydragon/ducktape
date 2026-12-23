@@ -1,6 +1,6 @@
-load("@aspect_rules_esbuild//esbuild:defs.bzl", "esbuild")
 load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
+load("//devinfra/js:vite_script.bzl", "vite_script")
 load("//testing/frontend_visual:py_visual_test.bzl", "py_visual_test")
 
 package(default_visibility = ["//visibility:public"])
@@ -31,18 +31,13 @@ ts_library(
     ],
 )
 
-esbuild(
+vite_script(
     name = "previews_bundle",
     testonly = True,
-    config = {"jsx": "automatic"},
+    srcs = [":preview_harness"],
+    out = "dist/preview_harness.js",
+    development = True,
     entry_point = "preview_harness.js",
-    format = "iife",
-    minify = False,
-    output = "dist/preview_harness.js",
-    platform = "browser",
-    sourcemap = False,
-    target = ["es2022"],
-    deps = [":preview_harness"],
 )
 
 py_visual_test(

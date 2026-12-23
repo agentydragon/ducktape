@@ -21,9 +21,6 @@ and delete it here when it lands. Serve Python apps with
       relative asset URLs, and its own nginx image.
 - [ ] `haku/console/frontend`: hashed names under `/_console/` come from `spa_bundle(fingerprint = True)`.
       Vite's own hashing replaces `spa_fingerprint.py`.
-- [ ] Single-file IIFE bundles, called through `esbuild()` directly: the visual-test harnesses,
-      Agentplane's push service worker and cache probe, `//devinfra/pr_visuals:gallery_slider_bundle`.
-      They need a second macro or mode.
 - [ ] Then delete `spa_bundle.bzl`, `spa_fingerprint.py`, `aspect_rules_esbuild` and the esbuild npm
       dependencies. `//devinfra/js/debundle/integration/excalidraw:bundle` uses esbuild's output as
       its test corpus; decide whether it keeps esbuild.
