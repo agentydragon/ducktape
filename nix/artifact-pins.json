@@ -209,8 +209,8 @@
       "sha256": "VpyfBQTcvFQ/fPjwR3E/G2/QpFaqk+2lhN94VOBDw8I="
     },
     "pr-visuals": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fpr-visuals%2Fsha256-17fc55e78c9b/pr_visuals-0.1.0-py3-none-any.whl",
-      "sha256": "F/xV54ybsEQAS8jk3Cbh+EOlZFo1al8OLD4gNKBGrLY="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fpr-visuals%2Fsha256-84d94171abb6/pr_visuals-0.1.0-py3-none-any.whl",
+      "sha256": "hNlBcau2d7i4mAcN0NHJCVfXhDf99bV+KUWAcua/Nhs="
     },
     "skill-ci_reliability": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-ci_reliability%2Fsha256-7169ebda7e25/ci_reliability.skill",
