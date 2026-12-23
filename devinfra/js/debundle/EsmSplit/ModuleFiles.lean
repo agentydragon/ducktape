@@ -246,7 +246,7 @@ def certifyOutput {α : Type} (parts : List OutputPart) (out work : System.FileP
       for (part, original) in originals do
         if part.verbatim then
           let [name] := part.programs.keys |
-            throw (IO.userError "expected one output module for a verbatim source")
+            throw (IO.userError "expected one module for a verbatim source")
           stageModule stage name part.source
         else
           let original ← IO.ofExcept original.get
