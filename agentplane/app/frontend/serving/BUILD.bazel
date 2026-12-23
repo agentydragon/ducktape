@@ -64,7 +64,7 @@ pkg_files(
 
 pkg_files(
     name = "nginx_binary_files",
-    srcs = ["@nginx//:nginx"],
+    srcs = ["@nginx"],
     attributes = pkg_attributes(mode = "0755"),
     prefix = "/usr/sbin",
     strip_prefix = strip_prefix.files_only(),
