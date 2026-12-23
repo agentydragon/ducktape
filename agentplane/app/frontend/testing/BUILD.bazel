@@ -1,9 +1,9 @@
-load("@aspect_rules_esbuild//esbuild:defs.bzl", "esbuild")
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("//agentplane/app/frontend:visual_tests.bzl", "agentplane_visual_bundle")
 load("//agentplane/app/frontend:vitest.bzl", "agentplane_vitest_test")
 load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
+load("//devinfra/js:vite_script.bzl", "vite_script")
 load("//devinfra/js:vitest.bzl", "check_vitest_specs")
 load("//devinfra/python:defs.bzl", "py_library")
 
@@ -46,14 +46,11 @@ ts_library(
     ],
 )
 
-esbuild(
+vite_script(
     name = "cache_probe_bundle",
+    srcs = [":cache_probe"],
+    out = "bundled/cache_probe.js",
     entry_point = "cache_probe.js",
-    format = "iife",
-    output = "bundled/cache_probe.js",
-    platform = "browser",
-    target = ["es2022"],
-    deps = [":cache_probe"],
 )
 
 ts_library(

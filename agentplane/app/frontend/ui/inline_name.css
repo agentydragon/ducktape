@@ -1,4 +1,4 @@
-/* The inline name's styling, bundled by esbuild through inline_name.tsx's import of this file.
+/* The inline name's styling, bundled through inline_name.tsx's import of this file.
    The classes are attached through Mantine's `classNames`, which names the part each one dresses:
    a bare `className` on an input component does not land on the element these selectors expect. */
 

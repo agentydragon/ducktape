@@ -1,8 +1,8 @@
-load("@aspect_rules_esbuild//esbuild:defs.bzl", "esbuild")
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@aspect_rules_ts//ts:defs.bzl", "ts_config")
 load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
+load("//devinfra/js:vite_script.bzl", "vite_script")
 load("//devinfra/js:vitest.bzl", "check_vitest_specs", "vitest_test")
 
 package(default_visibility = ["//agentplane/app:__subpackages__"])
@@ -47,20 +47,11 @@ ts_library(
 )
 
 # The worker URL stays /sw.js; keep the generated bundle separate from ts_library's sw.js output.
-esbuild(
-    name = "service_worker_bundle",
-    entry_point = "sw.ts",
-    format = "iife",
-    output = "bundled/sw.js",
-    platform = "browser",
-    target = ["es2022"],
-    deps = [":service_worker_lib"],
-)
-
-# Single-file view: the esbuild target also emits a linked source map.
-filegroup(
+vite_script(
     name = "service_worker_js",
-    srcs = ["bundled/sw.js"],
+    srcs = [":service_worker_lib"],
+    out = "bundled/sw.js",
+    entry_point = "sw.js",
 )
 
 vitest_test(
