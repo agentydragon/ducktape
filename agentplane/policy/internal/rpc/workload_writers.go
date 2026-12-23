@@ -5,6 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
+
+	"google.golang.org/grpc"
 
 	"google.golang.org/protobuf/proto"
 
@@ -308,4 +311,38 @@ func (s *Service) RevokeActionBoxWorkloadRegistration(
 		return nil, unavailable(ctx, err)
 	}
 	return &policypb.RevokeWorkloadRegistrationResponse{}, nil
+}
+
+// WatchSandboxWorkloadIdentity follows the same owner checks as inspection.
+// Reconfirm unchanged subjects periodically so the relay can recheck its reader.
+func (s *Service) WatchSandboxWorkloadIdentity(request *policypb.InspectWorkloadRegistrationRequest, stream grpc.ServerStreamingServer[policypb.WatchSandboxWorkloadIdentityResponse]) error {
+	ctx := stream.Context()
+	changes, stop, err := s.policies.SubscribeRegistrations()
+	if err != nil {
+		return unavailable(ctx, err)
+	}
+	defer stop()
+	ticker := time.NewTicker(auth.DefaultRevalidationInterval)
+	defer ticker.Stop()
+	var previous *policypb.WatchSandboxWorkloadIdentityResponse
+	for {
+		record, err := s.InspectWorkloadRegistration(ctx, request)
+		if err != nil && status.Code(err) != codes.NotFound {
+			return err
+		}
+		current := &policypb.WatchSandboxWorkloadIdentityResponse{Subject: record.GetSubject()}
+		if !proto.Equal(current, previous) {
+			if err := send(ctx, stream, current); err != nil {
+				return err
+			}
+			previous = current
+		}
+		select {
+		case <-ctx.Done():
+			return status.FromContextError(ctx.Err()).Err()
+		case <-ticker.C:
+			previous = nil
+		case <-changes:
+		}
+	}
 }

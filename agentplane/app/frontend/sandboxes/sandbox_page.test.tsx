@@ -335,7 +335,7 @@ async function render({
         return runtimeDiagnostics(environmentUid);
       }),
       rpcRoute(environments.resumeEnvironment, resume),
-      rpcRoute(environments.getEnvironmentIdentityRecord, readIdentity),
+      rpcRoute(environments.watchEnvironmentIdentityRecord, (_, signal) => rpcWatch([readIdentity()], signal)),
       rpcRoute(appMethods.getThreadMetadata, readMetadata),
       rpcRoute(HistoryService.method.getSessionSummary, readSummary),
       rpcRoute(dispatcher.archiveSession, ({ sessionId }) => {
