@@ -1256,10 +1256,13 @@ async def test_sidebar_receives_rename_and_archive_from_another_app_replica(
     ).to_be_enabled()
     await store.archive(thread.id)
     # The thread is open, so the sidebar keeps its row, now offering to unarchive it, though the archived
-    # switch is off.
+    # filter is off.
     unarchive = sidebar.get_by_role("button", name="Unarchive Test rename from another replica", exact=True)
     await expect(unarchive).to_be_visible()
-    await expect(page.get_by_role("switch", name="Show archived threads", exact=True)).not_to_be_checked()
+    filters = sidebar.get_by_role("button", name="Thread filters")
+    await filters.click()
+    await expect(page.get_by_role("menuitem", name="Show archived (1)", exact=True)).to_be_visible()
+    await page.keyboard.press("Escape")
     await expect(page).to_have_url(f"{thread_browser.ingress.url}/#/threads/{thread.id}")
     await page.screenshot(path=undeclared_outputs_dir() / "sidebar-replica-updates.png")
 
