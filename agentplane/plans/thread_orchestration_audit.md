@@ -238,13 +238,16 @@ call contained `agentplane guide /`. Eighteen matched the GitHub path;
 15 of those had `subscribe` in the following output. Session `dd0a8888`
 alone accounts for seven GitHub matches. The single pair containing
 `/dev/null` (`6163ca03`, turn `6eade9e4`, input `896a75fb`) redirected
-another command's stderr. The model got the inbox guide heading in 8,098
-characters of combined output.
+another command's stderr. The guide command didn't filter its output to a
+heading. My SQL query extracted a heading as a marker from 8,098 characters
+of combined tool output in the model request. That confirms some guide text
+reached the model. It doesn't tell us whether the whole guide arrived or
+how much the agent used.
 
 These counts are **text matches**, not distinct shell executions.
 Two GitHub hits (`d897cc19`, `3e7dbdaa`) were edits to guidance.
 I checked explicit `await tools.exec_command` wrappers for `text(` and
-output headings. Several returned the heading; others filtered output
+output headings. Several outputs contained the heading; others used filters
 (e.g. `tail -36`). A wrapper can print only unrelated results. Dynamic
 commands, nonadjacent calls, native harnesses and truncated output are
 blind spots. The standing guidance requires an egress check before GitHub
@@ -289,6 +292,20 @@ fragments, roles and IDs.
    branch runs, attempt jobs, check runs **and commit statuses** by head SHA.
    Check for retries and superseding pushes. Shared branches and bot accounts
    alone don't identify the owner.
+
+### Optional follow-up: ask about a puzzling action
+
+At position 215 the operator approved an optional post-hoc interview for
+future investigations. I didn't run one here. Use it only if the harness
+supports an isolated continuation from the original context immediately
+after the action. Disable tools and external side effects. Leave the live
+Session untouched and don't add evidence learned later.
+
+Ask a neutral question: “What effect did you intend this action to have,
+and which instructions or observations, if any, informed it?” Request a
+brief explanation without asking for or disclosing private reasoning.
+Treat the answer as a retrospective hypothesis. Check it against the
+original request, response and tool results before drawing conclusions.
 
 **Next check:** sample fresh launches that actually got #27452 and measure time
 from opening to an accepted watch and first direct read. If agents still miss
