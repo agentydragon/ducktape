@@ -36,10 +36,11 @@ func NewControlPlane(t *testing.T, namespace string, objects client.WithWatch, p
 		t.Fatal(err)
 	}
 	service, err := environmentservice.New(namespace, objects, identities, runtimeconfig.Catalog{}, manager, environmentservice.Options{
-		Claims:         sandboxclaims.Disabled(),
-		Records:        records.store,
-		ServiceReaders: sets.New(peertls.SessionsURI),
-		WakeExecutors:  sets.New(peertls.SessionsURI),
+		Claims:                  sandboxclaims.Disabled(),
+		Records:                 records.store,
+		ServiceReaders:          sets.New(peertls.SessionsURI),
+		WakeExecutors:           sets.New(peertls.SessionsURI),
+		MinimumIdleSuspendAfter: time.Minute,
 	})
 	if err != nil {
 		t.Fatal(err)

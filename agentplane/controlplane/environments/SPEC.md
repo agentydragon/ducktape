@@ -175,7 +175,8 @@ use the separate [Runtime Gateway](../../runtime_gateway/SPEC.md).
   to seal.
 - A resumed Sandbox whose Pod is already sealed gets a new incarnation, as a sealed runner takes no
   new Sessions.
-- Optional `spec.idleSuspendAfter`, a duration of at least one minute, suspends an idle Sandbox. Unset,
+- Optional `spec.idleSuspendAfter`, a duration of at least `environment_service.minimum_idle_suspend_after`
+  (one minute on staging), suspends an idle Sandbox. Unset,
   the controller never suspends it for idleness. Once the runner has been idle that long, timed on
   the controller's clock from when it first saw that idle period, the controller asks the runner to
   quiesce only if it is still idle since then for Pod and VM templates. A Firecracker Sandbox first

@@ -67,6 +67,7 @@ type Service struct {
 	hostResources          hostresources.Reader
 	guestResources         GuestResources
 	workloadInspector      requester.Inspector
+	minimumIdleSuspend     time.Duration
 }
 
 // New serves namespace's Sandboxes; identities resolves the live incarnation of Identities in namespace.
@@ -78,8 +79,8 @@ func New(
 	lifecycleManager *resume.Manager,
 	options Options,
 ) (*Service, error) {
-	if namespace == "" || objects == nil || identities == nil || lifecycleManager == nil || options.Claims == nil || options.Records == nil {
-		return nil, errors.New("Sandbox namespace, uncached Kubernetes watch client, Identity reader, lifecycle manager, Identity claims and Sandbox records are required")
+	if namespace == "" || objects == nil || identities == nil || lifecycleManager == nil || options.Claims == nil || options.Records == nil || options.MinimumIdleSuspendAfter <= 0 {
+		return nil, errors.New("Sandbox namespace, uncached Kubernetes watch client, Identity reader, lifecycle manager, Identity claims, Sandbox records and a positive minimum idle suspend duration are required")
 	}
 	sandboxObjects := recordstore.Reader{Store: options.Records, Objects: objects}
 	sandboxes, err := sandboxreader.New(namespace, sandboxObjects, identities)
@@ -96,6 +97,7 @@ func New(
 		hostResources:          options.HostResources,
 		guestResources:         options.GuestResources,
 		workloadInspector:      options.WorkloadInspector,
+		minimumIdleSuspend:     options.MinimumIdleSuspendAfter,
 		serviceReaders:         options.ServiceReaders,
 		serviceManagers:        options.ServiceManagers,
 		serviceLaunchers:       options.ServiceLaunchers,
@@ -126,6 +128,8 @@ type Options struct {
 	IndependentVolumeDefaults bool
 	// TemplateWriters may read and write templates.
 	TemplateWriters sets.Set[string]
+	// MinimumIdleSuspendAfter is the shortest idle suspend duration a caller may set; required.
+	MinimumIdleSuspendAfter time.Duration
 }
 
 // ResumeEnvironment rechecks lifecycle authority and requests desired running state.

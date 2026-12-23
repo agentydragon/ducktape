@@ -139,7 +139,7 @@ func newAccess(t *testing.T, sandboxes ...*sandboxapi.Sandbox) (*Access, sandbox
 // accessOver is Access through records, as actor, with the Identity "agent" live.
 func accessOver(t *testing.T, rows sandboxRows, records Records, actor Actor) *Access {
 	t.Helper()
-	access, err := New(namespace, records, agentView(t), sandboxclaims.Disabled(), actor)
+	access, err := New(namespace, records, agentView(t), sandboxclaims.Disabled(), actor, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +209,7 @@ func TestCreateRetryUsesItsPinnedReceiptAfterIdentityRemoval(t *testing.T) {
 	rows := newSandboxRows(t)
 	policy := policyservicetesting.New(t, namespace, peertls.SandboxControllerURI)
 	identity := policy.CreateIdentityAndWait(t, "agent")
-	access, err := New(namespace, rows.records(), policy.View(), sandboxclaims.Disabled(), Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
+	access, err := New(namespace, rows.records(), policy.View(), sandboxclaims.Disabled(), Actor{ServiceSPIFFEID: "spiffe://agentplane/app"}, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -285,10 +285,14 @@ func TestSuspendAndPolicyUpdatesKeepUIDFenceAndWakeGeneration(t *testing.T) {
 	if !rows.read(t, "paused").Spec.WakeOnSend {
 		t.Fatal("wake policy did not update")
 	}
-	if err := access.SetIdleSuspendAfter(context.Background(), "paused", sandboxUID, durationpb.New(2*time.Minute)); err != nil {
+	// accessOver configures a one-minute minimum.
+	if err := access.SetIdleSuspendAfter(context.Background(), "paused", sandboxUID, durationpb.New(time.Minute-time.Second)); !isInvalid(err) {
+		t.Fatalf("idle suspend below the minimum = %v, want InvalidSandboxError", err)
+	}
+	if err := access.SetIdleSuspendAfter(context.Background(), "paused", sandboxUID, durationpb.New(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	if got := rows.read(t, "paused").Spec.IdleSuspendAfter.Duration; got != 2*time.Minute {
+	if got := rows.read(t, "paused").Spec.IdleSuspendAfter.Duration; got != time.Minute {
 		t.Fatalf("idle suspend duration = %v", got)
 	}
 	if err := access.SetIdleSuspendAfter(context.Background(), "paused", sandboxUID, nil); err != nil {
@@ -407,7 +411,7 @@ func TestIdentityWriteRetriesOnTheCurrentRecord(t *testing.T) {
 		}
 		return nil
 	}}
-	access, err := New(namespace, records, policy.View(), sandboxclaims.Disabled(), Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
+	access, err := New(namespace, records, policy.View(), sandboxclaims.Disabled(), Actor{ServiceSPIFFEID: "spiffe://agentplane/app"}, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}

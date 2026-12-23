@@ -198,7 +198,7 @@ func serveEnvironmentService(
 		}
 	}
 	apiService, err := environmentservice.New(testNamespace, objects.objects, identities, runtimeconfig.Catalog{}, lifecycleManager, environmentservice.Options{
-		Claims: sandboxclaims.Disabled(), Records: objects.rows,
+		Claims: sandboxclaims.Disabled(), Records: objects.rows, MinimumIdleSuspendAfter: time.Minute,
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -121,6 +121,7 @@ func (o testObjects) records() recordstore.Records {
 // options are options with the rows as the Sandbox records.
 func (o testObjects) options(options Options) Options {
 	options.Records = o.rows
+	options.MinimumIdleSuspendAfter = time.Minute
 	return options
 }
 

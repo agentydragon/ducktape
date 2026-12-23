@@ -185,6 +185,11 @@ message EnvironmentService {
     (buf.validate.field).required = true,
     (buf.validate.field).duration.gt = {}
   ];
+  // The shortest idle suspend duration CreateEnvironment and SetEnvironmentIdleSuspend accept.
+  google.protobuf.Duration minimum_idle_suspend_after = 19 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
 
   // Retired; a file still carrying it gets the unknown-key warning.
   reserved 15;

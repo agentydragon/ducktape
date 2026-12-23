@@ -484,6 +484,8 @@ def environment(
         if runtime is not SandboxRuntime.POD
         else None,
         vm_console_autologin=True,
+        # Idle-suspend scenarios wait out the idle duration they set.
+        minimum_idle_suspend_after=duration_pb2.Duration(seconds=10),
     )
 
 

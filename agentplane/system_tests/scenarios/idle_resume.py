@@ -60,7 +60,7 @@ async def operator_resumes_an_idle_pod_without_granting_its_identity_lifecycle_c
 ) -> None:
     """An explicit grant controls Identity resume; an operator later resumes without replaying work."""
     view = await sandbox(
-        f"systest-explicit-resume-{uuid4().hex[:8]}", template=POD_TEMPLATE, idle_suspend_after_seconds=60
+        f"systest-explicit-resume-{uuid4().hex[:8]}", template=POD_TEMPLATE, idle_suspend_after_seconds=20
     )
     assert view.kubernetes_diagnostics.HasField("pod")
     assert view.identity_name

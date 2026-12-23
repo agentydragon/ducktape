@@ -49,6 +49,7 @@ def _settings() -> config_pb2.Settings:
             policy_namespace="test-policy",
             sandbox_ownership_duration=duration_pb2.Duration(seconds=120),
             sandbox_writer_timeout=duration_pb2.Duration(seconds=45),
+            minimum_idle_suspend_after=duration_pb2.Duration(seconds=60),
             service_operators=["spiffe://agentplane/app"],
             service_delegation=delegation_pb2.ServiceDelegation(
                 actors=[delegation_pb2.ServiceDelegator(spiffe_id="spiffe://agentplane/actions")], methods=[_RESUME]
@@ -210,6 +211,7 @@ def _repeated_service_caller(settings: config_pb2.Settings) -> None:
         lambda settings: settings.ClearField("lifecycle_gateway_target"),
         lambda settings: settings.environment_service.ClearField("sandbox_ownership_duration"),
         lambda settings: settings.environment_service.ClearField("sandbox_writer_timeout"),
+        lambda settings: settings.environment_service.ClearField("minimum_idle_suspend_after"),
         _ownership_within_two_writer_passes,
         _no_runner_gateway_caller,
         _ca_only_gateway_tls,
