@@ -2,7 +2,7 @@
 
 import asyncio
 import json
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from agentplane.controlplane.environments.v1 import environment_service_pb2
 from agentplane.controlplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
@@ -13,6 +13,7 @@ from agentplane.system_tests.driver.central_sampler import MODEL, capture_sample
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient
 from agentplane.system_tests.driver.executor import Executor
+from agentplane.system_tests.driver.fixture_database import psql_command
 from agentplane.system_tests.driver.native_sandbox import wait_until_running
 from agentplane.system_tests.driver.sandbox import SANDBOX_READY_SECONDS
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
@@ -279,8 +280,16 @@ async def sampler_roll_retains_active_turn_and_history_accepts_next_input(
         )
         (successor,) = [pod for pod in pods["items"] if not pod["metadata"].get("deletionTimestamp")]
         assert successor["metadata"]["uid"] != sampler["metadata"]["uid"]
-        # The former owner's unexpired lease can outlive Pod readiness.
-        async with asyncio.timeout(90):
+        # End the dead owner's lease instead of sitting it out: the successor's recovery scan claims the
+        # Session within a second. `postgres/lease` tests cover a lease running out on its own.
+        await cluster.kubectl(
+            *psql_command(
+                "central_sampler",
+                f"""UPDATE sampler_conversation c SET lease_until = clock_timestamp() FROM sampler_session s
+                WHERE s.id = '{UUID(session_id)!s}' AND c.id = s.conversation_id""",
+            )
+        )
+        async with asyncio.timeout(30):
             request = await model.request()
         assert request.native.client_metadata.session_id == session_id
         await model.reply(request, Text("The sampler changed; the earlier process outcome is unknown."))
