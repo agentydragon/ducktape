@@ -74,12 +74,12 @@
           <header>
             <${Title} order=${1} mt="md" mb="sm"> ${"Ducktape reports"} <//>
             <${Text} component="p" my="sm">
-              For 15–21 December 2026, explore ${" "}<${Anchor} href="latency/"
+              For 16–22 December 2026, explore ${" "}<${Anchor} href="latency/"
                 >time to green<//
               >${" and "}
               <${Anchor} href="reliability/">CI reliability<//>
-              ${" "}across 3,047 PR heads. Each report lists its own observation
-              window and source revision.
+              ${" "}across 3,059 PR heads. December 22 has shorter follow-up.
+              Both reports track merged and open changes through December 23.
             <//>
             <${Text} component="p" my="sm">
               <${Anchor} href="upstream-patches/#gazelle-adoption"
@@ -179,14 +179,14 @@
                 <${Anchor} href=${"latency/"}> ${"Latency"} <//>
               <//>
               <${Text} component="p" my="sm"
-                >15–21 December UTC. Required green took 6m 27s at the median
-                and 16m 26s at p90 on 2,195 passing heads. ${" "}
+                >16–22 December UTC. Required green took 6m 58s at the median
+                and 17m 17s at p90 on 2,172 passing heads. ${" "}
                 <${Anchor} href="latency/#startup">Inspect a PR timeline<//>
-                ${" · "}<${Anchor} href="latency/#opportunities"
-                  >Ranked experiments<//
+                ${" · "}<${Anchor} href="latency/#rollout"
+                  >Merged and open changes<//
                 ><//
               >
-              <${ManifestStamp} src=${"latency/manifest.json?v=20261222"} />
+              <${ManifestStamp} src=${"latency/manifest.json?v=20261223"} />
               <${Text} component="p" my="sm">
                 <${Anchor} href=${"latency/evidence.json"}> ${"evidence"} <//>
                 ${" · "}
@@ -198,11 +198,14 @@
                 <${Anchor} href=${"reliability/"}> ${"Reliability"} <//>
               <//>
               <${Text} component="p" my="sm"
-                >15–21 December UTC. At least 44 of 3,047 heads had an
-                infrastructure failure that recovered on the same revision. Two
-                test races have since been fixed.<//
+                >16–22 December UTC. At least 42 of 3,059 heads had an
+                infrastructure failure that recovered on the same revision.
+                ${" "}
+                <${Anchor} href="reliability/#rollout"
+                  >Follow test fixes and open PRs<//
+                ><//
               >
-              <${ManifestStamp} src=${"reliability/manifest.json?v=20261222"} />
+              <${ManifestStamp} src=${"reliability/manifest.json?v=20261223"} />
               <${Text} component="p" my="sm">
                 <${Anchor} href=${"reliability/evidence.json"}>
                   ${"evidence"}
