@@ -10,17 +10,26 @@ and how to tell whether a fix works. Keep open design questions separate from ob
 a Session can open its attached Thread. The Thread offers a single Inspect Session link.
 Together these make a conversation and a Session look like a one-to-one pair.
 
+The sidebar and Home list use the same row to open either the Session transcript or its
+attached Thread. To choose the destination, the [click handler](../app/frontend/sessions/thread_list.tsx)
+usually waits for the Session Dispatcher's subscription lookup before navigating. The row gives
+no feedback while it waits. If the lookup times out after five seconds, the UI opens the Session
+transcript.
+
 **Expected.** A Thread is a sequence of messages with its own identity and history. The
 operator should be able to find it even when no Session is attached, and keep it when
 moving to a Session in another Environment. From a Thread, show which Sessions are attached
 so the operator can inspect each agent's processing. From a Session, show which Threads
 it participates in. Both directions should handle zero, one or several links.
 
-**Design option.** Offer separate Threads and Sessions views in the sidebar.
+**Design option.** Offer separate Threads and Sessions views in the sidebar. Give each row a
+single destination so opening it does not depend on a subscription lookup.
 
 **How to verify.** Detach the only Session, reopen the Thread from the list, then attach a
 different Session. The Thread URL and messages should stay the same. With several attachments
 in each direction, follow every link and verify the UI never silently chooses one.
+With the subscription lookup delayed, selecting a Thread or Session should change the route
+immediately and open the selected item.
 
 ## 2026-12-22 · Open bug: a follow-up went unnoticed after Session closure
 
