@@ -12,7 +12,7 @@ notifications. We don't yet know which launches lost guidance.
 **Existing safeguards.** The [delegation guide](../action_service/docs/agents/session_delegation.md)
 separates standing `additional_instructions` from the first task sent via `sessions__submit_input`.
 The [shared composer](../session_instructions/README.md) preserves platform guidance.
-That alone doesn't establish which [preset instructions](session_delegation_workflows.md#instruction-composition-still-open)
+That alone doesn't establish which [preset instructions](../plans/session_delegation_workflows.md#instruction-composition-still-open)
 reached a worker. [Codex receives standing instructions as developer instructions](../env/runtime/docs/session_protocol.md#standing-instructions-across-a-resume).
 
 **Follow-up.** Sample agent launches before and after those safeguards. Compare the launch
@@ -75,7 +75,7 @@ Identity and GitHub account. Check for an existing watch before acting.
 
 **Longer-term design question.** If each Session had its own Identity and no two Sessions
 shared one, an Identity on an egress request could identify the originating Session.
-Consider this when revisiting [Session identity and shared Environments](task_dag.md#session_identity_contract--session-identity-and-shared-environment-admission).
+Consider this when revisiting [Session identity and shared Environments](../plans/task_dag.md#session_identity_contract--session-identity-and-shared-environment-admission).
 This would change the authorization model. Shared Environments would need to distinguish
 each Session's requests. Some self-orchestration works without approval today because the
 Sessions share an Identity. Before changing that, work through a parent launching a worker,

@@ -10,7 +10,7 @@ records the direction (operator, 2026-11-17 13:21 UTC), the
 
 ## Hypothesis and test
 
-Record observations from real Sessions in the [Threads feedback log](thread_feedback.md).
+Record observations from real Sessions in the [Threads feedback log](../docs/thread_feedback.md).
 
 An agent working in an Agentplane Session can use a Thread as its main channel with the operator:
 it reads the Thread through a tool, publishes complete messages to it, and handles edits to messages

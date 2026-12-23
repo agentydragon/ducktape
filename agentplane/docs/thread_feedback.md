@@ -1,6 +1,6 @@
 # Authored Threads experiment feedback
 
-Use this log for bugs and usability observations from the [Thread experiment](thread_spike.md).
+Use this log for bugs and usability observations from the [Thread experiment](../plans/thread_spike.md).
 For each entry, include the date, a Session link, what the operator expected, what happened,
 and how to tell whether a fix works. Keep open design questions separate from observations.
 
