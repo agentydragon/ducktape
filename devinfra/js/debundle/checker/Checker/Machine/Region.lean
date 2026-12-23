@@ -343,9 +343,19 @@ theorem members {proto c : Addr} (hp : proto.region = r) (hc : c.region = r)
             exact fun _ _ => tail plain none n
 
 def simpleStatic : ClassMember → Bool
-  | .field true _ init => init.literalValue?.isSome
+  | .field true _ init => init.literalValue?.isSome || (init matches .unary .not (.num _))
   | .staticBlock _ => false
   | _ => true
+
+private theorem staticOperand {key init : Expr} (safe : simpleStatic (.field true key init) = true) :
+    Operand w r R env init := by
+  simp only [simpleStatic, Bool.or_eq_true] at safe
+  rcases safe with literal | negated
+  · obtain ⟨v, hit⟩ := Option.isSome_iff_exists.mp literal
+    exact Operand.literal hit
+  · split at negated
+    · exact Operand.unary (by decide) (Operand.literal (v := .num _) rfl)
+    · contradiction
 
 private theorem staticFields {c : Addr} (own : c.region = r) (env : Env) (n : Nat)
     {ms : List ClassMember} (safe : ms.all simpleStatic = true) (keys : List (Bool × PropertyKey)) :
@@ -368,11 +378,13 @@ private theorem staticFields {c : Addr} (own : c.region = r) (env : Env) (n : Na
         | true =>
           simp only [staticInitializers, ↓reduceIte, List.cons_append, List.nil_append, evalStaticInitializers]
           refine Local.bind' ?_ fun v => (local_defineOwn own _ _).bind' fun _ => ih rest ks
-          cases n with
-          | zero => exact local_outOfFuel
-          | succ n =>
-            cases init <;> simp only [simpleStatic, Expr.literalValue?, Option.isSome_none, Bool.false_eq_true] at head
-            all_goals cases n <;> first | exact local_outOfFuel | exact local_pure _
+          refine Local.bind' (staticOperand head (k := []) ?_ ?_ n) ?_
+          · intro m err s v t
+            cases m <;> intro eq <;> cases eq
+          · intro m v
+            cases m <;> first | exact local_outOfFuel | exact local_pure _
+          · intro v
+            cases v <;> first | exact local_unknown _ | exact local_pure _
 
 /-- [ClassDefinitionEvaluation](https://tc39.es/ecma262/#sec-runtime-semantics-classdefinitionevaluation)
 for base classes with local keys and primitive static field values.
