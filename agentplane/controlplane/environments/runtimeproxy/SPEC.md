@@ -70,7 +70,7 @@ must still pass Runtime's admission gate. Runtime's initial lameduck permits exa
 its final Session cutoff refuses new command IDs, including interrupts. Existing command IDs retain
 journal reconciliation. Deleting a Sandbox's record or children by hand bypasses this managed
 protocol and supplies no such proof. The
-[deletion system test](../../../system_tests/suites/test_session_deletion.py) holds an interrupt after
+[deletion system test](../../../system_tests/scenarios/session_deletion.py) holds an interrupt after
 routing, completes the seal, and verifies the receiver rejects it while preserving sealed History
 and fencing a same-name replacement.
 

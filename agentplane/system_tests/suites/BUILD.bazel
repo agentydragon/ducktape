@@ -154,7 +154,9 @@ REAL_MODEL_FIXTURE = k3s_fixture(
     manifests = ":real_model_manifests.json",
 )
 
-DELETION_FIXTURE = k3s_fixture(
+# The deletion case's Runtime build carries an admission gate. It acts as the production
+# Runtime until a case arms the gate, so the storage cases share its stack.
+POD_STORAGE_FIXTURE = k3s_fixture(
     images = ":deletion_image_manifest",
     manifests = ":pod_native_manifests.json",
 )
@@ -516,27 +518,6 @@ py_library(
     ],
 )
 
-py_test(
-    name = "test_session_deletion",
-    size = "enormous",
-    srcs = ["test_session_deletion.py"],
-    data = DELETION_FIXTURE.data,
-    env = DELETION_FIXTURE.env,
-    exec_properties = POD_EXEC_PROPERTIES,
-    tags = K3S_TAGS,
-    deps = [
-        "//:conftest",
-        "//agentplane/system_tests:conftest",
-        "//agentplane/system_tests/deployment:pytest_plugin",
-        "//agentplane/system_tests/deployment:stack",
-        "//agentplane/system_tests/driver:cluster",
-        "//agentplane/system_tests/driver:scripted_upstream",
-        "//agentplane/system_tests/scenarios:session_deletion",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-    ],
-)
-
 py_binary(
     name = "suite_recipe_bin",
     main_module = "agentplane.system_tests.suites.suite_recipe",
@@ -694,18 +675,22 @@ py_test(
     name = "test_pod_storage",
     size = "enormous",
     srcs = ["test_pod_storage.py"],
-    data = POD_NATIVE_FIXTURE.data,
-    env = POD_NATIVE_FIXTURE.env,
+    data = POD_STORAGE_FIXTURE.data,
+    env = POD_STORAGE_FIXTURE.env,
     exec_properties = POD_EXEC_PROPERTIES,
     tags = K3S_TAGS,
     deps = [
         "//:conftest",
         "//agentplane/system_tests:conftest",
         "//agentplane/system_tests/deployment:pytest_plugin",
+        "//agentplane/system_tests/deployment:stack",
         "//agentplane/system_tests/driver:cluster",
         "//agentplane/system_tests/driver:executor",
         "//agentplane/system_tests/driver:sandbox",
+        "//agentplane/system_tests/driver:scripted_upstream",
+        "//agentplane/system_tests/scenarios:session_deletion",
         "//agentplane/system_tests/scenarios:storage",
+        "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
 )
