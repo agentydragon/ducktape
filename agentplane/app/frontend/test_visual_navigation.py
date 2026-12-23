@@ -216,6 +216,9 @@ async def test_thread_row_archive_button_on_hover_or_keyboard_focus(view: Visual
     await view.check(context="fixture ready")
     page = view.page
     sidebar = page.get_by_role("navigation")
+    sandbox_link = sidebar.get_by_role("link", name="ready-sandbox", exact=True)
+    await sandbox_link.hover()
+    await view.capture(name="sandbox-row-hover", target=sidebar)
     row = sidebar.locator(".agentplane-thread-list-row").filter(has=page.get_by_text("Idle thread", exact=True))
     archive = row.get_by_role("button", name="Archive Idle thread", exact=True)
     text = row.locator(".agentplane-thread-list-row-text")
