@@ -156,9 +156,11 @@ alias initializer must fail. Audit `MachineDeclaration.Update.declaration`
 and its exchange caller with `checker_shared_prefix_axioms_test` and
 `checker_machine_exchange_axioms_test`. In `checker_machine_projection_test`,
 compare the prefix budget and exchange effect for `~(2 + -1)` at 11 and
-12 ticks across all declaration kinds. Reject `void` of an uninitialized
-binding. Vary the host object's HTMLDDA flag and check that only the
-world-specific projection chooses a branch.
+12 ticks across all declaration kinds. Replace `2` with a live binding and
+cross an independent declaration, then reject a write to that binding.
+Reject `void` of an uninitialized binding. Vary the host object's HTMLDDA
+flag and check that neither negation nor branch selection treats its
+truth value as independent of the world.
 
 **Statement rules.** Check `joint_decision_axioms_test` for the sequence
 law and `host_rotation_axioms_test` for the isolation requirement. Check

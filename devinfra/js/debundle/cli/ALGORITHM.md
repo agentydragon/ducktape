@@ -3172,16 +3172,17 @@ belong to their respective callers. Recheck `reached_fields_test` for
 a dependent read, `dense_redirect_test` for a changed operand and
 `record_rotation_test` for a missing host premise.
 
-[Ordinary declarations](../checker/Checker/Machine/Declaration.lean) and
-[static fields](../checker/Checker/Machine/ClassStatic.lean) share
-[`ClosedEval`](../EsmSplit/CoreJS/Machine/MachineExpression.lean).
-It proves the initializer's value and transition count in every store,
-environment and host world. For example, `~(2 + -1)` takes nine transitions.
-The declaration takes three more to enter, write and return. The prefix
-budget and the [exchange](../checker/Checker/Machine/Exchange.lean) use
-the same update. A `var` write still reads its live, mutable destination.
-When an operand needs a binding or a host observation, retain the reached
-projection's dependencies and world assumptions.
+[Ordinary declarations](../checker/Checker/Machine/Declaration.lean) use
+[`ReadEval`](../EsmSplit/CoreJS/Machine/ReadEval.lean) for literals, live
+bindings and their unary and binary operations. [Static fields](../checker/Checker/Machine/ClassStatic.lean)
+use the same [operator checks](../EsmSplit/CoreJS/Machine/MachineExpression.lean)
+with closed operands. Both `~(2 + -1)` and `~(input + -1)` take nine
+transitions when `input` holds 2. Only the second depends on that binding.
+The declaration takes three more transitions to enter, write and return.
+The prefix budget and the [exchange](../checker/Checker/Machine/Exchange.lean)
+use the same update. A `var` write also reads its live, mutable destination.
+Keep projections for property reads, conditional branches and operations
+that depend on the admitted host world.
 
 For `const total = obj.x + 3`, the top-level property rule used to
 stop at the addition. The [operand derivation](../checker/Checker/Machine/Projection.lean)

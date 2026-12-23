@@ -3,7 +3,7 @@ module
 public import Checker.Machine.Projection
 public import Checker.Machine.StringAppend
 public import Checker.SharedPrefix
-import EsmSplit.CoreJS.Machine.MachineExpression
+import EsmSplit.CoreJS.Machine.ReadEval
 
 public section
 
@@ -30,7 +30,7 @@ structure Update (s : State u) (row : LinkedUnit) where
   observes : Addr → Prop
   callee : Option Addr
   threshold : Nat
-  replay : ∀ {w} (t : State w), MachineProjection.Preserves s reads t →
+  replay : ∀ {w} (t : State w), CellsAgree (· ∈ reads) t s →
     (∀ a, observes a → t.objAt a = s.objAt a) → ∀ fuel,
       inRegion row.id (Machine.execStmt fuel row.env row.stmt) t =
         if fuel < threshold then .fuel else .ok .normal {t.assign cell value with region := 0}
@@ -53,7 +53,7 @@ budget. Only PutValue adds the destination to the read set. -/
 def Update.declaration {s : State u} {id} {env : Env} {kind x e dest}
     (bound : env.vars.lookup x = some dest) (access : MachineProjection.Access (s.cellAt dest) kind)
     (cells : List Addr) (observes : Addr → Prop) (value : Val) (cost : Nat)
-    (replay : ∀ {w} (t : State w), MachineProjection.Preserves s cells t →
+    (replay : ∀ {w} (t : State w), CellsAgree (· ∈ cells) t s →
       (∀ a, observes a → t.objAt a = s.objAt a) → MachineProjection.Reads t env e cost value) :
     Update s (id, .decl kind x e, env) :=
   let reads := if kind == .var then dest :: cells else cells
@@ -64,7 +64,7 @@ def Update.declaration {s : State u} {id} {env : Env} {kind x e dest}
       rw [agree dest (by simp [reads, var])]
       exact access.live var
     have read := replay {t with region := id+1}
-      (fun c h => agree c (by unfold reads; split <;> simp [h])) heap
+      (agree.mono fun c h => by unfold reads; split <;> simp [h]) heap
     exact MachineProjection.Reads.declarationBudget (s := t) (id := id) read bound live fuel⟩
 
 def update? (s : State u) : (row : LinkedUnit) → Option (Update s row)
@@ -75,9 +75,10 @@ def update? (s : State u) : (row : LinkedUnit) → Option (Update s row)
     return Update.call c bound id
   | (id, .decl kind x e, env) => do
     let ⟨dest, bound, access⟩ ← MachineProjection.destination? s env x kind
-    if let some rhs := Machine.ClosedEval.check? s e then
-      return Update.declaration bound access [] (fun _ => False) rhs.value rhs.cost
-        (fun t _ _ => (rhs.exactRun _ t env).done)
+    if let some rhs := Machine.ReadEval.check? s env e then
+      return Update.declaration bound access rhs.reads (fun _ => False) rhs.value rhs.cost
+        (fun t agree _ => (rhs.exactRun t agree).done)
+    -- Projections also handle own data properties and selected conditional arms.
     let rhs ← MachineProjection.derive? (fun _ => True) [] s env e
     return Update.declaration bound access rhs.cells (fun _ => True) rhs.value rhs.cost
       (fun _ agree heap => rhs.derivation.replay (by simp [StableIntrinsic.Worlds]) agree heap)

@@ -131,6 +131,37 @@ private def closedDeclaration (kind : DeclKind) : IO Unit := do
     throw (IO.userError "discarded a TDZ read under void")
   let .throw _ _ := Machine.runUnits 12 [unsafeRow] ready | throw (IO.userError "expected TDZ throw")
 
+/-- A live input changes the read set, even when replacing it by its
+current value would leave the result and transition count unchanged. -/
+private def reachedDeclaration : IO Unit := do
+  let rhs := Expr.unary .bitNot (.binary .add (.var "input") (.unary .neg (.num 1)))
+  let p := Program.single [.decl .var "input" (.num 2), .decl .var "result" rhs,
+    .decl .var "input" (.num 5), .decl .const "peer" (.num 0)]
+  let .ok linked ready := link p (initialState World.probe p.regions []) | throw (IO.userError "link reads")
+  let [seed, row, write, peer] := unitsOf linked | throw (IO.userError "read rows")
+  let some src := row.env.vars.lookup "input" | throw (IO.userError "missing input")
+  let some dest := row.env.vars.lookup "result" | throw (IO.userError "missing result")
+  let .ok () reached := Machine.runUnits 4 [seed] ready | throw (IO.userError "input prefix")
+  let some update := MachineDeclaration.update? reached row | throw (IO.userError "missing read update")
+  unless update.reads == [dest, src] && update.threshold == 12 && update.value == .num (-2) do
+    throw (IO.userError "wrong binding reads, cost or value")
+  -- A conditional still needs projection. The unselected peer is in the TDZ.
+  let branch := Expr.cond (.var "input") (.num 0) (.var "peer")
+  let some selected := MachineDeclaration.update? reached (row.id, .decl .var "result" branch, row.env)
+    | throw (IO.userError "missing conditional update")
+  unless selected.reads == [dest, src] && selected.value == .num 0 do
+    throw (IO.userError "wrong selected branch or read set")
+  for other in [peer, write] do
+    let before := [seed, row, other]
+    let after := [seed, other, row]
+    let independent := other.id == peer.id
+    unless (MachineExchange.checkSchedule? before after 4 ready).isSome == independent do
+      throw (IO.userError "wrong exchange across a live operand")
+    let .ok () done := Machine.runUnits 12 after ready | throw (IO.userError "reordered read")
+    let expected := if independent then update.value else Val.num (-5)
+    unless (done.cellAt dest).bind Binding.value == some expected do
+      throw (IO.userError "wrong value after changing the input")
+
 /-- ToBoolean of an HTMLDDA object differs from an ordinary host object.
 Only a projection for the current world can choose an arm. -/
 private def hostTruth : IO Unit := do
@@ -141,7 +172,8 @@ private def hostTruth : IO Unit := do
     let .ok linked ready := link p (initialState w p.regions []) | throw (IO.userError "link host test")
     let [seed, row] := unitsOf linked | throw (IO.userError "host rows")
     let .ok () reached := Machine.runUnits 4 [seed] ready | throw (IO.userError "host prefix")
-    if (MachineDeclaration.update? reached row).isSome then
+    let negated : LinkedUnit := (row.id, .decl .const "result" (.unary .not (.var "input")), row.env)
+    if (MachineDeclaration.update? reached row).isSome || (MachineDeclaration.update? reached negated).isSome then
       throw (IO.userError "used a host object's truth value in every world")
     let some frame := MachineExchange.framed? .empty reached row | throw (IO.userError "host projection")
     let .ok () done := Machine.runUnits frame.threshold [row] reached | throw (IO.userError "host result")
@@ -363,6 +395,7 @@ public def main : IO Unit := do
   for kind in [DeclKind.var, .let_, .const] do
     closedDeclaration kind
     closure kind
+  reachedDeclaration
   hostTruth
   ordered
   unchanged
