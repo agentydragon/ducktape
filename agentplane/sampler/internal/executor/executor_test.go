@@ -20,6 +20,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/toolcontract"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
+	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	execfake "github.com/agentydragon/ducktape/agentplane/testing/executor"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"google.golang.org/grpc"
@@ -1438,10 +1439,10 @@ func TestReconcileAbandonsProcessesAfterTransportLoss(t *testing.T) {
 	}
 }
 
-func TestEffectJournalWaitsPastFiveSecondsForConversationLock(t *testing.T) {
+func TestEffectJournalWaitsForConversationLock(t *testing.T) {
 	store, owner := storetest.ClaimedExecutorStore(t, integrationDatabase)
 	client := &execfake.Client{}
-	e := newFakeExecutor(t, store, owner, client, fakeExecutorConfig{rpcTimeout: 30 * time.Second, effectJournalTimeout: 10 * time.Second})
+	e := newFakeExecutor(t, store, owner, client, fakeExecutorConfig{rpcTimeout: 30 * time.Second, effectJournalTimeout: 30 * time.Second})
 	if _, err := e.transport.EnsureSession(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -1450,19 +1451,36 @@ func TestEffectJournalWaitsPastFiveSecondsForConversationLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
+	blocker := postgres.BackendPID(t, t.Context(), tx)
 	client.OnReadProcess = func(context.Context, *executorpb.ReadProcessRequest) (*executorpb.ReadProcessResponse, error) {
 		if _, err := tx.ExecContext(t.Context(), "SELECT id FROM sampler_conversation WHERE id=$1 FOR UPDATE", owner.ConversationID); err != nil {
 			return nil, err
 		}
-		go func() {
-			time.Sleep(5200 * time.Millisecond)
-			_ = tx.Rollback()
-		}()
 		return &executorpb.ReadProcessResponse{Status: execfake.CompletedStatus()}, nil
 	}
-	result, err := e.transport.Read(t.Context(), transport.ReadRequest{ProcessID: "test-process", MaxBytes: 1024})
-	if err != nil || result.Outcome != transport.Completed {
-		t.Fatalf("read after lock release = %+v, %v; want completed", result, err)
+	type read struct {
+		operation transport.Operation[transport.ReadResult]
+		err       error
+	}
+	done := make(chan read, 1)
+	go func() {
+		operation, err := e.transport.Read(t.Context(), transport.ReadRequest{ProcessID: "test-process", MaxBytes: 1024})
+		done <- read{operation, err}
+	}()
+	// Release the lock only once the outcome's journal write waits on it.
+	eventually.Within(t, 10*time.Second, func() (bool, string) {
+		var blocked bool
+		if err := store.DB().QueryRowContext(t.Context(), `SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE application_name='sampler.finish_nested' AND $1=ANY(pg_blocking_pids(pid)))`, blocker).Scan(&blocked); err != nil {
+			t.Fatal(err)
+		}
+		return blocked, "the read's journal write did not wait on the conversation lock"
+	})
+	if err := tx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	result := <-done
+	if result.err != nil || result.operation.Outcome != transport.Completed {
+		t.Fatalf("read after lock release = %+v, %v; want completed", result.operation, result.err)
 	}
 	assertNoUnresolvedNestedIntents(t, store, owner)
 }

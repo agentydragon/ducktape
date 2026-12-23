@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"strconv"
 	"sync"
@@ -55,10 +56,20 @@ func TestInitializationHandshakeUsesInitializeTimeout(t *testing.T) {
 }
 
 func TestEffectJournalUsesConfiguredDeadlineAfterCallerCancellation(t *testing.T) {
+	const timeout = time.Minute
+	// Caller cancellation must not reach the journal write, and the configured timeout,
+	// not a default, sets its deadline.
+	window := func(ctx context.Context) error {
+		deadline, ok := ctx.Deadline()
+		if ctx.Err() != nil || !ok || time.Until(deadline) > timeout || time.Until(deadline) < timeout-10*time.Second {
+			return fmt.Errorf("journal context err=%v deadline in %v (set %t), want the configured %v", ctx.Err(), time.Until(deadline), ok, timeout)
+		}
+		return nil
+	}
 	journal := &memoryJournal{}
-	journal.onFinish = func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }
-	journal.onFrame = func(ctx context.Context, _ NativeFrame) error { <-ctx.Done(); return ctx.Err() }
-	transport, _ := newTestTransport(&executorfake.Client{}, journal, "", transportOptions{effectJournalTimeout: 40 * time.Millisecond})
+	journal.onFinish = window
+	journal.onFrame = func(ctx context.Context, _ NativeFrame) error { return window(ctx) }
+	transport, _ := newTestTransport(&executorfake.Client{}, journal, "", transportOptions{effectJournalTimeout: timeout})
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	for name, call := range map[string]func() error{
@@ -71,8 +82,8 @@ func TestEffectJournalUsesConfiguredDeadlineAfterCallerCancellation(t *testing.T
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if err := call(); !errors.Is(err, context.DeadlineExceeded) {
-				t.Fatalf("journal error = %v, want configured deadline exceeded", err)
+			if err := call(); err != nil {
+				t.Fatal(err)
 			}
 		})
 	}
