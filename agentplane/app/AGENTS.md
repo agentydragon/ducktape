@@ -1,3 +1,10 @@
+# App frontend and backend rollout
+
+For an App backend API used only by the App frontend, change the proto and both ends in
+one PR. Temporary frontend errors while the images roll out at different times are acceptable
+as long as the versions work together once deployed. This allowance does not extend to
+persisted data or APIs used by other clients.
+
 # Thread browser tests
 
 For a single case, pass `--test_sharding_strategy=disabled` with `--test_filter` so the other

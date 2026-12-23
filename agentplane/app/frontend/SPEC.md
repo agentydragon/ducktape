@@ -17,6 +17,14 @@ verbatim bubbles; agent replies render Markdown. The composer shares the Session
 icons. Scrolling up loads older messages automatically. Only the author
 can edit a message; earlier revisions remain readable. A failed send keeps the draft and retry key
 until the draft changes. Session activity and Interrupt require a matching subscription.
+
+New messages use the same autosave and Drafts picker as Sessions. Drafts belong to the
+signed-in operator and authored Thread. Switching attached Sessions, leaving the Thread or
+reloading keeps this tab’s selection. Posting uses the selected revision as the retry key.
+The author can keep typing or switch drafts during a post. Success retires only the submitted
+revision; a failed post leaves the editor intact. Editing a published message stays separate
+from new-message drafts.
+
 Selecting a Session in the sidebar or on the home page opens its attached Thread by default.
 Without a current attachment, or if lookup fails, it opens the transcript. Inspect Session
 opens `/threads/:sessionId`, where Back to Thread uses Dispatcher subscriptions.
@@ -24,6 +32,7 @@ The inspector hides direct message input while checking subscriptions. With a cu
 Thread attachment, only checking **Send directly to Session** reveals the input. If lookup fails,
 the inspector uses the link from Inspect Session or pending setup, leaving standalone input available.
 This choice lasts for the current visit and is never saved.
+The Session and Thread composers start at four rows.
 Enter sends the message or saves an edit; Shift+Enter inserts a newline. The messenger opens at
 the latest message and follows new messages until the reader scrolls up. Scrolling to the bottom
 or choosing Jump to latest resumes following.

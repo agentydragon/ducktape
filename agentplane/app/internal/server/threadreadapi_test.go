@@ -290,11 +290,12 @@ func TestDraftAndNoticeScope(t *testing.T) {
 			if status.Code(err) != tc.code {
 				t.Fatalf("history: %v", err)
 			}
-			_, err = h.ListThreadDrafts(t.Context(), &apppb.ListThreadDraftsRequest{ThreadId: id.String()})
+			attachment := &apppb.DraftAttachment{Target: &apppb.DraftAttachment_SessionId{SessionId: id.String()}}
+			_, err = h.ListThreadDrafts(t.Context(), &apppb.ListThreadDraftsRequest{Attachment: attachment})
 			if status.Code(err) != tc.code {
 				t.Fatalf("list drafts: %v", err)
 			}
-			_, err = h.WriteThreadDraft(t.Context(), &apppb.WriteThreadDraftRequest{ThreadId: id.String()})
+			_, err = h.WriteThreadDraft(t.Context(), &apppb.WriteThreadDraftRequest{Attachment: attachment})
 			if status.Code(err) != tc.code {
 				t.Fatalf("write draft: %v", err)
 			}

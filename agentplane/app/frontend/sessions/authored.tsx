@@ -12,7 +12,8 @@ import { interruptTurn } from "./client";
 import { UserMessage, VerbatimText } from "../../../../util/frontend/transcript/message";
 import "./authored.css";
 import { IconPencil } from "../ui/icons";
-import { ComposerActions } from "./composer";
+import { COMPOSER_MIN_ROWS, ComposerActions, DraftPicker } from "./composer";
+import { useComposerDrafts, type ComposerDraftState } from "./composer_drafts";
 import { useRequiredThreadsLive } from "./live";
 import { threadDisplayStatus, sessionActivityFresh, observedSession } from "./thread_status";
 import { ThreadStatusIndicator } from "./thread_status_indicator";
@@ -147,7 +148,8 @@ export function AuthoredRoute(): JSX.Element {
   const { id = "" } = useParams();
   const [params] = useSearchParams();
   const session = params.get("session") ?? sessionStorage.getItem("agentplane:authored:session:" + id) ?? "";
-  return <Messenger key={id + ":" + session} id={id} session={session} />;
+  const drafts = useComposerDrafts(id, "authored");
+  return <Messenger key={id + ":" + session} id={id} session={session} drafts={drafts} />;
 }
 
 function useDelivery(id: string, session: string) {
@@ -188,7 +190,7 @@ function useDelivery(id: string, session: string) {
   return { delivery, stale };
 }
 
-function Messenger({ id, session }: { id: string; session: string }): JSX.Element {
+function Messenger({ id, session, drafts }: { id: string; session: string; drafts: ComposerDraftState }): JSX.Element {
   const [ready, setReady] = useState(() => sessionStorage.getItem(pendingThread(session)) !== id);
   const { delivery, stale } = useDelivery(id, ready ? session : "");
   const linked = delivery !== undefined;
@@ -205,12 +207,14 @@ function Messenger({ id, session }: { id: string; session: string }): JSX.Elemen
   const [readError, setReadError] = useState("");
   usePollFailure("Thread messages", readError);
   const [refresh, setRefresh] = useState(0);
-  const [body, setBody] = useState("");
+  const [editBody, setEditBody] = useState("");
   const [edit, setEdit] = useState<Message | null>(null);
   const [prior, setPrior] = useState<Message | null>(null);
-  const [sending, setSending] = useState(false);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const sending = drafts.posting || savingEdit;
   const [error, setError] = useState("");
-  const key = useRef("");
+  const editKey = useRef("");
+  const body = edit ? editBody : (drafts.editor?.text ?? "");
   useEffect(() => {
     if (ready) return;
     let live = true;
@@ -258,24 +262,28 @@ function Messenger({ id, session }: { id: string; session: string }): JSX.Elemen
     };
   }, [id, ready, refresh, limit]);
 
-  function draft(text: string, target: Message | null) {
-    key.current = "";
-    setBody(text);
+  function updateEdit(text: string, target: Message | null) {
+    editKey.current = "";
+    setEditBody(text);
     setEdit(target);
     setError("");
   }
   async function send() {
-    setSending(true);
+    if (edit) setSavingEdit(true);
     setError("");
-    key.current ||= crypto.randomUUID();
     try {
-      await publish(id, key.current, body, edit);
-      draft("", null);
+      if (edit) {
+        editKey.current ||= crypto.randomUUID();
+        await publish(id, editKey.current, body, edit);
+        updateEdit("", null);
+      } else {
+        await drafts.post((revisionId, text) => publish(id, revisionId, text, null));
+      }
       setRefresh((n) => n + 1);
     } catch (e) {
       setError(displayableError(e));
     } finally {
-      setSending(false);
+      if (edit) setSavingEdit(false);
     }
   }
   async function previous(m: Message) {
@@ -382,7 +390,7 @@ function Messenger({ id, session }: { id: string; session: string }): JSX.Elemen
                           aria-label="Edit"
                           title="Edit"
                           disabled={!!body || sending || !!readError}
-                          onClick={() => draft(m.body, m)}
+                          onClick={() => updateEdit(m.body, m)}
                         >
                           <IconPencil size={15} />
                         </ActionIcon>
@@ -400,7 +408,7 @@ function Messenger({ id, session }: { id: string; session: string }): JSX.Elemen
             {edit && (
               <Group>
                 <Text>Editing v{edit.revision.toString()}</Text>
-                <Button disabled={sending} variant="subtle" onClick={() => draft("", null)}>
+                <Button disabled={sending} variant="subtle" onClick={() => updateEdit("", null)}>
                   Cancel edit
                 </Button>
               </Group>
@@ -408,7 +416,7 @@ function Messenger({ id, session }: { id: string; session: string }): JSX.Elemen
             {conflict && (
               <>
                 <Text role="alert">Message changed. Review the latest text before replacing it: {latest.body}</Text>
-                <Button variant="light" onClick={() => draft(body, latest)}>
+                <Button variant="light" onClick={() => updateEdit(body, latest)}>
                   Keep draft and edit v{latest.revision.toString()}
                 </Button>
               </>
@@ -416,13 +424,23 @@ function Messenger({ id, session }: { id: string; session: string }): JSX.Elemen
 
             <Textarea
               autosize
-              minRows={2}
+              minRows={COMPOSER_MIN_ROWS}
               maxRows={8}
               aria-label="Message"
-              placeholder={"Message " + (thread.agent?.name ?? "agent") + "…"}
+              placeholder={
+                edit
+                  ? "Enter saves, Shift+Enter for a new line"
+                  : "Message " + (thread.agent?.name ?? "agent") + "… Enter sends, Shift+Enter for a new line"
+              }
               value={body}
-              readOnly={sending}
-              onChange={(event) => draft(event.currentTarget.value, edit)}
+              readOnly={edit ? sending : !drafts.verified}
+              onChange={(event) => {
+                if (edit) updateEdit(event.currentTarget.value, edit);
+                else {
+                  setError("");
+                  drafts.change(event.currentTarget.value);
+                }
+              }}
               onKeyDown={(event) => {
                 if (
                   event.key !== "Enter" ||
@@ -439,6 +457,7 @@ function Messenger({ id, session }: { id: string; session: string }): JSX.Elemen
               }}
             />
             <Group justify="flex-end" gap="xs" wrap="nowrap">
+              {!edit && <DraftPicker drafts={drafts} />}
               <ComposerActions
                 activeTurn={activeTurn}
                 onInterrupt={(turn) =>

@@ -53,8 +53,38 @@ func (h *Handler) ListDraftThreads(ctx context.Context, _ *apppb.ListDraftThread
 	return result, nil
 }
 
+// An authored Thread can exist without any Session. Its drafts are private
+// operator preferences; reading them neither reads nor grants access to messages.
+func (h *Handler) draftScope(ctx context.Context, attachment *apppb.DraftAttachment) (threadstore.OperatorScope, string, error) {
+	switch target := attachment.GetTarget().(type) {
+	case *apppb.DraftAttachment_SessionId:
+		scope, err := h.operatorScope(ctx, target.SessionId)
+		return scope, draftAccountKey(scope.Operator), err
+	case *apppb.DraftAttachment_AuthoredThreadId:
+		return authoredDraftScope(ctx, target.AuthoredThreadId)
+	default:
+		return threadstore.OperatorScope{}, "", status.Error(codes.InvalidArgument, "Specify a draft attachment")
+	}
+}
+
+func authoredDraftScope(ctx context.Context, authored string) (threadstore.OperatorScope, string, error) {
+	id, err := threadTargetID(authored)
+	if err != nil {
+		return threadstore.OperatorScope{}, "", err
+	}
+	operator, err := verifiedOperator(ctx)
+	if err != nil {
+		return threadstore.OperatorScope{}, "", err
+	}
+	account := draftAccountKey(operator)
+	// Reserve the empty issuer (rejected by verifiedOperator) for authored
+	// drafts. Even identical Thread and Session UUIDs have disjoint revision,
+	// replay and presence keys. The account digest includes issuer and subject.
+	return threadstore.OperatorScope{ThreadID: id, Operator: threadstore.Operator{Subject: account}}, account, nil
+}
+
 func (h *Handler) ListThreadDrafts(ctx context.Context, request *apppb.ListThreadDraftsRequest) (*apppb.ListThreadDraftsResponse, error) {
-	scope, err := h.operatorScope(ctx, request.GetThreadId())
+	scope, account, err := h.draftScope(ctx, request.GetAttachment())
 	if err != nil {
 		return nil, err
 	}
@@ -62,7 +92,7 @@ func (h *Handler) ListThreadDrafts(ctx context.Context, request *apppb.ListThrea
 	if err != nil {
 		return nil, status.Error(codes.Unavailable, "Could not list drafts")
 	}
-	response := &apppb.ListThreadDraftsResponse{AccountKey: draftAccountKey(scope.Operator)}
+	response := &apppb.ListThreadDraftsResponse{AccountKey: account}
 	for _, d := range drafts {
 		response.Drafts = append(response.Drafts, &apppb.ThreadDraft{
 			RevisionId: d.RevisionID.String(), Text: d.Text, UpdatedAt: timestamppb.New(d.UpdatedAt),
@@ -72,11 +102,11 @@ func (h *Handler) ListThreadDrafts(ctx context.Context, request *apppb.ListThrea
 }
 
 func (h *Handler) WriteThreadDraft(ctx context.Context, request *apppb.WriteThreadDraftRequest) (*apppb.WriteThreadDraftResponse, error) {
-	scope, err := h.operatorScope(ctx, request.GetThreadId())
+	scope, account, err := h.draftScope(ctx, request.GetAttachment())
 	if err != nil {
 		return nil, err
 	}
-	if request.GetAccountKey() != draftAccountKey(scope.Operator) {
+	if request.GetAccountKey() != account {
 		return nil, status.Error(codes.PermissionDenied, "Draft belongs to a different operator")
 	}
 	base := uuid.Nil

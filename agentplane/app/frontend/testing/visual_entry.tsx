@@ -817,6 +817,9 @@ registerRoutes(
   })
 );
 
+let postGate: Promise<void> | undefined;
+let releasePost: (() => void) | undefined;
+const postKeys: string[] = [];
 const postedMessages: { messageId: string; position: bigint; revision: bigint; body: string }[] = [];
 registerRoutes(
   ...notificationRoutes((flag) => flags.has(flag)),
@@ -834,8 +837,8 @@ registerRoutes(
   rpcRoute(ThreadService.method.listThreads, () => ({
     threads: [{ threadId: "demo", agent: { name: "public-coder" } }],
   })),
-  rpcRoute(ThreadService.method.readThread, () => ({
-    thread: { threadId: "demo", agent: { name: "public-coder" } },
+  rpcRoute(ThreadService.method.readThread, ({ threadId }) => ({
+    thread: { threadId, agent: { name: "public-coder" } },
     messages: [
       ...postedMessages,
       {
@@ -848,7 +851,10 @@ registerRoutes(
       { messageId: "first", position: 1n, revision: 2n, body: "Compare the last **two days** of WAL growth." },
     ],
   })),
-  rpcRoute(ThreadService.method.postThreadMessage, (input) => {
+  rpcRoute(ThreadService.method.postThreadMessage, async (input) => {
+    postKeys.push(input.idempotencyKey);
+    if (!navigator.onLine) return fail(Code.Unavailable, "Could not post message");
+    await postGate;
     const text = input.body;
     const position = String(postedMessages.length + 3);
     const message = { messageId: position, position: BigInt(position), revision: 1n, body: text };
@@ -1041,6 +1047,14 @@ const visualHarness = {
   setEnvironmentIdentity,
   dispatcherActivityHost: addDispatcherActivityHost,
   addSession: addDispatcherSession,
+  postKeys,
+  holdPosts(hold: boolean): void {
+    if (hold)
+      postGate = new Promise<void>((resolve) => {
+        releasePost = resolve;
+      });
+    else releasePost?.();
+  },
   mountApp(route: string): void {
     window.location.hash = route;
     mount(<App />);

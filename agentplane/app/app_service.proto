@@ -269,8 +269,16 @@ message ListDraftThreadsResponse {
   string account_key = 2;
 }
 
+message DraftAttachment {
+  oneof target {
+    string session_id = 1;
+    string authored_thread_id = 2;
+  }
+}
+
 message ListThreadDraftsRequest {
-  string thread_id = 1;
+  reserved 1;
+  DraftAttachment attachment = 2;
 }
 
 message ListThreadDraftsResponse {
@@ -280,7 +288,8 @@ message ListThreadDraftsResponse {
 }
 
 message WriteThreadDraftRequest {
-  string thread_id = 1;
+  reserved 1;
+  DraftAttachment attachment = 7;
   // Compare with the current authenticated operator before applying queued offline work.
   string account_key = 2;
   string base_revision_id = 3;
