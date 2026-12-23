@@ -1,8 +1,8 @@
 """Macro for bundling a browser SPA with Vite, using the one config in <vite_bundle.config.mjs>.
 
-Vite resolves modules in native code, through symlinks and to files outside the target's inputs.
-Remote execution stages only declared inputs, so an undeclared import fails there; a local
-`linux-sandbox` build may not notice it.
+This needs remote execution, the repository's default, where an undeclared import fails the build.
+**Gotcha:** a local sandbox holds symlinks to the inputs. Vite follows them out, so it can read
+undeclared files, and then fails because `index.html` lies outside its root.
 """
 
 load("@npm_ducktape//:vite/package_json.bzl", vite_bin = "bin")
