@@ -73,6 +73,11 @@ message Settings {
     expression: "!has(this.history_tls) || this.history_tls.server_uri == 'spiffe://agentplane/history-ingress'"
   };
   option (buf.validate.message).cel = {
+    id: "settings.lease_renewal"
+    message: "lease must outlast a renewal that starts a third of the way through it and takes the whole rpc_timeout"
+    expression: "!has(this.lease) || !has(this.rpc_timeout) || this.lease + this.lease > this.rpc_timeout + this.rpc_timeout + this.rpc_timeout"
+  };
+  option (buf.validate.message).cel = {
     id: "settings.shutdown_cleanup"
     message: "the shutdown budget must leave at least 15 seconds after the shutdown drain for cleanup"
     expression: "(has(this.shutdown_budget) ? this.shutdown_budget : duration('55s')) - (has(this.shutdown_drain) ? this.shutdown_drain : duration('40s')) >= duration('15s')"
@@ -273,9 +278,11 @@ message Settings {
   // Maximum shutdown cleanup budget; must fit inside the Pod termination grace.
   // Defaults to 55s.
   google.protobuf.Duration shutdown_budget = 79 [(buf.validate.field).duration.gt = {}];
+  // How long a Session's ownership lasts unrenewed. The owner renews it every third of the lease, each
+  // renewal bounded by rpc_timeout; a dead owner's Sessions wait out the lease before another replica takes them.
   google.protobuf.Duration lease = 80 [
     (buf.validate.field).required = true,
-    (buf.validate.field).duration.gt = {seconds: 30}
+    (buf.validate.field).duration.gt = {}
   ];
   reserved 32, 35, 36, 39 to 41, 43, 45 to 58;
   reserved history_export_coalesce_window_ms, provider_response_header_timeout_seconds, provider_idle_timeout_seconds,
