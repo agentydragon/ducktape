@@ -924,7 +924,10 @@ func afterWindow(afterCursor uint64) func(*sql.Tx, uint64) ([]cursorWindow, erro
 
 // ReadSelectedPage reads the window a ReadSessionEvents request selects.
 func (s *Store) ReadSelectedPage(ctx context.Context, sessionID uuid.UUID, request *historypb.ReadSessionEventsRequest) (*historypb.ReadSessionEventsResponse, error) {
-	page := pageRequest{limit: int(request.GetLimit()), kinds: request.GetKinds(), skipSuperseded: request.GetView().GetSkipSupersededDeltas()}
+	if err := validView(request.GetView()); err != nil {
+		return nil, err
+	}
+	page := pageRequest{limit: int(request.GetLimit()), kinds: request.GetKinds(), view: request.GetView()}
 	switch selected := request.GetSelect().(type) {
 	case nil:
 		return s.readWindows(ctx, sessionID, page, afterWindow(0))
@@ -949,9 +952,9 @@ func (s *Store) ReadSelectedPage(ctx context.Context, sessionID uuid.UUID, reque
 
 // pageRequest is what a page read applies in every window.
 type pageRequest struct {
-	limit          int
-	kinds          []historypb.EventKind
-	skipSuperseded bool
+	limit int
+	kinds []historypb.EventKind
+	view  *historypb.ViewFilter
 }
 
 // requests reports whether the request's kinds select the entry.
@@ -964,7 +967,7 @@ func beforeWindow(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, last, be
 	if before == 0 || before > last+1 {
 		return nil, invalid("cursor beyond stored prefix")
 	}
-	if !page.skipSuperseded {
+	if !page.view.GetSkipSupersededDeltas() {
 		references, err := eventReferences(ctx, tx, sessionID, 0, before-1, page.kinds, page.limit, true)
 		if err != nil {
 			return nil, err
@@ -1036,9 +1039,9 @@ func windowEntries(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, window 
 	if window.kinds != nil {
 		kinds = window.kinds
 	}
-	filtered := window.items != nil || page.skipSuperseded
+	filtered := window.items != nil || page.view.GetSkipSupersededDeltas()
 	var superseded *supersession
-	if page.skipSuperseded {
+	if page.view.GetSkipSupersededDeltas() {
 		superseded = newSupersession(tx, sessionID, window.last)
 	}
 	var entries []*eventlogpb.EventEntry
@@ -1160,6 +1163,9 @@ func (s *Store) readWindows(ctx context.Context, sessionID uuid.UUID, request pa
 					page.Removed = append(page.Removed, &historypb.CursorRange{First: uint64(r.FirstCursor), Last: uint64(r.LastCursor)})
 				}
 			}
+		}
+		if page.Cuts, err = cutBodies(ctx, tx, sessionID, request.view, page.Entries); err != nil {
+			return err
 		}
 		if v.FeedState != nil {
 			page.FeedState = &historypb.SessionFeedState{}

@@ -80,6 +80,42 @@ message ViewFilter {
   // tail the read sees, or a ReadSessionEvents window's end. Dropped deltas count as covered:
   // through_cursor passes them, and they do not count toward a page's limit.
   bool skip_superseded_deltas = 1;
+  // Budgets for completed bodies: ItemCompleted text and tool output, ToolArguments, a submitted
+  // input's CommandAdmitted text and HarnessUserMessageConfirmed text. The first budget matching a
+  // body's field and item kind applies; a body none matches comes whole. At most 16.
+  repeated BodyBudget bodies = 2;
+}
+
+enum BodyField {
+  BODY_FIELD_UNSPECIFIED = 0;
+  // ItemCompleted text.
+  BODY_FIELD_TEXT = 1;
+  // ToolArguments.
+  BODY_FIELD_TOOL_ARGUMENTS = 2;
+  // ItemCompleted tool output.
+  BODY_FIELD_TOOL_OUTPUT = 3;
+  // A submitted input's CommandAdmitted text and HarnessUserMessageConfirmed text.
+  BODY_FIELD_INPUT = 4;
+}
+
+message BodyBudget {
+  BodyField field = 1;
+  // The item's kind, from its ItemStarted. Empty matches every body of the field, including inputs,
+  // which have no item.
+  repeated .agentplane.proto.ItemKind item_kinds = 2;
+  // Bodies up to this many bytes come whole. At most 256 KiB.
+  uint32 max_bytes = 3;
+  // A longer body comes as its first prefix_bytes, cut back to a character boundary. Zero sends no
+  // text. At most max_bytes.
+  uint32 prefix_bytes = 4;
+}
+
+// A body a budget cut short.
+message BodyCut {
+  uint64 cursor = 1;
+  BodyField field = 2;
+  uint64 full_bytes = 3;
+  uint64 kept_bytes = 4;
 }
 
 // Event.observation's wire field numbers. Keep in sync when adding observation cases.
@@ -119,6 +155,8 @@ enum EventKind {
 message Entries {
   // Ascending cursors; at most 128 entries or 1 MiB per frame, one oversized entry alone.
   repeated .agentplane.proto.EventEntry entries = 1;
+  // The bodies of these entries that the view's budgets cut.
+  repeated BodyCut cuts = 2;
 }
 
 message FollowSessionResponse {
@@ -232,6 +270,8 @@ message ReadSessionEventsResponse {
   // settlement) that intersects the window. Its scan ends at the last returned entry, or at the
   // window's end when the page holds the window's last matching entry.
   repeated CursorRange removed = 5;
+  // The bodies of these entries that the view's budgets cut.
+  repeated BodyCut cuts = 6;
 }
 
 message CursorRange {
