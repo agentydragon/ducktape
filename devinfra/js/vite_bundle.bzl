@@ -25,8 +25,9 @@ def vite_bundle(name, srcs, base = "/", visibility = None):
         srcs: `index.html`, which loads the entry module from the package root, such as `/main.js`;
             the library with that module; and files under `public/`, copied to the root of `dist` as
             they are.
-        base: Path the server mounts `dist` at, starting and ending in `/`. Vite puts it before the
-            URLs it writes; `index.html` names its entry without it.
+        base: Path the server mounts `dist` at, starting and ending in `/`, or `./` when the page
+            finds its files relative to itself. Vite puts it before the URLs it writes; `index.html`
+            names its entry and `public/` files from `/` without it.
         visibility: Visibility of the directory target.
     """
     vite_bin.vite(
