@@ -1614,7 +1614,7 @@ js_test(
         ":resolved_spec",
         "//devinfra/js/debundle",
         "//devinfra/js/debundle/checker:checker_resolved_test",
-    ],
+    ] + glob(["fixtures/cli/bindings_class_relay/**"]),
     entry_point = "tests/selectors/authored_spec_test.mjs",
     env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
 )

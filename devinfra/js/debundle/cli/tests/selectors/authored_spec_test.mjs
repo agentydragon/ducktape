@@ -1387,6 +1387,16 @@ test("refuse a static field that would negate an uninitialized class binding", (
   assert.equal(existsSync(out), false);
 });
 
+function trial(args) {
+  const result = spawnSync(process.env.DEBUNDLE, ["--equivalence-only", ...args], {
+    encoding: "utf8",
+    env: { ...process.env, DEBUNDLE_PROFILE: "1" },
+  });
+  assert.ifError(result.error);
+  assert.equal(result.signal, null, result.stderr);
+  return result;
+}
+
 test("authored trials reuse discovery but isolate verdicts and never publish", () => {
   const dir = path.join(tmp, "trials");
   mkdirSync(dir);
@@ -1396,15 +1406,6 @@ test("authored trials reuse discovery but isolate verdicts and never publish", (
   const batch = path.join(dir, "batch.json");
   const out = path.join(dir, "unwanted");
   writeFileSync(batch, JSON.stringify([row, [...row, out], [null], row]));
-  function trial(args) {
-    const result = spawnSync(process.env.DEBUNDLE, ["--equivalence-only", ...args], {
-      encoding: "utf8",
-      env: { ...process.env, DEBUNDLE_PROFILE: "1" },
-    });
-    assert.ifError(result.error);
-    assert.equal(result.signal, null, result.stderr);
-    return result;
-  }
   const single = trial(["--trial-only", ...row, entry]);
   assert.equal(single.status, 0, single.stdout);
   const verdict = JSON.parse(single.stdout);
@@ -1439,8 +1440,35 @@ test("authored trials reuse discovery but isolate verdicts and never publish", (
     ]
   );
   assert.equal(selected.stderr.match(/debundle-profile discover /g)?.length, 1);
-  assert.doesNotMatch(selected.stderr, /debundle-profile (execute|publish) /);
+  assert.doesNotMatch(selected.stderr, /debundle-profile (link|execute|publish) /);
   const refused = trial(["--trial-only", ...row, source]);
   assert.equal(refused.status, 1);
   assert.ok(JSON.parse(refused.stdout).refusal.scheduleFailure.exactExchange);
+});
+
+test("trial layouts start from the original live imports after a refused write", () => {
+  const root = path.join(import.meta.dirname, "../../fixtures/cli/bindings_class_relay");
+  const entry = path.join(root, "entry.mjs");
+  const rows = ["read", "write", "whole"].map((placement) => [
+    "--spec-config",
+    path.join(root, placement + ".yaml"),
+    "--modules-root",
+    path.join(root, "modules"),
+    "--chunk",
+    "main=entry.mjs",
+    "--chunk",
+    "relay=relay.mjs",
+    "--chunk",
+    "provider=provider.mjs",
+  ]);
+  const singles = rows.map((row) => JSON.parse(trial(["--trial-only", ...row, entry]).stdout));
+  assert.equal(singles[0].status, "provisional");
+  assert.equal(singles[1].status, "rejected");
+  assert.match(singles[1].reason, /assignment to imported binding/);
+  assert.equal(singles[2].status, "provisional");
+  const batch = path.join(tmp, "relay.json");
+  writeFileSync(batch, JSON.stringify(rows));
+  const mixed = trial(["--trial-batch", batch, entry]);
+  assert.equal(mixed.status, 1, mixed.stdout);
+  assert.deepEqual(mixed.stdout.trim().split("\n").map(JSON.parse), singles);
 });

@@ -25,6 +25,11 @@ machine agreement at every budget.
    checks the binding or alias. Check the authored edge lists as well as
    owners. `import_order` alone gives priority and can leave a dependency
    that forces a different traversal.
+   For trial batches, `authored_spec_test` compares each verdict and receipt
+   with a separate run across a refused write to an imported binding.
+   [`applyResolved`](Cli/Application/RunAuthored.lean) starts each layout check
+   from the same `GraphState.init` result. Its initialization equation still
+   feeds `SelectorRealization.stage` on publication.
 2. **Live bindings.** [Graph construction](../checker/Checker/Graph.lean) rejects
    unaccounted assignments to imports. The [schedule](../checker/Checker/Schedule.lean)
    checks the entry namespace. `checkPublicExports` covers the other

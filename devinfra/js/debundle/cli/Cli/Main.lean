@@ -249,8 +249,8 @@ private def runOne (flagged : Flags) (args : List String)
     IO.println (verdict "rejected" (← report [("reason", .str e.toString)])).compress
     pure 1
 
-/-- Every trial gets a fresh receipt and proof state. Only the fully
-lowered input is shared, within this invocation and for one fixed entry. -/
+/-- Every proposal starts from the original linked graph for this invocation
+and gets its own receipt, candidate link and proof. -/
 def main (args : List String) : IO UInt32 := do
   try
     let (options, rest) ← IO.ofExcept (flags {} args)
