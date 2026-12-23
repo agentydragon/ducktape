@@ -484,6 +484,28 @@ async def deployed_dispatcher_waits_for_ready_then_records_runner_admission(
                 )
             )
             await settlement_gate.aclose()
+            # End the dead replica's delivery lease, activity lease and Sandbox claim instead of sitting them
+            # out. Each peer worker retries a held one only when it was due to expire, so wake them too: the
+            # delivery worker and Sandbox Controller listen for notifications (the claim is released as a
+            # clean drain does), and a Session write makes the activity observer rescan. `postgres/lease`
+            # tests cover a lease running out on its own.
+            await cluster.kubectl(
+                *psql_command(
+                    DATABASE,
+                    f"""
+UPDATE session_delivery_lease SET expires_at=clock_timestamp() WHERE session_id='{UUID(session)!s}';
+UPDATE sandbox_activity_watch SET expires_at=clock_timestamp() WHERE sandbox_uid='{UUID(uid)!s}';
+UPDATE session SET updated_at=updated_at WHERE session_id='{UUID(session)!s}';
+SELECT pg_notify('agentplane_dispatcher_dispatch', '{UUID(session)!s}');
+WITH released AS (
+    UPDATE environment_records.sandbox_record SET controller_until=clock_timestamp()
+    WHERE uid='{UUID(uid)!s}' AND controller_owner<>'{peer}' AND controller_until>clock_timestamp()
+    RETURNING namespace,name
+)
+SELECT pg_notify('sandbox_record_changes', namespace || '/' || name) FROM released;
+""",
+                )
+            )
             peer_target = await stack.enter_async_context(forward(cluster, f"pod/{peer}"))
             peer_channel = await stack.enter_async_context(
                 dial(
