@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"log/slog"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/volumebacking"
@@ -19,6 +20,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation"
+	"k8s.io/apimachinery/pkg/util/wait"
+	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -210,17 +213,32 @@ func (s *Service) DeleteVolume(ctx context.Context, r *pb.DeleteVolumeRequest) (
 	switch state {
 	case volumebacking.Replaced:
 		return nil, status.Error(codes.FailedPrecondition, "PVC was replaced; original pin retained")
-	case volumebacking.Terminating:
-		return nil, status.Error(codes.Unavailable, "PVC still terminating; retry deletion")
-	case volumebacking.Missing:
+	case volumebacking.Terminating, volumebacking.Missing:
 	default:
 		uid := types.UID(pin.UID)
 		pvc := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: pin.Name, Namespace: pin.Namespace}}
 		if err := s.objects.Delete(ctx, pvc, client.Preconditions{UID: &uid}); err != nil && !apierrors.IsNotFound(err) {
 			return nil, status.Error(codes.Unavailable, "PVC deletion unconfirmed")
 		}
-		if state, err := volumebacking.CheckClaim(ctx, s.objects, *pin); err != nil || state != volumebacking.Missing {
-			return nil, status.Error(codes.Unavailable, "PVC removal unconfirmed; retry deletion")
+	}
+	if state != volumebacking.Missing {
+		// PVC protection can keep a detached claim visible briefly after DELETE.
+		// Retry only the uncached read, never the destructive request.
+		err := wait.ExponentialBackoffWithContext(ctx, retry.DefaultBackoff, func(ctx context.Context) (bool, error) {
+			var readErr error
+			state, readErr = volumebacking.CheckClaim(ctx, s.objects, *pin)
+			return state == volumebacking.Missing || state == volumebacking.Replaced, readErr
+		})
+		if err != nil || state == volumebacking.Replaced {
+			slog.WarnContext(ctx, "Volume claim removal unconfirmed", "volume_uid", id, "claim_uid", pin.UID, "state", state, "error", err)
+			switch state {
+			case volumebacking.Replaced:
+				return nil, status.Error(codes.FailedPrecondition, "PVC was replaced; original pin retained")
+			case volumebacking.Terminating:
+				return nil, status.Error(codes.Unavailable, "PVC still terminating; retry deletion")
+			default:
+				return nil, status.Error(codes.Unavailable, "PVC removal unconfirmed; retry deletion")
+			}
 		}
 	}
 	if err := s.records.RetireVolume(ctx, id); err != nil {

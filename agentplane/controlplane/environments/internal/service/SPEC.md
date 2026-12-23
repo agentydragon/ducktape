@@ -147,7 +147,9 @@ migrate existing Environments.
 The Sandbox insert reserves both requested Volumes atomically. Reservations are
 exclusive and immutable through suspension and teardown. Removing the Sandbox row
 releases them without deleting the claims. A Volume deletion reserves the Volume
-before calling Kubernetes so no new attachment can race the delete.
+before calling Kubernetes so no new attachment can race the delete. The service briefly
+rechecks the pinned claim while Kubernetes removes it. Only confirmed absence retires
+the Volume. If removal remains unconfirmed, a manager can retry the same Volume UID.
 
 ## Runtime diagnostics
 
