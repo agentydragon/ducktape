@@ -78,7 +78,7 @@ def update? (s : State u) : (row : LinkedUnit) → Option (Update s row)
     if let some rhs := Machine.ReadEval.check? s env e then
       return Update.declaration bound access rhs.reads (fun _ => False) rhs.value rhs.cost
         (fun t agree _ => (rhs.exactRun t agree).done)
-    -- Projections also handle own data properties and selected conditional arms.
+    -- Projections also handle own data properties, including in selected arms.
     let rhs ← MachineProjection.derive? (fun _ => True) [] s env e
     return Update.declaration bound access rhs.cells (fun _ => True) rhs.value rhs.cost
       (fun _ agree heap => rhs.derivation.replay (by simp [StableIntrinsic.Worlds]) agree heap)

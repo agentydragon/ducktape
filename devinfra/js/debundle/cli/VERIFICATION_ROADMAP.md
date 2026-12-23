@@ -600,8 +600,12 @@ Keep `writable_intrinsic_snapshot_test` for writes hidden behind local calls.
 Run `//devinfra/js/debundle:corejs_read_eval_axioms_test` for
 [`ReadEval.check?` and replay](../EsmSplitTest/ReadEvalExamples.lean).
 Check the exact cutoff after an unrelated write, both input cells, TDZ
-and object coercion. Run `checker_machine_class_static_test` in the checker
-package for the live and uninitialized flag cases. Check the class scope and
+and object coercion. For `?:`, `&&`, `||` and `??`, check both paths, the
+original operand value on short circuit, skipped versus selected TDZ
+reads and refusal of host-dependent decisions. Run
+`checker_machine_projection_test` for the declaration's read set and
+`checker_machine_class_static_test` for the live and uninitialized flag
+cases and the four- and eight-tick field cutoffs. Check the class scope and
 crossed region with `checker_machine_region_test` and
 `checker_machine_region_axioms_test`. The CLI's `authored_spec_test` checks
 that a class can cross an unrelated declaration but not its input.

@@ -3180,8 +3180,15 @@ transitions when `input` holds 2. Only the second depends on that binding.
 The declaration takes three more transitions to enter, write and return.
 The prefix budget and the [exchange](../checker/Checker/Machine/Exchange.lean)
 use the same update. A `var` write also reads its live, mutable destination.
-Keep projections for property reads, conditional branches and operations
-that depend on the admitted host world.
+
+For `?:`, `&&`, `||` and `??`, evaluate the test and charge two transitions
+to enter it and resume its frame. Record only the reads and cost of the
+executed path. A short circuit returns the left value. For example,
+`false ?? later` returns `false` even if `later` is uninitialized, while
+`false || later` must read it. A branch decision must hold across all
+host worlds. An opaque host handle can be copied but cannot decide a
+branch here. Keep projections for property reads and operations that
+depend on the admitted host world.
 
 A class with `static enabled = !flag` can move across an unrelated class
 after `flag` is initialized. [Locality](../checker/Checker/Machine/Region.lean)

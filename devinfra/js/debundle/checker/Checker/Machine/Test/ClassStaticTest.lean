@@ -64,3 +64,21 @@ public def main : IO Unit := do
     let some o := result.objAt c | throw (IO.userError "missing class after flag read")
     unless o.props.lookup (.str "x") == some (.data (.bool (!b)) true true true) do
       throw (IO.userError "ignored the current value of the flag")
+  -- Neither path reads the missing name. A true flag enters the conditional,
+  -- while a false flag returns directly from the logical frame.
+  let init := Expr.logical .and (.var "flag") (.cond (.var "flag") (.str "yes") (.var "missing"))
+  let ms := [field init]
+  let ks : List (Bool × PropertyKey) := [(true, .str "x")]
+  for b in [false, true] do
+    let ready := {s with cells := #[#[], #[⟨some (.bool b), false⟩]]}
+    let some ⟨ticks, _, _⟩ := MachineClassStatic.check? ready scope name false ctor ms c closed ks own
+      | throw (IO.userError "rejected a short-circuit field")
+    unless ticks == (if b then 8 else 4) do throw (IO.userError "wrong selected field budget")
+    let run := fun n => Machine.baseClassFinish (Machine.hooks World.probe n).expr scope name false ctor
+      ms c closed ks ready
+    let .fuel := run (ticks - 1) | throw (IO.userError "short-circuit field completed early")
+    let .ok (.obj a) done := run ticks | throw (IO.userError "short-circuit field exhausted at cutoff")
+    let some o := done.objAt a | throw (IO.userError "missing constructor after branch")
+    let expected := if b then Val.str "yes" else .bool false
+    unless o.props.lookup (.str "x") == some (.data expected true true true) do
+      throw (IO.userError "wrong short-circuit field value")
