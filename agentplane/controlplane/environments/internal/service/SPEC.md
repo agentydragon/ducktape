@@ -196,9 +196,8 @@ connection itself.
 demand. It returns an Identity subject only when the registration's holder is the exact Sandbox
 UID. A missing registration, one without an Identity, or one held by another workload gives an
 empty record; read failures are reported as unavailable. Credentials are revoked as workloads
-stop, and no retained series is available, so this endpoint is not historical proof. The
-Environment watches do not subscribe to registration changes; clients refresh this read
-explicitly to see a later credential.
+stop, and no retained series is available, so this endpoint is not historical proof. `WatchEnvironmentIdentityRecord` follows the same projection through PolicyService,
+including changes independent of Sandbox status. Each observation rechecks the exact target.
 `WatchEnvironment` sends an initial `WatchEnvironmentResponse.environment` and subsequent complete
 snapshots when descriptor facts change. Changes only to `observed_at` or unprojected Kubernetes
 metadata do not emit a new snapshot. There is no readiness predicate or server-side readiness wait.

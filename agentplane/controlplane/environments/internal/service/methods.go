@@ -78,6 +78,7 @@ func (c Callers) Methods(resolver *auth.SVIDResolver) (auth.Methods, error) {
 		environmentpb.EnvironmentService_GetEnvironmentByName_FullMethodName:                 inventory,
 		environmentpb.EnvironmentService_WatchEnvironment_FullMethodName:                     inventory,
 		environmentpb.EnvironmentService_GetEnvironmentIdentityRecord_FullMethodName:         readers,
+		environmentpb.EnvironmentService_WatchEnvironmentIdentityRecord_FullMethodName:       readers,
 		environmentpb.EnvironmentService_ResumeEnvironment_FullMethodName:                    resume,
 		environmentpb.EnvironmentService_WakeEnvironment_FullMethodName:                      wake,
 		environmentpb.EnvironmentService_SuspendEnvironment_FullMethodName:                   managers,

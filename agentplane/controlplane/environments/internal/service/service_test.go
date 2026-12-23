@@ -230,7 +230,7 @@ func serveDiscoveryWithPolicy(t *testing.T, policy *policyservicetesting.Fixture
 	service, err := New(discoveryNamespace, objects.objects, policy.View(), catalog, discoveryLifecycle(t, policy, objects, wakeServiceCallers), objects.options(Options{
 		Claims:         sandboxclaims.Disabled(),
 		ServiceReaders: sets.New(peertls.ActionsURI), ServiceManagers: sets.New(peertls.ActionsURI), ServiceLaunchers: sets.New(peertls.RuntimeProxyURI),
-		WorkloadInspector: policy.WorkloadLifecycle(t),
+		WorkloadInspector: policy.WorkloadLifecycle(t), RegistrationWatch: policy.Policy(),
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -383,7 +383,7 @@ func TestIdentityRecordIsOnlyTheCurrentSandboxsRegistration(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			objects := readerWithObjects(t, sandboxObject(sandboxUID), executionAccountObject(sandboxUID))
-			policy := newPolicy(t)
+			policy := policyservicetesting.NewWithSandboxWriter(t, discoveryNamespace)
 			if test.holder != "" {
 				identity := policy.CreateIdentityAndWait(t, test.identity)
 				if _, err := policy.WorkloadLifecycle(t).Ensure(t.Context(), requester.Request{
@@ -397,6 +397,24 @@ func TestIdentityRecordIsOnlyTheCurrentSandboxsRegistration(t *testing.T) {
 			got, err := rpc.GetEnvironmentIdentityRecord(serviceContext(t, peertls.ActionsURI), request)
 			if err != nil || got.GetIdentity().GetName() != test.expected {
 				t.Fatalf("identity record = %v, %v; want %q", got, err, test.expected)
+			}
+			ctx, cancel := context.WithTimeout(serviceContext(t, peertls.ActionsURI), 15*time.Second)
+			defer cancel()
+			stream, err := rpc.WatchEnvironmentIdentityRecord(ctx, request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			current, err := stream.Recv()
+			if err != nil || !proto.Equal(current, got) {
+				t.Fatalf("watched subject %v, want %v: %v", current, got, err)
+			}
+			if test.expected != "" {
+				if err := policy.WorkloadLifecycle(t).Revoke(ctx, requester.ForSandbox(discoveryNamespace, sandboxName, types.UID(sandboxUID))); err != nil {
+					t.Fatal(err)
+				}
+				if empty, err := stream.Recv(); err != nil || empty.Identity != nil {
+					t.Fatalf("after revocation: %v %v", empty, err)
+				}
 			}
 			stale := proto.CloneOf(request)
 			stale.EnvironmentUid = "00000000-0000-4000-8000-000000000099"

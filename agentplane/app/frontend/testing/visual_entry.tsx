@@ -815,12 +815,12 @@ registerRoutes(
 registerRoutes(
   ...dispatcherInventoryRoutes(threadState, flags),
   // The current WorkloadCredential record is independent of a Sandbox's configured Identity.
-  rpcRoute(EnvironmentService.method.getEnvironmentIdentityRecord, (input) => {
+  rpcRoute(EnvironmentService.method.watchEnvironmentIdentityRecord, (input, signal) => {
     const sandbox = sandboxByUid(input.environmentUid);
     if (!sandbox) return fail(Code.NotFound, "environment not found");
     const identityName = RETAINED_IDENTITY_RECORDS.get(sandbox.name);
     const identity = identityName ? identities.find((item) => item.identity?.name === identityName)?.identity : null;
-    return identity ? { identity: { name: identity.name, uid: identity.uid } } : {};
+    return rpcWatch([identity ? { identity: { name: identity.name, uid: identity.uid } } : {}], signal);
   }),
   rpcRoute(EnvironmentService.method.setEnvironmentIdentity, (input) => {
     const sandbox = sandboxByUid(input.environmentUid);

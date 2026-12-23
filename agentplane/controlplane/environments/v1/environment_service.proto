@@ -53,6 +53,9 @@ service EnvironmentService {
   rpc GetEnvironmentIdentityRecord(GetEnvironmentIdentityRecordRequest) returns (GetEnvironmentIdentityRecordResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
+  rpc WatchEnvironmentIdentityRecord(GetEnvironmentIdentityRecordRequest) returns (stream GetEnvironmentIdentityRecordResponse) {
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
+  }
   // Sends the current snapshot, then updated snapshots of the exact Environment. Intermediate
   // states may be coalesced; reconnecting starts a fresh observation without an event cursor.
   rpc WatchEnvironment(WatchEnvironmentRequest) returns (stream WatchEnvironmentResponse) {
