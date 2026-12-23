@@ -2,11 +2,11 @@ import { useQuery } from "@tanstack/react-query";
 
 import { Center, Loader, Text } from "@mantine/core";
 
-import ExampleDetail from "$components/ExampleDetail";
+import ExampleDetail from "../components/ExampleDetail";
 import { useSearchParams } from "react-router";
-import type { ExampleDetailResponse, ExampleKind } from "$lib/schema";
-import { fetchExampleDetail } from "$lib/api/client";
-import { exampleDetailQueryKey } from "$lib/queryKeys";
+import type { ExampleDetailResponse, ExampleKind } from "../lib/schema";
+import { fetchExampleDetail } from "../lib/api/client";
+import { exampleDetailQueryKey } from "../lib/queryKeys";
 
 interface Props {
   initialData?: ExampleDetailResponse;

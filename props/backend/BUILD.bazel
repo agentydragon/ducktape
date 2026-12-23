@@ -2,7 +2,7 @@
 
 load("@aspect_rules_py//py:defs.bzl", "py_image_layer", aspect_py_binary = "py_binary")
 load("@rules_oci//oci:defs.bzl", "oci_image", "oci_load")
-load("@rules_pkg//pkg:mappings.bzl", "pkg_files", "strip_prefix")
+load("@rules_pkg//pkg:mappings.bzl", "REMOVE_BASE_DIRECTORY", "pkg_files")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 load("//devinfra/oci:py_image.bzl", "py_image_entrypoint", "py_image_env")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library")
@@ -98,6 +98,7 @@ py_library(
         "//props/orchestration:executor_factory",
         "//props/orchestration:grader_supervisor",
         "//util:logging",
+        "//util:vite_bundle_files",
         "@pypi//fastapi",
         "@pypi//itsdangerous",
         "@pypi//starlette",
@@ -248,25 +249,15 @@ py_image_layer(
 )
 
 pkg_files(
-    name = "frontend_html_files",
-    srcs = ["//props/frontend:index.html"],
-    prefix = "/frontend",
-    strip_prefix = strip_prefix.files_only(),
-)
-
-pkg_files(
-    name = "frontend_bundle_files",
+    name = "frontend_files",
     srcs = ["//props/frontend:bundle"],
-    prefix = "/frontend/dist",
-    strip_prefix = strip_prefix.files_only(),
+    prefix = "/frontend",
+    renames = {"//props/frontend:bundle": REMOVE_BASE_DIRECTORY},
 )
 
 pkg_tar(
     name = "frontend_assets",
-    srcs = [
-        ":frontend_bundle_files",
-        ":frontend_html_files",
-    ],
+    srcs = [":frontend_files"],
 )
 
 # =============================================================================

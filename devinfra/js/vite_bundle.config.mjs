@@ -1,6 +1,7 @@
 // The Vite config every `vite_bundle` uses (<vite_bundle.bzl>). Vite runs in the app's package.
 
 import { readFile } from "node:fs/promises";
+import tailwindcss from "@tailwindcss/vite";
 
 const HASHED = "chunks/[name]-[hash]";
 
@@ -38,7 +39,7 @@ const chunksNeverImportEntry = {
 };
 
 export default {
-  plugins: [compiledSourceMaps, chunksNeverImportEntry],
+  plugins: [tailwindcss(), compiledSourceMaps, chunksNeverImportEntry],
   build: {
     target: "es2022",
     sourcemap: true,

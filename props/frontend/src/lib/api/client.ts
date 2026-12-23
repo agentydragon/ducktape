@@ -9,7 +9,7 @@ import type {
   ValidationRunRequest,
   paths,
 } from "../schema";
-import { getToken, onAuthFailed } from "$lib/stores/token";
+import { getToken, onAuthFailed } from "../stores/token";
 
 // Create typed API client (types from Bazel: //props/frontend/src/lib:schema).
 // `credentials: "include"` sends the Authentik SSO session cookie (props_session)

@@ -9,6 +9,11 @@
       "esbuild": ">=0.28.0"
     },
     "packageExtensions": {
+      "@mantine/hooks": {
+        "peerDependencies": {
+          "react-dom": "*"
+        }
+      },
       "tunnel-rat@0.1.2": {
         "peerDependencies": {
           "react": "*"
@@ -71,6 +76,7 @@
     "@bufbuild/protoc-gen-es": "^2.17.0",
     "@eslint/js": "^9",
     "@tailwindcss/cli": "^4.3.5",
+    "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^24.19.4",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.0.0",

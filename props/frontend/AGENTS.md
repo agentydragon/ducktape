@@ -9,4 +9,4 @@ bundler, dev server and test infra. `//props/frontend/src/lib:schema` generates
 `schema.d.ts`.
 
 Use [individual Tabler imports](../../util/frontend/README.md#tabler-icons) in
-<src/lib/icons.tsx>. The barrel exhausts esbuild's memory on RBE.
+<src/lib/icons.tsx>.
