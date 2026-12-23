@@ -9,6 +9,9 @@ from starlette.testclient import TestClient
 
 from util.vite_bundle_files import ViteBundleFiles
 
+# starlette.testclient imports httpx2 at runtime.
+# gazelle:include_dep @pypi//httpx2
+
 # Bazel gives every output the same mtime.
 MTIME = 1_672_560_000
 
