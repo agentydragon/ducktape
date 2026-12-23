@@ -78,10 +78,16 @@ def test_static_image_serves_compressed_assets_with_content_validators() -> None
 
         main_js = get("/main.js")
         identity = get("/main.js", **{"Accept-Encoding": "identity"})
+        # What Chrome sends.
+        brotli_js = get("/main.js", **{"Accept-Encoding": "gzip, deflate, br, zstd"})
         assert main_js.headers["content-encoding"] == "gzip"
+        assert brotli_js.headers["content-encoding"] == "br"
+        assert get("/main.js", **{"Accept-Encoding": "br;q=0, gzip"}).headers["content-encoding"] == "gzip"
         assert "content-encoding" not in identity.headers
-        assert identity.content == main_js.content
-        assert identity.headers["etag"] == main_js.headers["etag"]
+        assert identity.content == main_js.content == brotli_js.content
+        assert identity.headers["etag"] == main_js.headers["etag"] == brotli_js.headers["etag"]
+        assert "accept-encoding" in brotli_js.headers["vary"].lower()
+        assert brotli_js.headers["cache-control"] == "no-cache"
 
         # Every chunk that index.html loads or main.js imports is served under the prefix the Gateway routes here.
         page_chunks = set(re.findall(r'"/(chunks/[^"]+)"', shell.text))

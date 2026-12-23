@@ -101,6 +101,8 @@ dependencies = [
     "jinja2>=3.1",
     "pathspec",
     "tomli-w>=1.0.0",
+    # Precompressed .br copies of the Agentplane frontend's assets (agentplane/app/frontend/serving).
+    "brotli>=1.2.1",
     # HCL parsing: cluster/validation/test_nebula_mesh.py parses ovh-nodes.tf
     # structurally instead of regex-scraping it. pygohcl wraps HashiCorp's Go HCL2
     # parser, so string literals decode to plain (unquoted) Python values.

@@ -98,6 +98,15 @@ bazel_dep(name = "rules_cc", version = "0.2.29")
 # (//agentplane/app/frontend/serving): nginx.org's images ship no Brotli module.
 bazel_dep(name = "nginx", version = "1.31.8.bcr.1")
 
+# Only its static module (serves prebuilt .br files) is built; the filter module and brotli submodule are unused.
+http_archive(
+    name = "ngx_brotli",
+    build_file = "//third_party/ngx_brotli:upstream.BUILD.bazel",
+    sha256 = "27a4352dae4ba4922f9f013f3f0d02359aceeef2701872efa42849c3ba05457a",
+    strip_prefix = "ngx_brotli-53e0fb55f250f48fe80c0ddbf6c0f7103cdbaae1",
+    urls = ["https://github.com/google/ngx_brotli/archive/53e0fb55f250f48fe80c0ddbf6c0f7103cdbaae1.tar.gz"],
+)
+
 # `third_party/restic` decompresses with `@bzip2`. 1.0.8.bcr.2's native
 # cc_binary declaration is removed by Bazel 9; use the BCR compatibility release.
 bazel_dep(name = "bzip2", version = "1.0.8.bcr.5")
