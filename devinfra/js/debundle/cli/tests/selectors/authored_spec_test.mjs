@@ -1345,6 +1345,23 @@ test("authored trials reuse discovery but isolate verdicts and never publish", (
   assert.equal(mixed.stderr.match(/debundle-profile parse /g)?.length, 1);
   assert.equal(mixed.stderr.match(/debundle-profile discover /g)?.length, 1);
   assert.doesNotMatch(mixed.stderr, /debundle-profile publish /);
+  // Valid selectors can still fail layout scheduling (below).
+  writeFileSync(batch, JSON.stringify([row, row]));
+  const selected = trial(["--selector-batch", batch, source]);
+  assert.equal(selected.status, 0, selected.stdout);
+  assert.deepEqual(
+    selected.stdout
+      .trim()
+      .split("\n")
+      .map(JSON.parse)
+      .map(({ status, scope }) => [status, scope]),
+    [
+      ["provisional", "selectors"],
+      ["provisional", "selectors"],
+    ]
+  );
+  assert.equal(selected.stderr.match(/debundle-profile discover /g)?.length, 1);
+  assert.doesNotMatch(selected.stderr, /debundle-profile (execute|publish) /);
   const refused = trial(["--trial-only", ...row, source]);
   assert.equal(refused.status, 1);
   assert.ok(JSON.parse(refused.stdout).refusal.scheduleFailure.exactExchange);
