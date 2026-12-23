@@ -2,6 +2,8 @@ module
 
 public import Checker.Machine.Advance
 public import EsmSplit.CoreJS.Fragment
+public import EsmSplit.CoreJS.Machine.MachineExpression
+public import EsmSplit.CoreJS.Modules.ProgramLink
 public import EsmSplit.CoreJS.PrimitiveLiteral
 public import EsmSplit.CoreJS.RegionLocal
 
@@ -343,19 +345,26 @@ theorem members {proto c : Addr} (hp : proto.region = r) (hc : c.region = r)
             exact fun _ _ => tail plain none n
 
 def simpleStatic : ClassMember → Bool
-  | .field true _ init => init.literalValue?.isSome || (init matches .unary .not (.num _))
+  | .field true _ init => (ClosedEval.check? (initialState World.probe 0 []) init).isSome
   | .staticBlock _ => false
   | _ => true
 
 private theorem staticOperand {key init : Expr} (safe : simpleStatic (.field true key init) = true) :
     Operand w r R env init := by
-  simp only [simpleStatic, Bool.or_eq_true] at safe
-  rcases safe with literal | negated
-  · obtain ⟨v, hit⟩ := Option.isSome_iff_exists.mp literal
-    exact Operand.literal hit
-  · split at negated
-    · exact Operand.unary (by decide) (Operand.literal (v := .num _) rfl)
-    · contradiction
+  obtain ⟨cert, _⟩ := Option.isSome_iff_exists.mp
+    (show (ClosedEval.check? (initialState World.probe 0 []) init).isSome = true from safe)
+  intro k _ cont n
+  by_cases short : n < cert.cost
+  · have exhausted : (Machine.run n (.expr env init, k) : M w Ret) = fun _ => .fuel :=
+      funext fun s => (cert.exactRun w s env).short k n short
+    rw [exhausted]
+    exact local_outOfFuel
+  · rw [show n = n - cert.cost + cert.cost by omega]
+    have resume : (Machine.run (n - cert.cost + cert.cost) (.expr env init, k) : M w Ret) =
+        Machine.run (n - cert.cost) (.ret (.val cert.value), k) :=
+      funext fun s => (cert.exactRun w s env).done k _
+    rw [resume]
+    exact cont _ _
 
 private theorem staticFields {c : Addr} (own : c.region = r) (env : Env) (n : Nat)
     {ms : List ClassMember} (safe : ms.all simpleStatic = true) (keys : List (Bool × PropertyKey)) :

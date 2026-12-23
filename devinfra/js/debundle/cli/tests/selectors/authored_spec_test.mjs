@@ -1345,19 +1345,25 @@ members:
   return run(name + "-out", { entry, owners, spec, flags: ["--equivalence-only"] });
 }
 
-test("move a class with negated literal static fields ahead of another class", async () => {
-  const { status, verdict, out } = movePolicy("static-literals", "!1", []);
-  assert.equal(status, 0, JSON.stringify(verdict));
-  assert.equal(verdict.guarantee, "all-outcomes");
-  assert.equal(verdict.agreement, "all-budget-runs");
-  assert.deepEqual(
-    verdict.moves.map(({ units }) => units),
-    [[1]]
-  );
-  const { Policy } = await load(out, "main.js");
-  assert.equal(Policy.getEnabled(), false);
-  assert.equal(Policy.visible, true);
-});
+for (const [name, expression, expected] of [
+  ["negation", "!1", false],
+  ["negative-zero", "-(0)", -0],
+  ["nested", "-(1 + 2)", -3],
+]) {
+  test(`move a class with static field ${expression} ahead of another class`, async () => {
+    const { status, verdict, out } = movePolicy("static-" + name, expression, []);
+    assert.equal(status, 0, JSON.stringify(verdict));
+    assert.equal(verdict.guarantee, "all-outcomes");
+    assert.equal(verdict.agreement, "all-budget-runs");
+    assert.deepEqual(
+      verdict.moves.map(({ units }) => units),
+      [[1]]
+    );
+    const { Policy } = await load(out, "main.js");
+    assert.equal(Policy.getEnabled(), expected);
+    assert.equal(Policy.visible, true);
+  });
+}
 
 test("refuse a static field that would negate an uninitialized class binding", () => {
   const { status, verdict, out } = movePolicy("static-early-read", "!Before", [{ chunk: "main" }]);

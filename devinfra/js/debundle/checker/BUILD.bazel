@@ -3243,7 +3243,9 @@ lean_library(
     deps = [
         ":checker_machine_advance",
         "//devinfra/js/debundle:corejs_fragment",
+        "//devinfra/js/debundle:corejs_machine_expression",
         "//devinfra/js/debundle:corejs_primitive_literal",
+        "//devinfra/js/debundle:corejs_program_link",
         "//devinfra/js/debundle:corejs_region_local",
     ],
 )
