@@ -25,7 +25,8 @@ type Operator struct {
 	Subject string
 }
 
-// OperatorScope confines drafts and notice acknowledgements to one account and Session.
+// OperatorScope confines drafts and notice acknowledgements to one account and
+// Session, or private drafts to one account and authored Thread.
 type OperatorScope struct {
 	Operator
 	ThreadID uuid.UUID
