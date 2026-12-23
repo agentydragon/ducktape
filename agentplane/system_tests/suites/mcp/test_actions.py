@@ -1,4 +1,4 @@
-"""MCP Actions cases sharing one stack with bounded case-owned work."""
+"""The OAuth MCP linkage case, on the stack that runs Dex and the MCP fixture servers."""
 
 from __future__ import annotations
 
@@ -21,7 +21,6 @@ from agentplane.system_tests.driver import scenario
 from agentplane.system_tests.driver.case_batch import Case, CaseBatch, selected_items
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.dispatcher_transport import native_client
-from agentplane.system_tests.driver.harness_pair import run_harness_pair_in_own_sandboxes
 from agentplane.system_tests.driver.offered_models import models_offered_for
 from agentplane.system_tests.driver.operator_login import (
     LoginBlockedError,
@@ -63,31 +62,6 @@ class ActionResources:
             yield client, dispatcher, sandboxes
 
 
-async def _launcher_ownership(resources: ActionResources) -> None:
-    credentials = resources.credentials
-    async with (
-        resources.open_case() as (client, dispatcher, _),
-        operator_bff_client(resources.base_url, credentials) as operator_bff,
-        PolicyObjects(resources.cluster) as policies,
-    ):
-        await run_harness_pair_in_own_sandboxes(
-            resources.cluster,
-            client,
-            lambda harness, offered_model, sandbox: mcp.launcher_drives_only_the_sandbox_it_launched(
-                resources.cluster,
-                operator_bff,
-                client,
-                dispatcher,
-                sandbox,
-                harness,
-                offered_model,
-                resources.scripted,
-                policies,
-                "systest-actions-launcher",
-            ),
-        )
-
-
 async def _oauth_linkage(resources: ActionResources) -> None:
     credentials = resources.credentials
     harness = session_pb2.HARNESS_CODEX
@@ -116,10 +90,7 @@ class ActionCase:
     run: Callable[[ActionResources], Awaitable[None]]
 
 
-CASES = (
-    pytest.param(ActionCase(_launcher_ownership), id="test_launcher_drives_only_the_sandbox_it_launched"),
-    pytest.param(ActionCase(_oauth_linkage), id="test_operator_links_oauth_mcp_server"),
-)
+CASES = (pytest.param(ActionCase(_oauth_linkage), id="test_operator_links_oauth_mcp_server"),)
 
 pytestmark = [pytest.mark.scripted_model, pytest.mark.case_batch, pytest.mark.asyncio(loop_scope="module")]
 

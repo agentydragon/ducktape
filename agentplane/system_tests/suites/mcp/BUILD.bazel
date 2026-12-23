@@ -44,7 +44,6 @@ RECOVERY_FIXTURE = k3s_fixture(
     manifests = "//agentplane/system_tests/suites:recovery_manifests.json",
 )
 
-# Each OAuth harness owns its linkage; all five cases share two bounded slots.
 py_test(
     name = "test_actions",
     size = "enormous",
@@ -71,7 +70,6 @@ py_test(
         "//agentplane/system_tests/driver:case_batch",
         "//agentplane/system_tests/driver:cluster",
         "//agentplane/system_tests/driver:dispatcher_transport",
-        "//agentplane/system_tests/driver:harness_pair",
         "//agentplane/system_tests/driver:offered_models",
         "//agentplane/system_tests/driver:operator_login",
         "//agentplane/system_tests/driver:policy_objects",
