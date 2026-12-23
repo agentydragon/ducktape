@@ -385,7 +385,9 @@ def central_sampler_props(
         rpc_timeout=duration_pb2.Duration(seconds=10),
         executor_initialize_timeout=duration_pb2.Duration(seconds=30),
         executor_reconnect_timeout=executor_reconnect_timeout,
-        lease=duration_pb2.Duration(seconds=60),
+        # Roll and crash cases wait out a dead owner's lease. Renewal every ~8 s, bounded by
+        # rpc_timeout, finishes by ~18 s.
+        lease=duration_pb2.Duration(seconds=25),
     )
 
 

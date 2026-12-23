@@ -47,6 +47,8 @@ _RUNNER_CONTAINER = "environment-runtime"
 _BOX_SVID_DIR = "/run/agentplane/workload-svid"
 _SIDECAR_PROXY = "http://127.0.0.1:3128"
 _STANDING_SECONDS = 120.0
+# Bounded grants take effect within a second in CI; the test sleeps out the rest before checking expiry.
+_TEMPORARY_BINDING_SECONDS = 20.0
 
 
 async def _whoami(cluster: Cluster, view: environment_service_pb2.EnvironmentDescriptor, credential: str) -> str:
@@ -211,11 +213,11 @@ async def two_sandboxes_act_as_one_kubernetes_account_and_one_loses_it(
         await check_access_lost()
 
         # Restore the first caller for a real, bounded interval. No revoke or sweeper trigger.
-        deadline = datetime.now(UTC) + timedelta(seconds=BINDING_SECONDS)
+        deadline = datetime.now(UTC) + timedelta(seconds=_TEMPORARY_BINDING_SECONDS)
         await policies.create_identity_binding(
             f"{credential}-temporary", identity_name=first.identity_name, policy_sets=[credential], expires_at=deadline
         )
-        async for attempt in exception_attempts(timeout=BINDING_SECONDS, interval=1):
+        async for attempt in exception_attempts(timeout=_TEMPORARY_BINDING_SECONDS, interval=1):
             with attempt:
                 assert await _whoami(cluster, first, credential) == username
         assert datetime.now(UTC) < deadline

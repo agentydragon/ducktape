@@ -279,7 +279,7 @@ async def sampler_roll_retains_active_turn_and_history_accepts_next_input(
         )
         (successor,) = [pod for pod in pods["items"] if not pod["metadata"].get("deletionTimestamp")]
         assert successor["metadata"]["uid"] != sampler["metadata"]["uid"]
-        # The former owner's real 60-second lease can outlive Pod readiness.
+        # The former owner's unexpired lease can outlive Pod readiness.
         async with asyncio.timeout(90):
             request = await model.request()
         assert request.native.client_metadata.session_id == session_id

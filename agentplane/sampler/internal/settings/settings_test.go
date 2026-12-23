@@ -101,6 +101,9 @@ func TestSettingsAcceptSupportedConfigurations(t *testing.T) {
 			c.Models["test-model"].Responses.Continuation = samplerconfig.ResponsesContinuation_RESPONSES_CONTINUATION_PREVIOUS_RESPONSE.Enum()
 			c.Models["test-model"].Responses.Transport = samplerconfig.ResponsesTransport_RESPONSES_TRANSPORT_WEBSOCKET.Enum()
 		},
+		"lease that outlasts a renewal": func(c *samplerconfig.Settings) {
+			c.RpcTimeout, c.Lease = durationpb.New(10*time.Second), durationpb.New(16*time.Second)
+		},
 		"bounds": func(c *samplerconfig.Settings) {
 			c.ProviderBatchEvents, c.ProviderReadBufferBytes = proto.Int32(4096), proto.Int32(1048576)
 			c.ProviderAttemptBudget = proto.Int32(16)
@@ -136,7 +139,7 @@ func TestSchemaRulesRejectInconsistentSettings(t *testing.T) {
 		{"no connections", func(c *samplerconfig.Settings) { c.Connections = nil }, "connections", "map.min_pairs"},
 		{"no models", func(c *samplerconfig.Settings) { c.Models = nil }, "models", "map.min_pairs"},
 		{"no capacity", func(c *samplerconfig.Settings) { c.MaxLiveSessions = proto.Int32(0) }, "max_live_sessions", "int32.gt"},
-		{"short lease", func(c *samplerconfig.Settings) { c.Lease = durationpb.New(30 * time.Second) }, "lease", "duration.gt"},
+		{"zero lease", func(c *samplerconfig.Settings) { c.Lease = durationpb.New(0) }, "lease", "duration.gt"},
 		{"zero turn timeout", func(c *samplerconfig.Settings) { c.TurnTimeout = durationpb.New(0) }, "turn_timeout", "duration.gt"},
 		{"zero reconnect timeout", func(c *samplerconfig.Settings) { c.ExecutorReconnectTimeout = durationpb.New(0) }, "executor_reconnect_timeout", "duration.gt"},
 		{"negative retry window", func(c *samplerconfig.Settings) { c.ProviderRetryWindow = durationpb.New(-time.Second) }, "provider_retry_window", "duration.gte"},
@@ -206,6 +209,9 @@ func TestSchemaRulesRejectInconsistentSettings(t *testing.T) {
 		{"initial backoff above maximum", func(c *samplerconfig.Settings) {
 			c.ProviderRetry = &backoffpb.ExponentialBackoff{Initial: durationpb.New(1500 * time.Millisecond), Max: durationpb.New(time.Second)}
 		}, "", "exponential_backoff.bounds"},
+		{"lease expires during a renewal", func(c *samplerconfig.Settings) {
+			c.RpcTimeout, c.Lease = durationpb.New(10*time.Second), durationpb.New(15*time.Second)
+		}, "", "settings.lease_renewal"},
 		{"drain leaves no cleanup", func(c *samplerconfig.Settings) {
 			c.ShutdownDrain = durationpb.New(40500 * time.Millisecond)
 		}, "", "settings.shutdown_cleanup"},
@@ -309,6 +315,7 @@ func TestGoChecksRejectWhatTheSchemaCannotState(t *testing.T) {
 			c.ProviderResponseHeaderTimeout = durationpb.New(math.MaxInt32 * time.Second)
 			c.ProviderIdleTimeout = durationpb.New(math.MaxInt32 * time.Second)
 			c.RpcTimeout = durationpb.New(math.MaxInt32 * time.Second)
+			c.Lease = durationpb.New(2 * math.MaxInt32 * time.Second)
 		}, "provider_response_header_timeout,provider_idle_timeout,rpc_timeout,database_operation_timeout"},
 		"route header budget overflows time.Duration": {func(c *samplerconfig.Settings) {
 			c.Models["test-model"].ResponseHeaderTimeout = durationpb.New(math.MaxInt32 * time.Second)
