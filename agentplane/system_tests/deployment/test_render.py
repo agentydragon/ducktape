@@ -915,7 +915,7 @@ def test_central_recovery_keeps_native_services_without_oauth_fixture_workloads(
     assert central_deployments == mcp_deployments - {"dex", "mcp-everything", "oauth-fixture"}
 
     # This preset takes the existing test-operator issuer path. The full MCP fixture gets its
-    # operator token from Dex instead, and also exercises delegated service Actions.
+    # operator token from Dex instead.
     central_app = mounted_settings.app(central.objects)
     mcp_app = mounted_settings.app(mcp_fixture.objects)
     assert central_app["oidc"]["issuer"] == central.operator_tokens.issuer
@@ -930,16 +930,14 @@ def test_central_recovery_keeps_native_services_without_oauth_fixture_workloads(
     assert find_resource(central.objects, "ConfigMap", "central-sampler-settings") == find_resource(
         mcp_fixture.objects, "ConfigMap", "central-sampler-settings"
     )
-    # Only the MCP fixture exposes service Actions. Direct orchestration needs no delegation grant.
+    # Both expose the service Actions a launcher drives its Session through.
     for read_settings, grant in (
         (mounted_settings.sessions, "dispatcher_service_delegation"),
         (mounted_settings.history, "service_delegation"),
     ):
-        direct = read_settings(central.objects)
-        delegated = read_settings(mcp_fixture.objects)
-        assert grant not in direct
-        assert delegated.pop(grant)["actors"] == [{"spiffe_id": ACTIONS_URI}]
-        assert direct == delegated
+        settings = read_settings(central.objects)
+        assert settings[grant]["actors"] == [{"spiffe_id": ACTIONS_URI}]
+        assert settings == read_settings(mcp_fixture.objects)
 
 
 @pytest.mark.parametrize(

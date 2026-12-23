@@ -11,6 +11,7 @@ from agentplane.system_tests.driver.executor import Executor
 from agentplane.system_tests.driver.harness_pair import run_harness_pair, run_harness_pair_in_own_sandboxes
 from agentplane.system_tests.driver.native_platform import sandbox_harness_host
 from agentplane.system_tests.driver.offered_models import models_offered_for
+from agentplane.system_tests.driver.policy_objects import PolicyObjects
 from agentplane.system_tests.driver.sandbox import POD_TEMPLATE
 from agentplane.system_tests.scenarios import (
     agent_messaging,
@@ -18,6 +19,7 @@ from agentplane.system_tests.scenarios import (
     egress,
     idle_resume,
     launch_presets,
+    orchestration,
     runner_credentials,
     suspend_resume,
 )
@@ -66,6 +68,24 @@ async def the_model_call_itself_goes_through_the_proxy(worker: Worker) -> None:
             lambda harness, model: egress.the_model_call_itself_goes_through_the_proxy(
                 worker.cluster, case.client, worker.dispatcher, case.sandbox, harness, model, worker.scripted
             ),
+        )
+
+
+async def a_launcher_drives_only_the_sandbox_it_launched(worker: Worker) -> None:
+    # The launched Sandbox's harness does not matter to the orchestration Actions; the harness suites cover both.
+    harness = session_pb2.HARNESS_CODEX
+    async with worker.fresh_sandboxes() as case, PolicyObjects(worker.cluster) as policies:
+        models = await models_offered_for(case.client, [harness])
+        await orchestration.launcher_drives_only_the_sandbox_it_launched(
+            worker.cluster,
+            case.client,
+            worker.dispatcher,
+            case.sandboxes,
+            harness,
+            models[harness],
+            worker.scripted,
+            policies,
+            "systest-launcher",
         )
 
 
@@ -131,6 +151,7 @@ SCENARIOS = (
     pytest.param(an_agent_messages_another_which_reads_and_acknowledges_it, marks=pytest.mark.scripted_model),
     pytest.param(a_policy_granted_after_the_sandbox_is_running_takes_effect, marks=pytest.mark.scripted_model),
     pytest.param(a_preset_launches_an_initialized_editable_codex_thread, marks=pytest.mark.scripted_model),
+    pytest.param(a_launcher_drives_only_the_sandbox_it_launched, marks=pytest.mark.scripted_model),
     pytest.param(
         pod_mtls_session_survives_replacement_and_keeps_history,
         marks=[pytest.mark.scripted_model, pytest.mark.case_timeout(600)],

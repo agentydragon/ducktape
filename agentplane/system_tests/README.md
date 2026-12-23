@@ -37,7 +37,7 @@ The fixture client presents the App service SVID for the Dispatcher RPCs.
 | `//agentplane/system_tests/suites:test_session_deletion`               | Session deletion and native CLI History reads         |
 | `//agentplane/system_tests/suites:test_dispatcher`                     | Dispatcher wake and controller succession             |
 | `//agentplane/system_tests/suites:test_dispatcher_crash`               | Peer recovery before and after Runtime admission      |
-| `//agentplane/system_tests/suites/mcp:test_actions`                    | MCP Actions and operator decisions                    |
+| `//agentplane/system_tests/suites/mcp:test_actions`                    | OAuth MCP server linkage through Dex                  |
 | `//agentplane/system_tests/suites/mcp:test_services_central`           | Native central-sampler service paths                  |
 | `//agentplane/system_tests/suites:test_vm`                             | Required Claude and Codex VM scenarios on hosted KVM  |
 | `//agentplane/system_tests/suites:test_vm_tcg`                         | Same VM cases on managed QEMU, manual comparison      |
