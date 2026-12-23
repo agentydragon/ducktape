@@ -135,3 +135,65 @@ public def main : IO Unit := do
   check (placement.imports == [("logic", [Debundle.Checker.Resolved.ImportEntry.module "vendor/math",
       Debundle.Checker.Resolved.ImportEntry.chunk "vendor"])])
     "authored module and chunk imports were not retained in typed placement"
+
+  let throughSource := "const early = 0, enabled = true; opaque().install(); tail();"
+  let throughProgram ← IO.ofExcept (NativeJs.resolveSource throughSource)
+  let throughInput : ChunkProgram := {
+    chunk := "main"
+    program := throughProgram.program
+    modules := #[{ path := "startup", spec := {
+      throughMatch := some "const DECLARATORS, enabled = true;"
+      imports := some #[]
+    }}]
+    sourceSha256 := some digest
+    importOrder := #["startup"]
+  }
+  let throughOutput ← IO.ofExcept (resolveOutput throughInput)
+  let throughPlacement := Placement.fromSelector throughOutput.placement
+  check (throughPlacement.ownership.units.map (·.owner) ==
+      #[some "startup", some "startup", none, none])
+    "through_match did not claim the contiguous prefix through the final split declarator"
+  let throughChunk ← IO.ofExcept (resolveChunk throughInput)
+  check (throughChunk.ownership.units.map (·.owner) == throughPlacement.ownership.units.map (·.owner))
+    "resolveChunk did not preserve through_match prefix ownership"
+
+  let simpleThroughProgram ← IO.ofExcept (NativeJs.resolveSource
+    "const early = 0; opaque().install(); tail();")
+  let simpleThrough : ChunkProgram := { throughInput with
+    program := simpleThroughProgram.program
+    modules := #[{ path := "startup", spec := {
+      throughMatch := some "EXPR().install();"
+      imports := some #[]
+    }}]
+  }
+  let simpleThroughOutput ← IO.ofExcept (resolveOutput simpleThrough)
+  check ((Placement.fromSelector simpleThroughOutput.placement).ownership.units.map (·.owner) ==
+      #[some "startup", some "startup", none])
+    "through_match did not claim its simple leading startup prefix"
+
+  let missing : ChunkProgram := { throughInput with
+    program := (← IO.ofExcept (NativeJs.resolveSource "init();")).program
+    modules := #[{ path := "startup", spec := {
+      throughMatch := some "EXPR().install();"
+      imports := some #[]
+    }}]
+  }
+  check (!(resolveOutput missing).isOk) "accepted a missing through_match"
+  let ambiguous : ChunkProgram := { missing with
+    program := (← IO.ofExcept (NativeJs.resolveSource "one().install(); two().install();")).program
+  }
+  check (!(resolveOutput ambiguous).isOk) "accepted an ambiguous through_match"
+  let conflictingBinding : SourceMatch := {
+    matchSource := "const early = 0;"
+    kind := .bindings ⟨.local "early", #[]⟩
+  }
+  let startupSpec : Module := { throughMatch := some "opaque().install();", imports := some #[] }
+  let otherSpec : Module := { sourceMatches := #[conflictingBinding], imports := some #[] }
+  let conflict : ChunkProgram := { throughInput with
+    modules := #[
+      { path := "startup", spec := startupSpec },
+      { path := "other", spec := otherSpec }
+    ]
+    importOrder := #["startup", "other"]
+  }
+  check (!(resolveOutput conflict).isOk) "accepted a through_match prefix conflicting with another owner"

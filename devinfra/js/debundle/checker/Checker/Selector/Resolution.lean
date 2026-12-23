@@ -62,20 +62,26 @@ selectors, or consist solely of anonymous statement claims. -/
 def targets (modules : Array SelectorCandidates.ModuleSpec) : List MatchTarget :=
   modules.toList.flatMap fun m =>
     let owner := m.canonicalPath.getD m.path
-    m.spec.sourceMatches.toList.zipIdx.flatMap fun (pattern, i) =>
+    let ordinary := m.spec.sourceMatches.toList.zipIdx.flatMap fun (pattern, i) =>
       match pattern.kind with
-      | .claimStatement .. => [⟨owner, i, pattern.matchSource, none⟩]
+      | .claimStatement .. => [⟨owner, i, pattern.matchSource, none, false⟩]
       | .bindings bs => bs.toArray.toList.map fun b =>
         let pair := match b with
           | .local n => (n, n)
           | .detailed n alias => (n, alias.getD n)
-        ⟨owner, i, pattern.matchSource, some pair⟩
+        ⟨owner, i, pattern.matchSource, some pair, false⟩
+    let through := m.spec.throughMatch.toList.map fun pattern =>
+      ⟨owner, m.spec.sourceMatches.size, pattern, none, true⟩
+    ordinary ++ through
 
 private def hitOwner (chunk : ChunkPlacement) (hit : Matched) : Bool :=
   row chunk hit.ordinal == some (hit.ordinal, some hit.target.owner)
 
 def placed (chunk : ChunkPlacement) (hit : Matched) : Bool :=
-  hitOwner chunk hit &&
+  (if hit.target.throughLeading then
+    (List.range (hit.ordinal + 1)).all fun ordinal =>
+      row chunk ordinal == some (ordinal, some hit.target.owner)
+   else hitOwner chunk hit) &&
     match hit.target.names with
     | none => true
     | some (_, alias) => hit.binding.any fun n => (names chunk hit.ordinal).contains (n, alias)
@@ -86,10 +92,11 @@ def sourceNode (input : GraphInput) (file : String) (ordinal : Nat) : Option EST
   source.nodes[ordinal]?
 
 def witnesses (hit : Matched) (node : ESTree.TopLevel) : Bool :=
-  match hit.target.names, hit.binding with
-  | some _, some binding => (declaredNames node).contains binding
-  | none, none => Selector.Source.isAnonymousStatement node
-  | _, _ => false
+  if hit.target.throughLeading then true else
+    match hit.target.names, hit.binding with
+    | some _, some binding => (declaredNames node).contains binding
+    | none, none => Selector.Source.isAnonymousStatement node
+    | _, _ => false
 
 def witnessed (input : GraphInput) (file : String) (hit : Matched) :=
   (sourceNode input file hit.ordinal).any (witnesses hit)
@@ -101,7 +108,9 @@ def graphSource (input : GraphInput) (file : String) : Option String :=
 or retries. A packed declaration may contain both claimed and unclaimed units. -/
 def claimed (index : Std.HashMap String (List Nat)) (direct : List Pin) (hits : List Matched) :
     Std.HashSet Nat :=
-  Std.HashSet.ofList (hits.map (·.ordinal) ++ direct.flatMap fun pin => index.getD pin.binding [])
+  Std.HashSet.ofList ((hits.flatMap fun hit =>
+    if hit.throughLeading then List.range (hit.ordinal + 1) else [hit.ordinal]) ++
+    direct.flatMap fun pin => index.getD pin.binding [])
 
 /-- Expand only from named selectors that already resolved. A private function
 belongs to an enabled owner once every other unit reading it belongs to that
@@ -117,7 +126,9 @@ private def addHelpers (files : GraphInput) (file : String) (specs : Array Selec
   for pin in direct do
     if let [i] := index.getD pin.binding [] then owned := owned.insert i pin.owner
   for h in hits do
-    if h.binding.isSome then owned := owned.insert h.ordinal h.target.owner
+    if h.throughLeading then
+      for i in [:h.ordinal + 1] do owned := owned.insert i h.target.owner
+    else if h.binding.isSome then owned := owned.insert h.ordinal h.target.owner
   let mut readers : Std.HashMap String (List Nat) := {}
   let mut blocked : Std.HashSet String := {}
   let mut candidates := #[]

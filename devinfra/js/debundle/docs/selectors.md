@@ -55,6 +55,24 @@ A resolved outcome proves what a selector matches today; the author still
 chooses whether its anchors are semantic enough to survive a future minified
 rebuild.
 
+## Claiming a leading startup prefix
+
+When one module owns the contiguous startup prefix of a chunk, use the
+module-level `through_match` selector to identify its final statement:
+
+```yaml
+through_match: "EXPR().install();"
+```
+
+`through_match` uses the same structural template matcher as
+`source_matches[]`. The template must resolve to one source location. The
+module claims every source unit from ordinal zero through the last unit
+produced by that statement. A final statement with multiple variable
+declarators includes all of its split units, through the last declarator.
+Missing or ambiguous matches, and prefixes that overlap units claimed by a
+different module, fail closed. The selector does not depend on generated
+binding names.
+
 ## Pinning by relation
 
 When an entity's own shape is not distinctive, a template pins it through
