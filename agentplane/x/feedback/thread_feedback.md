@@ -1,12 +1,12 @@
 # Authored Threads experiment feedback
 
-Use this log for bugs and usability observations from the [Thread experiment](../plans/thread_spike.md).
+Use this log for bugs and usability observations from the [Thread experiment](../../plans/thread_spike.md).
 For each entry, include the date, a Session link, what the operator expected, what happened,
 and how to tell whether a fix works. Keep open design questions separate from observations.
 
 ## 2026-12-23 · Open: find a Thread independently of its Sessions
 
-**Observed.** In the [Thread messenger](../app/frontend/SPEC.md#authored-threads), selecting
+**Observed.** In the [Thread messenger](../../app/frontend/SPEC.md#authored-threads), selecting
 a Session can open its attached Thread. The Thread offers a single Inspect Session link.
 Together these make a conversation and a Session look like a one-to-one pair.
 

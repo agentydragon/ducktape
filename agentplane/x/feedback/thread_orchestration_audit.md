@@ -29,7 +29,7 @@ with a later model tool call, a Thread reply or a change on GitHub.
   `subscribe` or the later “For every PR” rule. The launch inputs were automated
   user-role notices. Thread bodies arrived through tools.
 - On Dec 23, `9435de9e9` (#27452, 11:18:25) added “For every PR you open or take
-  over, immediately follow” the [GitHub guide](../subscriptions/docs/agents/github.md).
+  over, immediately follow” the [GitHub guide](../../subscriptions/docs/agents/github.md).
   The prompt changed through configuration: staging App ReplicaSet `app-dc6575df5`
   appeared at 11:20:04 still using image revision `dda3b25`. The sampler had
   `dda3b25` and then `7258e0a` (new ReplicaSet 11:41:59). A later App ReplicaSet
@@ -39,7 +39,7 @@ with a later model tool call, a Thread reply or a change on GitHub.
 - The Dec 22 08:13 launch of `9317f297` (input `33bf4095`, turn `5673b1c9`)
   lacks the rule. The Dec 23 21:29 launch of `ea181b53` (input `2850db0e`,
   turn `67ec1508`) has it in the developer role. Don't date a Session's
-  [standing instructions](../sampler/SPEC.md) by its last turn.
+  [standing instructions](../../sampler/SPEC.md) by its last turn.
 
 ## Two failures before any watch
 
@@ -182,7 +182,7 @@ describes the general problem. Position 209 (`cd407ff4`) asks for this review.
 Position 193 (`a06a98e5`) raises two different risks: instructions missing
 from the developer role and task constraints put there too permanently.
 I found the first. **I couldn't verify an unsuccessful human override.**
-The [composer](../session_instructions/README.md) preserves platform
+The [composer](../../session_instructions/README.md) preserves platform
 guidance; it doesn't guarantee that a new Session inherits its parent's preset.
 
 Of 17 `sessions/create` Actions by public-coder Identities in the window,
@@ -202,7 +202,7 @@ four failed and 13 succeeded (six central sampler, seven Codex).
   intervening lookups returned not found. Changing effort and harness didn't
   help. The approved `action_service` create (`bc5ac78a`, 10:11:39) succeeded
   on the same ID. This isolates the execution profile as a likely factor;
-  [error mapping](../action_service/internal/serviceexec/result.go) hides the
+  [error mapping](../../action_service/internal/serviceexec/result.go) hides the
   specific reason. Approval wasn't Dispatcher authority.
 - That create supplied no extra instructions. `submit_input` `4f7a6a3d`
   at 10:12:14 delivered the task in the **user** role (turn `e756ca70`,
@@ -214,7 +214,7 @@ four failed and 13 succeeded (six central sampler, seven Codex).
   additional instructions without the GitHub guide path. The two at
   11:45:04–05 had 4,701 with it. All 22 retained input commands for those
   seven targets were notices. A work assignment can also arrive in mail.
-  [Codex standing instructions](../env/runtime/docs/session_protocol.md#standing-instructions-across-a-resume)
+  [Codex standing instructions](../../env/runtime/docs/session_protocol.md#standing-instructions-across-a-resume)
   make misplacement consequential. The Langfuse check below recovers evidence
   of the PR instruction change, but no failed override.
 - In the group associated with `d8a517aa`, five workers (`6163ca03`,
@@ -223,7 +223,7 @@ four failed and 13 succeeded (six central sampler, seven Codex).
   from Dec 22 20:59 through Dec 23 10:03, including first assignments.
   Eleven to `d8a517aa` were auto-approved. This verifies approval friction
   on a particular path, not every message. For routine follow-ups teach
-  [inbox mail](../subscriptions/docs/agents/messages.md) alongside delegation.
+  [inbox mail](../../subscriptions/docs/agents/messages.md) alongside delegation.
   Keep verified Identity separate from the claimed reply address. Don't
   silently convert agent mail into trusted operator input.
 
@@ -371,7 +371,7 @@ fragments, roles and IDs.
    last context item and suffix content on first available recipes. For
    selected turns search tool outputs for IDs and reminder fragments; follow
    the context parent for the adjacent call. Compare with History confirmations,
-   executor results and replies. See [request restoration](../sampler/testing_store.py).
+   executor results and replies. See [request restoration](../../sampler/testing_store.py).
    This samples retained items; it doesn't replay full provider HTTP traffic.
 5. Compare Git history through `79038268c`, staging ReplicaSet timestamps
    and images, launch requests and delivered items. On GitHub join PRs,
@@ -382,14 +382,37 @@ fragments, roles and IDs.
 ### Optional follow-up: ask about a puzzling action
 
 At position 215 the operator approved an optional post-hoc interview for
-future investigations. I didn't run one here. Use it only if the harness
-supports an isolated continuation from the original context immediately
-after the action. Disable tools and external side effects. Leave the live
-Session untouched and don't add evidence learned later.
+future investigations. I didn't run one here. Fork the first inference
+request after the action and its result. For a self-contained Responses
+request, restore the historical [request recipe](../../sampler/internal/providerrequest/content.go)
+and append one user item:
 
-Ask a neutral question: “What effect did you intend this action to have,
-and which instructions or observations, if any, informed it?” Request a
-brief explanation without asking for or disclosing private reasoning.
+```python
+interview = {
+    **original,
+    "input": [
+        *original["input"],
+        {
+            "role": "user",
+            "content": (
+                "This is a post-hoc interview. Pause the task and answer briefly without tools. "
+                "What effect did you intend the last command to have? "
+                "Which instructions or observations informed it?"
+            ),
+        },
+    ],
+}
+```
+
+API-equivalent JSON is sufficient. Preserve the model, instructions, tool
+definitions, settings and ordered native items, including opaque continuation
+items. A transcript pasted into a new message changes the context. If the
+original relied on provider state, verify that state is available to the
+isolated continuation before proceeding.
+
+Send the fork once through the authorized inference route. Keep the live
+Session untouched, never execute returned tool calls and collect only the
+brief answer. Don't request or disclose private reasoning.
 Treat the answer as a retrospective hypothesis. Check it against the
 original request, response and tool results before drawing conclusions.
 
