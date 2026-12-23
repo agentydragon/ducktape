@@ -14,8 +14,6 @@
 and delete it here when it lands. Serve Python apps with
 [`ViteBundleFiles`](../util/vite_bundle_files.py). Also check `gaffer-private` for `spa_bundle` users.
 
-- [ ] `haku/console/frontend`: hashed names under `/_console/` come from `spa_bundle(fingerprint = True)`.
-      Vite's own hashing replaces `spa_fingerprint.py`.
 - [ ] Then delete `spa_bundle.bzl`, `spa_fingerprint.py`, `aspect_rules_esbuild` and the esbuild npm
       dependencies. `//devinfra/js/debundle/integration/excalidraw:bundle` uses esbuild's output as
       its test corpus; decide whether it keeps esbuild.

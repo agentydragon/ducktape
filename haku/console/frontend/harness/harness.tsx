@@ -15,6 +15,7 @@ import { HakuUiEmbed } from "../haku_ui_embed";
 import type { ConsoleNavigationView, ConsoleView } from "../routing";
 import { ShellChrome, type ShellChromeProps } from "../shell_chrome";
 import { hakuTheme } from "../theme";
+import "../styles.css";
 
 api.use(createHarnessApi());
 

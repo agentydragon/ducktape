@@ -1,13 +1,12 @@
 # gazelle:exclude test_visual.py
-load("@aspect_rules_js//js:defs.bzl", "js_run_binary")
+load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@aspect_rules_ts//ts:defs.bzl", "ts_config")
 load("@bazel_skylib//rules:copy_file.bzl", "copy_file")
-load("@npm_ducktape//:@tailwindcss/cli/package_json.bzl", tailwindcss_bin = "bin")
 load("//devinfra/js:json_schema_js_library.bzl", "json_schema_js_library")
 load("//devinfra/js:openapi_js_library.bzl", "openapi_js_library")
-load("//devinfra/js:spa_bundle.bzl", "spa_bundle")
 load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:typed_eslint.bzl", "typed_eslint_test", "typed_lint_sources")
+load("//devinfra/js:vite_bundle.bzl", "vite_bundle")
 load("//devinfra/js:vite_script.bzl", "vite_script")
 load("//devinfra/js:vitest.bzl", "check_vitest_specs", "vitest_config")
 load("//testing/frontend_visual:py_visual_test.bzl", "py_visual_test")
@@ -39,10 +38,8 @@ filegroup(
         "//:node_modules/@mantine/core",
         "//:node_modules/@mantine/notifications",
         "//:node_modules/@tabler/icons-react",
-        "//:node_modules/@tailwindcss/cli",
         "//:node_modules/@uiw/react-codemirror",
         "//:node_modules/date-fns",
-        "//:node_modules/esbuild",
         "//:node_modules/happy-dom",
         "//:node_modules/openapi-fetch",
         "//:node_modules/tailwindcss",
@@ -472,6 +469,7 @@ ts_library(
     deps = [
         ":app",
         ":query",
+        ":styles",
         ":theme",
         "//:node_modules/@mantine/core",
         "//:node_modules/@mantine/notifications",
@@ -483,118 +481,35 @@ ts_library(
     ],
 )
 
-# Tailwind v4 scans the `@source`-declared file for class names; production keeps only the
-# sources used by the shipped shell.
-filegroup(
-    name = "tailwind_content_srcs",
-    srcs = [
-        "app.tsx",
-        "approval_state.ts",
-        "client.ts",
-        "confirm_dialog.tsx",
-        "field.tsx",
-        "haku_ui_embed.tsx",
-        "icons.tsx",
-        "index.html",
-        "main.tsx",
-        "open_external.ts",
-        "routing.ts",
-        "settings_panel.tsx",
-        "shell_chrome.tsx",
-        "theme.ts",
-        "toast.ts",
-        "variant_control.tsx",
-    ],
-)
-
-filegroup(
-    name = "renderer_tailwind_content_srcs",
-    srcs = [
-        "tool_arguments_field.tsx",
-        "tool_call_card.tsx",
-        "tool_call_meta.tsx",
-        "tool_result_field.tsx",
-        "//haku/console/frontend/tool_rendering:tailwind_srcs",
-    ],
-)
-
-genrule(
-    name = "tailwind_content_index",
-    srcs = [":tailwind_content_srcs"],
-    outs = ["tailwind_content.txt"],
-    cmd = "cat $(SRCS) > $@",
-)
-
-genrule(
-    name = "renderer_tailwind_content_index",
-    srcs = [":renderer_tailwind_content_srcs"],
-    outs = ["renderer_tailwind_content.txt"],
-    cmd = "cat $(SRCS) > $@",
-)
-
-tailwindcss_bin.tailwindcss_binary(
-    name = "tailwind_cli",
-    data = [
+js_library(
+    name = "styles",
+    srcs = ["styles.css"],
+    deps = [
         "//:node_modules/@mantine/core",
-        # `@import "@mantine/notifications/styles.css"` in styles.src.css.
         "//:node_modules/@mantine/notifications",
-        "//:node_modules/@tailwindcss/cli",
-        # `@import "tailwindcss"` in styles.src.css resolves to this package.
         "//:node_modules/tailwindcss",
     ],
 )
 
-js_run_binary(
-    name = "styles_css",
+js_library(
+    name = "preview_styles",
     srcs = [
-        "styles.src.css",
-        ":tailwind_content_index",
+        "preview_styles.css",
+        "tool_call_card.css",
     ],
-    outs = ["generated/styles.css"],
-    args = [
-        "--input",
-        "styles.src.css",
-        "--output",
-        "generated/styles.css",
-        "--minify",
-    ],
-    chdir = package_name(),
-    tool = ":tailwind_cli",
-)
-
-js_run_binary(
-    name = "preview_styles_css",
-    srcs = [
-        "preview_styles.src.css",
-        "styles.src.css",
-        "tool_call_card.src.css",
-        ":renderer_tailwind_content_index",
-        ":tailwind_content_index",
-    ],
-    outs = ["generated/preview_styles.css"],
-    args = [
-        "--input",
-        "preview_styles.src.css",
-        "--output",
-        "generated/preview_styles.css",
-        "--minify",
-    ],
-    chdir = package_name(),
-    tool = ":tailwind_cli",
+    deps = [":styles"],
 )
 
 # Everything the static frontend image serves as the SPA docroot.
-spa_bundle(
+vite_bundle(
     name = "bundle",
-    entry_point = "main.js",
-    fingerprint = True,
-    fingerprinted_assets = {
-        ":styles_css": "__STYLES_CSS__",
-        "//haku/console:logo.svg": "__LOGO_SVG__",
-    },
-    jsx = "automatic",
-    url_prefix = "/_console/",
-    deps = [":main_lib"],
+    srcs = [
+        "index.html",
+        "logo.svg",
+        ":main_lib",
+    ],
+    base = "/_console/",
+    hash_entry = True,
 )
 
 # ── Visual screenshots ─────────────────────────────────────────────────────────
@@ -634,6 +549,7 @@ ts_library(
         ":query",
         ":routing",
         ":shell_chrome",
+        ":styles",
         ":theme",
         "//:node_modules/@mantine/core",
         "//:node_modules/@mantine/notifications",
@@ -652,6 +568,7 @@ vite_script(
     out = "harness/dist/harness.js",
     development = True,
     entry_point = "harness/harness.js",
+    out_css = "harness/dist/harness.css",
 )
 
 py_visual_test(
@@ -666,7 +583,7 @@ py_visual_test(
     # test document, so layout overlap with the frame is visible in the image.
     served_documents = {"https://haku-ui.test/": "harness/mock_haku_ui.html"},
     shard_count = 4,
-    stylesheets = [":styles_css"],
+    stylesheets = ["harness/dist/harness.css"],
     test_deps = [
         "//testing/frontend_visual:capture",
         "//testing/frontend_visual:page_capture",
