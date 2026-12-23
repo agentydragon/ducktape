@@ -181,8 +181,8 @@
       "sha256": "31UXzMIF10mV2g9UxqSoXk+DlbM+BoFDGbddgiNp5oM="
     },
     "skill-ci_latency": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-ci_latency%2Fsha256-384792a87376/ci_latency.skill",
-      "sha256": "OEeSqHN2LL8WlS/I3S0FdmIcbOuDa0OtRFs2UDvq1xc="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-ci_latency%2Fsha256-03aea0e6ac63/ci_latency.skill",
+      "sha256": "A66g5qxjV4uDphcWJx0wOEa86r7i0tbQPgIReKIcg7c="
     },
     "skill-seaweed_operator": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-seaweed_operator%2Fsha256-64e2b5617599/seaweed_operator.skill",
@@ -241,8 +241,8 @@
       "sha256": "eQRzzV1s7Z/IrB12bAvPT0hZVDW7AVsRKNzVofE7dvE="
     },
     "skill-buildbuddy": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-buildbuddy%2Fsha256-c8edfe0b3aec/buildbuddy.skill",
-      "sha256": "yO3+CzrsZVNFVHOrDfCIF+75accn4KndLsZutFLKDkM="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-buildbuddy%2Fsha256-7d65dae60f40/buildbuddy.skill",
+      "sha256": "fWXa5g9AyBz58rIXemWoWu1GLFYE97rRM3+wSpg4iLI="
     },
     "workspace-gc-native": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fworkspace-gc-native%2Fsha256-d7d977df28c6/workspace-gc-native",
