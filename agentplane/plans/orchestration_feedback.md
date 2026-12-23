@@ -1,5 +1,7 @@
 # Agent orchestration feedback
 
+See the [December 20–23 staging investigation](thread_orchestration_audit.md) for the first case review.
+
 ## 2026-12-23 · Open: review what workers receive at launch
 
 **Reported.** A launching agent put a task constraint in a developer message. When the
