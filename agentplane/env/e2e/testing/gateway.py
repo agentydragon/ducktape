@@ -44,38 +44,48 @@ class _RunnerMetadataInterceptor(grpc.aio.UnaryUnaryClientInterceptor):
         return await continuation(details, request)
 
 
+@asynccontextmanager
+async def observe_incarnation(
+    endpoint: config_pb2.EnvironmentRuntimeControl,
+    environment_uid: str,
+    incarnation_uid: str,
+    credentials: grpc.ChannelCredentials,
+) -> AsyncIterator[grpc.aio.UnaryStreamCall]:
+    """Model the Controller's authenticated observation, independent of Gateway ownership."""
+    if endpoint.security.HasField("insecure"):
+        raise ValueError("the test Runner must present its Sandbox workload SVID")
+    async with grpc.aio.secure_channel(
+        endpoint.listen_address, credentials, options=(("grpc.ssl_target_name_override", RUNNER_GATEWAY_TEST_DNS),)
+    ) as channel:
+        watch = environment_runtime_pb2_grpc.EnvironmentRuntimeStub(channel).WatchState(
+            environment_runtime_pb2.WatchStateRequest(
+                environment_uid=environment_uid, incarnation_uid=incarnation_uid, observe_only=True
+            )
+        )
+        try:
+            yield watch
+        finally:
+            watch.cancel()
+
+
 async def bind_incarnation(
     endpoint: config_pb2.EnvironmentRuntimeControl,
     environment_uid: str,
     incarnation_uid: str,
     credentials: grpc.ChannelCredentials,
 ) -> None:
-    """Model the Controller's authenticated observation, independent of Gateway ownership."""
-    if endpoint.security.HasField("insecure"):
-        raise ValueError("the test Runner must present its Sandbox workload SVID")
+    """Wait for the Runtime to accept its incarnation binding."""
     deadline = asyncio.get_running_loop().time() + 30
     while True:
         try:
-            async with grpc.aio.secure_channel(
-                endpoint.listen_address,
-                credentials,
-                options=(("grpc.ssl_target_name_override", RUNNER_GATEWAY_TEST_DNS),),
-            ) as channel:
-                watch = environment_runtime_pb2_grpc.EnvironmentRuntimeStub(channel).WatchState(
-                    environment_runtime_pb2.WatchStateRequest(
-                        environment_uid=environment_uid, incarnation_uid=incarnation_uid, observe_only=True
-                    )
-                )
-                try:
-                    response = await asyncio.wait_for(watch.read(), timeout=2)
-                    if (
-                        not isinstance(response, environment_runtime_pb2.WatchStateResponse)
-                        or not response.environment_runtime_boot_id
-                    ):
-                        raise RuntimeError("Controller observation ended before binding the Runtime incarnation")
-                    return
-                finally:
-                    watch.cancel()
+            async with observe_incarnation(endpoint, environment_uid, incarnation_uid, credentials) as watch:
+                response = await asyncio.wait_for(watch.read(), timeout=2)
+                if (
+                    not isinstance(response, environment_runtime_pb2.WatchStateResponse)
+                    or not response.environment_runtime_boot_id
+                ):
+                    raise RuntimeError("Controller observation ended before binding the Runtime incarnation")
+                return
         except grpc.aio.AioRpcError as error:
             if error.code() != grpc.StatusCode.UNAVAILABLE:
                 raise

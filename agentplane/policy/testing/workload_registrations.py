@@ -142,14 +142,20 @@ async def issue_certificates(api: KubernetesApiServer, ca: CertificateAuthority,
             "message": "test issued",
             "lastTransitionTime": datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         }
-        await custom.patch_namespaced_custom_object_status(
-            *_CERT_MANAGER,
-            namespace,
-            _CERTIFICATES_PLURAL,
-            metadata["name"],
-            {"status": {"conditions": [ready]}},
-            _content_type=_MERGE_PATCH,
-        )
+        # Pod replacement can retire a Certificate while we issue its Secret.
+        # Only mark the version we issued for; the next pass sees any successor.
+        try:
+            await custom.patch_namespaced_custom_object_status(
+                *_CERT_MANAGER,
+                namespace,
+                _CERTIFICATES_PLURAL,
+                metadata["name"],
+                {"metadata": {"resourceVersion": metadata["resourceVersion"]}, "status": {"conditions": [ready]}},
+                _content_type=_MERGE_PATCH,
+            )
+        except k8s_client.ApiException as error:
+            if error.status not in (404, 409):
+                raise
 
 
 def _key_pair(ca: CertificateAuthority, uri: str) -> dict[str, str]:
