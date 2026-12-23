@@ -1,7 +1,7 @@
 module
 
 public import Checker.Machine.ClassWorld
-public import EsmSplit.CoreJS.Machine.MachineExpression
+public import EsmSplit.CoreJS.Machine.ReadEval
 
 public section
 
@@ -18,13 +18,13 @@ private def fields? (env : Env) (c : Addr) (own : c.region ≠ 0) (s : State Wor
   | [] => some ⟨0, s, by intro w d n; simp [evalStaticInitializers] <;> rfl⟩
   | (none, _) :: _ => none
   | (some key, init) :: rest => do
-    let item ← Machine.ClosedEval.check? s init
+    let item ← Machine.ReadEval.check? s env init
     match made : createData c key item.value s with
     | .ok () u =>
       let some ⟨ticks, t, tail⟩ := fields? env c own u rest | none
       return ⟨max (item.cost + 1) ticks, t, by
         intro w d n
-        simp only [evalStaticInitializers, M.bind_apply, (item.exactRun w (linkState w d s) env).result]
+        simp only [evalStaticInitializers, M.bind_apply, (item.exactRun (linkState w d s) (fun _ _ => rfl)).result]
         by_cases short : n < (item.cost + 1)
         · simp [short, show n < max (item.cost + 1) ticks by omega]
         · simp [short, createData_from_probe own made w d, tail, show n < max (item.cost + 1) ticks ↔ n < ticks by omega]⟩
@@ -58,7 +58,7 @@ private theorem finish (w : World) (env : Env) (name : DisplayName) (self : Bool
   simp only [Machine.baseClassFinish, install, bind_assoc]
 
 /-- Check the actual instance field list, self binding and ordered static
-writes. Every field needs a key; static blocks have no literal budget. -/
+writes. Every field needs a key; static blocks have no expression budget. -/
 def check? (s : State World.probe) (env : Env) (name : DisplayName) (self : Bool)
     (ctor : Func) (ms : List ClassMember) (c : Addr) (closed : Env)
     (keys : List (Bool × PropertyKey)) (own : c.region ≠ 0) :

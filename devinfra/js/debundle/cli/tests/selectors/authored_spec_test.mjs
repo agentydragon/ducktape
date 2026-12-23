@@ -1309,7 +1309,7 @@ members: [{selector: {binding: {name: ${name}}}}]
   refused("public", "f", "export {f as second};", /projected binding b is public/);
 });
 
-function movePolicy(name, enabled, imports) {
+function movePolicy(name, enabled, imports, withFlag = false) {
   const dir = path.join(tmp, name);
   const entry = path.join(dir, "main.js");
   const owners = path.join(dir, "modules");
@@ -1317,7 +1317,8 @@ function movePolicy(name, enabled, imports) {
   mkdirSync(path.join(owners, "main"), { recursive: true });
   writeFileSync(
     entry,
-    `class Before {}
+    `${withFlag ? "const flag = 1;" : ""}
+     class Before {}
      class Policy {
        static enabled = ${enabled};
        static visible = !0;
@@ -1339,7 +1340,7 @@ chunk_imports: {main: [{module: policy}]}
     path.join(owners, "main/policy.yaml"),
     `imports: ${JSON.stringify(imports)}
 members:
-  - selector: {binding: {name: Policy, kind: class_declaration}}
+${withFlag ? "  - selector: {binding: {name: flag, kind: variable_declarator}}\n" : ""}  - selector: {binding: {name: Policy, kind: class_declaration}}
 `
   );
   return run(name + "-out", { entry, owners, spec, flags: ["--equivalence-only"] });
@@ -1364,6 +1365,19 @@ for (const [name, expression, expected] of [
     assert.equal(Policy.visible, true);
   });
 }
+
+test("a moved class reads the flag initialized before the crossed class", async () => {
+  const { status, verdict, out } = movePolicy("static-live-read", "!flag", [], true);
+  assert.equal(status, 0, JSON.stringify(verdict));
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.agreement, "all-budget-runs");
+  assert.deepEqual(
+    verdict.moves.flatMap(({ units }) => units),
+    [0, 2]
+  );
+  const { Policy } = await load(out, "main.js");
+  assert.equal(Policy.getEnabled(), false);
+});
 
 test("refuse a static field that would negate an uninitialized class binding", () => {
   const { status, verdict, out } = movePolicy("static-early-read", "!Before", [{ chunk: "main" }]);

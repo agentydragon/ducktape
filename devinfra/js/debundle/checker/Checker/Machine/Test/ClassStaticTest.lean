@@ -51,4 +51,16 @@ public def main : IO Unit := do
           throw (IO.userError "wrong mixed field result")
       | _ => throw (IO.userError "unexpected mixed field outcome")
   if (check [field (.unary .not (.var "later"))] [(true, .str "x")]).isSome then
-    throw (IO.userError "accepted negation of a binding read")
+    throw (IO.userError "accepted an unresolved binding")
+  -- A field observes the live binding at class realization. An otherwise
+  -- identical uninitialized cell cannot justify the same field write.
+  let scope : Env := ⟨[("flag", ⟨1, 0⟩)], .undef, none⟩
+  let fromFlag := fun value =>
+    MachineClassStatic.check? {s with cells := #[#[], #[⟨value, false⟩]]} scope name false ctor
+      [field (.unary .not (.var "flag"))] c closed [(true, .str "x")] own
+  if (fromFlag none).isSome then throw (IO.userError "accepted an uninitialized flag")
+  for b in [false, true] do
+    let some ⟨_, result, _⟩ := fromFlag (some (.bool b)) | throw (IO.userError "rejected a live flag")
+    let some o := result.objAt c | throw (IO.userError "missing class after flag read")
+    unless o.props.lookup (.str "x") == some (.data (.bool (!b)) true true true) do
+      throw (IO.userError "ignored the current value of the flag")

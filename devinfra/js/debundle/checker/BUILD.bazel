@@ -4205,7 +4205,7 @@ lean_library(
     module_system = True,
     deps = [
         ":checker_machine_class_world",
-        "//devinfra/js/debundle:corejs_machine_expression",
+        "//devinfra/js/debundle:corejs_read_eval",
     ],
 )
 
@@ -4213,7 +4213,7 @@ lean_proof_test(
     name = "checker_machine_class_static_axioms_test",
     modules = ["Checker.Machine.ClassStatic"],
     required_theorems = [
-        "CoreJS.Machine.ClosedEval.check?",
+        "CoreJS.Machine.ReadEval.check?",
         "Debundle.Checker.MachineClassStatic.check?",
     ],
     deps = [":checker_machine_class_static"],
