@@ -4,6 +4,12 @@
 minified JavaScript bundles to readable, source-like modular code with equivalent
 behavior.
 
+Aim for the tree a maintainer might have written before bundling. Give
+modules a coherent purpose, keep private helpers near their callers and
+choose names that explain each role. A successful placement proves a
+property of the rewrite; it cannot tell you where the original author
+put a file boundary.
+
 Start with the application logic you need to understand. Recovering 5% of a
 bundle can answer a specific question if it includes the relevant data model
 and its callers. For near-total recovery, expand from those features in
