@@ -155,6 +155,41 @@ test("move a subclass whose constructor destructures a defaulted object with res
   assert.deepEqual(observed, original);
 });
 
+test("a comma expression in a derived constructor throw runs after super", () => {
+  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "super-throw-sequence-"));
+  const source = path.join(root, "entry.mjs");
+  const consumer = path.join(root, "consumer.mjs");
+  const log = path.join(root, "operations.json");
+  const out = path.join(root, "out");
+  writeFileSync(
+    source,
+    'class Base {}\nclass Broken extends Base { constructor() { throw (super(), new TypeError("blocked")); } }\nexport { Broken };\n'
+  );
+  writeFileSync(
+    consumer,
+    'import { Broken } from "./entry.mjs";\n' +
+      "try { new Broken(); } catch (error) { console.log(error.name, error.message); }\n"
+  );
+  writeFileSync(
+    log,
+    JSON.stringify([
+      {
+        source: "entry.mjs",
+        target: "broken.mjs",
+        units: [0, 1],
+        importOrder: [],
+        imports: { "entry.mjs": ["broken.mjs"] },
+      },
+    ])
+  );
+
+  const verdict = move(source, log, out, 0);
+  assert.equal(verdict.guarantee, "all-outcomes");
+  copyFileSync(consumer, path.join(out, "consumer.mjs"));
+  assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), observeModule(consumer));
+  assert.deepEqual(observeModule(consumer), { output: "TypeError blocked\n", exports: {} });
+});
+
 test("move subclasses whose constructors branch, throw or read `this` before super", () => {
   const { modules, original, observed } = moveFixture("super_prefix", [
     { source: "entry.mjs", target: "base.mjs", units: [0, 1], importOrder: [], imports: { "entry.mjs": ["base.mjs"] } },
