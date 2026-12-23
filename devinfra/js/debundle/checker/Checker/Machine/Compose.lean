@@ -111,27 +111,55 @@ private def exactLaws (ps : List HostPromise) (native : Bool) :
       ⟨head.threshold,head.next,fun fuel w hw => head.run fuel w (fun h => hw (by simp [h]))⟩
     ⟨a || b, .prepend first (restrictPrefix tail (fun h => by simp [h]))⟩
 
-def prefix? (ps : List HostPromise) (s : State World.probe) (us : List LinkedUnit) (nativeSpread := false) :
-    Option ((used : Bool) × MachinePrefix.PrefixBudgetFor (Domain ps used) s us) := do
-  let front := (exactLaws ps nativeSpread).scan s us
-  if h : front.rest = [] then
-    have same : front.done = us := by simpa only [h,List.append_nil] using front.split.symm
-    return ⟨front.budget.1, cast (congrArg (MachinePrefix.PrefixBudgetFor (Domain ps front.budget.1) s) same) front.budget.2⟩
-  else none
+/-- Resolve an update before assigning. The success branch can consume the
+old store once the update carries the proof of its reads. Other statements
+still use the full set of exact laws. -/
+private def advance? (ps : List HostPromise) (native : Bool) (s : State World.probe) (u : LinkedUnit) :
+    Option ((used : Bool) × MachineDeclaration.BudgetFor (Domain ps used) s u) := do
+  if let some write := MachineDeclaration.update? s u then
+    let b := write.budget
+    return ⟨false,b.threshold,b.next,fun fuel w _ => b.run fuel w trivial⟩
+  step? native ps s u
 
-/-- Only check scopes and the first tick if the source actually completed
-the common prefix. Otherwise the target must start from the original state. -/
-private def sharedCut {ps s us} (left : History (Budget ps) s us) (vs : List LinkedUnit) :
-    (k : Nat) × Budget ps s (vs.take k) := Id.run do
-  let empty : (k : Nat) × Budget ps s (vs.take k) := ⟨0,false,.empty s⟩
+/-- A complete prefix needs only the running threshold and successor. Retaining
+a history here would keep every intermediate copy of the linked cell array. -/
+def prefix? (ps : List HostPromise) (s : State World.probe) (us : List LinkedUnit) (nativeSpread := false) :
+    Option (Budget ps s us) :=
+  go (pre := []) us ⟨false, .empty s⟩
+where
+  go {pre : List LinkedUnit} (remaining : List LinkedUnit) (base : Budget ps s pre) :
+      Option (Budget ps s (pre ++ remaining)) :=
+    match remaining with
+    | [] => some ((List.append_nil pre).symm ▸ base)
+    | u :: tail => do
+      let ⟨a,cost,t,ran⟩ := base
+      let ⟨b,threshold,next,step⟩ ← advance? ps nativeSpread t u
+      let more : Budget ps s (pre ++ [u]) := ⟨a || b, max cost threshold, next, by
+        intro fuel w hw d
+        rw [MachineExchange.append, M.bind_apply, ran fuel w (fun h => hw (by simp [h])) d]
+        by_cases low : fuel < cost
+        · rw [ite_eq_left low, ite_eq_left (by omega)]
+        rw [ite_eq_right low]
+        change Machine.runUnits fuel [u] (linkState w d t) = _
+        rw [MachinePrefix.runCons u [] (step fuel w (fun h => hw (by simp [h])) d)]
+        simp only [show fuel < max cost threshold ↔ fuel < threshold by omega]
+        rfl⟩
+      (List.append_assoc pre [u] tail) ▸ go (pre := pre ++ [u]) tail more
+
+/-- Share a complete common prefix only after checking its scopes and first
+tick. If either check fails, the two histories start at the original state. -/
+private def sharedCut (ps : List HostPromise) (s : State World.probe) (us vs : List LinkedUnit) (native : Bool) :
+    (k : Nat) × Budget ps s (us.take k) × Budget ps s (vs.take k) := Id.run do
+  let empty : (k : Nat) × Budget ps s (us.take k) × Budget ps s (vs.take k) :=
+    ⟨0,⟨false,.empty s⟩,false,.empty s⟩
   let k := MachineExchange.commonPrefixLength us vs
-  if k == 0 || k > left.count then return empty
-  let front := left.take k
+  if k == 0 then return empty
+  let left := us.take k
   let right := vs.take k
-  if let .ok ⟨ordered⟩ := MachineExchange.checkOrdered front.done right then
-    if ok : front.done.isEmpty = right.isEmpty ∧ OrderedMachine.sameStart front.done right = true then
-      let base := front.budget
-      return ⟨k,base.1,base.2.threshold,base.2.next,by
+  let some base := prefix? ps s left native | return empty
+  if let .ok ⟨ordered⟩ := MachineExchange.checkOrdered left right then
+    if ok : left.isEmpty = right.isEmpty ∧ OrderedMachine.sameStart left right = true then
+      return ⟨k,base,base.1,base.2.threshold,base.2.next,by
         intro n w hw d
         exact (OrderedMachine.runUnits_from_two ok.1
           (fun m => congrFun (ordered.runs w m) (linkState w d s)) n (fun _ => ok.2)).symm.trans
@@ -163,16 +191,32 @@ private def lastClosed (index : Schedule.Inventory) (start limit : Nat) : Nat :=
     if greatest ≤ i + 1 then closed := offset + 1
   return closed
 
+/-- A single rotation has no closed interior cut. If either order stops
+inside it, the whole interval remains pending. Otherwise both final budgets
+suffice. Keep per-row history only when a shorter cut could be selected. -/
+private def scanTails (ps : List HostPromise) (native : Bool) (index : Schedule.Inventory) (k : Nat)
+    (s t : State World.probe) (xs ys : List LinkedUnit) :
+    Front (Budget ps) s xs × Front (Budget ps) t ys := Id.run do
+  let n := xs.length
+  if n == ys.length && lastClosed index k (n-1) == 0 && lastClosed index k n == n then
+    let pending : Front (Budget ps) s xs × Front (Budget ps) t ys :=
+      ⟨⟨[],xs,rfl,false,.empty s⟩,⟨[],ys,rfl,false,.empty t⟩⟩
+    let some left := prefix? ps s xs native | return pending
+    let some right := prefix? ps t ys native | return pending
+    return ⟨⟨xs,[],(List.append_nil xs).symm,left⟩,⟨ys,[],(List.append_nil ys).symm,right⟩⟩
+  let laws := exactLaws ps native
+  let left := laws.history s xs
+  let right := laws.history t ys
+  let stop := lastClosed index k (min left.count right.count)
+  return (left.take stop, right.take stop)
+
 def scanPair (ps : List HostPromise) (s : State World.probe) (us vs : List LinkedUnit) (native : Bool)
     (inventory : Option Schedule.Inventory := Schedule.inventory? us vs) :
     Option (Cuts ps s us vs) := do
   let some index := inventory | none
-  let laws := exactLaws ps native
-  let left := laws.history s us
-  let ⟨k,base⟩ := sharedCut left vs
-  let right := laws.history base.2.next (vs.drop k)
-  let stop := lastClosed index k (min (left.count - k) right.count)
-  return ⟨left.take (k + stop), (List.take_append_drop k vs) ▸ extend base (right.take stop)⟩
+  let ⟨k,a,b⟩ := sharedCut ps s us vs native
+  let (left,right) := scanTails ps native index k a.2.next b.2.next (us.drop k) (vs.drop k)
+  return ⟨(List.take_append_drop k us) ▸ extend a left, (List.take_append_drop k vs) ▸ extend b right⟩
 
 /-- Both budgets must give the same result at every fuel. Retain the
 prefix in the obligation; it can exclude low fuel at a later crossing. -/
