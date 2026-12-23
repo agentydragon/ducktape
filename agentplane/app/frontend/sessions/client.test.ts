@@ -476,7 +476,7 @@ it("reads one History event with generated requests and keeps the 64-bit cursor 
     threadObservationEntry(
       create(ReadSessionEventsRequestSchema, {
         sessionId: "test-thread",
-        afterCursor: cursor - 1n,
+        select: { case: "afterCursor", value: cursor - 1n },
         limit: 1,
       })
     )
@@ -491,7 +491,7 @@ it("reads one History event with generated requests and keeps the 64-bit cursor 
   ]);
   expect(requests[2]!.request).toMatchObject({
     sessionId: "test-thread",
-    afterCursor: 9007199254740992n,
+    select: { case: "afterCursor", value: 9007199254740992n },
     limit: 1,
   });
 });
@@ -516,7 +516,11 @@ it("treats a settled History cursor as an absent observation", async () => {
 
   await expect(
     threadObservationEntry(
-      create(ReadSessionEventsRequestSchema, { sessionId: "test-thread", afterCursor: 9n, limit: 1 })
+      create(ReadSessionEventsRequestSchema, {
+        sessionId: "test-thread",
+        select: { case: "afterCursor", value: 9n },
+        limit: 1,
+      })
     )
   ).rejects.toMatchObject({ code: Code.NotFound });
 });

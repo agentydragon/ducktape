@@ -30,6 +30,14 @@ func turnCompleted(cursor uint64, turnID string, status eventpb.TurnStatus) *eve
 	return completed
 }
 
+func confirmedInput(cursor uint64, turnID string) *eventlogpb.EventEntry {
+	confirmed := entry(cursor)
+	confirmed.Event.Observation = &eventpb.Event_HarnessUserMessageConfirmed{
+		HarnessUserMessageConfirmed: &eventpb.HarnessUserMessageConfirmed{TurnId: turnID, Text: compressible},
+	}
+	return confirmed
+}
+
 func listTurns(t *testing.T, store *Store, sessionID uuid.UUID, limit int, before string) *historypb.ListSessionTurnsResponse {
 	t.Helper()
 	response, err := store.ListTurns(t.Context(), sessionID, limit, before)
@@ -147,4 +155,73 @@ func TestListTurnsRejectsBadLimitsAndUnknownTurnsAndSessions(t *testing.T) {
 	assertError(t, err, ErrNotFound)
 	_, err = store.ListTurns(t.Context(), uuid.New(), 1, "")
 	assertError(t, err, ErrNotFound)
+}
+
+func readTurns(t *testing.T, store *Store, sessionID uuid.UUID, limit int, kinds []historypb.EventKind, ids ...string) ([]uint64, error) {
+	t.Helper()
+	page, err := store.ReadSelectedPage(t.Context(), sessionID, &historypb.ReadSessionEventsRequest{
+		Select: &historypb.ReadSessionEventsRequest_Turns{Turns: &historypb.TurnIds{TurnIds: ids}}, Limit: uint32(limit), Kinds: kinds,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return cursors(page), nil
+}
+
+func TestTurnReadsTakeEachTurnWithItsConfirmedInputs(t *testing.T) {
+	native := []historypb.EventKind{historypb.EventKind_EVENT_KIND_NATIVE}
+	for name, options := range map[string]Options{"singleton rows": {}, "packed blocks": {EventPackers: historytesting.EventPackers(t, 2)}} {
+		t.Run(name, func(t *testing.T) {
+			store := NewStore(testDB(t), options)
+			sessionID := opened(t, store)
+			for _, journal := range []*eventlogpb.EventEntry{
+				confirmedInput(1, "first-turn"), turnStarted(2, "first-turn"), nativeEntry(3, compressible),
+				turnCompleted(4, "first-turn", eventpb.TurnStatus_TURN_STATUS_COMPLETED),
+				// Between turns: no selected turn reads it.
+				nativeEntry(5, compressible),
+				// Two inputs confirmed for the second turn, with one for a later turn queued between them.
+				confirmedInput(6, "second-turn"), confirmedInput(7, "queued-turn"), confirmedInput(8, "second-turn"),
+				turnStarted(9, "second-turn"), nativeEntry(10, compressible),
+				turnCompleted(11, "second-turn", eventpb.TurnStatus_TURN_STATUS_COMPLETED),
+				confirmedInput(12, "running-turn"), turnStarted(13, "running-turn"), nativeEntry(14, compressible),
+			} {
+				appendEntries(t, store, sessionID, journal)
+			}
+			for _, test := range []struct {
+				ids   []string
+				limit int
+				kinds []historypb.EventKind
+				want  []uint64
+			}{
+				{[]string{"first-turn"}, 100, nil, []uint64{1, 2, 3, 4}},
+				{[]string{"running-turn", "first-turn"}, 100, nil, []uint64{1, 2, 3, 4, 12, 13, 14}},
+				// The second turn starts at its earliest confirmed input, so the queued one inside its range comes along.
+				{[]string{"second-turn"}, 100, nil, []uint64{6, 7, 8, 9, 10, 11}},
+				{[]string{"second-turn", "running-turn"}, 100, nil, []uint64{6, 7, 8, 9, 10, 11, 12, 13, 14}},
+				{[]string{"second-turn", "running-turn"}, 4, nil, []uint64{6, 7, 8, 9}},
+				{[]string{"first-turn", "running-turn"}, 100, native, []uint64{3, 14}},
+			} {
+				got, err := readTurns(t, store, sessionID, test.limit, test.kinds, test.ids...)
+				if err != nil || !slices.Equal(got, test.want) {
+					t.Errorf("turns %v limit %d kinds %v: %v, %v, want %v", test.ids, test.limit, test.kinds, got, err, test.want)
+				}
+			}
+		})
+	}
+}
+
+func TestTurnReadsRejectUnknownTurnsAndBadSelections(t *testing.T) {
+	store := testStore(t)
+	sessionID := opened(t, store)
+	appendEntries(t, store, sessionID, turnStarted(1, "only-turn"))
+	_, err := readTurns(t, store, sessionID, 10, nil, "only-turn", "missing-turn")
+	assertError(t, err, ErrNotFound)
+	tooMany := make([]string, SelectedTurnsLimit+1)
+	for i := range tooMany {
+		tooMany[i] = fmt.Sprintf("turn-%d", i)
+	}
+	for _, ids := range [][]string{nil, tooMany} {
+		_, err := readTurns(t, store, sessionID, 10, nil, ids...)
+		assertError(t, err, ErrInvalidArgument)
+	}
 }

@@ -99,8 +99,10 @@ export async function threadObservationEntry(
   request: ReadSessionEventsRequest,
   signal?: AbortSignal
 ): Promise<ReadSessionEventsResponse> {
-  const requestedCursor = request.afterCursor + 1n;
-  if (request.limit !== 1) throw new Error("Chronological observation entry requests must have limit 1");
+  if (request.select.case !== "afterCursor" || request.limit !== 1) {
+    throw new Error("Chronological observation entry requests must read after a cursor with limit 1");
+  }
+  const requestedCursor = request.select.value + 1n;
   if (requestedCursor < 1n) {
     throw new ConnectError(`no observation at ${requestedCursor} in this thread`, Code.NotFound);
   }

@@ -76,7 +76,7 @@ func (e *executor) readSessionEvents(ctx context.Context, request store.Executio
 		}
 	}
 	response, err := peers.History.ReadSessionEvents(ctx, &historypb.ReadSessionEventsRequest{
-		SessionId: args.SessionID.String(), AfterCursor: afterCursor, Limit: uint32(args.Limit),
+		SessionId: args.SessionID.String(), Select: &historypb.ReadSessionEventsRequest_AfterCursor{AfterCursor: afterCursor}, Limit: uint32(args.Limit),
 	})
 	return serviceexec.RPCReadResult("History Service", response, err)
 }

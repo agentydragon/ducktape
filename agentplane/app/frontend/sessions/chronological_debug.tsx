@@ -29,7 +29,7 @@ function ObservationEntry({ threadId, cursor }: { threadId: string; cursor: stri
     void threadObservationEntry(
       create(ReadSessionEventsRequestSchema, {
         sessionId: threadId,
-        afterCursor: BigInt(cursor) - 1n,
+        select: { case: "afterCursor", value: BigInt(cursor) - 1n },
         limit: 1,
       }),
       controller.signal
