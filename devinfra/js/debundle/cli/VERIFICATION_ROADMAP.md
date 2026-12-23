@@ -152,9 +152,13 @@ on a snapshot, RHS, intermediate receiver and root binding. Keep
 
 **Binding updates.** Run `checker_effect_bridge_test` on the alias of
 a fresh object and a read through the alias. Moving the read across the
-alias initializer must fail. Check `operations_shared_prefix_axioms_test`
-and `operations_machine_exchange_axioms_test` for the projections to
-the prefix budget and the exchange frame.
+alias initializer must fail. Audit `MachineDeclaration.Update.declaration`
+and its exchange caller with `checker_shared_prefix_axioms_test` and
+`checker_machine_exchange_axioms_test`. In `checker_machine_projection_test`,
+compare the prefix budget and exchange effect for `~(2 + -1)` at 11 and
+12 ticks across all declaration kinds. Reject `void` of an uninitialized
+binding. Vary the host object's HTMLDDA flag and check that only the
+world-specific projection chooses a branch.
 
 **Statement rules.** Check `joint_decision_axioms_test` for the sequence
 law and `host_rotation_axioms_test` for the isolation requirement. Check

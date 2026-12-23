@@ -103,6 +103,51 @@ private def promised : IO Unit := do
   if accepts .empty 40 || accepts (.admitted admitted) 0 then
     throw (IO.userError "capture without evidence or without fuel")
 
+/-- The initializer takes nine transitions. Each declaration also enters,
+writes and returns. Only var must read its destination before writing. -/
+private def closedDeclaration (kind : DeclKind) : IO Unit := do
+  let rhs := Expr.unary .bitNot (.binary .add (.num 2) (.unary .neg (.num 1)))
+  let p := Program.single [.decl kind "result" rhs, .decl .const "peer" (.num 0)]
+  let .ok linked ready := link p (initialState World.probe p.regions []) | throw (IO.userError "link closed")
+  let [row, peer] := unitsOf linked | throw (IO.userError "closed rows")
+  let some dest := row.env.vars.lookup "result" | throw (IO.userError "missing result cell")
+  let some budget := MachinePrefix.sharedRow? ready row | throw (IO.userError "missing closed budget")
+  let some effect := MachineExchange.effect? 4 ready row | throw (IO.userError "missing closed effect")
+  let reads := if kind == .var then [dest] else []
+  unless budget.threshold == 12 && effect.cell == dest && effect.reads == reads &&
+      effect.value == .num (-2) && (budget.next.cellAt dest).bind Binding.value == some effect.value do
+    throw (IO.userError "wrong closed declaration budget, reads or value")
+  if (MachineExchange.effect? 3 ready row).isSome then throw (IO.userError "premature closed effect")
+  for order in [[row, peer], [peer, row]] do
+    unless (MachineExchange.checkSchedule? order order.reverse 4 ready).isSome do
+      throw (IO.userError "closed exchange at cutoff")
+    let .fuel := Machine.runUnits 11 order ready | throw (IO.userError "closed declaration returned early")
+    let .ok () done := Machine.runUnits 12 order ready | throw (IO.userError "closed declaration exhausted")
+    unless (done.cellAt dest).bind Binding.value == some effect.value do
+      throw (IO.userError "closed exchange changed the result")
+  -- Even void must evaluate its operand. The peer is still in the TDZ.
+  let unsafeRow : LinkedUnit := (row.id, .decl kind "result" (.unary .void (.var "peer")), row.env)
+  if (MachinePrefix.sharedRow? ready unsafeRow).isSome || (MachineExchange.effect? 4 ready unsafeRow).isSome then
+    throw (IO.userError "discarded a TDZ read under void")
+  let .throw _ _ := Machine.runUnits 12 [unsafeRow] ready | throw (IO.userError "expected TDZ throw")
+
+/-- ToBoolean of an HTMLDDA object differs from an ordinary host object.
+Only a projection for the current world can choose an arm. -/
+private def hostTruth : IO Unit := do
+  let rhs := Expr.cond (.var "input") (.bool true) (.bool false)
+  let p := Program.single [.decl .const "input" (.host "object"), .decl .const "result" rhs]
+  for htmlDda in [false, true] do
+    let w := { World.probe with hostObject := fun name => some { identity := name, htmlDda } }
+    let .ok linked ready := link p (initialState w p.regions []) | throw (IO.userError "link host test")
+    let [seed, row] := unitsOf linked | throw (IO.userError "host rows")
+    let .ok () reached := Machine.runUnits 4 [seed] ready | throw (IO.userError "host prefix")
+    if (MachineDeclaration.update? reached row).isSome then
+      throw (IO.userError "used a host object's truth value in every world")
+    let some frame := MachineExchange.framed? .empty reached row | throw (IO.userError "host projection")
+    let .ok () done := Machine.runUnits frame.threshold [row] reached | throw (IO.userError "host result")
+    unless frame.value == .bool (!htmlDda) && (done.cellAt frame.cell).bind Binding.value == some frame.value do
+      throw (IO.userError "wrong host branch")
+
 private def binary (reached : State World.probe) (env : Env) (scaled : Expr) : IO Unit := do
   let some peer := env.vars.lookup "label" | throw (IO.userError "missing peer")
   let some source := env.vars.lookup "spacing" | throw (IO.userError "missing spacing")
@@ -120,12 +165,12 @@ private def binary (reached : State World.probe) (env : Env) (scaled : Expr) : I
     throw (IO.userError "unary plus assumed object conversion was numeric identity")
   let some projected := MachineProjection.project .empty reached env scaled | throw (IO.userError "projection")
   let some stable := MachineWriter.stable? peer reached env scaled | throw (IO.userError "writer")
-  let some scalar := MachineExchange.Scalar.check? reached (.binary .mul (.num 2) (.num 3))
+  let some scalar := Machine.ClosedEval.check? reached (.binary .mul (.num 2) (.num 3))
     | throw (IO.userError "scalar")
   for (cost, value) in [(projected.cost, projected.value), (stable.cost, stable.value), (scalar.cost, scalar.value)] do
     unless cost == 5 && value == .num 6 do throw (IO.userError "wrong binary cost or value")
   if (MachineWriter.stable? source reached env scaled).isSome ||
-      (MachineExchange.Scalar.check? reached scaled).isSome then
+      (Machine.ClosedEval.check? reached scaled).isSome then
     throw (IO.userError "lost the binding dependency")
   -- One remaining step observes the result after both operands and their frames.
   let run := fun n => Machine.run n (.expr env scaled, []) reached
@@ -315,7 +360,10 @@ private def ordered : IO Unit := do
     | throw (IO.userError "structural order transferred startup without machine evidence")
 
 public def main : IO Unit := do
-  for kind in [DeclKind.var, .let_, .const] do closure kind
+  for kind in [DeclKind.var, .let_, .const] do
+    closedDeclaration kind
+    closure kind
+  hostTruth
   ordered
   unchanged
   promised

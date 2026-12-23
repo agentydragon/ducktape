@@ -71,77 +71,6 @@ theorem writeWith_eq (u : LinkedUnit) (lookup : Name → Option Addr)
   cases h
   rfl
 
-/-- A closed scalar initializer leaves every machine state untouched, including
-the continuation and pending jobs. Count its exact cost so a crossing cannot
-turn fuel exhaustion into a successful write. -/
-structure Scalar (w : World) (e : Expr) where
-  value : Val
-  cost : Nat
-  run : ∀ env k n, (Machine.run (n+cost) (.expr env e, k) : M w Ret) =
-    Machine.run n (.ret (.val value), k)
-
-namespace Scalar
-
-variable {e a : Expr}
-
-private def literal {v : Val} (hit : e.literalValue? = some v) : Scalar w e :=
-  ⟨v, 1, OrderedMachine.literalStep hit⟩
-
-/-- Local unary operators do not use the special typeof identifier path
-or inspect the heap. Only successful applications supply a value. -/
-private def unary (s : State w) (op : UnOp) (safe : localUnaryOperand op a = true)
-    (x : Scalar w a) {v : Val} (ok : unop s op x.value = .ok v) : Scalar w (.unary op a) :=
-  ⟨v, x.cost + 2, by
-    intro env k n
-    have enter : (Machine.run (n + (x.cost + 2)) (.expr env (.unary op a), k) : M w Ret) =
-        Machine.run (n+1+x.cost) (.expr env a, .unaryOperand op :: k) := by
-      rw [show n + (x.cost + 2) = n+1+x.cost+1 by omega]
-      rcases localUnaryOperand_ops safe with rfl | rfl | rfl <;> rfl
-    rw [enter, x.run]
-    funext t
-    have result : unop t op x.value = .ok v := by
-      rcases localUnaryOperand_ops safe with rfl | rfl | rfl <;> exact ok
-    change ((Next.over k <$> guarded (do give (.val (← lift (unop (← getState) op x.value))))) >>=
-      Machine.run n) t = _
-    simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, getState, result]
-    rfl⟩
-
-private theorem reads (x : Scalar w e) (t : State w) (env : Env) :
-    MachineProjection.Reads t env e x.cost x.value :=
-  fun k n => congrFun (x.run env k n) t
-
-def check? (s : State w) : (e : Expr) → Option (Scalar w e)
-  | .unary op a => do
-    if safe : localUnaryOperand op a then
-      let x ← check? s a
-      match ok : unop s op x.value with
-      | .ok _ => return unary s op safe x ok
-      | _ => none
-    else none
-  | .binary op a b => do
-    guard (Expr.binary op a b).literalArithmetic
-    let x ← check? s a
-    let y ← check? s b
-    let ⟨v, ok⟩ ← MachineProjection.directBinary? w op x.value y.value
-    return ⟨v, x.cost + y.cost + 3, by
-      intro env k n
-      funext t
-      exact MachineProjection.Reads.binary (x.reads t env) (y.reads t env)
-        (fun m => congrFun (ok (Machine.call m)) t) k n⟩
-  | e => match hit : e.literalValue? with
-    | some _ => some (literal hit)
-    | none => none
-
-theorem finish (x : Scalar w e) (env : Env) (kind : DeclKind) (name : Name)
-    {n : Nat} (enough : x.cost ≤ n+4) :
-    (Machine.execStmt (n+8) env (.decl kind name e) : M w Flow) =
-      ((if kind == .var then writeVar env name x.value else initVar env name x.value) >>=
-        fun _ => pure .normal) := by
-  change (Machine.run (n+7) (.expr env e, [.declStmt env kind name]) >>= Ret.flow?) = _
-  rw [show n+7 = n+4-x.cost+3+x.cost by omega, x.run, SharedPrefix.finish]
-
-end Scalar
-
 /-- A reached initializer may read the listed live bindings and inspect
 the existing heap. Its only effect is one cell assignment and the normal
 region reset: no allocation, host action, new job or change to a saved
@@ -245,45 +174,6 @@ theorem commuteIndependent (x : LocalEffect a n s) (y : LocalEffect b n s)
 
 def Write.effect (x : Write a) (n : Nat) (s : State w) : LocalEffect a n s :=
   ⟨[], x.cell, x.value, fun a h => (x.primitive a h).elim, fun t _ _ => x.step w n t⟩
-
-/-- A scalar has no input bindings. [PutValue](https://tc39.es/ecma262/#sec-putvalue)
-on a hoisted var still requires a live, mutable destination, so keep that
-binding in the reads. Lexical initialization needs no such read. -/
-private def scalarEffect? (n : Nat) (s : State w) : (u : LinkedUnit) → Option (LocalEffect u n s)
-  | (id, .decl kind name e, env) => do
-    let scalar ← Scalar.check? s e
-    match dest : env.vars.lookup name with
-    | some cell =>
-      if ok : scalar.cost ≤ n+4 ∧ (scalar.value matches .obj _) = false then
-        have primitive (a : Addr) (h : scalar.value = .obj a) : False := by
-          have := ok.2
-          simp [h] at this
-        have finish := scalar.finish env kind name ok.1
-        if lexical : kind ≠ .var then
-          return ⟨[], cell, scalar.value, fun a h => (primitive a h).elim, by
-            intro t _ _
-            simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, finish]
-            cases kind with
-            | var => contradiction
-            | let_ | «const» =>
-              simp only [initVar, dest]
-              rfl⟩
-        else
-          match live : s.cellAt cell with
-          | some ⟨some old, true⟩ =>
-            return ⟨[cell], cell, scalar.value, fun a h => (primitive a h).elim, by
-              intro t same _
-              have active : ({t with region := id+1} : State w).cellAt cell = some ⟨some old, true⟩ :=
-                (same cell (by simp)).trans live
-              simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, finish]
-              have varKind : kind = .var := by cases kind <;> simp_all
-              simp only [varKind, BEq.rfl, ↓reduceIte, CoreJS.inRegion, M.bind_apply, modifyState]
-              rw [SharedPrefix.writeLive dest active scalar.value]
-              rfl⟩
-          | _ => none
-      else none
-    | none => none
-  | _ => none
 
 /-- A declaration with a stable cutoff on the whole read frame. In particular,
 a peer write cannot turn exhaustion into success (or vice versa). -/
@@ -433,14 +323,13 @@ private def projectedEffect? (contract : MachineProjection.Contract w) (n : Nat)
   if enough : row.threshold ≤ n + 8 then return row.effect enough
   else none
 
-def effect? (n : Nat) (s : State w) (u : LinkedUnit) : Option (LocalEffect u n s) :=
-  (do
-    let update ← MachineDeclaration.update? s u
-    if let some src := update.callee then
-      guard (update.cell != src)
-    let row ← updateFrame? update
-    if enough : row.threshold ≤ n+8 then return row.effect enough
-    else none) <|> scalarEffect? n s u
+def effect? (n : Nat) (s : State w) (u : LinkedUnit) : Option (LocalEffect u n s) := do
+  let update ← MachineDeclaration.update? s u
+  if let some src := update.callee then
+    guard (update.cell != src)
+  let row ← updateFrame? update
+  if enough : row.threshold ≤ n+8 then return row.effect enough
+  else none
 
 /-- Lift the structural non-conflict rule to the suspending machine.
 The two LocalEffects supply the actual step at the reached state. -/
