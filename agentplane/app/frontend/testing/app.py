@@ -121,7 +121,10 @@ class AgentplaneFixture:
         await self.page.evaluate("hold => window.agentplaneVisual.holdPosts(hold)", hold)
 
     async def post_keys(self) -> list[str]:
-        return await self.page.evaluate("window.agentplaneVisual.postKeys")
+        keys: object = await self.page.evaluate("window.agentplaneVisual.postKeys")
+        assert isinstance(keys, list)
+        assert all(isinstance(key, str) for key in keys)
+        return keys
 
     async def mount_app(self, route: str) -> None:
         await self.page.evaluate("route => window.agentplaneVisual.mountApp(route)", route)
