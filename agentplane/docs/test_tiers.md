@@ -16,6 +16,24 @@ and keep assertions about protocol behavior in the cheaper tier.
 
 The System tier's k3s fixtures stay single-replica; a two-replica nested k3s roll and the associated RBE kernel change are waived.
 
+## Timers and leases
+
+Operator rule, 2026-12-23: a test never sits out a production-length timer (lease, claim, idle timeout,
+expiry, backoff). Hardcoding a production value in the binary and sleeping past it in a test makes the
+test an expensive sleep. In order of preference:
+
+1. **Cause the condition directly** where the test still proves the same thing: expire the lease row or
+   move the stored deadline, then wake the waiter through the path it already listens on. Examples:
+   `TestSandboxOwnerTakeover` sets `controller_until` to now; the Dispatcher's `expireSessionLease` test
+   helper ends a delivery lease; Go component tests use `testing/synctest` or an injected `Now`. One test of the real timer in the cheapest tier covers the duration itself (e.g.
+   `postgres/lease`'s `TestExpiredLeaseIsTakenOverAndItsFenceRejected`).
+2. **Otherwise make the duration a setting**, e.g. when the timer lives only in a process's memory.
+   Render the production value for the deployment and a short one in the fixture. Validate the real
+   constraint between related settings (a claim outlasts two writer passes), not a fixed floor.
+
+A duration the test chooses itself, such as a bounded grant's lifetime, is as short as the step that
+must finish before it allows.
+
 ## Session failure matrix
 
 Use the named synchronization point before injecting a fault. Check recovery on the same
