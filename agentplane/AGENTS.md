@@ -112,9 +112,10 @@ Policy Controller's PostgreSQL store. Do not add Kubernetes Identity types, read
 
 ## Tests
 
-Pick the tier per [test tiers](docs/test_tiers.md). Before writing a new fake, fixture or launcher, check the
-[shared helper index](testing/README.md) and extend it; shared helpers go in `agentplane/testing/` or the owning
-service's `testing/`.
+Pick the tier per [test tiers](docs/test_tiers.md). Never make a test sit out a production timer; cause the expiry
+or make the duration a setting ([timers and leases](docs/test_tiers.md#timers-and-leases)). Before writing a new
+fake, fixture or launcher, check the [shared helper index](testing/README.md) and extend it; shared helpers go in
+`agentplane/testing/` or the owning service's `testing/`.
 
 ## System overview diagram
 
