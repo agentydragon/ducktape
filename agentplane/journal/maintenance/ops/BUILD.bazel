@@ -4,11 +4,11 @@ go_library(
     name = "ops_lib",
     srcs = ["main.go"],
     embedsrcs = ["job.yaml.tmpl"],
-    importpath = "github.com/agentydragon/ducktape/agentplane/journalmaintenance/ops",
+    importpath = "github.com/agentydragon/ducktape/agentplane/journal/maintenance/ops",
     visibility = ["//visibility:private"],
     deps = [
         "//agentplane/canonicaluuid",
-        "//agentplane/journalmaintenance",
+        "//agentplane/journal/maintenance",
     ],
 )
 

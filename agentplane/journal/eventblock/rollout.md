@@ -52,7 +52,7 @@ Both triggers use the APB v1 header. Both reject other headers on write.
 These fields describe the encoding; replay still verifies its contents.
 
 Historical rows can have NULL metadata. History classifies them with its `event_block_metadata`
-[background migration](../postgres/background/README.md). For Sampler, run [the metadata backfill](backfill_metadata.sql)
+[background migration](../../postgres/background/README.md). For Sampler, run [the metadata backfill](backfill_metadata.sql)
 on the primary with psql autocommit enabled. It updates at most 128 blocks per
 transaction and skips locked rows. Rerun until there are no NULL formats.
 The backfill neither re-encodes payloads nor requires an idle writer.

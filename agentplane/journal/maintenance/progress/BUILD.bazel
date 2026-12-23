@@ -3,7 +3,7 @@ load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 go_library(
     name = "progress",
     srcs = ["progress.go"],
-    importpath = "github.com/agentydragon/ducktape/agentplane/journalmaintenance/progress",
+    importpath = "github.com/agentydragon/ducktape/agentplane/journal/maintenance/progress",
     visibility = [
         "//agentplane/history_service/cmd:__pkg__",
         "//agentplane/sampler/cmd:__pkg__",

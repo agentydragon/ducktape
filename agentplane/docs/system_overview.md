@@ -474,7 +474,7 @@ flowchart LR
     sampler -->|Anthropic Messages API| anthropic
 ```
 
-The [journal Job](../journalmaintenance/README.md) runs only on operator request.
+The [journal Job](../journal/maintenance/README.md) runs only on operator request.
 Preview reads History through a read-only SQL connection. Staging journal deletion is on hold.
 Its monitor uses a separate database login. The serving processes do not query Mimir.
 
@@ -523,7 +523,7 @@ ServiceAccount UIDs. Before changing the caller for retained Sessions, follow th
 Rolling back to a bearer-only caller requires the reviewed reverse ownership Job.
 
 The TLS listener trusts the workload bundle. HarnessHost and SamplerAdmin have independent
-service grants. Only the App SVID can [measure journal storage](../journalstats/service.go).
+service grants. Only the App SVID can [measure journal storage](../journal/stats/service.go).
 Bearer tokens grant no access and the sampler performs no TokenReview. Port 8081 serves
 health checks only.
 

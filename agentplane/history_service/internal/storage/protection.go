@@ -10,8 +10,8 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/sqlcdb"
 
-	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	"github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/journalproof"
+	"github.com/agentydragon/ducktape/agentplane/journal/eventblock"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
 )

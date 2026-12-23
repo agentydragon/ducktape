@@ -23,7 +23,7 @@ proto_library(
         ":public_config_proto",
         "//agentplane/controlplane/environments/runtimeconfig:catalog_proto",
         "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_proto",
-        "//agentplane/proto:journal_stats_proto",
+        "//agentplane/journal/stats:journal_stats_proto",
         "//agentplane/proto:session_proto",
         "@protobuf//:empty_proto",
         "@protobuf//:struct_proto",
@@ -43,7 +43,7 @@ go_proto_library(
         ":public_config_go_proto",
         "//agentplane/controlplane/environments/runtimeconfig:catalog_go_proto",
         "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
-        "//agentplane/proto:journal_stats_go_proto",
+        "//agentplane/journal/stats:journal_stats_go_proto",
         "//agentplane/proto:session_go_proto",
     ],
 )
@@ -57,7 +57,7 @@ ts_proto_library(
         ":public_config_pb",
         "//agentplane/controlplane/environments/runtimeconfig:catalog_pb",
         "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
-        "//agentplane/proto:journal_stats_pb",
+        "//agentplane/journal/stats:journal_stats_pb",
         "//agentplane/proto:session_pb",
     ],
 )

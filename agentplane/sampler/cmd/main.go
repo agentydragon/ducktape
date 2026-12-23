@@ -12,9 +12,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/journalmaintenance"
-	"github.com/agentydragon/ducktape/agentplane/journalstats"
-	statspb "github.com/agentydragon/ducktape/agentplane/proto/journalstatspb"
+	"github.com/agentydragon/ducktape/agentplane/journal/maintenance"
+	"github.com/agentydragon/ducktape/agentplane/journal/stats"
+	statspb "github.com/agentydragon/ducktape/agentplane/journal/stats/journalstatspb"
 	migrationspb "github.com/agentydragon/ducktape/agentplane/proto/migrationspb"
 
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
@@ -169,7 +169,7 @@ func run(ctx context.Context, settings samplersettings.Settings, databaseURL str
 	watchStop := make(chan struct{})
 	register := func(server *grpc.Server) {
 		sampler := samplerrpc.Sampler{Store: store, Runtime: runtime, Settings: settings, Wakeups: hub}
-		statspb.RegisterJournalStatsServiceServer(server, journalstats.Sampler(db))
+		statspb.RegisterJournalStatsServiceServer(server, stats.Sampler(db))
 		migrationspb.RegisterMigrationServiceServer(server, samplerrpc.Migrations{
 			Service:          migrationstatus.New(db, schemaVersions, migrations.Background, settings.GetBackgroundMigrations(), ctx.Done()),
 			AdmissionTimeout: settings.RPCTimeout(),
@@ -310,7 +310,7 @@ func main() {
 		return
 	}
 	if len(os.Args) > 1 && os.Args[1] == "monitor-journal-maintenance" {
-		if err := journalmaintenance.RunMonitor(ctx, os.Args[2:]); err != nil {
+		if err := maintenance.RunMonitor(ctx, os.Args[2:]); err != nil {
 			slog.Error("journal maintenance monitor stopped", "error", err)
 			os.Exit(1)
 		}

@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"fmt"
 
-	"github.com/agentydragon/ducktape/agentplane/eventblock"
+	"github.com/agentydragon/ducktape/agentplane/journal/eventblock"
 )
 
 type packingEntry struct {

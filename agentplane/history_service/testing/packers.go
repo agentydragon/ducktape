@@ -3,8 +3,8 @@ package historytesting
 import (
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/journal/eventblock"
 )
 
 // EventPackers uses small blocks for every concrete event kind in storage and projection tests.

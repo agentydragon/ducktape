@@ -652,7 +652,7 @@ terminal responses, items and content parts. The public OpenAI SDK types do not 
 the sampler constructs those wire shapes directly. Buffered SSE framing retains events as raw
 JSON. Provider-owned fields remain opaque on items and content parts; durable continuation
 preserves image, audio, compaction and reasoning data and numeric precision. Response objects are
-recorded as their [summary](../responsesummary/summary.go), whose usage keeps numeric precision.
+recorded as their [summary](../journal/responsesummary/summary.go), whose usage keeps numeric precision.
 Provider requests ask for `reasoning.summary: "auto"`, as wrapped Codex does for Agentplane's model
 routes; summary text streams to History as the reasoning item's text, its parts joined by newlines.
 Compaction requests carry the same summary and context but no effort.

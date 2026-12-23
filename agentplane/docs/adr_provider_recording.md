@@ -12,7 +12,7 @@ retirement of raw HTTP capture ([provider HTTP diagnostics](../sampler/README.md
   replays, HTTP status, provider request ID, outcome, token usage and the response ID.
 - **Response objects** in Responses stream events (`response.created`, `response.in_progress`,
   `response.completed`, `response.failed`, `response.incomplete`) and in successful sampling and
-  compaction results are kept as their [summary](../responsesummary/summary.go): `id`, `model`,
+  compaction results are kept as their [summary](../journal/responsesummary/summary.go): `id`, `model`,
   `status`, `created_at`, `completed_at`, `error`, `incomplete_details`, `stop_reason`,
   `stop_sequence` and `usage` without `usage.attribution`. The Anthropic Messages result keeps the
   same summary of its message.

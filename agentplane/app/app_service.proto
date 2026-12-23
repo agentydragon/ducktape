@@ -3,7 +3,7 @@ syntax = "proto3";
 package agentplane.app;
 
 import "agentplane/app/public_config.proto";
-import "agentplane/proto/journal_stats.proto";
+import "agentplane/journal/stats/journal_stats.proto";
 import "agentplane/proto/session.proto";
 import "agentplane/controlplane/environments/runtimeconfig/catalog.proto";
 import "agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher.proto";

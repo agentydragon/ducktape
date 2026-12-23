@@ -1,5 +1,5 @@
-// Package journalstats measures encoded journal storage without reading events into memory.
-package journalstats
+// Package stats measures encoded journal storage without reading events into memory.
+package stats
 
 import (
 	"context"
@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	pb "github.com/agentydragon/ducktape/agentplane/journal/stats/journalstatspb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	pb "github.com/agentydragon/ducktape/agentplane/proto/journalstatspb"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"

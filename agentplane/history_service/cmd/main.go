@@ -24,9 +24,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/sessionaccess"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 
-	"github.com/agentydragon/ducktape/agentplane/journalstats"
+	"github.com/agentydragon/ducktape/agentplane/journal/stats"
+	statspb "github.com/agentydragon/ducktape/agentplane/journal/stats/journalstatspb"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrationstatus"
-	statspb "github.com/agentydragon/ducktape/agentplane/proto/journalstatspb"
 	"github.com/agentydragon/ducktape/agentplane/proto/migrationspb"
 
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
@@ -266,7 +266,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 	}
 	options = append(options, grpc.Creds(security))
 	server := grpc.NewServer(options...)
-	statspb.RegisterJournalStatsServiceServer(server, journalstats.History(readDB))
+	statspb.RegisterJournalStatsServiceServer(server, stats.History(readDB))
 	schemaVersions, err := migrations.Schema(background.OptionsFromConfig(c.settings.GetBackgroundMigrations())).Provider(readDB)
 	if err != nil {
 		return fmt.Errorf("configure History migration status: %w", err)

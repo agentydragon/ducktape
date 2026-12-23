@@ -8,7 +8,7 @@ import (
 	"time"
 
 	apppb "github.com/agentydragon/ducktape/agentplane/app/appservicepb"
-	pb "github.com/agentydragon/ducktape/agentplane/proto/journalstatspb"
+	pb "github.com/agentydragon/ducktape/agentplane/journal/stats/journalstatspb"
 )
 
 type Cache struct {

@@ -10,13 +10,13 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/sqlcdb"
 
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
-	"github.com/agentydragon/ducktape/agentplane/journalmaintenance"
-	"github.com/agentydragon/ducktape/agentplane/journalmaintenance/progress"
+	"github.com/agentydragon/ducktape/agentplane/journal/maintenance"
+	"github.com/agentydragon/ducktape/agentplane/journal/maintenance/progress"
 )
 
 type pruneCodeModeFrameOptions struct {
 	maintenanceOptions
-	guard journalmaintenance.Guard
+	guard maintenance.Guard
 }
 
 func parsePruneCodeModeFrameOptions(args []string) (pruneCodeModeFrameOptions, error) {

@@ -14,7 +14,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/app/internal/journalcache"
 	"github.com/agentydragon/ducktape/agentplane/app/publicconfig"
-	statspb "github.com/agentydragon/ducktape/agentplane/proto/journalstatspb"
+	statspb "github.com/agentydragon/ducktape/agentplane/journal/stats/journalstatspb"
 
 	"github.com/agentydragon/ducktape/agentplane/app/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"

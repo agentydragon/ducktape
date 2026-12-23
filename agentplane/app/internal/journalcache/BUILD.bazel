@@ -8,6 +8,6 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/app/internal/journalcache",
     deps = [
         "//agentplane/app:app_service_go_proto",
-        "//agentplane/proto:journal_stats_go_proto",
+        "//agentplane/journal/stats:journal_stats_go_proto",
     ],
 )

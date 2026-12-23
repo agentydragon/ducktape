@@ -1,12 +1,12 @@
 # Guarded Sampler journal maintenance
 
-Staging has a [hold on protection and journal deletion](../plans/task_dag.md#sampler_journal_retention_design--decide-how-much-exported-history-sampler-keeps).
+Staging has a [hold on protection and journal deletion](../../plans/task_dag.md#sampler_journal_retention_design--decide-how-much-exported-history-sampler-keeps).
 Backups are disabled and deleted. Do not re-enable them. Preview is read-only. Rendering a Job
 writes YAML locally and never starts a scan. No serving process or Flux resource schedules this Job.
 
 ## Reclaim selected Sampler journal ranges
 
-Follow the [Sampler procedure](../sampler/README.md#preview-and-reclaim-multiple-journal-pages)
+Follow the [Sampler procedure](../../sampler/README.md#preview-and-reclaim-multiple-journal-pages)
 for scope, proof and approval. Use a reviewed Kubernetes context and a private scratch directory.
 
 ```bash
@@ -15,7 +15,7 @@ staging_kubectl() {
 }
 staging_kubectl rollout status deployment/central-sampler
 sampler_image=$(staging_kubectl get deployment central-sampler -o jsonpath='{.spec.template.spec.containers[0].image}')
-bb run //agentplane/journalmaintenance/ops -- render-journal \
+bb run //agentplane/journal/maintenance/ops -- render-journal \
   --sampler-image "$sampler_image" --all --dry-run > "$workdir/preview.yaml"
 cat "$workdir/preview.yaml"
 ```
@@ -26,7 +26,7 @@ are valid with `--apply`. Apply uses workload mTLS for History protection and ve
 without direct History SQL access. The minimum local tail is 4,096 entries.
 
 The fixed Job name `http-body-prune` excludes overlapping runs with the pinned historical
-[HTTP cleanup](../plans/storage_representations.md#complete-the-historical-http-body-migration).
+[HTTP cleanup](../../plans/storage_representations.md#complete-the-historical-http-body-migration).
 Keep the existing monitor role, Secret and network policy while the journal guard uses them.
 Verify that no previous Job or orphaned Pod remains. Check the deployed image, scope, current
 [disk inventory](metrics.go) and guard thresholds before launching a reviewed preview.
@@ -54,7 +54,7 @@ also stopped. After a primary change, review fresh measurements and render a new
 ## Empty stored Code Mode host frames
 
 `prune-code-mode-frames` empties the payload of every `javascript` boundary record, the frames
-[`journal_code_mode_frames`](../sampler/README.md#code-mode-host-frames) records. Each entry
+[`journal_code_mode_frames`](../../sampler/README.md#code-mode-host-frames) records. Each entry
 keeps its cursor and every other field, so source links, export and journal proof digests stay
 valid. Backups are disabled, so an applied rewrite cannot be undone.
 
@@ -65,9 +65,9 @@ finds every remaining copy.
 
 ```bash
 history_image=$(staging_kubectl get deployment history-service -o jsonpath='{.spec.template.spec.containers[0].image}')
-bb run //agentplane/journalmaintenance/ops -- render-code-mode-frames \
+bb run //agentplane/journal/maintenance/ops -- render-code-mode-frames \
   --sampler-image "$sampler_image" --all --dry-run > "$workdir/sampler-preview.yaml"
-bb run //agentplane/journalmaintenance/ops -- render-code-mode-frames \
+bb run //agentplane/journal/maintenance/ops -- render-code-mode-frames \
   --sampler-image "$sampler_image" --history-image "$history_image" --all --dry-run > "$workdir/history-preview.yaml"
 ```
 

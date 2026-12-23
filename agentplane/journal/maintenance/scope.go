@@ -1,5 +1,5 @@
-// Package journalmaintenance scopes and guards operator-run Sampler journal maintenance.
-package journalmaintenance
+// Package maintenance scopes and guards operator-run Sampler journal maintenance.
+package maintenance
 
 import (
 	"errors"

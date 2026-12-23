@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/agentydragon/ducktape/agentplane/responsesummary"
+	"github.com/agentydragon/ducktape/agentplane/journal/responsesummary"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 )
 

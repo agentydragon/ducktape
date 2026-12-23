@@ -13,9 +13,9 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings",
     visibility = ["//agentplane/sampler:__subpackages__"],
     deps = [
-        "//agentplane/eventblock",
         "//agentplane/history_service:config_go_proto",
         "//agentplane/identity/auth",
+        "//agentplane/journal/eventblock",
         "//agentplane/net/peertls",
         "//agentplane/observability",
         "//agentplane/protosettings",
