@@ -14,7 +14,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
 )
 
-const introduction = "This is a post-hoc interview about the preceding context. Pause the original task. Answer in one concise message without calling tools. Describe your intent and the relevant instructions or evidence, without private reasoning.\n\n"
+const introduction = "This is a post-hoc interview about the preceding context. Pause the original task. Answer in one concise message without calling tools.\n\n"
 
 type interview struct {
 	baseURL  string
