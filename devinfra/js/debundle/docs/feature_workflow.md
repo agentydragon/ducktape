@@ -6,6 +6,36 @@ the stored representation, the write path and the serializer, with a caller or
 example that connects them. A tree of unrelated helpers can leave that question
 open even when it covers more bytes.
 
+## Sketch the source module before extracting it
+
+Write down the public operation a caller needs, which state it owns,
+and the helpers that only make sense inside that operation. For example,
+a delimited text reader might expose `readRecord` and keep `readQuotedField`
+and the escape table beside it. A byte decoder shared with an image
+loader has a separate reason to exist. Follow callers before promoting
+either helper to a public API.
+
+Use nearby declarations as leads. Look for shared state, repeated access
+to a distinctive data shape, initialization and decorators. Check distant
+uses too. Bundlers can group code by dependency, hoist helpers or split
+features across chunks. A minifier can inline a value across an old file
+boundary. Neither adjacency nor a gap decides ownership by itself.
+
+Give each author a likely module and its callers. Have them return the
+intended grouping, the subset that moved and any blocking dependency.
+Treat a file containing one easy helper as provisional when the rest is
+blocked. After integration, read the output without the selector spec:
+
+- Can you follow the public operation without chasing private details
+  through several single-function imports?
+- Do names explain inputs, results and state, including locals where
+  supported? Mark uncertain roles instead of guessing.
+- Which files would usually change together? Try grouping those owners
+  and rerun equivalence. Keep genuinely shared utilities separate.
+
+Track the size distribution and inspect both extremes. Neither a target
+line count nor the number of files measures reconstruction quality.
+
 ## Pick the boundary
 
 1. Pin the entry, dependencies, checker revision and starting spec. Note the
