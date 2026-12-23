@@ -716,6 +716,72 @@ async def test_authored_running(view: VisualPage, app: AgentplaneFixture) -> Non
     await view.capture()
 
 
+@DESKTOP_AND_MOBILE
+async def test_authored_drafts(view: VisualPage, app: AgentplaneFixture) -> None:
+    page = view.page
+    await app.set_flag(Flag.AUTHORED_THREADS)
+    await app.mount_app(f"/t/demo?session={IDLE_THREAD}")
+    editor = page.get_by_role("textbox", name="Message", exact=True)
+    drafts = page.get_by_role("button", name=re.compile("^Drafts"))
+    await editor.fill("Which writers were active during the restart?")
+    await drafts.click()
+    await page.get_by_role("menuitem", name="+ New draft").click()
+    await editor.fill("Check the checkpoint times too.")
+    await expect(drafts).to_have_accessible_name("Drafts (1)")
+    await drafts.click()
+    saved = page.get_by_role("menuitem", name=re.compile("Which writers"))
+    await expect(saved).to_be_visible()
+    await view.capture()
+    await saved.click()
+    await app.mount_app(f"/t/another?session={IDLE_THREAD}")
+    await expect(editor).to_have_value("")
+    await editor.fill("A separate investigation")
+    await app.mount_app(f"/t/demo?session={RUNNING_THREAD}")
+    await expect(editor).to_have_value("Which writers were active during the restart?")
+    await page.reload()
+    await app.set_flag(Flag.AUTHORED_THREADS)
+    await app.mount_app("/t/another")
+    await expect(editor).to_have_value("A separate investigation")
+    await app.mount_app("/t/demo")
+    await expect(editor).to_have_value("Which writers were active during the restart?")
+
+
+async def test_authored_retry(view: VisualPage, app: AgentplaneFixture) -> None:
+    page = view.page
+    await app.set_flag(Flag.AUTHORED_THREADS)
+    await app.mount_app("/t/demo")
+    editor = page.get_by_role("textbox", name="Message", exact=True)
+    await editor.fill("Check the checkpoint times.")
+    await page.evaluate("Object.defineProperty(navigator, 'onLine', {value: false, configurable: true})")
+    await editor.press("Enter")
+    await expect(page.get_by_text("Could not post message", exact=False)).to_be_visible()
+    await expect(page.get_by_role("button", name=re.compile("Draft sync unavailable"))).to_be_visible()
+    await expect(editor).to_have_value("Check the checkpoint times.")
+    await view.capture()
+    await page.evaluate("delete navigator.onLine; window.dispatchEvent(new Event('online'))")
+    await app.hold_posts(True)
+    await editor.press("Enter")
+    await expect(page.get_by_text("Sending…")).to_be_visible()
+    await page.get_by_role("link", name="Authored Threads").click()
+    await page.get_by_role("link", name="public-coder · demo").click()
+    await expect(editor).to_have_value("Check the checkpoint times.")
+    await expect(page.get_by_text("Sending…")).to_be_visible()
+    await editor.fill("Compare them to last week.")
+    await app.hold_posts(False)
+    await expect(page.get_by_text("Sending…")).to_have_count(0)
+    first, retry = await app.post_keys()
+    assert first
+    assert retry == first
+    await expect(editor).to_have_value("Compare them to last week.")
+    await page.get_by_role("link", name="Authored Threads").click()
+    await page.get_by_role("link", name="public-coder · demo").click()
+    await expect(editor).to_have_value("Compare them to last week.")
+    await expect(page.get_by_role("button", name=re.compile("^Drafts"))).to_have_accessible_name("Drafts")
+    await editor.press("Enter")
+    await expect(editor).to_have_value("")
+    assert (await app.post_keys())[-1] != first
+
+
 async def test_authored_follow(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_flag(Flag.AUTHORED_THREADS)
     await app.mount_app(f"/t/demo?session={IDLE_THREAD}")

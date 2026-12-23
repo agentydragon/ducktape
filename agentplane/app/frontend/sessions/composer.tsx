@@ -70,6 +70,53 @@ export function ThreadComposer({
     requestAnimationFrame(() => field.setSelectionRange(at + 1, at + 1));
   }
 
+  return (
+    <>
+      {showInput && (
+        <Textarea
+          value={draft}
+          onChange={(event) => setDraft(event.currentTarget.value)}
+          aria-label="Message"
+          placeholder={
+            !canSend && composerPlaceholder === DEFAULT_COMPOSER_PLACEHOLDER ? "Write a draft…" : composerPlaceholder
+          }
+          autosize
+          minRows={
+            composerPlaceholder === DEFAULT_COMPOSER_PLACEHOLDER
+              ? 2
+              : composerPlaceholder.endsWith(DEFAULT_COMPOSER_PLACEHOLDER)
+                ? 4
+                : 3
+          }
+          maxRows={12}
+          onKeyDown={composerKey}
+        />
+      )}
+      <Group className="agentplane-composer-controls" justify="space-between" gap="xs" wrap="nowrap" pb="xs">
+        {children}
+        {showInput && <DraftPicker drafts={drafts} />}
+        {activity}
+        <Group className="agentplane-composer-send" gap="xs" wrap="nowrap">
+          {canResumeSandbox ? (
+            <Button size="xs" variant="light" onClick={onResumeSandbox}>
+              Resume Sandbox
+            </Button>
+          ) : (
+            <ComposerActions
+              activeTurn={running ? activeTurn : null}
+              onInterrupt={onInterrupt}
+              canSend={canSend && !!draft.trim()}
+              showSend={showInput}
+              onSend={submit}
+            />
+          )}
+        </Group>
+      </Group>
+    </>
+  );
+}
+
+export function DraftPicker({ drafts }: { drafts: ComposerDraftState }): JSX.Element {
   const otherDraftCount = countUnsentDrafts(drafts.drafts, drafts.editor);
   const draftLabel = otherDraftCount > 0 ? `Drafts (${otherDraftCount})` : "Drafts";
   const syncHint =
@@ -81,7 +128,7 @@ export function ThreadComposer({
   const syncStatus = [drafts.problem, drafts.pendingSync === "unconfirmed-local" && drafts.problem ? null : syncHint]
     .filter(Boolean)
     .join(" · ");
-  const draftPicker = (
+  return (
     <div className="agentplane-drafts-control">
       <Menu
         opened={drafts.pickerOpen}
@@ -187,51 +234,6 @@ export function ThreadComposer({
         </Notification>
       )}
     </div>
-  );
-
-  return (
-    <>
-      {showInput && (
-        <Textarea
-          value={draft}
-          onChange={(event) => setDraft(event.currentTarget.value)}
-          aria-label="Message"
-          placeholder={
-            !canSend && composerPlaceholder === DEFAULT_COMPOSER_PLACEHOLDER ? "Write a draft…" : composerPlaceholder
-          }
-          autosize
-          minRows={
-            composerPlaceholder === DEFAULT_COMPOSER_PLACEHOLDER
-              ? 2
-              : composerPlaceholder.endsWith(DEFAULT_COMPOSER_PLACEHOLDER)
-                ? 4
-                : 3
-          }
-          maxRows={12}
-          onKeyDown={composerKey}
-        />
-      )}
-      <Group className="agentplane-composer-controls" justify="space-between" gap="xs" wrap="nowrap" pb="xs">
-        {children}
-        {showInput && draftPicker}
-        {activity}
-        <Group className="agentplane-composer-send" gap="xs" wrap="nowrap">
-          {canResumeSandbox ? (
-            <Button size="xs" variant="light" onClick={onResumeSandbox}>
-              Resume Sandbox
-            </Button>
-          ) : (
-            <ComposerActions
-              activeTurn={running ? activeTurn : null}
-              onInterrupt={onInterrupt}
-              canSend={canSend && !!draft.trim()}
-              showSend={showInput}
-              onSend={submit}
-            />
-          )}
-        </Group>
-      </Group>
-    </>
   );
 }
 

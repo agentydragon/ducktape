@@ -1243,6 +1243,7 @@ ts_library(
         ":authored_css",
         ":client",
         ":composer",
+        ":composer_drafts",
         ":live",
         ":thread_status",
         ":thread_status_indicator",

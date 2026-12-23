@@ -68,6 +68,10 @@ function sequences(ordered: Edit[]): Edit[][] {
   return runs;
 }
 
+// A post can finish after the author navigates away and reopens this Thread.
+// Keep just the in-flight editor so its acknowledgement sees the latest selection.
+const posting = new Map<string, ComposerDrafts>();
+
 export class ComposerDrafts extends Listeners {
   private writer = writerPrefix();
   private ordinal = 0;
@@ -86,10 +90,11 @@ export class ComposerDrafts extends Listeners {
 
   constructor(
     private readonly threadId: string,
-    private readonly presence: ReturnType<typeof useDraftPresence> = null
+    private readonly presence: ReturnType<typeof useDraftPresence> = null,
+    private readonly kind: "session" | "authored" = "session"
   ) {
     super();
-    const account = presence?.verifiedAccount(threadId);
+    const account = presence?.verifiedAccount(this.scope);
     if (account) {
       try {
         this.restorePartition(account);
@@ -97,6 +102,14 @@ export class ComposerDrafts extends Listeners {
         this.storageFailed = true;
       }
     }
+  }
+
+  private get scope(): string {
+    return this.kind === "authored" ? "authored:" + this.threadId : this.threadId;
+  }
+
+  private get target() {
+    return this.kind === "authored" ? { authoredThreadId: this.threadId } : { threadId: this.threadId };
   }
 
   private restorePartition(account: string): void {
@@ -117,9 +130,9 @@ export class ComposerDrafts extends Listeners {
         this.restorePartition(account);
         return;
       } else {
-        const raw = sessionStorage.getItem(OFFLINE_SELECTION + this.threadId);
+        const raw = sessionStorage.getItem(OFFLINE_SELECTION + this.scope);
         if (raw) this.snapshot = { ...this.snapshot, editor: JSON.parse(raw) as Draft };
-        const edits = sessionStorage.getItem(OFFLINE_EDITS + this.threadId);
+        const edits = sessionStorage.getItem(OFFLINE_EDITS + this.scope);
         if (edits) for (const edit of JSON.parse(edits) as Edit[]) this.pending.set(edit.revisionId, edit);
       }
       this.publish();
@@ -162,7 +175,7 @@ export class ComposerDrafts extends Listeners {
   };
 
   private get prefix(): string {
-    return `agentplane:drafts:${this.account}:${this.threadId}:`;
+    return `agentplane:drafts:${this.account}:${this.scope}:`;
   }
 
   getAccount = (): string => this.account;
@@ -191,7 +204,7 @@ export class ComposerDrafts extends Listeners {
 
   private rememberEditor(): void {
     try {
-      const key = this.account ? this.prefix + "selection" : OFFLINE_SELECTION + this.threadId;
+      const key = this.account ? this.prefix + "selection" : OFFLINE_SELECTION + this.scope;
       const editor = this.snapshot.editor;
       if (editor) {
         // Retain the pinned snapshot: an open tab can hold a retired revision.
@@ -214,11 +227,43 @@ export class ComposerDrafts extends Listeners {
     this.setEditor(text ? edit : null, { notice: null });
   };
 
+  post = async (publish: (revisionId: string, text: string) => Promise<void>): Promise<void> => {
+    const { editor } = this.snapshot;
+    const account = this.account;
+    if (!editor || !account || posting.has(this.prefix)) return;
+    const key = this.prefix;
+    posting.set(key, this);
+    this.publish();
+    try {
+      await publish(editor.revisionId, editor.text);
+      if (this.account === account) this.sent(editor.revisionId);
+    } finally {
+      posting.delete(key);
+      this.publish();
+    }
+  };
+
+  get posting(): boolean {
+    return posting.get(this.prefix) === this;
+  }
+
+  static authored(id: string, presence: ReturnType<typeof useDraftPresence>): ComposerDrafts {
+    const store = new ComposerDrafts(id, presence, "authored");
+    const active = posting.get(store.prefix);
+    return active?.getAccount() === store.account ? active : store;
+  }
+
   sent = (revisionId: string | undefined = this.snapshot.editor?.revisionId): void => {
     if (!revisionId) return;
-    // Send has persisted only the local outbox. Keep the picker copy until
-    // Dispatcher returns the same original under this revision's command ID.
-    this.submitted.add(revisionId);
+    if (this.kind === "authored") {
+      // PostThreadMessage has confirmed publication. Retire this revision
+      // even if the editor has since moved on to another one.
+      this.record(revisionId, "");
+      this.publish();
+    } else {
+      // Session Send persisted only the local outbox. Wait for a receipt.
+      this.submitted.add(revisionId);
+    }
     if (this.snapshot.editor?.revisionId === revisionId) this.setEditor(null, { notice: null });
     this.schedule();
   };
@@ -240,7 +285,7 @@ export class ComposerDrafts extends Listeners {
   private persist(edit: Edit): void {
     try {
       if (this.account) localStorage.setItem(this.prefix + edit.revisionId, JSON.stringify(edit));
-      else sessionStorage.setItem(OFFLINE_EDITS + this.threadId, JSON.stringify([...this.pending.values()]));
+      else sessionStorage.setItem(OFFLINE_EDITS + this.scope, JSON.stringify([...this.pending.values()]));
     } catch {
       this.storageFailed = true;
       this.publish({ problem: "Couldn’t save the draft on this device." });
@@ -296,7 +341,7 @@ export class ComposerDrafts extends Listeners {
   }
 
   private async list(): Promise<void> {
-    const payload = await appServiceClient.listThreadDrafts({ threadId: this.threadId });
+    const payload = await appServiceClient.listThreadDrafts(this.target);
     if (!payload.accountKey) throw new Error("Draft account unavailable");
     if (this.account && this.account !== payload.accountKey) {
       this.pending.clear();
@@ -308,7 +353,7 @@ export class ComposerDrafts extends Listeners {
     const starting = !this.account || this.account !== payload.accountKey;
     const unverified = !this.account ? this.snapshot.editor : null;
     this.account = payload.accountKey;
-    this.presence?.verifyThread(this.threadId, this.account);
+    this.presence?.verifyThread(this.scope, this.account);
     try {
       sessionStorage.setItem(ACCOUNT_HINT, this.account);
     } catch {
@@ -324,8 +369,8 @@ export class ComposerDrafts extends Listeners {
       try {
         if (unverified || this.selectionChanged) this.rememberEditor();
         else this.restoreEditor();
-        sessionStorage.removeItem(OFFLINE_SELECTION + this.threadId);
-        sessionStorage.removeItem(OFFLINE_EDITS + this.threadId);
+        sessionStorage.removeItem(OFFLINE_SELECTION + this.scope);
+        sessionStorage.removeItem(OFFLINE_EDITS + this.scope);
       } catch {
         this.storageFailed = true;
       }
@@ -348,7 +393,7 @@ export class ComposerDrafts extends Listeners {
     let result;
     try {
       result = await appServiceClient.writeThreadDraft({
-        threadId: this.threadId,
+        ...this.target,
         accountKey: this.account,
         baseRevisionId: first.baseRevisionId,
         text: last.text,
@@ -456,7 +501,7 @@ export class ComposerDrafts extends Listeners {
       await this.list();
       if (navigator.locks) await navigator.locks.request(this.prefix, () => this.drain());
       else await this.drain();
-      void this.checkReceipts();
+      if (this.kind === "session") void this.checkReceipts();
       this.publish({ problem: this.storageFailed ? "Couldn’t save the draft on this device." : null });
     } catch {
       this.publish({
@@ -464,7 +509,9 @@ export class ComposerDrafts extends Listeners {
           ? "Couldn’t save the draft."
           : this.account
             ? "Draft sync unavailable"
-            : "Draft sync unavailable · kept in this tab",
+            : this.kind === "authored"
+              ? "Draft sync unavailable · waiting to verify account"
+              : "Draft sync unavailable · kept in this tab",
       });
     } finally {
       this.syncing = false;
@@ -477,6 +524,9 @@ export class ComposerDrafts extends Listeners {
 }
 
 export interface ComposerDraftState extends Snapshot {
+  verified: boolean;
+  posting: boolean;
+  post: ComposerDrafts["post"];
   pickerOpen: boolean;
   setPickerOpen: (opened: boolean) => void;
   open: (draft: Draft | null) => void;
@@ -484,13 +534,19 @@ export interface ComposerDraftState extends Snapshot {
   sent: (revisionId?: string) => void;
 }
 
-export function useComposerDrafts(threadId: string, local: LocalCommandSnapshot): ComposerDraftState {
+export function useComposerDrafts(threadId: string, local: LocalCommandSnapshot | "authored"): ComposerDraftState {
   // The draft-only composer unmounts when History arrives. Keep the picker with this tab's selection.
   const [pickerOpen, setPickerOpen] = useState(false);
   const presence = useDraftPresence();
-  const store = useMemo(() => new ComposerDrafts(threadId, presence), [threadId, presence]);
+  const kind = local === "authored" ? "authored" : "session";
+  const store = useMemo(
+    () => (kind === "authored" ? ComposerDrafts.authored(threadId, presence) : new ComposerDrafts(threadId, presence)),
+    [threadId, presence, kind]
+  );
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot);
-  useEffect(() => store.observeOutbox(local), [store, local]);
+  useEffect(() => {
+    if (local !== "authored") store.observeOutbox(local);
+  }, [store, local]);
   useEffect(() => {
     const publish = () => {
       const { drafts, editor, pendingSync } = store.getSnapshot();
@@ -503,25 +559,28 @@ export function useComposerDrafts(threadId: string, local: LocalCommandSnapshot)
         pending: pendingSync !== null,
       });
     };
-    const unsubscribe = store.subscribe(publish);
+    const unsubscribe = kind === "session" ? store.subscribe(publish) : null;
     store.restoreOffline();
-    publish(); // A revisited Thread already has a selection on its first render.
+    if (kind === "session") publish(); // A revisited Session already has a selection on its first render.
     store.refresh();
     window.addEventListener("storage", store.externalUpdate);
     window.addEventListener("focus", store.refresh);
     window.addEventListener("online", store.refresh);
     const timer = window.setInterval(store.refresh, 15_000);
     return () => {
-      unsubscribe();
-      presence?.leave(threadId);
+      unsubscribe?.();
+      if (kind === "session") presence?.leave(threadId);
       window.removeEventListener("storage", store.externalUpdate);
       window.removeEventListener("focus", store.refresh);
       window.removeEventListener("online", store.refresh);
       window.clearInterval(timer);
     };
-  }, [store, presence, threadId]);
+  }, [store, presence, threadId, kind]);
   return {
     ...snapshot,
+    verified: !!store.getAccount(),
+    posting: store.posting,
+    post: store.post,
     pickerOpen,
     setPickerOpen,
     open: store.open,

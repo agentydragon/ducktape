@@ -303,6 +303,23 @@ async def test_draft_presence_requires_the_requested_session(http: httpx.AsyncCl
     assert (await rpc(http, "app", "ListDraftThreads")).status_code == 503
 
 
+async def test_authored_drafts_are_independent_of_sessions(http: httpx.AsyncClient, peer: Peer) -> None:
+    thread = str(uuid4())
+    target = {"authoredThreadId": thread}
+    listing = (await rpc(http, "app", "ListThreadDrafts", target)).raise_for_status().json()
+    body = {**target, "revisionId": "11111111-1111-8111-8111-111100000001", "text": "private"}
+    assert (await rpc(http, "app", "WriteThreadDraft", {**body, "accountKey": "other"})).status_code == 403
+    body["accountKey"] = listing["accountKey"]
+    (await rpc(http, "app", "WriteThreadDraft", body)).raise_for_status()
+    peer.service.sessions[thread] = session_dispatcher_pb2.Session(session_id=thread)
+    assert (await rpc(http, "app", "WriteThreadDraft", {**body, "threadId": thread})).status_code == 400
+    assert not (await rpc(http, "app", "ListDraftThreads")).raise_for_status().json().get("threadIds")
+    for other in ({"threadId": thread}, {"authoredThreadId": str(uuid4())}):
+        assert not (await rpc(http, "app", "ListThreadDrafts", other)).raise_for_status().json().get("drafts")
+    (draft,) = (await rpc(http, "app", "ListThreadDrafts", target)).raise_for_status().json()["drafts"]
+    assert draft["text"] == "private"
+
+
 async def test_notice_acknowledgements_follow_only_the_same_operator_across_logins_and_replicas(
     app: AppProcess,
     http: httpx.AsyncClient,

@@ -96,7 +96,7 @@ func verifiedOperator(ctx context.Context) (threadstore.Operator, error) {
 	return threadstore.Operator{Issuer: caller.Issuer, Subject: caller.Subject}, nil
 }
 
-// Draft presence, draft content and notices all require the exact retained Session.
+// Session draft presence, Session draft content and notices require the exact retained Session.
 func (h *Handler) requireSession(ctx context.Context, threadID string) (uuid.UUID, error) {
 	id, err := threadTargetID(threadID)
 	if err != nil {

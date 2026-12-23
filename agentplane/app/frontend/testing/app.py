@@ -117,6 +117,12 @@ class AgentplaneFixture:
             [session_id, activity],
         )
 
+    async def hold_posts(self, hold: bool) -> None:
+        await self.page.evaluate("hold => window.agentplaneVisual.holdPosts(hold)", hold)
+
+    async def post_keys(self) -> list[str]:
+        return await self.page.evaluate("window.agentplaneVisual.postKeys")
+
     async def mount_app(self, route: str) -> None:
         await self.page.evaluate("route => window.agentplaneVisual.mountApp(route)", route)
         await expect(self.page.locator("#app > *").first).to_be_attached()
