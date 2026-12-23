@@ -8,7 +8,6 @@ from typing import Annotated, cast
 import httpx
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, RedirectResponse
-from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette import status
 
@@ -17,6 +16,7 @@ from devinfra.claude.session_export.settings import OIDCSettings, ServeSettings,
 from devinfra.claude.session_export.store import SessionStore
 from devinfra.claude.session_export.supervisor import SyncStatus, SyncSupervisor
 from util.oidc_login import LoginConfig, install_login
+from util.vite_bundle_files import ViteBundleFiles
 
 logger = logging.getLogger(__name__)
 
@@ -108,7 +108,7 @@ def _frontend(app: FastAPI, frontend_dir: Path | None) -> None:
         if index.is_file():
 
             def serve_spa() -> FileResponse:
-                return FileResponse(index)
+                return FileResponse(index, headers={"Cache-Control": "no-store"})
 
             def redirect_home() -> RedirectResponse:
                 return RedirectResponse("/sessions", status_code=status.HTTP_307_TEMPORARY_REDIRECT)
@@ -116,7 +116,7 @@ def _frontend(app: FastAPI, frontend_dir: Path | None) -> None:
             app.add_api_route("/sessions", serve_spa, methods=["GET"], include_in_schema=False)
             app.add_api_route("/sync", serve_spa, methods=["GET"], include_in_schema=False)
             app.add_api_route("/", redirect_home, methods=["GET"], include_in_schema=False)
-        app.mount("/", StaticFiles(directory=str(frontend_dir), html=True), name="frontend")
+        app.mount("/", ViteBundleFiles(directory=frontend_dir, html=True), name="frontend")
 
 
 def _proxy_api() -> APIRouter:

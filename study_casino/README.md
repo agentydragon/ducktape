@@ -19,7 +19,7 @@ winnings are never re-gambled. React PWA installable on Windows (Edge/Chrome) an
   (`schema_zod.js` and `.d.ts`)
 - `migrations/`: Alembic, applied at startup against CNPG
 - `frontend/`: `sync.js` (REST + WebSocket client, Zod-parsed), `use_casino.js` (state +
-  mutations hook), one `.jsx` per view/game; bundled via `//devinfra/js:spa_bundle`.
+  mutations hook), one `.jsx` per view/game; bundled via `//devinfra/js:vite_bundle.bzl`.
   The bundle does not ship a service worker; `main.jsx` unregisters workers left by older
   deployments.
 

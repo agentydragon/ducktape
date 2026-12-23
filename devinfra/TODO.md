@@ -9,9 +9,10 @@
 
 ## Move the remaining frontends to Vite
 
-**Operator direction, 2026-12-23.** Keep one frontend toolchain. Agentplane bundles with
+**Operator direction, 2026-12-23.** Keep one frontend toolchain,
 [`vite_bundle`](js/vite_bundle.bzl); everything below still uses esbuild. Convert one entry per PR
-and delete it here when it lands. Also check `gaffer-private` for `spa_bundle` users.
+and delete it here when it lands. Serve Python apps with
+[`ViteBundleFiles`](../util/vite_bundle_files.py). Also check `gaffer-private` for `spa_bundle` users.
 
 - [ ] `props/frontend`: `esbuild_config.mjs` holds the Tailwind plugin, two aliases and `.svg` as
       text; the backend serves the bundle under `/dist/`. Vite's dev server can replace the
@@ -20,9 +21,6 @@ and delete it here when it lands. Also check `gaffer-private` for `spa_bundle` u
       relative asset URLs, and its own nginx image.
 - [ ] `finance/plaid/{link,spend}/ui` and `airlock/frontend`: served under `/static/` and
       `/static/frontend/`, so `vite_bundle` needs Vite's `base`.
-- [ ] `ai_session_archive/frontend`, `aiquota/frontend`, `devinfra/claude/session_export/frontend` and
-      `study_casino/frontend`: served from `/` as a directory. Expect little beyond the BUILD change
-      and dropping the `main.css` link from `index.html`.
 - [ ] `attendant/viewer` and `platform_sessions/frontend`: their servers list `main.js` and `main.css`
       by name and must also serve `chunks/`. The latter's page is `status.html`, while the shared
       config expects `index.html`.
@@ -34,11 +32,6 @@ and delete it here when it lands. Also check `gaffer-private` for `spa_bundle` u
 - [ ] Then delete `spa_bundle.bzl`, `spa_fingerprint.py`, `aspect_rules_esbuild` and the esbuild npm
       dependencies. `//devinfra/js/debundle/integration/excalidraw:bundle` uses esbuild's output as
       its test corpus; decide whether it keeps esbuild.
-
-**Gotcha:** `vite_bundle` keeps the names `index.html`, `main.js` and `main.css`, so a server must
-revalidate them. Starlette's `StaticFiles` derives its ETag from mtime and size, and Bazel normalizes
-mtimes: two builds of the same size look unchanged. Agentplane hashes content instead
-([`static_site.py`](../agentplane/app/frontend/serving/static_site.py)).
 
 ## `@pytest.mark.asyncio` ban
 

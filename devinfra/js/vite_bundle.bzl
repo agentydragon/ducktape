@@ -10,15 +10,18 @@ load("@npm_ducktape//:vite/package_json.bzl", vite_bin = "bin")
 def vite_bundle(name, srcs, visibility = None):
     """Bundle the calling package's `index.html` and what it loads into a served `dist` directory.
 
-    `main.js` and `main.css` keep those names, so a server must revalidate them along with
-    `index.html`. Every other script and stylesheet is content-hashed under `chunks/` and can be
-    cached forever. Library code from the first load gets its own chunk, so editing app code leaves
-    it cached. Vite adds the stylesheet and preload links to the page itself.
+    `main.js` and `main.css` keep those names, so browsers must revalidate them along with
+    `index.html`. A server must do that by content: Bazel normalizes mtimes, and a rebuild that
+    changes only the chunk names in these files keeps their size. In Python, use
+    `//util:vite_bundle_files`. Every other script and stylesheet is content-hashed under `chunks/`
+    and can be cached forever. Library code from the first load gets its own chunk, so editing app
+    code leaves it cached. Vite adds the stylesheet and preload links to the page itself.
 
     Args:
         name: Target name.
-        srcs: `index.html`, which loads `/main.js`; the `ts_library` emitting that `main.js`; and
-            files under `public/`, copied to the root of `dist` as they are.
+        srcs: `index.html`, which loads the entry module from the package root, such as `/main.js`;
+            the library with that module; and files under `public/`, copied to the root of `dist` as
+            they are.
         visibility: Visibility of the directory target.
     """
     vite_bin.vite(

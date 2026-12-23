@@ -7,7 +7,6 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
-from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
@@ -28,6 +27,7 @@ from ai_session_archive.models import (
 )
 from ai_session_archive.web_settings import WebSettings
 from util.oidc_login import LoginConfig, install_login
+from util.vite_bundle_files import ViteBundleFiles
 
 
 class Machines(BaseModel):
@@ -158,5 +158,5 @@ def create_app(*, engine: Engine, settings: WebSettings, frontend_dir: Path | No
         def session_page(session_id: str) -> FileResponse:
             return FileResponse(index, headers={"Cache-Control": "no-store"})
 
-        app.mount("/", StaticFiles(directory=frontend_dir), name="frontend")
+        app.mount("/", ViteBundleFiles(directory=frontend_dir), name="frontend")
     return app

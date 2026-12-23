@@ -77,8 +77,9 @@ from study_casino.rng import ActionRngFactory, AuditedRandom
 from study_casino.state import AdminUsersResponse, DeploymentInfo, HealthResponse, MeResponse, StateDump
 from study_casino.stats import CasinoStats
 from study_casino.store import ActionMutation, ActionRejectedError, ServerActionMutator, SqlStore
-from study_casino.web_support import CasinoStaticFiles, WSManager
+from study_casino.web_support import WSManager
 from util.oidc_login import current_session, install_login_routes
+from util.vite_bundle_files import ViteBundleFiles
 
 # SQLAlchemy loads the psycopg dialect at runtime via the `postgresql+psycopg://`
 # URL scheme; nothing imports it directly, so Gazelle cannot see the dependency.
@@ -577,7 +578,7 @@ def create_app(settings: Settings, *, store: SqlStore | None = None, mount_front
 
     frontend_dist = settings.frontend_dist_dir or (Path(__file__).parent / "frontend" / "dist")
     if frontend_dist.exists():
-        app.mount("/", CasinoStaticFiles(directory=str(frontend_dist), html=True), name="frontend")
+        app.mount("/", ViteBundleFiles(directory=frontend_dist, html=True), name="frontend")
     else:
         logger.warning("frontend dist dir %s not found — serving API only", frontend_dist)
 
