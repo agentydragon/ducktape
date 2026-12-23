@@ -5,7 +5,7 @@ import json
 import sqlite3
 import sys
 import tarfile
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager, closing
 from pathlib import Path
 from typing import Any
@@ -16,7 +16,6 @@ import pytest
 import yaml
 from google.protobuf.duration_pb2 import Duration
 from kubernetes_asyncio import client as k8s
-from tenacity import AsyncRetrying, retry_if_exception_type, wait_fixed
 
 from agentplane.controlplane.environments.v1 import (
     environment_service_pb2 as environments_pb,
@@ -228,12 +227,7 @@ async def _wait_for_dispatcher_replicas(cluster: Cluster, count: int) -> list[di
 
 @asynccontextmanager
 async def _replace_original_with_peer(
-    cluster: Cluster,
-    deployment_uid: str,
-    evidence: dict[str, object],
-    *,
-    crictl_command: tuple[str, ...] | None = None,
-    before_replacement: Callable[[], Awaitable[None]] | None = None,
+    cluster: Cluster, deployment_uid: str, evidence: dict[str, object], *, crictl_command: tuple[str, ...] | None = None
 ) -> AsyncIterator[str]:
     with tracer.start_as_current_span("system_test.dispatcher.peer_lifetime"):
         (original,) = await _wait_for_dispatcher_replicas(cluster, 1)
@@ -262,8 +256,6 @@ async def _replace_original_with_peer(
             live = await _wait_for_dispatcher_replicas(cluster, 2)
             assert any(pod["metadata"]["uid"] == original_uid for pod in live), "original Sessions replica disappeared"
             (peer,) = [pod for pod in live if pod["metadata"]["uid"] != original_uid]
-            if before_replacement is not None:
-                await before_replacement()
             if crictl_command is None:
                 await _delete_pod(cluster, original["metadata"]["name"], original_uid)
             else:
@@ -1113,127 +1105,3 @@ async def controller_succession(cluster: Cluster) -> None:
         await continuity()
         async with native_environment_client(cluster) as environment:
             await delete_sandbox(environment, target)
-
-
-async def controller_mid_pass_crash(cluster: Cluster, crictl_command: tuple[str, ...], phase: str) -> None:
-    """Stop the owner during a real database write, without a serving-image fault switch."""
-    name = f"crash-{uuid4().hex[:8]}"
-    # Each trigger is scoped to one row. Other Environments should still reconcile.
-    table, event, condition = {
-        "create": ("sandbox_child_create", "DELETE", "OLD.kind='Pod'"),
-        "bind": ("environment_runner_credential", "INSERT", "NEW.pod_uid IS NOT NULL"),
-        "quiesce": ("environment_lifecycle", "INSERT", "NEW.quiesced_incarnation_uid IS NOT NULL"),
-        "remove": ("sandbox_record", "DELETE", "true"),
-    }[phase]
-    owner_name = (
-        "(SELECT name FROM environment_records.sandbox_record WHERE uid=NEW.environment_uid)"
-        if event == "INSERT"
-        else "OLD.name"
-    )
-    setup = f"""
-CREATE FUNCTION test_hold_controller() RETURNS trigger LANGUAGE plpgsql AS $$
-BEGIN
-    IF {owner_name}=TG_ARGV[0] AND ({condition}) THEN
-        PERFORM pg_advisory_xact_lock(16422, 2);
-    END IF;
-    IF TG_OP='DELETE' THEN RETURN OLD; END IF;
-    RETURN NEW;
-END $$;
-CREATE TRIGGER test_hold_controller BEFORE {event} ON environment_records.{table}
-FOR EACH ROW EXECUTE FUNCTION test_hold_controller('{name}');
--- Force the two initial claims onto different processes without choosing
--- a winner or writing ownership ourselves. All renewals run normally.
-CREATE FUNCTION test_split_owners() RETURNS trigger LANGUAGE plpgsql AS $$
-BEGIN
-    IF NEW.name=TG_ARGV[0] || '-other' AND OLD.controller_owner IS NULL
-       AND NEW.controller_owner=(SELECT controller_owner FROM environment_records.sandbox_record WHERE name=TG_ARGV[0]) THEN
-        RETURN NULL;
-    END IF;
-    RETURN NEW;
-END $$;
-CREATE TRIGGER test_split_owners BEFORE UPDATE OF controller_owner ON environment_records.sandbox_record
-FOR EACH ROW EXECUTE FUNCTION test_split_owners('{name}');
-SELECT pg_advisory_lock(16422, 2);
-SELECT 'test-gate-held';
-"""
-    release = f"""
-SELECT pg_advisory_unlock(16422, 2);
-DROP TRIGGER IF EXISTS test_split_owners ON environment_records.sandbox_record;
-DROP FUNCTION IF EXISTS test_split_owners();
-DROP TRIGGER IF EXISTS test_hold_controller ON environment_records.{table};
-DROP FUNCTION IF EXISTS test_hold_controller();
-"""
-    async with scenario_identity(cluster, name, list(LAUNCH_DEFAULT_POLICY_SETS)) as identity:
-
-        def request(sandbox: str) -> environments_pb.CreateEnvironmentRequest:
-            return environments_pb.CreateEnvironmentRequest(
-                name=sandbox, template=POD_TEMPLATE, acting_identity_uid=identity["uid"]
-            )
-
-        async with _held_database_gate(cluster, DATABASE, setup, release):
-            async with native_environment_client(cluster) as environment:
-                target = await environment.create_environment(request(name))
-                if phase in ("quiesce", "remove"):
-                    await environment.wait_for_environment(target, is_ready, timeout_s=BOUND_SECONDS)
-                    await environment.suspend_environment(target)
-                if phase == "remove":
-                    await environment.wait_for_environment(target, is_stopped, timeout_s=BOUND_SECONDS)
-                    await environment.delete_environment(target)
-            async with asyncio.timeout(BOUND_SECONDS):
-                query = "SELECT EXISTS (SELECT FROM pg_locks WHERE locktype='advisory' AND classid=16422 AND objid=2 AND NOT granted)"
-                async for attempt in AsyncRetrying(wait=wait_fixed(0.2), retry=retry_if_exception_type(AssertionError)):
-                    with attempt:
-                        assert (await cluster.kubectl(*psql_command(DATABASE, query))).strip() == "t"
-            previous = await _sandbox_owner(cluster, name)
-            assert previous.startswith(WORKLOAD + "-")
-            starting = phase in ("create", "bind")
-            pod_uid = (await cluster.get_object("pod", name))["metadata"]["uid"] if starting else None
-            uid = (await cluster.get_object("deployment", WORKLOAD))["metadata"]["uid"]
-            other_name = f"{name}-other"
-            async with native_environment_client(cluster) as environment:
-                other = await environment.create_environment(request(other_name))
-            peer_owner = ""
-            other_incarnation = ""
-
-            async def both_active() -> None:
-                nonlocal peer_owner, other_incarnation
-                async with native_environment_client(cluster) as client:
-                    view = await client.wait_for_environment(other, is_ready, timeout_s=BOUND_SECONDS)
-                    other_incarnation = view.observed_state.runtime_incarnation_uid
-                    assert other_incarnation
-                peer_owner = await _sandbox_owner(cluster, other_name)
-                assert peer_owner.startswith(WORKLOAD + "-")
-                assert peer_owner != previous
-                assert await _sandbox_owner(cluster, name) == previous
-
-            async with (
-                _replace_original_with_peer(
-                    cluster, uid, {}, crictl_command=crictl_command, before_replacement=both_active
-                ),
-                native_environment_client(cluster) as environment,
-            ):
-                view = await environment.wait_for_environment(other, is_ready, timeout_s=BOUND_SECONDS)
-                assert view.observed_state.runtime_incarnation_uid == other_incarnation
-                assert await _sandbox_owner(cluster, other_name) == peer_owner
-                await environment.suspend_environment(other)
-                await environment.wait_for_environment(other, is_stopped, timeout_s=BOUND_SECONDS)
-                assert await _sandbox_owner(cluster, other_name) == peer_owner
-        async with native_environment_client(cluster) as environment:
-            if starting:
-                ready = await environment.wait_for_environment(target, is_ready, timeout_s=BOUND_SECONDS)
-                assert ready.observed_state.runtime_incarnation_uid == pod_uid
-                successor = await _sandbox_owner(cluster, name)
-                assert successor.startswith(WORKLOAD + "-")
-                assert successor != previous
-                await delete_sandbox(environment, target)
-            else:
-                if phase == "quiesce":
-                    # Watch the original request through handoff. A second
-                    # suspend could hide a lost request or race reconnection.
-                    await environment.wait_for_environment(target, is_stopped, timeout_s=BOUND_SECONDS)
-                    successor = await _sandbox_owner(cluster, name)
-                    assert successor.startswith(WORKLOAD + "-")
-                    assert successor != previous
-                    await environment.delete_environment(target)
-                await environment.wait_for_environment_removal(target, timeout_s=BOUND_SECONDS)
-            await delete_sandbox(environment, other)

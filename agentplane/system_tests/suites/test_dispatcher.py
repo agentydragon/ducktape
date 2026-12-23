@@ -32,11 +32,5 @@ async def test_controller_succession_preserves_runtime(cluster: Cluster) -> None
     await dispatcher.controller_succession(cluster)
 
 
-@pytest.mark.timeout(600)
-@pytest.mark.parametrize("phase", ["create", "bind", "quiesce", "remove"])
-async def test_controller_mid_pass_crash(crictl_command: tuple[str, ...], cluster: Cluster, phase: str) -> None:
-    await dispatcher.controller_mid_pass_crash(cluster, crictl_command, phase)
-
-
 if __name__ == "__main__":
     pytest_bazel.main()

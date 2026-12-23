@@ -39,6 +39,15 @@ must finish before it allows.
 Use the named synchronization point before injecting a fault. Check recovery on the same
 Session. A successful follow-up alone cannot prove what happened to the original operation.
 
+- **Sandbox owner lost mid-write.** Component tests hand the Sandbox to a successor at each step:
+  [TestLostPodCreateReplyAcrossRestart](../controlplane/environments/internal/controller/controller_test.go)
+  (Pod create), [TestStaleEmptyWorkloadCannotUnbindSuccessor](../controlplane/environments/internal/controller/controller_test.go)
+  and [TestWriterLossDuringCredentialRevocation](../controlplane/environments/controlplane/writer_test.go)
+  (credential bind and revoke), [TestLostQuiesceReplyAcrossLeaderChange](../controlplane/environments/internal/controller/controller_test.go)
+  (quiesce) and [TestADeletionRequestKeepsTheRecordUntilRemove](../controlplane/environments/internal/recordstore/writes_integration_test.go)
+  (removal). [TestScopedWriterHandoff](../controlplane/environments/controlplane/catalog_test.go) checks that
+  a lost database connection frees the writer. On k3s, `test_controller_succession_preserves_runtime`
+  replaces the owning replica with a live Runtime, and `test_dispatcher_crash` kills it mid-delivery.
 - **Dispatcher lost after admission.** [test_replica_dies_after_runtime_admission_and_peer_recovers_session](../system_tests/suites/test_dispatcher_crash.py)
   holds settlement in PostgreSQL until the delivering Pod is killed. The peer's receipt
   must match the single admission in the archived Runtime journal. A second command must

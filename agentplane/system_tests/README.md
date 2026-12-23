@@ -25,9 +25,8 @@ of truth for exact case membership.
 ## Suite entrypoints
 
 Each Bazel shard starts its own k3s fixture stack. Scenarios share a stack only when their
-resource changes are compatible. `test_dispatcher` uses two shards so ownership leases can
-expire in parallel. Each shard runs its cases serially because they change the same Deployment
-and install database triggers. `test_dispatcher_crash` tests command delivery on a separate stack.
+resource changes are compatible. `test_dispatcher` runs its cases serially because they change
+the same Deployment. `test_dispatcher_crash` tests command delivery on a separate stack.
 The fixture client presents the App service SVID for the Dispatcher RPCs.
 
 | Target                                                                 | Coverage                                              |
