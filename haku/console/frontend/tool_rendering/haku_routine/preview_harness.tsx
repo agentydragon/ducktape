@@ -5,6 +5,7 @@ import { hakuTheme } from "../../theme";
 import { approvalDisplayFields } from "../../tool_call_state";
 import { ToolCallCard } from "../../tool_call_card";
 import type { PreviewVariant } from "../vocabulary";
+import "../../preview_styles.css";
 
 const {
   __TITLE__: title,

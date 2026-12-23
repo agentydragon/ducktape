@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import tailwindcss from "@tailwindcss/vite";
 
 const HASHED = "chunks/[name]-[hash]";
+const HASH_ENTRY = Boolean(process.env.VITE_BUNDLE_HASH_ENTRY);
 
 /** ts_library writes a `.js.map` beside each module; without this, stack traces stop at tsc's output. */
 const compiledSourceMaps = {
@@ -48,9 +49,9 @@ export default {
       // By default Rolldown keeps modules shared with on-demand chunks in main.js; see chunksNeverImportEntry.
       experimental: { chunkOptimization: false },
       output: {
-        entryFileNames: "main.js",
+        entryFileNames: HASH_ENTRY ? `${HASHED}.js` : "main.js",
         chunkFileNames: `${HASHED}.js`,
-        assetFileNames: ({ names }) => (names.includes("main.css") ? "main.css" : `${HASHED}[extname]`),
+        assetFileNames: ({ names }) => (!HASH_ENTRY && names.includes("main.css") ? "main.css" : `${HASHED}[extname]`),
         codeSplitting: {
           // Libraries the first load needs, apart from app code so that they stay cached across deploys.
           // Without `$initial` this would pull on-demand libraries into the first load.

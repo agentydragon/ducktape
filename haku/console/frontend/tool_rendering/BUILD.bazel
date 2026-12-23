@@ -52,11 +52,6 @@ ts_library(
     ],
 )
 
-filegroup(
-    name = "tailwind_srcs",
-    srcs = glob(["*.tsx"]),
-)
-
 haku_vitest_test(
     name = "index_test",
     srcs = ["index.test.ts"],

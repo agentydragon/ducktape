@@ -1,9 +1,9 @@
-# Cache policy for the static content nginx serves ITSELF (fingerprinted assets are immutable; the
+# Cache policy for the static content nginx serves ITSELF (hashed chunks are immutable; the
 # SPA shell is never stored). Backend responses are NOT listed here — the FastAPI app owns
 # their Cache-Control (haku/console/app.py `_cache_control_for_path`) and the proxied locations below
 # pass it through untouched.
-# Cache fingerprinted successful assets forever, but never preserve a redirect or transient error.
-map $status $haku_asset_cache_control {
+# Cache successful chunks forever, but never preserve a redirect or transient error.
+map $status $haku_chunk_cache_control {
   200     "public, max-age=31536000, immutable";
   206     "public, max-age=31536000, immutable";
   304     "public, max-age=31536000, immutable";
@@ -25,7 +25,7 @@ server {
   gzip_proxied any;
   gzip_min_length 1024;
   gzip_types application/javascript application/json image/svg+xml text/css;
-  # Responses vary by Accept-Encoding, and the fingerprinted assets are cached `immutable` by any
+  # Responses vary by Accept-Encoding, and the hashed chunks are cached `immutable` by any
   # shared cache in front of us.
   gzip_vary on;
 
@@ -46,13 +46,13 @@ server {
   # geolocation + screenshot permissions to the shell origin so neither is ever delegated to the
   # framed haku-ui iframe — docs/containment.md.)
 
-  location /_console/assets/ {
-    alias /usr/share/nginx/html/dist/assets/;
+  location /_console/chunks/ {
+    alias /usr/share/nginx/html/dist/chunks/;
     try_files $uri =404;
     add_header Content-Security-Policy
       "frame-src 'self' ${HAKU_CONSOLE_HAKU_UI_URL} ${HAKU_CONSOLE_AUTH_ORIGIN}; frame-ancestors 'none'"
       always;
-    add_header Cache-Control $haku_asset_cache_control always;
+    add_header Cache-Control $haku_chunk_cache_control always;
     add_header Referrer-Policy "no-referrer" always;
     add_header Permissions-Policy "geolocation=(self), display-capture=(self)" always;
   }
