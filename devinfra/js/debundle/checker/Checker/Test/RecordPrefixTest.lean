@@ -129,6 +129,41 @@ private def negatedField : IO Unit := do
     let .throw (.error .reference _) _ := Machine.runProgram World.probe [] 64 bad
       | throw (IO.userError "expected uninitialized alias")
 
+/-- Equal IDs before a barrier need not mean equal stores or budgets. A
+promised read costs more than the following literal. A failed comparison
+must leave each scan with its own value, threshold and world requirement. -/
+private def partialAgreement : IO Unit := do
+  let program (host : Bool) := Program.single [
+    .decl .const "angle" (if host then .get (.prim (.globalRef "Math") []) (.str "PI") else .num 7),
+    .decl .const "flag" (.bool true),
+    .ite (.var "flag") (.expr (.num 1)) (.expr (.num 2))]
+  let world := HostPremises.ecmascript.specialize World.probe
+  for (left,right) in [(true,true),(true,false),(false,true)] do
+    let pair ← IO.ofExcept (checkProbePair (program left) (program right))
+    let rows := OrderedMachine.scheduleRows pair
+    let ready := pair.before.ready
+    let some cuts := Compose.scanPair [.ecmascript] ready rows.before.units rows.after.units false
+      | throw (IO.userError "missing partial budgets")
+    let check {us} (front : Compose.Front (Compose.Budget [.ecmascript]) ready us) (host : Bool) : IO Unit := do
+      unless front.done.map LinkedUnit.id == [0,1] && front.rest.map LinkedUnit.id == [2] do
+        throw (IO.userError "lost the conditional at the partial cut")
+      if (Compose.prefix? [.ecmascript] ready us).isSome then
+        throw (IO.userError "accepted an incomplete prefix as a full budget")
+      let ⟨used,budget⟩ := front.budget
+      unless used == host do throw (IO.userError "wrong host requirement at the partial cut")
+      let start := linkState world [] ready
+      let .fuel := Machine.runUnits (budget.threshold - 1) front.done start
+        | throw (IO.userError "partial budget overestimated the fuel threshold")
+      let .ok () reached := Machine.runUnits budget.threshold front.done start
+        | throw (IO.userError "partial budget underestimated the fuel threshold")
+      let some cell := front.done.head?.bind (·.env.vars.lookup "angle") | throw (IO.userError "no angle binding")
+      let expected := if host then StableIntrinsic.standardMathPI.property.value.val else Val.num 7
+      unless (reached.cellAt cell).bind Binding.value == some expected &&
+          (budget.next.cellAt cell).bind Binding.value == some expected do
+        throw (IO.userError "partial budget used the other order's store")
+    check cuts.left left
+    check cuts.right right
+
 /-- The exact prefix stops at a conditional. A later swap can use the
 binding established after it, but cannot read the registry before its
 initializer. The setter call stays in the common suffix. -/
@@ -164,6 +199,7 @@ private def interruptedRegistry : IO Unit := do
         throw (IO.userError "accepted a read before registry initialization")
 
 public def main : IO Unit := do
+  partialAgreement
   interruptedRegistry
   negatedField
   mixedIntervals
