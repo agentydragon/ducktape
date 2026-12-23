@@ -18,7 +18,7 @@ func (r *Driver) compact(ctx context.Context, owner sessionstore.Owner, live *li
 	if err != nil {
 		var providerRead *sessionstore.ProviderAdvanceReadError
 		if errors.As(err, &providerRead) {
-			return &deferredProviderError{cause: providerRead.Cause}
+			return &deferredError{cause: providerRead.Cause}
 		}
 		return err
 	}
@@ -77,7 +77,7 @@ func (r *Driver) compact(ctx context.Context, owner sessionstore.Owner, live *li
 		intentID, wire, err = r.store.BeginCompactionRetry(ctx, owner, frontier.IntentID, original, policy)
 	}
 	if err != nil {
-		return &deferredProviderError{cause: err}
+		return &deferredError{cause: err}
 	}
 	result, err := r.sampleProvider(ctx, owner, session, intentID, plan.Sampler, wire, extraHeaders, true)
 	if err != nil {

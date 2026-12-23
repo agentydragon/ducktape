@@ -290,8 +290,10 @@ Both work scans include accepted commands after the previous turn stopped, inclu
 provider rejection. The conversation's stopped flag prevents further sampling for that turn;
 it does not prevent processing newly admitted input. An idle Session with no pending work is not
 selected. A blocked Session is excluded unless its recorded JavaScript host is not the scanning
-runtime's; such a Session is selected so that its new owner settles and unblocks it (see host loss
-below). Admission and wakeups never clear a blocked Session or replay a rejected or uncertain
+runtime's, or nothing outside the sampler can still change its blocked work: setup finished, no
+cell or process is live, and every unresolved intent is a provider sampling request. Either is selected so
+that its new owner settles and unblocks it (see host loss below), the second even with no other
+pending work. Admission and wakeups never clear a blocked Session or replay a rejected or uncertain
 effect.
 
 Reconciliation is level-triggered: the runtime subscribes before its initial ownership/work scan,
@@ -708,7 +710,12 @@ opens. A host restart within one Pod rotates that generation. Before the next mo
 owner compares it under the lease fence. If it differs, or an older owner generation left an intent
 or live cell behind without blocking the Session (that generation is fenced and can never settle
 them), the sampler settles the lost work in one transaction and continues; it never blocks the
-Session on it. A retained block from an older image on the current host still requires review. Every unresolved
+Session on it. A block on the current host that only a provider sampling request keeps, such as one left
+by a database stall while a turn failed, settles the same way; a block with no remaining
+unresolved work is cleared with a `RECOVERY` boundary. A block that a cell, process, other
+intent or setup keeps on the current host still requires review. If the settling transaction
+itself exceeds the store's operation timeout, the owner releases the Session with its work intact
+for the next claim instead of failing the turn. Every unresolved
 intent is abandoned as an unknown remote outcome with no automatic replay: nested tool and executor
 intents, the cell intent of the running cell, and a pending provider sampling or compaction
 intent, whose partial stream is not committed as model output (`ConversationReconciled` marks its
@@ -725,8 +732,8 @@ Session an earlier owner had blocked on this state. The turn continues so the mo
 to do. The transaction clears the old host marker, so a retry cannot duplicate the notice. The
 marker is set again only after a logical Session is created on a real host. A first use with no
 marker and an ordinary same-host reacquisition do not add a notice. Work scans select a blocked
-Session whose recorded host is not the scanning runtime's, so a wedge never outlives the host that
-caused it.
+Session whose recorded host is not the scanning runtime's, or whose block only a provider
+sampling request keeps, so a wedge never outlives the host or the failure that caused it.
 
 Invalid `exec`/`wait` arguments and unknown, completed or foreign JavaScript cell handles return
 error text in the matching model tool output without dispatching to the runtime or executor.
@@ -901,7 +908,7 @@ repeating work. Recovery keeps the executor incarnation fence and never reissues
 Setup failures remain terminal. Unresolved provider requests require separate stream reconciliation.
 If the sampler cannot validate the pending intent or its ownership, it leaves the Session blocked or
 rejects the transaction. HarnessHost reports persistent blocks in `central_sampler_v1.blocked`.
-A retained block from a previous image may also settle when its recorded JavaScript host is replaced.
+A block that only a provider sampling request keeps settles at the next claim (see host loss above).
 
 An authenticated caller for the same account can
 call `SamplerAdmin.RecoverSession` with the reviewed History cursor and an operator note

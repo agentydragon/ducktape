@@ -1642,8 +1642,8 @@ func TestStoreCodeHostLossAbandonsLiveProcessHandleWithRetainedEvidence(t *testi
 // generation; the successor abandons the partial stream without committing output and samples
 // again, which is not an external effect.
 func TestStoreStaleGenerationSamplingIntentIsAbandonedForResampling(t *testing.T) {
-	// "blocked": an earlier release of this service failed the turn on the pending intent and
-	// blocked the Session; the host marker is NULL because no cell ever ran.
+	// "blocked": a failure around the request, such as a database stall, failed the turn on the
+	// pending intent and blocked the Session; the host marker is NULL because no cell ever ran.
 	for _, blocked := range []bool{false, true} {
 		t.Run(fmt.Sprintf("blocked=%v", blocked), func(t *testing.T) {
 			store, session, owner := claimedSession(t)
@@ -1666,22 +1666,13 @@ func TestStoreStaleGenerationSamplingIntentIsAbandonedForResampling(t *testing.T
 			}
 			instance := uuid.NewString()
 			recoverable, err := store.RecoverableSessions(t.Context(), nil, 10, instance)
-			if err != nil || blocked != (len(recoverable) == 0) {
+			if err != nil || !slices.Equal(recoverable, []string{session.ID}) {
 				t.Fatalf("work scan selection: blocked=%v recoverable=%v err=%v", blocked, recoverable, err)
 			}
 			successor := claim(t, store, session)
 			changed, err := store.ReconcileCodeHostLoss(t.Context(), successor, instance, protocol.ExecEncodingFreeform)
-			if err != nil || changed == blocked {
+			if err != nil || !changed {
 				t.Fatalf("stale pending sampling settlement: blocked=%v changed=%v err=%v", blocked, changed, err)
-			}
-			if blocked {
-				// The block was recorded on the host still serving the Session: a reviewed
-				// decision that only an operator, or losing that host, settles.
-				still, err := store.GetSession(t.Context(), session.ID, "fixture-account")
-				if err != nil || !still.Blocked {
-					t.Fatalf("same-host block was cleared: blocked=%v err=%v", still.Blocked, err)
-				}
-				return
 			}
 			var retainedRequest, retainedResult []byte
 			if err := store.DB().QueryRowContext(t.Context(), `SELECT request_json, result_json FROM sampler_intent WHERE id=$1`, intentID).
@@ -1706,12 +1697,67 @@ func TestStoreStaleGenerationSamplingIntentIsAbandonedForResampling(t *testing.T
 			if err != nil || settled.Blocked {
 				t.Fatalf("Session still blocked after settlement: blocked=%v err=%v", settled.Blocked, err)
 			}
+			// The failure settled the cut command as unknown; the unblocked Session takes new input.
+			next := "cut"
+			if blocked {
+				next = "after-block"
+				admitInput(t, store, session.ID, next, "Continue")
+			}
 			command, err := store.NextCommand(t.Context(), successor, session.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if command == nil || command.ID != "cut" {
-				t.Fatalf("successor cannot resume the command to resample: command=%+v", command)
+			if command == nil || command.ID != next {
+				t.Fatalf("successor cannot continue the Session: command=%+v, want %s", command, next)
+			}
+		})
+	}
+}
+
+// A block that nothing outside the Sampler can still change settles at the next claim, even with
+// no work left to select the Session; one that executor work or a failed setup keeps waits for its
+// host to be lost or for operator recovery.
+func TestStoreBlockSettlesAtNextClaimOnlyWithoutOutsideEffects(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		seed    func(*testing.T, *Store, *Session, Owner)
+		settles bool
+	}{
+		{name: "no unresolved work", settles: true, seed: func(*testing.T, *Store, *Session, Owner) {}},
+		{name: "live process", seed: func(t *testing.T, store *Store, _ *Session, owner Owner) {
+			if err := store.RegisterProcess(t.Context(), owner, "fixture-live-process", false); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "unresolved tool intent", seed: func(t *testing.T, store *Store, _ *Session, owner Owner) {
+			if _, err := store.RecordNested(t.Context(), owner, IntentTool, map[string]any{"tool": "exec"}); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "failed setup", seed: func(t *testing.T, store *Store, session *Session, _ Owner) {
+			postgres.Exec(t, store.DB(), `UPDATE sampler_session SET setup_state=$2 WHERE id=$1`, session.ID, int32(sessionpb.SetupState_SETUP_STATE_FAILED))
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store, session, owner := claimedSession(t)
+			tc.seed(t, store, session, owner)
+			seedLegacyBlock(t, store, session)
+			if err := store.Release(t.Context(), owner); err != nil {
+				t.Fatal(err)
+			}
+			instance := uuid.NewString()
+			recoverable, err := store.RecoverableSessions(t.Context(), nil, 10, instance)
+			if err != nil || slices.Contains(recoverable, session.ID) != tc.settles {
+				t.Fatalf("work scan selected=%v, want %v (err=%v)", recoverable, tc.settles, err)
+			}
+			successor := claim(t, store, session)
+			changed, err := store.ReconcileCodeHostLoss(t.Context(), successor, instance, protocol.ExecEncodingFreeform)
+			if err != nil || changed != tc.settles {
+				t.Fatalf("reconcile changed=%v err=%v, want changed=%v", changed, err, tc.settles)
+			}
+			got, err := store.GetSession(t.Context(), session.ID, "fixture-account")
+			if err != nil || got.Blocked == tc.settles {
+				t.Fatalf("blocked=%v err=%v, want blocked=%v", got.Blocked, err, !tc.settles)
 			}
 		})
 	}

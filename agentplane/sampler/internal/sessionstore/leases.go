@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/postgres"
@@ -24,10 +25,24 @@ const sessionWork = `(ss.setup_state=$2
 		OR EXISTS(SELECT 1 FROM sampler_process proc WHERE proc.conversation_id=c.id AND proc.status NOT IN ('exited','exited_unread','abandoned'))
 		OR EXISTS(SELECT 1 FROM sampler_intent intent WHERE intent.conversation_id=c.id AND intent.result_json IS NULL))`
 
-// RecoverableSessions lists unowned Sessions with pending work. A blocked Session is included
-// only when its recorded JavaScript host is not instanceID: the owner that claims it settles the
-// lost work in ReconcileCodeHostLoss and unblocks it, so a wedge never outlives the host that
-// caused it, while a block recorded on the host still serving the Session waits for its operator.
+// settleableBlock holds for a blocked Session (alias ss, its conversation c) that nothing outside
+// the Sampler can still change: setup finished, no cell or process is live, and every unresolved
+// intent is a provider sampling request, which is not an external mutation. Such a block came from
+// a failure around that request, such as a database stall, and settles at the next claim.
+// Compaction keeps its operator boundary.
+var settleableBlock = fmt.Sprintf(`(ss.blocked AND ss.setup_state IN (%d,%d)
+		AND NOT EXISTS(SELECT 1 FROM sampler_intent intent WHERE intent.conversation_id=c.id AND intent.result_json IS NULL
+			AND intent.effect_kind<>'sampling')
+		AND NOT EXISTS(SELECT 1 FROM sampler_cell cell WHERE cell.conversation_id=c.id AND cell.status='live')
+		AND NOT EXISTS(SELECT 1 FROM sampler_process proc WHERE proc.conversation_id=c.id AND proc.status NOT IN ('exited','exited_unread','abandoned'))
+		AND (c.pending_intent_kind IS NULL OR c.pending_intent_kind='sampling'))`,
+	int32(sessionpb.SetupState_SETUP_STATE_NOT_REQUIRED), int32(sessionpb.SetupState_SETUP_STATE_SUCCEEDED))
+
+// RecoverableSessions lists unowned Sessions with pending work or a settleable block. A blocked
+// Session is included when its recorded JavaScript host is not instanceID, or when its block is
+// settleable: the owner that claims it settles the lost work in ReconcileCodeHostLoss and unblocks
+// it, so a wedge never outlives the host or the failure that caused it. A block that executor work
+// keeps, recorded on the host still serving the Session, waits for its operator.
 func (s *Store) RecoverableSessions(ctx context.Context, exclude []string, limit int, instanceID string) ([]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
@@ -41,9 +56,10 @@ func (s *Store) RecoverableSessions(ctx context.Context, exclude []string, limit
 		exclude = []string{}
 	}
 	return postgres.QueryColumn[string](ctx, s.db, `SELECT ss.id FROM sampler_session ss JOIN sampler_conversation c ON c.id=ss.conversation_id
-		WHERE (ss.blocked=FALSE OR c.code_host_instance IS NOT NULL AND c.code_host_instance<>$5::uuid)
-		AND (c.owner IS NULL OR c.lease_until IS NULL OR c.lease_until<=clock_timestamp())
-		AND NOT (ss.id=ANY($1::varchar[])) AND `+sessionWork+`
+		WHERE (c.owner IS NULL OR c.lease_until IS NULL OR c.lease_until<=clock_timestamp())
+		AND NOT (ss.id=ANY($1::varchar[]))
+		AND ((ss.blocked=FALSE OR c.code_host_instance IS NOT NULL AND c.code_host_instance<>$5::uuid) AND `+sessionWork+`
+			OR `+settleableBlock+`)
 		ORDER BY ss.id LIMIT $4`, pq.Array(exclude), int32(sessionpb.SetupState_SETUP_STATE_RUNNING),
 		int32(samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED), limit, instanceID)
 }

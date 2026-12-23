@@ -22,7 +22,7 @@ func (r *Driver) controlledAdvance(ctx context.Context, sessionID string, owner 
 	if err != nil {
 		var providerRead *sessionstore.ProviderAdvanceReadError
 		if errors.As(err, &providerRead) {
-			return "", &deferredProviderError{cause: providerRead.Cause}
+			return "", &deferredError{cause: providerRead.Cause}
 		}
 		return "", err
 	}
@@ -230,7 +230,7 @@ func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, live *li
 	if frontier != nil && frontier.RetrySuppressed == sessionstore.ProviderRetrySuppressionHostLoss {
 		conversation, err = r.store.PrepareSamplingContext(ctx, owner)
 		if err != nil {
-			return "", &deferredProviderError{cause: err}
+			return "", &deferredError{cause: err}
 		}
 	}
 
@@ -262,7 +262,7 @@ func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, live *li
 		step.id, step.wire, err = r.store.BeginSamplingRetry(ctx, owner, frontier.IntentID, policy)
 	}
 	if err != nil {
-		return "", &deferredProviderError{cause: err}
+		return "", &deferredError{cause: err}
 	}
 	return r.runSteps(ctx, owner, live, session, adapter, nil, step)
 }
@@ -399,7 +399,7 @@ func (r *Driver) executeCell(ctx context.Context, owner sessionstore.Owner, live
 	step := samplingStep{extraHeaders: next.Request.ExtraHeaders}
 	step.id, step.wire, step.snapshot, err = r.store.FinishToolAndBeginSampling(ctx, owner, intentID, call, result, next)
 	if err != nil && (step.snapshot != nil || errors.As(err, new(*sessionstore.ProviderAdvanceReadError))) {
-		return samplingStep{}, &deferredProviderError{cause: err}
+		return samplingStep{}, &deferredError{cause: err}
 	}
 	return step, err
 }

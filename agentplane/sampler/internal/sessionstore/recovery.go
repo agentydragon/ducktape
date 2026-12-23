@@ -160,14 +160,20 @@ func (s *Store) persistRecoveryConversation(ctx context.Context, tx *sql.Tx, con
 	return s.updateConversation(ctx, tx, conversation)
 }
 
-// codeHostState reads recovery prerequisites with the conversation locked.
-func codeHostState(ctx context.Context, tx *sql.Tx, owner Owner) (sql.NullString, bool, error) {
+// codeHostState holds recovery prerequisites read with the conversation locked.
+type codeHostState struct {
+	previous  sql.NullString
+	staleWork bool
+	// settleableBlock reports a block that no outside effect keeps; see settleableBlock.
+	settleableBlock bool
+}
+
+func readCodeHostState(ctx context.Context, tx *sql.Tx, owner Owner) (codeHostState, error) {
 	// An older generation is fenced out, so its unresolved intents and live cells can never
 	// settle on their own; a same-generation host failure likewise orphans them. A provider
 	// attempt an older generation abandoned at its drain deadline waits for this takeover.
-	var previous sql.NullString
-	var staleWork bool
-	err := tx.QueryRowContext(ctx, `SELECT code_host_instance::text,
+	var state codeHostState
+	err := tx.QueryRowContext(ctx, `SELECT c.code_host_instance::text,
 			EXISTS(SELECT 1 FROM sampler_intent WHERE conversation_id=$1 AND result_json IS NULL AND generation<$2)
 			OR EXISTS(SELECT 1 FROM sampler_cell WHERE conversation_id=$1 AND status='live' AND generation<$2)
 			OR EXISTS(SELECT 1 FROM sampler_session s
@@ -175,9 +181,11 @@ func codeHostState(ctx context.Context, tx *sql.Tx, owner Owner) (sql.NullString
 				JOIN sampler_provider_attempt a ON a.step_id=step.step_id
 				JOIN sampler_intent i ON i.id=a.intent_id
 				WHERE s.conversation_id=$1 AND i.generation<$2
-					AND a.failure_class='draining' AND NOT a.has_retry_suppression)
-			FROM sampler_conversation WHERE id=$1`, owner.ConversationID, owner.Generation).Scan(&previous, &staleWork)
-	return previous, staleWork, err
+					AND a.failure_class='draining' AND NOT a.has_retry_suppression),
+			`+settleableBlock+`
+			FROM sampler_conversation c JOIN sampler_session ss ON ss.conversation_id=c.id WHERE c.id=$1`, owner.ConversationID, owner.Generation).
+		Scan(&state.previous, &state.staleWork, &state.settleableBlock)
+	return state, err
 }
 
 // ReconcileCodeHostLoss runs before any next model step. When the recorded JavaScript host is
@@ -187,9 +195,10 @@ func codeHostState(ctx context.Context, tx *sql.Tx, owner Owner) (sql.NullString
 // retained cursor and output, pending model tool calls get truthful outputs paired to their exact
 // call IDs, the JavaScript epoch advances and a model-visible notice is appended. Nothing is
 // replayed; the turn then continues so the model decides. A Session blocked on this state is
-// unblocked in the same transaction. With nothing lost, the stale host marker is cleared with the
-// notice as before; unrelated (non-model) tool calls stay with their ordinary dispatcher and the
-// notice follows once they settle.
+// unblocked in the same transaction, as is one on the current host whose block only a provider
+// sampling request keeps (settleableBlock); one with nothing left unresolved is just unblocked.
+// With nothing lost, the stale host marker is cleared with the notice as before; unrelated
+// (non-model) tool calls stay with their ordinary dispatcher and the notice follows once they settle.
 func (s *Store) ReconcileCodeHostLoss(ctx context.Context, owner Owner, instanceID string, encoding protocol.ExecEncoding) (bool, error) {
 	if _, err := uuid.Parse(instanceID); err != nil {
 		recordRecoveryOperationFailure(ctx, samplermetrics.ReconcileCodeHostLoss, protocol.ErrInvalid)
@@ -201,12 +210,13 @@ func (s *Store) ReconcileCodeHostLoss(ctx context.Context, owner Owner, instance
 		if err != nil {
 			return err
 		}
-		previous, staleWork, err := codeHostState(ctx, tx, owner)
+		state, err := readCodeHostState(ctx, tx, owner)
 		if err != nil {
 			return err
 		}
+		previous, staleWork := state.previous, state.staleWork
 		hostLost := previous.Valid && previous.String != instanceID
-		if !hostLost && !staleWork {
+		if !hostLost && !staleWork && !state.settleableBlock {
 			return nil
 		}
 		session, err := sessionForConversation(ctx, tx, conversation.ID)
@@ -216,7 +226,28 @@ func (s *Store) ReconcileCodeHostLoss(ctx context.Context, owner Owner, instance
 		// Provider failures recover through their durable attempts. If unconfirmed executor
 		// cleanup blocked this Session while its original host is still alive, wait for
 		// host replacement or explicit operator recovery.
-		if !hostLost && session.Blocked {
+		if !hostLost && session.Blocked && !state.settleableBlock {
+			return nil
+		}
+		if !hostLost && !staleWork {
+			// A claim fences every earlier intent into an older generation, so a settleable block
+			// without stale work has none left: an earlier release blocked the Session without a
+			// remaining cause. Undispatched calls stay with their ordinary dispatcher.
+			if unresolved, err := hasUnresolvedIntent(ctx, tx, conversation.ID, ""); err != nil || unresolved {
+				return err
+			}
+			if err := s.recordEvidence(ctx, tx, conversation, session, uuid.NewString(), eventpb.ExecutionProgress_KIND_RECOVERY, eventpb.ExecutionProgress_PHASE_COMMITTED, map[string]any{
+				"status": "block_without_unresolved_work_cleared", "automatic_replay": false,
+			}); err != nil {
+				return err
+			}
+			session.Blocked, session.BlockedReason = false, nil
+			if err := persistSession(ctx, tx, session); err != nil {
+				return err
+			}
+			changed = true
+			slog.Info("central sampler cleared a block without unresolved work", "session_id", session.ID,
+				"conversation_id", conversation.ID, "generation", owner.Generation)
 			return nil
 		}
 		// A real host reset changes the model-visible execution context. Preserve attempt
