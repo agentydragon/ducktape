@@ -179,6 +179,11 @@ message ReadSessionEventsRequest {
     // earliest confirmed input naming the turn before its TurnStarted. At most 20; NOT_FOUND if
     // the Session has no such turn.
     TurnIds turns = 7;
+    // These items' entries, in cursor order: each item's ItemStarted, deltas, ToolArguments and
+    // ItemCompleted from its ItemStarted through its first ItemCompleted (or the tail while it has
+    // none), and the ConversationReconciled entries after its start that name it. At most 32;
+    // NOT_FOUND if the Session has no such item.
+    ItemIds items = 8;
   }
   uint32 limit = 3;
   // Empty reads the full journal. Otherwise limit counts matching entries only.
@@ -191,12 +196,20 @@ message TurnIds {
   repeated string turn_ids = 1;
 }
 
+message ItemIds {
+  repeated string item_ids = 1;
+  // Exclusive. Continues a page that stopped at its limit from its last entry; zero reads from
+  // each item's start.
+  uint64 after_cursor = 2;
+}
+
 message ReadSessionEventsResponse {
   uint64 last_cursor = 1;
   // Runner entries in ascending cursor order. For unfiltered reads, a cursor of the selected window
   // missing between them, before the first of them, or after the last of them when the page holds
   // the window's last entry, is covered by a range of one of `settlements` or of `removed`.
-  // Cursors between two selected turns are outside the window.
+  // Cursors between two selected turns, and other items' entries in an item read, are outside the
+  // window.
   repeated .agentplane.proto.EventEntry entries = 2;
   // Absent for imported history without a retained runner attachment.
   SessionFeedState feed_state = 3;

@@ -945,13 +945,66 @@ func (s *Store) ReadSelectedPage(ctx context.Context, sessionID uuid.UUID, reque
 		return s.readWindows(ctx, sessionID, limit, kinds, func(tx *sql.Tx, last uint64) ([]cursorWindow, error) {
 			return turnWindows(ctx, tx, sessionID, last, selected.Turns.GetTurnIds())
 		})
+	case *historypb.ReadSessionEventsRequest_Items:
+		return s.readWindows(ctx, sessionID, limit, kinds, func(tx *sql.Tx, last uint64) ([]cursorWindow, error) {
+			return itemWindows(ctx, tx, sessionID, last, selected.Items, kinds)
+		})
 	default:
 		return nil, invalid("history page selection")
 	}
 }
 
 // cursorWindow is an inclusive range of cursors a page reads; first > last is empty.
-type cursorWindow struct{ first, last uint64 }
+type cursorWindow struct {
+	first, last uint64
+	// kinds replaces the request's kinds when set.
+	kinds []historypb.EventKind
+	// items keeps only these items' entries when set.
+	items itemSelection
+}
+
+// windowScanPage bounds the references read at once from a window whose entries are filtered after loading.
+const windowScanPage = 256
+
+// windowEntries reads up to limit of a window's entries, and reports whether matching entries of the window remain.
+func windowEntries(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, window cursorWindow, kinds []historypb.EventKind, limit int) ([]*eventlogpb.EventEntry, bool, error) {
+	if window.kinds != nil {
+		kinds = window.kinds
+	}
+	var entries []*eventlogpb.EventEntry
+	for after := window.first - 1; ; {
+		// One reference past the page tells a cut page from one that holds the rest of the window.
+		batch := limit - len(entries) + 1
+		if window.items != nil {
+			batch = max(batch, windowScanPage)
+		}
+		references, err := eventReferences(ctx, tx, sessionID, after, window.last, kinds, batch, false)
+		if err != nil {
+			return nil, false, err
+		}
+		more := len(references) == batch
+		if window.items == nil && more {
+			references = references[:limit]
+		}
+		loaded, err := loadEntries(ctx, tx, sessionID, references)
+		if err != nil {
+			return nil, false, err
+		}
+		for _, entry := range loaded {
+			if window.items != nil && !window.items.keeps(entry) {
+				continue
+			}
+			if len(entries) == limit {
+				return entries, true, nil
+			}
+			entries = append(entries, entry)
+		}
+		if !more || window.items == nil {
+			return entries, more, nil
+		}
+		after = references[len(references)-1].cursor
+	}
+}
 
 // readWindows reads up to limit matching entries across ascending, disjoint windows from one snapshot, with each
 // window's settlements and removals.
@@ -992,16 +1045,7 @@ func (s *Store) readWindows(ctx context.Context, sessionID uuid.UUID, limit int,
 			if window.first > window.last {
 				continue
 			}
-			// One reference past the page tells a cut page from one that holds the rest of the window.
-			references, err := eventReferences(ctx, tx, sessionID, window.first-1, window.last, kinds, remaining+1, false)
-			if err != nil {
-				return err
-			}
-			cut := len(references) > remaining
-			if cut {
-				references = references[:remaining]
-			}
-			entries, err := loadEntries(ctx, tx, sessionID, references)
+			entries, cut, err := windowEntries(ctx, tx, sessionID, window, kinds, remaining)
 			if err != nil {
 				return err
 			}

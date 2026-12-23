@@ -165,6 +165,26 @@ func kindEntries(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, after, th
 	return loadEntries(ctx, tx, sessionID, references)
 }
 
+// scanBack visits a kind's entries at or below upper, newest first, while visit returns true.
+func scanBack(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, kind historypb.EventKind, upper uint64, visit func(*eventlogpb.EventEntry) bool) error {
+	for upper > 0 {
+		page, err := kindEntries(ctx, tx, sessionID, 0, upper, kind, turnScanPage, true)
+		if err != nil {
+			return err
+		}
+		for _, entry := range page {
+			if !visit(entry) {
+				return nil
+			}
+		}
+		if len(page) < turnScanPage {
+			return nil
+		}
+		upper = page[len(page)-1].GetCursor() - 1
+	}
+	return nil
+}
+
 // SelectedTurnsLimit bounds the turns one ReadSessionEvents page selects.
 const SelectedTurnsLimit = 20
 
@@ -184,25 +204,17 @@ func turnWindows(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, last uint
 	// Every TurnStarted from the tail back to the oldest selected turn, newest first.
 	var starts []*eventlogpb.EventEntry
 	missing := len(wanted)
-	for upper := last; missing > 0 && upper > 0; {
-		page, err := kindEntries(ctx, tx, sessionID, 0, upper, historypb.EventKind_EVENT_KIND_TURN_STARTED, turnScanPage, true)
-		if err != nil {
-			return nil, err
+	err := scanBack(ctx, tx, sessionID, historypb.EventKind_EVENT_KIND_TURN_STARTED, last, func(entry *eventlogpb.EventEntry) bool {
+		starts = append(starts, entry)
+		id := entry.GetEvent().GetTurnStarted().GetTurnId()
+		if turn, selected := wanted[id]; selected && turn == nil {
+			wanted[id] = &historypb.SessionTurn{TurnId: id, FirstCursor: entry.GetCursor()}
+			missing--
 		}
-		for _, entry := range page {
-			starts = append(starts, entry)
-			id := entry.GetEvent().GetTurnStarted().GetTurnId()
-			if turn, selected := wanted[id]; selected && turn == nil {
-				wanted[id] = &historypb.SessionTurn{TurnId: id, FirstCursor: entry.GetCursor()}
-				if missing--; missing == 0 {
-					break
-				}
-			}
-		}
-		if len(page) < turnScanPage {
-			break
-		}
-		upper = page[len(page)-1].GetCursor() - 1
+		return missing > 0
+	})
+	if err != nil {
+		return nil, err
 	}
 	if missing > 0 {
 		return nil, fmt.Errorf("%w: turn", ErrNotFound)
