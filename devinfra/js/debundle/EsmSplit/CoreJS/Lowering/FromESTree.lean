@@ -866,6 +866,19 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
     linkedChain cx.privates (linkedExprScoped cx scope (.fixed "")) chained
   | .assign op left rhs =>
     let lower := linkedExprScoped cx scope (.fixed "")
+    if op == .assign then
+      if let .object props := left then
+        let fields ← liftStringError <| linkedObjectPattern props fun pattern =>
+          (linkedTarget cx scope lower pattern).mapError fun _ => "unsupported object assignment target"
+        -- The wrapper evaluates the RHS once and returns it. Keep each property
+        -- read on the assignment's RHS: target references run before the getter,
+        -- and a failed read or write stops the remaining properties.
+        let source := ":object-assignment-source"
+        let mut body := []
+        for (key, target) in fields do
+          body := body ++ [.expr (.assign target (.get (.var source) (.str key)))]
+        body := body ++ [.ret (.var source)]
+        return .call (.func (.mk (.fixed "") .arrow false [source] body)) [← lower rhs]
     if let .member leftMember := left then
       if let some name := privateMember? cx.privates (.member leftMember) then
         let receiver ← lower leftMember.object

@@ -80,6 +80,64 @@ for (const [name, source, units, flags = []] of [
   });
 }
 
+test("object assignment patterns preserve getter order, RHS identity, and pre-super branches", () => {
+  const source = `export const seen = (() => {
+    const log = [];
+    const getPair = (tag) => ({
+      tag,
+      get a() { log.push(tag + ":a"); return 1; },
+      get b() { log.push(tag + ":b"); return 2; },
+    });
+    class Base {}
+    class Derived extends Base {
+      constructor(first, second) {
+        let x = 0, y = 0, assignmentResult;
+        if (first) {
+          let input = getPair("if");
+          assignmentResult = ({ a: x, b: y } = input);
+          if (assignmentResult !== input) throw "assignment result changed";
+        } else assignmentResult = second && ({ a: x, b: y } = getPair("and"));
+        super();
+        this.result = [x, y, assignmentResult && assignmentResult.tag];
+      }
+    }
+    return [new Derived(true, false).result, new Derived(false, true).result,
+      new Derived(false, false).result, log];
+  })();`;
+  const { entry, out, result } = split(source, [0]);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const verdict = JSON.parse(result.stdout);
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(entry));
+  assert.deepEqual(observeModule(entry).exports.seen, [
+    [1, 2, "if"],
+    [1, 2, "and"],
+    [0, 0, false],
+    ["if:a", "if:b", "and:a", "and:b"],
+  ]);
+});
+
+test("object assignment pattern abrupt completion preserves earlier writes", () => {
+  const source = `export const seen = (() => {
+    const holder = { x: 0 };
+    let y = 0;
+    const log = [];
+    const input = {
+      get a() { log.push("a"); return 7; },
+      get b() { log.push("b"); throw "blocked"; },
+    };
+    let caught;
+    try { ({ a: holder[(log.push("target"), "x")], b: y } = input); } catch (error) { caught = error; }
+    return [holder.x, y, log, caught];
+  })();`;
+  const { entry, out, result } = split(source, [0]);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const verdict = JSON.parse(result.stdout);
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(entry));
+  assert.deepEqual(observeModule(entry).exports.seen, [7, 0, ["target", "a", "b"], "blocked"]);
+});
+
 for (const [name, source, units, reason] of [
   [
     "getter reads moved ahead of an effect",
