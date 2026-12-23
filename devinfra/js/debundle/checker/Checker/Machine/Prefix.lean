@@ -130,7 +130,8 @@ def ordinary? (nativeSpread : Bool) (s : State World.probe) (u : LinkedUnit) :
     | .decl .const _ (.arr es) | .expr (.arr es) => es.all fun e => e.literalValue?.isSome || (e matches .var _ | .get .. | .binary ..)
     | _ => false
   sharedRow? s u <|> MachineLiteralBudget.check? s u <|>
-    MachineDeclaration.baseClass? s u <|> MachineDenseSpread.sparseBudget? s u <|>
+    MachineDeclaration.baseClass? s u <|> MachineDeclaration.derivedClass? s u <|>
+    MachineDenseSpread.sparseBudget? s u <|>
     (if nativeSpread || ordinaryArray then MachineDenseSpread.arrayBudget? s u else none)
     <|> branch? s u <|> MachineLocalCall.budget? s u
 

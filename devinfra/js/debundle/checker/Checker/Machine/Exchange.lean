@@ -4,6 +4,7 @@ public import Checker.EffectBridge
 public import Checker.Machine.Construction
 public import Checker.Machine.Declaration
 public import Checker.Machine.DenseSpread
+public import Checker.Machine.Heritage
 public import Checker.Machine.Reduction
 public import Checker.Machine.Projection
 public import Checker.Machine.LocalCall
@@ -370,7 +371,7 @@ private def regions? (contract : MachineProjection.Contract w) (n : Nat) (s : St
   let reduce (peer : Nat) (u : LinkedUnit) : Option (MachineReduction.Reduction peer s n u) :=
     match MachineRegion.local? w n peer u <|> MachineLocalCall.local? w n peer u with
     | some ⟨frame⟩ => some ⟨_, frame, fun _ _ => rfl⟩
-    | none => MachineDenseSpread.reduce? peer s n u <|>
+    | none => MachineDenseSpread.reduce? peer s n u <|> MachineHeritage.reduce? peer s n u <|>
         MachineConstruction.reduce? contract.constructorRead s peer n u
   let left ← reduce b.id a
   let right ← reduce a.id b
