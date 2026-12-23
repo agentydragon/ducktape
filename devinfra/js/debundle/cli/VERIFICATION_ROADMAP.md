@@ -697,7 +697,10 @@ A second delayed call reading the moved binding must still block the
 move. The `allocationFrame` case also checks that a saved frame retains
 the binding reached through a hoisted reader. It rejects a mask missing
 that indirect target and a mask missing a later call's direct capture,
-then accepts the extended mask. Recheck `machine_batch_axioms_test`
+then accepts the extended mask. The `peerRoots` case checks a cell past
+the end of the heap, an object handed to the host, and refusal to extend
+the index through an `await` that retains its environment.
+Recheck `machine_batch_axioms_test`
 for composition with the residual exchange proof.
 
 For machine job and checked reaction changes, run
