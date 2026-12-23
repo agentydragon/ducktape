@@ -4,4 +4,4 @@ images:
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/ai-session-archive-importer
     newTag: devel-20261216004924-cb8abe1 # {"$imagepolicy": "flux-system:ai-session-archive-importer:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/ai-session-archive-web
-    newTag: devel-20261223214739-4d73cab # {"$imagepolicy": "flux-system:ai-session-archive-web:tag"}
+    newTag: devel-20261223223938-0d864e3 # {"$imagepolicy": "flux-system:ai-session-archive-web:tag"}
