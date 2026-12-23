@@ -2,6 +2,7 @@ package service_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/resume"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxclaims"
@@ -39,7 +40,7 @@ func wakeExecutorClient(t *testing.T, policy *policyservicetesting.Fixture, obje
 		t.Fatal(err)
 	}
 	apiService, err := environmentservice.New(testNamespace, objects.objects, identities, runtimeconfig.Catalog{}, manager, environmentservice.Options{
-		Claims: sandboxclaims.Disabled(), WakeExecutors: sets.New(peertls.SessionsURI), Records: objects.rows,
+		Claims: sandboxclaims.Disabled(), WakeExecutors: sets.New(peertls.SessionsURI), Records: objects.rows, MinimumIdleSuspendAfter: time.Minute,
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -76,7 +76,7 @@ func TestConfiguredHarnessNamesRoundTripThroughEnvironmentService(t *testing.T) 
 	service, err := environmentservice.New(
 		"agentplane", objects, identities, catalog, lifecycleManager,
 		environmentservice.Options{
-			Claims: sandboxclaims.Disabled(), ServiceReaders: sets.New(config.GetServiceReaders()...), Records: rows,
+			Claims: sandboxclaims.Disabled(), ServiceReaders: sets.New(config.GetServiceReaders()...), Records: rows, MinimumIdleSuspendAfter: time.Minute,
 		},
 	)
 	if err != nil {

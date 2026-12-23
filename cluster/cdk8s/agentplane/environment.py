@@ -297,6 +297,8 @@ class Environment:
             writer_timeout=duration_pb2.Duration(seconds=45), duration=duration_pb2.Duration(seconds=120)
         )
     )
+    # The shortest idle suspend duration EnvironmentService accepts.
+    minimum_idle_suspend_after: duration_pb2.Duration = field(default_factory=lambda: duration_pb2.Duration(seconds=60))
     independent_volume_defaults: bool = False
     native_session_handoff: bool = False
     # Static services that should retain replicas across hosts.

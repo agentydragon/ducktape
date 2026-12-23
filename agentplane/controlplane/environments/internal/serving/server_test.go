@@ -148,6 +148,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	c := &environmentsconfig.EnvironmentService{
 		SandboxOwnershipDuration: &durationpb.Duration{Seconds: 120},
 		SandboxWriterTimeout:     &durationpb.Duration{Seconds: 45},
+		MinimumIdleSuspendAfter:  &durationpb.Duration{Seconds: 60},
 		Rpc:                      rpcListener(serverCertificate, ca.RootFile),
 		PolicyNamespace:          proto.String(servingTestNamespace),
 		ServiceReaders:           []string{peertls.CentralSamplerURI},
@@ -493,6 +494,7 @@ func TestIdentitySnapshotGatesReadinessProbeAndWorkloadRPC(t *testing.T) {
 	server, err := New(&environmentsconfig.EnvironmentService{
 		SandboxOwnershipDuration: &durationpb.Duration{Seconds: 120},
 		SandboxWriterTimeout:     &durationpb.Duration{Seconds: 45},
+		MinimumIdleSuspendAfter:  &durationpb.Duration{Seconds: 60},
 		Rpc:                      rpcListener(serverCertificate, ca.RootFile), PolicyNamespace: proto.String(servingTestNamespace),
 	}, servingTestNamespace, kube.Config, scheme, delayedPolicy, identities, sandboxclaims.Disabled(), nil, rows, nil)
 	if err != nil {
@@ -829,6 +831,7 @@ func TestSharedListenerRunsWithoutSecondSocket(t *testing.T) {
 	server, err := New(&environmentsconfig.EnvironmentService{
 		SandboxOwnershipDuration: &durationpb.Duration{Seconds: 120},
 		SandboxWriterTimeout:     &durationpb.Duration{Seconds: 45},
+		MinimumIdleSuspendAfter:  &durationpb.Duration{Seconds: 60},
 		SharedListenerOnly:       proto.Bool(true), PolicyNamespace: proto.String(servingTestNamespace),
 		RuntimeProxy: &environmentsconfig.RuntimeProxy{
 			RunnerSecurity:    mutualTLS(peertlstesting.NewCA(t).Issue(t, peertls.RuntimeProxyURI)),

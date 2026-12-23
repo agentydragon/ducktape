@@ -652,6 +652,7 @@ data:
       shared_listener_only: true
       sandbox_ownership_duration: 120s
       sandbox_writer_timeout: 45s
+      minimum_idle_suspend_after: 60s
     policy_service:
       target: policy-controller.agentplane-staging.svc.cluster.local:8083
       tls:

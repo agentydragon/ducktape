@@ -51,6 +51,7 @@ var policyServiceSettings = configtest.PolicyServiceSettings(peertls.SandboxCont
 const catalogSettings = `environment_service:
   sandbox_ownership_duration: 120s
   sandbox_writer_timeout: 45s
+  minimum_idle_suspend_after: 60s
   policy_namespace: agentplane
   rpc:
     listen_address: ":8082"

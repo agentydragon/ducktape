@@ -35,7 +35,7 @@ func claimingAccess(t *testing.T, identityNames ...string) (*Access, sandboxRows
 	if err != nil {
 		t.Fatal(err)
 	}
-	access, err := New(namespace, rows.records(), policy.View(), owner, Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
+	access, err := New(namespace, rows.records(), policy.View(), owner, Actor{ServiceSPIFFEID: "spiffe://agentplane/app"}, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func TestConcurrentRebindDoesNotReleaseWinningClaim(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	loser, err := New(namespace, records, winner.identities, owner, winner.actor)
+	loser, err := New(namespace, records, winner.identities, owner, winner.actor, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -337,7 +337,7 @@ func TestDelayedReleaseCannotRemoveReboundClaim(t *testing.T) {
 	records := bindingRace{Records: rows.records(), after: func() error {
 		return other.SetIdentity(t.Context(), sb.Name, string(sb.UID), &identitypb.Identity{Name: former.Name, Uid: former.UID})
 	}}
-	a, err := New(namespace, records, other.identities, owner, other.actor)
+	a, err := New(namespace, records, other.identities, owner, other.actor, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}

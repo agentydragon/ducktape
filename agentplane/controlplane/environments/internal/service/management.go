@@ -38,7 +38,7 @@ func (s *Service) managementAccess(ctx context.Context, origin *environmentpb.En
 				return nil, err
 			}
 		}
-		return management.New(s.namespace, s.writes, s.identities, s.claims, management.Actor{ServiceSPIFFEID: admitted.Caller.SPIFFEID})
+		return management.New(s.namespace, s.writes, s.identities, s.claims, management.Actor{ServiceSPIFFEID: admitted.Caller.SPIFFEID}, s.minimumIdleSuspend)
 	default:
 		return nil, status.Error(codes.PermissionDenied, "environment management requires a direct caller")
 	}

@@ -43,6 +43,8 @@ type Access struct {
 	records    Records
 	reader     *sandboxreader.Reader
 	actor      Actor
+	// minimumIdleSuspend is the shortest idle suspend duration a caller may set.
+	minimumIdleSuspend time.Duration
 }
 
 // Records reads and writes the Sandboxes, as recordstore.Records does.
@@ -61,12 +63,13 @@ type Actor struct{ ServiceSPIFFEID string }
 
 // New creates access for a directly admitted service principal. records reads and writes the Sandboxes and lists the
 // templates; identities resolves the live incarnation of Identities in namespace; claims holds the Identity claims of
-// the Sandboxes it binds.
+// the Sandboxes it binds; minimumIdleSuspend is the shortest idle suspend duration a caller may set.
 func New(
 	namespace string, records Records, identities auth.IdentityUIDReader, claims *sandboxclaims.Owner, actor Actor,
+	minimumIdleSuspend time.Duration,
 ) (*Access, error) {
-	if namespace == "" || records == nil || identities == nil || claims == nil || actor.ServiceSPIFFEID == "" {
-		return nil, errors.New("Sandbox namespace, Sandbox records, Identity reader, Identity claims and service actor are required")
+	if namespace == "" || records == nil || identities == nil || claims == nil || actor.ServiceSPIFFEID == "" || minimumIdleSuspend <= 0 {
+		return nil, errors.New("Sandbox namespace, Sandbox records, Identity reader, Identity claims, service actor and a positive minimum idle suspend duration are required")
 	}
 	if err := auth.ValidateServiceCallers([]string{actor.ServiceSPIFFEID}); err != nil {
 		return nil, err
@@ -75,13 +78,16 @@ func New(
 	if err != nil {
 		return nil, err
 	}
-	return &Access{namespace: namespace, identities: identities, claims: claims, records: records, reader: reader, actor: actor}, nil
+	return &Access{
+		namespace: namespace, identities: identities, claims: claims, records: records, reader: reader, actor: actor,
+		minimumIdleSuspend: minimumIdleSuspend,
+	}, nil
 }
 
 // Create validates and creates a running Sandbox, applying the process defaults and recording an
 // immutable caller/request intent so an identical retry is idempotent.
 func (a *Access) Create(ctx context.Context, request *environmentpb.CreateEnvironmentRequest) (*identitypb.EnvironmentTarget, error) {
-	if err := validateCreate(request); err != nil {
+	if err := validateCreate(request, a.minimumIdleSuspend); err != nil {
 		return nil, err
 	}
 	if existing, err := a.retry(ctx, request); err != nil {
@@ -163,7 +169,7 @@ func (a *Access) SetWakeOnSend(ctx context.Context, name, uid string, wakeOnSend
 func (a *Access) SetIdleSuspendAfter(ctx context.Context, name, uid string, value *durationpb.Duration) error {
 	var duration *metav1.Duration
 	if value != nil {
-		if err := validateIdleSuspendAfter(value); err != nil {
+		if err := validateIdleSuspendAfter(value, a.minimumIdleSuspend); err != nil {
 			return err
 		}
 		duration = &metav1.Duration{Duration: value.AsDuration()}
@@ -459,7 +465,7 @@ func sandboxForCreate(
 	return resource
 }
 
-func validateCreate(request *environmentpb.CreateEnvironmentRequest) error {
+func validateCreate(request *environmentpb.CreateEnvironmentRequest, minimumIdleSuspend time.Duration) error {
 	if request == nil {
 		return &InvalidSandboxError{Reason: "valid name and template are required"}
 	}
@@ -477,7 +483,7 @@ func validateCreate(request *environmentpb.CreateEnvironmentRequest) error {
 		return &InvalidSandboxError{Reason: "script exceeds 65536 characters"}
 	}
 	if request.IdleSuspendAfter != nil {
-		if err := validateIdleSuspendAfter(request.IdleSuspendAfter); err != nil {
+		if err := validateIdleSuspendAfter(request.IdleSuspendAfter, minimumIdleSuspend); err != nil {
 			return err
 		}
 	}
@@ -485,9 +491,9 @@ func validateCreate(request *environmentpb.CreateEnvironmentRequest) error {
 }
 
 // Reject protobuf durations that saturate when converted to Go's narrower duration range.
-func validateIdleSuspendAfter(value *durationpb.Duration) error {
-	if err := value.CheckValid(); err != nil || value.AsDuration() < time.Minute || !proto.Equal(value, durationpb.New(value.AsDuration())) {
-		return &InvalidSandboxError{Reason: "idle suspend duration must be at least one minute and representable"}
+func validateIdleSuspendAfter(value *durationpb.Duration, minimum time.Duration) error {
+	if err := value.CheckValid(); err != nil || value.AsDuration() < minimum || !proto.Equal(value, durationpb.New(value.AsDuration())) {
+		return &InvalidSandboxError{Reason: fmt.Sprintf("idle suspend duration must be at least %s and representable", minimum)}
 	}
 	return nil
 }

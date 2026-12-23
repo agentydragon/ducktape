@@ -3,6 +3,7 @@ package servicetest
 
 import (
 	"testing"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxclaims"
 
@@ -32,10 +33,11 @@ func Launcher(t *testing.T, namespace string, objects client.WithWatch, policy *
 		t.Fatal(err)
 	}
 	service, err := environmentservice.New(namespace, objects, identities, runtimeconfig.Catalog{}, manager, environmentservice.Options{
-		Claims:           sandboxclaims.Disabled(),
-		Records:          records.store,
-		ServiceReaders:   sets.New(peertls.ActionsURI, peertls.PolicyControllerURI),
-		ServiceLaunchers: sets.New(peertls.ActionsURI),
+		Claims:                  sandboxclaims.Disabled(),
+		Records:                 records.store,
+		ServiceReaders:          sets.New(peertls.ActionsURI, peertls.PolicyControllerURI),
+		ServiceLaunchers:        sets.New(peertls.ActionsURI),
+		MinimumIdleSuspendAfter: time.Minute,
 	})
 	if err != nil {
 		t.Fatal(err)

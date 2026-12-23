@@ -779,7 +779,7 @@ async def _wakes_only_opted_in_sandbox(
             template=POD_TEMPLATE,
             acting_identity_uid=identity["uid"],
             wake_on_send=True,
-            idle_suspend_after=Duration(seconds=60),
+            idle_suspend_after=Duration(seconds=20),
         )
     )
     uid = target_handle.uid

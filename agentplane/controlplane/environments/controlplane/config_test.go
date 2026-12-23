@@ -169,6 +169,7 @@ func TestRunnerGatewayCallerMustBeTheControllerSVID(t *testing.T) {
 const environmentServiceSettings = `environment_service:
   sandbox_ownership_duration: 120s
   sandbox_writer_timeout: 45s
+  minimum_idle_suspend_after: 60s
   policy_namespace: test-policy
   rpc:
     listen_address: ":8082"
@@ -224,13 +225,14 @@ func TestEnvironmentServiceIsRequiredAndStrict(t *testing.T) {
 		t.Fatalf("lost EnvironmentService peer roles: %v", service)
 	}
 	for name, invalid := range map[string]string{
-		"absent":               "",
-		"no duration":          strings.Replace(environmentServiceSettings, "  sandbox_ownership_duration: 120s\n", "", 1),
-		"no writer timeout":    strings.Replace(environmentServiceSettings, "  sandbox_writer_timeout: 45s\n", "", 1),
-		"incomplete":           "environment_service: {}\n",
-		"unknown listener key": strings.Replace(environmentServiceSettings, "    listen_address:", "    misspelled_address:", 1),
-		"wrong service role":   strings.Replace(environmentServiceSettings, "[spiffe://agentplane/app]", "[spiffe://agentplane/test-unknown]", 1),
-		"foreign method":       strings.Replace(environmentServiceSettings, "/agentplane.environments.v1.EnvironmentService/ResumeEnvironment", "/other.Service/Method", 1),
+		"absent":                  "",
+		"no duration":             strings.Replace(environmentServiceSettings, "  sandbox_ownership_duration: 120s\n", "", 1),
+		"no writer timeout":       strings.Replace(environmentServiceSettings, "  sandbox_writer_timeout: 45s\n", "", 1),
+		"no idle suspend minimum": strings.Replace(environmentServiceSettings, "  minimum_idle_suspend_after: 60s\n", "", 1),
+		"incomplete":              "environment_service: {}\n",
+		"unknown listener key":    strings.Replace(environmentServiceSettings, "    listen_address:", "    misspelled_address:", 1),
+		"wrong service role":      strings.Replace(environmentServiceSettings, "[spiffe://agentplane/app]", "[spiffe://agentplane/test-unknown]", 1),
+		"foreign method":          strings.Replace(environmentServiceSettings, "/agentplane.environments.v1.EnvironmentService/ResumeEnvironment", "/other.Service/Method", 1),
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv(configFileEnv, settingsFile(t, baseSettings+invalid))
@@ -380,7 +382,7 @@ func TestSettingsIgnoreAdditions(t *testing.T) {
 }
 
 func TestSharedListenerRequiresControlPlane(t *testing.T) {
-	const shared = "environment_service:\n  sandbox_ownership_duration: 120s\n  sandbox_writer_timeout: 45s\n  policy_namespace: test-policy\n  shared_listener_only: true\n"
+	const shared = "environment_service:\n  sandbox_ownership_duration: 120s\n  sandbox_writer_timeout: 45s\n  minimum_idle_suspend_after: 60s\n  policy_namespace: test-policy\n  shared_listener_only: true\n"
 	t.Setenv(configFileEnv, settingsFile(t, baseSettings+environmentServiceSettings+"  shared_listener_only: true\n"))
 	if _, err := LoadConfig(); err == nil {
 		t.Fatal("accepted conflicting listeners")

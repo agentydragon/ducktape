@@ -57,7 +57,7 @@ func Start(t *testing.T, databaseURL, namespace string, identities auth.Identity
 		t.Fatal(err)
 	}
 	handler, err := service.New(namespace, objects, identities, runtimeconfig.Catalog{}, manager, service.Options{
-		Records: records, Claims: sandboxclaims.Disabled(), ServiceReaders: sets.New(peertls.ActionsURI),
+		Records: records, Claims: sandboxclaims.Disabled(), ServiceReaders: sets.New(peertls.ActionsURI), MinimumIdleSuspendAfter: time.Minute,
 	})
 	if err != nil {
 		t.Fatal(err)
