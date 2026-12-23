@@ -1,16 +1,9 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
 
-import { isRegisteredLanguage, renderSpecialChar, VISIBLE_SPECIAL_CHARS } from "./code_block";
+import { renderSpecialChar, VISIBLE_SPECIAL_CHARS } from "./special_chars";
 
-describe("CodeBlock language support", () => {
-  it("distinguishes a registered language from an unknown one", () => {
-    expect(isRegisteredLanguage("typescript")).toBe(true);
-    expect(isRegisteredLanguage("unknown")).toBe(false);
-  });
-});
-
-describe("CodeBlock hidden-character markers", () => {
+describe("Hidden-character markers", () => {
   const matches = (code: number): boolean =>
     new RegExp(VISIBLE_SPECIAL_CHARS.source, "u").test(String.fromCodePoint(code));
 

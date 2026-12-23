@@ -101,6 +101,7 @@ ts_library(
         "//agentplane/app/frontend/ui:text_block",
         "//util/frontend:clamped_block",
         "//util/frontend:code_block",
+        "//util/frontend:code_block_languages",
         "//util/frontend:disclosure",
     ],
 )
