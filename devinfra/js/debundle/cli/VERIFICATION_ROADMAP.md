@@ -595,6 +595,12 @@ Keep `writable_intrinsic_snapshot_test` for writes hidden behind local calls.
 
 ## Recheck after a change
 
+Run `//devinfra/js/debundle:corejs_read_eval_axioms_test` for
+[`ReadEval.check?` and replay](../EsmSplitTest/ReadEvalExamples.lean).
+Check the exact cutoff after an unrelated write, both input cells, TDZ
+and object coercion. Run `checker_machine_class_static_test` in the checker
+package for the shared unary check in closed initializers.
+
 Run `//devinfra/js/debundle:linked_pivot_check_test` for unit matching.
 Check shadowed bindings and the first mismatched capture across direct
 and indexed lookups in a two-row schedule.

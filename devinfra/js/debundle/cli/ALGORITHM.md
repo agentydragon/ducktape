@@ -2326,6 +2326,13 @@ thrown value and reachable state, including queued callbacks. A callback
 that captures the changed cell defeats that frame. The check proves a common
 observation, not equality of private cells or a successful startup.
 
+[ReadEval](../EsmSplit/CoreJS/Machine/ReadEval.lean) records the live cells
+an expression reads in a fixed environment. Replay needs agreement on those
+bindings, including initialization and mutability. Each run keeps its own
+state and takes the same number of transitions, even across host worlds.
+Copying an object reference needs no heap lookup. Adding that object could
+call user code, so the direct binary rule rejects it.
+
 For an allocating initializer, use its checked machine budget and compare
 the two throws at sufficient fuel. In the [array fixture](../checker/Checker/Test/PrivateThrowPivotTest.lean),
 `throw true` completes at four ticks while `const hidden = [null]` still

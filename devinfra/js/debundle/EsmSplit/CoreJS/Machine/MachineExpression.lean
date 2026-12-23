@@ -159,39 +159,55 @@ structure ClosedEval (e : Expr) where
   cost : Nat
   exactRun : ∀ w (s : State w) env, ExactEval s env e cost value s
 
-namespace ClosedEval
+namespace ExactEval
 
-private theorem sameUnary {op : UnOp} {v : Val} (ordinary : op ≠ .typeof)
+theorem sameUnary {op : UnOp} {v : Val} (ordinary : op ≠ .typeof)
     (plain : (v matches .host _) = false) (s : State w) {w' : World} (t : State w') :
     unop s op v = unop t op v := by
   cases op <;> first | rfl | contradiction | (cases v <;> first | rfl | contradiction)
 
+/-- Check the operation once. Exclude typeof, which can inspect the heap,
+and opaque host operands whose truthiness can depend on the world. -/
+@[expose] def unaryValue? (sample : State w) (op : UnOp) (x : Val) :
+    Option {v : Val // op ≠ .typeof ∧ ∀ w (s : State w), unop s op x = .ok v} := do
+  if ordinary : op ≠ .typeof then
+    if plain : (x matches .host _) = false then
+      match hit : unop sample op x with
+      | .ok v => return ⟨v, ordinary, fun _ s => (sameUnary ordinary plain s sample).trans hit⟩
+      | _ => none
+    else none
+  else none
+
+/-- ApplyStringOrNumericBinaryOperator without invoking ToPrimitive on
+an object or consulting a world's host identity classifier. -/
+@[expose] def binaryValue? (op : BinOp) (x y : Val) :
+    Option {v : Val // ∀ w (s : State w) n, applyBinary (call n) op x y s = .ok v s} := do
+  if direct : objectAddition op x y = false then
+    if arith : op.comparison = false then
+      match hit : binop op x y with
+      | .ok v => return ⟨v, by
+          intro w s n
+          simp only [applyBinary, direct, Bool.false_eq_true, ↓reduceIte, binop_arithmetic arith, hit]
+          rfl⟩
+      | _ => none
+    else none
+  else none
+
+end ExactEval
+
+namespace ClosedEval
+
 def check? (sample : State w) : (e : Expr) → Option (ClosedEval e)
   | .unary op a => do
     let x ← check? sample a
-    if ordinary : op ≠ .typeof then
-      if plain : (x.value matches .host _) = false then
-        match hit : unop sample op x.value with
-        | .ok v => return ⟨v, x.cost + 2, fun w s env =>
-            (x.exactRun w s env).unary ordinary ((sameUnary ordinary plain s sample).trans hit)⟩
-        | _ => none
-      else none
-    else none
+    let ⟨v, ordinary, hit⟩ ← ExactEval.unaryValue? sample op x.value
+    return ⟨v, x.cost + 2, fun w s env => (x.exactRun w s env).unary ordinary (hit w s)⟩
   | .binary op a b => do
     let x ← check? sample a
     let y ← check? sample b
-    if direct : objectAddition op x.value y.value = false then
-      if arith : op.comparison = false then
-        match hit : binop op x.value y.value with
-        | .ok v => return ⟨v, x.cost + y.cost + 3, by
-            intro w s env
-            apply (x.exactRun w s env).binary (y.exactRun w s env)
-            intro n
-            simp only [applyBinary, direct, Bool.false_eq_true, ↓reduceIte, binop_arithmetic arith, hit]
-            rfl⟩
-        | _ => none
-      else none
-    else none
+    let ⟨v, hit⟩ ← ExactEval.binaryValue? op x.value y.value
+    return ⟨v, x.cost + y.cost + 3, fun w s env =>
+      (x.exactRun w s env).binary (y.exactRun w s env) (hit w s)⟩
   | e => match hit : e.literalValue? with
     | some v => some ⟨v, 1, fun _ _ _ => .literal hit⟩
     | none => none

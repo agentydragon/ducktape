@@ -1090,6 +1090,50 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_read_eval",
+    srcs = ["EsmSplit/CoreJS/Machine/ReadEval.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_cells_agree",
+        ":corejs_machine_expression",
+    ],
+)
+
+lean_library(
+    name = "corejs_read_eval_examples",
+    testonly = True,
+    srcs = ["EsmSplitTest/ReadEvalExamples.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_cell_assignment",
+        ":corejs_link_world",
+        ":corejs_read_eval",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_read_eval_axioms_test",
+    modules = [
+        "EsmSplit.CoreJS.Machine.ReadEval",
+        "EsmSplitTest.ReadEvalExamples",
+    ],
+    required_theorems = [
+        "CoreJS.Machine.ReadEval.check?",
+        "CoreJS.Machine.ReadEval.transport",
+        "CoreJS.Machine.ReadEvalExamples.changed_input",
+        "CoreJS.Machine.ReadEvalExamples.inputs",
+        "CoreJS.Machine.ReadEvalExamples.object_addition",
+        "CoreJS.Machine.ReadEvalExamples.replay",
+        "CoreJS.Machine.ReadEvalExamples.tdz",
+        "CoreJS.Machine.ReadEvalExamples.unavailable",
+    ],
+    deps = [
+        ":corejs_read_eval",
+        ":corejs_read_eval_examples",
+    ],
+)
+
+lean_library(
     name = "corejs_writable_global",
     srcs = ["EsmSplit/CoreJS/WritableGlobal.lean"],
     module_system = True,
