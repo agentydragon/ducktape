@@ -638,6 +638,9 @@ independent and conflicting property reads and `record_rotation_test`
 for host-dependent moves. After changing the proposed private heap, also
 check `reached_peers_test` and the captured reader in `reached_fields_test`:
 a peer calling the reader must still block moving the value it reads.
+For peer-region indexing, audit `HostRotation.peerIndex_eq` in
+`rotation_observation_axioms_test` and run `record_rotation_test` and
+`reached_fields_test` for accepted and refused crossings.
 
 For physical publication run `keep_going_test` (refused then accepted rename and strict replay),
 `operations_graph_realization_test` (stale physical spelling), `authored_spec_test` and
@@ -647,6 +650,9 @@ For the authored publication boundary, run `selector_registration_test`,
 `spec_comments_test` and `registration_config_axioms_test`. The
 `operation_log_no_selector_publication_test` checks that shared publication
 can compile independently of selector resolution and realization.
+`authored_publication_no_ordered_replay_test` keeps ordered log replay out
+of the authored path. Run `ordered_second_site_test` for the log consumer
+and `registration_config_axioms_test` for both proof modules.
 
 For request changes, check `Operation.parseLog` and `Operation.checkEntry` before
 `GraphState.apply`. Run `:operation_log_no_checker_test` in this package to
@@ -701,6 +707,22 @@ the same composition under the linked prefix.
 
 `machine_regexp_dispatch_test` checks the shared comparison in both
 directions on the construction audit corpus and with the promise removed.
+`regexp_audit_test` proves an exchange under the ECMAScript promise for a constructor whose
+argument adds two string literals, with the same linked row ids in both
+orders. Its throwing-call control remains refused; template substitutions and
+identifier reads remain outside this narrow direct proof. The same target now
+checks the public `GraphState.apply` route: static addition is accepted with
+all-outcomes strength under `.ecmascript`, while moving the marker ahead of a
+constructor call that reads it in the temporal dead zone is refused.
+
+The independent private-literal crossing is already handled by
+`RotationObservation`: each crossed row must pass the destination-region and
+reference checks, while throw and stop boundaries compare visible snapshots.
+That supports arbitrary intervening rows satisfying those checks at
+up-to-stop strength. It does not justify an all-outcomes state equality: the
+existing non-callable-call control in `machine_exchange_test` shows the
+private cell initialized in only one thrown state. The string-addition RegExp
+case above uses a separate exact machine proof.
 
 `property_read_test`, `installed_property_read_test` and
 `operations_machine_projection_test` compare effective promises at the

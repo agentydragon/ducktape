@@ -5,13 +5,14 @@ import (
 	"slices"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
+	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	apimeta "k8s.io/apimachinery/pkg/api/meta"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 func (s *Service) ReportPolicyBindingCondition(ctx context.Context, request *policypb.ReportPolicyBindingConditionRequest) (*policypb.ReportPolicyBindingConditionResponse, error) {
@@ -33,12 +34,11 @@ func (s *Service) ReportPolicyBindingCondition(ctx context.Context, request *pol
 	if !slices.Contains(conditionTypes[caller.Caller.SPIFFEID], reported.GetType()) {
 		return nil, status.Error(codes.PermissionDenied, "service does not own this binding condition")
 	}
-	condition := metav1.Condition{
-		Type: reported.GetType(), Status: metav1.ConditionStatus(reported.GetStatus()),
-		Reason: reported.GetReason(), Message: reported.GetMessage(), ObservedGeneration: request.GetGeneration(),
+	condition := &resourcepb.Condition{
+		Type: reported.GetType(), Status: reported.GetStatus(), Reason: reported.GetReason(), Message: reported.GetMessage(),
+		ObservedGeneration: request.GetGeneration(),
 	}
-	if request.GetName() == "" || request.GetUid() == "" || condition.Reason == "" ||
-		(condition.Status != metav1.ConditionTrue && condition.Status != metav1.ConditionFalse && condition.Status != metav1.ConditionUnknown) {
+	if request.GetName() == "" || request.GetUid() == "" || condition.GetReason() == "" || !slices.Contains([]string{"True", "False", "Unknown"}, condition.GetStatus()) {
 		return nil, status.Error(codes.InvalidArgument, "binding name, UID and condition are required")
 	}
 	err = s.policies.PolicyTransaction(ctx, func(tx *identitystore.PolicyTx) error {
@@ -46,25 +46,45 @@ func (s *Service) ReportPolicyBindingCondition(ctx context.Context, request *pol
 		if err != nil {
 			return err
 		}
-		var binding policyapi.PolicyBinding
-		if err := DecodePolicy(record, s.namespace, &binding); err != nil {
-			return err
-		}
-		if string(binding.UID) != request.GetUid() || binding.Generation != request.GetGeneration() {
-			return identitystore.ErrPolicyChanged
-		}
-		if !apimeta.SetStatusCondition(&binding.Status.Conditions, condition) {
-			return nil
-		}
-		updated, err := recordObject(&binding, identitystore.Binding)
+		binding, err := storedAs[*recordspb.PolicyBinding](record)
 		if err != nil {
 			return err
 		}
-		record.Proto = updated.Proto
+		if record.UID.String() != request.GetUid() || binding.GetGeneration() != request.GetGeneration() {
+			return identitystore.ErrPolicyChanged
+		}
+		if binding.Status == nil {
+			binding.Status = &resourcepb.Status{}
+		}
+		if !setCondition(binding.Status, condition, timestamppb.Now()) {
+			return nil
+		}
 		return tx.Update(&record)
 	})
 	if err != nil {
 		return nil, policyError(ctx, err)
 	}
 	return &policypb.ReportPolicyBindingConditionResponse{}, nil
+}
+
+// setCondition records reported under its type, as Kubernetes status conditions do: the transition
+// time moves only when the status does. It reports whether anything changed.
+func setCondition(state *resourcepb.Status, reported *resourcepb.Condition, now *timestamppb.Timestamp) bool {
+	i := slices.IndexFunc(state.GetConditions(), func(known *resourcepb.Condition) bool { return known.GetType() == reported.GetType() })
+	if i < 0 {
+		reported.LastTransitionTime = now
+		state.Conditions = append(state.Conditions, reported)
+		return true
+	}
+	known := state.GetConditions()[i]
+	if known.GetStatus() != reported.GetStatus() {
+		reported.LastTransitionTime = now
+	} else {
+		reported.LastTransitionTime = known.GetLastTransitionTime()
+	}
+	if proto.Equal(known, reported) {
+		return false
+	}
+	state.Conditions[i] = reported
+	return true
 }

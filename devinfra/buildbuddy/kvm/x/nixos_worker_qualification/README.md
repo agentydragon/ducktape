@@ -1,57 +1,46 @@
 # NixOS KVM worker qualification
 
-This is a disposable one-member canary in `buildbuddy-executor`, staged at zero
-replicas until the managed pull secret is Ready. Its VM, Service,
-Cilium endpoint selector, and BuildBuddy pool use `buildbuddy-kvm-worker-nixos-spike`
-or `kvm-vm-nixos-spike`. It does not have the production worker's
-`app.kubernetes.io/part-of: buildbuddy-kvm-worker` label; the production metrics
-Service and KEDA queries therefore exclude it. The canary's VM name also does not
-match KEDA's `buildbuddy-kvm-worker-[0-9]+` VMI-name regex.
-Its DataVolume template also has a canary-specific name, so generated work PVCs
-cannot collide with the production pool's `work-<index>` PVCs.
+Qualify a candidate in a disposable one-member pool in `buildbuddy-executor`.
+[render.py](render.py) reads the [production worker manifest](../../../../../cluster/k8s/buildbuddy-kvm-worker/buildbuddy-kvm-worker.k8s.yaml)
+from this checkout. The canary inherits its VM template, guest config, K3s registry mirrors,
+pull secret and executor readiness probe. Pass `--executor-config` to override the executor
+settings. The renderer requires an image digest and runtime API-key substitution.
 
-The manifest is deliberately rendered outside the cluster's GitOps generator: it
-is applied and removed as a bounded qualification experiment. The checked-in
-KubeVirt shape copies the existing typed `container_disk_pool_template` output;
-the package under `x/` cannot import `cluster/cdk8s` per that package's
-`AGENTS.md` boundary. `render.py` injects only a pinned containerDisk image and
-the runtime ConfigMap. It reads the production guest ConfigMap for the K3s settings and executor config.
-Use `--executor-config` to qualify a different executor config. The renderer rejects
-mutable image tags and executor configs without runtime API-key substitution.
+The canary stays outside GitOps. Review the rendered resources before applying them.
 
-The guest boots EFI from the NixOS qcow2 containerDisk, attaches a fresh 80-GiB
-local SSD work disk, mounts it as ext4 at `/buildbuddy`, and reads the
-`buildbuddy-api-key` Secret and this package's runtime ConfigMap as read-only
-virtio ISO disks. The ConfigMap has `executor.yaml` from the production worker,
-the same K3s registry mirror settings, and a `pool` file containing
-`kvm-vm-nixos-spike`. It gives the VM 4 vCPUs (2 requested, 4 limit), 8 GiB RAM,
-the same nested-KVM node affinity, and the same 8080 readiness probe with the
-`server-type: buildbuddy-executor` header. Readiness is registered executor
-health, not merely a running VM. Guest egress permits DNS, the BuildBuddy scheduler, Zot, and NTP to
-`time.cloudflare.com` on UDP/123. KubeVirt pulls
-the private GitLab containerDisk with `containerDisk.imagePullSecret`, using
-`ducktape-images-gitlab`, the read-only pull secret that `tf/gitops/gitlab`
-reflects into `buildbuddy-executor`; no token is copied into the image or
-manifest.
+- The pool starts at zero. Its VM and [network resources](canary.yaml) use
+  `app.kubernetes.io/name: buildbuddy-kvm-worker-nixos-spike`. The production metrics
+  Service selects `app.kubernetes.io/part-of: buildbuddy-kvm-worker` and KEDA matches
+  `buildbuddy-kvm-worker-[0-9]+`. The guest registers in `kvm-vm-nixos-spike`.
+- The VM runs in `hil` with a fresh 80 GiB SSD work disk at `/buildbuddy`. The
+  canary's DataVolume name keeps its PVC separate from production's `work-<index>`.
+- KubeVirt pulls the private containerDisk with `ducktape-images-gitlab`, the
+  read-only Secret reflected by `tf/gitops/gitlab`. The guest reads its ConfigMap
+  and `buildbuddy-api-key` from read-only disks. [Guest and disk details](../nixos_worker/README.md)
 
 The [qualification results](results.md) include the original seven-case run,
 the corrected production candidate's retained-disk transition, and in-flight
 drain checks. The Linux 6.12 LTS selection is required by the K3s fixture's
 legacy iptables support.
 
-From the repo root, with a pushed candidate digest and a task scratch directory:
+From the repo root, set `digest` to the 64 hex digits of the published candidate digest.
 
 ```bash
-scratch=${TMPDIR:-/tmp}/agents/2026_11_16/nixos-kvm-worker-spike
-image=registry-gitlab.allegedly.works/agentydragon/ducktape/buildbuddy-kvm-worker-spike@sha256:<64-hex-digest>
+scratch=${TMPDIR:-/tmp}/agents/$(date +%Y_%m_%d)/nixos-kvm-worker-spike
+mkdir -p "$scratch"
+image=registry-gitlab.allegedly.works/agentydragon/ducktape/buildbuddy-kvm-worker-spike@sha256:${digest:?Set the candidate digest}
 bb run //devinfra/buildbuddy/kvm/x/nixos_worker_qualification:render -- \
   --image "$image" \
   --output "$scratch/canary.k8s.yaml"
-kubectl apply -f "$scratch/canary.k8s.yaml"
-kubectl wait -n buildbuddy-executor --for=condition=Ready \
-  externalsecret/buildbuddy-kvm-worker-nixos-spike-pull --timeout=2m
-kubectl scale -n buildbuddy-executor \
-  vmpool/buildbuddy-kvm-worker-nixos-spike --replicas=1
+cat "$scratch/canary.k8s.yaml"
+```
+
+After reviewing the candidate, check that the reflected pull Secret exists before scaling up.
+
+```bash
+kubectl apply -f "$scratch/canary.k8s.yaml" &&
+  kubectl wait -n buildbuddy-executor --for=create secret/ducktape-images-gitlab --timeout=2m &&
+  kubectl scale -n buildbuddy-executor vmpool/buildbuddy-kvm-worker-nixos-spike --replicas=1
 kubectl wait -n buildbuddy-executor --for=jsonpath='{.status.replicas}'=1 \
   vmpool/buildbuddy-kvm-worker-nixos-spike --timeout=1m
 kubectl wait -n buildbuddy-executor --for=jsonpath='{.status.ready}'=true \
@@ -75,10 +64,8 @@ bbr test //agentplane/system_tests/suites:test_firecracker_nixos_spike --nocache
 bbr test //agentplane/system_tests/x/vm_kvm:test_vm_nixos_spike --nocache_test_results
 ```
 
-The three manual targets use the existing KVM smoke, Firecracker, and VM
-system-test sources and inputs. The only execution-property change is
-`test.Pool=kvm-vm-nixos-spike`; the Firecracker copy is manual so the canary
-is never part of required CI. Keep each BuildBuddy invocation URL and target
+The three manual targets run the production KVM smoke, cold Firecracker and VM
+recipes with `test.Pool=kvm-vm-nixos-spike`. Keep each BuildBuddy invocation URL and target
 result with the candidate digest. A locally successful build does not prove
 guest boot, BuildBuddy registration, nested KVM, or the real harnesses.
 

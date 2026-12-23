@@ -4,25 +4,23 @@ import (
 	"context"
 	"errors"
 	"os"
-	"strconv"
 	"testing"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/reference"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
 	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
-	"github.com/agentydragon/ducktape/agentplane/policy/internal/rpc"
+	kubernetespb "github.com/agentydragon/ducktape/agentplane/proto/kubernetes"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"google.golang.org/protobuf/types/known/timestamppb"
 	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 var controllerDatabase *postgres.Database
@@ -39,18 +37,22 @@ func TestStaleBindingCannotExpire(t *testing.T) {
 	}
 	defer store.Close()
 	now := time.Now()
-	expires := metav1.NewTime(now.Add(-time.Minute))
-	binding := &policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Name: "renewed"}, Spec: policyapi.PolicyBindingSpec{ExpiresAt: &expires, Subject: policyapi.Subject{Namespace: "tools", Name: "bound"}, PolicySetRefs: []policyapi.SetReference{{UID: uuid.NewString()}}}}
-	insertPolicy(t, store, binding)
-	oldGeneration, err := store.Policy(ctx, identitystore.Binding, binding.Name)
+	binding := &recordspb.PolicyBinding{Generation: 1, Spec: &resourcepb.PolicyBindingSpec{
+		ExpiresAt: timestamppb.New(now.Add(-time.Minute)), Subject: &resourcepb.Subject{Namespace: "tools", Name: "bound"},
+		PolicySetRefs: []*resourcepb.SetReference{{Uid: uuid.NewString()}},
+	}}
+	insertPolicy(t, store, identitystore.Binding, "renewed", binding)
+	oldGeneration, err := store.Policy(ctx, identitystore.Binding, "renewed")
 	if err != nil {
 		t.Fatal(err)
 	}
-	binding.Spec.ExpiresAt = nil
-	updateStoredPolicy(t, store, binding)
+	renewed := proto.CloneOf(binding)
+	renewed.Spec.ExpiresAt = nil
+	renewed.Generation++
+	updateStoredPolicy(t, store, identitystore.Binding, "renewed", renewed)
 	oldUID := oldGeneration
 	stored := proto.CloneOf(oldGeneration.Proto.(*recordspb.PolicyBinding))
-	stored.Generation = binding.Generation
+	stored.Generation = renewed.Generation
 	oldUID.Proto, oldUID.UID = stored, uuid.New()
 	for change, stale := range map[string]identitystore.PolicyRecord{"generation": oldGeneration, "uid": oldUID} {
 		if _, _, err := expireBinding(ctx, store, stale, now); !errors.Is(err, identitystore.ErrPolicyChanged) {
@@ -73,15 +75,16 @@ func (e testEnvironments) GetEnvironment(
 func TestPolicyRecordsGoWithTheirSandbox(t *testing.T) {
 	store := openControllerStore(t)
 	const namespace = "policy-test"
-	owned := func(name string, sandbox types.UID) *policyapi.PolicyBinding {
-		binding := &policyapi.PolicyBinding{
-			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace, OwnerReferences: []metav1.OwnerReference{{
-				APIVersion: reference.SandboxAPIVersion, Kind: reference.SandboxKind, Name: "test-sandbox-" + name, UID: sandbox,
-			}}},
-			Spec: policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Namespace: namespace, Name: "bound"}, PolicySetRefs: []policyapi.SetReference{{UID: uuid.NewString()}}},
-		}
-		insertPolicy(t, store, binding)
-		return binding
+	owned := func(name string, sandbox types.UID) {
+		insertPolicy(t, store, identitystore.Binding, name, &recordspb.PolicyBinding{
+			Generation: 1,
+			OwnerReferences: []*kubernetespb.OwnerReference{{
+				ApiVersion: reference.SandboxAPIVersion, Kind: reference.SandboxKind, Name: "test-sandbox-" + name, Uid: string(sandbox),
+			}},
+			Spec: &resourcepb.PolicyBindingSpec{
+				Subject: &resourcepb.Subject{Namespace: namespace, Name: "bound"}, PolicySetRefs: []*resourcepb.SetReference{{Uid: uuid.NewString()}},
+			},
+		})
 	}
 	live, gone, unanswered := types.UID(uuid.NewString()), types.UID(uuid.NewString()), types.UID(uuid.NewString())
 	owned("test-live", live)
@@ -116,59 +119,24 @@ func openControllerStore(t *testing.T) *identitystore.Store {
 	return store
 }
 
-func storedPolicyKind(object client.Object) identitystore.PolicyKind {
-	switch object.(type) {
-	case *policyapi.PolicySet:
-		return identitystore.Set
-	case *policyapi.PolicyBinding:
-		return identitystore.Binding
-	default:
-		panic("not a policy record")
-	}
-}
-
 // insertPolicy seeds the controller's input records, including owner references
 // and conditions that production controllers may have already written.
-func insertPolicy(t *testing.T, store *identitystore.Store, object client.Object) {
+func insertPolicy(t *testing.T, store *identitystore.Store, kind identitystore.PolicyKind, name string, stored proto.Message) {
 	t.Helper()
-	uid := uuid.New()
-	object.SetUID(types.UID(uid.String()))
-	if object.GetGeneration() == 0 {
-		object.SetGeneration(1)
-	}
-	stored, err := rpc.StoredPolicy(object)
-	if err != nil {
-		t.Fatal(err)
-	}
-	record := identitystore.PolicyRecord{Kind: storedPolicyKind(object), Name: object.GetName(), UID: uid, Proto: stored}
+	record := identitystore.PolicyRecord{Kind: kind, Name: name, UID: uuid.New(), Proto: stored}
 	if err := store.PolicyTransaction(t.Context(), func(tx *identitystore.PolicyTx) error { return tx.Insert(&record) }); err != nil {
 		t.Fatal(err)
 	}
-	object.SetResourceVersion(strconv.FormatInt(record.Revision, 10))
 }
 
-func updateStoredPolicy(t *testing.T, store *identitystore.Store, object client.Object) {
+func updateStoredPolicy(t *testing.T, store *identitystore.Store, kind identitystore.PolicyKind, name string, stored proto.Message) {
 	t.Helper()
-	var identityUID uuid.NullUUID
-	if binding, ok := object.(*policyapi.PolicyBinding); ok && binding.Spec.Subject.Identity != nil {
-		ref := binding.Spec.Subject.Identity
-		identity, err := store.Create(t.Context(), ref.Name, "test", nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		ref.UID, ref.Name = identity.UID.String(), ""
-		identityUID = uuid.NullUUID{UUID: identity.UID, Valid: true}
-	}
 	if err := store.PolicyTransaction(t.Context(), func(tx *identitystore.PolicyTx) error {
-		record, err := tx.Policy(storedPolicyKind(object), object.GetName())
+		record, err := tx.Policy(kind, name)
 		if err != nil {
 			return err
 		}
-		record.IdentityUID = identityUID
-		object.SetGeneration(object.GetGeneration() + 1)
-		if record.Proto, err = rpc.StoredPolicy(object); err != nil {
-			return err
-		}
+		record.Proto = stored
 		return tx.Update(&record)
 	}); err != nil {
 		t.Fatal(err)

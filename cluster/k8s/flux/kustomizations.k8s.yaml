@@ -604,6 +604,8 @@ spec:
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
+  annotations:
+    ducktape.org/parked: "true"
   name: tetragon
   namespace: ducktape-flux
 spec:
@@ -611,13 +613,14 @@ spec:
     - name: kyverno
       namespace: ducktape-flux
   interval: 10m0s
-  path: ./cluster/generated/tetragon
+  path: ./cluster/parked/tetragon
   prune: true
   retryInterval: 1m
   sourceRef:
     kind: ExternalArtifact
     name: tetragon
     namespace: ducktape-flux
+  suspend: true
   timeout: 5m
   wait: true
 ---

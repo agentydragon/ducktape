@@ -10,16 +10,15 @@ import (
 	"unicode/utf8"
 
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
+	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
 	"github.com/agentydragon/ducktape/agentplane/policy/resolution"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	"github.com/google/uuid"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation"
 )
 
@@ -216,39 +215,48 @@ func (s *Service) GrantIdentityPolicyBinding(ctx context.Context, request *polic
 	unkeyed := proto.CloneOf(request)
 	unkeyed.IdempotencyKey = ""
 	unkeyed.IdentityName = identity.Name
-	record, err := idempotencyRecord(request.GetIdempotencyKey(), unkeyed)
+	keyed, err := keyedGrant(request.GetIdempotencyKey(), unkeyed)
 	if err != nil {
 		return nil, err
 	}
-	binding := &policyapi.PolicyBinding{
-		TypeMeta: metav1.TypeMeta{APIVersion: policyapi.SchemeGroupVersion.String(), Kind: "PolicyBinding"},
-		ObjectMeta: metav1.ObjectMeta{
-			Namespace: s.namespace, GenerateName: identity.Name + "-", Annotations: record,
-			// DeleteIdentity removes this grant in the transaction that tombstones the Identity.
-			Labels: map[string]string{resolution.IdentityUIDLabel: uid},
+	binding := &recordspb.PolicyBinding{
+		Generation: 1,
+		// DeleteIdentity removes this grant in the transaction that tombstones the Identity.
+		Labels: map[string]string{resolution.IdentityUIDLabel: uid},
+		Spec: &resourcepb.PolicyBindingSpec{
+			Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: identity.Name}},
+			PolicySetRefs: requestedSets(request.GetPolicySets()),
 		},
-		Spec: policyapi.PolicyBindingSpec{
-			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: identity.Name}},
-			PolicySetRefs: policyapi.RequestedSets(request.GetPolicySets()),
-		},
+		Grant: keyed,
 	}
-	if record != nil {
-		binding.GenerateName, binding.Name = "", keyedBindingName(identity, request.GetIdempotencyKey())
+	name := generatedBindingName(identity.Name)
+	if keyed != nil {
+		name = keyedBindingName(identity, request.GetIdempotencyKey())
 	}
-	if err := s.createPolicyBinding(ctx, binding, request.GetExpiresAt(), identity.UID); err != nil {
-		if record == nil || !errors.Is(err, errBindingNameTaken) {
+	created, err := s.createPolicyBinding(ctx, name, binding, request.GetExpiresAt(), identity.UID)
+	if err != nil {
+		if keyed == nil || !errors.Is(err, errBindingNameTaken) {
 			return nil, err
 		}
-		if binding, err = s.retriedIdentityBinding(ctx, binding.Name, types.UID(uid), record); err != nil {
+		if created, err = s.retriedIdentityBinding(ctx, name, identity.UID, keyed); err != nil {
 			return nil, err
 		}
 	}
-	message, err := bindingMessageWithIdentityUID(binding, uid)
+	message, err := PolicyBindingMessage(created, s.namespace)
 	if err != nil {
 		slog.ErrorContext(ctx, "PolicyService created an invalid PolicyBinding", "error", err)
 		return nil, status.Error(codes.Internal, "PolicyBinding response is invalid")
 	}
 	return &policypb.GrantIdentityPolicyBindingResponse{Binding: message}, nil
+}
+
+// requestedSets leaves resolution to the writer transaction.
+func requestedSets(names []string) []*resourcepb.SetReference {
+	refs := make([]*resourcepb.SetReference, len(names))
+	for i, name := range names {
+		refs[i] = &resourcepb.SetReference{Name: name}
+	}
+	return refs
 }
 
 func (s *Service) RevokeIdentityPolicyBinding(ctx context.Context, request *policypb.RevokeIdentityPolicyBindingRequest) (*policypb.RevokeIdentityPolicyBindingResponse, error) {
@@ -267,20 +275,21 @@ func (s *Service) RevokeIdentityPolicyBinding(ctx context.Context, request *poli
 	if err != nil {
 		return nil, err
 	}
-	binding, err := s.getBinding(ctx, name)
+	record, binding, err := s.getBinding(ctx, name)
 	if err != nil {
 		return nil, err
 	}
-	if string(binding.UID) != request.GetBindingUid() || binding.ResourceVersion == "" {
+	if record.UID.String() != request.GetBindingUid() {
 		return nil, status.Error(codes.Aborted, "PolicyBinding changed; refresh the Identity view")
 	}
-	if _, managed := binding.Labels[policyapi.FluxKustomizationNameLabel]; managed {
+	if _, managed := binding.GetLabels()[fluxKustomizationNameLabel]; managed {
 		return nil, status.Error(codes.Aborted, "PolicyBinding is managed by Flux")
 	}
-	if binding.Labels[resolution.IdentityUIDLabel] != uid || !binding.Spec.Subject.Identity.Matches(identity.Name, identity.UID.String()) || len(binding.OwnerReferences) != 0 {
+	if !ownedByIdentity(binding, identity.UID) || !identityRefMatches(binding.GetSpec().GetSubject().GetIdentity(), identity.Name, uid) ||
+		len(binding.GetOwnerReferences()) != 0 {
 		return nil, status.Error(codes.Aborted, "PolicyBinding is not owned by this Identity")
 	}
-	if err := s.removeBinding(ctx, binding); err != nil {
+	if err := s.removeBinding(ctx, record); err != nil {
 		return nil, err
 	}
 	return &policypb.RevokeIdentityPolicyBindingResponse{}, nil
@@ -299,33 +308,23 @@ func keyedBindingName(identity identitystore.Record, key string) string {
 	return prefix + suffix
 }
 
-// retriedIdentityBinding is the binding of name that an earlier grant carrying record created on the Identity
-// incarnation owner, while it is not being deleted.
-func (s *Service) retriedIdentityBinding(ctx context.Context, name string, owner types.UID, record map[string]string) (*policyapi.PolicyBinding, error) {
-	binding, err := s.getBinding(ctx, name)
+// retriedIdentityBinding is the binding of name that an earlier grant keyed as keyed created on the Identity
+// incarnation owner.
+func (s *Service) retriedIdentityBinding(ctx context.Context, name string, owner uuid.UUID, keyed *recordspb.KeyedRequest) (identitystore.PolicyRecord, error) {
+	record, binding, err := s.getBinding(ctx, name)
 	if err != nil {
 		if status.Code(err) == codes.NotFound {
-			return nil, status.Error(codes.Aborted, "PolicyBinding changed; try again")
+			return record, status.Error(codes.Aborted, "PolicyBinding changed; try again")
 		}
-		return nil, err
+		return record, err
 	}
-	if !binding.OwnedByIdentity(owner) || !recorded(binding.Annotations, record) {
-		return nil, status.Error(codes.AlreadyExists, "this idempotency_key granted the Identity another request")
+	if !ownedByIdentity(binding, owner) || !proto.Equal(binding.GetGrant(), keyed) {
+		return record, status.Error(codes.AlreadyExists, "this idempotency_key granted the Identity another request")
 	}
-	if !binding.DeletionTimestamp.IsZero() {
-		return nil, status.Error(codes.AlreadyExists, "this idempotency_key's PolicyBinding is being deleted")
-	}
-	return binding, nil
+	return record, nil
 }
 
-// idempotencyKeyAnnotation and requestDigestAnnotation are PolicyService's record, on a PolicyBinding or a Kubernetes
-// Identity that a keyed request created, of its idempotency_key and a digest of the rest of the request. In the
-// database store the Identity's `idempotency_key` is a unique key and `request_digest` a column beside it.
-const (
-	idempotencyKeyAnnotation = "agentplane.allegedly.works/idempotency-key"
-	requestDigestAnnotation  = "agentplane.allegedly.works/request-digest"
-	maxIdempotencyKeyLength  = 200
-)
+const maxIdempotencyKeyLength = 200
 
 // keyedRequest is the idempotency record of a request keyed by key whose other fields are unkeyed, or nil without a key.
 func keyedRequest(key string, unkeyed proto.Message) (*identitystore.Keyed, error) {
@@ -345,16 +344,11 @@ func keyedRequest(key string, unkeyed proto.Message) (*identitystore.Keyed, erro
 	return &identitystore.Keyed{Key: key, Digest: hex.EncodeToString(digest[:])}, nil
 }
 
-// idempotencyRecord records a keyed request in the binding annotations.
-func idempotencyRecord(key string, unkeyed proto.Message) (map[string]string, error) {
+// keyedGrant is the record of a grant keyed by key whose other fields are unkeyed, or nil without a key.
+func keyedGrant(key string, unkeyed proto.Message) (*recordspb.KeyedRequest, error) {
 	keyed, err := keyedRequest(key, unkeyed)
 	if err != nil || keyed == nil {
 		return nil, err
 	}
-	return map[string]string{idempotencyKeyAnnotation: keyed.Key, requestDigestAnnotation: keyed.Digest}, nil
-}
-
-func recorded(annotations, record map[string]string) bool {
-	return annotations[idempotencyKeyAnnotation] == record[idempotencyKeyAnnotation] &&
-		annotations[requestDigestAnnotation] == record[requestDigestAnnotation]
+	return &recordspb.KeyedRequest{IdempotencyKey: keyed.Key, RequestDigest: keyed.Digest}, nil
 }

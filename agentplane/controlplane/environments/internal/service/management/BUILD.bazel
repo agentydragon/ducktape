@@ -53,7 +53,6 @@ go_test(
         "//agentplane/controlplane/environments/v1:environment_service_go_proto",
         "//agentplane/identity/auth",
         "//agentplane/net/peertls",
-        "//agentplane/policy/api/v1alpha1",
         "//agentplane/policy/identitycache",
         "//agentplane/policy/identityclaims",
         "//agentplane/policy/identityclaims/testing",

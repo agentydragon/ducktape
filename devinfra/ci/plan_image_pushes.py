@@ -56,25 +56,49 @@ def load_images(path: Path) -> list[Image]:
 
     A hand-written strict parse rather than a Pydantic model, because this module is
     imported as bare `python3 -m` on a GitHub Actions runner where the only Python is
-    the system one, with no third-party Python packages installed. Strictness cannot
-    be dropped: an
-    unrecognised key used to be ignored, so `tests:` for `test:` silently published an
-    image with no test gate, and a misspelt `registry:` key silently published it to GHCR.
+    the system one, with no third-party Python packages installed.
     """
     doc = json.loads(path.read_text())
-    images = []
-    for name, spec in doc["images"].items():
-        if unknown := set(spec) - IMAGE_SPEC_FIELDS:
+    if not isinstance(doc, dict):
+        raise ValueError("image spec must be an object with an 'images' object")
+    if unknown_fields := set(doc) - {"images"}:
+        raise ValueError(f"image spec has unknown field(s) {sorted(unknown_fields)}; known: ['images']")
+    roster = doc.get("images")
+    if not isinstance(roster, dict):
+        raise ValueError("image spec must contain an 'images' object")
+
+    images: list[Image] = []
+    known_registries = {registry.value for registry in Registry}
+    for name, spec in roster.items():
+        if not isinstance(spec, dict):
+            raise ValueError(f"image {name!r} must be an object")
+        if unknown_fields := set(spec) - IMAGE_SPEC_FIELDS:
             raise ValueError(
-                f"image {name!r} has unknown field(s) {sorted(unknown)}; known: {sorted(IMAGE_SPEC_FIELDS)}"
+                f"image {name!r} has unknown field(s) {sorted(unknown_fields)}; known: {sorted(IMAGE_SPEC_FIELDS)}"
             )
-        registries = spec.get("registries", [Registry.GHCR])
-        if not registries or len(set(registries)) != len(registries):
-            raise ValueError(f"image {name!r} needs distinct registries: {registries=}")
-        for registry in registries:
-            if registry not in Registry:
-                raise ValueError(f"unknown registry for image {name!r}: {registry=}")
-            images.append(Image(name=name, target=spec["target"], test=spec.get("test"), registry=Registry(registry)))
+        if "registries" not in spec:
+            raise ValueError(f"image {name!r} is missing required field 'registries'")
+        registries = spec["registries"]
+        if not isinstance(registries, list) or not registries:
+            raise ValueError(f"image {name!r} field 'registries' must be a nonempty array of registry names")
+        if any(not isinstance(registry, str) for registry in registries):
+            raise ValueError(f"image {name!r} field 'registries' must contain only strings")
+        if duplicates := sorted({registry for registry in registries if registries.count(registry) > 1}):
+            raise ValueError(f"image {name!r} has duplicate registry name(s): {duplicates}")
+        if unknown_registries := sorted(set(registries) - known_registries):
+            raise ValueError(
+                f"image {name!r} has unknown registry name(s) {unknown_registries}; known: {sorted(known_registries)}"
+            )
+
+        target = spec.get("target")
+        if not isinstance(target, str) or not target:
+            raise ValueError(f"image {name!r} needs a nonempty string 'target'")
+        test = spec.get("test")
+        if test is not None and not isinstance(test, str):
+            raise ValueError(f"image {name!r} field 'test' must be a string when present")
+        images.extend(
+            Image(name=name, target=target, test=test, registry=Registry(registry)) for registry in registries
+        )
     return images
 
 

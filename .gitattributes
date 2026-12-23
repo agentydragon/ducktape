@@ -71,6 +71,7 @@ cluster/k8s/ssh-mcp/kustomization.yaml linguist-generated=true
 cluster/k8s/agents/alloy-otlp-bearer/kustomization.yaml linguist-generated=true
 cluster/parked/haku-openclaw-spike/backup/kustomization.yaml linguist-generated=true
 cluster/parked/public-coder-agent/backup/kustomization.yaml linguist-generated=true
+cluster/parked/tetragon/kustomization.yaml linguist-generated=true
 cluster/k8s/home-assistant/app/kustomization.yaml linguist-generated=true
 cluster/k8s/nix-cache/kustomization.yaml linguist-generated=true
 cluster/k8s/host-firewall/kustomization.yaml linguist-generated=true

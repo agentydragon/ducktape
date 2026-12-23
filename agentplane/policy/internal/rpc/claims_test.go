@@ -4,12 +4,13 @@ import (
 	"slices"
 	"testing"
 
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
+	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 func (f *backendFixture) claim(t *testing.T, kind ClaimOwnerKind, identity *policypb.Identity, key string) {
@@ -49,11 +50,11 @@ func (f *backendFixture) exists(t *testing.T, name string) bool {
 func TestStandingBindingRefusesIdentityDeletion(t *testing.T) {
 	f := newDatabaseFixture(t)
 	identity := f.create(t, "referenced")
-	binding := &policyapi.PolicyBinding{
-		ObjectMeta: metav1.ObjectMeta{Namespace: policyNS, Name: "unowned-grant"},
-		Spec:       policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: "referenced"}}, PolicySetRefs: policyapi.RequestedSets([]string{"base"})},
-	}
-	seedPolicy(t, f.store, binding)
+	seedPolicy(t, f.store, &identitystore.PolicyRecord{
+		Kind: identitystore.Binding, Name: "unowned-grant", UID: uuid.New(), Proto: &recordspb.PolicyBinding{Spec: &resourcepb.PolicyBindingSpec{
+			Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "referenced"}}, PolicySetRefs: requestedSets([]string{"base"}),
+		}},
+	})
 	for _, validateOnly := range []bool{true, false} {
 		err := f.tryDelete(t, identity, validateOnly)
 		wantCode(t, "delete of an Identity an unowned binding names", err, codes.FailedPrecondition)

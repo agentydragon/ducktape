@@ -23,7 +23,7 @@ from agentplane.grpc.calls import ServiceError
 from agentplane.proto import session_pb2
 from agentplane.system_tests.deployment.local_models import LOCAL_MODEL_MODELS
 from agentplane.system_tests.driver.cluster import Cluster
-from agentplane.system_tests.driver.environment_transport import record_status
+from agentplane.system_tests.driver.environment_transport import is_stopped, record_status
 from agentplane.system_tests.driver.identity import sandbox_identity
 from agentplane.system_tests.driver.native_platform import RUNNER_READY_SECONDS, NativePlatformClients
 from agentplane.system_tests.driver.native_sandbox import wait_until_running
@@ -233,36 +233,13 @@ async def preserves_live_guest(
     memory_limit = int(launcher["resources"]["limits"]["memory"])
     assert pod_json["status"]["qosClass"] == "Burstable"
 
+    (launcher_status,) = [
+        row for row in pod_json["status"]["containerStatuses"] if row["name"] == ENVIRONMENT_RUNTIME_CONTAINER
+    ]
+
     async def wait_for_checkpoint(cycle: int) -> dict[str, object]:
-        async for attempt in assertion_attempts(timeout=300, interval=1, reraise=True):
-            with attempt:
-                # Use the launcher's cgroup, which includes the VMM and buffered snapshot writes.
-                # The kernel high-water mark captures spikes between samples.
-                raw_memory = await cluster.exec(
-                    pod.name,
-                    "sh",
-                    "-ec",
-                    'cg="/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)"; '
-                    'cat "$cg/memory.current" "$cg/memory.peak" "$cg/memory.max" "$cg/memory.stat" "$cg/memory.events"',
-                    container=ENVIRONMENT_RUNTIME_CONTAINER,
-                    timeout_s=10,
-                )
-                current, peak, maximum, *counters = raw_memory.splitlines()
-                sample = {
-                    "cycle": cycle,
-                    "current_bytes": int(current),
-                    "peak_bytes": int(peak),
-                    "limit_bytes": int(maximum),
-                    **{name: int(value) for name, value in (line.split() for line in counters)},
-                }
-                with (output / "launcher-memory.jsonl").open("a") as samples:
-                    samples.write(json.dumps(sample) + "\n")
-                assert sample["limit_bytes"] == memory_limit, sample
-                assert sample["oom_kill"] == 0, sample
-                suspended = await environment.get_environment(view)
-                assert suspended.observed_state.operating_mode == environment_service_pb2.OPERATING_MODE_SUSPENDED
-                assert suspended.observed_state.stop_stage == "Stopped", suspended.observed_state
-                assert suspended.kubernetes_diagnostics.pod.uid == pod.uid
+        stopped = await environment.wait_for_environment(view, is_stopped, timeout_s=300)
+        assert stopped.kubernetes_diagnostics.pod.uid == pod.uid
         # The launcher reports suspended only after committing the checkpoint and reaping the VMM.
         status = json.loads(
             await cluster.kubectl(
@@ -270,7 +247,39 @@ async def preserves_live_guest(
             )
         )
         assert isinstance(status, dict), status
+        assert status["pod_uid"] == pod.uid, status
         assert status["phase"] == "suspended", status
+
+        # Read the launcher's cumulative high-water mark and OOM counter after each checkpoint.
+        # They retain the VMM and buffered snapshot-write usage after the VMM exits.
+        raw_memory = await cluster.exec(
+            pod.name,
+            "sh",
+            "-ec",
+            'cg="/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)"; '
+            'cat "$cg/memory.current" "$cg/memory.peak" "$cg/memory.max" "$cg/memory.stat" "$cg/memory.events"',
+            container=ENVIRONMENT_RUNTIME_CONTAINER,
+            timeout_s=10,
+        )
+        current, peak, maximum, *counters = raw_memory.splitlines()
+        sample = {
+            "cycle": cycle,
+            "current_bytes": int(current),
+            "peak_bytes": int(peak),
+            "limit_bytes": int(maximum),
+            **{name: int(value) for name, value in (line.split() for line in counters)},
+        }
+        with (output / "launcher-memory.jsonl").open("a") as samples:
+            samples.write(json.dumps(sample) + "\n")
+        assert sample["limit_bytes"] == memory_limit, sample
+        assert sample["oom_kill"] == 0, sample
+
+        sampled_pod = json.loads(await cluster.kubectl("get", "pod", pod.name, "-o", "json"))
+        assert sampled_pod["metadata"]["uid"] == pod.uid
+        statuses = sampled_pod["status"]["containerStatuses"]
+        assert all(row.get("restartCount", 0) == 0 for row in statuses)
+        (sampled_launcher,) = [row for row in statuses if row["name"] == ENVIRONMENT_RUNTIME_CONTAINER]
+        assert sampled_launcher["containerID"] == launcher_status["containerID"]
         return status
 
     before = await probe(1)
@@ -319,9 +328,6 @@ async def preserves_live_guest(
     assert stopped.observed_state.suspended_by == "Idle", stopped.observed_state
     stopped_status = record_status(stopped)
     assert stopped_status["firecrackerSuspension"]["phase"] == "Checkpointing", stopped_status
-    pod_json = json.loads(await cluster.kubectl("get", "pod", pod.name, "-o", "json"))
-    assert pod_json["metadata"]["uid"] == pod.uid
-    assert all(row.get("restartCount", 0) == 0 for row in pod_json["status"]["containerStatuses"])
     thaw_credential = await _renew_credentials(cluster, secret_name)
     await environment.set_environment_idle_suspend(view, None)
     await environment.resume_environment(view)

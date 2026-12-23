@@ -1,0 +1,91 @@
+--- a/lean/private/rules.bzl
++++ b/lean/private/rules.bzl
+@@ -78,7 +78,7 @@
+     olean_parts = [olean.path] if public else [olean.path, server.path, private.path]
+     return [olean_parts, [ir_sig.path, ir.path]] if meta or not public else [olean_parts]
+ 
+-def _write_setup(ctx, path, module, imports, public = False, meta_modules = {}):
++def _write_setup(ctx, path, module, imports, public = False, meta_modules = {}, private_modules = {}):
+     """Writes a `lean --setup` file: the module's name and the files of every
+     module it may import (`imports`: name -> parts, see `LeanInfo.import_parts`).
+ 
+@@ -87,7 +87,10 @@
+     with only their public parts, so the toolchain's other parts need not be
+     among its inputs."""
+     setup = ctx.actions.declare_file(path)
+-    entries = [json.encode(m) + ":" + json.encode(_import_arts(p, public, m in meta_modules)) for m, p in imports.items()]
++    entries = [
++        json.encode(m) + ":" + json.encode(_import_arts(p, public and m not in private_modules, m in meta_modules))
++        for m, p in imports.items()
++    ]
+     core = _toolchain(ctx).core_import_arts if public else depset()
+ 
+     # Lean's derived JSON decoder ignores field defaults: every non-Option
+@@ -336,8 +339,6 @@
+ )
+ 
+ _CHECKER = """\
+-import Lean.Elab.BuiltinCommand
+-import Lean.Util.CollectAxioms
+ {imports}
+ open Lean Elab Command
+ 
+@@ -405,24 +406,52 @@
+                 ", ".join(sorted(imports.keys())),
+             ))
+ 
++    import_parts = {p[0]: p[1:] for p in depset(transitive = [i.import_parts for i in infos]).to_list()}
++    module_system = all([p[1] != None for p in import_parts.values()])
++    if module_system:
++        # Scan audited modules including their private declarations. For transitive
++        # dependencies, Lean stores each exported declaration's transitive axiom
++        # dependencies in its public .olean.
++        source_imports = ["module", "meta import Lean.Elab.BuiltinCommand", "meta import Lean.Util.CollectAxioms"]
++        source_imports += ["import all " + m for m in modules]
++        private_modules = {m: True for m in modules}
++        meta_parts = depset(transitive = [i.exported_meta_parts for i in infos]).to_list()
++        meta_modules = {p[0]: True for p in meta_parts}
++        private_files = [f for m in modules for f in import_parts[m][1:]]
++        meta_ir = [f for p in meta_parts for f in p[4:] if f]
++        transitive_inputs = [tc.module_files] + [i.public_oleans for i in infos]
++    else:
++        source_imports = ["import Lean.Elab.BuiltinCommand", "import Lean.Util.CollectAxioms"]
++        source_imports += ["import " + m for m in modules]
++        private_modules = {}
++        meta_modules = {}
++        private_files = []
++        meta_ir = []
++        transitive_inputs = [tc.lean_files] + [i.oleans for i in infos]
++
+     prefix = ctx.label.name + ".check/"
+     checker = ctx.actions.declare_file(prefix + "RulesLeanProofCheck.lean")
+     ctx.actions.write(checker, _CHECKER.format(
+-        imports = "\n".join(["import " + m for m in modules]),
++        imports = "\n".join(source_imports),
+         allowed = _quote_list(ctx.attr.allowed_axioms),
+         modules = _quote_list(modules),
+         allow_empty = "true" if ctx.attr.allow_empty else "false",
+         required = _quote_list(ctx.attr.required_theorems),
+     ))
+-    # The checker is not a module-system file: it imports every part of each
+-    # module, so private declarations and full proofs are audited.
+-    import_parts = {p[0]: p[1:] for p in depset(transitive = [i.import_parts for i in infos]).to_list()}
+-    setup = _write_setup(ctx, prefix + "RulesLeanProofCheck.setup.json", "RulesLeanProofCheck", import_parts)
++    setup = _write_setup(
++        ctx,
++        prefix + "RulesLeanProofCheck.setup.json",
++        "RulesLeanProofCheck",
++        import_parts,
++        public = module_system,
++        meta_modules = meta_modules,
++        private_modules = private_modules,
++    )
+     stamp = ctx.actions.declare_file(prefix + "RulesLeanProofCheck.olean")
+     ctx.actions.run(
+         executable = tc.lean,
+         arguments = ["--setup", setup.path, "-o", stamp.path, checker.path],
+-        inputs = depset([checker, setup], transitive = [tc.lean_files] + [i.oleans for i in infos]),
++        inputs = depset([checker, setup] + private_files + meta_ir, transitive = transitive_inputs),
+         outputs = [stamp],
+         mnemonic = "LeanProofCheck",
+         progress_message = "Checking axioms of %{label}",

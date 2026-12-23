@@ -133,6 +133,7 @@ jobs:
         background: true
         uses: ./.github/actions/bb-remote
         with:
+          download_outputs: "false"
           args: build --invocation_id=${{ steps.invocation.outputs.id }} ${{ steps.inputs.outputs.bazel_targets }}
           linkage_roles: nix-wheel-build
           bazel_invocation_ids: ${{ steps.invocation.outputs.id }}
@@ -189,7 +190,7 @@ jobs:
           INVOCATIONS: ${{ steps.invocation.outputs.id }}
         run: |
           set -euo pipefail
-          overrides="$(python3 -m devinfra.ci.nix_artifact_overrides --invocations "$INVOCATIONS")"
+          overrides="$(python3 -m devinfra.ci.release_assets fetch-nix-overrides --invocations "$INVOCATIONS")"
           {
             echo 'overrides<<EOF'
             echo "$overrides"
