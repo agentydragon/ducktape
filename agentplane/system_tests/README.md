@@ -189,9 +189,9 @@ absence. The egress case checks the random ConfigMap value as well as proxy deci
 
 The [Pod resume scenario](scenarios/central_sampler.py) verifies that suspension removes the Pod,
 resume creates a new Pod with the same workspace, and History records the actual Pod UIDs.
-Gateway roll and outage cases exercise Kubernetes Service endpoints. Run setup, tool execution
-and retained History checks in [the host gateway suite](../sampler/test_gateway_integration.py)
-and cross-Session interruption in [the sampler service suite](../sampler/test_service.py).
+Run setup, tool execution and retained History checks in
+[the host gateway suite](../sampler/test_gateway_integration.py) and cross-Session interruption in
+[the sampler service suite](../sampler/test_service.py).
 The [service guide](../sampler/README.md) covers the image and runtime contract.
 
 `test_sampler_roll` owns a separate stack. It abruptly replaces the sampler Pod during a confirmed
