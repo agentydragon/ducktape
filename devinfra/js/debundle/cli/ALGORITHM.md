@@ -2516,6 +2516,13 @@ needs the accepted operation log and its pinned strict replay. The
 registration axiom audit includes both modules, and the ordered second-site
 test exercises the actual log attachment and readback in the CLI.
 
+The [machine job laws](../EsmSplit/CoreJS/Machine/MachineJob.lean) describe
+the production FIFO drain, including failures. A
+[checked job](../EsmSplit/CoreJS/Machine/CheckedJob.lean) additionally
+asks whether the head and observed queue boundaries match the graph
+client's expectation. The client retains that proof without choosing
+which job runs. The machine job axiom audit covers both modules.
+
 [Schedule](../checker/Checker/Schedule.lean) checks both linked orders and
 their entry exports. [Composition](../checker/Checker/Machine/Compose.lean)
 scans from the linked state. If only one order completes an occurrence,

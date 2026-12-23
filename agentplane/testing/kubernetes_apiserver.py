@@ -1,6 +1,7 @@
 """A real Kubernetes API server and etcd, without a scheduler or workload runtime."""
 
 import asyncio
+import os
 import subprocess
 import tempfile
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Iterator
@@ -154,8 +155,13 @@ def control_plane() -> Iterator[Path]:
     log_path = undeclared_outputs_dir() / f"kubernetes-apiserver-{uuid4().hex}.log"
     with tempfile.TemporaryDirectory(prefix="agentplane-apiserver-") as work, log_path.open("wb") as log:
         kubeconfig = Path(work) / "kubeconfig"
+        # envtest's 20s per-process default can tear down etcd while a busy API server
+        # is still starting. A retry can then race the original listener for its port.
+        # Give the first start more of the existing 60s readiness budget.
+        env = os.environ.copy()
+        env.setdefault("KUBEBUILDER_CONTROLPLANE_START_TIMEOUT", "40s")
         process = subprocess.Popen(
-            [binary, f"--assets={assets}", f"--kubeconfig={kubeconfig}"], stdout=log, stderr=subprocess.STDOUT
+            [binary, f"--assets={assets}", f"--kubeconfig={kubeconfig}"], stdout=log, stderr=subprocess.STDOUT, env=env
         )
         try:
             for attempt in Retrying(

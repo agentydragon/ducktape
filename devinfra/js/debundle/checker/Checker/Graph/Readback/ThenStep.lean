@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.Machine.MachineJob
+public import EsmSplit.CoreJS.Machine.CheckedJob
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
 public import Checker.Graph.Readback.Trace
 public import Checker.UnitTrace

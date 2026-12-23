@@ -24,8 +24,7 @@ The other directories are PolicyService's API and the client libraries other ser
 raised whether the binding document should remain the source of truth for fields the database
 needs to enforce. `policy_object` stores each record in `record`, an
 `identitystore/records/records.proto` message. Writers project `identity_uid`, `identity_owned` and
-`binding_expires_at` into columns and check binding pins in Go before a write. Goose 40 stops writing
-the Kubernetes-object JSON in `object`; a later migration drops the column once no replica writes it.
+`binding_expires_at` into columns and check binding pins in Go before a write.
 
 **TODO** Evaluate a binding table with typed subject and expiry fields and a child row per
 PolicySet reference keyed by UID. Preserve reference order and distinguish a missing target

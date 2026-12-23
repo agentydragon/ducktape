@@ -163,6 +163,36 @@ If the final schedule fails the exact check, see `refusal.scheduleFailure`
 for the failed exchange and its source locations. Pass `--report-exchanges`
 to try the weaker observation too and get its exchange inventory when available.
 
+### Try authored layouts before publishing
+
+Use `--equivalence-only --trial-only` before `--spec-config` and omit the
+output directory. A successful trial reports `status: "provisional"` and
+`scope: "layout"`. It checks selectors, placement and display edits without
+writing or reading back the output. Run the chosen spec again without
+`--trial-only` and supply the output directory to obtain a file verdict.
+
+To compare layouts against one entry, use:
+
+```sh
+debundle --equivalence-only --renames=on --trial-batch layouts.json main.js
+```
+
+`layouts.json` is a nonempty array of argument lists. Each starts at
+`--spec-config` and ends before the entry path:
+
+```json
+[
+  ["--spec-config", "a.yaml", "--modules-root", "a", "--chunk", "main=main.js"],
+  ["--spec-config", "b.yaml", "--modules-root", "b", "--chunk", "main=main.js"]
+]
+```
+
+Keep sources and dependencies fixed for the invocation. Trials reuse the
+parsed entry and fully lowered graph. Each starts a new selection and proof
+with its own receipts. The CLI prints one JSON line per layout in order,
+continues after refusals and exits 1 if any layout was rejected. Trials
+exclude `--frame-map`, `--max-import-depth` and `--report-exchanges`.
+
 ### Placement preview
 
 For placement development, pass `--placement-only` before the input arguments. This mode can emit a preview of checked moves with incomplete startup or a weaker proof. Its verdict reports `mode: "placement-only"`. The same mode is available to an explicitly configured preview materialization. [CLI regressions](tests/runtime/certified_startup_test.mjs)
