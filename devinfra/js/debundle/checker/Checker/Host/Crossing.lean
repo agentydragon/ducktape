@@ -162,16 +162,8 @@ private def reading? (peers : List LinkedUnit) : (row : LinkedUnit) →
       (fun _ found => LinkedBehavior.inRegion_owns own found) kind⟩
   | _ => none
 
-private def across? (work : Prepared p q) (ps : List HostPromise) (peers : List LinkedUnit)
+private def acrossReading? (ps : List HostPromise) (peers : List LinkedUnit)
     (s : State World.probe) (row : LinkedUnit) : Option (Across ps s peers row) := do
-  -- Only scan the reached heap for a rule that can execute this row.
-  -- A failed declaration frame still falls through to the reading rule.
-  if let some h := declaration? work ps s row then
-    if ok : accessOk s [] (outsideRegion (row.id+1)) ∧
-        s.region = 0 ∧ peers.all (MachinePrivateReset.safe (row.id+1)) then
-      return ⟨h.ticks,h.next,fun w hw d n => h.step w hw d (n+2),fun w hw d n enough =>
-        window peers (h.localStep w hw _) (h.step w hw d _ enough) (accessOk_outsideRegion ok.1)
-          (initial _ _ _ _) ok.2.1 ok.2.2⟩
   let ⟨localStep⟩ ← reading? peers row
   let b ← MachinePrefix.ordinary? false s row
   let index := peerIndex peers
@@ -292,10 +284,9 @@ theorem maskedWindow {hidden : List Nat} {first : LinkedUnit} {s t : State w} {n
 /-- Hide every region whose contents can reach the destination, checking
 the transitive closure against the current store and every delayed action.
 This also covers closures held through an arbitrary chain of aliases. -/
-private def privateStep? (work : Prepared p q) (ps : List HostPromise)
-    (s : State World.probe) (pending : List LinkedUnit) (row : LinkedUnit) :
-    Option (Across ps s pending row) := do
-  let init ← declaration? work ps s row
+private def privateStep? (ps : List HostPromise)
+    (s : State World.probe) (pending : List LinkedUnit) (row : LinkedUnit)
+    (init : MachineCollection.Declaration ps s row) : Option (Across ps s pending row) := do
   let hidden ← observerClosure? s (row.id+1)
   let .isTrue ok := (inferInstance : Decidable (0 ∉ hidden ∧ accessOk s [] (outsideMask hidden row) ∧
     pending.all (respects hidden row) ∧ s.region = 0)) | none
@@ -319,8 +310,21 @@ def commute? (work : Prepared p q) (ps : List HostPromise)
         fun w hw d n enough => writeRows h w (admit w hw) d n enough []⟩
     | _ => none
   if let some a := single pending then return a
-  if let some a := across? work ps pending s row then return a
-  if let some a := privateStep? work ps s pending row then return a
+  -- Both declaration frames start at the same checkpoint, even when the
+  -- intervening reading rule fails. A direct capture defeats either frame:
+  -- masking additional regions can only exclude more nodes.
+  let init := (declaration? work ps s row).bind fun h =>
+    if ok : s.region = 0 ∧ pending.all (MachinePrivateReset.safe (row.id+1)) then
+      some (h, PLift.up ok)
+    else none
+  if let some (h, proof) := init then
+    if closed : accessOk s [] (outsideRegion (row.id+1)) then
+      return ⟨h.ticks,h.next,fun w hw d n => h.step w hw d (n+2),fun w hw d n enough =>
+        window pending (h.localStep w hw _) (h.step w hw d _ enough) (accessOk_outsideRegion closed)
+          (initial _ _ _ _) proof.down.1 proof.down.2⟩
+  if let some a := acrossReading? ps pending s row then return a
+  if let some (h, _) := init then
+    if let some a := privateStep? ps s pending row h then return a
   -- A single peer already used the same frame in acrossCall?.
   guard (pending.length != 1)
   let h ← allocation? ps s pending row
