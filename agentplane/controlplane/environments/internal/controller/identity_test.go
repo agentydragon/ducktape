@@ -115,6 +115,7 @@ func registerAs(t *testing.T, r *Reconciler, sandbox *sandboxapi.Sandbox, identi
 }
 
 func TestASandboxActingAsNoLiveIdentityStartsNothingAndCreatesNothing(t *testing.T) {
+	t.Parallel()
 	for name, identity := range map[string]string{"unbound": "", "naming a missing Identity": "missing-identity"} {
 		t.Run(name, func(t *testing.T) {
 			r, c := newIdentityReconciler(t, identity)
@@ -139,6 +140,7 @@ func TestASandboxActingAsNoLiveIdentityStartsNothingAndCreatesNothing(t *testing
 }
 
 func TestASandboxActingAsALiveIdentityRunsOnTheDefaultAccountWithItsCredential(t *testing.T) {
+	t.Parallel()
 	r, c := newIdentityReconciler(t, "")
 	reconcileOnce(t, r)
 	if getPod(t, c) != nil {
@@ -164,6 +166,7 @@ func TestASandboxActingAsALiveIdentityRunsOnTheDefaultAccountWithItsCredential(t
 }
 
 func TestSandboxRevokesACredentialOfAnotherIdentityBeforeStart(t *testing.T) {
+	t.Parallel()
 	r, _ := newIdentityReconciler(t, "test-agent")
 	registerAs(t, r, getSandbox(t, r), policyOf(t, r).CreateIdentityAndWait(t, "other-agent"), nil)
 
@@ -184,6 +187,7 @@ func TestSandboxRevokesACredentialOfAnotherIdentityBeforeStart(t *testing.T) {
 }
 
 func TestRunningSandboxReplacesACredentialOfAnotherIdentityWithoutRetargeting(t *testing.T) {
+	t.Parallel()
 	r, _ := newIdentityReconciler(t, "test-agent")
 	sandbox := getSandbox(t, r)
 	earlier := registration.Pod{Name: sandboxName, UID: "earlier-pod-uid"}
@@ -204,6 +208,7 @@ func TestRunningSandboxReplacesACredentialOfAnotherIdentityWithoutRetargeting(t 
 }
 
 func TestARunningPodWithAnUnpinnedIdentityIsNotRetargetedAndCannotRestart(t *testing.T) {
+	t.Parallel()
 	r, c := newIdentityReconciler(t, "test-agent")
 	identity := defaultIdentityOf(t, r)
 	reconcileOnce(t, r)
@@ -244,6 +249,7 @@ func TestARunningPodWithAnUnpinnedIdentityIsNotRetargetedAndCannotRestart(t *tes
 }
 
 func TestAPodActingAsAnIdentityItsSandboxNoLongerNamesIsReplaced(t *testing.T) {
+	t.Parallel()
 	r, c := newIdentityReconciler(t, "test-agent")
 	other := policyOf(t, r).CreateIdentityAndWait(t, "other-agent")
 	reconcileOnce(t, r)

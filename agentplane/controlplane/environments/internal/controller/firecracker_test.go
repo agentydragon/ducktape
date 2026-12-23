@@ -44,6 +44,7 @@ func firecrackerTemplate() *recordstore.Template {
 }
 
 func TestFirecrackerRenderAndLayout(t *testing.T) {
+	t.Parallel()
 	template := firecrackerTemplate()
 	sandbox := &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Name: sandboxName, Namespace: namespace, UID: sandboxUID}}
 	pod, blocked := render(sandbox, template, requester.Issued{ID: "0123456789abcdef0123456789abcdef", SecretName: runtimeCredentialTestSecret})
@@ -73,6 +74,7 @@ func TestFirecrackerRenderAndLayout(t *testing.T) {
 }
 
 func TestFirecrackerSuspendResumeKeepsPodAndChecksSupervisorUID(t *testing.T) {
+	t.Parallel()
 	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: sandboxName, Namespace: namespace, UID: "pod-one", Labels: map[string]string{EnvironmentBackendLabel: "firecracker"}, Annotations: map[string]string{FirecrackerRunningAnnotation: "true"}}}
 	r, c := newReconciler(t, true, nil, pod)
 	status := &testFirecrackerStatus{state: FirecrackerState{PodUID: "wrong", Phase: "suspended"}}
@@ -143,6 +145,7 @@ func TestFirecrackerSuspendResumeKeepsPodAndChecksSupervisorUID(t *testing.T) {
 }
 
 func TestFirecrackerReconcileSuspendsWithoutQuiescingOrDeletingPod(t *testing.T) {
+	t.Parallel()
 	r, c := newReconciler(t, true, firecrackerTemplate())
 	status := &testFirecrackerStatus{state: FirecrackerState{PodUID: "uid-pod", Phase: "running"}}
 	r.FirecrackerStatus = status
@@ -214,6 +217,7 @@ func TestFirecrackerReconcileSuspendsWithoutQuiescingOrDeletingPod(t *testing.T)
 }
 
 func TestFirecrackerDeletionWaitsForFreshRuntimeStateAfterResume(t *testing.T) {
+	t.Parallel()
 	r, c, now, status, _ := firecrackerIdleController(t)
 	pod := getPod(t, c)
 	firecrackerToResumingAfterWake(t, r, now, status)
@@ -242,6 +246,7 @@ func TestFirecrackerDeletionWaitsForFreshRuntimeStateAfterResume(t *testing.T) {
 }
 
 func TestFirecrackerDeletionRetainsUnsealedStateWhenLauncherIsLost(t *testing.T) {
+	t.Parallel()
 	r, c := runningWithRuntime(t)
 	sandbox := getSandbox(t, r)
 	sandbox.Status.Volumes.State.Layout = templatespec.VolumeLayout{Type: templatespec.RawDiskImage, Filesystem: "ext4"}
@@ -259,6 +264,7 @@ func TestFirecrackerDeletionRetainsUnsealedStateWhenLauncherIsLost(t *testing.T)
 }
 
 func TestFirecrackerIdleRequiresFreshRuntimeSnapshotAfterResume(t *testing.T) {
+	t.Parallel()
 	r, c, now, status, _ := firecrackerIdleController(t)
 	pod := getPod(t, c)
 	firecrackerToResumingAfterWake(t, r, now, status)
@@ -279,6 +285,7 @@ func TestFirecrackerIdleRequiresFreshRuntimeSnapshotAfterResume(t *testing.T) {
 }
 
 func TestFirecrackerLauncherLossAfterStatusConflictRetainsState(t *testing.T) {
+	t.Parallel()
 	for _, deleting := range []bool{false, true} {
 		name := "running"
 		if deleting {

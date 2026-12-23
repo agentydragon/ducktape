@@ -14,6 +14,7 @@ import (
 )
 
 func TestStateVolumeCreationRecordsLayoutAndBindsIdentity(t *testing.T) {
+	t.Parallel()
 	template := testTemplate("test-image:v1")
 	r, c := newReconciler(t, true, template)
 	reconcileOnce(t, r)
@@ -35,6 +36,7 @@ func TestStateVolumeCreationRecordsLayoutAndBindsIdentity(t *testing.T) {
 }
 
 func TestStateVolumeRejectsUnrecordedOwnedClaimWithoutReplacingData(t *testing.T) {
+	t.Parallel()
 	template := testTemplate("test-image:v1")
 	r, c := newReconciler(t, true, template)
 	sandbox := getSandbox(t, r)
@@ -64,6 +66,7 @@ func TestStateVolumeRejectsUnrecordedOwnedClaimWithoutReplacingData(t *testing.T
 }
 
 func TestStateVolumeRestartRecoversCreationRecordBeforeStarting(t *testing.T) {
+	t.Parallel()
 	template := testTemplate("test-image:v1")
 	r, c := newReconciler(t, true, template)
 	allow := refuseRecordWrites(t, r, `EXISTS (SELECT FROM environment_owned_claim WHERE environment_uid=NEW.environment_uid AND purpose='State')`) // The controller stops before the binding persists.
@@ -85,6 +88,7 @@ func TestStateVolumeRestartRecoversCreationRecordBeforeStarting(t *testing.T) {
 }
 
 func TestStateVolumeMismatchRetainsPVCAndRefusesResume(t *testing.T) {
+	t.Parallel()
 	template := testTemplate("test-image:v1")
 	r, c := newReconciler(t, true, template)
 	reconcileOnce(t, r)
@@ -107,6 +111,7 @@ func TestStateVolumeMismatchRetainsPVCAndRefusesResume(t *testing.T) {
 }
 
 func TestStateVolumeIdentityAndRecordMismatchesFailClosed(t *testing.T) {
+	t.Parallel()
 	for _, change := range []string{"replacement UID", "lost record", "unsupported record"} {
 		t.Run(change, func(t *testing.T) {
 			r, c := newReconciler(t, true, testTemplate("test-image:v1"))
@@ -146,6 +151,7 @@ func TestStateVolumeIdentityAndRecordMismatchesFailClosed(t *testing.T) {
 }
 
 func TestStateVolumeRejectsUnsupportedLayoutDeclarations(t *testing.T) {
+	t.Parallel()
 	for _, change := range []string{"omitted layout", "raw disk image", "block filesystem", "filesystem on DirectoryTree", "Block claim"} {
 		t.Run(change, func(t *testing.T) {
 			template := testTemplate("test-image:v1")

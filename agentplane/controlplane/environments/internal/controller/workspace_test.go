@@ -56,6 +56,7 @@ func workspaceTemplate(kind string, layout templatespec.VolumeLayoutType) *recor
 }
 
 func TestWorkspaceCreationRecordsLayoutAndRendersSupportedAttachments(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []struct {
 		kind   string
 		layout templatespec.VolumeLayoutType
@@ -103,6 +104,7 @@ func TestWorkspaceCreationRecordsLayoutAndRendersSupportedAttachments(t *testing
 }
 
 func TestWorkspaceChangeRefusesResumeAndRetainsClaimAndHaltedVM(t *testing.T) {
+	t.Parallel()
 	changes := map[string]func(*recordstore.Template){
 		"layout": func(s *recordstore.Template) {
 			s.Spec.WorkspaceVolume.Layout = templatespec.VolumeLayout{Type: templatespec.DirectoryTree}
@@ -154,6 +156,7 @@ func TestWorkspaceChangeRefusesResumeAndRetainsClaimAndHaltedVM(t *testing.T) {
 // A Pod's directory workspace is held to its creation record the same way: a template edit to its claim refuses the
 // resume before any Pod starts, and the claim keeps its data.
 func TestPodWorkspaceClaimChangeRefusesResumeAndRetainsClaim(t *testing.T) {
+	t.Parallel()
 	template := workspaceTemplate("pod", templatespec.DirectoryTree)
 	r, c := newReconciler(t, true, template)
 	reconcileOnce(t, r)
@@ -185,6 +188,7 @@ func TestPodWorkspaceClaimChangeRefusesResumeAndRetainsClaim(t *testing.T) {
 }
 
 func TestWorkspaceRestartRecoversCreationRecordAfterFailedStatusWrite(t *testing.T) {
+	t.Parallel()
 	template := workspaceTemplate("vm", templatespec.RawDiskImage)
 	r, c := newReconciler(t, true, template)
 	// This reconcile requests the Environment Runtime credential and waits for it. Install the injected failure
@@ -212,6 +216,7 @@ func TestWorkspaceRestartRecoversCreationRecordAfterFailedStatusWrite(t *testing
 }
 
 func TestWorkspaceClaimCollisionsFailClosed(t *testing.T) {
+	t.Parallel()
 	for _, change := range []string{"unrecorded", "foreign", "deleting", "replaced-uid", "record-conflict", "actual-mode"} {
 		t.Run(change, func(t *testing.T) {
 			r, c := newReconciler(t, true, workspaceTemplate("vm", templatespec.RawDiskImage))
@@ -265,6 +270,7 @@ func TestWorkspaceClaimCollisionsFailClosed(t *testing.T) {
 }
 
 func TestInvalidWorkspaceDeclarationStartsNothing(t *testing.T) {
+	t.Parallel()
 	for _, change := range []string{"missing-layout", "missing-filesystem", "unsupported-filesystem", "mode", "pod-disk", "directory-filesystem", "pod-no-mount"} {
 		t.Run(change, func(t *testing.T) {
 			template := workspaceTemplate("vm", templatespec.RawDiskImage)
@@ -300,6 +306,7 @@ func TestInvalidWorkspaceDeclarationStartsNothing(t *testing.T) {
 }
 
 func TestCustomVMDataVolumeWorkspaceResumesWithoutManagedDeclaration(t *testing.T) {
+	t.Parallel()
 	legacy := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: WorkspaceVolumeName(sandboxName), UID: "legacy-dv-pvc"}}
 	r, c := newReconciler(t, true, testVMTemplate("guest:v1"), legacy)
 	reconcileOnce(t, r)
@@ -313,6 +320,7 @@ func TestCustomVMDataVolumeWorkspaceResumesWithoutManagedDeclaration(t *testing.
 }
 
 func TestOwnedUnrecordedWorkspaceIsNeverAdoptedOnFirstStart(t *testing.T) {
+	t.Parallel()
 	claim := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{
 		Namespace: namespace, Name: WorkspaceVolumeName(sandboxName), UID: "unrecorded-claim",
 		Labels: map[string]string{reference.SandboxUIDLabel: sandboxUID},
@@ -328,6 +336,7 @@ func TestOwnedUnrecordedWorkspaceIsNeverAdoptedOnFirstStart(t *testing.T) {
 }
 
 func TestLaunchGateKeepsEndedWorkloadBeforeReplacement(t *testing.T) {
+	t.Parallel()
 	template := workspaceTemplate("pod", templatespec.DirectoryTree)
 	r, c := newReconciler(t, true, template)
 	reconcileOnce(t, r)
@@ -347,6 +356,7 @@ func TestLaunchGateKeepsEndedWorkloadBeforeReplacement(t *testing.T) {
 }
 
 func TestDirectoryWorkspaceSurvivesCompatibleVMToPodTransition(t *testing.T) {
+	t.Parallel()
 	r, c := newReconciler(t, true, workspaceTemplate("vm", templatespec.DirectoryTree))
 	reconcileOnce(t, r)
 	claim := getWorkspacePVC(t, c)
@@ -362,6 +372,7 @@ func TestDirectoryWorkspaceSurvivesCompatibleVMToPodTransition(t *testing.T) {
 }
 
 func TestKindChangeCannotDiscardCustomVMDataVolumeDisks(t *testing.T) {
+	t.Parallel()
 	r, c := newReconciler(t, true, testVMTemplate("guest:v1"))
 	reconcileOnce(t, r)
 	setRunning(t, r, false)
@@ -379,6 +390,7 @@ func TestKindChangeCannotDiscardCustomVMDataVolumeDisks(t *testing.T) {
 }
 
 func TestSealedSuspendedSandboxCanDeleteDespiteChangedWorkspaceLayout(t *testing.T) {
+	t.Parallel()
 	template := workspaceTemplate("vm", templatespec.RawDiskImage)
 	r, _ := newReconciler(t, true, template)
 	reconcileOnce(t, r)
@@ -402,6 +414,7 @@ func TestSealedSuspendedSandboxCanDeleteDespiteChangedWorkspaceLayout(t *testing
 }
 
 func TestTemplateEditAfterBindingPersistenceCannotChangeValidatedAttachment(t *testing.T) {
+	t.Parallel()
 	r, c := newReconciler(t, true, workspaceTemplate("vm", templatespec.RawDiskImage))
 	templates := r.Templates.(testTemplates)
 	r.Templates = hookedTemplates{testTemplates: templates, beforeRead: func() {
@@ -429,6 +442,7 @@ func TestTemplateEditAfterBindingPersistenceCannotChangeValidatedAttachment(t *t
 }
 
 func TestRetainedClaimsMountAndSurviveTeardown(t *testing.T) {
+	t.Parallel()
 	template := workspaceTemplate("pod", templatespec.DirectoryTree)
 	state := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: "external-state", UID: "original-state"}}
 	workspace := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: "external-workspace", UID: "original-workspace"}}
@@ -468,6 +482,7 @@ func TestRetainedClaimsMountAndSurviveTeardown(t *testing.T) {
 }
 
 func TestProvisionReservedVolumesBeforeLaunch(t *testing.T) {
+	t.Parallel()
 	template := workspaceTemplate("pod", templatespec.DirectoryTree)
 	r, c := newReconciler(t, true, template)
 	box := getSandbox(t, r)

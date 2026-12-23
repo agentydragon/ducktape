@@ -94,6 +94,7 @@ func firecrackerToResumingAfterWake(t *testing.T, r *Reconciler, now *time.Time,
 }
 
 func TestFirecrackerLateBusyRuntimeFactRefusesIdleSuspendWithoutCheckpointIntent(t *testing.T) {
+	t.Parallel()
 	r, c, now, _, suspender := firecrackerIdleController(t)
 	suspender.prepare = func(_ context.Context, _ *sandboxapi.Sandbox, _ int64, _ time.Time) error {
 		stored := getSandbox(t, r)
@@ -123,6 +124,7 @@ func TestFirecrackerLateBusyRuntimeFactRefusesIdleSuspendWithoutCheckpointIntent
 }
 
 func TestFirecrackerLostPrepareReplyRetriesPersistedGenerationAfterControllerRestart(t *testing.T) {
+	t.Parallel()
 	r, _, now, _, suspender := firecrackerIdleController(t)
 	suspender.prepare = func(_ context.Context, _ *sandboxapi.Sandbox, _ int64, _ time.Time) error {
 		stored := getSandbox(t, r)
@@ -160,6 +162,7 @@ func TestFirecrackerLostPrepareReplyRetriesPersistedGenerationAfterControllerRes
 }
 
 func TestFirecrackerConcurrentWakeWaitsForCheckpointBeforeResumeAndClearsStopStage(t *testing.T) {
+	t.Parallel()
 	r, c, now, status, suspender := firecrackerIdleController(t)
 	*now = now.Add(idleSuspendAfter)
 	publishIdleSince(t, r, &runtimeIdleSince)
@@ -210,6 +213,7 @@ func TestFirecrackerConcurrentWakeWaitsForCheckpointBeforeResumeAndClearsStopSta
 }
 
 func TestFirecrackerResumeLostReplyRetainsFenceAndRetriesSameGeneration(t *testing.T) {
+	t.Parallel()
 	r, _, now, status, suspender := firecrackerIdleController(t)
 	firecrackerToResumingAfterWake(t, r, now, status)
 	reconcileResult(t, r) // Set launcher running intent while it still reports suspended.
@@ -240,6 +244,7 @@ func TestFirecrackerResumeLostReplyRetainsFenceAndRetriesSameGeneration(t *testi
 }
 
 func TestFirecrackerPrepareIsNotCalledWhenPersistingFenceFails(t *testing.T) {
+	t.Parallel()
 	r, c, now, _, suspender := firecrackerIdleController(t)
 	*now = now.Add(idleSuspendAfter)
 	publishIdleSince(t, r, &runtimeIdleSince)
@@ -259,6 +264,7 @@ func TestFirecrackerPrepareIsNotCalledWhenPersistingFenceFails(t *testing.T) {
 }
 
 func TestFirecrackerReleasedSuspensionIncrementsGenerationForNextAttempt(t *testing.T) {
+	t.Parallel()
 	r, _, now, status, _ := firecrackerIdleController(t)
 	firecrackerToResumingAfterWake(t, r, now, status)
 	reconcileResult(t, r)

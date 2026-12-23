@@ -36,6 +36,7 @@ func newClaimingReconciler(t *testing.T, unknownToPolicyService bool, objects ..
 }
 
 func TestAReconciledSandboxClaimsItsIdentityBeforeStartingAndReleasesItWhenGone(t *testing.T) {
+	t.Parallel()
 	r, c, fake, identity := newClaimingReconciler(t, false)
 	reconcileOnce(t, r)
 	want := []identityclaims.Claim{{Identity: identity, Key: claimedSandboxKey}}
@@ -74,6 +75,7 @@ func TestAReconciledSandboxClaimsItsIdentityBeforeStartingAndReleasesItWhenGone(
 }
 
 func TestChangingTheIdentityMovesTheClaim(t *testing.T) {
+	t.Parallel()
 	r, _, fake, _ := newClaimingReconciler(t, false)
 	second := policyOf(t, r).CreateIdentityAndWait(t, "second-agent")
 	fake.AddIdentity(second)
@@ -94,6 +96,7 @@ func TestChangingTheIdentityMovesTheClaim(t *testing.T) {
 }
 
 func TestAUnavailablePolicyServiceStartsNothingNewButStopsNothingRunning(t *testing.T) {
+	t.Parallel()
 	r, c, fake, _ := newClaimingReconciler(t, false)
 	fake.SetUnavailable(true)
 	reconcileOnce(t, r)
@@ -119,6 +122,7 @@ func TestAUnavailablePolicyServiceStartsNothingNewButStopsNothingRunning(t *test
 }
 
 func TestASandboxNamingAnIdentityWithoutALiveIncarnationMakesNoClaim(t *testing.T) {
+	t.Parallel()
 	// PolicyService does not know the incarnation the view shows: the claim is refused as gone.
 	r, c, fake, _ := newClaimingReconciler(t, true)
 	reconcileOnce(t, r)
@@ -131,6 +135,7 @@ func TestASandboxNamingAnIdentityWithoutALiveIncarnationMakesNoClaim(t *testing.
 }
 
 func TestSyncDropsAClaimWhoseSandboxWasNeverCommittedAndRestoresALostOne(t *testing.T) {
+	t.Parallel()
 	r, c, fake, identity := newClaimingReconciler(t, false)
 	// A crash between a register and the write of the object naming it leaves a claim no Sandbox backs.
 	if err := fake.Register(context.Background(), identity, namespace+"/never-created/uid-never"); err != nil {
@@ -152,6 +157,7 @@ func TestSyncDropsAClaimWhoseSandboxWasNeverCommittedAndRestoresALostOne(t *test
 }
 
 func TestNameOnlySandboxDoesNotRecoverItsExistingClaim(t *testing.T) {
+	t.Parallel()
 	r, c, claims, identity := newClaimingReconciler(t, false)
 	recordLegacySpec(t, r, func(spec *sandboxapi.SandboxSpec) {
 		spec.Running = false
@@ -183,6 +189,7 @@ func TestNameOnlySandboxDoesNotRecoverItsExistingClaim(t *testing.T) {
 }
 
 func TestNameOnlySandboxWithoutAClaimDoesNotAcquireTheLiveName(t *testing.T) {
+	t.Parallel()
 	r, c, claims, _ := newClaimingReconciler(t, false)
 	recordLegacySpec(t, r, func(spec *sandboxapi.SandboxSpec) { spec.Identity.UID = "" })
 	if err := r.Claims.Sync(t.Context(), r.listBindings); err != nil {
@@ -195,6 +202,7 @@ func TestNameOnlySandboxWithoutAClaimDoesNotAcquireTheLiveName(t *testing.T) {
 }
 
 func TestSyncClaimsOnlyTheSandboxesInTheControllersNamespace(t *testing.T) {
+	t.Parallel()
 	// The controller's Role is namespaced: a Sandbox elsewhere is not its own, even if it names the same Identity.
 	r, _, fake, _ := newClaimingReconciler(t, false)
 	recordLegacySandbox(t, r, &sandboxapi.Sandbox{
@@ -210,6 +218,7 @@ func TestSyncClaimsOnlyTheSandboxesInTheControllersNamespace(t *testing.T) {
 }
 
 func TestAFailedSyncChangesNoClaim(t *testing.T) {
+	t.Parallel()
 	r, _, fake, identity := newClaimingReconciler(t, false)
 	if err := fake.Register(context.Background(), identity, claimedSandboxKey); err != nil {
 		t.Fatal(err)

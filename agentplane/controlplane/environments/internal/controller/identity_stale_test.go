@@ -54,6 +54,7 @@ func suspend(t *testing.T, r *Reconciler, c client.Client) {
 // A running workload is never replaced, stopped or stripped of its credential for the view being stale
 // or the exact Identity being gone, including when its name is reused.
 func TestARunningWorkloadUnderEachChangeOfItsIdentityView(t *testing.T) {
+	t.Parallel()
 	for _, change := range viewChanges {
 		t.Run(change.name, func(t *testing.T) {
 			r, c, view := newViewReconciler(t, true)
@@ -89,6 +90,7 @@ func TestARunningWorkloadUnderEachChangeOfItsIdentityView(t *testing.T) {
 // A Sandbox that starts needs a live Identity: with a stale view it is refused with its own reason,
 // creating nothing, and it starts when the view answers.
 func TestAStartUnderEachChangeOfTheIdentityView(t *testing.T) {
+	t.Parallel()
 	for _, history := range []string{"never started", "suspended"} {
 		for _, change := range viewChanges {
 			t.Run(history+"/"+change.name, func(t *testing.T) {
@@ -149,6 +151,7 @@ func TestAStartUnderEachChangeOfTheIdentityView(t *testing.T) {
 // The whole point of a stale view gating only starts: suspending proceeds through the outage, then the
 // start that follows waits for the view, then recovers.
 func TestAStaleViewStillSuspendsARunningSandboxAndOnlyRefusesTheNextStart(t *testing.T) {
+	t.Parallel()
 	r, c, view := newViewReconciler(t, true)
 	reconcileOnce(t, r)
 	view.setStale(true)
@@ -177,6 +180,7 @@ func TestAStaleViewStillSuspendsARunningSandboxAndOnlyRefusesTheNextStart(t *tes
 }
 
 func TestAStaleViewStillSuspendsAnIdleSandbox(t *testing.T) {
+	t.Parallel()
 	r, c, now := idleRuntime(t, durationPtr(idleSuspendAfter))
 	view := newControllableView(t)
 	view.setIdentity(defaultTestIdentity, defaultIdentityOf(t, r).UID)
@@ -201,6 +205,7 @@ func TestAStaleViewStillSuspendsAnIdleSandbox(t *testing.T) {
 }
 
 func TestAStaleViewStillDeletesARunningSandbox(t *testing.T) {
+	t.Parallel()
 	r, c, view := newViewReconciler(t, true)
 	reconcileOnce(t, r)
 	connect(t, r, string(getPod(t, c).UID))

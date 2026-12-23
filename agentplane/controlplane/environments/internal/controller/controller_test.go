@@ -8,6 +8,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -90,14 +91,31 @@ func testTemplate(image string) *recordstore.Template {
 	}
 }
 
-// recordDatabases is the database behind each test controller's rows.
-var recordDatabases = map[*recordstore.Store]*sql.DB{}
+// recordDatabases maps each test controller's rows (*recordstore.Store) to the database behind them.
+var recordDatabases sync.Map
+
+// rememberRecordDatabase records db as the database behind rows for the rest of the test.
+func rememberRecordDatabase(t *testing.T, rows *recordstore.Store, db *sql.DB) {
+	t.Helper()
+	recordDatabases.Store(rows, db)
+	t.Cleanup(func() { recordDatabases.Delete(rows) })
+}
+
+// recordDatabase is the database behind r's rows.
+func recordDatabase(t *testing.T, r *Reconciler) *sql.DB {
+	t.Helper()
+	db, ok := recordDatabases.Load(r.Rows)
+	if !ok {
+		t.Fatal("reconciler was not built by newReconciler or newCredentialReconciler")
+	}
+	return db.(*sql.DB)
+}
 
 // refuseRecordWrites makes the database behind r's rows refuse each write of a Sandbox to an object satisfying
 // condition until allow is called (recordstoretesting.RefuseWrites).
 func refuseRecordWrites(t *testing.T, r *Reconciler, condition string) (allow func()) {
 	t.Helper()
-	return recordstoretesting.RefuseWrites(t, recordDatabases[r.Rows], condition)
+	return recordstoretesting.RefuseWrites(t, recordDatabase(t, r), condition)
 }
 
 // newReconciler is a controller over the fixture Sandbox, recorded as a row, which names template; nil stores no
@@ -107,8 +125,7 @@ func newReconciler(t *testing.T, running bool, template *recordstore.Template, o
 	scheme := testscheme.New(t)
 	addCertificateKind(scheme)
 	rows, db := recordstoretesting.Listening(t)
-	recordDatabases[rows] = db
-	t.Cleanup(func() { delete(recordDatabases, rows) })
+	rememberRecordDatabase(t, rows, db)
 	// A tracker without managed fields: the fake client's default one cannot convert KubeVirt's
 	// uint64 fields.
 	tracker := clienttesting.NewObjectTracker(scheme, serializer.NewCodecFactory(scheme).UniversalDecoder())
@@ -226,7 +243,7 @@ func recordLegacySpec(t *testing.T, r *Reconciler, change func(*sandboxapi.Sandb
 
 func recordLegacySandbox(t *testing.T, r *Reconciler, sandbox *sandboxapi.Sandbox) {
 	t.Helper()
-	recordstoretesting.Record(t, recordDatabases[r.Rows], sandbox)
+	recordstoretesting.Record(t, recordDatabase(t, r), sandbox)
 }
 
 func setRunning(t *testing.T, r *Reconciler, running bool) {
@@ -297,6 +314,7 @@ func getCondition(t *testing.T, r *Reconciler, conditionType string) *metav1.Con
 }
 
 func TestIncompleteOwnershipCannotEnterWriter(t *testing.T) {
+	t.Parallel()
 	for _, ownership := range []Ownership{{}, {Duration: 2 * time.Minute}, {Holder: "controller"}} {
 		r := Reconciler{Ownership: ownership, WithWriter: func(context.Context, string, func(context.Context) error) error {
 			t.Fatal("entered writer with incomplete ownership")
@@ -309,6 +327,7 @@ func TestIncompleteOwnershipCannotEnterWriter(t *testing.T) {
 }
 
 func TestColdReplicaCannotWithdrawOwnedRoute(t *testing.T) {
+	t.Parallel()
 	r, c := runningWithRuntime(t)
 	r.Ownership.Duration = 2 * time.Minute
 	reconcileOnce(t, r)
@@ -335,6 +354,7 @@ func TestColdReplicaCannotWithdrawOwnedRoute(t *testing.T) {
 }
 
 func TestSandboxIsReadyWhileItsPodIsReadyAndItsRuntimeConnected(t *testing.T) {
+	t.Parallel()
 	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
 	reconcileOnce(t, r)
 	pod := getPod(t, c)
@@ -359,6 +379,7 @@ func TestSandboxIsReadyWhileItsPodIsReadyAndItsRuntimeConnected(t *testing.T) {
 }
 
 func TestReadyWaitsForTheBootstrapAndStopsOnItsFailure(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, reason string
 		bootstrap    BootstrapState
@@ -395,6 +416,7 @@ func TestReadyWaitsForTheBootstrapAndStopsOnItsFailure(t *testing.T) {
 }
 
 func TestSandboxWithoutABootstrapIsBootstrapped(t *testing.T) {
+	t.Parallel()
 	r, _ := newReconciler(t, true, testTemplate("test-image:v1"))
 	reconcileOnce(t, r)
 	if got := getCondition(t, r, sandboxapi.ConditionBootstrapped); got.Status != metav1.ConditionTrue || got.Reason != "NoBootstrap" {
@@ -403,6 +425,7 @@ func TestSandboxWithoutABootstrapIsBootstrapped(t *testing.T) {
 }
 
 func TestStatusConditionsUseRuntimeStateSnapshot(t *testing.T) {
+	t.Parallel()
 	r, _ := newReconciler(t, true, testTemplate("test-image:v1"))
 	setBootstrap(t, r, "echo test-bootstrap")
 	sandbox := getSandbox(t, r)
@@ -423,6 +446,7 @@ func TestStatusConditionsUseRuntimeStateSnapshot(t *testing.T) {
 }
 
 func TestAutosuspendBlockersRequireTheCurrentConnectedIncarnationAndDoNotChurn(t *testing.T) {
+	t.Parallel()
 	r, c := runningWithRuntime(t)
 	setPodReady(t, c, getPod(t, c), corev1.ConditionTrue)
 	setIdleSuspendAfter(t, r, durationPtr(idleSuspendAfter))
@@ -482,6 +506,7 @@ func TestAutosuspendBlockersRequireTheCurrentConnectedIncarnationAndDoNotChurn(t
 }
 
 func TestSandboxWhoseRuntimeNeverConnectedIsNotReady(t *testing.T) {
+	t.Parallel()
 	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
 	reconcileOnce(t, r)
 	setPodReady(t, c, getPod(t, c), corev1.ConditionTrue)
@@ -501,6 +526,7 @@ func TestSandboxWhoseRuntimeNeverConnectedIsNotReady(t *testing.T) {
 }
 
 func TestRuntimeOfAnEarlierIncarnationDoesNotMakeTheSandboxReady(t *testing.T) {
+	t.Parallel()
 	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
 	reconcileOnce(t, r)
 	pod := getPod(t, c)
@@ -517,6 +543,7 @@ func TestRuntimeOfAnEarlierIncarnationDoesNotMakeTheSandboxReady(t *testing.T) {
 }
 
 func TestRuntimeObservationDropIsToleratedUntilTheGraceLapses(t *testing.T) {
+	t.Parallel()
 	r, c := runningWithRuntime(t)
 	setPodReady(t, c, getPod(t, c), corev1.ConditionTrue)
 	reconcileOnce(t, r)
@@ -548,6 +575,7 @@ func TestRuntimeObservationDropIsToleratedUntilTheGraceLapses(t *testing.T) {
 }
 
 func TestSandboxThatIsNotRunningIsNotReadyForTheSameReason(t *testing.T) {
+	t.Parallel()
 	r, _ := newReconciler(t, true, testTemplate("test-image:v1"))
 	reconcileOnce(t, r)
 	got := getReadyCondition(t, r)
@@ -557,6 +585,7 @@ func TestSandboxThatIsNotRunningIsNotReadyForTheSameReason(t *testing.T) {
 }
 
 func TestRunningSandboxGetsStateVolumeAndPod(t *testing.T) {
+	t.Parallel()
 	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
 	reconcileOnce(t, r)
 
@@ -604,6 +633,7 @@ func TestRunningSandboxGetsStateVolumeAndPod(t *testing.T) {
 }
 
 func TestUnschedulablePodConditionReachesSandboxReady(t *testing.T) {
+	t.Parallel()
 	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
 	reconcileOnce(t, r)
 	pod := getPod(t, c)
@@ -626,6 +656,7 @@ func TestUnschedulablePodConditionReachesSandboxReady(t *testing.T) {
 }
 
 func TestStartingPodReportsWhatItsLatestEventSaysItWaitsOn(t *testing.T) {
+	t.Parallel()
 	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
 	reconcileOnce(t, r)
 	pod := getPod(t, c)
@@ -666,6 +697,7 @@ func TestStartingPodReportsWhatItsLatestEventSaysItWaitsOn(t *testing.T) {
 }
 
 func TestStoppedSandboxKeepsStateVolumeWithoutPod(t *testing.T) {
+	t.Parallel()
 	r, c := newReconciler(t, false, testTemplate("test-image:v1"))
 	reconcileOnce(t, r)
 	if getPVC(t, c) == nil {
@@ -680,6 +712,7 @@ func TestStoppedSandboxKeepsStateVolumeWithoutPod(t *testing.T) {
 }
 
 func TestStopDeletesPodAndKeepsStateVolume(t *testing.T) {
+	t.Parallel()
 	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
 	reconcileOnce(t, r)
 	setRunning(t, r, false)
@@ -701,6 +734,7 @@ func TestStopDeletesPodAndKeepsStateVolume(t *testing.T) {
 }
 
 func TestStartResolvesTheTemplateAsItIsThen(t *testing.T) {
+	t.Parallel()
 	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
 	reconcileOnce(t, r)
 	setRunning(t, r, false)
@@ -717,6 +751,7 @@ func TestStartResolvesTheTemplateAsItIsThen(t *testing.T) {
 }
 
 func TestResumeDoesNotUseASameNameTemplateSuccessor(t *testing.T) {
+	t.Parallel()
 	initial := testTemplate("test-image:v1")
 	r, c := newReconciler(t, true, initial)
 	reconcileOnce(t, r)
@@ -742,6 +777,7 @@ func TestResumeDoesNotUseASameNameTemplateSuccessor(t *testing.T) {
 }
 
 func TestCachedPodMissDoesNotReplaceRunningPod(t *testing.T) {
+	t.Parallel()
 	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
 	reconcileOnce(t, r)
 	original := getPod(t, c)
@@ -765,6 +801,7 @@ func TestCachedPodMissDoesNotReplaceRunningPod(t *testing.T) {
 }
 
 func TestSuspendAfterTemplateDeletion(t *testing.T) {
+	t.Parallel()
 	r, c := runningWithRuntime(t)
 	delete(r.Templates.(testTemplates), templateName)
 	setRunning(t, r, false)
@@ -785,6 +822,7 @@ func TestSuspendAfterTemplateDeletion(t *testing.T) {
 }
 
 func TestPodGoneOnItsOwnIsReplaced(t *testing.T) {
+	t.Parallel()
 	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
 	reconcileOnce(t, r)
 	first := getPod(t, c)
@@ -801,6 +839,7 @@ func TestPodGoneOnItsOwnIsReplaced(t *testing.T) {
 }
 
 func TestEndedPodIsDeleted(t *testing.T) {
+	t.Parallel()
 	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
 	reconcileOnce(t, r)
 	pod := getPod(t, c)
@@ -818,6 +857,7 @@ func TestEndedPodIsDeleted(t *testing.T) {
 }
 
 func TestSuspendedThenResumedPodRunsTheCurrentTemplateAndRecordsItsSpec(t *testing.T) {
+	t.Parallel()
 	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
 	reconcileOnce(t, r)
 	before := getPod(t, c)
@@ -839,6 +879,7 @@ func TestSuspendedThenResumedPodRunsTheCurrentTemplateAndRecordsItsSpec(t *testi
 // A Sandbox whose template, existing children or cluster the controller cannot use starts no
 // workload, and its Running condition says why.
 func TestUnrunnableSandboxStartsNoWorkload(t *testing.T) {
+	t.Parallel()
 	stateVolumeDefined := testTemplate("test-image:v1")
 	stateVolumeDefined.Spec.Pod.Spec.Volumes = []corev1.Volume{{Name: "state", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}}}
 	noRuntimeContainer := testTemplate("test-image:v1")
@@ -987,6 +1028,7 @@ func updateRuntimeFacts(t *testing.T, r *Reconciler, update func(*EnvironmentRun
 }
 
 func TestDeletionSealsAnAcceptedIncarnationWithoutARuntimeSnapshot(t *testing.T) {
+	t.Parallel()
 	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
 	reconcileOnce(t, r)
 	r.Quiescer.(*fakeQuiescer).err = errors.New("Environment Runtime unavailable after controller takeover")
@@ -1004,6 +1046,7 @@ func TestDeletionSealsAnAcceptedIncarnationWithoutARuntimeSnapshot(t *testing.T)
 }
 
 func TestDeletionWaitsForRuntimeToSealAndFlush(t *testing.T) {
+	t.Parallel()
 	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
 	reconcileOnce(t, r)
 	connect(t, r, string(getPod(t, c).UID))
@@ -1039,6 +1082,7 @@ func deleteSandbox(t *testing.T, r *Reconciler) {
 }
 
 func TestDeletionChecksLiveChildrenBeforeReleasingRecord(t *testing.T) {
+	t.Parallel()
 	r, live := newReconciler(t, false, testTemplate("test-image:v1"))
 	reconcileOnce(t, r)
 	if getPVC(t, live) == nil || getOrNil[corev1.ConfigMap](t, live, launchKey) == nil {
@@ -1066,6 +1110,7 @@ func TestDeletionChecksLiveChildrenBeforeReleasingRecord(t *testing.T) {
 }
 
 func TestDeletionWithUnresolvedTemplate(t *testing.T) {
+	t.Parallel()
 	r, c := newReconciler(t, false, nil)
 	reconcileOnce(t, r)
 	deleteSandbox(t, r)
@@ -1080,6 +1125,7 @@ func TestDeletionWithUnresolvedTemplate(t *testing.T) {
 }
 
 func TestDeletionSealsThenRemovesPodThenStateVolume(t *testing.T) {
+	t.Parallel()
 	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
 	reconcileOnce(t, r)
 	connect(t, r, string(getPod(t, c).UID))
@@ -1128,6 +1174,7 @@ func TestDeletionSealsThenRemovesPodThenStateVolume(t *testing.T) {
 
 // Without the Sandbox CR its children carry no owner reference, so teardown finds them by the UID label alone.
 func TestTeardownPreservesReplacementsOfPinnedClaims(t *testing.T) {
+	t.Parallel()
 	r, c := newReconciler(t, true, workspaceTemplate("pod", templatespec.DirectoryTree))
 	reconcileOnce(t, r)
 	setRunning(t, r, false)
@@ -1161,6 +1208,7 @@ func TestTeardownPreservesReplacementsOfPinnedClaims(t *testing.T) {
 }
 
 func TestTeardownWaitsForEveryChildCarryingTheUIDLabel(t *testing.T) {
+	t.Parallel()
 	unowned := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{
 		Namespace: namespace, Name: "test-unowned-claim", UID: "uid-test-unowned-claim", Finalizers: []string{"test.example/hold"},
 		Labels: map[string]string{reference.SandboxLabel: sandboxName, reference.SandboxUIDLabel: sandboxUID},
@@ -1195,6 +1243,7 @@ func TestTeardownWaitsForEveryChildCarryingTheUIDLabel(t *testing.T) {
 }
 
 func TestDeletingAStoppedSandboxRunsItOnceMoreToQuiesce(t *testing.T) {
+	t.Parallel()
 	r, c := runningWithRuntime(t)
 	pod := getPod(t, c)
 	if err := c.Delete(context.Background(), pod); err != nil {
@@ -1218,6 +1267,7 @@ func TestDeletingAStoppedSandboxRunsItOnceMoreToQuiesce(t *testing.T) {
 }
 
 func TestDeletionLeavesAStateVolumeTheSandboxDoesNotOwn(t *testing.T) {
+	t.Parallel()
 	stale := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{
 		Namespace: namespace, Name: StateVolumeName(sandboxName),
 	}}
@@ -1256,6 +1306,7 @@ func runningWithRuntime(t *testing.T) (*Reconciler, client.Client) {
 }
 
 func TestSuspensionWaitsForRuntimeToQuiesce(t *testing.T) {
+	t.Parallel()
 	r, c := runningWithRuntime(t)
 	quiescer := r.Quiescer.(*fakeQuiescer)
 	quiescer.err = errors.New("Environment Runtime unreachable")
@@ -1298,6 +1349,7 @@ func publishBootstrap(t *testing.T, r *Reconciler, state BootstrapState) {
 }
 
 func TestSuspensionWaitsForARunningBootstrapAndThenQuiesces(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name  string
 		state BootstrapState
@@ -1336,6 +1388,7 @@ func TestSuspensionWaitsForARunningBootstrapAndThenQuiesces(t *testing.T) {
 }
 
 func TestSuspensionWaitsForARunningSetup(t *testing.T) {
+	t.Parallel()
 	r, _ := runningWithRuntime(t)
 	updateRuntimeFacts(t, r, func(facts *EnvironmentRuntimeFacts) {
 		facts.SetupsRunning = true
@@ -1355,6 +1408,7 @@ func TestSuspensionWaitsForARunningSetup(t *testing.T) {
 }
 
 func TestDeletionDoesNotWaitForARunningBootstrap(t *testing.T) {
+	t.Parallel()
 	r, _ := runningWithRuntime(t)
 	publishBootstrap(t, r, BootstrapRunning)
 	deleteSandbox(t, r)
@@ -1365,6 +1419,7 @@ func TestDeletionDoesNotWaitForARunningBootstrap(t *testing.T) {
 }
 
 func TestAQuiescedStageSealsTheSandboxWithoutAskingRuntime(t *testing.T) {
+	t.Parallel()
 	r, _ := runningWithRuntime(t)
 	publishQuiesceStage(t, r, QuiesceQuiesced)
 	setRunning(t, r, false)
@@ -1378,6 +1433,7 @@ func TestAQuiescedStageSealsTheSandboxWithoutAskingRuntime(t *testing.T) {
 }
 
 func TestStaleQuiescedRuntimeSnapshotDoesNotCompleteSeal(t *testing.T) {
+	t.Parallel()
 	r, c := runningWithRuntime(t)
 	publishQuiesceStage(t, r, QuiesceQuiesced)
 	r.Now = func() time.Time { return testNow.Add(runtimeStateTimeout + time.Second) }
@@ -1397,6 +1453,7 @@ func TestStaleQuiescedRuntimeSnapshotDoesNotCompleteSeal(t *testing.T) {
 }
 
 func TestAQuiescingRuntimeIsAskedAgainOnlyAtTheDeadline(t *testing.T) {
+	t.Parallel()
 	r, _ := runningWithRuntime(t)
 	now := testNow
 	r.Now = func() time.Time { return now }
@@ -1436,6 +1493,7 @@ func restartController(r *Reconciler, c client.Client, q *fakeQuiescer) *Reconci
 }
 
 func TestSuspendedPassCannotRevokeSuccessor(t *testing.T) {
+	t.Parallel()
 	r, c := newReconciler(t, false, testTemplate("test-image:v1"))
 	reconcileOnce(t, r)
 	stale := getSandbox(t, r)
@@ -1453,6 +1511,7 @@ func TestSuspendedPassCannotRevokeSuccessor(t *testing.T) {
 }
 
 func TestLostQuiesceReplyAcrossLeaderChange(t *testing.T) {
+	t.Parallel()
 	r, c := runningWithRuntime(t)
 	setRunning(t, r, false)
 	first := r.Quiescer.(*fakeQuiescer)
@@ -1492,6 +1551,7 @@ func TestLostQuiesceReplyAcrossLeaderChange(t *testing.T) {
 }
 
 func TestFailedQuiesceWaitsAcrossNoStageEventsAndControllerRestart(t *testing.T) {
+	t.Parallel()
 	r, c := runningWithRuntime(t)
 	now := testNow
 	r.Now = func() time.Time { return now }
@@ -1578,6 +1638,7 @@ func TestFailedQuiesceWaitsAcrossNoStageEventsAndControllerRestart(t *testing.T)
 }
 
 func TestFailedQuiesceAttemptStatusWriteDoesNotCallRuntime(t *testing.T) {
+	t.Parallel()
 	r, c := runningWithRuntime(t)
 	setRunning(t, r, false)
 	refuseRecordWrites(t, r, `EXISTS (SELECT FROM environment_lifecycle WHERE environment_uid=NEW.environment_uid AND quiesce_target_uid IS NOT NULL)`)
@@ -1593,6 +1654,7 @@ func TestFailedQuiesceAttemptStatusWriteDoesNotCallRuntime(t *testing.T) {
 }
 
 func TestQuiesceAttemptDoesNotThrottleANewRuntimeIncarnationDuringDeletion(t *testing.T) {
+	t.Parallel()
 	r, c := runningWithRuntime(t)
 	now := testNow
 	r.Now = func() time.Time { return now }
@@ -1651,6 +1713,7 @@ func TestQuiesceAttemptDoesNotThrottleANewRuntimeIncarnationDuringDeletion(t *te
 }
 
 func TestSuspensionOfAnUnconnectedIncarnationSealsNothing(t *testing.T) {
+	t.Parallel()
 	r, c := runningWithRuntime(t)
 	pod := getPod(t, c)
 	pod.UID = "uid-later-pod"
@@ -1668,6 +1731,7 @@ func TestSuspensionOfAnUnconnectedIncarnationSealsNothing(t *testing.T) {
 }
 
 func TestResumingASealedIncarnationReplacesIt(t *testing.T) {
+	t.Parallel()
 	r, c := runningWithRuntime(t)
 	setRunning(t, r, false)
 	reconcileOnce(t, r)
@@ -1679,6 +1743,7 @@ func TestResumingASealedIncarnationReplacesIt(t *testing.T) {
 }
 
 func TestResumingWhileTheRuntimeQuiescesFinishesTheQuiesceFirst(t *testing.T) {
+	t.Parallel()
 	r, c := runningWithRuntime(t)
 	quiescer := r.Quiescer.(*fakeQuiescer)
 	quiescer.result = QuiesceResult{Quiescing: true}
@@ -1699,6 +1764,7 @@ func TestResumingWhileTheRuntimeQuiescesFinishesTheQuiesceFirst(t *testing.T) {
 }
 
 func TestARuntimeThatHasNotFinishedQuiescingIsNotTakenForQuiesced(t *testing.T) {
+	t.Parallel()
 	r, c := runningWithRuntime(t)
 	// The Running condition's transition time comes from the wall clock.
 	r.Now = time.Now
@@ -1712,6 +1778,7 @@ func TestARuntimeThatHasNotFinishedQuiescingIsNotTakenForQuiesced(t *testing.T) 
 }
 
 func TestDeletingASuspendedSealedSandboxAsksNoRuntime(t *testing.T) {
+	t.Parallel()
 	r, c := runningWithRuntime(t)
 	setRunning(t, r, false)
 	reconcileOnce(t, r)
@@ -1725,6 +1792,7 @@ func TestDeletingASuspendedSealedSandboxAsksNoRuntime(t *testing.T) {
 }
 
 func TestAnIdleSuspendedSandboxStopsUntilItsWakeGenerationIsBumped(t *testing.T) {
+	t.Parallel()
 	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
 	reconcileOnce(t, r)
 	if got := getSandbox(t, r).Status.OperatingMode; got != sandboxapi.OperatingModeRunning {
@@ -1759,6 +1827,7 @@ func TestAnIdleSuspendedSandboxStopsUntilItsWakeGenerationIsBumped(t *testing.T)
 }
 
 func TestAStoppedSandboxIsSuspended(t *testing.T) {
+	t.Parallel()
 	r, _ := newReconciler(t, false, testTemplate("test-image:v1"))
 	reconcileOnce(t, r)
 	suspended := getSandbox(t, r)
@@ -1768,6 +1837,7 @@ func TestAStoppedSandboxIsSuspended(t *testing.T) {
 }
 
 func TestControllerTakeoverConservativelySealsAcceptedIncarnation(t *testing.T) {
+	t.Parallel()
 	r, c := runningWithRuntime(t)
 	quiescer := r.Quiescer.(*fakeQuiescer)
 	quiescer.err = errors.New("Environment Runtime unavailable after controller takeover")
@@ -1790,6 +1860,7 @@ func TestControllerTakeoverConservativelySealsAcceptedIncarnation(t *testing.T) 
 }
 
 func TestQuiesceLosingOwnership(t *testing.T) {
+	t.Parallel()
 	r, c := runningWithRuntime(t)
 	r.Ownership.Duration = 2 * time.Minute
 	setRunning(t, r, false)
@@ -1807,6 +1878,7 @@ func TestQuiesceLosingOwnership(t *testing.T) {
 }
 
 func TestStaleEmptyWorkloadCannotUnbindSuccessor(t *testing.T) {
+	t.Parallel()
 	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
 	old := restartController(r, c, &fakeQuiescer{})
 	ran := false
@@ -1849,6 +1921,7 @@ func TestStaleEmptyWorkloadCannotUnbindSuccessor(t *testing.T) {
 }
 
 func TestLostPodCreateReplyAcrossRestart(t *testing.T) {
+	t.Parallel()
 	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
 	sb := getSandbox(t, r)
 	lost := errors.New("response lost")
@@ -1877,6 +1950,7 @@ func TestLostPodCreateReplyAcrossRestart(t *testing.T) {
 }
 
 func TestUnconfirmedCreateBlocksDeletionUntilLiveEvidence(t *testing.T) {
+	t.Parallel()
 	r, c := newReconciler(t, false, testTemplate("test-image:v1"))
 	sb := getSandbox(t, r)
 	op := recordstore.ChildCreate{Kind: "Pod", Name: sb.Name, Attempt: uuid.New()}
@@ -1916,6 +1990,7 @@ func TestUnconfirmedCreateBlocksDeletionUntilLiveEvidence(t *testing.T) {
 }
 
 func TestLauncherReceiptSurvivesFirstStatusConflict(t *testing.T) {
+	t.Parallel()
 	r, c := newReconciler(t, true, firecrackerTemplate())
 	r.Kube.client = interceptor.NewClient(c, interceptor.Funcs{Create: func(ctx context.Context, api client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
 		if err := api.Create(ctx, obj, opts...); err != nil {
@@ -1967,6 +2042,7 @@ func TestLauncherReceiptSurvivesFirstStatusConflict(t *testing.T) {
 }
 
 func TestThrottleDoesNotStrandCreate(t *testing.T) {
+	t.Parallel()
 	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
 	attempts := 0
 	r.Kube.client = interceptor.NewClient(c, interceptor.Funcs{Create: func(ctx context.Context, api client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
@@ -1992,6 +2068,7 @@ func TestThrottleDoesNotStrandCreate(t *testing.T) {
 }
 
 func TestCheckpointWithMismatchedIdentityCannotWake(t *testing.T) {
+	t.Parallel()
 	r, c := newReconciler(t, true, firecrackerTemplate())
 	status := &testFirecrackerStatus{state: FirecrackerState{PodUID: "uid-pod", Phase: "running"}}
 	r.FirecrackerStatus = status
