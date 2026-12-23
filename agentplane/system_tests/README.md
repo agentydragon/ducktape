@@ -110,9 +110,12 @@ keep a cluster case only for the part of the contract that crosses these boundar
   Pod, workspace and History while old and new Dispatcher Pods are Ready together. The [dispatcher CLI component test](../controlplane/session_dispatcher/test_workload_cli.py)
   covers listing, creation authority and receipt replay after grant removal with a registered workload SVID.
 - [Platform](suites/test_pod_platform.py): present wrong-issuer leaves at deployed listeners,
-  exercise CLI and command-box SVIDs, delete a cert-manager Secret, prune a workload
-  and revoke one Sandbox's access to a shared Kubernetes account. [Storage](suites/test_pod_storage.py)
-  checks mounts across Pod replacement and volume retention across deletion.
+  exercise CLI and command-box SVIDs, and delete a cert-manager Secret. The command box reads
+  through an impersonated Kubernetes account at the real API server. Sharing an account and
+  losing it is [TestTwoIdentitiesActAsOneAccountUntilOneLosesItsUseRule](../egress/internal/proxy/gate_test.go);
+  a standing registration and its prune are
+  [test_a_standing_registration_authenticates_its_subject_without_a_pod](../egress/test_proxy.py).
+  [Storage](suites/test_pod_storage.py) checks mounts across Pod replacement and volume retention across deletion.
 - [Deletion](scenarios/session_deletion.py) uses admission policy to hold a quiesced Pod.
 - [Dispatcher](#dispatcher-queue-and-replicas): replace the owner before or after admission,
   watch deletion from two replicas, rebind a stopped Sandbox and check opt-in wake with a

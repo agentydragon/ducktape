@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from datetime import datetime
 from types import TracebackType
 from typing import Any, Literal
 from uuid import uuid4
@@ -87,23 +86,12 @@ class PolicyObjects:
     ) -> str:
         return await self.create_identity_binding(name, identity_name=sandbox.identity_name, policy_sets=policy_sets)
 
-    async def create_identity_binding(
-        self, name: str, *, identity_name: str, policy_sets: list[str], expires_at: datetime | None = None
-    ) -> str:
+    async def create_identity_binding(self, name: str, *, identity_name: str, policy_sets: list[str]) -> str:
         spec: dict[str, Any] = {
             "subject": {"identity": {"name": identity_name}},
             "policySetRefs": [{"name": policy} for policy in policy_sets],
         }
-        if expires_at is not None:
-            spec["expiresAt"] = expires_at.isoformat()
         return await self._create("binding", name, spec)
-
-    async def revoke_binding(self, name: str) -> None:
-        uid = next(
-            (owned.uid for owned in reversed(self.created) if owned.kind == "binding" and owned.name == name), None
-        )
-        async with policy_manager_client(self.cluster) as manager:
-            await manager.delete_policy_binding(name, record_uid=uid)
 
     async def get_policy_set(self, name: str) -> policy_service_pb2.PolicySet:
         async with policy_manager_client(self.cluster) as manager:
