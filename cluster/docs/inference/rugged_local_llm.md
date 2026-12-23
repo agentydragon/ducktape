@@ -7,6 +7,15 @@ identify their sample counts and limitations. Host config lives in
 `nix/nixos/hosts/rugged/` and `nix/home/hosts/rugged-opencode.nix`; hardware debugging in
 `nix/debug/rugged/hw/`.
 
+## December 23 coding experiments
+
+The installed Qwen3.5 9B 128k profile completed the frozen OpenCode
+coding task in 92 seconds with direct tools. At a 16k prompt depth,
+a cached follow-up processing 259 tokens took 4.2 seconds to start.
+Processing 2,179 tokens took 29 seconds. See the
+[running experiment log](runs/2026-12-23_rugged_coding/README.md)
+for test conditions, profile controls and engine comparisons.
+
 ## Current scope: local inference and opt-in cluster routes
 
 The local path remains `rugged-opencode-offline` → `127.0.0.1:11436` → llama.cpp on
@@ -944,8 +953,8 @@ I/O without granting arbitrary code execution to the direct-API probe.
   available-memory guard. If needed,
   compare a harder weight quantization or expert offloading; record exact
   artifact identity and treat published unquantized scores as external estimates.
-- **Latency:** measure an incremental cached follow-up on 9B before another
-  cold 128k sweep. About an hour of cold prefill is the main daily-use limitation.
+- The [December follow-ups](runs/2026-12-23_rugged_coding/README.md)
+  measured cache reuse at 4k and 16k. Check how it scales to deeper sessions.
 - **Context:** larger allocations need actual processed-token and needle checks;
   the configured 256k option still has no completed 256k qualification.
 - **Integration:** the October 15 installed launcher check found the daily/eval
