@@ -6,7 +6,11 @@ the stored representation, the write path and the serializer, with a caller or
 example that connects them. A tree of unrelated helpers can leave that question
 open even when it covers more bytes.
 
-## Sketch the source module before extracting it
+## Revisit module boundaries as you learn
+
+Starting with an easy helper can reveal the vocabulary and callers of a
+feature. Extract it on its own if that helps you get oriented. Record the
+caller you plan to investigate next.
 
 Write down the public operation a caller needs, which state it owns,
 and the helpers that only make sense inside that operation. For example,
@@ -21,10 +25,11 @@ uses too. Bundlers can group code by dependency, hoist helpers or split
 features across chunks. A minifier can inline a value across an old file
 boundary. Neither adjacency nor a gap decides ownership by itself.
 
-Give each author a likely module and its callers. Have them return the
+Give each author a likely module or a helper and its callers. Have them return the
 intended grouping, the subset that moved and any blocking dependency.
 Treat a file containing one easy helper as provisional when the rest is
-blocked. After integration, read the output without the selector spec:
+blocked. Before marking a feature complete, revisit the files created
+during discovery. Read the integrated output without the selector spec:
 
 - Can you follow the public operation without chasing private details
   through several single-function imports?
