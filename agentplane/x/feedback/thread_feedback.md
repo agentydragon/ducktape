@@ -11,7 +11,7 @@ a Session can open its attached Thread. The Thread offers a single Inspect Sessi
 Together these make a conversation and a Session look like a one-to-one pair.
 
 The sidebar and Home list use the same row to open either the Session transcript or its
-attached Thread. To choose the destination, the [click handler](../app/frontend/sessions/thread_list.tsx)
+attached Thread. To choose the destination, the [click handler](../../app/frontend/sessions/thread_list.tsx)
 usually waits for the Session Dispatcher's subscription lookup before navigating. The row gives
 no feedback while it waits. If the lookup times out after five seconds, the UI opens the Session
 transcript.
