@@ -9,6 +9,23 @@ Explicit resume is available only when the receiving backend allows the authenti
 caller under the target's current policy; it grants no authority to another caller or a new
 environment. Automatic wake-on-send remains a separate backend policy.
 
+## Already have a worker Session?
+
+From a workload shell, prefer the inbox for follow-up tasks, corrections and results
+when you have permission to send. For example:
+
+```bash
+agentplane notifications send WORKER_SESSION_ID --body 'Please check the latest change and reply with the test result.'
+```
+
+This uses inbox authorization directly. It needs no Action approval, even when
+`sessions/submit_input` requires operator review. An idle worker can start a turn on
+the notice. A suspended Sandbox may need to resume first. Give the worker your
+Session ID for replies and verify the result. See `/notifications/messages.md`.
+
+Use the Dispatcher workflow below when you need an explicit input command and
+its dispatch receipt. Inbox access alone does not grant Session control.
+
 ## Discover the tools and an existing target
 
 For MCP, call `tools/list` on the current connection and use the offered tools' current input

@@ -16,4 +16,4 @@ Live APIs describe current operations, permissions and deployment settings.
   - `/notifications/subscriptions.md` — follow Actions and manage subscriptions.
   - `/notifications/inbox_handling.md` — handle notices, including Thread edits, and acknowledge inbox entries.
   - `/notifications/github.md` — follow GitHub activity.
-  - `/notifications/messages.md` — exchange messages with other agents.
+  - `/notifications/messages.md` — preferred for assignments and replies with existing workers when inbox access allows.
