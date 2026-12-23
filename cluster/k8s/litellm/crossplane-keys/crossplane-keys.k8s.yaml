@@ -141,7 +141,7 @@ spec:
 apiVersion: v1
 kind: Secret
 metadata:
-  name: litellm-key-metadata-agentplane-all-models
+  name: litellm-key-metadata-agentplane-agents-all-models
   namespace: litellm
 stringData:
   consumer: agentplane-inference-all-models
@@ -150,15 +150,15 @@ type: Opaque
 apiVersion: litellm.m.crossplane.io/v1alpha1
 kind: Key
 metadata:
-  name: key-agentplane-all-models
+  name: key-agentplane-agents-all-models
   namespace: litellm
 spec:
   forProvider:
     budgetDuration: 30d
-    keyAlias: agentplane-all-models
+    keyAlias: agentplane-agents-all-models
     maxBudget: 50
     metadataSecretRef:
-      name: litellm-key-metadata-agentplane-all-models
+      name: litellm-key-metadata-agentplane-agents-all-models
     models:
       - ollama/oai-chat/gpt-oss-20b-128k
       - ollama/olm-chat/gpt-oss-20b-128k
@@ -244,18 +244,18 @@ spec:
     kind: ProviderConfig
     name: default
   writeConnectionSecretToRef:
-    name: litellm-crossplane-key-agentplane-all-models
+    name: litellm-crossplane-key-agentplane-agents-all-models
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: crossplane-key-agentplane-all-models-reader
+  name: crossplane-key-agentplane-agents-all-models-reader
   namespace: litellm
 rules:
   - apiGroups:
       - ""
     resourceNames:
-      - litellm-crossplane-key-agentplane-all-models
+      - litellm-crossplane-key-agentplane-agents-all-models
     resources:
       - secrets
     verbs:
@@ -264,12 +264,12 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: crossplane-key-agentplane-all-models-reader
+  name: crossplane-key-agentplane-agents-all-models-reader
   namespace: litellm
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
-  name: crossplane-key-agentplane-all-models-reader
+  name: crossplane-key-agentplane-agents-all-models-reader
 subjects:
   - apiGroup: ""
     kind: ServiceAccount
@@ -279,7 +279,7 @@ subjects:
 apiVersion: external-secrets.io/v1
 kind: ClusterSecretStore
 metadata:
-  name: kubernetes-crossplane-key-agentplane-all-models-secret-store
+  name: kubernetes-crossplane-key-agentplane-agents-all-models-secret-store
 spec:
   conditions:
     - namespaces:
@@ -300,21 +300,21 @@ spec:
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
-  name: litellm-key-agentplane-all-models
+  name: litellm-key-agentplane-agents-all-models
   namespace: litellm
 spec:
   data:
     - remoteRef:
-        key: litellm-crossplane-key-agentplane-all-models
+        key: litellm-crossplane-key-agentplane-agents-all-models
         property: attribute.key
       secretKey: api-key
   refreshInterval: 1h
   secretStoreRef:
     kind: ClusterSecretStore
-    name: kubernetes-crossplane-key-agentplane-all-models-secret-store
+    name: kubernetes-crossplane-key-agentplane-agents-all-models-secret-store
   target:
     creationPolicy: Owner
-    name: litellm-key-agentplane-all-models
+    name: litellm-key-agentplane-agents-all-models
     template:
       metadata:
         annotations: {}

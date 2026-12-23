@@ -4622,7 +4622,7 @@ spec:
     source:
       secretRef:
         key: api-key
-        name: litellm-key-agentplane-all-models
+        name: litellm-key-agentplane-agents-all-models
     targets:
       - header: Authorization
         method: schemeToken
@@ -23007,13 +23007,13 @@ spec:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: agentplane-staging-egress-credentials-litellm-key-agentplane-all-models-reader
+  name: agentplane-staging-egress-credentials-litellm-key-agentplane-agents-all-models-reader
   namespace: litellm
 rules:
   - apiGroups:
       - ""
     resourceNames:
-      - litellm-key-agentplane-all-models
+      - litellm-key-agentplane-agents-all-models
     resources:
       - secrets
     verbs:
@@ -23022,12 +23022,12 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: agentplane-staging-egress-credentials-litellm-key-agentplane-all-models-reader
+  name: agentplane-staging-egress-credentials-litellm-key-agentplane-agents-all-models-reader
   namespace: litellm
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
-  name: agentplane-staging-egress-credentials-litellm-key-agentplane-all-models-reader
+  name: agentplane-staging-egress-credentials-litellm-key-agentplane-agents-all-models-reader
 subjects:
   - apiGroup: ""
     kind: ServiceAccount
@@ -23037,7 +23037,7 @@ subjects:
 apiVersion: external-secrets.io/v1
 kind: ClusterSecretStore
 metadata:
-  name: kubernetes-agentplane-staging-egress-credentials-litellm-key-agentplane-all-models-secret-store
+  name: kubernetes-agentplane-staging-egress-credentials-litellm-key-agentplane-agents-all-models-secret-store
 spec:
   conditions:
     - namespaces:
@@ -23058,22 +23058,22 @@ spec:
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
-  name: litellm-key-agentplane-all-models
+  name: litellm-key-agentplane-agents-all-models
   namespace: agentplane-staging-egress-credentials
 spec:
   data:
     - remoteRef:
-        key: litellm-key-agentplane-all-models
+        key: litellm-key-agentplane-agents-all-models
         property: api-key
       secretKey: api-key
   refreshInterval: 1h
   secretStoreRef:
     kind: ClusterSecretStore
-    name: kubernetes-agentplane-staging-egress-credentials-litellm-key-agentplane-all-models-secret-store
+    name: kubernetes-agentplane-staging-egress-credentials-litellm-key-agentplane-agents-all-models-secret-store
   target:
     creationPolicy: Owner
     deletionPolicy: Retain
-    name: litellm-key-agentplane-all-models
+    name: litellm-key-agentplane-agents-all-models
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy

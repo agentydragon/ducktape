@@ -52,7 +52,7 @@ def deployment_env(scratch_app_factory: Callable[[], App]) -> dict[str, dict[str
 
 def test_agentplane_opt_in_key_covers_the_served_catalog(scratch_app_factory: Callable[[], App]) -> None:
     resources = crossplane_keys_chart(scratch_app_factory()).to_json()
-    key = find_resource(resources, "Key", "key-agentplane-all-models", namespace="litellm")
+    key = find_resource(resources, "Key", "key-agentplane-agents-all-models", namespace="litellm")
     cheap = find_resource(resources, "Key", "key-cheap-experiments", namespace="litellm")
     models = set(key["spec"]["forProvider"]["models"])
     assert models == {entry["model_name"] for entry in main_proxy_config()["model_list"]}
