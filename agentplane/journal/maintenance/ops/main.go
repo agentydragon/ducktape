@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
-	"github.com/agentydragon/ducktape/agentplane/journalmaintenance"
+	"github.com/agentydragon/ducktape/agentplane/journal/maintenance"
 )
 
 //go:embed job.yaml.tmpl
@@ -27,7 +27,7 @@ type job struct {
 	CodeModeFrames               bool
 	HistoryImage                 string
 	Apply                        bool
-	JournalScope                 journalmaintenance.Scope
+	JournalScope                 maintenance.Scope
 	RecentTail                   uint64
 	Rate, ArchiveFloor, Deadline int64
 	DiskMaxAge                   time.Duration
@@ -51,7 +51,7 @@ func addGuardFlags(flags *flag.FlagSet) guardFlags {
 	return guardFlags{
 		deadline:   flags.Int64("deadline-seconds", 48*60*60, "total Job deadline including pauses"),
 		rate:       flags.Int64("bytes-per-second", 1<<20, "source bytes per second"),
-		diskMaxAge: journalmaintenance.DiskMaxAgeFlag(flags),
+		diskMaxAge: maintenance.DiskMaxAgeFlag(flags),
 		reserve:    flags.Int64("backup-reserve-gib", 80, "headroom for backups and live traffic above the 8 GiB archive floor"),
 	}
 }
@@ -66,12 +66,12 @@ func (g guardFlags) job() (job, error) {
 func renderJournal(out io.Writer, args []string) error {
 	flags := flag.NewFlagSet("render-journal", flag.ContinueOnError)
 	sampler := flags.String("sampler-image", "", "include Sampler using this deployed image")
-	var scope journalmaintenance.Scope
+	var scope maintenance.Scope
 	scope.Flags(flags)
 	apply := flags.Bool("apply", false, "reclaim selected journal ranges, default is dry-run")
 	dryRun := flags.Bool("dry-run", false, "explicitly render a non-mutating preview")
 	guard := addGuardFlags(flags)
-	recentTail := flags.Uint64("recent-tail", journalmaintenance.MinRecentTail, "recent journal entries to keep out of reclamation")
+	recentTail := flags.Uint64("recent-tail", maintenance.MinRecentTail, "recent journal entries to keep out of reclamation")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}

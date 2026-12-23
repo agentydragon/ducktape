@@ -246,7 +246,7 @@ and these frames had grown to ~69 GiB across the Sampler and History journals. W
 `cell`, `tool` and `executor` records still tie each exec call to its nested effects and result,
 but the host's requests, replies and delegate exchanges are not kept, and the
 `sampler_javascript_send_*` metrics record nothing. No recovery path reads these frames.
-[`prune-code-mode-frames`](../journalmaintenance/README.md#empty-stored-code-mode-host-frames)
+[`prune-code-mode-frames`](../journal/maintenance/README.md#empty-stored-code-mode-host-frames)
 empties frames already stored in both journals.
 
 ## APB v1 journal repacking and verification
@@ -347,7 +347,7 @@ local/History duplicates and reports them as unprotected candidates; it never de
 Before deploying this APB-only block reader, disable the old gzip block writer on every replica.
 Use the previous mixed-format image to repack and verify all retained journals, confirm zero legacy
 blocks, account for any gaps, and verify replay from a supported backup restore. Use that image for
-restores that still contain legacy blocks. See the [rollout checks](../eventblock/rollout.md).
+restores that still contain legacy blocks. See the [rollout checks](../journal/eventblock/rollout.md).
 
 ### Protect a journal prefix in History
 
@@ -405,7 +405,7 @@ requires the full journal, first rehydrate and verify the missing entries.
 
 ### Preview and reclaim multiple journal pages
 
-Use the [guarded Job renderer](../journalmaintenance/README.md) for staging. The Job runs
+Use the [guarded Job renderer](../journal/maintenance/README.md) for staging. The Job runs
 one explicit mode of `central-sampler bulk-reclaim-journal`. It can process many Sessions
 sequentially without an operator launching each page. It never runs on service startup.
 Keep the [trial gates](../plans/sampler_journal_retention.md#implementation-and-validation-gates)

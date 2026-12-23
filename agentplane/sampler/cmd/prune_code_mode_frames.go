@@ -9,8 +9,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/journalmaintenance"
-	"github.com/agentydragon/ducktape/agentplane/journalmaintenance/progress"
+	"github.com/agentydragon/ducktape/agentplane/journal/maintenance"
+	"github.com/agentydragon/ducktape/agentplane/journal/maintenance/progress"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
@@ -23,7 +23,7 @@ func runPruneCodeModeFrames(ctx context.Context, args []string) error {
 	all := flags.Bool("all", false, "scan every retained Sampler Session")
 	apply := flags.Bool("apply", false, "empty the payloads of Code Mode host frames")
 	dryRun := flags.Bool("dry-run", false, "count the frames without writing")
-	var guard journalmaintenance.Guard
+	var guard maintenance.Guard
 	guard.Flags(flags)
 	options := sessionstore.CodeModeFramePruneOptions{BeforeBatch: guard.BeforeBatch}
 	flags.DurationVar(&options.LockBudget.Wait, "lock-wait", sessionstore.DefaultJournalLockWait, "PostgreSQL lock acquisition timeout per batch")

@@ -1,4 +1,4 @@
-package journalmaintenance
+package maintenance
 
 import (
 	"encoding/json"

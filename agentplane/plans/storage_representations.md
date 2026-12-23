@@ -229,7 +229,7 @@ The caught-up replica showed zero rows in both detached tables and no reader gra
 either. PostgreSQL still allocated 1,744,896 bytes to Sampler’s table and 339,582,976 to History’s.
 The recipe route backfill was complete. We matched the controller UIDs, saved the evidence
 and removed all five completed HTTP maintenance Jobs and their five Pods.
-The shared Job name was free at 18:30. Keep the [journal guard](../journalmaintenance/README.md)
+The shared Job name was free at 18:30. Keep the [journal guard](../journal/maintenance/README.md)
 and its monitor access. This cleanup did not issue journal protection or remove entries.
 
 **Staging rollout, December 19 UTC.** Both replicas of each service ran `7783b31`
@@ -626,8 +626,8 @@ recoverability. Do not re-enable backups as part of this work. The separate clea
 report safe current disk and replication readings without proving that a database backup can be
 restored.
 
-**Staging, December 15 at 22:17 UTC.** [Mimir disk measurements](../journalmaintenance/metrics.go)
-show two volume servers below the [bulk Job's 88 GiB threshold](../journalmaintenance/README.md).
+**Staging, December 15 at 22:17 UTC.** [Mimir disk measurements](../journal/maintenance/metrics.go)
+show two volume servers below the [bulk Job's 88 GiB threshold](../journal/maintenance/README.md).
 The 8 GiB floor plus 80 GiB backup reserve applies to each archive volume and each backing pool.
 
 | HDD node | SeaweedFS available above reserve (GiB) | LINSTOR pool free (GiB) |

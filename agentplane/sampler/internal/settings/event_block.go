@@ -1,8 +1,8 @@
 package settings
 
 import (
-	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	"github.com/agentydragon/ducktape/agentplane/history_service/historyconfig"
+	"github.com/agentydragon/ducktape/agentplane/journal/eventblock"
 )
 
 // samplerTargetEntries replaces History's target_entries default, which the shared EventBlockProfile message carries.

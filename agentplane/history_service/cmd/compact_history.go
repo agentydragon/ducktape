@@ -10,8 +10,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
+	"github.com/agentydragon/ducktape/agentplane/journal/eventblock"
 )
 
 type compactOptions struct {

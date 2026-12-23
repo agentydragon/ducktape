@@ -14,8 +14,8 @@ import (
 
 	historytesting "github.com/agentydragon/ducktape/agentplane/history_service/testing"
 
-	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/journal/eventblock"
 	dbpostgres "github.com/agentydragon/ducktape/agentplane/postgres"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	testpostgres "github.com/agentydragon/ducktape/agentplane/testing/postgres"

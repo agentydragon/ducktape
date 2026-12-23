@@ -217,7 +217,7 @@ only the sender would introduce a gap within the old call. [Export send and ACK 
 
 ## Implementation and validation gates
 
-The [manual bulk Job](../journalmaintenance/README.md#reclaim-selected-sampler-journal-ranges)
+The [manual bulk Job](../journal/maintenance/README.md#reclaim-selected-sampler-journal-ranges)
 can now preview all Sessions and apply only explicit, reviewed ranges. Each page still uses
 the [protection and deletion checks](../sampler/README.md#preview-and-reclaim-multiple-journal-pages).
 Running a preview does not enable proof issuance. Continuous retention and a zero-entry local

@@ -15,11 +15,11 @@ go_library(
         "//agentplane/sampler:__subpackages__",
     ],
     deps = [
-        "//agentplane/eventblock",
+        "//agentplane/journal/eventblock",
+        "//agentplane/journal/responsesummary",
         "//agentplane/postgres/background",
         "//agentplane/postgres/migrate",
         "//agentplane/proto:event_log_go_proto",
-        "//agentplane/responsesummary",
         "//agentplane/sampler/internal/eventcodec",
         "@com_github_google_uuid//:uuid",
         "@com_github_lib_pq//:pq",
@@ -38,7 +38,7 @@ go_test(
     embed = [":migrations"],
     tags = ["requires_docker"],
     deps = [
-        "//agentplane/eventblock",
+        "//agentplane/journal/eventblock",
         "//agentplane/postgres/background",
         "//agentplane/proto:event_go_proto",
         "//agentplane/proto:event_log_go_proto",

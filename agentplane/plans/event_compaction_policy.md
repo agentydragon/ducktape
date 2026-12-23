@@ -9,7 +9,7 @@ Prefer a database-managed layout if it meets the same read, space and operations
 Any winning policy must apply to existing data as well as new writes.
 
 Both services write APB v1 blocks on staging (History since 2026-11-25, Sampler since
-2026-11-26) and repack existing data online. The [writer and repack checks](../eventblock/rollout.md)
+2026-11-26) and repack existing data online. The [writer and repack checks](../journal/eventblock/rollout.md)
 cover verification. The December 22 staging census found only APB v1 blocks with sizes:
 6,891,901 in History and 2,682,717 in Sampler. Both stores now require APB v1 for
 blocks. Standalone rows have their own encodings.

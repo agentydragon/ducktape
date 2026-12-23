@@ -6,7 +6,7 @@ go_library(
         "stored.go",
         "summary.go",
     ],
-    importpath = "github.com/agentydragon/ducktape/agentplane/responsesummary",
+    importpath = "github.com/agentydragon/ducktape/agentplane/journal/responsesummary",
     visibility = ["//agentplane:__subpackages__"],
     deps = ["//agentplane/proto:event_go_proto"],
 )
