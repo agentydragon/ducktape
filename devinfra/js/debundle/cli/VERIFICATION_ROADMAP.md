@@ -642,6 +642,12 @@ For peer-region indexing, audit `HostRotation.peerIndex_eq` in
 `rotation_observation_axioms_test` and run `record_rotation_test` and
 `reached_fields_test` for accepted and refused crossings.
 
+For machine job and checked reaction changes, run
+`corejs_machine_job_test`, `corejs_job_prefix_test` and
+`corejs_machine_job_axioms_test` in the Debundle package.
+`suspending_fuel_no_checked_job_test` keeps the graph client's checked
+reaction out of the machine fuel proof.
+
 For physical publication run `keep_going_test` (refused then accepted rename and strict replay),
 `operations_graph_realization_test` (stale physical spelling), `authored_spec_test` and
 `certified_startup_test`. See the [proof map](../PROOF_MAP.md).

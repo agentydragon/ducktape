@@ -52,6 +52,8 @@ def usage : String :=
     "debundle [FLAGS] AST.json OPERATION.json, or debundle [FLAGS] [--renames=on|off] " ++
     "--spec-config CONFIG.yaml --modules-root DIR [--modules-manifest FILE.json] " ++
     "(--chunk ID=MODULE)+ ENTRY.js OUT; " ++
+    "with --equivalence-only use --trial-only before --spec-config and omit OUT, " ++
+    "or use --trial-batch FILE.json ENTRY.js; " ++
     "FLAGS are --placement-only, --equivalence-only, --frame-map, --lower-all, --keep-going, --host-promise ID (repeatable), --browser-empty-import-map, " ++
       "--deployment FILE.json, --callback-registration FILE.json, --reference-fresh-global KEY, " ++
       "--reference-absent-global NAME, --reference-error-realm node|standard, --reference-string-compilation, " ++

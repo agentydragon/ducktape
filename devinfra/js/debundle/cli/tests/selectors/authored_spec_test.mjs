@@ -1308,3 +1308,44 @@ members: [{selector: {binding: {name: ${name}}}}]
   writeFileSync(entry, readFileSync(entry, "utf8") + "export {b as publicHelper};");
   refused("public", "f", "export {f as second};", /projected binding b is public/);
 });
+
+test("authored trials reuse discovery but isolate verdicts and never publish", () => {
+  const dir = path.join(tmp, "trials");
+  mkdirSync(dir);
+  const entry = path.join(dir, "main.js");
+  writeFileSync(entry, declarations);
+  const row = ["--spec-config", config, "--modules-root", modules, "--chunk", "main=main.js"];
+  const batch = path.join(dir, "batch.json");
+  const out = path.join(dir, "unwanted");
+  writeFileSync(batch, JSON.stringify([row, [...row, out], [null], row]));
+  function trial(args) {
+    const result = spawnSync(process.env.DEBUNDLE, ["--equivalence-only", ...args], {
+      encoding: "utf8",
+      env: { ...process.env, DEBUNDLE_PROFILE: "1" },
+    });
+    assert.ifError(result.error);
+    assert.equal(result.signal, null, result.stderr);
+    return result;
+  }
+  const single = trial(["--trial-only", ...row, entry]);
+  assert.equal(single.status, 0, single.stdout);
+  const verdict = JSON.parse(single.stdout);
+  assert.equal(verdict.status, "provisional");
+  assert.equal(verdict.agreement, undefined);
+  const mixed = trial(["--trial-batch", batch, entry]);
+  assert.equal(mixed.status, 1, mixed.stdout);
+  const results = mixed.stdout.trim().split("\n").map(JSON.parse);
+  assert.deepEqual(
+    results.map((r) => r.status),
+    ["provisional", "rejected", "rejected", "provisional"]
+  );
+  assert.deepEqual(results[0], verdict);
+  assert.deepEqual(results[3], verdict);
+  assert.equal(existsSync(out), false);
+  assert.equal(mixed.stderr.match(/debundle-profile parse /g)?.length, 1);
+  assert.equal(mixed.stderr.match(/debundle-profile discover /g)?.length, 1);
+  assert.doesNotMatch(mixed.stderr, /debundle-profile publish /);
+  const refused = trial(["--trial-only", ...row, source]);
+  assert.equal(refused.status, 1);
+  assert.ok(JSON.parse(refused.stdout).refusal.scheduleFailure.exactExchange);
+});

@@ -4,7 +4,7 @@ public import Checker.Graph.Trace
 public import Checker.Machine.Checkpoint
 public import Checker.Machine.Projection
 public import Checker.PublicIdentity
-public import EsmSplit.CoreJS.Machine.MachineJob
+public import EsmSplit.CoreJS.Machine.CheckedJob
 import EsmSplit.CoreJS.Machine.MachineCall
 
 @[expose] public section

@@ -199,7 +199,12 @@ bbapi trend [--days N] [--repo URL]
 
 All `bbapi` commands support `--json` and `--timeout <duration>` (API request timeout, default 120s).
 `status`, `first-failure`, `export`, and `events` always emit JSON; `blob cat` emits raw bytes.
-Reads retry transient failures; cancellation RPCs are sent once.
+`bbapi` retries transient read failures and sends each cancellation RPC once.
+A separate `bb remote` client can resubmit the whole command after cancellation.
+Use `bb remote --disable_retry=true --script "$script"` for one-shot scripts. For an
+existing retrying client, stop it first and check for a replacement runner ID
+and child Bazel invocations before canceling any remaining work you own.
+`bbr` and the GitHub `bb-remote` action already disable this client retry.
 
 `execution wait` uses only REAPI `WaitExecution` against
 `https://remote.buildbuddy.io` (override with `--target`). Its timeout bounds the

@@ -170,6 +170,11 @@ repository's normal validation tools. Keep production workflows and deployed
 settings unchanged unless their modification is authorized; an analysis request
 can still include reversible local experiments and remote test execution.
 
+For a hosted script experiment, use `bb remote --disable_retry=true --script "$script"`.
+Otherwise the CLI can repeat the entire experiment after an observation error or
+cancellation, changing the cache state and consuming additional workers. Track the
+outer runner ID and each child Bazel ID so you can account for actual executions.
+
 Record the hypothesis, source revision, experiment/command, observed result and
 what it does and does not establish in the report or linked supporting evidence.
 A rejected optimization is a useful result. Passing a narrow spike establishes
