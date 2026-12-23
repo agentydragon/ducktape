@@ -622,6 +622,14 @@ a prototype getter and aliases into the crossed region. Run
 `linked_class_pivot_test` for the exported subclass and refusal to move
 it before its base.
 
+Run `checker_machine_class_members_test` and
+`checker_machine_class_members_axioms_test` for lexical class keys.
+Check the cutoff, symbol identity, merged accessors, deferred field keys
+and rejection of shadowed, host and coercing inputs. In
+`machine_heritage_test`, check a subclass with an aliased parent and a
+copied key at 15 and 16 ticks. Run `linked_class_pivot_test` for the
+exported subclass and a move before its key is initialized.
+
 Run `//devinfra/js/debundle:linked_pivot_check_test` for unit matching.
 Check shadowed bindings and the first mismatched capture across direct
 and indexed lookups in a two-row schedule.

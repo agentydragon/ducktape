@@ -1,5 +1,6 @@
 module
 
+public import Checker.Machine.ClassMembers
 public import Checker.Machine.Reduction
 public import Checker.Machine.Region
 public import EsmSplit.CoreJS.ClassParentLookup
@@ -113,10 +114,7 @@ theorem Parent.enter {u : World} (parent : Parent s env y) (kind : DeclKind) (x 
 theorem localAction {r : Nat} {R : Addr → Prop} {x : Name} {kind : DeclKind} {ms : List ClassMember}
     (name : DisplayName) (self : Bool) (ctor : Constructor) (a p : Addr) (n : Nat)
     (own : ∀ c, env.vars.lookup x = some c → c.region = r)
-    (keys : MemberOperands w r R ms)
-    (safe : ∀ {s t : State w} {inner}, s.region = r → selfScope env self name.spelling s = .ok inner t →
-      ∀ (c : Addr) (m : ClassMember), m ∈ ms →
-        StaticOperand w r R {inner with this := .obj c, home := some c} m) :
+    (checked : ClassOperands w r R env name self ms) :
     Local r R (action env kind x name self ms ctor a p n : M w Flow) := by
   simp only [action, start, derivedClassStart, bind_assoc, pure_bind]
   refine (local_selfScope _ _ _).bind fun inner ⟨_, _, region, scope⟩ => ?_
@@ -126,7 +124,7 @@ theorem localAction {r : Nat} {R : Addr → Prop} {x : Name} {kind : DeclKind} {
   have ctorOwn := (alloc_region hc).trans hr
   refine (local_initializeObj protoOwn _).bind' fun _ => Local.bind' ?_ ?_
   · have h := (uncaughtNil (w := w)).cons (.declStmt env kind x) (fun _ _ => rfl)
-    refine members protoOwn ctorOwn inner keys
+    refine members protoOwn ctorOwn inner (checked.keys region scope)
       (h.cons (.derivedMembers inner name self ms ctor c {inner with home := some proto}) (fun _ _ => rfl)) ?_ n
     intro i fields
     cases i with
@@ -139,7 +137,7 @@ theorem localAction {r : Nat} {R : Addr → Prop} {x : Name} {kind : DeclKind} {
       · split
         · exact local_pure _
         · exact local_modifyObj ctorOwn _
-      exact (staticFields ctorOwn _ i (safe region scope c) fields).bind' fun _ => local_pure _
+      exact (staticFields ctorOwn _ i (checked.fields region scope c) fields).bind' fun _ => local_pure _
   · intro v
     cases v <;> first | exact local_unknown _ | exact local_pure _
 
@@ -148,16 +146,10 @@ def reduce? (peer : Nat) (s : State w) (n : Nat) :
   | (id, .decl kind x (.derived name self (.var y) ms ctor), env) => do
     let parent ← parent? s env y
     if ok : (self → y ≠ name.spelling) ∧ parent.cell.region ≠ peer+1 ∧ parent.base.region ≠ peer+1 ∧
-        LinkedBehavior.inRegion (id+1) env x ∧ literalClassMembers ms then
-      let allows := fun z => (env.vars.lookup z).any (fun a => a.region != peer+1)
-      let ⟨fields⟩ ← statics (classReads allows self name.spelling) ms
-      return ⟨action env kind x name self ms ctor parent.base parent.proto (n+4), by
-        have reads : Readable (id+1) (fun a => a.region ≠ peer+1) env allows := by
-          intro z allowed c found
-          exact .inl (by simpa [allows, found] using allowed)
-        exact localAction name self ctor _ _ _ (fun _ found => inRegion_owns ok.2.2.2.1 found)
-          (literalMembers ok.2.2.2.2) fun region scope c =>
-            fields w _ _ _ (reads.classScope region scope c), fun t stable =>
+        LinkedBehavior.inRegion (id+1) env x then
+      let ⟨checked⟩ ← MachineClassMembers.scoped? s (id+1) peer env name self ms
+      return ⟨action env kind x name self ms ctor parent.base parent.proto (n+4),
+        localAction name self ctor _ _ _ (fun _ found => inRegion_owns ok.2.2.2 found) checked, fun t stable =>
         parent.enter kind x name self ms ctor ok.1 t (stable.cells _ ok.2.1) (stable.heap _ ok.2.2.1) (n+2)⟩
     else none
   | _ => none

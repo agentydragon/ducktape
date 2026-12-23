@@ -3,6 +3,7 @@ module
 public import Checker.Machine.ClassWorld
 public import Checker.Machine.IteratorKey
 public import Checker.Machine.Region
+public import EsmSplit.CoreJS.Machine.ReadEval
 
 public section
 
@@ -69,13 +70,125 @@ theorem Key.operand {w : World} {e : Expr} {r : Nat} {R : Addr → Prop}
   exact cont j _
 
 def operands? (stable : Option (PLift (SymbolRead G))) : (ms : List ClassMember) →
-    Option (PLift (∀ w, G w → ∀ r R, MachineRegion.MemberOperands w r R ms))
-  | [] => some ⟨fun _ _ _ _ => True.intro⟩
+    Option (PLift (∀ w, G w → ∀ r R env, MachineRegion.MemberOperands w r R env ms))
+  | [] => some ⟨fun _ _ _ _ _ => True.intro⟩
   | .method _ e _ :: ms | .getter _ e _ :: ms | .setter _ e _ :: ms | .field _ e _ :: ms => do
     let key ← key? stable e
     let ⟨tail⟩ ← operands? stable ms
-    return ⟨fun w hw r R => ⟨fun _ => key.operand hw,tail w hw r R⟩⟩
+    return ⟨fun w hw r R env => ⟨key.operand hw, tail w hw r R env⟩⟩
   | _ => none
+
+/-- A lexical key is known at the current member's entry, after creating
+the class name binding and installing all preceding members. -/
+structure KeyAt (G : World → Prop) (s : State World.probe) (env : Env) (e : Expr) where
+  ticks : Nat
+  value : Val
+  key : PropertyKey
+  eval : ∀ w, G w → ∀ d, ExactEval (linkState w d s) env e ticks value (linkState w d s)
+  convert : ∀ w, (toKey value : M w PropertyKey) = pure key
+
+/-- Only primitive property keys pass. In particular this never calls
+ToPrimitive on an object or inspects a host value. -/
+def propertyKey? : (v : Val) → Option {k : PropertyKey // ∀ w, (toKey v : M w PropertyKey) = pure k}
+  | .str a => do
+    let ⟨name, hit⟩ ← a.toString?.attach
+    return ⟨.str name, fun _ => stringKey hit⟩
+  | .symbol sym =>
+    if ok : sym.keyable then
+      some ⟨.symbol sym, by intro w; simp only [toKey, ok, ↓reduceIte]; rfl⟩
+    else none
+  | _ => none
+
+def keyAt? (stable : Option (PLift (SymbolRead G))) (s : State World.probe) (env : Env) :
+    (e : Expr) → Option (KeyAt G s env e)
+  | .var x => do
+    let read ← ReadEval.check? s env (.var x)
+    let ⟨key, convert⟩ ← propertyKey? read.value
+    return ⟨read.cost, read.value, key,
+      fun w _ d => read.exactRun (linkState w d s) (fun _ _ => rfl), convert⟩
+  | e => do
+    let key ← key? stable e
+    return ⟨key.ticks, key.value, key.key,
+      fun w hw d => ⟨key.read w hw (linkState w d s) env, key.short w hw _ _⟩, key.convert⟩
+
+open MachineRegion in
+private def scopedKey? (allows live : Name → Bool) : (e : Expr) →
+    Option (PLift (∀ w r R env, Readable r R env allows → Operand w r R env e))
+  | .str a => some ⟨fun _ _ _ _ _ => Operand.literal (v := .str a) rfl⟩
+  | .var x => do
+    guard (live x)
+    if ok : allows x then return ⟨fun _ _ _ _ h => Operand.readLocal (h x ok)⟩
+    else none
+  | _ => none
+
+open MachineRegion in
+private def scopedKeys? (allows live : Name → Bool) : (ms : List ClassMember) →
+    Option (PLift (∀ w r R env, Readable r R env allows → MemberOperands w r R env ms))
+  | [] => some ⟨fun _ _ _ _ _ => True.intro⟩
+  | .method _ e _ :: ms | .getter _ e _ :: ms | .setter _ e _ :: ms | .field _ e _ :: ms => do
+    let ⟨key⟩ ← scopedKey? allows live e
+    let ⟨tail⟩ ← scopedKeys? allows live ms
+    return ⟨fun w r R env h => ⟨key w r R env h, tail w r R env h⟩⟩
+  | _ => none
+
+open MachineRegion in
+/-- A key reads the inner scope before initSelf. A matching class name
+therefore shadows even a live outer binding. The peer may change neither
+the key's cell nor any input read by an eager static initializer. -/
+def scoped? {w : World} (s : State w) (r peer : Nat) (env : Env) (name : DisplayName)
+    (self : Bool) (ms : List ClassMember) :
+    Option (PLift (ClassOperands w r (fun a => a.region ≠ peer+1) env name self ms)) := do
+  let allows := fun z => (env.vars.lookup z).any (fun c => c.region != peer+1)
+  let live := fun z => !(self && z == name.spelling) &&
+    match readVar env z s with
+    | .ok v _ => (propertyKey? v).isSome
+    | _ => false
+  let ⟨keys⟩ ← scopedKeys? (classReads allows self name.spelling) live ms
+  let ⟨fields⟩ ← statics (classReads allows self name.spelling) ms
+  have reads : Readable r (fun a => a.region ≠ peer+1) env allows :=
+    fun _ allowed _ found => .inl (by simpa [allows, found] using allowed)
+  return ⟨⟨fun region scope => keys w _ _ _ (reads.innerScope region scope),
+    fun region scope c => fields w _ _ _ (reads.classScope region scope c)⟩⟩
+
+open MachineRegion in
+def local? {w : World} (s : State w) (n peer : Nat) : (u : LinkedUnit) →
+    Option (PLift (Local (u.id+1) (fun c => c.region ≠ peer+1)
+      (Machine.execStmt (n+8) u.env u.stmt : M w Flow)))
+  | (id, .decl kind x (.cls name self ctor ms), env) => do
+    if own : LinkedBehavior.inRegion (id+1) env x then
+      let ⟨checked⟩ ← scoped? s (id+1) peer env name self ms
+      return ⟨declaration (Operand.baseClassScoped name self ctor checked)
+        (fun _ found => inRegion_owns own found) kind _⟩
+    else none
+  | _ => none
+
+/-- [ClassElementEvaluation](https://tc39.es/ecma262/#sec-runtime-semantics-classelementevaluation)
+charges one transition on each side of the key expression. The member
+frame either installs a method or retains a field key for initialization. -/
+private def KeyAt.head {e : Expr} (key : KeyAt G s env e) (m : ClassMember)
+    (field : Option (Bool × PropertyKey)) (t : State World.probe)
+    (enter : ∀ {w} (u : State w) ms k n,
+      Machine.run (n+1) (.members env proto c (m :: ms),k) u =
+        Machine.run n (.expr env e,.memberKey env proto c m ms :: k) u)
+    (install : ∀ w d ms n, resume (hooks w n) (.val key.value)
+      (.memberKey env proto c m ms) (linkState w d s) =
+        .ok (.members env proto c ms, [.membersCons field]) (linkState w d t)) :
+    Head G env proto c s m :=
+  ⟨key.ticks+2, t, field, by
+    intro w hw d ms k n low
+    cases n with
+    | zero => rfl
+    | succ n =>
+      rw [enter]
+      by_cases small : n < key.ticks
+      · exact (key.eval w hw d).short _ _ small
+      rw [show n = 0 + key.ticks by omega, (key.eval w hw d).done]
+      rfl, by
+    intro w hw d ms k n
+    rw [show n + (key.ticks+2) = (n+1+key.ticks)+1 by omega, enter, (key.eval w hw d).done]
+    change ((Next.over k <$> guarded (resume (hooks w n) (.val key.value)
+      (.memberKey env proto c m ms))) >>= Machine.run n) (linkState w d s) = _
+    simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, install] <;> rfl⟩
 
 private def member (st : Bool) (a : Expr) (f : Func) : MethodKind → ClassMember
   | .method => .method st a f
@@ -85,38 +198,17 @@ private def member (st : Bool) (a : Expr) (f : Func) : MethodKind → ClassMembe
 private def method? (stable : Option (PLift (SymbolRead G))) (env : Env) (proto c : Addr) (s : State World.probe)
     (st : Bool) (a : Expr) (f : Func) (kind : MethodKind) :
     Option (Head G env proto c s (member st a f kind)) := do
-  let key ← key? stable a
+  let key ← keyAt? stable s env a
   let home := if st then c else proto
   let .isTrue own := (inferInstance : Decidable (home.region ≠ 0)) | none
   match made : defineMethod env home home key.key false kind f s with
   | .ok () t =>
-    let m := member st a f kind
-    have enter {w} (s : State w) ms k n :
-        Machine.run (n+1) (.members env proto c (m :: ms),k) s =
-          Machine.run n (.expr env a,.memberKey env proto c m ms :: k) s := by
-      cases kind <;> rfl
-    return ⟨key.ticks+2, t, none, by
-      intro w hw d ms k n low
-      cases n with
-      | zero => rfl
-      | succ n =>
-        rw [enter]
-        by_cases small : n < key.ticks
-        · exact key.short w hw _ _ _ _ small
-        rw [show n = 0 + key.ticks by omega, key.read w hw]
-        rfl, by
-      intro w hw d ms k n
-      rw [show n + (key.ticks+2) = (n+1+key.ticks)+1 by omega, enter, key.read w hw]
+    return key.head (member st a f kind) none t (by intros; cases kind <;> rfl) (by
+      intro w d ms n
       have done := defineMethod_from_probe own made w d
       unfold home at done
-      have resumeStep : resume (hooks w n) (.val key.value)
-          (.memberKey env proto c (member st a f kind) ms) (linkState w d s) =
-          .ok (.members env proto c ms, [.membersCons none]) (linkState w d t) := by
-        cases kind <;> simp only [member, resume, Ret.val?, pure_bind, key.convert w,
-          M.bind_apply, done] <;> rfl
-      change ((Next.over k <$> guarded (resume (hooks w n) (.val key.value)
-        (.memberKey env proto c (member st a f kind) ms))) >>= Machine.run n) (linkState w d s) = _
-      simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, resumeStep] <;> rfl⟩
+      cases kind <;> simp only [member, resume, Ret.val?, pure_bind, key.convert w,
+        M.bind_apply, done] <;> rfl)
   | _ => none
 
 private def head? (stable : Option (PLift (SymbolRead G))) (env : Env) (proto c : Addr) (s : State World.probe) :
@@ -124,18 +216,12 @@ private def head? (stable : Option (PLift (SymbolRead G))) (env : Env) (proto c 
   | .method st a f => method? stable env proto c s st a f .method
   | .getter st a f => method? stable env proto c s st a f .getter
   | .setter st a f => method? stable env proto c s st a f .setter
-  | .field st (.str a) init => do
-    let some key := a.toString?.attach | none
-    return ⟨3, s, some (st, .str key.val), by
-      intro w _ d ms k n low
-      match n with
-      | 0 | 1 | 2 => rfl
-      | n+3 => omega, by
-      intro w _ d ms k n
-      change ((Next.over k <$> guarded (resume (hooks w n) (.val (.str a))
-          (.memberKey env proto c (.field st (.str a) init) ms))) >>= Machine.run n) (linkState w d s) = _
-      simp only [resume, Ret.val?, pure_bind, stringKey key.property]
-      rfl⟩
+  | .field st a init => do
+    let key ← keyAt? (G := G) none s env a
+    return key.head (.field st a init) (some (st, key.key)) s (by intros; rfl) (by
+      intro w d ms n
+      simp only [resume, Ret.val?, pure_bind, key.convert w]
+      rfl)
   | _ => none
 
 /-- One return per member after its key and installation, plus the final

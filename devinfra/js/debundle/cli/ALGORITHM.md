@@ -1889,6 +1889,23 @@ after class construction. A computed key calling `note` or an effectful
 static block fails the local operand check. The [certificate test](../checker/Checker/Reached/Test/FieldsTest.lean)
 checks the stored observation for a declaration and three expression forms.
 
+For `class Box { [key]() {} }`, resolve `key` in the class scope at the
+point of [member evaluation](../checker/Checker/Machine/ClassMembers.lean).
+The class name can shadow an initialized outer binding. Its own cell is
+still uninitialized while keys run. A live string or supported symbol
+takes one transition to read. The [exchange check](../checker/Checker/Machine/Exchange.lean)
+excludes key cells in the crossed region. A field saves the resulting
+key even when its initializer will run later on each instance. A subclass
+uses the same key and static field checks after resolving its parent.
+For `class Child extends Alias { [key]() {} }`, preserve the alias cell,
+the constructor it names and the cell holding `key`. Copying a string or
+symbol into `key` creates no further dependency on the original cell.
+
+The ordinary check rejects keys that need object coercion or host access.
+Methods and accessors also need a [function name](../EsmSplit/CoreJS/Runtime/EvalOps.lean).
+The runtime can name them from strings and well-known symbols. Fresh and
+registered symbols can key fields, which need no method name.
+
 For a [computed iterator key](tests/runtime/symbol_keys_test.mjs), first check that
 the global `Symbol` binding is stable after filtering writes. A shadowed
 binding fails this check. The [key evaluation](../checker/Checker/Machine/IteratorKey.lean)
