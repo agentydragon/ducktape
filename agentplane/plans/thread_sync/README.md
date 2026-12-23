@@ -1,13 +1,19 @@
 # Thread sync over History events
 
-**Proposed 2026-12-23, awaiting operator review.** Replace Electric with History's event stream,
-filtered per item, and fold the thread view in the frontend. History stops serving the fold to the
-browser. No schema or data change: the fold tables and their writer stay until the History
-representation change
+**Accepted 2026-12-23 22:53 UTC.** Replace Electric with History's event stream, filtered per
+item, and fold the thread view in the frontend. History stops serving the fold to the browser. No
+schema or data change: the fold tables and their writer stay until the History representation
+change
 ([`JOURNAL_REPRESENTATION_DESIGN`](../task_dag.md#journal_representation_design--history-as-stored-journals)).
 Operator, 2026-12-23 20:05 UTC: "probably not bundling this together with a representation change
 of the database - we might do that part at some point later". At 22:11 UTC the operator chose
 folding in the frontend over a History API serving fold rows.
+
+Operator, 22:53 UTC: "okay, i will accept this. it's not super optimized, but it does gets us closer
+to being sane". History still persists "this artificial format", but sending it only raw harness
+events would move the conversion "from env runtime into history or into frontend / history's
+clients, and that would be painful. so we will just get rid of electric, and accept the new rpc's
+for now speaking a language that we might want to get rid of later."
 
 Requirement IDs (P*, S*, E*, O*, D*) are from [thread sync requirements](../../docs/thread_sync_requirements.md).
 The deployed design is [thread view synchronization](../../docs/thread_view_sync.md); its mismatches
@@ -427,36 +433,37 @@ reasoning a 512 B prefix, arguments 2 KiB, input 16 KiB, output only its size.
 
 ## Rollout
 
-Each step ships alone. Electric keeps serving until step 6, which removes the rollback. Operator,
+Each step ships alone and is a [task DAG](../task_dag.md#11-history-reads-and-follows) node.
+Electric keeps serving until step 6, which removes the rollback. Operator,
 2026-12-23 21:44 UTC: "happy with this change invalidating the frontend's cache, and it can be an
 incompatible cutover that requires a frontend reload", so the frontend switches in one change with
 no side-by-side period.
 
-1. **History reads:** `ViewFilter` on `FollowSession` and `ReadSessionEvents`; turn, item and
+1. **History reads** (`HISTORY_VIEW_FILTERED_READS`): `ViewFilter` on `FollowSession` and `ReadSessionEvents`; turn, item and
    `before_cursor` reads; `ListSessionTurns`; `WindowContext`; `ReadEventBodies`; `StartBack`
    removed. Go component tests over Postgres; no k3s. Tests: a delta is dropped only when its
    completion is covered; a running item stops at its prefix and resumes with `follow_items`; the
    window context carries open commands and continued items; a turn read includes its confirmed
    inputs; turn counts match the turn's entries.
-2. **App routing** of the three procedures and the cache-account header.
-3. **Agent reads:** `history/read_session_events` passes the new selection and view filter through
+2. **App routing** (`HISTORY_READS_APP_ROUTES`) of the three procedures and the cache-account header.
+3. **Agent reads** (`AGENT_HISTORY_THIN_READS`): `history/read_session_events` passes the new selection and view filter through
    and returns History's response as is; a new `history/list_session_turns` wraps
    `ListSessionTurns`. Remove `history/read_turns` and
    its `ReadTurns` and `TurnProjection` (`action_service/internal/sessionclient/`); the agent guides
    (`action_service/docs/agents/session_delegation.md`, `action_service/session_delegation/README.md`)
    and the App's `read_turns` notification and rendering move to `read_session_events`.
    `wait_for_turn` already wraps `FollowSession`.
-4. **Frontend fold** in `sessions/fold/`, passing the golden scenarios. Nothing uses it yet.
-5. **Frontend cutover:** `sessions/history_sync/` replaces `sessions/electric/` as the `ThreadSync`
+4. **Frontend fold** (`FRONTEND_THREAD_FOLD`) in `sessions/fold/`, passing the golden scenarios. Nothing uses it yet.
+5. **Frontend cutover** (`THREAD_SYNC_WITHOUT_ELECTRIC`): `sessions/history_sync/` replaces `sessions/electric/` as the `ThreadSync`
    implementation (`sessions/thread_sync.ts`), folding with step 4, with the new IndexedDB database;
    the thread browser tests move with it. The old cache is discarded. A tab opened before the deploy
    keeps using Electric until the new-version notice gets it reloaded. On staging, measure reload
    bytes and time to a usable tail under a slow mobile profile, before and after. Rollback: revert
    the frontend image while Electric is still deployed.
-6. **Remove Electric** after a short rollback window: the App's `electricproxy` and
+6. **Remove Electric** (`ELECTRIC_REMOVAL`) after a short rollback window: the App's `electricproxy` and
    `/threads/{id}/sync/` route, the Deployment, replication slot and publication, settings and tests.
-   Rewrite `docs/thread_view_sync.md`, delete the Electric limits doc and this plan, close
-   `THREAD_SYNC_WITHOUT_ELECTRIC`, update the system overview and README diagrams. Dropping the slot
+   Rewrite `docs/thread_view_sync.md`, delete the Electric limits doc and this plan, remove the last
+   DAG node, update the system overview and README diagrams. Dropping the slot
    is a staging database change, so that PR states its rollback.
 
 No step migrates data. The running History response-summary rewrite changes boundary-record entries,

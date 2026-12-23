@@ -43,7 +43,7 @@ The operator listed the directions without ranking them.
 - [History tags and History's Sandbox records](sandbox_tags.md) — older Sandbox-scoped History
   proposal; inbox tags ship, but grouping ownership, grants and lifetimes need review for independent
   Sessions before this is treated as an approved prerequisite
-- [Thread sync](thread_sync/README.md) — proposed replacement of Electric: History's event stream
+- [Thread sync](thread_sync/README.md) — accepted replacement of Electric: History's event stream
   filtered per item (ranges, body budgets), the thread fold in the browser, and its rollout
 - [Task DAG](task_dag.md) — remaining work and proposed priorities, including unranked future
   harness-capability candidates, deployed acceptance, UI/history, and native recovery

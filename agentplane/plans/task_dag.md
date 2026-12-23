@@ -2849,8 +2849,9 @@ implementation node only if the decision selects a protocol change.
 
 The History Service's [`FollowSession`](../history_service/README.md#read-and-follow-one-session)
 reads raw entries from a cursor, the tail or a number of matching observations back, with a kind
-filter and optional live follow. The browser follows Threads through Electric;
-[thread sync](thread_sync/README.md) plans its replacement. Remaining consumers and decisions:
+filter and optional live follow. The browser follows Threads through Electric; the accepted
+[thread sync plan](thread_sync/README.md) replaces it in six steps, one node each. Remaining
+consumers and decisions:
 
 ```mermaid
 flowchart TD
@@ -2872,7 +2873,13 @@ flowchart TD
     JOURNAL_STORAGE_DESIGN[Decision: efficient retained event storage]
     JOURNAL_STORAGE_BASELINE -->|measured baseline for final comparison| JOURNAL_STORAGE_DESIGN
     JOURNAL_REPRESENTATION_DESIGN[Decision, unscheduled: History as stored journals]
-    THREAD_SYNC_WITHOUT_ELECTRIC[Decision: thread sync over History events, fold in the browser]
+    HISTORY_VIEW_FILTERED_READS[Ready: view-filtered History reads by turn and item ID]
+    HISTORY_VIEW_FILTERED_READS -->|procedures exist| HISTORY_READS_APP_ROUTES[App routes the new History reads]
+    HISTORY_VIEW_FILTERED_READS -->|selection and filter to wrap| AGENT_HISTORY_THIN_READS[Thin agent History reads, read_turns removed]
+    FRONTEND_THREAD_FOLD[Ready: thread fold in TypeScript]
+    HISTORY_READS_APP_ROUTES -->|browser reaches the reads| THREAD_SYNC_WITHOUT_ELECTRIC[Browser thread sync over History events]
+    FRONTEND_THREAD_FOLD -->|fold to render with| THREAD_SYNC_WITHOUT_ELECTRIC
+    THREAD_SYNC_WITHOUT_ELECTRIC -. hold: short rollback window .-> ELECTRIC_REMOVAL[Remove Electric]
     NATIVE_HARNESS_INTERFACES_DESIGN[Decision, unscheduled: native harness interfaces past the Runtime]
     JOURNAL_REPRESENTATION_DESIGN -. if (a): journal view before the Runtime stops deriving Events .-> NATIVE_HARNESS_INTERFACES_DESIGN
     SESSION_ACTIVITY_STREAM[Unscheduled: deliver on a Session's idle time, section 7]
@@ -3109,7 +3116,10 @@ basically _just_ the harness-specific events"; producing the normalized Events i
 "fold these N different harnesses into a roughly similar representation shape", "whether it happens
 in the history backend or if it happens inside the app frontend". Moving it all into one place
 "would be too big a project. let's keep that part for later". Meanwhile
-[thread sync](thread_sync/README.md) moves only the row fold, into the browser.
+[thread sync](thread_sync/README.md) moves only the row fold, into the browser. 22:53 UTC: History
+still persists "this artificial format", "rather than computing on the fly / in a view or
+something, whihc is a little not great", and the new reads speak "a language that we might want to
+get rid of later".
 
 **Input side:** [`NATIVE_HARNESS_INTERFACES_DESIGN`](#native_harness_interfaces_design--expose-native-harness-interfaces-past-the-runtime);
 the operator, 2026-11-16 06:58 UTC, calls the command translation "kinda the input side of the same
@@ -3134,23 +3144,59 @@ half would follow
 journal view. **Open question:** where the neutral-command translator lives long-term; revisit when
 a feature such as driver-hosted tools crosses the common set.
 
+### `HISTORY_VIEW_FILTERED_READS` — view-filtered History reads by turn and item ID
+
+**Ready; the operator accepted the [thread sync plan](thread_sync/README.md) on 2026-12-23 at
+22:53 UTC.** Rollout step 1: `ViewFilter` on `FollowSession` and `ReadSessionEvents`; reads by turn
+ID, item ID and `before_cursor`; `ListSessionTurns`; `WindowContext`; `ReadEventBodies`; remove
+`FollowSession`'s `StartBack`. No schema or data change. **Exit:** the step's Go component tests
+over Postgres, as the plan lists them, pass in CI; no k3s.
+
+### `HISTORY_READS_APP_ROUTES` — App routes the new History reads
+
+**After `HISTORY_VIEW_FILTERED_READS`.** Rollout step 2: the App's `history` caller facade forwards
+`FollowSession`, `ListSessionTurns` and `ReadEventBodies`, and sets `Agentplane-Cache-Account` on
+`FollowSession`. Plain proxy: no App handler, cache or RPC. **Exit:** a browser caller reads its own
+Session through each procedure and is refused another Identity's.
+
+### `AGENT_HISTORY_THIN_READS` — thin agent History reads; remove `read_turns`
+
+**After `HISTORY_VIEW_FILTERED_READS`.** Rollout step 3. Operator, 2026-12-23 22:19 UTC: Action
+Service actions should be "thin wrappers around history grpcs". `history/read_session_events`
+passes the selection and view filter through; a new `history/list_session_turns` wraps
+`ListSessionTurns`; `history/read_turns`, `ReadTurns` and `TurnProjection` go, and the agent guides
+and the App's `read_turns` rendering move to `read_session_events`. **Exit:** no Action Service
+code reshapes History responses.
+
+### `FRONTEND_THREAD_FOLD` — thread fold in TypeScript
+
+**Ready, no prerequisites.** Rollout step 4: port `threadfold` to `app/frontend/sessions/fold/`,
+emitting the same `ThreadEntity` messages from normalized Events. Nothing uses it until the cutover.
+**Exit:** vitest specs pass every `golden.json` scenario.
+
 ### `THREAD_SYNC_WITHOUT_ELECTRIC` — replace Electric with our own thread stream
 
-**Decision, plan proposed 2026-12-23:** [thread sync over History events](thread_sync/README.md).
-Operator, 2026-12-23 20:05 UTC: "probably not bundling this together with a representation change
-of the database - we might do that part at some point later". 22:11 UTC: the operator chose to fold
-in the frontend: History serves normalized Events with item-aware filters and stops serving the fold
-to the browser. The fold tables stay for Session summaries until
-[`JOURNAL_REPRESENTATION_DESIGN`](#journal_representation_design--history-as-stored-journals).
-**Question for review:** adopt the plan's view filter on `FollowSession` and `ReadSessionEvents`,
-`ReadEventBodies`, the TypeScript fold and the rollout? Implementation nodes follow approval. The
-[authored Thread trial](thread_spike.md) proceeds independently. Defer
+**After `HISTORY_READS_APP_ROUTES` and `FRONTEND_THREAD_FOLD`.** Rollout step 5:
+`sessions/history_sync/` replaces `sessions/electric/` as the browser's `ThreadSync`, with a new
+IndexedDB database. Operator, 2026-12-23 21:44 UTC: the change may invalidate the frontend's cache
+and be "an incompatible cutover that requires a frontend reload". Rollback: revert the frontend
+image while Electric is still deployed. The [authored Thread trial](thread_spike.md) proceeds
+independently. Defer
 [frontend memory tuning](../app/frontend/TODO.md#bound-reading-thread-bodies-ahead-by-size) until
-the browser has migrated.
+this node is done.
 
-**Exit:** authorized backfill, live follow and reconnect across a concurrent append, and denial
-after access is revoked, demonstrated against the selected contract. Name the cutover and rollback
-point before retiring the Electric proxy, deployment and replication slot.
+**Exit:** browser tests for authorized backfill, live follow and reconnect across a concurrent
+append, and denial after access is revoked. On staging, reload bytes and time to a usable tail
+under a slow mobile profile, before and after.
+
+### `ELECTRIC_REMOVAL` — remove Electric
+
+**Hold after `THREAD_SYNC_WITHOUT_ELECTRIC`: a short rollback window.** Rollout step 6: remove the
+App's `electricproxy` and `/threads/{id}/sync/` route, the Electric Deployment, replication slot and
+publication, settings and tests; rewrite `docs/thread_view_sync.md`, delete the Electric limits doc
+and the thread sync plan, and update the system overview and README diagrams. Dropping the slot is
+a staging database change, so its PR states the rollback. **Exit:** staging runs no Electric and
+holds no Electric replication slot or publication.
 
 ## 13. Delivery boundaries, APIs and harness identity
 
