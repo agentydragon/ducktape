@@ -173,6 +173,14 @@ An empty `kinds` filter sends every observation. `EventKind` numbers match the f
 `Event.observation` oneof. Ingest stores that number in `session_event.kind` (zero for no known
 observation); `(session_id, kind, cursor)` indexes filtered reads and turn listings.
 
+`view.skip_superseded_deltas` (on `FollowSession` and `ReadSessionEvents`) drops each `TextDelta`,
+`ToolArgumentsDelta` and `ToolOutputDelta` whose item field has a later completion (`ItemCompleted`,
+or `ToolArguments` for argument deltas) at or before the snapshot's committed tail, or a
+`ReadSessionEvents` window's end. History finds completions by reading them forward from a page's
+first delta until each delta's field is resolved, or back with the page for `before_cursor`. Dropped
+deltas count as covered: `through_cursor` passes them and they don't count toward a limit. A
+running item's deltas still stream until its completion commits.
+
 `entries` and `caught_up` frames report `through_cursor`, the highest cursor covered by sent entries
 or the filter. Correction frames retain the last such cursor. Resume with `after_cursor` equal to the
 last received `through_cursor`: entries have no gaps or duplicates. The initial `caught_up` marks the
