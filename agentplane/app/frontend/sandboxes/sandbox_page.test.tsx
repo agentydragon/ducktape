@@ -42,6 +42,7 @@ import {
   SessionDispatcher,
   SessionStatus_Materialization,
 } from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import { rpcWatchRoute, type ServedRpcWatch } from "../testing/rpc_watch";
 import { rpcFetch, rpcRoute } from "../testing/connect_fetch";
 import { rpcWatch } from "../testing/network";
 import { act } from "react";
@@ -170,6 +171,7 @@ const actionPolicies: WatchActionPolicyRequest[] = [];
 const egressWatches: { request: WatchDecisionsRequest; signal: AbortSignal }[] = [];
 const readIdentity = vi.fn(() => ({}));
 const readRuntime = vi.fn();
+let diagnostics: ServedRpcWatch<typeof EnvironmentService.method.watchRuntimeDiagnostics>;
 const resume = vi.fn(() => ({}));
 const archiveRequests: { archive: boolean; sessionId: string }[] = [];
 const readSession = vi.fn(() => {
@@ -330,10 +332,15 @@ async function render({
         const thread = create(ThreadPresetSchema, { harness: Harness.CLAUDE, ...presetDefaults });
         return { presets: [preset], threadPresets: { "test-thread-preset": thread } };
       }),
-      rpcRoute(environments.getRuntimeDiagnostics, ({ environmentUid }) => {
-        readRuntime(environmentUid);
-        return runtimeDiagnostics(environmentUid);
-      }),
+      rpcWatchRoute(environments.watchRuntimeDiagnostics, (watch) => {
+        diagnostics = watch;
+        const uid = watch.request.environmentUid;
+        readRuntime(uid);
+        void runtimeDiagnostics(uid).then(
+          (frame) => watch.send(frame),
+          (error: ConnectError) => watch.refuse(error.code, error.rawMessage)
+        );
+      }).route,
       rpcRoute(environments.resumeEnvironment, resume),
       rpcRoute(environments.getEnvironmentIdentityRecord, readIdentity),
       rpcRoute(appMethods.getThreadMetadata, readMetadata),
@@ -720,7 +727,7 @@ it("opens the Kubernetes status items that have an unmet condition and no others
   expect(kubernetesItem("Pod conditions").getAttribute("aria-expanded")).toBe("true");
 });
 
-it("refreshes the runner snapshot and replaces old process and Session details", async () => {
+it("follows the runner watch and replaces old process and Session details", async () => {
   let status = runtimeDiagnosticsFixture(readySandbox.uid, {
     environmentRuntimeBootId: "boot-before-refresh",
     lifecycle: acknowledgedQuiescingLifecycleFixture({
@@ -767,11 +774,7 @@ it("refreshes the runner snapshot and replaces old process and Session details",
       },
     ],
   });
-  const refresh = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
-    (button) => button.textContent?.trim() === "Refresh"
-  );
-  if (!refresh) throw new Error("missing Refresh button");
-  await act(async () => refresh.click());
+  await act(async () => diagnostics.send(status));
   await vi.waitFor(() => expect(container.textContent).toContain("boot-after-refresh"));
   expect(container.textContent).toContain("Progress · Closed");
   expect(container.textContent).not.toContain("Blocked at History acknowledgement");
@@ -806,34 +809,20 @@ it("reports backend Runtime diagnostics failures as unavailable", async () => {
   expect(container.textContent).toContain("runner connection unavailable");
 });
 
-it("keeps Runtime diagnostics on screen, in place, while a phase change re-reads them", async () => {
+it("keeps a single diagnostics watch through phase changes and stops it when leaving Status", async () => {
   readySandbox.observedState!.phase = EnvironmentPhase.CREATING;
-  let reads = 0;
-  let finishReread: (() => void) | undefined;
-  await render({
-    runtimeDiagnostics: async (uid) => {
-      reads += 1;
-      const body = runtimeDiagnosticsFixture(uid, { environmentRuntimeBootId: `boot-read-${reads}` });
-      if (reads > 1) await new Promise<void>((resolve) => (finishReread = resolve));
-      return body;
-    },
-  });
+  await render();
   await act(async () => tab("Status").click());
-  await vi.waitFor(() => expect(container.textContent).toContain("boot-read-1"));
-  const bootLine = [...container.querySelectorAll("p")].find((node) => node.textContent?.includes("boot-read-1"));
-  if (!bootLine) throw new Error("Missing boot ID line");
-
+  await vi.waitFor(() => expect(container.textContent).toContain("boot-visual-001"));
+  const original = diagnostics;
   const running = clone(EnvironmentDescriptorSchema, readySandbox);
   running.observedState!.phase = EnvironmentPhase.RUNNING;
   inventory.snapshot = [running];
   await rerender();
-  await vi.waitFor(() => expect(finishReread).toBeDefined());
-  expect(bootLine.isConnected).toBe(true);
-  expect(container.textContent).not.toContain("Loading Runtime diagnostics");
-
-  await act(async () => finishReread!());
-  await vi.waitFor(() => expect(bootLine.textContent).toContain("boot-read-2"));
-  expect(bootLine.isConnected).toBe(true);
+  expect(diagnostics).toBe(original);
+  expect(container.textContent).toContain("boot-visual-001");
+  await act(async () => tab("Identity").click());
+  expect(original.signal.aborted).toBe(true);
 });
 
 it("reads the identity record once per incarnation, not on every status update", async () => {

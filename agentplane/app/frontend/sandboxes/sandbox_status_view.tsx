@@ -1,7 +1,7 @@
-import { Accordion, Badge, Button, Group, Paper, Stack, Table, Text, Title } from "@mantine/core";
+import { Accordion, Badge, Group, Paper, Stack, Table, Text, Title } from "@mantine/core";
 import { toJson } from "@bufbuild/protobuf";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
-import { type JSX, type ReactNode, useEffect, useMemo, useState } from "react";
+import { type JSX, type ReactNode, useMemo, useState } from "react";
 
 import {
   EnvironmentDescriptorSchema,
@@ -11,11 +11,14 @@ import {
 } from "../../../controlplane/environments/v1/environment_service_pb";
 
 import type { Headlamp } from "../../public_config_pb";
-import { displayableError } from "../transport/client";
+import { followConnect } from "../transport/connect";
+import { environments } from "../transport/environments_client";
+import { useOptionalStreamStatus } from "../transport/stream_status";
+import { useWatchValue, type ValueWatchHandlers } from "../transport/watch_value";
 import { HeadlampLink } from "./headlamp_link";
 import { headlampUrls } from "./headlamp_links";
 import { SandboxResources } from "./resources";
-import { type EnvironmentRef, getRuntimeDiagnostics } from "./client";
+
 import { harnessLabel } from "../sessions/model_catalog";
 import {
   EnvironmentRuntimeLifecycleBlockerKind,
@@ -490,10 +493,7 @@ function EnvironmentRuntimeLifecycleCard({ lifecycle }: { lifecycle: Environment
   );
 }
 
-type EnvironmentRuntimeDiagnosticsState =
-  | { kind: "available"; value: EnvironmentRuntimeStatus; observedAt: string }
-  | { kind: "unavailable"; reason: string }
-  | { kind: "suspended" };
+type Observation = { value: EnvironmentRuntimeStatus; observedAt: Date };
 
 function EnvironmentRuntimeDiagnostics({
   sandbox,
@@ -502,78 +502,61 @@ function EnvironmentRuntimeDiagnostics({
   sandbox: EnvironmentDescriptor;
   active: boolean;
 }): JSX.Element {
-  const [refreshVersion, setRefreshVersion] = useState(0);
-  const { name: sandboxName, uid: sandboxUID } = sandbox;
-  const target = useMemo<EnvironmentRef>(() => ({ name: sandboxName, uid: sandboxUID }), [sandboxName, sandboxUID]);
-  // A re-read leaves the last outcome for this target on screen until its own outcome replaces it.
-  const [outcome, setOutcome] = useState<{
-    target: EnvironmentRef;
-    state: EnvironmentRuntimeDiagnosticsState;
-  } | null>(null);
-  const [reading, setReading] = useState(false);
-  useEffect(() => {
-    if (!active) return;
-    if (
-      sandbox.observedState?.phase === EnvironmentPhase.SUSPENDED ||
-      sandbox.observedState?.operatingMode === OperatingMode.SUSPENDED
-    ) {
-      setOutcome({ target, state: { kind: "suspended" } });
-      setReading(false);
-      return;
-    }
-    let current = true;
-    setReading(true);
-    const settle = (state: EnvironmentRuntimeDiagnosticsState): void => {
-      if (!current) return;
-      setOutcome({ target, state });
-      setReading(false);
-    };
-    void getRuntimeDiagnostics(target).then(
-      (value) => settle({ kind: "available", value, observedAt: new Date().toISOString() }),
-      (reason: unknown) => settle({ kind: "unavailable", reason: displayableError(reason) })
-    );
-    return () => {
-      current = false;
-    };
-  }, [active, refreshVersion, target, sandbox.observedState?.operatingMode, sandbox.observedState?.phase]);
-  const state = outcome?.target === target ? outcome.state : null;
+  const { uid, observedState } = sandbox;
+  const suspended =
+    observedState?.phase === EnvironmentPhase.SUSPENDED || observedState?.operatingMode === OperatingMode.SUSPENDED;
+  const incarnation = observedState?.runtimeIncarnationUid;
+  const enabled = active && !!uid && !suspended;
+  const follow = useMemo(
+    () =>
+      enabled
+        ? (handlers: ValueWatchHandlers<Observation>) =>
+            followConnect((options) => environments.watchRuntimeDiagnostics({ environmentUid: uid }, options), {
+              onOpen: handlers.onOpen,
+              onConnection: handlers.onConnection,
+              onFrame: (response) => {
+                if (
+                  response.environmentUid !== uid ||
+                  !response.incarnationUid ||
+                  (incarnation && incarnation !== response.incarnationUid) ||
+                  !response.observedAt ||
+                  !response.status?.environmentRuntimeBootId
+                )
+                  throw new Error("EnvironmentService returned incomplete or mismatched Runtime evidence");
+                handlers.onValue({ value: response.status, observedAt: timestampDate(response.observedAt) });
+              },
+            })
+        : null,
+    [enabled, uid, incarnation]
+  );
+  const { value: state, connection } = useWatchValue(follow, false, enabled ? uid + "/" + (incarnation ?? "") : null);
+  useOptionalStreamStatus("Runtime diagnostics", enabled ? connection : null);
+  const stale = connection.phase !== "live";
   return (
     <Stack gap="xs" data-testid="sandbox-environment-runtime-diagnostics">
-      <Group justify="space-between" align="flex-start" wrap="wrap" gap="xs">
-        <div>
-          <Title order={5}>Runtime diagnostics</Title>
-          <Text size="xs" c="dimmed">
-            Read-only snapshot of Runtime lifecycle and harness process diagnostics.
-          </Text>
-        </div>
-        <Button
-          size="xs"
-          variant="subtle"
-          disabled={reading || state?.kind === "suspended"}
-          onClick={() => setRefreshVersion((version) => version + 1)}
-        >
-          Refresh
-        </Button>
-      </Group>
-      {state === null && (
+      <Title order={5}>Runtime diagnostics</Title>
+      <Text size="xs" c="dimmed">
+        Read-only Runtime lifecycle and harness process diagnostics.
+      </Text>
+      {enabled && !state && connection.phase !== "reconnecting" && (
         <Text size="sm" role="status" c="dimmed">
           Loading Runtime diagnostics…
         </Text>
       )}
-      {state?.kind === "suspended" && (
+      {suspended && (
         <Text size="sm" role="status" c="dimmed">
           Sandbox suspended. Runtime diagnostics are unavailable until it is running.
         </Text>
       )}
-      {state?.kind === "unavailable" && (
+      {enabled && !state && connection.phase === "reconnecting" && (
         <Text size="sm" role="status" c="dimmed">
-          Runtime diagnostics unavailable: {state.reason}
+          Runtime diagnostics unavailable: {connection.lastError}
         </Text>
       )}
-      {state?.kind === "available" && (
-        <Stack gap="xs">
+      {enabled && state && (
+        <Stack gap="xs" opacity={stale ? 0.65 : 1}>
           <Text size="xs" c="dimmed">
-            Snapshot read <TimeAgo value={state.observedAt} />
+            {stale ? "Last seen" : "Snapshot read"} <TimeAgo value={state.observedAt} />
           </Text>
           <Text size="sm">Environment Runtime boot ID · {state.value.environmentRuntimeBootId}</Text>
           {state.value.lifecycle ? (

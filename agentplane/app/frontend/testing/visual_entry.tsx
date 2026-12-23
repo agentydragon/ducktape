@@ -725,26 +725,31 @@ registerRoutes(
       }),
     });
   }),
-  rpcRoute(EnvironmentService.method.getRuntimeDiagnostics, (input) =>
-    runtimeDiagnosticsFixture(sandboxByUid(input.environmentUid)!.uid, {
-      environmentRuntimeBootId: "visual-runner-boot-01",
-      lifecycle: acknowledgedQuiescingLifecycleFixture({
-        generation: 3n,
-        sessionId: "ready-session",
-        journalSealUid: "visual-incarnation-01",
-        journalSealCursor: 19n,
-        acknowledgementCursor: 18n,
-      }),
-      processes: [
-        {
-          processId: "visual-claude-process-01",
-          pid: 18001n,
-          harness: Harness.CLAUDE,
-          state: ProcessState.RUNNING,
-          assignedSessionIds: ["ready-session"],
-        },
+  rpcRoute(EnvironmentService.method.watchRuntimeDiagnostics, (input, signal) =>
+    rpcWatch(
+      [
+        runtimeDiagnosticsFixture(sandboxByUid(input.environmentUid)!.uid, {
+          environmentRuntimeBootId: "visual-runner-boot-01",
+          lifecycle: acknowledgedQuiescingLifecycleFixture({
+            generation: 3n,
+            sessionId: "ready-session",
+            journalSealUid: "visual-incarnation-01",
+            journalSealCursor: 19n,
+            acknowledgementCursor: 18n,
+          }),
+          processes: [
+            {
+              processId: "visual-claude-process-01",
+              pid: 18001n,
+              harness: Harness.CLAUDE,
+              state: ProcessState.RUNNING,
+              assignedSessionIds: ["ready-session"],
+            },
+          ],
+        }),
       ],
-    })
+      signal
+    )
   )
 );
 
