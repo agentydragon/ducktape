@@ -4,10 +4,20 @@
 minified JavaScript bundles to readable, source-like modular code with equivalent
 behavior.
 
+Start with the application logic you need to understand. Recovering 5% of a
+bundle can answer a specific question if it includes the relevant data model
+and its callers. For near-total recovery, expand from those features in
+order of importance. You can leave unrelated code in the entry.
+
+Aim for a spec that survives the next build. Anchor selectors in behavior
+and stable structure, never in minified names. Recheck each new input:
+equivalence applies to the exact bundle and spec you checked.
+
 ## Choose a task
 
 | Task                               | Start here                                                   | Result to review                           |
 | ---------------------------------- | ------------------------------------------------------------ | ------------------------------------------ |
+| Recover a feature                  | [Feature workflow](docs/feature_workflow.md)                 | Scope, batch results and timings           |
 | Run a spec against captured source | [Getting started](#getting-started)                          | Emitted modules and the Debundle verdict   |
 | Check individual moves or renames  | [Individual operations](cli/README.md#individual-operations) | Verdict for one operation log              |
 | Lay out a spec tree                | [Spec layout](docs/spec_editing.md)                          | Config, module YAML, declared imports      |
