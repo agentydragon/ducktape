@@ -123,13 +123,6 @@ oci_image(
 )
 
 oci_image(
-    name = "environment_tools_codex_image",
-    base = "@debian_trixie_slim_linux_amd64",
-    tars = _ENVIRONMENT_TOOLS_TARS + _CODEX_HARNESS_TARS + [":runner_kubectl"],
-    user = "1000:1000",
-)
-
-oci_image(
     name = "environment_tools_harnesses_image",
     base = "@debian_trixie_slim_linux_amd64",
     tars = _ENVIRONMENT_TOOLS_TARS + [

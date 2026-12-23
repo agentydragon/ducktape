@@ -35,7 +35,6 @@ The fixture client presents the App service SVID for the Dispatcher RPCs.
 | `//agentplane/system_tests/suites:test_pod`                            | App-backed Pod Sandbox scenarios                      |
 | `//agentplane/system_tests/suites:test_pod_storage`                    | Native Pod workspace replacement                      |
 | `//agentplane/system_tests/suites:test_pod_platform`                   | Native Pod workload trust, Egress and CLI routes      |
-| `//agentplane/system_tests/suites:test_workload_reader_roll`           | Live Session continuity through workload reader rolls |
 | `//agentplane/system_tests/suites:test_session_deletion`               | Session deletion and native CLI History reads         |
 | `//agentplane/system_tests/suites:test_dispatcher`                     | Dispatcher wake and controller succession             |
 | `//agentplane/system_tests/suites:test_dispatcher_crash`               | Peer recovery before and after Runtime admission      |
@@ -54,8 +53,7 @@ The fixture client presents the App service SVID for the Dispatcher RPCs.
 | [`//agentplane/system_tests/x/vm_kvm:test_vm_kvm`](x/vm_kvm/README.md) | Cold KVM comparison, manual                           |
 
 The Pod platform suite deploys Environments, Dispatcher, Actions, Egress and PolicyService for
-trust, CLI reads and command box issuance. The workload reader roll starts the full native Pod
-stack, including History and Notifications, for its live Session and receiver checks.
+trust, CLI reads and command box issuance.
 
 See [CI executor routing](../../devinfra/ci/README.md#where-bazel-ci-runs-tests) for pool selection and the paired evidence.
 The [VM fixture options](deployment/vm_fixture_architecture.md) record what each path retains,
@@ -113,14 +111,14 @@ keep a cluster case only for the part of the contract that crosses these boundar
   policy on a live Pod, call the Dispatcher with a workload SVID, and exchange messages
   between two distinct Sandbox identities. The preset case checks suspension removes
   the Pod. Credential renewal, instruction compaction, shared context and idle resume
-  exercise replacement. The [dispatcher CLI component test](../controlplane/session_dispatcher/test_workload_cli.py)
+  exercise replacement. The Dispatcher roll case runs alone first: a live Session keeps its
+  Pod, workspace and History while old and new Dispatcher Pods are Ready together. The [dispatcher CLI component test](../controlplane/session_dispatcher/test_workload_cli.py)
   covers listing, creation authority and receipt replay after grant removal with a registered workload SVID.
 - [Platform](suites/test_pod_platform.py): present wrong-issuer leaves at deployed listeners,
   exercise CLI and command-box SVIDs, delete a cert-manager Secret, prune a workload
   and revoke one Sandbox's access to a shared Kubernetes account. [Storage](suites/test_pod_storage.py)
   checks mounts across Pod replacement and volume retention across deletion.
-- [Workload reader](suites/test_workload_reader_roll.py) rolls a deployed reader during a
-  Session. [Deletion](scenarios/session_deletion.py) uses admission policy to hold a quiesced Pod.
+- [Deletion](scenarios/session_deletion.py) uses admission policy to hold a quiesced Pod.
 - [Dispatcher](#dispatcher-queue-and-replicas): replace the owner before or after admission,
   watch deletion from two replicas, rebind a stopped Sandbox and check opt-in wake with a
   new incarnation. Ordinary admission belongs to
