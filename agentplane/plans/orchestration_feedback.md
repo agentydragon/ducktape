@@ -1,5 +1,12 @@
 # Agent orchestration feedback
 
+## 2026-12-23 · Observation: repeated guide calls with discarded output
+
+The operator has seen agents repeatedly run `agentplane guide` while effectively
+discarding the output, as if redirected to `/dev/null`. One possibility is that agents
+interpret an instruction to understand the GitHub workflow as a requirement to run a
+command before every GitHub request. The wording responsible, if any, is unknown.
+
 ## 2026-12-23 · Open: agents need reminders to fix CI on their own PRs
 
 **Observed.** The operator often has to ask an agent to return to a PR it opened and
