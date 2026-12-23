@@ -622,11 +622,11 @@ it("ignores a late attachment lookup after selecting a different Session", async
 
 async function openThreadFilters(): Promise<void> {
   const filters = container.querySelector('button[aria-label="Thread filters"]');
-  if (!(filters instanceof HTMLButtonElement)) throw new Error("missing Thread filters menu");
+  if (!(filters instanceof HTMLButtonElement)) throw new Error("missing Thread filters button");
   await act(async () => filters.click());
 }
 
-it("shows archived threads through the filter menu and archives a thread from its row action", async () => {
+it("shows archived threads through the expanded filters and archives a thread from its row action", async () => {
   await render(
     [
       sandboxThread("t-1", "Active thread", "demo-a1b2"),
@@ -647,13 +647,15 @@ it("shows archived threads through the filter menu and archives a thread from it
   );
 
   expect(container.textContent).not.toContain("Old spike");
-  expect(document.querySelector('[role="menuitem"]')).toBeNull();
+  const archivedSwitch = () => document.querySelector('input[aria-label="Show archived threads"]');
+  expect(archivedSwitch()).toBeNull();
 
   await openThreadFilters();
-  const show = document.querySelector('[role="menuitem"]');
-  if (!(show instanceof HTMLButtonElement)) throw new Error("missing Show archived action");
-  expect(show.textContent).toBe("Show archived (1)");
-  await act(async () => show.click());
+  const toggle = archivedSwitch();
+  if (!(toggle instanceof HTMLInputElement)) throw new Error("missing Show archived switch");
+  expect(toggle.checked).toBe(false);
+  await act(async () => toggle.click());
+  expect(toggle.checked).toBe(true);
   expect(container.textContent).toContain("Old spike");
   expect(container.querySelectorAll(".agentplane-thread-status-indicator[data-status='archived']")).toHaveLength(1);
 
