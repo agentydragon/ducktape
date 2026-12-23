@@ -59,8 +59,8 @@ Session. A successful follow-up alone cannot prove what happened to the original
 - **Sampler lost with a pending tool.** [test_restart_settles_live_javascript_and_continues](../sampler/test_service.py)
   waits for a yielded cell to append a marker, then restarts the service. Check committed
   loss, unchanged event prefix, one effect and a completed next turn.
-  [test_sampler_roll_retains_active_turn_and_history_accepts_next_input](../system_tests/suites/mcp/test_sampler_roll.py)
-  covers forced Pod replacement during the active turn and checks the History feed.
+  [test_sampler_crash_settles_live_work_once_and_continues_the_turn](../sampler/test_sampler_crash.py)
+  kills the sampler during the active turn and checks abandonment ordering and the History feed.
 - **History unavailable.** [test_gateway_shell_patch_and_history_survive_executor_loss](../sampler/test_gateway_integration.py)
   stops History with a turn active. Finish the turn, restart History and compare its backfill
   with the exact sampler event suffix before submitting more input.

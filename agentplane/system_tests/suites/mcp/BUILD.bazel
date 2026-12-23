@@ -88,30 +88,6 @@ py_test(
     ],
 )
 
-# Replacing the central sampler Pod must not affect the services suite's other cases.
-py_test(
-    name = "test_sampler_roll",
-    size = "enormous",
-    srcs = ["test_sampler_roll.py"],
-    data = RECOVERY_FIXTURE.data,
-    env = RECOVERY_FIXTURE.env,
-    exec_properties = POD_EXEC_PROPERTIES,
-    tags = K3S_TAGS,
-    deps = [
-        ":conftest",
-        "//:conftest",
-        "//agentplane/system_tests:conftest",
-        "//agentplane/system_tests/deployment:pytest_plugin",
-        "//agentplane/system_tests/driver:cluster",
-        "//agentplane/system_tests/driver:executor",
-        "//agentplane/system_tests/driver:sandbox",
-        "//agentplane/system_tests/driver:scripted_upstream",
-        "//agentplane/system_tests/scenarios:central_sampler",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-    ],
-)
-
 py_library(
     name = "conftest",
     testonly = True,

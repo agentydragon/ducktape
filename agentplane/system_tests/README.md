@@ -39,7 +39,6 @@ The fixture client presents the App service SVID for the Dispatcher RPCs.
 | `//agentplane/system_tests/suites:test_dispatcher_crash`               | Peer recovery before and after Runtime admission      |
 | `//agentplane/system_tests/suites/mcp:test_actions`                    | MCP Actions and operator decisions                    |
 | `//agentplane/system_tests/suites/mcp:test_services_central`           | Native central-sampler service paths                  |
-| `//agentplane/system_tests/suites/mcp:test_sampler_roll`               | Sampler replacement with live executor work           |
 | `//agentplane/system_tests/suites:test_vm`                             | Required Claude and Codex VM scenarios on hosted KVM  |
 | `//agentplane/system_tests/suites:test_vm_tcg`                         | Same VM cases on managed QEMU, manual comparison      |
 | `//agentplane/system_tests/suites:test_real_model`                     | Real-model egress and Kubernetes account access       |
@@ -124,8 +123,9 @@ keep a cluster case only for the part of the contract that crosses these boundar
   [TestSubscriptionLifecycle](../controlplane/session_dispatcher/dispatcher/subscriptions_integration_test.go)
   owns retry identity and [TestOwnerAndLostReceipt](../action_service/internal/subscriptions/provider_test.go)
   checks ordered Action events, routing and recovery across workers.
-- [Central sampler](scenarios/central_sampler.py): replace the executor Pod or the sampler Pod
-  while the other stays fixed. Runtime proxy outages (roll, crash, resume budget exhausted,
+- [Central sampler](scenarios/central_sampler.py): replace the executor Pod while the sampler stays
+  fixed. A sampler killed mid-turn runs on the host in
+  [`test_sampler_crash`](../sampler/test_sampler_crash.py). Runtime proxy outages (roll, crash, resume budget exhausted,
   exec-server lost meanwhile) run on the host in
   [`test_runtime_proxy_outage`](../sampler/test_runtime_proxy_outage.py). Test retries and
   forbidden dispatch directly in
@@ -192,12 +192,6 @@ Run setup, tool execution and retained History checks in
 [the host gateway suite](../sampler/test_gateway_integration.py) and cross-Session interruption in
 [the sampler service suite](../sampler/test_service.py).
 The [service guide](../sampler/README.md) covers the image and runtime contract.
-
-`test_sampler_roll` owns a separate stack. It abruptly replaces the sampler Pod during a confirmed
-turn with a live JavaScript cell and running executor process, then checks abandonment ordering,
-retained history, one turn settlement, and a subsequent input projected by authenticated History.
-The Gateway Pod and executor incarnation stay fixed. This checks successful lost-host reconciliation;
-it does not inject the successor startup failure before the driver loads its durable active command.
 
 The [Sampler Gateway integration test](../sampler/test_gateway_integration.py) stops History during
 an active turn admitted by Dispatcher. It checks journal progress, backfill at the original cursor,

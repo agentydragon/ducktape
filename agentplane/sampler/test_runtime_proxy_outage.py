@@ -19,13 +19,19 @@ from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import
 from agentplane.env.runtime.execution.testing.executor_companion import ExecutorCompanion
 from agentplane.history_service.api.history import history_service_pb2
 from agentplane.history_service.testing.fixtures import workload_policy_controllers
-from agentplane.native.codex.testing.requests import InputMessage, InputText, ResponsesRequest
-from agentplane.native.codex.testing.responses_sse import CustomToolCall, FunctionCall, Message, response_stream
+from agentplane.native.codex.testing.requests import InputMessage, ResponsesRequest
+from agentplane.native.codex.testing.responses_sse import FunctionCall, Message, response_stream
 from agentplane.native.testing.model_endpoint import ModelExchange
 from agentplane.net.peertls.config import HISTORY_SERVICE_URI
 from agentplane.proto import event_log_pb2, event_pb2
 from agentplane.sampler.api import sampler_pb2
-from agentplane.sampler.gateway_stack import GatewayStack, assert_history_ready, capture_sampler_failure
+from agentplane.sampler.gateway_stack import (
+    GatewayStack,
+    assert_history_ready,
+    capture_sampler_failure,
+    cell_blocks,
+    send_cell,
+)
 from agentplane.sampler.testing import Request, create_request, turn_completed, wait_for_command
 from agentplane.sampler.testing_store import Store
 
@@ -125,29 +131,6 @@ async def _assert_history_active_through(stack: GatewayStack, session_id: str, c
     assert summary.attached.active_turn_id == FIRST_TURN, summary
 
 
-def _cell_blocks(exchange: ModelExchange[Request], call_id: str) -> list[str]:
-    """The text blocks of one code-mode cell's result the model receives.
-
-    A lost exec-server session also reaches the model as a separate notice output under the cell's call ID.
-    """
-    request = ResponsesRequest.model_validate(exchange.request.body)
-    (blocks,) = [
-        blocks
-        for item in (*request.custom_tool_call_outputs, *request.function_call_outputs)
-        if item.call_id == call_id
-        for blocks in [
-            [item.output] if isinstance(item.output, str) else [p.text for p in item.output if isinstance(p, InputText)]
-        ]
-        if blocks and blocks[0].startswith(("Script running", "Script completed", "Script failed"))
-    ]
-    return blocks
-
-
-async def _send_cell(exchange: ModelExchange[Request], call_id: str, source: str) -> None:
-    async with exchange:
-        await exchange.send(*response_stream([CustomToolCall(call_id, "exec", source)], model=MODEL).events)
-
-
 async def _settled_cell(
     stack: GatewayStack, exchange: ModelExchange[Request], call_id: str
 ) -> tuple[ModelExchange[Request], str]:
@@ -158,7 +141,7 @@ async def _settled_cell(
     blocks: list[str] = []
     async with asyncio.timeout(120):
         for waits in count(1):
-            latest = _cell_blocks(exchange, call_id)
+            latest = cell_blocks(exchange, call_id)
             blocks += latest
             running = re.search(r"^Script running with cell ID (\S+)", "\n".join(latest), re.MULTILINE)
             if running is None:
@@ -192,7 +175,7 @@ async def _start_live_read(stack: GatewayStack, sandbox: SandboxCluster, tmp_pat
         f"printf 'once\\n' >> {MARKER}; while [ ! -f {shlex.quote(release.name)} ]; do sleep 0.1; done; "
         "printf 'finished\\n'"
     )
-    await _send_cell(
+    await send_cell(
         await stack.endpoint.next(),
         "start-process",
         f"const started = await tools.exec_command({{cmd: {json.dumps(command)}, yield_time_ms: 1000}});\n"
@@ -201,7 +184,7 @@ async def _start_live_read(stack: GatewayStack, sandbox: SandboxCluster, tmp_pat
         "text(JSON.stringify(started));",
     )
     exchange = await stack.endpoint.next_after_cold_tool()
-    assert "Script completed" in _cell_blocks(exchange, "start-process")[0], _cell_blocks(exchange, "start-process")
+    assert "Script completed" in cell_blocks(exchange, "start-process")[0], cell_blocks(exchange, "start-process")
     # The model sees the start's result only once the sampler journaled it.
     cursor = (await stack.store.get_session(session_id)).cursor
     process_ids: list[str] = []
@@ -227,7 +210,7 @@ async def _start_live_read(stack: GatewayStack, sandbox: SandboxCluster, tmp_pat
     assert isinstance(native_session_id, str)
     assert native_session_id
 
-    await _send_cell(
+    await send_cell(
         exchange,
         read_call_id,
         'const handle = load("handle");\n'
@@ -340,7 +323,7 @@ async def test_outage_past_resume_budget_reports_unknown_outcome(
         assert "The command was not replayed" in read, read
 
         await stack.environments.wait_for_runner(stack.remote, sandbox)
-        await _send_cell(exchange, "probe", f'text((await tools.exec_command({{cmd: "cat {MARKER}"}})).output);')
+        await send_cell(exchange, "probe", f'text((await tools.exec_command({{cmd: "cat {MARKER}"}})).output);')
         exchange, probe = await _settled_cell(stack, await stack.endpoint.next_after_cold_tool(), "probe")
         assert "Script completed" in probe, probe
         assert "once\n" in probe, "the process start was replayed or lost: " + probe
@@ -370,7 +353,7 @@ async def test_exec_server_loss_during_outage_notifies_model(
         fresh = f"printf 'fresh\\n' >> {MARKER}; cat {MARKER}"
         assert "retained exec-server session was definitively lost" in visible, visible
         assert "no mutation was replayed" in visible, visible
-        await _send_cell(exchange, "fresh", f"text((await tools.exec_command({{cmd: {json.dumps(fresh)}}})).output);")
+        await send_cell(exchange, "fresh", f"text((await tools.exec_command({{cmd: {json.dumps(fresh)}}})).output);")
         exchange, output = await _settled_cell(stack, await stack.endpoint.next_after_cold_tool(), "fresh")
         assert "Script completed" in output, output
         assert "once\nfresh\n" in output, output
