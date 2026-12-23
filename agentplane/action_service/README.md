@@ -544,7 +544,7 @@ Go informer and provider. Actions calls [GitHub Observer](../github_observer/REA
 over mTLS for anonymous repository visibility. If the peer is missing or cannot confirm public
 visibility, the public-repository rule cannot auto-approve the request.
 
-The end-to-end proof is `//agentplane/system_tests/suites/mcp:test_services`, which creates the set and binding
+The end-to-end proof is `//agentplane/system_tests/suites/mcp:test_actions`, which creates the set and binding
 for the Sandbox it launches through the Environments `EnvironmentService` (see [the system tests README](../system_tests/README.md))
 against the upstream `mcp-everything` image described in
 [the fixture guide](testing/README.md). The Go service's startup, MCP execution recovery and OAuth

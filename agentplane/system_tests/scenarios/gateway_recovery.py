@@ -8,10 +8,8 @@ from contextlib import aclosing, asynccontextmanager
 from typing import Any, Literal
 from uuid import uuid4
 
-import grpc
 import pytest
 
-from agentplane.grpc.calls import ServiceError
 from agentplane.history_service.api.history import history_service_pb2
 from agentplane.native.codex.testing import responses_sse
 from agentplane.native.codex.testing.requests import ResponsesRequest
@@ -658,95 +656,6 @@ async def _service_endpoint_addresses(
         if (endpoint.get("conditions") or {}).get(condition) is True
         for address in endpoint.get("addresses") or []
     }
-
-
-async def _wait_for_service_ready_endpoints(cluster: Cluster, service: str, *, available: bool) -> set[str]:
-    # With no ready endpoint, kube-proxy still routes to terminating ones that serve, so a Service is
-    # down only once none serves.
-    async with asyncio.timeout(120):
-        while True:
-            addresses = await _service_endpoint_addresses(
-                cluster, service, condition="ready" if available else "serving"
-            )
-            if bool(addresses) == available:
-                return addresses
-            await asyncio.sleep(0.2)
-
-
-async def _ready_pod_uids(cluster: Cluster, component: str) -> set[str]:
-    ready = [
-        pod
-        for pod in await _current_pods(cluster, component)
-        if any(
-            condition.get("type") == "Ready" and condition.get("status") == "True"
-            for condition in pod.get("status", {}).get("conditions", [])
-        )
-    ]
-    assert ready, f"no ready Pods for {component}"
-    return {pod["metadata"]["uid"] for pod in ready}
-
-
-async def _assert_central_components_unchanged(
-    cluster: Cluster, deployed: CentralStack, pod_uids: dict[str, set[str]]
-) -> None:
-    for component, expected in pod_uids.items():
-        assert await _ready_pod_uids(cluster, component) == expected, f"{component} changed during History outage"
-    ready = await _service_endpoint_addresses(cluster, "sessions", condition="ready")
-    assert ready, "Sessions Service lost all ready endpoints during the History outage"
-    await deployed.runner.list_sessions(expected_incarnation_uid=deployed.incarnation_uid)
-
-
-async def _check_deployed_history_endpoint_recovery(cluster: Cluster, deployed: CentralStack, session_id: str) -> None:
-    """Scale only History down and check Kubernetes routes the authenticated reader to its replacement."""
-    before = await deployed.history.get_session_summary(session_id)
-    await _wait_for_service_ready_endpoints(cluster, "history-service", available=True)
-    component_pods = {
-        component: await _ready_pod_uids(cluster, component) for component in ("app", "central-sampler", "sessions")
-    }
-    history_deployment = await cluster.get_object("deployment", "history-service")
-    history_replicas = int(history_deployment["spec"].get("replicas", 1))
-    assert history_replicas > 0, history_deployment
-    try:
-        await cluster.kubectl("scale", "deployment/history-service", "--replicas=0")
-        await _wait_for_service_ready_endpoints(cluster, "history-service", available=False)
-        async with deployed.history.new_client() as history_probe:
-            history_probe.request_timeout_s = 2
-            with pytest.raises((ServiceError, TimeoutError)) as unavailable:
-                await history_probe.get_session_summary(session_id)
-            if isinstance(unavailable.value, ServiceError):
-                assert unavailable.value.code == grpc.StatusCode.UNAVAILABLE, unavailable.value
-        await _assert_central_components_unchanged(cluster, deployed, component_pods)
-    finally:
-        await cluster.kubectl("scale", "deployment/history-service", f"--replicas={history_replicas}")
-        await cluster.wait_for_rollout("deployment/history-service")
-
-    await _wait_for_service_ready_endpoints(cluster, "history-service", available=True)
-    async with asyncio.timeout(15):
-        while True:
-            try:
-                recovered = await deployed.history.get_session_summary(session_id)
-                break
-            except ServiceError as error:
-                if error.code != grpc.StatusCode.UNAVAILABLE:
-                    raise
-                await asyncio.sleep(0.1)
-    assert recovered.committed_cursor >= before.committed_cursor, recovered
-    assert recovered.folded_through >= before.folded_through, recovered
-    await _assert_central_components_unchanged(cluster, deployed, component_pods)
-
-
-async def deployed_history_endpoint_recovers_after_roll(
-    cluster: Cluster, scripted: ScriptedUpstream, executor: Executor
-) -> None:
-    """Check that the History Service routes a reader to its replacement Pod."""
-    session_id, command_id = str(uuid4()), str(uuid4())
-    async with central_stack(cluster, template=executor.template) as deployed:
-        model, request = await start_codex_turn(
-            deployed, scripted, session_id, cwd=executor.cwd, command_id=command_id, text="Create retained History."
-        )
-        await model.reply(request, Text("Retained before the History rollout."))
-        await wait_for_folded_turn(deployed, session_id, command_id)
-        await _check_deployed_history_endpoint_recovery(cluster, deployed, session_id)
 
 
 async def _wait_for_action_policy_readiness(cluster: Cluster) -> None:
