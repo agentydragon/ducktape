@@ -21,7 +21,17 @@ function operations(args, { certified = false, profile = false } = {}) {
   assert.ifError(run.error);
   assert.equal(run.signal, null, run.stderr);
   if (profile) {
-    for (const stage of ["parse", "discover", "link", "startup", "log", "publish"]) {
+    for (const stage of [
+      "parse",
+      "discover",
+      "link",
+      "startup",
+      "log",
+      "publish",
+      "publish-write",
+      "publish-readback",
+      "publish-verify",
+    ]) {
       assert.match(run.stderr, new RegExp(`^debundle-profile ${stage} [0-9]+ ns$`, "m"));
     }
   } else {
