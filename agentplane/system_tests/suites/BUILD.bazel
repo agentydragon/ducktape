@@ -164,11 +164,6 @@ POD_PLATFORM_FIXTURE = k3s_fixture(
     manifests = ":pod_platform_manifests.json",
 )
 
-WORKLOAD_READER_ROLL_FIXTURE = k3s_fixture(
-    images = ":workload_reader_roll_image_manifest",
-    manifests = ":pod_native_manifests.json",
-)
-
 py_library(
     name = "manual_pod_stack",
     srcs = ["manual_pod_stack.py"],
@@ -513,6 +508,7 @@ py_library(
         "//agentplane/system_tests/driver:offered_models",
         "//agentplane/system_tests/driver:sandbox",
         "//agentplane/system_tests/scenarios:agent_messaging",
+        "//agentplane/system_tests/scenarios:dispatcher_roll",
         "//agentplane/system_tests/scenarios:egress",
         "//agentplane/system_tests/scenarios:idle_resume",
         "//agentplane/system_tests/scenarios:launch_presets",
@@ -668,17 +664,6 @@ image_manifest(
     pki = PKI_IMAGES,
 )
 
-_CODEX_HARNESS_IMAGES = {
-    "//agentplane/system_tests/deployment:environment_tools_codex_image": ENVIRONMENT_TOOLS_REFERENCE,
-}
-
-image_manifest(
-    name = "workload_reader_roll_image_manifest",
-    testonly = True,
-    fixture = BACKEND_SERVICE_IMAGES | _CODEX_HARNESS_IMAGES | RUNNER_DISK_IMAGE,
-    pki = PKI_IMAGES,
-)
-
 py_test(
     name = "test_pod_platform",
     size = "enormous",
@@ -705,28 +690,6 @@ py_test(
         "//devinfra/testing:undeclared_outputs",
         "@pypi//pytest",
         "@pypi//pytest_asyncio",
-        "@pypi//pytest_bazel",
-    ],
-)
-
-py_test(
-    name = "test_workload_reader_roll",
-    size = "enormous",
-    srcs = ["test_workload_reader_roll.py"],
-    data = WORKLOAD_READER_ROLL_FIXTURE.data,
-    env = WORKLOAD_READER_ROLL_FIXTURE.env,
-    exec_properties = POD_EXEC_PROPERTIES,
-    tags = K3S_TAGS,
-    deps = [
-        "//:conftest",
-        "//agentplane/system_tests:conftest",
-        "//agentplane/system_tests/deployment:pytest_plugin",
-        "//agentplane/system_tests/driver:cluster",
-        "//agentplane/system_tests/driver:native_platform",
-        "//agentplane/system_tests/driver:native_sandbox",
-        "//agentplane/system_tests/driver:scripted_upstream",
-        "//agentplane/system_tests/scenarios:workload_reader_roll",
-        "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
 )

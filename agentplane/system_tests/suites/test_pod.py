@@ -2,6 +2,7 @@
 
 import os
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from functools import partial
 from typing import cast
 
@@ -24,18 +25,29 @@ pytestmark = [pytest.mark.case_batch, pytest.mark.asyncio(loop_scope="module")]
 CASE_LIMIT = int(os.environ.get("AGENTPLANE_POD_CASE_LIMIT", "4"))
 
 
+@asynccontextmanager
+async def _worker(cluster: Cluster, base_url: str, token: str, upstream: ScriptedUpstream) -> AsyncIterator[Worker]:
+    # Workers open after the exclusive cases finish. A port-forward stays pinned to the Pod it
+    # first reached, and the Dispatcher roll case replaces that Pod.
+    async with (
+        native_client(cluster) as dispatcher,
+        Worker.open(cluster, base_url, token, upstream, dispatcher) as worker,
+    ):
+        yield worker
+
+
 @pytest_asyncio.fixture(scope="module", loop_scope="module")
 async def pod_cases(
     request: pytest.FixtureRequest, cluster: Cluster, base_url: str, token: str, scripted_listener: Listener
 ) -> AsyncIterator[CaseBatch]:
     upstream = ScriptedUpstream()
-    async with native_client(cluster) as dispatcher, upstream.serving(listener=scripted_listener.socket):
+    async with upstream.serving(listener=scripted_listener.socket):
         cases = {
             item.nodeid: Case.for_item(item, cast(Scenario, item.callspec.params["case"]))
             for item in selected_items(request)
         }
         async with CaseBatch.running(
-            cases, limit=CASE_LIMIT, worker_scope=partial(Worker.open, cluster, base_url, token, upstream, dispatcher)
+            cases, limit=CASE_LIMIT, worker_scope=partial(_worker, cluster, base_url, token, upstream)
         ) as batch:
             yield batch
 

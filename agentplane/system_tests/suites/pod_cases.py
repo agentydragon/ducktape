@@ -14,6 +14,7 @@ from agentplane.system_tests.driver.offered_models import models_offered_for
 from agentplane.system_tests.driver.sandbox import POD_TEMPLATE
 from agentplane.system_tests.scenarios import (
     agent_messaging,
+    dispatcher_roll,
     egress,
     idle_resume,
     launch_presets,
@@ -38,6 +39,23 @@ async def a_policy_granted_after_the_sandbox_is_running_takes_effect(worker: Wor
         models = await models_offered_for(case.client, [harness])
         await egress.a_policy_granted_after_the_sandbox_is_running_takes_effect(
             worker.cluster, case.client, worker.dispatcher, case.sandboxes, harness, models[harness], worker.scripted
+        )
+
+
+async def a_live_session_continues_through_a_dispatcher_roll(worker: Worker) -> None:
+    async with worker.fresh_sandboxes() as case:
+        harness = session_pb2.HARNESS_CODEX
+        models = await models_offered_for(case.client, [harness])
+        await dispatcher_roll.a_live_session_continues_through_a_dispatcher_roll(
+            worker.cluster,
+            worker.base_url,
+            worker.token,
+            case.client,
+            worker.dispatcher,
+            case.sandboxes,
+            harness,
+            models[harness],
+            worker.scripted,
         )
 
 
@@ -100,6 +118,11 @@ async def operator_resumes_an_idle_pod_without_granting_its_identity_lifecycle_c
 
 
 SCENARIOS = (
+    # Exclusive: the roll replaces the Dispatcher Pod that every other case's Sessions use.
+    pytest.param(
+        a_live_session_continues_through_a_dispatcher_roll,
+        marks=[pytest.mark.scripted_model, pytest.mark.exclusive_case, pytest.mark.case_timeout(600)],
+    ),
     pytest.param(the_model_call_itself_goes_through_the_proxy, marks=pytest.mark.scripted_model),
     pytest.param(
         operator_resumes_an_idle_pod_without_granting_its_identity_lifecycle_control,
