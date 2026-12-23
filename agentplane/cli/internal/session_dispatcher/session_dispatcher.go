@@ -222,7 +222,10 @@ func (a *commands) submitInputCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "submit-input SESSION_ID --command-id ID --text TEXT",
 		Short: "Queue input for a Session",
-		Long: `Calls SessionDispatcher.SubmitInput. The caller supplies COMMAND_ID; it is an idempotency key and is
+		Long: `For follow-ups with an existing worker, prefer agentplane notifications send when authorized.
+It uses inbox access without Action approval. See agentplane guide /notifications/messages.md.
+
+Calls SessionDispatcher.SubmitInput. The caller supplies COMMAND_ID; it is an idempotency key and is
 never generated or replaced by this CLI. The response is the Dispatcher record, not proof that the
 runner received the input. After an unknown outcome, use get-dispatch with the same command ID.`,
 		Args: cobra.ExactArgs(1),

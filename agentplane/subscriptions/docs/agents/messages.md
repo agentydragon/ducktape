@@ -12,7 +12,13 @@ the send fails `PERMISSION_DENIED`; ask whoever grants your access.
 agentplane notifications send THEIR_SESSION_ID --body 'The change is ready for review.'
 ```
 
-Use this command to return a worker result to a parent Session. It appends an
+Prefer this command in both directions when coordinating existing workers: send
+the next assignment or a correction to the worker, and return results to the
+parent. It needs no Action approval. A notice can start a new turn after the
+worker finishes its previous one. Check [delivery](#follow-a-message) and ask
+for a reply when you need to know the worker picked up the task.
+
+It appends an
 inbox entry under the sender's inbox grant. `session-dispatcher submit-input`
 and the `sessions/submit_input` Action queue a Session command and require
 access to the target Session under the caller's Identity. A cross-Identity

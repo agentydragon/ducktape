@@ -28,6 +28,7 @@ execution result are authoritative; approval alone is not success.
 
 ## Workflows
 
+- `/notifications/messages.md`: Prefer authorized inbox messages for existing worker follow-ups from a workload shell. They need no Action approval.
 - `/actions/session_delegation.md`: Read before choosing an existing environment, opening a child Session, submitting its task, reading results or controlling it.
 - `/actions/action_lifecycle.md`: Read before submitting an Action or following its result.
 - `/actions/recovery.md`: Read after a lost response, timeout, uncertain execution, or before switching to an alternative.

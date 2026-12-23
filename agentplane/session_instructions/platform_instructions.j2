@@ -49,10 +49,12 @@ For help, use `agentplane guide PATH` as printed, or omit PATH for the index.
 - Use proxy credentials or diagnose refusals: `/egress/credentials.md`
 - Discover operations: `agentplane actions list` and `agentplane actions show GROUP/ACTION`
 - Submit and track an Action: `/actions/action_lifecycle.md`. Recover a lost reply: `/actions/recovery.md`
-- Delegate work or read Session history: `/actions/session_delegation.md`
+- Existing worker follow-ups: prefer `agentplane notifications send SESSION_ID --body '…'`
+  when authorized. It needs no Action approval. See `/notifications/messages.md`.
+- Start a Session task or read Session history: `/actions/session_delegation.md`
 - Check Kubernetes access or request grants: `/actions/kubernetes.md`
 - Follow Actions or GitHub activity: `/notifications/subscriptions.md` or `/notifications/github.md`
-- Handle a notice: `/notifications/inbox_handling.md`. Message another agent: `/notifications/messages.md`
+- Handle a notice: `/notifications/inbox_handling.md`.
 
 Before protected calls, check `agentplane egress rules` and applicable Action policy. Use authorized
 routes. The proxy substitutes credentials. Placeholders are safe to print, store, and share. A Session
