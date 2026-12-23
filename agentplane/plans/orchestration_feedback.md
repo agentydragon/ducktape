@@ -1,5 +1,36 @@
 # Agent orchestration feedback
 
+## 2026-12-23 · Open: agents need reminders to fix CI on their own PRs
+
+**Observed.** The operator often has to ask an agent to return to a PR it opened and
+fix failing checks. We don't yet know where follow-up stops.
+
+**Expected.** On opening a PR, the agent subscribes to checks, feedback, conflicts and
+lifecycle events, confirms the watch and checks current state. It follows failures through
+a fix or reports a concrete blocker without waiting for a reminder. It cancels the watch
+after merge or closure.
+
+**How to investigate.** Start with operator messages in Session history and human posts
+and edits in authored Threads. Exclude generated Agentplane inbox notices from this pass,
+even when they have the user role. Look for reminders such as “fix CI” or “check your PR”.
+For each example, identify the owning Session, PR, failing head SHA and time of the reminder.
+Only then inspect the relevant events around PR creation, failure and follow-up:
+
+1. Did the delivered prompt or guidance tell the agent to subscribe? The
+   [shared PR instructions](../../cluster/cdk8s/agentplane/ducktape_pr_instructions.md)
+   describe opening a PR. The [GitHub guide](../subscriptions/docs/agents/github.md)
+   explains how to subscribe. Check what the agent actually saw at the time.
+2. Did it request a watch for the right PR and Session? Was the subscription accepted,
+   still active and covering that check when it failed?
+3. Did the observer see the failure by webhook or by checking the current head? Did an
+   entry reach the right inbox, wake the Session and appear in the agent's input?
+4. Did the agent read and act on the failure? An inbox acknowledgement alone doesn't
+   establish that it investigated, pushed a fix or reported a blocker.
+
+Compare with PRs handled without reminders. Use the first missing step to decide whether
+to change guidance, automate watch creation, repair delivery or improve follow-up. Mark
+missing evidence as unknown. Keep private transcripts out of public reports.
+
 ## 2026-12-23 · Open: every message to a worker needs an approval
 
 **Observed.** In [this Session](https://agentplane-staging.allegedly.works/#/threads/d8a517aa-0575-4985-b776-415ed6a9886d),
