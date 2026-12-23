@@ -98,18 +98,6 @@ py_binary(
 )
 
 py_library(
-    name = "spa_fingerprint",
-    srcs = ["spa_fingerprint.py"],
-)
-
-py_binary(
-    name = "spa_fingerprint_bin",
-    main_module = "devinfra.js.spa_fingerprint",
-    visibility = ["//visibility:public"],
-    deps = [":spa_fingerprint"],
-)
-
-py_library(
     name = "bun_standalone_extract",
     srcs = ["bun_standalone_extract.py"],
 )

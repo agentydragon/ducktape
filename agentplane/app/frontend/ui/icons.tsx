@@ -1,4 +1,4 @@
-// Import individual subpaths here; importing the package barrel OOMs esbuild on RBE.
+// Import individual subpaths here; the package barrel makes every build load all the icons.
 import IconAlertTriangle from "@tabler/icons-react/dist/esm/icons/IconAlertTriangle.mjs";
 import IconArchive from "@tabler/icons-react/dist/esm/icons/IconArchive.mjs";
 import IconArchiveOff from "@tabler/icons-react/dist/esm/icons/IconArchiveOff.mjs";
