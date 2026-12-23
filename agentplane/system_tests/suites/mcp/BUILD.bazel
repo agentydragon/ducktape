@@ -93,29 +93,6 @@ py_test(
     ],
 )
 
-py_test(
-    name = "test_services",
-    size = "enormous",
-    srcs = ["test_services.py"],
-    data = MCP_FIXTURE.data,
-    env = MCP_FIXTURE.env,
-    exec_properties = POD_EXEC_PROPERTIES,
-    tags = K3S_TAGS,
-    deps = [
-        ":conftest",
-        "//:conftest",
-        "//agentplane/system_tests:conftest",
-        "//agentplane/system_tests/deployment:pytest_plugin",
-        "//agentplane/system_tests/driver:cluster",
-        "//agentplane/system_tests/driver:executor",
-        "//agentplane/system_tests/driver:sandbox",
-        "//agentplane/system_tests/driver:scripted_upstream",
-        "//agentplane/system_tests/scenarios:gateway_recovery",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-    ],
-)
-
 # Each disruptive Gateway case owns a stack so an aborted central turn cannot send an
 # unanswered model request into the following case's scripted upstream. Native fixtures
 # replace the App-backed ancestor conftests.

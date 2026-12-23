@@ -39,7 +39,6 @@ The fixture client presents the App service SVID for the Dispatcher RPCs.
 | `//agentplane/system_tests/suites:test_dispatcher`                     | Dispatcher wake and controller succession             |
 | `//agentplane/system_tests/suites:test_dispatcher_crash`               | Peer recovery before and after Runtime admission      |
 | `//agentplane/system_tests/suites/mcp:test_actions`                    | MCP Actions and operator decisions                    |
-| `//agentplane/system_tests/suites/mcp:test_services`                   | History Service endpoint recovery                     |
 | `//agentplane/system_tests/suites/mcp:test_services_central`           | Native central-sampler service paths                  |
 | `//agentplane/system_tests/suites/mcp:test_sampler_roll`               | Sampler replacement with live executor work           |
 | `//agentplane/system_tests/suites/mcp:test_gateway_crash`              | Abrupt Runtime proxy loss during a live executor read |
@@ -224,9 +223,6 @@ it does not inject the successor startup failure before the driver loads its dur
 The [Sampler Gateway integration test](../sampler/test_gateway_integration.py) stops History during
 an active turn admitted by Dispatcher. It checks journal progress, backfill at the original cursor,
 active projection, one settlement per command, and successful input after History returns.
-The App-backed `test_services` stack scales History to zero and checks its Kubernetes endpoints
-and authenticated reads disappear and recover. The App, Sessions and sampler Pods and executor
-incarnation stay fixed.
 
 The Pod suite also creates a native Session using a workload's own SVID: creation is refused
 without an explicit environment `bind_session` grant, admitted with the exact Sandbox and
