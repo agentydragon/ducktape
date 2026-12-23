@@ -61,6 +61,49 @@ theorem object_addition (a : Addr) :
     (ReadEval.check? (store (some (.obj a))) env (.var "y")).map (·.value) = some (.obj a) ∧
     ReadEval.check? (store (some (.obj a))) env init = none := ⟨rfl, rfl⟩
 
+/-- Both skipped operands name the same uninitialized binding. Changing
+that binding cannot alter the selected value or its exact cutoff. -/
+def choice : Expr := .cond (.bool false) (.var "y") (.logical .nullish (.var "x") (.var "y"))
+
+theorem skipped (w : World) (d : Display) (n : Nat) (y : Option Val) :
+    let t := linkState w d (store y)
+    (hooks w n).expr env choice t = if n < 7 then .fuel else .ok (.str "a") t := by
+  intro t
+  let selected := (ReadEval.check? (store none) env choice).get (by rfl)
+  have reads : selected.reads = [left] := rfl
+  have same : CellsAgree (· ∈ selected.reads) t (store none) := by
+    intro a mem
+    rw [reads] at mem
+    obtain rfl := List.mem_singleton.mp mem
+    rfl
+  exact (selected.exactRun t same).result n
+
+/-- Short-circuiting returns the operand itself. An ordinary false value
+is not nullish. A taken right operand contributes its own read and cost. -/
+theorem logical :
+    let check := fun op v => (ReadEval.check? (store (some v)) env
+      (.logical op (.var "y") (.var "x"))).map fun r => (r.reads, r.value, r.cost)
+    check .and .null = some ([right], .null, 3) ∧
+    check .and (.bool true) = some ([right, left], .str "a", 4) ∧
+    check .or (.bool false) = some ([right, left], .str "a", 4) ∧
+    check .or (.bool true) = some ([right], .bool true, 3) ∧
+    check .nullish (.bool false) = some ([right], .bool false, 3) ∧
+    check .nullish .undef = some ([right, left], .str "a", 4) := by
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+theorem selectedTDZ :
+    ReadEval.check? (store none) env (.cond (.bool true) (.var "y") (.var "x")) = none ∧
+    ReadEval.check? (store none) env (.logical .nullish .null (.var "y")) = none ∧
+    ReadEval.check? (store none) env (.logical .and (.bool true) (.var "y")) = none ∧
+    ReadEval.check? (store none) env (.logical .or (.bool false) (.var "y")) = none :=
+  ⟨rfl, rfl, rfl, rfl⟩
+
+theorem hostDecision (name : String) (op : LogOp) :
+    let s := store (some (.host name))
+    ReadEval.check? s env (.cond (.var "y") .null .undef) = none ∧
+    ReadEval.check? s env (.logical op (.var "y") .null) = none := by
+  cases op <;> exact ⟨rfl, rfl⟩
+
 end CoreJS.Machine.ReadEvalExamples
 
 end

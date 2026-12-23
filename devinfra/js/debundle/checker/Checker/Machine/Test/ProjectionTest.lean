@@ -145,11 +145,11 @@ private def reachedDeclaration : IO Unit := do
   let some update := MachineDeclaration.update? reached row | throw (IO.userError "missing read update")
   unless update.reads == [dest, src] && update.threshold == 12 && update.value == .num (-2) do
     throw (IO.userError "wrong binding reads, cost or value")
-  -- A conditional still needs projection. The unselected peer is in the TDZ.
-  let branch := Expr.cond (.var "input") (.num 0) (.var "peer")
+  -- Zero is non-nullish. Neither skipped operand reads the peer in its TDZ.
+  let branch := Expr.cond (.var "input") (.logical .nullish (.num 0) (.var "peer")) (.var "peer")
   let some selected := MachineDeclaration.update? reached (row.id, .decl .var "result" branch, row.env)
     | throw (IO.userError "missing conditional update")
-  unless selected.reads == [dest, src] && selected.value == .num 0 do
+  unless selected.reads == [dest, src] && selected.value == .num 0 && selected.threshold == 9 do
     throw (IO.userError "wrong selected branch or read set")
   for other in [peer, write] do
     let before := [seed, row, other]
