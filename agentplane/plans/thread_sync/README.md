@@ -1,11 +1,13 @@
-# Thread sync over a History API
+# Thread sync over History events
 
-**Proposed 2026-12-23, awaiting operator review.** Replace Electric with History-owned thread reads
-and one resumable stream per open thread, over today's fold tables. No schema or data change.
+**Proposed 2026-12-23, awaiting operator review.** Replace Electric with History's event stream,
+filtered per item, and fold the thread view in the frontend. History stops serving the fold to the
+browser. No schema or data change: the fold tables and their writer stay until the History
+representation change
+([`JOURNAL_REPRESENTATION_DESIGN`](../task_dag.md#journal_representation_design--history-as-stored-journals)).
 Operator, 2026-12-23 20:05 UTC: "probably not bundling this together with a representation change
-of the database - we might do that part at some point later". The History representation
-([`JOURNAL_REPRESENTATION_DESIGN`](../task_dag.md#journal_representation_design--history-as-stored-journals))
-stays a separate step.
+of the database - we might do that part at some point later". At 22:11 UTC the operator chose
+folding in the frontend over a History API serving fold rows.
 
 Requirement IDs (P*, S*, E*, O*, D*) are from [thread sync requirements](../../docs/thread_sync_requirements.md).
 The deployed design is [thread view synchronization](../../docs/thread_view_sync.md); its mismatches
@@ -22,13 +24,13 @@ bang for the buck"; maybe a limited load for visible reasoning, which on Qwen "c
 stream a lot of bytes"; and "save the streaming if i'm not looking at a ongoing streaming
 reasoning block in expanded view".
 
-| Goal                 | Mechanism                                                                                             |
-| -------------------- | ----------------------------------------------------------------------------------------------------- |
-| Streaming            | `WatchThread` pushes row changes and budgeted body appends after each fold commit                     |
-| Range fetches        | `ReadThreadEntities` by position range, keys or tail                                                  |
-| Filtering            | byte budgets per field and item kind: a body comes whole, as a capped prefix, or as a sized reference |
-| Tail jump from stale | the open sends the tail, then only held rows that changed; it never replays a change log              |
-| On-device cache sync | the cache stores exactly what `WatchThread` takes as `held`, valid for the projection epoch           |
+| Goal                 | Mechanism                                                                                               |
+| -------------------- | ------------------------------------------------------------------------------------------------------- |
+| Streaming            | `FollowSession` with a view filter: Events as they commit, deltas only for items still running          |
+| Range fetches        | `ReadSessionEvents` forward or back by cursor, or by `item_id`, under the same filter                   |
+| Filtering            | superseded deltas dropped; byte budgets per field and item kind: whole, a capped prefix, or only a size |
+| Tail jump from stale | start at the n-th last item with the window's context first; then only items the cache held as running  |
+| On-device cache sync | the cache holds Events by cursor; it syncs by `after_cursor` and drops settled and removed ranges       |
 
 ## Why replace Electric
 
@@ -44,12 +46,48 @@ reasoning block in expanded view".
 - **Eager bodies.** A fresh window reads ahead the bodies of every row it holds. A folded tool-call
   line reads the call's whole arguments (`TODO` in `app/frontend/sessions/thread_cards.tsx`).
 
+## Why fold in the frontend
+
+Operator, 21:53 UTC: "i'm considering maybe actually moving the fold into the frontend". 22:02 UTC:
+the fold "is really kinda a _view concern_", and "i am still thinking of eventually having history as
+it exists today mostly becoming a debug affordance", where "the relatively raw harness json" matters
+more and friendly display lives mainly in the authored-thread view.
+
+- **A fold change ships with the frontend.** No projection epoch, refold or cache reset: the cache
+  holds Events, and a new fold reads them.
+- **Debugging needs Events near at hand.** An item's Events are already in the cache, and its native
+  frames are one read away.
+- **Agents keep one cross-harness format.** `read_turns` compacts normalized Events in the Action
+  Service (`action_service/internal/sessionclient/turns.go`) and never reads the fold.
+- **Cost.** About 1.3 to 1.4 times the bytes of a fold-row API per open (below), and a TypeScript port
+  of `threadfold`: 1,308 lines of Go plus 1,231 of tests. Its `golden.json` corpus already carried one
+  port, from the Python fold to Go.
+
 ## Staging sizes
 
-Read-only samples of the History database on the standby, 2026-12-23 21:36 UTC: the newest 90 rows
-of each thread active in the last 30 days, uncompressed body bytes per 90 rows. The model family
-comes from the model ids in each thread's lifecycle rows: 232 GPT threads, 40 Qwen (local), 4 Claude,
-2 Gemini, 10 unknown. GPT shows only reasoning summaries; Qwen streams its reasoning in full.
+Read-only samples of the History database on the standby, 2026-12-23: the newest 90 fold rows of each
+thread active in the last 30 days, uncompressed bytes per 90 rows. The model family comes from the
+model ids in each thread's lifecycle rows: 232 GPT threads, 40 Qwen (local), 4 Claude, 2 Gemini,
+10 unknown. GPT shows only reasoning summaries; Qwen streams its reasoning in full.
+
+Journal entries covering those rows, by kind (22:00 UTC):
+
+| Kind                       | GPT     | Qwen    | Per entry, p50 GPT / Qwen |
+| -------------------------- | ------- | ------- | ------------------------- |
+| `BoundaryRecord`           | 5.89 MB | 9.05 MB | 472 B / 460 B             |
+| `Native`                   | 4.66 MB | 109 KB  | 366 B / 366 B             |
+| `ExecutionProgress`        | 909 KB  | 3.01 MB | 152 B / 152 B             |
+| `ToolArgumentsDelta`       | 406 KB  | none    | 116 B / none              |
+| `TextDelta`                | 73 KB   | 1.65 MB | 133 B / 126 B             |
+| `ItemCompleted`            | 129 KB  | 162 KB  | 286 B / 793 B             |
+| `ToolArguments`            | 23 KB   | 29 KB   | 443 B / 590 B             |
+| `ItemStarted`              | 9 KB    | 9 KB    | 128 B / 113 B             |
+| Output deltas and the rest | 16 KB   | 5 KB    |                           |
+
+The view needs none of the first three kinds. The rest comes to 656 KB for GPT and 1.86 MB for Qwen,
+mostly deltas that the item's completion repeats in full.
+
+Bodies in the fold rows of the same tails (21:36 UTC):
 
 | Body           | GPT    | Qwen   | GPT p50 / p90 / p99     | Qwen p50 / p90 / p99    |
 | -------------- | ------ | ------ | ----------------------- | ----------------------- |
@@ -60,158 +98,153 @@ comes from the model ids in each thread's lifecycle rows: 232 GPT threads, 40 Qw
 | Command input  | 0.9 KB | 0.3 KB | 139 B / 141 B / 1.2 KB  | 124 B / 139 B / 506 B   |
 | All bodies     | 149 KB | 181 KB |                         |                         |
 
-The largest tail bodies are a 2.6 MB GPT tool output and a 54 KB Qwen reasoning block.
-
-From an earlier sample (20:03 UTC): an item row's stored state averages 165 bytes (p99 331), so 90
-rows are about 15 KB. The newest position across 498 threads is p50 904, p90 7,446, p99 41,147 and
-at most 115,898. Over all stored revisions, output is p99 265 KB and at most 50 MB, so body reads
-need byte bounds.
+The largest tail bodies are a 2.6 MB GPT tool output and a 54 KB Qwen reasoning block. Over all
+stored revisions, output is p99 265 KB and at most 50 MB, so body reads need byte bounds. The newest
+fold position across 498 threads is p50 904, p90 7,446, p99 41,147 and at most 115,898.
 
 ## Model
 
-Every piece exists in the fold today.
+- **Position:** the entry cursor. Cursors are sparse: settlements, removals and filtered kinds leave
+  gaps. Each journal block holds one kind and lists its cursors, so History counts entries of a kind
+  below a cursor without decoding payloads. The frontend sizes an unloaded gap from those counts.
+- **Item:** the entries sharing an `item_id`: `ItemStarted`, its deltas, `ToolArguments`,
+  `ItemCompleted`, and `ConversationReconciled` entries that name it. `ItemCompleted` and
+  `ToolArguments` carry the whole content, so a completed item's deltas add nothing. History takes an
+  item's kind from its `ItemStarted`; `ItemCompleted` carries none.
+- **Watermark:** `through_cursor`, as `FollowSession` reports it today.
+- **Held state:** cursor ranges held in full under one view filter, the entries in them, and the
+  items in them that had not completed.
 
-- **Position:** `entity_index`, dense from 0 over every kind, stable and never deleted within an
-  epoch. A page is a range of positions; no page tokens.
-- **Revision:** `revision_cursor`, the event that last changed a row. A body append moves the row's
-  reference, so it moves the revision too.
-- **Watermark:** the fold's `through_cursor`. One fold writer holds each Session's projection lease,
-  so commits become visible in watermark order. Step 2 pins this with a test, together with "every
-  change advances `revision_cursor`", before anything relies on it.
-- **Held state:** the epoch, the watermark it is current to, at most 8 dense position ranges, keyed
-  rows outside them (the client's commands) and body prefixes.
-- **Bodies:** append-only text per generation; the manifest has `content_bytes` per revision. A
-  holder of a shorter prefix of the same generation needs only the missing bytes. A new generation
-  is a new body.
+Client rules: entries never change, so a repeated entry is the same entry. Settled and removed
+ranges delete held entries. A cut body is replaced by a read of more of it.
 
-Client rules: a row replaces a held row only with a higher `revision_cursor`, so unary reads and the
-stream can interleave in any order. A body renders only as far as its row's reference reaches (S1).
-
-The server keeps nothing between requests. A stream holds its request and the body offsets it has
-sent, so any replica serves any stream (O2), and a reconnect is the same request as a reload (P6).
+The server keeps nothing between requests. A stream holds its request and the per-item byte counts
+it has sent, so any replica serves any stream (O2), and a reconnect is the same request (P6).
 
 ## API
 
 Changes to `history_service/api/history/history_service.proto`; RPCs not shown are unchanged.
-`FollowSession` is not reused: it streams raw runner entries, so its reader would fold from cursor 0
-to draw the tail.
+`FollowSession` gains `BROWSER_ACCESS_CALLER`.
 
 ```proto
 service HistoryService {
-  // Changed: a tail window, bodies with the rows, and the tail position.
-  rpc ReadThreadEntities(ReadThreadEntitiesRequest) returns (ReadThreadEntitiesResponse);
-  // New: opens a thread from what the client holds, then follows it.
-  rpc WatchThread(WatchThreadRequest) returns (stream WatchThreadResponse);
-  // New: body text by reference, in byte-bounded parts.
-  rpc ReadThreadBodies(ReadThreadBodiesRequest) returns (ReadThreadBodiesResponse);
+  // Changed: a view filter, window context, and browser access.
+  rpc FollowSession(FollowSessionRequest) returns (stream FollowSessionResponse);
+  // Changed: a view filter, backward reads and item reads.
+  rpc ReadSessionEvents(ReadSessionEventsRequest) returns (ReadSessionEventsResponse);
+  // New: body text of entries, in byte-bounded parts.
+  rpc ReadEventBodies(ReadEventBodiesRequest) returns (ReadEventBodiesResponse);
 }
 
-message ReadThreadEntitiesRequest {
-  string session_id = 1;
-  string projection_epoch = 2;
-  oneof window {
-    EntityRange range = 3;
-    EntityKeys keys = 4;
-    // New: the newest rows, at most 200.
-    uint32 tail = 5;
-  }
-  // New: bodies to return with the rows.
-  repeated BodyBudget bodies = 6;
+message FollowSessionRequest {
+  // Fields 1 to 6 unchanged.
+  // New: filters for a thread view. Absent keeps today's stream.
+  ViewFilter view = 7;
 }
 
-message ReadThreadEntitiesResponse {
-  string projection_epoch = 1;
-  uint64 through_cursor = 2;
-  repeated ThreadEntity entities = 3;
-  // New: the budgeted bodies of these rows, whole.
-  repeated ThreadBody bodies = 4;
-  // New: the newest position at this read.
-  uint64 tail_entity_index = 5;
+message ReadSessionEventsRequest {
+  // Fields 1 to 4 unchanged.
+  ViewFilter view = 5;
+  // New: the entries before this cursor, newest limit of them. Not with after_cursor.
+  optional uint64 before_cursor = 6;
+  // New: only these items' entries, wherever they are. At most 32. Not with a cursor bound.
+  repeated string item_ids = 7;
 }
 
-message ThreadPayloadReference {
-  // Fields 1 to 7 unchanged.
-  // New: UTF-8 bytes of this revision, from the manifest's content_bytes.
-  uint64 content_bytes = 8;
+message ReadSessionEventsResponse {
+  // Fields 1 to 5 unchanged.
+  // New, with a view filter.
+  repeated BodyCut cuts = 6;
+  repeated KindCount counts_before = 7;
 }
 
-// Which bodies come with rows. The first budget matching a body's field and item kind
-// applies; a body no budget admits arrives only as its reference.
+message ViewFilter {
+  // Drop TextDelta, ToolArgumentsDelta and ToolOutputDelta entries of an item whose completion
+  // (ItemCompleted, or ToolArguments for argument deltas) the read covers. History reads the
+  // range's completions first, so a page never sends deltas its range supersedes.
+  bool skip_superseded_deltas = 1;
+  // The first budget matching a body's field and item kind applies. A body no budget
+  // matches comes whole.
+  repeated BodyBudget bodies = 2;
+  // Items whose bodies and deltas come whole whatever their budget: disclosures the reader
+  // has open. Each names the bytes already held; an open first sends the item's later
+  // deltas past them. At most 32.
+  repeated FollowedItem follow_items = 3;
+  // For a back or tail start: send a context frame before the window's entries.
+  bool window_context = 4;
+}
+
+enum BodyField {
+  BODY_FIELD_UNSPECIFIED = 0;
+  // ItemCompleted text and TextDelta.
+  BODY_FIELD_TEXT = 1;
+  // ToolArguments and ToolArgumentsDelta.
+  BODY_FIELD_TOOL_ARGUMENTS = 2;
+  // ItemCompleted tool output and ToolOutputDelta.
+  BODY_FIELD_TOOL_OUTPUT = 3;
+  // CommandAdmitted input and HarnessUserMessageConfirmed text.
+  BODY_FIELD_INPUT = 4;
+}
+
 message BodyBudget {
-  ThreadPayloadField field = 1;
+  BodyField field = 1;
   // Empty matches every item kind.
   repeated agentplane.proto.ItemKind item_kinds = 2;
   // Bodies up to this size come whole. At most 256 KiB.
   uint32 max_bytes = 3;
-  // Longer bodies come as their first prefix_bytes, cut on a character boundary, and
-  // stream no further: enough for a folded reasoning line. 0 sends only the reference.
-  // At most max_bytes.
+  // Longer bodies come as their first prefix_bytes, cut on a character boundary, and a
+  // running item's deltas stop there. 0 sends no text. At most max_bytes.
   uint32 prefix_bytes = 4;
 }
 
-// Text of one body revision from offset on. It reaches the reference's
-// content_bytes unless a byte bound or a prefix budget cut it short.
-message ThreadBody {
-  ThreadPayloadReference reference = 1;
-  uint64 offset = 2;
-  string text = 3;
+message FollowedItem {
+  string item_id = 1;
+  uint64 held_bytes = 2;
 }
 
-message WatchThreadRequest {
-  string session_id = 1;
-  // Absent on a first open.
-  ThreadHeld held = 2;
-  // The newest rows to send in full beside what is held. At most 200.
-  uint32 tail = 3;
-  repeated BodyBudget bodies = 4;
-  // Bodies to stream as they grow whatever their budget: disclosures the
-  // reader has open. Each names the prefix already held. At most 32.
-  repeated ThreadPayloadReference follow_bodies = 5;
+// A body a budget cut short.
+message BodyCut {
+  uint64 cursor = 1;
+  BodyField field = 2;
+  uint64 full_bytes = 3;
+  uint64 kept_bytes = 4;
 }
 
-message ThreadHeld {
-  string projection_epoch = 1;
-  // The last through_cursor the client applied.
-  uint64 through_cursor = 2;
-  // Position ranges held in full. At most 8, not overlapping.
-  repeated EntityIndexRange ranges = 3;
-  // Rows held outside the ranges, such as commands this client sent. At most 200.
-  repeated EntityKey keys = 4;
-  // Body prefixes held for those rows, so a changed body sends only new text. At most 200.
-  repeated ThreadPayloadReference bodies = 5;
+message KindCount {
+  EventKind kind = 1;
+  // Retained entries of kind below the response's first cursor.
+  uint64 count = 2;
 }
 
-message EntityIndexRange {
-  uint64 first = 1;
-  // Inclusive.
-  uint64 last = 2;
+message Entries {
+  // Field 1 unchanged.
+  // New, with a view filter.
+  repeated BodyCut cuts = 2;
 }
 
-message WatchThreadResponse {
+message FollowSessionResponse {
   oneof frame {
-    // Rows to apply and body text to append.
-    ThreadChanges changes = 1;
-    // Everything through through_cursor has been sent. The first one ends the open.
-    google.protobuf.Empty caught_up = 2;
-    // Only as the first frame: the held epoch is gone or the held watermark is ahead
-    // of the fold. Keep showing held rows until the open replaces them.
-    ThreadReset reset = 3;
-    // Lease expiry or replica drain: reopen with what is held now, under fresh authorization.
-    google.protobuf.Empty reconnect_required = 4;
+    // Fields 1 to 5 unchanged.
+    // New: only as the first frame of a back or tail start with window_context.
+    WindowContext context = 7;
   }
-  uint64 through_cursor = 5;
+  // Field 6 unchanged.
 }
 
-message ThreadChanges {
-  repeated ThreadEntity entities = 1;
-  repeated ThreadBody bodies = 2;
+// What the view needs from before the window, in ascending cursor order and under the
+// request's filter.
+message WindowContext {
+  // The latest entry of each view-state kind (model, reasoning effort, harness lifecycle),
+  // the TurnStarted and confirmed inputs of the turn the window starts in, the ItemStarted
+  // of items the window continues, and CommandAdmitted entries still open at the window
+  // start: no confirmation, failure or no-op names them yet.
+  repeated .agentplane.proto.EventEntry entries = 1;
+  repeated BodyCut cuts = 2;
+  // For the request's kinds.
+  repeated KindCount counts_before = 3;
 }
 
-message ThreadReset {
-  string projection_epoch = 1;
-}
-
-message ReadThreadBodiesRequest {
+message ReadEventBodiesRequest {
   string session_id = 1;
   // At most 100.
   repeated BodyRead reads = 2;
@@ -220,84 +253,84 @@ message ReadThreadBodiesRequest {
 }
 
 message BodyRead {
-  // The revision wanted.
-  ThreadPayloadReference reference = 1;
+  // ItemCompleted or ToolArguments entry, or an item's first delta for a running item.
+  uint64 cursor = 1;
+  BodyField field = 2;
   oneof from {
     // Bytes already held.
-    uint64 offset = 2;
+    uint64 offset = 3;
     // Only the end, for a long command output.
-    uint32 last_bytes = 3;
+    uint32 last_bytes = 4;
   }
 }
 
-message ReadThreadBodiesResponse {
-  // A body cut short by max_bytes ends before its content_bytes; read on from there.
-  repeated ThreadBody bodies = 1;
+message ReadEventBodiesResponse {
+  repeated EventBody bodies = 1;
+}
+
+message EventBody {
+  uint64 cursor = 1;
+  BodyField field = 2;
+  uint64 offset = 3;
+  string text = 4;
+  uint64 full_bytes = 5;
 }
 ```
 
-`WatchThread` sends, in order:
-
-1. `reset`, only if the held epoch is gone or the held watermark is ahead of the fold (P7). The open
-   then treats the client as holding nothing.
-2. The tail: the newest `tail` rows the client does not hold, whole, with their budgeted bodies.
-3. The view state row and the newest 200 pending command rows, where not held or changed (P9).
-4. Held rows whose `revision_cursor` passed the held watermark, with the new text of held bodies that
-   grew, up to their budget (S4, D1).
-5. `caught_up` at the watermark of the open's single database snapshot (S3).
-6. Live, after each fold commit for the Session: every changed row, then `caught_up`. A body comes
-   with its row only if the row is at or after the open's tail start and its budget admits it, or it
-   is in `follow_bodies` (D4). A body that grows past its budget stops streaming, at its prefix if
-   the budget has one; its row updates still arrive. So a running reasoning block or tool output
-   streams in full only while it is open in the expanded view.
-
-Live rows outside the held ranges arrive as metadata only. They are rare and small, and they keep a
-page the client reads later current without reopening the stream. Rows are never removed within an
-epoch, so there is no removal frame.
-
-Errors follow the other History reads: `NOT_FOUND` for a missing or out-of-scope Session,
-`INVALID_ARGUMENT` for a bound or an overlapping range, `FAILED_PRECONDITION` for a unary read
-naming a replaced epoch.
+With `skip_superseded_deltas`, a live stream still sends a running item's deltas up to its budget,
+then its completion. Errors follow the other History reads: `NOT_FOUND` for a missing or
+out-of-scope Session, `INVALID_ARGUMENT` for a bound or a conflicting start, `OUT_OF_RANGE` for a
+cursor past the tail.
 
 ## Cases
 
-Byte figures use the staging sample above, uncompressed.
+Byte figures use the staging sample above, uncompressed, with these budgets: reply text 64 KiB,
+reasoning a 512 B prefix, arguments 2 KiB, input 16 KiB, output only its size.
 
-- **Fresh open.** `WatchThread` with `tail = 90`, budgets reply text 64 KiB, reasoning a 512 B
-  prefix, arguments 2 KiB, input 16 KiB, output none, in one request. Rows and bodies come to about
-  35 KB for a GPT thread instead of 164 KB with every body, and about 55 KB for a Qwen thread instead
-  of 196 KB (estimated from the percentiles for bodies over budget). It also
-  carries the epoch, so the scope read and summary watch of the Electric path go away.
-- **Reload from a stale cache.** Cached positions 1,000 to 1,089 at watermark W; the agent has added
-  2,000 rows. Cached rows show at once, marked as not yet current. The open sends positions 3,000 to
-  3,089, then the rows of 1,000 to 1,089 that changed since W, typically the item that was streaming
-  and its body's new text. The client now holds two ranges; positions 1,090 to 2,999 load only if the
-  reader scrolls there (E2, E5).
-- **Scroll back.** `ReadThreadEntities` for the next 30 positions with the same budgets (E4). The
-  stream already carries every row change, so no reopen. Adjacent ranges merge.
-- **Open a large tool output.** The folded row shows its size from `content_bytes`. Opening reads
-  the first 64 KiB with `ReadThreadBodies`; "show more" reads on from the returned offset;
-  `last_bytes` shows the end of a long command first. A still-running call reopens the stream with
-  that body in `follow_bodies`.
-- **Streaming reasoning.** Folded, a visible reasoning block such as Qwen's streams its first
-  512 B, enough for its folded line, then only row updates. Expanding it reopens the stream with it
-  in `follow_bodies`, which sends the rest and follows it; collapsing it reopens without it.
-- **Reconnect, roll, lease end.** Reopen with everything held at the last `through_cursor`. Same
-  request as a reload.
-- **Fold-format deploy.** The open answers `reset`, then a fresh tail; old rows stay on screen until
-  the first `caught_up` (P5, P7).
+- **Fresh open.** `FollowSession` from `StartBack{ITEM_STARTED, 90}` with the view kinds, the
+  budgets, `skip_superseded_deltas`, `window_context` and `follow`. About 49 KB for a GPT thread and
+  69 KB for a Qwen one (estimated from the per-kind sizes), against 35 and 55 KB for a fold-row API
+  and 164 and 196 KB with every body. An item costs two envelopes, start and completion, where a fold
+  row is one.
+- **Reload from a stale cache.** Cached cursors C1 to C2 at watermark W; the agent has run on. Cached
+  Events fold and show at once, marked as not yet current. The open sends the tail with its context.
+  Items the cache held as running come by `item_ids`. Below the tail, `counts_before` sizes the gap
+  down to C2, which loads only if the reader scrolls there (E2, E5).
+- **Scroll back.** `ReadSessionEvents` with `before_cursor` at the oldest held cursor, the same filter
+  (E4). An item split across pages joins in the cache. Adjacent ranges merge.
+- **Open a large tool output.** The folded row shows its size from `BodyCut`. Opening reads the first
+  64 KiB with `ReadEventBodies`; "show more" reads on from the returned offset; `last_bytes` shows
+  the end of a long command first. A still-running call reopens the stream with it in
+  `follow_items`.
+- **Streaming reasoning.** Folded, a visible reasoning block such as Qwen's streams its first 512 B,
+  enough for its folded line, then only its completion. Expanding it reopens the stream with it in
+  `follow_items`, which sends the deltas past the held bytes and follows it; collapsing it reopens
+  without it.
+- **Reconnect, roll, lease end.** Reopen from `through_cursor` with the same filter, as
+  `FollowSession` callers do today.
+- **Fold change.** A frontend deploy. The new fold reads the cached Events; nothing on the server.
 - **Background refresh.** When the sidebar's summary watch shows a cached thread changed, the client
-  may open `WatchThread` and close it at the first `caught_up`. Client policy; off on a metered
+  may open the stream and close it at the first `caught_up`. Client policy; off on a metered
   connection.
+
+## Frontend fold
+
+- `sessions/fold/` ports `threadfold` to TypeScript and emits the same `ThreadEntity` messages, so
+  `thread_cards.tsx` and the row views render unchanged. Vitest specs run the `golden.json` scenarios
+  against it.
+- The fold is incremental: entries apply in cursor order, and an entry outside the held ranges (an
+  item read, a window context) applies as the Go fold applies an out-of-order batch.
+- The evidence view takes an item's cursors from the fold. `ReadNativeFrames` reads by observation
+  cursor; its entity key and epoch fields go when `ReadEntityEvidence` does.
 
 ## Browser cache
 
-- An entry stores the epoch, the watermark, held ranges and keyed rows as binary `ThreadEntity`, and
-  bodies by owner, field and generation as a text prefix with its byte length. No Electric handle or
-  offset.
-- One IndexedDB transaction writes a set of rows with the watermark they are current to, so a saved
-  watermark never claims rows the cache lacks.
-- An entry stays valid for its epoch; only a fold-format deploy changes it, answered by `reset`.
+- An entry per Session stores the held ranges, the view filter they were read with, entries as binary
+  `EventEntry`, body cuts, extra body text read by offset, the watermark and the gap counts. Folded rows
+  live in memory only.
+- One IndexedDB transaction writes a frame's entries with the watermark they are current to, so a
+  saved watermark never claims entries the cache lacks.
+- A changed default budget leaves held entries valid: a cut body reads more on demand.
 - The format changes, so the client opens a new IndexedDB database and deletes
   `agentplane-history-v1` without awaiting it. Never delete object stores in `upgradeneeded`: on
   2026-12-22 that most likely held every thread on "Loading thread…" while a 784 MB cache upgraded.
@@ -307,18 +340,15 @@ Byte figures use the staging sample above, uncompressed.
 
 ## App and authorization
 
-- The App adds `WatchThread` and `ReadThreadBodies` to its `history` upstream binding, the caller
-  facade that forwards `ReadThreadEntities` and `WatchSessionSummaries`. No App handler, cache or RPC.
-  It also sets its `Agentplane-Cache-Account` header on `WatchThread`, as on `ReadThreadEntities`.
-  The browser uses binary Connect through `followConnect`.
-- History applies the caller's Identity scope in SQL before reading, as for every thread read.
-  `WatchThread` ends with `reconnect_required` at `watch_lease` or a drain, so a revoked reader is
-  refused at its next open.
-- Bounds per open: 200 tail rows, 8 ranges, 200 keyed rows, 200 held bodies, 32 followed bodies.
-  Frames stay under 1 MiB like `FollowSession`'s. Budgets are at most 256 KiB, body reads 4 MiB.
-- Wakeups use History's wakeup hub keyed by Session ID, as `FollowSession` does; the fold's commit
-  notification gains the Session ID. Each wake runs one query for rows past the last watermark on the
-  existing `ix_thread_entity_scope_revision` index.
+- The App adds `FollowSession` and `ReadEventBodies` to its `history` upstream binding, the caller
+  facade that forwards `ReadSessionEvents` and `WatchSessionSummaries`. No App handler, cache or RPC.
+  It sets its `Agentplane-Cache-Account` header on `FollowSession`, as on `ReadThreadEntities`. The
+  browser uses binary Connect through `followConnect`.
+- History applies the caller's Identity scope as for `ReadSessionEvents`. `FollowSession` already
+  ends with `reconnect_required` at its lease or a drain, so a revoked reader is refused at its next
+  open.
+- Bounds: 32 followed items, 32 item reads, budgets at most 256 KiB, body reads 4 MiB. Frames stay
+  at 128 entries or 1 MiB, as today.
 
 ## Rollout
 
@@ -327,48 +357,48 @@ Each step ships alone. Electric keeps serving until step 5, which removes the ro
 incompatible cutover that requires a frontend reload", so the frontend switches in one change with
 no side-by-side period.
 
-1. **History unary reads:** `content_bytes`, the `tail` window and inline bodies on
-   `ReadThreadEntities`, `ReadThreadBodies`. Go component tests over Postgres; no k3s.
-2. **History `WatchThread`** and the keyed fold notification. Tests: an open racing a concurrent
-   append shows it once; an edit to an old held row arrives; a stale epoch answers `reset`; a lease
-   end reconnects; a revoked Identity is refused on reopen; every change advances `revision_cursor`
-   in commit order. Tests cause lease expiry rather than wait it out.
-3. **App routing** of the two procedures and the cache-account header.
+1. **History view filter:** `ViewFilter` on `FollowSession` and `ReadSessionEvents`, backward and
+   item reads, `WindowContext`, counts, `ReadEventBodies`. Go component tests over Postgres; no
+   k3s. Tests: a delta is dropped only when its completion is covered; a running item stops at its
+   prefix and resumes with `follow_items`; the window context carries open commands and continued
+   items; counts match the entries below.
+2. **App routing** of the two procedures and the cache-account header.
+3. **Frontend fold** in `sessions/fold/`, passing the golden scenarios. Nothing uses it yet.
 4. **Frontend cutover:** `sessions/history_sync/` replaces `sessions/electric/` as the `ThreadSync`
-   implementation (`sessions/thread_sync.ts`), with the new IndexedDB database; the thread browser
-   tests move with it. The old cache is discarded. A tab opened before the deploy keeps using
-   Electric until the new-version notice gets it reloaded. On staging, measure reload bytes and time
-   to a usable tail under a slow mobile profile, before and after. Rollback: revert the frontend
-   image while Electric is still deployed.
+   implementation (`sessions/thread_sync.ts`), folding with step 3, with the new IndexedDB database;
+   the thread browser tests move with it. The old cache is discarded. A tab opened before the deploy
+   keeps using Electric until the new-version notice gets it reloaded. On staging, measure reload
+   bytes and time to a usable tail under a slow mobile profile, before and after. Rollback: revert
+   the frontend image while Electric is still deployed.
 5. **Remove Electric** after a short rollback window: the App's `electricproxy` and
-   `/threads/{id}/sync/` route, the Deployment, replication slot and publication, settings and tests. Rewrite
-   `docs/thread_view_sync.md`, delete the Electric limits doc and this plan, close
+   `/threads/{id}/sync/` route, the Deployment, replication slot and publication, settings and tests.
+   Rewrite `docs/thread_view_sync.md`, delete the Electric limits doc and this plan, close
    `THREAD_SYNC_WITHOUT_ELECTRIC`, update the system overview and README diagrams. Dropping the slot
    is a staging database change, so that PR states its rollback.
 
-No step migrates data. The running History response-summary rewrite changes raw event rows and
-blocks, not the fold tables these steps read.
+No step migrates data. The running History response-summary rewrite changes boundary-record entries,
+which the view filter leaves out.
 
 ## Out of scope
 
-- The History representation change; `ThreadEntity` may change with it.
-- Sending streamed text before the fold commits it (limits, item 2).
+- The History representation change. With it, `thread_entity`, the payload tables,
+  `ReadThreadEntities` and `ReadEntityEvidence` go. The fold writer stays until then anyway:
+  Session summaries come from its `thread_history_summary` and `thread_checkpoint` rows. The Sampler
+  test helper `assert_history_ready` moves off `ReadThreadEntities` with it.
+- Sending streamed text before History commits it (limits, item 2).
 - Run-exact body loading. Steps inside a closed run still get their arguments and reasoning prefix:
-  at most about 15 KB of a 90-row GPT open and 35 KB of a Qwen one on staging. Sending only lone
-  steps' bodies needs an extra round trip or the UI's folding rule in History.
-- Compacting finished bodies (D5). Without Electric it sends followers nothing, so it becomes cheap
-  to do later.
+  at most about 15 KB of a 90-row GPT open and 35 KB of a Qwen one. Sending only lone steps' bodies
+  needs an extra round trip or the UI's folding rule in History.
+- Merging an item's start and completion into one message to save an envelope per item.
 
 ## Open questions
 
-- **Default budgets.** Proposed client constants: reply text 64 KiB, reasoning a 512 B prefix, tool
-  arguments 2 KiB, input 16 KiB, tool output none; tuned per model family after step 4's
+- **Default budgets.** Proposed client constants as in Cases; tuned per model family after step 4's
   measurement, since visible reasoning (Qwen) and hidden reasoning (GPT) differ in size.
 - **Folded tool-call line.** A 2 KiB argument budget covers most calls (p90 1.1 KB for GPT and
-  1.5 KB for Qwen; p99 4.0 and 4.6 KB, so a few spill over). A large argument such as a file write
-  shows the tool name and size until opened. A fold-computed summary would avoid even that, but changes what the fold stores.
-- **Reopening for `follow_bodies`.** Opening a still-running output costs one stream reopen; step 4
+  1.5 KB for Qwen; p99 4.0 and 4.6 KB). A large argument such as a file write shows the tool name and
+  size until opened.
+- **Reopening for `follow_items`.** Opening a still-running output costs one stream reopen; step 4
   measures whether that is noticeable on a phone.
-- **Older pending commands.** The open carries the newest 200 pending command rows, as Electric's
-  subset does. An older admitted command still pending in History needs a separate view if that
-  workflow warrants it.
+- **Gap sizing.** Counts by kind estimate the rows in a gap; the scroll position may shift when the
+  gap loads. Step 4 checks whether that is visible.

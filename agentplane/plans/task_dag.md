@@ -2872,7 +2872,7 @@ flowchart TD
     JOURNAL_STORAGE_DESIGN[Decision: efficient retained event storage]
     JOURNAL_STORAGE_BASELINE -->|measured baseline for final comparison| JOURNAL_STORAGE_DESIGN
     JOURNAL_REPRESENTATION_DESIGN[Decision, unscheduled: History as stored journals]
-    THREAD_SYNC_WITHOUT_ELECTRIC[Decision: History thread sync API over the fold]
+    THREAD_SYNC_WITHOUT_ELECTRIC[Decision: thread sync over History events, fold in the browser]
     NATIVE_HARNESS_INTERFACES_DESIGN[Decision, unscheduled: native harness interfaces past the Runtime]
     JOURNAL_REPRESENTATION_DESIGN -. if (a): journal view before the Runtime stops deriving Events .-> NATIVE_HARNESS_INTERFACES_DESIGN
     SESSION_ACTIVITY_STREAM[Unscheduled: deliver on a Session's idle time, section 7]
@@ -3129,12 +3129,14 @@ a feature such as driver-hosted tools crosses the common set.
 
 ### `THREAD_SYNC_WITHOUT_ELECTRIC` — replace Electric with our own thread stream
 
-**Decision, plan proposed 2026-12-23:** [thread sync over a History API](thread_sync/README.md).
+**Decision, plan proposed 2026-12-23:** [thread sync over History events](thread_sync/README.md).
 Operator, 2026-12-23 20:05 UTC: "probably not bundling this together with a representation change
-of the database - we might do that part at some point later". The plan reads today's fold tables;
-[`JOURNAL_REPRESENTATION_DESIGN`](#journal_representation_design--history-as-stored-journals) stays
-separate. **Question for review:** adopt the plan's `WatchThread`, `ReadThreadEntities` and
-`ReadThreadBodies` contract and its rollout? Implementation nodes follow approval. The
+of the database - we might do that part at some point later". 22:11 UTC: the operator chose to fold
+in the frontend: History serves normalized Events with item-aware filters and stops serving the fold
+to the browser. The fold tables stay for Session summaries until
+[`JOURNAL_REPRESENTATION_DESIGN`](#journal_representation_design--history-as-stored-journals).
+**Question for review:** adopt the plan's view filter on `FollowSession` and `ReadSessionEvents`,
+`ReadEventBodies`, the TypeScript fold and the rollout? Implementation nodes follow approval. The
 [authored Thread trial](thread_spike.md) proceeds independently. Defer
 [frontend memory tuning](../app/frontend/TODO.md#bound-reading-thread-bodies-ahead-by-size) until
 the browser has migrated.
