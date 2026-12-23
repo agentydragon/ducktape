@@ -322,7 +322,10 @@ Byte figures use the staging sample above, uncompressed.
 
 ## Rollout
 
-Each step ships alone. Electric keeps serving until step 5; only step 6 removes a rollback.
+Each step ships alone. Electric keeps serving until step 5, which removes the rollback. Operator,
+2026-12-23 21:44 UTC: "happy with this change invalidating the frontend's cache, and it can be an
+incompatible cutover that requires a frontend reload", so the frontend switches in one change with
+no side-by-side period.
 
 1. **History unary reads:** `content_bytes`, the `tail` window and inline bodies on
    `ReadThreadEntities`, `ReadThreadBodies`. Go component tests over Postgres; no k3s.
@@ -331,13 +334,14 @@ Each step ships alone. Electric keeps serving until step 5; only step 6 removes 
    end reconnects; a revoked Identity is refused on reopen; every change advances `revision_cursor`
    in commit order. Tests cause lease expiry rather than wait it out.
 3. **App routing** of the two procedures and the cache-account header.
-4. **Frontend** `sessions/history_sync/` implementing `ThreadSync` (`sessions/thread_sync.ts`)
-   behind a `frontend_config` switch, with the new IndexedDB database. Thread browser tests run
-   against both implementations. On staging, measure reload bytes and time to a usable tail under a
-   slow mobile profile, against Electric.
-5. **Default to History sync;** Electric stays deployed for a short rollback window.
-6. **Remove Electric:** `sessions/electric/`, the App's `electricproxy` and `/threads/{id}/sync/`
-   route, the Deployment, replication slot and publication, settings and tests. Rewrite
+4. **Frontend cutover:** `sessions/history_sync/` replaces `sessions/electric/` as the `ThreadSync`
+   implementation (`sessions/thread_sync.ts`), with the new IndexedDB database; the thread browser
+   tests move with it. The old cache is discarded. A tab opened before the deploy keeps using
+   Electric until the new-version notice gets it reloaded. On staging, measure reload bytes and time
+   to a usable tail under a slow mobile profile, before and after. Rollback: revert the frontend
+   image while Electric is still deployed.
+5. **Remove Electric** after a short rollback window: the App's `electricproxy` and
+   `/threads/{id}/sync/` route, the Deployment, replication slot and publication, settings and tests. Rewrite
    `docs/thread_view_sync.md`, delete the Electric limits doc and this plan, close
    `THREAD_SYNC_WITHOUT_ELECTRIC`, update the system overview and README diagrams. Dropping the slot
    is a staging database change, so that PR states its rollback.
