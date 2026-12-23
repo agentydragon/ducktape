@@ -102,13 +102,18 @@ for VM image layout and lifecycle.
 Use the [test tiers](../docs/test_tiers.md) for new cases. In the scripted Pod suites,
 keep a cluster case only for the part of the contract that crosses these boundaries:
 
-- [Pod cases](suites/pod_cases.py): route both harnesses through the Pod proxy, update
-  policy on a live Pod, call the Dispatcher with a workload SVID, and exchange messages
-  between two distinct Sandbox identities. The preset case checks suspension removes
-  the Pod. Credential renewal, instruction compaction, shared context and idle resume
-  exercise replacement. The Dispatcher roll case runs alone first: a live Session keeps its
+- [Pod cases](suites/pod_cases.py): route both harnesses through the Pod proxy, then grant
+  policy on the same live Pod. The preset case checks suspension removes the Pod. One
+  replacement renews the runner credential, resumes each harness with only its own context,
+  and keeps Codex's standing instructions through compaction; idle resume is a second
+  replacement. The Dispatcher roll case runs alone first: a live Session keeps its
   Pod, workspace and History while old and new Dispatcher Pods are Ready together. The [dispatcher CLI component test](../controlplane/session_dispatcher/test_workload_cli.py)
   covers listing, creation authority and receipt replay after grant removal with a registered workload SVID.
+  Messages between Sandbox identities are host tests:
+  [TestIdentityWorkloadMessagesASessionOnlyWithItsGrant](../controlplane/session_dispatcher/dispatcher/mailbox_integration_test.go)
+  sends by inbox tag with workload SVIDs, and
+  [TestMailboxNoticeWorkerSubmitsOneNoticeForAppendedEntries](../controlplane/session_dispatcher/dispatcher/mailbox_integration_test.go)
+  queues its notice as one Session input.
 - [Platform](suites/test_pod_platform.py): present wrong-issuer leaves at deployed listeners,
   exercise CLI and command-box SVIDs, delete a cert-manager Secret, prune a workload
   and revoke one Sandbox's access to a shared Kubernetes account. [Storage](suites/test_pod_storage.py)

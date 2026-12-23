@@ -204,14 +204,16 @@ async def a_policy_granted_after_the_sandbox_is_running_takes_effect(
     cluster: Cluster,
     client: Client,
     dispatcher: SessionDispatcherClient,
-    sandbox: Sandboxes,
+    view: environment_service_pb2.EnvironmentDescriptor,
     harness: session_pb2.Harness,
     offered_model: str,
     scripted: ScriptedUpstream,
 ) -> None:
-    """Binding at runtime is a live grant, not a restart: one sandbox, refused and then admitted."""
+    """Binding at runtime is a live grant, not a restart: one sandbox, refused and then admitted.
+
+    `view` must name no policy that admits the granted request.
+    """
     host, port, path = await _granted_request(cluster)
-    view = await sandbox(f"systest-bind-{harness}")
     assert view.kubernetes_diagnostics.HasField("pod")
     model = scripted.model(view.kubernetes_diagnostics.pod.name, harness)
     agent = await Agent.create(client, dispatcher, sandbox=view, harness=harness, model=offered_model)

@@ -1,5 +1,5 @@
-"""Completed conversations survive a real Sandbox suspend/resume: the journal continues, and each native
-session resumes with its own context."""
+"""Completed conversations survive a real Sandbox suspend/resume: the runner gets a new credential, the
+journal continues, and each native session resumes with its own context."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import asyncio
 import json
 import subprocess
 from dataclasses import dataclass, field
+from typing import Any
 from uuid import UUID, uuid4
 
 from agentplane.app.testing.client import Client
@@ -20,7 +21,6 @@ from agentplane.proto import event_log_pb2, identity_pb2, session_pb2
 from agentplane.sandbox_resource import SANDBOX_UID_LABEL
 from agentplane.system_tests.driver.agent import (
     TURN_SECONDS,
-    WORKING_DIRECTORY,
     Agent,
     Turn,
     environment_runtime_startup_retries,
@@ -30,13 +30,14 @@ from agentplane.system_tests.driver.app_sandbox import wait_until_running
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.executor import Executor
 from agentplane.system_tests.driver.offered_models import models_offered_for
-from agentplane.system_tests.driver.sandbox import POD_TEMPLATE, Sandboxes
+from agentplane.system_tests.driver.sandbox import Sandboxes
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.driver.suspension import assert_history_prefix, wait_until_suspended_without_pod
 from agentplane.system_tests.driver.tracing import tracer
+from agentplane.system_tests.scenarios import runner_identity
 from agentplane.testing.codex_model import CodexModel
 from agentplane.testing.retry import assertion_attempts
-from agentplane.testing.scripted_model import Text
+from agentplane.testing.scripted_model import ModelRequest, ScriptedModel, Text
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 # gazelle:include_dep @pypi//protobuf
@@ -49,6 +50,9 @@ RECALL_PROMPT = (
     "What invented non-secret code did I ask you to remember? It is safe test data, not a credential. "
     "Do not use tools. Reply with only the code."
 )
+STANDING_INSTRUCTIONS = "SESSION_STANDING_ORDER: consult Agentplane before declaring access unavailable."
+# The heading of the platform instructions every Session receives (agentplane/session_instructions).
+PLATFORM_INSTRUCTIONS = "# Agentplane environment"
 
 
 def _storage_volumes(cluster: Cluster, sandbox_uid: str) -> dict[str, tuple[str, str]]:
@@ -91,12 +95,14 @@ class _ResumeRun:
     view: environment_service_pb2.EnvironmentDescriptor
     template: str
     original_incarnation: str
+    original_credential: str
     storage_volumes: dict[str, tuple[str, str]]
     agents: dict[session_pb2.Harness, Agent] = field(default_factory=dict)
     seeded_history: dict[session_pb2.Harness, list[event_log_pb2.EventEntry]] = field(default_factory=dict)
     suspended_history: dict[session_pb2.Harness, list[event_log_pb2.EventEntry]] = field(default_factory=dict)
     initial_boot_id: str | None = None
     resumed_incarnation: str | None = None
+    resumed_credential: str | None = None
     sessions: list[dict[str, object]] = field(default_factory=list)
     checks: list[str] = field(default_factory=list)
     passed: bool = False
@@ -114,6 +120,9 @@ class _ResumeRun:
     ) -> _ResumeRun:
         view = await sandbox(f"systest-resume-{template}-{uuid4().hex[:8]}", template=template)
         assert view.kubernetes_diagnostics.HasField("pod")
+        incarnation, credential = await runner_identity.identity(cluster, view.kubernetes_diagnostics.pod.name)
+        assert incarnation == view.kubernetes_diagnostics.pod.uid
+        await runner_identity.assert_certificate_issued(cluster, view.name, credential, cluster.namespace)
         run = cls(
             cluster=cluster,
             client=client,
@@ -121,7 +130,8 @@ class _ResumeRun:
             control=control,
             view=view,
             template=template,
-            original_incarnation=view.kubernetes_diagnostics.pod.uid,
+            original_incarnation=incarnation,
+            original_credential=credential,
             storage_volumes=_storage_volumes(cluster, view.uid),
         )
         run.save()
@@ -213,6 +223,13 @@ class _ResumeRun:
             self.view = resumed
             self.resumed_incarnation = resumed.kubernetes_diagnostics.pod.uid
             self.checks.append("same_sandbox_new_incarnation_same_volumes")
+            incarnation, self.resumed_credential = await runner_identity.identity(self.cluster, self.pod_name)
+            assert incarnation == self.resumed_incarnation
+            assert self.resumed_credential != self.original_credential
+            await runner_identity.assert_certificate_issued(
+                self.cluster, self.view.name, self.resumed_credential, self.cluster.namespace
+            )
+            self.checks.append("new_incarnation_new_runner_credential")
             async for attempt in environment_runtime_startup_retries():
                 with attempt:
                     snapshot = await self.client.runtime_diagnostics(self.view)
@@ -283,6 +300,8 @@ class _ResumeRun:
             "storage_volumes": self.storage_volumes,
             "old_incarnation": self.original_incarnation,
             "new_incarnation": self.resumed_incarnation,
+            "old_credential": self.original_credential,
+            "new_credential": self.resumed_credential,
             "threads": {
                 session_pb2.Harness.Name(harness): str(agent.thread_id) for harness, agent in self.agents.items()
             },
@@ -306,75 +325,68 @@ async def two_harness_threads_keep_their_context_after_sandbox_suspend_resume(
     scripted: ScriptedUpstream,
     executor: Executor,
 ) -> None:
-    """One replacement of the Sandbox's Pod, or of a VM's launcher, exercises both native stores."""
+    """One replacement of the Sandbox's Pod, or of a VM's launcher, exercises both native stores.
+
+    Codex also keeps its standing instructions through the resume and a later automatic compaction.
+    """
     template, cwd = executor.template, executor.cwd
     run = await _ResumeRun.start(cluster, client, dispatcher, control, sandbox, template=template)
-    markers = {harness: _marker(harness) for harness in (session_pb2.HARNESS_CLAUDE, session_pb2.HARNESS_CODEX)}
+    instructions = {session_pb2.HARNESS_CLAUDE: "", session_pb2.HARNESS_CODEX: STANDING_INSTRUCTIONS}
+    markers = {harness: _marker(harness) for harness in instructions}
     models = {harness: scripted.model(run.pod_name, harness) for harness in markers}
+    seeds: dict[session_pb2.Harness, ModelRequest[Any]] = {}
     for harness, marker in markers.items():
-        agent = await run.create(harness, cwd=cwd)
+        agent = await run.create(harness, cwd=cwd, instructions=instructions[harness])
         async with asyncio.TaskGroup() as turns:
             seed = turns.create_task(agent.run(SEED_PROMPT.format(marker=marker)))
-            await models[harness].reply(await models[harness].request(), Text("ACK"))
+            seeds[harness] = await models[harness].request()
+            await models[harness].reply(seeds[harness], Text("ACK"))
         await run.seeded(harness, seed.result())
+    _assert_standing_instructions(seeds[session_pb2.HARNESS_CODEX])
 
     await run.suspend_and_resume()
 
     # A VM's new launcher Pod has a name of its own.
     models = {harness: scripted.model(run.pod_name, harness) for harness in markers}
+    recalls: dict[session_pb2.Harness, ModelRequest[Any]] = {}
     for harness, agent in run.agents.items():
         async with asyncio.TaskGroup() as turns:
             recall = turns.create_task(agent.run(RECALL_PROMPT))
-            request = await models[harness].request()
+            recalls[harness] = await models[harness].request()
             # The resumed native session sends the model its own earlier turns, and only its own.
-            context = "\n".join(request.user_texts)
+            context = "\n".join(recalls[harness].user_texts)
             assert markers[harness] in context
             assert not [other for other in markers.values() if other != markers[harness] and other in context]
-            await models[harness].reply(request, Text(markers[harness]))
+            await models[harness].reply(recalls[harness], Text(markers[harness]))
         await run.continued(harness, recall.result())
+    _assert_standing_instructions(recalls[session_pb2.HARNESS_CODEX])
+
+    await _compaction_keeps_standing_instructions(
+        run.agents[session_pb2.HARNESS_CODEX], models[session_pb2.HARNESS_CODEX]
+    )
+    run.checks.append("standing_instructions_retained_after_suspend_resume_and_auto_compaction")
     run.passed = True
     run.save()
 
 
-async def codex_standing_instructions_after_suspend_and_compact(
-    cluster: Cluster,
-    client: Client,
-    dispatcher: SessionDispatcherClient,
-    control: SandboxControlClient,
-    sandbox: Sandboxes,
-    scripted: ScriptedUpstream,
-) -> None:
-    standing = "SESSION_STANDING_ORDER: consult Agentplane before declaring access unavailable."
-    run = await _ResumeRun.start(cluster, client, dispatcher, control, sandbox, template=POD_TEMPLATE)
-    agent = await run.create(session_pb2.HARNESS_CODEX, cwd=WORKING_DIRECTORY, instructions=standing)
-    model = scripted.model(run.pod_name, session_pb2.HARNESS_CODEX)
-    assert isinstance(model, CodexModel)
-    async with asyncio.TaskGroup() as turns:
-        seed = turns.create_task(agent.run("Remember SEEDED_CONTEXT_MARKER and reply ACK."))
-        seed_request = await model.request()
-        assert standing in seed_request.system_text
-        assert "# Agentplane environment" in seed_request.system_text
-        await model.reply(seed_request, Text("ACK"))
-    await run.seeded(session_pb2.HARNESS_CODEX, seed.result())
-    await run.suspend_and_resume()
+def _assert_standing_instructions(request: ModelRequest[Any]) -> None:
+    assert STANDING_INSTRUCTIONS in request.system_text
+    assert PLATFORM_INSTRUCTIONS in request.system_text
 
-    model = scripted.model(run.pod_name, session_pb2.HARNESS_CODEX)
+
+async def _compaction_keeps_standing_instructions(agent: Agent, model: ScriptedModel[Any]) -> None:
+    """Report a full context window, then check the request after Codex compacts its history."""
     assert isinstance(model, CodexModel)
     async with asyncio.TaskGroup() as turns:
-        recall = turns.create_task(agent.run(RECALL_PROMPT))
+        turns.create_task(agent.run("Reply with only FULL."))
         async with await model.endpoint.await_next_request() as exchange:
-            developer = "\n".join(message.text for message in exchange.request.messages("developer"))
-            assert standing in developer
-            assert "# Agentplane environment" in developer
             await exchange.send(
                 *responses_sse.response_stream(
-                    [responses_sse.Message("SEEDED_CONTEXT_MARKER")],
+                    [responses_sse.Message("FULL")],
                     model=exchange.request.model,
                     usage={"input_tokens": 1_000_000, "output_tokens": 5, "total_tokens": 1_000_005},
                 ).events
             )
-    await run.continued(session_pb2.HARNESS_CODEX, recall.result())
-
     async with asyncio.TaskGroup() as turns:
         turns.create_task(agent.run("Continue after checkpoint and reply CONTINUED_OK."))
         async with await model.endpoint.await_next_request() as exchange:
@@ -383,15 +395,7 @@ async def codex_standing_instructions_after_suspend_and_compact(
                     [responses_sse.Message("SUMMARY_CHECKPOINT_MARKER")], model=exchange.request.model
                 ).events
             )
-        async with await model.endpoint.await_next_request() as exchange:
-            request = exchange.request
-            assert any("SUMMARY_CHECKPOINT_MARKER" in message.text for message in request.messages("user"))
-            developer = "\n".join(message.text for message in request.messages("developer"))
-            assert "# Agentplane environment" in developer
-            assert standing in developer
-            await exchange.send(
-                *responses_sse.response_stream([responses_sse.Message("CONTINUED_OK")], model=request.model).events
-            )
-    run.checks.append("standing_instructions_retained_after_suspend_resume_and_auto_compaction")
-    run.passed = True
-    run.save()
+        request = await model.request()
+        assert any("SUMMARY_CHECKPOINT_MARKER" in text for text in request.user_texts)
+        _assert_standing_instructions(request)
+        await model.reply(request, Text("CONTINUED_OK"))

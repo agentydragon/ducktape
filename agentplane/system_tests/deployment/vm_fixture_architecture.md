@@ -191,7 +191,7 @@ shared fixture still needs these gates:
   ownership metadata. Keep production credentials, workload service keys and registry-write
   authority outside the driver.
   [Fixture chart](fixture_chart.py) · [Fixture lifecycle](stack.py) ·
-  [Runner certificate assertions](../scenarios/runner_credentials.py) ·
+  [Runner certificate assertions](../scenarios/runner_identity.py) ·
   [Kubernetes RBAC guidance](https://kubernetes.io/docs/concepts/security/rbac-good-practices/)
 - **Runtime admission.** Enforce approved Pods, VM and VMI shapes and images, including
   independently submitted VMIs. Apply Pod Security and trusted policy that restrict host

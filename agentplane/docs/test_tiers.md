@@ -66,8 +66,8 @@ Session. A successful follow-up alone cannot prove what happened to the original
   with the exact sampler event suffix before submitting more input.
 - **Executor replaced after suspension.** [test_pod_central_sampler_exec_resumes_after_sandbox_suspend_resume](../system_tests/suites/mcp/test_services_central.py)
   requires a new Pod UID under the same Sandbox and records the incarnation transition.
-  [pod_mtls_session_survives_replacement_and_keeps_history](../system_tests/scenarios/runner_credentials.py)
-  checks credential replacement, the archived prefix and resumed conversation.
+  [two_harness_threads_keep_their_context_after_sandbox_suspend_resume](../system_tests/scenarios/suspend_resume.py)
+  checks credential replacement, the archived prefix and each resumed conversation.
 - **Interrupt during notification delivery.** [test_interrupt_discards_queued_notify_output](../sampler/test_service.py)
   holds the provider request until a cell notification is durably queued. Interrupt, restart
   and check for exactly one discard record and no stale notification in the next turn.

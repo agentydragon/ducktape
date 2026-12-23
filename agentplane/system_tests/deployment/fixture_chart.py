@@ -97,7 +97,7 @@ from agentplane.proto import session_pb2
 # Aliased: the Policy Controller schema module is also `config_pb2`.
 from agentplane.sampler import config_pb2 as sampler_config
 from agentplane.subjects import ServiceAccountRef
-from agentplane.system_tests.deployment import dex, fixture_database, launch_preset, runtime_grant, send_grant, svid_box
+from agentplane.system_tests.deployment import dex, fixture_database, launch_preset, runtime_grant, svid_box
 from agentplane.system_tests.deployment.local_models import LOCAL_MODEL_MODELS
 from agentplane.system_tests.deployment.rendered_fixture import (
     BrowserService,
@@ -847,14 +847,6 @@ def add_app(chart: Chart, env: Environment) -> AppFixture:
                     )
                 ]
             )
-        ),
-    )
-    PolicySet(
-        chart,
-        f"policy-set-{send_grant.POLICY_SET}",
-        metadata=ApiObjectMetadata(name=send_grant.POLICY_SET, namespace=NAMESPACE),
-        spec=PolicySetSpec(
-            for_provider=PolicySetSpecForProvider(rules=[Rule.send_message(inbox_tags=[send_grant.INBOX_TAG])])
         ),
     )
     return AppFixture(
