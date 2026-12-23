@@ -258,9 +258,9 @@ def create_app(
         )
         return response
 
-    viewer = APIRouter(dependencies=[] if oidc is None else [Depends(require_owner)])
-    viewer.frontend("/", directory=viewer_dir, fallback=None)
-    app.include_router(viewer)
+    viewer_files = APIRouter(dependencies=[] if oidc is None else [Depends(require_owner)])
+    viewer_files.frontend("/", directory=viewer_dir, fallback=None)
+    app.include_router(viewer_files)
 
     @app.get("/healthz")
     async def health() -> dict[str, bool]:
