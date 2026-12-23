@@ -13,6 +13,7 @@
 .agentplane-thread-group-links {
   display: flex;
   align-items: stretch;
+  border-radius: 7px;
   font-size: var(--mantine-font-size-xs);
   line-height: max(16px, 1.5em);
 }
@@ -51,7 +52,7 @@
   width: 100%;
 }
 
-.agentplane-thread-list-group-link:hover:not(.current) {
+.agentplane-thread-group-links:has(.agentplane-thread-list-group-link:hover) {
   background: var(--mantine-color-default-hover);
 }
 
