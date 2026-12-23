@@ -5,6 +5,7 @@ def _static_site_impl(ctx):
     args = ctx.actions.args()
     args.add("--out-dir", out_dir.path)
     args.add("--etags", ctx.outputs.etags.path)
+    args.add("--build-id-page", ctx.attr.build_id_page)
 
     # Directories pass as their root, so their layout (chunks/) survives.
     args.add_all(ctx.files.srcs, expand_directories = False)
@@ -26,6 +27,10 @@ static_site = rule(
             allow_files = True,
             mandatory = True,
             doc = "Files and directories; a directory's contents land at the root, a file under its basename.",
+        ),
+        "build_id_page": attr.string(
+            mandatory = True,
+            doc = "Served path of the HTML page that gets the build ID meta tag, such as `/index.html`.",
         ),
         "etags": attr.output(
             mandatory = True,

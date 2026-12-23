@@ -32,10 +32,14 @@ same reason.
 A rollout reaches a browser on its next page load: `index.html`, `main.js` and `main.css` answer
 304 while unchanged. While Pods roll, those three can come from different versions, as before;
 revalidation does not keep the mix past the roll. `sw.js` revalidates too, so push handling updates.
-A tab left open across a deploy can still request a chunk the new Pods no longer serve, and the
-lazily loaded feature fails until reload. Missing assets return 404 instead of the HTML shell.
+A tab left open across a deploy can still request a chunk the new Pods no longer serve. Missing assets
+return 404 instead of the HTML shell.
+
+`:site` also stamps `index.html` with an `agentplane-build` meta tag, a hash of every other served
+file's ETag. An open tab compares its own with the served one when it returns to the foreground or a
+chunk fails to load, and offers a reload ([`new_version.tsx`](../shell/new_version.tsx)).
 
 Run `bbr test //agentplane/app/frontend/serving:test_static_image` for the real image, read-only
-filesystem, compression, cache headers, revalidation, asset types and missing-path behavior. App
-browser tests compose this same image with the API behind their TLS HTTP/2 ingress, including
-root-scope service-worker registration.
+filesystem, compression, cache headers, revalidation, the build stamp, asset types and missing-path
+behavior. App browser tests compose this same image with the API behind their TLS HTTP/2 ingress,
+including root-scope service-worker registration.

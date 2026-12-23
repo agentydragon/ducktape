@@ -29,6 +29,13 @@ the latest message and follows new messages until the reader scrolls up. Scrolli
 or choosing Jump to latest resumes following.
 Disabling the launch option leaves these links available.
 
+## New versions
+
+An open tab offers a reload once the server holds a newer build; it never reloads by itself. It
+checks when the tab returns to the foreground and when a lazy chunk fails to load, never on a timer.
+The served `index.html` names its build in a meta tag. A page without one, such as a development
+server's, makes no check.
+
 ## Agent messages
 
 Links in agent-written Markdown open in a new tab or window, leaving the thread open. Completed

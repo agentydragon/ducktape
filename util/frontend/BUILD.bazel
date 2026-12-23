@@ -92,6 +92,13 @@ js_library(
 )
 
 ts_library(
+    name = "chunk_load",
+    srcs = ["chunk_load.ts"],
+    tsconfig = ":tsconfig",
+    visibility = ["//agentplane:__subpackages__"],
+)
+
+ts_library(
     name = "code_block",
     srcs = [
         "code_block.tsx",
@@ -167,6 +174,7 @@ ts_library(
         "//devinfra/claude/session_export/frontend:__pkg__",
     ],
     deps = [
+        ":chunk_load",
         ":code_block",
         ":markdown_css",
         "//:node_modules/@mantine/core",

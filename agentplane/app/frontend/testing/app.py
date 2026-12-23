@@ -121,6 +121,9 @@ class AgentplaneFixture:
         await self.page.evaluate("route => window.agentplaneVisual.mountApp(route)", route)
         await expect(self.page.locator("#app > *").first).to_be_attached()
 
+    async def serve_new_build(self) -> None:
+        await self.page.evaluate("() => window.agentplaneVisual.serveNewBuild()")
+
     async def as_vm_sandbox(self, name: str) -> None:
         await self.page.evaluate("name => window.agentplaneVisual.asVmSandbox(name)", name)
 

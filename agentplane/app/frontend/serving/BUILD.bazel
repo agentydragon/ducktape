@@ -23,6 +23,7 @@ static_site(
         "//agentplane/app/frontend:bundle",
         "//agentplane/app/frontend/actions/push/service_worker:service_worker_js",
     ],
+    build_id_page = "/index.html",
     etags = "asset_etags.conf",
 )
 
