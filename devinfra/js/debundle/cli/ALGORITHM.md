@@ -1833,11 +1833,12 @@ call and frozen destinations.
 
 In the [authored layout](fixtures/resolved/source/main.js), the hoisted
 `describe` closes over `label` before `record("start")` runs. The
-[window check](../checker/Checker/RotationObservation.lean) follows incoming
-edges to propose a list of closures to keep private alongside `label`.
-It then checks the whole store for outgoing edges from the remaining
-regions into that set. Every statement crossed on either side must
-allocate outside the hidden regions and capture only allowed names.
+[window check](../checker/Checker/RotationObservation.lean) first
+tries an envelope containing the calls' regions, captures and reachable
+objects. The private fallback follows incoming edges to find closures
+to hide alongside `label`. It checks the remaining regions for edges into
+that set. Every crossed statement must allocate outside the hidden regions
+and capture only allowed names.
 A call through `describe` or another hoist that captures it fails this
 check. The root region must remain available for intrinsics.
 
@@ -3055,10 +3056,19 @@ instead use the larger set of regions reachable from those captures.
 It checks each initializer's reads, destination and required host promises
 at the reached state. `Local.inRegion_put` and `Access.put` prove that
 updating only a region outside this set preserves closure, even when the
-new row holds a function that captures other bindings. A new delayed
-action or a step through another crossing rule discards the cached frame.
-A miss still tries the ordinary crossing rules. The all-outcomes check
-and its refusal still precede this observation pass.
+new row holds a function that captures other bindings.
+
+If allocation planning fails, `localWindow?` can use the same proposed
+envelope for a declaration with a separate local execution proof, such
+as a regular expression literal. The destination must be outside the
+envelope. The declaration proof can depend on host promises that the
+probe does not satisfy, so check the resulting state's visible rows
+before caching the frame. The cursor shares the declaration proof with
+the private fallback and tries allocation only once per row, including
+for a single delayed call. A new delayed action or a step through another
+crossing rule discards the cached frame. A miss still tries the other
+crossing rules. The all-outcomes check and its refusal still precede
+this observation pass.
 
 Before building the [allocation frame](../checker/Checker/Host/Allocation.lean),
 check the declaration's initializer. A call such as `make()` cannot start

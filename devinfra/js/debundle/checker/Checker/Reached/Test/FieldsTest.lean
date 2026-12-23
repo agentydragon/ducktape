@@ -251,9 +251,9 @@ private def allocationFrame : IO Unit := do
     throw (IO.userError "ignored the later call's capture")
   unless (more.check? first.next (extended.insert (a.id+1))).isSome do
     throw (IO.userError "rejected the extended envelope")
-  let some ⟨second,next⟩ := HostRotation.allocation? [] first.next [call] b (some frame)
+  let some ⟨second,next⟩ := HostRotation.allocation? [] first.next [call] b (Thunk.mk fun _ => some frame.proposal)
     | throw (IO.userError "lost the independent initialization")
-  if (HostRotation.allocation? [] second.next [call] target (some next)).isSome then
+  if (HostRotation.allocation? [] second.next [call] target (Thunk.mk fun _ => some next.proposal)).isSome then
     throw (IO.userError "saved frame ignored the hoisted reader")
 
 private def memberAcrossArray : IO Unit := do
@@ -317,6 +317,9 @@ public def main : IO Unit := do
   batch (alias ++ "report(1); " ++ publish) [2,4] true
   batch (alias ++ "report(read()); " ++ publish) [2,4] false
   let earlier := "var publicValue = 1; function read() { return tree; } "
+  let pattern := "var first = 1; var tree = /a/g; var last = 2; console.log(read(),first,last);"
+  batch (earlier ++ "report(publicValue); " ++ pattern) [0,3,4,5] true
+  batch (earlier ++ "report(read()); " ++ pattern) [0,3,4,5] false
   let tree := "var tree = [{ values: [1, 2] }]; console.log(read());"
   batch (earlier ++ "report(publicValue); " ++ tree) [0,3] true
   batch (earlier ++ "report(read()); " ++ tree) [0,3] false

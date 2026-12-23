@@ -106,20 +106,24 @@ private def advanceWindow? (work : Prepared p q) (ps : List HostPromise) (s : St
       rw [empty,List.nil_append,cons _ row,M.bind_apply,b.run w hw d n enough]
       exact .refl _⟩,.unchecked⟩
   let scopes := Thunk.mk fun _ => roots
+  let declaration := Thunk.mk fun _ => declaration? work ps s row
   if row.stmt matches .decl .. then
-    match cache with
-    | .allocation saved =>
-      if let some ⟨h,next⟩ := allocation? ps s pending row (some saved) then
-        return ⟨h.across,.allocation next⟩
-    | _ =>
+    let proposal := Thunk.mk fun _ => match cache with
+      | .allocation saved => some saved.proposal
+      | _ => roots.map (·.propose s)
+    if !(cache matches .allocation _) then
       let frame := Thunk.mk fun _ => match cache with
         | .reading kept => some ⟨kept⟩
         | _ => roots.bind (peerFrame? s pending)
       if let some ⟨h,kept⟩ := acrossReading? ps pending s row frame then
         return ⟨h,.reading kept⟩
-      if let some ⟨h,next⟩ := allocation? ps s pending row (roots := scopes) then
-        return ⟨h.across,.allocation next⟩
-  let h ← commute? work ps s pending row scopes
+    if let some ⟨h,next⟩ := allocation? ps s pending row proposal then
+      return ⟨h.across,.allocation next⟩
+    if let some init := declaration.get then
+      if let some plan := proposal.get then
+        if let some ⟨h,next⟩ := localWindow? init plan then
+          return ⟨h,.allocation next⟩
+  let h ← commute? work ps s pending row scopes (tryAllocation := false) (declaration := declaration)
   return ⟨h,.unchecked⟩
 
 /-- A sufficient-bound cursor carries earlier opaque effects verbatim.

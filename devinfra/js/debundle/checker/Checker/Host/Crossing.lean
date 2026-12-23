@@ -59,8 +59,8 @@ private def crossingLaws (ps : List HostPromise) (peers : List LinkedUnit)
       exact rest w hw d n (by omega)⟩⟩
 
 private def acrossCall? (ps : List HostPromise) (call : LinkedUnit) (s : State World.probe)
-    (row : LinkedUnit) : Option (Across ps s [call] row) := do
-  if let some h := advance? ps s call row then
+    (row : LinkedUnit) (tryAllocation := true) : Option (Across ps s [call] row) := do
+  if let some h := advance? ps s call row tryAllocation then
     return ⟨h.ticks,h.next,fun w _ => h.run w,by
       intro w hw d n enough
       have one := h.rows w hw d n enough
@@ -73,7 +73,7 @@ private def acrossCall? (ps : List HostPromise) (call : LinkedUnit) (s : State W
 
 def series? (ps : List HostPromise) (call : LinkedUnit) (s : State World.probe) (rows : List LinkedUnit) :
     Option (Rotation ps s (call :: rows) (rows ++ [call])) := do
-    let front := (crossingLaws ps [call] (acrossCall? ps call)).scan s rows
+    let front := (crossingLaws ps [call] (fun s row => acrossCall? ps call s row)).scan s rows
     let .isTrue done := (inferInstance : Decidable (front.rest = [])) | none
     have same : front.done = rows := by simpa only [done,List.append_nil] using front.split.symm
     return same ▸ front.budget
@@ -254,6 +254,34 @@ def computed? (ready : State World.probe) (ps : List HostPromise) (pre : List Li
     obtain rfl := List.mem_singleton.mp mem
     exact ⟨⟨ok.1,Or.inr rfl⟩,privateFrameWith away ok.2.2.2.1 ok.2.2.2.2 n⟩⟩⟩
 
+/-- A declaration with a local execution proof needs no preserved reads.
+The same closed envelope that protects allocation plans also frames that
+execution, even for declarations outside the allocation grammar. -/
+def localWindow? {ps s peers row} (init : MachineCollection.Declaration ps s row)
+    (proposal : Proposal s peers) :
+    Option ((h : Across ps s peers row) × AllocationFrame h.next peers) := do
+  let keep := fun r => r ∉ proposal.visible
+  let .isTrue safe := (inferInstance : Decidable (¬ keep 0 ∧ keep (row.id+1))) | none
+  let ⟨closed⟩ ← proposal.check.get
+  have away : Away (row.id+1) (fun _ => False) (fun x => visibleToCall keep x = true) := by
+    refine ⟨?_,fun _ _ h => h⟩
+    intro x allowed eq
+    exact (of_decide_eq_true allowed) (eq.symm ▸ safe.2)
+  let step : Across ps s peers row := ⟨init.ticks,init.next,fun w hw d n => init.step w hw d (n+2),by
+    intro w hw d n enough
+    refine framedWindow (G := fun g => ¬ keep g) peers (init.localStep w hw _)
+      (init.step w hw d _ enough) away (accessOk_sound closed.2.1)
+      (by constructor <;> simp [linkState]) closed.1 ?_
+    intro u mem
+    obtain ⟨inside,roots,supported⟩ := closed.2.2 u mem
+    exact (frameOutside safe.1 inside roots supported safe.2 n w).2⟩
+  -- A host-dependent declaration may have no proof world at the probe.
+  -- Check the successor directly before saving its frame.
+  if next : step.next.region = 0 then
+    let ⟨access⟩ ← visibleAccess? step.next proposal.visible
+    return ⟨step,proposal.visible,next,access,closed.2.2⟩
+  none
+
 /-- Keep the pivot and any closures that can reach it out of the
 peer envelope. The candidate list is checked against the actual store. -/
 def outsideMask (hidden : List Nat) (b : LinkedUnit) (node : HeapNode) : Bool :=
@@ -313,11 +341,11 @@ private def privateStep? (ps : List HostPromise)
     (init : MachineCollection.Declaration ps s row) (roots : PeerRoots pending)
     (away : row.id+1 ∉ roots.regions) : Option (Across ps s pending row) := do
   let hidden ← observerClosure? s (row.id+1)
-  let .isTrue ok := (inferInstance : Decidable (0 ∉ hidden ∧ accessOk s [] (outsideMask hidden row) ∧
-    hidden.all (fun r => decide (r ∉ roots.regions)) ∧ s.region = 0)) | none
+  let .isTrue ok := (inferInstance : Decidable (0 ∉ hidden ∧ hidden.all (fun r => decide (r ∉ roots.regions)) ∧
+    accessOk s [] (outsideMask hidden row) ∧ s.region = 0)) | none
   have safe : pending.all (respects hidden row) := by
     have clear {r : Nat} (mem : r ∈ roots.regions) : r ∉ hidden ∧ r ≠ row.id+1 := by
-      exact ⟨fun h => (of_decide_eq_true (List.all_eq_true.mp ok.2.2.1 r h)) mem,
+      exact ⟨fun h => (of_decide_eq_true (List.all_eq_true.mp ok.2.1 r h)) mem,
         fun eq => away (eq ▸ mem)⟩
     refine List.all_eq_true.mpr ?_
     intro u mem
@@ -327,7 +355,7 @@ private def privateStep? (ps : List HostPromise)
   return ⟨init.ticks, init.next, fun w hw d n => init.step w hw d (n+2), by
     intro w hw d n enough
     exact maskedWindow (hidden := hidden) ok.1 pending (init.localStep w hw _)
-      (init.step w hw d _ enough) ok.2.1 safe (by constructor <;> simp [linkState]) ok.2.2.2⟩
+      (init.step w hw d _ enough) ok.2.2.1 safe (by constructor <;> simp [linkState]) ok.2.2.2⟩
 
 @[expose] def Advances.across {ps s peers row} (h : Advances ps s peers row) : Across ps s peers row :=
   ⟨h.ticks, h.next, fun w _ => h.run w, by
@@ -340,11 +368,14 @@ private def privateStep? (ps : List HostPromise)
 advance only if it commutes with the entire word at the reached state. -/
 def commute? (work : Prepared p q) (ps : List HostPromise)
     (s : State World.probe) (pending : List LinkedUnit) (row : LinkedUnit)
-    (scopes : Thunk (Option (PeerRoots pending)) := Thunk.mk fun _ => PeerRoots.ofList? pending) :
+    (scopes : Thunk (Option (PeerRoots pending)) := Thunk.mk fun _ => PeerRoots.ofList? pending)
+    (tryAllocation := true)
+    (declaration : Thunk (Option (MachineCollection.Declaration ps s row)) :=
+      Thunk.mk fun _ => declaration? work ps s row) :
     Option (Across ps s pending row) := do
   let single : (xs : List LinkedUnit) → Option (Across ps s xs row)
     | [call] => do
-      if let some move := acrossCall? ps call s row then return move
+      if let some move := acrossCall? ps call s row tryAllocation then return move
       let ⟨kept,admit⟩ := HostPromise.withoutReads (writesBefore work ps row) ps
       let h ← methodWrite? kept s call row
       return ⟨h.ticks, {s.assign h.dest h.value with region := 0},
@@ -356,7 +387,7 @@ def commute? (work : Prepared p q) (ps : List HostPromise)
   -- intervening reading rule fails. A direct capture defeats either frame:
   -- masking additional regions can only exclude more nodes.
   let roots ← scopes.get
-  let init := (declaration? work ps s row).bind fun h =>
+  let init := declaration.get.bind fun h =>
     if ok : s.region = 0 ∧ row.id+1 ∉ roots.regions then
       some (h, PLift.up ok)
     else none
@@ -376,8 +407,8 @@ def commute? (work : Prepared p q) (ps : List HostPromise)
   if let some (h, proof) := init then
     if let some a := privateStep? ps s pending row h roots proof.down.2 then return a
   -- A single peer already used the same frame in acrossCall?.
-  guard (pending.length != 1)
-  return (← allocation? ps s pending row (roots := scopes)).1.across
+  guard (tryAllocation && pending.length != 1)
+  return (← allocation? ps s pending row (Thunk.mk fun _ => some (roots.propose s))).1.across
 
 end Debundle.Checker.HostRotation
 end
