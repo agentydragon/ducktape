@@ -370,10 +370,10 @@ Session inventory watch is not current. The confirmation lists the exact volumes
 capacity. A volume that becomes ineligible disables an open confirmation.
 Each deletion is checked independently. Failures identify the affected volumes.
 
-The Sandboxes list includes a Runtime assignments table from the EnvironmentService's paginated
+The Sandboxes list includes a Runtime assignments table from the EnvironmentService's watched
 inventory. It shows each Environment's Runtime generation, incarnation, host and port, expected peer
-URI, admission mode, and accepted boot ID. Refresh reloads every page; selecting an Environment
-opens its Sandbox page. The table is a point-in-time read; Refresh requests a new inventory.
+URI, admission mode, and accepted boot ID. Selecting an Environment opens its Sandbox page. Each complete snapshot
+replaces the table. During reconnect the last seen rows stay visible with navigation disabled.
 
 ## System status
 

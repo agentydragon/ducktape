@@ -64,7 +64,9 @@ CREATED_INVENTORY.observedState!.phase = EnvironmentPhase.CREATING;
 const UNSET_DEFAULTS: NewSandboxDefaults = create(NewSandboxDefaultsSchema);
 
 async function render(newSandboxDefaults: NewSandboxDefaults = UNSET_DEFAULTS, identityNames: string[] = []) {
-  vi.spyOn(sandboxClient, "listRuntimeAssignments").mockResolvedValue({ items: [] });
+  const assignments = rpcWatchRoute(EnvironmentService.method.watchRuntimeAssignments, (watch) =>
+    watch.send({ frame: { case: "snapshotComplete", value: {} } })
+  );
   const identities = rpcWatchRoute(PolicyService.method.watchIdentities, (watch) => {
     watch.send({
       frame: {
@@ -79,7 +81,7 @@ async function render(newSandboxDefaults: NewSandboxDefaults = UNSET_DEFAULTS, i
     watch.send({ frame: { case: "snapshot", value: liveSandboxData.snapshot } });
     watch.send({ frame: { case: "snapshotComplete", value: {} } });
   });
-  vi.stubGlobal("fetch", rpcFetch([identities.route, inventory.route]));
+  vi.stubGlobal("fetch", rpcFetch([identities.route, inventory.route, assignments.route]));
   const onOpen = vi.fn();
   const preset = create(SandboxPresetSchema, {
     name: "test-preset",
