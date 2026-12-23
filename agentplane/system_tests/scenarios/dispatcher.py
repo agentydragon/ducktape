@@ -485,13 +485,16 @@ async def deployed_dispatcher_waits_for_ready_then_records_runner_admission(
             )
             await settlement_gate.aclose()
             # End the dead replica's delivery and activity leases instead of sitting them out, then wake the
-            # peer's delivery worker. `postgres/lease` tests cover a lease running out on its own.
+            # peer's delivery worker and activity observer, which retry a held lease only when it was due to
+            # expire. A Session write makes the observer rescan. `postgres/lease` tests cover a lease running
+            # out on its own.
             await cluster.kubectl(
                 *psql_command(
                     DATABASE,
                     f"""
 UPDATE session_delivery_lease SET expires_at=clock_timestamp() WHERE session_id='{UUID(session)!s}';
 UPDATE sandbox_activity_watch SET expires_at=clock_timestamp() WHERE sandbox_uid='{UUID(uid)!s}';
+UPDATE session SET updated_at=updated_at WHERE session_id='{UUID(session)!s}';
 SELECT pg_notify('agentplane_dispatcher_dispatch', '{UUID(session)!s}');
 """,
                 )
