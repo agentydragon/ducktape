@@ -80,14 +80,18 @@ theorem Operand.literal {e : Expr} {v : Val} (hit : e.literalValue? = some v) :
     cases e <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at hit <;>
       subst v <;> exact cont n _
 
-theorem Operand.read {x : Name} (ok : ∀ c, env.vars.lookup x = some c → R c) :
+theorem Operand.readLocal {x : Name} (ok : ∀ c, env.vars.lookup x = some c → R c ∨ c.region = r) :
     Operand w r R env (.var x) := by
   intro k h cont n
   cases n with
   | zero => exact local_outOfFuel
   | succ n =>
     exact advance (n := n) (next := fun v => (.ret (.val v), []))
-      h (local_readVar (env := env) (x := x) fun c hc => .inl (ok c hc)) fun v _ => cont n v
+      h (local_readVar ok) fun v _ => cont n v
+
+theorem Operand.read {x : Name} (ok : ∀ c, env.vars.lookup x = some c → R c) :
+    Operand w r R env (.var x) :=
+  Operand.readLocal fun c hc => .inl (ok c hc)
 
 theorem Operand.regexp (data : RegExpData) : Operand w r R env (.regexp data) := by
   intro k h cont n
@@ -349,7 +353,7 @@ def simpleStatic : ClassMember → Bool
   | .staticBlock _ => false
   | _ => true
 
-private theorem staticOperand {key init : Expr} (safe : simpleStatic (.field true key init) = true) :
+private theorem closedOperand {key init : Expr} (safe : simpleStatic (.field true key init) = true) :
     Operand w r R env init := by
   obtain ⟨cert, _⟩ := Option.isSome_iff_exists.mp
     (show (ClosedEval.check? (initialState World.probe 0 []) init).isSome = true from safe)
@@ -366,18 +370,33 @@ private theorem staticOperand {key init : Expr} (safe : simpleStatic (.field tru
     rw [resume]
     exact cont _ _
 
+/-- A static field runs during class evaluation. Instance fields and method
+bodies are deferred. Static blocks require a separate call proof. -/
+def StaticOperand (w : World) (r : Nat) (R : Addr → Prop) (env : Env) : ClassMember → Prop
+  | .field true _ init => Operand w r R env init
+  | .staticBlock _ => False
+  | _ => True
+
+theorem simpleStatic_operand {m : ClassMember} (safe : simpleStatic m = true) :
+    StaticOperand w r R env m := by
+  cases m with
+  | staticBlock => contradiction
+  | field st _ _ => cases st with
+    | false => trivial
+    | true => exact closedOperand safe
+  | _ => trivial
+
 private theorem staticFields {c : Addr} (own : c.region = r) (env : Env) (n : Nat)
-    {ms : List ClassMember} (safe : ms.all simpleStatic = true) (keys : List (Bool × PropertyKey)) :
+    {ms : List ClassMember} (safe : ∀ m ∈ ms, StaticOperand w r R env m) (keys : List (Bool × PropertyKey)) :
     Local r R (evalStaticInitializers (fun e => Machine.run n (.expr env e, []) >>= Ret.val?)
       c (staticInitializers ms keys) : M w Unit) := by
   induction ms generalizing keys with
   | nil => exact local_pure _
   | cons m ms ih =>
-    simp only [List.all_cons, Bool.and_eq_true] at safe
-    obtain ⟨head, rest⟩ := safe
+    obtain ⟨head, rest⟩ := List.forall_mem_cons.mp safe
     cases m with
     | method | getter | setter => exact ih rest keys
-    | staticBlock => contradiction
+    | staticBlock => exact False.elim head
     | field st key init =>
       cases keys with
       | nil => exact ih rest []
@@ -387,7 +406,8 @@ private theorem staticFields {c : Addr} (own : c.region = r) (env : Env) (n : Na
         | true =>
           simp only [staticInitializers, ↓reduceIte, List.cons_append, List.nil_append, evalStaticInitializers]
           refine Local.bind' ?_ fun v => (local_defineOwn own _ _).bind' fun _ => ih rest ks
-          refine Local.bind' (staticOperand head (k := []) ?_ ?_ n) ?_
+          change Operand w r R env init at head
+          refine Local.bind' (head (k := []) ?_ ?_ n) ?_
           · intro m err s v t
             cases m <;> intro eq <;> cases eq
           · intro m v
@@ -396,10 +416,13 @@ private theorem staticFields {c : Addr} (own : c.region = r) (env : Env) (n : Na
             cases v <;> first | exact local_unknown _ | exact local_pure _
 
 /-- [ClassDefinitionEvaluation](https://tc39.es/ecma262/#sec-runtime-semantics-classdefinitionevaluation)
-for base classes with local keys and primitive static field values.
+for base classes with local keys and static field initializers.
 Member bodies and instance field initializers are stored, not executed. -/
-theorem Operand.baseClassWith (name : DisplayName) (self : Bool) (ctor : Func)
-    {ms : List ClassMember} (plain : MemberOperands w r R ms) (safe : ms.all simpleStatic = true) :
+theorem Operand.baseClassScoped (name : DisplayName) (self : Bool) (ctor : Func)
+    {ms : List ClassMember} (plain : MemberOperands w r R ms)
+    (safe : ∀ {s t : State w} {inner}, s.region = r → selfScope env self name.spelling s = .ok inner t →
+      ∀ (c : Addr) (m : ClassMember), m ∈ ms →
+        StaticOperand w r R {inner with this := .obj c, home := some c} m) :
     Operand w r R env (.cls name self ctor ms) := by
   intro k h cont n
   cases n with
@@ -438,7 +461,14 @@ theorem Operand.baseClassWith (name : DisplayName) (self : Bool) (ctor : Func)
           cases lookup
           exact own.trans region
         · exact local_pure _
-      · exact (staticFields ctorOwn _ i safe keys).bind' fun _ => local_pure _
+      · exact (staticFields ctorOwn _ i (safe region scope c) keys).bind' fun _ => local_pure _
+
+/-- Host-backed keys still use closed static field initializers. -/
+theorem Operand.baseClassWith (name : DisplayName) (self : Bool) (ctor : Func)
+    {ms : List ClassMember} (plain : MemberOperands w r R ms) (safe : ms.all simpleStatic = true) :
+    Operand w r R env (.cls name self ctor ms) :=
+  Operand.baseClassScoped name self ctor plain fun _ _ _ m mem =>
+    simpleStatic_operand (List.all_eq_true.mp safe m mem)
 
 theorem Operand.baseClass (name : DisplayName) (self : Bool) (ctor : Func)
     {ms : List ClassMember} (plain : literalClassMembers ms = true) (safe : ms.all simpleStatic = true) :
@@ -470,67 +500,123 @@ theorem declaration {e : Expr} {x : Name} (operand : Operand w r R env e)
   · intro v
     cases v <;> first | exact local_unknown _ | exact local_pure _
 
-section
-variable (r : Nat) (reads : Addr → Prop) [DecidablePred reads] (env : Env)
+/-- Class evaluation can extend the lexical environment before the address
+of its self binding is known. Check reads by name and discharge their
+addresses in the environment where the operand actually runs. -/
+def Readable (r : Nat) (R : Addr → Prop) (env : Env) (allows : Name → Bool) : Prop :=
+  ∀ x, allows x = true → ∀ c, env.vars.lookup x = some c → R c ∨ c.region = r
+
+def classReads (allows : Name → Bool) (self : Bool) (name x : Name) : Bool :=
+  (self && x == name) || allows x
+
+theorem Readable.classScope {allows : Name → Bool} {self : Bool} {name : Name}
+    {s t : State w} {inner : Env} (reads : Readable r R env allows) (region : s.region = r)
+    (scope : selfScope env self name s = .ok inner t) (ctor : Addr) :
+    Readable r R {inner with this := .obj ctor, home := some ctor} (classReads allows self name) := by
+  cases self with
+  | false =>
+    change Res.ok env s = _ at scope
+    cases scope
+    exact reads
+  | true =>
+    simp only [selfScope, ↓reduceIte, declare] at scope
+    obtain ⟨frame, u, made, scope⟩ := bind_ok scope
+    unfold newCells at made
+    obtain ⟨a, _, alloc, rest⟩ := bind_ok made
+    unfold newCells at rest
+    cases rest
+    cases scope
+    intro x allowed c found
+    by_cases same : x = name
+    · subst x
+      simp at found
+      subst c
+      exact .inr ((newCell_region alloc).trans region)
+    · simp [classReads, same] at allowed
+      simp [List.lookup_cons, show (x == name) = false by simpa using same] at found
+      exact reads x allowed c found
 
 mutual
-/-- Capture saves addresses; only actual GetBindingValue operations
+/-- Capture saves addresses. Only actual GetBindingValue operations
 must exclude the region of the unit we cross. -/
-def checkWith : (e : Expr) → Option (PLift (∀ w, Operand w r reads env e))
-  | .var x => do
-    if safe : (env.vars.lookup x).any (fun c => decide (reads c)) then
-      return ⟨fun _ => Operand.read fun c found => by simpa [found] using safe⟩
+def checkUnder (allows : Name → Bool) : (e : Expr) →
+    Option (PLift (∀ w r R env, Readable r R env allows → Operand w r R env e))
+  | .var x =>
+    if safe : allows x then some ⟨fun _ _ _ _ reads => Operand.readLocal (reads x safe)⟩
     else none
   | .unary op e => do
     if plain : op ≠ .typeof then
-      let ⟨operand⟩ ← checkWith e
-      return ⟨fun w => Operand.unary plain (operand w)⟩
+      let ⟨operand⟩ ← checkUnder allows e
+      return ⟨fun w r R env h => Operand.unary plain (operand w r R env h)⟩
     else none
   | .binary op a b => do
     if plain : op ≠ .add then
-      let ⟨left⟩ ← checkWith a
-      let ⟨right⟩ ← checkWith b
-      return ⟨fun w => Operand.binary plain (left w) (right w)⟩
+      let ⟨left⟩ ← checkUnder allows a
+      let ⟨right⟩ ← checkUnder allows b
+      return ⟨fun w r R env h => Operand.binary plain (left w r R env h) (right w r R env h)⟩
     else none
-  | .func f => some ⟨fun _ => Operand.func f⟩
-  | .cls name self ctor ms =>
-    if safe : literalClassMembers ms = true ∧ ms.all simpleStatic = true then
-      some ⟨fun _ => Operand.baseClass name self ctor safe.1 safe.2⟩
+  | .func f => some ⟨fun _ _ _ _ _ => Operand.func f⟩
+  | .cls name self ctor ms => do
+    if keys : literalClassMembers ms then
+      let ⟨safe⟩ ← statics (classReads allows self name.spelling) ms
+      return ⟨fun w r R _ h => Operand.baseClassScoped name self ctor (literalMembers keys)
+        fun region scope c => safe w r R _ (h.classScope region scope c)⟩
     else none
-  | .regexp data => some ⟨fun _ => Operand.regexp data⟩
+  | .regexp data => some ⟨fun _ _ _ _ _ => Operand.regexp data⟩
   | .arr es => do
-    let ⟨h⟩ ← elements es
-    return ⟨fun w => Operand.array (h w) none⟩
+    let ⟨ok⟩ ← elements allows es
+    return ⟨fun w r R env h => Operand.array (ok w r R env h) none⟩
   | .prim (.sparseArray holes) es => do
-    let ⟨h⟩ ← elements es
-    return ⟨fun w => Operand.array (h w) (some holes)⟩
+    let ⟨ok⟩ ← elements allows es
+    return ⟨fun w r R env h => Operand.array (ok w r R env h) (some holes)⟩
   | .obj ps => do
-    let ⟨h⟩ ← fields ps
-    return ⟨fun w => Operand.record (h w)⟩
+    let ⟨ok⟩ ← fields allows ps
+    return ⟨fun w r R env h => Operand.record (ok w r R env h)⟩
   | e =>
     match hit : e.literalValue? with
-    | some _ => some ⟨fun _ => Operand.literal hit⟩
+    | some _ => some ⟨fun _ _ _ _ _ => Operand.literal hit⟩
     | none => none
 
-def elements : (es : List Expr) → Option (PLift (∀ w, Elements w r reads env es))
-  | [] => some ⟨fun _ => Elements.nil⟩
+def elements (allows : Name → Bool) : (es : List Expr) →
+    Option (PLift (∀ w r R env, Readable r R env allows → Elements w r R env es))
+  | [] => some ⟨fun _ _ _ _ _ => Elements.nil⟩
   | e :: es => do
     if plain : e.argument.1 = false then
-      let ⟨head⟩ ← checkWith e
-      let ⟨tail⟩ ← elements es
-      return ⟨fun w => Elements.cons plain (head w) (tail w)⟩
+      let ⟨head⟩ ← checkUnder allows e
+      let ⟨tail⟩ ← elements allows es
+      return ⟨fun w r R env h => Elements.cons plain (head w r R env h) (tail w r R env h)⟩
     else none
 
-def fields : (ps : List PropDef) → Option (PLift (∀ w, Fields w r reads env ps))
-  | [] => some ⟨fun _ => Fields.nil⟩
+def fields (allows : Name → Bool) : (ps : List PropDef) →
+    Option (PLift (∀ w r R env, Readable r R env allows → Fields w r R env ps))
+  | [] => some ⟨fun _ _ _ _ _ => Fields.nil⟩
   | .init k v :: ps => do
-    let ⟨key⟩ ← checkWith k
-    let ⟨value⟩ ← checkWith v
-    let ⟨tail⟩ ← fields ps
-    return ⟨fun w => Fields.init (key w) (value w) (tail w)⟩
+    let ⟨key⟩ ← checkUnder allows k
+    let ⟨value⟩ ← checkUnder allows v
+    let ⟨tail⟩ ← fields allows ps
+    return ⟨fun w r R env h => Fields.init (key w r R env h) (value w r R env h) (tail w r R env h)⟩
   | _ => none
+
+def statics (allows : Name → Bool) : (ms : List ClassMember) →
+    Option (PLift (∀ w r R env, Readable r R env allows → ∀ m ∈ ms, StaticOperand w r R env m))
+  | [] => some ⟨by simp⟩
+  | m :: ms => do
+    let ⟨tail⟩ ← statics allows ms
+    if simple : simpleStatic m then
+      return ⟨fun w r R env h => List.forall_mem_cons.mpr ⟨simpleStatic_operand simple, tail w r R env h⟩⟩
+    else
+      match member : m with
+      | .field true _ init => do
+        let ⟨head⟩ ← checkUnder allows init
+        return ⟨fun w r R env h => List.forall_mem_cons.mpr
+          ⟨by rw [member]; exact head w r R env h, tail w r R env h⟩⟩
+      | _ => none
 end
-end
+
+def checkWith (r : Nat) (reads : Addr → Prop) [DecidablePred reads] (env : Env) (e : Expr) :
+    Option (PLift (∀ w, Operand w r reads env e)) := do
+  let ⟨checked⟩ ← checkUnder (fun x => (env.vars.lookup x).any (fun c => decide (reads c))) e
+  return ⟨fun w => checked w r reads env fun _ safe _ found => .inl (by simpa [found] using safe)⟩
 
 def check (r peer : Nat) (env : Env) :=
   checkWith r (fun c => c.region ≠ peer+1) env

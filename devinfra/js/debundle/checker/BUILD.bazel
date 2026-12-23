@@ -3259,9 +3259,19 @@ lean_proof_test(
         "Debundle.Checker.MachineRegion.advanceBind",
         "Debundle.Checker.MachineRegion.members",
         "Debundle.Checker.MachineRegion.Operand.baseClass",
+        "Debundle.Checker.MachineRegion.Operand.baseClassScoped",
+        "Debundle.Checker.MachineRegion.Readable.classScope",
+        "Debundle.Checker.MachineRegion.checkWith",
         "Debundle.Checker.MachineRegion.declaration",
         "Debundle.Checker.MachineRegion.local?",
     ],
+    deps = [":checker_machine_region"],
+)
+
+executable_test(
+    name = "checker_machine_region_test",
+    src = "Checker/Machine/Test/RegionTest.lean",
+    module_system = True,
     deps = [":checker_machine_region"],
 )
 
