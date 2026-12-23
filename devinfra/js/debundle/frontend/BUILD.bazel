@@ -92,12 +92,12 @@ js_library(
 
 js_binary(
     name = "declaration_index",
-    entry_point = "declaration_index.mjs",
-    deps = [
+    data = [
         ":node_modules/acorn",
         ":node_modules/eslint-scope",
         ":scope_metadata",
     ],
+    entry_point = "declaration_index.mjs",
 )
 
 js_test(

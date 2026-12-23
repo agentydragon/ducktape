@@ -5,8 +5,16 @@ import * as eslintScope from "eslint-scope";
 import { parseModule, resolveIdentifiers, topLevelStatements } from "./scope_metadata.mjs";
 
 function unitAt(units, position) {
-  const index = units.findIndex(({ start, end }) => start <= position && position < end);
-  return index < 0 ? null : index;
+  let low = 0;
+  let high = units.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    const { start, end } = units[middle];
+    if (position < start) high = middle;
+    else if (position >= end) low = middle + 1;
+    else return middle;
+  }
+  return null;
 }
 
 function bindingVariable(node, meaning) {
@@ -17,11 +25,43 @@ function exportedName(node) {
   return node.name ?? node.value;
 }
 
-function identifiersIn(node) {
-  if (Array.isArray(node)) return node.flatMap(identifiersIn);
-  if (node === null || typeof node !== "object") return [];
+function bindingIdentifiers(node) {
+  if (!node) return [];
   if (node.type === "Identifier") return [node];
-  return Object.values(node).flatMap(identifiersIn);
+  if (node.type === "RestElement") return bindingIdentifiers(node.argument);
+  if (node.type === "AssignmentPattern") return bindingIdentifiers(node.left);
+  if (node.type === "ArrayPattern") return node.elements.flatMap(bindingIdentifiers);
+  if (node.type === "ObjectPattern")
+    return node.properties.flatMap((property) =>
+      bindingIdentifiers(property.type === "RestElement" ? property.argument : property.value)
+    );
+  return [];
+}
+
+function utf8Offsets(code, offsets) {
+  const requested = new Set(offsets);
+  const result = new Map([[0, 0]]);
+  let position = 0;
+  let bytes = 0;
+  while (position < code.length) {
+    const first = code.charCodeAt(position);
+    if (first >= 0xd800 && first <= 0xdbff && position + 1 < code.length) {
+      const second = code.charCodeAt(position + 1);
+      if (second >= 0xdc00 && second <= 0xdfff) {
+        position += 2;
+        bytes += 4;
+      } else {
+        position += 1;
+        bytes += 3;
+      }
+    } else {
+      const width = first >= 0xdc00 && first <= 0xdfff ? 3 : first <= 0x7f ? 1 : first <= 0x7ff ? 2 : 3;
+      position += 1;
+      bytes += width;
+    }
+    if (requested.has(position)) result.set(position, bytes);
+  }
+  return result;
 }
 
 /** Build a source-unit dependency index from the frontend parser and resolver. */
@@ -29,6 +69,10 @@ export function buildDeclarationIndex(parsed) {
   const { code, ast } = parsed;
   const meaning = resolveIdentifiers(parsed, () => true);
   const units = topLevelStatements(ast);
+  const byteOffsets = utf8Offsets(
+    code,
+    units.flatMap(({ start, end }) => [start, end])
+  );
   const variables = parsed.scopes.scopes
     .flatMap((scope) => scope.variables)
     .filter((variable) => variable.scope.type !== "global" && variable.defs.length > 0)
@@ -38,12 +82,15 @@ export function buildDeclarationIndex(parsed) {
       return a - b;
     });
   const keyOf = new Map(variables.map((variable, index) => [variable, `b${index}`]));
+  const definitions = new Map(
+    variables.map((variable) => [variable, new Set(variable.defs.map((definition) => definition.name))])
+  );
   const rows = units.map(({ start, end }, id) => ({
     id,
     start,
     end,
-    byteStart: Buffer.byteLength(code.slice(0, start), "utf8"),
-    byteLength: Buffer.byteLength(code.slice(start, end), "utf8"),
+    byteStart: byteOffsets.get(start),
+    byteLength: byteOffsets.get(end) - byteOffsets.get(start),
     bindings: [],
     reads: [],
     writes: [],
@@ -56,7 +103,7 @@ export function buildDeclarationIndex(parsed) {
     const key = keyOf.get(variable);
     for (const identifier of variable.identifiers) {
       const id = unitAt(units, identifier.start);
-      if (id === null || !variable.defs.some((definition) => definition.name === identifier)) continue;
+      if (id === null || !definitions.get(variable).has(identifier)) continue;
       rows[id].bindings.push({ key, name: identifier.name });
     }
   }
@@ -68,7 +115,7 @@ export function buildDeclarationIndex(parsed) {
       const id = unitAt(units, reference.identifier.start);
       if (!key || id === null) continue;
       const access = { binding: key, name: reference.identifier.name, start: reference.identifier.start };
-      users.get(key).add(id);
+      if (!reference.init) users.get(key).add(id);
       if (reference.isRead()) {
         rows[id].reads.push(access);
       }
@@ -86,10 +133,14 @@ export function buildDeclarationIndex(parsed) {
       if (statement.declaration) {
         const id = unitAt(units, statement.declaration.start);
         if (id !== null)
-          for (const identifier of identifiersIn(statement.declaration)) {
+          for (const identifier of statement.declaration.type === "VariableDeclaration"
+            ? statement.declaration.declarations.flatMap(({ id }) => bindingIdentifiers(id))
+            : statement.declaration.id
+              ? [statement.declaration.id]
+              : []) {
             const variable = bindingVariable(identifier, meaning);
             const key = variable && keyOf.get(variable);
-            if (key && variable.defs.some((definition) => definition.name === identifier)) {
+            if (key && definitions.get(variable).has(identifier)) {
               const exported = { binding: key, name: identifier.name, exported: identifier.name };
               rows[id].exports.push(exported);
               exports.push(exported);
@@ -108,7 +159,7 @@ export function buildDeclarationIndex(parsed) {
       }
     } else if (statement.type === "ExportDefaultDeclaration") {
       const declaration = statement.declaration;
-      const identifier = declaration.id;
+      const identifier = declaration.type === "Identifier" ? declaration : declaration.id;
       const variable = identifier && bindingVariable(identifier, meaning);
       const key = variable && keyOf.get(variable);
       const id = unitAt(units, statement.start);

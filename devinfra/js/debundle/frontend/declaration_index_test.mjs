@@ -13,9 +13,15 @@ function update(value) {
   return total;
 }
 export { update as run, value as seed };
+export function exposed() {
+  const nested = 1;
+  return nested;
+}
+export default update;
 `;
 const index = declarationIndex(source);
-const [outer, initialize, update, exports] = index.rows;
+const { rows, exports } = index;
+const [outer, initialize, update, , exposed, defaultExport] = rows;
 const outerValue = outer.bindings.find((binding) => binding.name === "value").key;
 const parameter = update.bindings.find((binding) => binding.name === "value").key;
 const shadow = update.bindings.findLast((binding) => binding.name === "value").key;
@@ -41,7 +47,26 @@ assert.deepEqual(
   [
     ["update", "run"],
     ["value", "seed"],
+    ["exposed", "exposed"],
+    ["update", "default"],
   ]
+);
+assert.equal(exports.find(({ exported }) => exported === "run").binding, update.bindings[0].key);
+assert.equal(exports.find(({ exported }) => exported === "seed").binding, outerValue);
+assert.equal(exports.find(({ exported }) => exported === "default").binding, update.bindings[0].key);
+assert.deepEqual(
+  exposed.exports.map(({ name, exported }) => [name, exported]),
+  [["exposed", "exposed"]]
+);
+assert.deepEqual(
+  defaultExport.exports.map(({ name, exported }) => [name, exported]),
+  [["update", "default"]]
 );
 assert.ok(exports.every(({ binding }) => typeof binding === "string"));
 assert.equal(JSON.parse(JSON.stringify(index)).bytes, Buffer.byteLength(source, "utf8"));
+
+const manyUnits = Array.from({ length: 5000 }, (_, i) => `const binding${i} = ${i};`).join("\n");
+const large = declarationIndex(manyUnits);
+assert.equal(large.rows.length, 5000);
+assert.equal(large.rows.at(-1).bindings[0].name, "binding4999");
+assert.equal(large.bytes, Buffer.byteLength(manyUnits, "utf8"));

@@ -13,10 +13,11 @@ bbr run //devinfra/js/debundle/frontend:declaration_index -- /path/to/bundle.mjs
 
 The JSON includes each split unit's UTF-16 source range and UTF-8 byte range,
 declared binding keys, resolved reads and writes, binding users, and exports
-resolved through local binding identity. Aliased exports keep the same binding
-key. `writes[].readsPrevious` distinguishes a write-only assignment from an
-update such as `count += 1`. A declaration and its source references use the
-same key even when another scope shadows the name.
+resolved through local binding identity. A binding's `users` list counts
+source units with non-initializer references. Aliased exports keep the same
+binding key. `writes[].readsPrevious` distinguishes a write-only assignment
+from an update such as `count += 1`. A declaration and its source references
+use the same key even when another scope shadows the name.
 
 Workers can import `buildDeclarationIndex` from `declaration_index.mjs` when
 they already hold the parser result, or call `declarationIndex(source)` to parse
