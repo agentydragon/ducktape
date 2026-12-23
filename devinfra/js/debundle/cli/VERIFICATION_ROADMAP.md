@@ -229,7 +229,11 @@ untrusted input to `JointDecision.replay`; final captures must still agree.
 different positions and checks that a one-sided completion remains pending
 on both sides. It also calls `Compose.compareOrders?` directly: a changed
 or unfinished declaration with the same ID must not earn a shared budget.
-Its registry fixture puts a conditional before or after 256 declarations.
+Before a shared conditional, compare a promised `Math.PI` read with the
+same read and with a literal in both directions. Check each side's store
+and host requirement. Run the completed rows at the claimed fuel threshold
+and one tick below it.
+The registry fixture puts a conditional before or after 256 declarations.
 Check that the exact scan stops at the conditional in both orders, that
 the next interval can read a later supplier and that moving a read ahead
 of the registry initializer fails.
