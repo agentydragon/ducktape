@@ -76,6 +76,21 @@ func TestRuntimeDiagnosticsPeerAndIncarnation(t *testing.T) {
 	if runtime.calls != 1 {
 		t.Fatalf("unauthorized calls reached Runtime: %d", runtime.calls)
 	}
+	ctxWatch, cancel := context.WithTimeout(serviceContext(t, peertls.AppURI), 15*time.Second)
+	defer cancel()
+	watch, err := rpcClient.WatchRuntimeDiagnostics(ctxWatch, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := watch.Recv()
+	if err != nil || first.GetStatus().GetEnvironmentRuntimeBootId() != "boot-id" {
+		t.Fatalf("initial diagnostics: %v %v", first, err)
+	}
+	second, err := watch.Recv()
+	if err != nil || !second.GetObservedAt().AsTime().After(first.GetObservedAt().AsTime()) {
+		t.Fatalf("second observation: %v %v", second, err)
+	}
+	cancel()
 	for _, test := range []struct {
 		target *identitypb.EnvironmentTarget
 		code   codes.Code

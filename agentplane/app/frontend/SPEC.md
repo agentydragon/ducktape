@@ -340,8 +340,9 @@ RAM or filesystem space inside a guest disk.
 
 ## Runtime diagnostics
 
-The Status tab reads the EnvironmentService diagnostics RPCs through the authenticated
-app. It requires matching namespace/name/UID, a workload incarnation, an observation timestamp and
+The active Status tab watches Runtime diagnostics through the authenticated app.
+It stops observing when the tab closes or the Sandbox is suspended. During reconnect it
+labels the most recent observation for the same workload as last seen. It requires matching namespace/name/UID, a workload incarnation, an observation timestamp and
 a Runtime boot ID before displaying a snapshot. Missing or mismatched evidence is unavailable.
 
 The Status tab shows the Runtime's desired lifecycle mode and generation alongside the aggregate

@@ -41,6 +41,9 @@ service EnvironmentService {
   rpc GetRuntimeDiagnostics(GetRuntimeDiagnosticsRequest) returns (GetRuntimeDiagnosticsResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
+  rpc WatchRuntimeDiagnostics(GetRuntimeDiagnosticsRequest) returns (stream GetRuntimeDiagnosticsResponse) {
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
+  }
   rpc GetEnvironmentResources(GetEnvironmentResourcesRequest) returns (GetEnvironmentResourcesResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }

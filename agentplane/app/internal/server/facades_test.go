@@ -79,6 +79,7 @@ func TestEnvironmentFacadeUsesExplicitBrowserAccessOptions(t *testing.T) {
 		environmentpb.EnvironmentService_GetEnvironment_FullMethodName:                       false,
 		environmentpb.EnvironmentService_GetEnvironmentByName_FullMethodName:                 false,
 		environmentpb.EnvironmentService_GetRuntimeDiagnostics_FullMethodName:                false,
+		environmentpb.EnvironmentService_WatchRuntimeDiagnostics_FullMethodName:              false,
 		environmentpb.EnvironmentService_GetEnvironmentResources_FullMethodName:              true,
 		environmentpb.EnvironmentService_BatchGetEnvironmentResourceSummaries_FullMethodName: true,
 		environmentpb.EnvironmentService_GetEnvironmentIdentityRecord_FullMethodName:         false,
