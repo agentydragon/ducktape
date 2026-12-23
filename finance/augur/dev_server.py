@@ -19,7 +19,7 @@ from finance.augur.api.server import (
 )
 from finance.augur.calibration.default_clients import default_price_clients
 
-_AUGUR_BUNDLE_INDEX_RUNFILE_ENV_VAR = "AUGUR_BUNDLE_INDEX_RUNFILE"
+_AUGUR_BUNDLE_RUNFILE_ENV_VAR = "AUGUR_BUNDLE_RUNFILE"
 StaticPathResolver = Callable[[str], Path]
 
 
@@ -43,8 +43,8 @@ def _static_path_resolver(dist_dir: Path) -> StaticPathResolver:
 
 
 def _fixture_bundle_static_path() -> StaticPathResolver:
-    bundle_index_runfile = os.environ[_AUGUR_BUNDLE_INDEX_RUNFILE_ENV_VAR]
-    return _static_path_resolver(Path(str(Runfiles.CreateOrRaise().root() / bundle_index_runfile)).parent)
+    bundle_runfile = os.environ[_AUGUR_BUNDLE_RUNFILE_ENV_VAR]
+    return _static_path_resolver(Path(str(Runfiles.CreateOrRaise().root() / bundle_runfile)))
 
 
 def _mount_static_bundle(app: FastAPI, static_path: StaticPathResolver) -> None:
