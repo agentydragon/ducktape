@@ -126,14 +126,21 @@ async def _assert_history_active_through(stack: GatewayStack, session_id: str, c
 
 
 def _cell_blocks(exchange: ModelExchange[Request], call_id: str) -> list[str]:
-    """The text blocks of one tool output the model receives."""
+    """The text blocks of one code-mode cell's result the model receives.
+
+    A lost exec-server session also reaches the model as a separate notice output under the cell's call ID.
+    """
     request = ResponsesRequest.model_validate(exchange.request.body)
-    (output,) = [
-        item for item in (*request.custom_tool_call_outputs, *request.function_call_outputs) if item.call_id == call_id
+    (blocks,) = [
+        blocks
+        for item in (*request.custom_tool_call_outputs, *request.function_call_outputs)
+        if item.call_id == call_id
+        for blocks in [
+            [item.output] if isinstance(item.output, str) else [p.text for p in item.output if isinstance(p, InputText)]
+        ]
+        if blocks and blocks[0].startswith(("Script running", "Script completed", "Script failed"))
     ]
-    if isinstance(output.output, str):
-        return [output.output]
-    return [part.text for part in output.output if isinstance(part, InputText)]
+    return blocks
 
 
 async def _send_cell(exchange: ModelExchange[Request], call_id: str, source: str) -> None:
