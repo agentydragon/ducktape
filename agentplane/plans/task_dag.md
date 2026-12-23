@@ -399,7 +399,9 @@ does not authorize command execution or release this source's implementation.
 
 **Unscheduled nice-to-have; no design chosen.** Operator, 2026-12-23 14:48 UTC: "it would be nice
 to have something in agentplane for loops a-la /goal in Claude or codex". A goal loop starts another
-turn whenever the Session goes idle, until a completion condition holds or a budget runs out.
+turn whenever the Session goes idle, until a completion condition holds or a budget runs out. The
+sampler's [Codex parity plan](../sampler/plans/codex_parity.md#selected-workflow-work) lists the
+same feature as "Goals".
 
 Prior art, looked up 2026-12-23:
 
@@ -1329,6 +1331,7 @@ flowchart LR
     SAMPLER_OPENAI_INCREMENTAL_INPUT[In progress: send only new items on Responses routes]
     SAMPLER_RESPONSES_WS_LANES[Unscheduled: evaluate WebSocket lanes and forks]
     SAMPLER_RESPONSES_WS_LANES -. a forked lane could carry it .-> CENTRAL_SAMPLER_BACKGROUND_COMPACTION
+    SESSION_FORK[Unscheduled nice-to-have: branch a Session into a new Session]
     SAMPLER_ANTHROPIC_INCREMENTAL_INPUT[In progress: send only new messages on Anthropic routes]
     SAMPLER_ANTHROPIC_MIDTURN_EFFORT[Unscheduled: Anthropic effort changes at the next tool-result step]
     SAMPLER_LANGFUSE_COVERAGE_DESIGN[Decision, unscheduled: Langfuse for calls LiteLLM does not trace]
@@ -1686,6 +1689,27 @@ once on one connection, on named `stream_id` lanes, and forks a lane from a comp
 within one Session (background compaction, parallel side calls) or one socket shared by several
 Sessions, which LiteLLM's socket-owned `session_id` and the ingress's handshake delegation do not
 allow today. Exit: a chosen use with a fake-upstream test, or a recorded reason to drop it.
+
+### `SESSION_FORK` — branch a Session into a new Session
+
+**Unscheduled nice-to-have; no design chosen.** Operator, 2026-12-23 14:54 UTC: "It would be also
+nice to be able to model session forks, at least in our sampler, maybe in hosted harnesses too".
+A fork is a new Session that starts from a point in another Session's history and then runs on its
+own. The sampler's [Codex parity plan](../sampler/plans/codex_parity.md#selected-workflow-work)
+lists it as needing a design across the sampler, History and the executor binding.
+
+Hosted harnesses already have the primitive, and Agentplane uses neither
+([protocol roster](../native/docs/protocol_roster.md)): Claude Code's `--fork-session`, and Codex's
+`thread/fork` (`lastTurnId`, `beforeTurnId`). A Codex fork keeps the original thread's dynamic
+tools ([driver tools](../docs/driver_tools.md)). The Thread view contract leaves forks out
+([Thread view sync](../docs/thread_view_sync.md)). `SAMPLER_RESPONSES_WS_LANES` forks a provider
+lane inside one Session; it is related but not a Session fork.
+
+**Open questions:** where a fork may start (a completed turn only, or mid-turn); what happens to the
+workspace and Environment (shared, copied, or none for a central Session); which Identity, grants,
+subscriptions and mailbox the fork gets; how its History records and shows its parent; whether
+hosted harnesses fork natively or by replay. **Exit:** a chosen contract for the sampler, a decision
+on hosted harnesses, and implementation nodes for both.
 
 ### `SAMPLER_ANTHROPIC_INCREMENTAL_INPUT` — send only new messages on Anthropic routes
 
