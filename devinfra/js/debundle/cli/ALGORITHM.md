@@ -2769,6 +2769,13 @@ For example, swapping two allocations after a 128-copy reversal requires
 one allocation proof. A dependency in that pair still fails. The report
 appends untested pairs from later intervals only on demand.
 
+For a run of fixed points, check the linked rows and scopes directly.
+After that check, [`finalFacts`](../checker/Checker/Machine/LiveBindings.lean)
+passes the established bindings to the next interval. It uses the same
+row rules as the exchange scan and can release each intermediate set of
+initialized bindings. If an opaque statement clears the set, later
+reads still need a new supplier or an independent link premise.
+
 The same `close` fold serves exact equality, [preview](../checker/Checker/Machine/Batch.lean)
 and [a fixed budget](../checker/Checker/Machine/BeforeJobs.lean). A consumer supplies
 four laws: lift an exact comparison, compose consecutive changes, extend
@@ -2785,6 +2792,9 @@ must cross on its way to the target. Prepend that descending run to the
 plan. A Fenwick tree gives O(n log n) planning time and O(n) storage for
 n rows even for a reversal. Replay requests one position at a time. Its
 cost still depends on the crossings actually checked and their prefixes.
+Successive positions in a rotation often shorten the same prefix. Replay
+reuses the first scope index where the bindings agree, then derives the
+facts for the actual prefix at each position.
 A caller requesting all remaining pairs can force a quadratic report.
 
 The [binding update](../checker/Checker/Machine/Declaration.lean) derives the
@@ -3176,7 +3186,7 @@ words for a three-row reversal while rejecting redundant round trips.
 When an active declaration moves in the entry, the common ID prefix
 can include every statement of a large dependency. Keeping every
 intermediate state there retains a new copy of the linked cell array
-after each write. [`Compose.prefix?`](../checker/Checker/Machine/Compose.lean)
+after each write. [`Compose.scanPrefix`](../checker/Checker/Machine/Compose.lean)
 carries the maximum threshold, accumulated host requirements and latest
 state through that prefix. `sharedCut` transfers the resulting budget
 only after checking both the linked rows and the first machine transition.
@@ -3184,9 +3194,15 @@ Both tails then start at the shared cut. Each tail keeps its own
 proof, and [`PrefixBudgetFor.extend`](../checker/Checker/Machine/Prefix.lean)
 combines it with the corresponding prefix budget.
 
-If the source cannot finish that prefix, skip the scope comparison.
-In that case or on a failed comparison, both scans start at the
-original state so either side can still stop at an earlier closed cut.
+If the source encounters an unsupported statement, check only the rows
+it completed. On success, the statement stays pending and both scans
+resume there. A failed scope or first-tick comparison sends both scans
+back to the original state.
+
+Residual exchanges can also request an ordinary checkpoint without host
+premises or native array iteration. [`prefixBudgetFor?`](../checker/Checker/Machine/Prefix.lean)
+extends its budget one row at a time. It returns no budget if any row
+fails, without retaining the store before each write until that failure.
 
 In a synthetic trial, 9,700 entry units imported 1,024 names from a
 provider with 12,000 declarations. Moving 650 functions to 300 modules
@@ -3196,6 +3212,16 @@ at entry position 830 raised that stage to
 and [2.15 s with streaming](https://app.buildbuddy.io/invocation/43d3178e-971e-4cb9-a237-e51868ac022d).
 Peak RSS for the class trial fell from 2,382,184 to 140,400 KiB.
 Both trials produced the same verdict hashes as before.
+
+A second trial put a mutable cell, setter and getter immediately after
+the class and called the setter 100 rows later. Moving the registry
+with an opaque call near the end of the provider exercised the
+fallback. The same refusal took
+[14.85 s and 4,266,552 KiB](https://app.buildbuddy.io/invocation/40075482-6aec-4dc8-b440-4e93ce07a5a7)
+before and [5.26 s and 132,760 KiB](https://app.buildbuddy.io/invocation/cf99e81a-6d5b-410a-92ae-79dfbecf3602)
+after streaming the completed prefix and replay checkpoint. With the
+call first, execution fell from 5.51 s to 2.74 s. Without the call the
+registry move succeeded in both runs.
 
 The [record fixture](../checker/Checker/Test/RecordPrefixTest.lean) moves an
 allocation across three declarations after 101 shared rows. Changing

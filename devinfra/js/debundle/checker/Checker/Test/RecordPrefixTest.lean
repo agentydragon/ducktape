@@ -129,7 +129,42 @@ private def negatedField : IO Unit := do
     let .throw (.error .reference _) _ := Machine.runProgram World.probe [] 64 bad
       | throw (IO.userError "expected uninitialized alias")
 
+/-- The exact prefix stops at a conditional. A later swap can use the
+binding established after it, but cannot read the registry before its
+initializer. The setter call stays in the common suffix. -/
+private def interruptedRegistry : IO Unit := do
+  let flag := (0, Stmt.decl .const "flag" (.bool true))
+  let barrier := (1, Stmt.ite (.var "flag") (.expr (.num 1)) (.expr (.num 2)))
+  let seed := (2, Stmt.decl .const "seed" (.num 7))
+  let registry : List (Nat × Stmt) := [
+    (3,.decl .let_ "cell" .null),
+    (4,.funDecl (.mk (.fixed "set") .normal false ["x"] [.expr (.assign (.var "cell") (.var "x"))])),
+    (5,.funDecl (.mk (.fixed "get") .normal false [] [.ret (.var "cell")]))]
+  let call := (6, Stmt.expr (.call (.var "set") [.num 1]))
+  let pad := (List.range 256).map fun i => (i+10, Stmt.decl .const s!"pad{i}" (.bool false))
+  for early in [true,false] do
+    let pre := [flag] ++ (if early then barrier :: pad else pad ++ [barrier]) ++ [seed]
+    let program := fun body => Program.mk "entry" [⟨"entry",[],pre ++ body ++ [call],[("get","get")]⟩]
+    for key in ["seed","cell"] do
+      let copy := (7, Stmt.decl .const "copy" (.var key))
+      let p := program (registry ++ [copy])
+      let q := program (copy :: registry)
+      let pair ← IO.ofExcept (checkProbePair p q)
+      let rows := OrderedMachine.scheduleRows pair
+      let some cuts := Compose.scanPair [] pair.before.ready rows.before.units rows.after.units false
+        | throw (IO.userError "missing interrupted prefix")
+      for front in [cuts.left.rest,cuts.right.rest] do
+        unless front.head?.map LinkedUnit.id == some 1 do
+          throw (IO.userError "the conditional must be the first pending row")
+      let result := checkLinkedMove [] pair true
+      if key == "seed" then
+        let .ok (.exchanged _ none (.machine _)) := result
+          | throw (IO.userError "lost the initialized binding after the conditional")
+      else if result.isOk then
+        throw (IO.userError "accepted a read before registry initialization")
+
 public def main : IO Unit := do
+  interruptedRegistry
   negatedField
   mixedIntervals
   asymmetricCut

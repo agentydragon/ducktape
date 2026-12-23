@@ -83,13 +83,21 @@ theorem congrCons {w : World} {s mid : State w} {fuel : Nat} (u : LinkedUnit)
     rw [runCons b [] (last.run fuel w hw d)]
     rfl⟩
 
+/-- Checkpoint replay can reach a barrier after a large provider. Keep
+only the current budget while checking whether the entire prefix runs. -/
 def prefixBudgetFor? {worlds : World → Prop}
     (row : (s : State World.probe) → (u : LinkedUnit) → Option (MachineDeclaration.BudgetFor worlds s u))
-    (s : State World.probe) : (us : List LinkedUnit) → Option (PrefixBudgetFor worlds s us)
-  | [] => some (.empty s)
-  | u :: us => do
-    let first ← row s u
-    return .prepend first (← prefixBudgetFor? row first.next us)
+    (s : State World.probe) (us : List LinkedUnit) : Option (PrefixBudgetFor worlds s us) :=
+  go (pre := []) us (.empty s)
+where
+  go {pre : List LinkedUnit} (remaining : List LinkedUnit) (base : PrefixBudgetFor worlds s pre) :
+      Option (PrefixBudgetFor worlds s (pre ++ remaining)) :=
+    match remaining with
+    | [] => some ((List.append_nil pre).symm ▸ base)
+    | u :: tail => do
+      let head ← row base.next u
+      let more := base.extend (.prepend head (.empty head.next))
+      (List.append_assoc pre [u] tail) ▸ go (pre := pre ++ [u]) tail more
 
 /-- Entering the conditional, reading the boolean and selecting the branch
 consume three machine transitions before the chosen statement starts. -/

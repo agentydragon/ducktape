@@ -115,48 +115,63 @@ private def exactLaws (ps : List HostPromise) (native : Bool) :
 old store once the update carries the proof of its reads. Other statements
 still use the full set of exact laws. -/
 private def advance? (ps : List HostPromise) (native : Bool) (s : State World.probe) (u : LinkedUnit) :
-    Option ((used : Bool) × MachineDeclaration.BudgetFor (Domain ps used) s u) := do
+    Except {t // t = s} ((used : Bool) × MachineDeclaration.BudgetFor (Domain ps used) s u) := do
   if let some write := MachineDeclaration.update? s u then
     let b := write.budget
     return ⟨false,b.threshold,b.next,fun fuel w _ => b.run fuel w trivial⟩
-  step? native ps s u
+  let some b := step? native ps s u | throw ⟨s,rfl⟩
+  return b
 
-/-- A complete prefix needs only the running threshold and successor. Retaining
-a history here would keep every intermediate copy of the linked cell array. -/
-def prefix? (ps : List HostPromise) (s : State World.probe) (us : List LinkedUnit) (nativeSpread := false) :
-    Option (Budget ps s us) :=
-  go (pre := []) us ⟨false, .empty s⟩
+/-- Stream the maximal exact prefix. Return its length so a barrier leaves
+the proven rows available for sharing. The prefix list itself occurs only
+in types, and a failed step gives back its input store. -/
+private def scanPrefix (ps : List HostPromise) (s : State World.probe) (us : List LinkedUnit) (nativeSpread : Bool) :
+    (n : Nat) × Budget ps s (us.take n) :=
+  go (pre := []) us 0 rfl ⟨false, .empty s⟩
 where
-  go {pre : List LinkedUnit} (remaining : List LinkedUnit) (base : Budget ps s pre) :
-      Option (Budget ps s (pre ++ remaining)) :=
+  go {pre : List LinkedUnit} (remaining : List LinkedUnit) (n : Nat) (count : pre.length = n)
+      (base : Budget ps s pre) : (k : Nat) × Budget ps s ((pre ++ remaining).take k) :=
     match remaining with
-    | [] => some ((List.append_nil pre).symm ▸ base)
-    | u :: tail => do
+    | [] => ⟨n, by simpa only [← count, List.append_nil, List.take_length] using base⟩
+    | u :: tail =>
       let ⟨a,cost,t,ran⟩ := base
-      let ⟨b,threshold,next,step⟩ ← advance? ps nativeSpread t u
-      let more : Budget ps s (pre ++ [u]) := ⟨a || b, max cost threshold, next, by
-        intro fuel w hw d
-        rw [MachineExchange.append, M.bind_apply, ran fuel w (fun h => hw (by simp [h])) d]
-        by_cases low : fuel < cost
-        · rw [ite_eq_left low, ite_eq_left (by omega)]
-        rw [ite_eq_right low]
-        change Machine.runUnits fuel [u] (linkState w d t) = _
-        rw [MachinePrefix.runCons u [] (step fuel w (fun h => hw (by simp [h])) d)]
-        simp only [show fuel < max cost threshold ↔ fuel < threshold by omega]
-        rfl⟩
-      (List.append_assoc pre [u] tail) ▸ go (pre := pre ++ [u]) tail more
+      match advance? ps nativeSpread t u with
+      | .error ⟨stopped,eq⟩ => ⟨n, by
+        rw [← count, List.take_left]
+        exact ⟨a,cost,stopped,by rw [eq]; exact ran⟩⟩
+      | .ok ⟨b,threshold,next,step⟩ =>
+        let more : Budget ps s (pre ++ [u]) := ⟨a || b, max cost threshold, next, by
+          intro fuel w hw d
+          rw [MachineExchange.append, M.bind_apply, ran fuel w (fun h => hw (by simp [h])) d]
+          by_cases low : fuel < cost
+          · rw [ite_eq_left low, ite_eq_left (by omega)]
+          rw [ite_eq_right low]
+          change Machine.runUnits fuel [u] (linkState w d t) = _
+          rw [MachinePrefix.runCons u [] (step fuel w (fun h => hw (by simp [h])) d)]
+          simp only [show fuel < max cost threshold ↔ fuel < threshold by omega]
+          rfl⟩
+        (List.append_assoc pre [u] tail) ▸ go (pre := pre ++ [u]) tail (n+1) (by simp [count]) more
 
-/-- Share a complete common prefix only after checking its scopes and first
-tick. If either check fails, the two histories start at the original state. -/
+def prefix? (ps : List HostPromise) (s : State World.probe) (us : List LinkedUnit) (nativeSpread := false) :
+    Option (Budget ps s us) := do
+  let ⟨n,base⟩ := scanPrefix ps s us nativeSpread
+  if h : n = us.length then return (by simpa only [h,List.take_length] using base)
+  none
+
+/-- Share only the completed part of the common prefix, after checking
+its scopes and first tick. A failed comparison restarts both scans. -/
 private def sharedCut (ps : List HostPromise) (s : State World.probe) (us vs : List LinkedUnit) (native : Bool) :
     (k : Nat) × Budget ps s (us.take k) × Budget ps s (vs.take k) := Id.run do
   let empty : (k : Nat) × Budget ps s (us.take k) × Budget ps s (vs.take k) :=
     ⟨0,⟨false,.empty s⟩,false,.empty s⟩
-  let k := MachineExchange.commonPrefixLength us vs
+  let limit := MachineExchange.commonPrefixLength us vs
+  if limit == 0 then return empty
+  let ⟨n,front⟩ := scanPrefix ps s (us.take limit) native
+  let k := min n limit
   if k == 0 then return empty
   let left := us.take k
   let right := vs.take k
-  let some base := prefix? ps s left native | return empty
+  let base : Budget ps s left := by simpa only [List.take_take] using front
   if let .ok ⟨ordered⟩ := MachineExchange.checkOrdered left right then
     if ok : left.isEmpty = right.isEmpty ∧ OrderedMachine.sameStart left right = true then
       return ⟨k,base,base.1,base.2.threshold,base.2.next,by
