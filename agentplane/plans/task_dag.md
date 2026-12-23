@@ -221,6 +221,7 @@ flowchart LR
     SESSION_CLOSE_SUBSCRIPTIONS[Unscheduled: concurrency tests for cancel-on-close]
     COMMAND_WATCH_SUBSCRIPTION_DESIGN[Unscheduled: a subscription kind that runs an agent's command on a schedule]
     COMMAND_WATCH_SUBSCRIPTION_DESIGN -. shared schedule design .-> SCHEDULED_AGENT_WAKE_DESIGN
+    SESSION_GOAL_LOOP[Unscheduled nice-to-have: keep a Session working toward a goal]
     ACTION_WAKE_AS_IDENTITY[Unscheduled: authorize Action-originated wake as caller Identity]
     WAKE_ON_DELIVERY_DESIGN -. wake rule .-> ACTION_WAKE_AS_IDENTITY
     SESSION_INPUT_METADATA[Typed input annotations and provenance]
@@ -393,6 +394,37 @@ can be selected, decide execution location and Identity/authority, output-change
 nonzero/run-failure triggers, hung-command limits, minimum interval/quotas, stop condition and
 payload shape. `SUBSCRIPTION_AUTHORIZATION_DESIGN` remains deferred; the scheduled-wake proposal
 does not authorize command execution or release this source's implementation.
+
+### `SESSION_GOAL_LOOP` — keep a Session working toward a goal
+
+**Unscheduled nice-to-have; no design chosen.** Operator, 2026-12-23 14:48 UTC: "it would be nice
+to have something in agentplane for loops a-la /goal in Claude or codex". A goal loop starts another
+turn whenever the Session goes idle, until a completion condition holds or a budget runs out.
+
+Prior art, looked up 2026-12-23:
+
+- **Claude Code [`/goal`](https://code.claude.com/docs/en/goal):** a Session-scoped, prompt-based
+  Stop hook. After each turn a small model judges the condition against the transcript: met, not
+  yet, or impossible. There is no built-in budget. Evaluation waits while background work runs.
+- **Codex** (`openai/codex` `11be221`, `codex-rs/ext/goal`): a `thread_goals` row holds the
+  objective, a status (`active`, `paused`, `blocked`, `usage_limited`, `budget_limited`,
+  `complete`), a `token_budget` and usage. `continue_if_idle` starts a continuation turn when the
+  thread is idle. The agent reports progress with `update_goal`; the host enforces the budget. The
+  app-server has `thread/goal/{set,get,clear}` ([protocol roster](../native/docs/protocol_roster.md)),
+  and Codex Sessions already offer the model `get_goal`, `create_goal` and `update_goal`. Nothing in
+  Agentplane sets a goal.
+
+**Proposal, not a decision:** a goal record per Session; the Session Dispatcher queues the next turn
+as an ordinary input command when the Session is idle; a hard budget from the start; an optional
+separate judge.
+
+**Open questions:** whether Codex's own idle continuation starts turns outside the Dispatcher's
+queue once an agent calls `create_goal` (unchecked); who may set or clear a goal; how close,
+interrupt and suspend stop the loop ([`SESSION_ADMISSION_CLOSE_REOPEN`](#session_admission_close_reopen--host-stop-on-close));
+where the idle signal comes from (shared with
+[`SESSION_ACTIVITY_STREAM`](#session_activity_stream--schedule-inbox-notices-by-session-idleness));
+how one budget counts usage across harnesses. **Exit:** a chosen contract for these questions and
+implementation nodes for it.
 
 ### `SESSION_INPUT_METADATA` — later typed annotations on input commands
 
