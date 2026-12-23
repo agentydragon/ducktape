@@ -536,5 +536,20 @@ async def expire_retry_window(store: Store, command_id: str) -> None:
         )
 
 
+async def end_lease(store: Store, session_id: str) -> None:
+    """End the Session's ownership lease now instead of waiting for a dead owner's to run out.
+
+    `postgres/lease` tests cover a lease running out on its own.
+    """
+    async with store.engine.begin() as connection:
+        await connection.execute(
+            text(
+                "UPDATE sampler_conversation c SET lease_until=clock_timestamp() "
+                "FROM sampler_session s WHERE s.id=:session_id AND c.id=s.conversation_id"
+            ),
+            {"session_id": session_id},
+        )
+
+
 # The protobuf-generated stubs import google.protobuf directly.
 # gazelle:include_dep @pypi//protobuf

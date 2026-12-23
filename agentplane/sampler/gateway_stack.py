@@ -36,6 +36,9 @@ from agentplane.env.runtime.execution.testing.executor_companion import Executor
 from agentplane.history_service.api.history import history_service_pb2
 from agentplane.history_service.testing.go_service import GoHistoryService, go_history_service, migrate_history_database
 from agentplane.identity.auth import delegation_pb2
+from agentplane.native.codex.testing.requests import InputText, ResponsesRequest
+from agentplane.native.codex.testing.responses_sse import CustomToolCall, response_stream
+from agentplane.native.testing.model_endpoint import ModelExchange
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
@@ -48,7 +51,7 @@ from agentplane.net.peertls.config import (
 from agentplane.policy.testing.policy_controller_process import PolicyControllers
 from agentplane.proto import session_pb2
 from agentplane.sampler import config_pb2 as sampler_config_pb2  # collides with the Dispatcher's config_pb2
-from agentplane.sampler.testing import Endpoint, SamplerTestClient, go_sampler, settings
+from agentplane.sampler.testing import Endpoint, Request, SamplerTestClient, go_sampler, settings
 from agentplane.sampler.testing_store import Store
 from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.electric_role import ensure_electric_role
@@ -113,6 +116,32 @@ async def assert_history_ready(history: GoHistoryService, session_id: str, throu
     (view,) = [entity.view_state for entity in entities.entities if entity.HasField("view_state")]
     assert view.operational.status == history_service_pb2.THREAD_FEED_STATUS_ACTIVE, view
     assert not view.controls.HasField("active_turn_id"), view
+
+
+def cell_blocks(exchange: ModelExchange[Request], call_id: str) -> list[str]:
+    """The text blocks of one code-mode cell's result the model receives.
+
+    A lost exec-server session also reaches the model as a separate notice output under the cell's call ID.
+    """
+    request = ResponsesRequest.model_validate(exchange.request.body)
+    (blocks,) = [
+        blocks
+        for item in (*request.custom_tool_call_outputs, *request.function_call_outputs)
+        if item.call_id == call_id
+        for blocks in [
+            [item.output] if isinstance(item.output, str) else [p.text for p in item.output if isinstance(p, InputText)]
+        ]
+        if blocks and blocks[0].startswith(("Script running", "Script completed", "Script failed"))
+    ]
+    return blocks
+
+
+async def send_cell(exchange: ModelExchange[Request], call_id: str, source: str) -> None:
+    """Answer with one code-mode cell, as the requested model."""
+    async with exchange:
+        await exchange.send(
+            *response_stream([CustomToolCall(call_id, "exec", source)], model=exchange.request.body["model"]).events
+        )
 
 
 @dataclass(frozen=True)

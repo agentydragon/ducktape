@@ -55,8 +55,6 @@ class CentralStack:
     environment: EnvironmentServiceClient
     identity: Identity
     incarnation_uid: str
-    gateway_target: str
-    sampler_pod_name: str
     runner: SandboxRunner
 
     async def sampler_session_status(self, session_id: str) -> harness_host_pb2.Session:
@@ -238,7 +236,6 @@ async def central_stack(cluster: Cluster, *, template: str) -> AsyncIterator[Cen
                 )
             incarnation = ready.observed_state.runtime_incarnation_uid
             sampler_target = await _address(cluster, core, SERVICE, 8083)
-            sampler_pod = await _pod(cluster, core, SERVICE)
             stack.push_async_callback(capture_sampler_diagnostics, cluster, core)
             # Call through the stable Service so Kubernetes can send every request to any replica.
             gateway_target = await _address(cluster, core, "sessions", 8080)
@@ -302,8 +299,6 @@ async def central_stack(cluster: Cluster, *, template: str) -> AsyncIterator[Cen
                 environment=environment,
                 identity=sandbox_identity,
                 incarnation_uid=incarnation,
-                gateway_target=gateway_target,
-                sampler_pod_name=sampler_pod.metadata.name,
                 runner=SandboxRunner(gateway, destination, host_control=host),
             )
         await deployed.wait_for_runner(incarnation)
