@@ -3,16 +3,17 @@ package gateway
 import (
 	"context"
 	"encoding/json"
+	"io/fs"
 	"net/http"
 	"strings"
 )
 
-// HTTPConfig supplies gateway configuration and the generated owner UI.
+// HTTPConfig supplies gateway configuration and the built owner UI.
 type HTTPConfig struct {
 	Owner              OwnerConfig
 	Providers          map[string]ProviderHTTPConfig
 	Bearers            []Bearer
-	Assets             map[string][]byte
+	Assets             fs.FS // A vite_bundle directory.
 	ManagementDocument json.RawMessage
 }
 
@@ -119,32 +120,24 @@ func HTTPServer(ctx context.Context, service *Service, config HTTPConfig) (http.
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(document)
 	})
-	for _, entry := range []struct{ path, asset, contentType string }{{"/", "status.html", "text/html; charset=utf-8"}, {"/main.css", "main.css", "text/css"}, {"/main.js", "main.js", "application/javascript"}} {
-		entry := entry
-		pattern := "GET " + entry.path
-		if entry.path == "/" {
-			pattern = "GET /{$}"
-		}
+	assets := http.FileServerFS(config.Assets)
+	page := func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; connect-src 'self' "+publicWSOrigin+"; style-src 'self'; img-src data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+		assets.ServeHTTP(w, r)
+	}
+	for pattern, serve := range map[string]http.HandlerFunc{
+		"GET /{$}":           page,
+		"GET /main.css":      assets.ServeHTTP,
+		"GET /main.js":       assets.ServeHTTP,
+		"GET /chunks/{name}": assets.ServeHTTP,
+	} {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path != entry.path {
-				http.NotFound(w, r)
-				return
-			}
 			if !owner.loggedIn(r) {
 				http.Redirect(w, r, "/auth/login", http.StatusSeeOther)
 				return
 			}
-			data, ok := config.Assets[entry.asset]
-			if !ok {
-				http.Error(w, "asset unavailable", http.StatusInternalServerError)
-				return
-			}
-			if entry.asset == "status.html" {
-				w.Header().Set("Referrer-Policy", "no-referrer")
-				w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; connect-src 'self' "+publicWSOrigin+"; style-src 'self'; img-src data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
-			}
-			w.Header().Set("Content-Type", entry.contentType)
-			_, _ = w.Write(data)
+			serve(w, r)
 		})
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -19,9 +19,6 @@ and delete it here when it lands. Serve Python apps with
       hand-written `dev.mjs`.
 - [ ] `finance/augur/frontend`: one unsplit `main.js` without `minify`, a separate Tailwind CLI step,
       relative asset URLs, and its own nginx image.
-- [ ] `attendant/viewer` and `platform_sessions/frontend`: their servers list `main.js` and `main.css`
-      by name and must also serve `chunks/`. The latter's page is `status.html`, while the shared
-      config expects `index.html`.
 - [ ] `haku/console/frontend`: hashed names under `/_console/` come from `spa_bundle(fingerprint = True)`.
       Vite's own hashing replaces `spa_fingerprint.py`.
 - [ ] Single-file IIFE bundles, called through `esbuild()` directly: the visual-test harnesses,

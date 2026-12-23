@@ -16,7 +16,7 @@ from typing import Any, Literal
 import pytest
 import pytest_bazel
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import JSONResponse, Response
 from PIL import Image
 from playwright.async_api import Browser, Page, Playwright, expect
 from python.runfiles import Runfiles
@@ -110,18 +110,6 @@ async def dashboard(runfiles: Runfiles) -> AsyncIterator[tuple[str, dict[str, An
         if request.url.path == "/":
             response.headers["Content-Security-Policy"] = _CSP
         return response
-
-    @app.get("/")
-    def index() -> FileResponse:
-        return FileResponse(frontend / "status.html")
-
-    @app.get("/main.css")
-    def css() -> FileResponse:
-        return FileResponse(frontend / "main.css", media_type="text/css")
-
-    @app.get("/main.js")
-    def javascript() -> FileResponse:
-        return FileResponse(frontend / "main.js", media_type="application/javascript")
 
     @app.get("/favicon.ico")
     def favicon() -> Response:
@@ -275,6 +263,7 @@ async def dashboard(runfiles: Runfiles) -> AsyncIterator[tuple[str, dict[str, An
             state["interactive_state"] = "verified"
         return {"result": state["finish_outcome"]}
 
+    app.frontend("/", directory=frontend, fallback=None)
     async with serve_app(app) as origin:
         try:
             yield origin, state

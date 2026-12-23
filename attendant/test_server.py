@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 from collections.abc import Iterator
 from typing import cast
@@ -94,13 +95,13 @@ def _route_headers(provider: str = "one") -> dict[str, str]:
 def test_bundle_served_under_viewer_policy(client: TestClient) -> None:
     index = client.get("/")
     assert index.status_code == 200
-    assert '<script type="module" src="/main.js"></script>' in index.text
-    assert 'href="/main.css"' in index.text
     policy = index.headers["content-security-policy"]
     assert "connect-src 'self' wss://attendant.example.test" in policy
     assert "img-src data:" in policy
     assert "frame-ancestors 'none'" in policy
-    for asset in ("/main.js", "/main.css"):
+    assets = re.findall(r'(?:src|href)="(/[^"]+)"', index.text)
+    assert "/main.js" in assets
+    for asset in assets:
         assert client.get(asset).status_code == 200
 
 

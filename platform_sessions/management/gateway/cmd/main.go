@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"os"
 	"os/signal"
@@ -15,7 +16,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/agentydragon/ducktape/platform_sessions/frontend"
 	"github.com/agentydragon/ducktape/platform_sessions/management/gateway"
 	providerpb "github.com/agentydragon/ducktape/platform_sessions/provider/providerpb"
 	"github.com/bazelbuild/rules_go/go/runfiles"
@@ -149,9 +149,9 @@ func run() error {
 			return fmt.Errorf("locate platform sessions frontend runfiles: %w", err)
 		}
 	}
-	frontendAssets, err := frontend.Load(filepath.Clean(frontendDirectory))
-	if err != nil {
-		return err
+	frontendAssets := os.DirFS(frontendDirectory)
+	if _, err := fs.Stat(frontendAssets, "index.html"); err != nil {
+		return fmt.Errorf("platform sessions frontend: %w", err)
 	}
 	handler, err := gateway.HTTPServer(ctx, service, gateway.HTTPConfig{Owner: gateway.OwnerConfig{Issuer: os.Getenv("PLATFORM_SESSIONS_ISSUER"), ClientID: os.Getenv("PLATFORM_SESSIONS_CLIENT_ID"), ClientSecret: os.Getenv("PLATFORM_SESSIONS_CLIENT_SECRET"), SessionSecret: os.Getenv("PLATFORM_SESSIONS_SESSION_SECRET"), PublicBaseURL: os.Getenv("PLATFORM_SESSIONS_PUBLIC_BASE_URL"), AllowedSubject: os.Getenv("PLATFORM_SESSIONS_ALLOWED_SUBJECT")}, Providers: providers, Bearers: bearers, Assets: frontendAssets, ManagementDocument: managementDoc})
 	if err != nil {
