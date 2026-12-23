@@ -200,6 +200,7 @@ func TestTemplateFieldsUpgrade(t *testing.T) {
 	fc.WorkspaceVolume = &templatespec.WorkspaceVolume{Name: "workspace", Layout: fc.StateVolume.Layout, Claim: pod.StateVolume.Claim}
 	specs := map[string]*templatespec.SandboxTemplateSpec{"pod": pod, "vm": vm, "fc": fc}
 	ids := map[string]uuid.UUID{}
+	specs["legacy"] = fc
 	for name, spec := range specs {
 		ids[name] = uuid.New()
 		raw, err := json.Marshal(spec)
@@ -213,8 +214,21 @@ func TestTemplateFieldsUpgrade(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// A previous replica replaces a Firecracker template during the writer rollout.
+	migratetest.UpTo(t, db, schema, 30)
+	raw, err := json.Marshal(pod)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, "UPDATE environment_template SET spec=$1 WHERE name='legacy'", raw); err != nil {
+		t.Fatal(err)
+	}
+	delete(specs, "legacy")
 	if err := Up(ctx, db); err != nil {
 		t.Fatal(err)
+	}
+	if postgres.Count(t, db, `SELECT count(*) FROM pg_attribute WHERE attrelid='environment_template'::regclass AND attname='spec' AND NOT attisdropped`) != 0 {
+		t.Fatal("legacy template spec still present")
 	}
 	store, err := Open(ctx, url, 4)
 	if err != nil {
@@ -243,15 +257,7 @@ func TestTemplateFieldsUpgrade(t *testing.T) {
 			t.Fatalf("typed update %s: %+v, %v", name, got, err)
 		}
 	}
-	// A replica from before this migration can still replace the whole spec.
-	raw, err := json.Marshal(pod)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.ExecContext(ctx, "UPDATE environment_template SET spec=$1 WHERE name='fc'", raw); err != nil {
-		t.Fatal(err)
-	}
-	got, err := store.TemplateCreatedBy(ctx, "fc", TemplateCreateKey{Caller: "caller", Key: "key"})
+	got, err := store.TemplateCreatedBy(ctx, "legacy", TemplateCreateKey{Caller: "caller", Key: "key"})
 	if err != nil || !equality.Semantic.DeepEqual(got.Spec, *pod) {
 		t.Fatalf("legacy update: %+v, %v", got, err)
 	}
