@@ -158,10 +158,12 @@ async def _select_first_rollout(page: Page) -> None:
     marker = page.locator("[data-product-rollout-event-marker]").last
     marker_month = await marker.get_attribute("data-product-rollout-event-marker-month")
     assert marker_month is not None
-    # The hover line is drawn over the marker: click only once it is there.
+    # The chart draws its hover line over the marker, and the press must still reach the marker.
+    # `marker.click()` would move and retry when another element is on top, so press the mouse directly.
     await marker.hover()
     await page.locator(f"[data-product-fan-hover-month='{marker_month}']").wait_for(state="visible", timeout=30_000)
-    await marker.click()
+    await page.mouse.down()
+    await page.mouse.up()
     await page.locator(
         f"[data-product-rollout-event-month='{marker_month}'][data-product-rollout-event-month-selected='true']"
     ).wait_for(state="visible", timeout=30_000)
