@@ -29,7 +29,6 @@ from authlib.integrations.starlette_client import OAuth, OAuthError
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from fastapi.staticfiles import StaticFiles
 from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter, Gauge, generate_latest
 from starlette.middleware.sessions import SessionMiddleware
 
@@ -45,6 +44,7 @@ from aiquota.models import (
 )
 from aiquota.providers.base import SupportsHistory
 from aiquota.render.view_model import AllQuotasView, to_view
+from util.vite_bundle_files import ViteBundleFiles
 
 _CACHE_CONTROL = {"Cache-Control": "no-store"}
 _MAX_CAPTURE_BYTES = 1024 * 1024
@@ -682,7 +682,9 @@ def create_app(
         async def frontend_entry(request: Request) -> RedirectResponse | object:
             if request.session.get("aiquota_user") != browser_oauth.username:
                 return RedirectResponse(url="/auth/login", status_code=303)
-            return FileResponse(frontend_dir / "index.html") if frontend_dir else {"status": "frontend unavailable"}
+            if frontend_dir is None:
+                return {"status": "frontend unavailable"}
+            return FileResponse(frontend_dir / "index.html", headers=_CACHE_CONTROL)
 
         app.add_middleware(
             SessionMiddleware,
@@ -693,6 +695,6 @@ def create_app(
         )
 
     if frontend_dir is not None:
-        app.mount("/", StaticFiles(directory=str(frontend_dir), html=True), name="frontend")
+        app.mount("/", ViteBundleFiles(directory=frontend_dir, html=True), name="frontend")
 
     return app

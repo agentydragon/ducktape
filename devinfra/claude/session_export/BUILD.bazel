@@ -318,6 +318,7 @@ py_library(
         ":store",
         ":supervisor",
         "//util:oidc_login",
+        "//util:vite_bundle_files",
         "@pypi//fastapi",
         "@pypi//httpx",
         "@pypi//pydantic",
