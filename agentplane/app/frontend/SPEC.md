@@ -361,6 +361,12 @@ ownership. A confirmed deletion removes just that row, preserving the search and
 details. An uncertain result refreshes the inventory in place and offers a retry for unfinished
 deletions, including claims still terminating. The page never retries a deletion automatically.
 
+**Delete unused** includes eligible volumes matching the current search, across the whole
+inventory when the search is empty. It skips attached volumes, deletions already in progress,
+claims with uncertain ownership and harness stores without a successful Session lookup or
+with retained Sessions. The confirmation lists the exact volumes and total capacity.
+Each deletion is checked independently. Failures identify the affected volumes.
+
 The Sandboxes list includes a Runtime assignments table from the EnvironmentService's paginated
 inventory. It shows each Environment's Runtime generation, incarnation, host and port, expected peer
 URI, admission mode, and accepted boot ID. Refresh reloads every page; selecting an Environment

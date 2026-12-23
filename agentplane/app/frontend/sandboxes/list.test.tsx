@@ -601,6 +601,51 @@ it("offers deletion only for unattached volumes with confirmed claim ownership",
   );
 });
 
+it("only submits confirmed unused volumes and continues after a per-volume refusal", async () => {
+  vi.spyOn(sessionClient, "listIdentitySessions").mockResolvedValue([
+    create(SessionSchema, { sessionId: "detached", status: { detached: true, harnessStoreUid: "keep" } }),
+  ]);
+  const workspace = create(VolumeSchema, {
+    request: { uid: "workspace", purpose: "Workspace" },
+    claimUid: "pinned",
+    backingState: "Bound",
+  });
+  const store = (uid: string) =>
+    create(VolumeSchema, {
+      request: { uid, purpose: "HarnessStore" },
+      claimUid: uid,
+      backingState: "Bound",
+    });
+  const protectedRows = [
+    store("keep"),
+    { ...workspace, request: { ...workspace.request!, uid: "attached" }, environmentUid: "sandbox" },
+    { ...store("uncertain"), backingState: "Replaced" },
+    { ...store("retry"), deleting: true, backingState: "Terminating" },
+  ];
+  vi.mocked(sandboxClient.listVolumes)
+    .mockResolvedValueOnce([workspace, ...protectedRows, store("unused")])
+    .mockResolvedValue([workspace, ...protectedRows]);
+  const remove = vi
+    .spyOn(sandboxClient, "deleteVolume")
+    .mockRejectedValueOnce(new Error("Now attached"))
+    .mockResolvedValue(undefined);
+  const container = await renderWithMantine(
+    <MemoryRouter>
+      <VolumesPage />
+    </MemoryRouter>
+  );
+  const bulk = [...container.querySelectorAll("button")].find((b) => b.textContent === "Delete unused (2)")!;
+  await act(async () => bulk.click());
+  expect(remove).not.toHaveBeenCalled();
+  const confirm = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
+    (b) => b.textContent === "Delete 2 volumes"
+  )!;
+  await act(async () => confirm.click());
+  expect(remove.mock.calls).toEqual([["workspace"], ["unused"]]);
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain("workspace. Now attached");
+  expect(sandboxClient.listVolumes).toHaveBeenCalledTimes(2);
+});
+
 it("refreshes after an unconfirmed delete and lets the operator finish it explicitly", async () => {
   const request = { uid: "volume-a", purpose: "Workspace" };
   vi.mocked(sandboxClient.listVolumes)
