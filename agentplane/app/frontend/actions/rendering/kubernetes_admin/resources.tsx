@@ -1,7 +1,7 @@
 import { Code, Paper, Stack, Text } from "@mantine/core";
 import type { JSX } from "react";
 import { stringify } from "yaml";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Disclosure, DisclosureBody } from "../../../../../../util/frontend/disclosure";
 import { TextBlock } from "../../../ui/text_block";

@@ -1,6 +1,6 @@
 import { Badge, Group, Stack, Text } from "@mantine/core";
 import type { ReactNode } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { ShellCommandView } from "../../ui/shell_command_view";
 import { TextBlock } from "../../ui/text_block";

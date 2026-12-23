@@ -1,6 +1,6 @@
 import { Stack, Text } from "@mantine/core";
 import type { JSX } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { TextBlock } from "../../../ui/text_block";
 import type { ActionOutcome } from "../presentation";

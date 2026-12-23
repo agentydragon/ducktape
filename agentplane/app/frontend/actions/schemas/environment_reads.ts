@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 type EnvironmentTarget = { name?: string | undefined; uid: string };
 

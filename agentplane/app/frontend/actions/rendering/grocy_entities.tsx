@@ -1,6 +1,6 @@
 import { Anchor, Stack } from "@mantine/core";
 import type { ReactNode } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Line } from "../../ui/line";
 import { JsonBlock } from "../../ui/text_block";

@@ -1,4 +1,4 @@
-import type { z } from "zod";
+import type * as z from "zod";
 
 import { sessionReads } from "../schemas/session_reads";
 import { fixedActionNotification, readDecision } from "./common";

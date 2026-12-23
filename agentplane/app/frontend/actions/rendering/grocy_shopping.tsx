@@ -1,6 +1,6 @@
 import { Stack } from "@mantine/core";
 import type { JSX, ReactNode } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Line } from "../../ui/line";
 import type { GrocyReferenceSummary } from "../../../../action_service/api/contracts/operator_action_service_pb";

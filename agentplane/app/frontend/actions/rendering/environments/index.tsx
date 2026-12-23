@@ -1,6 +1,6 @@
 import { Badge, Stack, Text } from "@mantine/core";
 import type { ReactNode } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { name, target, presentation, compactSessionRead } from "../session_action_presentation";
 import { environmentGetArgs, environmentListArgs } from "../../schemas/environment_reads";

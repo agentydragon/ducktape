@@ -1,6 +1,6 @@
 import { Text } from "@mantine/core";
 import type { JSX } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { CodeBlock } from "../code_block";
 import { Field } from "../field";

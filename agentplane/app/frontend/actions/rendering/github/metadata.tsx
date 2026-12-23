@@ -1,6 +1,6 @@
 import { Stack, Text } from "@mantine/core";
 import type { JSX } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { defineResultPreview, type ResultPreview } from "../result_entry";
 import {

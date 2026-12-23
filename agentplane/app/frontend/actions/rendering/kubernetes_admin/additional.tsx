@@ -1,7 +1,7 @@
 import { Code, Paper, Stack, Text } from "@mantine/core";
 import type { JSX, ReactNode } from "react";
 import { parseDocument } from "yaml";
-import { z } from "zod";
+import * as z from "zod";
 
 import { resourcesGetArguments } from "../../schemas/kubernetes_admin/arguments";
 import { kubernetesTarget } from "../../schemas/kubernetes_admin/target";

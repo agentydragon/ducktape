@@ -1,7 +1,7 @@
 import { Anchor, Stack, Text } from "@mantine/core";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
-import { z } from "zod";
+import * as z from "zod";
 
 import {
   type dispatch,

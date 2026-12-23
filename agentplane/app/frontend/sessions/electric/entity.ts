@@ -1,6 +1,6 @@
 /** Decoding Electric rows into thread entities. */
 import { create, fromBinary } from "@bufbuild/protobuf";
-import { z } from "zod";
+import * as z from "zod";
 import { displayableError } from "../../transport/client";
 import {
   ThreadCommandOutcome,

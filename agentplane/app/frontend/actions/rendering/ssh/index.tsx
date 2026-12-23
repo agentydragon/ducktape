@@ -1,5 +1,5 @@
 import { Badge, Group, Stack, Text } from "@mantine/core";
-import { z } from "zod";
+import * as z from "zod";
 
 import { type ActionPresentation, expandsForRejectedArguments } from "../presentation";
 import { defineResultPreview } from "../result_entry";

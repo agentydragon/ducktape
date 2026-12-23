@@ -1,6 +1,6 @@
 import { Anchor, Badge, Code, Stack, Text } from "@mantine/core";
 import type { JSX, ReactNode } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Line } from "../../ui/line";
 import { moveNodeArguments } from "../schemas/integration_previews";

@@ -1,7 +1,7 @@
 import { resourceListResult } from "./list_result";
 import { Code, Text } from "@mantine/core";
 import type { JSX } from "react";
-import type { z } from "zod";
+import type * as z from "zod";
 
 import { type ActionPresentation, expandsForDetails } from "../presentation";
 import { definePreview, type ArgumentsPreview } from "../entry";

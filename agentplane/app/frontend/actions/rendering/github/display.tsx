@@ -1,6 +1,6 @@
 import { Stack, Text } from "@mantine/core";
 import type { JSX, ReactNode } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import type { githubTitles } from "../../schemas/github/titles";
 import { definePreview, type PreviewProps } from "../entry";
