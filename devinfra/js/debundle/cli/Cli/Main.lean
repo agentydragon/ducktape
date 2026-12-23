@@ -31,7 +31,7 @@ An authored placement with a `startup` deployment section also requires
 normal startup and matching observations in that deployment before publication.
 Its evidence is reported only after the output passes readback. -/
 private def runOne (flagged : Flags) (args : List String)
-    (trial : Option (IO.Ref (Option TrialInput))) : IO UInt32 := do
+    (trial : Option (IO.Ref (Option TrialInput))) (selectorsOnly : Bool := false) : IO UInt32 := do
   let kept ← IO.mkRef ({} : Receipt.History)
   let refusal ← IO.mkRef (none : Option LogRefusal)
   let selectorFailure ← IO.mkRef (none : Option Json)
@@ -195,11 +195,11 @@ private def runOne (flagged : Flags) (args : List String)
       let done ← IO.FS.withTempDir fun work => do
         let tree ← AuthoredSpec.loadTree options.config options.modulesRoot options.modulesManifest
         runAuthored promises emptyMap entry (outDir.getD work) work tree chunkModules standIns
-          flagged.maxImportDepth renameMembers kept refusal selectorFailure guarantees trial
+          flagged.maxImportDepth renameMembers kept refusal selectorFailure guarantees trial selectorsOnly
       match done with
       | some result => return ← finish result []
       | none =>
-        IO.println (verdict "provisional" (← report [("scope", .str "layout")])).compress
+        IO.println (verdict "provisional" (← report [("scope", .str (if selectorsOnly then "selectors" else "layout"))])).compress
         return 0
     if deployment.startup?.isSome then
       throw (IO.userError "deployment startup replay requires an authored selector spec")
@@ -256,7 +256,9 @@ def main (args : List String) : IO UInt32 := do
     let (options, rest) ← IO.ofExcept (flags {} args)
     match rest with
     | "--trial-only" :: spec => runOne options spec (some (← IO.mkRef none))
-    | ["--trial-batch", file, entry] =>
+    | "--trial-batch" :: tail | "--selector-batch" :: tail =>
+      let mode := rest.headD ""
+      let [file, entry] := tail | throw (IO.userError s!"expected {mode} FILE ENTRY")
       let rows ← IO.ofExcept (← readJson file).getArr?
       if rows.isEmpty then throw (IO.userError "expected a nonempty array of trial arguments")
       let cache ← IO.mkRef (none : Option TrialInput)
@@ -267,11 +269,10 @@ def main (args : List String) : IO UInt32 := do
           IO.println (verdict "rejected" [("reason", .str why)]).compress
           code := 1
         | .ok spec =>
-          let status ← runOne options (spec ++ [entry]) (some cache)
+          let status ← runOne options (spec ++ [entry]) (some cache) (mode == "--selector-batch")
           if status != 0 then code := 1
         (← IO.getStdout).flush
       return code
-    | "--trial-batch" :: _ => throw (IO.userError "expected --trial-batch FILE ENTRY")
     | _ => runOne options rest none
   catch e =>
     IO.println (verdict "rejected" [("reason", .str e.toString)]).compress

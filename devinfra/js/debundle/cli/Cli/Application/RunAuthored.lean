@@ -281,7 +281,7 @@ def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out
     (standIns : Bool) (maxImportDepth : Option Nat) (renameMembers : Bool)
     (report : IO.Ref Receipt.History) (refusal : IO.Ref (Option LogRefusal))
     (selectorFailure : IO.Ref (Option Json)) (guarantees : ReportSink)
-    (trial : Option (IO.Ref (Option TrialInput))) :
+    (trial : Option (IO.Ref (Option TrialInput))) (selectorsOnly : Bool := false) :
     IO (Option (Completion guarantees.toCheckContext true)) := do
   let some name := path.fileName | throw (IO.userError "expected an input filename")
   let root := path.parent.getD "."
@@ -362,6 +362,7 @@ def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out
       throw (IO.userError s!"missing chunk_imports.{chunk}; write [] for no requests")
     let origin ← timedStage "select" fun _ => fromSelector (SelectorResolution.certifyWithOriginsDetailed files file input)
     certified := ⟨file, input, rfl, rfl, rfl, rfl, origin⟩ :: certified
+  if selectorsOnly && trial.isSome then return none
   applyResolved promises name root out work files byFile tree certified.reverse chunkModules
     maxImportDepth renameMembers input.parsed.resolvedWithSpans report refusal guarantees trial.isSome
 

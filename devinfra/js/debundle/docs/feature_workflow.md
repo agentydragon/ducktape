@@ -118,3 +118,48 @@ Stop when the question is answered. For broad recovery, repeat from the
 most important unexplained boundary and track source bytes and units alongside
 behavior. Count each original declaration once; generated lines include
 formatting and imports.
+
+## Run a recovery round with several authors
+
+Start each round from the same accepted revision. Hand out disjoint
+behavior questions, not ranges of minified symbols. Give each author the
+entry, dependencies, spec tree, and an ownership index from the last file
+verdict. For example:
+
+```sh
+jq -r '.moves[] | . as $m | .units[] | [$m.source, ., $m.owner] | @tsv' verdict.json > owners.tsv
+```
+
+Unit numbers are coordinates within that capture. Never use them as
+selectors. Check the index even when a name looks new: two plausible names
+can describe the same declaration.
+
+Ask each author for a directory of additions relative to the modules root,
+the expected units and imports in dependency order, one caller that shows
+why they matter, deferred dependencies, and elapsed minutes. Keep the
+coordinator responsible for shared config, validation and publishing.
+Use a time limit and reassign missing work; a dispatched request is not a
+completed handoff.
+
+1. Reject duplicate paths or overlapping units before copying. Check
+   caller relationships, argument roles and stable anchors against source.
+   Keep config order and chunk requests in sync with the additions.
+2. For uncertain selector alternatives run
+   `debundle --equivalence-only --selector-batch layouts.json main.js`.
+   Each row checks the whole selection against the shared input and stops
+   before planning. Inspect all `selectorFailure.outcomes`, including
+   conflicts outside the first diagnostic. Repair them together.
+3. If the combined layout is already ready for publication, go directly to
+   a full run. Failed selection also stops early there. If execution stalls,
+   try a subset without the ordering-sensitive declarations (classes,
+   adjacent declarators or eager initializers). Preserve the omitted files
+   and test them separately before attributing the cost to a specific one.
+4. Compare actual ownership to the handoff, including old units that should
+   stay put. Review emitted sizes and names. Feed the new index and
+   unresolved dependencies into the next round.
+
+For a timing comparison, keep the binary, inputs, row order and machine
+fixed. Time both selector and layout batches with `DEBUNDLE_PROFILE=1`.
+Separate one-time parse and discovery from each row's selection. Reverse
+the run order on the repeat. If parsing dominates both, adding a selector
+pass before every ordinary run will probably make things slower.
