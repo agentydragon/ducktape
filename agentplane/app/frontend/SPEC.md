@@ -36,6 +36,9 @@ checks when the tab returns to the foreground and when a lazy chunk fails to loa
 The served `index.html` names its build in a meta tag. A page without one, such as a development
 server's, makes no check.
 
+The first load leaves out the code editor. Until it arrives, code shows as plain text with hidden
+characters marked, and inline code is uncoloured. If it cannot load, the text stays that way.
+
 ## Agent messages
 
 Links in agent-written Markdown open in a new tab or window, leaving the thread open. Completed

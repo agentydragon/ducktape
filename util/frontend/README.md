@@ -1,6 +1,7 @@
 # Frontend primitives
 
 `Markdown` and `CodeBlock` render untrusted prose and read-only code.
+`CodeBlock` and `InlineCode` fetch CodeMirror on first use, showing plain text until it arrives.
 `JsonView` pretty-prints structured values with the same code widget;
 `HighlightedText` displays pre-serialized JSON or plain text.
 `Disclosure`, `DisclosureCard`, `DisclosureBody` and `ClampedBlock` coordinate

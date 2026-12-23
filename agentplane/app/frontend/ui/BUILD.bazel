@@ -141,6 +141,7 @@ ts_library(
         "//:node_modules/react",
         "//util/frontend:clamped_block",
         "//util/frontend:code_block",
+        "//util/frontend:code_block_languages",
     ],
 )
 
