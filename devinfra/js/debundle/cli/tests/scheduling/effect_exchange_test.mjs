@@ -268,13 +268,34 @@ test("report the direct schedule obligation and the units it would move across",
   }
 });
 
-test("refuse to run ahead a class whose static field reads a binding", () => {
-  // Lean has no proof that the read cannot throw, so the class stays in order.
+test("a static field can read its initialized class binding ahead of the prologue", () => {
+  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "class-self-"));
+  const entry = path.join(root, "entry.mjs");
+  const log = path.join(root, "operations.json");
+  const out = path.join(root, "out");
+  writeFileSync(
+    entry,
+    '!(function () { globalThis.seen = "prologue"; })(); class Box { static self = Box; } export { Box };'
+  );
+  writeFileSync(log, JSON.stringify([{ source: "entry.mjs", units: [1], ...workerLeaf }]));
+  const verdict = move(entry, log, out, 0);
+  assert.equal(verdict.guarantee, "up-to-stop");
+  for (const dir of [root, out]) {
+    const consumer = path.join(dir, "consumer.mjs");
+    writeFileSync(
+      consumer,
+      'import { Box } from "./entry.mjs"; console.log(globalThis.seen); export const same = Box.self === Box;'
+    );
+    assert.deepEqual(observeModule(consumer), { output: "prologue\n", exports: { same: true } });
+  }
+});
+
+test("a static field cannot run before the external binding it reads", () => {
   rejectMove(
-    '!(function () { globalThis.seen = "prologue"; })(); class Box { static self = Box; } export { Box };',
+    "const flag = true; class Box { static enabled = flag; } export { Box, flag };",
     [1],
-    /unit 1 may not complete ahead of crossed units/,
-    workerLeaf
+    /before its initialization \(TDZ\)/,
+    { ...workerLeaf, importOrder: ["entry.mjs"] }
   );
 });
 
