@@ -255,7 +255,7 @@ func TestSessionHistoryIsReadOverGRPC(t *testing.T) {
 	}
 	ctx := callContext(t)
 
-	events, err := server.client.ReadSessionEvents(ctx, &historypb.ReadSessionEventsRequest{SessionId: sessionID.String(), AfterCursor: 1, Limit: 1})
+	events, err := server.client.ReadSessionEvents(ctx, &historypb.ReadSessionEventsRequest{SessionId: sessionID.String(), Select: &historypb.ReadSessionEventsRequest_AfterCursor{AfterCursor: 1}, Limit: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

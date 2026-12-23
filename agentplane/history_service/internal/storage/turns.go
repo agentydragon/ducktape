@@ -1,9 +1,11 @@
 package storage
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/sqlcdb"
@@ -161,4 +163,103 @@ func kindEntries(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, after, th
 		return nil, err
 	}
 	return loadEntries(ctx, tx, sessionID, references)
+}
+
+// SelectedTurnsLimit bounds the turns one ReadSessionEvents page selects.
+const SelectedTurnsLimit = 20
+
+// confirmedInputScan bounds the confirmed inputs looked at before a selected turn's TurnStarted.
+const confirmedInputScan = 32
+
+// turnWindows resolves turn IDs into ascending, disjoint cursor windows: each turn's range as ListTurns reports it,
+// widened to the earliest confirmed input naming the turn after the previous TurnStarted.
+func turnWindows(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, last uint64, turnIDs []string) ([]cursorWindow, error) {
+	if len(turnIDs) == 0 || len(turnIDs) > SelectedTurnsLimit {
+		return nil, invalid("turn selection")
+	}
+	wanted := make(map[string]*historypb.SessionTurn, len(turnIDs))
+	for _, id := range turnIDs {
+		wanted[id] = nil
+	}
+	// Every TurnStarted from the tail back to the oldest selected turn, newest first.
+	var starts []*eventlogpb.EventEntry
+	missing := len(wanted)
+	for upper := last; missing > 0 && upper > 0; {
+		page, err := kindEntries(ctx, tx, sessionID, 0, upper, historypb.EventKind_EVENT_KIND_TURN_STARTED, turnScanPage, true)
+		if err != nil {
+			return nil, err
+		}
+		for _, entry := range page {
+			starts = append(starts, entry)
+			id := entry.GetEvent().GetTurnStarted().GetTurnId()
+			if turn, selected := wanted[id]; selected && turn == nil {
+				wanted[id] = &historypb.SessionTurn{TurnId: id, FirstCursor: entry.GetCursor()}
+				if missing--; missing == 0 {
+					break
+				}
+			}
+		}
+		if len(page) < turnScanPage {
+			break
+		}
+		upper = page[len(page)-1].GetCursor() - 1
+	}
+	if missing > 0 {
+		return nil, fmt.Errorf("%w: turn", ErrNotFound)
+	}
+	turns := make([]*historypb.SessionTurn, 0, len(wanted))
+	for _, turn := range wanted {
+		turns = append(turns, turn)
+	}
+	slices.SortFunc(turns, func(a, b *historypb.SessionTurn) int { return cmp.Compare(b.GetFirstCursor(), a.GetFirstCursor()) })
+	if err := completeTurns(ctx, tx, sessionID, turns, last); err != nil {
+		return nil, err
+	}
+	windows := make([]cursorWindow, 0, len(turns))
+	for _, turn := range turns {
+		window := cursorWindow{first: turn.GetFirstCursor(), last: last}
+		// starts is newest first: the next newer TurnStarted ends a turn without a completion, and the next older
+		// one bounds its confirmed inputs.
+		var previous uint64
+		for _, start := range starts {
+			switch cursor := start.GetCursor(); {
+			case cursor > turn.GetFirstCursor() && turn.CompletedCursor == nil:
+				window.last = cursor - 1
+			case cursor < turn.GetFirstCursor() && previous == 0:
+				previous = cursor
+			}
+		}
+		if turn.CompletedCursor != nil {
+			window.last = turn.GetCompletedCursor()
+		}
+		if previous == 0 {
+			older, err := kindEntries(ctx, tx, sessionID, 0, turn.GetFirstCursor()-1, historypb.EventKind_EVENT_KIND_TURN_STARTED, 1, true)
+			if err != nil {
+				return nil, err
+			}
+			if len(older) > 0 {
+				previous = older[0].GetCursor()
+			}
+		}
+		inputs, err := kindEntries(ctx, tx, sessionID, previous, turn.GetFirstCursor()-1, historypb.EventKind_EVENT_KIND_HARNESS_USER_MESSAGE_CONFIRMED, confirmedInputScan, true)
+		if err != nil {
+			return nil, err
+		}
+		for _, input := range inputs {
+			if input.GetEvent().GetHarnessUserMessageConfirmed().GetTurnId() == turn.GetTurnId() {
+				window.first = input.GetCursor()
+			}
+		}
+		windows = append(windows, window)
+	}
+	slices.SortFunc(windows, func(a, b cursorWindow) int { return cmp.Compare(a.first, b.first) })
+	merged := windows[:1]
+	for _, window := range windows[1:] {
+		if top := &merged[len(merged)-1]; window.first <= top.last+1 {
+			top.last = max(top.last, window.last)
+			continue
+		}
+		merged = append(merged, window)
+	}
+	return merged, nil
 }

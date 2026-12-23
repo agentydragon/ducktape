@@ -74,8 +74,11 @@ export function historyArchive(): {
   return {
     routes: [
       rpcRoute(HistoryService.method.readSessionObservations, (input) => observationPage(archive, input)),
-      rpcRoute(HistoryService.method.readSessionEvents, ({ afterCursor, limit, kinds }) => {
+      rpcRoute(HistoryService.method.readSessionEvents, ({ select, limit, kinds }) => {
         const lastCursor = archive.at(-1)!.cursor;
+        if (select.case !== undefined && select.case !== "afterCursor")
+          throw new ConnectError("the fake reads only after a cursor", Code.Unimplemented);
+        const afterCursor = select.value ?? 0n;
         if (limit < 1 || limit > 1000 || afterCursor > lastCursor)
           throw new ConnectError("invalid history page", Code.InvalidArgument);
         const entries = archive

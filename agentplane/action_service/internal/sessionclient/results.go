@@ -148,7 +148,7 @@ func ReadTurns(ctx context.Context, history historypb.HistoryServiceClient, requ
 	// the same check confirms that untrusted cursor bounds remain inside the Session's current
 	// retained prefix; new events after the pinned tail are not mixed into older pages.
 	probe, err := history.ReadSessionEvents(ctx, &historypb.ReadSessionEventsRequest{
-		SessionId: sessionID.String(), AfterCursor: 0, Limit: 1,
+		SessionId: sessionID.String(), Limit: 1,
 	})
 	if err != nil {
 		if ctx.Err() != nil {
@@ -186,7 +186,7 @@ func ReadTurns(ctx context.Context, history historypb.HistoryServiceClient, requ
 	for after < cursor.Through {
 		pageAfter := after
 		events, readErr := history.ReadSessionEvents(ctx, &historypb.ReadSessionEventsRequest{
-			SessionId: sessionID.String(), AfterCursor: after, Limit: limit,
+			SessionId: sessionID.String(), Select: &historypb.ReadSessionEventsRequest_AfterCursor{AfterCursor: after}, Limit: limit,
 			// Keep in sync with TurnProjection.Add. Older History replicas
 			// return all kinds; Add ignores unrelated observations.
 			Kinds: []historypb.EventKind{
@@ -307,7 +307,7 @@ func validateTurnPageCursor(
 	// Page cursors are untrusted hints. Verify that the after position is still retained as a
 	// turn boundary, so editing the base64 payload cannot start a page in the middle of a turn.
 	page, err := history.ReadSessionEvents(ctx, &historypb.ReadSessionEventsRequest{
-		SessionId: sessionID.String(), AfterCursor: cursor.AfterCursor - 1, Limit: 1,
+		SessionId: sessionID.String(), Select: &historypb.ReadSessionEventsRequest_AfterCursor{AfterCursor: cursor.AfterCursor - 1}, Limit: 1,
 	})
 	if err != nil {
 		return err

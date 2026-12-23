@@ -168,7 +168,18 @@ message KindCount {
 
 message ReadSessionEventsRequest {
   string session_id = 1;
-  uint64 after_cursor = 2;
+  // The window the page reads; none reads from the beginning.
+  oneof select {
+    // Exclusive. Zero reads from the beginning.
+    uint64 after_cursor = 2;
+    // The newest limit matching entries below this cursor, in ascending order. Zero or above the
+    // committed tail plus one is INVALID_ARGUMENT, as an after_cursor above the tail is.
+    uint64 before_cursor = 6;
+    // These turns, in cursor order: each turn's range as ListSessionTurns reports it, from the
+    // earliest confirmed input naming the turn before its TurnStarted. At most 20; NOT_FOUND if
+    // the Session has no such turn.
+    TurnIds turns = 7;
+  }
   uint32 limit = 3;
   // Empty reads the full journal. Otherwise limit counts matching entries only.
   // Filtered reads omit settlements and still report removed ranges across the
@@ -176,21 +187,26 @@ message ReadSessionEventsRequest {
   repeated EventKind kinds = 4;
 }
 
+message TurnIds {
+  repeated string turn_ids = 1;
+}
+
 message ReadSessionEventsResponse {
   uint64 last_cursor = 1;
-  // Runner entries in ascending cursor order. For unfiltered reads, a cursor missing between them, between
-  // after_cursor and the first of them, or after the last of them when the page returns fewer
-  // entries than its limit, is covered by a range of one of `settlements` or of `removed`.
+  // Runner entries in ascending cursor order. For unfiltered reads, a cursor of the selected window
+  // missing between them, before the first of them, or after the last of them when the page holds
+  // the window's last entry, is covered by a range of one of `settlements` or of `removed`.
+  // Cursors between two selected turns are outside the window.
   repeated .agentplane.proto.EventEntry entries = 2;
   // Absent for imported history without a retained runner attachment.
   SessionFeedState feed_state = 3;
-  // Every settlement whose completion entry or settled range falls after after_cursor and at or
-  // before the last returned entry, including ranges below after_cursor that a reader may have
+  // Every settlement whose completion entry or settled range falls in the window, from its start
+  // through its last returned entry, including ranges below the window that a reader may have
   // read before they were settled.
   repeated SettledDeltas settlements = 4;
   // Every range of cursors deliberately deleted from stored history (an operator's cleanup, not a
-  // settlement) that intersects the window after after_cursor, which ends at the last returned
-  // entry, or at last_cursor when the page returns fewer entries than its limit.
+  // settlement) that intersects the window. Its scan ends at the last returned entry, or at the
+  // window's end when the page holds the window's last matching entry.
   repeated CursorRange removed = 5;
 }
 
