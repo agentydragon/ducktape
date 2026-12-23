@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 
@@ -1444,6 +1444,67 @@ test("authored trials reuse discovery but isolate verdicts and never publish", (
   const refused = trial(["--trial-only", ...row, source]);
   assert.equal(refused.status, 1);
   assert.ok(JSON.parse(refused.stdout).refusal.scheduleFailure.exactExchange);
+});
+
+test("trial batches stream flushed proposal findings on stderr before completion", async () => {
+  const dir = path.join(tmp, "streamed-trials");
+  mkdirSync(dir);
+  const entry = path.join(dir, "main.js");
+  writeFileSync(entry, declarations);
+  const row = ["--spec-config", config, "--modules-root", modules, "--chunk", "main=main.js"];
+  const batch = path.join(dir, "batch.json");
+  writeFileSync(batch, JSON.stringify([[null], row, row, row]));
+  const child = spawn(process.env.DEBUNDLE, ["--equivalence-only", "--trial-batch", batch, entry]);
+  let stderr = "";
+  let stdout = "";
+  let pending = "";
+  let resolveFirst;
+  const firstEvent = new Promise((resolve) => (resolveFirst = resolve));
+  child.stdout.setEncoding("utf8");
+  child.stdout.on("data", (chunk) => (stdout += chunk));
+  child.stderr.setEncoding("utf8");
+  child.stderr.on("data", (chunk) => {
+    stderr += chunk;
+    pending += chunk;
+    const newline = pending.indexOf("\n");
+    if (newline >= 0 && resolveFirst) {
+      resolveFirst(JSON.parse(pending.slice(0, newline)));
+      resolveFirst = undefined;
+    }
+  });
+  const first = await firstEvent;
+  assert.equal(first.event, "finding");
+  assert.equal(first.kind, "refusal");
+  assert.equal(first.index, 1);
+  assert.equal(typeof first.claims.reason, "string");
+  assert.equal(child.exitCode, null, "first proposal should be reported while later proposals remain");
+  const exit = await new Promise((resolve, reject) => {
+    child.once("error", reject);
+    child.once("close", (status, signal) => resolve({ status, signal }));
+  });
+  assert.equal(exit.signal, null);
+  assert.equal(exit.status, 1);
+  const events = stderr.trim().split("\n").map(JSON.parse);
+  assert.equal(events[0].event, "finding");
+  assert.equal(events[0].kind, "refusal");
+  assert.equal(events[0].index, 1);
+  assert.equal(typeof events[0].claims.reason, "string");
+  const proposals = events.filter(({ event }) => event === "proposal");
+  assert.deepEqual(
+    proposals.map(({ index }) => index),
+    [1, 2, 3, 4]
+  );
+  assert.ok(Number.isInteger(proposals[0].elapsedMs) && proposals[0].elapsedMs >= 0);
+  assert.ok(events.some(({ event, stage }) => event === "progress" && stage === "parse"));
+  assert.ok(events.some(({ event, kind }) => event === "finding" && kind === "refusal"));
+  assert.deepEqual(
+    stdout
+      .trim()
+      .split("\n")
+      .map(JSON.parse)
+      .map(({ status }) => status),
+    ["rejected", "provisional", "provisional", "provisional"]
+  );
 });
 
 test("trial layouts start from the original live imports after a refused write", () => {

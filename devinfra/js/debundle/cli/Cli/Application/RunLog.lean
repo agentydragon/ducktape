@@ -75,7 +75,7 @@ def checkedGraphLog (promises : List CoreJS.HostPromise) (entry : String) (input
         fun _ => ⟨⟨start.val, levels, start.property, run⟩, pinned⟩⟩
   else
     match run : applyAll (leveled (·.layout.strength) (·.apply · existing)) (start.val, #[]) requests with
-    | .error why => ofLog refusal (.error why)
+    | .error why => ofLog refusal guarantees.finding (.error why)
     | .ok (state, levels) =>
       record []
       let ⟨report, source⟩ ← timedStage "startup" fun _ => state.report guarantees (numberLevels (acceptedNumbers requests.length ([] : List LogRefusal)) levels)

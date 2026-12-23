@@ -264,10 +264,10 @@ private def applyResolved (input : TrialInput) (root out work : System.FilePath)
   let result ← timedStage "execute" fun _ => IO.ofExcept (explainLog (SelectorReadback.execute init existing steps))
   if let .error _ := result then
     record { moves := batch.moves, rejected := batch.check }
-  let (run, found) ← ofLog refusal result
+  let (run, found) ← ofLog refusal guarantees.finding result
   record batch.history
   -- Renames are numbered after all owners and import-only requests.
-  let plan ← ofLog refusal ((SelectorRealization.planEdits run facts renameMembers).mapError
+  let plan ← ofLog refusal guarantees.finding ((SelectorRealization.planEdits run facts renameMembers).mapError
     fun (i, why) => { operation := batch.count + i, refusal := Refusal.ofReason why.reason })
   record (batch.history plan.names.kept.toList)
   if trial then
