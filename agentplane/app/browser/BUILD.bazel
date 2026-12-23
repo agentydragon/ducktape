@@ -12,11 +12,6 @@ _BROWSER_IMAGE_EXEC_PROPERTIES = {
         RYUK_DIGEST,
         NGINX_UNPRIVILEGED_DIGEST,
     ]),
-    # Each shard runs Chromium, PostgreSQL, Electric and the Go services under test. At the 3 CPUs
-    # BuildBuddy sized them at, test_thread_browser shards averaged 2 busy cores and spent up to 56 s
-    # waiting for CPU (PSI). In the slowest, pages ran about 10x slower and 5 s waits after a reload failed:
-    # https://app.buildbuddy.io/invocation/2532c0b1-b4ca-59ff-a5f1-1d8a598b6041
-    "test.EstimatedCPU": "4",
 }
 
 py_test(
