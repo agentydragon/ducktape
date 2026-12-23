@@ -215,10 +215,8 @@ four failed and 13 succeeded (six central sampler, seven Codex).
   11:45:04–05 had 4,701 with it. All 22 retained input commands for those
   seven targets were notices. A work assignment can also arrive in mail.
   [Codex standing instructions](../env/runtime/docs/session_protocol.md#standing-instructions-across-a-resume)
-  make misplacement consequential, but I couldn't verify their first requests.
-  Scoped Langfuse `events_full` queries for these IDs (11:15–12:10,
-  Session field and App metadata key) returned no matches. This may reflect
-  attribution, storage or timing.
+  make misplacement consequential. The Langfuse check below recovers evidence
+  of the PR instruction change, but no failed override.
 - In the group associated with `d8a517aa`, five workers (`6163ca03`,
   `07fbff66`, `ed436742`, `19e312ec`, `185963f0`) received **53**
   successful, human-approved `submit_input` Actions (11 + 10 + 14 + 9 + 9)
@@ -231,28 +229,116 @@ four failed and 13 succeeded (six central sampler, seven Codex).
 
 ## Were agents throwing away the guide?
 
-Position 184 (`5971b1ca`) reports repeated reads “effectively into /dev/null”.
-I found repeated references but **no confirmed discard** in this screen.
-In 112 sampled request pairs across 21 Sessions, a preceding custom tool
-call contained `agentplane guide /`. Eighteen matched the GitHub path;
-15 of those had `subscribe` in the following output. Session `dd0a8888`
-alone accounts for seven GitHub matches. The single pair containing
-`/dev/null` (`6163ca03`, turn `6eade9e4`, input `896a75fb`) redirected
-another command's stderr. The guide command didn't filter its output to a
-heading. My SQL query extracted a heading as a marker from 8,098 characters
-of combined tool output in the model request. That confirms some guide text
-reached the model. It doesn't tell us whether the whole guide arrived or
-how much the agent used.
+Position 184 reports repeated reads “effectively into /dev/null”. At 221
+the operator asked to include Sessions outside authored Threads. **No
+confirmed discard** in the expanded search. The strongest apparent example
+actually passed the guide's opening, body and ending to the model. We did
+find deliberate filtering, repeated reads, delayed results and one failed
+command.
 
-These counts are **text matches**, not distinct shell executions.
-Two GitHub hits (`d897cc19`, `3e7dbdaa`) were edits to guidance.
-I checked explicit `await tools.exec_command` wrappers for `text(` and
-output headings. Several outputs contained the heading; others used filters
-(e.g. `tail -36`). A wrapper can print only unrelated results. Dynamic
-commands, nonadjacent calls, native harnesses and truncated output are
-blind spots. The standing guidance requires an egress check before GitHub
-access. The newer PR rule applies on opening or taking over a PR. Neither
-requires reading the entire guide before each API call.
+### Counting executions
+
+I screened all 43 History summaries whose first-to-last event interval
+overlapped the window, including older Sessions and all harnesses. Only
+35 had Dispatcher commands in the interval. I counted a Session as connected
+if it had a retained authored Thread subscription. This describes the
+Session, not the origin of each turn.
+
+| Source                     | Sessions with calls | Calls | Distinct Session/path pairs | Calls after the first for that pair |
+| -------------------------- | ------------------: | ----: | --------------------------: | ----------------------------------: |
+| Central sampler, connected |                  11 |    69 |                          33 |                                  36 |
+| Central sampler, other     |                  10 |    40 |                          31 |                                   9 |
+| Native History, other      |                   3 |     5 |                           3 |                                   2 |
+
+These **114 calls** are a reconstruction by turn, not an OS process log.
+They supersede the earlier count of 112 text matches. To reproduce:
+
+1. Select overlapping `thread_history_summary` rows. Assemble History
+   `thread_payload_chunk` arguments and outputs by Session, owner cursor,
+   owner ID and chunk order. Join item state for the turn ID. Search for
+   `guide` as well as `agentplane guide`, with or without a path.
+2. For the 28 Sessions represented in the sampler, check the resolved shell
+   commands in `sampler_intent` executor `process/start` arguments, including
+   those inside JS wrappers. Link the nested execution to the cell and
+   starting tool dispatch. Match call IDs against History and sampler
+   requests. Count the launch once even when the arguments repeat the
+   source, the output recurs in later requests or the tool yields. Count
+   two different commands in one cell separately. Exclude patches, quoted
+   instructions and searches. No confirmed bare invocation remained.
+3. Bound by sampler command admission or native turn UUID timestamp, using
+   the same cutoff as above. A turn that crossed a boundary can misclassify
+   a call. Older unlinked rows, aliases, indirect scripts, missing History
+   and tools outside the harness can escape this method. Native commands
+   have weaker execution evidence than sampler process starts.
+
+### What reached the model?
+
+The 109 sampler calls include 73 with a visible filter (44 `head`, 13
+`sed`, 13 `rg` and three `tail`). A filter can pass the whole document.
+I compared **post-filter** tool output to output items with the same call
+ID at the tips of retained request contexts. I split the command result
+outside `[a-zA-Z0-9 /_:.-]` and tested runs of at least 16 characters for
+inclusion, without exporting their contents. This tolerates quoting changes
+but doesn't check order, short text or how much the agent used.
+
+- **96 matches** (59 connected, 37 other): every tested fragment appeared,
+  including the diagnostic from one failed execution. Session `dd0a8888`,
+  History cursor 2280143, input `6bfea0d3`: exit 3, just 60 characters from
+  the command, both tested fragments in 284 characters of tool output.
+  A failed call is different from dropping a successful result.
+- **13 unresolved** (10 connected, three other). Two lacked a usable
+  fragment comparison. Eleven lacked a matching output at a request tip.
+  Ten of those launches shared nine short “Script running” receipts. For
+  example, in `cd450efb` cursor 225500 had 134 characters for two commands;
+  cursor 226010 had 16,302 including “Follow GitHub activity”. A later
+  output is evidence against immediate loss, but proximity doesn't prove
+  an exact continuation link.
+- **Position 214, the disputed heading.** Non-Thread Session `6163ca03`,
+  turn `6eade9e4` (Dec 22 21:14:57), cursor 38486, executor `06458813`,
+  input `896a75fb`. Another command redirected stderr. My SQL extracted a
+  heading marker. The shell didn't select only the heading. All 166 tested
+  fragments of 7,866 characters reached the 8,098-character output item,
+  including “Thread edits and inbox cursors”, “Acknowledge only handled
+  entries” and text from the last line.
+- **Repetition.** Non-Thread `dd0a8888` read the GitHub guide three times
+  in scope, all with `head`. Inputs `e05eea4b`, `99632b8c` and `d695a1bf`
+  contain guidance. Connected `d8a517aa` read the delegation guide eight
+  times, including different line selections. Repetition doesn't establish
+  ritual compliance. Neither the egress prerequisite nor the later PR
+  rule requires a full guide read before every API call.
+
+### Langfuse: why the first lookup missed the workers
+
+I initially looked up seven native IDs by Session field and the App's
+metadata key. That missed all seven. In `langfuse.events_full`, Dec 23
+11:15–12:10, 739 rows matched six known central Session IDs through
+LiteLLM metadata and `session_id` (control: `9317f297`, trace
+`5caf8b7408d057829facc26493579bc0`). Their output fields were empty.
+Another 691 rows had nonempty outputs but **blank Session IDs** and Pod
+and Identity metadata without the verified Session key.
+
+Searching those inputs for the seven target ID prefixes grouped all 691
+rows. These are request occurrences, not 691 distinct calls. This is a
+content-based attribution; a reference to a sibling could mislead it.
+Cross-check against launch times, History turns and independent command
+and output markers:
+
+- The five earlier groups had the generic GitHub path but no “For every
+  PR you open” match. All rows for the two later workers had it. At
+  11:46:02 `4ca2dc35` and `c9be7b3a` each requested the inbox guide
+  (traces `c1e26b6ffeb5fe3347b1f8f8e7e33f9d` and
+  `9960d3ba130ea2079661f8231b58d860`). History cursors 65 and 75 have
+  body and ending markers. So do 104 of 105 and 98 of 99 inputs respectively.
+- The other three native calls were `c1f2f15c` reading Kubernetes guidance
+  with `head` (cursors 54818, 149119, 182437). Output matches with call IDs
+  at Dec 21 02:16:23 and 21:20:18 and Dec 22 01:43:44 correspond to
+  traces `86124b17`, `64930b28` and `05256927`. Subsequent inputs contain
+  the heading. Completeness is unknown.
+
+These observations support targeted follow-up. They don't establish a
+complete restorable context: Session attribution varies, outputs can be
+missing, and successive inputs can repeat or omit earlier items. Check the
+specific turn and harness before attempting the optional interview below.
 
 ## Reproducing the investigation
 
