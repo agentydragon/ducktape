@@ -16,14 +16,26 @@ The UI uses hash routing, so `/#/threads/...` loads the root document. Existing 
 callbacks stay intact. nginx serves files only and has no API proxy, runtime credentials, Kubernetes
 token or outbound network access. The API owns authentication, CSRF protection and Electric access.
 
-The shell retains its fixed `/main.js` and `/main.css` names. Code-split chunks are content-hashed
-under `/chunks/`; a tab left open across a deploy can request a chunk the new pods no longer serve, and
-the lazily loaded feature fails until reload. All static responses use
-`Cache-Control: no-store`; nginx disables ETags and modification-time conditional responses because
-Bazel normalizes asset mtimes. Missing assets return 404 instead of the HTML shell. Content-addressed
-URLs and immutable caching require a separate rollout design that keeps old and new asset versions
-available while replicas roll and tabs remain open.
+The shell keeps its fixed `/main.js` and `/main.css` names. Code-split chunks are content-hashed
+under `/chunks/`. `:site` ([`static_site.py`](static_site.py)) merges the bundle and `sw.js`, writes a
+gzip copy of each text file for `gzip_static` (the Gateway does not compress), and writes an nginx map
+from each URI to an ETag of its content. nginx's own ETag (mtime and size) is off because Bazel
+normalizes mtimes, so two builds of the same size would share it; Last-Modified is cleared for the
+same reason.
+
+| Response                        | `Cache-Control`                       |
+| ------------------------------- | ------------------------------------- |
+| `/chunks/*`                     | `public, max-age=31536000, immutable` |
+| Every other file                | `no-cache`, revalidated by ETag       |
+| Errors, missing chunks included | `no-store`                            |
+
+A rollout reaches a browser on its next page load: `index.html`, `main.js` and `main.css` answer
+304 while unchanged. While Pods roll, those three can come from different versions, as before;
+revalidation does not keep the mix past the roll. `sw.js` revalidates too, so push handling updates.
+A tab left open across a deploy can still request a chunk the new Pods no longer serve, and the
+lazily loaded feature fails until reload. Missing assets return 404 instead of the HTML shell.
 
 Run `bbr test //agentplane/app/frontend/serving:test_static_image` for the real image, read-only
-filesystem, headers, asset types and missing-path behavior. App browser tests compose this same image
-with the API behind their TLS HTTP/2 ingress, including root-scope service-worker registration.
+filesystem, compression, cache headers, revalidation, asset types and missing-path behavior. App
+browser tests compose this same image with the API behind their TLS HTTP/2 ingress, including
+root-scope service-worker registration.
