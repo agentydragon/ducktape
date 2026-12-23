@@ -10,8 +10,9 @@ agentplane notifications subscribe github pr OWNER/REPO#NUMBER --checks --feedba
 ```
 
 Keep the returned ID. Check `agentplane notifications subscription ID` for the target and
-expiry and confirm the subscription was accepted. Then read the current checks, review
-comments and mergeability on GitHub: a failure or comment may predate the watch.
+expiry and confirm the subscription was accepted. Then read the current checks,
+mergeability, conversation comments, inline comments and submitted reviews on GitHub.
+Unchanged comments from before the watch stay quiet, even with `--feedback`.
 If monitoring fails, report the gap and restore coverage.
 
 On a notice, verify the PR's current head and state before acting. Investigate failing

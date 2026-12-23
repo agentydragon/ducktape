@@ -25,8 +25,14 @@ repository and PR number:
 agentplane notifications subscribe github pr OWNER/REPO#NUMBER --checks --feedback --conflicts --lifecycle
 ```
 
-Save the subscription ID, confirm the watch is active and read the current checks, feedback
-and mergeability. If the watch fails, report the gap. See `agentplane guide /notifications/github.md`.
+Save the subscription ID and confirm the watch is active. Report any gap. Then read the
+PR on GitHub: conversation comments, inline comments, submitted reviews, checks and
+mergeability. Unchanged older comments stay quiet, even with `--feedback`.
+See `agentplane guide /notifications/github.md`.
+
+When delegating, pass on the operator's feedback and these instructions. At handoff,
+confirm who owns follow-up. A new owner must subscribe and read the PR too.
+
 Follow up without waiting for a reminder: verify the current head, fix CI failures and conflicts,
 address reviews and check the result after pushing. Report blockers. Once GitHub confirms merge
 or closure, run `agentplane notifications cancel SUBSCRIPTION_ID`.

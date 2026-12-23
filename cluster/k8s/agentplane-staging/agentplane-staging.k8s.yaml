@@ -7133,8 +7133,14 @@ data:
           agentplane notifications subscribe github pr OWNER/REPO#NUMBER --checks --feedback --conflicts --lifecycle
           ```
 
-          Save the subscription ID, confirm the watch is active and read the current checks, feedback
-          and mergeability. If the watch fails, report the gap. See `agentplane guide /notifications/github.md`.
+          Save the subscription ID and confirm the watch is active. Report any gap. Then read the
+          PR on GitHub: conversation comments, inline comments, submitted reviews, checks and
+          mergeability. Unchanged older comments stay quiet, even with `--feedback`.
+          See `agentplane guide /notifications/github.md`.
+
+          When delegating, pass on the operator's feedback and these instructions. At handoff,
+          confirm who owns follow-up. A new owner must subscribe and read the PR too.
+
           Follow up without waiting for a reminder: verify the current head, fix CI failures and conflicts,
           address reviews and check the result after pushing. Report blockers. Once GitHub confirms merge
           or closure, run `agentplane notifications cancel SUBSCRIPTION_ID`.
@@ -7252,8 +7258,14 @@ data:
           agentplane notifications subscribe github pr OWNER/REPO#NUMBER --checks --feedback --conflicts --lifecycle
           ```
 
-          Save the subscription ID, confirm the watch is active and read the current checks, feedback
-          and mergeability. If the watch fails, report the gap. See `agentplane guide /notifications/github.md`.
+          Save the subscription ID and confirm the watch is active. Report any gap. Then read the
+          PR on GitHub: conversation comments, inline comments, submitted reviews, checks and
+          mergeability. Unchanged older comments stay quiet, even with `--feedback`.
+          See `agentplane guide /notifications/github.md`.
+
+          When delegating, pass on the operator's feedback and these instructions. At handoff,
+          confirm who owns follow-up. A new owner must subscribe and read the PR too.
+
           Follow up without waiting for a reminder: verify the current head, fix CI failures and conflicts,
           address reviews and check the result after pushing. Report blockers. Once GitHub confirms merge
           or closure, run `agentplane notifications cancel SUBSCRIPTION_ID`.
@@ -7328,8 +7340,14 @@ data:
           agentplane notifications subscribe github pr OWNER/REPO#NUMBER --checks --feedback --conflicts --lifecycle
           ```
 
-          Save the subscription ID, confirm the watch is active and read the current checks, feedback
-          and mergeability. If the watch fails, report the gap. See `agentplane guide /notifications/github.md`.
+          Save the subscription ID and confirm the watch is active. Report any gap. Then read the
+          PR on GitHub: conversation comments, inline comments, submitted reviews, checks and
+          mergeability. Unchanged older comments stay quiet, even with `--feedback`.
+          See `agentplane guide /notifications/github.md`.
+
+          When delegating, pass on the operator's feedback and these instructions. At handoff,
+          confirm who owns follow-up. A new owner must subscribe and read the PR too.
+
           Follow up without waiting for a reminder: verify the current head, fix CI failures and conflicts,
           address reviews and check the result after pushing. Report blockers. Once GitHub confirms merge
           or closure, run `agentplane notifications cancel SUBSCRIPTION_ID`.
@@ -7457,8 +7475,14 @@ data:
           agentplane notifications subscribe github pr OWNER/REPO#NUMBER --checks --feedback --conflicts --lifecycle
           ```
 
-          Save the subscription ID, confirm the watch is active and read the current checks, feedback
-          and mergeability. If the watch fails, report the gap. See `agentplane guide /notifications/github.md`.
+          Save the subscription ID and confirm the watch is active. Report any gap. Then read the
+          PR on GitHub: conversation comments, inline comments, submitted reviews, checks and
+          mergeability. Unchanged older comments stay quiet, even with `--feedback`.
+          See `agentplane guide /notifications/github.md`.
+
+          When delegating, pass on the operator's feedback and these instructions. At handoff,
+          confirm who owns follow-up. A new owner must subscribe and read the PR too.
+
           Follow up without waiting for a reminder: verify the current head, fix CI failures and conflicts,
           address reviews and check the result after pushing. Report blockers. Once GitHub confirms merge
           or closure, run `agentplane notifications cancel SUBSCRIPTION_ID`.
@@ -9474,8 +9498,9 @@ data:
     ```
 
     Keep the returned ID. Check `agentplane notifications subscription ID` for the target and
-    expiry and confirm the subscription was accepted. Then read the current checks, review
-    comments and mergeability on GitHub: a failure or comment may predate the watch.
+    expiry and confirm the subscription was accepted. Then read the current checks,
+    mergeability, conversation comments, inline comments and submitted reviews on GitHub.
+    Unchanged comments from before the watch stay quiet, even with `--feedback`.
     If monitoring fails, report the gap and restore coverage.
 
     On a notice, verify the PR's current head and state before acting. Investigate failing
@@ -12961,8 +12986,14 @@ data:
                     agentplane notifications subscribe github pr OWNER/REPO#NUMBER --checks --feedback --conflicts --lifecycle
                     ```
 
-                    Save the subscription ID, confirm the watch is active and read the current checks, feedback
-                    and mergeability. If the watch fails, report the gap. See `agentplane guide /notifications/github.md`.
+                    Save the subscription ID and confirm the watch is active. Report any gap. Then read the
+                    PR on GitHub: conversation comments, inline comments, submitted reviews, checks and
+                    mergeability. Unchanged older comments stay quiet, even with `--feedback`.
+                    See `agentplane guide /notifications/github.md`.
+
+                    When delegating, pass on the operator's feedback and these instructions. At handoff,
+                    confirm who owns follow-up. A new owner must subscribe and read the PR too.
+
                     Follow up without waiting for a reminder: verify the current head, fix CI failures and conflicts,
                     address reviews and check the result after pushing. Report blockers. Once GitHub confirms merge
                     or closure, run `agentplane notifications cancel SUBSCRIPTION_ID`.
@@ -13159,8 +13190,14 @@ data:
                     agentplane notifications subscribe github pr OWNER/REPO#NUMBER --checks --feedback --conflicts --lifecycle
                     ```
 
-                    Save the subscription ID, confirm the watch is active and read the current checks, feedback
-                    and mergeability. If the watch fails, report the gap. See `agentplane guide /notifications/github.md`.
+                    Save the subscription ID and confirm the watch is active. Report any gap. Then read the
+                    PR on GitHub: conversation comments, inline comments, submitted reviews, checks and
+                    mergeability. Unchanged older comments stay quiet, even with `--feedback`.
+                    See `agentplane guide /notifications/github.md`.
+
+                    When delegating, pass on the operator's feedback and these instructions. At handoff,
+                    confirm who owns follow-up. A new owner must subscribe and read the PR too.
+
                     Follow up without waiting for a reminder: verify the current head, fix CI failures and conflicts,
                     address reviews and check the result after pushing. Report blockers. Once GitHub confirms merge
                     or closure, run `agentplane notifications cancel SUBSCRIPTION_ID`.
@@ -13304,8 +13341,14 @@ data:
                     agentplane notifications subscribe github pr OWNER/REPO#NUMBER --checks --feedback --conflicts --lifecycle
                     ```
 
-                    Save the subscription ID, confirm the watch is active and read the current checks, feedback
-                    and mergeability. If the watch fails, report the gap. See `agentplane guide /notifications/github.md`.
+                    Save the subscription ID and confirm the watch is active. Report any gap. Then read the
+                    PR on GitHub: conversation comments, inline comments, submitted reviews, checks and
+                    mergeability. Unchanged older comments stay quiet, even with `--feedback`.
+                    See `agentplane guide /notifications/github.md`.
+
+                    When delegating, pass on the operator's feedback and these instructions. At handoff,
+                    confirm who owns follow-up. A new owner must subscribe and read the PR too.
+
                     Follow up without waiting for a reminder: verify the current head, fix CI failures and conflicts,
                     address reviews and check the result after pushing. Report blockers. Once GitHub confirms merge
                     or closure, run `agentplane notifications cancel SUBSCRIPTION_ID`.
@@ -13465,8 +13508,14 @@ data:
                     agentplane notifications subscribe github pr OWNER/REPO#NUMBER --checks --feedback --conflicts --lifecycle
                     ```
 
-                    Save the subscription ID, confirm the watch is active and read the current checks, feedback
-                    and mergeability. If the watch fails, report the gap. See `agentplane guide /notifications/github.md`.
+                    Save the subscription ID and confirm the watch is active. Report any gap. Then read the
+                    PR on GitHub: conversation comments, inline comments, submitted reviews, checks and
+                    mergeability. Unchanged older comments stay quiet, even with `--feedback`.
+                    See `agentplane guide /notifications/github.md`.
+
+                    When delegating, pass on the operator's feedback and these instructions. At handoff,
+                    confirm who owns follow-up. A new owner must subscribe and read the PR too.
+
                     Follow up without waiting for a reminder: verify the current head, fix CI failures and conflicts,
                     address reviews and check the result after pushing. Report blockers. Once GitHub confirms merge
                     or closure, run `agentplane notifications cancel SUBSCRIPTION_ID`.
@@ -13626,8 +13675,14 @@ data:
                     agentplane notifications subscribe github pr OWNER/REPO#NUMBER --checks --feedback --conflicts --lifecycle
                     ```
 
-                    Save the subscription ID, confirm the watch is active and read the current checks, feedback
-                    and mergeability. If the watch fails, report the gap. See `agentplane guide /notifications/github.md`.
+                    Save the subscription ID and confirm the watch is active. Report any gap. Then read the
+                    PR on GitHub: conversation comments, inline comments, submitted reviews, checks and
+                    mergeability. Unchanged older comments stay quiet, even with `--feedback`.
+                    See `agentplane guide /notifications/github.md`.
+
+                    When delegating, pass on the operator's feedback and these instructions. At handoff,
+                    confirm who owns follow-up. A new owner must subscribe and read the PR too.
+
                     Follow up without waiting for a reminder: verify the current head, fix CI failures and conflicts,
                     address reviews and check the result after pushing. Report blockers. Once GitHub confirms merge
                     or closure, run `agentplane notifications cancel SUBSCRIPTION_ID`.
