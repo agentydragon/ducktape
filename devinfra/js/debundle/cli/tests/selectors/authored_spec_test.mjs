@@ -1309,6 +1309,64 @@ members: [{selector: {binding: {name: ${name}}}}]
   refused("public", "f", "export {f as second};", /projected binding b is public/);
 });
 
+function movePolicy(name, enabled, imports) {
+  const dir = path.join(tmp, name);
+  const entry = path.join(dir, "main.js");
+  const owners = path.join(dir, "modules");
+  const spec = path.join(dir, "config.yaml");
+  mkdirSync(path.join(owners, "main"), { recursive: true });
+  writeFileSync(
+    entry,
+    `class Before {}
+     class Policy {
+       static enabled = ${enabled};
+       static visible = !0;
+       static getEnabled() { return Policy.enabled; }
+     }
+     export { Before, Policy };`
+  );
+  writeFileSync(
+    spec,
+    `main_chunk_id: main
+module_roots: {main: main}
+inputs: {root: ., js_list_path: js-files.txt}
+unassigned_mode: {main: {kind: inline_in_entry}}
+import_order: {main: [policy]}
+chunk_imports: {main: [{module: policy}]}
+`
+  );
+  writeFileSync(
+    path.join(owners, "main/policy.yaml"),
+    `imports: ${JSON.stringify(imports)}
+members:
+  - selector: {binding: {name: Policy, kind: class_declaration}}
+`
+  );
+  return run(name + "-out", { entry, owners, spec, flags: ["--equivalence-only"] });
+}
+
+test("move a class with negated literal static fields ahead of another class", async () => {
+  const { status, verdict, out } = movePolicy("static-literals", "!1", []);
+  assert.equal(status, 0, JSON.stringify(verdict));
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.agreement, "all-budget-runs");
+  assert.deepEqual(
+    verdict.moves.map(({ units }) => units),
+    [[1]]
+  );
+  const { Policy } = await load(out, "main.js");
+  assert.equal(Policy.getEnabled(), false);
+  assert.equal(Policy.visible, true);
+});
+
+test("refuse a static field that would negate an uninitialized class binding", () => {
+  const { status, verdict, out } = movePolicy("static-early-read", "!Before", [{ chunk: "main" }]);
+  assert.equal(status, 1, JSON.stringify(verdict));
+  assert.equal(verdict.status, "rejected");
+  assert.match(verdict.reason, /before its initialization \(TDZ\)/);
+  assert.equal(existsSync(out), false);
+});
+
 test("authored trials reuse discovery but isolate verdicts and never publish", () => {
   const dir = path.join(tmp, "trials");
   mkdirSync(dir);

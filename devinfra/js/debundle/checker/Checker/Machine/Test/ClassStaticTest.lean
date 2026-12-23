@@ -17,7 +17,7 @@ public def main : IO Unit := do
   let .isTrue own := (inferInstance : Decidable (c.region ≠ 0))
     | throw (IO.userError "class allocated in the shared region")
   let check := fun ms ks => MachineClassStatic.check? s env name false ctor ms c closed ks own
-  let some ⟨t, _⟩ := check fields keys | throw (IO.userError "rejected literal static fields")
+  let some ⟨_, t, _⟩ := check fields keys | throw (IO.userError "rejected literal static fields")
   let some obj := t.objAt c | throw (IO.userError "lost constructor")
   unless obj.props.lookup (.str "x") == some (.data (.num 2) true true true) do
     throw (IO.userError "static writes ran out of order")
@@ -32,3 +32,23 @@ public def main : IO Unit := do
     throw (IO.userError "accepted a read, block or incomplete field list")
   unless (check [.field false (.str "x") (.var "x")] [(false, .str "x")]).isSome do
     throw (IO.userError "evaluated an instance initializer during class creation")
+  -- Both field orders require four nested ticks. At four, the final
+  -- write must win even when the slower expression runs first.
+  for (first, last, expected) in [
+      (Expr.num 0, Expr.unary .not (.num 1), Val.bool false),
+      (Expr.unary .not (.num 1), Expr.num 2, Val.num 2),
+      (Expr.unary .not (.num 1), Expr.unary .not (.num 0), Val.bool true)] do
+    let mixed := [field first, field last]
+    let some ⟨ticks, _, _⟩ := check mixed keys | throw (IO.userError "rejected numeric negation")
+    unless ticks == 4 do throw (IO.userError "wrong mixed field budget")
+    for n in [0, 1, 2, 3, 4, 5] do
+      match Machine.baseClassFinish (Machine.hooks World.probe n).expr env name false ctor
+          mixed c closed keys s with
+      | .fuel => unless n < ticks do throw (IO.userError "unexpected exhaustion")
+      | .ok (.obj a) state =>
+        let some o := state.objAt a | throw (IO.userError "missing constructor")
+        unless n >= ticks && o.props.lookup (.str "x") == some (.data expected true true true) do
+          throw (IO.userError "wrong mixed field result")
+      | _ => throw (IO.userError "unexpected mixed field outcome")
+  if (check [field (.unary .not (.var "later"))] [(true, .str "x")]).isSome then
+    throw (IO.userError "accepted negation of a binding read")
