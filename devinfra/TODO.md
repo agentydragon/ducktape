@@ -19,8 +19,6 @@ and delete it here when it lands. Serve Python apps with
       hand-written `dev.mjs`.
 - [ ] `finance/augur/frontend`: one unsplit `main.js` without `minify`, a separate Tailwind CLI step,
       relative asset URLs, and its own nginx image.
-- [ ] `finance/plaid/{link,spend}/ui` and `airlock/frontend`: served under `/static/` and
-      `/static/frontend/`, so `vite_bundle` needs Vite's `base`.
 - [ ] `attendant/viewer` and `platform_sessions/frontend`: their servers list `main.js` and `main.css`
       by name and must also serve `chunks/`. The latter's page is `status.html`, while the shared
       config expects `index.html`.

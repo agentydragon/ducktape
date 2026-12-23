@@ -7,7 +7,7 @@ undeclared files, and then fails because `index.html` lies outside its root.
 
 load("@npm_ducktape//:vite/package_json.bzl", vite_bin = "bin")
 
-def vite_bundle(name, srcs, visibility = None):
+def vite_bundle(name, srcs, base = "/", visibility = None):
     """Bundle the calling package's `index.html` and what it loads into a served `dist` directory.
 
     `main.js` and `main.css` keep those names, so browsers must revalidate them along with
@@ -22,6 +22,8 @@ def vite_bundle(name, srcs, visibility = None):
         srcs: `index.html`, which loads the entry module from the package root, such as `/main.js`;
             the library with that module; and files under `public/`, copied to the root of `dist` as
             they are.
+        base: Path the server mounts `dist` at, starting and ending in `/`. Vite puts it before the
+            URLs it writes; `index.html` names its entry without it.
         visibility: Visibility of the directory target.
     """
     vite_bin.vite(
@@ -34,6 +36,8 @@ def vite_bundle(name, srcs, visibility = None):
             # The default bundles the config and writes the result beside it.
             "--configLoader",
             "native",
+            "--base",
+            base,
         ],
         chdir = native.package_name(),
         out_dirs = ["dist"],

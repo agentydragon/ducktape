@@ -93,11 +93,6 @@ _RESPONSES = {
         }
     ],
 }
-_STATIC_ROUTES = {
-    "/link": ("index.html", "text/html"),
-    "/static/main.css": ("main.css", "text/css"),
-    "/static/main.js": ("main.js", "text/javascript"),
-}
 
 
 async def _serve_page(route: Route) -> None:
@@ -108,9 +103,10 @@ async def _serve_page(route: Route) -> None:
         return
     assert url.startswith(f"{_ORIGIN}/"), url
     path = urlsplit(url).path
-    if path in _STATIC_ROUTES:
-        filename, content_type = _STATIC_ROUTES[path]
-        await route.fulfill(content_type=content_type, path=_ASSETS / filename)
+    if path == "/link":
+        await route.fulfill(path=_ASSETS / "index.html")
+    elif path.startswith("/static/"):
+        await route.fulfill(path=_ASSETS / path.removeprefix("/static/"))
     else:
         await route.fulfill(json=_RESPONSES[path])
 

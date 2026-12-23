@@ -19,6 +19,7 @@ py_library(
         "//finance/plaid/db:sync",
         "//util:async_cleanup",
         "//util:oidc_login",
+        "//util:vite_bundle_files",
         "@pypi//fastapi",
         "@pypi//pydantic",
         "@pypi//uvicorn",
