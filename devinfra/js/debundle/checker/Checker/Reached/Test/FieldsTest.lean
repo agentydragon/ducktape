@@ -1,5 +1,6 @@
 module
 
+import Checker.Host.Allocation
 import Checker.Host.Rotation
 import Checker.Machine.Batch
 import Checker.RecordRotation
@@ -196,6 +197,23 @@ private def batch (source : String) (ids : List Nat) (expected : Bool)
   if (cuts.bind (HostRotation.batch? work [])).isSome != expected then
     throw (IO.userError s!"unexpected machine batch verdict for {source}")
 
+/-- A saved allocation frame must still protect a binding reached through
+a hoisted function, even after two unrelated initializations. -/
+private def allocationFrame : IO Unit := do
+  let source := "function read() { return target; } report(read); var a = 1; var b = 2; var target = 3;"
+  let parsed ← IO.ofExcept (NativeJs.resolveSource source)
+  let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
+  let input ← IO.ofExcept (({} : GraphInput).push file)
+  let graph ← IO.ofExcept (GraphState.init [] "entry.mjs" input)
+  let linked ← IO.ofExcept (checkLink graph.installed)
+  let [call,a,b,target] := OrderedMachine.active linked | throw (IO.userError "unexpected allocation window")
+  let some ⟨first,frame⟩ := HostRotation.allocation? [] linked.ready [call] a
+    | throw (IO.userError "missing allocation frame")
+  let some ⟨second,next⟩ := HostRotation.allocation? [] first.next [call] b (some frame)
+    | throw (IO.userError "lost the independent initialization")
+  if (HostRotation.allocation? [] second.next [call] target (some next)).isSome then
+    throw (IO.userError "saved frame ignored the hoisted reader")
+
 private def memberAcrossArray : IO Unit := do
   let move (rhs : String) : IO (Except String GraphState) := do
     let parsed ← IO.ofExcept (NativeJs.resolveSource
@@ -229,6 +247,11 @@ private def aliasOverwrite : IO Unit := do
 
 public def main : IO Unit := do
   aliasOverwrite
+  allocationFrame
+  let captured := "var shared = 0; report(shared); var first = 2; var second = 3; "
+  let after := "var last = 4; console.log(first,second,last);"
+  batch (captured ++ "report(shared); " ++ after) [2,3,5] true
+  batch (captured ++ "report(last); " ++ after) [2,3,5] false
   batch "report(0); var first = 2; report(1); var last = 3; console.log(first,last);" [1,3] true
   batch "report(0); var first = 2; report(last); var last = 3; console.log(first,last);" [1,3] false
   let prefixRows := "var first = 2; var second = 3; "

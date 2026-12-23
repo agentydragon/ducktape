@@ -33,7 +33,7 @@ structure Advances (ps : List HostPromise) (s : State World.probe) (calls : List
 abbrev Advance (ps : List HostPromise) (s : State World.probe) (call row : LinkedUnit) :=
   Advances ps s [call] row
 
-private def visibleToCall (keep : Nat → Prop) [DecidablePred keep] (x : HeapNode) : Bool :=
+def visibleToCall (keep : Nat → Prop) [DecidablePred keep] (x : HeapNode) : Bool :=
   decide (¬ keep x.addr.region)
 
 open CoreJS.Machine in
@@ -65,21 +65,47 @@ private theorem frameOutside {keep : Nat → Prop} [DecidablePred keep] {r : Nat
   rw [MachineScope.statement (w := w) (Agree.capture u.env u.stmt.free) supported n] at frame
   exact frame
 
+/-- A checked envelope of delayed calls. Its complement must include the
+destination and all the inputs required by the allocation plan. -/
+abbrev ClosedWindow (keep : Nat → Prop) [DecidablePred keep] (s : State World.probe)
+    (calls : List LinkedUnit) : Prop :=
+  s.region = 0 ∧ accessOk s [] (visibleToCall keep) ∧
+    ∀ call ∈ calls, ¬ keep (call.id+1) ∧ (call.env.capture call.stmt.free).nodes.all (visibleToCall keep) ∧
+      MachineScope.supported call.stmt
+
+structure AllocationFrame (s : State World.probe) (calls : List LinkedUnit) where
+  visible : Std.HashSet Nat
+  closed : ClosedWindow (fun r => r ∉ visible) s calls
+
 open MachinePrivateReset in
 def planWindow? (ps : List HostPromise) (s : State World.probe) (calls : List LinkedUnit) (row : LinkedUnit)
     {keep : Nat → Prop} [DecidablePred keep] {native : Bool} (plan : MachinePathArray.PlanOn keep s row native)
     (startNative : native → NativeArrayIteration s)
-    (promised : native → HostPromise.nativeArrayIteration ∈ ps) :
-    Option (Advances ps s calls row) := do
+    (promised : native → HostPromise.nativeArrayIteration ∈ ps)
+    (cached : Option (PLift (ClosedWindow keep s calls)) := none) :
+    Option {h : Advances ps s calls row // ClosedWindow keep h.next calls} := do
   have linked (w : World) (d : Display) (h : native = true) :
       NativeArrayIteration (linkState w d s) := by
     obtain ⟨⟨a,atA,pa,ia⟩,⟨b,atB,pb,ib⟩⟩ := startNative h
     exact ⟨⟨a,atA,pa,ia⟩,⟨b,atB,pb,ib⟩⟩
-  let .isTrue ok := (inferInstance : Decidable (s.region = 0 ∧ accessOk s [] (visibleToCall keep) ∧
-    ∀ call ∈ calls, ¬ keep (call.id+1) ∧ (call.env.capture call.stmt.free).nodes.all (visibleToCall keep) ∧
-    MachineScope.supported call.stmt)) | none
+  let ⟨ok⟩ ← cached.orElse fun _ =>
+    if h : ClosedWindow keep s calls then some ⟨h⟩ else none
   let .isTrue safe := (inferInstance : Decidable (¬ keep 0 ∧ keep (row.id+1))) | none
-  return ⟨plan.ticks,plan.next,by
+  have away : Away (row.id+1) (fun _ => False) (fun x => visibleToCall keep x = true) := by
+    refine ⟨?_,fun _ _ h => h⟩
+    intro x allowed eq
+    exact (of_decide_eq_true allowed) (eq.symm ▸ safe.2)
+  have next : ClosedWindow keep plan.next calls := by
+    obtain ⟨_,loc,ran,_⟩ := plan.proof World.probe
+    obtain ⟨heap,cells,eq⟩ := loc.inRegion_put (ran [])
+    refine ⟨?_,?_,ok.2.2⟩
+    · change (linkState World.probe [] plan.next).region = 0
+      rw [eq]
+    change accessOk (linkState World.probe [] plan.next) [] (visibleToCall keep) = true
+    rw [eq]
+    exact accessOk_iff.mpr (((accessOk_sound (s := linkState World.probe [] s) ok.2.1).put
+      away heap cells).withRegion 0)
+  return ⟨⟨plan.ticks,plan.next,by
     intro w d n enough
     obtain ⟨_,_,ran,replay⟩ := plan.proof w
     exact (replay _ ⟨fun _ _ => ⟨rfl,rfl⟩⟩ (linked w d) _ enough).symm.trans (ran d),by
@@ -92,10 +118,6 @@ def planWindow? (ps : List HostPromise) (s : State World.probe) (calls : List Li
     rw [cons _ row, M.bind_apply, run]
     have frames := fun u (mem : u ∈ calls) {r} (h : keep r) =>
       frameOutside safe.1 (ok.2.2 u mem).1 (ok.2.2 u mem).2.1 (ok.2.2 u mem).2.2 h n w
-    have away : Away (row.id+1) (fun _ => False) (fun x => visibleToCall keep x = true) := by
-      refine ⟨?_,fun _ _ h => h⟩
-      intro x allowed eq
-      exact (of_decide_eq_true allowed) (eq.symm ▸ safe.2)
     refine replayWindow (G := fun g => ¬ keep g)
       (H := fun t => MachinePathArray.PreservedOn keep s t ∧ (native → NativeArrayIteration t))
       calls loc run ⟨start,linked w d⟩ (fun z h => replay z h.1 h.2 _ enough) ?_
@@ -122,7 +144,7 @@ def planWindow? (ps : List HostPromise) (s : State World.probe) (calls : List Li
         (kept.sealedProps arrayProto (Nat.zero_ne_add_one _) (by rw [seals.1]; simp))
         (kept.sealedProps arrayIteratorProto (Nat.zero_ne_add_one _) (by rw [seals.2]; simp))
     · intro u mem
-      exact (frames u mem safe.2).2⟩
+      exact (frames u mem safe.2).2⟩,next⟩
 
 /-- Expand each reached region once. Heap and cell rows can have different
 bounds, so follow both independently. -/
@@ -156,13 +178,18 @@ private def allocationCandidate : Expr → Bool
 /-- All ordinary allocations, including nested arrays and objects, use
 the same reached-state proof regardless of the number of peers. -/
 def allocation? (ps : List HostPromise) (s : State World.probe) (peers : List LinkedUnit)
-    (row : LinkedUnit) : Option (Advances ps s peers row) := do
+    (row : LinkedUnit) (cached : Option (AllocationFrame s peers) := none) :
+    Option ((h : Advances ps s peers row) × AllocationFrame h.next peers) := do
   let .decl _ _ init := row.stmt | none
   guard (allocationCandidate init)
-  let visible := exposed s peers
+  let ⟨visible,proof⟩ : (v : Std.HashSet Nat) × Option (PLift (ClosedWindow (fun r => r ∉ v) s peers)) :=
+    match cached with
+    | some f => ⟨f.visible,some ⟨f.closed⟩⟩
+    | none => ⟨exposed s peers,none⟩
   let keep := fun g => g ∉ visible
   if let some plan := MachineNestedArray.planOn? keep s row <|> MachineDerived.planOn? keep s row then
-    return ← planWindow? ps s peers row plan (by simp) (by simp)
+    let ⟨h,next⟩ ← planWindow? ps s peers row plan (by simp) (by simp) proof
+    return ⟨h,visible,next⟩
   let .isTrue mem := (inferInstance : Decidable (HostPromise.nativeArrayIteration ∈ ps)) | none
   -- GetIterator reads both @@iterator and next. A receiver reached
   -- through a property lookup can alias the prototype even if its
@@ -170,7 +197,8 @@ def allocation? (ps : List HostPromise) (s : State World.probe) (peers : List Li
   guard (!peers.any (mayStoreKey "next"))
   let ⟨native⟩ ← nativeArrayIteration? s
   let plan ← MachinePathArray.planOn? true keep s row
-  planWindow? ps s peers row plan (fun _ => native) (fun _ => mem)
+  let ⟨h,next⟩ ← planWindow? ps s peers row plan (fun _ => native) (fun _ => mem) proof
+  return ⟨h,visible,next⟩
 
 open MachinePrivateReset MachinePathArray in
 private def constructor? (ps : List HostPromise) (s : State World.probe) (row : LinkedUnit) :
@@ -244,8 +272,8 @@ def advance? (ps : List HostPromise) (s : State World.probe) (call row : LinkedU
   if let some h := crossing? s call row then
     return ⟨h.supplier.ticks,h.supplier.mid,fun w d n => h.supplier.run w d (n+2),fun w _ => h.rows w⟩
   if let some plan := MachineNullReceiver.plan? call.id s row <|> MachineFreshEnum.plan? call.id s row then
-    return ← planWindow? ps s [call] row plan (by simp) (by simp)
-  allocation? ps s [call] row
+    return (← planWindow? ps s [call] row plan (by simp) (by simp)).val
+  return (← allocation? ps s [call] row).1
 
 end Debundle.Checker.HostRotation
 end

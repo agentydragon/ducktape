@@ -3025,15 +3025,25 @@ input regions and the destination. In [the test](../checker/Checker/Reached/Test
 an independent call cannot change the projected property. The write
 `seed.value = 5` reaches the protected region and prevents the move.
 
-In [host crossing](../checker/Checker/Host/Crossing.lean), check the
-declaration before scanning the heap for isolation. If either check
-fails, try the reading rule. Check its operand and execution budget before
-testing closure of the peer regions. For this window, index region zero
-and the peers' regions once. Check the peers' captures and scope support
-first. Only then scan the heap edges using the same set.
-`peerIndex_eq` shows that membership agrees with the list predicate
-used by the frame proof. Each successful rule still needs its own frame at
-the reached state.
+During [host rotation](../checker/Checker/RotationObservation.lean),
+try two reusable proofs for declarations crossing delayed actions.
+The [reading rule](../checker/Checker/Host/Crossing.lean) checks the
+operand and execution budget, then checks that region zero and the
+peers' regions contain every peer capture and are closed under heap
+and binding edges. `peerIndex_eq` identifies the indexed regions with
+the frame predicate. The declaration changes only its own region outside
+this set, so the next declaration can reuse the proof. Delaying another
+action invalidates it.
+
+If the peers capture bindings elsewhere, the allocation rule can
+instead use the larger set of regions reachable from those captures.
+It checks each initializer's reads, destination and required host promises
+at the reached state. `Local.inRegion_put` and `Access.put` prove that
+updating only a region outside this set preserves closure, even when the
+new row holds a function that captures other bindings. A new delayed
+action or a step through another crossing rule discards the cached frame.
+A miss still tries the ordinary crossing rules. The all-outcomes check
+and its refusal still precede this observation pass.
 
 Before building the [allocation frame](../checker/Checker/Host/Allocation.lean),
 check the declaration's initializer. A call such as `make()` cannot start
