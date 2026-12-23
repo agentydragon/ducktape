@@ -55,14 +55,19 @@ func (h *Handler) ListDraftThreads(ctx context.Context, _ *apppb.ListDraftThread
 
 // An authored Thread can exist without any Session. Its drafts are private
 // operator preferences; reading them neither reads nor grants access to messages.
-func (h *Handler) draftScope(ctx context.Context, session, authored string) (threadstore.OperatorScope, string, error) {
-	if authored == "" {
-		scope, err := h.operatorScope(ctx, session)
+func (h *Handler) draftScope(ctx context.Context, attachment *apppb.DraftAttachment) (threadstore.OperatorScope, string, error) {
+	switch target := attachment.GetTarget().(type) {
+	case *apppb.DraftAttachment_SessionId:
+		scope, err := h.operatorScope(ctx, target.SessionId)
 		return scope, draftAccountKey(scope.Operator), err
+	case *apppb.DraftAttachment_AuthoredThreadId:
+		return authoredDraftScope(ctx, target.AuthoredThreadId)
+	default:
+		return threadstore.OperatorScope{}, "", status.Error(codes.InvalidArgument, "Specify a draft attachment")
 	}
-	if session != "" {
-		return threadstore.OperatorScope{}, "", status.Error(codes.InvalidArgument, "Specify only one draft target")
-	}
+}
+
+func authoredDraftScope(ctx context.Context, authored string) (threadstore.OperatorScope, string, error) {
 	id, err := threadTargetID(authored)
 	if err != nil {
 		return threadstore.OperatorScope{}, "", err
@@ -79,7 +84,7 @@ func (h *Handler) draftScope(ctx context.Context, session, authored string) (thr
 }
 
 func (h *Handler) ListThreadDrafts(ctx context.Context, request *apppb.ListThreadDraftsRequest) (*apppb.ListThreadDraftsResponse, error) {
-	scope, account, err := h.draftScope(ctx, request.GetThreadId(), request.GetAuthoredThreadId())
+	scope, account, err := h.draftScope(ctx, request.GetAttachment())
 	if err != nil {
 		return nil, err
 	}
@@ -97,7 +102,7 @@ func (h *Handler) ListThreadDrafts(ctx context.Context, request *apppb.ListThrea
 }
 
 func (h *Handler) WriteThreadDraft(ctx context.Context, request *apppb.WriteThreadDraftRequest) (*apppb.WriteThreadDraftResponse, error) {
-	scope, account, err := h.draftScope(ctx, request.GetThreadId(), request.GetAuthoredThreadId())
+	scope, account, err := h.draftScope(ctx, request.GetAttachment())
 	if err != nil {
 		return nil, err
 	}

@@ -269,10 +269,16 @@ message ListDraftThreadsResponse {
   string account_key = 2;
 }
 
+message DraftAttachment {
+  oneof target {
+    string session_id = 1;
+    string authored_thread_id = 2;
+  }
+}
+
 message ListThreadDraftsRequest {
-  // Exactly one target. thread_id is the historical name for a Session ID.
-  string thread_id = 1;
-  string authored_thread_id = 2;
+  reserved 1, 2;
+  DraftAttachment attachment = 3;
 }
 
 message ListThreadDraftsResponse {
@@ -282,9 +288,8 @@ message ListThreadDraftsResponse {
 }
 
 message WriteThreadDraftRequest {
-  // Exactly one target, as in ListThreadDraftsRequest.
-  string thread_id = 1;
-  string authored_thread_id = 7;
+  reserved 1, 7;
+  DraftAttachment attachment = 8;
   // Compare with the current authenticated operator before applying queued offline work.
   string account_key = 2;
   string base_revision_id = 3;

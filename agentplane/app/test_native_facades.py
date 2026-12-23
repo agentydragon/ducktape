@@ -289,13 +289,12 @@ async def test_draft_presence_requires_the_requested_session(http: httpx.AsyncCl
     account = (await rpc(http, "app", "ListDraftThreads")).raise_for_status().json()["accountKey"]
     for thread in (visible, hidden):
         peer.service.sessions[thread] = session_dispatcher_pb2.Session(session_id=thread)
-        assert (await rpc(http, "app", "ListThreadDrafts", {"threadId": thread})).raise_for_status().json()[
-            "accountKey"
-        ] == account
+        target = {"attachment": {"sessionId": thread}}
+        assert (await rpc(http, "app", "ListThreadDrafts", target)).raise_for_status().json()["accountKey"] == account
         body = {"accountKey": account, "revisionId": str(uuid4()), "text": "unsent"}
-        assert (await rpc(http, "app", "WriteThreadDraft", {"threadId": thread, **body})).status_code == 400
+        assert (await rpc(http, "app", "WriteThreadDraft", {**target, **body})).status_code == 400
         body["revisionId"] = "11111111-1111-8111-8111-111100000001"
-        (await rpc(http, "app", "WriteThreadDraft", {"threadId": thread, **body})).raise_for_status()
+        (await rpc(http, "app", "WriteThreadDraft", {**target, **body})).raise_for_status()
     assert set((await rpc(http, "app", "ListDraftThreads")).raise_for_status().json()["threadIds"]) == {visible, hidden}
     del peer.service.sessions[hidden]
     assert (await rpc(http, "app", "ListDraftThreads")).raise_for_status().json()["threadIds"] == [visible]
@@ -305,17 +304,24 @@ async def test_draft_presence_requires_the_requested_session(http: httpx.AsyncCl
 
 async def test_authored_drafts_are_independent_of_sessions(http: httpx.AsyncClient, peer: Peer) -> None:
     thread = str(uuid4())
-    target = {"authoredThreadId": thread}
+    target = {"attachment": {"authoredThreadId": thread}}
     listing = (await rpc(http, "app", "ListThreadDrafts", target)).raise_for_status().json()
     body = {**target, "revisionId": "11111111-1111-8111-8111-111100000001", "text": "private"}
     assert (await rpc(http, "app", "WriteThreadDraft", {**body, "accountKey": "other"})).status_code == 403
     body["accountKey"] = listing["accountKey"]
     (await rpc(http, "app", "WriteThreadDraft", body)).raise_for_status()
     peer.service.sessions[thread] = session_dispatcher_pb2.Session(session_id=thread)
-    assert (await rpc(http, "app", "WriteThreadDraft", {**body, "threadId": thread})).status_code == 400
+    assert (await rpc(http, "app", "ListThreadDrafts")).status_code == 400
+    for invalid in ({}, {"sessionId": thread, "authoredThreadId": thread}):
+        assert (await rpc(http, "app", "WriteThreadDraft", {**body, "attachment": invalid})).status_code == 400
     assert not (await rpc(http, "app", "ListDraftThreads")).raise_for_status().json().get("threadIds")
-    for other in ({"threadId": thread}, {"authoredThreadId": str(uuid4())}):
-        assert not (await rpc(http, "app", "ListThreadDrafts", other)).raise_for_status().json().get("drafts")
+    for other in ({"sessionId": thread}, {"authoredThreadId": str(uuid4())}):
+        assert (
+            not (await rpc(http, "app", "ListThreadDrafts", {"attachment": other}))
+            .raise_for_status()
+            .json()
+            .get("drafts")
+        )
     (draft,) = (await rpc(http, "app", "ListThreadDrafts", target)).raise_for_status().json()["drafts"]
     assert draft["text"] == "private"
 

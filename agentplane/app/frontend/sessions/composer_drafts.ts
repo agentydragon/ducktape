@@ -108,8 +108,13 @@ export class ComposerDrafts extends Listeners {
     return this.kind === "authored" ? "authored:" + this.threadId : this.threadId;
   }
 
-  private get target() {
-    return this.kind === "authored" ? { authoredThreadId: this.threadId } : { threadId: this.threadId };
+  private get attachment() {
+    return {
+      target:
+        this.kind === "authored"
+          ? { case: "authoredThreadId" as const, value: this.threadId }
+          : { case: "sessionId" as const, value: this.threadId },
+    };
   }
 
   private restorePartition(account: string): void {
@@ -341,7 +346,7 @@ export class ComposerDrafts extends Listeners {
   }
 
   private async list(): Promise<void> {
-    const payload = await appServiceClient.listThreadDrafts(this.target);
+    const payload = await appServiceClient.listThreadDrafts({ attachment: this.attachment });
     if (!payload.accountKey) throw new Error("Draft account unavailable");
     if (this.account && this.account !== payload.accountKey) {
       this.pending.clear();
@@ -393,7 +398,7 @@ export class ComposerDrafts extends Listeners {
     let result;
     try {
       result = await appServiceClient.writeThreadDraft({
-        ...this.target,
+        attachment: this.attachment,
         accountKey: this.account,
         baseRevisionId: first.baseRevisionId,
         text: last.text,
