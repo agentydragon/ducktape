@@ -98,7 +98,7 @@ already has `ListEnvironmentTemplates` (runtime template names) and typed `Creat
   reviewed scope and must account for every Session sharing the environment.
 
 The existing [`orchestration_v1` broker](../action_service/orchestration_v1/README.md) provisions an
-Environment and Identity. The [launcher scenario](../system_tests/scenarios/mcp.py)
+Environment and Identity. The [launcher scenario](../system_tests/scenarios/orchestration.py)
 exercises brokered launch with explicit `session_create` and `session_control` grants.
 It does not exercise the proposed caller-owned provisioning interface.
 

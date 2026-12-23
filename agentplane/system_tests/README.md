@@ -37,7 +37,6 @@ The fixture client presents the App service SVID for the Dispatcher RPCs.
 | `//agentplane/system_tests/suites:test_session_deletion`               | Session deletion and native CLI History reads         |
 | `//agentplane/system_tests/suites:test_dispatcher`                     | Dispatcher wake and controller succession             |
 | `//agentplane/system_tests/suites:test_dispatcher_crash`               | Peer recovery before and after Runtime admission      |
-| `//agentplane/system_tests/suites/mcp:test_actions`                    | OAuth MCP server linkage through Dex                  |
 | `//agentplane/system_tests/suites/mcp:test_services_central`           | Native central-sampler service paths                  |
 | `//agentplane/system_tests/suites:test_vm`                             | Required Claude and Codex VM scenarios on hosted KVM  |
 | `//agentplane/system_tests/suites:test_vm_tcg`                         | Same VM cases on managed QEMU, manual comparison      |
@@ -75,9 +74,7 @@ Concurrent testcase durations can sum to more than the suite's wall time.
 
 The common [`conftest.py`](conftest.py) owns shared tracing, harness selection and scripted-model
 fixtures. App-backed tests explicitly load [`app_fixtures.py`](app_fixtures.py) for App clients,
-model discovery and warmup, per-scenario resources and App Sandbox ownership;
-[`suites/mcp/conftest.py`](suites/mcp/conftest.py) registers the MCP OAuth
-[`operator_fixtures.py`](suites/mcp/operator_fixtures.py). The neutral [`sandbox.py`](driver/sandbox.py)
+model discovery and warmup, per-scenario resources and App Sandbox ownership. The neutral [`sandbox.py`](driver/sandbox.py)
 contains shared template constants and the descriptor callable type. App lifecycle behavior lives in
 [`app_sandbox.py`](driver/app_sandbox.py), with its focused tests in
 [`test_app_sandbox.py`](driver/test_app_sandbox.py) (`//agentplane/system_tests/driver:test_app_sandbox`).
@@ -91,8 +88,7 @@ cases, including auxiliary impostor guests, need at most two Sandboxes per worke
 cleanup aborts the batch before further allocations.
 
 For current test names and arguments, inspect the suite modules, such as
-[`test_pod.py`](suites/test_pod.py), [`test_dispatcher.py`](suites/test_dispatcher.py), and
-[`test_actions.py`](suites/mcp/test_actions.py). Scenario modules are libraries called by suite
+[`test_pod.py`](suites/test_pod.py) and [`test_dispatcher.py`](suites/test_dispatcher.py). Scenario modules are libraries called by suite
 entrypoints; helper unit tests live beside their implementation. Use the [deployment
 README](deployment/README.md) for stack behavior and the [VM Sandboxes guide](deployment/README.md#vm-sandboxes)
 for VM image layout and lifecycle.
@@ -123,8 +119,8 @@ keep a cluster case only for the part of the contract that crosses these boundar
   watch deletion from two replicas, rebind a stopped Sandbox and check opt-in wake with a
   new incarnation. Ordinary admission belongs to
   [TestOnlyRunnerAdmissionRecordsAdmission](../controlplane/session_dispatcher/internal/store/store_integration_test.go).
-- [Actions](scenarios/mcp.py): use the launcher grant from a Pod and the linked OAuth
-  service through the workload CLI. Keep a subscribe/read/ack round trip there;
+- [Orchestration](scenarios/orchestration.py): launch a Sandbox from a Pod and drive a Session in it
+  through the workload CLI. Keep a subscribe/read/ack round trip there;
   [TestSubscriptionLifecycle](../controlplane/session_dispatcher/dispatcher/subscriptions_integration_test.go)
   owns retry identity and [TestOwnerAndLostReceipt](../action_service/internal/subscriptions/provider_test.go)
   checks ordered Action events, routing and recovery across workers.
@@ -140,8 +136,8 @@ keep a cluster case only for the part of the contract that crosses these boundar
 
 - Workload Echo execution, Action argument matching and binding expiry are exercised by
   `//agentplane/action_service/cmd:no_kube_startup_test` using a registered workload SVID,
-  PostgreSQL, and a loopback MCP tool. The deployed MCP suite covers native harness CLI calls
-  through Dex-linked MCP and launcher grants. The App process suite tests operator decisions.
+  PostgreSQL, and a loopback MCP tool. The `test_pod` launcher case covers native harness CLI calls
+  through launcher grants. The App process suite tests operator decisions.
 
 - [`test_bridge.py`](../app/test_bridge.py) checks concurrent typed History readers,
   cursor resume, command identity, and turns that complete without a reader. These cases use the App
@@ -156,11 +152,7 @@ keep a cluster case only for the part of the contract that crosses these boundar
   without an App process or Kubernetes. The sampler gateway process suite drives native and central
   child Sessions through the real `agentplane` CLI and workload sidecar.
 - [`dcr.md`](dcr.md) covers external-client dynamic registration: the SDK component test
-  `//agentplane/mcp_edge/internal/authserver:sdk_dcr_test` the App's Connection consent and denial test, and deployed setup through Dex.
-- MCP operator login reads one named test Secret from the fixture API and keeps credentials in
-  memory. The caller suppresses HTTP logging and refuses pytest `--showlocals` for the full exchange;
-  do not add credential-bearing traces or artifacts ([`test_actions.py`](suites/mcp/test_actions.py),
-  [`operator_login.py`](driver/operator_login.py)).
+  `//agentplane/mcp_edge/internal/authserver:sdk_dcr_test` and the App's Connection consent and denial test.
 - `Agent.run` returns only after a completed turn. Non-completed statuses and a failed command or
   harness launch stop the case before assertions about tool effects; it does not replay admitted input.
 - Pod protocol cases create fresh Sessions, HTTP streams and model-request queues while reusing

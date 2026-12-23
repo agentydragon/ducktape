@@ -5,13 +5,7 @@ from pathlib import Path
 
 from agentplane.system_tests.deployment import suite_deployment
 from agentplane.system_tests.deployment.render_fixture import write_fixture
-from agentplane.system_tests.deployment.rendered_fixture import (
-    MCP_PLACEHOLDERS,
-    MODEL_PLACEHOLDERS,
-    Backend,
-    SandboxRuntime,
-)
-from agentplane.system_tests.suites.mcp import mcp_deployment
+from agentplane.system_tests.deployment.rendered_fixture import MODEL_PLACEHOLDERS, Backend, SandboxRuntime
 
 
 def main() -> None:
@@ -39,7 +33,7 @@ def main() -> None:
             guest_root_host_disk=guest_root_host_disk,
             short_sandbox_claims=short_sandbox_claims,
         )
-        write_fixture(args.output_dir / filename, fixture, models=MODEL_PLACEHOLDERS[backend], mcp=None)
+        write_fixture(args.output_dir / filename, fixture, models=MODEL_PLACEHOLDERS[backend])
 
     render("pod_manifests.json", include_app=True)
     render("probe_manifests.json", include_app=True, include_mcp_edge=True)
@@ -57,13 +51,6 @@ def main() -> None:
     render("firecracker_manifests.json", runtime=SandboxRuntime.FIRECRACKER, include_app=False)
     render("recovery_manifests.json", include_app=False, include_central_sampler=True)
     render("history_manifests.json", include_app=True, include_mcp_edge=True, include_central_sampler=True)
-
-    write_fixture(
-        args.output_dir / "mcp_manifests.json",
-        mcp_deployment.render(),
-        models=MODEL_PLACEHOLDERS[Backend.LOCAL_MODEL],
-        mcp=MCP_PLACEHOLDERS,
-    )
 
 
 if __name__ == "__main__":

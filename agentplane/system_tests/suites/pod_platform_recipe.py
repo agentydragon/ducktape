@@ -18,7 +18,7 @@ def main() -> None:
         include_app=False,
         include_history_and_notifications=False,
     )
-    write_fixture(args.output, fixture, models=MODEL_PLACEHOLDERS[Backend.LOCAL_MODEL], mcp=None)
+    write_fixture(args.output, fixture, models=MODEL_PLACEHOLDERS[Backend.LOCAL_MODEL])
 
 
 if __name__ == "__main__":

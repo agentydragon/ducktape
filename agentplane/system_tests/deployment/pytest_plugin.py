@@ -1,7 +1,6 @@
 """Start one session-scoped stack from the suite's declared Bazel artifacts.
 
-Suite fixtures expose the stack's explicit cluster, app URL, token, and MCP access.
-The process trust bundle also includes Dex's CA for HTTP clients used by MCP scenarios.
+Suite fixtures expose the stack's explicit cluster, app URL and token.
 """
 
 import os
@@ -94,18 +93,13 @@ def deployment(
     for item in request.session.items:
         if item.get_closest_marker(incompatible) is not None:
             raise pytest.UsageError(f"{item.nodeid} requires {incompatible}; suite stack serves {required_backend}")
-    with (
-        running_stack(
-            inputs,
-            models=_models(inputs, scripted_listener),
-            runtime_factory=runtime_factory,
-            validate_vm_shutdown=lambda: request.session.testsfailed == 0,
-            persist_infrastructure=retain_running_baseline(),
-        ) as stack,
-        pytest.MonkeyPatch.context() as environment,
-    ):
-        if stack.mcp_fixtures is not None:
-            environment.setenv("SSL_CERT_FILE", str(stack.mcp_fixtures.ca_bundle))
+    with running_stack(
+        inputs,
+        models=_models(inputs, scripted_listener),
+        runtime_factory=runtime_factory,
+        validate_vm_shutdown=lambda: request.session.testsfailed == 0,
+        persist_infrastructure=retain_running_baseline(),
+    ) as stack:
         yield stack
 
 

@@ -120,45 +120,31 @@ The bundled containerd does not register its upstream tracing plugin; imports ha
 and optional Go CPU/runtime profiles. Native image-import profiling is disabled by default; its flag
 and clock semantics are documented in the [k3s guide](../k3s/README.md#native-image-import-profiles).
 
-Suites call the app as the fixture's test operator, with the OIDC ID token in `Stack.token`. A plain
+Suites call the app as the fixture's test operator, with the OIDC ID token in `Stack.token`. The
 fixture names a test-only issuer under the reserved `.test` domain, and the app pins a key the stack
-generates (`oidc.static_ed25519_keys`); the test process signs the token, so no issuer runs. MCP
-fixtures keep Dex as the app's issuer, and the stack takes the operator's token from Dex's password
-grant for the app's client ([`operator_tokens.py`](operator_tokens.py)).
+generates (`oidc.static_ed25519_keys`); the test process signs the token
+([`operator_tokens.py`](operator_tokens.py)), so no issuer runs.
 
-[`suite_recipe.py`](../suites/suite_recipe.py) selects the runtime, model backend and services for each of
-the eleven fixture manifests. [`suite_deployment.py`](suite_deployment.py) builds the scripted and
-real-model fixtures without OAuth fixture servers. Native recovery adds the central sampler and a
-bound test caller. History outage adds the central sampler, App and MCP edge. The MCP OAuth recipes
-live beside [their test entrypoints](../suites/mcp/).
+[`suite_recipe.py`](../suites/suite_recipe.py) selects the runtime, model backend and services for each
+fixture manifest, and [`suite_deployment.py`](suite_deployment.py) builds it. Native recovery adds the
+central sampler and a bound test caller. History outage adds the central sampler, App and MCP edge.
 The recipes use typed component APIs for the SVID command-box template and VM templates, guest
 ConfigMaps and boot firmware. The shared finalizer synthesizes the charts, applies bare-k3s edits and
 derives runtime metadata from the environment and constructed services. One multi-output Bazel action
-renders all eleven manifests.
+renders the manifests.
 
 Direct native fixture clients reuse the fixture's `app-workload-tls` certificate with the existing
 `APP_URI` service role, which the Controller, History and Gateway already authorize. These calls use mTLS
 without bearer metadata and do not start or call the App, request an App login, or change production
 listeners or settings.
 
-A suite using the MCP fixture stack takes the `//agentplane/system_tests/suites:mcp_manifests.json` rendering and
-also imports and runs Dex, `mcp-everything` and the OAuth MCP fixture, with
-test-only Dex clients, operator, MCP server and Action groups. The
-standalone MCP edge serves its OAuth and MCP endpoints in this fixture; Actions keeps its separate
-OAuth client for the upstream fixture used by `mcp:test_actions`. Dex
-reads a config Secret holding the bcrypt hash of a fixed test-only operator password.
-Database passwords and OIDC client/session secrets are fixed test-only literals; Dex uses a fixed
-bcrypt salt so its hash is repeatable. The rendered JSON is a Bazel build output, not checked into git.
-Renderers must produce identical bytes for identical declared inputs; keep clock, randomness and
-ambient process environment out of fixture JSON so Bazel's action cache remains sound.
-`rendered_fixture.fill` supplies the runtime TLS material, model endpoint and forwarded origins.
-Dex serves on its in-cluster Service name, which the test process resolves through `/etc/hosts`.
-It serves TLS because the app and edge use a plain-http OAuth origin only on loopback: a CA made per
-stack signs its certificate, and the app, Actions and edge trust that CA. In MCP fixtures the app and
-edge use separate loopback HTTP origins, which `mcp_access.py` forwards to their Services after
-they are available. That module also owns the trust bundle and Dex operator login. The app
-login callback and MCP linkage callback use the app origin; the edge's upstream OAuth callback uses
-the edge origin. Each satisfies endpoint validation without allowing insecure non-loopback URLs.
+No fixture runs an OAuth authorization server or an MCP server for Actions to link; the
+[linkage tests](../../action_service/testing/README.md#mcp-fixture-selection) run below k3s.
+Database passwords and OIDC client/session secrets are fixed test-only literals. The rendered JSON
+is a Bazel build output, not checked into git. Renderers must produce identical bytes for identical
+declared inputs; keep clock, randomness and ambient process environment out of fixture JSON so
+Bazel's action cache remains sound. `rendered_fixture.fill` supplies the runtime TLS material, model
+endpoint and operator token key.
 
 The stack's tests drive the app's generated facades and History reads, and omit Electric and the
 browser frontend. Tests of the frontend sync protocol run Electric separately. The database bootstrap still creates the `electric`
@@ -196,14 +182,13 @@ Actions and Notifications apply Goose migrations from their serving processes be
 listeners or starting workers. Their startup probes wait for initialization; the fixture renders no
 separate migration containers for either service.
 The fixture selects that runtime explicitly; staging selects its own independently.
-The `probe_manifests`, `real_model_manifests`, `history_manifests`, `mcp_manifests`
+The `probe_manifests`, `real_model_manifests` and `history_manifests`
 recipes add the standalone MCP edge because the app's Connection Service endpoint targets it. The edge's
 PostgreSQL database, embedded Goose migrations, caller-token RBAC and startup/readiness probes use
 the shared construct. The Pod and deletion (`pod_manifests`), VM and
 Firecracker recipes omit the edge because their scenarios do not exercise external Connections; the
 app retains its unused Connection routes and reports the service unavailable. The native Pod
 (`pod_native_manifests`) and recovery (`recovery_manifests`) recipes deploy neither the app nor the edge.
-The MCP recipes also add the edge's OAuth Secret and Dex trust.
 One PostgreSQL 18 Deployment uses the pinned published CNPG minimal image and an emptyDir data
 volume. [`postgres_entrypoint.sh`](postgres_entrypoint.sh) runs bootstrap SQL assembled by
 [`fixture_database.py`](fixture_database.py) to create the service-owned databases. Unsupported

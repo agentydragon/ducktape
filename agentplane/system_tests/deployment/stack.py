@@ -4,10 +4,8 @@ Starts k3s with kube-proxy and no Cilium, loads the Bazel-built service images, 
 manifest and yields the app's address and the test operator's ID token once every Deployment is Available.
 It fails at the first Deployment that does not, with the Pod states and logs of whatever did not start.
 
-The test process reaches the app (and Dex) by their in-cluster Service names, which it resolves
-through `/etc/hosts`: OIDC redirects name them. Dex's
-certificate and loopback origins are prepared by `mcp_access.py` before runtime fixture filling. After
-Deployments are Available, that module owns the app and MCP edge port-forwards and the Dex operator login.
+The test process reaches the app by its in-cluster Service name, which it resolves through `/etc/hosts`:
+OIDC redirects name it.
 """
 
 import asyncio
@@ -29,7 +27,7 @@ from typing import Any
 
 import yaml
 
-from agentplane.system_tests.deployment import certificates, mcp_access, process_traces, rendered_fixture
+from agentplane.system_tests.deployment import certificates, process_traces, rendered_fixture
 from agentplane.system_tests.deployment.operator_tokens import OperatorTokens
 from agentplane.system_tests.deployment.virtualization import (
     GuestLifecycle,
@@ -40,7 +38,6 @@ from agentplane.system_tests.deployment.virtualization import (
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.environment_records import records_command
 from agentplane.system_tests.driver.fixture_database import POSTGRES
-from agentplane.system_tests.driver.identity import create_scenario_identity
 from agentplane.system_tests.driver.native_platform import template_writer_client
 from agentplane.system_tests.driver.policy_service import policy_manager_client
 from agentplane.system_tests.driver.tracing import tracer
@@ -140,7 +137,6 @@ class Stack:
     base_url: str | None
     # The test operator's ID token, which the app accepts as a bearer.
     token: str | None
-    mcp_fixtures: mcp_access.Access | None
 
 
 @tracer.start_as_current_span("system_test.network.resolve")
@@ -609,7 +605,6 @@ def running_stack(
             ca_cert, ca_key = _openssl_ca(work)
             cluster_ca = Path(k3s.data_dir / "server/tls/server-ca.crt").read_text()
             system_roots = Path("/etc/ssl/certs/ca-certificates.crt").read_text()
-            mcp = mcp_access.prepare_inputs(work, fixture.mcp_fixtures) if fixture.mcp_fixtures is not None else None
             operator_tokens = OperatorTokens(fixture.operator_tokens) if fixture.operator_tokens is not None else None
             with tracer.start_as_current_span("system_test.fixture.configure"):
                 fixture = rendered_fixture.fill(
@@ -618,7 +613,6 @@ def running_stack(
                         ca_cert=ca_cert, ca_key=ca_key, system_roots=system_roots, cluster_ca=cluster_ca
                     ),
                     models,
-                    mcp,
                     operator_tokens.public_key if operator_tokens is not None else None,
                 )
                 if guest is not None:
@@ -792,26 +786,9 @@ def running_stack(
                 runtime_setup.wait_until_ready(k3s)
                 setup.add_event("guest runtime ready")
             _resolve_on_node(k3s, fixture)
-            access = None
-            token = None
-            if mcp is not None and fixture.mcp_fixtures is not None:
-                access = cleanup.enter_context(
-                    mcp_access.open_access(
-                        k3s, fixture.namespace, fixture.mcp_fixtures, mcp, work=work, system_roots=system_roots
-                    )
-                )
-                token = access.operator_token
-                asyncio.run(
-                    create_scenario_identity(
-                        cluster, rendered_fixture.MCP_EDGE_TEST_CALLER, [rendered_fixture.MCP_EDGE_TEST_POLICY]
-                    )
-                )
-            if operator_tokens is not None:
-                token = operator_tokens.mint(lifetime=OPERATOR_TOKEN_LIFETIME)
-            if fixture.app_origin is None and token is not None:
-                raise ValueError("an App-free fixture cannot issue an App operator token")
-            if fixture.app_origin is not None and token is None:
-                raise ValueError("the App fixture neither pins an operator-token key nor runs Dex")
+            token = operator_tokens.mint(lifetime=OPERATOR_TOKEN_LIFETIME) if operator_tokens is not None else None
+            if (fixture.app_origin is None) != (token is None):
+                raise ValueError(f"{fixture.app_origin=} does not match {token is None=}")
             print("memory:", run("free", "-m"))
             setup.add_event("stack ready")
             if guest is not None:
@@ -829,7 +806,7 @@ def running_stack(
                 workspace_storage,
             )
             persistence_output.write_text(json.dumps(persistence_evidence))
-        yield Stack(k3s=k3s, cluster=cluster, base_url=fixture.app_origin, token=token, mcp_fixtures=access)
+        yield Stack(k3s=k3s, cluster=cluster, base_url=fixture.app_origin, token=token)
         with tracer.start_as_current_span("system_test.stack.diagnostics"):
             print(k3s.report(fixture.namespace))
             if guest is not None:

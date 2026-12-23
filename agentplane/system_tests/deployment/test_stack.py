@@ -73,7 +73,6 @@ def fixture() -> rendered_fixture.RenderedFixture:
         namespace=NAMESPACE,
         app_origin="http://app.test.invalid",
         browser_services=[],
-        mcp_fixtures=None,
         objects=[
             {"kind": "Namespace", "metadata": {"name": name}}
             for name in (NAMESPACE, CREDENTIALS_NAMESPACE, kubernetes_accounts_namespace(NAMESPACE))

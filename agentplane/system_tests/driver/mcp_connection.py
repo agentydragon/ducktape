@@ -24,9 +24,16 @@ from pydantic import AnyUrl
 from agentplane.app.testing.connect import rpc
 from agentplane.mcp_edge.api.connection import connection_service_pb2
 from agentplane.proto import identity_pb2
-from agentplane.system_tests.driver.operator_login import LoginBlockedError, url_origin
 
 REDIRECT_URI = "http://127.0.0.1:49152/test-mcp-callback"
+
+
+class LoginBlockedError(Exception):
+    """Only non-sensitive prerequisite failures cross this boundary; never response contents."""
+
+
+def url_origin(url: httpx.URL) -> httpx.URL:
+    return url.copy_with(path="/", query=None, fragment=None)
 
 
 class ExternalMCPSession:

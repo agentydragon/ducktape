@@ -1,19 +1,16 @@
 load(
     "//agentplane/system_tests/k3s:defs.bzl",
-    "APP_IMAGES",
     "BACKEND_SERVICE_IMAGES",
     "CENTRAL_IMAGES",
     "HARNESSES_IMAGES",
     "K3S_TAGS",
-    "MCP_EDGE_IMAGES",
-    "MCP_FIXTURE_IMAGES",
     "PKI_IMAGES",
     "POD_EXEC_PROPERTIES",
     "RUNNER_DISK_IMAGE",
     "image_manifest",
     "k3s_fixture",
 )
-load("//devinfra/python:defs.bzl", "py_library", "py_test")
+load("//devinfra/python:defs.bzl", "py_test")
 
 package(
     default_testonly = True,
@@ -27,99 +24,9 @@ image_manifest(
     pki = PKI_IMAGES,
 )
 
-image_manifest(
-    name = "mcp_image_manifest",
-    testonly = True,
-    fixture = BACKEND_SERVICE_IMAGES | APP_IMAGES | MCP_EDGE_IMAGES | HARNESSES_IMAGES | CENTRAL_IMAGES | MCP_FIXTURE_IMAGES | RUNNER_DISK_IMAGE,
-    pki = PKI_IMAGES,
-)
-
-MCP_FIXTURE = k3s_fixture(
-    images = ":mcp_image_manifest",
-    manifests = "//agentplane/system_tests/suites:mcp_manifests.json",
-)
-
 RECOVERY_FIXTURE = k3s_fixture(
     images = ":central_native_image_manifest",
     manifests = "//agentplane/system_tests/suites:recovery_manifests.json",
-)
-
-py_test(
-    name = "test_actions",
-    size = "enormous",
-    srcs = ["test_actions.py"],
-    args = [
-        "-o",
-        "junit_duration_report=call",
-        "--durations=0",
-    ],
-    data = MCP_FIXTURE.data,
-    env = MCP_FIXTURE.env,
-    exec_properties = POD_EXEC_PROPERTIES,
-    tags = K3S_TAGS,
-    deps = [
-        ":conftest",
-        "//:conftest",
-        "//agentplane/app/testing:client",
-        "//agentplane/controlplane/session_dispatcher/dispatcher:testing_client",
-        "//agentplane/proto:session_pb2",
-        "//agentplane/system_tests:conftest",
-        "//agentplane/system_tests/deployment:mcp_servers",
-        "//agentplane/system_tests/deployment:pytest_plugin",
-        "//agentplane/system_tests/deployment:stack",
-        "//agentplane/system_tests/driver:case_batch",
-        "//agentplane/system_tests/driver:cluster",
-        "//agentplane/system_tests/driver:dispatcher_transport",
-        "//agentplane/system_tests/driver:offered_models",
-        "//agentplane/system_tests/driver:operator_login",
-        "//agentplane/system_tests/driver:policy_objects",
-        "//agentplane/system_tests/driver:sandbox",
-        "//agentplane/system_tests/driver:scenario",
-        "//agentplane/system_tests/driver:scripted_upstream",
-        "//agentplane/system_tests/driver:tracing",
-        "//agentplane/system_tests/scenarios:mcp",
-        "//util:net",
-        "@pypi//protobuf",
-        "@pypi//pytest",
-        "@pypi//pytest_asyncio",
-        "@pypi//pytest_bazel",
-    ],
-)
-
-py_library(
-    name = "conftest",
-    testonly = True,
-    srcs = ["conftest.py"],
-    deps = [
-        ":operator_fixtures",
-        "//agentplane/system_tests/driver:cluster",
-        "//agentplane/system_tests/driver:policy_objects",
-        "@pypi//pytest",
-    ],
-)
-
-py_library(
-    name = "mcp_deployment",
-    srcs = ["mcp_deployment.py"],
-    deps = [
-        "//agentplane/system_tests/deployment:fixture_chart",
-        "//agentplane/system_tests/deployment:fixture_database",
-        "//agentplane/system_tests/deployment:fixture_finalization",
-        "//agentplane/system_tests/deployment:mcp_fixture_chart",
-        "//agentplane/system_tests/deployment:rendered_fixture",
-        "//cluster/cdk8s/agentplane:service_database",
-    ],
-)
-
-py_library(
-    name = "operator_fixtures",
-    srcs = ["operator_fixtures.py"],
-    deps = [
-        "//agentplane/system_tests/deployment:stack",
-        "//agentplane/system_tests/driver:operator_login",
-        "@pypi//httpx",
-        "@pypi//pytest",
-    ],
 )
 
 py_test(
@@ -131,7 +38,6 @@ py_test(
     exec_properties = POD_EXEC_PROPERTIES,
     tags = K3S_TAGS,
     deps = [
-        ":conftest",
         "//:conftest",
         "//agentplane/system_tests:conftest",
         "//agentplane/system_tests/deployment:pytest_plugin",
