@@ -85,6 +85,17 @@ export function buildDeclarationIndex(parsed) {
   const definitions = new Map(
     variables.map((variable) => [variable, new Set(variable.defs.map((definition) => definition.name))])
   );
+  const firstDeclarationUnit = new Map();
+  for (const variable of variables) {
+    const key = keyOf.get(variable);
+    const declarations = variable.defs
+      .map((definition) => definition.name)
+      .filter((identifier) => unitAt(units, identifier.start) !== null)
+      .sort((left, right) => left.start - right.start);
+    if (declarations.length > 0) {
+      firstDeclarationUnit.set(key, unitAt(units, declarations[0].start));
+    }
+  }
   const rows = units.map(({ start, end }, id) => ({
     id,
     start,
@@ -104,7 +115,7 @@ export function buildDeclarationIndex(parsed) {
     for (const identifier of variable.identifiers) {
       const id = unitAt(units, identifier.start);
       if (id === null || !definitions.get(variable).has(identifier)) continue;
-      rows[id].bindings.push({ key, name: identifier.name });
+      rows[id].bindings.push({ key, name: identifier.name, start: identifier.start, scope: variable.scope.type });
     }
   }
 
@@ -124,28 +135,43 @@ export function buildDeclarationIndex(parsed) {
   }
 
   for (const row of rows) {
-    row.users = row.bindings.map(({ key }) => ({ binding: key, units: [...users.get(key)].sort((a, b) => a - b) }));
+    const seen = new Set();
+    row.users = row.bindings.flatMap(({ key }) => {
+      if (seen.has(key) || firstDeclarationUnit.get(key) !== row.id) return [];
+      seen.add(key);
+      return [{ binding: key, units: [...users.get(key)].sort((a, b) => a - b) }];
+    });
+    const seenWrites = new Set();
+    row.writes = row.writes.filter((write) => {
+      const identity = `${write.binding}:${write.start}:${write.readsPrevious}`;
+      if (seenWrites.has(identity)) return false;
+      seenWrites.add(identity);
+      return true;
+    });
   }
 
   const exports = [];
   for (const statement of ast.body) {
     if (statement.type === "ExportNamedDeclaration") {
       if (statement.declaration) {
-        const id = unitAt(units, statement.declaration.start);
-        if (id !== null)
-          for (const identifier of statement.declaration.type === "VariableDeclaration"
+        const declarations =
+          statement.declaration.type === "VariableDeclaration"
             ? statement.declaration.declarations.flatMap(({ id }) => bindingIdentifiers(id))
             : statement.declaration.id
               ? [statement.declaration.id]
-              : []) {
+              : [];
+        for (const identifier of declarations) {
+          const id = unitAt(units, identifier.start);
+          if (id !== null) {
             const variable = bindingVariable(identifier, meaning);
             const key = variable && keyOf.get(variable);
             if (key && definitions.get(variable).has(identifier)) {
-              const exported = { binding: key, name: identifier.name, exported: identifier.name };
+              const exported = { binding: key, name: identifier.name, exported: identifier.name, live: true };
               rows[id].exports.push(exported);
               exports.push(exported);
             }
           }
+        }
       }
       for (const specifier of statement.specifiers) {
         if (statement.source) continue;
@@ -153,18 +179,28 @@ export function buildDeclarationIndex(parsed) {
         const key = variable && keyOf.get(variable);
         if (!key) continue;
         const id = unitAt(units, specifier.start);
-        const exported = { binding: key, name: specifier.local.name, exported: exportedName(specifier.exported) };
+        const exported = {
+          binding: key,
+          name: specifier.local.name,
+          exported: exportedName(specifier.exported),
+          live: true,
+        };
         if (id !== null) rows[id].exports.push(exported);
         exports.push(exported);
       }
     } else if (statement.type === "ExportDefaultDeclaration") {
       const declaration = statement.declaration;
-      const identifier = declaration.type === "Identifier" ? declaration : declaration.id;
+      const isSnapshot = declaration.type === "Identifier";
+      const identifier = isSnapshot
+        ? declaration
+        : ["FunctionDeclaration", "ClassDeclaration"].includes(declaration.type)
+          ? declaration.id
+          : null;
       const variable = identifier && bindingVariable(identifier, meaning);
       const key = variable && keyOf.get(variable);
       const id = unitAt(units, statement.start);
       if (key && id !== null) {
-        const exported = { binding: key, name: identifier.name, exported: "default" };
+        const exported = { binding: key, name: identifier.name, exported: "default", live: !isSnapshot };
         rows[id].exports.push(exported);
         exports.push(exported);
       }

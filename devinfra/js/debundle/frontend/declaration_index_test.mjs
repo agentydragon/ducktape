@@ -65,6 +65,49 @@ assert.deepEqual(
 assert.ok(exports.every(({ binding }) => typeof binding === "string"));
 assert.equal(JSON.parse(JSON.stringify(index)).bytes, Buffer.byteLength(source, "utf8"));
 
+const declarationExports = declarationIndex(`export const a = 1, b = a;\nexport default a;\nexport { a as alias };`);
+assert.deepEqual(
+  declarationExports.exports.map(({ name, exported, live }) => [name, exported, live]),
+  [
+    ["a", "a", true],
+    ["b", "b", true],
+    ["a", "default", false],
+    ["a", "alias", true],
+  ]
+);
+
+const liveDefaultAlias = declarationIndex("const a = 1;\nexport { a as default };\n");
+assert.deepEqual(
+  liveDefaultAlias.exports.map(({ live }) => live),
+  [true]
+);
+const nestedDefault = declarationIndex("export default (function inner() {});\n");
+assert.deepEqual(nestedDefault.exports, []);
+assert.deepEqual(
+  declarationExports.rows[0].bindings.map(({ name, start, scope }) => [name, start, scope]),
+  [["a", "export const a = 1, b = a;".indexOf("a"), "module"]]
+);
+assert.deepEqual(
+  declarationExports.rows[1].bindings.map(({ name, start, scope }) => [name, start, scope]),
+  [["b", "export const a = 1, b = a;".indexOf("b"), "module"]]
+);
+
+const duplicateDeclarations = Array.from({ length: 64 }, (_, i) => `var shared = ${i};`);
+duplicateDeclarations.push(...Array.from({ length: 64 }, () => "shared++;"));
+const repeated = declarationIndex(duplicateDeclarations.join("\n"));
+const sharedKey = repeated.rows[0].bindings[0].key;
+const sharedUsers = repeated.rows.flatMap((row) => row.users.filter(({ binding }) => binding === sharedKey));
+assert.equal(sharedUsers.length, 1);
+assert.equal(sharedUsers[0].units.length, 64);
+
+const destructured = declarationIndex("const { first = 1, second: renamed = 2 } = {};\n");
+const writes = destructured.rows.flatMap((row) => row.writes);
+assert.equal(writes.length, 2);
+assert.equal(
+  new Set(writes.map(({ binding, start, readsPrevious }) => `${binding}:${start}:${readsPrevious}`)).size,
+  writes.length
+);
+
 const manyUnits = Array.from({ length: 5000 }, (_, i) => `const binding${i} = ${i};`).join("\n");
 const large = declarationIndex(manyUnits);
 assert.equal(large.rows.length, 5000);
