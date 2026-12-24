@@ -3121,6 +3121,15 @@ transformer for the remaining rows retains only the tick count at
 runtime. A failed check still leaves the same reached state available
 to the next rule.
 
+The cursor keeps the last [scope index](../EsmSplit/CoreJS/Modules/ProgramLink.lean)
+across both successful and delayed rows. `ScopeIndex.of` checks each
+row's ordered bindings before reusing the map. A different scope rebuilds
+it, and the first binding wins when a name occurs twice. The index supplies
+only the destination address. The allocation planner still checks the
+region, cell and write permission at the reached state.
+[`prepareOn?_indexed`](../checker/Checker/Machine/NestedArray.lean) proves that
+the indexed lookup returns the same deferred plan or refusal as list lookup.
+
 A [Lean profile](https://app.buildbuddy.io/invocation/92de8c71-bf7b-4922-9d93-137027c5d03f)
 of two synthetic schedules attributed 746 ms and 1.01 s to binding
 publication alone. Both interleaved scalar declarations, closures,
@@ -3130,6 +3139,13 @@ nine declarations. In [CPU samples before the change](https://app.buildbuddy.io/
 [deferred assignment](https://app.buildbuddy.io/invocation/8f0cda64-c73a-401b-9d64-f8c87bc1eef5)
 it took 8.4% and 8.6%. Execution fell from 3.25 to 2.32 s and from
 3.07 to 1.65 s. Both schedules still refused the same requested moves.
+
+On the same schedules with 70-method classes interleaved, a
+[profile before indexing](https://app.buildbuddy.io/invocation/7142c210-bc92-4134-8321-3f200f93406c)
+measured 202 and 275 ms in publication preparation.
+[Using the scope index](https://app.buildbuddy.io/invocation/35824c2e-1e91-400a-8026-01e4b0393e35)
+reduced this to 13 and 12 ms, plus about 6 ms per schedule for indexing.
+These exclusive times omit initializer evaluation and the final assignment.
 
 If allocation planning fails, `localWindow?` can use the same proposed
 envelope for a declaration with a separate local execution proof, such

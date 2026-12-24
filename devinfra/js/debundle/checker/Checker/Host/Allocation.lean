@@ -279,13 +279,14 @@ def allocationCandidate : Expr → Bool
 the same reached-state proof regardless of the number of peers. -/
 def prepareAllocation? (ps : List HostPromise) (s : State World.probe) (peers : List LinkedUnit)
     (row : LinkedUnit) (proposal : Thunk (Option (Proposal s peers)) :=
-      Thunk.mk fun _ => (PeerRoots.ofList? peers).map (·.propose s)) :
+      Thunk.mk fun _ => (PeerRoots.ofList? peers).map (·.propose s))
+    (scope : Option {i : ScopeIndex // i.vars = row.env.vars} := none) :
     Option (Unit → (h : Advances ps s peers row) × AllocationFrame h.next peers) := do
   let .decl _ _ init := row.stmt | none
   guard (allocationCandidate init)
   let ⟨visible,proof⟩ ← proposal.get
   let keep := fun g => g ∉ visible
-  if let some finish := MachineNestedArray.prepareOn? keep s row <|>
+  if let some finish := MachineNestedArray.prepareOn? keep s row scope <|>
       (MachineDerived.planOn? keep s row).map (fun plan (_ : Unit) => plan) then
     let applyPlan ← planWindow? ps s peers row finish (by simp) (by simp) proof
     return fun _ =>

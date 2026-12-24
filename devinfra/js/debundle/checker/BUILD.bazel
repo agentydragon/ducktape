@@ -3281,6 +3281,7 @@ lean_proof_test(
         "Debundle.Checker.MachineNestedArray.record",
         "Debundle.Checker.MachineNestedArray.fields?",
         "Debundle.Checker.MachineNestedArray.prepareOn?",
+        "Debundle.Checker.MachineNestedArray.prepareOn?_indexed",
         "Debundle.Checker.MachineNestedArray.plan?",
     ],
     deps = [

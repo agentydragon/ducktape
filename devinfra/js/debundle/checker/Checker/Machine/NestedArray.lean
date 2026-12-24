@@ -278,12 +278,21 @@ def fields? (keep : Nat → Prop) [DecidablePred keep] (r : Nat) (env : Env) (aw
 termination_by ps => sizeOf ps
 end
 
+/-- The linked scope fixes the first binding for each name. Its current
+value and write permission still come from the reached store. -/
+private def destination (env : Env) (x : Name) :
+    Option {i : ScopeIndex // i.vars = env.vars} → {a : Option Addr // a = env.vars.lookup x}
+  | none => ⟨env.vars.lookup x,rfl⟩
+  | some ⟨i,vars⟩ => ⟨i.map[x]?,by rw [i.exact, vars]⟩
+
 /-- Resolve the binding and its write permission on the reached state.
 The assignment can wait until the caller has discharged its frame checks. -/
 private def preparePublication? {keep : Nat → Prop} {id reserve : Nat} {s : State World.probe} {e : Expr} {v : Val} (kind : DeclKind) (x : Name)
-    (tree : ReplayOn keep (id+1) {s with region := id+1} (.expr env e) (.val v) reserve) :
+    (tree : ReplayOn keep (id+1) {s with region := id+1} (.expr env e) (.val v) reserve)
+    (target : {a : Option Addr // a = env.vars.lookup x}) :
     Option (Unit → PlanOn keep s (id,.decl kind x e,env)) := do
-    let ⟨dest,bound⟩ ← (env.vars.lookup x).attach
+    let ⟨dest,hit⟩ ← target.val.attach
+    have bound := target.property.symm.trans hit
     let .isTrue own := (inferInstance : Decidable (dest.region = id+1)) | none
     guard (s.cellAt dest).isSome
     let ⟨_,written⟩ ← MachineObject.publish? tree.next kind env x dest v bound
@@ -320,15 +329,28 @@ private def preparePublication? {keep : Nat → Prop} {id reserve : Nat} {s : St
 def publish? {keep : Nat → Prop} {id reserve : Nat} {s : State World.probe} {e : Expr} {v : Val} (kind : DeclKind) (x : Name)
     (tree : ReplayOn keep (id+1) {s with region := id+1} (.expr env e) (.val v) reserve) :
     Option (PlanOn keep s (id,.decl kind x e,env)) := do
-    return (← preparePublication? kind x tree) ()
+    return (← preparePublication? kind x tree (destination env x none)) ()
 
-def prepareOn? (keep : Nat → Prop) [DecidablePred keep] (s : State World.probe) : (u : LinkedUnit) → Option (Unit → PlanOn keep s u)
+def prepareOn? (keep : Nat → Prop) [DecidablePred keep] (s : State World.probe) (u : LinkedUnit)
+    (scope : Option {i : ScopeIndex // i.vars = u.env.vars} := none) : Option (Unit → PlanOn keep s u) :=
+  match u with
   | (id,.decl kind x e,env) => do
     let .isTrue diff := (inferInstance : Decidable (keep (id+1))) | none
     let some ⟨_,tree⟩ := element? keep (id+1) env ⟨Nat.succ_ne_zero _,diff⟩
       {s with region := id+1} rfl e | none
-    preparePublication? kind x tree
+    preparePublication? kind x tree (destination env x scope)
   | _ => none
+
+/-- Indexing changes neither refusal nor the complete deferred plan. -/
+theorem prepareOn?_indexed (keep : Nat → Prop) [DecidablePred keep] (s : State World.probe) (u : LinkedUnit)
+    (scope : {i : ScopeIndex // i.vars = u.env.vars}) :
+    prepareOn? keep s u (some scope) = prepareOn? keep s u := by
+  obtain ⟨id,stmt,env⟩ := u
+  cases stmt <;> try rfl
+  rename_i kind x e
+  have same : destination env x (some scope) = destination env x none :=
+    Subtype.ext (destination env x (some scope)).property
+  simp only [prepareOn?, same]
 
 def planOn? (keep : Nat → Prop) [DecidablePred keep] (s : State World.probe) (u : LinkedUnit) : Option (PlanOn keep s u) := do
   return (← prepareOn? keep s u) ()
