@@ -89,6 +89,15 @@ for (const row of [
   });
 }
 
+test("a computed key that a realm object holds is not known", () => {
+  const context = ["const P = Function.prototype;"];
+  const rows = ["const first = { [P.name]: 1 };", "const second = { [P.name]: 2 };"];
+  swapLast(context, ...rows, ["--host-promise", "ecmascript"], 1);
+  const page = 'let n = 0; Object.defineProperty(Function.prototype, "name", { get: () => `k${n++}` });';
+  const [original, swapped] = onPage(context, ...rows, page);
+  assert.notDeepEqual(swapped, original);
+});
+
 test("own properties need no promise", () => {
   swapLast(["const box = { a: 1, b: 2 };"], "const first = box.a;", "const second = box.b;", [], 0);
 });
