@@ -71,3 +71,27 @@ it("shows the EnvironmentService Runtime assignment fields and opens its Sandbox
   await act(async () => served[1]!.send({ frame: { case: "caughtUp", value: {} } }));
   expect(container.textContent).toContain("No Runtime assignments");
 });
+
+it("follows a stream that opens with upserts and then sends changes", async () => {
+  const assignment = (environmentUid: string, environmentName: string) =>
+    create(RuntimeAssignmentSchema, {
+      environmentUid,
+      environmentName,
+      generation: 1n,
+      admission: RuntimeAdmission.SERVING,
+    });
+  const { served } = stubRpcWatchFetch(EnvironmentService.method.watchRuntimeAssignments);
+  const container = await renderWithMantine(<RuntimeAssignments onOpen={vi.fn()} />);
+  const watch = served[0]!;
+
+  await act(async () => watch.send({ frame: { case: "upsert", value: assignment("uid-a", "test-sandbox-a") } }));
+  expect(container.textContent).toContain("Loading Runtime assignments");
+  await act(async () => watch.send({ frame: { case: "caughtUp", value: {} } }));
+  expect(container.textContent).toContain("test-sandbox-a");
+  await act(async () => watch.send({ frame: { case: "upsert", value: assignment("uid-b", "test-sandbox-b") } }));
+  await act(async () => watch.send({ frame: { case: "removed", value: { environmentUid: "uid-a" } } }));
+  expect(container.textContent).toContain("test-sandbox-b");
+  expect(container.textContent).not.toContain("test-sandbox-a");
+  await act(async () => watch.send({ frame: { case: "caughtUp", value: {} } }));
+  expect(container.querySelectorAll("tbody tr")).toHaveLength(1);
+});
