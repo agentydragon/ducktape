@@ -36,6 +36,15 @@ http_archive(
     urls = ["https://github.com/pure-algebra/lean4-hash/archive/ab7eda433f0390fde7aa240189761540c9744c79.tar.gz"],
 )
 
+# The published Cline Kanban build (Apache-2.0), split by //devinfra/js/debundle/integration/kanban.
+http_archive(
+    name = "kanban_npm",
+    build_file = "//third_party/kanban_npm:upstream.BUILD.bazel",
+    sha256 = "39084bbfd9a28d899fa63c914b9f6d8744cef1a9a6562a9964b6a36dcb63b429",
+    strip_prefix = "package",
+    urls = ["https://registry.npmjs.org/kanban/-/kanban-0.1.70.tgz"],
+)
+
 lean = use_extension("@rules_lean//lean:extensions.bzl", "lean")
 
 # TODO: Read devinfra/js/debundle/lean-toolchain here when the upstream extension accepts a version file.

@@ -101,7 +101,7 @@ Required inputs: [`SUPPORT.md`](SUPPORT.md). Fragment covered by the model tests
 | [`translation/`](translation/README.md)                                     | Translation validator and its experiments                                                                 |
 | [`model/`](model/README.md)                                                 | Differential tests of CoreJS against Node                                                                 |
 | [`intrinsics/`](intrinsics/README.md)                                       | The ECMA-262 realm table, generated from the spec text and checked against Node                           |
-| [`integration/`](integration/)                                              | Excalidraw and public-library splits                                                                      |
+| [`integration/`](integration/)                                              | Kanban, Excalidraw and public-library splits                                                              |
 
 ### Modeling an ECMAScript algorithm
 
@@ -191,4 +191,5 @@ and reparses the staged output in Lean before publication. The CLI needs no Node
 - [Historical scale measurements](x/experiments/README.md#5-how-far-does-the-check-scale)
 - [Lessons from the experiment](docs/lessons_learned.md)
 - [Lean CI speed: where RBE time goes and options](docs/lean_ci_speed.md)
+- [Kanban split by source file](integration/kanban/README.md)
 - [Excalidraw placement and browser experiments](integration/excalidraw/checks/README.md)
