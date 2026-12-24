@@ -1,0 +1,9 @@
+# gazelle:ignore
+load("//devinfra/go:sqlc.bzl", "sqlc_go_library")
+
+# The journal audit reads History's database to compare it with the Sampler journal.
+sqlc_go_library(
+    name = "historyaudit",
+    schema = "//agentplane/history_service/internal/migrations:sql",
+    visibility = ["//agentplane/sampler/internal/sessionstore:__pkg__"],
+)

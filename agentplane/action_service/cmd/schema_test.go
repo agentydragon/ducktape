@@ -114,10 +114,6 @@ func TestTheSchemaRefusesInconsistentConfiguration(t *testing.T) {
 		{"orchestration without session_dispatcher", orchestrationGroup +
 			svidPeer("history_service", peertls.HistoryIngressURI, peertls.ActionsURI), "settings.session_dispatcher"},
 		{
-			"history_service without orchestration",
-			svidPeer("history_service", peertls.HistoryIngressURI, peertls.ActionsURI), "settings.history_service",
-		},
-		{
 			"orchestration in another namespace", strings.Replace(orchestration, "namespace: test-agentplane", "namespace: other-test", 1),
 			"settings.orchestration_namespace",
 		},

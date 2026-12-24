@@ -10,9 +10,9 @@ import (
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/google/uuid"
-	"github.com/lib/pq"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -44,8 +44,8 @@ func (s *Store) NextCommand(ctx context.Context, owner Owner, sessionID string) 
 			next, err = commandFor(ctx, tx, sessionID, *session.ActiveCommand)
 			return err
 		}
-		next, err = scanCommand(tx.QueryRowContext(ctx, acceptedCommandsSQL+` LIMIT 1 FOR UPDATE`, sessionID,
-			int32(samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED)))
+		row, err := sqlcdb.New(tx).NextAcceptedCommand(ctx, sessionID, acceptedOutcome)
+		next, err = commandResult(sqlcdb.GetCommandRow(row), err)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -178,25 +178,16 @@ func steeringCommands(ctx context.Context, tx *sql.Tx, conversation *Conversatio
 	if session.ActiveTurn == nil || session.ActiveCommand == nil || *session.ActiveCommand != *session.ActiveTurn {
 		return nil, nil
 	}
-	var interrupting bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sampler_interrupt WHERE conversation_id=$1 AND generation=$2 AND target_turn=$3 AND result_json IS NULL)`,
-		conversation.ID, conversation.Generation, *session.ActiveTurn).Scan(&interrupting); err != nil {
+	interrupting, err := sqlcdb.New(tx).TurnInterruptPending(ctx, conversation.ID, int32(conversation.Generation), *session.ActiveTurn)
+	if err != nil || interrupting {
 		return nil, err
 	}
-	if interrupting {
-		return nil, nil
-	}
-	rows, err := lockAcceptedCommands(ctx, tx, session.ID)
+	queued, err := lockAcceptedCommands(ctx, tx, session.ID)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var commands []steeringCommand
-	for rows.Next() {
-		command, err := scanCommand(rows)
-		if err != nil {
-			return nil, err
-		}
+	for _, command := range queued {
 		if command.ID == *session.ActiveCommand {
 			continue
 		}
@@ -209,7 +200,7 @@ func steeringCommands(ctx context.Context, tx *sql.Tx, conversation *Conversatio
 		}
 		commands = append(commands, steeringCommand{id: command.ID, payload: payload})
 	}
-	return commands, rows.Err()
+	return commands, nil
 }
 
 // HasSteeringInput snapshots the live owner, active turn, pending interrupt and queued commands in one
@@ -224,41 +215,23 @@ func (s *Store) HasSteeringInput(ctx context.Context, owner Owner, sessionID str
 	if err != nil {
 		return false, err
 	}
-	var ownerActive, sessionExists bool
-	var queued pq.ByteaArray
-	err = s.db.QueryRowContext(ctx, `SELECT
-		COALESCE(c.owner=$2 AND c.generation=$3 AND c.lease_until>clock_timestamp(),FALSE),
-		s.id IS NOT NULL,
-		head.payloads
-		FROM sampler_conversation c
-		LEFT JOIN sampler_session s ON s.conversation_id=c.id AND s.id=$4
-		LEFT JOIN LATERAL (
-			SELECT array_agg(queued.payload ORDER BY queued.admission) AS payloads FROM sampler_command queued
-			WHERE s.active_turn IS NOT NULL AND s.active_command=s.active_turn
-				AND queued.session_id=s.id
-				AND queued.outcome=$5
-				AND queued.id<>s.active_command
-				AND NOT EXISTS (
-					SELECT 1 FROM sampler_interrupt pending_interrupt
-					WHERE pending_interrupt.conversation_id=c.id AND pending_interrupt.generation=c.generation
-						AND pending_interrupt.target_turn=s.active_turn AND pending_interrupt.result_json IS NULL
-				)
-		) head ON TRUE
-		WHERE c.id=$1`, owner.ConversationID, lease.Holder, lease.Generation, sessionID,
-		int32(samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED)).Scan(&ownerActive, &sessionExists, &queued)
+	snapshot, err := sqlcdb.New(s.db).SteeringSnapshot(ctx, sqlcdb.SteeringSnapshotParams{
+		Holder: lease.Holder.String(), Generation: int32(lease.Generation), SessionID: sessionID, AcceptedOutcome: acceptedOutcome,
+		ConversationID: owner.ConversationID,
+	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, &LostOwnershipError{Reason: "conversation no longer exists"}
 	}
 	if err != nil {
 		return false, err
 	}
-	if !ownerActive {
+	if !snapshot.OwnerActive {
 		return false, &LostOwnershipError{}
 	}
-	if !sessionExists {
+	if !snapshot.SessionExists {
 		return false, protocol.ErrMissing
 	}
-	for _, wire := range queued {
+	for _, wire := range snapshot.Payloads {
 		payload := &commandpb.Command{}
 		if err := proto.Unmarshal(wire, payload); err != nil {
 			return false, err
@@ -384,71 +357,59 @@ func (s *Store) applyModelChange(ctx context.Context, tx *sql.Tx, session *Sessi
 	return err
 }
 
-const (
-	commandColumns      = `id,payload,outcome`
-	acceptedCommandsSQL = `SELECT ` + commandColumns + ` FROM sampler_command
- WHERE session_id=$1 AND outcome=$2 ORDER BY admission`
-)
+const acceptedOutcome = int32(samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED)
 
-func lockAcceptedCommands(ctx context.Context, tx *sql.Tx, sessionID string) (*sql.Rows, error) {
-	return tx.QueryContext(ctx, acceptedCommandsSQL+` FOR UPDATE`, sessionID, int32(samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED))
-}
-
-func scanCommand(row rowScanner) (*Command, error) {
-	var command Command
-	if err := row.Scan(&command.ID, &command.Payload, &command.Outcome); err != nil {
+// lockAcceptedCommands locks the Session's accepted commands in admission order.
+func lockAcceptedCommands(ctx context.Context, tx *sql.Tx, sessionID string) ([]*Command, error) {
+	rows, err := sqlcdb.New(tx).LockAcceptedCommands(ctx, sessionID, acceptedOutcome)
+	if err != nil {
 		return nil, err
 	}
-	return &command, nil
+	var commands []*Command
+	for _, row := range rows {
+		command, _ := commandResult(sqlcdb.GetCommandRow(row), nil)
+		commands = append(commands, command)
+	}
+	return commands, nil
+}
+
+func commandResult(row sqlcdb.GetCommandRow, err error) (*Command, error) {
+	if err != nil {
+		return nil, err
+	}
+	return &Command{ID: row.ID, Payload: row.Payload, Outcome: samplerpb.CommandOutcome(row.Outcome)}, nil
 }
 
 func (s *Store) ensureTurnInterrupt(ctx context.Context, tx *sql.Tx, owner Owner, session *Session) error {
 	if session.ActiveTurn == nil {
 		return nil
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT payload FROM sampler_command WHERE session_id=$1 AND outcome=$2 ORDER BY admission`,
-		session.ID, int32(samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED))
+	q := sqlcdb.New(tx)
+	payloads, err := q.AcceptedCommandPayloads(ctx, session.ID, acceptedOutcome)
 	if err != nil {
 		return err
 	}
 	found := false
-	for rows.Next() {
-		var raw []byte
-		if err := rows.Scan(&raw); err != nil {
-			rows.Close()
-			return err
-		}
+	for _, raw := range payloads {
 		candidate := &commandpb.Command{}
 		if err := proto.Unmarshal(raw, candidate); err != nil {
-			rows.Close()
 			return err
 		}
-		interrupt := candidate.GetInterruptTurn()
-		if interrupt == nil || interrupt.GetTurnId() != *session.ActiveTurn {
-			continue
+		if interrupt := candidate.GetInterruptTurn(); interrupt != nil && interrupt.GetTurnId() == *session.ActiveTurn {
+			found = true
+			break
 		}
-		found = true
-		break
-	}
-	rowsErr := rows.Err()
-	rows.Close()
-	if rowsErr != nil {
-		return rowsErr
 	}
 	if !found {
 		return nil
 	}
-	var pending bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sampler_interrupt WHERE conversation_id=$1 AND generation=$2 AND target_turn=$3 AND result_json IS NULL)`,
-		owner.ConversationID, owner.Generation, *session.ActiveTurn).Scan(&pending); err != nil {
+	pending, err := q.TurnInterruptPending(ctx, owner.ConversationID, int32(owner.Generation), *session.ActiveTurn)
+	if err != nil || pending {
 		return err
 	}
-	if pending {
-		return nil
-	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO sampler_interrupt(id,conversation_id,generation,target_turn) VALUES($1,$2,$3,$4)`,
-		uuid.New(), owner.ConversationID, owner.Generation, *session.ActiveTurn)
-	return err
+	return q.InsertTurnInterrupt(ctx, sqlcdb.InsertTurnInterruptParams{
+		InterruptID: uuid.NewString(), ConversationID: owner.ConversationID, Generation: int32(owner.Generation), TurnID: *session.ActiveTurn,
+	})
 }
 
 func (s *Store) FinishCommand(ctx context.Context, owner Owner, sessionID, commandID string, result TurnResult) error {
@@ -521,7 +482,7 @@ func (s *Store) FinishCommand(ctx context.Context, owner Owner, sessionID, comma
 			if result == TurnDone {
 				turnStatus = eventpb.TurnStatus_TURN_STATUS_COMPLETED
 				if session.awaitingNativeRecoveryTurn {
-					if _, err := tx.ExecContext(ctx, `UPDATE sampler_native_recovery_totals SET successful_turns=successful_turns+1`); err != nil {
+					if err := sqlcdb.New(tx).CountSuccessfulRecoveryTurn(ctx); err != nil {
 						return err
 					}
 					session.awaitingNativeRecoveryTurn = false
@@ -553,17 +514,12 @@ func (s *Store) FinishCommand(ctx context.Context, owner Owner, sessionID, comma
 // acceptedInterruptIDsForTurn locks the Session's accepted commands and returns
 // matching IDs in admission order. It closes the result set before callers update those rows.
 func acceptedInterruptIDsForTurn(ctx context.Context, tx *sql.Tx, sessionID, turnID string) ([]string, error) {
-	rows, err := lockAcceptedCommands(ctx, tx, sessionID)
+	commands, err := lockAcceptedCommands(ctx, tx, sessionID)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var ids []string
-	for rows.Next() {
-		command, err := scanCommand(rows)
-		if err != nil {
-			return nil, err
-		}
+	for _, command := range commands {
 		payload := &commandpb.Command{}
 		if err := proto.Unmarshal(command.Payload, payload); err != nil {
 			return nil, err
@@ -572,7 +528,7 @@ func acceptedInterruptIDsForTurn(ctx context.Context, tx *sql.Tx, sessionID, tur
 			ids = append(ids, command.ID)
 		}
 	}
-	return ids, rows.Err()
+	return ids, nil
 }
 
 func settleTurnInterrupts(ctx context.Context, tx *sql.Tx, session *Session, result TurnResult) error {
@@ -583,28 +539,13 @@ func settleTurnInterrupts(ctx context.Context, tx *sql.Tx, session *Session, res
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE sampler_interrupt SET result_json=$3::json WHERE conversation_id=$1 AND target_turn=$2 AND result_json IS NULL`, session.ConversationID, *session.ActiveTurn, wire)
-	return err
+	return sqlcdb.New(tx).SettleTurnInterrupts(ctx, wire, session.ConversationID, *session.ActiveTurn)
 }
 
 func (s *Store) blockQueue(ctx context.Context, tx *sql.Tx, session *Session, reason string) error {
-	rows, err := lockAcceptedCommands(ctx, tx, session.ID)
+	queued, err := lockAcceptedCommands(ctx, tx, session.ID)
 	if err != nil {
 		return err
-	}
-	var queued []*Command
-	for rows.Next() {
-		command, err := scanCommand(rows)
-		if err != nil {
-			rows.Close()
-			return err
-		}
-		queued = append(queued, command)
-	}
-	rowsErr := rows.Err()
-	rows.Close()
-	if rowsErr != nil {
-		return rowsErr
 	}
 	for _, command := range queued {
 		payload := &commandpb.Command{}
@@ -659,24 +600,22 @@ func findBlockingCause(ctx context.Context, tx *sql.Tx, conversation *Conversati
 	if conversation.Pending != nil {
 		return blockingCause{kind: "intent", id: conversation.Pending.ID, intentKind: string(conversation.Pending.Kind)}, nil
 	}
-	var intentID, kind sql.NullString
-	err := tx.QueryRowContext(ctx, `SELECT id::text,effect_kind FROM sampler_intent
-  WHERE conversation_id=$1 AND result_json IS NULL ORDER BY id LIMIT 1`, conversation.ID).Scan(&intentID, &kind)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	q := sqlcdb.New(tx)
+	intent, err := q.FirstUnresolvedIntent(ctx, conversation.ID)
+	if err == nil {
+		return blockingCause{kind: "intent", id: intent.ID, intentKind: deref(intent.EffectKind)}, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
 		return blockingCause{}, err
 	}
-	if intentID.Valid {
-		return blockingCause{kind: "intent", id: intentID.String, intentKind: kind.String}, nil
-	}
-	var id string
-	err = tx.QueryRowContext(ctx, `SELECT id FROM sampler_cell WHERE conversation_id=$1 AND status='live' ORDER BY id LIMIT 1`, conversation.ID).Scan(&id)
+	id, err := q.FirstLiveCell(ctx, conversation.ID)
 	if err == nil {
 		return blockingCause{kind: "cell", id: id}, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return blockingCause{}, err
 	}
-	err = tx.QueryRowContext(ctx, `SELECT id FROM sampler_process WHERE conversation_id=$1 AND status NOT IN ('exited','exited_unread','abandoned') ORDER BY id LIMIT 1`, conversation.ID).Scan(&id)
+	id, err = q.FirstLiveProcess(ctx, conversation.ID)
 	if err == nil {
 		return blockingCause{kind: "process", id: id}, nil
 	}
@@ -841,7 +780,7 @@ func (s *Store) settleFailure(ctx context.Context, tx *sql.Tx, conversation *Con
 }
 
 func commandFor(ctx context.Context, tx *sql.Tx, sessionID, commandID string) (*Command, error) {
-	command, err := scanCommand(tx.QueryRowContext(ctx, `SELECT `+commandColumns+` FROM sampler_command WHERE session_id=$1 AND id=$2`, sessionID, commandID))
+	command, err := commandResult(sqlcdb.New(tx).GetCommand(ctx, sessionID, commandID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, protocol.ErrMissing
 	}
@@ -850,15 +789,15 @@ func commandFor(ctx context.Context, tx *sql.Tx, sessionID, commandID string) (*
 
 // An absent command is distinct from one that has already finished.
 func commandAccepted(ctx context.Context, tx *sql.Tx, sessionID, commandID string) (bool, error) {
-	var outcome samplerpb.CommandOutcome
-	err := tx.QueryRowContext(ctx, `SELECT outcome FROM sampler_command WHERE session_id=$1 AND id=$2`, sessionID, commandID).Scan(&outcome)
+	outcome, err := sqlcdb.New(tx).CommandOutcome(ctx, sessionID, commandID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, protocol.ErrMissing
 	}
-	return outcome == samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED, err
+	return outcome == acceptedOutcome, err
 }
 
 func setCommandOutcome(ctx context.Context, tx *sql.Tx, sessionID, commandID string, outcome samplerpb.CommandOutcome, reason *string) error {
-	_, err := tx.ExecContext(ctx, `UPDATE sampler_command SET outcome=$3,failure_reason=$4 WHERE session_id=$1 AND id=$2`, sessionID, commandID, int32(outcome), nullableString(reason))
-	return err
+	return sqlcdb.New(tx).SetCommandOutcome(ctx, sqlcdb.SetCommandOutcomeParams{
+		Outcome: int32(outcome), FailureReason: nullString(reason), SessionID: sessionID, CommandID: commandID,
+	})
 }

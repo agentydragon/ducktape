@@ -141,8 +141,6 @@ def test_gateway_preserves_services_and_fences_listener_ingress(
 def test_embedded_management_readiness(staging_manifests: list[dict[str, Any]]) -> None:
     embedded = mounted_config_yaml(staging_manifests, "sessions", "sessions", sandbox_controller.CONFIG_FILE_ENV)
     assert embedded["metrics_bind_address"] == ":8084"
-    assert embedded["environment_service"]["shared_listener_only"]
-    assert "rpc" not in embedded["environment_service"]
     pod = find_resource(staging_manifests, "Deployment", "sessions")["spec"]["template"]["spec"]
     container = one(pod["containers"])
     probe = container["readinessProbe"]["exec"]["command"]

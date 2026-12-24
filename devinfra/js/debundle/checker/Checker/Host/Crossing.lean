@@ -1,6 +1,5 @@
 module
 
-import Std.Data.HashSet.Lemmas
 public import Checker.Host.Footprint
 import Checker.Host.Completion
 import Checker.Machine.BaseClass
@@ -8,9 +7,9 @@ import Checker.Machine.ClosedExpression
 public import Checker.Machine.Collection
 public import Checker.Machine.Schedule
 import Checker.Machine.Freeze
-import Checker.Machine.LexicalRead
 import Checker.Machine.Symbol
 import EsmSplit.CoreJS.Host.HostWriteFilter
+import EsmSplit.CoreJS.Machine.MachineCallIsolation
 
 public section
 
@@ -115,171 +114,6 @@ def declaration? (work : Prepared p q) (ps : List HostPromise) (ready : State Wo
     MachineCollection.publish? kept ready (MachineSymbol.check? kept) first <|>
     MachineCollection.publish? kept ready (MachineClosedExpression.check? kept) first
   return ⟨⟨h.ticks,h.next,fun w hw => h.step w (admit w hw)⟩,fun w hw => h.localStep w (admit w hw)⟩
-
-def peerRegion (peers : List LinkedUnit) (r : Nat) : Bool :=
-  r == 0 || peers.any (fun u => u.id+1 == r)
-
-/-- The shared region and the regions of this particular pending window. -/
-def peerIndex (peers : List LinkedUnit) : Std.HashSet Nat :=
-  Std.HashSet.ofList (0 :: peers.map (fun u => u.id+1))
-
-theorem peerIndex_eq (peers : List LinkedUnit) (r : Nat) :
-    decide (r ∈ peerIndex peers) = peerRegion peers r := by
-  apply Bool.eq_iff_iff.mpr
-  rw [decide_eq_true_eq, peerIndex, Std.HashSet.mem_ofList]
-  simp [peerRegion, List.any_eq_true]
-
-def peerNode (peers : List LinkedUnit) (node : HeapNode) : Bool :=
-  peerRegion peers node.addr.region
-
-def peerSafe (allowed : HeapNode → Bool) (u : LinkedUnit) : Bool :=
-  (u.env.capture u.stmt.free).nodes.all allowed && MachineScope.supported u.stmt
-
-open CoreJS.Machine in
-private theorem peerFrame {peers : List LinkedUnit} {u : LinkedUnit} {r : Nat} {R : Addr → Prop}
-    (away : Away r R (fun x => peerNode peers x = true))
-    (ok : peerSafe (peerNode peers) u) (n : Nat) (w : World) :
-    let A := fun x => peerNode peers x = true
-    ReachFrame (fun g => peerRegion peers g = true) r R [] A (FlowSafe A)
-      (Machine.execStmt (n+2) u.env u.stmt : M w Flow) := by
-  simp only [peerSafe, Bool.and_eq_true] at ok
-  let A := fun x => peerNode peers x = true
-  have frames := machineFrames (W := w) (G := fun g => peerRegion peers g = true) (n+2) away
-    (by intro addr h; exact h.2) (by intro addr h; exact h.2)
-    (by intro i; simp [peerNode,peerRegion,HeapNode.addr])
-  let e := u.env.capture u.stmt.free
-  have env : Env.Safe A e := List.all_eq_true.mp ok.1
-  have frame := (frames.execute [] (by simp) (.stmt e u.stmt, []) ⟨env,savedRoots_nil⟩).bind
-    fun _ safe => safe.flow_frame
-  change ReachFrame _ _ _ _ _ _ (Machine.execStmt (n+2) e u.stmt : M w Flow) at frame
-  unfold e at frame
-  rw [MachineScope.statement (w := w) (Agree.capture u.env u.stmt.free) ok.2 n] at frame
-  exact frame
-
-private def reading? (peers : List LinkedUnit) : (row : LinkedUnit) →
-    Option (PLift (∀ w n, Local (row.id+1) (fun c => peerNode peers (.cell c) ≠ true)
-      (Machine.execStmt n row.env row.stmt : M w Flow)))
-  | (id,.decl kind x e,env) => do
-    let .isTrue own := (inferInstance : Decidable (LinkedBehavior.inRegion (id+1) env x = true)) | none
-    let ⟨arg⟩ ← MachineRegion.checkWith (id+1) (fun c => peerNode peers (.cell c) ≠ true) env e
-    return ⟨fun w => MachineRegion.declaration (arg w)
-      (fun _ found => LinkedBehavior.inRegion_owns own found) kind⟩
-  | _ => none
-
-/-- The peer envelope depends on the delayed rows and their reachable
-store. A declaration local to another region preserves that envelope. -/
-structure PeerFrame (s : State World.probe) (peers : List LinkedUnit) : Prop where
-  scopes : peers.all (peerSafe (peerNode peers))
-  closed : accessOk s [] (peerNode peers)
-
-def peerFrame? (s : State World.probe) (peers : List LinkedUnit) (roots : PeerRoots peers) :
-    Option (PLift (PeerFrame s peers)) := do
-  let ⟨_,closed,scopes⟩ ← roots.check? s (peerIndex peers)
-  return ⟨by
-    have same : visibleToCall (fun r => r ∉ peerIndex peers) = peerNode peers := by
-      funext node
-      simpa [visibleToCall,peerNode] using peerIndex_eq peers node.addr.region
-    rw [same] at closed
-    refine ⟨List.all_eq_true.mpr ?_,closed⟩
-    intro u mem
-    rw [peerSafe,← same,Bool.and_eq_true]
-    exact (scopes u mem).2⟩
-
-def acrossReading? (ps : List HostPromise) (peers : List LinkedUnit)
-    (s : State World.probe) (row : LinkedUnit) (frame : Thunk (Option (PLift (PeerFrame s peers)))) :
-    Option {h : Across ps s peers row // PeerFrame h.next peers} := do
-  let ⟨localStep⟩ ← reading? peers row
-  let b ← MachinePrefix.ordinary? false s row
-  let .isTrue ok := (inferInstance : Decidable (peerRegion peers (row.id+1) ≠ true ∧ s.region = 0)) | none
-  let ⟨checked⟩ ← frame.get
-  have run (w : World) (d : Display) (n : Nat) (enough : b.threshold ≤ n+2) :
-      step (n+2) row (linkState w d s) = .ok .normal (linkState w d b.next) :=
-    (b.run _ w trivial d).trans (ite_eq_right (Nat.not_lt.mpr enough))
-  have away : Away (row.id+1) (fun c => peerNode peers (.cell c) ≠ true)
-      (fun x => peerNode peers x = true) := by
-    refine ⟨?_,fun _ allowed read => read allowed⟩
-    intro x allowed eq
-    unfold peerNode at allowed
-    exact ok.1 (eq ▸ allowed)
-  have next : PeerFrame b.next peers := by
-    refine ⟨checked.scopes, ?_⟩
-    obtain ⟨heap,cells,eq⟩ := (localStep World.probe (b.threshold+2)).inRegion_put
-      (run World.probe [] b.threshold (by omega))
-    change accessOk (linkState World.probe [] b.next) [] (peerNode peers) = true
-    rw [eq]
-    exact accessOk_iff.mpr (((accessOk_sound (s := linkState World.probe [] s) checked.closed).put
-      away heap cells).withRegion 0)
-  return ⟨⟨b.threshold,b.next,fun w _ => run w,by
-    intro w _ d n enough
-    refine framedWindow (G := fun g => peerRegion peers g = true) peers (localStep w _)
-      (run w d n enough) away (fun _ zero => by simp [peerNode, peerRegion, zero])
-      (accessOk_sound checked.closed) (by constructor <;> simp [linkState]) ok.2 ?_
-    intro u mem
-    have inside : peerRegion peers (u.id+1) = true :=
-      by simp only [peerRegion, Bool.or_eq_true]; exact Or.inr (List.any_eq_true.mpr ⟨u,mem,by simp⟩)
-    exact ⟨⟨fun eq => ok.1 (eq ▸ inside),inside⟩,
-      peerFrame away (List.all_eq_true.mp checked.scopes u mem) n w⟩⟩,next⟩
-
-/-- A declaration can cross peers that read the same bindings. Its value
-depends only on `sources`, which are initialized in the reached state. The
-peers may read those cells directly, in any operand, but neither their
-closures, assignments nor reachable heap may mention them. Everything the
-peers run before or after such a read therefore leaves it unchanged. -/
-def acrossSharedReads? (ps : List HostPromise) (s : State World.probe) (peers : List LinkedUnit) :
-    (row : LinkedUnit) → Option (Across ps s peers row)
-  | (id,.decl kind x e,env) => do
-    let sources := (e.free.filterMap (env.vars.lookup ·)).filter (·.region != id+1)
-    let allowed := fun node : HeapNode => decide (node.addr.region ≠ id+1 ∧ node ∉ sources.map HeapNode.cell)
-    let .isTrue own := (inferInstance : Decidable (LinkedBehavior.inRegion (id+1) env x = true)) | none
-    let .isTrue ok := (inferInstance : Decidable (s.region = 0 ∧ (∀ c ∈ sources, c.region ≠ id+1 ∧ c.region ≠ 0) ∧
-      (∀ u ∈ peers, u.id+1 ≠ id+1 ∧ u.id+1 ∉ sources.map (·.region)) ∧
-      ∀ u ∈ peers, (MachineLexicalRead.checkStmt sources s.cellAt allowed u.env u.stmt).isSome)) | none
-    let ⟨arg⟩ ← MachineRegion.checkWith (id+1) (· ∈ sources) env e
-    let b ← MachinePrefix.ordinary? false s (id,.decl kind x e,env)
-    let .isTrue closed := (inferInstance : Decidable (accessOk s [] allowed = true)) | none
-    let run (w : World) (d : Display) (n : Nat) (enough : b.threshold ≤ n+2) :
-        step (n+2) (id,.decl kind x e,env) (linkState w d s) = .ok .normal (linkState w d b.next) :=
-      (b.run _ w trivial d).trans (ite_eq_right (Nat.not_lt.mpr enough))
-    return ⟨b.threshold,b.next,fun w _ => run w,by
-      intro w _ d n enough
-      let R := (· ∈ sources)
-      let A := fun node => allowed node = true
-      let G := fun g => g ∉ sources.map (·.region)
-      have away : Away (id+1) R A :=
-        ⟨fun _ h => (of_decide_eq_true h).1,fun a h mem => (of_decide_eq_true h).2 (List.mem_map_of_mem mem)⟩
-      have fresh (a : Addr) (h : Runs G (id+1) a.region) : A (.obj a) ∧ A (.cell a) :=
-        ⟨decide_eq_true ⟨h.1,by simp⟩,decide_eq_true ⟨h.1,fun mem => by
-          obtain ⟨c,hc,eq⟩ := List.mem_map.mp mem
-          cases eq
-          exact h.2 (List.mem_map_of_mem hc)⟩⟩
-      have frame {u : LinkedUnit} (mem : u ∈ peers) : MachineLexicalRead.FrameOn G (id+1) R s.cellAt A (FlowSafe A)
-          (Machine.execStmt (n+2) u.env u.stmt : M w Flow) := by
-        obtain ⟨⟨reads⟩,_⟩ := Option.isSome_iff_exists.mp (ok.2.2.2 u mem)
-        exact MachineLexicalRead.statement away (fun c hc => (ok.2.1 c hc).1) (fun a h => (fresh a h).1)
-          (fun a h => (fresh a h).2) (fun _ => decide_eq_true ⟨Ne.symm (Nat.succ_ne_zero _),by simp⟩) reads n
-      have active {u : LinkedUnit} (mem : u ∈ peers) : Runs G (id+1) (u.id+1) := ok.2.2.1 u mem
-      refine replayEffects (H := MachineLexicalRead.Fixed R s.cellAt) (G := G) (R := R) (A := A) peers
-        (MachineRegion.declaration (arg w) (fun _ found => LinkedBehavior.inRegion_owns own found) kind (n+2))
-        (run w d n enough) (fun _ _ => rfl) (fun _ _ => rfl) ?_ away
-        (fun node zero => decide_eq_true ⟨by omega, fun mem => by
-          obtain ⟨c,hc,eq⟩ := List.mem_map.mp mem
-          cases eq
-          exact (ok.2.1 c hc).2 zero⟩) (accessOk_sound closed)
-        (by constructor <;> simp [linkState]) ok.1 fun u mem => ⟨active mem,_,frame mem,fun z fixed heap cells =>
-          ⟨?_,?_⟩⟩
-      · intro u mem z f t access fixed ran c hc
-        obtain ⟨mid,done,rfl⟩ := inRegion_ok_state ran
-        have kept := (frame mem).preserves _ (access.withRegion (u.id+1)) (active mem)
-        rw [MachineLexicalRead.during_of (s := {z with region := u.id+1}) fixed,done] at kept
-        exact (kept.reads c hc).trans (fixed c hc)
-      · unfold step
-        rw [CoreJS.inRegion_result,CoreJS.inRegion_result,
-          MachineLexicalRead.during_of (s := {z with region := u.id+1}) fixed]
-      · unfold step
-        have moved := (MachineLexicalRead.Fixed.put (fun c hc => (ok.2.1 c hc).1) z heap cells).mpr fixed
-        rw [CoreJS.inRegion_result,CoreJS.inRegion_result,
-          MachineLexicalRead.during_of (s := {z.put (id+1) heap cells with region := u.id+1}) moved]⟩
-  | _ => none
 
 open MachinePrivateReset in
 private def reader? (call : LinkedUnit) : (u : LinkedUnit) →
@@ -451,8 +285,8 @@ def commute? (work : Prepared p q) (ps : List HostPromise)
         ⟨HostPromise.intrinsics kept,fun w hw => HostPromise.intrinsics_worlds (admit w hw)⟩) tryAllocation
     | _ => none
   if let some a := single pending then return a
-  -- Both declaration frames start at the same checkpoint, even when the
-  -- intervening reading rule fails. A direct capture defeats either frame:
+  -- Both declaration frames start at the same checkpoint. A direct capture
+  -- defeats either frame:
   -- masking additional regions can only exclude more nodes.
   let roots ← scopes.get
   let init := declaration.get.bind fun h =>
@@ -471,13 +305,11 @@ def commute? (work : Prepared p q) (ps : List HostPromise)
               fun eq => proof.down.2 (eq ▸ h)
             simp only [MachinePrivateReset.safe,outsideRegion,Bool.and_eq_true,bne_iff_ne,List.all_eq_true]
             exact ⟨⟨clear own,fun n h => clear (nodes n h)⟩,supported⟩)⟩
-  if let some ⟨a,_⟩ := acrossReading? ps pending s row (Thunk.mk fun _ => peerFrame? s pending roots) then return a
   if let some (h, proof) := init then
     if let some a := privateStep? ps s pending row h roots proof.down.2 then return a
-  if let some a := acrossSharedReads? ps s pending row then return a
   -- A single peer already used the same frame in acrossCall?.
   guard (tryAllocation && pending.length != 1)
-  return (← allocation? ps s pending row (Thunk.mk fun _ => some (roots.propose s))).1.across
+  return (← spread? ps s pending row (Thunk.mk fun _ => some (roots.propose s))).1.across
 
 end Debundle.Checker.HostRotation
 end

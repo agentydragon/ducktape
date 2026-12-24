@@ -68,8 +68,7 @@ private def attempt? (answers : Answers) (s : State World.probe) (u : LinkedUnit
   (statement? answers fuel u.env u.stmt (active s u)).run' (work + fuel)
 
 /-- Bisect between a bound that exhausts and one that does not. This only
-proposes a boundary, so it can run the probe itself; `summary?` checks both
-sides of it. -/
+proposes a boundary; `summaryAt?` checks both sides of it. -/
 private def boundary (exhausts : Nat → Bool) : Nat → Nat → Nat → Nat
   | 0, low, _ => low
   | n+1, low, high =>
@@ -78,25 +77,45 @@ private def boundary (exhausts : Nat → Bool) : Nat → Nat → Nat → Nat
       let mid := (low+high)/2
       if exhausts mid then boundary exhausts n mid high else boundary exhausts n low mid
 
-/-- Try small bounds first: most statements finish within a few steps. The
-last one admits literals with thousands of elements. -/
-private def bounds := [16, 64, 256, 1024, 4096, 16384, 65536]
+/-- Enough steps for most statements. One that finishes earlier takes no
+longer for it. -/
+private def limit := 65536
 
-/-- The probe, with the assumed answers. It only helps to propose a bound. -/
-private def answering (answers : Answers) : World :=
-  { World.probe with hostRef := fun ref st => (answers ref).map (·, st) }
+/-- The most steps for a long literal. `run?` nests once per step, and four
+million steps overflowed the stack. -/
+private def longest := 1048576
 
-private def last? (answers : Answers) (s : State World.probe) (u : LinkedUnit) : (low : Nat) → List Nat → Option Nat
-  | _, [] => none
-  | low, high :: more => do
-    let (ran, left) ← (statement? answers high u.env u.stmt (active s u)).run (work + high)
-    if ran.outcome matches .fuel then last? answers s u high more
-    else
-      let exhausts n := (Machine.execStmt n u.env u.stmt : M (answering answers) Flow)
-        (linkState _ s.display (active s u)) matches .fuel
-      -- Without a nested call the bound is the number of steps taken.
-      let steps := work + high - left
-      return if exhausts steps && !exhausts (steps+1) then steps else boundary exhausts 16 low high
+/-- How many parts a literal has, at any depth. Only needs to grow with the
+data; other expressions count as one. -/
+private partial def size : Expr → Nat
+  | .arr es | .prim _ es => es.foldl (· + size ·) 1
+  | .obj ps => ps.foldl (fun n p => n + match p with | .init k v => size k + size v | _ => 1) 1
+  | .unary _ e | .spreadArg e => size e + 1
+  | .binary _ a b => size a + size b + 1
+  | _ => 1
+
+private def parts (u : LinkedUnit) : Nat :=
+  match u.stmt with
+  | .decl _ _ e | .expr (.assign _ e) | .expr e => size e
+  | _ => 0
+
+/-- The number of steps to the end. A literal too long for `limit` gets a
+bound for its size: an array element takes four steps and a field six. Other
+statements that reach `limit` probably never end. -/
+private def steps? (answers : Answers) (s : State World.probe) (u : LinkedUnit) : Option Nat :=
+  within limit <|> do
+    guard (limit < 8 * parts u)
+    within (min longest (8 * parts u))
+where
+  within (most : Nat) : Option Nat := do
+    let (ran, left) ← (statement? answers most u.env u.stmt (active s u)).run (work + most)
+    if ran.outcome matches .fuel then none else return work + most - left
+
+/-- Whether a literal has no summary because it needs more than `longest`
+steps. This repeats the evaluation, so use it only to explain a refusal. -/
+def tooLarge (s : State World.probe) (u : LinkedUnit) : Bool :=
+  longest < 8 * parts u &&
+    (attempt? (fun _ => none) s u longest).any (·.outcome matches .fuel)
 
 private theorem in_region {w : World} {m : M w Flow} (id : Nat) (t : State w) :
     CoreJS.inRegion id m t = match m { t with region := id+1 } with
@@ -114,12 +133,10 @@ private theorem at_boundary {α : Type} {w : World} {run : Nat → Res w α} {k 
     · exact (finished (done.symm.trans h)).elim
     · exact h.symm.trans done
 
-/-- Follow a statement from `s` and keep what it reads and writes. `s` need
-not be the state it later runs from: only `needs` has to agree there, and the
-host has to give the answers used. -/
-def summary? (answers : Answers) (s : State World.probe) (u : LinkedUnit) : Option (Summary s u) := do
-  let k ← last? answers s u 0 bounds
+/-- The summary, if `k` is the last bound that exhausts. -/
+private def summaryAt? (answers : Answers) (s : State World.probe) (u : LinkedUnit) (k : Nat) : Option (Summary s u) := do
   let short ← attempt? answers s u k
+  guard (short.outcome matches .fuel)
   let done ← attempt? answers s u (k+1)
   let ⟨exit, ended⟩ : { e : Except Val Flow // done.outcome = (match e with | .ok f => .ok f | .error v => .throw v) } ←
     match h : done.outcome with
@@ -141,6 +158,16 @@ def summary? (answers : Answers) (s : State World.probe) (u : LinkedUnit) : Opti
         cases exit <;> rfl
       · cases exit <;> simp [ending]⟩
   | _ => none
+
+/-- Follow a statement from `s` and keep what it reads and writes. `s` need
+not be the state it later runs from: only `needs` has to agree there, and the
+host has to give the answers used. -/
+def summary? (answers : Answers) (s : State World.probe) (u : LinkedUnit) : Option (Summary s u) := do
+  let steps ← steps? answers s u
+  -- Without a nested call the bound is the number of steps taken. A nested
+  -- call gets the fuel its caller has left, so the bound is smaller.
+  if let some x := summaryAt? answers s u steps then return x
+  summaryAt? answers s u (boundary (fun n => (attempt? answers s u n).any (·.outcome matches .fuel)) 16 0 steps)
 
 end Debundle.Checker.Footprint
 end

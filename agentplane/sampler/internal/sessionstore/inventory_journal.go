@@ -10,6 +10,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/journal/eventblock"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/eventcodec"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 )
 
 type JournalOwnerInventory struct {
@@ -60,29 +61,14 @@ type journalCoverage struct {
 func (s *Store) VerifyJournalInventory(ctx context.Context) (JournalInventoryResult, error) {
 	var result JournalInventoryResult
 	err := postgres.Transaction(ctx, s.db, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, `
-			SELECT COALESCE(s.service_spiffe_id,s.account_uid),s.id,'session',0,s.cursor,NULL::BYTEA,COALESCE(p.reclaimed_through,0)
-			FROM sampler_session s LEFT JOIN sampler_journal_protection p ON p.session_id=s.id
-			UNION ALL
-			SELECT COALESCE(s.service_spiffe_id,s.account_uid),s.id,'row',e.sequence,e.sequence,e.entry,0
-			FROM sampler_session s JOIN sampler_event e ON e.session_id=s.id
-			UNION ALL
-			SELECT COALESCE(s.service_spiffe_id,s.account_uid),s.id,'block',b.first_sequence,b.last_sequence,b.payload,0
-			FROM sampler_session s JOIN sampler_event_block b ON b.session_id=s.id
-			ORDER BY 1,2,4`)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
 		owners := make(map[string]*JournalOwnerInventory)
 		var coverage *journalCoverage
-		for rows.Next() {
-			var owner, sessionID, kind string
-			var first, last, floor uint64
-			var payload []byte
-			if err := rows.Scan(&owner, &sessionID, &kind, &first, &last, &payload, &floor); err != nil {
-				return err
+		if err := sqlcdb.New(tx).EachJournalInventory(ctx, func(row sqlcdb.JournalInventoryRow) error {
+			if row.FirstSequence < 0 || row.LastSequence < 0 || row.Floor < 0 {
+				return fmt.Errorf("negative journal sequence for %s", row.SessionID)
 			}
+			owner, sessionID, kind, payload := row.Owner, row.SessionID, row.Kind, row.Payload
+			first, last, floor := uint64(row.FirstSequence), uint64(row.LastSequence), uint64(row.Floor)
 			if kind == "session" {
 				result.finishCoverage(coverage)
 				stat := owners[owner]
@@ -96,7 +82,7 @@ func (s *Store) VerifyJournalInventory(ctx context.Context) (JournalInventoryRes
 				stat.Sessions++
 				stat.ReclaimedEntries += int64(floor)
 				coverage = &journalCoverage{stat: stat, sessionID: sessionID, cursor: last, next: floor + 1}
-				continue
+				return nil
 			}
 			if coverage == nil || coverage.stat.Owner != owner || coverage.sessionID != sessionID {
 				return fmt.Errorf("journal inventory lost Session ordering at %q", sessionID)
@@ -137,8 +123,8 @@ func (s *Store) VerifyJournalInventory(ctx context.Context) (JournalInventoryRes
 					Classification: classification, First: first, Last: last, Reason: reason,
 				})
 			}
-		}
-		if err := rows.Err(); err != nil {
+			return nil
+		}); err != nil {
 			return err
 		}
 		result.finishCoverage(coverage)

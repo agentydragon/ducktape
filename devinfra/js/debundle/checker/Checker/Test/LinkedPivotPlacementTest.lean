@@ -1,5 +1,6 @@
 module
 
+import Checker.Test.Fixtures.ScriptReplay
 import Checker.LinkedExchange
 import Checker.Exchange.Transfer
 import Checker.Schedule

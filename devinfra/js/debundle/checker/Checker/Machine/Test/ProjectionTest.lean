@@ -89,15 +89,10 @@ private def promised : IO Unit := do
               let some ⟨some (.num value), _⟩ := final.cellAt addr | throw (IO.userError "suffix did not run")
               unless value == 2 do throw (IO.userError "wrong suffix value")
             | _ => throw (IO.userError "unexpected machine result")
-  let left := probe.forWorld w []
-  let linked := left.linked
-  let s := left.ready
-  let us := unitsOf linked
-  let accepts := fun contract n =>
-    (MachineExchange.checkSchedule? us us.reverse n s (contract := contract)).isSome
-  unless accepts (.admitted admitted) 40 do throw (IO.userError "promised capture")
-  if accepts .empty 40 || accepts (.admitted admitted) 0 then
-    throw (IO.userError "capture without evidence or without fuel")
+  let us := unitsOf probe.linked
+  let accepts := fun ps => (Compose.inferRuns? ps probe.ready us us.reverse).isSome
+  unless accepts [.ecmascript] do throw (IO.userError "promised capture")
+  if accepts [] then throw (IO.userError "capture without evidence")
 
 /-- The initializer takes nine transitions. Each declaration also enters,
 writes and returns. Only var must read its destination before writing. -/
@@ -108,14 +103,13 @@ private def closedDeclaration (kind : DeclKind) : IO Unit := do
   let [row, peer] := unitsOf linked | throw (IO.userError "closed rows")
   let some dest := row.env.vars.lookup "result" | throw (IO.userError "missing result cell")
   let some budget := MachinePrefix.sharedRow? ready row | throw (IO.userError "missing closed budget")
-  let some effect := MachineExchange.effect? 4 ready row | throw (IO.userError "missing closed effect")
+  let some effect := MachineDeclaration.update? ready row | throw (IO.userError "missing closed effect")
   let reads := if kind == .var then [dest] else []
   unless budget.threshold == 12 && effect.cell == dest && effect.reads == reads &&
       effect.value == .num (-2) && (budget.next.cellAt dest).bind Binding.value == some effect.value do
     throw (IO.userError "wrong closed declaration budget, reads or value")
-  if (MachineExchange.effect? 3 ready row).isSome then throw (IO.userError "premature closed effect")
   for order in [[row, peer], [peer, row]] do
-    unless (MachineExchange.checkSchedule? order order.reverse 4 ready).isSome do
+    unless (Compose.compare? ready order order.reverse).isSome do
       throw (IO.userError "closed exchange at cutoff")
     let .fuel := Machine.runUnits 11 order ready | throw (IO.userError "closed declaration returned early")
     let .ok () done := Machine.runUnits 12 order ready | throw (IO.userError "closed declaration exhausted")
@@ -123,7 +117,7 @@ private def closedDeclaration (kind : DeclKind) : IO Unit := do
       throw (IO.userError "closed exchange changed the result")
   -- Even void must evaluate its operand. The peer is still in the TDZ.
   let unsafeRow : LinkedUnit := (row.id, .decl kind "result" (.unary .void (.var "peer")), row.env)
-  if (MachinePrefix.sharedRow? ready unsafeRow).isSome || (MachineExchange.effect? 4 ready unsafeRow).isSome then
+  if (MachinePrefix.sharedRow? ready unsafeRow).isSome || (MachineDeclaration.update? ready unsafeRow).isSome then
     throw (IO.userError "discarded a TDZ read under void")
   let .throw _ _ := Machine.runUnits 12 [unsafeRow] ready | throw (IO.userError "expected TDZ throw")
 
@@ -151,7 +145,7 @@ private def reachedDeclaration : IO Unit := do
     let before := [seed, row, other]
     let after := [seed, other, row]
     let independent := other.id == peer.id
-    unless (MachineExchange.checkSchedule? before after 4 ready).isSome == independent do
+    unless (Compose.compare? ready before after).isSome == independent do
       throw (IO.userError "wrong exchange across a live operand")
     let .ok () done := Machine.runUnits 12 after ready | throw (IO.userError "reordered read")
     let expected := if independent then update.value else Val.num (-5)
@@ -171,13 +165,13 @@ private def hostTruth : IO Unit := do
     let negated : LinkedUnit := (row.id, .decl .const "result" (.unary .not (.var "input")), row.env)
     if (MachineDeclaration.update? reached row).isSome || (MachineDeclaration.update? reached negated).isSome then
       throw (IO.userError "used a host object's truth value in every world")
-    let some frame := MachineExchange.framed? .empty reached row | throw (IO.userError "host projection")
-    let .ok () done := Machine.runUnits frame.threshold [row] reached | throw (IO.userError "host result")
-    unless frame.value == .bool (!htmlDda) && (done.cellAt frame.cell).bind Binding.value == some frame.value do
+    let some truth := MachineProjection.project .empty reached row.env rhs | throw (IO.userError "host projection")
+    let .ok () done := Machine.runUnits 64 [row] reached | throw (IO.userError "host result")
+    let .ok value _ := readVar row.env "result" done | throw (IO.userError "missing host result")
+    unless truth.value == .bool (!htmlDda) && value == truth.value do
       throw (IO.userError "wrong host branch")
 
 private def binary (reached : State World.probe) (env : Env) (scaled : Expr) : IO Unit := do
-  let some peer := env.vars.lookup "label" | throw (IO.userError "missing peer")
   let some source := env.vars.lookup "spacing" | throw (IO.userError "missing spacing")
   let plus := Expr.unary .pos (.var "spacing")
   let some positive := MachineProjection.intrinsic? [] reached env plus
@@ -192,13 +186,11 @@ private def binary (reached : State World.probe) (env : Env) (scaled : Expr) : I
   if (MachineProjection.intrinsic? [] reached env (.unary .pos (.var "alias"))).isSome then
     throw (IO.userError "unary plus assumed object conversion was numeric identity")
   let some projected := MachineProjection.project .empty reached env scaled | throw (IO.userError "projection")
-  let some stable := MachineWriter.stable? peer reached env scaled | throw (IO.userError "writer")
   let some scalar := Machine.ClosedEval.check? reached (.binary .mul (.num 2) (.num 3))
     | throw (IO.userError "scalar")
-  for (cost, value) in [(projected.cost, projected.value), (stable.cost, stable.value), (scalar.cost, scalar.value)] do
+  for (cost, value) in [(projected.cost, projected.value), (scalar.cost, scalar.value)] do
     unless cost == 5 && value == .num 6 do throw (IO.userError "wrong binary cost or value")
-  if (MachineWriter.stable? source reached env scaled).isSome ||
-      (Machine.ClosedEval.check? reached scaled).isSome then
+  if (Machine.ClosedEval.check? reached scaled).isSome then
     throw (IO.userError "lost the binding dependency")
   -- One remaining step observes the result after both operands and their frames.
   let run := fun n => Machine.run n (.expr env scaled, []) reached
@@ -243,7 +235,7 @@ private def fields : IO Unit := do
   let .ok () reached := Machine.runUnits 72 pre s | throw (IO.userError "field prefix")
   binary reached threshold.env scaled
   let accepts := fun prior peer =>
-    (MachineExchange.checkSchedule? (prior ++ [label, peer]) (prior ++ [peer, label]) 64 s).isSome
+    (Compose.compare? s (prior ++ [label, peer]) (prior ++ [peer, label])).isSome
   unless accepts pre threshold do throw (IO.userError "missing reached alias")
   if accepts [record, spacing] threshold then throw (IO.userError "accepted TDZ read")
   let write : LinkedUnit := (threshold.id,
@@ -284,7 +276,7 @@ private def nested : IO Unit := do
       .decl .var "ui" root, .decl .var peer (.num 1), .decl .const "size" read]
     let .ok linked s := link p (initialState World.probe p.regions []) | throw (IO.userError "link nested")
     let [record, write, field] := unitsOf linked | throw (IO.userError "nested schedule")
-    return (MachineExchange.checkSchedule? [record, write, field] [record, field, write] 64 s).isSome
+    return (Compose.compare? s [record, write, field] [record, field, write]).isSome
   let button := Expr.obj [.init (.str "size") (.num 8)]
   let ui := Expr.obj [.init (.str "button") button]
   unless ← accepts ui "first" do throw (IO.userError "missed nested own data")
@@ -313,7 +305,7 @@ private def strings : IO Unit := do
   let some longer := project reached nested | throw (IO.userError "nested string projection")
   unless longer.cost == 11 && longer.value == .str "p:q!" do throw (IO.userError "nested string read")
   let swap := fun prior peer =>
-    (MachineExchange.checkSchedule? (prior ++ [peer, use]) (prior ++ [use, peer]) 64 ready).isSome
+    (Compose.compare? ready (prior ++ [peer, use]) (prior ++ [use, peer])).isSome
   unless swap [seed] spare do throw (IO.userError "string exchange")
   if (project ready label).isSome || swap [] spare then throw (IO.userError "string read through TDZ")
   let write : LinkedUnit := (spare.id, .expr (.assign (.var "x") (.str "changed")), spare.env)

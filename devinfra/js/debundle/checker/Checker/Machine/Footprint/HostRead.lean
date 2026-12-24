@@ -166,10 +166,11 @@ def getHost? (answers : Answers) (n : Nat) (name : String) (key : Val) :
       else failure
   | _ => failure
 
-/-- Primitive steps that only read the host. -/
+/-- BigInt literals, and primitive steps that only read the host. -/
 def hostPrim? (answers : Answers) (call : ∀ w, Call w) (p : Prim) (args : List Val) :
     Search (Run s (fun w => prim (call w) p args)) :=
   match p with
+  | .bigint n => return (Run.ret (.bigint n)).cast fun _ _ _ _ => rfl
   | .globalRef name => do return (← observedRef? answers (.binding name)).cast fun _ _ _ _ => rfl
   | .importMeta key => do return (← hostRef? answers (.importMeta key)).cast fun _ _ _ _ => rfl
   | .wellKnownSymbol sym => do

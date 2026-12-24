@@ -3,9 +3,6 @@ module
 public import Checker.Host.Preservation
 public import Checker.Machine.Collection
 public import Checker.Machine.Compose
-public import Checker.Machine.NestedArray
-public import Checker.Machine.Derived
-public import Checker.Machine.Factory
 
 public section
 
@@ -18,8 +15,7 @@ variable {w : World} {p q : Program} {a b : Res w Unit}
 
 open RecordRotation
 
-/-- Evaluate a short declaration sequence above its threshold. A
-nested literal needs a replay budget but has no crossed peer here. -/
+/-- Evaluate a short declaration sequence above its threshold. -/
 structure Completed (ps : List HostPromise) (s : State World.probe) (us : List LinkedUnit) where
   threshold : Nat
   next : State World.probe
@@ -40,14 +36,8 @@ def completionStep? (ps : List HostPromise) (s : State World.probe) (u : LinkedU
   if let some ⟨_, b⟩ := Statement.step? native ps s u then
     return ⟨b.threshold, b.next, fun w hw d n enough =>
       (b.run (n+2) w (fun _ => hw) d).trans (ite_eq_right (by omega))⟩
-  if let some h := MachineCollection.complete? ps s u then
-    return ⟨h.ticks, h.next, fun w hw d n enough => h.step w hw d (n+2) enough⟩
-  let b ← MachineNestedArray.plan? (u.id+1) s u <|> MachineFactory.plan? (u.id+1) s u <|>
-    MachineDerived.plan? (u.id+1) s u
-  return ⟨b.ticks, b.next, by
-    intro w hw d n enough
-    obtain ⟨_,_,start,replay⟩ := b.proof w
-    exact (replay _ ⟨fun _ _ => ⟨rfl,rfl⟩⟩ (by simp) (n+2) enough).symm.trans (start d)⟩
+  let h ← MachineCollection.complete? ps s u
+  return ⟨h.ticks, h.next, fun w hw d n enough => h.step w hw d (n+2) enough⟩
 
 def completionLaws (ps : List HostPromise) : Compose.Laws (CompletionStep ps) (Completed ps) where
   check := completionStep? ps

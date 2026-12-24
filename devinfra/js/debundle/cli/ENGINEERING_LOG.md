@@ -1139,7 +1139,7 @@ separately, using its own prefix and budget.
 tick to enter the closure at the actual callee address. It passes the
 receiver, arguments and stored environment to the suspending machine.
 [Constant initializers](../checker/Checker/Machine/Initializer.lean),
-[writers](../checker/Checker/Machine/Writer.lean) and
+[writers](https://github.com/agentydragon/ducktape/blob/8a9f9d1366/devinfra/js/debundle/checker/Checker/Machine/Writer.lean) and
 [RegExp factories](../checker/Checker/Machine/Construction.lean) use that
 equation before proving the effects of their own bodies. The same
 step covers [installed readers](../checker/Checker/Installed/Reader.lean) and
@@ -1388,7 +1388,7 @@ the evaluator through `LinkedPivotCheck`.
 
 [One prefix walk](../checker/Checker/Machine/Prefix.lean) can also record the
 addresses written so far. Check each read before adding its destination.
-In the [self-read test](../checker/Checker/Test/EffectBridgeTest.lean), a live
+In the [self-read test](https://github.com/agentydragon/ducktape/blob/8a9f9d1366/devinfra/js/debundle/checker/Checker/Test/EffectBridgeTest.lean), a live
 `seed` on entry lets the ordinary budget check read `seed`. The
 lexical check rejects `let seed = seed` as evidence of a prior write.
 Neither test replaces the check for a write crossed by the exchange.
@@ -1960,10 +1960,10 @@ reference even though the module's own declarations are distinct.
 - For reordered units, `transferUnits` first tries a prefix proof via
   [SuspendExchange.checkPrefix](../checker/Checker/SuspendExchange.lean).
   Failing that, `reachedFrom` calls
-  [MachineExchange.checkSchedule?](../checker/Checker/Machine/Exchange.lean).
+  [MachineExchange.checkSchedule?](https://github.com/agentydragon/ducktape/blob/8a9f9d1366/devinfra/js/debundle/checker/Checker/Machine/Exchange.lean).
   It checks each conditional exchange in the state reached by the
   current prefix and composes the results. The CLI infers the effects;
-  [explicit summary rows](../checker/Checker/Test/EffectBridgeTest.lean) exercise a
+  [explicit summary rows](https://github.com/agentydragon/ducktape/blob/8a9f9d1366/devinfra/js/debundle/checker/Checker/Test/EffectBridgeTest.lean) exercise a
   separate test interface. If both schedule routes fail, `beforeTransfer`
   requires both runs to stay in the shared synchronous fragment.
 - **Test the claim the proof needs.** In the

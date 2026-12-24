@@ -13,12 +13,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/historyexport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/eventcodec"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 )
-
-type journalQueryer interface {
-	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
-}
 
 func (s *Store) Events(ctx context.Context, id string, after uint64, limit int) ([]*eventlogpb.EventEntry, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
@@ -61,11 +58,9 @@ func (s *Store) journalBounds(ctx context.Context, id string) (journalBounds, er
 	return readJournalBounds(ctx, s.db, id)
 }
 
-func readJournalBounds(ctx context.Context, q protectionQueryer, id string) (journalBounds, error) {
-	var b journalBounds
-	err := q.QueryRowContext(ctx, `SELECT COALESCE(p.reclaimed_through,0), s.cursor
- FROM sampler_session s LEFT JOIN sampler_journal_protection p ON p.session_id=s.id
- WHERE s.id=$1`, id).Scan(&b.floor, &b.tail)
+func readJournalBounds(ctx context.Context, db sqlcdb.DBTX, id string) (journalBounds, error) {
+	row, err := sqlcdb.New(db).JournalBounds(ctx, id)
+	b := journalBounds{floor: uint64(row.Floor), tail: uint64(row.Cursor)}
 	if errors.Is(err, sql.ErrNoRows) {
 		return b, protocol.ErrMissing
 	}
@@ -80,7 +75,7 @@ type journalFrame struct {
 	wire     []byte
 }
 
-func readJournalRange(ctx context.Context, q journalQueryer, sessionID string, first, last uint64) ([]*eventlogpb.EventEntry, error) {
+func readJournalRange(ctx context.Context, q sqlcdb.DBTX, sessionID string, first, last uint64) ([]*eventlogpb.EventEntry, error) {
 	if tx, ok := q.(*sql.Tx); ok {
 		if err := flushPendingJournalBeforeSessionRead(ctx, tx, sessionID); err != nil {
 			return nil, err
@@ -145,36 +140,20 @@ func decodeJournalBlock(wire []byte, first, last uint64) ([][]byte, JournalClass
 	return frames, journalCurrent, nil
 }
 
-// Replay must find any stored APB block intersecting [first, last].
-// The lower bound on first_sequence keeps the lookup on the primary key.
-const overlappingJournalBlocks = `session_id=$1 AND first_sequence BETWEEN $4 AND $3 AND last_sequence >= $2`
-
 func earliestJournalBlockStart(first uint64) uint64 {
 	return max(first, eventblock.MaxEntries) - eventblock.MaxEntries + 1
 }
 
-func journalFrames(ctx context.Context, q journalQueryer, sessionID string, first, last uint64) ([]journalFrame, error) {
+func journalFrames(ctx context.Context, db sqlcdb.DBTX, sessionID string, first, last uint64) ([]journalFrame, error) {
 	// One MVCC snapshot sees either a sealed block or all its former standalone rows.
-	rows, err := q.QueryContext(ctx, `
-		SELECT sequence,sequence,entry,false FROM sampler_event
-		WHERE session_id=$1 AND sequence BETWEEN $2 AND $3
-		UNION ALL
-		SELECT first_sequence,last_sequence,payload,true FROM sampler_event_block
-		WHERE `+overlappingJournalBlocks+`
-		ORDER BY 1`, sessionID, first, last, earliestJournalBlockStart(first))
+	rows, err := sqlcdb.New(db).JournalFrames(ctx, journalRange(sessionID, first, last))
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var frames []journalFrame
 	var previous uint64
-	for rows.Next() {
-		var start, end uint64
-		var wire []byte
-		var blockRow bool
-		if err := rows.Scan(&start, &end, &wire, &blockRow); err != nil {
-			return nil, err
-		}
+	for _, row := range rows {
+		start, end, wire, blockRow := uint64(row.FirstSequence), uint64(row.LastSequence), row.Payload, row.IsBlock
 		if start <= previous {
 			return nil, fmt.Errorf("overlapping journal storage at cursor %d", start)
 		}
@@ -195,5 +174,13 @@ func journalFrames(ctx context.Context, q journalQueryer, sessionID string, firs
 			frames = append(frames, journalFrame{sequence: cursor, wire: block[cursor-start]})
 		}
 	}
-	return frames, rows.Err()
+	return frames, nil
+}
+
+// journalRange selects storage intersecting [first, last]. The lower bound on a block's first sequence keeps
+// the lookup on the primary key.
+func journalRange(sessionID string, first, last uint64) sqlcdb.JournalFramesParams {
+	return sqlcdb.JournalFramesParams{
+		SessionID: sessionID, First: int64(first), Last: int64(last), Earliest: int64(earliestJournalBlockStart(first)),
+	}
 }

@@ -90,7 +90,6 @@ leaves the state unchanged, so we can keep the traversal as a hint. -/
 private inductive Window (s : State World.probe) (pending : List LinkedUnit) where
   | unchecked
   | growing (seen : Std.HashSet Nat) (todo : List Nat)
-  | reading (frame : PeerFrame s pending)
   | allocation (frame : AllocationFrame s pending)
 
 private structure Cursor where
@@ -98,22 +97,20 @@ private structure Cursor where
   pending : List LinkedUnit
   roots : Option (PeerRoots pending)
   cache : Window state pending := .unchecked
-  scope : Option ScopeIndex := none
 
 private def Cursor.delay {s pending} (roots : Option (PeerRoots pending)) (cache : Window s pending)
-    (row : LinkedUnit) (scope : ScopeIndex) : Cursor :=
+    (row : LinkedUnit) : Cursor :=
   let extended := roots.bind (·.extend? [row])
   let next : Window s (pending ++ [row]) := match cache, extended with
     | .allocation saved, some (_,added) => .growing saved.visible added
     | .growing seen todo, some (_,added) => .growing seen (added ++ todo)
     | _, _ => .unchecked
-  ⟨s,pending ++ [row],extended.map Prod.fst,next,some scope⟩
+  ⟨s,pending ++ [row],extended.map Prod.fst,next⟩
 
 /-- A missed move leaves the checkpoint unchanged. Return any traversal
 the declaration attempted, even if no plan could use its result. -/
 private def advanceWindow (work : Prepared p q) (ps : List HostPromise) (s : State World.probe)
-    (pending : List LinkedUnit) (roots : Option (PeerRoots pending)) (cache : Window s pending) (row : LinkedUnit)
-    (scope : {i : ScopeIndex // i.vars = row.env.vars}) :
+    (pending : List LinkedUnit) (roots : Option (PeerRoots pending)) (cache : Window s pending) (row : LinkedUnit) :
     Except (Window s pending) (Unit → (h : Across ps s pending row) × Window h.next pending) := do
   if empty : pending = [] then
     let some b := completionStep? ps s row | throw cache
@@ -132,22 +129,14 @@ private def advanceWindow (work : Prepared p q) (ps : List HostPromise) (s : Sta
     if let some envelope := plan.get then
       if let some ⟨h,next⟩ := envelope.frame?.bind (row.ahead? ps) then
         return fun _ => ⟨h.across,.allocation next⟩
-      if !(cache matches .reading _) then onMiss := .growing envelope.visible []
+      onMiss := .growing envelope.visible []
   -- A failed extension clears both the index and the frame. Keep the
   -- declaration lazy in that case and still try the single-call rules.
   if let (.decl _ _ init, some index) := (row.stmt, roots) then
-    if !(cache matches .allocation _) then
-      let frame := Thunk.mk fun _ => match cache with
-        | .reading kept => some ⟨kept⟩
-        | _ => peerFrame? s pending index
-      if let some ⟨h,kept⟩ := acrossReading? ps pending s row frame then
-        return fun _ => ⟨h,.reading kept⟩
-    if allocationCandidate init || declaration.get.isSome then
+    if spreadsArray init || declaration.get.isSome then
       let some envelope := plan.get | throw onMiss
-      if let some finish := prepareAllocation? ps s pending row (Thunk.mk fun _ => some envelope) (some scope) then
-        return fun _ =>
-          let ⟨h,next⟩ := finish ()
-          ⟨h.across,.allocation next⟩
+      if let some ⟨h,next⟩ := spread? ps s pending row (Thunk.mk fun _ => some envelope) then
+        return fun _ => ⟨h.across,.allocation next⟩
       if let some decl := declaration.get then
         if let some ⟨h,next⟩ := localWindow? decl envelope then
           return fun _ => ⟨h,.allocation next⟩
@@ -161,21 +150,18 @@ Only a proof against every one of them can advance the current row. -/
 private def observationLaws (held : Std.HashSet Nat) (work : Prepared p q) (ps : List HostPromise) :
     Compose.Driver Cursor (fun c xs => Residual ps c.state (c.pending ++ xs)) where
   stop := fun c xs => ⟨0,c.state,c.pending ++ xs,fun _ _ _ _ _ => .refl _⟩
-  step := fun ⟨s,pending,roots,cache,previous⟩ row => do
+  step := fun ⟨s,pending,roots,cache⟩ row => do
     if pending.isEmpty && (terminal? [row]).isSome then none
-    -- Consecutive units can share a scope. Recheck the ordered
-    -- bindings even when the preceding row was delayed.
-    let scope := ScopeIndex.of row.env.vars previous
-    let result := if held.contains row.id then .error cache else advanceWindow work ps s pending roots cache row scope
+    let result := if held.contains row.id then .error cache else advanceWindow work ps s pending roots cache row
     match result with
     | .error prev =>
-      return fun _ => ⟨Cursor.delay roots prev row scope.val,fun xs tail => by
+      return fun _ => ⟨Cursor.delay roots prev row,fun xs tail => by
         change Residual ps s ((pending ++ [row]) ++ xs) at tail
         simpa only [List.append_assoc,List.singleton_append] using tail⟩
     | .ok finish =>
       return fun _ =>
         let ⟨⟨ticks,state,_,move⟩,next⟩ := finish ()
-        ⟨⟨state,pending,roots,next,some scope.val⟩,fun xs tail =>
+        ⟨⟨state,pending,roots,next⟩,fun xs tail =>
           ⟨max ticks tail.ticks,tail.next,tail.pending,by
             intro w hw d n enough
             have one := (move w hw d n (by omega)).bind (fun _ => Machine.runUnits (n+2) xs)

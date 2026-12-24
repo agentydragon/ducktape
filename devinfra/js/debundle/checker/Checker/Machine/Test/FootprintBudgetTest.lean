@@ -55,6 +55,18 @@ public def main : IO Unit := do
     .funDecl (.mk (.fixed "f") .normal false [] [] none), const "g" (arrow [.ret (.var "c")])]
   accept "records and arrays" [box, const "seen" (field "box"), const "list" (.arr [.var "seen", .num 2]),
     .expr (.assign (.member (.var "box") (.str "k")) (.num 3)), const "word" (.regexp ⟨"k", ""⟩)]
+  -- These need more steps than other statements get.
+  accept "long literals" [const "ones" (.arr (List.replicate 20000 (.num 1))),
+    const "pairs" (.arr (List.replicate 9000 (.arr [.unary .neg (.num 1), .num 2])))]
+  let recursion := [const "f" (arrow [.ret (.call (.var "f") [])]), .expr (.call (.var "f") [])]
+  -- Above the cap the evaluation must stop before it overflows the stack.
+  for (name, body, large) in [("long", [const "ones" (.arr (List.replicate 20000 (.num 1)))], false),
+      ("too long", [const "ones" (.arr (List.replicate 1000000 (.num 1)))], true),
+      ("recursive", recursion, false)] do
+    let (ready, units) ← linkUnits body
+    let some u := units.getLast? | throw (IO.userError "no unit")
+    unless Footprint.tooLarge ready u == large do throw (IO.userError s!"{name}: wrong size verdict")
+    if large && (Footprint.budget? promises ready u).isSome then throw (IO.userError s!"{name}: ignored the cap")
   accept "local calls" [counter, const "bump" (arrow [assign 1, .ret (.num 7)]), const "a" (.call (.var "bump") [])]
   accept "caught throw" [.tryCatch (.block [.throw (.num 1)]) (some "e") (.block [.expr (.var "e")])]
   accept "promised read" [const "min" least, const "a" (.num 1)] (uses := true)
@@ -67,7 +79,7 @@ public def main : IO Unit := do
   refuse "uninitialized read" [const "a" (.var "b"), const "b" (.num 1)] (free := 0)
   refuse "uninitialized read in a local call" [const "f" (arrow [.ret (.var "b")]), const "a" (.call (.var "f") []),
     const "b" (.num 1)] (free := 1)
-  refuse "unbounded recursion" [const "f" (arrow [.ret (.call (.var "f") [])]), .expr (.call (.var "f") [])]
+  refuse "unbounded recursion" recursion
   let guarded (p : PropDef) := const "box" (.obj [p])
   refuse "getter that calls the host" [guarded (.getter (.str "k") (getter [.ret (host)])), const "a" (field "box")]
   refuse "getter that throws" [guarded (.getter (.str "k") (getter [.throw (.num 1)])), const "a" (field "box")]

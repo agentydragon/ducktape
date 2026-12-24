@@ -44,14 +44,7 @@ service EnvironmentService {
   rpc WatchRuntimeDiagnostics(GetRuntimeDiagnosticsRequest) returns (stream GetRuntimeDiagnosticsResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
-  rpc GetEnvironmentResources(GetEnvironmentResourcesRequest) returns (GetEnvironmentResourcesResponse) {
-    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
-  }
   rpc WatchEnvironmentResources(GetEnvironmentResourcesRequest) returns (stream GetEnvironmentResourcesResponse) {
-    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
-  }
-  rpc BatchGetEnvironmentResourceSummaries(BatchGetEnvironmentResourceSummariesRequest)
-      returns (BatchGetEnvironmentResourceSummariesResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc WatchEnvironmentResourceSummaries(BatchGetEnvironmentResourceSummariesRequest)
@@ -69,12 +62,6 @@ service EnvironmentService {
   // Sends the current snapshot, then updated snapshots of the exact Environment. Intermediate
   // states may be coalesced; reconnecting starts a fresh observation without an event cursor.
   rpc WatchEnvironment(WatchEnvironmentRequest) returns (stream WatchEnvironmentResponse) {
-    option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
-  }
-  rpc ListRuntimeAssignments(ListRuntimeAssignmentsRequest) returns (ListRuntimeAssignmentsResponse) {
-    option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
-  }
-  rpc GetRuntimeAssignment(GetRuntimeAssignmentRequest) returns (GetRuntimeAssignmentResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   rpc WatchRuntimeAssignments(WatchRuntimeAssignmentsRequest) returns (stream WatchRuntimeAssignmentsResponse) {
@@ -206,28 +193,6 @@ message ListEnvironmentsRequest {
 message ListEnvironmentsResponse {
   repeated EnvironmentDescriptor items = 1;
   string next_page_token = 2;
-}
-
-message ListRuntimeAssignmentsRequest {
-  // Required and bounded to 1..100.
-  uint32 limit = 1;
-  // Opaque lexical cursor from the previous response.
-  string page_token = 2;
-}
-
-message ListRuntimeAssignmentsResponse {
-  repeated RuntimeAssignment items = 1;
-  reserved 3;
-  reserved "gateways";
-  string next_page_token = 2;
-}
-
-message GetRuntimeAssignmentRequest {
-  string environment_uid = 1;
-}
-
-message GetRuntimeAssignmentResponse {
-  RuntimeAssignment assignment = 1;
 }
 
 enum RuntimeAdmission {

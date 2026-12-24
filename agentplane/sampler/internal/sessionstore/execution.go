@@ -10,6 +10,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/content"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/environmentcontext"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"google.golang.org/protobuf/proto"
 )
@@ -77,7 +78,7 @@ func (s *Store) BindInitialExecutorSession(ctx context.Context, owner Owner, san
 		if err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE sampler_session SET configuration=$2 WHERE id=$1`, session.ID, wire); err != nil {
+		if err := sqlcdb.New(tx).SetSessionConfiguration(ctx, wire, session.ID); err != nil {
 			return err
 		}
 		session.Configuration = wire
@@ -115,9 +116,7 @@ func (s *Store) SetExecutorSession(ctx context.Context, owner Owner, sessionID s
 }
 
 func persistExecutorSession(ctx context.Context, tx *sql.Tx, conversationID string, sessionID, shell *string) error {
-	_, err := tx.ExecContext(ctx, `UPDATE sampler_conversation SET executor_session=$2,executor_shell=$3 WHERE id=$1`,
-		conversationID, nullableString(sessionID), nullableString(shell))
-	return err
+	return sqlcdb.New(tx).SetExecutorSession(ctx, sessionID, shell, conversationID)
 }
 
 // recordEnvironmentContext advances the environment baseline. A replacement
@@ -164,11 +163,12 @@ func (s *Store) recordEnvironmentContext(objects content.ContentWriter, conversa
 }
 
 func persistSession(ctx context.Context, tx *sql.Tx, session *Session) error {
-	_, err := tx.ExecContext(ctx, `UPDATE sampler_session SET model=$2,effort=$3,active_turn=$4,active_command=$5,
-		workspace_prepared=$6,setup_state=$7,setup_started=$8,blocked=$9,blocked_reason=$10,cursor=$11,awaiting_native_recovery_turn=$12 WHERE id=$1`,
-		session.ID, session.Model, session.Effort, nullableString(session.ActiveTurn), nullableString(session.ActiveCommand),
-		session.WorkspacePrepared, int32(session.SetupState), session.SetupStarted, session.Blocked, nullableString(session.BlockedReason), session.Cursor, session.awaitingNativeRecoveryTurn)
-	return err
+	return sqlcdb.New(tx).UpdateSession(ctx, sqlcdb.UpdateSessionParams{
+		Model: session.Model, Effort: session.Effort, ActiveTurn: session.ActiveTurn, ActiveCommand: session.ActiveCommand,
+		WorkspacePrepared: session.WorkspacePrepared, SetupState: int32(session.SetupState), SetupStarted: session.SetupStarted,
+		Blocked: session.Blocked, BlockedReason: session.BlockedReason, Cursor: int32(session.Cursor),
+		AwaitingNativeRecoveryTurn: session.awaitingNativeRecoveryTurn, SessionID: session.ID,
+	})
 }
 
 func (s *Store) PreparedWorkspace(ctx context.Context, owner Owner, sessionID string) error {

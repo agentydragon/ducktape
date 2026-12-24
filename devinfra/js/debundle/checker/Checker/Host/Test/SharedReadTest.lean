@@ -42,7 +42,7 @@ private def outcome (units : List LinkedUnit) (fuel : Nat) (s : State World.prob
 private def accepts (name : String) (args : List Expr) (callee := fn []) : IO Unit := do
   for kind in [DeclKind.var, .let_, .const] do
     let s ← start callee kind (some (.str "old"))
-    let some law := HostRotation.acrossSharedReads? [] s [call args] (alias kind)
+    let some law := HostRotation.summarized? [] s [call args] (alias kind)
       | throw (IO.userError s!"refused {name}")
     for fuel in [max 2 law.ticks : 129] do
       let late := outcome [call args, alias kind] fuel s
@@ -53,7 +53,7 @@ private def accepts (name : String) (args : List Expr) (callee := fn []) : IO Un
 /-- Each refusal is a real difference between the two orders. -/
 private def refuses (name : String) (args : List Expr) (callee := fn []) (source := some (Val.str "old")) : IO Unit := do
   let s ← start callee .const source
-  if (HostRotation.acrossSharedReads? [] s [call args] (alias .const)).isSome then
+  if (HostRotation.summarized? [] s [call args] (alias .const)).isSome then
     throw (IO.userError s!"accepted {name}")
   if outcome [call args, alias .const] 128 s == outcome [alias .const, call args] 128 s then
     throw (IO.userError s!"{name} does not distinguish the orders")

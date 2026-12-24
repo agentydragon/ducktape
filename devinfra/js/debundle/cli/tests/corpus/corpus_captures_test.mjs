@@ -134,6 +134,10 @@ function afterHost(source, config = source, { expected = 0, equivalence = "all-o
     order: ["lookup"],
     computed: ["box", "next", "start"],
     computed_exposed: ["box", "next", "borrower"],
+    update: ["start", "label"],
+    update_early: ["start", "counter", "after"],
+    second: ["box", "start", "again", "label"],
+    second_shared: ["box", "start", "again_borrower", "label"],
   }[config].map((name) => name + ".yaml");
   return runSpec("captures_after_host", {
     equivalence,
@@ -169,12 +173,43 @@ for (const [source, picked] of [
   });
 }
 
+test("a constant advances past an update and typeof after a host call", async () => {
+  const { entry, importOutput } = afterHost("update");
+  const token = {};
+  globalThis.host = () => token;
+  try {
+    for (const api of [await import(entry), await importOutput("update.mjs")]) {
+      assert.deepEqual({ ...api }, { start: token, previous: 1, kind: "function", after: 2, label: "ready" });
+    }
+  } finally {
+    delete globalThis.host;
+  }
+});
+
+test("a read cannot advance past an update of the binding", () => {
+  refusedAfterHost("update", "update_early");
+});
+
+test("a constant advances past a read that neither of two host calls can affect", async () => {
+  const { entry, importOutput } = afterHost("second");
+  const token = {};
+  globalThis.host = () => token;
+  try {
+    for (const api of [await import(entry), await importOutput("second.mjs")]) {
+      assert.deepEqual({ ...api }, { start: token, again: token, picked: 1, label: "ready" });
+    }
+  } finally {
+    delete globalThis.host;
+  }
+});
+
 test("a call cannot advance past a read of the binding it writes after a host call", () => {
   refusedAfterHost("write", "write");
 });
 
 for (const [name, source, config] of [
   ["a read of an object the host received", "shared", "shared"],
+  ["a read of an object the second of two host calls received", "second_shared", "second_shared"],
   ["the host call itself", "entry", "early"],
 ]) {
   test(`a constant advances past ${name} when a failure leaves nobody to read it`, async () => {
@@ -345,3 +380,54 @@ test("a built-in read cannot advance past a host call that may replace it", () =
     assert.ok(verdict.refusal?.scheduleFailure, verdict.reason);
   }
 });
+
+test("a counter advances past local calls of intrinsics that a promise identifies", async () => {
+  const modules = ["counter.yaml", "calls.yaml"];
+  const { entry, importOutput, verdict } = runSpec("captures_promised_calls", {
+    equivalence: "all-outcomes",
+    flags: assuming,
+    modules,
+  });
+  assert.ok(verdict.hostPromises.some((row) => row.id === "ecmascript"));
+  for (const api of [await import(entry), await importOutput()]) {
+    assert.deepEqual({ ...api }, { kind: Symbol.for("node"), settings: { size: 1 }, list: true, first: 1, calls: 1 });
+    assert.ok(Object.isSealed(api.settings));
+  }
+  // Without the promise, `Symbol.for` may be a getter that throws and shows how far the counter got.
+  runSpec("captures_promised_calls", { equivalence: "up-to-stop", modules });
+});
+
+test("a counter advances past local calls that construct promised intrinsics", async () => {
+  const layout = {
+    entry: "constructed.mjs",
+    config: "constructed.yaml",
+    modules: ["counter.yaml", "instances.yaml"],
+  };
+  const { entry, importOutput } = runSpec("captures_promised_calls", {
+    ...layout,
+    equivalence: "all-outcomes",
+    flags: assuming,
+  });
+  for (const api of [await import(entry), await importOutput()]) {
+    assert.deepEqual({ ...api }, { cache: new Map(), words: /a+/g, first: 1, calls: 1 });
+  }
+  runSpec("captures_promised_calls", { ...layout, equivalence: "up-to-stop" });
+});
+
+for (const [source, config, modules] of [
+  ["replaced", "early", ["choice.yaml", "replacement.yaml"]],
+  ["grown", "early_lock", ["lock.yaml", "growth.yaml"]],
+  ["replaced_constructor", "early_instance", ["instance.yaml", "constructor.yaml"]],
+]) {
+  test(`a promised call cannot pass the write that it depends on in ${source}.mjs`, () => {
+    const { verdict } = runSpec("captures_promised_calls", {
+      equivalence: "all-outcomes",
+      flags: assuming,
+      entry: source + ".mjs",
+      config: config + ".yaml",
+      modules,
+      expected: 1,
+    });
+    assert.ok(verdict.refusal?.scheduleFailure, verdict.reason);
+  });
+}

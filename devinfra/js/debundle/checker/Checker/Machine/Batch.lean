@@ -33,9 +33,9 @@ def trans {xs ys zs : List LinkedUnit} (l : Rotation ps s xs ys) (r : Rotation p
 
 private def laws (work : MachineFamily.Prepared p q) (ps : List HostPromise) (s : State World.probe) :
     JointDecision.Laws ps s (Rotation ps s) where
-  lift h := ⟨0,⟨by
+  lift _ h := ⟨0,⟨by
     intro w hw d n _
-    rw [h w d n]
+    rw [h w (fun _ => hw) d n]
     exact .refl _⟩⟩
   trans := trans
   append h tail := ⟨h.1, ⟨fun w hw d n enough => (h.2.down w hw d n enough).append tail⟩⟩

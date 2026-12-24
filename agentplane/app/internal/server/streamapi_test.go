@@ -227,8 +227,8 @@ func TestEnvironmentConnectRoutesRejectLegacyAndRestrictVolumeOperations(t *test
 		{http.MethodPost, "/upstream/environments" + environmentpb.EnvironmentService_ListVolumes_FullMethodName, http.StatusForbidden},
 		{http.MethodPost, "/upstream/environments" + environmentpb.EnvironmentService_CreateVolume_FullMethodName, http.StatusForbidden},
 		{http.MethodPost, "/upstream/environments" + environmentpb.EnvironmentService_DeleteVolume_FullMethodName, http.StatusForbidden},
-		{http.MethodPost, "/upstream/environments" + environmentpb.EnvironmentService_GetEnvironmentResources_FullMethodName, http.StatusForbidden},
-		{http.MethodPost, "/upstream/environments" + environmentpb.EnvironmentService_BatchGetEnvironmentResourceSummaries_FullMethodName, http.StatusForbidden},
+		{http.MethodPost, "/upstream/environments" + environmentpb.EnvironmentService_WatchEnvironmentResources_FullMethodName, http.StatusForbidden},
+		{http.MethodPost, "/upstream/environments" + environmentpb.EnvironmentService_WatchEnvironmentResourceSummaries_FullMethodName, http.StatusForbidden},
 	} {
 		request := httptest.NewRequest(test.method, test.path, nil)
 		fixture.Authorize(request)

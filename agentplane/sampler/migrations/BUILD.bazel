@@ -53,4 +53,5 @@ sqlc_migrations(
     name = "sql",
     srcs = glob(["schema/*.sql"]),
     probe_table = "sampler_cell",
+    visibility = ["//agentplane/sampler/internal/sqlcdb:__pkg__"],
 )

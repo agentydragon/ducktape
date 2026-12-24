@@ -9,6 +9,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/content"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore/internal/contentdb"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/anthropic"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
@@ -173,11 +174,11 @@ func (conversation *Conversation) loadNativeContext(ctx context.Context, tx *sql
 		// compatibility control with the immutable proof before skipping calls.
 		// An adoption of an empty transcript sealed no prefix and can acquire
 		// a bootstrap checkpoint on a later settled write.
-		var matches bool
-		if err := tx.QueryRowContext(ctx, `SELECT transcript_sequence=0 OR
-			(transcript_sequence=$3 AND transcript_context_id=$4 AND turn_complete=$5)
-			FROM sampler_compaction_adoption WHERE conversation_id=$1 AND intent_id=$2`,
-			conversation.ID, conversation.currentAdoptionID, boundary.Count, boundary.Head, boundary.TurnComplete).Scan(&matches); err != nil {
+		matches, err := sqlcdb.New(tx).AdoptionMatchesBoundary(ctx, sqlcdb.AdoptionMatchesBoundaryParams{
+			Count: int64(boundary.Count), Head: boundary.Head, TurnComplete: boundary.TurnComplete,
+			ConversationID: conversation.ID, IntentID: conversation.currentAdoptionID,
+		})
+		if err != nil {
 			return nil, err
 		}
 		if !matches {

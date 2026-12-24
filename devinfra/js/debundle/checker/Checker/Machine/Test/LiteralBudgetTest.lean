@@ -59,10 +59,9 @@ private def record (ps : List PropDef) (batched : Bool) (ticks : Nat) : IO Unit 
   let .ok () done := Machine.runUnits ticks [u] ready | throw (IO.userError "record did not complete")
   unless (StateMatch.probe done plan.next).isSome do throw (IO.userError "record differs from machine execution")
 
-/-- The scope index must select the first binding, even if the previous
-module bound the same name in the opposite order. A cached address gives
-no permission to write a frozen cell. -/
-private def indexedPublication : IO Unit := do
+/-- The first binding of a name wins. Its address gives no permission to
+write a frozen cell. -/
+private def shadowedPublication : IO Unit := do
   -- Allocate siblings and overwrite a field before publication. A late
   -- refusal must leave the same starting state available for the retry.
   let e := Expr.arr [.arr [.num 0], .obj [
@@ -77,33 +76,27 @@ private def indexedPublication : IO Unit := do
     (u.id, u.stmt, {u.env with vars := [("saved",first),("saved",second),("other",b)]})
   let good := row a b
   let bad := row b a
-  let previous := ScopeIndex.of bad.env.vars none
-  let current := ScopeIndex.of good.env.vars (some previous.val)
-  if (MachineNestedArray.prepareOn? (fun _ => True) initial good (some current)).isSome then
-    throw (IO.userError "indexed read of an uninitialized operand")
+  if (MachineNestedArray.planOn? (fun _ => True) initial good).isSome then
+    throw (IO.userError "read an uninitialized operand")
   let ready := initial.assign b (.num 7)
-  if (MachineNestedArray.prepareOn? (fun r => r ≠ b.region) ready good (some current)).isSome then
-    throw (IO.userError "indexed read outside the private regions")
-  let some finish := MachineNestedArray.prepareOn? (fun _ => True) ready good (some current)
-    | throw (IO.userError "indexed nested allocation refused")
-  let plan := finish ()
-  let some plain := MachineNestedArray.planOn? (fun _ => True) ready good
-    | throw (IO.userError "unindexed nested allocation refused")
+  if (MachineNestedArray.planOn? (fun r => r ≠ b.region) ready good).isSome then
+    throw (IO.userError "read outside the private regions")
+  let some plan := MachineNestedArray.planOn? (fun _ => True) ready good
+    | throw (IO.userError "nested allocation refused")
   let .ok () done := Machine.runUnits plan.ticks [good] ready | throw (IO.userError "nested allocation failed")
-  unless plan.ticks == plain.ticks && (StateMatch.probe plan.next done).isSome do
-    throw (IO.userError "indexed publication changed the budget or state")
-  let changed := ScopeIndex.of bad.env.vars (some current.val)
-  if (MachineNestedArray.prepareOn? (fun _ => True) ready bad (some changed)).isSome then
+  unless (StateMatch.probe plan.next done).isSome do
+    throw (IO.userError "publication differs from machine execution")
+  if (MachineNestedArray.planOn? (fun _ => True) ready bad).isSome then
     throw (IO.userError "ignored a shadowing binding in another region")
   let frozen := {ready with cells := ready.cells.modify a.region (·.modify a.index fun x => {x with mutable := false})}
-  if (MachineNestedArray.prepareOn? (fun _ => True) frozen good (some current)).isSome then
-    throw (IO.userError "indexed publication ignored a frozen var")
+  if (MachineNestedArray.planOn? (fun _ => True) frozen good).isSome then
+    throw (IO.userError "publication ignored a frozen var")
   let .throw (.error .type _) _ := Machine.runUnits plan.ticks [good] frozen
     | throw (IO.userError "expected a frozen write to throw")
   pure ()
 
 public def main : IO Unit := do
-  indexedPublication
+  shadowedPublication
   record [] true 7
   record [.init (.str "z") (.unary .not (.num 0)), .init (.str "2") (.str "two"),
     .init (.str "a") .null] true 27

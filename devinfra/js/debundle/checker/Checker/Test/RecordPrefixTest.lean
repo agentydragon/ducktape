@@ -1,5 +1,6 @@
 module
 
+import Checker.Test.Fixtures.ScriptReplay
 import Checker.LinkedExchange
 import Checker.Machine.Compose
 import Checker.Startup.Transfer

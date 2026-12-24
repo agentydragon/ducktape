@@ -23,6 +23,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/outputbuffer"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/migrations"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
@@ -2534,16 +2535,11 @@ func intentResultForDB(t *testing.T, store *Store, id string) (map[string]any, e
 
 func intentRequestForDB(t *testing.T, store *Store, id string) (map[string]any, error) {
 	t.Helper()
-	var raw []byte
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT `+intentInput+` FROM `+intentInputRows+` WHERE i.id=$1`, id).Scan(&raw); err != nil {
+	intent, err := sqlcdb.New(store.DB()).GetIntent(t.Context(), id)
+	if err != nil {
 		return nil, err
 	}
-	var request map[string]any
-	var err error
-	if request, err = decodeMap(raw); err != nil {
-		return nil, err
-	}
-	return request, nil
+	return decodeMap(intent.Request)
 }
 
 func TestDescribeRejectsMissingStoredSpec(t *testing.T) {

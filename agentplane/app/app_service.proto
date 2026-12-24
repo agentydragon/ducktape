@@ -24,7 +24,6 @@ service AppService {
   rpc WatchSystemStatus(GetSystemStatusRequest) returns (stream GetSystemStatusResponse);
 
   // Last successful measurements, refreshed independently of browser requests.
-  rpc GetJournalStats(GetJournalStatsRequest) returns (GetJournalStatsResponse);
   rpc WatchJournalStats(GetJournalStatsRequest) returns (stream GetJournalStatsResponse);
 
   // Browser-safe deployment settings for optional search links.

@@ -111,57 +111,6 @@ def keyAt? (stable : Option (PLift (SymbolRead G))) (s : State World.probe) (env
     return ⟨key.ticks, key.value, key.key,
       fun w hw d => ⟨key.read w hw (linkState w d s) env, key.short w hw _ _⟩, key.convert⟩
 
-open MachineRegion in
-private def scopedKey? (allows live : Name → Bool) : (e : Expr) →
-    Option (PLift (∀ w r R env, Readable r R env allows → Operand w r R env e))
-  | .str a => some ⟨fun _ _ _ _ _ => Operand.literal (v := .str a) rfl⟩
-  | .var x => do
-    guard (live x)
-    if ok : allows x then return ⟨fun _ _ _ _ h => Operand.readLocal (h x ok)⟩
-    else none
-  | _ => none
-
-open MachineRegion in
-private def scopedKeys? (allows live : Name → Bool) : (ms : List ClassMember) →
-    Option (PLift (∀ w r R env, Readable r R env allows → MemberOperands w r R env ms))
-  | [] => some ⟨fun _ _ _ _ _ => True.intro⟩
-  | .method _ e _ :: ms | .getter _ e _ :: ms | .setter _ e _ :: ms | .field _ e _ :: ms => do
-    let ⟨key⟩ ← scopedKey? allows live e
-    let ⟨tail⟩ ← scopedKeys? allows live ms
-    return ⟨fun w r R env h => ⟨key w r R env h, tail w r R env h⟩⟩
-  | _ => none
-
-open MachineRegion in
-/-- A key reads the inner scope before initSelf. A matching class name
-therefore shadows even a live outer binding. The peer may change neither
-the key's cell nor any input read by an eager static initializer. -/
-def scoped? {w : World} (s : State w) (r peer : Nat) (env : Env) (name : DisplayName)
-    (self : Bool) (ms : List ClassMember) :
-    Option (PLift (ClassOperands w r (fun a => a.region ≠ peer+1) env name self ms)) := do
-  let allows := fun z => (env.vars.lookup z).any (fun c => c.region != peer+1)
-  let live := fun z => !(self && z == name.spelling) &&
-    match readVar env z s with
-    | .ok v _ => (propertyKey? v).isSome
-    | _ => false
-  let ⟨keys⟩ ← scopedKeys? (classReads allows self name.spelling) live ms
-  let ⟨fields⟩ ← statics (classReads allows self name.spelling) ms
-  have reads : Readable r (fun a => a.region ≠ peer+1) env allows :=
-    fun _ allowed _ found => .inl (by simpa [allows, found] using allowed)
-  return ⟨⟨fun region scope => keys w _ _ _ (reads.innerScope region scope),
-    fun region scope c => fields w _ _ _ (reads.classScope region scope c)⟩⟩
-
-open MachineRegion in
-def local? {w : World} (s : State w) (n peer : Nat) : (u : LinkedUnit) →
-    Option (PLift (Local (u.id+1) (fun c => c.region ≠ peer+1)
-      (Machine.execStmt (n+8) u.env u.stmt : M w Flow)))
-  | (id, .decl kind x (.cls name self ctor ms), env) => do
-    if own : LinkedBehavior.inRegion (id+1) env x then
-      let ⟨checked⟩ ← scoped? s (id+1) peer env name self ms
-      return ⟨declaration (Operand.baseClassScoped name self ctor checked)
-        (fun _ found => inRegion_owns own found) kind _⟩
-    else none
-  | _ => none
-
 /-- [ClassElementEvaluation](https://tc39.es/ecma262/#sec-runtime-semantics-classelementevaluation)
 charges one transition on each side of the key expression. The member
 frame either installs a method or retains a field key for initialization. -/

@@ -828,10 +828,10 @@ interval, use the containing region for **every** read and write. A cell
 access then conflicts with a write to its whole region. Keep unsupported
 actions as barriers and restart the facts there. If a binding cannot be
 lifted to its own region, retain the cell scan with allocation barriers.
-Scan the ranks once. On failure replay positions local to the interval, extending
+Scan the ranks once. On failure compare the composed summaries of the whole
+interval. If that refuses too, replay positions local to the interval, extending
 a shared checkpoint through the current local prefix. Its facts hold on every
-successful run. Compute an ordinary execution budget at the reached state
-only when neither the binding nor the region proof suffices. Calls require
+successful run. Calls require
 a private reset or retained closure frame; a residual discarded read needs
 completed-prefix evidence.
 
@@ -1805,7 +1805,7 @@ reach the host needs a private reset. The
 checks for a literal or binding copy. Resolve reads before recording
 the destination. A lexical source needs a writer in the checked prefix;
 an initialized mutable cell can also be justified by the linked store.
-Recheck `checker_effect_bridge_test` for missing and aliased writers.
+Recheck `linked_exchange_test` for missing and aliased writers.
 
 For example, a string append can cross
 a boolean initializer, but not one that copies the string. Likewise,
@@ -1845,7 +1845,7 @@ Three cases use the same traversal after a possibly suspending call:
   orders compose to the same result. To move
   `answer = make()` before `marker = "ready"`, the callee binding, function
   object and captured reads must survive the prefix, including its
-  [initial call](../checker/Checker/Machine/Footprint/Known.lean). If `make`
+  [initial call](../checker/Checker/IsolatedInitializer.lean). If `make`
   becomes a number, the two orders throw with different states of `marker`. The
   [placement check](../checker/Checker/ConstantCallPlacement.lean) also
   follows a saved callee. Both checks use the reached machine state
@@ -2454,26 +2454,13 @@ exit. Otherwise keep the declaration pending too. Use the reached heap
 to check which closures and aliases can observe the declaration. Compare
 the final stores and the complete residual words, including scopes.
 
-For [subclasses between calls](tests/runtime/nested_member_read_test.mjs),
-resolve the parent after creating the child's name binding. The
-[heritage check](../checker/Checker/Machine/Derived.lean) requires an ordinary
-class constructor with its own data `prototype` holding an object.
-Run the intervening class declarations before the first call in both
-orders, checking that the call cannot reach the parent or children.
-Compare the array of field reads across all pending calls together. Each
-call must preserve the source table, the resulting array stays private
-and the calls keep their order. Deferred fields on a parent run only
-when an instance is initialized.
-
-For [linked factories that store callbacks](tests/runtime/nested_member_read_test.mjs),
-resolve the callee binding before evaluating the arguments and check the
-function object at dispatch. The [machine proof](../checker/Checker/Machine/Factory.lean)
-replays argument allocation, function entry and the allocation-only
-return. It charges for hoists but leaves their bodies for later calls.
-Move the field reads past the intervening report in the state reached by
-the factory. Then compare both orders around the factory, including
-the returned object and all captured cells. A factory that runs a
-callback while building its result does not pass this check.
+For [subclasses between calls and linked factories that store
+callbacks](tests/runtime/nested_member_read_test.mjs), the
+[summary](#ahead-of-host-calls) follows the class definition or the call itself.
+Run the intervening declarations before the first call in both orders. Compare
+the array of field reads across all pending calls together. The calls keep
+their order, and deferred fields on a parent run only when an instance is
+initialized.
 
 For [a constructor receiving an array of fields](tests/runtime/nested_member_read_test.mjs),
 the [machine reduction](../checker/Checker/Machine/ArrayArgument.lean) resolves
@@ -2527,9 +2514,8 @@ The [test](../checker/Checker/Test/PropertyReadTest.lean) covers both rotations 
 both directions, with and without the promise.
 
 For arrays reading numeric bindings or own properties, the
-[linked checker](../checker/Checker/LinkedExchange.lean) can use a region proof
-or compare both actual prefixes, including allocation and every
-element read. [The move test](../checker/Checker/Test/MoveTest.lean) exchanges
+[linked checker](../checker/Checker/LinkedExchange.lean) compares both
+actual prefixes, including allocation and every element read. [The move test](../checker/Checker/Test/MoveTest.lean) exchanges
 `[n, n]` with a number and `[box.item.n]` with a literal array.
 Removing the supplier or redirecting the destination to the peer's
 cell fails the comparison in the linked state.
@@ -2565,7 +2551,7 @@ result. For `seed, copy, left, marker, right`, moving `right` across
 `marker` works with either input. It may then cross `left` if it reads
 `copy`, but not if it reads `left`.
 
-[Prefix checks](../checker/Checker/Test/EffectBridgeTest.lean) replace `marker` with a
+[Prefix checks](../checker/Checker/Test/LinkedExchangeTest.lean) replace `marker` with a
 copy of `seed`: initializing another binding leaves that read in the temporal
 dead zone. [Staged moves](../checker/Checker/Installed/Test/PropertyReadTest.lean) check
 both rotation directions and the identity of the exported function.
@@ -2587,17 +2573,38 @@ preserves the earlier state through construction.
 
 A [spike](../x/relational/README.md) checks an order without rules for
 statement forms. It runs both orders side by side and synchronizes them at each
-statement that neither can follow. No caller uses it yet. For it,
-[Known](#facts-about-the-prefix) now tracks which regions escaped, instead of
-recognizing one form of initial call.
+statement that neither can follow. No caller uses it yet.
+
+[Summaries](#statement-footprints) now cover literals with more than 16,000
+elements, up to a cap of 1,048,576 steps. The step limit used to be the same
+for every statement.
+
+An interval whose static scan fails is now settled by one comparison of the
+[composed summaries](#statement-footprints) of its two orders. Before, each of its
+inversions was a separate proof, and each proof summarized the earlier rows of
+the interval again. Reversing 128 property writes took over a minute that way,
+which is why intervals with a literal property assignment had their own scan.
+That scan, its property frames and their exchange law are gone. Pair replay
+remains for refusals and for intervals where a row has no summary.
+
+The static region rule for one pair is gone too. Only a literal
+[past the step cap](#statement-footprints) still needed it.
 
 A [summarized row](#ahead-of-host-calls) can now move ahead of host calls. This
 rule comes before the older ones, which each recognize one statement shape. It
 also accepts rows they refused, such as a local call that updates private
 state. That call may even pass a read of a built-in that no promise fixes. The
-result is then `up-to-stop`, not `all-outcomes`. The older rules remain for
-rows it refuses, such as a read of a promised built-in or a statement without
-a summary.
+result is then `up-to-stop`, not `all-outcomes`. It replaces the older rules
+for declarations that read outer bindings, nested literals, subclasses and
+calls of local factories. The other older rules remain for rows it refuses:
+
+- a read of a promised built-in, or a spread under the promise of native array
+  iteration (`spread?`);
+- a statement without a summary, such as a new property on an object with a
+  null prototype;
+- a pending `new Set([holder.size])`, when `holder` also leads to the row
+  (`constructor?`). The general rule treats everything that the pending
+  statement can reach as visible.
 
 [Budgets](#promised-answers) for completed prefixes now come from summaries
 first. The rules by statement form in `MachinePrefix.formRow?` and
@@ -2612,6 +2619,12 @@ needed a proof at a single budget, so that route is gone. Replay now runs the
 candidate once. The saved proof already equates normal endings, so completion
 at the source's budget is all that was missing.
 
+The swap rules for single statement shapes that this route used are gone too.
+`MachineExchange` no longer runs a prefix and then tries a literal, a binding,
+a writer call, a reset or a region-local constructor in turn. Tests of those
+shapes now check the [linked cut](../checker/Checker/LinkedExchange.lean) or
+the composed summaries of whole rows. Both hold at every budget.
+
 A refusal used to name the adjacent pair where the last proof stopped. That
 pair depends on how the remaining units line up, so either unit can be
 incidental. [`hostOrderConflict?`](../checker/Checker/Schedule/Capture.lean)
@@ -2624,6 +2637,8 @@ The answer is one more input, next to bindings and objects. An adjacent
 exchange in `JointDecision` therefore records whether it relied on a named
 promise. Before, only completed prefixes could. A read of a promised global or
 intrinsic property now has a summary, including inside a called local function.
+So does a call or construction of an intrinsic that CoreJS evaluates itself, such
+as `Symbol.for("node")` or `new Map()`.
 
 [`EquivalentPublication`](Cli/Application/PublishGraph.lean) now quantifies
 over `HostPromise.Worlds` of the promises named on the command line. The proof
@@ -2988,31 +3003,19 @@ the threshold and the full final state, including heap and binding values.
 For `alias = obj`, a read of `obj.y` can therefore move across
 `alias.x = 2` even though a read of `obj.x` may change.
 
-The [property frame](../checker/Checker/Machine/PropertyFrame.lean) records the
-binding cells and resolved (object address, String key) pairs used by
-a row. Follow literal member chains one receiver at a time, including
-the base and RHS of a write. Retain the destination permission for a
-`var` assignment and the writable descriptor for a property assignment.
-Agreement on these reads suffices for the same threshold and update at
-a different store. A collision between resource keys only adds ordering.
+When the [interval scan](../checker/Checker/StaticSegment.lean) finds a
+dependency or a row without a frame, [the interval driver](../checker/Checker/JointDecision.lean)
+compares the [composed summaries](#statement-footprints) of the interval's two
+orders. It summarizes each row at the state it reaches in each order, so many
+writes to distinct keys of one object need one comparison instead of a proof
+per inversion. The result records whether any row used a promise, just as
+replay does.
 
-The [patch proof](../checker/Checker/Machine/PropertyPatch.lean) requires one
-matching descriptor on an ordinary receiver. With an existing writable
-data property, the guarded machine write equals a map changing only
-the value. It preserves key order, attributes and the enumeration
-revision. Two such maps on distinct keys commute even on one receiver.
-An insertion could change enumeration order and needs a separate law.
-
-For a nontrivial interval containing a literal member assignment,
-[the interval driver](../checker/Checker/JointDecision.lean) tries the common
-prefix’s ordinary budget. If it succeeds, build [one frame per source
-row](../checker/Checker/Machine/PropertyFrontier.lean) at its reached state.
-Run the existing [rank scan](../checker/Checker/StaticSegment.lean) on binding
-and property keys together. Disjoint patches preserve each other’s reads
-in both directions. The exchange proof covers all fuel bounds and
-leaves the same state for the tail. A successful scan needs no adjacent
-replay. If the prefix or a frame is unavailable or a dependency crosses,
-retain the existing interval and local proofs.
+If that comparison refuses, replay the adjacent swaps. Replay summarizes the
+earlier rows again for each swap, but it accepts intervals where only some
+pairs need a summary, and it names the pair that stops. An existing writable
+data property keeps its place in the key order. An insertion does not, so two
+new keys on one object never swap.
 
 A [retained call](../checker/Checker/Machine/Declaration.lean) produces the same
 update as a nonallocating declaration. It reads the callee cell and the
@@ -3062,7 +3065,7 @@ For ordered rows with changed environments, use the same
 other statements. Equal environments still permit arbitrary statements.
 
 The [exchange checker](../checker/Checker/Machine/Exchange.lean) folds the supplied
-positions directly into equality at a bound, on linked starts or on every
+positions directly into equality at every bound, on linked starts or on every
 state. Each fold reports the first failing pair and checks final captures.
 The [mixed script](../checker/Checker/Machine/Test/ExchangeTest.lean) needs both
 crossings: truncating it after the alias exchange fails the final check.
@@ -3107,11 +3110,9 @@ that mentions the cell must fit the frame and is refused. So is a cell
 reachable through the heap or a queued job. Object literals and `typeof`
 that mention a protected binding are not analyzed yet.
 
-`acrossSharedReads?` in [Crossing](../checker/Checker/Host/Crossing.lean)
-applies this to any declaration whose own step finishes in the reached state.
-The bindings its initializer reads are the protected cells. The kind only
-matters to that step, through its write law. The
-[controls](../checker/Checker/Host/Test/SharedReadTest.lean) run both
+The [general rule](#ahead-of-host-calls) applies this to every summarized row.
+The bindings the row needs from the set the calls can reach are the protected
+cells. The [controls](../checker/Checker/Host/Test/SharedReadTest.lean) run both
 orders for each refusal and check that they differ.
 
 For [the alias extraction](tests/bindings/field_alias_test.mjs), first isolate the
@@ -3149,7 +3150,7 @@ prefix and window against that exclusion. In the two-hop regression,
 `indirect()` can reach `last` through `read()`; calling it prevents
 the move even though the call site does not mention `last`.
 
-For a flat or nested array or record, check the [allocation tree](../checker/Checker/Machine/NestedArray.lean)
+For a flat or nested array or record, take its [summary](#ahead-of-host-calls)
 at the reached state. For `var rows = [seed.value]`, protect the
 input regions and the destination. In [the test](../checker/Checker/Reached/Test/FieldsTest.lean),
 an independent call cannot change the projected property. The write
@@ -3196,8 +3197,8 @@ Both versions returned identical fuel thresholds and full states at all
 nine widths, including empty and single-field records.
 
 During [host rotation](../checker/Checker/RotationObservation.lean),
-try two reusable proofs for declarations crossing delayed actions.
-Both use [the same index](../checker/Checker/Host/Allocation.lean) of
+reuse one frame proof for declarations crossing delayed actions. Every rule
+uses [the same index](../checker/Checker/Host/Allocation.lean) of
 direct roots. When an action is delayed, `PeerRoots.extend?` records its
 own region and the regions captured by its linked environment. It checks
 scope support when extending the index. The single-call fallback can
@@ -3212,70 +3213,18 @@ Every outgoing edge starts in one of those rows, so the resulting
 `Access` proof also covers the full store. A closure in a visible row
 can still expose a binding outside the proposal and defeat the check.
 
-The [reading rule](../checker/Checker/Host/Crossing.lean) checks the
-operand and execution budget, then checks that region zero and the
-peers' regions contain every peer capture and are closed under heap
-and binding edges. `peerIndex_eq` identifies the indexed regions with
-the frame predicate. The declaration changes only its own region outside
-this set, so the next declaration can reuse the proof. Delaying another
-action invalidates it.
-
-If the peers capture bindings elsewhere, the allocation rule can
-instead use the larger set of regions reachable from those captures.
+The frame is the set of regions reachable from the peers' captures,
+including region zero and the peers' own regions.
 It checks each initializer's reads, destination and required host promises
 at the reached state. `Local.inRegion_put` and `Access.put` prove that
 updating only a region outside this set preserves closure, even when the
-new row holds a function that captures other bindings.
+new row holds a function that captures other bindings. The next
+declaration can therefore reuse the frame. Delaying another action
+invalidates it.
 
 The observation scan checks the initializer, the destination's write
-permission and the whole peer frame before it publishes a binding.
-`MachineNestedArray.prepareOn?` returns a function that performs the
-checked assignment. `HostRotation.prepareAllocation?` checks the frame
-and returns a function that also carries its proof to the successor.
-`Compose.Driver.scan` calls it once the step has succeeded. The stop
-and fallback branches no longer need the old cursor at that point, so
-Lean can reuse the cell array when it has a single owner. The proof
-transformer for the remaining rows retains only the tick count at
-runtime. A failed check still leaves the same reached state available
-to the next rule.
-
-The cursor keeps the last [scope index](../EsmSplit/CoreJS/Modules/ProgramLink.lean)
-across both successful and delayed rows. `ScopeIndex.of` checks each
-row's ordered bindings before reusing the map. A different scope rebuilds
-it, and the first binding wins when a name occurs twice. The index supplies
-the destination address and the addresses of variable operands, including
-those nested inside arrays, record values and arithmetic. The
-[operand check](../checker/Checker/Machine/Projection.lean) reads each cell
-from the state reached at that point. It still requires an initialized
-value and a private region. The planner checks write permission at
-publication. Property paths and closure creation keep their own lookups.
-[`prepareOn?_indexed`](../checker/Checker/Machine/NestedArray.lean) proves that
-the indexed lookup returns the same deferred plan or refusal as list lookup.
-
-A [Lean profile](https://app.buildbuddy.io/invocation/92de8c71-bf7b-4922-9d93-137027c5d03f)
-of two synthetic schedules attributed 746 ms and 1.01 s to binding
-publication alone. Both interleaved scalar declarations, closures,
-records and arrays after an opaque call. One added a host call every
-nine declarations. In [CPU samples before the change](https://app.buildbuddy.io/invocation/37530c27-c9aa-4721-b167-e44f7a9b43da),
-`lean_copy_expand_array` took 19.6% and 23.2% of samples. With
-[deferred assignment](https://app.buildbuddy.io/invocation/8f0cda64-c73a-401b-9d64-f8c87bc1eef5)
-it took 8.4% and 8.6%. Execution fell from 3.25 to 2.32 s and from
-3.07 to 1.65 s. Both schedules still refused the same requested moves.
-
-On the same schedules with 70-method classes interleaved, a
-[profile before indexing](https://app.buildbuddy.io/invocation/7142c210-bc92-4134-8321-3f200f93406c)
-measured 202 and 275 ms in publication preparation.
-[Using the scope index](https://app.buildbuddy.io/invocation/35824c2e-1e91-400a-8026-01e4b0393e35)
-reduced this to 13 and 12 ms, plus about 6 ms per schedule for indexing.
-These exclusive times omit initializer evaluation and the final assignment.
-
-A [paired check](https://app.buildbuddy.io/invocation/f34a46aa-5556-455d-aeaa-0956beb5f98c)
-prepared 1,200 arrays containing a record whose inner array reads a variable
-and its negation. With 7,000 earlier bindings, direct lookup took 36 ms
-for initialized inputs and 12 ms for refusals on an uninitialized cell.
-Rechecking and using an existing index took 2.3 and 0.36 ms respectively.
-This comparison excludes initial index construction. With four earlier
-bindings the two versions took about the same time.
+permission and the whole peer frame before it advances. A failed check leaves
+the same reached state available to the next rule.
 
 A nested initializer keeps the original heap available for fallback.
 After its first private write, Lean can reuse the new heap for the
@@ -3632,10 +3581,31 @@ The [interpreter](../checker/Checker/Machine/Footprint/Interpreter.lean) follows
 the machine's own steps and records each access. It covers literals,
 variables, own data properties, object and array allocation, function values,
 [classes](../checker/Checker/Machine/Footprint/Classes.lean) and local calls.
+`typeof` also reads an object operand, to see whether it is callable. An update
+such as `count++` reads and writes one reference, unless converting the old value
+to a number could run code.
 [Host reads](../checker/Checker/Machine/Footprint/HostRead.lean) are covered when a
 [promise](#promised-answers) gives the answer: a global, or a property of an
 intrinsic such as `Math.min`. Any other step, such as a setter, a prototype
-lookup or a call to the host, gives no summary.
+lookup or a call that the host answers, gives no summary.
+
+[[[Call]]](https://tc39.es/ecma262/#sec-ecmascript-function-objects-call-thisargument-argumentslist)
+on an [intrinsic](../checker/Checker/Machine/Footprint/Intrinsic.lean) is covered
+when CoreJS evaluates it without asking the host: `Symbol`, `Symbol.for`,
+`Symbol.keyFor`, `String`, `Array`, `Array.isArray`, `RegExp`, `Object.create`,
+`Object.freeze` and the other integrity functions. The rule starts from the
+callee's value, so it does not matter how the program reached the function.
+Obtaining that value from the realm is a host read and needs a promise. These
+calls still have no summary when they
+
+- convert an object, or inspect a value that belongs to the host;
+- throw an error object of the realm, as `Array(-1)` does;
+- change an object of the realm, as `Object.freeze(Object.prototype)` does.
+
+[[[Construct]]](https://tc39.es/ecma262/#sec-construct) works the same way for
+`Array`, `RegExp`, `Map`, `Set`, `WeakMap` and `WeakSet`. A collection has a
+summary only without an iterable, because reading one also reads the adder and
+the elements. `new` on a class or function of the program has none yet.
 
 A [trace](../checker/Checker/Machine/Footprint/Trace.lean) composes the
 summaries of a list. Each row starts with the same fuel, so a completed
@@ -3681,8 +3651,19 @@ A row that needs a lost value is summarized again with a symbol in its
 place. One more attempt is enough: a row that ran on the old value without
 inspecting it takes the same steps on a symbol.
 
-A literal can have thousands of elements, so fuel up to 65,536 is tried. An
-array of 16,000 elements fits. A longer literal has no summary.
+A summary follows a statement for up to 65,536 steps. A literal that needs
+more gets a second try, with a bound that grows with its size up to 1,048,576
+steps. An array element takes four steps, so about 260,000 fit. Endless code
+gets no second try. The cap keeps the evaluation, which nests once per step,
+from overflowing the stack.
+
+A literal past the cap has no summary. It can still move when a rule that needs
+no summary covers it: the scan of a whole interval, or a run of both orders to
+the end. An example that loses `all-outcomes` has 270,000 elements, follows a
+host call and is crossed by a declaration that also crosses a property write.
+That split is still accepted as `up-to-stop`. The reason names the unit and says
+that its literal is too large to evaluate. `--equivalence-only` shows it only
+with `--report-exchanges`.
 
 #### Facts about the prefix
 
@@ -3692,17 +3673,28 @@ leaves the probe state where it was: its probe replies say nothing about
 other worlds. Only these facts survive it:
 
 - every existing binding's mutability, and the size of every row but its own;
-- bindings and objects in regions that have not
-  [escaped](../checker/Checker/Machine/Footprint/Escape.lean);
-- all other rows, when its own syntax confines it.
+- everything in a region that no opaque statement so far could reach;
+- bindings and objects in all other rows, when its own syntax confines it.
 
-The escaped regions are the realm, the regions of the opaque statements so
-far, what those statements capture, and everything that these refer to. The
-set grows when a later statement stores a reference in an escaped region.
-Local facts thus survive any number of opaque calls. If something of unknown
-content would escape, the set is given up. Statements can still use rows
-allocated later, and copy the unknown values of bindings that were
-initialized and mutable at the link. An opaque statement never moves: it can throw or stop, and
+A region holds what one statement allocates. `Known` keeps a
+[set of visible regions](../checker/Checker/Machine/Footprint/Visible.lean) that
+is closed under references. It starts empty at the first opaque statement, where
+the state is still known exactly. An opaque statement adds the realm, its own
+region, the regions of the bindings it captures, and all they refer to.
+[`Covers.kept`](../checker/Checker/Machine/Unreached.lean) then shows that it
+changes nothing outside the set, and that the set stays closed. A
+statement with a summary adds a region when it stores a reference to it in a
+visible one. Everything outside the set is known, so only the regions that join
+need a check. A symbol stands for a value that was read from a visible region,
+so whatever it refers to is already inside.
+
+The set is given up for the rest of the program when a check fails, for
+example because a statement uses a form that `MachineScope.supported` does not
+cover. Then only the other two facts survive.
+
+A visible region loses all its bindings and objects, also those that the opaque
+statement does not touch. Statements after it can still copy the unknown values
+of bindings that were initialized and mutable at the link. An opaque statement never moves: it can throw or stop, and
 then the state shows which statements ran before it.
 
 #### Ahead of host calls

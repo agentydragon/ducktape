@@ -1,10 +1,10 @@
 module
 
+import Checker.Test.Fixtures.ScriptReplay
 import Checker.LinkedExchange
 import Checker.Machine.Compose
 import Checker.Machine.Exchange
 import Checker.Machine.Prefix
-import Checker.Machine.PropertyFrame
 
 public section
 
@@ -19,19 +19,19 @@ private def checkVarLiteral : IO Unit := do
     | throw <| IO.userError "var link"
   let [a, b] := unitsOf linked | throw <| IO.userError "var schedule"
   let some dest := b.env.vars.lookup "b" | throw <| IO.userError "var destination"
-  let some effect := MachineExchange.effect? 40 s b | throw <| IO.userError "var literal effect"
-  require (effect.reads == [dest]) "var assignment depends on its binding"
-  require (MachineExchange.checkSchedule? [a, b] [b, a] 40 s).isSome "direct var exchange"
+  let some update := MachineDeclaration.update? s b | throw <| IO.userError "var literal update"
+  require (update.reads == [dest]) "var assignment depends on its binding"
+  require (Compose.compare? s [a, b] [b, a]).isSome "direct var exchange"
   for stale in [[], [1], [0, 0]] do
-    require (MachineExchange.checkSchedule? [a, b] [b, a] 40 s (some stale)).isNone
+    require (Compose.compareScript? s [a, b] [b, a] (some stale)).isNone
       "reused exchanges must reach the requested target"
   let depends : LinkedUnit := (a.id, .decl .const "a" (.var "b"), a.env)
-  require (MachineExchange.checkSchedule? [depends, b] [b, depends] 40 s).isNone
+  require (Compose.compare? s [depends, b] [b, depends]).isNone
     "moving b changes a from undefined to 2"
   let invalid : LinkedUnit := (b.id, .decl .var "a" (.num 2), a.env)
-  require (MachineExchange.effect? 40 s invalid).isNone "uninitialized destination"
+  require (MachineDeclaration.update? s invalid).isNone "uninitialized destination"
   let .ok () reached := Machine.runUnits 48 [a] s | throw <| IO.userError "const prefix"
-  require (MachineExchange.effect? 40 reached invalid).isNone "immutable destination"
+  require (MachineDeclaration.update? reached invalid).isNone "immutable destination"
 
 private def checkObjectFlow : IO Unit := do
   let p := Program.single [.decl .const "box" (.obj [.init (.str "key") (.num 7)]),
@@ -39,13 +39,12 @@ private def checkObjectFlow : IO Unit := do
   let .ok linked s := link p (initialState World.probe p.regions []) | throw (IO.userError "object link")
   let [box,copy,read] := unitsOf linked | throw (IO.userError "object rows")
   let some made := MachinePrefix.sharedRow? s box | throw (IO.userError "object initializer")
-  let some alias := MachineExchange.effect? 0 made.next copy | throw (IO.userError "object alias")
+  let some alias := MachineDeclaration.update? made.next copy | throw (IO.userError "object alias")
   let some next := MachinePrefix.sharedRow? made.next copy | throw (IO.userError "copy")
   let some field := MachineDeclaration.update? next.next read | throw (IO.userError "own data read")
   require (field.reads == [alias.cell] && field.value == .num 7) "wrong property source"
-  require (MachineExchange.effect? 0 next.next read).isSome "missing property frame"
-  require (MachineExchange.effect? 0 made.next read).isNone "read the receiver before its initialization"
-  require (MachineExchange.checkSchedule? [copy,read] [read,copy] 40 made.next).isNone
+  require (MachineDeclaration.update? made.next read).isNone "read the receiver before its initialization"
+  require (Compose.compare? made.next [copy,read] [read,copy]).isNone
     "crossed the receiver's initialization"
 
 private def checkInversion : IO Unit := do
@@ -57,12 +56,12 @@ private def checkInversion : IO Unit := do
   let [box,copy,read,marker] := unitsOf linked | throw (IO.userError "inversion rows")
   let .ok () reached := Machine.runUnits 40 [box,copy] s | throw (IO.userError "inversion prefix")
   let some write := MachinePrefix.sharedRow? reached read | throw (IO.userError "negated field budget")
-  let some effect := MachineExchange.effect? 40 reached read | throw (IO.userError "negated field effect")
+  let some effect := MachineDeclaration.update? reached read | throw (IO.userError "negated field effect")
   let some src := copy.env.vars.lookup "copy" | throw (IO.userError "alias binding")
   require (effect.reads == [src]) "lost the receiver binding under negation"
   let some ⟨some (.bool false), _⟩ := write.next.cellAt effect.cell | throw (IO.userError "wrong negation")
   for (a,b) in [(read,marker),(marker,read)] do
-    require (MachineExchange.checkSchedule? [a,b] [b,a] 40 reached).isSome "bounded negation exchange"
+    require (Compose.compare? reached [a,b] [b,a]).isSome "negation exchange"
 
 private def checkLexicalWriters : IO Unit := do
   let p := Program.single [
@@ -198,8 +197,6 @@ private def checkOwnWrite : IO Unit := do
   let pre := [obj,alias,other]
   let .ok () reached := Machine.runUnits 64 pre ready | throw (IO.userError "write prefix")
   let some row := MachinePrefix.sharedRow? reached write | throw (IO.userError "missing own write")
-  let some frame := MachineProperty.frame? reached write | throw (IO.userError "missing property frame")
-  require (frame.threshold == row.threshold) "property frame budget"
   let .fuel := Machine.runUnits (row.threshold-1) [write] reached | throw (IO.userError "early write")
   let .ok () changed := Machine.runUnits row.threshold [write] reached | throw (IO.userError "late write")
   require (MachinePrefix.sharedRow? reached copy).isSome "missing RHS property read"
@@ -219,11 +216,6 @@ private def checkOwnWrite : IO Unit := do
   for (label,receiver) in bad do
     let .ok () s := modifyObj a (fun _ => receiver) reached | throw (IO.userError "replace receiver")
     require (MachinePrefix.sharedRow? s write).isNone s!"accepted {label} receiver"
-    require (MachineProperty.frame? s write).isNone s!"framed {label} receiver"
-  let dup := {o with props := o.props ++ o.props}
-  let .ok () ambiguous := modifyObj a (fun _ => dup) reached | throw (IO.userError "duplicate receiver")
-  require (MachineProperty.frame? ambiguous write).isNone "ambiguous write descriptor"
-  require (MachineProperty.frame? ambiguous snap).isNone "ambiguous read descriptor"
 
 def main : IO Unit := do
   checkOwnWrite
@@ -244,7 +236,7 @@ def main : IO Unit := do
   let [source, left, right, flag] := unitsOf linked | throw <| IO.userError "schedule"
   let before := [source, left, right, flag]
   let after := [source, flag, right, left]
-  require (MachineExchange.checkSchedule? before after 40 s).isSome "two aliases may read the same object"
+  require (Compose.compare? s before after).isSome "two aliases may read the same object"
   let .ok () reached := Machine.runUnits 48 [source] s | throw <| IO.userError "prefix"
   let .ok () done := Machine.runUnits 48 after s | throw <| IO.userError "reordered run"
   let some src := source.env.vars.lookup "source" | throw <| IO.userError "source address"
@@ -252,14 +244,14 @@ def main : IO Unit := do
   for x in ["left", "right"] do
     let some a := source.env.vars.lookup x | throw <| IO.userError x
     require ((done.cellAt a).bind Binding.value == some (.obj ref)) "object identity"
-  require (MachineExchange.checkSchedule? [left, flag] [flag, left] 40 s).isNone
+  require (Compose.compare? s [left, flag] [flag, left]).isNone
     "TDZ read before prefix"
   let .throw _ _ := Machine.runUnits 48 [left, flag] s | throw <| IO.userError "expected TDZ"
   -- Different spellings can denote the same imported cell. Rebinding flag
   -- to source would make the reordered alias observe a Boolean instead.
   let shadow : LinkedUnit := (flag.id, flag.stmt,
     {flag.env with vars := ("flag", src) :: flag.env.vars})
-  require (MachineExchange.checkSchedule? [left, shadow] [shadow, left] 40 reached).isNone
+  require (Compose.compare? reached [left, shadow] [shadow, left]).isNone
     "aliased write"
   let .ok () changed := Machine.runUnits 48 [shadow, left] reached
     | throw <| IO.userError "counterexample run"

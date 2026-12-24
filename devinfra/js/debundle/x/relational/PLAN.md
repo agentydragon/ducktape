@@ -28,7 +28,7 @@ neither throws nor runs code of ours.
     enum shape in [`orders_test`](Relational/Test.lean) needs.
 - [ ] **Name the missing contract.** `Obstacle.unknown` already holds the reason. Turn it into the contract to add.
 - [ ] **Stage 5: follow bundled calls to their end.** The interpreter gives up on some code that has no external call,
-      such as `new Map(...)`, classes that extend `Error`, and bundler wrappers around whole modules. Every such call
+      such as classes that extend `Error`, and bundler wrappers around whole modules. Every such call
       that it follows lets other statements pass at `all-outcomes`.
 - [ ] **Stage 6: local memory that differs at a synchronization point.** With a call that has a contract, the orders may
       hold different local memory while it runs, because it cannot stop startup there. Compare local memory when it

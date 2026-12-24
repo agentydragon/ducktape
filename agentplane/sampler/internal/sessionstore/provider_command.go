@@ -9,6 +9,7 @@ import (
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"google.golang.org/protobuf/proto"
 )
@@ -56,21 +57,16 @@ func (s *Store) FailProviderCommand(ctx context.Context, owner Owner, sessionID,
 			return protocol.ErrPrecondition
 		}
 
-		var status, failureClass, suppressed string
-		var kind PendingIntentKind
-		var attemptNo, budget int
-		var providerCommand sql.NullString
-		err = tx.QueryRowContext(ctx, `SELECT step.kind,a.result_status,COALESCE(a.failure_class,''),
-			COALESCE(a.retry_suppression,''),a.attempt_no,step.budget,step.command_id
-			FROM `+providerAttemptRows+` WHERE i.id=$1 AND step.conversation_id=$2
-				AND a.result_status='abandoned' AND NOT EXISTS(SELECT 1 FROM sampler_provider_attempt n WHERE n.predecessor_id=a.intent_id)
-			FOR UPDATE OF i`, intentID, owner.ConversationID).Scan(&kind, &status, &failureClass, &suppressed, &attemptNo, &budget, &providerCommand)
+		q := sqlcdb.New(tx)
+		frontier, err := q.LockAbandonedProviderFrontier(ctx, intentID, owner.ConversationID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return protocol.ErrPrecondition
 		}
 		if err != nil {
 			return err
 		}
+		kind, status, failureClass, suppressed := PendingIntentKind(frontier.Kind), deref(frontier.ResultStatus), frontier.FailureClass, frontier.RetrySuppression
+		attemptNo, budget, providerCommand := int(frontier.AttemptNo), int(frontier.Budget), frontier.CommandID
 		if status != string(IntentResultAbandoned) || !providerCommand.Valid || providerCommand.String != commandID || attemptNo <= 0 || budget < attemptNo {
 			return protocol.ErrPrecondition
 		}
@@ -96,7 +92,7 @@ func (s *Store) FailProviderCommand(ctx context.Context, owner Owner, sessionID,
 		if unresolved {
 			return protocol.ErrPrecondition
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE sampler_provider_attempt SET retry_not_before=NULL WHERE intent_id=$1`, intentID); err != nil {
+		if err := q.ClearProviderRetry(ctx, intentID); err != nil {
 			return err
 		}
 

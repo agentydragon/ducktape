@@ -34,11 +34,6 @@ message Settings {
     expression: "this.action_groups.exists(k, this.action_groups[k].executor.executor_kind == 3) == has(this.session_dispatcher)"
   };
   option (buf.validate.message).cel = {
-    id: "settings.history_service"
-    message: "configure history_service exactly when an orchestration_v1 group calls it"
-    expression: "this.action_groups.exists(k, this.action_groups[k].executor.executor_kind == 3) == has(this.history_service)"
-  };
-  option (buf.validate.message).cel = {
     id: "settings.orchestration_namespace"
     message: "an orchestration_v1 group launches in policy_namespace, where its launcher grants are read"
     expression: "this.action_groups.all(k, this.action_groups[k].executor.executor_kind != 3 || this.action_groups[k].executor.namespace == this.policy_namespace)"
@@ -140,7 +135,8 @@ message Settings {
   WebPush web_push = 16;
   // Where orchestration_v1 groups send Session commands.
   ServicePeer session_dispatcher = 17;
-  // Where orchestration_v1 groups read Sessions.
+  // CLEANUP(added 2026-12-24): Nothing reads this. Remove it and reserve 18 once the staging manifests stop
+  //   setting it (cluster/cdk8s/agentplane/actions.py).
   ServicePeer history_service = 18;
   // Session Dispatcher peer carrying a forwarded caller Identity, for the environments and sessions groups or
   // orchestration caller_identity profiles.

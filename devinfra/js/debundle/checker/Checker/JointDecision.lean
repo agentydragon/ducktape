@@ -40,14 +40,11 @@ abbrev RunsFor (worlds : World → Prop) (s : State World.probe) (xs ys : List L
   ∀ w, worlds w → ∀ d n, Machine.runUnits (n+2) xs (linkState w d s) =
     Machine.runUnits (n+2) ys (linkState w d s)
 
-abbrev Runs (s : State World.probe) (xs ys : List LinkedUnit) :=
-  ∀ w d n, Machine.runUnits (n+2) xs (linkState w d s) =
-    Machine.runUnits (n+2) ys (linkState w d s)
-
 /-- The judgment selects the local proof obligation. Neither consumer
 chooses cuts, creates scripts or traverses the schedule independently. -/
 structure Laws (ps : List HostPromise) (s : State World.probe) (R : List LinkedUnit → List LinkedUnit → Type) where
-  lift : ∀ {xs ys}, Runs s xs ys → R xs ys
+  /-- `used` records whether the equation relies on a promise. -/
+  lift : ∀ {xs ys} used, RunsFor (Domain ps used) s xs ys → R xs ys
   trans : ∀ {xs ys zs}, R xs ys → R ys zs → R xs zs
   append : ∀ {xs ys}, R xs ys → ∀ tail, R (xs ++ tail) (ys ++ tail)
   pair : ∀ pre a b tail, Thunk (LinkedExchange.Checkpoint ps s pre) → Option (R (pre ++ a :: b :: tail) (pre ++ b :: a :: tail))
@@ -59,34 +56,19 @@ private def join (laws : Laws ps s R) {pre a b xs ys} (h : R (pre ++ a) (pre ++ 
   rw [← List.append_assoc, ← List.append_assoc]
   exact laws.trans k (laws.append h ys)
 
-/-- A barrier elsewhere in a permutation may prevent the region scan
-from certifying the whole interval. Reuse it for an adjacent inversion
-at the current cut when the ordinary pair rules are inconclusive. -/
-private def regionPair? {ps s pre} (base : LinkedExchange.Checkpoint ps s pre) (a b : LinkedUnit) :
-    Option (PLift (MachineExchange.PairAt (fun w t => ∃ d, t = linkState w d s) pre a b)) := do
-  let slots ← Schedule.inventory? [a,b] [b,a]
-  let path := MachineLiveBindings.analyze base.cut.facts none [a,b]
-  let ⟨cert⟩ ← (MachineExchange.interval? [a,b] [b,a] base.cut.facts s.heap.size slots path).toOption
-  return ⟨by
-    intro w n initial start mid ran
-    have facts := base.cut.valid w n initial start mid ran
-    obtain ⟨d,rfl⟩ := start
-    exact cert mid facts (MachineRegionExchange.prefixStore ran).1 n⟩
-
 /-- Equal runs, and whether any step relied on a promise. -/
 abbrev Exact (ps : List HostPromise) (s : State World.probe) (xs ys : List LinkedUnit) :=
   (used : Bool) × PLift (RunsFor (Domain ps used) s xs ys)
 
-private def exactLaws (ps : List HostPromise) (s : State World.probe) : Laws ps s (Exact ps s) where
-  lift h := ⟨false, ⟨fun w _ => h w⟩⟩
+def exactLaws (ps : List HostPromise) (s : State World.probe) : Laws ps s (Exact ps s) where
+  lift used h := ⟨used, ⟨h⟩⟩
   trans a b := ⟨a.1 || b.1, ⟨fun w hw d n =>
     (a.2.down w (fun h => hw (by simp [h])) d n).trans (b.2.down w (fun h => hw (by simp [h])) d n)⟩⟩
   append a tail := ⟨a.1, ⟨by
     intro w hw d n
     rw [MachineExchange.append, MachineExchange.append, M.bind_apply, M.bind_apply, a.2.down w hw d n]⟩⟩
   pair pre a b tail base := do
-    let ⟨used, ⟨swap⟩⟩ ← LinkedExchange.stepAt? base.get a b <|>
-      (regionPair? base.get a b).map fun ⟨pair⟩ => ⟨false, ⟨fun w n s start => pair w n s start.2⟩⟩
+    let ⟨used, ⟨swap⟩⟩ ← LinkedExchange.stepAt? base.get a b
     return ⟨used, ⟨by
       intro w hw d n
       apply MachineExchange.afterPrefix
@@ -116,7 +98,7 @@ private def replayFrom (laws : Laws ps s R) {pre} (base : LinkedExchange.Checkpo
   let scope := xs.head?.map fun u => (ScopeIndex.of u.env.vars none).val
   MachineExchange.foldPositions (R := fun a b => R (pre ++ a) (pre ++ b))
     (S := fun a b => R (pre ++ a) (pre ++ b))
-    (fun ordered => laws.lift fun w d n => MachineExchange.afterPrefix _ _ _ _ _
+    (fun ordered => laws.lift false fun w _ d n => MachineExchange.afterPrefix _ _ _ _ _
       fun mid _ => congrFun (ordered.runs w n) mid)
     laws.trans (fun localPre a b tail => by
       rw [← List.append_assoc, ← List.append_assoc]
@@ -139,6 +121,12 @@ def explain (scan : ScheduleFrontier.ScheduleIndex.Failure)
   let conflict : ExactProjectedSwap.BindingConflict := ⟨hit.priorKey,hit.currentKey,dep⟩
   return {err with reason := s!"{err.reason}: {conflict.reason}", bindingConflict := some conflict}
 
+/-- The unit of the refused pair whose literal is too large to evaluate. -/
+def tooLarge? (s : State World.probe) (rows : List LinkedUnit)
+    (err : ExactProjectedSwap.ExchangeRefusal) : Option Nat := do
+  let stop ← err.exchange
+  (·.id) <$> rows.find? fun u => (u.id == stop.pair.1 || u.id == stop.pair.2) && Footprint.tooLarge s u
+
 private def certify (laws : Laws ps s R) (index : Schedule.Inventory)
     (pre : Thunk (List LinkedUnit)) (a b : List LinkedUnit) (facts : Facts)
     (valid : ∀ w d n mid, Machine.runUnits (n+2) pre.get (linkState w d s) = .ok () mid → facts.Holds mid)
@@ -147,32 +135,29 @@ private def certify (laws : Laws ps s R) (index : Schedule.Inventory)
     rintro w n _ ⟨d,rfl⟩ mid ran
     exact valid w d n mid ran⟩
   let base := Thunk.mk fun _ => LinkedExchange.checkpoint ps cut
-  -- Fixed points need no concrete store. Inside a nontrivial closed
-  -- interval, try to summarize all rows before constructing a swap word.
-  if index.val.rank 0 != 1 && a.any (fun u => match u.stmt with
-      | .expr (.assign (.member _ (.str (.text _))) _) => true
-      | _ => false) then
-    if let some reached := base.get.ordinary.get then
-      if let .ok ⟨cert⟩ := MachineExchange.propertyInterval? a b reached.next index then
-        return laws.lift fun w d n => MachineExchange.afterPrefix _ _ _ _ _ fun t h => by
-          rw [reached.run (n+2) w trivial d] at h
-          split at h
-          · contradiction
-          cases h
-          exact cert w d n
   match MachineExchange.interval? a b facts s.heap.size index path with
   | .ok ⟨cert⟩ =>
-    return laws.lift fun w d n => MachineExchange.afterPrefix _ _ _ _ _ fun t h =>
+    return laws.lift false fun w _ d n => MachineExchange.afterPrefix _ _ _ _ _ fun t h =>
       cert t (valid w d n t h) (MachineRegionExchange.prefixStore h).1 n
   | .error failed =>
-    (replayFrom laws base.get a b (index.plan 0)).mapError (explain failed)
+    -- One comparison covers every inversion of the interval. Replay repeats
+    -- the prefix for each of them, but it finds the pair that stops.
+    if let some ⟨used,⟨same⟩⟩ := base.get.known.get.compare? a b (fun _ => b.map (⟨·,none⟩))
+        fun _ _ => by simp [Function.comp_def] then
+      return laws.lift used fun w hw d n => MachineExchange.afterPrefix _ _ _ _ _ fun t h =>
+        same w hw t ⟨d,_,h⟩ (n+2)
+    (replayFrom laws base.get a b (index.plan 0)).mapError fun err =>
+      let err := explain failed err
+      match tooLarge? base.get.known.get.state a err with
+      | none => err
+      | some id => {err with reason := s!"{err.reason}: the literal in unit {id} is too large to evaluate"}
 
 private def intervals (laws : Laws ps s R) : List Nat → (pre : Thunk (List LinkedUnit)) →
     (xs ys : List LinkedUnit) → (facts : Facts) →
     (∀ w d n mid, Machine.runUnits (n+2) pre.get (linkState w d s) = .ok () mid → facts.Holds mid) →
     Except ExactProjectedSwap.ExchangeRefusal (R (pre.get ++ xs) (pre.get ++ ys))
   | [], _, xs, ys, _, _ => do
-    if h : xs = [] ∧ ys = [] then return laws.lift (by rw [h.1,h.2]; exact fun _ _ _ => rfl)
+    if h : xs = [] ∧ ys = [] then return laws.lift false (by rw [h.1,h.2]; exact fun _ _ _ _ => rfl)
     throw ("unmatched residual intervals" : ExactProjectedSwap.ExchangeRefusal)
   | k :: more, pre, xs, ys, facts, valid => do
     let a := xs.take k
@@ -182,7 +167,7 @@ private def intervals (laws : Laws ps s R) : List Nat → (pre : Thunk (List Lin
         (FinalFacts facts a × R (pre.get ++ a) (pre.get ++ b)) from do
       if slots.val.rank 0 == 1 then
         if let .ok ⟨ordered⟩ := MachineExchange.checkOrdered a b then
-          return (finalFacts facts none a, laws.lift fun w d n =>
+          return (finalFacts facts none a, laws.lift false fun w _ d n =>
             MachineExchange.afterPrefix _ _ _ _ _ fun mid _ => congrFun (ordered.runs w n) mid)
       let path := analyze facts none a
       let proof ← (certify laws slots pre a b facts valid path).mapError (remaining (xs.drop k) (ys.drop k))

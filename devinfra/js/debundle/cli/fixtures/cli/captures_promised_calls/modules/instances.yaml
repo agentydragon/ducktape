@@ -1,0 +1,6 @@
+members:
+  - selector: { binding: { name: create } }
+  - selector: { binding: { name: pattern } }
+  - selector: { binding: { name: cache } }
+  - selector: { binding: { name: words } }
+imports: []

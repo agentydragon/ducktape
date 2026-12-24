@@ -1,6 +1,5 @@
 module
 
-import Checker.Machine.Exchange
 import Checker.Machine.Prefix
 
 open CoreJS Debundle.Checker
@@ -34,20 +33,17 @@ private def checkComputed : IO Unit := do
   let pre := [base, alias, source]
   let .ok () beforeKey := Machine.runUnits 8 pre ready | throw (IO.userError "alias prefix")
   require (MachineDeclaration.derivedClass? beforeKey cls).isNone "accepted a key in the TDZ"
-  require (MachineExchange.checkSchedule? [key, cls] [cls, key] 8 beforeKey).isNone "crossed key declaration"
+  require (MachinePrefix.compare? beforeKey [key, cls] [cls, key] false).isNone "crossed key declaration"
   let .ok () reached := Machine.runUnits 8 [key] beforeKey | throw (IO.userError "key initialization")
-  for owner in [base, alias, key] do
-    require (MachineHeritage.reduce? owner.id reached 8 cls).isNone "unstable parent or key"
-  require (MachineHeritage.reduce? source.id reached 8 cls).isSome "copied key still depends on its source"
+  for moved in [[alias, base, source, key, peer, cls], [base, source, key, cls, alias, peer]] do
+    require (MachinePrefix.compare? ready (unitsOf linked) moved false).isNone "crossed the parent"
   let shadow : LinkedUnit := (cls.id, keyedChild "key", cls.env)
   require (MachineDeclaration.derivedClass? reached shadow).isNone "class name did not shadow outer key"
-  require (MachineHeritage.reduce? peer.id reached 8 shadow).isNone "shadowed key was considered live"
   let some cell := cls.env.vars.lookup "key" | throw (IO.userError "key cell")
   for (value, expected) in [(Val.str "tag", PropertyKey.str "tag"),
       (.symbol (.wellKnown .iterator), .symbol (.wellKnown .iterator))] do
     let state := reached.assign cell value
     let rows := [peer, cls]
-    require (MachineExchange.checkSchedule? rows rows.reverse 8 state).isSome "computed heritage exchange"
     require (MachinePrefix.compare? state rows rows.reverse false).isSome "computed heritage budget"
     let .fuel := Machine.runUnits 15 rows state | throw (IO.userError "derived class completed early")
     let .ok () done := Machine.runUnits 16 rows state | throw (IO.userError "derived class cutoff")
@@ -71,7 +67,6 @@ public def main : IO Unit := do
   let before := unitsOf linked
   let after := [base, flag, cls, peer]
   for (us, vs) in [(before, after), (after, before)] do
-    require (MachineExchange.checkSchedule? us vs 64 ready).isSome "independent declaration"
     require (MachinePrefix.compare? ready us vs false).isSome "all-budget exchange"
     let some budget := MachinePrefix.prefixBudget? ready us false | throw (IO.userError "missing prefix budget")
     require (budget.threshold == 22) "wrong heritage budget"
@@ -90,21 +85,19 @@ public def main : IO Unit := do
       | throw (IO.userError "parent prototype")
     require (methods.proto == some expected && (methods.props.lookup (.str "read")).isSome)
       "wrong instance prototype"
-  require (MachineExchange.checkSchedule? [flag, base, cls] [flag, cls, base] 64 ready).isNone "crossed base"
+  require (MachinePrefix.compare? ready [flag, base, cls] [flag, cls, base] false).isNone "crossed base"
   let .ok () reached := Machine.runUnits 72 [base, flag] ready | throw (IO.userError "prefix")
   for bad in [child "Base" "Base" "flag", child "Child" "Base" "peer"] do
     let row : LinkedUnit := (cls.id, bad, cls.env)
     require (MachinePrefix.compare? reached [peer, row] [row, peer] false).isNone "unsafe prefix"
-    require (MachineExchange.checkSchedule? [peer, row] [row, peer] 64 reached).isNone "unsafe crossing"
   let .ok (.obj a) _ := readVar cls.env "Base" reached | throw (IO.userError "parent")
   let .ok () changed := modifyObj a (fun o => {o with props := [
     ("prototype", .accessor .undef .undef false false)]}) reached | throw (IO.userError "accessor")
-  require (MachineHeritage.reduce? peer.id changed 64 cls).isNone "prototype getter"
+  require (MachinePrefix.compare? changed [peer, cls] [cls, peer] false).isNone "prototype getter"
   let alias : LinkedUnit := (peer.id, .decl .const "peer" (.var "Base"), peer.env)
   let .ok () aliased := Machine.runUnits 8 [base, alias] ready | throw (IO.userError "alias")
   let viaAlias : LinkedUnit := (cls.id,
     .decl .const "Child" (.derived (.fixed "Child") true (.var "peer") [] none), cls.env)
-  require (MachineExchange.checkSchedule? [flag, viaAlias] [viaAlias, flag] 0 aliased).isSome
-    "stable alias at the eight-tick cutoff"
-  for owner in [base, alias] do
-    require (MachineHeritage.reduce? owner.id aliased 64 viaAlias).isNone "unstable parent cell or object"
+  require (MachinePrefix.compare? aliased [flag, viaAlias] [viaAlias, flag] false).isSome "stable alias"
+  for moved in [[base, viaAlias, alias], [viaAlias, base, alias]] do
+    require (MachinePrefix.compare? ready [base, alias, viaAlias] moved false).isNone "unstable parent cell or object"

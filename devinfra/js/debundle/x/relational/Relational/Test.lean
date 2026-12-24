@@ -137,12 +137,12 @@ public def main : IO Unit := do
   check "promised read" .withPromise [min, one] [1, 0] [.ecmascript]
   check "read without a promise" .memory [min, one] [1, 0]
   check "promised read after the host" .memory [start, min, one] [0, 2, 1] [.ecmascript]
-  -- Shapes from real refusals, with invented names. Each needs a later stage.
+  -- Shapes from real refusals, with invented names. Most need a later stage.
   -- The enum needs a promise that `Object.prototype` has no `On`.
   let make (x : String) (args : List Expr := []) := Expr.new (.prim (.globalRef x) []) args
   let enum := const "Mode" (.call (arrow ["e"] [run (.assign (.member (.var "e") (.str "On")) (.str "on")), .ret (.var "e")]) [.obj []])
   check "enum initializer" .memory [one, enum] [1, 0] [.ecmascript]
-  check "map cache" .memory [one, const "cache" (make "Map")] [1, 0] [.ecmascript]
+  check "map cache" .withPromise [one, const "cache" (make "Map")] [1, 0] [.ecmascript]
   check "error constructor" .memory [one, const "reason" (make "Error" [.str "aborted"])] [1, 0] [.ecmascript]
   check "vendor call" .memory [const "make" (.host "vendor"), const "id" (call "make" [.num 8]), one] [0, 2, 1]
   unless (← wrong.get).isEmpty do throw (IO.userError ("\n".intercalate (← wrong.get).toList))

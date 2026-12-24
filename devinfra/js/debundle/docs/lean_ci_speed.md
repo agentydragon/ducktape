@@ -4,25 +4,23 @@ Measured 2026-12-23 on BuildBuddy managed RBE through `bbr`, at `c55b122c`, unle
 
 ## Where the time goes
 
-A rebuild is a chain of Lean compiles, one action per module. Most links took about 6 s, and take about 4.5 s with
-#27648, which reads a compile's imports into memory in parallel.
+A rebuild is a chain of Lean compiles, one action per module. Most links take about 6 s.
 RBE has spare capacity: 369 compiles after an `ObjectModel` edit queue for 0.06 s each.
 
 Critical path of `//devinfra/js/debundle` after adding a public theorem to one module, with the unmodified tree cached:
 
-| Edited module          | `c55b122c`, s | #27611–#27614, s | `39391e1fff`, s         | Same with #27648, s     | Compiles        |
-| ---------------------- | ------------- | ---------------- | ----------------------- | ----------------------- | --------------- |
-| `ObjectModel`          | 397, 413      | 378, 416         | 407, 408, 409, 413, 574 | 312, 321, 328, 352, 365 | 368 → 368 → 369 |
-| `VisibleFrame`         | 284, 293, 294 | 241, 253         | 243, 249, 256, 256, 260 | 197, 198, 204, 213, 220 | 88 → 74 → 74    |
-| `BindingFrame`         | 269, 274, 281 | 123, 126         |                         |                         | 71 → 36         |
-| `Request.Property`     | 259, 266, 268 | 67, 68           |                         |                         | 68 → 11         |
-| `MachineResumeFrame`   | 206           | 43               |                         |                         | 45 → 3          |
-| `MachineCallIsolation` | 158, 160, 187 | 33, 33           |                         |                         | 44 → 10         |
+| Edited module          | `c55b122c`, s | #27611–#27614, s | `39391e1fff`, s         | Compiles        |
+| ---------------------- | ------------- | ---------------- | ----------------------- | --------------- |
+| `ObjectModel`          | 397, 413      | 378, 416         | 407, 408, 409, 413, 574 | 368 → 368 → 369 |
+| `VisibleFrame`         | 284, 293, 294 | 241, 253         | 243, 249, 256, 256, 260 | 88 → 74 → 74    |
+| `BindingFrame`         | 269, 274, 281 | 123, 126         |                         | 71 → 36         |
+| `Request.Property`     | 259, 266, 268 | 67, 68           |                         | 68 → 11         |
+| `MachineResumeFrame`   | 206           | 43               |                         | 45 → 3          |
+| `MachineCallIsolation` | 158, 160, 187 | 33, 33           |                         | 44 → 10         |
 
-Each number is one run. The last two time columns ran in alternation. #27611 adds `private_deps`, #27612 private imports;
-#27613 and #27614 speed up `MachineResumeFrame` and `HostFrame`. Runs with the median time:
-`ObjectModel` [without](https://app.buildbuddy.io/invocation/013796eb-44b9-49e9-aa35-8423addc453a) and
-[with #27648](https://app.buildbuddy.io/invocation/ac7db756-a04b-4ad2-b039-2152a6536d3b).
+Each number is one run. #27611 adds `private_deps`, #27612 private imports;
+#27613 and #27614 speed up `MachineResumeFrame` and `HostFrame`. `ObjectModel` run
+with the [median time](https://app.buildbuddy.io/invocation/013796eb-44b9-49e9-aa35-8423addc453a).
 
 What decides whether a module recompiles:
 
@@ -35,7 +33,7 @@ What decides whether a module recompiles:
 
 ## Per-module floor
 
-Median action after an `ObjectModel` edit, without #27648: queue 0.06 s, setup and input fetch 0.19 s, execution
+Median action after an `ObjectModel` edit: queue 0.06 s, setup and input fetch 0.19 s, execution
 5.6–6.1 s, upload up to 0.04 s. Little of the execution is Lean's own work. Two small modules, `Checker.RecordRotation`
 and `CoreJS.OperatorFrame`, compiled inside one action:
 
@@ -52,8 +50,6 @@ and `CoreJS.OperatorFrame`, compiled inside one action:
   [parallel probe](https://app.buildbuddy.io/invocation/0411f58f-d00b-4994-8296-8523d13ba972). The delay itself happens on
   the host, which we cannot observe; the [mechanism](#source-answers-buildbuddy-fb94bce2) is from the source.
 - **Lean touches it on one thread.** A compile opens about 2,300 files and `finalizeImport` reads them page by page.
-  #27648 has four processes read them at the same time. In single compiles on fresh VMs (16 runs each) that cut 6.1 → 3.9 s
-  and 5.5 → 4.0 s. It raises median CPU per action from 6.8 to 8.1 s.
 - **Input staging is not the cost.** Actions with 0 to 1.1 GB of toolchain inputs all run in about 0.3 s.
 - **Slow hosts.** An action nearly always returns to the host its output path selects: 2,214 compiles in six rebuilds used 289
   hosts. VMs with configuration `19eb60…` run at 1.36 times the median, the usual ones at 0.95. `RealmLayout` compiles in
@@ -143,14 +139,17 @@ For BuildBuddy: whether `sjc-prod-*` executors run nested and how hosts are over
 - **Lean in an RBE image.** The owner decided against it (2026-12-23).
 - **Fewer staged inputs or outputs.** Staging is free (above), and writing the `.c` file takes about 1 ms.
 - **Lean `-j1` or `-j2`, and disabling huge pages.** No consistent gain in 6 runs each.
-- **More prefetching.** 8 or 16 readers, `Std` as well, or the exact file list were no better than #27648.
+- **Reading imports into memory in parallel** (#27648, closed: the owner found it too low level for the gain). Four
+  readers beside `lean` cut the median critical path 409 → 328 s for `ObjectModel` and 256 → 204 s for `VisibleFrame`
+  (5 alternating runs each), and raised median CPU per action from 6.8 to 8.1 s. 8 or 16 readers, `Std` as well, or the
+  exact file list were no better.
 - **Splitting `resume_frame` into four theorems** that Lean checks in parallel. 10–13 s → 5–6 s warm, about 3% of a
   `VisibleFrame` rebuild, for a macro that restates the whole theorem.
 
 ## Options
 
 - **Compile a run of serial modules in one action.** Only the first module pays for the fresh VM. Measured in a prototype
-  with prefetching, 6 runs each, on modules from the `ObjectModel` chain
+  that also had the parallel reads of #27648, 6 runs each, on modules from the `ObjectModel` chain
   ([run](https://app.buildbuddy.io/invocation/58a5e8cf-3218-4628-9760-69bb5a1f2797)):
 
   | Modules                             | One action each, s | One action, s |
@@ -159,7 +158,7 @@ For BuildBuddy: whether `sjc-prod-*` executors run nested and how hosts are over
   | `Host.Interaction` … `ProgramLink`  | 35.0 (10 actions)  | 8.7           |
   | `BindingUpdate` … `CheckpointRoots` | 12.7 (4 actions)   | 4.8           |
 
-  That is about 3 s per module merged. The two groups of ten would take about 53 s off an `ObjectModel` rebuild of 328 s;
+  That is about 3 s per module merged. The two groups of ten would take about 53 s off an `ObjectModel` rebuild, which took 328 s with those reads;
   that total is an estimate, since no full rebuild ran with groups. An edit to any member recompiles the whole group, and
   modules that need an early member wait for the last one. It also changes the
   [one-library-per-module rule](../AGENTS.md#lean-targets).

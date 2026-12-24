@@ -73,16 +73,16 @@ def bind {g : ∀ w, Valuation → α → M w β} (a : Symbolic s m)
   match h : a.outcome with
   | .ok v => do
     let b ← next v
-    return ⟨merge a.reads (b.reads.flatMap (beforeAll a.edits)), a.edits ++ b.edits, b.outcome, by
+    return ⟨merge (b.reads.flatMap (beforeAll a.edits)) a.reads, a.edits ++ b.edits, b.outcome, by
       intro w σ t region agree
-      have first := a.runs w σ t region (agree.mono fun p mem => mem_merge.mpr (.inl mem))
+      have first := a.runs w σ t region (agree.mono fun p mem => mem_merge.mpr (.inr mem))
       have second := b.runs w σ (runAll (fillAll σ a.edits) t) (by simp [region]) fun p mem =>
         agreesAll a.fits first.1 fun q inner =>
-          agree q (mem_merge.mpr (.inr (List.mem_flatMap.mpr ⟨p, mem, inner⟩)))
+          agree q (mem_merge.mpr (.inl (List.mem_flatMap.mpr ⟨p, mem, inner⟩)))
       rw [fillAll_append]
       refine ⟨fitsAll_append.mpr ⟨first.1, second.1⟩, fun host => ?_⟩
-      rw [M.bind_apply, first.2 (host.mono fun p mem => mem_merge.mpr (.inl mem)), h, runAll_append]
-      exact second.2 (host.mono fun p mem => mem_merge.mpr (.inr mem)).after⟩
+      rw [M.bind_apply, first.2 (host.mono fun p mem => mem_merge.mpr (.inr mem)), h, runAll_append]
+      exact second.2 (host.mono fun p mem => mem_merge.mpr (.inl mem)).after⟩
   | .throw v => return ⟨a.reads, a.edits, .throw v, fun w σ t region agree =>
       ⟨(a.runs w σ t region agree).1, fun host => by
         rw [M.bind_apply, (a.runs w σ t region agree).2 host, h]; rfl⟩⟩
@@ -93,13 +93,39 @@ def bind {g : ∀ w, Valuation → α → M w β} (a : Symbolic s m)
 def ret (v : α) : Symbolic s (fun w σ => (pure (fill σ v) : M w α)) :=
   ⟨[], [], .ok v, fun _ _ _ _ _ => ⟨trivial, fun _ => rfl⟩⟩
 
-/-- Continue with a value that no symbol reaches. -/
+/-- Continue with a value that no symbol reaches. Like `Run.then_`, this
+does not build the store after `a`. -/
 def then_ {g : ∀ w, α → M w β} (a : Symbolic s m) (h : ∀ v w, Blind (g World.probe v) (g w v)) :
     Search (Symbolic s (fun w σ => m w σ >>= g w)) :=
-  a.bind (g := fun w _ => g w) fun v =>
-    if plain : closed v = true then do
-      return (← (← Run.ofBlind fun w => h v w).lift?).cast fun _ σ _ _ _ => by rw [Fill.fixed plain σ]
+  match first : a.outcome with
+  | .ok v =>
+    if plain : closed v = true then
+      have after {w σ} {t : State w} (region : t.region = s.region) (agree : Agree σ a.reads s t)
+          (host : Answered a.reads t) :
+          (m w σ >>= g w) t = moved (g World.probe v s) (runAll (fillAll σ a.edits) t) := by
+        rw [M.bind_apply, (a.runs w σ t region agree).2 host, first]
+        change g w (fill σ v) _ = _
+        rw [Fill.fixed plain σ]
+        exact h v w s _
+      match last : g World.probe v s with
+      | .ok x _ =>
+        if value : closed x = true then
+          return ⟨a.reads, a.edits, .ok x, fun w σ t region agree =>
+            ⟨(a.runs w σ t region agree).1, fun host => by
+              rw [after region agree host, last, Outcome.fill, Fill.fixed value σ]; rfl⟩⟩
+        else failure
+      | .throw x _ => return ⟨a.reads, a.edits, .throw x, fun w σ t region agree =>
+          ⟨(a.runs w σ t region agree).1, fun host => by rw [after region agree host, last]; rfl⟩⟩
+      | .fuel => return ⟨a.reads, a.edits, .fuel, fun w σ t region agree =>
+          ⟨(a.runs w σ t region agree).1, fun host => by rw [after region agree host, last]; rfl⟩⟩
+      | .unknown .. | .violated _ => failure
     else failure
+  | .throw x => return ⟨a.reads, a.edits, .throw x, fun w σ t region agree =>
+      ⟨(a.runs w σ t region agree).1, fun host => by
+        rw [M.bind_apply, (a.runs w σ t region agree).2 host, first]; rfl⟩⟩
+  | .fuel => return ⟨a.reads, a.edits, .fuel, fun w σ t region agree =>
+      ⟨(a.runs w σ t region agree).1, fun host => by
+        rw [M.bind_apply, (a.runs w σ t region agree).2 host, first]; rfl⟩⟩
 
 /-- Pass the result on inside other data. -/
 def map (a : Symbolic s m) (f : α → β) (g : Valuation → α → β) (same : ∀ σ v, g σ (fill σ v) = fill σ (f v)) :

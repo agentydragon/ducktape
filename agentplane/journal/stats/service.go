@@ -1,17 +1,16 @@
-// Package stats measures encoded journal storage without reading events into memory.
+// Package stats reports journal storage from PostgreSQL's own statistics, without reading the blocks.
 package stats
 
 import (
 	"context"
 	"database/sql"
-	"log/slog"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	pb "github.com/agentydragon/ducktape/agentplane/journal/stats/journalstatspb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -28,13 +27,8 @@ type service struct {
 
 func newService(db *sql.DB, sessions, blocks string) *service {
 	return &service{db: db, query: `SELECT statement_timestamp(), (SELECT count(*) FROM ` + sessions + `),
- count(*), coalesce(sum(octet_length(payload)), 0),
- count(*) FILTER (WHERE block_format = 'apb_v1' AND uncompressed_bytes IS NOT NULL),
- count(*) FILTER (WHERE block_format = 'apb_v1'),
- coalesce(sum(octet_length(payload)) FILTER (WHERE block_format = 'apb_v1'), 0),
- CASE WHEN count(*) FILTER (WHERE block_format = 'apb_v1' AND uncompressed_bytes IS NULL) = 0
-      THEN coalesce(sum(uncompressed_bytes) FILTER (WHERE block_format = 'apb_v1'), 0) END
- FROM ` + blocks}
+ n_live_tup, pg_total_relation_size(relid)
+ FROM pg_stat_user_tables WHERE relid = '` + blocks + `'::regclass`}
 }
 
 func (s *service) Measure(ctx context.Context, _ *pb.MeasureRequest) (*pb.JournalStats, error) {
@@ -50,10 +44,8 @@ func (s *service) Measure(ctx context.Context, _ *pb.MeasureRequest) (*pb.Journa
 	defer cancel()
 	var at time.Time
 	m := new(pb.JournalStats)
-	err = s.db.QueryRowContext(ctx, s.query).Scan(&at, &m.Sessions, &m.Blocks, &m.StoredBytes, &m.ClassifiedBlocks, &m.ApbBlocks, &m.ApbBytes, &m.ApbUncompressedBytes)
-	if err != nil {
-		slog.WarnContext(ctx, "measure journal storage", "error", err)
-		return nil, status.Error(codes.Unavailable, "journal measurement unavailable")
+	if err := s.db.QueryRowContext(ctx, s.query).Scan(&at, &m.Sessions, &m.EstimatedBlocks, &m.DiskBytes); err != nil {
+		return nil, rpcerror.Fail(ctx, codes.Unavailable, "measure journal storage", err)
 	}
 	m.MeasuredAt = timestamppb.New(at)
 	return m, nil

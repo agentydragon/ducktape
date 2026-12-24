@@ -10,6 +10,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/journal/eventblock"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/eventcodec"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 )
 
 const (
@@ -19,64 +20,23 @@ const (
 	livePartialMaxFrame = eventcodec.GzipThreshold / 2
 )
 
-const insertJournalBlock = `INSERT INTO sampler_event_block(session_id,first_sequence,last_sequence,payload) VALUES($1,$2,$3,$4)`
-
-// Fetch payloads only when the combined tail might seal. The pending run
-// uses part of the entry and byte targets. A gap or possibly compressed
-// persisted row requires packing even below the remaining targets.
-const liveJournalTailQuery = `
-	WITH tail AS (
-		SELECT sequence,entry,octet_length(entry) AS stored_bytes FROM sampler_event
-		WHERE session_id=$1 AND sequence BETWEEN $2 AND $3
-		ORDER BY sequence DESC LIMIT $4
-	), summary AS (
-		SELECT count(*) AS entry_count,min(sequence) AS first_sequence,max(sequence) AS last_sequence,
-			sum(stored_bytes+4) AS framed_bytes,
-			COALESCE(bool_and(CASE
-				WHEN stored_bytes >= $8 THEN FALSE
-				ELSE substring(entry FROM 1 FOR octet_length($9::bytea)) <> $9
-			END),TRUE) AS known_small_raw
-		FROM tail
-	), guard AS (
-		SELECT CASE WHEN entry_count=0 THEN TRUE ELSE
-			entry_count < $6
-			AND last_sequence=$3
-			AND last_sequence::bigint-first_sequence::bigint+1=entry_count
-			AND framed_bytes < $5
-			AND known_small_raw
-		END AS skip_payload
-		FROM summary
-	), bounded AS (
-		SELECT *,row_number() OVER (ORDER BY sequence DESC) AS ordinal,
-			sum(stored_bytes) OVER (ORDER BY sequence DESC ROWS UNBOUNDED PRECEDING) AS cumulative_bytes
-		FROM tail
-	)
-	SELECT bounded.sequence,CASE WHEN bounded.cumulative_bytes<=$7 THEN bounded.entry END
-	FROM bounded
-	WHERE NOT (SELECT skip_payload FROM guard)
-		AND (bounded.cumulative_bytes<=$7 OR bounded.ordinal=1 OR bounded.cumulative_bytes-bounded.stored_bytes<$7)
-	ORDER BY bounded.sequence`
-
-func readLiveTail(ctx context.Context, q journalQueryer, sessionID string, through uint64, remainingBytes, remainingEntries int) ([]packingEntry, error) {
+func readLiveTail(ctx context.Context, db sqlcdb.DBTX, sessionID string, through uint64, remainingBytes, remainingEntries int) ([]packingEntry, error) {
 	if through == 0 {
 		return nil, nil
 	}
-	rows, err := q.QueryContext(ctx, liveJournalTailQuery,
-		sessionID, earliestJournalBlockStart(through), through, eventblock.MaxEntries,
-		remainingBytes, remainingEntries, eventblock.MaxStoredBytes, eventcodec.GzipThreshold, []byte(eventcodec.GzipHeader))
+	rows, err := sqlcdb.New(db).LiveJournalTail(ctx, sqlcdb.LiveJournalTailParams{
+		SessionID: sessionID, Earliest: int64(earliestJournalBlockStart(through)), Through: int64(through),
+		MaxEntries: eventblock.MaxEntries, RemainingBytes: int64(remainingBytes), RemainingEntries: int64(remainingEntries),
+		MaxBytes: eventblock.MaxStoredBytes, GzipThreshold: eventcodec.GzipThreshold, GzipHeader: []byte(eventcodec.GzipHeader),
+	})
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var entries []packingEntry
-	for rows.Next() {
-		var entry packingEntry
-		if err := rows.Scan(&entry.sequence, &entry.standaloneWire); err != nil {
-			return nil, err
-		}
-		entries = append(entries, entry)
+	for _, row := range rows {
+		entries = append(entries, packingEntry{sequence: uint64(row.Sequence), standaloneWire: row.Entry})
 	}
-	return entries, rows.Err()
+	return entries, nil
 }
 
 // A zero byte budget disables the small-tail guard when pending rows can
@@ -238,20 +198,16 @@ func insertLiveJournalBlock(ctx context.Context, tx *sql.Tx, sessionID string, t
 	if err := verifyJournalBlock(payload, first, last, source); err != nil {
 		return err
 	}
+	q := sqlcdb.New(tx)
 	if first > through {
-		_, err := tx.ExecContext(ctx, insertJournalBlock, sessionID, first, last, payload)
-		return err
+		return q.InsertJournalBlock(ctx, sqlcdb.InsertJournalBlockParams{
+			SessionID: sessionID, FirstSequence: int32(first), LastSequence: int32(last), Payload: payload,
+		})
 	}
 	priorLast := min(last, through)
-	deleted, err := tx.ExecContext(ctx, `WITH installed AS (
-		`+insertJournalBlock+` RETURNING session_id,first_sequence
-	) DELETE FROM sampler_event e USING installed b
-	WHERE e.session_id=b.session_id AND e.sequence BETWEEN b.first_sequence AND $5`,
-		sessionID, first, last, payload, priorLast)
-	if err != nil {
-		return err
-	}
-	count, err := deleted.RowsAffected()
+	count, err := q.SealJournalBlock(ctx, sqlcdb.SealJournalBlockParams{
+		PriorLast: int64(priorLast), SessionID: sessionID, FirstSequence: int32(first), LastSequence: int32(last), Payload: payload,
+	})
 	if err != nil {
 		return err
 	}
