@@ -20,13 +20,13 @@ OpenCode examples as individual integration checks.
 
 MiniCPM5 15B-A2.5B Q4_K_M is the fastest challenger tested so far.
 With all layers on Arc it generated 42.8 tokens/s after a 4k prompt.
-At 64k, cached follow-ups ran at 12–17 tokens/s.
+At 64k, cached follow-ups ran at 12–20 tokens/s across two runs.
 [PR #27609](https://github.com/agentydragon/ducktape/pull/27609)
 adds the experimental selector
 `RUGGED_OPENCODE_MODEL=minicpm5-15b-160k rugged-opencode-offline`.
-It requires activation and provisioning of a 9.12 GB blob. The
-160k label describes the allocation. Budget about 11 GiB for GPU
-buffers in shared memory.
+The merged preset requires system activation. The 9.12 GB blob was
+verified and cached on Rugged at 21:16. The 160k label describes the
+allocation. Budget about 11 GiB for GPU buffers in shared memory.
 
 The installed Qwen3.5 9B 128k profile completed the frozen OpenCode
 coding task in 92 seconds with direct tools. In a separate session it

@@ -38,12 +38,12 @@ server at a time. Move tests earlier when weights become available and
 stop spending time on combinations that have lost on both speed and
 quality.
 
-| Original window | Work                                               | Progress at 21:02 PST                                                                                                                                                             |
+| Original window | Work                                               | Progress at 21:17 PST                                                                                                                                                             |
 | --------------- | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Hours 0–1       | Baseline, isolation, verifier and pinned downloads | Done. The installed model passed the frozen task and a failing control established that the verifier detects an unchanged starter.                                                |
 | Hours 1–3       | Compare runtimes with identical Qwen3.5 9B weights | Initial comparison done. Vulkan b13676 leads at the large allocation. Source build and router passed. #27582 merged. 9B history reuse verified through the router. #27600 merged. |
 | Hours 3–5       | Screen coding models                               | Compare matched external coding evaluations. MiniCPM5 leads on speed. Prioritize Qwen4 and Flint for coding.                                                                      |
-| Hours 5–8       | Tune finalists                                     | MiniCPM5 Nix router verified at 160k allocation in #27609. Measure occupied depth, DSpark and SSD expert traffic.                                                                 |
+| Hours 5–8       | Tune finalists                                     | MiniCPM5 #27609 merged and weights cached. Measure occupied depth, DSpark and SSD expert traffic.                                                                                 |
 | Hours 8–11      | Qualify long history and actual OpenCode behavior  | OpenCode checks closed. Continue direct server measurements at depth. Separate configured and occupied context.                                                                   |
 | Hours 11–12     | Repeat finalists and prepare the recommendation    | Pending. Repeat important pairs in reverse order, include a sustained performance hold, check desktop impact and validate the selected configuration.                             |
 

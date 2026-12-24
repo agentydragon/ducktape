@@ -998,3 +998,38 @@ divergence was 0.0586 for Q4_K_M, 0.1291 for Q3_K_M and 0.1705 for
 IQ3_XXS. This is a reason to consider a larger quant if memory permits.
 It measures next-token distributions on text. It cannot predict how many
 coding tasks Unsloth's different UD-IQ3_XXS will solve.
+
+## 21:01–21:16 · Growing a cached conversation
+
+Use the MiniCPM5 160k settings above directly on b13676. Hold
+performance mode. Append about 16k of deterministic color names per
+stage, ask for a numbered list and generate 96 tokens at temperature
+zero with EOS ignored. Append another 132 then 516 input tokens and
+generate 96 tokens each. Measure the actual prompt and cache counts
+from the API. This tests the cost of processing history, with no scoring
+of the generated text.
+
+| Occupied prompt | Cached before extension | TTFT for extension | +132 TTFT | +132 tok/s | +516 TTFT | +516 tok/s |
+| --------------: | ----------------------: | -----------------: | --------: | ---------: | --------: | ---------: |
+|          16,386 |                       0 |            38.68 s |    0.88 s |      33.26 |    2.60 s |      33.41 |
+|          32,771 |                  17,319 |            82.53 s |    1.26 s |      25.91 |    3.69 s |      26.27 |
+|          49,155 |                  33,704 |           133.26 s |    1.71 s |      20.45 |    5.71 s |      21.93 |
+|          65,539 |                  50,088 |           175.45 s |    2.15 s |      19.75 |    7.18 s |      19.89 |
+|          81,923 |                  66,472 |           227.11 s |    2.78 s |      16.50 |    8.77 s |      17.32 |
+
+Save the slot with the llama.cpp server API after each stage. The
+host pressure guard stopped two extensions at 26.90% and 25.35%.
+Restart once pressure subsides. The first restart loaded 50,088 tokens
+from 405 MB in 183 ms after server startup. This preserved the entire
+cached prefix for the next request. The client must send a matching
+prefix to benefit. The daily router does not save these files.
+
+## 21:07–21:16 · MiniCPM5 merged and cached
+
+[PR #27609](https://github.com/agentydragon/ducktape/pull/27609)
+merged as `f9f3c08d5d40`. Verified all four files on devel. The
+running router still used the old configuration at 21:08. The new
+blob was absent. Created a copy-on-write clone as the service user,
+verified its full SHA-256 against the manifest and published the
+9,115,883,936-byte file without replacing existing objects. The
+provisioner can use its offline cache path on the next activation.
