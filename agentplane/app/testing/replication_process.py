@@ -1,4 +1,4 @@
-"""Real Go app processes and an external HTTP gate holding the frames a browser follows History with."""
+"""Real Go app processes and an external HTTP gate holding what History tells a browser past a cursor."""
 
 import asyncio
 import json
@@ -93,6 +93,8 @@ class ReplayGate:
         self.after_cursor = after_cursor
         self.observations: asyncio.Queue[ReplayHeld] = asyncio.Queue()
         self.release: asyncio.Future[ReplayAction] | None = None
+        # Reads wait out a disconnect: only a release lets them through.
+        self.released = asyncio.Event()
 
     async def hold(self, cursor: int) -> ReplayAction:
         if self.release is None:
@@ -109,6 +111,8 @@ class ReplayGate:
         assert self.release is not None
         assert not self.release.done()
         self.release.set_result(action)
+        if action is ReplayAction.RELEASE:
+            self.released.set()
 
 
 @dataclass
@@ -458,7 +462,7 @@ async def oidc_provider(
 
 
 class BrowserProxy:
-    """Forward real app HTTP bytes; hold FollowSession frames past the test's delivery fence."""
+    """Forward real app HTTP bytes; hold History's frames and reads past the test's delivery fence."""
 
     def __init__(self, client: httpx.AsyncClient, gate: ReplayGate | None) -> None:
         self.client, self.gate = client, gate
@@ -542,6 +546,11 @@ class BrowserProxy:
                 ("text/event-stream", "application/connect+json", "application/connect+proto")
             )
             selected = self.gate is not None and path == procedure("history", "FollowSession")
+            read = (
+                self.gate is not None
+                and path == procedure("history", "ReadSessionEvents")
+                and response.status_code == httpx.codes.OK
+            )
             started = False
             if streaming and not selected:
                 await send({"type": "http.response.start", "status": response.status_code, "headers": outgoing})
@@ -556,6 +565,11 @@ class BrowserProxy:
                             await send({"type": "http.response.start", "status": 503, "headers": []})
                         await send({"type": "http.response.body", "body": b"", "more_body": False})
                         return
+                if read:
+                    assert self.gate is not None
+                    # A read tells the browser nothing past the fence before the replay does.
+                    if _read_through(chunk) > self.gate.after_cursor:
+                        await self.gate.released.wait()
                 if not started:
                     await send({"type": "http.response.start", "status": response.status_code, "headers": outgoing})
                     started = True
@@ -583,6 +597,12 @@ def _covered_through(envelope: bytes) -> int:
         return 0
     assert envelope[0] == 0, f"compressed FollowSession envelope: {envelope[:5]!r}"
     return history_service_pb2.FollowSessionResponse.FromString(envelope[5:]).through_cursor
+
+
+def _read_through(body: bytes) -> int:
+    """The last cursor a ReadSessionEvents page tells the browser of."""
+    page = history_service_pb2.ReadSessionEventsResponse.FromString(body)
+    return max((entry.cursor for entry in [*page.entries, *page.context.entries]), default=0)
 
 
 async def _disconnected(receive: Receive) -> None:
