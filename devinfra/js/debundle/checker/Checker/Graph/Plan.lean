@@ -82,6 +82,7 @@ modules. Standalone moves can supply a priority; declared batches defer all
 ordering to the final import check in `settle`. -/
 private def GraphPart.build (part : GraphPart) (spec : EsmSplit.ModuleAssignment)
     (priority : Option (String → List String)) : Except String (List CoreJS.Module) := do
+  let providers := ImportProviders.index part.original.imports
   let rowList ← graphUnitsToFileOrdinals part.base part.file.nodes.size part.original.body
   let rows := Std.HashMap.ofList rowList
   let summaries ← part.summaries.get
@@ -95,10 +96,10 @@ private def GraphPart.build (part : GraphPart) (spec : EsmSplit.ModuleAssignment
     -- Only generated modules need the names their bodies use: the original module, which
     -- holds most of the chunk, keeps its imports.
     let mut external := part.original.imports
-    if m.name != part.file.name then
+    if m.name != part.file.name && !part.original.imports.isEmpty then
       let used : Std.HashSet Name :=
         m.body.foldl (fun used (_, stmt) => used.insertMany stmt.free) {}
-      external := ImportProviders.usedBy part.original.imports used.contains
+      external := ImportProviders.usedBy providers used
     let named := external ++ m.imports
     let imports := match priority with
       | some order => EsmSplit.orderFileImports (order m.name) (·.source) named []

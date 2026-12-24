@@ -209,7 +209,9 @@ private def pushPostings (postings : Std.HashMap Feature (Array Nat))
     (features : List Feature) (position : Nat) : Std.HashMap Feature (Array Nat) := Id.run do
   let mut postings := postings
   for feature in features do
-    postings := postings.insert feature ((postings.getD feature #[]).push position)
+    -- Let push reuse the array. A separate lookup keeps it live in the map
+    -- and copies the entire posting list for each occurrence of a common feature.
+    postings := postings.alter feature fun previous => some ((previous.getD #[]).push position)
   return postings
 
 private def candidatePositions (index : SubjectPositionIndex)
