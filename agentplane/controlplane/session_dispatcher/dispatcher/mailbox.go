@@ -290,9 +290,13 @@ func (s *Service) FollowMailbox(request *dispatcherpb.FollowMailboxRequest, stre
 	caughtUp := false
 	for {
 		if s.Hub.Connected() {
-			_, entries, err := s.Store.MailboxEntriesAfter(leaseCtx, request.GetSessionId(), last, mailboxReadPage, caller)
+			mailbox, entries, err := s.Store.MailboxEntriesAfter(leaseCtx, request.GetSessionId(), last, mailboxReadPage, caller)
 			if err != nil {
 				return watchEnd(ctx, leaseCtx, apiError(err))
+			}
+			// Only the request's cursor can be ahead: later ones come from entries already read.
+			if last > mailbox.LastCursor {
+				return status.Errorf(codes.OutOfRange, "after_cursor %d is past the mailbox's last cursor %d", last, mailbox.LastCursor)
 			}
 			for _, entry := range entries {
 				described, err := describeMailboxEntry(entry)
