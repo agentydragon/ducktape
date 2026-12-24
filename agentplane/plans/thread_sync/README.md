@@ -423,8 +423,9 @@ reasoning a 512 B prefix, arguments 2 KiB, input 16 KiB, output only its size.
 
 - The App adds `FollowSession`, `ListSessionTurns` and `ReadEventBodies` to its `history` upstream
   binding, the caller facade that forwards `ReadSessionEvents` and `WatchSessionSummaries`. No App
-  handler, cache or RPC. It sets its `Agentplane-Cache-Account` header on `FollowSession`, as on
-  `ReadThreadEntities`. The browser uses binary Connect through `followConnect`.
+  handler, cache or RPC. It sets its `Agentplane-Cache-Account` header on `ListSessionTurns`, the
+  browser's first read of a thread, as on `ReadThreadEntities`. The browser uses binary Connect
+  through `followConnect`.
 - History applies the caller's Identity scope as for `ReadSessionEvents`. `FollowSession` already
   ends with `reconnect_required` at its lease or a drain, so a revoked reader is refused at its next
   open.
@@ -445,7 +446,8 @@ no side-by-side period.
    completion is covered; a running item stops at its prefix and resumes with `follow_items`; the
    window context carries open commands and continued items; a turn read includes its confirmed
    inputs; turn counts match the turn's entries.
-2. **App routing** (`HISTORY_READS_APP_ROUTES`) of the three procedures and the cache-account header.
+2. **App routing** (`HISTORY_READS_APP_ROUTES`) of the three procedures. The cache-account header
+   moves to `ListSessionTurns` with step 4.
 3. **Agent reads** (`AGENT_HISTORY_THIN_READS`): `history/read_session_events` passes the new selection and view filter through
    and returns History's response as is; a new `history/list_session_turns` wraps
    `ListSessionTurns`. Remove `history/read_turns` and

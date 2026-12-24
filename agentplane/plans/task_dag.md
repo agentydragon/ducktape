@@ -3153,8 +3153,7 @@ over Postgres, as the plan lists them, pass in CI; no k3s.
 ### `HISTORY_READS_APP_ROUTES` — App routes the new History reads
 
 **After `HISTORY_VIEW_FILTERED_READS`.** Rollout step 2: the App's `history` caller facade forwards
-`FollowSession`, `ListSessionTurns` and `ReadEventBodies`, and sets `Agentplane-Cache-Account` on
-`FollowSession`. Plain proxy: no App handler, cache or RPC. **Exit:** a browser caller reads its own
+`FollowSession`, `ListSessionTurns` and `ReadEventBodies`. Plain proxy: no App handler, cache or RPC. **Exit:** a browser caller reads its own
 Session through each procedure and is refused another Identity's.
 
 ### `AGENT_HISTORY_THIN_READS` — thin agent History reads; remove `read_turns`
@@ -3171,7 +3170,8 @@ code reshapes History responses.
 **After `HISTORY_READS_APP_ROUTES`.** Rollout step 4: port `threadfold` to
 `app/frontend/sessions/fold/`, emitting the same `ThreadEntity` messages from normalized Events, and
 `sessions/history_sync/` replaces `sessions/electric/` as the browser's `ThreadSync` and folds with
-it, with a new IndexedDB database. The port may start now but lands in the same merge as its
+it, with a new IndexedDB database. The App sets `Agentplane-Cache-Account` on `ListSessionTurns`, the
+browser's first read of a thread. The port may start now but lands in the same merge as its
 caller. Operator, 2026-12-23 23:28 UTC: "i'd like to not land an unwired ts api first". Operator, 2026-12-23 21:44 UTC: the change may invalidate the frontend's cache
 and be "an incompatible cutover that requires a frontend reload". Rollback: revert the frontend
 image while Electric is still deployed. The [authored Thread trial](thread_spike.md) proceeds
