@@ -989,7 +989,7 @@ async def test_sandbox_subscription_assembles_proto_snapshot_chunks() -> None:
         body = _connect_stream(
             {"snapshot": {"environments": [{"name": "one", "uid": "u1"}]}},
             {"snapshot": {"environments": [{"name": "two", "uid": "u2"}]}},
-            {"snapshotComplete": {}},
+            {"caughtUp": {}},
         )
         await _respond(writer, "200 OK", body, "application/connect+proto")
 
@@ -1008,7 +1008,7 @@ async def test_sandbox_subscription_applies_upserts_and_removals_by_uid() -> Non
             "200 OK",
             _connect_stream(
                 {"snapshot": {"environments": [{"name": "box", "uid": "old"}]}},
-                {"snapshotComplete": {}},
+                {"caughtUp": {}},
                 {"removed": {"uid": "old"}},
                 {"upsert": {"name": "box", "uid": "new"}},
                 {"removed": {"uid": "old"}},
@@ -1035,7 +1035,7 @@ async def test_sandbox_subscription_reconnects_with_a_fresh_complete_snapshot() 
             "200 OK",
             _connect_stream(
                 {"snapshot": {"environments": [{"name": "box", "uid": "old"}]}},
-                {"snapshotComplete": {}},
+                {"caughtUp": {}},
                 error={"code": "unavailable", "message": "reconnect for a current snapshot"},
             ),
             "application/connect+proto",
@@ -1045,7 +1045,7 @@ async def test_sandbox_subscription_reconnects_with_a_fresh_complete_snapshot() 
         await _respond(
             writer,
             "200 OK",
-            _connect_stream({"snapshot": {"environments": [{"name": "box", "uid": "new"}]}}, {"snapshotComplete": {}}),
+            _connect_stream({"snapshot": {"environments": [{"name": "box", "uid": "new"}]}}, {"caughtUp": {}}),
             "application/connect+proto",
         )
 

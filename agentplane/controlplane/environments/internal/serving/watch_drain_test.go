@@ -21,7 +21,7 @@ type openAssignments struct {
 
 func (openAssignments) WatchRuntimeAssignments(_ *environmentpb.WatchRuntimeAssignmentsRequest, stream grpc.ServerStreamingServer[environmentpb.WatchRuntimeAssignmentsResponse]) error {
 	if err := stream.Send(&environmentpb.WatchRuntimeAssignmentsResponse{
-		Frame: &environmentpb.WatchRuntimeAssignmentsResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}},
+		Frame: &environmentpb.WatchRuntimeAssignmentsResponse_CaughtUp{CaughtUp: &emptypb.Empty{}},
 	}); err != nil {
 		return err
 	}

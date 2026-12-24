@@ -100,7 +100,7 @@ async def test_identity_policy_watch(catalog: PolicyController) -> None:
         )
         frames = aiter(stream)
         try:
-            assert (await anext(frames)).HasField("snapshot_complete")
+            assert (await anext(frames)).HasField("caught_up")
 
             grant.identity_uid = str(uuid4())
             with pytest.raises(grpc.aio.AioRpcError) as stale:

@@ -128,7 +128,7 @@ func TestLauncherGrantsFollowTheSandboxThroughDatabasePolicies(t *testing.T) {
 				launcher = set
 			}
 		}
-		if frame.GetSnapshotComplete() != nil {
+		if frame.GetCaughtUp() != nil {
 			break
 		}
 	}

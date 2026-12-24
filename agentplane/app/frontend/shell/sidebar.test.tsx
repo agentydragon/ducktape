@@ -198,7 +198,7 @@ async function render(
   const inventory = rpcWatchRoute(EnvironmentService.method.watchEnvironments, (watch) => {
     if (inventory.served.some((previous) => previous.dropped)) return;
     watch.send({ frame: { case: "snapshot", value: { environments: Object.values(sandboxes) } } });
-    watch.send({ frame: { case: "snapshotComplete", value: {} } });
+    watch.send({ frame: { case: "caughtUp", value: {} } });
   });
   const metadata = rpcWatchRoute(AppService.method.watchThreadMetadata, (watch) => {
     if (!metadata.served.some((previous) => previous.dropped)) watch.send({ changed: {}, updatesConnected: true });
@@ -340,7 +340,7 @@ it("labels the last complete Sandbox inventory through partial and rejected repl
   const complete = served.at(-1)!;
   await act(async () => {
     complete.send(snapshot);
-    complete.send({ frame: { case: "snapshotComplete", value: {} } });
+    complete.send({ frame: { case: "caughtUp", value: {} } });
   });
   expect(mark()).toBe(label);
   expect(container.textContent).toContain("replacement");

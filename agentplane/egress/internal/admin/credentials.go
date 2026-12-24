@@ -71,7 +71,7 @@ func (s *Service) WatchCredentials(_ *egressadminpb.WatchCredentialsRequest, str
 				}
 				snapshot = snapshot[n:]
 			}
-			if err := send(&egressadminpb.WatchCredentialsResponse{Frame: &egressadminpb.WatchCredentialsResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}}}); err != nil {
+			if err := send(&egressadminpb.WatchCredentialsResponse{Frame: &egressadminpb.WatchCredentialsResponse_CaughtUp{CaughtUp: &emptypb.Empty{}}}); err != nil {
 				return err
 			}
 		} else {

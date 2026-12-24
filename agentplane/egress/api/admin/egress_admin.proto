@@ -192,13 +192,13 @@ message CredentialRemoval {
   string name = 1;
   string uid = 2;
 }
-// Snapshot chunks are committed on snapshot_complete, before any upserts or removals.
+// Snapshot chunks are committed on caught_up, before any upserts or removals.
 // Frames contain no Secret reference or value; an impersonation credential names its ServiceAccount.
 message WatchCredentialsResponse {
   oneof frame {
     CredentialSnapshot snapshot = 1;
     Credential upsert = 2;
     CredentialRemoval removed = 3;
-    google.protobuf.Empty snapshot_complete = 4;
+    google.protobuf.Empty caught_up = 4;
   }
 }

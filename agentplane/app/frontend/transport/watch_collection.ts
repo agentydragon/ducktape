@@ -5,7 +5,7 @@ import type { StreamConnection } from "./stream_reader";
 /** Common oneof shape of generated snapshot/upsert/remove watch responses. */
 export type CollectionFrame<T, S, R> =
   | { case: "snapshot"; value: S }
-  | { case: "snapshotComplete" }
+  | { case: "caughtUp" }
   | { case: "upsert"; value: T }
   | { case: "removed"; value: R }
   // Planned renewal: the server ends the stream, and the next connection starts a fresh snapshot.
@@ -65,7 +65,7 @@ export class WatchCollection<T, R = never> {
           this.items.set(key, item);
         }
         return false;
-      case "snapshotComplete":
+      case "caughtUp":
         if (this.complete) throw new Error(`Unexpected ${kind} snapshot completion`);
         this.complete = true;
         return true;
@@ -245,7 +245,7 @@ export function useWatchCollection<T, S, R = never>(
       onFrame: (frame) => {
         if (watched.apply(frame, snapshotItems)) {
           setItems(watched.snapshotValues());
-          if (frame.case === "snapshotComplete") setCheckpoint(true);
+          if (frame.case === "caughtUp") setCheckpoint(true);
         } else if (frame.case === "reconnectRequired") {
           setCheckpoint(false);
         }

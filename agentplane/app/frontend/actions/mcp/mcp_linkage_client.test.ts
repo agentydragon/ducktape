@@ -104,7 +104,7 @@ it("replays generated linkage snapshots and upserts", async () => {
       },
     },
   });
-  watch().send({ frame: { case: "snapshotComplete", value: {} } });
+  watch().send({ frame: { case: "caughtUp", value: {} } });
   watch().send({
     frame: {
       case: "upsert",
@@ -140,7 +140,7 @@ it("replays generated linkage snapshots and upserts", async () => {
         ],
       },
     },
-    { snapshotComplete: {} },
+    { caughtUp: {} },
     {
       upsert: {
         serverId: "example",

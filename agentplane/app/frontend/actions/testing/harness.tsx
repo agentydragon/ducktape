@@ -252,7 +252,7 @@ export async function sendActionRequests(value: readonly ActionRequest[]): Promi
     watch.send(
       create(WatchActionRequestsResponseSchema, { frame: { case: "snapshot", value: { actionRequests: [...value] } } })
     );
-    watch.send(create(WatchActionRequestsResponseSchema, { frame: { case: "snapshotComplete", value: {} } }));
+    watch.send(create(WatchActionRequestsResponseSchema, { frame: { case: "caughtUp", value: {} } }));
   });
 }
 
@@ -261,14 +261,14 @@ export async function sendActionGroups(value: readonly ActionGroup[]): Promise<v
     watch.send(
       create(WatchActionGroupsResponseSchema, { frame: { case: "snapshot", value: { actionGroups: [...value] } } })
     );
-    watch.send(create(WatchActionGroupsResponseSchema, { frame: { case: "snapshotComplete", value: {} } }));
+    watch.send(create(WatchActionGroupsResponseSchema, { frame: { case: "caughtUp", value: {} } }));
   });
 }
 
 export async function sendMcpLinkages(value: readonly McpServerLinkage[]): Promise<void> {
   await linkageWatch.snapshot((watch) => {
     watch.send(create(WatchMcpServersResponseSchema, { frame: { case: "snapshot", value: { linkages: [...value] } } }));
-    watch.send(create(WatchMcpServersResponseSchema, { frame: { case: "snapshotComplete", value: {} } }));
+    watch.send(create(WatchMcpServersResponseSchema, { frame: { case: "caughtUp", value: {} } }));
   });
 }
 

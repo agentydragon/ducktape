@@ -439,7 +439,7 @@ func TestReplicaCatalogSurvivesReconnectAndReplacesWithdrawnTools(t *testing.T) 
 	chunk := &action_servicepb.WatchActionGroupsResponse{Frame: &action_servicepb.WatchActionGroupsResponse_Snapshot{Snapshot: &action_servicepb.ActionGroupChunk{
 		ActionGroups: []*action_servicepb.ActionGroup{{Key: "builtin", Actions: []*action_servicepb.Action{action}}},
 	}}}
-	complete := &action_servicepb.WatchActionGroupsResponse{Frame: &action_servicepb.WatchActionGroupsResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}}}
+	complete := &action_servicepb.WatchActionGroupsResponse{Frame: &action_servicepb.WatchActionGroupsResponse_CaughtUp{CaughtUp: &emptypb.Empty{}}}
 	publish(t, stream, chunk)
 	publish(t, stream, complete)
 	wait(func(c Catalog) bool {

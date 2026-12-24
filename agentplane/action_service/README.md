@@ -489,7 +489,7 @@ and lifecycle diagnostics for the cause. No request timings are attached to a lo
 A transport failure during the call leaves the outcome unknown. Never replay the call automatically.
 
 Operators follow linkage with the `OperatorActionService.WatchMcpServers` stream, which sends bounded
-snapshot chunks, `snapshot_complete`, later `upsert` frames, or `reconnect_required`. They manage it
+snapshot chunks, `caught_up`, later `upsert` frames, or `reconnect_required`. They manage it
 with `StartMcpServerLinkage` and `DisconnectMcpServer`; the provider returns to the app's
 unauthenticated `/mcp-linkage/callback?state&code` endpoint, which calls
 `LinkageService.CompleteCallback` with the single-use state. Operators also call
@@ -660,7 +660,7 @@ is rechecked on updates and keepalives. The app forwards this stream over Connec
 
 `OperatorActionService.WatchMcpServers` follows committed linkage/token-state changes on every
 replica, and sends an `upsert` when a linked token expires without a write. The watch starts
-with bounded `snapshot` chunks and `snapshot_complete`, then sends `upsert` frames as rows change.
+with bounded `snapshot` chunks and `caught_up`, then sends `upsert` frames as rows change.
 The service rechecks authorization before every frame and ends at bearer expiry or with
 `reconnect_required`.
 

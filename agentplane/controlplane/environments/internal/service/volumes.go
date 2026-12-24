@@ -297,7 +297,7 @@ func (s *Service) WatchVolumes(_ *pb.WatchVolumesRequest, stream grpc.ServerStre
 			break
 		}
 	}
-	if err := send(&pb.WatchVolumesResponse{Frame: &pb.WatchVolumesResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}}}); err != nil {
+	if err := send(&pb.WatchVolumesResponse{Frame: &pb.WatchVolumesResponse_CaughtUp{CaughtUp: &emptypb.Empty{}}}); err != nil {
 		return err
 	}
 	recheck := time.NewTicker(s.collectionAuthInterval)

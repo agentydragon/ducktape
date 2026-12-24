@@ -19,7 +19,7 @@ const item = (name: string, uid: string, version: number): Item => ({ name, uid,
 function completed(items: Item[]): WatchCollection<Item, Pick<Item, "name" | "uid">> {
   const watched = collection();
   watched.apply<Item[]>({ case: "snapshot", value: items }, (chunk) => chunk);
-  watched.apply<Item[]>({ case: "snapshotComplete" }, (chunk) => chunk);
+  watched.apply<Item[]>({ case: "caughtUp" }, (chunk) => chunk);
   return watched;
 }
 

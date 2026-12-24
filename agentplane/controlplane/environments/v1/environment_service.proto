@@ -228,21 +228,21 @@ message WatchRuntimeAssignmentsRequest {}
 message WatchRuntimeAssignmentsResponse {
   reserved 3;
   reserved "gateways";
-  // Each replacement snapshot ends at snapshot_complete. Reconnect starts a fresh snapshot.
+  // Each replacement snapshot ends at caught_up. Reconnect starts a fresh snapshot.
   oneof frame {
     RuntimeAssignmentsSnapshot snapshot = 1;
-    google.protobuf.Empty snapshot_complete = 2;
+    google.protobuf.Empty caught_up = 2;
   }
 }
 
 message WatchEnvironmentsRequest {}
 
 message WatchEnvironmentsResponse {
-  // Snapshot chunks replace the previous view only when snapshot_complete arrives. Afterwards,
+  // Snapshot chunks replace the previous view only when caught_up arrives. Afterwards,
   // upserts replace one EnvironmentDescriptor and removals remove that UID. Reconnect starts a new snapshot.
   oneof frame {
     EnvironmentChunk snapshot = 1;
-    google.protobuf.Empty snapshot_complete = 2;
+    google.protobuf.Empty caught_up = 2;
     EnvironmentDescriptor upsert = 3;
     // An Environment deleted or no longer visible.
     EnvironmentRemoval removed = 4;
@@ -667,11 +667,11 @@ message WatchVolumesRequest {}
 message VolumeChunk { repeated Volume volumes = 1; }
 message VolumeRemoval { string uid = 1; }
 message WatchVolumesResponse {
-  // Replace the inventory at snapshot_complete, then apply changes by volume UID.
+  // Replace the inventory at caught_up, then apply changes by volume UID.
   // A reconnect starts a new snapshot.
   oneof frame {
     VolumeChunk snapshot = 1;
-    google.protobuf.Empty snapshot_complete = 2;
+    google.protobuf.Empty caught_up = 2;
     Volume upsert = 3;
     VolumeRemoval removed = 4;
   }

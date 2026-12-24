@@ -117,7 +117,7 @@ func identity(name, uid string) *policypb.Identity {
 func snapshot(identities ...*policypb.Identity) []*policypb.WatchIdentitiesResponse {
 	return []*policypb.WatchIdentitiesResponse{
 		{Frame: &policypb.WatchIdentitiesResponse_Snapshot{Snapshot: &policypb.IdentityChunk{Identities: identities}}},
-		{Frame: &policypb.WatchIdentitiesResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}}},
+		{Frame: &policypb.WatchIdentitiesResponse_CaughtUp{CaughtUp: &emptypb.Empty{}}},
 	}
 }
 
@@ -155,7 +155,7 @@ func waitFor(t *testing.T, what string, condition func() bool) {
 	}
 }
 
-func TestCacheIsStaleUntilTheFirstSnapshotCompletes(t *testing.T) {
+func TestCacheIsStaleUntilTheFirstCaughtUps(t *testing.T) {
 	cache, fake, _ := start(t, time.Minute)
 	session := open(fake)
 	if _, _, err := cache.Lookup("fake-agent"); !errors.Is(err, ErrStale) {
@@ -172,7 +172,7 @@ func TestCacheIsStaleUntilTheFirstSnapshotCompletes(t *testing.T) {
 	}
 }
 
-func TestWaitCurrentReturnsOnceTheFirstSnapshotCompletes(t *testing.T) {
+func TestWaitCurrentReturnsOnceTheFirstCaughtUps(t *testing.T) {
 	cache, fake, _ := start(t, time.Minute)
 	session := open(fake)
 	waited := make(chan error, 1)

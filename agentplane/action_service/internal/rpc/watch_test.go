@@ -92,8 +92,8 @@ func TestAnEmptySetCompletesItsSnapshotAlone(t *testing.T) {
 	s := serve(t)
 	s.submit(t, s.caller, "test-pending")
 	stream := s.watchSet(t, s.operatorToken, action_servicepb.ActionState_ACTION_STATE_CANCELLED)
-	if frame := grpcstream.Recv(t, stream); frame.GetSnapshotComplete() == nil {
-		t.Errorf("first frame %v, want snapshot_complete", frame)
+	if frame := grpcstream.Recv(t, stream); frame.GetCaughtUp() == nil {
+		t.Errorf("first frame %v, want caught_up", frame)
 	}
 }
 

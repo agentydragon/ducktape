@@ -119,6 +119,6 @@ func (s *Service) sendRuntimeAssignmentSnapshot(ctx context.Context, send func(*
 		}
 	}
 	return sendEnvironmentWatch(ctx, send, &environmentpb.WatchRuntimeAssignmentsResponse{
-		Frame: &environmentpb.WatchRuntimeAssignmentsResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}},
+		Frame: &environmentpb.WatchRuntimeAssignmentsResponse_CaughtUp{CaughtUp: &emptypb.Empty{}},
 	})
 }

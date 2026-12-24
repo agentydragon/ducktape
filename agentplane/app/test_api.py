@@ -51,7 +51,7 @@ async def test_go_app_serves_environment_and_thread_views_from_generated_contrac
             frame = ParseDict(message, environment_service_pb2.WatchEnvironmentsResponse())
             if frame.WhichOneof("frame") == "snapshot":
                 environments.extend(frame.snapshot.environments)
-            elif frame.WhichOneof("frame") == "snapshot_complete":
+            elif frame.WhichOneof("frame") == "caught_up":
                 break
     (listed,) = [row for row in environments if row.name == "test-runner"]
     environment_response = await rpc(http, "environments", "GetEnvironment", {"environmentUid": str(listed.uid)})

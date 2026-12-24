@@ -110,7 +110,7 @@ func (s *codeModeActionService) WatchActionGroups(_ *pb.WatchActionGroupsRequest
 	if err := stream.Send(&pb.WatchActionGroupsResponse{Frame: &pb.WatchActionGroupsResponse_Snapshot{Snapshot: snapshot}}); err != nil {
 		return err
 	}
-	if err := stream.Send(&pb.WatchActionGroupsResponse{Frame: &pb.WatchActionGroupsResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}}}); err != nil {
+	if err := stream.Send(&pb.WatchActionGroupsResponse{Frame: &pb.WatchActionGroupsResponse_CaughtUp{CaughtUp: &emptypb.Empty{}}}); err != nil {
 		return err
 	}
 	<-stream.Context().Done()

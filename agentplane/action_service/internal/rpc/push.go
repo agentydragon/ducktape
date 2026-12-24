@@ -156,7 +156,7 @@ func (s *PushService) WatchPushSubscriptions(_ *web_push_servicepb.WatchPushSubs
 		}
 	}
 	if err := sendFrame(&web_push_servicepb.WatchPushSubscriptionsResponse{
-		Frame: &web_push_servicepb.WatchPushSubscriptionsResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}},
+		Frame: &web_push_servicepb.WatchPushSubscriptionsResponse_CaughtUp{CaughtUp: &emptypb.Empty{}},
 	}); err != nil {
 		return err
 	}

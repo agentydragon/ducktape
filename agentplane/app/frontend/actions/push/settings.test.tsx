@@ -44,7 +44,7 @@ function subscriptions(initial: MessageInitShape<typeof PushSubscriptionSchema>[
     // A reconnect test controls the replacement snapshot itself.
     if (watches.served.length > 1) return;
     watch.send({ frame: { case: "snapshot", value: { pushSubscriptions: initial } } });
-    watch.send({ frame: { case: "snapshotComplete", value: {} } });
+    watch.send({ frame: { case: "caughtUp", value: {} } });
   });
   return watches;
 }

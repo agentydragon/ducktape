@@ -184,7 +184,7 @@ export function useActionRequests(enabled = true): {
               : frame
           );
           if (frame.case === "upsert") rememberRequests([frame.value]);
-          if (frame.case === "snapshotComplete" || frame.case === "upsert") setError(null);
+          if (frame.case === "caughtUp" || frame.case === "upsert") setError(null);
         },
       }),
     [rememberRequests]

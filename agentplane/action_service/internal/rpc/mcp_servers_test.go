@@ -106,7 +106,7 @@ func (s *served) watchLinkages(t *testing.T, ctx context.Context) linkageStream 
 	return stream
 }
 
-// linkageSnapshot reads the frames up to snapshot_complete and returns the linkages they carried.
+// linkageSnapshot reads the frames up to caught_up and returns the linkages they carried.
 func linkageSnapshot(t *testing.T, stream linkageStream) []*operator_action_servicepb.McpServerLinkage {
 	t.Helper()
 	var linkages []*operator_action_servicepb.McpServerLinkage

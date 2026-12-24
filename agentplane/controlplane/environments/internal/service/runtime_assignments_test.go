@@ -117,7 +117,7 @@ func receiveRuntimeAssignmentSnapshot(t *testing.T, stream grpc.ServerStreamingC
 		switch value := frame.GetFrame().(type) {
 		case *environmentpb.WatchRuntimeAssignmentsResponse_Snapshot:
 			assignments = append(assignments, value.Snapshot.GetAssignments()...)
-		case *environmentpb.WatchRuntimeAssignmentsResponse_SnapshotComplete:
+		case *environmentpb.WatchRuntimeAssignmentsResponse_CaughtUp:
 			return assignments
 		default:
 			t.Fatalf("unexpected frame %v", frame)

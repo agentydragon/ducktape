@@ -30,7 +30,7 @@ class EnvironmentInventory:
                 for descriptor in frame.snapshot.environments:
                     self._pending[_uid(descriptor)] = descriptor
                 return None
-            case "snapshot_complete":
+            case "caught_up":
                 if self._pending is None:
                     raise RuntimeError("unexpected Environment snapshot completion")
                 self._current, self._pending = self._pending, None

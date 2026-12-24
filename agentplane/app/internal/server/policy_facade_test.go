@@ -42,7 +42,7 @@ func (s *policyFacadeService) WatchPolicyBindings(request *policypb.WatchPolicyB
 	if err != nil {
 		return err
 	}
-	return stream.Send(&policypb.WatchPolicyBindingsResponse{Frame: &policypb.WatchPolicyBindingsResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}}})
+	return stream.Send(&policypb.WatchPolicyBindingsResponse{Frame: &policypb.WatchPolicyBindingsResponse_CaughtUp{CaughtUp: &emptypb.Empty{}}})
 }
 
 // policyUpstream uses App's Connect proxy with the Policy Service peer credentials.
@@ -89,7 +89,7 @@ func TestPolicyConnectFacadeUsesAppSVIDAndSubject(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer stream.Close()
-	if !stream.Receive() || stream.Msg().GetSnapshotComplete() == nil {
+	if !stream.Receive() || stream.Msg().GetCaughtUp() == nil {
 		t.Fatalf("policy watch response = %v, err = %v", stream.Msg(), stream.Err())
 	}
 	if service.request.GetSubject().GetNamespace() != "agents" || service.request.GetSubject().GetName() != "alice" {

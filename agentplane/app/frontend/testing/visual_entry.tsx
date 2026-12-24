@@ -382,7 +382,7 @@ const threadSync = fixtureThreadSync({
 });
 let migrationWatchOpened = 0;
 
-const snapshotComplete = { frame: { case: "snapshotComplete", value: {} } } as const;
+const caughtUp = { frame: { case: "caughtUp", value: {} } } as const;
 registerRoutes(
   ...draftRoutes,
   rpcRoute(AppService.method.getFrontendConfig, () => ({
@@ -579,7 +579,7 @@ registerRoutes(
     let previous = new Set(retainedVolumes.map((v) => v.request!.uid));
     return liveRpcWatch(
       EnvironmentService.method.watchVolumes,
-      [{ frame: { case: "snapshot", value: { volumes: [...retainedVolumes] } } }, snapshotComplete],
+      [{ frame: { case: "snapshot", value: { volumes: [...retainedVolumes] } } }, caughtUp],
       () => {
         const current = new Set(retainedVolumes.map((v) => v.request!.uid));
         const removed = [...previous]
@@ -628,7 +628,7 @@ registerRoutes(
             },
           },
         },
-        snapshotComplete,
+        caughtUp,
       ],
       signal
     )
@@ -643,7 +643,7 @@ registerRoutes(
       ActionService.method.watchActionRequests,
       [
         { frame: { case: "snapshot" as const, value: { actionRequests: [...pendingActions(flags, previewAction)] } } },
-        snapshotComplete,
+        caughtUp,
       ],
       () => pendingActions(flags, previewAction).map((value) => ({ frame: { case: "upsert" as const, value } })),
       signal
@@ -652,7 +652,7 @@ registerRoutes(
   rpcRoute(ActionService.method.watchActionGroups, (_input, signal) => {
     return liveRpcWatch(
       ActionService.method.watchActionGroups,
-      [{ frame: { case: "snapshot" as const, value: { actionGroups: [...actionGroups(flags)] } } }, snapshotComplete],
+      [{ frame: { case: "snapshot" as const, value: { actionGroups: [...actionGroups(flags)] } } }, caughtUp],
       () => actionGroups(flags).map((value) => ({ frame: { case: "upsert" as const, value } })),
       signal
     );
@@ -660,7 +660,7 @@ registerRoutes(
   rpcRoute(OperatorActionService.method.watchMcpServers, (_input, signal) => {
     return liveRpcWatch(
       OperatorActionService.method.watchMcpServers,
-      [{ frame: { case: "snapshot" as const, value: { linkages: [...mcpLinkages(flags)] } } }, snapshotComplete],
+      [{ frame: { case: "snapshot" as const, value: { linkages: [...mcpLinkages(flags)] } } }, caughtUp],
       () =>
         mcpLinkages(flags)
           .filter((linkage) => linkage.serverId === "example_docs")
@@ -708,7 +708,7 @@ registerRoutes(
   rpcRoute(WebPushService.method.watchPushSubscriptions, (_input, signal) =>
     liveRpcWatch(
       WebPushService.method.watchPushSubscriptions,
-      [snapshotComplete],
+      [caughtUp],
       () =>
         flags.has("pushBrowserAdded")
           ? [
@@ -939,10 +939,7 @@ registerRoutes(
     );
   }),
   rpcRoute(EnvironmentService.method.watchEnvironments, (_input, signal) => {
-    const snapshot = [
-      { frame: { case: "snapshot" as const, value: { environments: [...SANDBOXES] } } },
-      snapshotComplete,
-    ];
+    const snapshot = [{ frame: { case: "snapshot" as const, value: { environments: [...SANDBOXES] } } }, caughtUp];
     let previous = new Set(SANDBOXES.map((sandbox) => sandbox.uid));
     const updates = () => {
       const current = new Set(SANDBOXES.map((sandbox) => sandbox.uid));
@@ -1006,7 +1003,7 @@ registerRoutes(
     return rpcWatch(
       [
         create(WatchPolicyBindingsResponseSchema, { frame: { case: "snapshot", value: { bindings } } }),
-        create(WatchPolicyBindingsResponseSchema, { frame: { case: "snapshotComplete", value: {} } }),
+        create(WatchPolicyBindingsResponseSchema, { frame: { case: "caughtUp", value: {} } }),
       ],
       signal
     );
@@ -1018,7 +1015,7 @@ registerRoutes(
     return rpcWatch(
       [
         create(WatchIdentitiesResponseSchema, { frame: { case: "snapshot", value: { identities } } }),
-        create(WatchIdentitiesResponseSchema, { frame: { case: "snapshotComplete", value: {} } }),
+        create(WatchIdentitiesResponseSchema, { frame: { case: "caughtUp", value: {} } }),
       ],
       signal
     );
@@ -1028,7 +1025,7 @@ registerRoutes(
     rpcWatch(
       [
         create(WatchPolicySetsResponseSchema, { frame: { case: "snapshot", value: { policySets: POLICY_SETS } } }),
-        create(WatchPolicySetsResponseSchema, { frame: { case: "snapshotComplete", value: {} } }),
+        create(WatchPolicySetsResponseSchema, { frame: { case: "caughtUp", value: {} } }),
       ],
       signal
     )

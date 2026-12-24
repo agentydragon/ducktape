@@ -444,7 +444,7 @@ func TestInventoryReconnectReplacesSameNameAcrossTransports(t *testing.T) {
 				for _, item := range frame.GetSnapshot().GetEnvironments() {
 					uids = append(uids, item.GetUid())
 				}
-				if _, done := frame.GetFrame().(*environmentpb.WatchEnvironmentsResponse_SnapshotComplete); done {
+				if _, done := frame.GetFrame().(*environmentpb.WatchEnvironmentsResponse_CaughtUp); done {
 					return disconnect
 				}
 				return nil

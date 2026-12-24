@@ -20,7 +20,7 @@ function followAssignments(handlers: ValueWatchHandlers<RuntimeAssignment[]>): (
         case "snapshot":
           staged.push(...frame.value.assignments);
           break;
-        case "snapshotComplete":
+        case "caughtUp":
           handlers.onValue(staged);
           staged = [];
           break;

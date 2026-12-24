@@ -1161,7 +1161,7 @@ func (f *fakePolicy) WatchIdentities(_ *policypb.WatchIdentitiesRequest, stream 
 	resource := &policypb.Identity{Identity: &policypb.PolicyResourceIdentity{Namespace: f.namespace, Name: f.identity.Name, Uid: f.identity.UID}}
 	for _, frame := range []*policypb.WatchIdentitiesResponse{
 		{Frame: &policypb.WatchIdentitiesResponse_Snapshot{Snapshot: &policypb.IdentityChunk{Identities: []*policypb.Identity{resource}}}},
-		{Frame: &policypb.WatchIdentitiesResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}}},
+		{Frame: &policypb.WatchIdentitiesResponse_CaughtUp{CaughtUp: &emptypb.Empty{}}},
 	} {
 		if err := stream.Send(frame); err != nil {
 			return err

@@ -71,8 +71,8 @@ it("waits for both snapshots, fences removals, and clears stale data on subject 
         value: { bindings: [{ identity: { namespace: "policies", name: "grant", uid: "old" } }] },
       },
     });
-    bindings[0].send({ frame: { case: "snapshotComplete", value: {} } });
-    sets[0].send({ frame: { case: "snapshotComplete", value: {} } });
+    bindings[0].send({ frame: { case: "caughtUp", value: {} } });
+    sets[0].send({ frame: { case: "caughtUp", value: {} } });
     await vi.advanceTimersByTimeAsync(0);
   });
   expect(container.querySelector("output")?.textContent).toBe("old/0");
@@ -122,7 +122,7 @@ it("follows identities from a completed snapshot and fences removals by UID", as
   });
   expect(container.querySelector("output")?.textContent).toBe("loading");
   await act(async () => {
-    identities.send({ frame: { case: "snapshotComplete", value: {} } });
+    identities.send({ frame: { case: "caughtUp", value: {} } });
     await vi.advanceTimersByTimeAsync(0);
   });
   expect(container.querySelector("output")?.textContent).toBe("old");

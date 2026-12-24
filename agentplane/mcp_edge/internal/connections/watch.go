@@ -99,7 +99,7 @@ func (w *watch) sendWithin(ctx context.Context, frame *pb.WatchConnectionsRespon
 	return streaming.SendWithinStatus(ctx, watchWriteTimeout, w.stream.Send, frame, "Connection watch write deadline expired")
 }
 
-// snapshot sends every Connection as snapshot frames of at most snapshotChunk, oldest first, then snapshot_complete.
+// snapshot sends every Connection as snapshot frames of at most snapshotChunk, oldest first, then caught_up.
 func (w *watch) snapshot() error {
 	var after *position
 	for {
@@ -128,7 +128,7 @@ func (w *watch) snapshot() error {
 		after = &last
 	}
 	return w.send(&pb.WatchConnectionsResponse{
-		Frame: &pb.WatchConnectionsResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}},
+		Frame: &pb.WatchConnectionsResponse_CaughtUp{CaughtUp: &emptypb.Empty{}},
 	})
 }
 

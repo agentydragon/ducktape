@@ -152,7 +152,7 @@ func (s *Service) WatchEgressCredentials(_ *policypb.WatchEgressCredentialsReque
 				return &policypb.WatchEgressCredentialsResponse{Frame: &policypb.WatchEgressCredentialsResponse_Snapshot{Snapshot: &policypb.EgressCredentialChunk{Credentials: items}}}
 			},
 			complete: func() *policypb.WatchEgressCredentialsResponse {
-				return &policypb.WatchEgressCredentialsResponse{Frame: &policypb.WatchEgressCredentialsResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}}}
+				return &policypb.WatchEgressCredentialsResponse{Frame: &policypb.WatchEgressCredentialsResponse_CaughtUp{CaughtUp: &emptypb.Empty{}}}
 			},
 			upsert: func(item *policypb.EgressCredential) *policypb.WatchEgressCredentialsResponse {
 				return &policypb.WatchEgressCredentialsResponse{Frame: &policypb.WatchEgressCredentialsResponse_Upsert{Upsert: item}}
