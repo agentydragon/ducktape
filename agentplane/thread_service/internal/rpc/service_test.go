@@ -12,6 +12,7 @@ import (
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	pgtest "github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	"github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 	pb "github.com/agentydragon/ducktape/agentplane/thread_service/api/threads/threadspb"
 	"github.com/agentydragon/ducktape/agentplane/thread_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/thread_service/migrations"
@@ -48,6 +49,7 @@ func TestAuthoredThread(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
+	changes := wakeups.NewHub(t, database.URL, store.ChangesChannel)
 	methods, err := Methods(workload{}, identities{"coder": "uid", "other": "uid2"})
 	if err != nil {
 		t.Fatal(err)
@@ -58,7 +60,7 @@ func TestAuthoredThread(t *testing.T) {
 		}
 	}
 	server := grpcmethods.ServeTLS(t, peertls.ThreadsURI, methods, func(g *grpc.Server) {
-		pb.RegisterThreadServiceServer(g, &Service{Store: store.New(db), Timeout: 5 * time.Second, Lease: time.Minute, Poll: 10 * time.Millisecond})
+		pb.RegisterThreadServiceServer(g, &Service{Store: store.New(db), Changes: changes, Timeout: 5 * time.Second, Lease: time.Minute})
 	}, peertls.AppURI, peertls.ActionsURI)
 	app := pb.NewThreadServiceClient(grpcmethods.AsCaller(server, peertls.AppURI))
 	actions := pb.NewThreadServiceClient(grpcmethods.AsCaller(server, peertls.ActionsURI))

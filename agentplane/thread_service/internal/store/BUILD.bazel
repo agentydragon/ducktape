@@ -6,6 +6,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/thread_service/internal/store",
     visibility = ["//agentplane/thread_service:__subpackages__"],
     deps = [
+        "//agentplane/postgres",
         "//agentplane/proto:identity_go_proto",
         "//agentplane/thread_service/api/threads:threads_go_proto",
         "//agentplane/thread_service/internal/sqlcdb",

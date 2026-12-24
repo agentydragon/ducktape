@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 
+	"github.com/agentydragon/ducktape/agentplane/postgres"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	pb "github.com/agentydragon/ducktape/agentplane/thread_service/api/threads/threadspb"
 	"github.com/agentydragon/ducktape/agentplane/thread_service/internal/sqlcdb"
@@ -14,6 +15,9 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
+
+// ChangesChannel carries a Thread ID after each commit that changes what its watchers read.
+const ChangesChannel = "agentplane_authored_thread_changes"
 
 type Store struct {
 	db      *sql.DB
@@ -48,8 +52,18 @@ func (s Store) Create(ctx context.Context, r *pb.CreateThreadRequest) (*pb.Threa
 }
 
 func (s Store) Revoke(ctx context.Context, r *pb.RevokeParticipantRequest) error {
-	_, err := s.queries.RevokeParticipant(ctx, r.ThreadId, r.Agent.GetName(), r.Agent.GetUid())
-	return err
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := s.queries.WithTx(tx).RevokeParticipant(ctx, r.ThreadId, r.Agent.GetName(), r.Agent.GetUid()); err != nil {
+		return err
+	}
+	if err := postgres.Notify(ctx, tx, ChangesChannel, r.ThreadId); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s Store) List(ctx context.Context, p Participant, after string, limit int32) (*pb.ListThreadsResponse, error) {
@@ -188,6 +202,9 @@ func (s Store) Write(ctx context.Context, p Participant, w Mutation) (*pb.Messag
 		Revision: w.Expected + 1, ByAgent: !p.Operator, RequestKey: w.Key, Body: w.Body,
 	})
 	if err != nil {
+		return nil, err
+	}
+	if err := postgres.Notify(ctx, tx, ChangesChannel, w.ThreadID); err != nil {
 		return nil, err
 	}
 	return message(rev, t), tx.Commit()
