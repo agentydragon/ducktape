@@ -3,27 +3,31 @@
 Measured on `60b04602a` for the move to
 [one two-run check](../../cli/ALGORITHM.md#design-updates). A temporary build
 recorded the first rule to accept each statement or move, and could switch
-rules off by name. It covers 48 places where the checker tries a rule. Four are
+rules off by name. It covers 49 places where the checker tries a rule. Four are
 general: statement summaries, the two moves built on them, and the same-order
-check. The other 44 are older, more specific rules.
+check. The other 45 are older, more specific rules.
 
 ## Real splits
 
-| Split                                   | Guarantee      | Older rules that fired   |
-| --------------------------------------- | -------------- | ------------------------ |
-| Tana web and desktop (private)          | `all-outcomes` | None                     |
-| Excalidraw, 141 owners                  | `all-outcomes` | None                     |
-| Excalidraw, 392 owners, 2 host promises | `up-to-stop`   | 4, for 13 of 2,002 moves |
+| Split                                   | Guarantee      | Older rules that fired                              |
+| --------------------------------------- | -------------- | --------------------------------------------------- |
+| Tana web and desktop (private)          | `all-outcomes` | None                                                |
+| Excalidraw, 141 owners                  | `all-outcomes` | None                                                |
+| Excalidraw, 392 owners, 2 host promises | `up-to-stop`   | 5, for 13 of 2,002 moves and 2 literal declarations |
 
 The first two rows keep every statement in source order (`proofRoute: ordered`),
-so no move is checked. Tana web is still accepted with all 48 places switched off.
+so no move is checked. They are still accepted at `all-outcomes` with all 49
+places switched off. A later Tana spec (866 web and 336 desktop modules) also
+needs no older rule. Only its web part was rerun with all places off.
 These splits show no regression risk for `all-outcomes`, but they also give the
 new algorithm no `all-outcomes` moves to test against.
 
 In the large Excalidraw split, summaries handle 1,989 moves. The other 13 are
 declarations with no summary: nine `new` expressions, a property read, a binary
 expression, a method call and an object literal. Two older rules are enough for
-the same verdict: `MachineCollection.check?` and `localWindow?`. Switching off
+the same verdict: `MachineCollection.check?` and `localWindow?`. The two literal
+declarations were taken by `MachineDeclaration.update?`, which runs before the
+summaries and is not needed. Switching off
 `MachineCollection.check?` alone makes the checker refuse the split.
 
 ## Tests
@@ -31,8 +35,10 @@ the same verdict: `MachineCollection.check?` and `localWindow?`. Switching off
 187 tests under `cli` and `integration/library_splits`, without lint and axiom
 tests:
 
-- 23 of the 44 older rules never fire. With all 23 off, every test passes.
-- With all 44 off, 21 tests fail.
+- 23 of the 45 older rules never fire. With all 23 off, every test passes.
+- With all 45 off, 21 tests fail.
+- `MachineDeclaration.update?` fires in most tests that check a schedule, because it runs before every
+  other statement rule. Switched off alone, no test fails.
 
 Each rule that fired was then switched off alone, on those 21 tests:
 
