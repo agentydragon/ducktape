@@ -12,9 +12,8 @@ import { SandboxesLiveProvider } from "../sandboxes/live";
 import type { SettingsTab } from "../settings/dialog";
 import { Sidebar } from "./sidebar";
 import { ConnectionIndicator } from "../transport/stream_status";
-import { threadSync } from "../sessions/electric/sync";
 import { DraftPresenceProvider } from "../sessions/draft_presence";
-import { ThreadSyncContext } from "../sessions/thread_sync";
+import { ThreadSyncContext, type ThreadSync } from "../sessions/thread_sync";
 import { TopbarContext, TopbarTitle, type TopbarSlots } from "./topbar";
 import { NewVersionNotice } from "./new_version";
 import { appDocumentTitle } from "./tab_metadata";
@@ -218,7 +217,8 @@ function AppRoutes(): JSX.Element {
   );
 }
 
-export default function App(): JSX.Element {
+/** The app, keeping threads in sync with `threadSync`. */
+export default function App({ threadSync }: { threadSync: ThreadSync }): JSX.Element {
   return (
     <ActionRenderingContext.Provider value={APP_ACTION_RENDERING}>
       <ThreadSyncContext.Provider value={threadSync}>

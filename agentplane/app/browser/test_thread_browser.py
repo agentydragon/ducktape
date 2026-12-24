@@ -1,4 +1,4 @@
-"""The built SPA consumes PostgreSQL/Electric through real HTTP/2 in Chromium.
+"""The built SPA follows History's Events through the real app, over real HTTP/2 in Chromium.
 
 Only the upstream runner protocol source and Kubernetes/auth boundaries are controlled. Browser
 fetch and its streams, rendering, and page reload are not replaced by the visual harness's mocks.
@@ -12,7 +12,7 @@ from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from functools import partial
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 import grpc
@@ -22,14 +22,13 @@ from google.protobuf import json_format
 from kubernetes_asyncio import client as k8s_client
 from playwright.async_api import APIResponse, Locator, Page, Request, Response, Route, expect
 from python.runfiles import Runfiles
-from sqlalchemy import func, select, update
 
 from agentplane.app import app_service_pb2
 from agentplane.app.frontend.testing.history_interactions import expect_history_bottom, expect_projected_cursor, frames
 from agentplane.app.testing import thread_view_marks
-from agentplane.app.testing.connect import procedure, rpc
+from agentplane.app.testing.connect import rpc
 from agentplane.app.testing.history import SessionHistory
-from agentplane.app.testing.history_requests import older_page_bound
+from agentplane.app.testing.history_requests import older_page_bound, window_read
 from agentplane.app.testing.http2_proxy import Ingress
 from agentplane.app.testing.replication_source import SANDBOX, SESSION, ReplicationSource
 from agentplane.app.testing.thread_browser import (
@@ -49,19 +48,8 @@ from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import
 )
 from agentplane.controlplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 from agentplane.history_service.api.history import history_service_pb2
-from agentplane.history_service.channels import Channel
-from agentplane.history_service.fold.models import (
-    ThreadCheckpoint,
-    ThreadEntity,
-    ThreadEvidence,
-    ThreadHistorySummary,
-    ThreadNativeLink,
-    ThreadPayloadChunk,
-    ThreadPayloadManifest,
-)
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.history_service.testing.history import History
-from agentplane.history_service.testing.protojson import thread_entity_from_record, thread_entity_state_bytes
 from agentplane.proto import command_pb2, event_log_pb2, event_pb2
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from testing.frontend_visual.capture import VisualPage
@@ -118,9 +106,59 @@ def dispatched_command_id(body: bytes) -> str:
 
 
 def reads_thread(request: Request, thread: UUID) -> bool:
-    return request.url.endswith("/ReadThreadEntities") and history_service_pb2.ReadThreadEntitiesRequest.FromString(
-        request.post_data_buffer or b""
-    ).session_id == str(thread)
+    """Whether `request` is a History read of `thread`'s window."""
+    read = window_read(request)
+    return read is not None and read.session_id == str(thread)
+
+
+def opens_window(request: Request, thread: UUID) -> bool:
+    """Whether `request` opens `thread`'s window, or resumes the one retained for it."""
+    read = window_read(request)
+    return isinstance(
+        read, history_service_pb2.ListSessionTurnsRequest | history_service_pb2.FollowSessionRequest
+    ) and read.session_id == str(thread)
+
+
+def follows(requests: list[Request]) -> list[history_service_pb2.FollowSessionRequest]:
+    return [
+        read
+        for request in requests
+        if isinstance(read := window_read(request), history_service_pb2.FollowSessionRequest)
+    ]
+
+
+def body_reads(requests: list[Request]) -> list[history_service_pb2.BodyRead]:
+    """The bodies `requests` read whole."""
+    return [
+        body
+        for request in requests
+        if isinstance(read := window_read(request), history_service_pb2.ReadEventBodiesRequest)
+        for body in read.reads
+    ]
+
+
+def side_reads(requests: list[Request]) -> list[Request]:
+    """`requests` that read History beside a window's stream: older pages, items, commands and whole bodies."""
+    return [
+        request
+        for request in requests
+        if isinstance(
+            window_read(request),
+            history_service_pb2.ReadSessionEventsRequest | history_service_pb2.ReadEventBodiesRequest,
+        )
+    ]
+
+
+def recording_requests(page: Page) -> list[Request]:
+    """Every request the page makes from now on."""
+    requests: list[Request] = []
+
+    # Playwright cannot register a builtin method such as `list.append` as a handler.
+    def record(request: Request) -> None:
+        requests.append(request)
+
+    page.on("request", record)
+    return requests
 
 
 @pytest.fixture
@@ -247,10 +285,9 @@ async def _seed_navigation_threads(
     *,
     count: int,
 ) -> tuple[list[UUID], list[ReplicationSource]]:
-    """Threads of 130 messages, "Thread N message M", named "Test navigation thread N".
+    """Threads of 130 messages, ten to a turn, "Thread N message M", named "Test navigation thread N".
 
-    Every message's row is numbered above the rows of the thread's opening and view state, so the newest 120 rows
-    are messages 129 down to 10.
+    A thread opens on the newest turns holding at least 90 messages: messages 129 down to 40.
     """
     threads: list[UUID] = []
     sources: list[ReplicationSource] = []
@@ -258,8 +295,19 @@ async def _seed_navigation_threads(
         source = ReplicationSource(sandbox_uid=sandbox.uid)
         source.attached.session_id = f"test-navigation-session-{number}"
         source.append(event_pb2.Event(harness_started=event_pb2.HarnessStarted(pid=123)))
-        source.append(event_pb2.Event(turn_started=event_pb2.TurnStarted(turn_id="test-navigation-turn")))
         for index in range(130):
+            if index % 10 == 0:
+                if index:
+                    source.append(
+                        event_pb2.Event(
+                            turn_completed=event_pb2.TurnCompleted(
+                                turn_id=f"test-navigation-turn-{index - 10}", status=event_pb2.TURN_STATUS_COMPLETED
+                            )
+                        )
+                    )
+                source.append(
+                    event_pb2.Event(turn_started=event_pb2.TurnStarted(turn_id=f"test-navigation-turn-{index}"))
+                )
             item_id = f"test-navigation-item-{index}"
             source.append(
                 event_pb2.Event(
@@ -274,10 +322,7 @@ async def _seed_navigation_threads(
         thread = await event_logs.seed(SANDBOX, source.attached.session_id)
         await create_browser_session(session_dispatcher, thread, source, sandbox)
         await history.set_attached(thread, source.attached)
-        # The fold numbers the view state's row after the rows of the first page it folds, which holds whatever the
-        # ingress had committed of a push by then. Folding the opening alone first keeps the row below every message.
-        await history.record(thread, source.entries[:2])
-        await history.record(thread, source.entries[2:])
+        await history.record(thread, source.entries)
         await store.rename(thread, f"Test navigation thread {number}")
         threads.append(thread)
         sources.append(source)
@@ -309,14 +354,14 @@ async def test_switching_threads_starts_at_each_threads_tail(page: Page, navigat
     await page.goto(f"{ingress.url}/#/threads/{threads[0]}")
     await page.get_by_text("Thread 0 message 129", exact=True).wait_for(state="visible")
     await page.get_by_role("region", name="Thread history", exact=True).hover()
-    # The eager initial load holds message 40 (well up from the tail) but not the thread's start;
+    # The opening holds message 40 (well up from the tail) but not the thread's start;
     # scrolling all the way up lands at the top of what's already loaded -- mounting message 40 --
     # and, being within a screen of that top, triggers the fetch for the page before it.
     async with page.expect_request(lambda request: older_page_bound(request) is not None):
         await page.mouse.wheel(0, -10_000)
     await expect(page.get_by_text("Thread 0 message 40", exact=True)).to_be_visible()
     for number in (1, 0):
-        async with page.expect_request(partial(reads_thread, thread=threads[number])):
+        async with page.expect_request(partial(opens_window, thread=threads[number])):
             await page.locator(".agentplane-thread-list-row-name", has_text=f"Test navigation thread {number}").click()
         await expect(page.get_by_role("textbox", name="Thread name", exact=True)).to_have_value(
             f"Test navigation thread {number}"
@@ -341,53 +386,23 @@ async def test_returning_to_a_thread_lays_its_rows_out_at_the_heights_they_had(
     assert max(abs(error) for error in remembered) <= 2, remembered
 
 
-def _entity_handles(requests: list[Request]) -> set[str]:
-    return {
-        handle
-        for request in requests
-        if "/sync/entities?" in request.url
-        for handle in parse_qs(urlsplit(request.url).query).get("handle", [])
-    }
-
-
-def _body_owners_read(requests: list[Request]) -> list[str]:
-    """Read the owner bindings from chunk subsets, preserving duplicate reads."""
-    owners: list[str] = []
-    for request in requests:
-        if request.method == "POST" and "/sync/chunks/" in request.url:
-            subset = json.loads(request.post_data or "{}")
-            bindings = re.findall(r"owner_id\s*=\s*\$(\d+)", subset["where"])
-            assert bindings, subset
-            owners.extend(subset["params"][key] for key in bindings)
-    return owners
+def cache_probe() -> Path:
+    return Runfiles.CreateOrRaise().root() / "ducktape/agentplane/app/frontend/testing/bundled/cache_probe.js"
 
 
 async def install_cache_probe(page: Page) -> None:
-    await page.add_init_script(
-        path=Runfiles.CreateOrRaise().root() / "ducktape/agentplane/app/frontend/testing/bundled/cache_probe.js"
-    )
+    await page.add_init_script(path=cache_probe())
 
 
-async def _reload_from_checkpoint(page: Page, thread: str, ingress: Ingress) -> None:
-    position = await wait_for_async_function(page, "thread => window.cacheProbe.checkpoint(thread)", thread)
-    # Filtered subset POSTs can reach the same endpoint before the log resumes.
-    async with page.expect_request(
-        lambda request: request.method == "GET" and f"/threads/{thread}/sync/entities?" in request.url
-    ) as log:
-        await page.goto(f"{ingress.url}/#/threads/{thread}", wait_until="domcontentloaded")
-    request = await log.value
-    query = parse_qs(urlsplit(request.url).query)
-    assert query["handle"] == [position["handle"]]
-    assert query["offset"] == [position["offset"]]
-
-
-async def wait_until_cached(page: Page, thread: str) -> None:
-    """Wait for the thread's saved window to hold the seeded tail and every body it references."""
+async def wait_until_cached(page: Page, thread: str, through: int) -> None:
+    """Wait for the thread's saved Events to reach `through`."""
     try:
-        await wait_for_async_function(page, "thread => window.cacheProbe.populated(thread)", thread)
+        await wait_for_async_function(
+            page, "args => window.cacheProbe.populated(args)", {"thread": thread, "through": through}
+        )
     except TimeoutError:
-        saved = await page.evaluate("thread => window.cacheProbe.describe(thread)", thread)
-        raise AssertionError(f"The thread cache never held the seeded tail: {saved=}")
+        saved = await page.evaluate("thread => window.cacheProbe.saved(thread)", thread)
+        raise AssertionError(f"The thread cache never reached the seeded tail: {saved=}")
 
 
 type CachedThread = tuple[str, Ingress]
@@ -403,47 +418,18 @@ async def cached_thread(
     sandbox: SandboxCluster,
     session_dispatcher: SessionDispatcherClient,
 ) -> AsyncIterator[CachedThread]:
-    """Open one thread and wait for its first saved window."""
-    (thread_id,), _ = await _seed_navigation_threads(event_logs, history, store, session_dispatcher, sandbox, count=1)
+    """Open one thread and wait for it to be saved through its tail."""
+    (thread_id,), (source,) = await _seed_navigation_threads(
+        event_logs, history, store, session_dispatcher, sandbox, count=1
+    )
     thread = str(thread_id)
     async with browser_app as (app, ingress):
         await app.login(page)
         await install_cache_probe(page)
         await page.goto(f"{ingress.url}/#/threads/{thread}")
-        # The first visit bootstraps the Electric shape before the tail can render.
         await page.get_by_text("Thread 0 message 129", exact=True).wait_for(state="visible")
-        await wait_until_cached(page, thread)
+        await wait_until_cached(page, thread, source.entries[-1].cursor)
         yield thread, ingress
-
-
-async def test_reload_repairs_incomplete_saved_window(page: Page, cached_thread: CachedThread) -> None:
-    thread, ingress = cached_thread
-    tail = page.get_by_text("Thread 0 message 129", exact=True)
-    # Stop the app before editing its database so a late checkpoint cannot overwrite the edit.
-    await page.goto(f"{ingress.url}/auth/me")
-    await page.evaluate("thread => window.cacheProbe.dropInteriorItem(thread)", thread)
-    full_syncs: list[Request] = []
-
-    def record(request: Request) -> None:
-        if (
-            request.method == "POST"
-            and "/sync/entities?" in request.url
-            and "where" not in json.loads(request.post_data or "{}")
-        ):
-            full_syncs.append(request)
-
-    page.on("request", record)
-    await page.goto(f"{ingress.url}/#/threads/{thread}", wait_until="domcontentloaded")
-    await tail.wait_for(state="visible")
-    assert full_syncs
-
-    # The fresh checkpoint must replace the old entry despite the compare-and-swap guard.
-    await wait_until_cached(page, thread)
-    await page.goto(f"{ingress.url}/auth/me")
-    full_syncs.clear()
-    await _reload_from_checkpoint(page, thread, ingress)
-    await tail.wait_for(state="visible")
-    assert not full_syncs
 
 
 @pytest.mark.usefixtures("cached_thread")
@@ -452,7 +438,7 @@ async def test_storage_settings_show_cached_thread_usage(review_view: VisualPage
     await page.get_by_role("button", name="Settings", exact=True).click()
     await page.get_by_role("tab", name="Storage", exact=True).click()
     storage = page.get_by_role("tabpanel", name="Storage", exact=True)
-    usage = storage.get_by_text("1 thread window · 90 message bodies", exact=True)
+    usage = storage.get_by_text("1 thread", exact=True)
     await expect(usage).to_be_visible()
     await expect(storage.get_by_text("used (estimated)")).to_be_visible()
 
@@ -468,35 +454,29 @@ async def test_storage_settings_show_cached_thread_usage(review_view: VisualPage
     await review_view.capture(name="settings-thread-cache", target=page.get_by_role("dialog"))
 
 
-async def test_disk_cache_resumes_rows_and_reads_only_the_missing_body(page: Page, cached_thread: CachedThread) -> None:
+async def test_reload_shows_the_saved_thread_and_follows_on_from_it(page: Page, cached_thread: CachedThread) -> None:
     thread, ingress = cached_thread
+    saved = await page.evaluate("thread => window.cacheProbe.saved(thread)", thread)
     await page.goto(f"{ingress.url}/auth/me")
-    tail = page.get_by_text("Thread 0 message 129", exact=True)
-    # Drop one complete revision while leaving its row in the saved window.
-    await page.evaluate(
-        "args => window.cacheProbe.dropBody(args)", {"thread": thread, "item": "test-navigation-item-128"}
-    )
-    requests: list[Request] = []
-
-    def record(request: Request) -> None:
-        requests.append(request)
-
-    page.on("request", record)
+    requests = recording_requests(page)
     release = asyncio.Event()
 
-    async def hold_log(route: Route) -> None:
+    async def hold_follow(route: Route) -> None:
         await release.wait()
         await route.continue_()
 
-    await route_once(page, f"**/threads/{thread}/sync/entities?*", hold_log)
+    await route_once(page, HISTORY + "FollowSession", hold_follow)
     try:
-        await _reload_from_checkpoint(page, thread, ingress)
-        await expect(tail).to_be_visible()
-        await expect(page.get_by_text("Thread 0 message 128", exact=True)).to_be_visible()
-        assert not any(request.method == "POST" and "/sync/entities?" in request.url for request in requests)
-        assert _body_owners_read(requests) == ["test-navigation-item-128"]
+        await page.goto(f"{ingress.url}/#/threads/{thread}", wait_until="domcontentloaded")
+        # The saved thread shows while History has sent nothing of it.
+        await expect(page.get_by_text("Thread 0 message 129", exact=True)).to_be_visible()
+        await expect(page.get_by_text("Showing saved messages. Checking for updates…", exact=True)).to_be_visible()
+        (following,) = follows(requests)
+        assert following.after_cursor == int(saved["through"])
+        assert side_reads(requests) == []
     finally:
         release.set()
+    await expect(page.get_by_text("Showing saved messages. Checking for updates…", exact=True)).to_have_count(0)
 
 
 async def test_cross_tab_logout_clears_history_but_preserves_drafts(page: Page, cached_thread: CachedThread) -> None:
@@ -521,58 +501,31 @@ async def test_returning_to_a_thread_reads_only_what_changed_while_the_reader_wa
     page: Page, navigation: Navigation, history: History
 ) -> None:
     threads, sources, ingress = navigation
-    requests: list[Request] = []
-    chunks_read = asyncio.Event()
+    requests = recording_requests(page)
 
     def of(thread: UUID, since: int = 0) -> list[Request]:
-        return [request for request in requests[since:] if f"/threads/{thread}/sync/" in request.url]
-
-    # Playwright cannot register a builtin method such as `list.append` as a handler.
-    def record(request: Request) -> None:
-        requests.append(request)
-        if "/sync/chunks/" in request.url:
-            chunks_read.set()
-
-    page.on("request", record)
+        return [request for request in requests[since:] if reads_thread(request, thread)]
 
     async def open_thread(number: int) -> None:
-        async with page.expect_request(partial(reads_thread, thread=threads[number])):
+        async with page.expect_request(partial(opens_window, thread=threads[number])):
             await page.locator(".agentplane-thread-list-row-name", has_text=f"Test navigation thread {number}").click()
 
     region = page.get_by_role("region", name="Thread history", exact=True)
-    # A short viewport mounts few of the window's rows, whose bodies a reader's view reads on mounting.
-    await page.set_viewport_size({**DESKTOP.size, "height": 300})
     await page.goto(f"{ingress.url}/#/threads/{threads[0]}")
     await expect_projected_cursor(page, sources[0].entries[-1].cursor)
     await expect(page.get_by_text("Thread 0 message 129", exact=True)).to_be_visible()
-
-    async def expect_preloaded(indices: range) -> None:
-        expected = {f"test-navigation-item-{index}" for index in indices}
-        async with asyncio.timeout(30):
-            while True:
-                chunks_read.clear()
-                actual = set(_body_owners_read(of(threads[0])))
-                if len(actual) >= len(expected):
-                    assert actual == expected
-                    return
-                await chunks_read.wait()
-
-    # Include bodies outside the short viewport.
-    await expect_preloaded(range(40, 130))
-    await page.set_viewport_size(DESKTOP.size)
     await region.hover()
+    # The page before the opening holds the rest of the thread.
     async with page.expect_request(lambda request: older_page_bound(request) is not None):
         await page.mouse.wheel(0, -10_000)
     await expect(page.get_by_text("Thread 0 message 40", exact=True)).to_be_visible()
-    await expect_preloaded(range(10, 130))
-    first_visit = of(threads[0])
-    held_down_to = min(bound for request in first_visit if (bound := older_page_bound(request)) is not None)
-    (handle,) = _entity_handles(first_visit)
+    await expect(region.get_by_role("status").filter(has_text="Loading earlier…")).to_have_count(0)
 
     await open_thread(1)
     await expect(page.get_by_text("Thread 1 message 129", exact=True)).to_be_visible()
     # A message lands in the thread while the reader is elsewhere.
     source = sources[0]
+    left_through = source.entries[-1].cursor
     source.append(
         event_pb2.Event(
             item_started=event_pb2.ItemStarted(
@@ -590,13 +543,13 @@ async def test_returning_to_a_thread_reads_only_what_changed_while_the_reader_wa
     await history.record(threads[0], source.entries[-2:])
 
     mark = len(requests)
-    resume_scope = asyncio.Event()
+    resume = asyncio.Event()
 
-    async def hold_scope(route: Route) -> None:
-        await resume_scope.wait()
+    async def hold_follow(route: Route) -> None:
+        await resume.wait()
         await route.continue_()
 
-    await route_once(page, HISTORY + "ReadThreadEntities", hold_scope)
+    await route_once(page, HISTORY + "FollowSession", hold_follow)
     await open_thread(0)
     catchup = page.get_by_text("Showing saved messages. Checking for updates…", exact=True)
     try:
@@ -604,140 +557,23 @@ async def test_returning_to_a_thread_reads_only_what_changed_while_the_reader_wa
         await expect(page.get_by_text("Thread 0 message 129", exact=True)).to_be_visible()
         await page.screenshot(path=undeclared_outputs_dir() / "thread-return-catching-up.png")
     finally:
-        resume_scope.set()
+        resume.set()
     await expect(catchup).to_have_count(0)
     await expect(page.get_by_text("Thread 0 message while away", exact=True)).to_be_visible(timeout=30_000)
     await page.screenshot(path=undeclared_outputs_dir() / "thread-returned-to.png")
+    # Nothing held is read again: the thread is followed on from where the reader left it.
     returned = of(threads[0], mark)
-    # No row is read again: the thread's log is followed on from where the reader left it.
-    assert not [request for request in returned if request.method == "POST" and "/sync/entities?" in request.url]
-    (read, *_) = [request for request in returned if "/sync/entities?" in request.url]
-    query = parse_qs(urlsplit(read.url).query)
-    assert (query["handle"], query["offset"][0] not in {"now", "-1"}) == ([handle], True)
-    # Nor is a body already held: the one read is the message that arrived.
-    assert _body_owners_read(returned) in ([], ["test-navigation-item-away"])
+    assert [following.after_cursor for following in follows(returned)] == [left_through]
+    assert all(isinstance(window_read(request), history_service_pb2.FollowSessionRequest) for request in returned)
 
-    # The pages loaded before the reader left are still held: the next one is the page before them.
+    # The page loaded before the reader left is still held: the thread's start is already there.
     await region.hover()
-    async with page.expect_request(lambda request: older_page_bound(request) is not None) as older:
+    await expect(page.get_by_text("Thread 0 message 0", exact=True)).to_have_count(0)
+    for _ in range(4):
         await page.mouse.wheel(0, -10_000)
-    next_page = older_page_bound(await older.value)
-    assert next_page is not None
-    assert next_page < held_down_to
-
-
-async def test_projection_epoch_replacement_retires_old_requests_and_preserves_draft(
-    thread_browser: ThreadBrowser,
-) -> None:
-    page = thread_browser.page
-    thread = await thread_browser.event_logs.seed(SANDBOX, SESSION)
-    await thread_browser.start_replay()
-    await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
-    draft = message_composer(page)
-    await draft.fill("Draft survives projection replacement")
-    previous = await page.request.post(
-        f"{thread_browser.ingress.url}{procedure('history', 'ReadThreadEntities')}",
-        data=history_service_pb2.ReadThreadEntitiesRequest(
-            session_id=str(thread), range=history_service_pb2.EntityRange(limit=1)
-        ).SerializeToString(),
-        headers={
-            "Origin": thread_browser.ingress.url,
-            "Content-Type": "application/proto",
-            "Connect-Protocol-Version": "1",
-        },
-    )
-    assert previous.ok
-    old_scope = history_service_pb2.ReadThreadEntitiesResponse.FromString(await previous.body())
-    assert old_scope.projection_epoch
-    ready = asyncio.Event()
-    release = asyncio.Event()
-    finished = asyncio.Event()
-
-    def rebuilt_reference(
-        reference: history_service_pb2.ThreadPayloadReference,
-    ) -> history_service_pb2.ThreadPayloadReference:
-        rebuilt = history_service_pb2.ThreadPayloadReference()
-        rebuilt.CopyFrom(reference)
-        rebuilt.projection_epoch = "test-rebuilt-epoch"
-        return rebuilt
-
-    async def hold_old_evidence(route: Route) -> None:
-        response = await route.fetch()
-        assert response.ok
-        ready.set()
-        await release.wait()
-        try:
-            await route.fulfill(response=response)
-        finally:
-            finished.set()
-
-    await page.route(HISTORY + "ReadEntityEvidence", hold_old_evidence)
-    try:
-        await click_evidence(page.locator('[data-thread-anchor="3"]'))
-        async with asyncio.timeout(15):
-            await ready.wait()
-
-        # Stand in for an explicit background rebuild's atomic epoch publication.
-        # This touches only the disposable test database; the live app and Electric
-        # must detect replacement without a page reload or a custom client reset.
-        async with thread_browser.history.sessions() as session, session.begin():
-            rows = list(await session.scalars(select(ThreadEntity).where(ThreadEntity.thread_id == thread)))
-            for row in rows:
-                entity = thread_entity_from_record(row)
-                row.projection_epoch = "test-rebuilt-epoch"
-                variant = entity.WhichOneof("entity")
-                if variant == "item":
-                    item = entity.item
-                    for field in ("text_ref", "arguments_ref", "output_ref"):
-                        if item.HasField(field):
-                            getattr(item, field).CopyFrom(rebuilt_reference(getattr(item, field)))
-                elif variant == "confirmed_input" and entity.confirmed_input.HasField("input_ref"):
-                    entity.confirmed_input.input_ref.CopyFrom(rebuilt_reference(entity.confirmed_input.input_ref))
-                elif variant == "command" and entity.command.HasField("input_ref"):
-                    entity.command.input_ref.CopyFrom(rebuilt_reference(entity.command.input_ref))
-                row.state = thread_entity_state_bytes(entity)
-            for model in (
-                ThreadCheckpoint,
-                ThreadPayloadManifest,
-                ThreadPayloadChunk,
-                ThreadEvidence,
-                ThreadNativeLink,
-            ):
-                await session.execute(
-                    update(model).where(model.thread_id == thread).values(projection_epoch="test-rebuilt-epoch")
-                )
-            await session.execute(
-                update(ThreadPayloadChunk)
-                .where(ThreadPayloadChunk.thread_id == thread, ThreadPayloadChunk.owner_id == "test-browser-item")
-                .values(text="Test replaced prefix")
-            )
-
-        await expect(page.get_by_text("Test replaced prefix", exact=True)).to_be_visible(timeout=20_000)
-        await expect(page.get_by_text("Test retained prefix", exact=True)).to_have_count(0)
-        await expect(draft).to_have_value("Draft survives projection replacement")
-        await expect(
-            page.locator('[data-thread-anchor="3"] .ui-disclosure-summary[aria-expanded="true"]')
-        ).to_have_count(0)
-        release.set()
-        async with asyncio.timeout(15):
-            await finished.wait()
-        await expect(
-            page.locator('[data-thread-anchor="3"] .ui-disclosure-summary[aria-expanded="true"]')
-        ).to_have_count(0)
-        await expect(page.get_by_text("Test replaced prefix", exact=True)).to_be_visible()
-
-        stale = await page.request.get(
-            f"{thread_browser.ingress.url}/threads/{thread}/sync/entities",
-            params={"projection_epoch": old_scope.projection_epoch, "offset": "now"},
-        )
-        assert stale.status == 410
-        await page.screenshot(path=undeclared_outputs_dir() / "projected-epoch-replacement.png")
-    finally:
-        release.set()
-        if ready.is_set():
-            async with asyncio.timeout(15):
-                await finished.wait()
-        await page.unroute(HISTORY + "ReadEntityEvidence", hold_old_evidence)
+        await frames(page)
+    await expect(page.get_by_text("Thread 0 message 0", exact=True)).to_be_visible()
+    assert not [request for request in of(threads[0], mark) if older_page_bound(request) is not None]
 
 
 async def test_projected_browser_streams_runner_events_and_loads_evidence_lazily(
@@ -792,25 +628,14 @@ async def test_projected_browser_streams_runner_events_and_loads_evidence_lazily
         )
     )
     source.append(event_pb2.Event(tool_arguments_delta=event_pb2.ToolArgumentsDelta(item_id="tool", partial_json="{")))
-    requests: list[str] = []
-    body_reads: list[Request] = []
-    closed_disclosures_read = asyncio.Event()
+    requests = recording_requests(page)
 
-    def observe(request: Request) -> None:
-        requests.append(request.url)
-        if request.method == "POST" and "/sync/chunks/" in request.url:
-            body_reads.append(request)
-            if {"reasoning", "tool"}.issubset(_body_owners_read(body_reads)):
-                closed_disclosures_read.set()
+    def urls() -> list[str]:
+        return [request.url for request in requests]
 
-    successful_body_reads: list[Request] = []
+    def followed_items() -> set[str]:
+        return {item.item_id for following in follows(requests) for item in following.view.follow_items}
 
-    def record_body_response(response: Response) -> None:
-        if response.ok and response.request.method == "POST" and "/sync/chunks/" in response.url:
-            successful_body_reads.append(response.request)
-
-    page.on("response", record_body_response)
-    page.on("request", observe)
     thread = await event_logs.seed(SANDBOX, SESSION)
     await store.rename(thread, "Streamed thread")
     async with (
@@ -828,16 +653,16 @@ async def test_projected_browser_streams_runner_events_and_loads_evidence_lazily
         await expect_projected_cursor(page, source.entries[-1].cursor)
         await expect(page.get_by_text("Projected browser prefix", exact=True)).to_be_visible()
         await expect(page.get_by_text("A newer browser item", exact=True)).to_be_visible()
-        # The window reads the bodies of closed disclosures ahead of any opening, and shows none.
-        await closed_disclosures_read.wait()
+        # Closed disclosures show only the budgeted part of their bodies: nothing reads the rest ahead.
         await expect(page.locator(f'[data-thread-anchor="{reasoning.cursor}"] .transcript-step-details')).to_have_count(
             0
         )
-        await expect(page.get_by_text("On-demand tool output", exact=True)).to_have_count(0)
+        assert not body_reads(requests)
+        assert not followed_items()
 
         source.append(event_pb2.Event(text_delta=event_pb2.TextDelta(item_id="first", text=" and streamed suffix")))
         await expect(page.get_by_text("Projected browser prefix and streamed suffix", exact=True)).to_be_visible()
-        assert not any("/ReadEntityEvidence" in url for url in requests)
+        assert not any("/ReadEntityEvidence" in url for url in urls())
         first_card = page.locator(f'[data-thread-anchor="{first.cursor}"]')
         await click_evidence(first_card)
         frame_summary = first_card.locator(
@@ -850,7 +675,7 @@ async def test_projected_browser_streams_runner_events_and_loads_evidence_lazily
         assert summary_box is not None
         assert label_box is not None
         assert summary_box["y"] <= label_box["y"] <= summary_box["y"] + summary_box["height"] - label_box["height"]
-        assert not any("/frames?" in url for url in requests)
+        assert not any("/frames?" in url for url in urls())
         await frame_summary.click()
         # CodeBlock mounts its editor when the frame enters the viewport. Scroll the stable
         # observation row: scrolling the placeholder can race its replacement by CodeMirror.
@@ -892,24 +717,34 @@ async def test_projected_browser_streams_runner_events_and_loads_evidence_lazily
             )
         )
         await expect(tool_line.get_by_text("On-demand tool output", exact=True)).to_be_visible()
+        # The output's budget keeps none of it: the open line reads it whole once the call completes.
+        assert [body.field for body in body_reads(requests)] == [history_service_pb2.BODY_FIELD_TOOL_OUTPUT]
         reasoning_details = run.locator(".transcript-step-details", has_text="Reasoning")
         await expect(reasoning_details).to_be_visible()
         await reasoning_details.locator(".ui-disclosure-summary").click()
         expanded_reasoning = reasoning_details.locator(".ui-disclosure-panel .ui-markdown")
         await expect(expanded_reasoning).to_contain_text("On-demand reasoning reaches past one line.")
         await expect(expanded_reasoning.locator("strong").first).to_have_text("reaches")
+        # The reasoning, past its budget and still streaming, is followed whole once opened.
+        await expect(expanded_reasoning).to_have_text(
+            re.compile(r"(On-demand reasoning reaches past one line\.\s*){12}")
+        )
+        assert followed_items() == {"reasoning"}
         await expect(page.get_by_role("navigation").get_by_text("Streamed thread", exact=True)).to_be_visible()
         await review_view.capture(label="Streamed Thread with tool call and reasoning open")
 
         await page.reload()
         await expect(page.get_by_text("Projected browser prefix and streamed suffix", exact=True)).to_have_count(1)
-        assert not any(url.endswith("/ReadSessionEvents") for url in requests)
+        assert not any(url.endswith("/ReadSessionEvents") for url in urls())
+        # History's reads and follows share the ingress's HTTP/2 connection. A follow's own entry
+        # appears only once its stream ends.
         assert await page.evaluate(
             """() => performance.getEntriesByType('resource').some(
-                entry => entry.name.includes('/sync/entities?') && entry.nextHopProtocol === 'h2')"""
+                entry => entry.name.endsWith('/ListSessionTurns') && entry.nextHopProtocol === 'h2')"""
         )
         await page.screenshot(path=undeclared_outputs_dir() / "projected-thread-reloaded.png")
-        reads_before_disconnect = len(successful_body_reads)
+        await expect_projected_cursor(page, source.entries[-1].cursor)
+        disconnected = len(requests)
         await page.context.set_offline(True)
         await ingress.drop_connections()
         delta = source.append(event_pb2.Event(text_delta=event_pb2.TextDelta(item_id="first", text=" after reconnect")))
@@ -917,29 +752,25 @@ async def test_projected_browser_streams_runner_events_and_loads_evidence_lazily
         # Whether or not the delta beat the drop, nothing shown is withdrawn.
         await expect(page.get_by_text("Projected browser prefix and streamed suffix", exact=False)).to_have_count(1)
         await page.context.set_offline(False)
-        # History folded the delta while offline. Wait for Electric to catch up in the browser
-        # before starting the assertion timeout for the rendered payload.
+        # History took the delta while offline. Wait for the browser to catch up before starting
+        # the assertion timeout for the rendered text.
         await expect_projected_cursor(page, delta.cursor)
         await expect(
             page.get_by_text("Projected browser prefix and streamed suffix after reconnect", exact=True)
         ).to_have_count(1)
-        # A restored complete revision needs no payload stream until it grows. Reconnecting
-        # may fetch the new revision of "first", but no other saved bodies.
-        reconnect_reads = successful_body_reads[reads_before_disconnect:]
-        assert len(reconnect_reads) <= 1
-        if reconnect_reads:
-            body = reconnect_reads[0].post_data_json
-            assert isinstance(body, dict)
-            owner, generation = body["params"].values()
-            assert owner == "first"
-            assert int(generation) > 0
-        # Once following this payload, subsequent deltas arrive without further subset requests.
-        following = len(body_reads)
+        # Reconnecting follows on from where the stream stopped and reads nothing held again.
+        reconnected = requests[disconnected:]
+        assert follows(reconnected)
+        assert all(0 < following.after_cursor <= delta.cursor for following in follows(reconnected))
+        assert all(
+            isinstance(window_read(request), history_service_pb2.FollowSessionRequest)
+            for request in reconnected
+            if reads_thread(request, thread)
+        )
         source.append(event_pb2.Event(text_delta=event_pb2.TextDelta(item_id="first", text=" again")))
         await expect(
             page.get_by_text("Projected browser prefix and streamed suffix after reconnect again", exact=True)
         ).to_have_count(1)
-        assert len(body_reads) == following
         await page.screenshot(path=undeclared_outputs_dir() / "projected-thread-reconnected.png")
 
 
@@ -1074,18 +905,10 @@ async def test_browser_replays_streams_and_reloads_one_exact_thread(thread_brows
     source.append(event_pb2.Event(text_delta=event_pb2.TextDelta(item_id="test-browser-item", text=" and live suffix")))
     complete_text = "Test retained prefix and live suffix"
     await expect(page.get_by_text(complete_text, exact=True)).to_be_visible()
-    body_reads: list[Request] = []
-
-    def observe(request: Request) -> None:
-        if request.method == "POST" and "/sync/chunks/" in request.url:
-            body_reads.append(request)
-
-    page.on("request", observe)
+    requests = recording_requests(page)
     source.append(
         event_pb2.Event(item_completed=event_pb2.ItemCompleted(item_id="test-browser-item", text=complete_text))
     )
-    # The later item's row follows the completion's on the same log, so its body is read after any
-    # read the completion caused.
     source.append(
         event_pb2.Event(
             item_started=event_pb2.ItemStarted(item_id="test-browser-later", kind=event_pb2.ITEM_KIND_ASSISTANT_TEXT)
@@ -1093,10 +916,8 @@ async def test_browser_replays_streams_and_reloads_one_exact_thread(thread_brows
     )
     source.append(event_pb2.Event(text_delta=event_pb2.TextDelta(item_id="test-browser-later", text="Test later item")))
     await expect(page.get_by_text("Test later item", exact=True)).to_be_visible()
-    owners = _body_owners_read(body_reads)
-    assert "test-browser-later" in owners
-    # Completing with the streamed text must not fetch the same body again.
-    assert "test-browser-item" not in owners
+    # Bodies within their budgets come with the stream: nothing is read beside it.
+    assert side_reads(requests) == []
     source.attached.active_turn_id = ""
     source.append(
         event_pb2.Event(
@@ -1106,7 +927,7 @@ async def test_browser_replays_streams_and_reloads_one_exact_thread(thread_brows
     await expect(page.get_by_role("img", name="Streaming", exact=True)).to_have_count(0)
     await expect(page.get_by_role("button", name="Interrupt", exact=True)).to_be_disabled()
 
-    # Reload replaces the JS document, including component memory and its Electric collections. Durable
+    # Reload replaces the JS document, including component memory and its folded rows. Durable
     # synchronization must rebuild the same text once, not append the prefix to the live card a second time.
     await page.reload()
     await expect(page.get_by_text(complete_text, exact=True)).to_have_count(1)
@@ -1366,35 +1187,6 @@ async def test_archive_closes_session_and_historical_threads_keep_archive_state(
     historical = next(row for row in historical_threads.threads if row.session_id == str(historical_id))
     assert historical.archived is False
     assert await thread_browser.event_logs.events(historical_id, limit=100) == source.entries
-
-
-async def test_the_history_is_not_settled_while_a_row_is_still_loading_its_text(thread_browser: ThreadBrowser) -> None:
-    """A row is in before its text and grows when the text arrives, so a history that said it had
-    settled in between would move its rows after saying they were at rest."""
-    page = thread_browser.page
-    await page.set_viewport_size(MOBILE.size)
-    release = asyncio.Event()
-
-    async def hold_text(route: Route) -> None:
-        await release.wait()
-        await route.continue_()
-
-    await page.route("**/sync/chunks/**", hold_text)
-    try:
-        thread_browser.opened.replay.set()
-        history = page.get_by_role("region", name="Thread history", exact=True)
-        loading = history.get_by_text("Loading complete revision…")
-        await expect(loading.first).to_be_visible(timeout=30_000)
-        # Many times the frames a layout that waits for nothing needs to settle.
-        for _ in range(15):
-            await frames(page)
-        await expect(history).to_have_attribute("data-layout-settled", "false")
-        release.set()
-        await expect(history).to_have_attribute("data-layout-settled", "true", timeout=30_000)
-        await expect(loading).to_have_count(0)
-    finally:
-        release.set()
-        await page.unroute("**/sync/chunks/**", hold_text)
 
 
 async def expect_archived_events(
@@ -1841,7 +1633,7 @@ async def held_submit_reply(page: Page) -> AsyncIterator[tuple[asyncio.Queue[API
 
     async def hold_reply(route: Route) -> None:
         # This is the runner's durable receipt. Only delivery to this browser is withheld;
-        # independent app archival and Electric synchronization continue.
+        # independent app archival and the thread's History stream continue.
         reply_started.set()
         try:
             replies.put_nowait(await route.fetch())
@@ -2021,6 +1813,9 @@ async def test_unobserved_committed_admission_reconciles_once_after_reload(threa
         # from Dispatcher.
         await expect(pending.locator('[data-stage="unconfirmed"]')).to_be_visible()
         await expect(page.locator('.transcript-user-bubble[data-message-phase="local"]')).to_have_count(1)
+        # The reload shows the thread from the Events this browser saved, up to the held admission.
+        await page.add_script_tag(path=cache_probe())
+        await wait_until_cached(page, str(thread.id), admission.cursor - 1)
 
         # Reload reads the durable Dispatch while History replay is still held.
         async with page.expect_response(DISPATCHER + "GetDispatch") as checked:
@@ -2092,7 +1887,7 @@ async def test_http_admission_ahead_of_replay_does_not_skip_earlier_events(threa
 
 
 @pytest.mark.parametrize("replay_after", [4])
-async def test_electric_reconnects_unconfirmed_command_without_reloading(thread_browser: ThreadBrowser) -> None:
+async def test_history_reconnects_unconfirmed_command_without_reloading(thread_browser: ThreadBrowser) -> None:
     page, source, app = thread_browser.page, thread_browser.source, thread_browser.app
     await thread_browser.start_replay()
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
@@ -2107,7 +1902,7 @@ async def test_electric_reconnects_unconfirmed_command_without_reloading(thread_
     try:
         async with held_submit_reply(page) as (replies, drop_reply):
             composer = message_composer(page)
-            await composer.fill("Test input pending across Electric reconnect")
+            await composer.fill("Test input pending across a History reconnect")
             await composer.press("Enter")
             async with asyncio.timeout(15):
                 response = await replies.get()
@@ -2122,18 +1917,19 @@ async def test_electric_reconnects_unconfirmed_command_without_reloading(thread_
             # The lost reply leaves the admission unconfirmed until the thread's history shows it.
             await expect(pending.locator('[data-stage="unconfirmed"]')).to_be_visible()
 
-            # Interrupt real shape delivery. The published Electric client must retry its own
-            # handle/offset, without a document reload or an Agentplane event replay reducer.
-            async with page.expect_request(lambda request: "/sync/entities?" in request.url) as reconnecting:
+            # Interrupt the stream. The window follows on from the last cursor it holds, without a
+            # document reload.
+            async with page.expect_request(
+                lambda request: isinstance(window_read(request), history_service_pb2.FollowSessionRequest)
+            ) as reconnecting:
                 app.disconnect_replay()
                 for text in (" and disconnected delta A", " and disconnected delta B"):
                     source.append(
                         event_pb2.Event(text_delta=event_pb2.TextDelta(item_id="test-browser-item", text=text))
                     )
-            reconnect = await reconnecting.value
-            continuation = parse_qs(urlsplit(reconnect.url).query)
-            assert continuation["handle"]
-            assert continuation["offset"] != ["-1"]
+            continuation = window_read(await reconnecting.value)
+            assert isinstance(continuation, history_service_pb2.FollowSessionRequest)
+            assert continuation.after_cursor == 4
             async with asyncio.timeout(15):
                 assert (await app.replay_held()).cursor >= 5
             assert await document.evaluate("original => original === document")
@@ -2146,7 +1942,7 @@ async def test_electric_reconnects_unconfirmed_command_without_reloading(thread_
                 page.get_by_text("Test retained prefix and disconnected delta A and disconnected delta B", exact=True)
             ).to_have_count(1)
             await expect_pending_message_bubble(page, command.submit_input.text)
-            source.confirm_input(command, message_id="test-input-after-electric-reconnect")
+            source.confirm_input(command, message_id="test-input-after-history-reconnect")
             await expect(page.locator(".transcript-user-bubble .transcript-verbatim")).to_have_text(
                 command.submit_input.text
             )
@@ -2160,57 +1956,46 @@ async def test_electric_reconnects_unconfirmed_command_without_reloading(thread_
         await document.dispose()
 
 
-async def test_terminal_shape_error_keeps_rows_and_follows_on_from_where_it_stopped(
-    thread_browser: ThreadBrowser,
-) -> None:
+async def test_a_refused_stream_keeps_rows_and_follows_on_from_where_it_stopped(thread_browser: ThreadBrowser) -> None:
     page, source = thread_browser.page, thread_browser.source
     await thread_browser.start_replay()
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
     composer = message_composer(page)
-    await composer.fill("Command retained across terminal shape error")
+    await composer.fill("Command retained across a refused stream")
     await composer.press("Enter")
     async with asyncio.timeout(15):
         command = await source.runner.commands.get()
     pending = page.get_by_role("region", name="Input messages")
     await expect_pending_message_bubble(page, command.submit_input.text)
+    await expect_projected_cursor(page, source.entries[-1].cursor)
+    through = source.entries[-1].cursor
+    requests = recording_requests(page)
 
-    async def terminal_shape_error(route: Route) -> None:
-        await route.fulfill(status=400, content_type="text/plain", body="shape rejected")
-
-    await route_once(page, "**/sync/entities?*", terminal_shape_error)
-    try:
-        # No click recovers it: the window reopens its log, by itself, at the position it had read through.
-        async with page.expect_response(
-            lambda response: (
-                "/sync/entities?" in response.url
-                and "handle=" in response.url
-                and "offset=now" not in response.url
-                and response.status == 200
-            )
-        ):
-            # Dropping the connection ends the live SSE response; the client's reconnect is the one
-            # the route answers.
-            async with page.expect_response(
-                lambda response: "/sync/entities?" in response.url and response.status == 400
-            ):
-                await thread_browser.ingress.drop_connections()
-            stopped = page.get_by_role("alert").filter(has_text="Thread synchronization stopped:")
-            await expect(stopped).to_be_visible()
-            await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
-            await expect_pending_message_bubble(page, command.submit_input.text)
-        await expect(page.get_by_text("Thread synchronization stopped:", exact=False)).to_have_count(0)
-        await expect(page.get_by_text("Test retained prefix", exact=True)).to_have_count(1)
-        await expect_pending_message_bubble(page, command.submit_input.text)
-        source.confirm_input(command, message_id="test-command-after-terminal-shape-refresh")
-        await expect(page.locator(".transcript-user-bubble .transcript-verbatim")).to_have_text(
-            command.submit_input.text
+    async def refuse(route: Route) -> None:
+        # As a Connect server refuses a server stream: no message, and the error ending the stream.
+        error = json.dumps({"error": {"code": "invalid_argument", "message": "test stream refused"}}).encode()
+        await route.fulfill(
+            status=200, content_type="application/connect+proto", body=b"\x02" + len(error).to_bytes(4) + error
         )
-        await expect(pending).to_have_count(0)
-    finally:
-        await page.unroute("**/sync/entities?*", terminal_shape_error)
+
+    await route_once(page, HISTORY + "FollowSession", refuse)
+    # Dropping the connection ends the live stream; the window's next stream is the one refused.
+    await thread_browser.ingress.drop_connections()
+    failed = page.get_by_role("status").filter(has_text="History sync failed")
+    await expect(failed).to_contain_text("test stream refused")
+    await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
+    await expect_pending_message_bubble(page, command.submit_input.text)
+    # No click recovers it: the window follows again, by itself, from the cursor it had read through.
+    await expect(failed).to_have_count(0)
+    assert {following.after_cursor for following in follows(requests)} == {through}
+    await expect(page.get_by_text("Test retained prefix", exact=True)).to_have_count(1)
+    await expect_pending_message_bubble(page, command.submit_input.text)
+    source.confirm_input(command, message_id="test-command-after-refused-stream")
+    await expect(page.locator(".transcript-user-bubble .transcript-verbatim")).to_have_text(command.submit_input.text)
+    await expect(pending).to_have_count(0)
 
 
-async def test_thread_says_it_is_reconnecting_while_electric_retries_a_dropped_connection(
+async def test_thread_says_it_is_reconnecting_while_history_retries_a_dropped_connection(
     thread_browser: ThreadBrowser,
 ) -> None:
     page, source = thread_browser.page, thread_browser.source
@@ -2218,8 +2003,8 @@ async def test_thread_says_it_is_reconnecting_while_electric_retries_a_dropped_c
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
     # The sidebar's first snapshot can arrive after the open thread has rendered its retained prefix.
     await expect(page.locator("nav.agentplane-sidebar").get_by_text("Browser thread", exact=True)).to_be_visible()
-    # Electric's connection is separate from the shared Threads snapshot. Its indicator
-    # reports the outage, while both dots use the same Threads verdict (not an Electric-specific label).
+    # The thread's History stream is separate from the shared Threads snapshot. Its indicator
+    # reports the outage, while both dots use the same Threads verdict (not a stream-specific label).
     indicator = page.get_by_role("img", name=re.compile(r"\bThread: reconnecting since "))
     await expect(indicator).to_have_count(0)
 
@@ -2273,69 +2058,21 @@ async def test_an_unfoldable_suffix_stops_browser_without_replacing_verified_his
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
     await expect(page.get_by_role("button", name="Interrupt", exact=True)).to_be_enabled()
 
-    # An observation the fold does not model: retained, but the fold stops before it.
-    source.append(event_pb2.Event())
+    # An observation the fold does not model: retained, but the browser's fold stops before it.
+    rejected = source.append(
+        event_pb2.Event(
+            item_started=event_pb2.ItemStarted(item_id="test-unmodeled-item", kind=event_pb2.ITEM_KIND_UNSPECIFIED)
+        )
+    )
 
-    await expect(page.get_by_role("alert")).to_contain_text("Session history projection stalled")
+    await expect(page.get_by_role("alert")).to_contain_text(f"Rejected event {rejected.cursor}")
     await expect(page.get_by_role("alert")).to_contain_text("Showing verified history through event 4")
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_have_count(1)
     await expect(page.get_by_role("combobox", name="Model", exact=True)).to_be_disabled()
     await expect(message_composer(page)).to_be_enabled()
     await expect(page.get_by_role("button", name="Interrupt", exact=True)).to_be_disabled()
     (thread,) = await thread_browser.store.list_threads(sandbox=SANDBOX)
-    assert await thread_browser.event_logs.last_cursor(thread.id) == 4
-
-
-async def test_unknown_projection_failure_keeps_verified_history_and_stops_browser(
-    thread_browser: ThreadBrowser,
-) -> None:
-    page, source, store = thread_browser.page, thread_browser.source, thread_browser.store
-    await thread_browser.start_replay()
-    await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
-    composer = message_composer(page)
-    draft = "Retained draft while projection failure is reported"
-    await composer.fill(draft)
-
-    # This models only the persisted result of a batch-wide projection failure. The real
-    # PostgreSQL/Electric/Chromium path must render it; no malformed native event is simulated.
-    (thread,) = await store.list_threads(sandbox=SANDBOX)
-    async with thread_browser.history.sessions() as session, session.begin():
-        await thread_browser.history.fence_fold(session, thread.id)
-        checkpoint = await session.get(ThreadCheckpoint, thread.id)
-        assert checkpoint is not None
-        view = await session.get(ThreadEntity, (thread.id, checkpoint.projection_epoch, "view_state", "current"))
-        assert view is not None
-        feed = await session.get(ThreadHistorySummary, thread.id)
-        assert feed is not None
-        entity = thread_entity_from_record(view)
-        operational = entity.view_state.operational
-        operational.status = history_service_pb2.THREAD_FEED_STATUS_FAILED
-        operational.last_verified_cursor = checkpoint.through_cursor
-        operational.feed_error.message = "batch-wide projection invariant failed"
-        view.state = thread_entity_state_bytes(entity)
-        feed.end = {"message": "batch-wide projection invariant failed"}
-        await session.execute(select(func.pg_notify(Channel.SUMMARIES, "")))
-
-    failure = page.get_by_role("alert")
-    await expect(failure).to_contain_text("Projection failed: batch-wide projection invariant failed.")
-    await expect(failure).to_contain_text("Showing verified history through event 4.")
-    await expect(failure).not_to_contain_text("Rejected event")
-    await expect(page.get_by_text("Test retained prefix", exact=True)).to_have_count(1)
-    await expect(composer).to_have_value(draft)
-    await expect(page.get_by_role("combobox", name="Model", exact=True)).to_be_disabled()
-    await expect(composer).to_be_enabled()
-    await expect(page.get_by_role("button", name="Interrupt", exact=True)).to_be_disabled()
-    await page.screenshot(path=undeclared_outputs_dir() / "unknown-projection-failure-retained.png")
-
-    await page.reload()
-    await expect(failure).to_contain_text("Projection failed: batch-wide projection invariant failed.")
-    await expect(failure).to_contain_text("Showing verified history through event 4.")
-    await expect(failure).not_to_contain_text("Rejected event")
-    await expect(page.get_by_text("Test retained prefix", exact=True)).to_have_count(1)
-    await expect(page.get_by_role("combobox", name="Model", exact=True)).to_be_disabled()
-    await expect(composer).to_be_enabled()
-    await expect(page.get_by_role("button", name="Interrupt", exact=True)).to_be_disabled()
-    assert await thread_browser.event_logs.events(thread.id, limit=100) == source.entries
+    assert (await thread_browser.event_logs.events(thread.id, limit=100))[-1] == rejected
 
 
 if __name__ == "__main__":

@@ -212,7 +212,9 @@ private def pushPostings (postings : Std.HashMap Feature (Array Nat))
     (features : List Feature) (position : Nat) : Std.HashMap Feature (Array Nat) := Id.run do
   let mut postings := postings
   for feature in features do
-    postings := postings.insert feature ((postings.getD feature #[]).push position)
+    -- Let push reuse the array. A separate lookup keeps it live in the map
+    -- and copies the entire posting list for each occurrence of a common feature.
+    postings := postings.alter feature fun previous => some ((previous.getD #[]).push position)
   return postings
 
 private def candidatePositions (index : SubjectPositionIndex)
@@ -569,10 +571,7 @@ private def makeDraft (chunk : String) (context : SourceContext) (module : Modul
     if (targets.filter (·.binding == target.binding)).size > 1 then
       throw s!"{module.path}: source_matches[{selectorIndex}] repeats target {target.binding.getD ""}"
   let referenceNames := freeNames.filter fun name => !(targets.any fun target => target.binding == some name)
-  let mode := match sourceMatch.kind with
-    | .bindings _ => .alpha
-    | .claimStatement true .. => .exact
-    | .claimStatement false .. => .alpha
+  let mode := Selector.Alpha.Mode.alpha
   let anchors := Selector.Project.bindingAnchors pattern
   let deferred := if anchors.isEmpty then none else some {
     anchors
@@ -612,7 +611,7 @@ private def makeDraft (chunk : String) (context : SourceContext) (module : Modul
     note := sourceMatch.note
     comment := match sourceMatch.kind with
       | .bindings _ => none
-      | .claimStatement _ comment => comment
+      | .claimStatement comment => comment
   }
   let entity : Selector.Resolution.Entity := {
     exports := targets.map (·.exportName)

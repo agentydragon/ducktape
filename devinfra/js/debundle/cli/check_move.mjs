@@ -75,6 +75,17 @@ export function strictRefusal(args) {
   return verdict;
 }
 
+// No startup witness: the guarantee covers every host and every budget.
+export function certifyEquivalence(args, status = 0) {
+  const verdict = invoke(["--equivalence-only", ...args], status);
+  assert.equal(verdict.mode, "equivalence-only");
+  if (status === 0) {
+    assert.equal(verdict.agreement, "all-budget-runs");
+    assert.equal(verdict.guarantee, "all-outcomes");
+  }
+  return verdict;
+}
+
 export function refuseMove(source, units, layout, flags = []) {
   const { entry, operation, out } = stageMove(source, units, layout);
   return refuseFirstOperation([...flags, entry, operation, out]);

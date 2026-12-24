@@ -236,6 +236,9 @@ structure Budget (G : World → Prop) (env : Env) (proto c : Addr) (s : State Wo
     Machine.run (n + ticks) (.members env proto c ms, k) (linkState w d s) =
       Machine.run n (.ret (.keys keys), k) (linkState w d next)
 
+-- Inline so the caller can release the head before recursion. Keeping
+-- first.next live across the call copies the heap on every method install.
+@[inline]
 private def prepend {m ms} (first : Head G env proto c s m)
     (tail : Budget G env proto c first.next ms) : Budget G env proto c s (m :: ms) :=
   ⟨first.ticks + tail.ticks + 1, tail.next, first.field.toList ++ tail.keys, by

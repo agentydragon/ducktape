@@ -4,14 +4,15 @@ import Checker.Test.Fixtures.AlignedScalarFixture
 
 open CoreJS CoreJS.LinkedBehavior Debundle.Checker
 
-/-- Hoists see a/read, an intervening non-function in b, then b/read.
-The two read functions capture different cells with the same local name.
+/-- Hoists visit a/read, b/read and then a/again in identity order.
+The two modules capture different cells with the same local name.
 Both declarations of a/x resolve to its first cell. -/
 private def program (redirect : Bool) : Except String Program :=
   AlignedScalarFixture.decode [
-    ("main.mjs", [7], "import {read as a} from './a.mjs'; import {read as b} from './b.mjs';" ++
-      "export const result = 10 * a() + " ++ (if redirect then "a()" else "b()") ++ ";"),
-    ("a.mjs", [0,2,3], "var x = 2; var x = 3; export function read() { return x; }"),
+    ("main.mjs", [7], "import {read as a, again} from './a.mjs'; import {read as b} from './b.mjs';" ++
+      "export const result = 10 * a() + " ++ (if redirect then "a()" else "b()") ++ " + again();"),
+    ("a.mjs", [0,2,3,6], "var x = 2; var x = 3; export function read() { return x; }" ++
+      "export function again() { return x; }"),
     ("b.mjs", [1,4,5], "var x = 7; const pad = 0; export function read() { return x; }")]
 
 private def realHoists : IO Unit := do
@@ -23,7 +24,7 @@ private def realHoists : IO Unit := do
     let exports ← IO.ofExcept (EntryExports.resolve p.entry l.linked)
     let some cell := exports.lookup "result" | throw (IO.userError "missing result")
     let .ok v _ := readCell cell s | throw (IO.userError "uninitialized result")
-    unless v == (if redirect then .num 33 else .num 37) do
+    unless v == (if redirect then .num 36 else .num 40) do
       throw (IO.userError "wrong captured binding after owner change")
   let p ← IO.ofExcept (program false)
   let bad := { p with modules := p.modules.map fun m =>
@@ -52,14 +53,15 @@ private def opaqueHoists : IO Unit := do
     unless code == id && cells == [some dest, some dest, some dest, none] do
       throw (IO.userError "wrong opaque capture after scope change")
 
-/-- The old scope has a destination that the next hoist lacks. Its second
+/-- Both scopes start at the same address. Only the old scope has a
+binding for `missing`. The next hoist must recheck the scope. Its second
 function is allocated before binding fails; neither the prefix write nor the
 failure region may be rolled back, and the following row must not run. -/
 private def partialHoist : IO Unit := do
   let a : Addr := ⟨1, 0⟩
   let b : Addr := ⟨3, 0⟩
-  let old : Env := ⟨[("kept", a), ("missing", a)], .undef, none⟩
-  let next : Env := ⟨[("kept", b)], .undef, none⟩
+  let old : Env := ⟨[("shared", a), ("kept", a), ("missing", a)], .undef, none⟩
+  let next : Env := ⟨[("shared", a), ("kept", b)], .undef, none⟩
   let one := fun (code : Nat) => Stmt.opaque code [] [("kept", 0, .ordinary false)] [] .world
   let rows : List LinkedUnit := [(0, one 12, old), (1, .opaque 13 [] [] ["missing"] .world, next),
     (2, .opaque 14 [] [("kept", 0, .ordinary false), ("missing", 0, .ordinary false)] [] .world, next),

@@ -88,14 +88,15 @@ public def main : IO Unit := do
   if hit (relink (("trace", cell) :: write.env.vars)) then throw (IO.userError "accepted redirected append")
   if hit (relink []) then throw (IO.userError "accepted missing append binding")
   -- A saved script can also start from an already-initialized binding.
-  -- Replacing that value invalidates the witness even if the address and
-  -- both linked orders are unchanged.
+  -- The comparison runs from the given value: a number appends too, but
+  -- an uninitialized binding throws in one order only.
   let .ok () reached := Machine.runUnits 8 [read, init] pair.before.ready
     | throw (IO.userError "setup did not initialize the string")
   let some addr := write.env.vars.lookup "trace" | throw (IO.userError "missing live binding")
   let replay := fun state => (Compose.compare? state [write, fn] [fn, write]).isSome
   unless replay reached do throw (IO.userError "refused already-initialized text")
-  if replay (reached.assign addr (.num 1)) then throw (IO.userError "reused a stale text binding")
+  unless replay (reached.assign addr (.num 1)) do throw (IO.userError "refused an initialized number")
+  if replay pair.before.ready then throw (IO.userError "accepted an uninitialized append")
   -- A hoisted var already contains undefined at link time. It must be
   -- writable when the initializer executes in either order.
   let hoisted : Nat × Stmt := (seed.1, .decl .var "trace" (.str "start"))

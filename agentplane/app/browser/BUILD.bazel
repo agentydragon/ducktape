@@ -1,6 +1,6 @@
 # gazelle:resolve py agentplane.app.app_service_pb2 //agentplane/app:app_service_pb2
 
-load("@image_pins//:pins.bzl", "ELECTRIC_1_8_1_DIGEST", "NGINX_UNPRIVILEGED_DIGEST", "POSTGRES_18_DIGEST", "RYUK_DIGEST")
+load("@image_pins//:pins.bzl", "NGINX_UNPRIVILEGED_DIGEST", "POSTGRES_18_DIGEST", "RYUK_DIGEST")
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
 # Both browser suites load this image family, so either can seed the shared snapshot.
@@ -8,7 +8,6 @@ load("//devinfra/python:defs.bzl", "py_library", "py_test")
 _BROWSER_IMAGE_EXEC_PROPERTIES = {
     "test.runner-recycling-key": "thread-browser-images-v1-" + "-".join([
         POSTGRES_18_DIGEST,
-        ELECTRIC_1_8_1_DIGEST,
         RYUK_DIGEST,
         NGINX_UNPRIVILEGED_DIGEST,
     ]),
@@ -68,12 +67,9 @@ py_test(
         "//agentplane/controlplane/session_dispatcher/dispatcher:testing_client",
         "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
         "//agentplane/controlplane/session_dispatcher/testing:dispatcher_process",
-        "//agentplane/history_service:channels",
         "//agentplane/history_service/api/history:history_service_pb2",
-        "//agentplane/history_service/fold:models",
         "//agentplane/history_service/testing:go_service",
         "//agentplane/history_service/testing:history",
-        "//agentplane/history_service/testing:protojson",
         "//agentplane/proto:command_pb2",
         "//agentplane/proto:event_log_pb2",
         "//agentplane/proto:event_pb2",
@@ -86,7 +82,6 @@ py_test(
         "@pypi//protobuf",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
-        "@pypi//sqlalchemy",
         "@rules_python//python/runfiles",
     ],
 )
@@ -107,11 +102,9 @@ py_test(
         "//agentplane/app/testing:thread_view_marks",
         "//agentplane/history_service/api/history:history_service_pb2",
         "//agentplane/proto:event_log_pb2",
-        "//agentplane/proto:event_pb2",
         "//devinfra/testing:undeclared_outputs",
         "@pypi//playwright",
         "@pypi//protobuf",
-        "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
 )

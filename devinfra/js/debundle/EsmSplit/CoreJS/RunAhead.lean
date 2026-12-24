@@ -32,7 +32,8 @@ namespace LinkedBehavior
 /-- `checkMove`'s pivot arms, by the same predicates: an inert statement, a
 local declaration (`localPivotShape?`), an allocation-only declaration reading
 other regions (`ownedAllocDecl`), or a declaration `PrefixProjection` may turn
-into a pure one. A new arm in `checkMove` belongs here too. -/
+into a pure one. A new arm in `checkMove` belongs here too, except closed operator
+expressions: `Schedule` nominates those with the checker's own evaluator. -/
 def runsAhead (promises : List HostPromise) (u : LinkedUnit) : Bool :=
   u.stmt.inert || ownedAllocDecl u || (localPivotShape? promises u).isSome ||
     match u.stmt with

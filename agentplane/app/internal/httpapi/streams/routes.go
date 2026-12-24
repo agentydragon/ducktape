@@ -89,7 +89,7 @@ func RegisterRoutes(server httpapi.RouteRegistrar, drainDone <-chan struct{}, de
 	} {
 		for procedure, binding := range route.upstream {
 			server.RegisterRawRoute("POST /upstream/"+route.prefix+procedure, http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
-				if procedure == historypb.HistoryService_ReadThreadEntities_FullMethodName {
+				if procedure == historypb.HistoryService_ListSessionTurns_FullMethodName {
 					setCacheAccount(w, request)
 				}
 				route.serve(w, request, binding.Forward)

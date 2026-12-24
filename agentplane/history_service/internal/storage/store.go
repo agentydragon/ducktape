@@ -945,6 +945,10 @@ func (s *Store) ReadSelectedPage(ctx context.Context, sessionID uuid.UUID, reque
 		return s.readWindows(ctx, sessionID, page, func(tx *sql.Tx, last uint64) ([]cursorWindow, error) {
 			return itemWindows(ctx, tx, sessionID, last, selected.Items, page.kinds)
 		})
+	case *historypb.ReadSessionEventsRequest_Commands:
+		return s.readWindows(ctx, sessionID, page, func(tx *sql.Tx, last uint64) ([]cursorWindow, error) {
+			return commandWindows(ctx, tx, sessionID, last, selected.Commands, page.kinds)
+		})
 	default:
 		return nil, invalid("history page selection")
 	}
@@ -1025,8 +1029,8 @@ type cursorWindow struct {
 	first, last uint64
 	// kinds replaces the request's kinds when set.
 	kinds []historypb.EventKind
-	// items keeps only these items' entries when set.
-	items itemSelection
+	// keeps, when set, drops the entries it rejects.
+	keeps func(*eventlogpb.EventEntry) bool
 	// read, when set, holds the window's whole page, already read and filtered.
 	read []*eventlogpb.EventEntry
 }
@@ -1044,7 +1048,7 @@ func windowEntries(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, window 
 	if window.kinds != nil {
 		kinds = window.kinds
 	}
-	filtered := window.items != nil || page.view.GetSkipSupersededDeltas() || budget.cutsDeltas()
+	filtered := window.keeps != nil || page.view.GetSkipSupersededDeltas() || budget.cutsDeltas()
 	var superseded *supersession
 	if page.view.GetSkipSupersededDeltas() {
 		superseded = newSupersession(tx, sessionID, window.last)
@@ -1068,8 +1072,8 @@ func windowEntries(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, window 
 		if err != nil {
 			return nil, false, err
 		}
-		if window.items != nil {
-			loaded = slices.DeleteFunc(loaded, func(entry *eventlogpb.EventEntry) bool { return !window.items.keeps(entry) })
+		if window.keeps != nil {
+			loaded = slices.DeleteFunc(loaded, func(entry *eventlogpb.EventEntry) bool { return !window.keeps(entry) })
 		}
 		if superseded != nil {
 			if loaded, err = superseded.drop(ctx, loaded); err != nil {

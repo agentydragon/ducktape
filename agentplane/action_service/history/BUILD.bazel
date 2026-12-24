@@ -15,6 +15,7 @@ go_library(
         "//agentplane/history_service/api/history:history_service_go_proto",
         "@org_golang_google_grpc//codes",
         "@org_golang_google_grpc//status",
+        "@org_golang_google_protobuf//encoding/protojson",
     ],
 )
 

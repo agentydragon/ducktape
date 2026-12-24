@@ -67,7 +67,7 @@ function ReasoningSummaryPart({
   reference: ThreadPayloadReference;
   onText: (entityId: string, text: string) => void;
 }): null {
-  const { body } = useThreadSync().usePayload(reference);
+  const { body } = useThreadSync().usePayload(reference, "preview");
   useEffect(() => onText(entityId, body ?? ""), [body, entityId, onText]);
   return null;
 }

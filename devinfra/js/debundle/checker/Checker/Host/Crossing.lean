@@ -4,9 +4,10 @@ import Std.Data.HashSet.Lemmas
 public import Checker.Host.Allocation
 public import Checker.Host.Completion
 public import Checker.Machine.BaseClass
+public import Checker.Machine.ClosedExpression
 public import Checker.Machine.Collection
-public import Checker.Machine.Division
 public import Checker.Machine.Freeze
+public import Checker.Machine.LexicalRead
 public import Checker.Machine.Symbol
 public import EsmSplit.CoreJS.Host.HostWriteFilter
 
@@ -59,14 +60,15 @@ private def crossingLaws (ps : List HostPromise) (peers : List LinkedUnit)
       exact rest w hw d n (by omega)⟩⟩
 
 private def acrossCall? (ps : List HostPromise) (call : LinkedUnit) (s : State World.probe)
-    (row : LinkedUnit) (tryAllocation := true) : Option (Across ps s [call] row) := do
+    (row : LinkedUnit) (intrinsics : Thunk (Intrinsics ps) := Thunk.mk fun _ => .none)
+    (tryAllocation := true) : Option (Across ps s [call] row) := do
   if let some h := advance? ps s call row tryAllocation then
     return ⟨h.ticks,h.next,fun w _ => h.run w,by
       intro w hw d n enough
       have one := h.rows w hw d n enough
       rw [cons _ row, M.bind_apply, h.run w d n enough] at one
       exact one⟩
-  let h ← dependentWrite? ps s none call row
+  let h ← dependentWrite? ps s call intrinsics row
   return ⟨h.ticks,{s.assign h.dest h.value with region := 0},
     fun w hw d n enough => h.step w hw d n enough,
     fun w hw d n enough => writeRows h w hw d n enough []⟩
@@ -88,10 +90,11 @@ def class? (ps : List HostPromise) (s : State World.probe) :
     if ok : LinkedBehavior.inRegion (id+1) env x ∧ ms.all MachineRegion.simpleStatic then
       let ⟨operands⟩ ← MachineClassMembers.operands? stable ms
       let b ← MachineDeclaration.baseClassFor? _ stable s (id,.decl k x (.cls label self ctor ms),env)
-      return ⟨b.threshold,b.next,fun w hw => MachineRegion.declaration
-        (MachineRegion.Operand.baseClassWith label self ctor (operands w hw _ _) ok.2)
-        (fun _ hit => inRegion_owns ok.1 hit) k,fun w hw d n enough =>
-          (b.run n w hw d).trans (ite_eq_right (Nat.not_lt.mpr enough))⟩
+      return ⟨⟨b.threshold,b.next,fun w hw d n enough =>
+          (b.run n w hw d).trans (ite_eq_right (Nat.not_lt.mpr enough))⟩,
+        fun w hw => MachineRegion.declaration
+          (MachineRegion.Operand.baseClassWith label self ctor (operands w hw _ _) ok.2)
+          (fun _ hit => inRegion_owns ok.1 hit) k⟩
     else none
   | _ => none
 
@@ -102,15 +105,15 @@ def declaration? (work : Prepared p q) (ps : List HostPromise) (ready : State Wo
     (first : LinkedUnit) : Option (MachineCollection.Declaration ps ready first) := do
   if let some ⟨loc⟩ := MachinePrivateReset.ownDeclaration? first then
     if let some budget := MachinePrefix.ordinary? false ready first then
-      return ⟨budget.threshold,budget.next,fun w _ => loc w,fun w _ d n enough =>
-        (budget.run n w trivial d).trans (ite_eq_right (Nat.not_lt.mpr enough))⟩
+      return ⟨⟨budget.threshold,budget.next,fun w _ d n enough =>
+        (budget.run n w trivial d).trans (ite_eq_right (Nat.not_lt.mpr enough))⟩,fun w _ => loc w⟩
   -- Only laws that rely on the host need the write-filtered premises.
   let ⟨kept,admit⟩ := HostPromise.withoutReads (writesBefore work ps first) ps
   let h ← class? kept ready first <|> MachineCollection.check? kept ready first <|>
     MachineCollection.publish? kept ready (MachineFreeze.check? kept) first <|>
-    MachineCollection.publish? kept ready (MachineDivision.check? kept) first <|>
-    MachineCollection.publish? kept ready (MachineSymbol.check? kept) first
-  return ⟨h.ticks,h.next,fun w hw => h.localStep w (admit w hw),fun w hw => h.step w (admit w hw)⟩
+    MachineCollection.publish? kept ready (MachineSymbol.check? kept) first <|>
+    MachineCollection.publish? kept ready (MachineClosedExpression.check? kept) first
+  return ⟨⟨h.ticks,h.next,fun w hw => h.step w (admit w hw)⟩,fun w hw => h.localStep w (admit w hw)⟩
 
 def peerRegion (peers : List LinkedUnit) (r : Nat) : Bool :=
   r == 0 || peers.any (fun u => u.id+1 == r)
@@ -214,6 +217,63 @@ def acrossReading? (ps : List HostPromise) (peers : List LinkedUnit)
       by simp only [peerRegion, Bool.or_eq_true]; exact Or.inr (List.any_eq_true.mpr ⟨u,mem,by simp⟩)
     exact ⟨⟨fun eq => ok.1 (eq ▸ inside),inside⟩,
       peerFrame away (List.all_eq_true.mp checked.scopes u mem) n w⟩⟩,next⟩
+
+/-- A declaration can cross peers that read the same bindings. Its value
+depends only on `sources`, which are initialized in the reached state. The
+peers may read those cells directly, in any operand, but neither their
+closures, assignments nor reachable heap may mention them. Everything the
+peers run before or after such a read therefore leaves it unchanged. -/
+def acrossSharedReads? (ps : List HostPromise) (s : State World.probe) (peers : List LinkedUnit) :
+    (row : LinkedUnit) → Option (Across ps s peers row)
+  | (id,.decl kind x e,env) => do
+    let sources := (e.free.filterMap (env.vars.lookup ·)).filter (·.region != id+1)
+    let allowed := fun node : HeapNode => decide (node.addr.region ≠ id+1 ∧ node ∉ sources.map HeapNode.cell)
+    let .isTrue own := (inferInstance : Decidable (LinkedBehavior.inRegion (id+1) env x = true)) | none
+    let .isTrue ok := (inferInstance : Decidable (s.region = 0 ∧ (∀ c ∈ sources, c.region ≠ id+1) ∧
+      (∀ u ∈ peers, u.id+1 ≠ id+1 ∧ u.id+1 ∉ sources.map (·.region)) ∧
+      ∀ u ∈ peers, (MachineLexicalRead.checkStmt sources s.cellAt allowed u.env u.stmt).isSome)) | none
+    let ⟨arg⟩ ← MachineRegion.checkWith (id+1) (· ∈ sources) env e
+    let b ← MachinePrefix.ordinary? false s (id,.decl kind x e,env)
+    let .isTrue closed := (inferInstance : Decidable (accessOk s [] allowed = true)) | none
+    let run (w : World) (d : Display) (n : Nat) (enough : b.threshold ≤ n+2) :
+        step (n+2) (id,.decl kind x e,env) (linkState w d s) = .ok .normal (linkState w d b.next) :=
+      (b.run _ w trivial d).trans (ite_eq_right (Nat.not_lt.mpr enough))
+    return ⟨b.threshold,b.next,fun w _ => run w,by
+      intro w _ d n enough
+      let R := (· ∈ sources)
+      let A := fun node => allowed node = true
+      let G := fun g => g ∉ sources.map (·.region)
+      have away : Away (id+1) R A :=
+        ⟨fun _ h => (of_decide_eq_true h).1,fun a h mem => (of_decide_eq_true h).2 (List.mem_map_of_mem mem)⟩
+      have fresh (a : Addr) (h : Runs G (id+1) a.region) : A (.obj a) ∧ A (.cell a) :=
+        ⟨decide_eq_true ⟨h.1,by simp⟩,decide_eq_true ⟨h.1,fun mem => by
+          obtain ⟨c,hc,eq⟩ := List.mem_map.mp mem
+          cases eq
+          exact h.2 (List.mem_map_of_mem hc)⟩⟩
+      have frame {u : LinkedUnit} (mem : u ∈ peers) : MachineLexicalRead.FrameOn G (id+1) R s.cellAt A (FlowSafe A)
+          (Machine.execStmt (n+2) u.env u.stmt : M w Flow) := by
+        obtain ⟨⟨reads⟩,_⟩ := Option.isSome_iff_exists.mp (ok.2.2.2 u mem)
+        exact MachineLexicalRead.statement away ok.2.1 (fun a h => (fresh a h).1)
+          (fun a h => (fresh a h).2) (fun _ => decide_eq_true ⟨Ne.symm (Nat.succ_ne_zero _),by simp⟩) reads n
+      have active {u : LinkedUnit} (mem : u ∈ peers) : Runs G (id+1) (u.id+1) := ok.2.2.1 u mem
+      refine replayEffects (H := MachineLexicalRead.Fixed R s.cellAt) (G := G) (R := R) (A := A) peers
+        (MachineRegion.declaration (arg w) (fun _ found => LinkedBehavior.inRegion_owns own found) kind (n+2))
+        (run w d n enough) (fun _ _ => rfl) (fun _ _ => rfl) ?_ away (accessOk_sound closed)
+        (by constructor <;> simp [linkState]) ok.1 fun u mem => ⟨active mem,_,frame mem,fun z fixed heap cells =>
+          ⟨?_,?_⟩⟩
+      · intro u mem z f t access fixed ran c hc
+        obtain ⟨mid,done,rfl⟩ := inRegion_ok_state ran
+        have kept := (frame mem).preserves _ (access.withRegion (u.id+1)) (active mem)
+        rw [MachineLexicalRead.during_of (s := {z with region := u.id+1}) fixed,done] at kept
+        exact (kept.reads c hc).trans (fixed c hc)
+      · unfold step
+        rw [CoreJS.inRegion_result,CoreJS.inRegion_result,
+          MachineLexicalRead.during_of (s := {z with region := u.id+1}) fixed]
+      · unfold step
+        have moved := (MachineLexicalRead.Fixed.put ok.2.1 z heap cells).mpr fixed
+        rw [CoreJS.inRegion_result,CoreJS.inRegion_result,
+          MachineLexicalRead.during_of (s := {z.put (id+1) heap cells with region := u.id+1}) moved]⟩
+  | _ => none
 
 open MachinePrivateReset in
 private def reader? (call : LinkedUnit) : (u : LinkedUnit) →
@@ -374,13 +434,9 @@ def commute? (work : Prepared p q) (ps : List HostPromise)
       Thunk.mk fun _ => declaration? work ps s row) :
     Option (Across ps s pending row) := do
   let single : (xs : List LinkedUnit) → Option (Across ps s xs row)
-    | [call] => do
-      if let some move := acrossCall? ps call s row tryAllocation then return move
-      let ⟨kept,admit⟩ := HostPromise.withoutReads (writesBefore work ps row) ps
-      let h ← methodWrite? kept s call row
-      return ⟨h.ticks, {s.assign h.dest h.value with region := 0},
-        fun w hw d n enough => h.step w (admit w hw) d n enough,
-        fun w hw d n enough => writeRows h w (admit w hw) d n enough []⟩
+    | [call] => acrossCall? ps call s row (Thunk.mk fun _ =>
+        let ⟨kept,admit⟩ := HostPromise.withoutReads (writesBefore work ps row) ps
+        ⟨HostPromise.intrinsics kept,fun w hw => HostPromise.intrinsics_worlds (admit w hw)⟩) tryAllocation
     | _ => none
   if let some a := single pending then return a
   -- Both declaration frames start at the same checkpoint, even when the
@@ -406,6 +462,7 @@ def commute? (work : Prepared p q) (ps : List HostPromise)
   if let some ⟨a,_⟩ := acrossReading? ps pending s row (Thunk.mk fun _ => peerFrame? s pending roots) then return a
   if let some (h, proof) := init then
     if let some a := privateStep? ps s pending row h roots proof.down.2 then return a
+  if let some a := acrossSharedReads? ps s pending row then return a
   -- A single peer already used the same frame in acrossCall?.
   guard (tryAllocation && pending.length != 1)
   return (← allocation? ps s pending row (Thunk.mk fun _ => some (roots.propose s))).1.across

@@ -1,0 +1,100 @@
+/**
+ * The visual harness's thread sync: a scene's rows and bodies, each thread held whole as a window
+ * that has caught up holds it, or in the sync state the scene names.
+ */
+import { createContext, type JSX, type ReactNode, useContext, useSyncExternalStore } from "react";
+
+import type { ThreadEntity, ThreadPayloadReference } from "../../../history_service/api/history/history_service_pb";
+import type { Payload, ThreadState, ThreadSync } from "../sessions/thread_sync";
+import { Listeners } from "../transport/listeners";
+import type { StreamConnection } from "../transport/stream_reader";
+
+/** How a scene's threads stand with History, whatever their rows. */
+export type FixtureSyncState =
+  /** Every row, followed live. */
+  | "live"
+  /** No row yet: a window opening without saved Events shows none until it has caught up. */
+  | "catchingUp"
+  /** Every row, while the stream that follows them is retried after `lastError`. */
+  | "reconnecting"
+  /** No window: opening the thread fails with `lastError` and is retried. */
+  | "unavailable";
+
+export const FIXTURE_SYNC_ERROR = "thread stream is temporarily unavailable";
+
+export interface FixtureThreads {
+  rows(threadId: string): ThreadEntity[];
+  /** The body a reference names, as far as its revision reaches; null if it has none yet. */
+  body(reference: ThreadPayloadReference): string | null;
+  state(): FixtureSyncState;
+}
+
+/** A thread sync over `threads`; `changed` tells the threads' readers to read them again. */
+export function fixtureThreadSync(threads: FixtureThreads): { sync: ThreadSync; changed: () => void } {
+  const changes = new Listeners();
+  let version = 0;
+  let shownState = threads.state();
+  // One object per state, as a window keeps its connection until it changes: the stream status
+  // registry re-reports a connection whenever its identity changes.
+  let connection = connectionFor(shownState, Date.now());
+  const ThreadContext = createContext<string | null>(null);
+
+  function useThreadId(): string {
+    useSyncExternalStore(changes.subscribe, () => version);
+    const threadId = useContext(ThreadContext);
+    if (threadId === null) throw new Error("thread rows are read inside a Thread");
+    return threadId;
+  }
+
+  function Thread({ threadId, children }: { threadId: string; children: ReactNode }): JSX.Element {
+    return <ThreadContext.Provider value={threadId}>{children}</ThreadContext.Provider>;
+  }
+
+  function useThread(): ThreadState {
+    const threadId = useThreadId();
+    if (shownState === "unavailable") return { window: null, error: FIXTURE_SYNC_ERROR };
+    return {
+      window: {
+        rows: shownState === "catchingUp" ? [] : threads.rows(threadId),
+        caughtUp: shownState !== "catchingUp",
+        olderAvailable: false,
+        loadingOlder: false,
+        loadOlder: () => undefined,
+        connection,
+        error: null,
+        retry: () => undefined,
+      },
+      error: null,
+    };
+  }
+
+  function useCommandRows(commandIds: readonly string[]): ThreadEntity[] {
+    const selected = new Set(commandIds);
+    return threads.rows(useThreadId()).filter((row) => row.entity.case === "command" && selected.has(row.entityId));
+  }
+
+  function usePayload(reference: ThreadPayloadReference): Payload {
+    useThreadId();
+    return { body: threads.body(reference), error: null, retry: () => undefined };
+  }
+
+  return {
+    sync: { Thread, useThread, useCommandRows, usePayload },
+    changed: () => {
+      const state = threads.state();
+      if (state !== shownState) {
+        // A reconnecting stream counts its outage from when the scene's sync last left `live`.
+        connection = connectionFor(state, shownState === "live" ? Date.now() : connection.since);
+        shownState = state;
+      }
+      version++;
+      changes.notify();
+    },
+  };
+}
+
+function connectionFor(state: FixtureSyncState, since: number): StreamConnection {
+  return state === "reconnecting"
+    ? { phase: "reconnecting", since, attempt: 1, lastError: FIXTURE_SYNC_ERROR }
+    : { phase: "live", since };
+}

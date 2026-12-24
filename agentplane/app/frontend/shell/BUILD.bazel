@@ -141,7 +141,6 @@ ts_library(
         "//agentplane/app/frontend/sessions:live",
         "//agentplane/app/frontend/sessions:page",
         "//agentplane/app/frontend/sessions:thread_sync",
-        "//agentplane/app/frontend/sessions/electric:sync",
         "//agentplane/app/frontend/system",
         "//agentplane/app/frontend/transport:stream_status",
         "//agentplane/app/frontend/ui:icons",

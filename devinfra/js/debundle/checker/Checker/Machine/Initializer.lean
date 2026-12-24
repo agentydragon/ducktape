@@ -232,19 +232,6 @@ theorem assignBudget {env : Env} {x : Name} {c : Addr} {s : State w} {old : Val}
   cases rhs <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at lit <;>
     subst lit <;> rfl
 
-/-- Reading a live alias leaves the state intact for the declaration frame. -/
-theorem aliasInitializer {s : State w} {env : Env} {f : Name} {v : Val}
-    (read : readVar env f s = .ok v s) (kind : DeclKind) (x : Name) (n : Nat) :
-    Machine.execStmt (n+8) env (.decl kind x (.var f)) s =
-      ((if kind == .var then writeVar env x v else initVar env x v) >>= fun _ => pure .normal) s := by
-  let stack := [Frame.declStmt env kind x]
-  change ((Next.over stack <$> guarded (do give (.val (← readVar env f)))) >>=
-    Machine.run (n+6) >>= Ret.flow?) s = _
-  simp only [M.bind_apply, value_ok read]
-  have done := congrFun (finish (w := w) env kind x v (n+3)) s
-  simp only [M.bind_apply] at done
-  exact done
-
 end Debundle.Checker.SharedPrefix
 
 end

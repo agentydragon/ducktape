@@ -39,6 +39,26 @@ theorem writable_of_writableAt {w : World} {s : State w} {a : Addr} (h : writabl
     obtain ⟨⟨old, rfl⟩, rfl⟩ := And.intro (Option.isSome_iff_exists.mp h.1) h.2
     exact ⟨old, hc⟩
 
+/-- The number of objects and bindings in each region, except the one that allocates, and the
+existence and mutability of every binding. These survive any run, whatever it can reach. -/
+structure SameLayout (s t : State W) : Prop where
+  rows : ∀ r, r ≠ s.region → (t.heap[r]?).map Array.size = (s.heap[r]?).map Array.size ∧
+    (t.cells[r]?).map Array.size = (s.cells[r]?).map Array.size
+  bindings : ∀ a b, s.cellAt a = some b → ∃ v, t.cellAt a = some ⟨v, b.mutable⟩
+
+theorem SameLayout.of_stores {s t : State W} (heap : t.heap = s.heap) (cells : t.cells = s.cells) :
+    SameLayout s t :=
+  ⟨fun _ _ => by simp only [heap, cells, and_self], fun _ b h => ⟨b.value, by
+    simpa only [State.cellAt, cells] using h⟩⟩
+
+theorem SameLayout.trans {s t u : State W} (h : SameLayout s t) (h' : SameLayout t u)
+    (region : t.region = s.region) : SameLayout s u :=
+  ⟨fun r ne =>
+      ⟨((h'.rows r (region ▸ ne)).1).trans (h.rows r ne).1, ((h'.rows r (region ▸ ne)).2).trans (h.rows r ne).2⟩,
+    fun a b found => by
+      obtain ⟨v, mid⟩ := h.bindings a b found
+      exact h'.bindings a ⟨v, b.mutable⟩ mid⟩
+
 /-- The protected region and read bindings are unchanged; allocation stays in the current region. -/
 structure Preserves (r : Nat) (R : Addr → Prop) (s t : State W) : Prop where
   heap : t.heap[r]? = s.heap[r]?
@@ -54,6 +74,7 @@ structure Preserves (r : Nat) (R : Addr → Prop) (s t : State W) : Prop where
   regions : t.heap.size = s.heap.size ∧ t.cells.size = s.cells.size
   jobs : s.jobs.toList <+: t.jobs.toList
   errors : s.microtaskErrors.toList <+: t.microtaskErrors.toList
+  layout : SameLayout s t
 
 /-- Preservation includes exceptions: a conversation can catch them and continue. -/
 def Res.Preserves (result : Res W α) (r : Nat) (R : Addr → Prop) (s : State W) : Prop :=
@@ -96,7 +117,7 @@ structure Frames (r : Nat) (R : Addr → Prop) (m : M W α) : Prop where
 theorem Preserves.effects (r R) (s : State W) (out : Array String) (world : Host W) :
     Preserves r R s { s with out, world } :=
   ⟨rfl, rfl, fun _ _ => rfl, rfl, fun _ h => h, fun _ _ _ => rfl, fun _ _ _ _ h => h,
-    fun _ h => h, ⟨rfl, rfl⟩, List.prefix_refl _, List.prefix_refl _⟩
+    fun _ h => h, ⟨rfl, rfl⟩, List.prefix_refl _, List.prefix_refl _, .of_stores rfl rfl⟩
 
 theorem Preserves.refl (r : Nat) (R : Addr → Prop) (s : State W) : Preserves r R s s :=
   Preserves.effects _ _ _ _ _
@@ -110,7 +131,7 @@ theorem Preserves.trans {r : Nat} {R : Addr → Prop} {s t u : State W} (h : Pre
       (h.rootOwnAbsent active key promise offered absent)),
     (fun a ha => h'.writable a (h.writable a ha)),
     ⟨h'.regions.1.trans h.regions.1, h'.regions.2.trans h.regions.2⟩,
-    h.jobs.trans h'.jobs, h.errors.trans h'.errors⟩
+    h.jobs.trans h'.jobs, h.errors.trans h'.errors, h.layout.trans h'.layout h.region⟩
 
 theorem Res.Preserves.trans {r : Nat} {R : Addr → Prop} {s t : State W} {result : Res W α}
     (h : CoreJS.Preserves r R s t) (h' : result.Preserves r R t) : result.Preserves r R s := by

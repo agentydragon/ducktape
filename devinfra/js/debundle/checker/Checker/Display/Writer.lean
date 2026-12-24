@@ -1,6 +1,5 @@
 module
 
-public import Checker.SharedPrefix
 public import EsmSplit.CoreJS.BindingUpdate
 public import EsmSplit.CoreJS.OwnDataRead
 public import EsmSplit.CoreJS.RetainedCallback
@@ -10,45 +9,7 @@ import EsmSplit.CoreJS.Machine.MachineCall
 
 namespace Debundle.Checker.DisplayWriter
 
-open CoreJS CoreJS.LinkedBehavior
-
-/-- Static initialization for a schedule of Boolean cells and hoisted
-declarations. It uses the actual linked scopes and never calls the evaluator. -/
-def initializeCells : List LinkedUnit → State World.probe → Option (State World.probe)
-  | [], s => some s
-  | (_, stmt, env) :: rest, s =>
-    match stmt with
-    | .funDecl _ => initializeCells rest {s with region := 0}
-    | .decl .let_ name (.bool bit) =>
-      match env.vars.lookup name with
-      | some cell => initializeCells rest ({s with region := 0}.assign cell (.bool bit))
-      | none => none
-    | _ => none
-
-open CoreJS.Machine in
-/-- A checked prefix contains only hoisted declarations and Boolean lexical
-initializers. Each statement gets the same budget, regardless of prefix length. -/
-theorem initializeCells_machine {us : List LinkedUnit} {s t : State World.probe}
-    (checked : initializeCells us s = some t) (w : World) (d : Display) (n : Nat) :
-    Machine.runUnits (n + 5) us (linkState w d s) = .ok () (linkState w d t) := by
-  induction us generalizing s with
-  | nil => cases checked; rfl
-  | cons u rest ih =>
-    obtain ⟨id, stmt, env⟩ := u
-    unfold initializeCells at checked
-    split at checked
-    · exact ih checked
-    · split at checked
-      · rename_i cell found
-        have decl (x : Name) (b : Bool) :
-            (Machine.execStmt (n + 5) env (.decl .let_ x (.bool b)) : M w Flow) =
-              (initVar env x (.bool b) >>= fun _ => pure .normal) :=
-          SharedPrefix.finish env .let_ x (.bool b) n
-        rw [Machine.runUnits]
-        simp only [CoreJS.inRegion, M.bind_apply, decl, initVar, found, setCell, modifyState]
-        exact ih checked
-      · contradiction
-    · contradiction
+open CoreJS
 
 /-- The caller specifies the expected exit. Compare the complete closure
 body even if the host never chooses to deliver this callback. -/
