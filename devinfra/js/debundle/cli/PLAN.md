@@ -119,7 +119,7 @@ and initialization at each reached cell and compares both orders through
 the 14-tick boundary. It also covers a native constructor crossing a
 numeric constant in either direction on the original rows. The [adjacent checker](../checker/Checker/Machine/Exchange.lean)
 replays the submitted positions on the linked rows. A failed crossing
-retains the two original unit IDs for diagnostics. [Property rotations](../checker/Checker/Machine/Capture.lean) check the original rows
+retains the two original unit IDs for diagnostics. [Property rotations](../checker/Checker/Machine/Compose.lean) check the original rows
 with the effective host promises.
 
 The [linked step](../checker/Checker/LinkedExchange.lean) now checks array

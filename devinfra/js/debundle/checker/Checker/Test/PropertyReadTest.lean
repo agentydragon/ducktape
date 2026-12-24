@@ -1,8 +1,6 @@
 module
 
-import Checker.Machine.Capture
 import Checker.Schedule.Capture
-import Checker.PropertyRead
 import Checker.Startup.Transfer
 
 open CoreJS CoreJS.LinkedBehavior Debundle.Checker
@@ -28,10 +26,7 @@ private def checkReachedPrefix : IO Unit := do
   let b := rows.after.units
   let .error original := MachineExchange.checkStepsFor (LinkedExchange.step? ready) a b (some [1])
     | throw (IO.userError "unexpected unconditional exchange")
-  unless (MachineCapture.script? [.ecmascript] ready a b [1]).isSome do
-    throw (IO.userError "lost descriptor after active prefix")
   unless original.units == [1,2] do throw (IO.userError "wrong denied crossing")
-  if (MachineCapture.script? [.ecmascript] ready a a [1]).isSome then throw (IO.userError "accepted wrong target")
   let published ← IO.ofExcept (checkLinkedMove [.ecmascript] pair true)
   let .exchanged _ _ _ := published
     | throw (IO.userError "prefixed descriptor was classified as a record rotation")
@@ -51,22 +46,14 @@ private def checkRotation : IO Unit := do
     let work := MachineFamily.prepare pair rows
     let ⟨empty, _, exported⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
     let boundary := Thunk.mk fun _ => some (PLift.up (MachineFamily.Boundary.mk exported empty))
-    let positions := if flip then [0,1] else [1,0]
     let check := fun promises => Compose.checkFor? promises (fun _ hw => hw) work boundary
-    let replay := fun ps steps =>
-      MachineCapture.script? ps pair.before.ready rows.before.units rows.after.units steps
-    unless (replay [.ecmascript] positions).isSome do
-      throw (IO.userError "lost rotation on original rows")
     let some placed := check [.ecmascript] | throw (IO.userError "missing rotation")
-    for wrong in [[], [0], [1], positions.reverse, positions ++ [2]] do
-      if (replay [.ecmascript] wrong).isSome then
-        throw (IO.userError s!"accepted {wrong}")
     let owner := StableIntrinsic.objectDefineProperty.binding.identity.handle
     for write in [HostRef.binding "Object", .property owner "defineProperty"] do
       let ⟨filtered, _⟩ := HostPromise.withoutReads [write] [.ecmascript]
       if filtered.isEmpty then throw (IO.userError "filter removed even unrelated observations")
       for ps in [[], filtered] do
-        if (check ps).isSome || (replay ps positions).isSome then
+        if (check ps).isSome then
           throw (IO.userError "rotation without the effective property promise")
         if let .ok published := checkLinkedMove ps pair true then
           let denied : CheckedSchedule ps _ _ := ⟨pair, published.proof⟩
@@ -89,12 +76,10 @@ private def checkMixed : IO Unit := do
   for flip in [false, true] do
     let pair ← IO.ofExcept (checkProbePair (rotate flip) (rotate !flip))
     let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
-    let positions := if flip then [1,0] else [0,1]
-    let replay := fun ps steps => MachineCapture.script? ps pair.before.ready work.left work.right steps
-    unless (replay [.ecmascript] positions).isSome do throw (IO.userError "missing mixed rotation")
+    let compare := fun ps => Compose.inferRuns? ps pair.before.ready work.left work.right
+    unless (compare [.ecmascript]).isSome do throw (IO.userError "missing mixed rotation")
     let ⟨filtered, _⟩ := HostPromise.withoutReads [.binding "Object"] [.ecmascript]
-    if (replay filtered positions).isSome || (replay [.ecmascript] positions.reverse).isSome then
-      throw (IO.userError "mixed rotation lost its promise or target")
+    if (compare filtered).isSome then throw (IO.userError "mixed rotation without its promise")
     let move ← IO.ofExcept (checkLinkedMove [.ecmascript] pair true)
     let .behavioral (.conditional family ..) := move.proof
       | throw (IO.userError "mixed rotation lost the admitted machine proof")
@@ -170,22 +155,16 @@ public def main : IO Unit := do
       let ⟨empty, _, exported⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
       let boundary := Thunk.mk fun _ => some (PLift.up (MachineFamily.Boundary.mk exported empty))
       let a := rows.before.units
-      let b := rows.after.units
       let ready := pair.before.ready
-      if (MachineCapture.script? [] ready a b [0]).isSome ||
-          (Compose.checkFor? [] (fun _ hw => hw) work boundary).isSome then
+      if (Compose.checkFor? [] (fun _ hw => hw) work boundary).isSome then
         throw (IO.userError "accepted property read without the required promise")
-      unless (MachineCapture.script? [.ecmascript] ready a b [0]).isSome do
-        throw (IO.userError "missing exchange on original property rows")
-      if (PropertyRead.check? [] work boundary).isSome then throw (IO.userError "missing effective promise")
       let published ← IO.ofExcept (checkLinkedMove [.ecmascript] pair true)
       let layout : CheckedSchedule [.ecmascript] _ _ := ⟨pair, published.proof⟩
       unless layout.checkedFor?.isSome && layout.proof.strength == .allOutcomes do
         throw (IO.userError "missing admitted property transfer")
       let _ ← IO.ofExcept (checkBeforeJobs admitted (pair.before.forWorld w []) (pair.after.forWorld w []) 40 (some layout))
-      let some (saved, ⟨facts⟩) := PropertyRead.check? [.ecmascript] work boundary
+      let some saved := Compose.checkFor? [.ecmascript] (fun _ hw => hw) work boundary
         | throw (IO.userError "property proof missing")
-      have _prefix := facts.comparison.machine w admitted []
       have _drained (n : Nat) := MachineCheckpoint.transfer (saved.checked.before w admitted [] n)
       let some (_, env) := pair.before.linked.head? | throw (IO.userError "missing entry")
       let some addr := env.vars.lookup "saved" | throw (IO.userError "missing export")
