@@ -102,6 +102,51 @@ def captureConflicts (ps : List HostPromise) (source candidate : List LinkedUnit
     guard (displaced readers before after)
     return ⟨method, readers⟩
 
+/-- The global an expression reads before it does anything else. -/
+private def firstGlobal? : Expr → Option String
+  | .prim (.globalRef name) [] | .host name => some name
+  | .get e _ | .callMethod e _ _ | .chain e _ _ | .call e _ | .new e _
+  | .unary _ e | .binary _ e _ | .logical _ e _ | .cond e _ _ | .seq e _
+  | .spreadArg e | .derived _ _ e _ _ | .arr (e :: _) => firstGlobal? e
+  | _ => none
+
+/-- Two units whose first action asks the host. A host can answer according
+to which one asks first, so no proof can cover their exchange. -/
+structure HostOrderConflict where
+  earlier : Nat × String
+  later : Nat × String
+
+/-- The adjacent pair that stopped a proof can be incidental: it depends on
+how the remaining units are lined up. Look for a unit that one side of the
+pair really cannot cross. Globals fixed by a promise do not count. This only
+explains a refusal; finding nothing proves nothing. -/
+def hostOrderConflict? (ps : List HostPromise) (source candidate : List LinkedUnit)
+    (earlier later : Nat) : Option HostOrderConflict := do
+  let refs := (HostPromise.premisesFor ps).refs
+  let reads (u : LinkedUnit) : Option (Nat × String) := do
+    let name ← match u.stmt with
+      | .expr e | .decl _ _ e => firstGlobal? e
+      | _ => none
+    guard (refs.lookup (.binding name)).isNone
+    return (u.id, name)
+  let before := source.map LinkedUnit.id
+  let position : Std.HashMap Nat Nat := .ofList (candidate.zipIdx.map fun (u, i) => (u.id, i))
+  let at? (id : Nat) := do
+    let i ← before.findIdx? (· == id)
+    return (i, ← position[id]?, ← reads (← source[i]?))
+  let crossing : Option HostOrderConflict := do
+    let (i, moved, read) ← at? later
+    let found ← (source.take i).findSome? fun u => do
+      guard ((← position[u.id]?) > moved)
+      reads u
+    return ⟨found, read⟩
+  crossing <|> do
+    let (i, moved, read) ← at? earlier
+    let found ← (source.drop (i+1)).findSome? fun u => do
+      guard ((← position[u.id]?) < moved)
+      reads u
+    return ⟨read, found⟩
+
 end Debundle.Checker.Schedule
 
 end

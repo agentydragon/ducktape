@@ -2602,6 +2602,13 @@ preserves the earlier state through construction.
 
 ## Design updates
 
+A refusal used to name the adjacent pair where the last proof stopped. That
+pair depends on how the remaining units line up, so either unit can be
+incidental. [`hostOrderConflict?`](../checker/Checker/Schedule/Capture.lean)
+now looks for a unit that one of them really cannot cross: both read a global
+as their first action, and no promise fixes either global. It only explains
+the refusal.
+
 [`EquivalentPublication`](Cli/Application/PublishGraph.lean) now quantifies
 over `HostPromise.Worlds` of the promises named on the command line. The proof
 already carried them; publication used to require that there were none.

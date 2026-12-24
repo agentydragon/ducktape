@@ -40,44 +40,37 @@ and [proof map](PROOF_MAP.md) identify the checks to extend.
    missing expression from a complete input to extend the [shared proof](cli/ALGORITHM.md#composition-of-exact-rows).
    Check the reached operands in each order and pair the split with an
    unsafe control.
-4. **Name the units that cannot swap.** Without `ecmascript`, the full
-   Excalidraw split is refused because `new Map` (unit 1560) runs ahead of
-   `Math.min` (unit 176) and other built-in uses. The refusal names unit 1551
-   instead, an arrow function that is not the cause. It reports the first
-   adjacent pair in the residual order that no rule covers. Prefer a crossed
-   unit that also needs the host, and test it with
-   `const f = () => 1; const a = Math.min; const b = new Map`, moving `b` first.
-5. **Try a new complete library.** The [nine strict examples](integration/library_splits/COMPLEXITY_LADDER.md#strict-checks-on-complete-bundles)
+4. **Try a new complete library.** The [nine strict examples](integration/library_splits/COMPLEXITY_LADDER.md#strict-checks-on-complete-bundles)
    are controls. Try a complete minified Immer entry. Call `produce` with
    a nested update and check that the original is intact and an untouched
    branch keeps its identity. Author the upstream layout, report source recovery
    separately from certification and reproduce any blocker on a synthetic
    input. [Lodash](integration/library_splits/lodash/README.md) still
    needs implementation-defined function text for strict startup.
-6. **Check a second stateful client.** The [held reader](cli/PLAN.md#after-startup-a-stateful-caller)
+5. **Check a second stateful client.** The [held reader](cli/PLAN.md#after-startup-a-stateful-caller)
    already covers one sequence. Reuse its proof on a different installed
    split with a saved callback and an intervening write. Check each result
    and the state after a throw. Require success on the source and transfer
    to the reinstalled output before reporting that specific claim.
-7. **Make selector failures actionable.** Start with the first conflicting
+6. **Make selector failures actionable.** Start with the first conflicting
    capture in a multi-statement template. Show its source span and the
    competing owners for the same input in the [diagnostics](#selector-outcome-diagnostics).
    Keep the interactive budget. The author chooses the fix.
-8. **Identify exhausted resources.** Carry the source site, operation and
+7. **Identify exhausted resources.** Carry the source site, operation and
    limit through the [verdict](cli/README.md#certified-startup).
    Start with [string expansion and Proxy dispatch](TODO.md#implementation-limits-that-can-block-a-certificate).
    Distinguish exhaustion, unsupported semantics and a real throw.
-9. **Measure scaling on changed orders.** Vary shared prefix length, crossings
+8. **Measure scaling on changed orders.** Vary shared prefix length, crossings
    and live receivers independently. Include a late refusal. Count row
    evaluations and script visits, then measure time and peak memory on
    [complete entries](integration/library_splits/PLAIN_COST.md#repeating-the-measurement).
    Optimize the dominant stage with identical verdicts and output.
-10. **Check later loads in the deployed app.** Start with one
-    [browser action](#browser-follow-up) that loads a locale. Compare the
-    resolved URL, loaded module and visible result on both deployments.
-    Change the referrer or remove the target in a standalone control.
-    State which [loader assumptions](docs/import_guarantees.md#deployment-realization)
-    remain outside the proof.
+9. **Check later loads in the deployed app.** Start with one
+   [browser action](#browser-follow-up) that loads a locale. Compare the
+   resolved URL, loaded module and visible result on both deployments.
+   Change the referrer or remove the target in a standalone control.
+   State which [loader assumptions](docs/import_guarantees.md#deployment-realization)
+   remain outside the proof.
 
 Keep arbitrary [host interaction](cli/PLAN.md#deferred-work)
 as research. Recheck historical [acceptance findings](docs/acceptance_gaps.md)

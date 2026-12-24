@@ -280,6 +280,19 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
       { reason, units := ids.eraseDups, scheduleFailure := some {failure with bindingConflict := refusal.bindingConflict} }
     let .isTrue allowed := (inferInstance : Decidable (allowInitializerSwap = true)) |
       throw (located refusal.units exact exact failed.reason (scheduleDifference := refusal.scheduleDifference))
+    let missing (id : Nat) := ((before.find? (·.id == id)).bind fun u =>
+      (OrdinaryEnum.site? u).map fun ⟨site, _⟩ => site.missingPromises promises).getD []
+    let mayThrow (id : Nat) (crossed : Option Nat) :=
+      s!"unit {id} may throw ahead of units it follows in the source" ++
+        (crossed.map fun earlier => s!", including unit {earlier}").getD ""
+    if refusal.bindingConflict.isNone then
+      if let some conflict := refusal.exchange.bind fun e =>
+          Schedule.hostOrderConflict? promises before after e.pair.1 e.pair.2 then
+        let (a, first) := conflict.earlier
+        let (b, second) := conflict.later
+        let obligation := s!"{mayThrow b (some a)}; unit {a} reads the global `{first}` and unit {b} reads the global `{second}`, so the page can observe their order"
+        throw (located [a, b] s!"move changes executable source order: cannot exchange units {a} and {b}; {obligation}" obligation failed.reason
+          (some (.initializerMayThrowAhead b (missing b))) (crossed := some a))
     if let some (id, first) := throwingAdvance? promises pair.before.ready before after then
       -- Only blame a possible throw for the pair that stopped the proof.
       let blocked := stopped.map (·.pair)
@@ -287,12 +300,9 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
           | none => some first
           | some (earlier, later) => if id == later then some (some earlier) else none)
         | throw (located refusal.units exact exact failed.reason)
-      let missing := ((before.find? (·.id == id)).bind fun u =>
-        (OrdinaryEnum.site? u).map fun ⟨site, _⟩ => site.missingPromises promises).getD []
-      let obligation := s!"unit {id} may throw ahead of units it follows in the source" ++
-        (crossed.map fun earlier => s!", including unit {earlier}").getD ""
+      let obligation := mayThrow id crossed
       throw (located (refusal.units ++ [id]) s!"{exact}; {obligation}" obligation failed.reason
-        (some (.initializerMayThrowAhead id missing)) (crossed := crossed))
+        (some (.initializerMayThrowAhead id (missing id))) (crossed := crossed))
     if !work.get.sameOrder && changed.get.isSome then
       throw (located refusal.units exact exact failed.reason)
     if !exportsMatchFrom pair.before pair.after then

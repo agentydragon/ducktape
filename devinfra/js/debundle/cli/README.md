@@ -1781,7 +1781,9 @@ When the linked schedule checker refuses, `scheduleFailure` retains its
 `obligation`, any named `movedUnits` and `crossedUnits` with source and
 candidate module positions (zero based), and the exact exchange refusal. The
 `reason` names the pair that stopped the last comparison tried, which can be a
-later pair than the exact one. If that pair's later unit may throw, the refusal
+later pair than the exact one. If one of the two reads a global as its first
+action and crosses another unit that does the same, the `reason` names those
+two units and the globals instead. If that pair's later unit may throw, the refusal
 carries `obligationCode: structural_initializer_may_throw_ahead` and the
 unit's linked ID in `pivotUnit`. For a recognized ordinary enum, `missingHostPromises` lists the missing prototype-key premises for its fresh-allocation rule. The linked cell and crossed-window checks still apply. A `regionWitness` records the protected region, its declaring `unit` when the
 region belongs to one, and the `pivotUnit` that would move. Its `subject`
