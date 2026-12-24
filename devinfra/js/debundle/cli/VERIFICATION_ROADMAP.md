@@ -641,8 +641,11 @@ it before its base.
 Run `checker_machine_class_members_test` and
 `checker_machine_class_members_axioms_test` for lexical class keys.
 Check the cutoff, symbol identity, merged accessors, deferred field keys
-and rejection of shadowed, host and coercing inputs. In
-`machine_heritage_test`, check a subclass with an aliased parent and a
+and rejection of shadowed, host and coercing inputs. For 70 literal methods,
+compare the complete published state with the machine at 286 ticks, require
+fuel exhaustion at 285 and reject a final key that reads the uninitialized
+class name. Check that the machine throws a reference error for that key.
+In `machine_heritage_test`, check a subclass with an aliased parent and a
 copied key at 15 and 16 ticks. Run `linked_class_pivot_test` for the
 exported subclass and a move before its key is initialized.
 

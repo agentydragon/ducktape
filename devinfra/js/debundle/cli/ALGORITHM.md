@@ -1922,7 +1922,10 @@ takes seven transitions and returns the well-known iterator symbol.
 A literal name takes one transition. For each [member](../checker/Checker/Machine/ClassMembers.lean),
 count a transition to enter the key, one to install the result and one
 to return from the rest of the list. Each member starts in the state
-left by its predecessor. The checker also proves that every shorter
+left by its predecessor. Inlining `prepend` lets the recursive call take
+ownership of that state. Only the tick count and optional field key are
+needed on return. Keeping the state alive there would copy the outer
+heap array for each method. The checker also proves that every shorter
 budget stops before completing the class.
 
 [Host rotation](../checker/Checker/Host/Rotation.lean) starts at the linked state.

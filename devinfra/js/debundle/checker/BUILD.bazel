@@ -4359,6 +4359,7 @@ executable_test(
     deps = [
         ":checker_machine_exchange",
         ":checker_machine_prefix",
+        "//devinfra/js/debundle:corejs_state_match",
     ],
 )
 
