@@ -1,7 +1,0 @@
-source_matches:
-  - match: |
-      var TTDDialogTabTrigger = AST_CONTAINS_STRING("ttd-dialog-tab-trigger");
-    bindings: [TTDDialogTabTrigger]
-imports:
-  - module: vendor/radix_ui/react_tabs/v1_0_2/src/tabs
-  - module: generated/interop/sidebar_and_canvas

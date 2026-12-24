@@ -118,7 +118,6 @@ lean_binary(
     visibility = [
         "//devinfra/js/debundle:__pkg__",
         "//devinfra/js/debundle/effects:__pkg__",
-        "//devinfra/js/debundle/integration/excalidraw/checks:__pkg__",
         "//devinfra/js/debundle/integration/library_splits:__pkg__",
         "//devinfra/js/debundle/lowering:__pkg__",
         "//devinfra/js/debundle/model:__pkg__",

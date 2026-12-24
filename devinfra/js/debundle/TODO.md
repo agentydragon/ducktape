@@ -65,9 +65,10 @@ and [proof map](PROOF_MAP.md) identify the checks to extend.
    evaluations and script visits, then measure time and peak memory on
    [complete entries](integration/library_splits/PLAIN_COST.md#repeating-the-measurement).
    Optimize the dominant stage with identical verdicts and output.
-9. **Check later loads in the deployed app.** Start with one
-   [browser action](#browser-follow-up) that loads a locale. Compare the
-   resolved URL, loaded module and visible result on both deployments.
+9. **Check later loads in the deployed app.** Pick a public
+   app that loads a chunk on demand (the [Kanban client](integration/kanban/README.md)
+   does not). Trigger one such load. Compare the resolved URL, loaded module and
+   visible result on both deployments.
    Change the referrer or remove the target in a standalone control.
    State which [loader assumptions](docs/import_guarantees.md#deployment-realization)
    remain outside the proof.
@@ -75,13 +76,6 @@ and [proof map](PROOF_MAP.md) identify the checks to extend.
 Keep arbitrary [host interaction](cli/PLAN.md#deferred-work)
 as research. Recheck historical [acceptance findings](docs/acceptance_gaps.md)
 before treating them as open bugs.
-
-### Browser follow-up
-
-**Excalidraw smoke coverage.** Exercise post-startup locale, font-subsetting
-and file-system imports. Capture a representative editor state with
-`VisualPage.capture()` for PR review. See the [public corpus and current
-browser checks](integration/excalidraw/README.md).
 
 ### Selector outcome diagnostics
 

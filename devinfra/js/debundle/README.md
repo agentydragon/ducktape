@@ -101,7 +101,7 @@ Required inputs: [`SUPPORT.md`](SUPPORT.md). Fragment covered by the model tests
 | [`translation/`](translation/README.md)                                     | Translation validator and its experiments                                                                 |
 | [`model/`](model/README.md)                                                 | Differential tests of CoreJS against Node                                                                 |
 | [`intrinsics/`](intrinsics/README.md)                                       | The ECMA-262 realm table, generated from the spec text and checked against Node                           |
-| [`integration/`](integration/)                                              | Kanban, Excalidraw and public-library splits                                                              |
+| [`integration/`](integration/)                                              | Kanban and public-library splits, page startup model, browser module checks                               |
 
 ### Modeling an ECMAScript algorithm
 
@@ -152,7 +152,7 @@ Keep realm premises beside the APIs they describe. [`ECMAScript/Premises.lean`](
 
 [Web/DOM.lean](EsmSplit/CoreJS/Runtime/Web/DOM.lean) implements the allocations a modeled document makes: the div from `createElement`, its inline style object, detached canvases and images, text nodes, and AbortController construction. A deployment supplies `DOM.Features` for the Window, Document and inline-style members it observed. A member seen only through `in` supplies a presence result, while resolving both the ambient binding and the Window property to an interface object needs the interface observation. An unobserved member stays unanswered.
 
-Keep captured values, feature observations, and startup world composition in the owning integration, such as [Excalidraw’s startup runner](integration/excalidraw/checks/EditorInit/). Put abstract call-effect summaries and generated member inventories with the effects analysis.
+Keep captured values, feature observations, and startup world composition in the owning integration, such as the [page startup runner](integration/page_startup/PageStartup/). Put abstract call-effect summaries and generated member inventories with the effects analysis.
 
 ## Checks
 
@@ -192,4 +192,3 @@ and reparses the staged output in Lean before publication. The CLI needs no Node
 - [Lessons from the experiment](docs/lessons_learned.md)
 - [Lean CI speed: where RBE time goes and options](docs/lean_ci_speed.md)
 - [Kanban split by source file](integration/kanban/README.md)
-- [Excalidraw placement and browser experiments](integration/excalidraw/checks/README.md)

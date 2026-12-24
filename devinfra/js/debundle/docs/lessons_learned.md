@@ -20,7 +20,7 @@ on both sides, that alone says nothing about the remaining code.
 Keep concrete worlds and recordings for differential tests. A deployment
 can name genuine assumptions such as how the loader resolves imports.
 Avoid adding fields to the deployment to feed a particular execution to
-the publication checker. See [what we want to recover](../integration/excalidraw/checks/README.md#what-a-successful-recovery-would-look-like).
+the publication checker. See [what we want to recover](https://github.com/agentydragon/ducktape/blob/e7358ce3/devinfra/js/debundle/integration/excalidraw/checks/README.md#what-a-successful-recovery-would-look-like).
 
 ### Retired proposals
 
@@ -121,7 +121,7 @@ model before using it for a move.
 - **Linking.** The terminal export, static provider and wrapper experiments
   needed the original binding cells, even for equal initial values. A getter
   on a metadata record can see a moved initializer through an export.
-  [Receiver-cell counterexample](../integration/excalidraw/checks/main.md#linking-the-receiver-before-hoisting)
+  [Receiver-cell counterexample](https://github.com/agentydragon/ducktape/blob/e7358ce3/devinfra/js/debundle/integration/excalidraw/checks/main.md#linking-the-receiver-before-hoisting)
 - **Stack readers.** A site map alone cannot justify a move. A reader can
   branch on the rendered line, and distinct sites can produce identical keys.
   [V8 control](../cli/tests/reporting/stack_presentation_test.mjs)

@@ -2212,8 +2212,7 @@ A modeled deployment can extend its executable world with
 viewport scale, current-event observation, Navigator strings, Worker type and clipboard capabilities
 that one deployment measured. A read it does not state stays with the underlying world. Its stable
 reads are given as `HostPremises`, so a page built from the environment satisfies them. It is not a
-host promise: a placement is still proved against the promises its spec invocation declares, and the
-Excalidraw fixture rechecks its choices against Chromium.
+host promise: a placement is still proved against the promises its spec invocation declares.
 
 `--host-promise window-property-undefined:<name>` promises that reading
 `window.<name>` yields `undefined` without side effects during initialization.

@@ -1,9 +1,0 @@
-source_matches:
-  - match: |
-      var DECLARATORS_BEFORE = null,
-        RadioGroup = AST_CONTAINS_STRING("RadioGroup__choice"),
-        DECLARATORS_AFTER = null;
-    bindings: [RadioGroup]
-imports:
-  - chunk: vendor/clsx_lib
-  - module: generated/interop/editor_panels

@@ -27,7 +27,7 @@ js_binary(
         "//:node_modules/esbuild",
     ],
     entry_point = "prepare.mjs",
-    visibility = ["//devinfra/js/debundle/integration/excalidraw/checks:__pkg__"],
+    visibility = ["//devinfra/js/debundle/integration/lowering_census:__pkg__"],
 )
 
 _LIBRARY_CERT_VARIANTS = [

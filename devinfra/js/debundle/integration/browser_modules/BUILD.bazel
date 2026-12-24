@@ -1,0 +1,20 @@
+load("//devinfra/python:defs.bzl", "py_test")
+
+py_test(
+    name = "browser_modules_test",
+    size = "medium",
+    srcs = ["browser_modules_test.py"],
+    data = ["//devinfra/js/debundle"],
+    env = {"DEBUNDLE": "$(rlocationpath //devinfra/js/debundle:debundle)"},
+    deps = [
+        "//:conftest",
+        "//testing:asgi",
+        "//testing/frontend_visual:context",
+        "//testing/frontend_visual:fixtures",
+        "@pypi//playwright",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@pypi//starlette",
+        "@rules_python//python/runfiles",
+    ],
+)

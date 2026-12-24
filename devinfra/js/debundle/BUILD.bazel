@@ -27,7 +27,6 @@ js_library(
     visibility = [
         "//devinfra/js/debundle/checker:__pkg__",
         "//devinfra/js/debundle/cli:__pkg__",
-        "//devinfra/js/debundle/integration/excalidraw/checks:__pkg__",
     ],
 )
 
@@ -4860,8 +4859,8 @@ lean_library(
 lean_binary(
     name = "corejs",
     visibility = [
-        "//devinfra/js/debundle/integration/excalidraw/checks:__pkg__",
         "//devinfra/js/debundle/integration/library_splits:__pkg__",
+        "//devinfra/js/debundle/integration/lowering_census:__pkg__",
         "//devinfra/js/debundle/model:__pkg__",
         "//devinfra/js/debundle/translation:__pkg__",
     ],
