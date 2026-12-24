@@ -326,3 +326,63 @@ and 12 shell calls across the session. Faster prefill alone did little
 for time to a correct change here. Prefer a model that can reach the
 same result in fewer steps. Keep the 129 s installed result and this
 one as individual outcomes, not an engine ranking.
+
+## 16:51–17:03 · First challenger and thinking mode
+
+[Ornith 1.5 9B Q4_K_M](https://huggingface.co/ornith-ai/Ornith-1.5-9B-GGUF/tree/abdd624b12ebf020b767fff532ff44fe552b28c3)
+passed the direct file-read round trip on b13676 Vulkan. A fresh 4k
+request took 9.96 s to start and decoded at 14.41 tok/s. The GGUF
+already keeps the thinking delimiters in previous assistant turns.
+
+I tried adding instructions to the 4B and 9B agents using the wrong
+OpenCode field (`prompt`). The outgoing requests lacked those instructions.
+The first 4B message history matched the earlier trial byte for byte
+after JSON normalization. Treat both as repeats. The 4B again claimed
+to have added a file without using the tools. The 9B passed after 23
+requests in 357 s. Check that the [agent system field](https://opencode.ai/config.json)
+actually changes the outgoing messages on the next attempt.
+
+With `--reasoning on --reasoning-budget 384` the original Qwen3.5 9B
+passed the JavaScript check in 30.79 s and the two-turn change in
+235.07 s and 13 requests. This also changed the provider to
+`@opencode/ai/providers/openai-compatible` with
+`compatibility.reasoningField = "reasoning_content"`, temperature 0.6,
+top-p 0.95, top-k 20 and min-p zero. Captured requests confirmed
+reasoning replay. The first request on resume reused only 2,580 tokens.
+The earlier template edit applies only with thinking disabled.
+
+### What the first 38 Qwen3.5 9B runs measured
+
+Each row counts temporary server launches with the same Q4_K_M weights.
+The initial installed-service baseline is separate. All 28 runtime runs
+used direct requests to llama-server. The two replays sent saved OpenCode
+requests directly. Only the eight agent attempts ran OpenCode itself.
+A run can contain several requests. A test of 4k tokens in a 139,264
+position allocation says little about performance or recall at 128k.
+
+Defaults here are one slot, Arc GPU, flash attention, 139,264 positions,
+Q4_0 K/V, reasoning off, no speculation and matching batch and microbatch.
+“New” means b13676. “Installed” means b12977. The table groups related
+conditions, including repeated measurements and unsuccessful attempts.
+
+| Launches | Workload            | Conditions                                                                                                                  |
+| -------: | ------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+|        6 | 4k                  | Installed and new Vulkan at batch 256, 512 and 1024                                                                         |
+|        1 | 4k                  | New Vulkan at 1024 with performance hold                                                                                    |
+|        2 | 4k                  | New Vulkan at 1024 with Q8_0/Q4_0 and Q8_0/Q8_0 K/V                                                                         |
+|        2 | 4k                  | New Vulkan at 512, 65,536 positions, F16 vs Q4_0 K/V                                                                        |
+|        1 | 4k                  | New Vulkan at 512 with `-t 1 -tb 4 --poll 0 --ctx-checkpoints 4 --cache-ram 0` together                                     |
+|        1 | 4k                  | New Vulkan at 1024 with `--spec-type ngram-mod`                                                                             |
+|        2 | 2k                  | New CPU only at 512, 65,536 positions, four P-cores vs eight cores, `--no-host`                                             |
+|        2 | 4k                  | OpenVINO at 512, 65,536 positions, F16 vs Q4_0 K/V                                                                          |
+|        2 | 4k                  | SYCL at 1024, 65,536 positions, Q4_0 vs Q8_0 K/V                                                                            |
+|        4 | 4k and 16k          | Installed and new Vulkan at 512 in both orders                                                                              |
+|        1 | 4k and 16k          | SYCL at 1024 with 65,536 positions                                                                                          |
+|        4 | Sustained 4k        | Both Vulkan builds at 256 on balanced and performance                                                                       |
+|        2 | Replayed resume     | New Vulkan at 512 with embedded and edited templates                                                                        |
+|        3 | OpenCode JavaScript | Installed Vulkan at 256, new at 512 with thinking off and on                                                                |
+|        5 | OpenCode coding     | Installed Vulkan at 256, new at 512 with an early termination, corrected retry, ineffective prompt override and thinking on |
+
+Use published coding evaluations to decide which weights to try.
+Use the local agent checks to detect broken tool use and score actual
+changes, and the direct tests to understand runtime costs.
