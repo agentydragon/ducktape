@@ -20,7 +20,6 @@ import {
   type ReadSessionEventsResponse,
   type ReadSessionObservationsRequest,
   type ReadSessionObservationsResponse,
-  type ReadThreadEntitiesResponse,
 } from "../../../history_service/api/history/history_service_pb";
 import {
   type BatchGetDispatchesResponse,
@@ -320,30 +319,6 @@ export async function setSessionAdmission(threadId: string, action: "close" | "r
     const outcome = cause instanceof ConnectError && cause.code !== Code.Unknown ? "refused" : "unconfirmed";
     throw new Error(`Session ${action} ${outcome}: ${displayableError(cause)}`, { cause });
   }
-}
-
-/** The Session or its fold may not have materialized. The caller's WatchSessionSummaries subscription
- * will observe when either becomes available. */
-export async function threadScope(
-  threadId: string,
-  signal?: AbortSignal
-): Promise<(ReadThreadEntitiesResponse & { cacheAccount: string | null }) | null> {
-  let cacheAccount: string | null = null;
-  const response = await readIfFound(() =>
-    historyServiceClient.readThreadEntities(
-      {
-        sessionId: threadId,
-        window: { case: "range", value: { startEntityIndex: 0n, limit: 1 } },
-      },
-      {
-        signal,
-        onHeader: (headers) => {
-          cacheAccount = headers.get("Agentplane-Cache-Account");
-        },
-      }
-    )
-  );
-  return response === null ? null : { ...response, cacheAccount };
 }
 
 export async function readThreadCommands(

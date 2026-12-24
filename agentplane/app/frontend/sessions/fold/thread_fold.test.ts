@@ -2,6 +2,8 @@ import { create, fromJson, toJson, type JsonValue, type MessageInitShape } from 
 import { describe, expect, it } from "vitest";
 
 import {
+  BodyCutSchema,
+  BodyField,
   CursorRangeSchema,
   ThreadCommandOutcome,
   ThreadFeedStatus,
@@ -271,4 +273,49 @@ it("advances past boundary records and execution progress without a row", () => 
     ["item", 3n],
     ["viewState", 3n],
   ]);
+});
+
+describe("a cut body", () => {
+  const started = observed(1, { case: "itemStarted", value: { itemId: "test-answer", kind: ItemKind.ASSISTANT_TEXT } });
+  const completed = (text: string) =>
+    observed(2, { case: "itemCompleted", value: { itemId: "test-answer", outcome: { case: "text", value: text } } });
+  const delta = (cursor: number, text: string) =>
+    observed(cursor, { case: "textDelta", value: { itemId: "test-answer", text } });
+  const cut = (cursor: number, keptBytes: number, fullBytes: number) =>
+    create(BodyCutSchema, {
+      cursor: BigInt(cursor),
+      field: BodyField.TEXT,
+      keptBytes: BigInt(keptBytes),
+      fullBytes: BigInt(fullBytes),
+    });
+  const text = (fold: ThreadFold) => {
+    const reference = item(fold, "test-answer").textRef;
+    if (reference === undefined) throw new Error("no text reference");
+    return { body: fold.body(reference), cut: fold.cut(reference)?.cursor ?? null };
+  };
+
+  it("folds the part of a completion that came, until the whole entry replaces it", () => {
+    const fold = new ThreadFold("test-session");
+    fold.add([started, completed("Test")], [cut(2, 4, 11)]);
+    expect(text(fold)).toEqual({ body: "Test", cut: 2n });
+    fold.add([completed("Test answer")]);
+    expect(text(fold)).toEqual({ body: "Test answer", cut: null });
+  });
+
+  it("stays cut by a streamed delta until that delta comes whole", () => {
+    const fold = new ThreadFold("test-session");
+    fold.add([started, delta(2, "Te")], [cut(2, 2, 4)]);
+    fold.add([delta(3, " answer")]);
+    expect(text(fold)).toEqual({ body: "Te answer", cut: 2n });
+    fold.add([delta(2, "Test")]);
+    expect(text(fold)).toEqual({ body: "Test answer", cut: null });
+  });
+
+  it("ignores an entry that comes no longer than the one it holds", () => {
+    const fold = new ThreadFold("test-session");
+    fold.add([started, completed("Test")], [cut(2, 4, 11)]);
+    const rows = fold.rows;
+    fold.add([completed("Test")], [cut(2, 4, 11)]);
+    expect(fold.rows).toBe(rows);
+  });
 });

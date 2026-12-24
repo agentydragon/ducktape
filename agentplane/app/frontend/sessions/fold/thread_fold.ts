@@ -8,10 +8,14 @@
  * The fold holds whatever entries the reader has read: a window of turns, the context before it,
  * items read by ID. They fold in cursor order. An entry that arrives below one already held, or a
  * dropped range, folds the held entries again from the first.
+ *
+ * A view's budgets can cut an entry's body. The fold folds the text that came and remembers which
+ * cut leaves each body short; the entry, read again whole, replaces the cut one.
  */
 import { clone, create, type MessageInitShape } from "@bufbuild/protobuf";
 
 import {
+  BodyField,
   ThreadCommandOutcome,
   ThreadCommandSchema,
   ThreadEntitySchema,
@@ -21,6 +25,7 @@ import {
   ThreadItemToolCompletionSchema,
   ThreadPayloadField,
   ThreadPayloadReferenceSchema,
+  type BodyCut,
   type CursorRange,
   type ThreadCommand,
   type ThreadControlsSchema,
@@ -65,9 +70,10 @@ function notUnderstood(cursor: bigint, name: string, _oneof: { case: undefined }
 /** The held entries of one Session, folded. */
 export class ThreadFold {
   readonly #sessionId: string;
-  // Held entries in cursor order.
+  // Held entries in cursor order, and the cuts of the held entries a budget cut.
   #entries: EventEntry[] = [];
   readonly #held = new Set<bigint>();
+  readonly #cuts = new Map<bigint, readonly BodyCut[]>();
   // How many of #entries are folded: all of them, unless the fold failed at the next one.
   #folded = 0;
   #state: FoldState;
@@ -90,18 +96,41 @@ export class ThreadFold {
     return this.#state.failure;
   }
 
-  /** Holds `entries`. Entries never change, so one already held is ignored. */
-  add(entries: readonly EventEntry[]): void {
+  /** The held entries, in cursor order. */
+  get entries(): readonly EventEntry[] {
+    return this.#entries;
+  }
+
+  /** The cuts of the held entries. */
+  get cuts(): readonly BodyCut[] {
+    return [...this.#cuts.values()].flat();
+  }
+
+  /** Holds `entries`, whose bodies `cuts` name as cut. Entries never change, so one already held is
+   * ignored, unless it comes with more of a body the held one has cut: then it replaces that one. */
+  add(entries: readonly EventEntry[], cuts: readonly BodyCut[] = []): void {
+    const cutsAt = new Map<bigint, BodyCut[]>();
+    for (const cut of cuts) cutsAt.set(cut.cursor, [...(cutsAt.get(cut.cursor) ?? []), cut]);
     const fresh: EventEntry[] = [];
+    let replaced = false;
     for (const entry of entries) {
-      if (this.#held.has(entry.cursor)) continue;
-      this.#held.add(entry.cursor);
-      fresh.push(entry);
+      const entryCuts = cutsAt.get(entry.cursor) ?? [];
+      if (this.#held.has(entry.cursor)) {
+        const held = this.#cuts.get(entry.cursor);
+        if (held === undefined || !longer(entryCuts, held)) continue;
+        this.#entries[this.#entries.findIndex((value) => value.cursor === entry.cursor)] = entry;
+        replaced = true;
+      } else {
+        this.#held.add(entry.cursor);
+        fresh.push(entry);
+      }
+      if (entryCuts.length === 0) this.#cuts.delete(entry.cursor);
+      else this.#cuts.set(entry.cursor, entryCuts);
     }
-    if (fresh.length === 0) return;
+    if (fresh.length === 0 && !replaced) return;
     fresh.sort(byCursor);
     const last = this.#entries.at(-1);
-    if (last === undefined || fresh[0].cursor > last.cursor) {
+    if (!replaced && (last === undefined || fresh[0].cursor > last.cursor)) {
       this.#entries.push(...fresh);
     } else {
       this.#entries = [...this.#entries, ...fresh].sort(byCursor);
@@ -115,18 +144,32 @@ export class ThreadFold {
     const dropped = (entry: EventEntry) =>
       ranges.some((range) => range.first <= entry.cursor && entry.cursor <= range.last);
     if (!this.#entries.some(dropped)) return;
-    for (const entry of this.#entries.filter(dropped)) this.#held.delete(entry.cursor);
+    for (const entry of this.#entries.filter(dropped)) {
+      this.#held.delete(entry.cursor);
+      this.#cuts.delete(entry.cursor);
+    }
     this.#entries = this.#entries.filter((entry) => !dropped(entry));
     this.#restart();
     this.#fold();
   }
 
-  /** The text of the referenced body revision; null unless the fold holds that revision. */
+  /** The text of the referenced body revision; null unless the fold holds that revision. A cut
+   * body's text is the part that came. */
   body(reference: ThreadPayloadReference): string | null {
+    return this.#body(reference)?.text ?? null;
+  }
+
+  /** The cut that leaves the referenced body revision short of its whole text; null when it is
+   * whole or the fold does not hold that revision. */
+  cut(reference: ThreadPayloadReference): BodyCut | null {
+    return this.#body(reference)?.cut ?? null;
+  }
+
+  #body(reference: ThreadPayloadReference): Body | null {
     const held = this.#state.bodies.get(bodyKey(reference.field, reference.ownerCursor, reference.ownerId));
     return held?.reference.revisionCursor === reference.revisionCursor &&
       held.reference.generation === reference.generation
-      ? held.text
+      ? held
       : null;
   }
 
@@ -143,18 +186,27 @@ export class ThreadFold {
   #fold(): void {
     while (this.#state.failure === null && this.#folded < this.#entries.length) {
       try {
-        this.#state.apply(this.#entries[this.#folded]);
+        this.#apply(this.#entries[this.#folded]);
         this.#folded++;
       } catch (error) {
         if (!(error instanceof ObservationNotUnderstoodError || error instanceof FoldContractError)) throw error;
         // The failing entry may have changed rows before it failed: fold the ones before it again.
         this.#state = new FoldState(this.#sessionId);
-        for (const entry of this.#entries.slice(0, this.#folded)) this.#state.apply(entry);
+        for (const entry of this.#entries.slice(0, this.#folded)) this.#apply(entry);
         this.#state.failure = error;
       }
     }
     this.#rows = this.#state.rows();
   }
+
+  #apply(entry: EventEntry): void {
+    this.#state.apply(entry, this.#cuts.get(entry.cursor) ?? []);
+  }
+}
+
+// Whether cuts leave more of an entry's bodies than the held cuts do.
+function longer(cuts: readonly BodyCut[], held: readonly BodyCut[]): boolean {
+  return cuts.every((cut) => held.some((other) => other.field === cut.field && cut.keptBytes > other.keptBytes));
 }
 
 function byCursor(a: EventEntry, b: EventEntry): number {
@@ -174,7 +226,17 @@ function bodyKey(field: ThreadPayloadField, ownerCursor: bigint, ownerId: string
 interface Body {
   reference: ThreadPayloadReference;
   text: string;
+  cut: BodyCut | null;
 }
+
+const CUT_FIELD = {
+  [ThreadPayloadField.UNSPECIFIED]: BodyField.UNSPECIFIED,
+  [ThreadPayloadField.TEXT]: BodyField.TEXT,
+  [ThreadPayloadField.ARGUMENTS]: BodyField.TOOL_ARGUMENTS,
+  [ThreadPayloadField.OUTPUT]: BodyField.TOOL_OUTPUT,
+  [ThreadPayloadField.CONFIRMED_INPUT]: BodyField.INPUT,
+  [ThreadPayloadField.COMMAND_INPUT]: BodyField.INPUT,
+} as const;
 
 interface ItemState {
   readonly id: string;
@@ -187,6 +249,14 @@ interface CommandState {
   readonly id: string;
   readonly admissionCursor: bigint;
   readonly value: ThreadCommand;
+}
+
+// How a write meets the body it writes to: a streamed delta appends; an authoritative value
+// replaces it, or confirms the body holds exactly it already.
+enum Write {
+  STREAM,
+  REPLACE,
+  CONFIRM,
 }
 
 type ItemField = ThreadPayloadField.TEXT | ThreadPayloadField.ARGUMENTS | ThreadPayloadField.OUTPUT;
@@ -212,15 +282,17 @@ class FoldState {
   readonly #controls: MessageInitShape<typeof ThreadControlsSchema> = {};
   // The last entry folded; entries start at cursor 1.
   #through = 0n;
-  // The entry being folded.
+  // The entry being folded, and the cuts of its bodies.
   #cursor = 0n;
+  #entryCuts: readonly BodyCut[] = [];
 
   constructor(sessionId: string) {
     this.#sessionId = sessionId;
   }
 
-  apply(entry: EventEntry): void {
+  apply(entry: EventEntry, cuts: readonly BodyCut[]): void {
     this.#cursor = entry.cursor;
+    this.#entryCuts = cuts;
     const observation = entry.event?.observation ?? { case: undefined };
     switch (observation.case) {
       case "itemStarted": {
@@ -290,7 +362,7 @@ class FoldState {
                 confirmed.harnessMessageId || `confirmed:${entry.cursor}`,
                 ThreadPayloadField.CONFIRMED_INPUT,
                 confirmed.text,
-                false
+                Write.REPLACE
               ),
             },
           })
@@ -483,14 +555,14 @@ class FoldState {
     this.#recordEvidence(entityKey("item", item.id));
   }
 
-  #itemWrite(itemId: string, field: ItemField, text: string, appending: boolean): ItemState {
+  #itemWrite(itemId: string, field: ItemField, text: string, write: Write): ItemState {
     const item = this.#item(itemId);
-    item.value[ITEM_REFERENCE[field]] = this.#write(item.cursor, item.id, field, text, appending);
+    item.value[ITEM_REFERENCE[field]] = this.#write(item.cursor, item.id, field, text, write);
     return item;
   }
 
   #append(itemId: string, field: ItemField, text: string): void {
-    this.#saveItem(this.#itemWrite(itemId, field, text, true));
+    this.#saveItem(this.#itemWrite(itemId, field, text, Write.STREAM));
   }
 
   // Makes an authoritative value the field's body, unless the body already holds exactly that
@@ -498,22 +570,25 @@ class FoldState {
   #complete(itemId: string, field: ItemField, text: string): ItemState {
     const item = this.#item(itemId);
     const held = this.bodies.get(bodyKey(field, item.cursor, item.id));
-    return held?.text === text ? this.#itemWrite(itemId, field, "", true) : this.#itemWrite(itemId, field, text, false);
+    return this.#itemWrite(itemId, field, held?.text === text ? "" : text, held?.text === text ? Write.CONFIRM : Write.REPLACE);
   }
 
   // Appends to the owner's body within its generation, or replaces it with a new generation. An
-  // append to no body starts one.
+  // append to no body starts one. A streamed append that comes whole keeps the cut of an earlier
+  // one; an authoritative write leaves the body as short as its own cut.
   #write(
     ownerCursor: bigint,
     ownerId: string,
     field: ThreadPayloadField,
     text: string,
-    appending: boolean
+    write: Write
   ): ThreadPayloadReference {
     const key = bodyKey(field, ownerCursor, ownerId);
     const held = this.bodies.get(key);
     const cursor = this.#cursor;
-    if (appending && held !== undefined) {
+    const ownCut = this.#entryCuts.find((value) => value.field === CUT_FIELD[field]) ?? null;
+    const cut = write === Write.STREAM ? (ownCut ?? held?.cut ?? null) : ownCut;
+    if (write !== Write.REPLACE && held !== undefined) {
       if (held.reference.revisionCursor === cursor) {
         // The body's revision is this entry's own write, so only an empty append leaves it as it is.
         if (text !== "") {
@@ -521,6 +596,7 @@ class FoldState {
             `payload ${ThreadPayloadField[field]} of ${ownerId} already written at revision ${cursor}`
           );
         }
+        held.cut = cut;
         return held.reference;
       }
       const reference = create(ThreadPayloadReferenceSchema, {
@@ -530,7 +606,7 @@ class FoldState {
         revisionCursor: cursor,
         generation: held.reference.generation,
       });
-      this.bodies.set(key, { reference, text: held.text + text });
+      this.bodies.set(key, { reference, text: held.text + text, cut });
       return reference;
     }
     const reference = create(ThreadPayloadReferenceSchema, {
@@ -540,7 +616,7 @@ class FoldState {
       revisionCursor: cursor,
       generation: cursor,
     });
-    this.bodies.set(key, { reference, text });
+    this.bodies.set(key, { reference, text, cut });
     return reference;
   }
 
@@ -564,7 +640,7 @@ class FoldState {
           commandId,
           ThreadPayloadField.COMMAND_INPUT,
           operation.value.text,
-          false
+          Write.REPLACE
         );
         break;
       case "changeModel":
