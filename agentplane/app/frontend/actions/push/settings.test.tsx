@@ -155,15 +155,15 @@ it("explains pending settings and a failed load without claiming the server is u
   expect(container.textContent).not.toContain("not configured on this server");
 });
 
-it("keeps the last device list through a reconnect's replay and fails an upsert sent before it completes", async () => {
+it("keeps the last device list through a reconnect's replay until its caughtUp", async () => {
   const kept = {
     endpoint: "https://push.example/kept",
     userAgent: "Test kept browser",
     createdAt: timestampFromDate(new Date("2026-01-01T00:00:00Z")),
   };
-  const early = {
-    endpoint: "https://push.example/early",
-    userAgent: "Test early browser",
+  const added = {
+    endpoint: "https://push.example/added",
+    userAgent: "Test added browser",
     createdAt: timestampFromDate(new Date("2026-01-01T00:00:00Z")),
   };
   const { route, served: streams } = subscriptions([kept]);
@@ -181,11 +181,15 @@ it("keeps the last device list through a reconnect's replay and fails an upsert 
     window.dispatchEvent(new Event("online"));
     await vi.waitFor(() => expect(streams).toHaveLength(2));
   });
+  // The replay opens with upserts, which show only at its caughtUp.
   await act(async () => {
-    streams[1].send({ frame: { case: "snapshot", value: { pushSubscriptions: [kept] } } });
-    streams[1].send({ frame: { case: "upsert", value: early } });
+    streams[1].send({ frame: { case: "upsert", value: added } });
   });
-  await vi.waitFor(() => expect(streams[1].signal?.aborted).toBe(true));
   expect(container.textContent).toContain("Test kept browser");
-  expect(container.textContent).not.toContain("Test early browser");
+  expect(container.textContent).not.toContain("Test added browser");
+  await act(async () => {
+    streams[1].send({ frame: { case: "caughtUp", value: {} } });
+  });
+  expect(container.textContent).toContain("Test added browser");
+  expect(container.textContent).not.toContain("Test kept browser");
 });

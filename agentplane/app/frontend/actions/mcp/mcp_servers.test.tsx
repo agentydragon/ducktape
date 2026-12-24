@@ -264,7 +264,7 @@ it("does not repeat a linkage wait under a refresh failure that already explains
   expect(container.textContent).not.toContain("test-only linkage wait");
 });
 
-it("keeps the last health snapshot through a reconnect's replay and fails an upsert sent before it completes", async () => {
+it("keeps the last health snapshot through a reconnect's replay until its caughtUp", async () => {
   const group = (key: string): ActionGroup =>
     create(ActionGroupSchema, {
       key,
@@ -277,17 +277,17 @@ it("keeps the last health snapshot through a reconnect's replay and fails an ups
     });
   const container = await render([], [group("test-kept-group")]);
   const replay = await groupWatch.reopen();
+  // The replay opens with upserts, which show only at its caughtUp.
   await act(async () => {
     replay.send(
-      create(WatchActionGroupsResponseSchema, {
-        frame: { case: "snapshot", value: { actionGroups: [group("test-kept-group")] } },
-      })
-    );
-    replay.send(
-      create(WatchActionGroupsResponseSchema, { frame: { case: "upsert", value: group("test-early-group") } })
+      create(WatchActionGroupsResponseSchema, { frame: { case: "upsert", value: group("test-added-group") } })
     );
   });
-  await vi.waitFor(() => expect(replay.signal?.aborted).toBe(true));
   expect(container.textContent).toContain("test-kept-group");
-  expect(container.textContent).not.toContain("test-early-group");
+  expect(container.textContent).not.toContain("test-added-group");
+  await act(async () => {
+    replay.send(create(WatchActionGroupsResponseSchema, { frame: { case: "caughtUp", value: {} } }));
+  });
+  expect(container.textContent).toContain("test-added-group");
+  expect(container.textContent).not.toContain("test-kept-group");
 });
