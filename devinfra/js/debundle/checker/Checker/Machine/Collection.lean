@@ -20,11 +20,6 @@ variable {w : World} {c : CollectionKind} {env : Env}
 @[expose] def construction (c : CollectionKind) (es : List Expr) : Expr :=
   .new (.prim (.globalRef c.global) []) es
 
-/-- The property from which the constructor obtains its adder. -/
-def adder : CollectionKind → String
-  | .map | .weakMap => "set"
-  | .set | .weakSet => "add"
-
 /-- With no entries to add, all four
 [collection constructors](https://tc39.es/ecma262/#sec-keyed-collections)
 return the object they allocated and leave the rest of the store intact. -/
@@ -41,102 +36,6 @@ theorem constructNullish (c : CollectionKind) {v : Val} (nullish : isNullish v =
     Constructs c [v] s := by
   intro n
   cases v <;> simp only [isNullish, Bool.false_eq_true] at nullish <;> cases c <;> rfl
-
-private theorem emptyIndices {why : String} {o : Obj} {holes : Nat}
-    (hit : denseArrayIndices 0 why o holes = .ok []) (bound : Nat) (why' : String) :
-    denseArrayIndices bound why' o holes = .ok [] := by
-  unfold denseArrayIndices at hit ⊢
-  split at hit <;> try contradiction
-  dsimp only at hit ⊢
-  split at hit <;> try contradiction
-  rename_i valid
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at valid
-  have zero := Nat.le_zero.mp valid.1.2
-  rw [ite_eq_left (by simp only [Bool.and_eq_true, decide_eq_true_eq]; exact ⟨⟨valid.1.1, by omega⟩, valid.2⟩), zero]
-  rfl
-
-/-- The live heap facts that make a fresh empty array an empty iterable:
-an intrinsic adder and native array iteration. -/
-structure NativeEntries (c : CollectionKind) (s : State w) : Prop where
-  iteration : NativeArrayIteration s
-  adder : ∃ o writable enumerable configurable, s.objAt (collectionProto c) = some o ∧ o.proxy = none ∧
-    o.props.lookup (.str (adder c)) = some (.data
-      (.host s!"{c.global}.prototype.{adder c}") writable enumerable configurable)
-  length : denseArrayIndices 0 "" (arrayObject []) 4096 = .ok []
-
-def nativeEntries? (c : CollectionKind) (s : State w) : Option (PLift (NativeEntries c s)) := do
-  let ⟨iteration⟩ ← nativeArrayIteration? s
-  let ⟨o,found⟩ ← (s.objAt (collectionProto c)).attach
-  let .isTrue plain := decEq o.proxy none | none
-  match own : o.props.lookup (.str (adder c)), length : denseArrayIndices 0 "" (arrayObject []) 4096 with
-  | some (.data (.host name) writable enumerable configurable), .ok [] =>
-    if same : name = s!"{c.global}.prototype.{adder c}" then
-      return ⟨iteration,⟨o,writable,enumerable,configurable,found,plain,same ▸ own⟩,length⟩
-    else none
-  | _, _ => none
-
-private theorem emptyRead {α : Type} {s : State w} {a : Addr} (array : s.objAt a = some (arrayObject []))
-    (native : NativeArrayIteration s) (length : denseArrayIndices 0 "" (arrayObject []) 4096 = .ok [])
-    (read : Val → M w α) (bound : Nat) (why : String) :
-    readDenseArrayWith read bound why (.obj a) s = .ok [] s := by
-  obtain ⟨⟨p,hp,op,values⟩, ⟨q,hq,oq,next⟩⟩ := native
-  have iter : lookupProp a arrayIteratorKey s =
-      .ok (some (.data (.host "Array.prototype.values") true false true)) s := by
-    unfold lookupProp
-    have counted := index_lt_objectCount hq
-    have index : 1 ≤ arrayIteratorProto.index := by decide
-    obtain ⟨n,count⟩ : ∃ n, s.objectCount = n+2 := ⟨s.objectCount-2, by omega⟩
-    have different : arrayProto ≠ functionProto := by decide
-    simp [count, findProp, proxyLookup, proxyLookupStep, hostConstructorLookup, hostConstructorLookupStep,
-      different, findOnPrototype, op, propertyAt, array, hp, values, arrayObject, integerIndex,
-      arrayIteratorKey, PropertyKey.string?]
-    rfl
-  have advance : (checkArrayIteratorNext : M w Unit) s = .ok () s := by
-    simp [checkArrayIteratorNext, checkOwnDataMethod, M.bind_apply, getNonProxyObj, hq, oq, next, arrayIteratorNextValue]
-    rfl
-  have getA : getNonProxyObj a s = .ok (arrayObject []) s := by simp [getNonProxyObj, array, arrayObject]
-  simp only [readDenseArrayWith, M.bind_apply, iter, ite_true, advance, getA, emptyIndices length bound why]
-  rfl
-
-private theorem guardNative {α : Type} {s : State w} {a : Addr} (native : NativeEntries c s)
-    (empty : α) (read : M w α) :
-    guardCollectionInput c (adder c) (.obj a) empty read s = read s := by
-  obtain ⟨o,_,_,_,found,plain,own⟩ := native.adder
-  have get : getNonProxyObj (collectionProto c) s = .ok o s := by simp [getNonProxyObj, found, plain]
-  simp only [guardCollectionInput, isNullish, Bool.false_eq_true, ↓reduceIte, M.bind_apply, get, own, beq_self_eq_true]
-
-/-- [AddEntriesFromIterable](https://tc39.es/ecma262/#sec-add-entries-from-iterable)
-over an empty array. The constructor still reads its adder and acquires the
-iterator, so the caller must establish both at the reached store. -/
-theorem constructArray {s : State w} {a : Addr} (array : s.objAt a = some (arrayObject []))
-    (native : NativeEntries c s) : Constructs c [.obj a] s := by
-  intro n
-  have enter {α : Type} (empty : α) (read : M w α) := guardNative (a := a) native empty read
-  have entries {α : Type} (read : Val → M w α) := emptyRead array native.iteration native.length read
-  cases c with
-  | map =>
-    change constructMap (.obj a) s = _
-    simp only [adder] at enter
-    simp only [constructMap, mapEntries, M.bind_apply, enter, entries, map_eq_pure_bind]
-    rfl
-  | set =>
-    change constructPrimitiveSet (.obj a) s = _
-    simp only [adder] at enter
-    simp only [constructPrimitiveSet, primitiveSetEntries, primitiveSetInput, readDenseArray, M.bind_apply,
-      enter, entries, map_eq_pure_bind]
-    rfl
-  | weakMap =>
-    change (guardCollectionInput .weakMap "set" (.obj a) ()
-      (readDenseArray Val.primitive? 0 "WeakMap requires an empty Array iterable" (.obj a) >>= fun _ => pure ()) >>=
-        fun _ => Val.obj <$> alloc (collectionObject .weakMap)) s = _
-    simp only [adder] at enter
-    simp only [readDenseArray, M.bind_apply, enter, entries, map_eq_pure_bind]
-    rfl
-  | weakSet =>
-    change constructWeakSet (.obj a) s = _
-    simp only [adder] at enter
-    simp only [constructWeakSet, weakSetKeys, readDenseArray, M.bind_apply, enter, entries, map_eq_pure_bind]
-    rfl
 
 abbrev Native (w : World) (c : CollectionKind) :=
   w.StableRead (.binding c.global) (.identity c.identity)
@@ -234,23 +133,6 @@ private structure Input (c : CollectionKind) (s : State World.probe) (env : Env)
 private def Closed.input {es : List Expr} (x : Closed c es) (s : State World.probe) (env : Env) : Input c s env es :=
   ⟨x.ticks,x.values,s,fun _ _ k n => congrFun (x.args env k n) _,fun _ _ => x.empty _⟩
 
-private def input? (c : CollectionKind) (s : State World.probe) (env : Env) :
-    (es : List Expr) → Option (Input c s env es)
-  | [.arr []] => do
-    match made : alloc (arrayObject []) s with
-    | .ok a t =>
-      let ⟨native⟩ ← nativeEntries? c t
-      have linked w d := (wi_alloc (display := d) w (arrayObject []) s).trans (congrArg (transportResult w d) made)
-      return ⟨7,[.obj a],t,by
-        intro w d k n
-        change ((Next.over (.argHead env false [] :: k) <$> guarded (do
-          give (.val (.obj (← alloc (arrayObject [])))))) >>= Machine.run (n+3)) (linkState w d s) = _
-        simp only [map_eq_pure_bind,guarded,attempt,M.bind_apply,linked,transportResult]
-        exact congrFun (run_lastArg env (.obj a) k n) _,
-        fun w d => constructArray (alloc_objAt (linked w d)) ⟨native.iteration,native.adder,native.length⟩⟩
-    | _ => none
-  | es => (closed? c es).map (·.input s env)
-
 private def Input.evaluation? {ps : List HostPromise} {s : State World.probe} {es : List Expr}
     (mem : HostPromise.unreplacedCollection c ∈ HostPromise.closure ps) (x : Input c s env es) :
     Option (Evaluation ps s env (construction c es)) :=
@@ -263,13 +145,14 @@ private def Input.evaluation? {ps : List HostPromise} {s : State World.probe} {e
   | _ => none
 
 /-- [EvaluateNew](https://tc39.es/ecma262/#sec-evaluatenew) of an unreplaced
-collection constructor whose iterable supplies no entries. -/
+collection constructor without an iterable. An empty array would read the
+adder, and no host promise says that the page left it alone. -/
 def evaluation? (ps : List HostPromise) (s : State World.probe) (env : Env) :
     (e : Expr) → Option (Evaluation ps s env e)
   | .new (.prim (.globalRef binding) []) es => do
     let ⟨c,same,mem⟩ ← HostPromise.collection? ps binding
-    let x ← input? c s env es
-    let v ← x.evaluation? mem
+    let x ← closed? c es
+    let v ← (x.input s env).evaluation? mem
     return by subst same; exact v
   | _ => none
 

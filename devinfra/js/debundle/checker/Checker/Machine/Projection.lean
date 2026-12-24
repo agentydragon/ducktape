@@ -209,7 +209,8 @@ structure Path (stable : Addr → Prop) (s : State w) (env : Env) (e : Expr) whe
 
 /-- GetValue (#sec-getvalue) at a live binding, followed by OrdinaryGet
 (#sec-ordinaryget) restricted to own data properties. A proxy, accessor,
-inherited property or unstable intermediate receiver rejects the path. -/
+inherited property or unstable intermediate receiver rejects the path. So does
+a realm object, which the page can change before the program starts. -/
 def path? (stable : Addr → Prop) [DecidablePred stable] (s : State w) (env : Env) :
     (e : Expr) → Option (Path stable s env e)
   | .var name => do
@@ -226,16 +227,16 @@ def path? (stable : Addr → Prop) [DecidablePred stable] (s : State w) (env : E
     let parent ← path? stable s env base
     match address : parent.value with
     | .obj addr =>
-      if safe : stable addr then
+      if safe : stable addr ∧ addr.region ≠ 0 then
         match found : s.objAt addr with
         | some obj =>
           match plain : obj.proxy, field : obj.props.lookup (.str key) with
           | none, some (.data value _ _ _) =>
-            return ⟨parent.root, value, fun _ => ⟨addr, safe⟩, by
+            return ⟨parent.root, value, fun _ => ⟨addr, safe.1⟩, by
               intro _ t same heap
               have read := parent.replay t same heap
               rw [address] at read
-              exact Reads.member read fun _ => getProp_ownData _ ((heap addr safe).trans found) plain field⟩
+              exact Reads.member read fun _ => getProp_ownData _ ((heap addr safe.1).trans found) plain field⟩
           | _, _ => none
         | none => none
       else none

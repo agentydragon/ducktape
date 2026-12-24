@@ -395,6 +395,17 @@ js_test(
 )
 
 js_test(
+    name = "realm_reads_test",
+    data = [
+        "check_move.mjs",
+        "//devinfra/js/debundle",
+        "//devinfra/js/debundle:observe_module",
+    ],
+    entry_point = "tests/scheduling/realm_reads_test.mjs",
+    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
+)
+
+js_test(
     name = "deployment_test",
     data = [
         "//devinfra/js/debundle",

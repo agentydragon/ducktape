@@ -374,8 +374,9 @@ def read? (env : Env) (x : Name) (s : State World.probe) :
         rfl⟩
     | _ => failure
 
-/-- Get on an own data property. Getters, proxies and prototype lookups
-stop: the root objects they can reach differ between worlds. -/
+/-- Get on an own data property of a program object. Getters, proxies,
+prototype lookups and realm objects stop: the page can change the realm's
+objects before the program starts. -/
 def get? (n : Nat) (base key : Val) (s : State World.probe) :
     Search (Run s (fun w => (getProp (Machine.call n) base key : M w Val))) :=
   match base, key with
@@ -383,12 +384,13 @@ def get? (n : Nat) (base key : Val) (s : State World.probe) :
     match text.toString? with
     | none => failure
     | some name =>
-      if same : text = (name : JSString) then
+      if same : a.region ≠ 0 ∧ text = (name : JSString) then
         match found : s.objAt a with
         | none => failure
         | some o =>
           match plain : o.proxy, own : o.props.lookup (.str name) with
           | none, some (.data v _ _ _) => return ⟨.ok v s, fun w d => by
+              obtain ⟨_, same⟩ := same
               subst same
               exact getProp_ownData _ (show (linkState w d s).objAt a = some o from found) plain own⟩
           | _, _ => failure

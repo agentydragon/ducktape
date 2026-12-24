@@ -159,15 +159,32 @@ private def summaryAt? (answers : Answers) (s : State World.probe) (u : LinkedUn
       · cases exit <;> simp [ending]⟩
   | _ => none
 
-/-- Follow a statement from `s` and keep what it reads and writes. `s` need
-not be the state it later runs from: only `needs` has to agree there, and the
-host has to give the answers used. -/
-def summary? (answers : Answers) (s : State World.probe) (u : LinkedUnit) : Option (Summary s u) := do
+/-- A point in the realm's own region. The program allocates in the regions of
+its statements, so region 0 holds only what the host made. -/
+@[expose] def Point.realm : Point → Bool
+  | .binding a | .slot a | .object a => a.region == 0
+  | .bindingCount r | .objectCount r => r == 0
+  | .answer .. => false
+
+private def ofSteps? (answers : Answers) (s : State World.probe) (u : LinkedUnit) : Option (Summary s u) := do
   let steps ← steps? answers s u
   -- Without a nested call the bound is the number of steps taken. A nested
   -- call gets the fuel its caller has left, so the bound is smaller.
   if let some x := summaryAt? answers s u steps then return x
   summaryAt? answers s u (boundary (fun n => (attempt? answers s u n).any (·.outcome matches .fuel)) 16 0 steps)
+
+/-- Follow a statement from `s` and keep what it reads and writes. `s` need
+not be the state it later runs from: only `needs` has to agree there, and the
+host has to give the answers used.
+
+The model starts with an unchanged realm, but a page can change the realm's
+objects before the program runs. No promise fixes one of them as a whole, so a
+statement that needs one has no summary. What remains agrees with a start in
+any realm. -/
+def summary? (answers : Answers) (s : State World.probe) (u : LinkedUnit) : Option (Summary s u) := do
+  let x ← ofSteps? answers s u
+  guard (!x.needs.any (·.realm))
+  return x
 
 end Debundle.Checker.Footprint
 end

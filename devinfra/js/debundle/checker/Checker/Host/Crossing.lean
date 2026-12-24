@@ -100,7 +100,7 @@ def computed? (ready : State World.probe) (ps : List HostPromise) (pre : List Li
     (call row : LinkedUnit) :
     Option (Rotation ps ready (pre ++ [call,row]) (pre ++ [row,call])) := do
   guard (row.stmt matches .decl _ _ (.obj _))
-  let setup ← MachinePrefix.prefixBudget? ready pre
+  let setup ← MachinePrefix.prefixBudget? ready pre (ps.contains .nativeArrayIteration)
   let h ← MachineObject.check? setup.next row
   let ⟨loc⟩ ← reader? call row
   let .isTrue ok := (inferInstance : Decidable (call.id+1 ≠ row.id+1 ∧ setup.next.region = 0 ∧

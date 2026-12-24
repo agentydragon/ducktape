@@ -458,6 +458,12 @@ alone could miss.
   linked states all have the host in `World.init`. Consider it once no other rule
   needs the answer in every state; until then `Domain` would need a third level.
   Audit `checker_machine_footprint_axioms_test`.
+- Reads of [realm objects](ALGORITHM.md#statement-footprints): run
+  `realm_reads_test`. It changes the realm before the program starts and runs
+  both orders in Node. Refuse two reads of a prototype's own properties,
+  directly and through a binding, unless promises cover both reads. Keep
+  promised reads of the prototypes themselves and reads of program objects.
+  `checker_machine_collection_test` refuses a collection built from an array.
 - [Moving a summarized row ahead of host calls](ALGORITHM.md#ahead-of-host-calls):
   run `corpus_captures_test`. A call that updates private state may move ahead of a
   host call, whether that call returns or throws. Refuse it when the host reaches

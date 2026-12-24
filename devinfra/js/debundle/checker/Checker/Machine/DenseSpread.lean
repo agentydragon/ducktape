@@ -71,7 +71,8 @@ private def head? (peer : Nat) (s : State w) (env : Env) :
     let path ← path? peer s env (.var name)
     match recv : path.value with
     | .obj addr =>
-      if safe : addr.region ≠ peer+1 then
+      -- The page can change a realm array, such as `Array.prototype`, before the program starts.
+      if safe : addr.region ≠ peer+1 ∧ addr.region ≠ 0 then
         match atObj : s.objAt addr with
         | none => none
         | some o =>
@@ -83,7 +84,7 @@ private def head? (peer : Nat) (s : State w) (env : Env) :
               (.expr env (.var name), .argHead env true tail :: k) t = _
             rw [path.run t stable, recv]
             apply spreadHead
-            exact snapshot.iterate ((stable.heap addr safe).trans atObj) (nativeOfStable stable native) _ _⟩
+            exact snapshot.iterate ((stable.heap addr safe.1).trans atObj) (nativeOfStable stable native) _ _⟩
       else none
     | _ => none
   | .var name => do

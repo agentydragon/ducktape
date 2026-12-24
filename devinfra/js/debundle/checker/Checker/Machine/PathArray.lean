@@ -90,7 +90,7 @@ def check? (keep : Nat → Prop) [DecidablePred keep] (s : State World.probe) (e
     let .isTrue safe := (inferInstance : Decidable (keep path.root.region)) | none
     match value : path.value with
     | .obj a =>
-      let .isTrue away := (inferInstance : Decidable (keep a.region)) | none
+      let .isTrue away := (inferInstance : Decidable (keep a.region ∧ a.region ≠ 0)) | none
       let ⟨o,found⟩ ← (s.objAt a).attach
       let snapshot ← denseStringSnapshot? o
       let tail ← check? keep s env native es
@@ -103,7 +103,7 @@ def check? (keep : Nat → Prop) [DecidablePred keep] (s : State World.probe) (e
         change Machine.run (n+1+tail.frames+1+1+(pathExtra (.var x)+1))
           (.expr env (.var x),.argHead env true es :: k) t = _
         rw [read, MachineDenseSpread.spreadHead _ _ _ _ _ _ _
-          (snapshot.iterate ((holds.heap a away).trans found) (iteration enabled) _ _),
+          (snapshot.iterate ((holds.heap a away.1).trans found) (iteration enabled) _ _),
           ite_eq_left (by omega), tail.run t holds iteration _ _ (by omega)]
         match tail.values with
         | [] | [_] | _ :: _ :: _ => rfl⟩

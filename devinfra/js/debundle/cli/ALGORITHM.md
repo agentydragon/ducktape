@@ -2570,6 +2570,21 @@ preserves the earlier state through construction.
 
 ## Design updates
 
+The model starts with an unchanged realm, and nothing in a theorem or a verdict
+said so. A page can change `Object.prototype` or `Array.prototype` before the
+program runs. With `ecmascript`, which promises the read of `Object.prototype`
+itself, an exchange of reads of two of its own properties was still accepted as
+`all-outcomes`. If the page has getters there, they can observe the order.
+
+A summary that needs a realm object is now refused. A summary's proof covers
+every state that agrees on the points it needs, so the rest holds in any realm.
+The older rules that read own properties, `MachineProjection.path?`,
+`HostFree.get?` and the array spreads, stop at realm objects too. `new Map([])`
+has no budget, because no promise fixes the adder that it reads. A checked
+prefix spreads an array only under `native-array-iteration`. The
+[tests](tests/scheduling/realm_reads_test.mjs) run both orders in a changed
+realm.
+
 A [spike](../x/relational/README.md) checks an order without rules for
 statement forms. It runs both orders side by side and synchronizes them at each
 statement that neither can follow. No caller uses it yet.
@@ -3560,7 +3575,7 @@ the machine from the linked probe state and certifies each step for every
 world and display. It stops with no answer when a step could consult the
 host: a host call, truthiness or equality of a host value, an engine error
 (its prototype belongs to the realm), or a property read other than own
-data. Function entry, nested calls, loops, `throw`, `catch` and `finally`
+data of a program object. Function entry, nested calls, loops, `throw`, `catch` and `finally`
 run as ordinary steps, so the body's shape does not matter.
 [Fuel monotonicity](../EsmSplit/CoreJS/SuspendingFuel.lean) turns one
 exhausted and one completed run at adjacent bounds into the exact
@@ -3579,6 +3594,11 @@ probe at the needed points. A [point](../checker/Checker/Machine/Footprint/Edit.
 is a binding, a binding's mutability, an object, the size of a row or the
 host's answer to one read. Row sizes matter because they choose the next
 heap address.
+
+The needed points never include an object of the realm. A page can change such
+an object before the program starts, and no promise fixes one as a whole. The
+proof of a summary covers every state that agrees at the needed points, so it
+covers a start in a changed realm as well.
 
 The [interpreter](../checker/Checker/Machine/Footprint/Interpreter.lean) follows
 the machine's own steps and records each access. It covers literals,
