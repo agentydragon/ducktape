@@ -163,6 +163,37 @@ js_test(
     },
 )
 
+js_test(
+    name = "icon_jsx_footprint_test",
+    data = [
+        "tests/scheduling/icon_jsx_fixture.mjs",
+        "//devinfra/js/debundle",
+        "//devinfra/js/debundle:observe_module",
+    ],
+    entry_point = "tests/scheduling/icon_jsx_footprint_test.mjs",
+    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
+)
+
+js_test(
+    name = "icon_exception_order_test",
+    data = [
+        "//devinfra/js/debundle",
+        "//devinfra/js/debundle:observe_module",
+    ],
+    entry_point = "tests/scheduling/icon_exception_order_test.mjs",
+    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
+)
+
+js_test(
+    name = "icon_same_site_initializer_test",
+    data = [
+        "//devinfra/js/debundle",
+        "//devinfra/js/debundle:observe_module",
+    ],
+    entry_point = "tests/scheduling/icon_same_site_initializer_test.mjs",
+    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
+)
+
 _PARSE_DATA = [
     "//devinfra/js/debundle/native_js:native_js",
     "//devinfra/js/debundle/native_js:parse_module",

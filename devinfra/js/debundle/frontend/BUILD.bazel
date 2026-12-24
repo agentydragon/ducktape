@@ -9,8 +9,8 @@ js_library(
     name = "scope_metadata",
     srcs = ["scope_metadata.mjs"],
     visibility = [
-        "//devinfra/js/debundle/integration/excalidraw/checks:__pkg__",
         "//devinfra/js/debundle/integration/library_splits:__pkg__",
+        "//devinfra/js/debundle/integration/lowering_census:__pkg__",
         "//devinfra/js/debundle/lowering:__pkg__",
         "//devinfra/js/debundle/model:__pkg__",
         "//devinfra/js/debundle/native_js:__pkg__",
@@ -23,7 +23,6 @@ js_library(
     name = "annotated_estree",
     srcs = ["annotated_estree.mjs"],
     visibility = [
-        "//devinfra/js/debundle/integration/excalidraw/checks:__pkg__",
         "//devinfra/js/debundle/integration/library_splits:__pkg__",
         "//devinfra/js/debundle/native_js:__pkg__",
         "//devinfra/js/debundle/translation:__pkg__",
@@ -96,7 +95,7 @@ js_library(
     visibility = [
         "//devinfra/js/debundle/checker:__pkg__",
         "//devinfra/js/debundle/cli:__pkg__",
-        "//devinfra/js/debundle/integration/excalidraw/checks:__pkg__",
+        "//devinfra/js/debundle/integration/lowering_census:__pkg__",
         "//devinfra/js/debundle/lowering:__pkg__",
         "//devinfra/js/debundle/model:__pkg__",
         "//devinfra/js/debundle/native_js:__pkg__",

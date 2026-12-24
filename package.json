@@ -13,11 +13,6 @@
         "peerDependencies": {
           "react-dom": "*"
         }
-      },
-      "tunnel-rat@0.1.2": {
-        "peerDependencies": {
-          "react": "*"
-        }
       }
     },
     "onlyBuiltDependencies": [

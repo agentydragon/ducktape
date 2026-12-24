@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inspect } from "node:util";
 import { dump } from "../frontend/parser.mjs";
@@ -102,11 +102,7 @@ const syntheticFiles = ["lexical", "scopes", "modern", "lexer_lookahead"].map((n
 );
 const runfilePaths = (process.env.CORPUS_FILES ?? "").split(/\s+/).filter(Boolean);
 const corpus = [...process.argv.slice(2), ...runfilePaths].flatMap(filesUnder);
-if (process.env.EXCALIDRAW_OUTPUTS !== undefined) {
-  const bundle = process.env.EXCALIDRAW_OUTPUTS.split(/\s+/).find((path) => basename(path) === "bundle");
-  assert.ok(bundle, "EXCALIDRAW_OUTPUTS must contain the Bazel Excalidraw bundle directory");
-  corpus.push(...filesUnder(bundle));
-}
+if (process.env.KANBAN_WEB_UI !== undefined) corpus.push(...filesUnder(process.env.KANBAN_WEB_UI));
 
 let matched = 0;
 let bytes = 0;

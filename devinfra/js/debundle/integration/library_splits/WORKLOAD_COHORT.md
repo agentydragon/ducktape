@@ -15,8 +15,8 @@ The [original source-file counts](COMPLEXITY_LADDER.md#original-source-files-by-
   passed the structural checks and Node smoke. The ordinary request explicitly
   enables sequential evaluation in that same contiguous order. The cohort does not add random
   or entry-first layouts, many of which failed the structural checks.
-- [Excalidraw](../excalidraw/checks/README.md) pins v0.18.1 and publishes original
-  chunk [hashes](../excalidraw/checks/main_static_sha256.json). The full authored
+- [Excalidraw](https://github.com/agentydragon/ducktape/blob/e7358ce3/devinfra/js/debundle/integration/excalidraw/checks/README.md) pins v0.18.1 and publishes original
+  chunk [hashes](https://github.com/agentydragon/ducktape/blob/e7358ce3/devinfra/js/debundle/integration/excalidraw/checks/main_static_sha256.json). The full authored
   editor and main specs are distinct diagnostic replays. Scroll keeps the
   original editor bytes and a two-owner placement. The historical heading,
   geometry, and transform-handle subsets required earlier proof routes and

@@ -460,8 +460,7 @@ where
           if nestedIndent > parentIndent then
             parseBlock lines nested nestedIndent
           else if nestedIndent == parentIndent && isSequenceEntry lines[nested]! parentIndent then
-            /- YAML permits an indentless sequence as a mapping value. The
-               generated Excalidraw config emits `import_order` this way. -/
+            /- YAML permits an indentless sequence as a mapping value. -/
             parseBlock lines nested parentIndent
           else pure (.scalar "", nested)
         else pure (.scalar "", nested)

@@ -85,16 +85,15 @@ boundary for an unbundled static graph exercised through its public entry.
 
 ## Original source files by package
 
-| Upstream release                                                                                              | Source files | Counted upstream paths                                                                             |
-| ------------------------------------------------------------------------------------------------------------- | -----------: | -------------------------------------------------------------------------------------------------- |
-| [Retrier 0.4.3](https://github.com/humanwhocodes/retry/tree/e4cd0fc1148c51de3df40ff8b40f975f5cabf6c9/src)     |            1 | `src/retrier.js`                                                                                   |
-| [Acorn 8.19.0](https://github.com/acornjs/acorn/tree/0e0ece7cc7202624d4aca531be4b515b0114b5d0/acorn/src)      |           26 | `acorn/src/`, including the CLI and five generated Unicode tables                                  |
-| [semver 7.8.6](https://github.com/npm/node-semver/tree/b37b033b585ad5e575afeccadb426ea41bc6cea4)              |           50 | `index.js`, `preload.js`, and JS under `bin/`, `classes/`, `functions/`, `internal/`, `ranges/`    |
-| [D3 Shape 1.3.7](https://github.com/d3/d3-shape/tree/v1.3.7/src)                                              |           52 | `src/`                                                                                             |
-| [D3 Array 3.2.5](https://github.com/d3/d3-array/tree/v3.2.5/src)                                              |           61 | `src/`, including the public index                                                                 |
-| [Zod 4.6.7](https://github.com/colinhacks/zod/tree/b500a2ee95134f81d74da7911d7378dd2853d042/packages/zod/src) |          125 | `packages/zod/src/`, including v3, v4, Mini, and locales                                           |
-| [lodash-es 4.18.1](https://github.com/lodash/lodash/tree/d85490ebfb8f49ddc1eab84892aa33a3ef547894)            |          644 | Root `*.js` modules in the published ES module release                                             |
-| [Excalidraw v0.18.1](https://github.com/excalidraw/excalidraw/tree/v0.18.1)                                   |          396 | `excalidraw-app/` (34), `packages/excalidraw/` (342), `packages/math/` (14), `packages/utils/` (6) |
+| Upstream release                                                                                              | Source files | Counted upstream paths                                                                          |
+| ------------------------------------------------------------------------------------------------------------- | -----------: | ----------------------------------------------------------------------------------------------- |
+| [Retrier 0.4.3](https://github.com/humanwhocodes/retry/tree/e4cd0fc1148c51de3df40ff8b40f975f5cabf6c9/src)     |            1 | `src/retrier.js`                                                                                |
+| [Acorn 8.19.0](https://github.com/acornjs/acorn/tree/0e0ece7cc7202624d4aca531be4b515b0114b5d0/acorn/src)      |           26 | `acorn/src/`, including the CLI and five generated Unicode tables                               |
+| [semver 7.8.6](https://github.com/npm/node-semver/tree/b37b033b585ad5e575afeccadb426ea41bc6cea4)              |           50 | `index.js`, `preload.js`, and JS under `bin/`, `classes/`, `functions/`, `internal/`, `ranges/` |
+| [D3 Shape 1.3.7](https://github.com/d3/d3-shape/tree/v1.3.7/src)                                              |           52 | `src/`                                                                                          |
+| [D3 Array 3.2.5](https://github.com/d3/d3-array/tree/v3.2.5/src)                                              |           61 | `src/`, including the public index                                                              |
+| [Zod 4.6.7](https://github.com/colinhacks/zod/tree/b500a2ee95134f81d74da7911d7378dd2853d042/packages/zod/src) |          125 | `packages/zod/src/`, including v3, v4, Mini, and locales                                        |
+| [lodash-es 4.18.1](https://github.com/lodash/lodash/tree/d85490ebfb8f49ddc1eab84892aa33a3ef547894)            |          644 | Root `*.js` modules in the published ES module release                                          |
 
 The source-file column counts JS, JSX, and TypeScript files (including TSX) in the listed release paths. It excludes declaration files, tests (including colocated `*.test.*`, `*.spec.*`, and `packages/utils/test-utils.ts`), mocks, snapshots, and benchmarks. These counts describe the upstream source tree. Tree-shaking and entry-point selection can omit some of those files from a particular bundle.
 
@@ -387,19 +386,6 @@ The [hand-written YAML](d3_shape/) groups the minified package by upstream
 file. The [runner](operations_ladder/d3_shape.mjs) bundles the complete entry
 with D3 Path, calls Debundle and exercises the public API. See the
 [ownership comparison and replay instructions](d3_shape/README.md).
-
-## Excalidraw v0.18.1
-
-| Input                                                                            | Debundle CLI result                                                                                                                                                                                                                      |
-| -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Published editor entry, `dist/prod/index.js`                                     | Moving the four declarations from `editor-jotai.ts` produced no files. Static graph discovery reached the bare import from `react` and requires a relative module request.                                                               |
-| [Ducktape browser demo](../excalidraw/app/main.js) bundling the published editor | Moving the renderer's `strokeEllipseWithRotation` helper (unit 1486) produced no files. The graph checker refused the 802,981-byte entry because it contains dynamic imports or `import.meta`. The first metadata use occurs in unit 23. |
-
-Use the existing `//devinfra/js/debundle/integration/excalidraw:bundle` target for the
-browser workload and compare recovered paths against v0.18.1 upstream source.
-The [browser demo replay](https://github.com/agentydragon/ducktape/pull/21029)
-checks the unchanged nine-module static graph. Its first metadata expression
-is `import.meta.env`; the selected renderer helper contains no metadata read.
 
 ## Historical placement results
 

@@ -24,7 +24,7 @@ bbr test //devinfra/js/debundle/native_js:differential_test
 
 The differential test compares the annotated nodes, source ranges, bindings
 and captures against the pinned Acorn and ESLint frontend. It uses the
-existing minified Excalidraw build, the bundled Acorn and SemVer libraries,
+published minified Kanban client, the bundled Acorn and SemVer libraries,
 operations fixtures, and targeted positive and negative cases. Binder numbers are compared modulo renumbering.
 The reference scope traversal also visits dynamic import options so references
 in those expressions participate in comparison.

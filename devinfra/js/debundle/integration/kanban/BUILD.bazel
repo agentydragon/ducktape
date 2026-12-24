@@ -10,6 +10,10 @@ copy_to_directory(
     srcs = ["@kanban_npm//:web_ui"],
     include_external_repositories = ["*"],
     root_paths = ["dist/web-ui"],
+    visibility = [
+        "//devinfra/js/debundle/integration/lowering_census:__pkg__",
+        "//devinfra/js/debundle/native_js:__pkg__",
+    ],
 )
 
 js_library(

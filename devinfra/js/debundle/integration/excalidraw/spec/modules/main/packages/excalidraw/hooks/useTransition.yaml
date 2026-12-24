@@ -1,7 +1,0 @@
-source_matches:
-
-  - match: |
-      function useTransitionPolyfill(){return[!1,(0,useCallback.useCallback)(callback=>callback(),[])]}
-    bindings: [useTransitionPolyfill]
-imports:
-  - module: generated/interop/editor_controls
