@@ -3,8 +3,7 @@ import { Badge, Button, SegmentedControl, Stack, Table, Text, Title, Tooltip } f
 import { type JSX, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 
-import { create } from "@bufbuild/protobuf";
-import { type Decision, type DecisionRemoval, DecisionRemovalSchema } from "../../../egress/api/admin/egress_admin_pb";
+import { type Decision, type DecisionRemoval } from "../../../egress/api/admin/egress_admin_pb";
 import type { Identity } from "../../../proto/identity_pb";
 import { TimeAgo } from "../ui/time_ago";
 import { decisionAt, decisionOutcome, decisionReason, type DecisionGroup, groupDecisions } from "./decision_groups";
@@ -239,35 +238,7 @@ function useEgressDecisions({ name, uid }: Pick<Identity, "name" | "uid">): {
           initialFrameTimeoutMs: 5000,
           idleTimeoutMs: 45_000,
           onOpen: handlers.onOpen,
-          onFrame: ({ frame }) => {
-            switch (frame.case) {
-              case "upsert":
-              case "removed":
-                handlers.onFrame(frame);
-                break;
-              case "caughtUp":
-                handlers.onFrame({ case: "caughtUp" });
-                break;
-              case "reconnectRequired":
-                handlers.onFrame({ case: "reconnectRequired" });
-                break;
-              // CLEANUP(added 2026-12-24): Remove these cases once Egress sends only the frames above.
-              case "snapshot":
-                for (const decision of frame.value.decisions) handlers.onFrame({ case: "upsert", value: decision });
-                handlers.onFrame({ case: "caughtUp" });
-                break;
-              case "delta":
-                for (const eventId of frame.value.removedEventIds)
-                  handlers.onFrame({ case: "removed", value: create(DecisionRemovalSchema, { eventId }) });
-                for (const decision of frame.value.added) handlers.onFrame({ case: "upsert", value: decision });
-                break;
-              case "heartbeat":
-                handlers.onFrame({ case: "caughtUp" });
-                break;
-              default:
-                throw new Error("Egress returned an empty decision watch frame.");
-            }
-          },
+          onFrame: ({ frame }) => handlers.onFrame(frame),
           onConnection: handlers.onConnection,
         }
       ),
