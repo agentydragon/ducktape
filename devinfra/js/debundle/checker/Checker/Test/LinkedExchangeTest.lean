@@ -5,7 +5,6 @@ import Checker.LinkedExchange
 import Checker.Machine.Compose
 import Checker.Machine.Exchange
 import Checker.Machine.Prefix
-import Checker.Machine.PropertyFrame
 
 public section
 
@@ -198,8 +197,6 @@ private def checkOwnWrite : IO Unit := do
   let pre := [obj,alias,other]
   let .ok () reached := Machine.runUnits 64 pre ready | throw (IO.userError "write prefix")
   let some row := MachinePrefix.sharedRow? reached write | throw (IO.userError "missing own write")
-  let some frame := MachineProperty.frame? reached write | throw (IO.userError "missing property frame")
-  require (frame.threshold == row.threshold) "property frame budget"
   let .fuel := Machine.runUnits (row.threshold-1) [write] reached | throw (IO.userError "early write")
   let .ok () changed := Machine.runUnits row.threshold [write] reached | throw (IO.userError "late write")
   require (MachinePrefix.sharedRow? reached copy).isSome "missing RHS property read"
@@ -219,11 +216,6 @@ private def checkOwnWrite : IO Unit := do
   for (label,receiver) in bad do
     let .ok () s := modifyObj a (fun _ => receiver) reached | throw (IO.userError "replace receiver")
     require (MachinePrefix.sharedRow? s write).isNone s!"accepted {label} receiver"
-    require (MachineProperty.frame? s write).isNone s!"framed {label} receiver"
-  let dup := {o with props := o.props ++ o.props}
-  let .ok () ambiguous := modifyObj a (fun _ => dup) reached | throw (IO.userError "duplicate receiver")
-  require (MachineProperty.frame? ambiguous write).isNone "ambiguous write descriptor"
-  require (MachineProperty.frame? ambiguous snap).isNone "ambiguous read descriptor"
 
 def main : IO Unit := do
   checkOwnWrite

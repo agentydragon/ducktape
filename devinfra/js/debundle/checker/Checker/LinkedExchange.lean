@@ -1,7 +1,6 @@
 module
 
 public import Checker.Machine.Footprint.Known
-public import Checker.Machine.Prefix
 public import Checker.Machine.LiveBindings
 import Checker.Machine.PrivateReset
 
@@ -11,23 +10,18 @@ namespace Debundle.Checker.LinkedExchange
 
 open CoreJS CoreJS.LinkedBehavior MachineExchange MachineLiveBindings
 
-/-- A checkpoint retains established facts, and derives execution budgets
-only if a pair needs them. Both orders extend the same reached state. -/
+/-- A checkpoint retains established facts, and summarizes the prefix only if
+a comparison needs it. Both orders extend the same reached state. -/
 structure Checkpoint (ps : List HostPromise) (ready : State World.probe) (pre : List LinkedUnit) where
   cut : LinkedCut ready pre
-  ordinary : Thunk (Option (MachinePrefix.PrefixBudget ready pre))
   known : Thunk (Footprint.Known ps ready pre)
 
 def checkpoint (ps : List HostPromise) {ready pre} (cut : LinkedCut ready pre) : Checkpoint ps ready pre :=
-  ⟨cut, Thunk.mk fun _ => MachinePrefix.prefixBudget? ready pre false,
-    Thunk.mk fun _ => (Footprint.Known.start ps ready).extend pre⟩
+  ⟨cut, Thunk.mk fun _ => (Footprint.Known.start ps ready).extend pre⟩
 
 def Checkpoint.extend {ps ready pre} (base : Checkpoint ps ready pre) (us : List LinkedUnit)
     (path : FinalFacts base.cut.facts us) : Checkpoint ps ready (pre ++ us) :=
-  ⟨base.cut.extend us path, Thunk.mk fun _ => do
-    let start ← base.ordinary.get
-    return start.extend (← MachinePrefix.prefixBudget? start.next us false),
-    Thunk.mk fun _ => base.known.get.extend us⟩
+  ⟨base.cut.extend us path, Thunk.mk fun _ => base.known.get.extend us⟩
 
 private def reset? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
     Option (PLift (PairAt (fun w s => ∃ d, s = linkState w d ready) pre a b)) := do

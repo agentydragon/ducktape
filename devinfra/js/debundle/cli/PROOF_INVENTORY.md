@@ -206,8 +206,9 @@ they are outside the CLI closure.
   also writes the peer's input must lose the exchange. A fresh return
   value alone says nothing about side effects.
 - **C5. Pair selection.** `LinkedExchange.stepAt?` compares the composed
-  summaries of the two orders, then tries `reset?`. `JointDecision` still
-  adds `regionPair?` and a scan of property assignments. For
+  summaries of the two orders, then tries `reset?`. `JointDecision.certify`
+  makes the same comparison for a whole interval before it replays pairs. It
+  still tries `regionPair?` for literals too long for a summary. For
   `record(1); const k=seed`, contrast a call that only writes a
   disjoint log with one that changes `seed`. Account for escapes,
   allocation identities, host effects, queues and throws. A supplied
