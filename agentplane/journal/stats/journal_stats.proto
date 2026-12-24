@@ -14,15 +14,11 @@ message MeasureRequest {}
 message JournalStats {
   google.protobuf.Timestamp measured_at = 1;
   uint64 sessions = 2;
-  uint64 blocks = 3;
-  // Encoded payload lengths; excludes database indexes and row overhead.
-  uint64 stored_bytes = 4;
-  reserved 5, 6, 7, 12;
-  reserved "legacy_sessions", "legacy_blocks", "legacy_bytes", "legacy_uncompressed_bytes";
-  uint64 classified_blocks = 8;
-  // All APB v1 blocks, including both newly written and rewritten blocks.
-  uint64 apb_blocks = 9;
-  uint64 apb_bytes = 10;
-  // Absent if any block in that format lacks its uncompressed length.
-  optional uint64 apb_uncompressed_bytes = 11;
+  // PostgreSQL's live-row estimate for the block table (`pg_stat_user_tables.n_live_tup`); it trails recent writes.
+  uint64 estimated_blocks = 13;
+  // The block table's size on disk, with its TOAST and indexes (`pg_total_relation_size`).
+  uint64 disk_bytes = 14;
+  reserved 3, 4, 5, 6, 7, 8, 9, 10, 11, 12;
+  reserved "blocks", "stored_bytes", "legacy_sessions", "legacy_blocks", "legacy_bytes", "classified_blocks",
+      "apb_blocks", "apb_bytes", "apb_uncompressed_bytes", "legacy_uncompressed_bytes";
 }

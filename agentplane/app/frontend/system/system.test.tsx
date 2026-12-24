@@ -127,33 +127,19 @@ it("reports a failed read instead of an empty list", async () => {
   expect(container.querySelector('[role="alert"]')?.textContent).toContain("test upstream unavailable");
 });
 
-it("keeps APB sizes, unknown metadata, and a missing store distinct", async () => {
+it("shows each store's estimated blocks and disk size, and a store without a measurement", async () => {
   answer([
     { ...HEALTHY, journalStore: JournalStore.SAMPLER },
     { ...DOWN, journalStore: JournalStore.HISTORY },
   ]);
   journal = create(GetJournalStatsResponseSchema, {
-    sampler: {
-      measuredAt: CHECKED_AT,
-      blocks: 3n,
-      apbBlocks: 2n,
-      apbBytes: 1024n,
-      apbUncompressedBytes: 8192n,
-    },
+    sampler: { measuredAt: CHECKED_AT, sessions: 2n, estimatedBlocks: 3n, diskBytes: 1024n },
   });
   const view = await render();
   const sampler = sectionOf(view, HEALTHY.name);
-  const history = sectionOf(view, DOWN.name);
-  expect(history.textContent).toContain("No measurement available");
-  expect(history.textContent).not.toContain("APB v1");
-  const apb = rowOf(sampler.querySelector("table")!, "APB v1");
-  expect(apb.textContent).toContain("1.0 KiB");
-  expect(apb.textContent).toContain("8.0 KiB");
-  expect(rowOf(view, "All formats").textContent).toContain("Unknown");
-  expect(view.textContent).not.toContain("Legacy gzip");
-  expect(view.textContent).not.toContain("with legacy gzip");
-  expect(view.textContent).toContain("No measurement available");
-  expect(view.textContent).toContain(HEALTHY.name);
+  expect(sampler.textContent).toContain("about 3 blocks");
+  expect(sampler.textContent).toContain("1.0 KiB on disk");
+  expect(sectionOf(view, DOWN.name).textContent).toContain("No measurement available");
 });
 
 const HISTORY: CheckedComponentStatus = { ...HEALTHY, name: "History", journalStore: JournalStore.HISTORY };
