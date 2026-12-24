@@ -70,7 +70,7 @@ test("a read of a missing key can reach a later binding through the receiver", (
   const tag = 'const tag = "y";';
   const rows = ["const o = { f: () => tag };", read, tag];
   const { entry, operation, out } = stageMove([...rows, "export { tag, v };"].join("\n"), [2], movedLeaf);
-  certifyEquivalence([entry, operation, out], 0, "up-to-stop");
+  certifyEquivalence([entry, operation, out], 1);
 
   const page = path.join(path.dirname(entry), "page.mjs");
   writeFileSync(page, 'Object.defineProperty(Object.prototype, "f1", { get() { return this.f(); }, set() {} });');
