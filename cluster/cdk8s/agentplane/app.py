@@ -79,7 +79,6 @@ class App(Construct):
         id: str,
         env: Environment,
         *,
-        electric: ServiceRef | None,
         database_url: EnvValue,
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
         registry_secret_name: str | None = image_automation.GITLAB_PULL_SECRET,
@@ -91,7 +90,6 @@ class App(Construct):
         if env.app is None:
             raise ValueError("App construction requires App configuration")
         self.props = env.app
-        self.electric = electric
         self.database_url = database_url
         self.placement = placement
         self.registry_secret_name = registry_secret_name
@@ -241,7 +239,6 @@ class App(Construct):
                 # still requires its own configured operator authenticator;
                 # network reachability grants no review authority.
                 actions.service(namespace).egress(),
-                *([self.electric.egress()] if self.electric is not None else []),
                 # The browser's same-origin OTLP relay is served by this App Pod and sends HTTP OTLP.
                 alloy_endpoints.OTLP_HTTP.egress(),
                 database.egress(self.env),

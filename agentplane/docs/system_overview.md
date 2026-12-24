@@ -694,7 +694,6 @@ flowchart LR
     probe[Opt-in packing probe]
     policy[Policy Controller]
     history_db[(History PostgreSQL)]
-    electric[Electric]
     subgraph pod[Sandbox Pod]
         runner[Runner]
         sidecar[Egress sidecar]
@@ -720,7 +719,6 @@ flowchart LR
     probe -->|sampler SVID journal push + reader service SVID reads: mTLS| history
     history -->|live workload credential resolution: History SVID mTLS| policy
     history -->|archive and fold reads / writes| history_db
-    history_db -->|logical replication data| electric
 ```
 
 The App authorizes the Session inventory stream at its operator-only browser login boundary and
@@ -732,7 +730,6 @@ Connect procedures under the app's `/upstream/history/` prefix let the browser l
 turns, follow and page its Events, read the rest of cut bodies, and watch summaries; the app forwards
 them over gRPC with its service SVID over mTLS. The browser folds the Events into the thread view. The browser joins these with Dispatcher inventory and App-owned titles;
 there is no App History relay or membership cache.
-Electric still replicates History PostgreSQL; no browser reads it.
 The HTTPS Gateway routes static files directly to the frontend Service and all API, login and stream
 requests to the app Service. The frontend has no backend credentials and makes no outbound service
 calls; its History reads use the app's same-origin facade.
