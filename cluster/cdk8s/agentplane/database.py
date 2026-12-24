@@ -55,9 +55,7 @@ def background_migrations() -> runner_pb2.Runner:
     return runner_pb2.Runner(
         lease=Duration(seconds=60),
         lock_timeout=Duration(seconds=1),
-        # CLEANUP(added 2026-12-23): back to 500 ms once the Sampler's and History's response_summary_*
-        #   background migrations finish; at 500 ms the pause was ~90% of each batch cycle.
-        batch_delay=Duration(nanos=50_000_000),
+        batch_delay=Duration(nanos=500_000_000),
         pass_delay=Duration(seconds=60),
         poll=Duration(seconds=30),
         # Well under the slot limit, so a lagging slot keeps room to catch up after a pause, and at most
