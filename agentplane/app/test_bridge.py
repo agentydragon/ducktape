@@ -142,8 +142,8 @@ async def _stored_events(
                 prefix = entries[: index + 1]
                 if matches is None or matches(prefix):
                     return prefix
-            await reader.read_page()
             await reader.wait_for_next_page()
+            await reader.read_page()
 
 
 def _turn_completed_for_command(

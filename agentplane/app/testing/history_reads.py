@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import logging
+from contextlib import aclosing
 from http import HTTPStatus
 from uuid import UUID
 
@@ -11,6 +13,7 @@ import httpx
 from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
 from agentplane.app.testing.client import RECONNECT_PAUSE_SECONDS, RECONNECT_SECONDS, Client, _no_app_answered
+from agentplane.app.testing.connect_stream import ConnectStreamError
 from agentplane.grpc.calls import ServiceError
 from agentplane.history_service.api.history import history_service_pb2
 from agentplane.history_service.testing.session_events import SessionEventPages
@@ -19,7 +22,8 @@ from agentplane.proto import event_log_pb2
 # The generated protobuf stubs need the protobuf runtime as a direct mypy dependency.
 # gazelle:include_dep @pypi//protobuf
 
-HISTORY_POLL_SECONDS = 0.2
+logger = logging.getLogger(__name__)
+
 _TRANSPORT_FAILURES = (
     httpx.ConnectError,
     httpx.ConnectTimeout,
@@ -59,9 +63,43 @@ class SessionEventReader(SessionEventPages):
         return self.apply_page(page)
 
     async def wait_for_next_page(self) -> None:
-        """Poll after a quiet page, but continue paging immediately when its watermark is ahead."""
-        if not self.more_available:
-            await asyncio.sleep(HISTORY_POLL_SECONDS)
+        """Return at once when the last page left entries unread. Otherwise wait until History records the
+        Session or commits past the read cursor, so check the page before waiting: nothing may follow it.
+
+        The streams only wake the reader: `read_page` still reads every entry and correction. When a stream
+        fails during an outage, this pauses and returns, and `read_page` retries through the outage.
+        """
+        if self.more_available:
+            return
+        try:
+            if self.pending_attachment:
+                await self.client.wait_for_history_session(self.thread_id)
+            else:
+                await self._wait_for_commit()
+        except ConnectStreamError as error:
+            if error.code == "not_found" and not self._has_read:
+                # Waiting before the first read: the read tells whether History has yet to record the Session.
+                return
+            if error.code != "unavailable":
+                raise
+            await self._pause_after(error)
+        except httpx.HTTPStatusError as error:
+            if not _no_app_answered(error.response):
+                raise
+            await self._pause_after(error)
+        except (*_TRANSPORT_FAILURES, ConnectionError) as error:
+            await self._pause_after(error)
+
+    async def _wait_for_commit(self) -> None:
+        async with aclosing(self.client.follow_session(self.thread_id, after_cursor=self.cursor)) as frames:
+            async for frame in frames:
+                # The opening catch-up reports the cursor already read when nothing newer is committed.
+                if frame.through_cursor > self.cursor:
+                    return
+
+    async def _pause_after(self, error: BaseException) -> None:
+        logger.warning(f"History wakeup failed, reading again: {self.thread_id=} {error=}")
+        await asyncio.sleep(RECONNECT_PAUSE_SECONDS)
 
     async def _read_page(self) -> history_service_pb2.ReadSessionEventsResponse | None:
         try:
