@@ -23,7 +23,6 @@ import (
 const (
 	recheckInterval = 5 * time.Second
 	writeTimeout    = 5 * time.Second
-	snapshotChunk   = 64
 )
 
 type Service struct {

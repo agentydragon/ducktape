@@ -10,8 +10,8 @@ import "agentplane/proto/browser_access.proto";
 import "google/protobuf/empty.proto";
 import "google/protobuf/timestamp.proto";
 
-// PolicyService exposes observed PolicyBindings and PolicySets. A watch starts with a snapshot,
-// then reports resource changes; reconnecting starts a new snapshot.
+// PolicyService exposes observed PolicyBindings and PolicySets. A watch opens with one `upsert` per resource, then
+// `caught_up`, then reports resource changes; reconnecting opens again.
 service PolicyService {
   // Revokes an existing Environment-owned operator grant. Create new grants with GrantIdentityPolicyBinding.
   rpc RevokeSandboxPolicyBinding(RevokeSandboxPolicyBindingRequest) returns (RevokeSandboxPolicyBindingResponse) {
@@ -388,18 +388,21 @@ message WatchIdentitiesRequest {}
 message GetIdentityRequest { string name = 1; }
 message GetIdentityResponse { Identity identity = 1; }
 message IdentityChunk { repeated Identity identities = 1; }
-// After the snapshot, an Identity whose name has a new UID since the previous read is sent as one `upsert` of the new
-// incarnation, with no `removed` for the old one; a client replaces by name. `removed` names an Identity that no
-// longer exists under that name, and a client applies it only if it still holds that UID.
+// The stream opens with one `upsert` per Identity, then `caught_up`. Afterwards, an Identity whose name has a new UID
+// since the previous read is sent as one `upsert` of the new incarnation, with no `removed` for the old one; a client
+// replaces by name. `removed` names an Identity that no longer exists under that name, and a client applies it only
+// if it still holds that UID.
 message WatchIdentitiesResponse {
   oneof frame {
+    // CLEANUP(added 2026-12-24): Remove, with readers' handling of it, once staging's Policy Controller opens
+    // watches with upserts.
     IdentityChunk snapshot = 1;
     google.protobuf.Empty caught_up = 2;
     Identity upsert = 3;
     PolicyResourceIdentity removed = 4;
   }
   // The record-set revision a `caught_up`, `upsert` or `removed` frame reflects (an `upsert`'s is
-  // its Identity's `revision`; a `removed`'s is the revision of the deletion). Absent on `snapshot` chunks.
+  // its Identity's `revision`; a `removed`'s is the revision of the deletion).
   optional int64 revision = 5;
 }
 message DeleteIdentityRequest {
@@ -418,6 +421,8 @@ message PolicyBindingChunk { repeated PolicyBinding bindings = 1; }
 message PolicySetChunk { repeated PolicySet policy_sets = 1; }
 message WatchPolicyBindingsResponse {
   oneof frame {
+    // CLEANUP(added 2026-12-24): Remove, with readers' handling of it, once staging's Policy Controller opens
+    // watches with upserts.
     PolicyBindingChunk snapshot = 1;
     google.protobuf.Empty caught_up = 2;
     PolicyBinding upsert = 3;
@@ -426,6 +431,8 @@ message WatchPolicyBindingsResponse {
 }
 message WatchPolicySetsResponse {
   oneof frame {
+    // CLEANUP(added 2026-12-24): Remove, with readers' handling of it, once staging's Policy Controller opens
+    // watches with upserts.
     PolicySetChunk snapshot = 1;
     google.protobuf.Empty caught_up = 2;
     PolicySet upsert = 3;
@@ -470,6 +477,8 @@ message WatchEgressCredentialsRequest {}
 message EgressCredentialChunk { repeated EgressCredential credentials = 1; }
 message WatchEgressCredentialsResponse {
   oneof frame {
+    // CLEANUP(added 2026-12-24): Remove, with readers' handling of it, once staging's Policy Controller opens
+    // watches with upserts.
     EgressCredentialChunk snapshot = 1;
     google.protobuf.Empty caught_up = 2;
     EgressCredential upsert = 3;

@@ -26,6 +26,7 @@ import (
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	kubernetespb "github.com/agentydragon/ducktape/agentplane/proto/kubernetes"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -118,18 +119,9 @@ func TestLauncherGrantsFollowTheSandboxThroughDatabasePolicies(t *testing.T) {
 		t.Fatal(err)
 	}
 	var launcher *policypb.PolicySet
-	for {
-		frame, err := stream.Recv()
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, set := range frame.GetSnapshot().GetPolicySets() {
-			if set.GetIdentity().GetName() == "test-worker.launcher" {
-				launcher = set
-			}
-		}
-		if frame.GetCaughtUp() != nil {
-			break
+	for _, set := range grpcstream.Opening(t, stream) {
+		if set.GetIdentity().GetName() == "test-worker.launcher" {
+			launcher = set
 		}
 	}
 	rules := launcher.GetSpec().GetRules()
@@ -152,11 +144,7 @@ func TestLauncherGrantsFollowTheSandboxThroughDatabasePolicies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	frame, err := bindings.Recv()
-	if err != nil {
-		t.Fatal(err)
-	}
-	grants := frame.GetSnapshot().GetBindings()
+	grants := grpcstream.Opening(t, bindings)
 	if len(grants) != 1 || len(grants[0].GetSpec().GetPolicySetRefs()) != 1 || grants[0].GetSpec().GetPolicySetRefs()[0].GetUid() != launcher.GetIdentity().GetUid() {
 		t.Fatalf("launcher's bindings = %v, want one binding of test-worker.launcher", grants)
 	}

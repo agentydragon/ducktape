@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -53,9 +54,6 @@ func (s *Service) WatchPolicyBindings(request *policypb.WatchPolicyBindingsReque
 			return selected(record, binding.GetSpec().GetSubject())
 		}, PolicyBindingMessage, "invalid policy binding",
 		watchFrames[*policypb.PolicyBinding, policypb.WatchPolicyBindingsResponse]{
-			snapshot: func(items []*policypb.PolicyBinding) *policypb.WatchPolicyBindingsResponse {
-				return &policypb.WatchPolicyBindingsResponse{Frame: &policypb.WatchPolicyBindingsResponse_Snapshot{Snapshot: &policypb.PolicyBindingChunk{Bindings: items}}}
-			},
 			complete: func() *policypb.WatchPolicyBindingsResponse {
 				return &policypb.WatchPolicyBindingsResponse{Frame: &policypb.WatchPolicyBindingsResponse_CaughtUp{CaughtUp: &emptypb.Empty{}}}
 			},
@@ -116,9 +114,6 @@ func (s *Service) WatchPolicySets(_ *policypb.WatchPolicySetsRequest, stream grp
 	return servePolicyWatch(stream, s.policies, s.namespace, identitystore.Set, nil, nil,
 		setMessage, "invalid policy set",
 		watchFrames[*policypb.PolicySet, policypb.WatchPolicySetsResponse]{
-			snapshot: func(items []*policypb.PolicySet) *policypb.WatchPolicySetsResponse {
-				return &policypb.WatchPolicySetsResponse{Frame: &policypb.WatchPolicySetsResponse_Snapshot{Snapshot: &policypb.PolicySetChunk{PolicySets: items}}}
-			},
 			complete: func() *policypb.WatchPolicySetsResponse {
 				return &policypb.WatchPolicySetsResponse{Frame: &policypb.WatchPolicySetsResponse_CaughtUp{CaughtUp: &emptypb.Empty{}}}
 			},
@@ -133,7 +128,6 @@ func (s *Service) WatchPolicySets(_ *policypb.WatchPolicySetsRequest, stream grp
 
 // watchFrames builds one Watch RPC's response frames.
 type watchFrames[T, F any] struct {
-	snapshot func([]T) *F
 	complete func() *F
 	upsert   func(T) *F
 	removed  func(*policypb.PolicyResourceIdentity) *F
@@ -145,7 +139,8 @@ type policyResource interface {
 	GetIdentity() *policypb.PolicyResourceIdentity
 }
 
-// servePolicyWatch streams a filtered snapshot, then upserts and removals as the catalog changes.
+// servePolicyWatch streams one upsert per record that passes the filter, then caught_up, then upserts and removals
+// as the catalog changes.
 // A nil keep streams every record. invalid names the Internal error for a record that does not convert.
 func servePolicyWatch[W policyResource, F any](
 	stream grpc.ServerStreamingServer[F], store *identitystore.Store, namespace string, kind identitystore.PolicyKind,
@@ -256,7 +251,7 @@ func send[T any](ctx context.Context, stream grpc.ServerStreamingServer[T], fram
 }
 
 func follow[T policyResource, F any](ctx context.Context, wake <-chan struct{}, read func() (map[string]T, error), emit func(*F) error, frames watchFrames[T, F]) error {
-	// Start the timer before the snapshot. Even if a notification is lost while sending it,
+	// Start the timer before the opening. Even if a notification is lost while sending it,
 	// the next tick revalidates the caller and checks the database revision.
 	ticker := time.NewTicker(recheckInterval)
 	defer ticker.Stop()
@@ -264,21 +259,10 @@ func follow[T policyResource, F any](ctx context.Context, wake <-chan struct{}, 
 	if err != nil {
 		return err
 	}
-	keys := make([]string, 0, len(current))
-	for key := range current {
-		keys = append(keys, key)
-	}
-	slices.Sort(keys)
-	for len(keys) > 0 {
-		n := min(len(keys), snapshotChunk)
-		items := make([]T, 0, n)
-		for _, key := range keys[:n] {
-			items = append(items, current[key])
-		}
-		if err := emit(frames.snapshot(items)); err != nil {
+	for _, key := range slices.Sorted(maps.Keys(current)) {
+		if err := emit(frames.upsert(current[key])); err != nil {
 			return err
 		}
-		keys = keys[n:]
 	}
 	if err := emit(frames.complete()); err != nil {
 		return err
@@ -311,12 +295,7 @@ func follow[T policyResource, F any](ctx context.Context, wake <-chan struct{}, 
 				return err
 			}
 		}
-		keys = keys[:0]
-		for key := range next {
-			keys = append(keys, key)
-		}
-		slices.Sort(keys)
-		for _, key := range keys {
+		for _, key := range slices.Sorted(maps.Keys(next)) {
 			item := next[key]
 			if old, ok := current[key]; !ok || !proto.Equal(old, item) {
 				if err := emit(frames.upsert(item)); err != nil {

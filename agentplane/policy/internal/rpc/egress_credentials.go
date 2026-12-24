@@ -148,9 +148,6 @@ func (s *Service) WatchEgressCredentials(_ *policypb.WatchEgressCredentialsReque
 	return servePolicyWatch(stream, s.policies, s.namespace, identitystore.Credential, nil, nil,
 		credentialMessage, "invalid stored credential definition",
 		watchFrames[*policypb.EgressCredential, policypb.WatchEgressCredentialsResponse]{
-			snapshot: func(items []*policypb.EgressCredential) *policypb.WatchEgressCredentialsResponse {
-				return &policypb.WatchEgressCredentialsResponse{Frame: &policypb.WatchEgressCredentialsResponse_Snapshot{Snapshot: &policypb.EgressCredentialChunk{Credentials: items}}}
-			},
 			complete: func() *policypb.WatchEgressCredentialsResponse {
 				return &policypb.WatchEgressCredentialsResponse{Frame: &policypb.WatchEgressCredentialsResponse_CaughtUp{CaughtUp: &emptypb.Empty{}}}
 			},

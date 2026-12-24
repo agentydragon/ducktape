@@ -623,7 +623,7 @@ func TestBindingEgressDiagnosticsWatchTracksSetChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if frame, err := proxy.Recv(); err != nil || len(frame.GetSnapshot().GetBindings()) != 1 || !proto.Equal(frame.GetSnapshot().GetBindings()[0], created.GetBinding()) {
+	if frame, err := proxy.Recv(); err != nil || !proto.Equal(frame.GetUpsert(), created.GetBinding()) {
 		t.Fatalf("proxy still receives the undecorated binding: %v, %v", frame, err)
 	}
 	operator, err := f.operator.WatchPolicyBindings(ctx, &policypb.WatchPolicyBindingsRequest{
@@ -637,10 +637,10 @@ func TestBindingEgressDiagnosticsWatchTracksSetChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(frame.GetSnapshot().GetBindings()) != 1 {
-		t.Fatalf("diagnostics snapshot = %v", frame)
+	before := frame.GetUpsert()
+	if before == nil {
+		t.Fatalf("diagnostics opening = %v", frame)
 	}
-	before := frame.GetSnapshot().GetBindings()[0]
 	details := before.GetEgressDiagnostics()
 	if !slices.Equal(details.GetMissingSets(), []string{absent}) ||
 		len(details.GetInvalidSets()) != 1 || details.GetInvalidSets()[0].GetIdentity().GetName() != "bad" ||
