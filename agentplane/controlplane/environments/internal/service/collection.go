@@ -26,8 +26,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-const collectionChunk = 64
-
 type collectionSource uint8
 
 const (
@@ -116,9 +114,8 @@ func (s *Service) watchInventory(ctx context.Context, identity environmentCaller
 	for _, item := range current {
 		previous[item.GetName()] = item
 	}
-	for start := 0; start < len(current); start += collectionChunk {
-		end := min(start+collectionChunk, len(current))
-		if err := send(&environmentpb.WatchEnvironmentsResponse{Frame: &environmentpb.WatchEnvironmentsResponse_Snapshot{Snapshot: &environmentpb.EnvironmentChunk{Environments: current[start:end]}}}); err != nil {
+	for _, item := range current {
+		if err := send(&environmentpb.WatchEnvironmentsResponse{Frame: &environmentpb.WatchEnvironmentsResponse_Upsert{Upsert: item}}); err != nil {
 			return err
 		}
 	}

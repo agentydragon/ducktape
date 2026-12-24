@@ -344,7 +344,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	if err != nil {
 		t.Fatalf("start first replica inventory watch: %v", err)
 	}
-	grpcstream.Snapshot(t, watch)
+	grpcstream.Opening(t, watch)
 	stopReplica(first)
 	if first.server.proxy.health.Available() {
 		t.Fatal("stopped replica retained a ready Runtime proxy inventory")

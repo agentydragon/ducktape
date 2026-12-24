@@ -18,37 +18,57 @@ def _removed(uid: str) -> environment_service_pb2.WatchEnvironmentsResponse:
     )
 
 
-def test_inventory_completes_snapshot_then_applies_changes() -> None:
+def _upsert(
+    descriptor: environment_service_pb2.EnvironmentDescriptor,
+) -> environment_service_pb2.WatchEnvironmentsResponse:
+    return environment_service_pb2.WatchEnvironmentsResponse(upsert=descriptor)
+
+
+_CAUGHT_UP = environment_service_pb2.WatchEnvironmentsResponse(caught_up=Empty())
+
+
+def test_inventory_opens_from_upserts_then_applies_changes() -> None:
     inventory = EnvironmentInventory()
     second, first = _descriptor("second", "second-uid"), _descriptor("first", "first-uid")
     replacement = _descriptor("first", "replacement-uid")
 
-    chunk = environment_service_pb2.WatchEnvironmentsResponse(
-        snapshot=environment_service_pb2.EnvironmentChunk(environments=[second, first])
-    )
-    assert inventory.apply(chunk) is None
-    assert inventory.apply(environment_service_pb2.WatchEnvironmentsResponse(caught_up=Empty())) == [first, second]
+    assert inventory.apply(_upsert(second)) is None
+    assert inventory.apply(_upsert(first)) is None
+    assert inventory.apply(_CAUGHT_UP) == [first, second]
     assert inventory.apply(_removed("first-uid")) == [second]
     assert inventory.apply(_removed("first-uid")) is None
-    assert inventory.apply(environment_service_pb2.WatchEnvironmentsResponse(upsert=replacement)) == [
-        replacement,
-        second,
-    ]
+    assert inventory.apply(_CAUGHT_UP) is None
+    assert inventory.apply(_upsert(replacement)) == [replacement, second]
     assert inventory.apply(_removed("replacement-uid")) == [second]
 
 
+_EARLY = _descriptor("early", "early-uid")
+
+
 @pytest.mark.parametrize(
-    "frame",
+    ("opening", "frame", "reason"),
     [
-        environment_service_pb2.WatchEnvironmentsResponse(upsert=_descriptor("early", "early-uid")),
-        _removed("early-uid"),
+        ([], _removed("early-uid"), "before caught_up"),
+        ([_upsert(_EARLY)], _upsert(_EARLY), "repeated a UID"),
+        (
+            [],
+            environment_service_pb2.WatchEnvironmentsResponse(
+                snapshot=environment_service_pb2.EnvironmentChunk(environments=[_EARLY])
+            ),
+            "unexpected watch frame",
+        ),
     ],
 )
-def test_changes_before_snapshot_completion_are_rejected(
+def test_malformed_openings_are_rejected(
+    opening: list[environment_service_pb2.WatchEnvironmentsResponse],
     frame: environment_service_pb2.WatchEnvironmentsResponse,
+    reason: str,
 ) -> None:
-    with pytest.raises(RuntimeError, match="before snapshot completion"):
-        EnvironmentInventory().apply(frame)
+    inventory = EnvironmentInventory()
+    for earlier in opening:
+        assert inventory.apply(earlier) is None
+    with pytest.raises(RuntimeError, match=reason):
+        inventory.apply(frame)
 
 
 if __name__ == "__main__":

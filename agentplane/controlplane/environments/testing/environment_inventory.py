@@ -10,13 +10,13 @@ def _uid(descriptor: environment_service_pb2.EnvironmentDescriptor) -> str:
 
 
 class EnvironmentInventory:
-    """One stream's state: snapshot chunks until completion, then upserts and removals by UID.
+    """One stream's state: opening upserts until `caught_up`, then upserts and removals by UID.
 
-    A reconnected stream starts over with a fresh snapshot, so it needs a new instance.
+    A reconnected stream opens again, so it needs a new instance.
     """
 
     def __init__(self) -> None:
-        self._pending: dict[str, environment_service_pb2.EnvironmentDescriptor] | None = {}
+        self._complete = False
         self._current: dict[str, environment_service_pb2.EnvironmentDescriptor] = {}
 
     def apply(
@@ -24,25 +24,22 @@ class EnvironmentInventory:
     ) -> list[environment_service_pb2.EnvironmentDescriptor] | None:
         """Return the complete inventory, sorted by name, when `frame` changes it."""
         match frame.WhichOneof("frame"):
-            case "snapshot":
-                if self._pending is None:
-                    raise RuntimeError("unexpected Environment snapshot chunk")
-                for descriptor in frame.snapshot.environments:
-                    self._pending[_uid(descriptor)] = descriptor
-                return None
-            case "caught_up":
-                if self._pending is None:
-                    raise RuntimeError("unexpected Environment snapshot completion")
-                self._current, self._pending = self._pending, None
             case "upsert":
-                if self._pending is not None:
-                    raise RuntimeError("Environment update arrived before snapshot completion")
-                self._current[_uid(frame.upsert)] = frame.upsert
+                uid = _uid(frame.upsert)
+                if not self._complete and uid in self._current:
+                    raise RuntimeError("Environment opening repeated a UID")
+                self._current[uid] = frame.upsert
+                if not self._complete:
+                    return None
+            case "caught_up":
+                if self._complete:
+                    return None
+                self._complete = True
             case "removed":
-                if self._pending is not None:
-                    raise RuntimeError("Environment removal arrived before snapshot completion")
+                if not self._complete:
+                    raise RuntimeError("Environment removal arrived before caught_up")
                 if self._current.pop(frame.removed.uid, None) is None:
                     return None
-            case _:
-                raise RuntimeError("EnvironmentService returned an empty watch frame")
+            case kind:
+                raise RuntimeError(f"EnvironmentService returned an unexpected watch frame: {kind=}")
         return sorted(self._current.values(), key=lambda descriptor: (descriptor.name, descriptor.uid))

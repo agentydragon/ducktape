@@ -95,10 +95,10 @@ form offers unattached Bound and Pending claims; creation checks the requested
 slot and layout again. The App requires operator login for Volume routes.
 
 `WatchVolumes` subscribes to committed record changes and Kubernetes PVC changes
-before listing the initial inventory in chunks. After snapshot completion it sends
-individual upserts and removals keyed by Volume UID. Each change triggers a new read
-of the record, reservation and pinned claim. An interrupted source ends the stream;
-reconnecting starts a replacement snapshot.
+before listing the initial inventory, which it sends as one upsert per Volume followed by
+`caught_up`. Afterwards it sends individual upserts and removals keyed by Volume UID. Each
+change triggers a new read of the record, reservation and pinned claim. An interrupted source
+ends the stream; reconnecting opens a replacement inventory.
 
 The CLI uses `agentplane environments volumes list` (continue with `--after`),
 `get UID` and `create UID --purpose Workspace --storage-class CLASS --bytes SIZE`.
@@ -230,12 +230,12 @@ backpressure bound. A blocked write ends the RPC with `DEADLINE_EXCEEDED` and is
 
 ## Collection watch
 
-`WatchEnvironments` begins with the caller-visible descriptor set in bounded snapshot chunks followed
-by `caught_up`. A client replaces its prior set only after completion, including for an
-empty snapshot; it discards incomplete snapshots on disconnect. After the initial snapshot, `upsert`
-replaces one descriptor and `removed` removes the given namespace, name, and UID. A same-name
+`WatchEnvironments` opens with one `upsert` per caller-visible descriptor, followed by `caught_up`.
+A client replaces its prior set only at `caught_up`, including for an empty set; it discards an
+incomplete opening on disconnect. Afterwards, `upsert` replaces one descriptor and `removed` removes
+the given UID. A same-name
 replacement removes the prior UID before upserting the new one. Visibility loss also removes an item.
-Intermediate changes may be coalesced. Reconnecting starts a fresh snapshot; there is no replay cursor
+Intermediate changes may be coalesced. Reconnecting opens a fresh set; there is no replay cursor
 or transition history. The assembled view draws from multiple Kubernetes resources and does not
 promise a globally atomic point-in-time read.
 

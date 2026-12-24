@@ -8,6 +8,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeconfig"
 	pb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -206,11 +207,8 @@ func TestWatchVolumes(t *testing.T) {
 		}
 		return frame
 	}
-	if rows := next().GetSnapshot().GetVolumes(); len(rows) != 1 || rows[0].Request.Uid != first.Request.Uid {
-		t.Fatalf("snapshot: %v", rows)
-	}
-	if frame := next(); frame.GetCaughtUp() == nil {
-		t.Fatalf("missing checkpoint: %v", frame)
+	if rows := grpcstream.Opening(t, stream); len(rows) != 1 || rows[0].Request.Uid != first.Request.Uid {
+		t.Fatalf("opening: %v", rows)
 	}
 	// Backing changes without a record write must reach the same stream.
 	var pvc corev1.PersistentVolumeClaim

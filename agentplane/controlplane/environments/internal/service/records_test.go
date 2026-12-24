@@ -7,12 +7,13 @@ import (
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
 
 // TestRowsServeEnvironmentReadsAndWakeWatches changes Sandboxes only through their rows, and revalidates idle
-// watches hourly, so every frame after a snapshot comes from a change notice or a listener reconnect.
+// watches hourly, so every frame after the opening comes from a change notice or a listener reconnect.
 func TestRowsServeEnvironmentReadsAndWakeWatches(t *testing.T) {
 	f := newWatchFixtureWith(t, watchFixtureOptions{authInterval: time.Hour})
 	changed := func(change func(*sandboxapi.Sandbox)) *sandboxapi.Sandbox {
@@ -33,7 +34,7 @@ func TestRowsServeEnvironmentReadsAndWakeWatches(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if snapshot := receiveCollection(t, all); len(snapshot) != 1 || snapshot[0].GetUid() != f.target.Uid {
+	if snapshot := grpcstream.Opening(t, all); len(snapshot) != 1 || snapshot[0].GetUid() != f.target.Uid {
 		t.Fatalf("snapshot = %v", snapshot)
 	}
 	expectWakeOnSend := func(want bool, after string) {
