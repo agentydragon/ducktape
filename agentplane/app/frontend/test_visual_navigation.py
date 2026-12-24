@@ -784,6 +784,10 @@ async def test_authored_retry(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.mount_app("/t/demo")
     editor = page.get_by_role("textbox", name="Message", exact=True)
     await editor.fill("Check the checkpoint times.")
+    send = page.get_by_role("button", name="Send", exact=True)
+    await expect(send).to_be_enabled()
+    ready = await send.bounding_box()
+    assert ready is not None
     await page.evaluate("Object.defineProperty(navigator, 'onLine', {value: false, configurable: true})")
     await editor.press("Enter")
     await expect(page.get_by_text("Could not post message", exact=False)).to_be_visible()
@@ -793,14 +797,17 @@ async def test_authored_retry(view: VisualPage, app: AgentplaneFixture) -> None:
     await page.evaluate("delete navigator.onLine; window.dispatchEvent(new Event('online'))")
     await app.hold_posts(True)
     await editor.press("Enter")
-    await expect(page.get_by_text("Sending…")).to_be_visible()
+    await expect(send).to_be_disabled()
+    pending = await send.bounding_box()
+    assert pending is not None
+    assert pending["y"] == ready["y"]
     await page.get_by_role("link", name="Authored Threads").click()
     await page.get_by_role("link", name="public-coder · demo").click()
     await expect(editor).to_have_value("Check the checkpoint times.")
-    await expect(page.get_by_text("Sending…")).to_be_visible()
+    await expect(send).to_be_disabled()
     await editor.fill("Compare them to last week.")
     await app.hold_posts(False)
-    await expect(page.get_by_text("Sending…")).to_have_count(0)
+    await expect(send).to_be_enabled()
     first, retry = await app.post_keys()
     assert first
     assert retry == first
