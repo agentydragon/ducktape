@@ -260,37 +260,9 @@ func (s *Store) ReadFollowContext(ctx context.Context, sessionID uuid.UUID, kind
 					items[itemID] = itemSpan{first: first, last: start}
 				}
 			}
-			state = slices.DeleteFunc(state, func(entry *eventlogpb.EventEntry) bool { return !request.requests(entry) })
-			if len(items) > 0 && request.requestsKind(historypb.EventKind_EVENT_KIND_CONVERSATION_RECONCILED) {
-				first := start
-				for _, span := range items {
-					first = min(first, span.first)
-				}
-				err := scan(ctx, tx, sessionID, []historypb.EventKind{historypb.EventKind_EVENT_KIND_CONVERSATION_RECONCILED}, first-1, start, false, func(entry *eventlogpb.EventEntry) bool {
-					if slices.ContainsFunc(namedItems(entry), func(id string) bool { span, selected := items[id]; return selected && entry.GetCursor() >= span.first }) {
-						state = append(state, entry)
-					}
-					return true
-				})
-				if err != nil {
-					return err
-				}
-			}
-			// The selected items need nothing earlier: the reader holds a followed item's start, and a continued item's span
-			// begins there.
-			deps := newDependencies(start)
-			for id := range items {
-				deps.items[id] = true
-			}
-			pendingItems, pendingCommands := deps.unresolved(state)
-			needed, err := deps.lookup(ctx, tx, sessionID, kinds, pendingItems, pendingCommands)
-			if err != nil {
+			var deps *dependencies
+			if state, deps, err = contextDependencies(ctx, tx, sessionID, request, items, state, nil, start); err != nil {
 				return err
-			}
-			for _, entry := range needed {
-				if !slices.ContainsFunc(state, func(held *eventlogpb.EventEntry) bool { return held.GetCursor() == entry.GetCursor() }) {
-					state = append(state, entry)
-				}
 			}
 			// Each page finds the same dependencies, so the stream has sent them all after its last.
 			view.deps = deps

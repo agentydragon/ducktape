@@ -1,7 +1,6 @@
 package storage
 
 import (
-	"errors"
 	"testing"
 
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
@@ -90,12 +89,25 @@ func TestWindowContextCarriesTheStateAViewNeedsAtItsStart(t *testing.T) {
 	assertDeltaPage(t, "in a turn naming its model", modelTurn.Entries, modelTurn.Cuts, []uint64{2, 3, 15, 18, 20, 21})
 }
 
-func TestPageReadsRejectWindowContext(t *testing.T) {
+func TestPageReadsCarryTheStateAndDependenciesTheirEntriesNeed(t *testing.T) {
 	store := testStore(t)
 	sessionID := opened(t, store)
-	appendEntries(t, store, sessionID, entry(1))
-	_, err := store.ReadSelectedPage(t.Context(), sessionID, &historypb.ReadSessionEventsRequest{Limit: 1, View: &historypb.ViewFilter{WindowContext: true}})
-	if !errors.Is(err, ErrInvalidArgument) {
-		t.Fatalf("page read with window context: %v", err)
+	appendEntries(t, store, sessionID,
+		admitted(1, "model-command", ""),
+		observed(2, &eventpb.Event{Observation: &eventpb.Event_ModelChanged{ModelChanged: &eventpb.ModelChanged{Model: "test-model-b", CommandId: "model-command"}}}),
+		itemStarted(3, "old-item"), itemCompleted(4, "old-item"),
+		modelTurnStarted(5, "open-turn", "test-model-a"),
+		itemStarted(6, "running-item"), textDelta(7, "running-item", "a"), textDelta(8, "running-item", "b"),
+		reconciled(9, "old-item"), itemCompleted(10, "running-item"),
+	)
+	page, err := store.ReadSelectedPage(t.Context(), sessionID, &historypb.ReadSessionEventsRequest{
+		Select: &historypb.ReadSessionEventsRequest_BeforeCursor{BeforeCursor: 11}, Limit: 3,
+		View: &historypb.ViewFilter{WindowContext: true},
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
+	assertDeltaPage(t, "page", page.GetEntries(), page.GetCuts(), []uint64{8, 9, 10})
+	// The running item's earlier delta stays for an item read.
+	assertDeltaPage(t, "page context", page.GetContext().GetEntries(), page.GetContext().GetCuts(), []uint64{1, 2, 3, 5, 6})
 }
