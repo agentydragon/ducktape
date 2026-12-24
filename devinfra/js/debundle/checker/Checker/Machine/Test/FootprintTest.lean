@@ -29,24 +29,24 @@ private def linkUnits (body : List Stmt) : IO (State World.probe × List LinkedU
   return (ready, unitsOf linked)
 
 /-- Compare the last `n` statements with their reversal, after the ones before them. -/
-private def decide (n : Nat) (body : List Stmt) : IO Verdict := do
+private def decide (n : Nat) (body : List Stmt) (ps : List HostPromise := []) : IO Verdict := do
   let (ready, units) ← linkUnits body
   let window := units.drop (units.length-n)
-  let k := (Footprint.Known.start [] ready).extend (units.take (units.length-n))
+  let k := (Footprint.Known.start ps ready).extend (units.take (units.length-n))
   if (k.compare? window window.reverse List.reverse fun rows same => by rw [List.map_reverse, same]).isSome then
     return .swap
-  return if window.all fun u => (Footprint.summary? k.state u).isSome then .keep else .opaque
+  return if window.all fun u => (Footprint.summary? k.answers k.state u).isSome then .keep else .opaque
 
 /-- The summary of the last statement from the exactly known state. -/
 private def lastSummary (body : List Stmt) : IO (Option (Option (Nat × Bool))) := do
   let (ready, units) ← linkUnits body
   let some u := units.getLast? | throw (IO.userError "empty program")
   let k := (Footprint.Known.start [] ready).extend units.dropLast
-  return some ((Footprint.summary? k.state u).map fun x => (x.threshold, x.throws))
+  return some ((Footprint.summary? k.answers k.state u).map fun x => (x.threshold, x.throws))
 
 public def main : IO Unit := do
-  let check (name : String) (expected : Verdict) (body : List Stmt) (window := 2) := do
-    let got ← decide window body
+  let check (name : String) (expected : Verdict) (body : List Stmt) (window := 2) (ps : List HostPromise := []) := do
+    let got ← decide window body ps
     unless got == expected do throw (IO.userError s!"{name}: {repr got} instead of {repr expected}")
   let start := const "start" (host)
   let box := const "box" (record 1)
@@ -171,6 +171,31 @@ public def main : IO Unit := do
       ("after a host call without promises", promises, [start], [], some false)] do
     let got ← answers ps before needs
     unless got == expected do throw (IO.userError s!"{name}: {repr got} instead of {repr expected}")
+  -- GetValue on a promised global and [[Get]] on the object it names.
+  let global (x : String) := Expr.prim (.globalRef x) []
+  let member (x k : String) := Expr.get (global x) (.str k)
+  let native := member "Math" "min"
+  for (name, look) in [("global", global "Math"), ("constant", member "Math" "PI"), ("method", native),
+      ("constructor", member "Array" "isArray"), ("prototype", member "Object" "prototype"),
+      ("well-known symbol", member "Symbol" "iterator"), ("local call", .call (arrow [] [.ret native]) [])] do
+    check s!"promised {name}" .swap [const "seen" look, label] (ps := promises)
+    check s!"{name} without the promise" .opaque [const "seen" look, label]
+    check s!"{name} after a host call" .opaque [start, const "seen" look, label] (ps := promises)
+  let realm := const "realm" (global "Math")
+  check "promised read through an alias" .swap [realm, const "seen" (.get (.var "realm") (.str "min")), label]
+    (ps := promises)
+  check "unlisted member" .opaque [const "seen" (member "Math" "unlisted"), label] (ps := promises)
+  check "constant without a promise" .swap [const "seen" (.get (.host "%Math%") (.str "PI")), label]
+  -- However the program replaces the method, no later read may use the promise.
+  let replace (target : Expr) (key : Expr := .str "min") := Expr.assign (.member target key) (.num 1)
+  for (name, write) in [("direct write", [Stmt.expr (replace (global "Math"))]),
+      ("write through an alias", [realm, .expr (replace (.var "realm"))]),
+      ("computed key", [.expr (replace (global "Math") (.binary .add (.str "m") (.str "in")))]),
+      ("write in a local call", [.expr (.call (arrow [] [.expr (replace (global "Math"))]) [])]),
+      ("write in a callback", [.expr (host [arrow [] [.expr (replace (global "Math"))]])]),
+      ("deletion", [.expr (.delete (global "Math") (.str "min"))])] do
+    check s!"read after a {name}" .opaque (write ++ [const "seen" native, label]) (ps := promises)
+    check s!"read beside a {name}" .opaque (write ++ [const "seen" native]) (ps := promises)
   -- Exhaustion is part of the summary: this pair has different thresholds.
   let some (some (short, false)) ← lastSummary [label] | throw (IO.userError "expected a literal summary")
   let some (some (long, false)) ← lastSummary [twice, const "a" (call "twice" [.num 1])]

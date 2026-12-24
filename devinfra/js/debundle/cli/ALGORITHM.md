@@ -2612,7 +2612,8 @@ the refusal.
 [Summaries](#promised-answers) can now depend on how the host answers a read.
 The answer is one more input, next to bindings and objects. An adjacent
 exchange in `JointDecision` therefore records whether it relied on a named
-promise. Before, only completed prefixes could.
+promise. Before, only completed prefixes could. A read of a promised global or
+intrinsic property now has a summary, including inside a called local function.
 
 [`EquivalentPublication`](Cli/Application/PublishGraph.lean) now quantifies
 over `HostPromise.Worlds` of the promises named on the command line. The proof
@@ -3620,8 +3621,10 @@ The [interpreter](../checker/Checker/Machine/Footprint/Interpreter.lean) follows
 the machine's own steps and records each access. It covers literals,
 variables, own data properties, object and array allocation, function values,
 [classes](../checker/Checker/Machine/Footprint/Classes.lean) and local calls.
-Any other step, such as a setter or a prototype lookup, gives no summary.
-A statement that may consult the host never has one.
+[Host reads](../checker/Checker/Machine/Footprint/HostRead.lean) are covered when a
+[promise](#promised-answers) gives the answer: a global, or a property of an
+intrinsic such as `Math.min`. Any other step, such as a setter, a prototype
+lookup or a call to the host, gives no summary.
 
 A [trace](../checker/Checker/Machine/Footprint/Trace.lean) composes the
 summaries of a list. Each row starts with the same fuel, so a completed
@@ -3703,13 +3706,32 @@ account of what a statement does, and an edit cannot touch the host. So the
 host is still in the state in which initialization starts. A write to
 `Math.min` goes to the host and has no summary. This holds for an alias, a
 computed key, a local function and a callback alike, because the summary
-follows the evaluation, not the syntax. After such a statement no promise
-applies. An opaque statement that leaves the built-in alone has the same cost.
+follows the evaluation, not the syntax. After such a statement `Known` uses no
+promise. An opaque statement that leaves the built-in alone has the same cost.
+
+This limit is a choice; the proofs do not force it. A promise says that the
+host gives the answer in every state throughout initialization, so the theorem
+would also hold without the condition in `Known.covers` and `Known.answers`.
+But it would then rest on a promise that the program may have broken. The
+cases `after a host call` and `read after a` in
+[`FootprintTest`](../checker/Checker/Machine/Test/FootprintTest.lean) protect
+the limit. The CLI controls do not do so alone, because there the write is one
+of the two swapped statements.
+
+A result that used a promise covers only worlds that keep it throughout
+initialization. If the program replaces `Math.min` later, no real run is such a
+world, even if every read came before the write.
+
+The interpreter asks for an answer where the machine reads the host, so an
+alias or a local function that reads `Math.min` needs no rule of its own. Two
+kinds of read have no summary yet: a value that the realm models as a heap
+object, such as `Error`, and a method inherited from `Function.prototype`.
 
 A flag records whether a result used a promise. A result that did not holds
 in every world.
 
-Run `corpus_captures_test` for the [host-call layouts](fixtures/cli/captures_after_host/),
+Run `corpus_captures_test` for the [host-call layouts](fixtures/cli/captures_after_host/)
+and [promised reads](fixtures/cli/captures_promised_reads/),
 `checker_machine_footprint_test` and `checker_machine_footprint_axioms_test`.
 
 ### Arithmetic checks
