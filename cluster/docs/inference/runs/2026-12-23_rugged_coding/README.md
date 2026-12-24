@@ -1,5 +1,7 @@
 # Rugged coding experiments, December 23, 2026
 
+See the [experiment plan and remaining checks](PLAN.md).
+
 **Running log.** Times below are local to Rugged (PST). The goal is to
 choose a strong coding model that can finish verified edits over several
 OpenCode turns. Rank by coding ability, usable context and throughput.
@@ -386,3 +388,47 @@ conditions, including repeated measurements and unsuccessful attempts.
 Use published coding evaluations to decide which weights to try.
 Use the local agent checks to detect broken tool use and score actual
 changes, and the direct tests to understand runtime costs.
+
+## 17:03–17:10 · Matched Arc settings
+
+Both backends used b13676, 139,264 positions, batch and microbatch
+1024, flash attention and Q4_0 K/V. Both logged 33/33 layers on the
+Arc GPU. The two 4k probes are summarized by their median. Each 16k
+probe is a single sample.
+
+| Runtime | 4k TTFT | 4k tok/s | 16k TTFT | 16k tok/s | Eight requests |
+| ------- | ------: | -------: | -------: | --------: | -------------: |
+| Vulkan  |  9.17 s |    13.38 |  43.73 s |     12.52 |        147.0 s |
+| SYCL    | 22.20 s |    14.92 | 102.80 s |     14.18 |        231.6 s |
+
+Both profiles stayed balanced. The MMIO limit ranged from 19 to 27 W
+during Vulkan and held at 19 W during SYCL. SYCL had higher decode
+throughput, but processing the same history took much longer. Compared
+with the 65,536-position SYCL run, the KV buffer grew from 576 to 1,224
+MiB and the device compute buffer from 512 to 944 MiB. No layer fell
+back to the CPU. The allocation sensitivity warrants investigation if
+SYCL becomes competitive again. Use Vulkan for the long-context tests.
+
+## 17:10 onward · Model selection
+
+The December 23 shortlist uses provider-reported results to choose
+weights for testing. Benchmarks differ in harness, prompting and
+reasoning settings. No score in this table measures our GGUF with
+OpenCode. In particular, Flint's published quantization experiment
+simulates NVFP4, which tells us little about this IQ3 artifact.
+
+| Model card                                                                               | Terminal-Bench 2.1 | SWE-bench Verified | Candidate GGUF                                                                                                           |    GB |
+| ---------------------------------------------------------------------------------------- | -----------------: | -----------------: | ------------------------------------------------------------------------------------------------------------------------ | ----: |
+| [Qwen3.5 9B in the Ornith comparison](https://huggingface.co/ornith-ai/Ornith-1.5-9B)    |               21.3 |               53.2 | Installed Q4_K_M                                                                                                         |  5.68 |
+| [Ornith 1.5 9B](https://huggingface.co/ornith-ai/Ornith-1.5-9B)                          |               46.2 |               70.6 | [Q4_K_M](https://huggingface.co/ornith-ai/Ornith-1.5-9B-GGUF/tree/abdd624b12ebf020b767fff532ff44fe552b28c3)              |  5.78 |
+| [MiniCPM5 15B-A2.5B](https://huggingface.co/openbmb/MiniCPM5-15B-A2.5B)                  |               50.2 |               68.4 | [Q4_K_M](https://huggingface.co/openbmb/MiniCPM5-15B-A2.5B-GGUF/tree/b88a7997e986940c7c55bb6f584ff73d2322ae66)           |  9.12 |
+| [Flint 1.1](https://huggingface.co/RecursiveSI/flint-v1.1)                               |               64.5 |               76.6 | [UD-IQ3_XXS](https://huggingface.co/unsloth/flint-v1.1-GGUF/tree/3a53d35c54c9cc25c24d535df4d262e10ab04b33)               | 14.58 |
+| [MiMo V2.6 Distill Qwen 9B](https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Distill-Qwen-9B) |               37.1 |                  — | [Q4_K_M](https://huggingface.co/bartowski/MiMo-V2.6-Distill-Qwen-9B-GGUF/tree/4371da10c84fb26da3592d4cf312d24aa82b7b65)  |  5.84 |
+| [Qwen4 35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B)                               |                  — |                  — | [UD-IQ3_XXS](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/tree/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-IQ3_XXS) | 28.74 |
+
+The first download queue favored models that could fit alongside the
+desktop. The follow-up includes Qwen4. Its [second shard](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/blob/3260a77d6f04ad2a5b227b1915b6a1d148140fad/engram/README.md)
+contains a sparse n-gram lookup table with 20.5B entries in IQ4_NL
+(11.52 GB). Test CPU mapping with `-ot per_layer_token_embd=CPU` and
+measure actual reads. This is separate from caching the routed experts
+and from using an n-gram draft for speculative decoding.
