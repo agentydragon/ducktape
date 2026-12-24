@@ -59,6 +59,11 @@ for (const [name, source, units, flags = []] of [
     [0, 1, 2],
   ],
   [
+    "an object rest that reads the remaining getters after the selected ones",
+    `${getters} const { b, ...others } = source; log.push('after'); export const seen = [log, b, others]; export { b, others };`,
+    [0, 1, 2],
+  ],
+  [
     "a default that writes to its source",
     "const o = { x: 1 }; const { x, z = (o.x = 5) } = o; export const seen = [x, z, o.x]; export { x, z };",
     [0, 1],
@@ -174,6 +179,12 @@ for (const [name, source, units, reason] of [
   [
     "getter reads moved ahead of an effect",
     `${getters} log.push('before'); const { b, a } = source; console.log(log); export { a, b };`,
+    [0, 1, 3],
+    /statement 2 of entry\.mjs and statement 3 of entry\.mjs/,
+  ],
+  [
+    "an object rest copy moved ahead of an effect",
+    `${getters} log.push('before'); const { b, ...others } = source; console.log(log); export { others, b };`,
     [0, 1, 3],
     /statement 2 of entry\.mjs and statement 3 of entry\.mjs/,
   ],

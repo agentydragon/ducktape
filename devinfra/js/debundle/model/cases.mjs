@@ -363,6 +363,41 @@ function disposeBoundary(region) {
 
 export const cases = [
   {
+    name: "module object rest binds selected properties before it copies the others",
+    source: `
+      const get = (name, value) => { console.log("read", name); return value; };
+      const source = {
+        __proto__: { inherited: 1 },
+        get kept() { return get("kept", 1); },
+        get second() { return get("second", undefined); },
+        get first() { return get("first", 2); },
+      };
+      Object.defineProperty(source, "hidden", { value: 3 });
+      const { first, second = get("default", 4), ...others } = source;
+      console.log(first, second, others.kept, others.first, others.hidden, others.inherited);
+      let { "kept": renamed, ...lexical } = source, { ...all } = { x: 5, y: 6 };
+      lexical = 7;
+      console.log(renamed, lexical, all.x, all.y);
+    `,
+  },
+  {
+    name: "a module object rest of undefined throws after its initializer",
+    source: `
+      const empty = () => { console.log("initializer"); };
+      const { ...rest } = empty();
+      console.log("unreachable");
+    `,
+  },
+  {
+    name: "a module object rest leaves its names in their dead zone until it is bound",
+    source: `
+      const early = () => rest;
+      try { early(); } catch (e) { console.log("dead zone"); }
+      const { a = (() => { try { return early(); } catch (e) { return "still dead"; } })(), ...rest } = { b: 1 };
+      console.log(a, early().b);
+    `,
+  },
+  {
     name: "private field updates preserve numeric results, brand and receiver effects",
     source: `
       let reads = 0;

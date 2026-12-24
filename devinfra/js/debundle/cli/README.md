@@ -851,7 +851,7 @@ so an effectful one moves only together with the units around it that keep
 its order, e.g. a contiguous run peeled into a new module; moving it past
 another effect is refused. A destructuring
 declaration, with all of its declarators, is likewise one unit: its getter
-reads, iterator steps and defaults keep their order, and it exports every name
+reads, iterator steps, defaults and trailing object rest copy keep their order, and it exports every name
 it binds ([destructuring test](tests/bindings/destructuring_test.mjs)). Other units move
 around retained statements under the same schedule checks. The
 [retained declaration test](tests/bindings/retained_declaration_test.mjs) covers each kind.
