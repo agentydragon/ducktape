@@ -331,21 +331,16 @@ def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out
   unless boundSources.Nodup do throw (IO.userError "multiple authored chunks are bound to the same module")
   let input ← prepare boundSources
   let files := input.files
-  let emitPlacement (chunk : String) (findings : Array Selector.Export.PlacementFinding) : IO Unit := do
-    for finding in findings do
-      let kind := match finding.kind with
-        | .duplicateUnitClaim => "duplicate_unit_claim"
-        | .ownerInterleaving => "owner_interleaving"
-      guarantees.finding kind (.arr (finding.claims.map fun claim => Json.mkObj [
-        ("chunk", .str chunk), ("unit", Lean.toJson claim.unit), ("owner", .str claim.owner),
-        ("selector_kind", .str claim.selectorKind.label), ("selector_index", Lean.toJson claim.selectorIndex),
-        ("target_position", Lean.toJson claim.targetPosition)]))
   let fromSelector {α : Type} (chunk : String) (r : Except SelectorOutput.SelectorRefusal α) : IO α := do
     match r with
     | .ok x => return x
     | .error failure =>
       selectorFailure.set failure.selectorFailure
-      emitPlacement chunk failure.findings
+      for claims in failure.conflicts do
+        guarantees.finding "duplicate_unit_claim" (.arr (claims.map fun claim => Json.mkObj [
+          ("chunk", .str chunk), ("unit", Lean.toJson claim.unit), ("owner", .str claim.owner),
+          ("selector_kind", .str claim.selectorKind.label), ("selector_index", Lean.toJson claim.selectorIndex),
+          ("target_position", Lean.toJson claim.targetPosition)]))
       throw (IO.userError failure.reason)
   let byFile := input.byFile
   let byChunk := groupModules tree.modules.toList
@@ -372,7 +367,6 @@ def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out
     if modules.isEmpty && chunkImports.isNone && input.mode.isInline then
       throw (IO.userError s!"missing chunk_imports.{chunk}; write [] for no requests")
     let origin ← timedStage "select" fun _ => fromSelector chunk (SelectorResolution.certifyWithOriginsDetailed files file input)
-    emitPlacement chunk origin.checked.receipt.findings
     certified := ⟨file, input, rfl, rfl, rfl, rfl, origin⟩ :: certified
   if selectorsOnly && trial.isSome then
     let rows := certified.reverse.flatMap fun chunk => Id.run do

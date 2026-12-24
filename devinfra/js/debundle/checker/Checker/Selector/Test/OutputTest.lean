@@ -143,22 +143,6 @@ public def main : IO Unit := do
     moduleSpec "left" { members := #[pin "First" "first", pin "Last" "last"] },
     moduleSpec "center" { members := #[pin "Middle" "middle"] }
   ]
-  let (_, interleavedReceipt) ← IO.ofExcept
-    (Debundle.Checker.SelectorOutput.resolveChunkWithDiagnostics interleavedInput)
-  let interleaving := interleavedReceipt.findings.find? (·.kind == .ownerInterleaving)
-  let some interleaving := interleaving | throw (IO.userError "missing owner-interleaving finding")
-  check (interleaving.claims.map (·.unit) == #[0, 1, 2])
-    "owner-interleaving finding did not retain source ordered claims"
-  check (interleaving.claims.map (·.owner) == #["left", "center", "left"])
-    "owner-interleaving finding did not retain destination owners"
-  check (interleaving.claims.map (·.selectorKind) ==
-      #[.binding, .binding, .binding] &&
-      interleaving.claims.map (·.selectorIndex) == #[0, 0, 1] &&
-      interleaving.claims.all (·.targetPosition == 0))
-    "owner-interleaving finding omitted selector coordinates"
-  check (interleavedReceipt.findings.all (·.kind != .duplicateUnitClaim))
-    "distinct source units produced a duplicate-unit finding"
-  -- Interleaving is diagnostic only: the resolver still returns accepted placement.
   check ((Debundle.Checker.SelectorOutput.resolveChunk interleavedInput).isOk)
     "owner interleaving changed placement acceptance"
 
@@ -168,11 +152,11 @@ public def main : IO Unit := do
   ]
   match Debundle.Checker.SelectorOutput.resolveChunkWithDiagnostics duplicateUnitInput with
   | .error refusal =>
-    let some duplicate := refusal.findings.find? (·.kind == .duplicateUnitClaim) |
+    let some duplicate := refusal.conflicts[0]? |
       throw (IO.userError "duplicate-unit refusal omitted its structured finding")
-    check (duplicate.claims.map (·.unit) == #[0, 0])
+    check (duplicate.map (·.unit) == #[0, 0])
       "duplicate-unit finding did not retain both source claims"
-    check (duplicate.claims.map (·.owner) == #["first", "second"])
+    check (duplicate.map (·.owner) == #["first", "second"])
       "duplicate-unit finding did not retain both destination owners"
   | .ok _ => throw (IO.userError "duplicate source-unit claims became accepted")
 

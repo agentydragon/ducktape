@@ -175,24 +175,13 @@ structure Placement where
   units : Array PlacementUnit
   deriving Repr, Inhabited
 
-/-- One resolved selector target participating in a placement finding. -/
+/-- One resolved selector target in a conflicting ownership claim. -/
 structure PlacementClaim where
   unit : Nat
   owner : String
   selectorKind : SelectorKind
   selectorIndex : Nat
   targetPosition : Nat
-  deriving Repr, Inhabited
-
-inductive PlacementFindingKind where
-  | duplicateUnitClaim
-  | ownerInterleaving
-  deriving Repr, BEq, Inhabited
-
-/-- A cheap, non-rejecting observation about resolved source placement. -/
-structure PlacementFinding where
-  kind : PlacementFindingKind
-  claims : Array PlacementClaim
   deriving Repr, Inhabited
 
 structure Output where
