@@ -19,7 +19,9 @@ service HistoryService {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   // Reads committed raw entries, optionally continuing as new entries commit.
-  rpc FollowSession(FollowSessionRequest) returns (stream FollowSessionResponse);
+  rpc FollowSession(FollowSessionRequest) returns (stream FollowSessionResponse) {
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
+  }
   // The Session's turns, newest first, with their cursors, status and entry counts by kind.
   rpc ListSessionTurns(ListSessionTurnsRequest) returns (ListSessionTurnsResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;

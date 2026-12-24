@@ -157,7 +157,8 @@ journal deletion is enabled by this RPC.
 
 `FollowSession` reads raw runner entries in cursor order and can keep sending them as they commit.
 Go callers use the generated `historypb.HistoryServiceClient`, as for the other History RPCs.
-The browser continues following fold tables through Electric. Unary reads used by the browser also
+Browser callers follow through the App's Connect facade as a server stream; the browser's thread view
+still follows fold tables through Electric. Unary reads used by the browser also
 have generated ProtoJSON HTTP bindings (`/v1/sessions/...`); the integration app forwards those
 same-origin requests to History over gRPC using its App service SVID. The App SVID has an exact
 service-reader grant; browser-session authorization remains at the App boundary.
