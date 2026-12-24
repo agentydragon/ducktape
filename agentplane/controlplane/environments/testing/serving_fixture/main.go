@@ -172,7 +172,6 @@ func run(ctx context.Context, _ *sql.DB, _ *component.Policy, ready chan<- servi
 	}
 	owner := rand.Text()
 	states := sandboxcontroller.NewRuntimeStates(nil, time.Now)
-	var quiescer fixtureQuiescer
 	if target := os.Getenv("ENVIRONMENTS_TEST_LIFECYCLE_GATEWAY"); target != "" {
 		tls := peertls.Config{
 			CAFile: os.Getenv("ENVIRONMENTS_TEST_CA"), CertFile: os.Getenv("ENVIRONMENTS_TEST_CERT"), KeyFile: os.Getenv("ENVIRONMENTS_TEST_KEY"),
@@ -185,7 +184,6 @@ func run(ctx context.Context, _ *sql.DB, _ *component.Policy, ready chan<- servi
 			return err
 		}
 		defer gateway.Close()
-		quiescer.gateway = gateway
 		states = sandboxcontroller.NewRuntimeStates(runtimecontrol.RuntimeWatcher{
 			Gateway: gateway, Security: peertls.Security{Mode: peertls.MutualTLS, TLS: &tls},
 		}, time.Now)
@@ -198,7 +196,7 @@ func run(ctx context.Context, _ *sql.DB, _ *component.Policy, ready chan<- servi
 		Namespace: namespace, Rows: records, Templates: records, Now: time.Now,
 		Ownership: sandboxcontroller.Ownership{Holder: owner, Duration: settings.GetSandboxOwnershipDuration().AsDuration()},
 		Claims:    sandboxclaims.Disabled(), Identities: identities, Credentials: registrations,
-		RepairInterval: 2 * time.Second, States: states, Quiescer: quiescer,
+		RepairInterval: 2 * time.Second, States: states, Quiescer: observedQuiescer{states: states},
 	}
 	if err := r.SetupWithManager(mgr); err != nil {
 		return err
@@ -222,17 +220,22 @@ func split(value string) []string {
 	return values
 }
 
-// The envtest API server has no kubelet to start a Runtime, so a Sandbox with no accepted Runtime boot
-// has no Sessions to seal. A Runtime that a test starts itself is quiesced through the Gateway, as
-// deployed: the controller replaces it, revoking its credential, only once History has acknowledged
-// every seal.
-type fixtureQuiescer struct {
-	gateway *runtimecontrol.LifecycleGateway // nil without ENVIRONMENTS_TEST_LIFECYCLE_GATEWAY
+// The envtest API server has no kubelet to start a Runtime, and tests serve fakes that can't seal, so
+// the fixture never asks a Runtime to quiesce. A connected Runtime that a test is already quiescing
+// still answers as it would deployed: quiescing until it reports QUIESCED. Replacing it sooner revokes
+// its credential before History acknowledges every seal.
+type observedQuiescer struct {
+	states *sandboxcontroller.RuntimeStates
 }
 
-func (q fixtureQuiescer) Quiesce(ctx context.Context, sb *sandboxapi.Sandbox, idle *time.Time) (sandboxcontroller.QuiesceResult, error) {
-	if a := sb.Status.RuntimeAssignment; q.gateway == nil || a == nil || a.AcceptedBootID == "" {
+func (q observedQuiescer) Quiesce(_ context.Context, sb *sandboxapi.Sandbox, _ *time.Time) (sandboxcontroller.QuiesceResult, error) {
+	a := sb.Status.RuntimeAssignment
+	if a == nil {
 		return sandboxcontroller.QuiesceResult{}, nil
 	}
-	return q.gateway.Quiesce(ctx, sb, idle)
+	snapshot := q.states.Snapshot(sb, a.IncarnationUID)
+	stage := snapshot.Facts.Stage
+	return sandboxcontroller.QuiesceResult{
+		Quiescing: snapshot.Connected && (stage == sandboxcontroller.QuiesceDraining || stage == sandboxcontroller.QuiesceFlushing),
+	}, nil
 }
