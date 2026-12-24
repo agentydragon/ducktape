@@ -3591,8 +3591,8 @@ sizes matter because they choose the next heap address.
 The [interpreter](../checker/Checker/Machine/Footprint/Interpreter.lean) follows
 the machine's own steps and records each access. It covers literals,
 variables, own data properties, object and array allocation, function values
-and local calls. Any other step, such as a property write, gives no summary. In particular, no summary
-means that the statement may consult the host.
+and local calls. Any other step, such as a property write, gives no summary.
+A statement that may consult the host never has one.
 
 `Summary.commute` swaps two statements that complete, write separate points
 and do not write each other's needs. Results are equal at every fuel. When
