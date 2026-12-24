@@ -1224,9 +1224,11 @@ can be a pivot. Its local-declaration arm used to import the recursive
 evaluator to test whether a locality proof existed. It now shares the
 [recognizer](../EsmSplit/CoreJS/LocalPivotShape.lean) that produces the
 locality checker's input. For example, a closed string concatenation
-needs no host promise; reading `Math.PI / 2` requires the selected
-descriptor and a write local to the pivot. An ordinary enum can still
-need a separate promise about each inherited key. The
+needs no host promise; reading `Math.PI` requires the selected
+descriptor and a write local to the pivot. An operator expression over
+such reads is nominated by [the derivation that proves its
+crossing](../checker/Checker/Machine/ClosedExpression.lean). An ordinary enum
+can still need a separate promise about each inherited key. The
 [run-ahead tests](../EsmSplit/CoreJS/Test/RunAheadTest.lean) exercise these
 distinctions. Nomination does not establish completion, safety across
 the intervening units, or permission to publish the staged layout.
@@ -2185,12 +2187,21 @@ replays the closure, receiver, parameter binding, writes and publication
 in the original region. It applies only while the binding holds
 `undefined` and the crossed statements cannot reach that region.
 
-For [division by a numeric literal](../checker/Checker/Machine/Division.lean),
-select a numeric member from the host promises that survive write
-filtering. A read such as `Math.PI` costs seven transitions. Reuse the
-machine's binary expression proof to evaluate the entire quotient in
-eleven. At smaller budgets the read can stop after resolving the binding
-or before returning its property. Neither step touches a private cell.
+For an [operator expression that reads no cell](../checker/Checker/Machine/ClosedExpression.lean),
+reuse the [projection's derivation](../checker/Checker/Machine/Projection.lean).
+Its leaves are primitive literals and direct reads such as `Math.PI`, each
+backed by a host promise that survives write filtering. A binary operator
+finishes its left operand before the right, applies the model's own `binop`
+to the two values and adds three transitions to the operands' costs. The
+derivation refuses an operand that needs ToPrimitive, an operator that throws
+or stops, and every comparison, which can consult the host's object
+classifier. The result has the same value and cost in every store, so fuel
+monotonicity proves [locality](../checker/Checker/Machine/Region.lean) without
+inspecting the intermediate steps. The [schedule check](../checker/Checker/Schedule.lean)
+nominates these declarations with the same derivation. The
+[controls](tests/runtime/host_profile_test.mjs) move `2 * Math.PI` across a
+host call and refuse a missing promise, a method operand, an object with
+`valueOf` and a BigInt mixed with a Number.
 
 The [symbol rule](../checker/Checker/Machine/Symbol.lean) distinguishes two calls
 with a literal string argument. Each [Symbol](tests/bindings/fresh_symbol_test.mjs) call

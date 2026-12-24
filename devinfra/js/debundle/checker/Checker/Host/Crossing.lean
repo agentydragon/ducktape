@@ -4,8 +4,8 @@ import Std.Data.HashSet.Lemmas
 public import Checker.Host.Allocation
 public import Checker.Host.Completion
 public import Checker.Machine.BaseClass
+public import Checker.Machine.ClosedExpression
 public import Checker.Machine.Collection
-public import Checker.Machine.Division
 public import Checker.Machine.Freeze
 public import Checker.Machine.LexicalRead
 public import Checker.Machine.Symbol
@@ -110,8 +110,8 @@ def declaration? (work : Prepared p q) (ps : List HostPromise) (ready : State Wo
   let ⟨kept,admit⟩ := HostPromise.withoutReads (writesBefore work ps first) ps
   let h ← class? kept ready first <|> MachineCollection.check? kept ready first <|>
     MachineCollection.publish? kept ready (MachineFreeze.check? kept) first <|>
-    MachineCollection.publish? kept ready (MachineDivision.check? kept) first <|>
-    MachineCollection.publish? kept ready (MachineSymbol.check? kept) first
+    MachineCollection.publish? kept ready (MachineSymbol.check? kept) first <|>
+    MachineCollection.publish? kept ready (MachineClosedExpression.check? kept) first
   return ⟨⟨h.ticks,h.next,fun w hw => h.step w (admit w hw)⟩,fun w hw => h.localStep w (admit w hw)⟩
 
 def peerRegion (peers : List LinkedUnit) (r : Nat) : Bool :=
