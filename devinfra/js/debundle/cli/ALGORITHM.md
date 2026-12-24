@@ -2040,7 +2040,8 @@ The [collection tests](tests/runtime/intrinsic_collection_test.mjs) exercise all
 constructors and reject missing promises and iterable arguments. The
 [completion test](../checker/Checker/Machine/Test/CollectionTest.lean) varies
 the declaration, promise list, heap and destination cell. The
-[record placement](tests/corpus/corpus_initialization_test.mjs) refuses a
+[initialization fixtures](tests/corpus/corpus_initialization_test.mjs) read such
+collections ahead of an opaque prologue and refuse a
 shadowed constructor and a replaced adder that read the moved record.
 [The certificate test](../checker/Checker/Reached/Test/FieldsTest.lean) checks the
 machine observation for both standalone and nested construction.
