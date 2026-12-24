@@ -289,18 +289,19 @@ func watchIdentities(t *testing.T, f *backendFixture) grpc.ServerStreamingClient
 	return stream
 }
 
-func TestWatchIdentitiesSnapshotsInChunksThenFollowsChanges(t *testing.T) {
+func TestWatchIdentitiesOpensWithUpsertsThenFollowsChanges(t *testing.T) {
 	f := newDatabaseFixture(t)
-	for i := range 70 {
+	for i := range 3 {
 		f.create(t, fmt.Sprintf("agent-%02d", i))
 	}
 	stream := watchIdentities(t, f)
-	if first, second := grpcstream.Recv(t, stream), grpcstream.Recv(t, stream); len(first.GetSnapshot().GetIdentities()) != snapshotChunk ||
-		len(second.GetSnapshot().GetIdentities()) != 70-snapshotChunk || first.Revision != nil || second.Revision != nil {
-		t.Fatalf("snapshot chunks = %v, %v; want %d and %d Identities with no revision", first, second, snapshotChunk, 70-snapshotChunk)
+	for range 3 {
+		if upsert := grpcstream.Recv(t, stream); upsert.GetUpsert() == nil || upsert.Revision == nil || upsert.GetRevision() != upsert.GetUpsert().GetRevision() {
+			t.Fatalf("opening frame = %v, want an upsert at its Identity's revision", upsert)
+		}
 	}
 	complete := grpcstream.Recv(t, stream)
-	if complete.GetCaughtUp() == nil || complete.GetRevision() != 70 {
+	if complete.GetCaughtUp() == nil || complete.GetRevision() != 3 {
 		t.Fatalf("caught_up = %v", complete)
 	}
 
@@ -418,11 +419,10 @@ func TestRevisionsAreMonotonicAcrossARestart(t *testing.T) {
 		t.Fatalf("surviving Identity after the restart = %v, %v", got, err)
 	}
 	stream := watchIdentities(t, second)
-	snapshot := grpcstream.Recv(t, stream)
-	if len(snapshot.GetSnapshot().GetIdentities()) != 2 {
-		t.Fatalf("snapshot after the restart = %v", snapshot)
+	for range 2 {
+		grpcstream.Upsert(t, stream)
 	}
-	if complete := grpcstream.Recv(t, stream); complete.GetRevision() != 4 {
+	if complete := grpcstream.Recv(t, stream); complete.GetCaughtUp() == nil || complete.GetRevision() != 4 {
 		t.Fatalf("caught_up after the restart = %v, want revision 4", complete)
 	}
 }

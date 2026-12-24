@@ -2,7 +2,7 @@ package rpc
 
 import (
 	"context"
-	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -38,7 +38,7 @@ func (f *followed) remove(name string) {
 	}
 }
 
-func followIdentities(t *testing.T, names ...string) (*followed, [][]*policypb.Identity) {
+func followIdentities(t *testing.T, names ...string) (*followed, []*policypb.Identity) {
 	t.Helper()
 	store, err := identitystore.Open(t.Context(), integrationDatabase.Clone(t), 4)
 	if err != nil {
@@ -60,13 +60,16 @@ func followIdentities(t *testing.T, names ...string) (*followed, [][]*policypb.I
 		}, view.frames())
 	}()
 	t.Cleanup(func() { cancel(); <-done })
-	var chunks [][]*policypb.Identity
+	var opening []*policypb.Identity
 	for {
 		frame := f.next()
 		if frame.GetCaughtUp() != nil {
-			return f, chunks
+			return f, opening
 		}
-		chunks = append(chunks, frame.GetSnapshot().GetIdentities())
+		if frame.GetUpsert() == nil {
+			t.Fatalf("opening frame = %v, want an upsert", frame)
+		}
+		opening = append(opening, frame.GetUpsert())
 	}
 }
 
@@ -102,23 +105,15 @@ func (f *followed) expectNoMoreFrames() {
 	}
 }
 
-func TestFollowSnapshotsInChunks(t *testing.T) {
-	names := make([]string, 0, 2*snapshotChunk+1)
-	for i := range 2*snapshotChunk + 1 {
-		names = append(names, fmt.Sprintf("agent-%03d", i))
+func TestFollowOpensWithOneUpsertPerIdentityByName(t *testing.T) {
+	_, opening := followIdentities(t, "test-c", "test-a", "test-b")
+	var names []string
+	for _, identity := range opening {
+		names = append(names, identity.GetIdentity().GetName())
 	}
-	_, chunks := followIdentities(t, names...)
-	if len(chunks) != 3 || len(chunks[0]) != snapshotChunk || len(chunks[1]) != snapshotChunk || len(chunks[2]) != 1 {
-		t.Fatalf("chunk sizes = %v, want %d, %d, 1", chunkSizes(chunks), snapshotChunk, snapshotChunk)
+	if want := []string{"test-a", "test-b", "test-c"}; !slices.Equal(names, want) {
+		t.Fatalf("opening upserts = %v, want %v", names, want)
 	}
-}
-
-func chunkSizes(chunks [][]*policypb.Identity) []int {
-	var sizes []int
-	for _, chunk := range chunks {
-		sizes = append(sizes, len(chunk))
-	}
-	return sizes
 }
 
 func TestFollowEmitsOnlyUpsertWhenNameGetsNewUID(t *testing.T) {
@@ -133,8 +128,8 @@ func TestFollowEmitsOnlyUpsertWhenNameGetsNewUID(t *testing.T) {
 }
 
 func TestFollowEmitsRemovedOnlyForTheHeldUID(t *testing.T) {
-	f, chunks := followIdentities(t, "fake-identity")
-	held := chunks[0][0].GetIdentity().GetUid()
+	f, opening := followIdentities(t, "fake-identity")
+	held := opening[0].GetIdentity().GetUid()
 	f.remove("fake-identity")
 	f.changed()
 	if frame := f.next(); frame.GetRemoved().GetUid() != held {
@@ -144,8 +139,8 @@ func TestFollowEmitsRemovedOnlyForTheHeldUID(t *testing.T) {
 }
 
 func TestFollowEmitsRemovedThenUpsertAcrossPasses(t *testing.T) {
-	f, chunks := followIdentities(t, "fake-identity")
-	held := chunks[0][0].GetIdentity().GetUid()
+	f, opening := followIdentities(t, "fake-identity")
+	held := opening[0].GetIdentity().GetUid()
 	f.remove("fake-identity")
 	f.changed()
 	if frame := f.next(); frame.GetRemoved().GetUid() != held {

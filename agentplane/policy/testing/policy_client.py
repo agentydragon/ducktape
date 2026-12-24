@@ -141,10 +141,12 @@ class PolicyClient:
             async for frame in frames:
                 if frame.HasField("caught_up"):
                     return result
-                result.extend(frame.snapshot.bindings)
+                if not frame.HasField("upsert"):
+                    raise RuntimeError(f"PolicyBinding watch sent {frame} before caught_up")
+                result.append(frame.upsert)
         finally:
             frames.cancel()
-        raise RuntimeError(f"PolicyBinding watch for Identity UID {identity_uid!r} ended before its snapshot completed")
+        raise RuntimeError(f"PolicyBinding watch for Identity UID {identity_uid!r} ended before caught_up")
 
     async def create_identity(self, name: str, description: str) -> policy_service_pb2.Identity:
         """The Identity as PostgreSQL assigned it, with its stable UID."""

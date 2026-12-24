@@ -488,15 +488,8 @@ func TestBindingWatchScopeAndChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, err := stream.Recv()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := first.GetSnapshot().GetBindings(); len(got) != 1 || got[0].GetIdentity().GetNamespace() != "policies" || got[0].GetIdentity().GetName() != "one" {
-		t.Fatalf("snapshot = %v", got)
-	}
-	if frame, err := stream.Recv(); err != nil || frame.GetCaughtUp() == nil {
-		t.Fatalf("snapshot complete %v %v", frame, err)
+	if got := grpcstream.Opening(t, stream); len(got) != 1 || got[0].GetIdentity().GetNamespace() != "policies" || got[0].GetIdentity().GetName() != "one" {
+		t.Fatalf("opening = %v", got)
 	}
 	row, err := state.policies.Policy(t.Context(), identitystore.Binding, "one")
 	if err != nil {
@@ -525,15 +518,8 @@ func TestSetWatchFollowsPolicySetRemoval(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, err := stream.Recv()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := first.GetSnapshot().GetPolicySets(); len(got) != 1 || got[0].GetIdentity().GetNamespace() != "policies" || got[0].GetIdentity().GetName() != "base" {
-		t.Fatalf("snapshot = %v", got)
-	}
-	if frame, err := stream.Recv(); err != nil || frame.GetCaughtUp() == nil {
-		t.Fatalf("snapshot complete %v %v", frame, err)
+	if got := grpcstream.Opening(t, stream); len(got) != 1 || got[0].GetIdentity().GetNamespace() != "policies" || got[0].GetIdentity().GetName() != "base" {
+		t.Fatalf("opening = %v", got)
 	}
 	row, err := state.policies.Policy(t.Context(), identitystore.Set, "base")
 	if err != nil {
@@ -558,10 +544,8 @@ func TestBindingChangesReachEveryOpenStream(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, want := range []string{"snapshot", "complete"} {
-			if frame, err := stream.Recv(); err != nil || (want == "snapshot") != (frame.GetSnapshot() != nil) {
-				t.Fatalf("%s frame = %v, %v", want, frame, err)
-			}
+		if opening := grpcstream.Opening(t, stream); len(opening) != 1 {
+			t.Fatalf("opening = %v, want the one binding", opening)
 		}
 		streams = append(streams, stream)
 	}
@@ -697,11 +681,7 @@ func bindingWatchSnapshot(t *testing.T, client policypb.PolicyServiceClient, req
 	if err != nil {
 		t.Fatal(err)
 	}
-	var snapshot []*policypb.PolicyBinding
-	for _, chunk := range grpcstream.Snapshot(t, stream) {
-		snapshot = append(snapshot, chunk.GetBindings()...)
-	}
-	return snapshot
+	return grpcstream.Opening(t, stream)
 }
 
 func TestDeleteIdentityIgnoresCredentialsActingAsAnotherIdentity(t *testing.T) {
