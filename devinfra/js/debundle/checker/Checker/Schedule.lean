@@ -291,6 +291,18 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
       (StructuralRefusal.reasonCode pivot) (StructuralRefusal.regionWitness? pivot)
       (StructuralRefusal.linkedScheduleDifference? pivot))
 
+/-- Report the failed obligation first. A displaced read elsewhere in the
+schedule did not cause it, so name a method only if the failed exchange
+involves one of its readers. -/
+private def MoveRefusal.nameCapture (conflicts : List Schedule.CaptureConflict) (refusal : MoveRefusal) :
+    MoveRefusal :=
+  let named := conflicts.findSome? fun conflict =>
+    (refusal.units.find? conflict.readers.contains).map (conflict.method, ·)
+  match named with
+  | none => refusal
+  | some (method, reader) =>
+    { refusal with reason := s!"{refusal.reason}; unit {reader} reads {method.binding.name}.{method.property.key}, so the move also needs proof that crossed code cannot replace it" }
+
 /-- A capture crossing a possible write cannot use the startup identity as
 evidence. Other proofs of the same schedules remain available, e.g. when the
 crossed unit only initializes a fresh object. Keep independent deployment
@@ -301,19 +313,14 @@ def checkMoveNaming (promises : List HostPromise) {source candidate : Program}
       Thunk.mk fun _ => IncomingRegions.prepare? pair.before.ready)
     (rows : OrderedMachine.ScheduleRows pair := OrderedMachine.scheduleRows pair) (exactOnly := false) :
     Except MoveRefusal (Checked promises source candidate allowInitializerSwap) := do
-  let explain := fun (first : Schedule.CaptureConflict) (refusal : MoveRefusal) =>
-    let method := first.method
-    { refusal with reason := s!"cannot justify the {method.binding.name}.{method.property.key} capture across unit {first.crossed} without stable host reads: {refusal.reason}" }
   -- withoutReads on [] is the identity. Only a refusal needs the diagnostic.
   if promises.isEmpty then
     return ← (checkUnder promises pair rows allowInitializerSwap incoming exactOnly).mapError fun refusal =>
-      match Schedule.captureConflicts promises rows.before.full rows.after.full with
-      | [] => refusal
-      | first :: _ => explain first refusal
+      refusal.nameCapture (Schedule.captureConflicts promises rows.before.full rows.after.full)
   let conflicts := Schedule.captureConflicts promises rows.before.full rows.after.full
-  let first :: _ := conflicts | return ← checkUnder promises pair rows allowInitializerSwap incoming exactOnly
+  if conflicts.isEmpty then return ← checkUnder promises pair rows allowInitializerSwap incoming exactOnly
   let ⟨effective, valid⟩ := HostPromise.withoutReads (conflicts.map (·.read)) promises
-  let checked ← (checkUnder effective pair rows allowInitializerSwap incoming exactOnly).mapError (explain first)
+  let checked ← (checkUnder effective pair rows allowInitializerSwap incoming exactOnly).mapError (·.nameCapture conflicts)
   match checked with
   | .ordered saved => return .ordered saved
   | .exchanged allowed failure plan =>

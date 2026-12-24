@@ -68,26 +68,26 @@ private def captureIntervals (ids : Std.HashSet Nat) (events : Array HostEvent) 
       if ids.contains u.id then previous := some u.id
   return result
 
-private def crossed? (method : StableIntrinsic) (source candidate : Array HostEvent)
-    (sourceCaptures candidateCaptures : Array CaptureEvent) : Option Nat := Id.run do
-  let ids := (capturesFrom method sourceCaptures).union (capturesFrom method candidateCaptures)
-  if ids.isEmpty then return none
+private def displaced (ids : Std.HashSet Nat) (source candidate : Array HostEvent) : Bool := Id.run do
+  if ids.isEmpty then return false
   let intervals := Std.HashMap.ofList (captureIntervals ids source)
   for (id, previous) in captureIntervals ids candidate do
     unless intervals[id]? == some previous do
-      return some id
-  return none
+      return true
+  return false
 
+/-- A move changes the effects between the entry and some read of the method. -/
 structure CaptureConflict where
   method : StableIntrinsic
-  crossed : Nat
+  /-- Every unit that reads the method, in place or displaced. -/
+  readers : Std.HashSet Nat
 
 def CaptureConflict.read (c : CaptureConflict) : HostRef :=
   .property c.method.binding.identity.handle c.method.property.key
 
 /-- Every writable method is checked independently. Include known methods
-even when an explicit write has already removed the corresponding premise:
-the refusal should still identify the displaced capture. -/
+even when an explicit write has already removed the corresponding premise,
+so that a refusal of the same exchange can name it. -/
 def captureConflicts (ps : List HostPromise) (source candidate : List LinkedUnit) :
     List CaptureConflict := Id.run do
   if source.map LinkedUnit.id == candidate.map LinkedUnit.id then return []
@@ -98,7 +98,9 @@ def captureConflicts (ps : List HostPromise) (source candidate : List LinkedUnit
   let afterCaptures := captureEvents after
   return methods.filterMap fun method => do
     guard (!method.constant)
-    return ⟨method, ← crossed? method before after beforeCaptures afterCaptures⟩
+    let readers := (capturesFrom method beforeCaptures).union (capturesFrom method afterCaptures)
+    guard (displaced readers before after)
+    return ⟨method, readers⟩
 
 end Debundle.Checker.Schedule
 
