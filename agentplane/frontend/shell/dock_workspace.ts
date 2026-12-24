@@ -1,5 +1,5 @@
 import type { SerializedDockview } from "dockview-react";
-import { z } from "zod";
+import * as z from "zod";
 
 /** What a pane shows. Browser panes are singletons; thread and action panes are one per subject. */
 export type DockPane =
