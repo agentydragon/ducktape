@@ -34,11 +34,6 @@ func (h *SystemStatusHandler) RegisterRoutes(server RouteRegistrar) {
 	server.RegisterRawRoute("POST /upstream/app"+health, connect.NewServerStreamHandler(health, h.watchHealth), false)
 	server.RegisterRawRoute("POST /upstream/app"+journal, connect.NewServerStreamHandler(journal, h.watchJournal), false)
 	RegisterUnary(server, apppb.AppService_GetSystemStatus_FullMethodName, h.GetSystemStatus, false)
-	RegisterUnary(server, apppb.AppService_GetJournalStats_FullMethodName, h.GetJournalStats, false)
-}
-
-func (h *SystemStatusHandler) GetJournalStats(context.Context, *apppb.GetJournalStatsRequest) (*apppb.GetJournalStatsResponse, error) {
-	return h.stats.Snapshot(), nil
 }
 
 func (h *SystemStatusHandler) GetSystemStatus(ctx context.Context, _ *apppb.GetSystemStatusRequest) (*apppb.GetSystemStatusResponse, error) {
