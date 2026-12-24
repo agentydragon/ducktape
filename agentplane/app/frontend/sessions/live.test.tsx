@@ -329,26 +329,20 @@ it("watches activity only for the open Thread and switches it when navigation ch
   expect(active()).toHaveLength(2);
   expect(fields("first")).toContain("last_model_activity_at");
   expect(fields("second")).not.toContain("last_model_activity_at");
-  // CLEANUP(added 2026-12-24): with the snapshot frame (history_service.proto).
-  const sendSnapshots = async () =>
+  const sendOpenings = async () =>
     act(async () => {
       for (const watch of active()) {
         const ids = watch.request.selected!.sessionIds!;
+        for (const thread of threads.filter((thread) => ids.includes(thread.metadata.threadId)))
+          watch.handlers.onFrame(
+            create(WatchSessionSummariesResponseSchema, { observation: { case: "upsert", value: thread.summary } })
+          );
         watch.handlers.onFrame(
-          create(WatchSessionSummariesResponseSchema, {
-            observation: {
-              case: "snapshot",
-              value: {
-                summaries: threads
-                  .filter((thread) => ids.includes(thread.metadata.threadId))
-                  .map((thread) => thread.summary),
-              },
-            },
-          })
+          create(WatchSessionSummariesResponseSchema, { observation: { case: "caughtUp", value: {} } })
         );
       }
     });
-  await sendSnapshots();
+  await sendOpenings();
   expect(mounted.container.textContent).toContain("first");
   await act(async () => {
     byId("first").handlers.onFrame(
@@ -365,7 +359,7 @@ it("watches activity only for the open Thread and switches it when navigation ch
   expect(mounted.container.textContent).toContain("first");
   expect(fields("first")).not.toContain("last_model_activity_at");
   expect(fields("second")).toContain("last_model_activity_at");
-  await sendSnapshots();
+  await sendOpenings();
   expect(mounted.container.textContent).toContain("second");
 });
 

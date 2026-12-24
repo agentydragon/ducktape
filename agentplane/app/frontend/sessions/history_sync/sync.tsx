@@ -120,9 +120,7 @@ class ThreadSession extends Listeners {
       {
         onFrame: (frame) => {
           switch (frame.observation.case) {
-            case "snapshot":
             case "upsert":
-            case "removedSessionId":
             case "removed":
             case "caughtUp":
               if (!this.#suspended && !this.#closed) void this.#open();

@@ -277,19 +277,11 @@ export function useThreadsLive(
                   if (closed || current !== generation) return;
                   const rows = pending.has(index) ? opening : staged;
                   switch (frame.observation.case) {
-                    case "snapshot":
-                      group.forEach((id) => staged.delete(id));
-                      frame.observation.value.summaries.forEach((row) => staged.set(row.sessionId, row));
-                      pending.delete(index);
-                      break;
                     case "upsert":
                       rows.set(frame.observation.value.sessionId, frame.observation.value);
                       break;
                     case "removed":
                       rows.delete(frame.observation.value.sessionId);
-                      break;
-                    case "removedSessionId":
-                      rows.delete(frame.observation.value);
                       break;
                     case "caughtUp":
                       if (!pending.delete(index)) break;
