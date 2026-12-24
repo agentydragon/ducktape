@@ -69,7 +69,8 @@ private def structuralWitness : IO Unit := do
   unless why.contains "differs from structural decisions" do throw (IO.userError why)
   -- Preserve the target and ordinal; change both dependent records together.
   let swapped := hits.hits.map fun hit => { hit with binding := some "b" }
-  unless swapped.all (SelectorResolution.placed input wrong) do throw (IO.userError "expected matching placement")
+  unless swapped.all (SelectorResolution.placed input wrong #[pattern] swapped) do
+    throw (IO.userError "expected matching placement")
   if swapped.all (SelectorResolution.witnessed input entry) then
     throw (IO.userError "accepted binding b at ordinal 0 which declares a")
 
@@ -94,6 +95,73 @@ private def prefixWitness : IO Unit := do
     let .error why := SelectorResolution.certify input modules wrong receipt |
       throw (IO.userError "accepted incorrect startup prefix ownership")
     unless why.contains "differs from structural decisions" do throw (IO.userError why)
+
+private def prefixSeriesWitness : IO Unit := do
+  let prelude : SelectorCandidates.ModuleSpec := {
+    path := "prelude"
+    spec := { imports := some #[], throughMatch := some "opaquePrelude(seed.prelude);" }
+  }
+  let first : SelectorCandidates.ModuleSpec := {
+    path := "first"
+    spec := { imports := some #[.module "prelude"], sourceMatches := #[{
+      matchSource := "const first = seed.first;"
+      kind := .bindings ⟨.local "first", #[]⟩ }] }
+  }
+  let second : SelectorCandidates.ModuleSpec := {
+    path := "second"
+    spec := { imports := some #[.module "prelude"], sourceMatches := #[{
+      matchSource := "const second = seed.second;"
+      kind := .bindings ⟨.local "second", #[]⟩ }] }
+  }
+  let continuation : SelectorCandidates.ModuleSpec := {
+    path := "continuation"
+    spec := { imports := some #[.module "prelude"], throughMatch := some "const final = seed.final;" }
+  }
+  -- Match the canonical path order used by the authored spec loader. Endpoint
+  -- placement must still follow source ordinals, not this module ordering.
+  let modules := #[continuation, first, prelude, second]
+  let source := "const seed = { prelude: 1, first: 2, second: 3, continuation: 4, final: 5, tail: 6 }; opaquePrelude(seed.prelude); const first = seed.first; export { first as exposed }; const second = seed.second; const opaqueContinuation = seed.continuation; const final = seed.final; export { final, tail }; import './kept.mjs'; const tail = seed.tail;"
+  let (input, chunk, receipt) ← IO.ofExcept (resolve source modules)
+  let checked ← match SelectorResolution.certify input modules chunk receipt with
+    | .ok checked => pure checked
+    | .error why =>
+      let labels targets :=
+        targets.map fun target => (target.owner, target.selectorIndex, target.throughLeading)
+      throw (IO.userError s!"ordered series certification failed: {why}; hits={labels (receipt.hits.map (·.target))}; targets={labels (SelectorResolution.targets modules)}")
+  unless chunk.placement.ownership.units.map (·.owner) ==
+      #[some "prelude", some "prelude", some "first", none, some "second", some "continuation",
+        some "continuation", none, none, none] do
+    throw (IO.userError "certification changed ordered through spans, explicit owners or metadata")
+  unless checked.remaining == [9] do
+    throw (IO.userError s!"through span certification claimed residual units {checked.remaining}")
+  let badUnits := chunk.placement.ownership.units.set! 3 ⟨3, some "continuation"⟩
+  let wrong := { chunk with placement := { chunk.placement with
+    ownership := { chunk.placement.ownership with units := badUnits } } }
+  let .error why := SelectorResolution.certify input modules wrong receipt |
+    throw (IO.userError "accepted an owned export metadata unit inside a later through span")
+  unless why.contains "differs from structural decisions" do throw (IO.userError why)
+
+  let helperSource := "const seed = { early: 1, middle: 2, continuation: 3 }; const early = seed.early + hidden(); const middle = seed.middle; opaqueContinuation(seed.continuation); function hidden() { return 42; } export { early, middle }; import './kept.mjs'; tail();"
+  let helperPrelude := { prelude with spec := { prelude.spec with throughMatch := some "const early = seed.early + hidden();" } }
+  let helperMiddle := { first with spec := { first.spec with sourceMatches := #[{
+    matchSource := "const middle = seed.middle;"
+    kind := .bindings ⟨.local "middle", #[]⟩ }] } }
+  let helperContinuation := { continuation with spec := { continuation.spec with
+    throughMatch := some "opaqueContinuation(seed.continuation);"
+    privateHelpers := true } }
+  let helperModules := #[helperContinuation, helperMiddle, helperPrelude]
+  let (helperInput, _, _) ← IO.ofExcept (resolve helperSource helperModules)
+  let parsed ← IO.ofExcept (NativeJs.resolveSource helperSource)
+  let digest := Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 helperSource.toUTF8)
+  let spec : SelectorCandidates.ChunkProgram := {
+    chunk := "main", program := parsed.program, modules := helperModules, mode := .inlineInEntry
+    sourceSha256 := some digest, importOrder := helperModules.map (·.path)
+    chunkImports := some (helperModules.map fun module => .module module.path) }
+  let ((resolvedModules, _, _), _) ← IO.ofExcept (SelectorResolution.resolveStages helperInput entry spec)
+  let some resolvedContinuation := resolvedModules.find? (·.path == "continuation") |
+    throw (IO.userError "private helper resolution dropped the continuation owner")
+  unless !resolvedContinuation.spec.members.any (·.binding.name == "hidden") do
+    throw (IO.userError "private helper expansion reassigned an earlier through owner to the continuation")
 
 private def anonymousWitness : IO Unit := do
   let modules : Array SelectorCandidates.ModuleSpec := #[{
@@ -319,6 +387,7 @@ public def main : IO Unit := do
   Debundle.Checker.unclaimedWitness
   Debundle.Checker.structuralWitness
   Debundle.Checker.prefixWitness
+  Debundle.Checker.prefixSeriesWitness
   Debundle.Checker.anonymousWitness
   Debundle.Checker.omissions
   Debundle.Checker.controls

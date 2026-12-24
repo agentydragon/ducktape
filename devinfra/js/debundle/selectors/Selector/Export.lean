@@ -493,14 +493,14 @@ def EntityInfo.describeTarget (info : EntityInfo) (position : Nat) : String := I
   let exported := (targetOutcomeName target.entity).map (fun name => s!", export {repr name}")
   return location ++ binding.getD "" ++ exported.getD ""
 
-/-- Expand explicit prefixes after all point claims, before assigning residual
+/-- Expand ordered through spans after point claims, before assigning residual
 slots or determining which owners need files. All split declarators of a
 statement share its metadata classification. -/
-def claimPrefix (source : Source.Index) (info : EntityInfo) (endpoint : Nat)
-    (units : Array PlacementUnit) : Except String (Array PlacementUnit) := do
+def claimPrefix (source : Source.Index) (info : EntityInfo) (start endpoint : Nat)
+    (preserveClaims : Bool) (units : Array PlacementUnit) : Except String (Array PlacementUnit) := do
   let where_ := s!"{info.logicalModule}: through_match"
   let mut units := units
-  for ordinal in [:endpoint + 1] do
+  for ordinal in [start: endpoint + 1] do
     let some row := units[ordinal]? | throw s!"{where_}: source unit {ordinal} is missing"
     let statement ← statementIndex source ⟨ordinal⟩
     let some node := source.byStatement[statement]?.bind (·[0]?) |
@@ -515,7 +515,7 @@ def claimPrefix (source : Source.Index) (info : EntityInfo) (endpoint : Nat)
     match row.owner with
     | none => units := units.set! ordinal { row with owner := some info.placementModule }
     | some owner =>
-      unless owner == info.placementModule do
+      unless preserveClaims || owner == info.placementModule do
         throw s!"{where_}: startup prefix conflicts at unit {ordinal}, already claimed by {owner}"
   return units
 
@@ -563,8 +563,14 @@ def placementFrom (chunkId sourceSha256 : String) (importOrder : Array String)
         throw s!"{info.describeTarget position} is ambiguous; cannot export canonical placement"
       | .rejected reason =>
         throw s!"{info.describeTarget position} was rejected ({repr reason}); cannot export canonical placement"
-  for (info, endpoint) in prefixes do
-    units ← claimPrefix source info endpoint units
+  let orderedPrefixes := prefixes.toList.mergeSort (fun left right => left.2 ≤ right.2)
+  let mut previousEndpoint := 0
+  for ((info, endpoint), index) in orderedPrefixes.zipIdx do
+    let start := if index == 0 then 0 else previousEndpoint + 1
+    if endpoint < start then
+      throw s!"{info.logicalModule}: through_match endpoint {endpoint} does not follow the previous endpoint {previousEndpoint}"
+    units ← claimPrefix source info start endpoint (index > 0) units
+    previousEndpoint := endpoint
   -- Assign only unclaimed executable slots. A target may already own explicit
   -- claims, including readable names, and still receives just one move.
   if let some (owner, slots) := catchall then

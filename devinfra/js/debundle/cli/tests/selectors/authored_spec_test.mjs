@@ -141,6 +141,76 @@ members: ${JSON.stringify(names.map((name) => ({ selector: { binding: { name, ki
   assert.equal(existsSync(missing.out), false);
 });
 
+test("ordered through_match spans preserve exact owners and residual code in strict and equivalence modes", async () => {
+  const root = path.join(tmp, "through-series");
+  const entry = path.join(root, "main.js");
+  const owners = path.join(root, "modules");
+  const spec = path.join(root, "config.yaml");
+  mkdirSync(path.join(owners, "main"), { recursive: true });
+  writeFileSync(path.join(root, "package.json"), '{"type":"module"}\n');
+  writeFileSync(path.join(root, "js-files.txt"), "main.js\n");
+  writeFileSync(
+    entry,
+    "const seed = { prelude: 1, preludeTail: 2, explicit: 3, opaqueContinuation: 4, final: 5, tail: 6 };\n" +
+      "const prelude = seed.prelude;\n" +
+      "const preludeTail = seed.preludeTail;\n" +
+      "const explicit = seed.explicit;\n" +
+      "const opaqueContinuation = seed.opaqueContinuation;\n" +
+      "const final = seed.final;\n" +
+      "export { prelude, explicit, final, tail };\n" +
+      "const tail = seed.tail;\n"
+  );
+  writeFileSync(
+    spec,
+    `main_chunk_id: main
+module_roots: {main: main}
+inputs: {root: ., js_list_path: js-files.txt}
+unassigned_mode: {main: {kind: inline_in_entry}}
+import_order: {main: [prelude, explicit, continuation]}
+chunk_imports: {main: [{module: prelude}, {module: explicit}, {module: continuation}]}
+`
+  );
+  writeFileSync(
+    path.join(owners, "main", "prelude.yaml"),
+    'through_match: "const preludeTail = seed.preludeTail;"\nimports: []\n'
+  );
+  writeFileSync(
+    path.join(owners, "main", "explicit.yaml"),
+    `source_matches:
+  - match: "const explicit = seed.explicit;"
+    bindings: [explicit]
+imports: [{module: prelude}]
+`
+  );
+  writeFileSync(
+    path.join(owners, "main", "continuation.yaml"),
+    'through_match: "const final = seed.final;"\nimports: [{module: prelude}]\n'
+  );
+
+  const strict = run("through-series-strict", { entry, owners, spec });
+  certified(strict);
+  assert.deepEqual(Object.fromEntries(strict.verdict.moves.map(({ owner, units }) => [owner, units])), {
+    prelude: [0, 1, 2],
+    explicit: [3],
+    continuation: [4, 5],
+  });
+
+  const equivalent = run("through-series-equivalence", {
+    entry,
+    owners,
+    spec,
+    flags: ["--equivalence-only"],
+  });
+  assert.equal(equivalent.status, 0, JSON.stringify(equivalent.verdict));
+  assert.equal(equivalent.verdict.mode, "equivalence-only");
+  assert.equal(equivalent.verdict.agreement, "all-budget-runs");
+
+  const expected = { prelude: 1, explicit: 3, final: 5, tail: 6 };
+  assert.deepEqual({ ...(await import(pathToFileURL(entry).href)) }, expected);
+  assert.deepEqual({ ...(await load(strict.out, "main.js")) }, expected);
+  assert.deepEqual({ ...(await load(equivalent.out, "main.js")) }, expected);
+});
+
 test("split_intervals cannot create undeclared owners", () => {
   const root = path.join(tmp, "interleaved-intervals");
   const entry = path.join(root, "main.js");

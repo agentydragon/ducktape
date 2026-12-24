@@ -57,8 +57,8 @@ rebuild.
 
 ## Claiming a leading startup prefix
 
-When one module owns the contiguous startup prefix of a chunk, use the
-module-level `through_match` selector to identify its final statement:
+Use the module-level `through_match` selector to identify the final statement
+of a startup span:
 
 ```yaml
 through_match: "EXPR().install();"
@@ -66,19 +66,26 @@ through_match: "EXPR().install();"
 
 `through_match` uses the same structural template matcher as
 `source_matches[]`. The template must resolve to one source location.
-The module claims the executable units through the final matched statement,
-including all its split declarators. Static imports and standalone export lists
-such as `export { read as capture };` stay with the original module. An
-exported declaration such as `export const read = () => late;` moves with
-the prefix and can be its endpoint. The original module keeps its public names.
+The first `through_match` endpoint in a chunk claims the executable units from
+the start through its matched statement, including all its split declarators.
+Later endpoints claim the units after the previous endpoint through their
+matched statement. Exact claims in later spans keep their owners; the through
+owner takes the other executable units. Static imports and standalone export
+lists such as `export { read as capture };` stay in the original module. They
+cannot be endpoints. An exported declaration such as
+`export const read = () => late;` moves with its span and can be an endpoint.
+Endpoints are ordered by source position, regardless of module declaration
+order. Units after the final endpoint stay in the entry unless a catchall
+owns them. The original module keeps its public names.
 
 Keep the original side-effect requests in `chunk_imports`. If a moved
 statement reads an imported binding, include its provider in the startup
 module's `imports` too. See the [startup fixture](../cli/fixtures/cli/bindings_prefix_import/config.yaml).
 
-With `catchall_file`, the prefix is claimed first. The catchall receives
-only the remaining unclaimed executable units. An explicit selector on the
-catchall module still conflicts if it claims a unit in another owner's prefix.
+With `catchall_file`, all through spans and exact claims are resolved first.
+The catchall receives only the remaining unclaimed executable units. An
+explicit claim in the first prefix conflicts; later spans preserve exact
+owners.
 
 A closure in the prefix can capture a later private binding. Leaving the
 binding in the entry would require adding a public export. In the

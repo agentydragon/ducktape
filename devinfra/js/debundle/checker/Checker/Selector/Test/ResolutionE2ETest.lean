@@ -166,6 +166,30 @@ public def main : IO Unit := do
   check (split.ownership.units.map (·.owner) == #[some "startup", some "startup", some "rest", some "rest"])
     "the catchall took a split declarator from the prefix"
 
+  let seriesSource := "const seed = { prelude: 1, first: 2, second: 3, continuation: 4, final: 5, tail: 6 }; opaquePrelude(seed.prelude); const first = seed.first; export { first as exposed }; const second = seed.second; const opaqueContinuation = seed.continuation; const final = seed.final; export { final, tail }; import './kept.mjs'; const tail = seed.tail;"
+  let seriesProgram ← IO.ofExcept (NativeJs.resolveSource seriesSource)
+  let series : ChunkProgram := { throughInput with
+    program := seriesProgram.program
+    modules := #[
+      { path := "prelude", spec := { throughMatch := some "opaquePrelude(seed.prelude);", imports := some #[] } },
+      { path := "first", spec := {
+        sourceMatches := #[{ matchSource := "const first = seed.first;", kind := .bindings ⟨.local "first", #[]⟩ }]
+        imports := some #[]
+      } },
+      { path := "second", spec := {
+        sourceMatches := #[{ matchSource := "const second = seed.second;", kind := .bindings ⟨.local "second", #[]⟩ }]
+        imports := some #[]
+      } },
+      { path := "continuation", spec := { throughMatch := some "const final = seed.final;", imports := some #[] } }
+    ]
+    importOrder := #["prelude", "first", "second", "continuation"]
+  }
+  let seriesChunk ← IO.ofExcept (resolveChunk series)
+  check (seriesChunk.ownership.units.map (·.owner) ==
+      #[some "prelude", some "prelude", some "first", none, some "second", some "continuation",
+        some "continuation", none, none, none])
+    "ordered through_match spans did not preserve exact owners, metadata and residual units"
+
   let importedCall : ChunkProgram := { throughInput with
     program := (← IO.ofExcept (NativeJs.resolveSource
       "const ready = true; import { log } from './vendor.js'; log(ready);")).program
