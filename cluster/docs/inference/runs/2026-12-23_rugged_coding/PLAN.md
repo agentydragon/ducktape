@@ -6,6 +6,23 @@ unsuccessful attempts, in the [running log](README.md). The
 A candidate is experimental until its Nix configuration and live behavior
 have both been checked.
 
+## Paused December 23 at 22:50 PST
+
+Resume only when the operator is ready and the laptop is on AC.
+The [checkpoint](README.md#2250--paused-on-battery) records the
+partial downloads, hashes and service state. Nothing restarts
+automatically.
+
+1. Resume Qwen4 and MiMo downloads. Verify the complete files.
+2. While downloading, extend the resident Flint measurement beyond
+   16k actual input. Preserve reasoning across turns and monitor
+   memory pressure. The 160k allocation alone establishes capacity.
+3. Prioritize Qwen4. Separate SSD access to the embedding table from
+   expert misses. Compare resident and cached experts when memory
+   allows. Screen MiMo at the same prompt depths as the dense 9B models.
+4. Compare the finalists with the published evidence and direct server
+   timings. Keep local agent trials closed.
+
 ## What to optimize
 
 Choose a model that can make a correct change, handle tools and continue
@@ -38,11 +55,11 @@ server at a time. Move tests earlier when weights become available and
 stop spending time on combinations that have lost on both speed and
 quality.
 
-| Original window | Work                                               | Progress at 22:49 PST                                                                                                                                                             |
+| Original window | Work                                               | Progress at 22:50 PST                                                                                                                                                             |
 | --------------- | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Hours 0–1       | Baseline, isolation, verifier and pinned downloads | Done. The installed model passed the frozen task and a failing control established that the verifier detects an unchanged starter.                                                |
 | Hours 1–3       | Compare runtimes with identical Qwen3.5 9B weights | Initial comparison done. Vulkan b13676 leads at the large allocation. Source build and router passed. #27582 merged. 9B history reuse verified through the router. #27600 merged. |
-| Hours 3–5       | Screen coding models                               | Compare matched external coding evaluations. Flint reaches 29.5 tok/s with all experts on Arc. Measure depth before recommending it. Qwen4 is downloading.                        |
+| Hours 3–5       | Screen coding models                               | Compare matched external coding evaluations. Flint reaches 29.5 tok/s with all experts on Arc. Measure depth before recommending it. Qwen4 download paused.                       |
 | Hours 5–8       | Tune finalists                                     | MiniCPM5 #27609 merged and weights cached. Measured 122,883 input tokens. Resident experts and no draft lead.                                                                     |
 | Hours 8–11      | Qualify long history and actual OpenCode behavior  | OpenCode checks closed. Continue direct server measurements at depth. Separate configured and occupied context.                                                                   |
 | Hours 11–12     | Repeat finalists and prepare the recommendation    | Pending. Repeat important pairs in reverse order, include a sustained performance hold, check desktop impact and validate the selected configuration.                             |

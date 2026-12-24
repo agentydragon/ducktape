@@ -9,6 +9,7 @@ identify their sample counts and limitations. Host config lives in
 
 ## December 23 coding experiments
 
+Experiments [paused on battery](runs/2026-12-23_rugged_coding/README.md#2250--paused-on-battery).
 The installed long-context fallback is
 `RUGGED_OPENCODE_MODEL=qwen3.5-9b-128k rugged-opencode-offline`.
 It has room for substantially more history than the 32k default.
@@ -22,7 +23,10 @@ OpenCode examples as individual integration checks.
 fits on Arc with 64k allocated. It generated 29–30 reasoning tokens/s on
 short prompts and used about 15 GiB of shared memory for the GPU. A
 5 GiB expert cache cut this to about 8 GiB and 9–12 tokens/s. Prefer
-resident experts when the desktop has enough free memory.
+resident experts when the desktop has enough free memory. With
+[160k allocated](runs/2026-12-23_rugged_coding/README.md#22392249--flint-with-a-160k-allocation)
+and 16k occupied, it generated 25.5 tokens/s. Pressure nearly reached
+the stop threshold. Flint remains experimental with no installed preset.
 
 MiniCPM5 15B-A2.5B Q4_K_M is the fastest challenger tested so far.
 With all layers on Arc it generated 42.8 tokens/s after a 4k prompt.

@@ -1,8 +1,10 @@
 # Rugged coding experiments, December 23, 2026
 
-See the [experiment plan and remaining checks](PLAN.md).
+**Paused at 22:50 PST.** See the [checkpoint](#2250--paused-on-battery),
+[published coding evidence](#2046--published-coding-evidence) and
+[experiment plan](PLAN.md).
 
-**Running log.** Times below are local to Rugged (PST). The goal is to
+Times below are local to Rugged (PST). The goal is to
 choose a strong coding model that can finish verified edits over several
 OpenCode turns. Rank by coding ability, usable context and throughput.
 Measure response latency and prefix reuse at depth. Aim for 128k or
@@ -1223,3 +1225,26 @@ Active GPU memory peaked at 16.06 GiB, including the desktop. Available
 memory dipped to 6.79 GiB, aggregate swap grew from 3.53 to 4.55 GiB
 and peak full memory pressure reached 23.59% against a 24% cutoff.
 A usable preset needs room for the rest of the desktop.
+
+## 22:50 · Paused on battery
+
+The last completed run was the [Flint 160k allocation](#22392249--flint-with-a-160k-allocation).
+The AC check stopped the next depth run before server launch. Power
+monitoring and all download workers have exited. The platform is back
+on balanced. The existing router remains active with its original eight
+profiles unloaded. No NixOS activation was performed.
+
+These are unverified partial downloads. The byte counts include
+in-flight range fragments. Resume from the [pinned revisions](#1710-onward--model-selection)
+and check the complete file sizes and SHA-256 values before loading.
+
+| File                             |  Bytes present | Required bytes | Expected SHA-256                                                   |
+| -------------------------------- | -------------: | -------------: | ------------------------------------------------------------------ |
+| Qwen4 UD-IQ3_XXS shard 1         | 15,919,476,736 | 17,214,963,808 | `baf836c679dd4613b4a91948a70e9aa7ca7ce4f5195083f9e46b60b6c0cd9f30` |
+| Qwen4 UD-IQ3_XXS shard 2         |  4,977,516,544 | 11,520,258,240 | `419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4` |
+| MiMo V2.6 Distill Qwen 9B Q4_K_M |    759,902,208 |  5,841,049,120 | `4bca6f18c73f72270c7a20c2ea2bea581de8246e318714277120369d34048c81` |
+
+Neither model has local timing results yet. The scratch downloads
+are disposable. If they have been cleaned up, fetch the same pinned
+files again. The PR contains the measurements and recipes needed to
+continue without the local logs.
