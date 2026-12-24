@@ -1,0 +1,35 @@
+--- a/lean/private/rules.bzl
++++ b/lean/private/rules.bzl
+@@ -116,6 +116,18 @@
+         progress_message = "Compiling C of Lean module %{input}",
+     )
+ 
++# Runs `lean` while four readers page in the files its setup file ($2) lists. Lean
++# reads its imports one page at a time on one thread, which is slow when they are
++# not in memory yet, as in a fresh remote executor VM. `Init` and the target's own
++# imports are always loaded; most modules need little of `Std` and `Lean`.
++_COMPILE = """
++grep -oE '[^"]+\\.(olean|ir|ir\\.sig)' "$2" | grep -vE '/lib/lean/(Std|Lean|Lake)[./]' |
++  xargs -r -P 4 -n 40 cat > /dev/null 2>&1 &
++lean="$1"
++shift 2
++exec "$lean" "$@"
++"""
++
+ def _lean_library_impl(ctx):
+     tc = _toolchain(ctx)
+     ordinary = [d[LeanInfo] for d in ctx.attr.deps]
+@@ -207,9 +219,10 @@
+             inputs = depset([src, setup] + [p[0] for p in import_parts.values()] + meta_ir, transitive = [tc.module_files])
+         else:
+             inputs = depset([src, setup] + oleans, transitive = [tc.lean_files, dep_oleans])
+-        ctx.actions.run(
+-            executable = tc.lean,
+-            arguments = [args],
++        ctx.actions.run_shell(
++            command = _COMPILE,
++            arguments = [tc.lean.path, setup.path, args],
++            tools = [tc.lean],
+             inputs = inputs,
+             outputs = [p for p in parts if p] + [ilean, c_file],
+             mnemonic = "LeanCompile",

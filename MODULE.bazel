@@ -17,6 +17,7 @@ archive_override(
         "//third_party/rules_lean:lean_436.patch",
         "//third_party/rules_lean:axiom_imports.patch",
         "//third_party/rules_lean:private_imports.patch",
+        "//third_party/rules_lean:prefetch_imports.patch",
     ],
     strip_prefix = "rules_lean-44fc4e4b299a32fd278865a45df24e0d05eb96a8",
     urls = ["https://github.com/martianoff/rules_lean/archive/44fc4e4b299a32fd278865a45df24e0d05eb96a8.tar.gz"],
