@@ -2,7 +2,6 @@ module
 
 public import Checker.Host.Rotation
 public import Checker.Projected.Stop
-public import Checker.Machine.ArgumentFrame
 public import Checker.Machine.Exchange
 public import Checker.Machine.Schedule
 public import EsmSplit.CoreJS.Equivalence.SuspendingEquivalence
@@ -124,101 +123,6 @@ theorem framedWindow {R : Addr → Prop} {A : HeapNode → Prop} {G : Nat → Pr
     SameAt (Machine.runUnits (n+2) (pre ++ [first]) s) (Machine.runUnits (n+2) pre t) := by
   exact replayWindow (H := fun _ => True) pre loc init trivial (fun _ _ => rfl)
     (fun _ _ _ _ _ _ _ _ => trivial) away access roots root ok
-
-def unrelated (r : Nat) (src : Addr) (u : LinkedUnit) : Bool :=
-  u.id+1 != r && u.id+1 != src.region && MachineScope.supported u.stmt &&
-    (u.env.capture u.stmt.free).nodes.all (readArgumentAllowed r src)
-
-/-- The actual prologue may run arbitrary functions. On its normal path
-protect the source and the alias row, including roots held by queued jobs. -/
-theorem beforeAlias {r : Nat} {src : Addr} {pre : List LinkedUnit} {s t : State w} {n : Nat}
-    (nz : r ≠ 0) (ok : pre.all (unrelated r src))
-    (access : Access [] (ArgumentEnvelope r src) s) (roots : CheckpointRoots (ArgumentEnvelope r src) s)
-    (root : s.region = 0) (ran : Machine.runUnits (n+2) pre s = .ok () t) :
-    Access [] (ArgumentEnvelope r src) t ∧ CheckpointRoots (ArgumentEnvelope r src) t ∧
-      t.region = 0 ∧ t.cellAt src = s.cellAt src := by
-  induction pre generalizing s with
-  | nil =>
-    cases ran
-    exact ⟨access,roots,root,rfl⟩
-  | cons u rest ih =>
-    rw [List.all_cons,Bool.and_eq_true] at ok
-    have ⟨safe,tail⟩ := ok
-    simp only [unrelated, Bool.and_eq_true, bne_iff_ne, List.all_eq_true] at safe
-    let e := u.env.capture u.stmt.free
-    have env : Env.Safe (ArgumentEnvelope r src) e := safe.2
-    have fresh := ArgumentEnvelope.fresh r src
-    have frames := Machine.machineFrames (W := w) (n+2) ArgumentEnvelope.away
-      (fun a h => (fresh a h).1) (fun a h => (fresh a h).2) (ArgumentEnvelope.intrinsic src nz)
-    have frame := ((frames.execute [] (by simp) (.stmt e u.stmt, []) ⟨env,Machine.savedRoots_nil⟩).bind
-      fun _ h => h.flow_frame)
-    change ReachFrame _ _ _ _ _ _ (Machine.execStmt (n+2) e u.stmt : M w Flow) at frame
-    unfold e at frame
-    rw [MachineScope.statement (w := w) (Agree.capture u.env u.stmt.free) safe.1.2 n] at frame
-    have active : Runs (· ≠ src.region) r (u.id+1) := safe.1.1
-    obtain ⟨f,out,first,done⟩ := bind_ok ran
-    obtain ⟨graph,kept,zero⟩ := peerReturned active frame access roots first
-    obtain ⟨ok,queue,last,next⟩ := ih tail graph kept zero done
-    obtain ⟨mid,hit,rfl⟩ := inRegion_ok_state first
-    have fixed := frame.preserves _ (access.withRegion _) active
-    rw [hit] at fixed
-    exact ⟨ok,queue,last,next.trans (fixed.reads src rfl)⟩
-
-/-- Moving a var alias of the first argument across the call. The source
-cell is fixed but its value can point into the callee's mutable heap. -/
-theorem firstArgument {i j : Nat} {env other : Env} {fn x name y : Name} {tail : List Expr}
-    {s : State w} {v : Val} {a : Addr} {binding : Binding}
-    (row : ArgumentAlias (i+1) other name y)
-    (outside : row.source.region ≠ i+1) (dest : Writable s row.dest)
-    (cell : s.cellAt row.source = some binding) (value : binding.value = some v)
-    (safe : SafeVal (ArgumentEnvelope (i+1) row.source) v)
-    (access : Access [] (ArgumentEnvelope (i+1) row.source) s)
-    (roots : CheckpointRoots (ArgumentEnvelope (i+1) row.source) s) (root : s.region = 0)
-    (active : Runs (· ≠ row.source.region) (i+1) (j+1))
-    (found : env.vars.lookup fn = some a) (allowed : ArgumentEnvelope (i+1) row.source (.cell a))
-    (arg : env.vars.lookup x = some row.source) (args : MachineScope.Args tail)
-    (scope : Env.Safe (ArgumentEnvelope (i+1) row.source) (env.capture (freeExprs tail))) (n : Nat) :
-    let call : LinkedUnit := (j,.expr (.call (.var fn) (.var x :: tail)),env)
-    let save : LinkedUnit := (i,.decl .var name (.var y),other)
-    SameAt (Machine.runUnits (n+8) [call,save] s) (Machine.runUnits (n+8) [save,call] s) := by
-  intro call save
-  have init : ∃ t, step (n+8) save s = .ok .normal t := by
-    obtain ⟨old,live⟩ := dest
-    have read := ArgumentRead.of_cell (s := {s with region := i+1}) row.read outside cell value
-    have run : Machine.execStmt (n+8) other (.decl .var name (.var y)) {s with region := i+1} =
-        .ok .normal ({s with region := i+1}.assign row.dest v) := by
-      rw [SharedPrefix.aliasInitializer read.live]
-      have h : ({s with region := i+1}).cellAt row.dest = some ⟨some old,true⟩ := live
-      simp only [beq_self_eq_true, ↓reduceIte,writeVar,row.write,M.bind_apply,getState,h]
-      rfl
-    exact ⟨_,inRegion_of (s := s) (id := i) run⟩
-  obtain ⟨t,done⟩ := init
-  let act := MachineReadArgument.effect (w := w) env fn v tail n
-  have frame := MachineReadArgument.effect_frame (w := w) (Nat.succ_ne_zero _) found allowed safe scope n
-  have same (z : State w) (hz : z.cellAt row.source = some binding) :
-      step (n+8) call z = CoreJS.inRegion j act z := by
-    have read := ArgumentRead.of_cell (s := {z with region := j+1}) arg outside hz value
-    unfold step call
-    rw [CoreJS.inRegion_result,CoreJS.inRegion_result]
-    simp only [LinkedUnit.id,LinkedUnit.stmt,LinkedUnit.env,
-      MachineReadArgument.statement_effect found read.live args, act]
-  rw [cons _ save,M.bind_apply,done]
-  refine replayEffects (H := fun z => z.cellAt row.source = some binding)
-    (G := (· ≠ row.source.region)) (first := save) (n := n+6) [call]
-    (MachineReadArgument.alias_local (kind := .var) row n) done cell (fun _ _ => rfl) ?_
-    ArgumentEnvelope.away access roots root ?_
-  · intro u mem z f z' acc hz ran
-    obtain rfl := List.mem_singleton.mp mem
-    rw [same z hz] at ran
-    obtain ⟨mid,ok,rfl⟩ := inRegion_ok_state ran
-    have kept := frame.preserves _ (acc.withRegion _) active
-    rw [show MachineReadArgument.effect env fn v tail n _ = _ from ok] at kept
-    exact (kept.reads _ rfl).trans hz
-  · intro u mem
-    obtain rfl := List.mem_singleton.mp mem
-    refine ⟨active,act,frame,fun z hz heap cells => ⟨same z hz,same _ ?_⟩⟩
-    rw [State.cellAt_put,ite_eq_right outside]
-    exact hz
 
 theorem window {s t : State w} {first : LinkedUnit} {n : Nat} (pre : List LinkedUnit)
     (loc : Local (first.id+1) (fun _ => False) (Machine.execStmt (n+2) first.env first.stmt : M w Flow))

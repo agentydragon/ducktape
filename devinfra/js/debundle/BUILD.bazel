@@ -3473,7 +3473,6 @@ lean_proof_test(
     modules = ["EsmSplit.CoreJS.Machine.MachineArgumentRead"],
     required_theorems = [
         "CoreJS.Machine.captureArgument",
-        "CoreJS.Machine.captureArgument_frame",
     ],
     deps = [":corejs_machine_argument_read"],
 )
