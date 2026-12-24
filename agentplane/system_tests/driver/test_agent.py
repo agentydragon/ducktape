@@ -1,7 +1,7 @@
 """Offline system test driver startup and terminal-result checks, not deployed harness evidence."""
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from unittest.mock import create_autospec
 from uuid import UUID, uuid4
 
@@ -90,6 +90,13 @@ async def test_run_deadline_bounds_empty_history_pages(monkeypatch: pytest.Monke
     client = create_autospec(Client, instance=True)
     dispatcher = create_autospec(SessionDispatcherClient, instance=True)
     client.read_session_events.return_value = history_service_pb2.ReadSessionEventsResponse()
+
+    async def quiet(_thread_id: UUID, *, after_cursor: int) -> AsyncIterator[history_service_pb2.FollowSessionResponse]:
+        del after_cursor
+        await asyncio.Event().wait()  # History commits nothing more
+        yield history_service_pb2.FollowSessionResponse()
+
+    client.follow_session.side_effect = quiet
     with pytest.raises(TimeoutError):
         await Agent(client, dispatcher, thread_id=uuid4(), cursor=0).run("test prompt")
     client.read_session_events.assert_awaited_once()
