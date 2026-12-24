@@ -33,8 +33,10 @@ short prompts and used about 15 GiB of shared memory for the GPU. A
 5 GiB expert cache cut this to about 8 GiB and 9–12 tokens/s. Prefer
 resident experts when the desktop has enough free memory. With
 [160k allocated](runs/2026-12-23_rugged_coding/README.md#22392249--flint-with-a-160k-allocation)
-and 16k occupied, it generated 25.5 tokens/s. Pressure nearly reached
-the stop threshold. Flint remains experimental with no installed preset.
+and 16k occupied, it generated 25.5 tokens/s. [Cached turns](runs/2026-12-23_rugged_coding/README.md#0137-onward--flint-with-a-growing-prompt)
+at 64k reached 16.8–18.5 tokens/s. At 80k they ranged from 7.6 to 15.5,
+then host memory pressure stopped the next extension. Flint remains
+experimental with no installed preset.
 
 MiniCPM5 15B-A2.5B Q4_K_M is the fastest challenger tested so far.
 With all layers on Arc it generated 42.8 tokens/s after a 4k prompt.

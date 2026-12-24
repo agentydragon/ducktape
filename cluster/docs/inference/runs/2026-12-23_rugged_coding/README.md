@@ -1426,6 +1426,30 @@ The first server took 13.09 s to load and reached 16.27 GiB GPU active.
 The next server took 18.34 s to load and restored 33,668 tokens in
 153 ms. A background download overlapped the second run.
 
+The following measurements used the restored slot. The firmware
+settled at 22 W for these requests. Each extension to the next
+milestone added 15,475 fresh tokens. All completions hit the 96-token
+limit inside reasoning.
+
+|  Input | Cached |    New | First token | Decode tok/s |
+| -----: | -----: | -----: | ----------: | -----------: |
+| 49,143 | 33,668 | 15,475 |     87.04 s |        14.69 |
+| 49,358 | 49,238 |    120 |      1.43 s |        19.58 |
+| 49,957 | 49,453 |    504 |      3.60 s |        20.14 |
+| 65,527 | 50,052 | 15,475 |    111.13 s |        18.85 |
+| 65,742 | 65,622 |    120 |      1.64 s |        16.80 |
+| 66,341 | 65,837 |    504 |      4.28 s |        18.49 |
+| 81,911 | 66,436 | 15,475 |    140.18 s |        14.78 |
+| 82,126 | 82,006 |    120 |      2.02 s |        15.48 |
+| 82,725 | 82,221 |    504 |      5.07 s |         7.58 |
+
+The second server used up to 16.52 GiB active GPU memory. Full PSI rose
+from 0.01 to 11.68% during the last completed follow-up. At 01:49:40
+the guard stopped the next extension at 25.31%, despite 6.22 GiB
+available. Host PSI covers all workloads. The 82,820-token checkpoint
+can be replayed. A 160k allocation alone cannot establish sustained
+speed at 128k or reliable use alongside other applications.
+
 ### 01:40 · Muse Glimmer 1.5
 
 Add [Meta's INT4 release](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-GGUF/tree/916bf4e6737f6e99751310a7d4c569f21da516aa)
