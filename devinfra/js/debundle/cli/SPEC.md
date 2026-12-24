@@ -103,6 +103,8 @@ queued job, the thrown value or an object given to the host counts as
 surviving code. Normal completion must still give the whole state. The
 claim is about clients of the original entry: code that imports a new
 module of the split directly after its startup failed can see the difference.
+As with every proof here, an external module that imports the entry back and
+reads its exports during startup is not modeled.
 The verdict reports the proved strength in `guarantee`. `endings` evidence
 is for explicit preview only. Certified startup still needs its own
 exact evidence, and weaker evidence never rescues its refusal.
