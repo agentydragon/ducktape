@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"slices"
-	"unicode/utf8"
 
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
@@ -122,10 +121,7 @@ func cutBodies(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, view *histo
 			continue
 		}
 		full := len(*body.text)
-		kept := int(budgets[index].GetPrefixBytes())
-		for kept > 0 && !utf8.RuneStart((*body.text)[kept]) {
-			kept--
-		}
+		kept := prefixLength(*body.text, int(budgets[index].GetPrefixBytes()))
 		*body.text = (*body.text)[:kept]
 		cuts = append(cuts, &historypb.BodyCut{Cursor: entry.GetCursor(), Field: body.field, FullBytes: uint64(full), KeptBytes: uint64(kept)})
 	}

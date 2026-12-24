@@ -8,6 +8,7 @@ go_library(
     srcs = [
         "append_metrics.go",
         "blocks.go",
+        "bodies.go",
         "budgets.go",
         "compact_history.go",
         "delta_templates.go",
@@ -71,6 +72,7 @@ go_test(
     srcs = [
         "append_integration_test.go",
         "blocks_integration_test.go",
+        "bodies_integration_test.go",
         "budgets_integration_test.go",
         "compact_history_integration_test.go",
         "follow_integration_test.go",
