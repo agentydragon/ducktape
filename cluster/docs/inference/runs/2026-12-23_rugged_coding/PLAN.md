@@ -8,17 +8,17 @@ have both been checked.
 
 ## December 24 progress
 
-[Qwen4 resumed on AC](README.md#0404-onward--qwen4-with-reasoning-at-depth).
-The reasoning run passed the tool check. Full offload reached 17,216
-input tokens before memory pressure stopped the next extension.
-With 37 layers on Arc the server restored the same history and
-completed both 32k follow-ups. Flint and the two OpenCode selector
-removals merged in #27688 and #27691. The MiniCPM5 and Flint blobs
-are cached. Activation is separate.
+[Qwen4 with reasoning](README.md#0404-onward--qwen4-with-reasoning-at-depth)
+passed the tool check. [Matched requests at 96k](README.md#04360440--matched-qwen4-layer-placement)
+favor full offload over 37 layers for warm use. The [growth test](README.md#04400446--qwen4-at-128k-after-restores)
+reached 131,904 input tokens across restores. Pressure stopped both
+layer placements on some extensions. Flint and the two OpenCode
+selector removals merged in #27688 and #27691. The MiniCPM5 and Flint
+blobs are cached. Activation is separate.
 
-1. Extend Qwen4 with 37 layers on Arc toward 64k and 128k. Try full
-   offload on a saved prefix at the same depth. Record latency to
-   first reasoning and visible tokens separately.
+1. Check uninterrupted Qwen4 prefill on actual source code and two
+   short additions at 128k. Distinguish cold prompt cost from the
+   cost of updating an existing prefix.
 2. Check AC, profile, available RAM and the merged picker settings.
    Run the same short b13676 requests on AC across the original
    nine presets. Keep the one battery result separate. The two
