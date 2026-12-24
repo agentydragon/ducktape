@@ -262,7 +262,8 @@ def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out
     (tree : AuthoredSpec.Tree) (chunkModules : List Resolved.ChunkModule)
     (standIns : Bool) (maxImportDepth : Option Nat) (renameMembers : Bool)
     (report : IO.Ref Receipt.History) (refusal : IO.Ref (Option LogRefusal))
-    (selectorFailure : IO.Ref (Option Json)) (guarantees : ReportSink)
+    (selectorFailure : IO.Ref (Option Json)) (selectorSelection : IO.Ref (Option Json))
+    (guarantees : ReportSink)
     (trial : Option (IO.Ref (Option TrialInput))) (selectorsOnly : Bool := false) :
     IO (Option (Completion guarantees.toCheckContext true)) := do
   let some name := path.fileName | throw (IO.userError "expected an input filename")
@@ -349,7 +350,38 @@ def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out
       throw (IO.userError s!"missing chunk_imports.{chunk}; write [] for no requests")
     let origin ← timedStage "select" fun _ => fromSelector (SelectorResolution.certifyWithOriginsDetailed files file input)
     certified := ⟨file, input, rfl, rfl, rfl, rfl, origin⟩ :: certified
-  if selectorsOnly && trial.isSome then return none
+  if selectorsOnly && trial.isSome then
+    let rows := certified.reverse.flatMap fun chunk => Id.run do
+      let checked := chunk.origin.checked
+      let mut rows := checked.modules.toList.flatMap fun module =>
+        module.spec.members.toList.zipIdx.filterMap fun (member, index) => do
+          let [unit] := checked.index.getD member.binding.name [] | none
+          guard (chunk.origin.taken.contains unit)
+          some (Json.mkObj [
+            ("chunk", .str chunk.spec.chunk),
+            ("file", .str chunk.file),
+            ("owner", .str (module.canonicalPath.getD module.path)),
+            ("kind", .str "member"),
+            ("selectorIndex", Lean.toJson index),
+            ("unit", Lean.toJson unit),
+            ("binding", .str member.binding.name),
+            ("name", Lean.toJson (member.name.getD member.binding.name)),
+          ])
+      rows := rows ++ checked.receipt.hits.filterMap fun hit => do
+        guard (chunk.origin.taken.contains hit.ordinal)
+        some (Json.mkObj [
+          ("chunk", .str chunk.spec.chunk),
+          ("file", .str chunk.file),
+          ("owner", .str hit.target.owner),
+          ("kind", .str "source_match"),
+          ("selectorIndex", Lean.toJson hit.target.selectorIndex),
+          ("unit", Lean.toJson hit.ordinal),
+          ("binding", Lean.toJson hit.binding),
+          ("name", Lean.toJson (hit.target.names.map Prod.snd)),
+        ])
+      return rows
+    selectorSelection.set (some (.arr rows.toArray))
+    return none
   applyResolved input root out work tree certified.reverse chunkModules
     maxImportDepth renameMembers report refusal guarantees trial.isSome
 

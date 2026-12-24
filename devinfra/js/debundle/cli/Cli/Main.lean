@@ -35,6 +35,7 @@ private def runOne (flagged : Flags) (args : List String)
   let kept ← IO.mkRef ({} : Receipt.History)
   let refusal ← IO.mkRef (none : Option LogRefusal)
   let selectorFailure ← IO.mkRef (none : Option Json)
+  let selectorSelection ← IO.mkRef (none : Option Json)
   let reported ← IO.mkRef (none : Option Report)
   let authored := args.head? == some "--spec-config"
   if trial.isSome && (!authored || flagged.goal != .equivalence || flagged.frameMap ||
@@ -105,6 +106,8 @@ private def runOne (flagged : Flags) (args : List String)
       | none => []
       | some diagnostics => [("selectorFailure", diagnostics)]
     let fields := fields ++ selectorFailureFields
+    let fields := fields ++ (← selectorSelection.get).toList.map fun selection =>
+      ("selection", selection)
     let fields := fields ++ checked.fields keepGoing
     let fields := if args.head? == some "--spec-config" then
         fields ++ [("renameMembers", .bool (flagged.renames.getD false))] else fields
@@ -181,7 +184,7 @@ private def runOne (flagged : Flags) (args : List String)
       let done ← IO.FS.withTempDir fun work => do
         let tree ← AuthoredSpec.loadTree options.config options.modulesRoot options.modulesManifest
         runAuthored promises emptyMap entry (outDir.getD work) work tree chunkModules standIns
-          flagged.maxImportDepth renameMembers kept refusal selectorFailure guarantees trial selectorsOnly
+          flagged.maxImportDepth renameMembers kept refusal selectorFailure selectorSelection guarantees trial selectorsOnly
       match done with
       | some result => return ← finish result []
       | none =>
