@@ -84,8 +84,8 @@ selector-language work.
   the name being declared (a function/class/variable name, an assignment target)
   must be a real, alpha-renamable identifier; `ANYTHING`/`EXPR` holes are for
   expression, value, statement, pattern, declarator-run, and class-rest positions.
-- **A single-statement `else`/`if`/`for`/while body takes `STMT`, not `STMT_LIST`**;
-  `STMT_LIST` is for a block body.
+- **A single-statement `else`/`if`/`for`/`while` body takes `STMT`.**
+  Use `STMT_LIST` inside a block or between top-level statements.
 - **`SEQ_EXPRS` is a sequence element, not an expression hole.** A comma
   sequence has two or more elements, so `return (SEQ_EXPRS);` is a misplaced
   run hole (`invalid`, `run-hole keyword outside a list position`) and
@@ -291,8 +291,8 @@ source_matches:
 ```
 
 When the selected declaration is too generic by itself, include adjacent
-top-level statements as context in the same `match`. The whole statement range
-must match uniquely, but only the listed bindings are claimed:
+top-level statements as context in the same `match`. Each listed binding
+must resolve to one place. Only the listed bindings are claimed.
 
 ```yaml
 source_matches:
@@ -308,6 +308,27 @@ source_matches:
       - local: sessions
         name: selectedSessions
 ```
+
+### Allow insertions between selected functions
+
+Use a top-level `STMT_LIST;` in a binding selector when the functions may
+have unrelated statements between them. The gap may also be empty.
+
+```yaml
+source_matches:
+  - match: |
+      function first(ANYTHING, ANYTHING) { STMT_LIST; }
+      STMT_LIST;
+      function second(value) { return first(ARGS) + 6; }
+    bindings: [first, second]
+```
+
+The first function must precede the second, and the call must refer to
+that first function. The gap itself makes no claim on intervening declarations.
+Each `ANYTHING` matches one parameter pattern. `ARGS` matches any number
+of call arguments. If the caller alone identifies both functions, keep
+just the second function in `match` and both names in `bindings` to
+[pin the callee by use site](#pinning-by-use-site).
 
 ### Keep an adjacent declaration as local selector context
 
@@ -476,17 +497,31 @@ small surrounding context. Prefer a small selector whose distinguished target is
 the statement itself.
 
 When identical statements need surrounding context, put the preceding statements
-and the target together in `match`. They must be adjacent in the source; only
-the final statement is claimed. Context declarations can be claimed by other
-selectors. Repeating the same context and target window is ambiguous.
+and the target together in `match`. Statements are adjacent by default.
+Use `STMT_LIST;` or `STMT_LIST_name;` to allow zero or more intervening
+statements, including side effects.
+
+```yaml
+source_matches:
+  - match: |
+      const service = createService();
+      STMT_LIST;
+      register(service);
+    claim_statement: true
+```
+
+Only `register(service);` is claimed. Other selectors may own the declaration
+or any intervening statements. The usual startup checks still apply to moves
+across effects. End the pattern with the statement to claim. A trailing
+`STMT_LIST;` is invalid. Multiple possible target statements are ambiguous.
 
 Such an entry also takes `comment:` (emitted above the statement) and `note:`. The module's anonymous statements are
 numbered by their order among its `claim_statement` entries; ownership subsets
 and diagnostics (`anonymous_statements[i]`) use that index.
 
-`exact: true` turns alpha-renaming off: the statement's identifiers must equal
-the chunk's, one statement only. That pins minified names, so it is selector
-selector debt; rewrite it structurally.
+With `exact: true`, use the chunk's identifier spellings throughout the
+pattern. Context and gaps work the same way. Prefer structural anchors when
+minified names may change.
 
 Do not solve ambiguity with opaque hashes. A selector should be readable
 enough for a reviewer to audit and edit. When an anonymous statement needs
@@ -642,9 +677,10 @@ absorbed sequence for cross-occurrence equality.
   register("stable", ARGS_BEFORE, selectedValue, ARGS_AFTER);
   ```
 
-- `STMT_LIST;` (or `STMT_LIST_name;`) in a block body matches any run of
-  statements, including none. An anonymous-statement selector is one top-level
-  statement; a top-level `STMT_LIST` is rejected.
+- `STMT_LIST;` (or `STMT_LIST_name;`) matches any run of statements,
+  including none, in a block body or at the top level of a
+  [binding selector](#allow-insertions-between-selected-functions) or before
+  the target of an [anonymous claim](#anonymous-side-effect-statements).
 - `ANYTHING` (or `ANYTHING_name`) as an object-literal shorthand property
   matches any run of key/value properties or spreads. Use it to pin only the
   stable keys needed to make the selector unique, without overpinning generated

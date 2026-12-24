@@ -771,10 +771,18 @@ projecting away free names before reference narrowing can merge distinct matches
 **Unordered class methods.** [Projection](../selectors/Selector/Project.lean)
 validates the keys in an `ANY_METHODS` pattern before examining candidates.
 The [candidate index](../checker/Checker/Selector/Candidates.lean) keeps
-class bodies eligible even if a method is missing, so a repeated pinned key
-still raises an error. Match the selected methods in template order and
+class bodies eligible for matching. Only report a duplicate pinned key if
+all requested keys are present. Match the methods in template order and
 collect their free names and deferred anchors as for ordered members.
 Compare indexed and exhaustive resolution in `checker_selector_candidates_test`.
+
+**Anonymous claims.** [Candidate generation](../checker/Checker/Selector/Candidates.lean)
+checks the projected top-level statements before deferring anchors or adding
+the gaps that let a window match anywhere in the source. Both exact and
+alpha-renamed patterns may have top-level gaps before the target. Reject
+a trailing gap so that skipping the implicit trailing search gap always
+leaves the target position. After alignment, `claimUnit` checks that this
+statement is anonymous and occupies one unit. Only that unit enters the row.
 
 **Prepared chunks.** Project source subjects and match structural templates once.
 Private helper expansion extends the pins, reclassifies references and replays

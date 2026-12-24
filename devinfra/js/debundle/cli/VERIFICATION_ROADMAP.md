@@ -560,8 +560,13 @@ and require a stop without publication when the result exceeds the limit.
 
 **Selector diagnostics.** `selector_resolution_test` covers a three-way
 anonymous collision, two named groups claiming one declaration and duplicate
-pins alongside an unmatched template. `operations_selector_output_test`
-keeps the separate case of two declarations sharing one `var` binding.
+pins alongside an unmatched template. For anonymous claims, check that
+`claimUnit` selects only the final statement across zero or two intervening
+statements, including an assignment. Exercise exact matching, nested gaps,
+a collision on the target and rejection of a trailing gap.
+`Checked.anonymousStatement` still requires a single anonymous source unit.
+`checker_selector_output_test` keeps the separate case of two declarations
+sharing one `var` binding.
 
 **Deferred replay.** `//devinfra/js/debundle/selectors:deferred_test`
 checks a delayed dependency alongside a failed replay, ambiguous anchors
