@@ -442,7 +442,8 @@ private theorem modifyObj_preserves {r R} (a : Addr) (ha : a.region ≠ r) (f : 
       (f o).proto = none ∧ (f o).integerView = none ∧ (f o).proxy = none ∧ (f o).props.lookup key = none) :
     (modifyObj a f s).Preserves r R s := by
   refine ⟨by simp [Array.getElem?_modify, ha], rfl, (fun _ _ => rfl), rfl, (fun _ h => h), ?_, ?_,
-    fun _ h => h, ⟨by simp, rfl⟩, List.prefix_refl _, List.prefix_refl _⟩
+    fun _ h => h, ⟨by simp, rfl⟩, List.prefix_refl _, List.prefix_refl _,
+    ⟨fun q _ => ⟨?_, rfl⟩, fun _ b h => ⟨b.value, h⟩⟩⟩
   · intro b outside isSealed
     by_cases same : b = a
     · subst b
@@ -463,6 +464,8 @@ private theorem modifyObj_preserves {r R} (a : Addr) (ha : a.region ≠ r) (f : 
     · refine ⟨o, ?_, proto, noView, noProxy, absent⟩
       change ({ s with heap := _ } : State W).objAt objectProto = _
       rw [objAt_modify _ _ _ _ (Ne.symm same), found]
+  · simp only [Array.getElem?_modify]
+    split <;> cases s.heap[q]? <;> simp
 
 theorem frames_modifyObj {r R} (a : Addr) (ha : a.region ≠ r) (f : Obj → Obj)
     (props : W.sealedBy a ≠ none → ∀ o, (f o).propertySnapshot = o.propertySnapshot)
@@ -528,7 +531,7 @@ theorem reachFrame_enqueueJobs {r R cells A} (jobs : List Job)
   refine ⟨fun _ _ _ _ _ => rfl, fun s _ _ => ?_, fun s hs _ => ⟨trivial, ?_⟩,
     fun _ _ _ roots => roots.append jobs safe⟩
   · exact ⟨rfl, rfl, fun _ _ => rfl, rfl, fun _ h => h, fun _ _ _ => rfl, fun _ _ _ _ h => h, fun _ h => h,
-      ⟨rfl, rfl⟩, ⟨jobs, by simp⟩, List.prefix_refl _⟩
+      ⟨rfl, rfl⟩, ⟨jobs, by simp⟩, List.prefix_refl _, .of_stores rfl rfl⟩
   · exact hs.withCheckpoint _ _
 
 theorem reachFrame_initializeObj {r R cells A} (away : Away r R A) (a : Addr) (ha : A (.obj a))

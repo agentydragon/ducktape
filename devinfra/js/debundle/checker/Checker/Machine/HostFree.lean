@@ -31,7 +31,7 @@ structure Run (s : State World.probe) (m : ∀ w, M w α) where
 bound the work. The counter does; running out only means there is no answer. -/
 abbrev Search := StateT Nat Option
 
-private def tick : Search Unit := do
+def tick : Search Unit := do
   match ← get with
   | 0 => failure
   | n+1 => set n
@@ -85,7 +85,7 @@ end Run
 
 /-! ## Operations that never consult the host -/
 
-def Val.isHost : Val → Bool
+@[expose] def Val.isHost : Val → Bool
   | .host _ => true
   | _ => false
 
@@ -396,7 +396,7 @@ def get? (n : Nat) (base key : Val) (s : State World.probe) :
   | _, _ => failure
 
 /-- Local closures that run to completion on their own stack. -/
-def ordinary (f : Func) : Bool :=
+@[expose] def ordinary (f : Func) : Bool :=
   !(f.kind == .classCtor) && !f.kind.isAsync && f.opaqueBody.isNone
 
 private abbrev Calls (n : Nat) := ∀ (s : State World.probe) (f this : Val) (args : List Val),
@@ -442,11 +442,11 @@ private def resume? (n : Nat) (call : Calls n) (r : Ret) (f : Frame) (s : State 
     | _, _ => failure
 
 /-- Neither a result nor a throw, which belong to the frame below. -/
-private def evaluates : Control → Bool
+def evaluates : Control → Bool
   | .ret _ | .raise _ => false
   | _ => true
 
-private theorem step_enter {w : World} (h : Hooks w) {c : Control} (ok : evaluates c = true) (k : List Frame) :
+theorem step_enter {w : World} (h : Hooks w) {c : Control} (ok : evaluates c = true) (k : List Frame) :
     Machine.step h (c, k) = Next.over k <$> guarded (enter h c) := by
   cases c <;> first | rfl | (cases ok; done)
 
@@ -471,7 +471,7 @@ private def step? (n : Nat) (call : Calls n) (s : State World.probe) :
       return (finish k (← enter? n c s)).cast fun w _ => by rw [step_enter _ ok]
     else failure
 
-private theorem finished_none {w : World} {c : Config}
+theorem finished_none {w : World} {c : Config}
     (h : (c.stop? (W := World.probe)).isNone) : c.stop? (W := w) = none := by
   obtain ⟨c, k⟩ := c
   unfold Config.stop? at h ⊢
@@ -490,7 +490,7 @@ private theorem finished_none {w : World} {c : Config}
     | some r => simp [hf, hp] at h
     | none => simp [finished (by simp [hf]), paused (by simp [hp])]
 
-private theorem run_step {w : World} {c : Config} (h : c.stop? (W := w) = none) (n : Nat) :
+theorem run_step {w : World} {c : Config} (h : c.stop? (W := w) = none) (n : Nat) :
     Machine.run (n+1) c = (Machine.step (Machine.hooks w n) c >>= Machine.run n) := by
   rw [Machine.run, h]
   rfl

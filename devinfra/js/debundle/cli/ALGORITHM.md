@@ -1835,11 +1835,13 @@ Three cases use the same traversal after a possibly suspending call:
   the reset at each adjacent position. A throw from the middle call
   still leaves the earlier effects visible. Reading the reset binding
   from inside a callback prevents the crossing.
-- [Constant call](../checker/Checker/KeptCrossing.lean). To move `answer = make()`
-  before `marker = "ready"`, protect the callee binding, function object
-  and return expression's reads through the [initial call](../checker/Checker/IsolatedInitializer.lean)
-  and later independent declarations. If `make` becomes a number, the
-  two orders throw with different states of `marker`. The
+- [Separate footprints](../checker/Checker/Machine/Footprint/Known.lean). Any two
+  statements with [summaries](#statement-footprints) can swap when both
+  complete and neither writes what the other reads or writes. To move
+  `answer = make()` before `marker = "ready"`, the callee binding, function
+  object and captured reads must survive the prefix, including its
+  [initial call](../checker/Checker/IsolatedInitializer.lean). If `make`
+  becomes a number, the two orders throw with different states of `marker`. The
   [placement check](../checker/Checker/ConstantCallPlacement.lean) also
   follows a saved callee. Both checks use the reached machine state
   and preserve the call's budget without recursive replay.
@@ -2600,6 +2602,13 @@ Once the arguments have been evaluated, [the machine constructor proof](../EsmSp
 preserves the earlier state through construction.
 
 ## Design updates
+
+[Statement footprints](#statement-footprints) replace `KeptCrossing`, which
+matched `const x = f()` with a constant body next to a literal declaration.
+The same law now covers variable writes, property reads, allocations and
+calls on either side, including after an opaque host call. To support it,
+[`Preserves`](../EsmSplit/CoreJS/Footprint/RegionFrame.lean) also records that
+execution keeps every binding's mutability and every other row's size.
 
 [Host-free statements](../checker/Checker/Machine/HostFree.lean) replace
 separate laws for a forwarded closure, a caught throw in an arrow, one- and
@@ -3569,6 +3578,46 @@ A work limit covers all nested calls. Exceeding it is a refusal.
 The result compares whole runs. Two calls can swap even when a caller that
 [substitutes replies](../checker/Checker/Test/MoveTest.lean) could see which
 result cell was initialized first. Such a caller needs ordered evidence.
+
+### Statement footprints
+
+A [summary](../checker/Checker/Machine/Footprint/Summary.lean) states what one
+statement needs, writes and allocates, how it ends and its exact fuel
+threshold. It holds from every state, in every world, that agrees with the
+probe at the needed points. A [point](../checker/Checker/Machine/Footprint/Edit.lean)
+is a binding, a binding's mutability, an object or the size of a row. Row
+sizes matter because they choose the next heap address.
+
+The [interpreter](../checker/Checker/Machine/Footprint/Interpreter.lean) follows
+the machine's own steps and records each access. It covers literals,
+variables, own data properties, object and array allocation, function values
+and local calls. Any other step, such as a property write, gives no summary. In particular, no summary
+means that the statement may consult the host.
+
+`Summary.commute` swaps two statements that complete, write separate points
+and do not write each other's needs. Results are equal at every fuel. When
+only one row exhausts its budget, both orders exhaust.
+
+[Known](../checker/Checker/Machine/Footprint/Known.lean) carries facts through the
+prefix. A summarized statement advances the state. An opaque statement
+leaves the probe state where it was: its probe replies say nothing about
+other worlds. Only these facts survive it:
+
+- every existing binding's mutability, and the size of every row but its own;
+- bindings and objects in rows its call cannot reach, checked by
+  [IsolatedInitializer](../checker/Checker/IsolatedInitializer.lean) while the
+  state is still exactly known;
+- all other rows, when its own syntax confines it.
+
+After a second opaque call that is not confined by its syntax, binding and
+object facts are therefore lost. Statements after it can still use rows
+allocated later. An opaque statement never moves: it can throw or stop, and
+then the state shows which statements ran before it.
+
+Run `corpus_captures_test` for the [host-call layouts](fixtures/cli/captures_after_host/),
+`checker_machine_footprint_test` and `checker_machine_footprint_axioms_test`.
+
+### Arithmetic checks
 
 Run `corpus_arithmetic_test` for the [strict layouts](fixtures/cli/arithmetic_primitives/),
 including the earlier snapshot and three uninitialized reads. Audit the

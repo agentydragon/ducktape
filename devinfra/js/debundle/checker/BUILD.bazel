@@ -3876,7 +3876,7 @@ lean_library(
     srcs = ["Checker/LinkedExchange.lean"],
     module_system = True,
     deps = [
-        ":checker_kept_crossing",
+        ":checker_machine_footprint_known",
         ":checker_machine_live_bindings",
         ":checker_machine_prefix",
         ":checker_machine_private_reset",
@@ -3982,28 +3982,6 @@ lean_proof_test(
         "Debundle.Checker.IsolatedInitializer.check?",
     ],
     deps = [":checker_isolated_initializer"],
-)
-
-lean_library(
-    name = "checker_kept_crossing",
-    testonly = False,
-    srcs = ["Checker/KeptCrossing.lean"],
-    module_system = True,
-    deps = [
-        ":checker_isolated_initializer",
-        ":checker_machine_exchange",
-    ],
-)
-
-lean_proof_test(
-    name = "kept_crossing_axioms_test",
-    modules = ["Checker.KeptCrossing"],
-    required_theorems = [
-        "Debundle.Checker.KeptCrossing.local_kept",
-        "Debundle.Checker.KeptCrossing.prefix?",
-        "Debundle.Checker.KeptCrossing.step?",
-    ],
-    deps = [":checker_kept_crossing"],
 )
 
 lean_library(
@@ -4215,6 +4193,91 @@ executable_test(
         ":checker_machine_prefix",
         "//devinfra/js/debundle:corejs_state_match",
     ],
+)
+
+lean_library(
+    name = "checker_machine_footprint_edit",
+    testonly = False,
+    srcs = ["Checker/Machine/Footprint/Edit.lean"],
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle:corejs_cell_assignment",
+        "//devinfra/js/debundle:corejs_state",
+    ],
+)
+
+lean_library(
+    name = "checker_machine_footprint_run",
+    testonly = False,
+    srcs = ["Checker/Machine/Footprint/Run.lean"],
+    module_system = True,
+    deps = [
+        ":checker_machine_footprint_edit",
+        ":checker_machine_host_free",
+        "//devinfra/js/debundle:corejs_own_data_read",
+    ],
+)
+
+lean_library(
+    name = "checker_machine_footprint_interpreter",
+    testonly = False,
+    srcs = ["Checker/Machine/Footprint/Interpreter.lean"],
+    module_system = True,
+    deps = [
+        ":checker_machine_footprint_run",
+        "//devinfra/js/debundle:corejs_machine_call",
+    ],
+)
+
+lean_library(
+    name = "checker_machine_footprint_summary",
+    testonly = False,
+    srcs = ["Checker/Machine/Footprint/Summary.lean"],
+    module_system = True,
+    deps = [
+        ":checker_machine_footprint_interpreter",
+        "//devinfra/js/debundle:corejs_suspending_fuel",
+    ],
+)
+
+lean_library(
+    name = "checker_machine_footprint_known",
+    testonly = False,
+    srcs = ["Checker/Machine/Footprint/Known.lean"],
+    module_system = True,
+    deps = [
+        ":checker_isolated_initializer",
+        ":checker_machine_exchange",
+        ":checker_machine_footprint_summary",
+        "//devinfra/js/debundle:corejs_machine_call_isolation",
+    ],
+)
+
+lean_proof_test(
+    name = "checker_machine_footprint_axioms_test",
+    modules = [
+        "Checker.Machine.Footprint.Known",
+        "Checker.Machine.Footprint.Summary",
+    ],
+    required_theorems = [
+        "Debundle.Checker.Footprint.Known.exchange?",
+        "Debundle.Checker.Footprint.Known.step",
+        "Debundle.Checker.Footprint.Summary.commute",
+        "Debundle.Checker.Footprint.keepsLayout",
+        "Debundle.Checker.Footprint.keepsRows",
+        "Debundle.Checker.Footprint.summary?",
+    ],
+    deps = [
+        ":checker_machine_footprint_known",
+        ":checker_machine_footprint_summary",
+    ],
+)
+
+executable_test(
+    name = "checker_machine_footprint_test",
+    src = "Checker/Machine/Test/FootprintTest.lean",
+    module_system = True,
+    deps = [":checker_machine_footprint_known"],
 )
 
 lean_library(
