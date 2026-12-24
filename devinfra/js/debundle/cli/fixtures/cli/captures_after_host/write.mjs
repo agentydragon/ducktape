@@ -1,3 +1,4 @@
+/* global host */
 const start = host();
 let count = 1;
 const bump = () => {
