@@ -4612,6 +4612,23 @@ spec:
         scheme: Bearer
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: EgressCredential
+metadata:
+  name: litellm-all-models
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    description: Opt-in inference with every model served by LiteLLM at http://litellm.litellm.svc.cluster.local:4000. This virtual key has no spending cap.
+    source:
+      secretRef:
+        key: api-key
+        name: litellm-key-agentplane-agents-all-models
+    targets:
+      - header: Authorization
+        method: schemeToken
+        scheme: Bearer
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   name: inference-experiments
@@ -4683,6 +4700,47 @@ spec:
       litellm-cheap-experiments:
         resolve: Always
       ollama:
+        resolve: Always
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: PolicySet
+metadata:
+  name: inference-all-models
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    rules:
+      - clusterInternal: true
+        credentialRef:
+          name: litellm-all-models
+        hosts:
+          - litellm.litellm.svc.cluster.local
+        methods:
+          - GET
+        paths:
+          - /v1/models
+          - /models
+          - /model/info
+        type: egress
+      - clusterInternal: true
+        credentialRef:
+          name: litellm-all-models
+        hosts:
+          - litellm.litellm.svc.cluster.local
+        methods:
+          - POST
+        paths:
+          - /v1/chat/completions
+          - /v1/completions
+          - /v1/responses
+          - /v1/messages
+          - /v1/messages/count_tokens
+          - /v1/embeddings
+          - /v1/audio/transcriptions
+        type: egress
+  referencePolicies:
+    credentials:
+      litellm-all-models:
         resolve: Always
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
@@ -22945,6 +23003,77 @@ spec:
     creationPolicy: Owner
     deletionPolicy: Retain
     name: litellm-key-cheap-experiments
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agentplane-staging-egress-credentials-litellm-key-agentplane-agents-all-models-reader
+  namespace: litellm
+rules:
+  - apiGroups:
+      - ""
+    resourceNames:
+      - litellm-key-agentplane-agents-all-models
+    resources:
+      - secrets
+    verbs:
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-staging-egress-credentials-litellm-key-agentplane-agents-all-models-reader
+  namespace: litellm
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: agentplane-staging-egress-credentials-litellm-key-agentplane-agents-all-models-reader
+subjects:
+  - apiGroup: ""
+    kind: ServiceAccount
+    name: external-creds-reader
+    namespace: agentplane-staging-egress-credentials
+---
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata:
+  name: kubernetes-agentplane-staging-egress-credentials-litellm-key-agentplane-agents-all-models-secret-store
+spec:
+  conditions:
+    - namespaces:
+        - agentplane-staging-egress-credentials
+  provider:
+    kubernetes:
+      auth:
+        serviceAccount:
+          name: external-creds-reader
+      remoteNamespace: litellm
+      server:
+        caProvider:
+          key: ca.crt
+          name: kube-root-ca.crt
+          namespace: default
+          type: ConfigMap
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: litellm-key-agentplane-agents-all-models
+  namespace: agentplane-staging-egress-credentials
+spec:
+  data:
+    - remoteRef:
+        key: litellm-key-agentplane-agents-all-models
+        property: api-key
+      secretKey: api-key
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: kubernetes-agentplane-staging-egress-credentials-litellm-key-agentplane-agents-all-models-secret-store
+  target:
+    creationPolicy: Owner
+    deletionPolicy: Retain
+    name: litellm-key-agentplane-agents-all-models
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
