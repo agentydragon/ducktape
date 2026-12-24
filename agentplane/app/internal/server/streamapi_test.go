@@ -331,7 +331,7 @@ func (s *typedHistoryServer) WatchSessionSummaries(req *historypb.WatchSessionSu
 	if s.selectedRequests != nil {
 		s.selectedRequests <- req
 	}
-	if err := stream.Send(&historypb.WatchSessionSummariesResponse{Observation: &historypb.WatchSessionSummariesResponse_Snapshot{Snapshot: &historypb.BatchGetSessionSummariesResponse{Summaries: []*historypb.SessionSummary{{SessionId: req.GetSelected().GetSessionIds()[0]}}}}}); err != nil {
+	if err := stream.Send(&historypb.WatchSessionSummariesResponse{Observation: &historypb.WatchSessionSummariesResponse_Upsert{Upsert: &historypb.SessionSummary{SessionId: req.GetSelected().GetSessionIds()[0]}}}); err != nil {
 		return err
 	}
 	if s.holdSelected {
@@ -369,7 +369,7 @@ func TestHistorySelectedSummariesGeneratedFacade(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer stream.Close()
-	if !stream.Receive() || stream.Msg().GetSnapshot().GetSummaries()[0].GetSessionId() != "11111111-1111-1111-1111-111111111111" {
+	if !stream.Receive() || stream.Msg().GetUpsert().GetSessionId() != "11111111-1111-1111-1111-111111111111" {
 		t.Fatalf("selected summary Connect stream: %v, %v", stream.Msg(), stream.Err())
 	}
 	if got := (<-servicer.selectedRequests).GetSelected().GetFieldMask().GetPaths(); !slices.Equal(got, []string{"last_event_at", "attached.spec.model"}) {

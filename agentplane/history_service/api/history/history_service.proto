@@ -744,20 +744,14 @@ message SelectedSessionSummaries {
 }
 
 message WatchSessionSummariesResponse {
-  reserved 1, 3, 7;
-  reserved "changed", "session_recorded", "summary_update";
+  reserved 1, 3, 4, 6, 7;
+  reserved "changed", "session_recorded", "snapshot", "removed_session_id", "summary_update";
   oneof observation {
     // Planned renewal: reconnect with fresh authorization.
     google.protobuf.Empty reconnect_required = 2;
-    // CLEANUP(added 2026-12-24): remove snapshot and removed_session_id, and their readers, once
-    //   staging pins a History image built from this change or later.
-    // Not sent. Older History servers opened with it.
-    BatchGetSessionSummariesResponse snapshot = 4;
     // A selected Session's current summary, reduced to the field mask. Each connection opens with one
     // per selected Session that History has, then caught_up.
     SessionSummary upsert = 5;
-    // Not sent. Older History servers sent it instead of removed.
-    string removed_session_id = 6;
     // The stream has sent every selected summary current so far.
     google.protobuf.Empty caught_up = 8;
     // A selected Session that History no longer has, or that left the caller's read scope.
