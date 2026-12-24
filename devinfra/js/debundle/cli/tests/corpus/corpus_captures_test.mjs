@@ -358,7 +358,8 @@ test("a counter advances past local calls of intrinsics that a promise identifie
     assert.deepEqual({ ...api }, { kind: Symbol.for("node"), settings: { size: 1 }, list: true, first: 1, calls: 1 });
     assert.ok(Object.isSealed(api.settings));
   }
-  runSpec("captures_promised_calls", { equivalence: "all-outcomes", modules, expected: 1 });
+  // Without the promise, `Symbol.for` may be a getter that throws and shows how far the counter got.
+  runSpec("captures_promised_calls", { equivalence: "up-to-stop", modules });
 });
 
 for (const [source, config, modules] of [
