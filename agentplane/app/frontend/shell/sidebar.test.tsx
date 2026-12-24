@@ -342,7 +342,7 @@ it("labels the last complete Sandbox inventory through partial and rejected repl
   });
   const complete = served.at(-1)!;
   await act(async () => {
-    complete.send(snapshot);
+    complete.send({ frame: { case: "upsert", value: sandbox("replacement") } });
     complete.send({ frame: { case: "caughtUp", value: {} } });
   });
   expect(mark()).toBe(label);
