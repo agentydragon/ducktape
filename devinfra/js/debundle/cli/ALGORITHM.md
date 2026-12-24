@@ -163,13 +163,12 @@ For a reordered layout, `prepareStartup` shares the saved machine proof
 between startup and publication. The checker records
 the evidence when it checks the schedule. For instance, moving
 `const area = 6 * 7` ahead of `const fee = base + 2` can leave the
-assignment outside the changed prefix. [Arithmetic placement](../checker/Checker/Arithmetic/Placement.lean)
-checks binary expressions even in that case. It compares the machine
-cost and reached state on both sides.
+assignment outside the changed prefix. The prefix comparison checks the
+machine cost and reached state on both sides even in that case.
 
-For `var re = /tag/` and `var pair = [0, -1]`, the [literal budget](../checker/Checker/Machine/LiteralBudget.lean)
+For `var re = /tag/` and `var pair = [0, -1]`, a [summary](#statement-footprints)
 checks the destination in the state after allocation. The first declaration
-completes at four ticks and the second at sixteen. The same value proof
+completes at four ticks and the second at sixteen. The [literal value proof](../checker/Checker/Machine/LiteralBudget.lean)
 charges [object properties](../checker/Checker/Machine/Object.lean) one tick for a
 literal and three for `!0`, in addition to five for the key, write and
 continuations. The [boundary test](../checker/Checker/Machine/Test/LiteralBudgetTest.lean)
@@ -2571,6 +2570,11 @@ preserves the earlier state through construction.
 
 ## Design updates
 
+Five budget rules are gone: own property writes, `var` literals, sparse
+arrays, arithmetic declarations and flat records. A
+[summary](#statement-footprints) gives each of these statements the same
+threshold and state.
+
 [Summaries](#statement-footprints) now cover literals with more than 16,000
 elements, up to a cap of 1,048,576 steps. The step limit used to be the same
 for every statement.
@@ -2984,14 +2988,11 @@ a guarded `writeObj`, including the object’s enumeration revision.
 The [global binding case](../EsmSplit/CoreJS/WritableGlobal.lean)
 discharges the guard with its own unsealed-global premise.
 
-For an expression statement `base.x = rhs`, the [reached row](../checker/Checker/Machine/OwnWrite.lean)
-evaluates the receiver before the RHS and calls PutValue on that saved
-object. Both operands must have read-only derivations at the current cut.
-Require a non-root receiver, no proxy, array or integer view, and an
-existing writable own data property. The machine uses the two operand
-costs plus seven transitions for assignment and three for statement
-entry, discard and return. Prove exhaustion just below that boundary and
-normal completion at it. Fuel monotonicity covers every other budget.
+An expression statement `base.x = rhs` evaluates the receiver before the RHS
+and calls PutValue on that saved object. The machine uses the two operand
+costs plus seven transitions for assignment and three for statement entry,
+discard and return. A [summary](#statement-footprints) gives this threshold and
+the new state.
 
 The [linked pair comparison](../checker/Checker/LinkedExchange.lean) resolves
 the receiver and RHS again at each position in each order. Compare both

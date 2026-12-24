@@ -117,24 +117,7 @@ def singleton? (s : State World.probe) : (u : LinkedUnit) → Option (Budget s [
     return single h bound lex
   | _ => none
 
-def row? (s : State World.probe) : (u : LinkedUnit) → Option (MachineDeclaration.Budget s u)
-  | (id, .decl kind x e, env) => do
-    let .isTrue lex := (inferInstance : Decidable (kind ≠ .var)) | none
-    let ⟨dest, bound⟩ ← (env.vars.lookup x).attach
-    let ⟨v,t,cost,h⟩ ← init? s env e
-    return ⟨cost+3, {t.assign dest v with region := 0}, fun fuel w _ d => declBudget h bound lex w d fuel⟩
-  | _ => none
-
 structure Comparison (s : State World.probe) (us vs : List LinkedUnit) : Prop where
   machine : ∀ w d fuel, Machine.runUnits fuel us (linkState w d s) = Machine.runUnits fuel vs (linkState w d s)
-
-def check? (s : State World.probe) (us vs : List LinkedUnit) : Option (PLift (Comparison s us vs)) := do
-  -- A closed product can move across a read even when the assignment
-  -- lies entirely in the unchanged suffix.
-  guard (us.any fun u => u.stmt matches .decl _ _ (.assign (.var _) _) | .decl _ _ (.binary ..))
-  let l ← MachinePrefix.prefixBudgetFor? row? s us
-  let r ← MachinePrefix.prefixBudgetFor? row? s vs
-  let ⟨_, runs⟩ ← MachinePrefix.compareBudgets? l r
-  return ⟨⟨fun w => runs w trivial⟩⟩
 
 end Debundle.Checker.ArithmeticPlacement

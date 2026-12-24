@@ -6,9 +6,7 @@ public import Checker.Machine.HostFree
 public import Checker.Machine.DenseSpread
 public import Checker.Machine.BaseClass
 public import Checker.Machine.Object
-public import Checker.Machine.OwnWrite
 public import Checker.Machine.Segments
-public import Checker.Machine.LiteralBudget
 public import Checker.SharedPrefix
 public import EsmSplit.CoreJS.Equivalence.StateMatch
 
@@ -116,7 +114,7 @@ These require neither host promises nor permission to iterate a spread. -/
 def sharedRow? (s : State World.probe) (u : LinkedUnit) : Option (MachineDeclaration.Budget s u) :=
   hoisted? s u <|> MachineDeclaration.scalar? s u <|>
     MachineDeclaration.function? s u <|> MachineDeclaration.literalObject? s u <|>
-    MachineObject.check? s u <|> MachineOwnWrite.check? s u
+    MachineObject.check? s u
 
 /-- The rules by statement form, for what has no summary. -/
 def formRow? (nativeSpread : Bool) (s : State World.probe) (u : LinkedUnit) :
@@ -124,9 +122,8 @@ def formRow? (nativeSpread : Bool) (s : State World.probe) (u : LinkedUnit) :
   let ordinaryArray := match u.stmt with
     | .decl .const _ (.arr es) | .expr (.arr es) => es.all fun e => e.literalValue?.isSome || (e matches .var _ | .get .. | .binary ..)
     | _ => false
-  sharedRow? s u <|> MachineLiteralBudget.check? s u <|>
+  sharedRow? s u <|>
     MachineDeclaration.baseClass? s u <|> MachineDeclaration.derivedClass? s u <|>
-    MachineDenseSpread.sparseBudget? s u <|>
     (if nativeSpread || ordinaryArray then MachineDenseSpread.arrayBudget? s u else none)
     <|> HostFree.budget? s u
 

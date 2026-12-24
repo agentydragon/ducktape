@@ -1,7 +1,6 @@
 module
 
 public import Checker.JointPlacementMachine
-public import Checker.Reached.Record
 public import EsmSplit.CoreJS.Equivalence.UnitMatch
 
 public section
@@ -9,12 +8,6 @@ public section
 namespace Debundle.Checker.DenseDecision
 
 open CoreJS CoreJS.LinkedBehavior
-
-/-- Use the record operation itself. Arrays (including spreads) go
-through the single machine array budget in the ordinary expression fold. -/
-def record? (s : State World.probe) (u : LinkedUnit) : Option (MachineDeclaration.Budget s u) := do
-  let ⟨t, _, ⟨built⟩⟩ ← ReachedRecord.build? s u
-  return ⟨ReachedRecord.width u * 6 + 6, t, fun fuel w _ d => built.machine w d fuel⟩
 
 private def literalSupplier (pre : List LinkedUnit) (cell : Addr) : Bool :=
   pre.any fun u => match u.stmt with

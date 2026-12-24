@@ -1,6 +1,7 @@
 module
 
 import Checker.Machine.Compose
+import Checker.Reached.Record
 import Checker.Startup.Transfer
 import Checker.Schedule
 import EsmSplit.CoreJS.ExchangeScript

@@ -344,31 +344,6 @@ theorem budgetOfRun {s next : State World.probe} {u : LinkedUnit} {frames need :
     rw [ite_eq_left (show fuel < (frames + 3 + max 3 need) by omega)]
     exact Machine.Suspending.unitStep_fuel_of_le (by omega) small
 
-/-- Preserve the hole positions encoded by the lowered sparse array.
-The argument budget is separate from allocation, binding and return. -/
-def sparseBudget? (s : State World.probe) : (u : LinkedUnit) → Option (UnitBudget s u)
-  | (id, .decl .const x (.prim (.sparseArray holes) es), env) => do
-    let e := Expr.prim (.sparseArray holes) es
-    let ⟨(cost,o),hit⟩ ← (OrderedMachine.array? e).attach
-    MachineDeclaration.allocation? s id env x e o (cost+3) (by
-      intro w start t a dest bound made n
-      rw [OrderedMachine.arrayDecl hit]
-      match h : n - cost with
-      | 0 => rw [ite_eq_left (by omega)]; rfl
-      | 1 =>
-        rw [ite_eq_left (by omega), OrderedMachine.arrayRun, bind_assoc]
-        simp only [M.bind_apply, made]
-        rfl
-      | m+2 =>
-        rw [declare bound]
-        cases m with
-        | zero => simp only [ite_eq_left (show n < cost+3 by omega), ↓reduceIte, M.bind_apply, made]; rfl
-        | succ k =>
-          rw [ite_eq_right (show ¬n < cost+3 by omega), ite_eq_right (by omega)]
-          simp only [publish, M.bind_apply, made]
-          rfl)
-  | _ => none
-
 /-- ArrayAccumulation takes two entry steps and an empty argument step
 in addition to the operand frames. Its remaining budget must cover both
 the iterator requirements and the three steps to publish and stop. -/

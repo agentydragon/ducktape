@@ -767,6 +767,7 @@ lean_library(
     testonly = False,
     srcs = ["Checker/JointDecision.lean"],
     module_system = True,
+    private_deps = [":checker_dense_decision"],
     deps = [
         ":checker_linked_exchange",
         ":checker_machine_compose",
@@ -1143,8 +1144,6 @@ lean_library(
     srcs = ["Checker/Machine/Statement.lean"],
     module_system = True,
     deps = [
-        ":checker_arithmetic_placement",
-        ":checker_dense_decision",
         ":checker_machine_discard",
         ":checker_machine_prefix",
         ":checker_machine_regexp",
@@ -1167,6 +1166,7 @@ lean_library(
     srcs = ["Checker/Machine/Compose.lean"],
     module_system = True,
     deps = [
+        ":checker_joint_placement_machine",
         ":checker_machine_exchange",
         ":checker_machine_prefix",
         ":checker_machine_statement",
@@ -3601,7 +3601,6 @@ lean_proof_test(
     ],
     required_theorems = [
         "Debundle.Checker.MachineDenseSpread.arrayBudget?",
-        "Debundle.Checker.MachineDenseSpread.sparseBudget?",
         "Debundle.Checker.MachineDenseSpread.reduce?",
         "Debundle.Checker.MachineExchange.append",
         "Debundle.Checker.MachineExchange.afterPrefix",
@@ -4341,7 +4340,7 @@ executable_test(
     src = "Checker/Machine/Test/LiteralBudgetTest.lean",
     module_system = True,
     deps = [
-        ":checker_machine_literal_budget",
+        ":checker_machine_footprint_budget",
         ":checker_machine_literal_object",
         ":checker_machine_nested_array",
         ":checker_machine_object",
@@ -4360,7 +4359,6 @@ lean_proof_test(
         "Debundle.Checker.MachineLiteralBudget.regexp",
         "Debundle.Checker.MachineLiteralBudget.plain?",
         "Debundle.Checker.MachineLiteralBudget.numeric?",
-        "Debundle.Checker.MachineLiteralBudget.check?",
         "Debundle.Checker.MachineObject.initStep",
         "Debundle.Checker.MachineObject.writesRun",
         "Debundle.Checker.MachineObject.publication?",
@@ -4374,32 +4372,6 @@ lean_proof_test(
 )
 
 lean_library(
-    name = "checker_machine_own_write",
-    testonly = False,
-    srcs = ["Checker/Machine/OwnWrite.lean"],
-    module_system = True,
-    private_deps = [
-        "//devinfra/js/debundle:corejs_machine_expression",
-        "//devinfra/js/debundle:corejs_region_local",
-        "//devinfra/js/debundle:corejs_suspending_fuel",
-    ],
-    deps = [
-        ":checker_machine_declaration",
-        "//devinfra/js/debundle:corejs_guarded_property_write",
-    ],
-)
-
-lean_proof_test(
-    name = "machine_own_write_axioms_test",
-    modules = ["Checker.Machine.OwnWrite"],
-    required_theorems = [
-        "Debundle.Checker.MachineOwnWrite.budget",
-        "Debundle.Checker.MachineOwnWrite.check?",
-    ],
-    deps = [":checker_machine_own_write"],
-)
-
-lean_library(
     name = "checker_machine_prefix",
     testonly = False,
     srcs = ["Checker/Machine/Prefix.lean"],
@@ -4410,9 +4382,7 @@ lean_library(
         ":checker_machine_dense_spread",
         ":checker_machine_footprint_budget",
         ":checker_machine_host_free",
-        ":checker_machine_literal_budget",
         ":checker_machine_object",
-        ":checker_machine_own_write",
         ":checker_machine_segments",
         ":checker_shared_prefix",
         "//devinfra/js/debundle:corejs_state_match",
@@ -4426,7 +4396,6 @@ lean_library(
     module_system = True,
     deps = [
         ":checker_joint_placement_machine",
-        ":checker_reached_record",
         "//devinfra/js/debundle:corejs_unit_match",
     ],
 )
@@ -4438,7 +4407,6 @@ lean_proof_test(
         "Debundle.Checker.DenseDecision.aligned?",
         "Debundle.Checker.DenseDecision.native_after_writes",
         "Debundle.Checker.DenseDecision.aligned_without_native",
-        "Debundle.Checker.DenseDecision.record?",
     ],
     deps = [":checker_dense_decision"],
 )
@@ -7892,6 +7860,7 @@ executable_test(
         ":checker_machine_batch",
         ":checker_machine_object",
         ":checker_machine_private_reset",
+        ":checker_reached_record",
         ":checker_record_rotation",
         ":checker_startup_transfer",
         "//devinfra/js/debundle:corejs_state_match",
@@ -7912,6 +7881,7 @@ executable_test(
     module_system = True,
     deps = [
         ":checker_machine_compose",
+        ":checker_reached_record",
         ":checker_schedule",
         ":checker_startup_transfer",
         "//devinfra/js/debundle:corejs_exchange_script",

@@ -1,5 +1,6 @@
 module
 
+public import Checker.JointPlacementMachine
 public import Checker.Machine.Prefix
 public import Checker.Machine.Exchange
 public import Checker.Schedule.Prepare

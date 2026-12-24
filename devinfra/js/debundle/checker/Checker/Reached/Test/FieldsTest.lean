@@ -6,6 +6,7 @@ import Checker.Host.Rotation
 import Checker.Machine.Batch
 import Checker.Machine.Object
 import Checker.RecordRotation
+import Checker.Reached.Record
 import Checker.Machine.PrivateReset
 import Checker.Startup.Transfer
 import EsmSplit.CoreJS.Equivalence.StateMatch

@@ -1,6 +1,6 @@
 module
 
-import Checker.Machine.LiteralBudget
+import Checker.Machine.Footprint.Budget
 import Checker.Machine.LiteralObject
 import Checker.Machine.NestedArray
 import Checker.Machine.Object
@@ -14,7 +14,7 @@ private def boundary (e : Expr) (expected : Nat) (kind : DeclKind := .var) (lite
   let [u, _] := unitsOf linked | throw (IO.userError "schedule")
   let check := match e with
     | .obj _ => MachineObject.check?
-    | _ => MachineLiteralBudget.check?
+    | _ => Footprint.hostlessBudget?
   let some b := check ready u | throw (IO.userError "missing allocation")
   unless b.threshold == expected do throw (IO.userError "wrong cost")
   let .fuel := Machine.runUnits (expected-1) [u] ready | throw (IO.userError "completed early")
@@ -41,7 +41,7 @@ private def boundary (e : Expr) (expected : Nat) (kind : DeclKind := .var) (lite
     if (check ready (u.id, .decl .var name e, u.env)).isSome then
       throw (IO.userError "accepted a missing or uninitialized destination")
   for bad in [Expr.var "later", .unary .not (.var "later")] do
-    if (MachineLiteralBudget.check? ready (u.id, .decl .var "saved" (.arr [bad]), u.env)).isSome then
+    if (Footprint.hostlessBudget? ready (u.id, .decl .var "saved" (.arr [bad]), u.env)).isSome then
       throw (IO.userError "treated a binding read as a literal")
 
 /-- Compare the complete plan with ordinary execution, including property

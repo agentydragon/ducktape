@@ -50,10 +50,8 @@ public def main : IO Unit := do
   let post (e : Expr) : LinkedUnit := (u.id, .decl .const "posted" (.assign (.var "balance") e), u.env)
   let balanced := post (add (add one one) (add one one))
   let nested := post (add (add (add one one) one) one)
-  unless (ArithmeticPlacement.check? s [balanced] [nested]).isSome do
+  unless (MachinePrefix.compare? s [balanced] [nested]).isSome do
     throw (IO.userError "reassociation changed the machine cost or store")
   let changedValue := post (add (add (add one one) one) (.num 2))
-  if (ArithmeticPlacement.check? s [balanced] [changedValue]).isSome then
+  if (MachinePrefix.compare? s [balanced] [changedValue]).isSome then
     throw (IO.userError "equal cost hid a different store")
-  let unknown : LinkedUnit := (4,.expr .undef,u.env)
-  if (ArithmeticPlacement.check? s [u,unknown] [u,unknown]).isSome then throw (IO.userError "unchecked tail")

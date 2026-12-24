@@ -4,6 +4,7 @@ public import Checker.StaticSegment
 public import Checker.Schedule.Prepare
 public import Checker.Machine.Compose
 public import Checker.LinkedExchange
+import Checker.DenseDecision
 
 public section
 

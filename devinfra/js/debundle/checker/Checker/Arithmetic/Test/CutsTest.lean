@@ -43,10 +43,10 @@ public def main (args : List String) : IO Unit := do
     let .isTrue target := decEq x.target [1,0] | throw (IO.userError "wrong target slots")
     let us := [dense 0, dense 1]
     let vs := [dense 1, dense 0]
-    let some ⟨c⟩ := ArithmeticPlacement.check? reached us vs | throw (IO.userError "no reached diamond")
+    let some ⟨c⟩ := MachinePrefix.compare? reached us vs | throw (IO.userError "no reached diamond")
     let s := linkState World.probe [] reached
     have _allBudgets (n : Nat) : Machine.runUnits n us s = Machine.runUnits n vs s := by
-      have mach := ProjectedSchedule.machine n (atTwo ok source dense (Machine.runUnits n) s (c.machine World.probe [] n))
+      have mach := ProjectedSchedule.machine n (atTwo ok source dense (Machine.runUnits n) s (c World.probe [] n))
       simpa [ArithmeticCuts.plan, source, target, dense, us, vs] using mach
     for rows in [us,vs] do
       for n in List.range 12 do

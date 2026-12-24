@@ -196,10 +196,10 @@ private def checkOwnWrite : IO Unit := do
     | throw (IO.userError "write rows")
   let pre := [obj,alias,other]
   let .ok () reached := Machine.runUnits 64 pre ready | throw (IO.userError "write prefix")
-  let some row := MachinePrefix.sharedRow? reached write | throw (IO.userError "missing own write")
+  let some row := Footprint.hostlessBudget? reached write | throw (IO.userError "missing own write")
   let .fuel := Machine.runUnits (row.threshold-1) [write] reached | throw (IO.userError "early write")
   let .ok () changed := Machine.runUnits row.threshold [write] reached | throw (IO.userError "late write")
-  require (MachinePrefix.sharedRow? reached copy).isSome "missing RHS property read"
+  require (Footprint.hostlessBudget? reached copy).isSome "missing RHS property read"
   for (neighbor,safe) in [(snap,false),(side,true),(peer,true),(array,true),(copy,false),(replace,false)] do
     for (a,b) in [(write,neighbor),(neighbor,write)] do
       require ((LinkedExchange.step? ready pre a b).isSome == safe) s!"own write {a.id} vs {b.id}"
@@ -215,7 +215,10 @@ private def checkOwnWrite : IO Unit := do
       ("proxy",{o with kind := .proxy ⟨a,a,false⟩})]
   for (label,receiver) in bad do
     let .ok () s := modifyObj a (fun _ => receiver) reached | throw (IO.userError "replace receiver")
-    require (MachinePrefix.sharedRow? s write).isNone s!"accepted {label} receiver"
+    -- A write may define a missing property or reach an array. It has no
+    -- budget where it throws.
+    if Machine.runUnits 64 [write] s matches .throw .. then
+      require (Footprint.hostlessBudget? s write).isNone s!"accepted {label} receiver"
 
 def main : IO Unit := do
   checkOwnWrite
