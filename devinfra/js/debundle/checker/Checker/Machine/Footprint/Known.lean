@@ -3,6 +3,7 @@ module
 public import Checker.IsolatedInitializer
 public import Checker.Machine.Exchange
 public import Checker.Machine.Footprint.Trace
+public import Std.Data.HashMap
 import EsmSplit.CoreJS.Machine.MachineCallIsolation
 
 public section
@@ -39,17 +40,47 @@ the number of statements it names. -/
     | .ok () t => ((t.cellAt a).bind (·.value)).getD .undef
     | _ => .undef
 
+/-- The points whose probe view is known. The table decides each point written
+since `base`, so a query does not walk the statements in between. -/
+structure Facts where
+  base : Point → Bool
+  decided : Std.HashMap Point Bool := {}
+
+@[expose] def Facts.holds (f : Facts) (p : Point) : Bool := f.decided[p]?.getD (f.base p)
+
+@[expose] def Facts.decide (f : Facts) (ps : List Point) (known : Point → Bool) : Facts :=
+  { f with decided := ps.foldl (fun table p => table.insert p (known p)) f.decided }
+
+theorem Facts.holds_base (g : Point → Bool) (p : Point) : (Facts.mk g {}).holds p = g p := by
+  simp [holds]
+
+theorem Facts.holds_decide (f : Facts) (ps : List Point) (known : Point → Bool) (p : Point) :
+    (f.decide ps known).holds p = if p ∈ ps then known p else f.holds p := by
+  obtain ⟨base, table⟩ := f
+  simp only [holds, decide]
+  induction ps generalizing table with
+  | nil => simp
+  | cons q ps ih =>
+    rw [List.foldl_cons, ih, Std.HashMap.getElem?_insert]
+    by_cases later : p ∈ ps
+    · simp [later]
+    · by_cases same : q = p
+      · subst same; simp
+      · simp [later, same, Ne.symm same]
+
 structure Known (ready : State World.probe) (pre : List LinkedUnit) where
   state : State World.probe
-  holds : Point → Bool
+  facts : Facts
   /-- Symbols keep their values while later statements run, so the valuation
   may come from any longer list. -/
   agrees : ∀ w d fuel (t : State w), Machine.runUnits fuel pre (linkState w d ready) = .ok () t →
-    ∀ rest p, holds p = true → p.view t = (p.view state).fill (history ready (pre ++ rest) w d fuel)
+    ∀ rest p, facts.holds p = true → p.view t = (p.view state).fill (history ready (pre ++ rest) w d fuel)
   /-- Every reached state is `state` itself, up to the world. This lasts
   until the first statement without a summary. -/
   linked : Option (PLift (∀ w d fuel (t : State w),
     Machine.runUnits fuel pre (linkState w d ready) = .ok () t → t = linkState w d state))
+
+@[expose] def Known.holds (k : Known ready pre) : Point → Bool := k.facts.holds
 
 private theorem view_link (w : World) (d : Display) (s : State World.probe) (p : Point) :
     p.view (linkState w d s) = p.view s := by cases p <;> rfl
@@ -71,8 +102,9 @@ private theorem split_last {w : World} {fuel : Nat} {u : LinkedUnit} {s t : Stat
   exact ⟨mid, first, last⟩
 
 def Known.start (ready : State World.probe) : Known ready [] :=
-  ⟨ready, fun p => (p.view ready).closed, fun w d fuel t ran _ p plain => by
+  ⟨ready, ⟨fun p => (p.view ready).closed, {}⟩, fun w d fuel t ran _ p plain => by
     cases ran
+    rw [Facts.holds_base] at plain
     rw [view_link, View.fill_closed plain], some ⟨fun _ _ _ _ ran => by cases ran; rfl⟩⟩
 
 /-- The state is known exactly, or at least at these points. -/
@@ -115,12 +147,14 @@ private def Known.advance (k : Known ready pre) {u : LinkedUnit} (x : Summary k.
       rw [x.after completes agree last, fillAll_same, same w d fuel mid first, runAll_link]
       rfl
     { state := next
-      holds := fun p => (p.view next).closed
+      facts := ⟨fun p => (p.view next).closed, {}⟩
       linked := some ⟨reached⟩
-      agrees := fun w d fuel t ran _ p plain => by rw [reached w d fuel t ran, view_link, View.fill_closed plain] }
+      agrees := fun w d fuel t ran _ p plain => by
+        rw [Facts.holds_base] at plain
+        rw [reached w d fuel t ran, view_link, View.fill_closed plain] }
   | none =>
     { state := next
-      holds := fun p => (beforeAll x.edits p).all k.holds
+      facts := k.facts.decide (merge [] (writesAll x.edits)) fun p => (beforeAll x.edits p).all k.holds
       linked := none
       agrees := fun w d fuel t ran rest p known => by
         obtain ⟨mid, first, last⟩ := split_last ran
@@ -130,7 +164,15 @@ private def Known.advance (k : Known ready pre) {u : LinkedUnit} (x : Summary k.
           rw [List.append_assoc]
           exact k.agrees w d fuel mid first _ p (List.all_eq_true.mp h p mem)
         rw [x.after completes (agree held) last, view_region, view_region]
-        exact agreesAll x.fits (x.runs w _ mid (agree held)).1 (agree known) }
+        have fits := (x.runs w _ mid (agree held)).1
+        rw [Facts.holds_decide] at known
+        split at known
+        · exact agreesAll x.fits fits (agree known)
+        · rename_i away
+          have away : p ∉ writesAll x.edits := fun mem => away (mem_merge.mpr (.inr mem))
+          have kept : p.view next = p.view k.state := (view_region _ _ _).trans (frameAll x.fits away)
+          rw [frameAll fits (by rwa [writesAll_fill]), kept]
+          exact agree (ps := [p]) (by simpa [holds] using known) p (by simp) }
 
 /-- Give the binding at `a` a symbol for the value it holds here. Its linked
 slot shows that it is initialized. -/
@@ -140,7 +182,7 @@ private def Known.name? (k : Known ready pre) (a : Addr) : Option (Known ready p
     if ok : writableAt ready a = true ∧ symbolOf? (symbolName pre.length a) = some (pre.length, a) then
       some {
         state := k.state.assign a (.host (symbolName pre.length a))
-        holds := fun p => p == .binding a || k.holds p
+        facts := k.facts.decide [.binding a] fun _ => true
         linked := none
         agrees := fun w d fuel t ran rest p known => by
           by_cases at_a : p = .binding a
@@ -151,7 +193,7 @@ private def Known.name? (k : Known ready pre) (a : Addr) : Option (Known ready p
               simp only [history, ok.2, List.take_left', ran, live, Option.bind_some, Option.getD_some]
             simp only [Point.view, State.cellAt_assign_self, here, live, View.fill, Option.map_some]
             simp only [fill, Option.map_some, fillVal, ok.2, Option.isSome_some, ↓reduceIte, value]
-          · have held : k.holds p = true := by simpa [at_a] using known
+          · have held : k.facts.holds p = true := by simpa [Facts.holds_decide, at_a] using known
             have kept := Edit.frame (e := .assign a (.host (symbolName pre.length a))) (t := k.state) trivial
               (p := p) (by simpa [Edit.writes] using at_a)
             exact (k.agrees w d fuel t ran rest p held).trans (congrArg _ kept.symm) }
@@ -230,14 +272,15 @@ private def Known.keep (k : Known ready pre) (u : LinkedUnit) : Known ready (pre
   let confined := Thunk.mk fun _ => MachineRegion.localFor? k.state.cells.size u
   { state := k.state
     linked := none
-    holds := fun p => k.holds p && match p with
-      | .slot a => (k.state.cellAt a).isSome
-      | .bindingCount r | .objectCount r => r != u.id+1
-      | .binding a | .object a => (k.keeps? u confined.get a.region).isSome
+    facts := {
+      base := fun p => k.holds p && match p with
+        | .slot a => (k.state.cellAt a).isSome
+        | .bindingCount r | .objectCount r => r != u.id+1
+        | .binding a | .object a => (k.keeps? u confined.get a.region).isSome }
     agrees := by
       intro w d fuel t ran rest p known
       obtain ⟨mid, first, last⟩ := split_last ran
-      simp only [Bool.and_eq_true] at known
+      rw [Facts.holds_base, Bool.and_eq_true] at known
       have before := k.agrees w d fuel mid first ([u] ++ rest) p known.1
       rw [← List.append_assoc] at before
       have layout := keepsLayout last
