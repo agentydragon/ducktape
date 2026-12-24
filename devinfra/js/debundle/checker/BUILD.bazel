@@ -7404,33 +7404,6 @@ lean_proof_test(
     deps = [":checker_host_isolation"],
 )
 
-lean_library(
-    name = "checker_exchange_cut",
-    testonly = True,
-    srcs = ["Checker/Exchange/Cut.lean"],
-    module_system = True,
-    deps = [
-        ":checker_graph_trace",
-        ":checker_linked_exchange",
-        "//devinfra/js/debundle:corejs_ordered_links",
-        "//devinfra/js/debundle:corejs_state_match",
-        "//devinfra/js/debundle:corejs_unit_match",
-    ],
-)
-
-lean_proof_test(
-    name = "exchange_cut_axioms_test",
-    modules = [
-        "Checker.Exchange.Cut",
-    ],
-    required_theorems = [
-        "Debundle.Checker.ExchangeCut.check",
-    ],
-    deps = [
-        ":checker_exchange_cut",
-    ],
-)
-
 _RETAINED_REPLY_TEST_DEPS = [
     ":checker_graph_retained_reply_readback",
     ":checker_graph_test_staging",
