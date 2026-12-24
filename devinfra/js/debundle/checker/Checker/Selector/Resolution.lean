@@ -101,24 +101,32 @@ structure PrefixIndex where
 remain unordered, and the first exact point claim keeps the old precedence. -/
 def prefixIndex (input : GraphInput) (file : String) (direct : List Pin)
     (index : Std.HashMap String (List Nat)) (hits : List Matched) : PrefixIndex := Id.run do
-  let endpoints := (hits.filterMap fun hit =>
-    if hit.target.throughLeading then some hit.ordinal else none).mergeSort (· ≤ ·)
+  let rawEndpoints := hits.filterMap fun hit =>
+    if hit.target.throughLeading then some hit.ordinal else none
+  let endpoints := if rawEndpoints.length < 2 then rawEndpoints else rawEndpoints.mergeSort (· ≤ ·)
   let directClaims := direct.flatMap fun pin => index.getD pin.binding []
   if endpoints.isEmpty then return ⟨#[], true, {}, {}, directClaims⟩
-  let ordered := (endpoints.zip (endpoints.drop 1)).all fun (left, right) => left < right
+  let ordered := if endpoints.length < 2 then true else
+    (endpoints.zip (endpoints.drop 1)).all fun (left, right) => left < right
   let mut starts : Std.HashMap Nat Nat := {}
-  let mut previous := 0
-  for endpoint in endpoints do
-    unless starts.contains endpoint do starts := starts.insert endpoint previous
-    previous := endpoint + 1
+  if endpoints.length > 1 then
+    let mut previous := 0
+    for endpoint in endpoints do
+      unless starts.contains endpoint do starts := starts.insert endpoint previous
+      previous := endpoint + 1
   let mut exactOwners : Std.HashMap Nat String := {}
-  for hit in hits do
-    unless hit.target.throughLeading || exactOwners.contains hit.ordinal do
-      exactOwners := exactOwners.insert hit.ordinal hit.target.owner
-  for pin in direct do
-    if let [ordinal] := index.getD pin.binding [] then
-      unless exactOwners.contains ordinal do
-        exactOwners := exactOwners.insert ordinal pin.owner
+  -- Exact owners only affect spans after the first endpoint. The first span
+  -- starts at zero, so skip this map entirely for the common single-span case.
+  if endpoints.length > 1 then
+    for hit in hits do
+      unless hit.target.throughLeading || exactOwners.contains hit.ordinal do
+        exactOwners := exactOwners.insert hit.ordinal hit.target.owner
+    let firstEnd := endpoints.head!
+    let lastEnd := endpoints.getLast!
+    for pin in direct do
+      if let [ordinal] := index.getD pin.binding [] then
+        if firstEnd < ordinal && ordinal ≤ lastEnd && !exactOwners.contains ordinal then
+          exactOwners := exactOwners.insert ordinal pin.owner
   return ⟨sourceNodes input file, ordered, starts, exactOwners, directClaims⟩
 
 /-- Reconstruct each through span from graph split nodes and exact executable
@@ -174,9 +182,24 @@ def claimedWith (prefixes : PrefixIndex) (hits : List Matched) : Std.HashSet Nat
     if hit.target.throughLeading then prefixUnits prefixes hit else [hit.ordinal]) ++
     prefixes.directClaims)
 
+private def claimedAtMostOneSpan (input : GraphInput) (file : String)
+    (index : Std.HashMap String (List Nat)) (direct : List Pin) (hits : List Matched) :
+    Std.HashSet Nat := Id.run do
+  let nodes := sourceNodes input file
+  let mut result := direct.flatMap fun pin => index.getD pin.binding []
+  for hit in hits do
+    if hit.target.throughLeading then
+      for i in [:hit.ordinal + 1] do
+        if (nodes[i]?.bind (prefixOwner hit.target.owner)) == some hit.target.owner then
+          result := i :: result
+    else result := hit.ordinal :: result
+  return Std.HashSet.ofList result
+
 def claimed (input : GraphInput) (file : String) (index : Std.HashMap String (List Nat))
     (direct : List Pin) (hits : List Matched) : Std.HashSet Nat :=
-  claimedWith (prefixIndex input file direct index hits) hits
+  let spanCount := hits.countP (·.target.throughLeading)
+  if spanCount ≤ 1 then claimedAtMostOneSpan input file index direct hits
+  else claimedWith (prefixIndex input file direct index hits) hits
 
 /-- Expand only from named selectors that already resolved. A private function
 belongs to an enabled owner once every other unit reading it belongs to that
