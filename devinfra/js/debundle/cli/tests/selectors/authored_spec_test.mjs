@@ -590,18 +590,19 @@ test("Window preview reports machine coverage for the staged declarations", () =
   assert.equal(existsSync(unused.out), false);
 });
 
-test("Window replay certifies a local call and refuses an inherited method lookup", () => {
+test("Window replay certifies a local call and previews an inherited method lookup", () => {
   const deployment = path.join(tmp, "weak-window.json");
   const flags = ["--lower-all", "--deployment", deployment];
   writeFileSync(deployment, JSON.stringify({ version: 1, profile: "window", startup: {} }));
   refusedExchange(run("weak-window-strict", { entry: hostSource, flags }));
 
   const preview = [...flags, "--placement-only"];
-  // Replay in the Window world has no rule for this crossing either.
+  // The weaker placement still publishes a preview once the candidate completes in this Window.
   const weak = run("weak-window-preview", { entry: hostSource, flags: preview });
-  assert.equal(weak.status, 1, JSON.stringify(weak.verdict));
-  assert.equal(weak.verdict.status, "rejected");
-  assert.equal(existsSync(weak.out), false);
+  assert.equal(weak.status, 0, JSON.stringify(weak.verdict));
+  assert.equal(weak.verdict.guarantee, "up-to-stop");
+  assert.equal(weak.verdict.certificateStartup, undefined);
+  assert.deepEqual(observe(path.join(weak.out, "main.js")), observe(hostSource));
 
   const local = run("local-window", { flags });
   certified(local);
@@ -613,6 +614,40 @@ test("Window replay certifies a local call and refuses an inherited method looku
   assert.equal(unused.verdict.previewMachineGuarantee, undefined);
   assert.match(unused.verdict.reason, /unused Date\.now deployment inputs/);
   assert.equal(existsSync(unused.out), false);
+});
+
+test("Window replay runs a weaker placement to completion before publishing it", () => {
+  const deployment = path.join(tmp, "replayed-window.json");
+  const entry = path.join(tmp, "replayed/main.js");
+  mkdirSync(path.dirname(entry), { recursive: true });
+  const preview = (name, body, { startup = {}, label = '"area"' } = {}) => {
+    writeFileSync(deployment, JSON.stringify({ version: 1, profile: "window", startup }));
+    writeFileSync(
+      entry,
+      fixture.replace('events = (events || "") + event;', body).replace('label = "area"', `label = ${label}`)
+    );
+    return run(name, { entry, flags: ["--lower-all", "--deployment", deployment, "--placement-only"] });
+  };
+  // A setter on Object.prototype could throw before label is initialized. The Window has no such setter.
+  const { status, verdict, out } = preview("replayed-setter", "events = {}; events.last = event;");
+  assert.equal(status, 0, JSON.stringify(verdict));
+  assert.equal(verdict.guarantee, "up-to-stop");
+  assert.equal(verdict.certificateStartup, undefined);
+  assert.deepEqual(observe(path.join(out, "main.js")), observe(entry));
+
+  const refused = (name, body, reason, options) => {
+    const { status, verdict, out } = preview(name, body, options);
+    assert.equal(status, 1, JSON.stringify(verdict));
+    assert.match(verdict.reason, reason);
+    assert.equal(existsSync(out), false);
+  };
+  refused("replayed-throw", '[event].join(""); throw 1;', /did not certify normal completion.*threw/);
+  refused("replayed-stop", "hook(event);", /did not certify normal completion.*unsupported host reference hook/);
+  // Each layout would read the other's recorded time.
+  refused("replayed-order", "events = Date.now();", /cannot exchange units 3 and 4/, {
+    startup: { now: [1, 2] },
+    label: "Date.now()",
+  });
 });
 
 test("a string read implies Window presence, but an undefined read does not", () => {

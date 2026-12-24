@@ -2593,6 +2593,12 @@ first. The rules by statement form in `MachinePrefix.formRow?` and
 A prefix now also passes a statement such as `if (flag) Math.PI;`, or a local
 call that reads a promised built-in, which had no rule.
 
+[Window replay](../checker/Checker/Deployment/Startup.lean) used to justify a
+placement known only up to a stop by swapping statements one pair at a time at
+one budget, with a separate rule for each statement shape. It now runs the
+candidate once. The saved proof already equates normal endings, so completion
+at the source's budget is all that was missing.
+
 A refusal used to name the adjacent pair where the last proof stopped. That
 pair depends on how the remaining units line up, so either unit can be
 incidental. [`hostOrderConflict?`](../checker/Checker/Schedule/Capture.lean)
@@ -3397,8 +3403,12 @@ leaves the field absent.
 [Window replay](../checker/Checker/Deployment/Startup.lean) uses the same family at the
 admitted deployment world, startup display and reference budget. It still
 checks source completion, input consumption, collection sites and the installed
-program. Without a family the existing bounded transfer still applies, but
-that one checkpoint does not justify machine coverage at every budget.
+program. A placement known only up to a stop has no family. Its saved proof
+says that both programs have the same normal ending at some budget. Replay
+runs the candidate at the source's budget. If it completes, its complete final
+state is the source's. If it stops or exhausts the budget, replay refuses. An
+ordered layout without a family uses its machine proof at that budget. Neither
+result justifies machine coverage at every budget.
 
 ### Shared schedule preparation
 
