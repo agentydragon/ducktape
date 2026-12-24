@@ -1,10 +1,6 @@
-import {
-  type SessionSummary,
-  SessionSummarySchema,
-  type SessionSummaryUpdate,
-} from "../../../history_service/api/history/history_service_pb";
+import { type SessionSummary, SessionSummarySchema } from "../../../history_service/api/history/history_service_pb";
 
-// The same keys determine what the client requests, reads and accepts in updates.
+// The same keys determine what the client requests and reads.
 const groups = {
   common: ["lastTurnStatus", "projectionEpoch", "environmentName", "environmentUid", "attached"],
   detailed: ["lastEventAt"],
@@ -32,23 +28,3 @@ export const THREAD_SUMMARY_FIELDS: readonly string[] = groups.common.flatMap((k
 );
 export const THREAD_LIST_ACTIVITY_FIELDS: readonly string[] = groups.detailed.map(protoName);
 export const OPEN_THREAD_ACTIVITY_FIELDS: readonly string[] = groups.open.map(protoName);
-
-const updateKeys = new Map(
-  Object.values(groups)
-    .flat()
-    .map((key) => [protoName(key), key] as const)
-);
-
-/** Apply the server's top-level replacement mask, including fields cleared to absence. */
-export function applySummaryUpdate(previous: ThreadSummary, update: SessionSummaryUpdate): ThreadSummary {
-  const value = update.summary;
-  if (!value || value.sessionId !== previous.sessionId || update.changedFields.length === 0)
-    throw new Error("History returned an invalid summary update.");
-  const next = { ...previous };
-  for (const field of update.changedFields) {
-    const key = updateKeys.get(field);
-    if (!key) throw new Error(`History returned an unexpected summary field: ${field}`);
-    Object.assign(next, { [key]: value[key] });
-  }
-  return next;
-}

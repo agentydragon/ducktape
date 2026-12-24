@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 import subprocess
 import tempfile
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
+from collections.abc import AsyncIterator, Callable, Iterator, Sequence
 from contextlib import aclosing, asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -26,11 +26,10 @@ from tenacity import AsyncRetrying, retry_if_result, wait_fixed
 
 from agentplane.controlplane.environments.testing.controller_site import ControllerSite, controller_site
 from agentplane.controlplane.environments.v1.environment_service_pb2 import CreateEnvironmentResponse
-from agentplane.grpc.calls import ServiceError
 from agentplane.history_service import config_pb2
 from agentplane.history_service.api.history import history_service_pb2
 from agentplane.history_service.api.ingress import session_ingress_pb2, session_ingress_pb2_grpc
-from agentplane.history_service.client import HistoryServiceClient
+from agentplane.history_service.client import EVERY_SUMMARY_FIELD, HistoryServiceClient
 from agentplane.identity.auth import delegation_pb2, listener_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
 from agentplane.net.peertls.config import (
@@ -325,37 +324,23 @@ class GoHistoryService:
             assert await call.code() == grpc.StatusCode.OK, await call.details()
             return committed
 
-    async def until(self, holds: Callable[[], Awaitable[bool]]) -> None:
-        """Return once `holds()` is true, asking at the watch's opening and after every change the fold notices."""
-        async with asyncio.timeout(_PROGRESS_BOUND_SECONDS), aclosing(self.reader.watch_session_summaries()) as changes:
-            async for _ in changes:
-                if await holds():
-                    return
-        raise AssertionError("the summaries watch ended before the condition held")
-
     async def settled(
         self, session_id: UUID, condition: Callable[[history_service_pb2.SessionSummary], bool]
     ) -> history_service_pb2.SessionSummary:
         """The Session's summary once `condition` holds of it."""
         latest: history_service_pb2.SessionSummary | None = None
-
-        async def holds() -> bool:
-            nonlocal latest
-            try:
-                latest = await self.reader.get_session_summary(str(session_id))
-            except ServiceError as error:
-                if error.code != grpc.StatusCode.NOT_FOUND:
-                    raise
-                return False
-            return condition(latest)
-
         try:
-            await self.until(holds)
+            async with (
+                asyncio.timeout(_PROGRESS_BOUND_SECONDS),
+                aclosing(self.reader.watch_session_summary(str(session_id), fields=EVERY_SUMMARY_FIELD)) as summaries,
+            ):
+                async for latest in summaries:
+                    if latest is not None and condition(latest):
+                        return latest
         except TimeoutError as error:
             error.add_note(f"the last summary of {session_id}:\n{latest}")
             raise
-        assert latest is not None
-        return latest
+        raise AssertionError("the summary watch ended before the condition held")
 
     async def folded(self, session_id: UUID, through: int) -> history_service_pb2.SessionSummary:
         """The Session's summary once the fold has reached `through`."""
@@ -365,9 +350,9 @@ class GoHistoryService:
 async def wait_for_history_session(history: HistoryServiceClient, session_id: str) -> None:
     """Wait until History records the Session."""
     while True:
-        async with aclosing(history.watch_recorded_sessions(after_position=0)) as recorded_sessions:
-            async for recorded in recorded_sessions:
-                if str(recorded.session_id) == session_id:
+        async with aclosing(history.watch_session_summary(session_id, fields=("committed_cursor",))) as summaries:
+            async for summary in summaries:
+                if summary is not None:
                     return
 
 

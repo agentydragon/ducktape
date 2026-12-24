@@ -112,15 +112,23 @@ class ThreadSession extends Listeners {
 
   #awaitSession(): void {
     if (this.#stopWatch !== null) return;
-    // Every connection starts with a changed frame, which closes the race with the read that
-    // found no Session.
+    // Every connection opens with a snapshot, which closes the race with the read that found no
+    // Session. The fields are the ones that change when History records the Session or folds Events.
     this.#stopWatch = followSessionSummaries(
-      {},
+      { selected: { sessionIds: [this.#threadId], fieldMask: { paths: ["projection_epoch", "folded_through"] } } },
       {
         onFrame: (frame) => {
-          if (frame.observation.case !== "changed" && frame.observation.case !== "reconnectRequired")
-            throw new Error(`History sent a ${frame.observation.case} frame on an unselected summary watch.`);
-          if (!this.#suspended && !this.#closed) void this.#open();
+          switch (frame.observation.case) {
+            case "snapshot":
+            case "summary":
+            case "removedSessionId":
+              if (!this.#suspended && !this.#closed) void this.#open();
+              return;
+            case "reconnectRequired":
+              return;
+            default:
+              throw new Error(`History sent a ${frame.observation.case} frame on a selected summary watch.`);
+          }
         },
         onConnection: () => undefined,
       }

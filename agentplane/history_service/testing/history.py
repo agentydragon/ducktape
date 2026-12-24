@@ -87,13 +87,6 @@ class History:
         )
         await self._folded(session_id, committed, attached)
 
-    async def record_unmodeled(self, session_id: UUID, entries: Sequence[event_log_pb2.EventEntry]) -> None:
-        """Push `entries` the fold cannot model and return once it has reported that it stalled on them."""
-        await self.service.push(
-            session_id, entries, writer=await self._bound_writer(session_id), attached=self._attached.get(session_id)
-        )
-        await self.service.until(lambda: self._operational_status_is_failed(session_id))
-
     async def set_attached(self, session_id: UUID, attached: session_pb2.Attached) -> None:
         """Announce the runner's snapshot. A snapshot ahead of the Session's entries is stored once they cover it."""
         snapshot = self._snapshot(session_id, attached)
@@ -158,25 +151,6 @@ class History:
         if writer is None:
             raise ValueError("record the Session first")
         return writer
-
-    async def _operational_status_is_failed(self, session_id: UUID) -> bool:
-        response = await self.service.reader.read_thread_entities(
-            history_service_pb2.ReadThreadEntitiesRequest(
-                session_id=str(session_id),
-                keys=history_service_pb2.EntityKeys(
-                    keys=[
-                        history_service_pb2.EntityKey(
-                            entity_kind=history_service_pb2.THREAD_ENTITY_KIND_VIEW_STATE, entity_id="current"
-                        )
-                    ]
-                ),
-            )
-        )
-        return any(
-            entity.HasField("view_state")
-            and entity.view_state.operational.status == history_service_pb2.THREAD_FEED_STATUS_FAILED
-            for entity in response.entities
-        )
 
     async def _folded(self, session_id: UUID, committed: int, attached: session_pb2.Attached | None) -> None:
         """Wait for the summary to show the entries through `committed` and, once they cover it, `attached`."""
