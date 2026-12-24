@@ -57,13 +57,13 @@ SELECT requested.sequence::bigint AS sequence, coalesce(candidate.cursor,0)::big
         ) candidate ON true ORDER BY requested.position;
 
 -- name: SequenceBlocks :many
-SELECT DISTINCT b.first_cursor,b.kind,b.cursors,b.sizes
+SELECT DISTINCT b.first_cursor,b.kind,b.cursors,b.sizes,b.stored_bytes
         FROM unnest(sqlc.arg(sequences)::bigint[]) requested(sequence) CROSS JOIN unnest(sqlc.arg(kinds)::integer[]) requested_kind(kind)
         CROSS JOIN LATERAL (
-            (SELECT first_cursor,kind,cursors,sizes FROM session_event_block WHERE session_event_block.session_id=$1 AND session_event_block.kind=requested_kind.kind AND session_event_block.first_cursor<=requested.sequence
+            (SELECT first_cursor,kind,cursors,sizes,octet_length(payload) AS stored_bytes FROM session_event_block WHERE session_event_block.session_id=$1 AND session_event_block.kind=requested_kind.kind AND session_event_block.first_cursor<=requested.sequence
                 ORDER BY first_cursor DESC LIMIT 1)
             UNION ALL
-            (SELECT first_cursor,kind,cursors,sizes FROM session_event_block WHERE session_event_block.session_id=$1 AND session_event_block.kind=requested_kind.kind AND session_event_block.first_cursor>requested.sequence AND session_event_block.first_cursor<=sqlc.arg(last_cursor)
+            (SELECT first_cursor,kind,cursors,sizes,octet_length(payload) AS stored_bytes FROM session_event_block WHERE session_event_block.session_id=$1 AND session_event_block.kind=requested_kind.kind AND session_event_block.first_cursor>requested.sequence AND session_event_block.first_cursor<=sqlc.arg(last_cursor)
                 ORDER BY first_cursor LIMIT 1)
         ) b;
 

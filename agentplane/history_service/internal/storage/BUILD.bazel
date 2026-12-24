@@ -53,6 +53,7 @@ go_library(
 go_test(
     name = "settlement_test",
     srcs = [
+        "blocks_test.go",
         "delta_templates_test.go",
         "follow_test.go",
         "pack_metrics_test.go",

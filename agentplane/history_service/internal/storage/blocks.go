@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/sqlcdb"
@@ -21,7 +22,37 @@ type eventReference struct {
 	cursor uint64
 	kind   historypb.EventKind
 	size   int
-	block  *uint64
+	block  *blockReference
+}
+
+// blockReference names the block holding a packed entry, with the length of its stored payload.
+type blockReference struct {
+	first       uint64
+	storedBytes int
+}
+
+// One EventBlocks result buffers at most as many payload bytes as blockReadBatch full blocks:
+// sqlc :many reads a whole result set before returning it.
+const blockReadBytes = blockReadBatch * eventblock.MaxStoredBytes
+
+// blockBatches groups blocks, in cursor order, into EventBlocks reads of at most blockReadBytes each.
+func blockBatches(blocks map[uint64]int) [][]int64 {
+	firsts := slices.Sorted(maps.Keys(blocks))
+	var batches [][]int64
+	var batch []int64
+	bytes := 0
+	for _, first := range firsts {
+		if len(batch) > 0 && bytes+blocks[first] > blockReadBytes {
+			batches = append(batches, batch)
+			batch, bytes = nil, 0
+		}
+		batch = append(batch, int64(first))
+		bytes += blocks[first]
+	}
+	if len(batch) > 0 {
+		batches = append(batches, batch)
+	}
+	return batches
 }
 
 func decodeBlock(payload []byte) ([]*eventlogpb.EventEntry, [][]byte, error) {
@@ -80,7 +111,7 @@ func eventReferences(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, after
 	var prev historypb.EventKind
 	count := 0
 	addBlock := func(r sqlcdb.BlocksForwardRow) error {
-		first, kind, cursors, sizes := uint64(r.FirstCursor), historypb.EventKind(r.Kind), r.Cursors, r.Sizes
+		block, kind, cursors, sizes := &blockReference{uint64(r.FirstCursor), int(r.StoredBytes)}, historypb.EventKind(r.Kind), r.Cursors, r.Sizes
 		if len(cursors) != len(sizes) {
 			return fmt.Errorf("event block index lengths disagree")
 		}
@@ -97,7 +128,7 @@ func eventReferences(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, after
 				break
 			}
 			if uint64(c) > after && uint64(c) <= through {
-				references = append(references, eventReference{uint64(c), kind, int(sizes[i]), &first})
+				references = append(references, eventReference{uint64(c), kind, int(sizes[i]), block})
 				count++
 			}
 		}
@@ -179,12 +210,12 @@ func loadEntries(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, reference
 		return nil, nil
 	}
 	var cursors []int64
-	blocks := map[uint64]bool{}
+	blocks := map[uint64]int{}
 	for _, reference := range references {
 		if reference.block == nil {
 			cursors = append(cursors, int64(reference.cursor))
 		} else {
-			blocks[*reference.block] = true
+			blocks[reference.block.first] = reference.block.storedBytes
 		}
 	}
 	// Ordinary rows are indexed by their original wire length. Block indexes
@@ -215,36 +246,29 @@ func loadEntries(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, reference
 			}
 			byCursor[cursor] = loadedEntry{entry, len(eventPayloadsRow.Payload)}
 		}
-
 	}
-	if len(blocks) > 0 {
-		firsts := make([]int64, 0, len(blocks))
-		for first := range blocks {
-			firsts = append(firsts, int64(first))
+	for _, batch := range blockBatches(blocks) {
+		rows, err := q.EventBlocks(ctx, sessionID, batch)
+		if err != nil {
+			return nil, err
 		}
-		for batch := range slices.Chunk(firsts, blockReadBatch) {
-			rows, err := q.EventBlocks(ctx, sessionID, batch)
+		for _, eventBlocksRow := range rows {
+			first := uint64(eventBlocksRow.FirstCursor)
+			last := uint64(eventBlocksRow.LastCursor)
+			sizes := eventBlocksRow.Sizes
+			entries, _, err := decodeBlock(eventBlocksRow.Payload)
 			if err != nil {
 				return nil, err
 			}
-			for _, eventBlocksRow := range rows {
-				first := uint64(eventBlocksRow.FirstCursor)
-				last := uint64(eventBlocksRow.LastCursor)
-				sizes := eventBlocksRow.Sizes
-				entries, _, err := decodeBlock(eventBlocksRow.Payload)
-				if err != nil {
-					return nil, err
+			if len(entries) != len(eventBlocksRow.Cursors) || len(entries) != len(sizes) || entries[0].Cursor != first || entries[len(entries)-1].Cursor != last {
+				return nil, fmt.Errorf("event block index disagrees with its content")
+			}
+			for index, entry := range entries {
+				if int64(entry.Cursor) != eventBlocksRow.Cursors[index] || proto.Size(entry) != int(sizes[index]) || observationNumber(entry) != eventBlocksRow.Kind {
+					return nil, fmt.Errorf("event block index disagrees at cursor %d", entry.Cursor)
 				}
-				if len(entries) != len(eventBlocksRow.Cursors) || len(entries) != len(sizes) || entries[0].Cursor != first || entries[len(entries)-1].Cursor != last {
-					return nil, fmt.Errorf("event block index disagrees with its content")
-				}
-				for index, entry := range entries {
-					if int64(entry.Cursor) != eventBlocksRow.Cursors[index] || proto.Size(entry) != int(sizes[index]) || observationNumber(entry) != eventBlocksRow.Kind {
-						return nil, fmt.Errorf("event block index disagrees at cursor %d", entry.Cursor)
-					}
-					if _, requested := byCursor[entry.GetCursor()]; requested {
-						byCursor[entry.GetCursor()] = loadedEntry{entry, int(sizes[index])}
-					}
+				if _, requested := byCursor[entry.GetCursor()]; requested {
+					byCursor[entry.GetCursor()] = loadedEntry{entry, int(sizes[index])}
 				}
 			}
 		}
