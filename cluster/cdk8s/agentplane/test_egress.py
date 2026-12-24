@@ -455,13 +455,13 @@ def test_all_models_grants_only_the_existing_litellm_endpoints(staging_manifests
     experiments = find_resource(staging_manifests, "PolicySet", INFERENCE_EXPERIMENTS_POLICY)
     all_models = find_resource(staging_manifests, "PolicySet", INFERENCE_ALL_MODELS_POLICY)
     expected = [
-        {**rule, "credentialRef": {"name": "litellm-agentplane-agents-all-models"}}
+        {**rule, "credentialRef": {"name": "litellm-all-models"}}
         for rule in experiments["spec"]["forProvider"]["rules"]
         if rule.get("credentialRef") == {"name": "litellm-cheap-experiments"}
     ]
     assert expected
     assert all_models["spec"]["forProvider"]["rules"] == expected
-    credential = find_resource(staging_manifests, "EgressCredential", "litellm-agentplane-agents-all-models")
+    credential = find_resource(staging_manifests, "EgressCredential", "litellm-all-models")
     source = credential["spec"]["forProvider"]["source"]["secretRef"]
     secret = find_resource(staging_manifests, "ExternalSecret", source["name"])
     assert secret["metadata"]["namespace"] == f"{staging.ENV.namespace}-egress-credentials"
@@ -469,7 +469,7 @@ def test_all_models_grants_only_the_existing_litellm_endpoints(staging_manifests
     for policy in staging_manifests:
         if policy["kind"] == "PolicySet" and policy != all_models:
             assert all(
-                rule.get("credentialRef") != {"name": "litellm-agentplane-agents-all-models"}
+                rule.get("credentialRef") != {"name": "litellm-all-models"}
                 for rule in policy["spec"]["forProvider"]["rules"]
             )
 

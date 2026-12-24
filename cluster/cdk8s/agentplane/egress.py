@@ -185,7 +185,7 @@ def kubernetes_account_rule(account: KubernetesAccountRef) -> PolicySetSpecForPr
 
 _GITHUB_PAT_CREDENTIAL = "github-pat"
 _OLLAMA_CREDENTIAL = "ollama"
-_LITELLM_AGENTPLANE_AGENTS_ALL_MODELS_CREDENTIAL = "litellm-agentplane-agents-all-models"
+_LITELLM_ALL_MODELS_CREDENTIAL = "litellm-all-models"
 _LITELLM_EXPERIMENTS_CREDENTIAL = "litellm-cheap-experiments"
 
 
@@ -250,7 +250,7 @@ def _egress_credentials(scope: Construct, *, namespace: str) -> None:
             "LiteLLM enforces its model allowlist and shared spending budget; this is not an admin key.",
         ),
         (
-            _LITELLM_AGENTPLANE_AGENTS_ALL_MODELS_CREDENTIAL,
+            _LITELLM_ALL_MODELS_CREDENTIAL,
             AGENTPLANE_AGENTS_ALL_MODELS_KEY,
             f"Opt-in inference with every model served by LiteLLM at {litellm.API_BASE}. "
             "Uses a separate virtual key with a shared spending budget.",
@@ -372,11 +372,9 @@ def _egress_policies(
         metadata=ApiObjectMetadata(name=INFERENCE_ALL_MODELS_POLICY, namespace=namespace),
         spec=PolicySetSpec(
             for_provider=PolicySetSpecForProvider(
-                rules=_litellm_rules(
-                    litellm_host, litellm_cluster_internal, _LITELLM_AGENTPLANE_AGENTS_ALL_MODELS_CREDENTIAL
-                )
+                rules=_litellm_rules(litellm_host, litellm_cluster_internal, _LITELLM_ALL_MODELS_CREDENTIAL)
             ),
-            reference_policies=follow_git_credentials(_LITELLM_AGENTPLANE_AGENTS_ALL_MODELS_CREDENTIAL),
+            reference_policies=follow_git_credentials(_LITELLM_ALL_MODELS_CREDENTIAL),
         ),
     )
     PolicySet(
