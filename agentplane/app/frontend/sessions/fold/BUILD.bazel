@@ -1,0 +1,56 @@
+load("//agentplane/app/frontend:vitest.bzl", "agentplane_vitest_test")
+load("//devinfra/js:ts_library.bzl", "ts_library")
+load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
+load("//devinfra/js:vitest.bzl", "check_vitest_specs")
+
+package(default_visibility = ["//agentplane/app:__subpackages__"])
+
+typed_lint_sources(
+    name = "typed_lint_srcs",
+    visibility = ["//agentplane/app/frontend:__pkg__"],
+)
+
+TSCONFIG = "//agentplane/app/frontend:tsconfig"
+
+ts_library(
+    name = "thread_fold",
+    srcs = ["thread_fold.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/history_service/api/history:history_service_pb",
+        "//agentplane/proto:command_pb",
+        "//agentplane/proto:event_log_pb",
+        "//agentplane/proto:event_pb",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "thread_fold_test",
+    srcs = ["thread_fold.test.ts"],
+    deps = [
+        ":thread_fold",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/vitest",
+        "//agentplane/history_service/api/history:history_service_pb",
+        "//agentplane/history_service/internal/threadfold:golden_js",
+        "//agentplane/proto:command_pb",
+        "//agentplane/proto:event_log_pb",
+        "//agentplane/proto:event_pb",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "golden_test",
+    srcs = ["golden.test.ts"],
+    deps = [
+        ":thread_fold",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/vitest",
+        "//agentplane/history_service/api/history:history_service_pb",
+        "//agentplane/history_service/internal/threadfold:golden_js",
+        "//agentplane/proto:event_log_pb",
+    ],
+)
+
+check_vitest_specs()

@@ -2,7 +2,7 @@ import { type JSX, type ReactNode, memo, useCallback } from "react";
 import { VirtualizedHistory as History } from "../../../../util/frontend/transcript/virtualized_history";
 import type { ThreadEntity } from "../../../history_service/api/history/history_service_pb";
 import { type ThreadWindow } from "./thread_sync";
-import { rowKey, type HistoryRow } from "./history_rows";
+import { entityRowKey, rowKey, type HistoryRow } from "./history_rows";
 import { HistoryRowView } from "./history_row_views";
 import { revealEvidenceOnTap } from "./thread_evidence";
 import { threadViewRecorder } from "./thread_view_recorder";
@@ -57,7 +57,9 @@ export function VirtualizedHistory({
             )
             .join("|"),
         value: row,
-        anchorKeys: row.entities.map((entity) => `${threadEntityKind(entity)}:${entity.entityId}`),
+        // An older page can prepend entities to the first row's group, which then takes their key:
+        // the reader anchored on the row finds it again by its entities' keys.
+        anchorKeys: row.entities.map(entityRowKey),
         dataAttributes: { "data-thread-anchor": row.entities[0].cursor.toString() },
         presentation: { kind: row.kind, entityCount: row.entities.length },
       }))}

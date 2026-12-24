@@ -445,16 +445,17 @@ browser on desktop and phone.
   reveals earlier messages without stopping at an empty edge.
 - **Returning to a retained thread** shows its saved messages immediately. A status at the end of
   the history says it is checking for updates until the window catches up.
-- **Reloading or opening a second tab in the same login** resumes a saved window after History
-  confirms its scope. The browser stores the rows, page boundary and Electric resume position
-  together in IndexedDB. Complete payload revisions live separately and load as their rows are
-  displayed. Missing bodies are fetched individually or in batches.
+- **Reloading or opening a second tab in the same login** resumes a saved window once History has
+  listed the thread's newest turns. The browser stores a window's History Events, the cuts its
+  budgets made in their bodies, where it starts and the cursor it reaches in one IndexedDB record,
+  folds them into rows and follows on from that cursor. A body a budget cut is read whole when a
+  view shows it whole.
 - **Local storage is disposable.** Saved history is plain IndexedDB data, scoped to the operator's
-  account, thread and projection epoch. Opening a thread requires a successful scope read. Explicit sign-out removes
+  account and thread. Opening a thread requires History's turn listing. Explicit sign-out removes
   the profile’s thread-history bucket, including copies held on disk by other tabs. Browsers without
-  named storage buckets keep history in memory. Storage pressure sheds cold bodies before windows.
-  Settings → Storage reports saved content bytes, window and body counts, and the browser’s
-  estimate of whole-site usage and quota. Refresh takes a new snapshot.
+  named storage buckets keep history in memory. Storage pressure sheds the least recently opened
+  threads. Settings → Storage reports saved bytes and threads, and the browser’s estimate of
+  whole-site usage and quota. Refresh takes a new snapshot.
   Unavailable storage falls back to live reads; drafts and pending input are outside this cache.
 - **An appended message, reader at the bottom**: the view follows it into view. "At the bottom"
   tolerates a small amount of slack — a reader a few pixels off the exact bottom (scroll momentum,

@@ -506,6 +506,7 @@ ts_library(
         ":page_css",
         ":thread_commands",
         ":thread_delivery",
+        ":thread_evidence",
         ":thread_favicon",
         ":thread_status",
         ":thread_status_indicator",
@@ -807,10 +808,6 @@ ts_library(
     name = "thread_cache",
     srcs = ["thread_cache.ts"],
     tsconfig = TSCONFIG,
-    deps = [
-        "//:node_modules/@bufbuild/protobuf",
-        "//:node_modules/@electric-sql/client",
-    ],
 )
 
 ts_library(

@@ -1,8 +1,8 @@
 """Register the real-browser and app integration fixtures every browser suite here uses.
 
 `sandbox` and `service_history_db_url` come from `thread_browser_backends`, not the integration
-plugin, so the browser suites' Sandbox is the `ReplicationSource`'s and History reads Electric's
-database."""
+plugin, so the browser suites' Sandbox is the `ReplicationSource`'s and History's database is a clone
+of the shard's template."""
 
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -37,7 +37,6 @@ from agentplane.app.testing.integration_fixtures import (
 from agentplane.app.testing.thread_browser import (
     browser_app,
     certificate,
-    electric,
     page,
     replay_after,
     thread_browser,

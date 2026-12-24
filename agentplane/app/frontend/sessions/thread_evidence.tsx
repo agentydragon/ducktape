@@ -2,7 +2,7 @@ import { Button, Group, Stack, Text } from "@mantine/core";
 import { create, toJson } from "@bufbuild/protobuf";
 import { type InfiniteData, infiniteQueryOptions, useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { EventEntrySchema } from "../../../proto/event_log_pb";
-import type { CSSProperties, JSX, MouseEvent } from "react";
+import { createContext, useContext, type Context, type CSSProperties, type JSX, type MouseEvent } from "react";
 
 import { displayableError } from "../transport/client";
 import { threadEvidence, threadNativeFrames } from "./client";
@@ -19,6 +19,16 @@ import {
 import { threadEntityKey, threadEntityKind } from "./thread_entity";
 import "./thread_evidence.css";
 
+/** The epoch of History's own fold, which evidence reads name: the Session summary's. The rows the
+ * browser folds carry none, but name the same entities. */
+export const ProjectionEpochContext: Context<string | null> = createContext<string | null>(null);
+
+function useProjectionEpoch(): string {
+  const epoch = useContext(ProjectionEpochContext);
+  if (epoch === null) throw new Error("evidence is read inside a ProjectionEpochContext provider");
+  return epoch;
+}
+
 function firstPage<T, P>(data: InfiniteData<T, P> | undefined): InfiniteData<T, P> | undefined {
   return data && { pages: data.pages.slice(0, 1), pageParams: data.pageParams.slice(0, 1) };
 }
@@ -33,11 +43,12 @@ function EvidenceFramesPage({
   observationCursor: string;
 }): JSX.Element {
   const client = useQueryClient();
+  const projectionEpoch = useProjectionEpoch();
   const options = infiniteQueryOptions({
     queryKey: [
       "thread-native-frames",
       threadId,
-      entity.projectionEpoch,
+      projectionEpoch,
       threadEntityKind(entity),
       entity.entityId,
       observationCursor,
@@ -50,7 +61,7 @@ function EvidenceFramesPage({
       threadNativeFrames(
         create(ReadNativeFramesRequestSchema, {
           sessionId: threadId,
-          projectionEpoch: entity.projectionEpoch,
+          projectionEpoch,
           entity: threadEntityKey(entity),
           observationCursor: BigInt(observationCursor),
           afterSequence: BigInt(pageParam),
@@ -122,8 +133,9 @@ function EvidenceFrames(props: { threadId: string; entity: ThreadEntity; observa
 
 function EvidencePageView({ threadId, entity }: { threadId: string; entity: ThreadEntity }): JSX.Element {
   const client = useQueryClient();
+  const projectionEpoch = useProjectionEpoch();
   const options = infiniteQueryOptions({
-    queryKey: ["thread-evidence", threadId, entity.projectionEpoch, threadEntityKind(entity), entity.entityId],
+    queryKey: ["thread-evidence", threadId, projectionEpoch, threadEntityKind(entity), entity.entityId],
     initialPageParam: "0",
     gcTime: 0,
     staleTime: 0,
@@ -131,7 +143,7 @@ function EvidencePageView({ threadId, entity }: { threadId: string; entity: Thre
       threadEvidence(
         create(ReadEntityEvidenceRequestSchema, {
           sessionId: threadId,
-          projectionEpoch: entity.projectionEpoch,
+          projectionEpoch,
           entity: threadEntityKey(entity),
           afterCursor: BigInt(pageParam),
           limit: 30,

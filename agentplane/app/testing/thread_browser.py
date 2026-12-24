@@ -42,18 +42,12 @@ from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import
 )
 from agentplane.controlplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 from agentplane.controlplane.session_dispatcher.testing.runner_server import runner_server
-from agentplane.history_service.testing.electric_service import (
-    BrowserPostgres,
-    ElectricService,
-    browser_electric_service,
-)
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.history_service.testing.history import History
 from agentplane.proto import event_log_pb2, event_pb2
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from testing.frontend_visual.context import deterministic_browser_context, disable_animations_script
 from testing.frontend_visual.viewports import DESKTOP, Viewport
-from testing.postgres import DatabaseNames
 
 # gazelle:include_dep @pypi//protobuf
 
@@ -262,14 +256,6 @@ class ThreadBrowser:
         await expect_projected_cursor(self.page, self.source.entries[-1].cursor)
 
 
-@pytest.fixture
-async def electric(
-    database_names: DatabaseNames, thread_browser_postgres: BrowserPostgres
-) -> AsyncIterator[ElectricService]:
-    async with browser_electric_service(thread_browser_postgres, database_names()) as service:
-        yield service
-
-
 @asynccontextmanager
 async def scripted_runner(
     source: ReplicationSource,
@@ -307,7 +293,6 @@ def browser_app(
     gateway_access: GatewayAccess,
     gateway_service: DispatcherProcess,
     certificate: BrowserCertificate,
-    electric: ElectricService,
     replay_after: int | None,
 ) -> BrowserApp:
     """Start the app and its HTTP/2 ingress when the test has prepared its sandbox and runner."""
@@ -324,7 +309,6 @@ def browser_app(
                 browser_login=True,
                 certificate=certificate,
                 replay_after=replay_after,
-                electric_url=electric.url,
             ) as app,
             http2_proxy(app.url, certificate) as ingress,
         ):
@@ -484,26 +468,54 @@ async def thread_browser(
         yield browser
 
 
-def append_items(thread_browser: ThreadBrowser, prefix: str, numbers: range) -> event_log_pb2.EventEntry:
-    """One finished assistant message per number, of varying height; the entry of the last."""
+# Messages a seeded turn holds, so a long thread opens on its newest turns with older ones a page away.
+TURN_MESSAGES = 10
+
+
+def append_messages(
+    thread_browser: ThreadBrowser, prefix: str, numbers: range, text: Callable[[int], str]
+) -> event_log_pb2.EventEntry:
+    """One finished assistant message per number, a turn to each ten; the entry of the last."""
+    source = thread_browser.source
     latest = None
     for number in numbers:
+        if number % TURN_MESSAGES == 0:
+            source.append(
+                event_pb2.Event(
+                    turn_completed=event_pb2.TurnCompleted(
+                        turn_id=source.attached.active_turn_id, status=event_pb2.TURN_STATUS_COMPLETED
+                    )
+                )
+            )
+            source.attached.active_turn_id = f"{prefix}-turn-{number:03d}"
+            source.append(
+                event_pb2.Event(
+                    turn_started=event_pb2.TurnStarted(
+                        turn_id=source.attached.active_turn_id, model=source.attached.spec.model
+                    )
+                )
+            )
         item_id = f"{prefix}-{number:03d}"
-        thread_browser.source.append(
+        source.append(
             event_pb2.Event(
                 item_started=event_pb2.ItemStarted(item_id=item_id, kind=event_pb2.ITEM_KIND_ASSISTANT_TEXT)
             )
         )
-        latest = thread_browser.source.append(
-            event_pb2.Event(
-                item_completed=event_pb2.ItemCompleted(
-                    item_id=item_id,
-                    text=f"Window message {number:03d}: " + "measured variable-height text " * (number % 4 + 1),
-                )
-            )
+        latest = source.append(
+            event_pb2.Event(item_completed=event_pb2.ItemCompleted(item_id=item_id, text=text(number)))
         )
     assert latest is not None
     return latest
+
+
+def append_items(thread_browser: ThreadBrowser, prefix: str, numbers: range) -> event_log_pb2.EventEntry:
+    """Messages of varying height, as `append_messages` appends them."""
+    return append_messages(
+        thread_browser,
+        prefix,
+        numbers,
+        lambda number: f"Window message {number:03d}: " + "measured variable-height text " * (number % 4 + 1),
+    )
 
 
 def message_composer(page: Page) -> Locator:

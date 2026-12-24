@@ -13,40 +13,14 @@ typed_lint_sources(
 TSCONFIG = "//agentplane/app/frontend:tsconfig"
 
 ts_library(
-    name = "entity",
-    srcs = ["entity.ts"],
+    name = "view",
+    srcs = ["view.ts"],
     tsconfig = TSCONFIG,
     deps = [
         "//:node_modules/@bufbuild/protobuf",
-        "//:node_modules/zod",
-        "//agentplane/app/frontend/transport:client",
         "//agentplane/history_service/api/history:history_service_pb",
-    ],
-)
-
-ts_library(
-    name = "subsets",
-    srcs = ["subsets.ts"],
-    tsconfig = TSCONFIG,
-    deps = [
-        "//:node_modules/@electric-sql/client",
-    ],
-)
-
-ts_library(
-    name = "shape",
-    srcs = ["shape.ts"],
-    tsconfig = TSCONFIG,
-    deps = [
-        ":entity",
-        ":subsets",
-        "//:node_modules/@electric-sql/client",
-        "//:node_modules/zod",
-        "//agentplane/app/frontend/sessions:thread_cache",
-        "//agentplane/app/frontend/transport:client",
-        "//agentplane/app/frontend/transport:listeners",
-        "//agentplane/app/frontend/transport:stream_reader",
-        "//agentplane/history_service/api/history:history_service_pb",
+        "//agentplane/proto:event_log_pb",
+        "//agentplane/proto:event_pb",
     ],
 )
 
@@ -55,17 +29,26 @@ ts_library(
     srcs = ["window.ts"],
     tsconfig = TSCONFIG,
     deps = [
-        ":entity",
-        ":shape",
-        ":subsets",
+        ":view",
         "//:node_modules/@bufbuild/protobuf",
-        "//:node_modules/@electric-sql/client",
         "//agentplane/app/frontend/sessions:thread_cache",
-        "//agentplane/app/frontend/sessions:thread_entity",
+        "//agentplane/app/frontend/sessions/fold:thread_fold",
         "//agentplane/app/frontend/transport:client",
         "//agentplane/app/frontend/transport:listeners",
         "//agentplane/app/frontend/transport:stream_reader",
         "//agentplane/history_service/api/history:history_service_pb",
+        "//agentplane/proto:event_log_pb",
+    ],
+)
+
+ts_library(
+    name = "reads",
+    srcs = ["reads.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":window",
+        "//agentplane/app/frontend/transport:connect",
+        "//agentplane/app/frontend/transport:history_service_client",
     ],
 )
 
@@ -74,11 +57,11 @@ ts_library(
     srcs = ["sync.tsx"],
     tsconfig = TSCONFIG,
     deps = [
+        ":reads",
         ":window",
         "//:node_modules/@connectrpc/connect",
         "//:node_modules/@types/react",
         "//:node_modules/react",
-        "//agentplane/app/frontend/sessions:client",
         "//agentplane/app/frontend/sessions:thread_cache",
         "//agentplane/app/frontend/sessions:thread_sync",
         "//agentplane/app/frontend/transport:client",
@@ -90,26 +73,17 @@ ts_library(
 )
 
 agentplane_vitest_test(
-    name = "sync_test",
-    srcs = ["sync.test.tsx"],
+    name = "window_test",
+    srcs = ["window.test.ts"],
     deps = [
-        ":shape",
-        ":subsets",
-        ":sync",
         ":window",
         "//:node_modules/@bufbuild/protobuf",
-        "//:node_modules/@connectrpc/connect",
-        "//:node_modules/@types/react",
-        "//:node_modules/react",
         "//:node_modules/vitest",
-        "//agentplane/app/frontend/sessions:thread_sync",
-        "//agentplane/app/frontend/sessions/testing:electric_entity",
-        "//agentplane/app/frontend/testing:connect_fetch",
+        "//agentplane/app/frontend/sessions:thread_cache",
+        "//agentplane/app/frontend/transport:stream_reader",
         "//agentplane/history_service/api/history:history_service_pb",
-        "//agentplane/proto:command_pb",
+        "//agentplane/proto:event_log_pb",
         "//agentplane/proto:event_pb",
-        "//util/frontend:deferred_test_utils",
-        "//util/frontend:react_test_utils",
     ],
 )
 
