@@ -143,15 +143,10 @@ func (s *PushService) WatchPushSubscriptions(_ *web_push_servicepb.WatchPushSubs
 	}
 	// shown is each subscription as the client holds it, by endpoint.
 	shown := make(map[string]*web_push_servicepb.PushSubscription, len(subscriptions))
-	for chunk := range slices.Chunk(subscriptions, snapshotChunk) {
-		views := make([]*web_push_servicepb.PushSubscription, len(chunk))
-		for i, subscription := range chunk {
-			views[i] = subscriptionView(subscription)
-			shown[subscription.Endpoint] = views[i]
-		}
-		if err := sendFrame(&web_push_servicepb.WatchPushSubscriptionsResponse{Frame: &web_push_servicepb.WatchPushSubscriptionsResponse_Snapshot{
-			Snapshot: &web_push_servicepb.PushSubscriptionChunk{PushSubscriptions: views},
-		}}); err != nil {
+	for _, subscription := range subscriptions {
+		view := subscriptionView(subscription)
+		shown[subscription.Endpoint] = view
+		if err := sendFrame(&web_push_servicepb.WatchPushSubscriptionsResponse{Frame: &web_push_servicepb.WatchPushSubscriptionsResponse_Upsert{Upsert: view}}); err != nil {
 			return err
 		}
 	}

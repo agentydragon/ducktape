@@ -488,8 +488,8 @@ tools. If availability changes after the claim, execution can fail with
 and lifecycle diagnostics for the cause. No request timings are attached to a local refusal.
 A transport failure during the call leaves the outcome unknown. Never replay the call automatically.
 
-Operators follow linkage with the `OperatorActionService.WatchMcpServers` stream, which sends bounded
-snapshot chunks, `caught_up`, later `upsert` frames, or `reconnect_required`. They manage it
+Operators follow linkage with the `OperatorActionService.WatchMcpServers` stream, which opens with one
+`upsert` per linkage and `caught_up`, then sends later `upsert` frames, or `reconnect_required`. They manage it
 with `StartMcpServerLinkage` and `DisconnectMcpServer`; the provider returns to the app's
 unauthenticated `/mcp-linkage/callback?state&code` endpoint, which calls
 `LinkageService.CompleteCallback` with the single-use state. Operators also call
@@ -652,15 +652,15 @@ targets the Authentik `agentplane-staging-actions` provider. See
 
 ## Action live updates and approval Web Push
 
-`ActionService.WatchActionRequests` subscribes before reading a snapshot, then wakes on PostgreSQL
+`ActionService.WatchActionRequests` subscribes before reading the set it opens with, then wakes on PostgreSQL
 Action commit notifications. Each replica has its own LISTEN connection; none depends on the process
 which accepted the write. Notification loss terminates streams explicitly. Reconnection obtains an
-authoritative snapshot rather than treating NOTIFY as a durable log. Operator bearer authorization
+authoritative opening rather than treating NOTIFY as a durable log. Operator bearer authorization
 is rechecked on updates and keepalives. The app forwards this stream over Connect.
 
 `OperatorActionService.WatchMcpServers` follows committed linkage/token-state changes on every
-replica, and sends an `upsert` when a linked token expires without a write. The watch starts
-with bounded `snapshot` chunks and `caught_up`, then sends `upsert` frames as rows change.
+replica, and sends an `upsert` when a linked token expires without a write. The watch opens
+with one `upsert` per linkage and `caught_up`, then sends `upsert` frames as rows change.
 The service rechecks authorization before every frame and ends at bearer expiry or with
 `reconnect_required`.
 

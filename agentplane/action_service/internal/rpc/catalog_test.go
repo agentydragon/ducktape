@@ -220,8 +220,8 @@ func TestAGroupWatchSendsTheMCPGroupsThenEachChangeItsPrincipalSees(t *testing.T
 	// The MCP groups as ListActionGroups shows them; the sandbox group is not streamed.
 	mcpGroups := testCatalogViews(t, nil)[:2]
 	for name, stream := range map[string]groupStream{"the workload's": workload, "the operator's": operator} {
-		if chunks := grpcstream.Snapshot(t, stream); len(chunks) != 1 || !equalGroups(chunks[0].GetActionGroups(), mcpGroups) {
-			t.Errorf("%s snapshot: %v", name, chunks)
+		if opening := grpcstream.Opening(t, stream); !equalGroups(opening, mcpGroups) {
+			t.Errorf("%s opening: %v", name, opening)
 		}
 	}
 
@@ -250,11 +250,11 @@ func TestAGroupWatchOfACatalogThatDoesNotChangeHoldsUntilTheClientsDeadline(t *t
 	ctx, cancel := context.WithTimeout(as(t, callerCertificate), holdDeadline)
 	defer cancel()
 	stream := s.watchMCPGroups(t, ctx)
-	grpcstream.Snapshot(t, stream)
+	grpcstream.Opening(t, stream)
 	grpcstream.WantEnd(t, "a watch with nothing more to send", stream, codes.DeadlineExceeded)
 }
 
-func TestAGroupWatchSendsItsSnapshotInKeyOrderAndBoundedChunks(t *testing.T) {
+func TestAGroupWatchOpensWithEachMCPGroupInKeyOrder(t *testing.T) {
 	settings := map[string]any{"test-sandbox": map[string]any{
 		"title": "t", "description": "d",
 		"executor": map[string]any{"executor_kind": "EXECUTOR_KIND_POD", "description": "e", "namespace": "test-namespace", "templates": map[string]any{"test-template": "t"}},
@@ -264,7 +264,7 @@ func TestAGroupWatchSendsItsSnapshotInKeyOrderAndBoundedChunks(t *testing.T) {
 		t.Fatal(err)
 	}
 	var keys []string
-	for i := range snapshotChunk + 1 {
+	for i := range 3 {
 		key := fmt.Sprintf("test-group-%03d", i)
 		keys = append(keys, key)
 		settings[key] = map[string]any{"title": "t", "description": "d", "executor": map[string]any{"executor_kind": "EXECUTOR_KIND_MCP", "description": "e"}}
@@ -275,21 +275,18 @@ func TestAGroupWatchSendsItsSnapshotInKeyOrderAndBoundedChunks(t *testing.T) {
 	}
 
 	s := serveWith(t, newCatalog(t, string(full)))
-	chunks := grpcstream.Snapshot(t, s.watchMCPGroups(t, as(t, s.operatorToken)))
 	var got []string
-	for _, chunk := range chunks {
-		for _, group := range chunk.GetActionGroups() {
-			got = append(got, group.GetKey())
-		}
+	for _, group := range grpcstream.Opening(t, s.watchMCPGroups(t, as(t, s.operatorToken))) {
+		got = append(got, group.GetKey())
 	}
-	if len(chunks) != 2 || len(chunks[0].GetActionGroups()) != snapshotChunk || !slices.Equal(got, keys) {
-		t.Errorf("%d chunks of %v, want %d MCP groups in key order in 2", len(chunks), got, len(keys))
+	if !slices.Equal(got, keys) {
+		t.Errorf("opening upserts %v, want the MCP groups %v in key order", got, keys)
 	}
 
-	// A catalog without MCP groups completes its snapshot alone.
+	// A catalog without MCP groups opens with caught_up alone.
 	s = serveWith(t, newCatalog(t, string(empty)))
-	if chunks := grpcstream.Snapshot(t, s.watchMCPGroups(t, as(t, s.operatorToken))); len(chunks) != 0 {
-		t.Errorf("the snapshot of no MCP group: %v", chunks)
+	if opening := grpcstream.Opening(t, s.watchMCPGroups(t, as(t, s.operatorToken))); len(opening) != 0 {
+		t.Errorf("the opening of no MCP group: %v", opening)
 	}
 }
 
@@ -297,14 +294,14 @@ func TestAGroupWatchRenewsOnDrainAndEndsOnceItsCredentialIsRevoked(t *testing.T)
 	groups := newCatalog(t, testCatalog)
 	s := serveWith(t, groups)
 	refused := s.watchMCPGroups(t, as(t, otherCertificate))
-	grpcstream.Snapshot(t, refused)
+	grpcstream.Opening(t, refused)
 	s.revokeCertificate(t, otherCertificate)
 	// A change is not sent once the bearer is refused.
 	groups.Update("test-mcp", func(group *catalog.Group) { group.Available = false })
 	grpcstream.WantEnd(t, "a revoked credential's watch", refused, codes.Unauthenticated)
 
 	renewed := s.watchMCPGroups(t, as(t, callerCertificate))
-	grpcstream.Snapshot(t, renewed)
+	grpcstream.Opening(t, renewed)
 	s.gate.Drain()
 	if frame, err := renewed.Recv(); err != nil || frame.GetReconnectRequired() == nil {
 		t.Errorf("frame %v, %v; want reconnect_required", frame, err)
@@ -321,10 +318,10 @@ func TestGroupWatchDefaultsToAllKindsAndComparesSelectedFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	chunks := grpcstream.Snapshot(t, stream)
+	opening := grpcstream.Opening(t, stream)
 	want := []*action_servicepb.ActionGroup{{Key: "test-mcp", Available: true}, {Key: "test-offline"}, {Key: "test-sandbox", Available: true}}
-	if len(chunks) != 1 || !equalGroups(chunks[0].GetActionGroups(), want) {
-		t.Fatalf("projected groups = %v", chunks)
+	if !equalGroups(opening, want) {
+		t.Fatalf("projected groups = %v", opening)
 	}
 	groups.Update("test-mcp", func(group *catalog.Group) { group.Health = offlineHealth("ignored") })
 	groups.Update("test-sandbox", func(group *catalog.Group) { group.Available = false })
@@ -356,11 +353,7 @@ func TestMCPPageGroupFilterThroughNativeGRPC(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	frame, err := stream.Recv()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !equalGroups(frame.GetSnapshot().GetActionGroups(), testCatalogViews(t, nil)[:2]) {
-		t.Fatalf("MCP snapshot received %v", frame)
+	if opening := grpcstream.Opening(t, stream); !equalGroups(opening, testCatalogViews(t, nil)[:2]) {
+		t.Fatalf("MCP opening received %v", opening)
 	}
 }

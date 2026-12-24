@@ -107,7 +107,7 @@ func TestIdentitySVIDCannotClaimSameNamedAccountRequest(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			grpcstream.Snapshot(t, watch)
+			grpcstream.Opening(t, watch)
 			workload.Revoke(t)
 			_, err = action_servicepb.NewActionServiceClient(conn).ListActionRequests(ctx, &action_servicepb.ListActionRequestsRequest{})
 			if status.Code(err) != codes.Unauthenticated {
@@ -277,9 +277,9 @@ func TestSVIDIdentityCallerActsByItsIdentityBindings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snapshot, err := watch.Recv()
-	if err != nil || len(snapshot.GetSnapshot().GetActionGroups()) == 0 {
-		t.Fatalf("sampler groups = %v, %v", snapshot, err)
+	first, err := watch.Recv()
+	if err != nil || first.GetUpsert() == nil {
+		t.Fatalf("sampler groups = %v, %v; want an opening upsert", first, err)
 	}
 	profiles, err := sampler.WatchExecutionProfiles(ctx, &action_servicepb.WatchExecutionProfilesRequest{})
 	if err != nil {

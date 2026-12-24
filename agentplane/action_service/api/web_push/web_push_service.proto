@@ -34,7 +34,8 @@ service WebPushService {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
-  // The calling operator's push subscriptions, then each one again when it is added or changed. A subscription that
+  // Opens with one `upsert` per push subscription of the calling operator, then `caught_up`, then sends each one again
+  // when it is added or changed. A subscription that
   // is removed, including one the push service reports gone, arrives as `removed_endpoint`. Each stream write is
   // bounded to wait five seconds for transport backpressure to clear; this bounds waiting on the write, not when a
   // queued frame reaches the peer. An idle drain sends `reconnect_required`; a drain during an outstanding write ends
@@ -76,6 +77,8 @@ message WatchPushSubscriptionsRequest {}
 // Exactly one field is set.
 message WatchPushSubscriptionsResponse {
   oneof frame {
+    // CLEANUP(added 2026-12-24): Remove, with readers' handling of it, once staging's Action Service opens watches
+    // with upserts.
     PushSubscriptionChunk snapshot = 1;
     google.protobuf.Empty caught_up = 2;
     PushSubscription upsert = 3;
