@@ -12,7 +12,9 @@ identify their sample counts and limitations. Host config lives in
 The installed Qwen3.5 9B 128k profile completed the frozen OpenCode
 coding task in 92 seconds with direct tools. At a 16k prompt depth,
 a cached follow-up processing 259 tokens took 4.2 seconds to start.
-Processing 2,179 tokens took 29 seconds. See the
+Processing 2,179 tokens took 29 seconds. With batch 512 under the same
+power limits, a newer Vulkan build reduced fresh 16k prefill from
+100 to 50 seconds in one pair. See the
 [running experiment log](runs/2026-12-23_rugged_coding/README.md)
 for test conditions, profile controls and engine comparisons.
 
