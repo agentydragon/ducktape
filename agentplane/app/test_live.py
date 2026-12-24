@@ -134,12 +134,13 @@ async def test_the_streams_need_a_caller(app: AppProcess) -> None:
 async def test_history_summary_watch_does_not_create_app_thread_metadata(
     http: httpx.AsyncClient, event_logs: SessionHistory
 ) -> None:
-    async with asyncio.timeout(10), rpc_stream(http, "history", "WatchSessionSummaries") as response:
+    thread_id = uuid4()
+    request = {"selected": {"sessionIds": [str(thread_id)], "fieldMask": "committedCursor"}}
+    async with asyncio.timeout(10), rpc_stream(http, "history", "WatchSessionSummaries", request) as response:
         stream = results(response)
-        assert await anext(stream) == {"changed": {}}
-        thread_id = uuid4()
+        assert await anext(stream) == {"snapshot": {}}
         await event_logs.seed("runner-1", str(thread_id))
-        assert await anext(stream) == {"changed": {}}
+        assert (await anext(stream))["summary"]["sessionId"] == str(thread_id)
 
         summary = await rpc(http, "history", "GetSessionSummary", {"sessionId": str(thread_id)})
         assert summary.status_code == 200, summary.text

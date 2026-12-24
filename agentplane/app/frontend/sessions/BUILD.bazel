@@ -1100,6 +1100,7 @@ agentplane_vitest_test(
         "//:node_modules/vitest",
         "//agentplane/app:app_service_pb",
         "//agentplane/app/frontend/sandboxes:live",
+        "//agentplane/app/frontend/sessions/testing:session_summary_mask",
         "//agentplane/app/frontend/sessions/testing:state",
         "//agentplane/app/frontend/sessions/testing:thread_list_watch_routes",
         "//agentplane/app/frontend/shell:sidebar",

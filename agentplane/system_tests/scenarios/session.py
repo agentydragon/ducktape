@@ -9,6 +9,7 @@ import grpc
 from agentplane.controlplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
 from agentplane.grpc.calls import ServiceError
 from agentplane.history_service.api.history import history_service_pb2
+from agentplane.history_service.client import EVERY_SUMMARY_FIELD
 from agentplane.proto import event_log_pb2, event_pb2, session_pb2
 from agentplane.system_tests.driver.central_sampler import MODEL, CentralStack
 from agentplane.system_tests.driver.tracing import tracer
@@ -49,15 +50,15 @@ async def follow_history_entries(
 async def wait_for_setup(deployed: CentralStack, session_id: str) -> None:
     """Wait for setup's retained terminal event before starting the short-timeout provider read."""
     with tracer.start_as_current_span("system_test.sampler.setup", attributes={"session.id": session_id}):
-        async with asyncio.timeout(60), aclosing(deployed.history.watch_session_summaries()) as changes:
-            async for _ in changes:
-                try:
-                    retained = await deployed.history.read_session_events(session_id, limit=1000)
-                except ServiceError as error:
-                    if error.code != grpc.StatusCode.NOT_FOUND:
-                        raise
-                    # Dispatcher admission can precede this Session's first History export.
+        async with (
+            asyncio.timeout(60),
+            aclosing(deployed.history.watch_session_summary(session_id, fields=("committed_cursor",))) as summaries,
+        ):
+            async for summary in summaries:
+                # Dispatcher admission can precede this Session's first History export.
+                if summary is None:
                     continue
+                retained = await deployed.history.read_session_events(session_id, limit=1000)
                 for entry in retained.entries:
                     if entry.event.HasField("setup_interrupted"):
                         raise AssertionError(f"sampler setup was interrupted for Session {session_id}")
@@ -112,14 +113,13 @@ async def wait_for_history_fold(
     deployed: CentralStack, session_id: str, cursor: int, *, timeout_s: float = 60
 ) -> history_service_pb2.SessionSummary:
     """Wait for History to project at least the given sampler cursor."""
-    async with asyncio.timeout(timeout_s), aclosing(deployed.history.watch_session_summaries()) as changes:
-        async for _ in changes:
-            try:
-                summary = await deployed.history.get_session_summary(session_id)
-            except ServiceError as error:
-                if error.code == grpc.StatusCode.NOT_FOUND:
-                    continue
-                raise
+    async with (
+        asyncio.timeout(timeout_s),
+        aclosing(deployed.history.watch_session_summary(session_id, fields=EVERY_SUMMARY_FIELD)) as summaries,
+    ):
+        async for summary in summaries:
+            if summary is None:
+                continue
             assert summary.feed_status != history_service_pb2.FEED_STATUS_FAILED, summary
             if summary.folded_through >= cursor:
                 return summary

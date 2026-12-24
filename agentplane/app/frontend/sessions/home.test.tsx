@@ -16,6 +16,7 @@ import { SandboxesLiveProvider } from "../sandboxes/live";
 import { Sidebar } from "../shell/sidebar";
 import { rpcWatchRoute, type ServedRpcWatch } from "../testing/rpc_watch";
 import { threadListWatchRoutes } from "./testing/thread_list_watch_routes";
+import { maskSessionSummary } from "./testing/session_summary_mask";
 import { threadView } from "./testing/state";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 
@@ -125,31 +126,21 @@ it("adds each Thread's harness, model and last activity to its row, which the si
   expect(sidebar().querySelector(".agentplane-thread-list-row-detail")).toBeNull();
 });
 
-it("merges changed summary fields and clears absent values", async () => {
+it("shows each summary frame's values in the row, clearing absent ones", async () => {
   const { summaryWatch } = await render();
-  const selected = summaryWatch()?.request.selected;
-  expect(selected?.fieldUpdates).toBe(true);
+  const summary = (lastEventAt?: Date) =>
+    maskSessionSummary(
+      { ...THREADS[0]!.summary, lastEventAt: lastEventAt && timestampFromDate(lastEventAt) },
+      summaryWatch()?.request.selected?.fieldMask?.paths ?? []
+    );
   await act(async () => {
-    summaryWatch()?.send({
-      observation: {
-        case: "summaryUpdate",
-        value: {
-          summary: { sessionId: "t-1", lastEventAt: timestampFromDate(new Date("2026-01-01T12:00:00Z")) },
-          changedFields: ["last_event_at"],
-        },
-      },
-    });
+    summaryWatch()?.send({ observation: { case: "summary", value: summary(new Date("2026-01-01T12:00:00Z")) } });
   });
   const detail = row(home(), "Alpha thread").querySelector(".agentplane-thread-list-row-detail");
   expect(detail?.textContent).toContain("test-model");
   expect(detail?.querySelector("time")?.dateTime).toBe("2026-01-01T12:00:00.000Z");
   await act(async () => {
-    summaryWatch()?.send({
-      observation: {
-        case: "summaryUpdate",
-        value: { summary: { sessionId: "t-1" }, changedFields: ["last_event_at"] },
-      },
-    });
+    summaryWatch()?.send({ observation: { case: "summary", value: summary() } });
   });
   expect(row(home(), "Alpha thread").querySelector(".agentplane-thread-list-row-detail time")).toBeNull();
   expect(row(home(), "Alpha thread").textContent).toContain("test-model");

@@ -1066,21 +1066,18 @@ registerRoutes(
   rpcRoute(HistoryService.method.watchSessionSummaries, (input, signal) => {
     const wanted = new Set(input.selected?.sessionIds);
     const fields = input.selected?.fieldMask?.paths ?? [];
-    const frames = () =>
-      wanted.size
-        ? [
-            create(WatchSessionSummariesResponseSchema, {
-              observation: {
-                case: "snapshot",
-                value: {
-                  summaries: THREADS_WITH_SANDBOXES.map(threadState.mapThread)
-                    .filter((thread) => wanted.has(thread.metadata.threadId))
-                    .map((thread) => maskSessionSummary(thread.summary, fields)),
-                },
-              },
-            }),
-          ]
-        : [create(WatchSessionSummariesResponseSchema, { observation: { case: "changed", value: {} } })];
+    const frames = () => [
+      create(WatchSessionSummariesResponseSchema, {
+        observation: {
+          case: "snapshot",
+          value: {
+            summaries: THREADS_WITH_SANDBOXES.map(threadState.mapThread)
+              .filter((thread) => wanted.has(thread.metadata.threadId))
+              .map((thread) => maskSessionSummary(thread.summary, fields)),
+          },
+        },
+      }),
+    ];
     return liveRpcWatch(
       HistoryService.method.watchSessionSummaries,
       frames(),

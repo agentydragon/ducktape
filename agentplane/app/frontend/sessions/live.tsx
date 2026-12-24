@@ -27,7 +27,6 @@ import { followThreadMetadata } from "../transport/thread_metadata";
 
 import { type ThreadView, listThreadMetadata, selectThreadWindow, type ThreadListing } from "./client";
 import {
-  applySummaryUpdate,
   OPEN_THREAD_ACTIVITY_FIELDS,
   THREAD_LIST_ACTIVITY_FIELDS,
   THREAD_SUMMARY_FIELDS,
@@ -266,7 +265,7 @@ export function useThreadsLive(
           stopSummaries.push(
             followSessionSummaries(
               {
-                selected: { sessionIds: group, fieldMask: { paths: [...fields] }, fieldUpdates: true },
+                selected: { sessionIds: group, fieldMask: { paths: [...fields] } },
               },
               {
                 onOpen: () => {
@@ -286,14 +285,6 @@ export function useThreadsLive(
                     case "summary":
                       staged.set(frame.observation.value.sessionId, frame.observation.value);
                       break;
-                    case "summaryUpdate": {
-                      const update = frame.observation.value;
-                      const id = update.summary?.sessionId;
-                      const previous = id ? staged.get(id) : undefined;
-                      if (!id || !previous) throw new Error("History updated a missing summary.");
-                      staged.set(id, applySummaryUpdate(previous, update));
-                      break;
-                    }
                     case "removedSessionId":
                       staged.delete(frame.observation.value);
                       break;

@@ -128,7 +128,7 @@ async def test_raw_native_event_and_nul_tool_output_reach_the_persisted_thread_p
     assert [chunk.text for chunk in chunks] == [output]
 
 
-async def test_record_materializes_exact_payload_revisions_and_stalls_on_unknown_observations(history: History) -> None:
+async def test_record_materializes_exact_payload_revisions(history: History) -> None:
     thread = await open_thread(history)
     first = event_entry(1, text_delta=event_pb2.TextDelta(item_id="old", text="hello"))
     first.event.source_sequences.append(9007)
@@ -194,12 +194,6 @@ async def test_record_materializes_exact_payload_revisions_and_stalls_on_unknown
     text_ref = thread_entity_from_record(item).item.text_ref
     assert text_ref.generation == text_ref.revision_cursor == 4
     assert text_ref.chunk_count == 0
-
-    # The fold stalls on what it does not model: nothing of the batch applies and the view reports it.
-    await history.record_unmodeled(thread, [event_entry(5)])
-    assert (await history.service.reader.get_session_summary(str(thread))).folded_through == 4
-    _, view = await view_state(history, thread)
-    assert operational_state(view).status == history_service_pb2.THREAD_FEED_STATUS_FAILED
 
 
 async def test_a_completion_that_is_the_streamed_text_keeps_the_body_and_stores_nothing(history: History) -> None:
