@@ -2866,7 +2866,7 @@ implementation node only if the decision selects a protocol change.
 The History Service's [`FollowSession`](../history_service/README.md#read-and-follow-one-session)
 reads raw entries from a cursor or the tail, with kind and view filters and optional live follow. The
 browser folds Threads from History's reads ([thread view synchronization](../docs/thread_view_sync.md));
-the [thread sync plan](thread_sync/README.md) holds Electric's last database objects. Remaining
+the [thread sync plan](thread_sync/README.md) holds the thread view's open budget questions. Remaining
 consumers and decisions:
 
 ```mermaid
@@ -2889,7 +2889,6 @@ flowchart TD
     JOURNAL_STORAGE_DESIGN[Decision: efficient retained event storage]
     JOURNAL_STORAGE_BASELINE -->|measured baseline for final comparison| JOURNAL_STORAGE_DESIGN
     JOURNAL_REPRESENTATION_DESIGN[Decision, unscheduled: History as stored journals]
-    ELECTRIC_REMOVAL[In flight: drop Electric's publication]
     NATIVE_HARNESS_INTERFACES_DESIGN[Decision, unscheduled: native harness interfaces past the Runtime]
     JOURNAL_REPRESENTATION_DESIGN -. if (a): journal view before the Runtime stops deriving Events .-> NATIVE_HARNESS_INTERFACES_DESIGN
     SESSION_ACTIVITY_STREAM[Unscheduled: deliver on a Session's idle time, section 7]
@@ -3153,13 +3152,6 @@ half would follow
 [`JOURNAL_REPRESENTATION_DESIGN`](#journal_representation_design--history-as-stored-journals)'s
 journal view. **Open question:** where the neutral-command translator lives long-term; revisit when
 a feature such as driver-hosted tools crosses the common set.
-
-### `ELECTRIC_REMOVAL` — remove Electric
-
-**In flight.** The browser reads History's Events, the App and its tests no longer know Electric,
-#27589 removed staging's Electric objects, and an operator dropped the replication slot. Remaining,
-in the [thread sync plan](thread_sync/README.md): a History migration drops the publication and
-revokes the `electric` role's grants. **Exit:** staging holds no Electric publication.
 
 ## 13. Delivery boundaries, APIs and harness identity
 
