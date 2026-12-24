@@ -1,6 +1,6 @@
 import { Badge, Button, Group, Stack, Text, Tooltip, UnstyledButton } from "@mantine/core";
 import { IconArrowRight, IconChevronDown, IconChevronRight } from "../ui/icons";
-import { type JSX, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { type JSX, Suspense, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
 
 import { JsonBlock } from "../ui/text_block";
@@ -42,15 +42,22 @@ function usePendingRequests(): ActionRequest[] {
   );
 }
 
-/** One row per pending request: expandable preview where it adds something, decision buttons where eligible,
-    details link. */
-export function PendingActionList({
-  pending,
-  onNavigate,
-}: {
+interface PendingActionListProps {
   pending: readonly ActionRequest[];
   onNavigate?: () => void;
-}): JSX.Element | null {
+}
+
+/** One row per pending request: expandable preview where it adds something, decision buttons where eligible,
+    details link. The rows show once the Action renderers have loaded. */
+export function PendingActionList(props: PendingActionListProps): JSX.Element {
+  return (
+    <Suspense fallback={null}>
+      <PendingActionRows {...props} />
+    </Suspense>
+  );
+}
+
+function PendingActionRows({ pending, onNavigate }: PendingActionListProps): JSX.Element | null {
   const rendering = useActionRendering();
   const actions = useContext(ActionRequestsContext);
   const location = useLocation();
