@@ -3065,12 +3065,21 @@ envelope. The declaration proof can depend on host promises that the
 probe does not satisfy, so check the resulting state's visible rows
 before caching the frame. The cursor shares the declaration proof with
 the private fallback and tries allocation only once per row, including
-for a single delayed call. A new delayed action or a step through another
-crossing rule discards the cached frame. A miss still tries the other
-crossing rules. Without direct roots or a saved frame, the cursor skips
-the window checks and leaves the declaration proof unevaluated. The
-single-call rules can still run. The all-outcomes check and its refusal
-still precede this observation pass.
+for a single delayed call. A miss still tries the other crossing rules.
+If an unsupported action prevents extending the index, the cursor clears
+the frame and skips the window checks. The declaration proof stays lazy
+and the single-call rules can still run. The all-outcomes check and its
+refusal still precede this observation pass.
+
+Delaying another action invalidates the frame proof for the enlarged
+word and leaves the reached state unchanged. The cursor keeps the regions
+it already expanded, even if the previous plan failed. It queues each new
+action's region and direct captures until a declaration needs a proposal.
+`PeerRoots.resume` follows edges only from newly reached regions.
+The worklist and visited set are hints. `PeerRoots.check?` still checks
+the proposed envelope against the entire delayed word and reached store.
+A step that changes the state discards the traversal unless it supplies
+a checked allocation frame for the successor.
 
 Before building the [allocation frame](../checker/Checker/Host/Allocation.lean),
 check the declaration's initializer. A call such as `make()` cannot start

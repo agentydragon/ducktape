@@ -75,13 +75,15 @@ structure PeerRoots (peers : List LinkedUnit) where
 
 def PeerRoots.empty : PeerRoots [] := ⟨{},by simp⟩
 
+/-- Return the new direct roots as a worklist for a traversal that has
+already expanded the previous peers. The index still covers both words. -/
 def PeerRoots.extend? {peers} (roots : PeerRoots peers) (more : List LinkedUnit) :
-    Option (PeerRoots (peers ++ more)) := do
+    Option (PeerRoots (peers ++ more) × List Nat) := do
   if supported : more.all (fun u => MachineScope.supported u.stmt) then
     let direct := fun u : LinkedUnit =>
       (u.id+1) :: (u.env.capture u.stmt.free).nodes.map (fun n => n.addr.region)
     let added := more.flatMap direct
-    return ⟨roots.regions.insertMany added,by
+    return (⟨roots.regions.insertMany added,by
       intro u mem
       have keep {r : Nat} (h : r ∈ roots.regions) : r ∈ roots.regions.insertMany added :=
         Std.HashSet.mem_insertMany_list.mpr (.inl h)
@@ -92,11 +94,11 @@ def PeerRoots.extend? {peers} (roots : PeerRoots peers) (more : List LinkedUnit)
         Std.HashSet.mem_insertMany_list.mpr (.inr (List.contains_iff_mem.mpr
           (List.mem_flatMap.mpr ⟨u,new,h⟩)))
       exact ⟨List.all_eq_true.mp supported u new,add (.head _),
-        fun n h => add (.tail _ (List.mem_map.mpr ⟨n,h,rfl⟩))⟩⟩
+        fun n h => add (.tail _ (List.mem_map.mpr ⟨n,h,rfl⟩))⟩⟩, added)
   none
 
 def PeerRoots.ofList? (peers : List LinkedUnit) : Option (PeerRoots peers) :=
-  PeerRoots.empty.extend? peers
+  (PeerRoots.empty.extend? peers).map Prod.fst
 
 /-- A checked envelope of delayed calls. Its complement must include the
 destination and all the inputs required by the allocation plan. -/
@@ -244,9 +246,15 @@ structure Proposal (s : State World.probe) (peers : List LinkedUnit) where
   visible : Std.HashSet Nat
   check : Thunk (Option (PLift (ClosedWindow (fun r => r ∉ visible) s peers)))
 
-def PeerRoots.propose {peers} (roots : PeerRoots peers) (s : State World.probe) : Proposal s peers :=
-  let v := followRegions s {} (0 :: roots.regions.toList)
+/-- Resume a traversal at the same checkpoint. Both inputs are hints.
+Only checking the result against the entire index and store can certify it. -/
+def PeerRoots.resume {peers} (roots : PeerRoots peers) (s : State World.probe)
+    (seen : Std.HashSet Nat) (todo : List Nat) : Proposal s peers :=
+  let v := followRegions s seen todo
   ⟨v,Thunk.mk fun _ => roots.check? s v⟩
+
+def PeerRoots.propose {peers} (roots : PeerRoots peers) (s : State World.probe) : Proposal s peers :=
+  roots.resume s {} (0 :: roots.regions.toList)
 
 def AllocationFrame.proposal {s peers} (f : AllocationFrame s peers) : Proposal s peers :=
   ⟨f.visible,Thunk.mk fun _ => some ⟨f.closed⟩⟩
@@ -254,7 +262,7 @@ def AllocationFrame.proposal {s peers} (f : AllocationFrame s peers) : Proposal 
 /-- Reject impossible initializers before scanning the store and peers.
 Include the scalar and projection cases of MachineNestedArray.element?,
 even at the root. MachinePathArray also starts with an array. -/
-private def allocationCandidate : Expr → Bool
+def allocationCandidate : Expr → Bool
   | .arr .. | .obj .. | .func .. | .derived _ _ (.var _) [] _ => true
   | .var .. | .get .. | .unary .. | .binary .. | .cond .. => true
   | e => e.literalValue?.isSome
