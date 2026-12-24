@@ -58,10 +58,14 @@ structure Member where
   binding : BindingSelector
   deriving Repr, Inhabited, BEq
 
-inductive SourceBinding where
-  | local (name : String)
-  | detailed (localName : String) (name : Option String)
+structure SourceBinding where
+  localName : String
+  name : Option String := none
+  rename : Bool := true
   deriving Repr, Inhabited, BEq
+
+def SourceBinding.readable (binding : SourceBinding) : String :=
+  binding.name.getD binding.localName
 
 structure SourceBindings where
   first : SourceBinding
@@ -147,12 +151,12 @@ private def parseMember (value : Yaml) : Except String Member := do
 
 private def parseSourceBinding (value : Yaml) : Except String SourceBinding := do
   match value with
-  | .scalar name => pure (.local name)
+  | .scalar localName => pure { localName }
   | .mapping _ =>
-    knownKeys value "source_matches[].bindings[]" ["local", "name"]
+    knownKeys value "source_matches[].bindings[]" ["local", "name", "rename"]
     let localName ← Yaml.getString value "local"
     let name ← optionalString value "name"
-    pure (.detailed localName name)
+    pure { localName, name, rename := ← optionalBool value "rename" true }
   | _ => throw "source_matches[].bindings[]: expected a string or mapping"
 
 private def parseSourceMatch (value : Yaml) : Except String SourceMatch := do

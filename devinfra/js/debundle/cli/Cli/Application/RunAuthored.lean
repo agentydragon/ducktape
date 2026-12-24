@@ -120,7 +120,7 @@ private structure AuthoredPublication
     (context : CheckContext) (loaded : AuthoredSpec.Tree)
     (sources : List (CertifiedChunk loaded files)) (bindings : List Resolved.ChunkModule)
     {run : SelectorReadback.Selection init existing}
-    (plan : SelectorRealization.Plan run facts enabled)
+    (plan : SelectorRealization.Plan (sources.map (·.origin.checked)) run facts enabled)
     (tree : Readback) (actual : Except String CoreJS.Program) : Prop where
   consumed : sources.map (·.spec.chunk) = declaredChunks loaded
   modules : ∀ m ∈ loaded.modules.toList,
@@ -139,7 +139,7 @@ private def verifyAuthored {ps entry}
     (guarantees : ReportSink) (loaded : AuthoredSpec.Tree)
     (sources : List (CertifiedChunk loaded files)) (bindings : List Resolved.ChunkModule)
     (layout : Resolved.CompleteLayout) {run : SelectorReadback.Selection init existing}
-    (plan : SelectorRealization.Plan run facts enabled)
+    (plan : SelectorRealization.Plan (sources.map (·.origin.checked)) run facts enabled)
     (initialized : GraphState.init ps entry files = .ok init) :
     IO (∀ tree actual, actual = .ok plan.names.state.checked.program →
       (files.standIns = [] → GraphRealization.FullDecode files plan.names.state tree actual) →
@@ -242,7 +242,7 @@ private def applyResolved (input : TrialInput) (root out work : System.FilePath)
     | none => RenameFacts.ofNodes file.nodes
   let publish
       (run : SelectorReadback.Selection init existing)
-      (plan : SelectorRealization.Plan run facts renameMembers) (levels : List (Nat × Level)) := do
+      (plan : SelectorRealization.Plan authored run facts renameMembers) (levels : List (Nat × Level)) := do
     let names := plan.names
     let verify ← verifyAuthored guarantees loaded sources chunkModules layout plan initResult.property
     let ⟨evidence, source⟩ ← timedStage "startup" fun _ => names.state.report guarantees levels
@@ -267,7 +267,7 @@ private def applyResolved (input : TrialInput) (root out work : System.FilePath)
   let (run, found) ← ofLog refusal result
   record batch.history
   -- Renames are numbered after all owners and import-only requests.
-  let plan ← ofLog refusal ((SelectorRealization.planEdits run facts renameMembers).mapError
+  let plan ← ofLog refusal ((SelectorRealization.planEdits authored run facts renameMembers).mapError
     fun (i, why) => { operation := batch.count + i, refusal := Refusal.ofReason why.reason })
   record (batch.history plan.names.kept.toList)
   if trial then

@@ -13,7 +13,8 @@ open SelectorReadback SelectorRealization
 variable {state : GraphState} {config : Config}
 
 variable {input : GraphInput} {initial : GraphState} {existing : List String} {enabled : Bool}
-  {scan : Facts} {run : Selection initial existing} {plan : Plan run scan enabled}
+  {sources : List (SelectorResolution.Checked input)}
+  {scan : Facts} {run : Selection initial existing} {plan : Plan sources run scan enabled}
 
 /-- The same reinstalled candidate has a certified machine startup and
 satisfies the registration contract at that very display. -/
@@ -23,7 +24,7 @@ def Checked.Registered (v : Checked state config) (candidate : Program) : Prop :
   | .pair .. => False
 
 structure Selected (expected : Option (List Nat))
-    (plan : Plan run scan enabled) (config : Config) (actual : Except String Program) : Prop where
+    (plan : Plan sources run scan enabled) (config : Config) (actual : Except String Program) : Prop where
   pinned : expected = none
   installed : reinstall actual plan.names.state.templates =
     .ok plan.names.state.layout.installed
@@ -32,7 +33,7 @@ structure Selected (expected : Option (List Nat))
   registration : ∃ v : Checked plan.names.state config,
     v.Output actual ∧ v.Registered plan.names.state.layout.installed
 
-theorem selected {sources tree actual expected}
+theorem selected {tree actual expected}
     (staged : Staged (input := input) sources run plan tree actual)
     (full : input.standIns = [])
     (pinned : expected = none)

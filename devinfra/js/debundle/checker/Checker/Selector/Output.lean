@@ -395,6 +395,7 @@ structure MatchTarget where
   selectorIndex : Nat
   pattern : String
   names : Option (String × String)
+  rename : Bool
   deriving DecidableEq
 
 structure Matched where
@@ -417,7 +418,7 @@ def chosen (entity : Entity) (result : Result) : Option (List Place) :=
 def project (id : Identity) (places : List Place) : List Matched :=
   id.targets.toList.zipWith (fun target place =>
     let names := target.binding.map (·, target.exportName)
-    ⟨⟨id.canonicalModulePath, id.selectorIndex, id.selectorPreview, names⟩,
+    ⟨⟨id.canonicalModulePath, id.selectorIndex, id.selectorPreview, names, target.rename⟩,
       place.unit.toNat, place.binding⟩) places
 
 /-- Require a single whole candidate row, not unrelated per-position

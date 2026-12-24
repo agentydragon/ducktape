@@ -515,3 +515,42 @@ test("a copy cannot cross a call whose earlier argument replaces its source", as
   const api = await import(entry);
   assert.equal(api.copy.value, 2);
 });
+
+for (const entry of ["entry.mjs", "changed.mjs"]) {
+  for (const renames of ["on", "off"]) {
+    test(`structural captures retain inferred names and references in ${entry} with renames ${renames}`, async () => {
+      const split = runSpec("bindings_inferred", { entry, flags: [`--renames=${renames}`] });
+      const original = await import(split.entry);
+      const output = await split.importOutput();
+      const values = await split.importOutput("main/values.mjs");
+      const reader = await split.importOutput("main/reader.mjs");
+      const captured = output.read();
+      for (const [i, key] of ["callback", "factory", "Widget"].entries()) {
+        const name = original[key].name;
+        assert.equal(output[key].name, name);
+        assert.equal(output[key], values[name]);
+        assert.equal(captured[i], output[key]);
+      }
+      assert.equal(captured[3], 7);
+      assert.equal(output.read, reader[renames === "on" ? "readValues" : "r"]);
+      assert.deepEqual(
+        (split.verdict.renames ?? []).map(({ binding, to }) => [binding, to]),
+        renames === "on"
+          ? [
+              ["n", "amount"],
+              ["r", "readValues"],
+            ]
+          : []
+      );
+    });
+  }
+}
+
+test("a rename cannot take the captured spelling of a preserved binding", () => {
+  const { verdict } = runSpec("bindings_inferred", {
+    entry: "collision.mjs",
+    flags: ["--renames=on"],
+    expected: 1,
+  });
+  assert.match(verdict.reason, /already names/);
+});

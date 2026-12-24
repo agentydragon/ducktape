@@ -274,18 +274,32 @@ private theorem evidence {ps entry} {scan : Facts} {claims : RenameClaims}
   · rw [installed, ← context.1, ← context.2.1]
     exact run.state.preservesPublicExports
 
-/-- Claims are computed from all requests, including both sides of a
-collision. -/
-def requests (enabled : Bool) (moves : List Move) : List Rename :=
-  if enabled then renames moves else []
+/-- Keep the logical label in the move for references and annotations. Only
+a certified structural target can opt its captured binding out of the batch.
+Compute claims from all remaining requests, including both sides of a collision. -/
+def requests (sources : List (SelectorResolution.Checked input)) (enabled : Bool)
+    (moves : List Move) : List Rename := Id.run do
+  unless enabled do return []
+  let mut preserved : Std.HashSet (String × String × String) := {}
+  for source in sources do
+    for hit in source.receipt.hits do
+      if !hit.target.rename then
+        if let some binding := hit.binding then
+          preserved := preserved.insert (source.chunk.chunk, hit.target.owner, binding)
+  let edits := renames moves
+  if preserved.isEmpty then return edits
+  return edits.filter fun r => !preserved.contains (r.chunk, r.owner, r.operation.binding)
 
-abbrev Plan (run : Selection initial existing) (scan : Facts) (enabled : Bool) :=
-  BatchEdits (unchanged run.state scan (renameClaims (requests enabled run.moves))) (requests enabled run.moves)
+abbrev Plan (sources : List (SelectorResolution.Checked input))
+    (run : Selection initial existing) (scan : Facts) (enabled : Bool) :=
+  let edits := requests sources enabled run.moves
+  BatchEdits (unchanged run.state scan (renameClaims edits)) edits
 
-def planEdits (run : Selection initial existing) (scan : Facts) (enabled : Bool) :
-    Except (Nat × RenameRefusal) (Plan run scan enabled) :=
-  applyEdits (unchanged run.state scan (renameClaims (requests enabled run.moves)))
-    (requests enabled run.moves)
+def planEdits (sources : List (SelectorResolution.Checked input))
+    (run : Selection initial existing) (scan : Facts) (enabled : Bool) :
+    Except (Nat × RenameRefusal) (Plan sources run scan enabled) :=
+  let edits := requests sources enabled run.moves
+  applyEdits (unchanged run.state scan (renameClaims edits)) edits
 
 def spelling (kept : List Rename) : Move → String × String → String :=
   let keys := Std.HashSet.ofList (kept.map fun r =>
@@ -297,11 +311,11 @@ def spelling (kept : List Rename) : Move → String × String → String :=
 used by the startup gate. An opaque preview earns only selector readback. -/
 structure Staged (sources : List (SelectorResolution.Checked input))
     (run : Selection initial existing)
-    {scan : Facts} {enabled : Bool} (plan : Plan run scan enabled)
+    {scan : Facts} {enabled : Bool} (plan : Plan sources run scan enabled)
     (tree : Readback) (actual : Except String Program) : Prop where
   covered : Covers sources run
   intent : SelectorResolution.Published sources run plan.names actual
-  retained : plan.names.kept.toList = requests enabled run.moves
+  retained : plan.names.kept.toList = requests sources enabled run.moves
   decoded : input.standIns = [] →
     actual = GraphRealization.decode input plan.names.state tree ∧
     Evidence sources run plan.names tree ∧
@@ -309,7 +323,7 @@ structure Staged (sources : List (SelectorResolution.Checked input))
       RoutedAs scan (spelling plan.names.kept.toList) initial plan.names.state m u
 
 def stage {ps entry} (initialized : GraphState.init ps entry input = .ok initial)
-    {scan : Facts} {enabled : Bool} (plan : Plan run scan enabled)
+    {scan : Facts} {enabled : Bool} (plan : Plan sources run scan enabled)
     (covered : Covers sources run)
     (agree : Agrees (sources.map (·.chunk)) run.moves (operations run.steps.toList) plan.names.state)
     (kept : SelectorResolution.retained sources run.moves = true)
@@ -317,7 +331,7 @@ def stage {ps entry} (initialized : GraphState.init ps entry input = .ok initial
     (sites : input.standIns = [] → Except String (PLift (GraphRealization.Checked input initial plan.names.state tree))) :
     Except String (PLift (Staged sources run plan tree actual)) := do
   let intent := SelectorResolution.published initialized run plan.names agree kept read
-  have retained : plan.names.kept.toList = requests enabled run.moves := by
+  have retained : plan.names.kept.toList = requests sources enabled run.moves := by
     rw [plan.complete]
     rfl
   if full : input.standIns = [] then
@@ -332,7 +346,7 @@ def stage {ps entry} (initialized : GraphState.init ps entry input = .ok initial
 
 /-- Full selector publication reinstalls the actual CLI decoder result,
 including in deployment mode, after the entire rename batch succeeds. -/
-theorem Staged.installed {scan : Facts} {enabled : Bool} {plan : Plan run scan enabled} {actual}
+theorem Staged.installed {scan : Facts} {enabled : Bool} {plan : Plan sources run scan enabled} {actual}
     (staged : Staged sources run plan tree actual)
     (full : input.standIns = []) :
     reinstall actual plan.names.state.templates =
@@ -346,13 +360,13 @@ a strict graph readback this certifies the files only: startup needs
 separate execution evidence. A preview cannot supply the full input. -/
 structure Installed (sources : List (SelectorResolution.Checked input))
     (run : Selection initial existing)
-    {scan : Facts} {enabled : Bool} (plan : Plan run scan enabled)
+    {scan : Facts} {enabled : Bool} (plan : Plan sources run scan enabled)
     (tree : Readback) (actual : Except String Program) (output : Program) : Prop where
   staged : Staged sources run plan tree actual
   full : input.standIns = []
   read : reinstall actual plan.names.state.templates = .ok output
 
-theorem Staged.files {scan : Facts} {enabled : Bool} {plan : Plan run scan enabled} {actual}
+theorem Staged.files {scan : Facts} {enabled : Bool} {plan : Plan sources run scan enabled} {actual}
     (staged : Staged sources run plan tree actual)
     (full : input.standIns = []) :
     Installed sources run plan tree actual plan.names.state.layout.installed :=
@@ -360,7 +374,7 @@ theorem Staged.files {scan : Facts} {enabled : Bool} {plan : Plan run scan enabl
 
 /-- Full placement supplies the installation equality, never the startup
 witness. Only a strict report can discharge that obligation for certification. -/
-theorem Installed.readback {scan : Facts} {enabled : Bool} {plan : Plan run scan enabled}
+theorem Installed.readback {scan : Facts} {enabled : Bool} {plan : Plan sources run scan enabled}
     {actual placementOnly}
     (files : Installed sources run plan tree actual plan.names.state.layout.installed)
     (matched : placementOnly = false → MatchedStartup plan.names.state.promises plan.names.state.installed
@@ -368,7 +382,7 @@ theorem Installed.readback {scan : Facts} {enabled : Bool} {plan : Plan run scan
     plan.names.state.Readback placementOnly actual :=
   plan.names.state.readback files.staged.intent.graph.decoded files.read matched
 
-theorem Installed.target {scan : Facts} {enabled : Bool} {plan : Plan run scan enabled} {actual output}
+theorem Installed.target {scan : Facts} {enabled : Bool} {plan : Plan sources run scan enabled} {actual output}
     (files : Installed sources run plan tree actual output) :
     output = plan.names.state.layout.installed :=
   Except.ok.inj (files.read.symm.trans (files.staged.installed files.full))
@@ -408,13 +422,13 @@ theorem Evidence.injective (proof : Evidence sources run edits tree)
 /-- From one accepted authored pin, recover its unique declaration, physical
 file slot, requested spelling and restored identity. No caller-supplied
 assignment, unit ID, module, statement or name map is needed. -/
-theorem Staged.pin {scan : Facts} {enabled : Bool} {plan : Plan run scan enabled} {actual}
+theorem Staged.pin {scan : Facts} {enabled : Bool} {plan : Plan sources run scan enabled} {actual}
     (staged : Staged sources run plan tree actual) (full : input.standIns = [])
     {source : SelectorResolution.Checked input} (present : source ∈ sources)
     {pin : SelectorResolution.Pin} (direct : pin ∈ SelectorResolution.pins source.modules)
     {move : Move} (accepted : move ∈ run.moves)
     (chunk : move.chunk = source.chunk.chunk) (owner : move.owner = pin.owner) :
-    let shown := spelling (requests enabled run.moves) move (pin.binding, pin.readable)
+    let shown := spelling (requests sources enabled run.moves) move (pin.binding, pin.readable)
     ∃ ordinal id part rank raw physical logical site,
       (SelectorResolution.declarations input source.chunk.file).getD pin.binding [] = [ordinal] ∧
       initial.locateUnit (.ofNat id) = some (source.chunk.file, .ofNat ordinal) ∧
@@ -434,7 +448,8 @@ theorem Staged.pin {scan : Facts} {enabled : Bool} {plan : Plan run scan enabled
   obtain ⟨resolved, display⟩ := aliases _ alias
   have restore := (proof.safe part (List.mem_of_find?_eq_some scope)).1 _ resolved
   change part.renames.restore (part.renames.display pin.binding) = pin.binding at restore
-  change part.renames.display pin.binding = spelling (requests enabled run.moves) move (pin.binding, pin.readable) at display
+  change part.renames.display pin.binding =
+    spelling (requests sources enabled run.moves) move (pin.binding, pin.readable) at display
   rw [display] at restore
   rw [src] at origin scope
   obtain ⟨assignment, replayed, _, _, perm⟩ := proof.physical.placement.owners

@@ -206,6 +206,26 @@ Identifiers in the template alpha-rename; literals, operators, member property
 names, object keys and AST structure stay significant (<../SPEC.md>
 § Matching). There is no `identifiers` field to spell in YAML.
 
+### Keeping a captured spelling
+
+When a program uses an inferred function or class `.name`, set `rename: false`
+on that binding to keep its spelling even with `--renames=on`.
+
+```yaml
+source_matches:
+  - match: "const handler = () => 1;"
+    bindings: [{ local: handler, rename: false }]
+  - match: "const invoke = () => handler();"
+    bindings: [invoke]
+```
+
+For `const f = () => 1;`, the first selector captures `f` and the emitted
+function keeps the name `f`. The second selector refers to it as `handler`
+and can still rename its own binding to `invoke`. If you supply `name:`, use
+that label for references and annotations. Matching stays alpha-equivalent.
+Scalar bindings and mappings with `rename` omitted or true follow the global
+rename setting. With `--renames=off` all bindings keep their source spellings.
+
 ### Naming other entities
 
 A free identifier (used, never declared in the template) that is another

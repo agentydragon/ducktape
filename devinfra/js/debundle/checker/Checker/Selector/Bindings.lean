@@ -19,7 +19,7 @@ open PublicIdentity (Cells)
 variable {initial : GraphState} {existing : List String} {input : GraphInput}
     {sources : List (SelectorResolution.Checked input)}
     {run : Selection initial existing}
-    {scan : Facts} {enabled : Bool} {plan : Plan run scan enabled}
+    {scan : Facts} {enabled : Bool} {plan : Plan sources run scan enabled}
     {tree : Readback} {actual : Except String Program} {output : Program}
     {w : World} {d : Display} {fuel : Nat}
 
@@ -29,9 +29,9 @@ def replay (start : GraphState) (facts : Facts) (edits : List Rename) :=
 
 theorem retained (staged : Staged sources run plan tree actual)
     (full : input.standIns = []) :
-    replay run.state scan (requests enabled run.moves) = .ok plan.names.state ∧
+    replay run.state scan (requests sources enabled run.moves) = .ok plan.names.state ∧
     ∀ m ∈ run.moves, ∀ u ∈ m.operation.units,
-      RoutedAs scan (spelling (requests enabled run.moves)) initial plan.names.state m u := by
+      RoutedAs scan (spelling (requests sources enabled run.moves)) initial plan.names.state m u := by
   have routes := (staged.decoded full).2.2
   rw [staged.retained] at routes
   refine ⟨?_, routes⟩
@@ -150,7 +150,7 @@ def checkPin (staged : Staged sources run plan tree actual)
     (source : { x // x ∈ sources }) (pin : { x // x ∈ SelectorResolution.pins source.val.modules })
     (move : { x // x ∈ run.moves }) :
     Except String (PLift (
-      let shown := spelling (requests enabled run.moves) move.val (pin.val.binding, pin.val.readable)
+      let shown := spelling (requests sources enabled run.moves) move.val (pin.val.binding, pin.val.readable)
       v.key.spelling = pin.val.binding ∧
       (∃ i, (SelectorResolution.declarations input source.val.chunk.file).getD pin.val.binding [] = [i] ∧
         initial.locateUnit (.ofNat v.key.unit) = some (source.val.chunk.file, .ofNat i) ∧
@@ -195,7 +195,7 @@ theorem checkpoint (files : Installed sources run plan tree actual output)
     {error} (source : MachineCheckpoint.Reached
       (beforeJobs w plan.names.state.startupDisplay fuel initial.installed) error)
     (v : Snapshot source.paused plan.names.state.startupDisplay ids lexical slot) :
-    replay run.state scan (requests enabled run.moves) = .ok plan.names.state ∧
+    replay run.state scan (requests sources enabled run.moves) = .ok plan.names.state ∧
     Public r original.name current send ids ∧ v.Observations ∧
     beforeJobs w plan.names.state.startupDisplay fuel output =
       MachineCheckpoint.ending error source.paused source.paused ∧

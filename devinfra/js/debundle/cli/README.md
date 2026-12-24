@@ -1807,9 +1807,11 @@ could stop execution before those modules run.
 
 ### Renaming moved members
 
-With renames on, each accepted move's `members` entry becomes a
-[rename](#renaming-bindings) of the source binding in the move's target to its
-readable name. A member already spelled that way needs none. Renames are
+With renames on, each accepted move's `members` entry requests a
+[rename](#renaming-bindings) to its readable name unless it already has that
+spelling or its structural binding sets
+[`rename: false`](../docs/selectors.md#keeping-a-captured-spelling).
+Either way, `members` records the readable label. Renames are
 numbered after the last move, in move order, one number per move even when
 the moves were checked as one batch. Renames commute with moves, so
 this equals renaming after each owner's move. A refused move's members are not

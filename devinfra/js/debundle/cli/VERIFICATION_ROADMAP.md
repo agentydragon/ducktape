@@ -637,6 +637,13 @@ Keep `writable_intrinsic_snapshot_test` for writes hidden behind local calls.
 
 ## Recheck after a change
 
+For per-binding spelling, run `checker_selector_readback_test` with the
+same placement and a mismatched rename flag. Run `selector_realization_axioms_test`
+and `selector_bindings_axioms_test` for the retained batch and its replay.
+Exercise [authored publication](Cli/Application/RunAuthored.lean) with
+`corpus_bindings_test` for inferred names, cross-owner references, global
+rename settings and a collision with a preserved spelling.
+
 Run `//devinfra/js/debundle:corejs_read_eval_axioms_test` for
 [`ReadEval.check?` and replay](../EsmSplitTest/ReadEvalExamples.lean).
 Check the exact cutoff after an unrelated write, both input cells, TDZ

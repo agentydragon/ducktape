@@ -2610,6 +2610,16 @@ calls on either side, including after an opaque host call. To support it,
 [`Preserves`](../EsmSplit/CoreJS/Footprint/RegionFrame.lean) also records that
 execution keeps every binding's mutability and every other row's size.
 
+[Structural targets](../checker/Checker/Selector/Resolution.lean) include
+the binding's `rename` flag in the comparison between the authored spec and
+the resolver receipt. [Rename planning](../checker/Checker/Selector/Realization.lean)
+uses the checked chunk, owner and captured binding to remove opted-out edits
+before computing collision claims. `Staged.retained` checks the complete
+remaining batch. Physical readback therefore expects the source spelling for
+a preserved binding, while its label still resolves template references and
+annotations. This preserves the spelling used by ECMAScript
+`SetFunctionName` for an anonymous function or class initializer.
+
 [Host-free statements](../checker/Checker/Machine/HostFree.lean) replace
 separate laws for a forwarded closure, a caught throw in an arrow, one- and
 zero-argument calls and a literal `if (true)`. Those laws matched the body

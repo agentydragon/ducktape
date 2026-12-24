@@ -1,0 +1,4 @@
+imports: [{ module: values }]
+source_matches:
+  - match: "const readValues = () => [handler, factory, Widget, amount];"
+    bindings: [{ local: readValues, rename: true }]

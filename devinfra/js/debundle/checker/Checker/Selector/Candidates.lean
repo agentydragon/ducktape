@@ -39,6 +39,7 @@ structure Target where
   exportName : String
   /-- Template-local name for source-match targets; absent for anonymous claims. -/
   binding : Option String := none
+  rename : Bool := true
   deriving Repr, BEq, Inhabited
 
 structure Identity where
@@ -555,11 +556,8 @@ private def makeDraft (chunk : String) (context : SourceContext) (module : Modul
   let freeNames := (patternFreeNames pattern).toList.mergeSort (· ≤ ·) |>.toArray
   let targets ← match sourceMatch.kind with
     | .claimStatement .. => pure #[]
-    | .bindings bindings => bindings.toArray.mapM fun binding => do
-      let (localName, exportName) := match binding with
-        | .local name => (name, name)
-        | .detailed localName name => (localName, name.getD localName)
-      pure ({ exportName, binding := some localName } : Target)
+    | .bindings bindings => pure <| bindings.toArray.map fun binding =>
+      ({ exportName := binding.readable, binding := some binding.localName, rename := binding.rename } : Target)
   for target in targets do
     if (targets.filter (·.binding == target.binding)).size > 1 then
       throw s!"{module.path}: source_matches[{selectorIndex}] repeats target {target.binding.getD ""}"

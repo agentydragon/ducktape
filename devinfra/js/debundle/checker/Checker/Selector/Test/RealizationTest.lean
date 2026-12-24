@@ -29,7 +29,7 @@ private def gate {ps input initial existing}
     (initialized : GraphState.init ps entry input = .ok initial)
     (chosen : SelectorResolution.Checked input)
     (run : Selection initial existing)
-    (plan : Plan run facts true) (tree : Readback) : Except String Unit := do
+    (plan : Plan [chosen] run facts true) (tree : Readback) : Except String Unit := do
   let ⟨covered⟩ ← SelectorCoverage.check [chosen] run
   let ⟨agree⟩ ← SelectorReadback.check [chosen.chunk] run.moves
     (operations run.steps.toList) plan.names.state
@@ -70,7 +70,7 @@ private def sharedDeclaration (root : System.FilePath) : IO Unit := do
   | .error why => throw (IO.userError why)
   | .ok initial =>
     let (run, _) ← IO.ofExcept ((execute initial [] steps).mapError (·.refusal.reason))
-    let plan ← IO.ofExcept ((planEdits run facts true).mapError (·.2.reason))
+    let plan ← IO.ofExcept ((planEdits [chosen] run facts true).mapError (·.2.reason))
     let staged := gate initialized chosen run plan
     IO.ofExcept (← stage root "pair" plan.names.state (fun tree => pure (staged tree)))
     let printed ← IO.FS.readFile (root / "pair" / "main/pair.mjs")
@@ -95,7 +95,7 @@ private def suite (root : System.FilePath) : IO Unit := do
   | .error why => throw (IO.userError why)
   | .ok initial =>
     let (run, _) ← IO.ofExcept ((execute initial [] steps).mapError (·.refusal.reason))
-    let plan ← IO.ofExcept ((planEdits run facts true).mapError (·.2.reason))
+    let plan ← IO.ofExcept ((planEdits [chosen] run facts true).mapError (·.2.reason))
     let staged := gate initialized chosen run plan
     let edits := plan.names
     IO.ofExcept (← stage root "all" edits.state fun tree => do

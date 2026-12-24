@@ -17,7 +17,7 @@ private def mkInput (chunk js : String) (modules : Array ModuleSpec) : IO ChunkP
   return { chunk, modules, program := (← IO.ofExcept (NativeJs.resolveSource js)).program }
 
 private def bindingMatch (source localName : String) : SourceMatch :=
-  { matchSource := source, kind := .bindings ⟨.local localName, #[]⟩ }
+  { matchSource := source, kind := .bindings ⟨{ localName }, #[]⟩ }
 
 private def claimMatch (source : String) : SourceMatch :=
   { matchSource := source, kind := .claimStatement none }
@@ -76,7 +76,7 @@ public def main : IO Unit := do
     #[moduleSpec "grouped-free" {
       sourceMatches := #[{
         matchSource := "var selected = (fontSize, lineHeight) => getLineHeightInPx(fontSize, lineHeight) + EXPR * 2;"
-        kind := .bindings ⟨.local "selected", #[.local "getLineHeightInPx"]⟩
+        kind := .bindings ⟨{ localName := "selected" }, #[{ localName := "getLineHeightInPx" }]⟩
       }]
     }]
   let groupedFreeChunk ← onlyChunk groupedFreeInput
@@ -90,7 +90,7 @@ public def main : IO Unit := do
   -- columns through candidate projection.
   let grouped : SourceMatch := {
     matchSource := "const left = 1; const right = left;"
-    kind := .bindings ⟨.local "left", #[.local "right"]⟩
+    kind := .bindings ⟨{ localName := "left" }, #[{ localName := "right" }]⟩
   }
   let groupedInput ← mkInput "main" "const first = 1; const second = first;" #[moduleSpec "group" {
     sourceMatches := #[grouped]
@@ -125,7 +125,7 @@ public def main : IO Unit := do
   let sourceModule : Module := {
     sourceMatches := #[{
       matchSource := "const value = 1;"
-      kind := .bindings ⟨.detailed "value" (some "selected"), #[]⟩
+      kind := .bindings ⟨{ localName := "value", name := some "selected" }, #[]⟩
     }]
   }
   let consumerModule : Module := {

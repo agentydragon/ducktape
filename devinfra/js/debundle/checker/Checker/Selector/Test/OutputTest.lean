@@ -31,7 +31,7 @@ private def pin (exportName binding : String) : Member := {
 
 private def sourceBinding (template localName : String) : SourceMatch := {
   matchSource := template
-  kind := .bindings ⟨.local localName, #[]⟩
+  kind := .bindings ⟨{ localName }, #[]⟩
 }
 
 private def statementClaim (source : String) : SourceMatch := {

@@ -34,7 +34,7 @@ private abbrev host (answer : Request) : World where
     (request, msg :: log)
 
 private def exercise {initial existing input sources}
-    {run : Selection initial existing} {scan enabled} {plan : Plan run scan enabled}
+    {run : Selection initial existing} {scan enabled} {plan : Plan sources run scan enabled}
     {tree actual output}
     (files : Installed (input := input) sources run plan tree actual output)
     (family : MachineFamily.Checked initial.installed plan.names.state.layout.installed)
@@ -121,7 +121,7 @@ private def suite (root out : System.FilePath) (source : String) (direct : Bool)
   let ⟨initial, initialized⟩ ← IO.ofExcept (DisplayMove.result (GraphState.init [] entry input))
   let (run, _) ← IO.ofExcept ((execute initial [] steps).mapError (·.refusal.reason))
   unless run.moves.map (·.operation.units) == [[0, 2], [1, 3]] do throw (IO.userError "wrong owner groups")
-  let plan ← IO.ofExcept ((planEdits run facts true).mapError (·.2.reason))
+  let plan ← IO.ofExcept ((planEdits [chosen] run facts true).mapError (·.2.reason))
   let [edit] := plan.names.kept.toList | throw (IO.userError "wrong rename batch")
   -- A valid callback rename precedes two competing claims. The first
   -- collision must reject the entire batch, including the valid prefix.

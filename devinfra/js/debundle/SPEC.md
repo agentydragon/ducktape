@@ -250,13 +250,16 @@ resolve normally.
 
 ## Readable names and the chunk public surface
 
-`name:` on a member and the name assigned to `source_matches[].bindings[]`
-respell the spec-owned binding in its logical module
-([Debundle § Renaming bindings](cli/README.md#renaming-bindings)).
+With [renames enabled](cli/README.md#renaming-bindings), a member's `name:`
+or a structural binding's readable name normally becomes its emitted spelling.
+A `source_matches[].bindings[]` mapping can set `rename: false` to keep the
+captured source spelling. Its readable name (`name:` or, by default, `local:`)
+still identifies the binding in references, annotations and the move report.
+This option leaves matching and ownership unchanged.
 An original chunk's public export names do not change: the printer writes
 `export { count as b }`.
 
-`annotations:` is keyed by the final readable binding name. Each key must be
+`annotations:` is keyed by the readable binding name. Each key must be
 unique within its module YAML; duplicate keys are rejected while loading the
 spec. An annotation takes only `comment:` and `note:`.
 
@@ -265,7 +268,7 @@ spec. An annotation takes only `comment:` and `note:`.
 Debundle prints authored `comment:` text into rewritten modules as `//` lines:
 
 - module `comment:` at the top of the module's file, then a blank line;
-- `annotations.<name>.comment` directly above the declaration of the member published as `<name>`;
+- `annotations.<name>.comment` directly above the declaration of the member labeled `<name>`;
 - `source_matches[].comment` (`claim_statement: true`) directly above the claimed statement.
 
 Each line terminator (`\n`, `\r`, U+2028, U+2029) starts a new `//` line, so comment text

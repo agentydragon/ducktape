@@ -1,0 +1,15 @@
+imports: []
+source_matches:
+  - match: |
+      const local = () => 1;
+      const factory = function () {};
+      const Widget = class {};
+      const amount = 7;
+    bindings:
+      - { local: local, name: handler, rename: false }
+      - { local: factory, rename: false }
+      - { local: Widget, rename: false }
+      - amount
+annotations:
+  handler:
+    comment: Keep the original callback name.

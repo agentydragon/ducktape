@@ -24,6 +24,7 @@ private def testModule : IO Unit := do
     "    bindings:",
     "      - local: local",
     "        name: selectedLocal",
+    "        rename: false",
     "  - match: 'register(local);'",
     "    claim_statement: true",
     "    comment: Registration call.",
@@ -48,7 +49,7 @@ private def testModule : IO Unit := do
   check (module.sourceMatches[0]!.matchSource == "var local = 1;\n") "literal selector block scalar changed"
   match module.sourceMatches[0]!.kind with
   | .bindings bindings =>
-    check (bindings.toArray == #[.detailed "local" (some "selectedLocal")])
+    check (bindings.toArray == #[{ localName := "local", name := some "selectedLocal", rename := false }])
       "source binding mapping was decoded incorrectly"
   | .claimStatement .. => throw (IO.userError "binding selector was decoded as an anonymous claim")
   match module.sourceMatches[1]!.kind with
@@ -57,7 +58,7 @@ private def testModule : IO Unit := do
   | .bindings .. => throw (IO.userError "anonymous claim was decoded as a binding selector")
   match module.sourceMatches[2]!.kind with
   | .bindings bindings =>
-    check (bindings.toArray == #[.local "alpha", .local "beta", .local "gamma"])
+    check (bindings.toArray == #[{ localName := "alpha" }, { localName := "beta" }, { localName := "gamma" }])
       "multiline flow bindings were not read in order"
   | .claimStatement .. => throw (IO.userError "binding selector was decoded as an anonymous claim")
   check (module.imports == some #[.module "helpers/invoke", .chunk "vendor",
@@ -74,6 +75,9 @@ private def testModule : IO Unit := do
     check (message.contains "variable_declartor")
       s!"unsupported binding kind error omitted its value: {message}"
   | .ok _ => throw (IO.userError "unsupported member binding kind was accepted")
+  let invalid := "source_matches: [{match: 'const f = 1;', bindings: [{local: f, rename: maybe}]}]"
+  let .error why := parseModule invalid | throw (IO.userError "accepted a non-boolean rename option")
+  check (why.contains "rename: expected") why
   let continued ← IO.ofExcept <| parseModule <| String.intercalate "\n" [
     "note: \"two-line prose",
     "  continues here\"",
