@@ -73,16 +73,16 @@ def bind {g : ∀ w, Valuation → α → M w β} (a : Symbolic s m)
   match h : a.outcome with
   | .ok v => do
     let b ← next v
-    return ⟨merge a.reads (b.reads.flatMap (beforeAll a.edits)), a.edits ++ b.edits, b.outcome, by
+    return ⟨merge (b.reads.flatMap (beforeAll a.edits)) a.reads, a.edits ++ b.edits, b.outcome, by
       intro w σ t region agree
-      have first := a.runs w σ t region (agree.mono fun p mem => mem_merge.mpr (.inl mem))
+      have first := a.runs w σ t region (agree.mono fun p mem => mem_merge.mpr (.inr mem))
       have second := b.runs w σ (runAll (fillAll σ a.edits) t) (by simp [region]) fun p mem =>
         agreesAll a.fits first.1 fun q inner =>
-          agree q (mem_merge.mpr (.inr (List.mem_flatMap.mpr ⟨p, mem, inner⟩)))
+          agree q (mem_merge.mpr (.inl (List.mem_flatMap.mpr ⟨p, mem, inner⟩)))
       rw [fillAll_append]
       refine ⟨fitsAll_append.mpr ⟨first.1, second.1⟩, fun host => ?_⟩
-      rw [M.bind_apply, first.2 (host.mono fun p mem => mem_merge.mpr (.inl mem)), h, runAll_append]
-      exact second.2 (host.mono fun p mem => mem_merge.mpr (.inr mem)).after⟩
+      rw [M.bind_apply, first.2 (host.mono fun p mem => mem_merge.mpr (.inr mem)), h, runAll_append]
+      exact second.2 (host.mono fun p mem => mem_merge.mpr (.inl mem)).after⟩
   | .throw v => return ⟨a.reads, a.edits, .throw v, fun w σ t region agree =>
       ⟨(a.runs w σ t region agree).1, fun host => by
         rw [M.bind_apply, (a.runs w σ t region agree).2 host, h]; rfl⟩⟩

@@ -68,8 +68,7 @@ private def attempt? (answers : Answers) (s : State World.probe) (u : LinkedUnit
   (statement? answers fuel u.env u.stmt (active s u)).run' (work + fuel)
 
 /-- Bisect between a bound that exhausts and one that does not. This only
-proposes a boundary, so it can run the probe itself; `summary?` checks both
-sides of it. -/
+proposes a boundary; `summaryAt?` checks both sides of it. -/
 private def boundary (exhausts : Nat → Bool) : Nat → Nat → Nat → Nat
   | 0, low, _ => low
   | n+1, low, high =>
@@ -78,23 +77,14 @@ private def boundary (exhausts : Nat → Bool) : Nat → Nat → Nat → Nat
       let mid := (low+high)/2
       if exhausts mid then boundary exhausts n mid high else boundary exhausts n low mid
 
-/-- Try small bounds first: most statements finish within a few steps. The
-last one admits literals with thousands of elements. -/
-private def bounds := [16, 64, 256, 1024, 4096, 16384, 65536]
+/-- Admits literals with thousands of elements. A statement that finishes
+earlier takes no longer for it. -/
+private def limit := 65536
 
-/-- The probe, with the assumed answers. It only helps to propose a bound. -/
-private def answering (answers : Answers) : World :=
-  { World.probe with hostRef := fun ref st => (answers ref).map (·, st) }
-
-/-- The number of steps to the end, with a range of bounds that contains the
-last one that exhausts. -/
-private def steps? (answers : Answers) (s : State World.probe) (u : LinkedUnit) :
-    (low : Nat) → List Nat → Option (Nat × Nat × Nat)
-  | _, [] => none
-  | low, high :: more => do
-    let (ran, left) ← (statement? answers high u.env u.stmt (active s u)).run (work + high)
-    if ran.outcome matches .fuel then steps? answers s u high more
-    else return (work + high - left, low, high)
+/-- The number of steps to the end. -/
+private def steps? (answers : Answers) (s : State World.probe) (u : LinkedUnit) : Option Nat := do
+  let (ran, left) ← (statement? answers limit u.env u.stmt (active s u)).run (work + limit)
+  if ran.outcome matches .fuel then none else return work + limit - left
 
 private theorem in_region {w : World} {m : M w Flow} (id : Nat) (t : State w) :
     CoreJS.inRegion id m t = match m { t with region := id+1 } with
@@ -142,12 +132,11 @@ private def summaryAt? (answers : Answers) (s : State World.probe) (u : LinkedUn
 not be the state it later runs from: only `needs` has to agree there, and the
 host has to give the answers used. -/
 def summary? (answers : Answers) (s : State World.probe) (u : LinkedUnit) : Option (Summary s u) := do
-  let (steps, low, high) ← steps? answers s u 0 bounds
-  -- Without a nested call the bound is the number of steps taken.
+  let steps ← steps? answers s u
+  -- Without a nested call the bound is the number of steps taken. A nested
+  -- call gets the fuel its caller has left, so the bound is smaller.
   if let some x := summaryAt? answers s u steps then return x
-  summaryAt? answers s u (boundary (fun n =>
-    (Machine.execStmt n u.env u.stmt : M (answering answers) Flow) (linkState _ s.display (active s u)) matches .fuel)
-    16 low high)
+  summaryAt? answers s u (boundary (fun n => (attempt? answers s u n).any (·.outcome matches .fuel)) 16 0 steps)
 
 end Debundle.Checker.Footprint
 end
