@@ -119,6 +119,11 @@ func (c *followCall) reconnect() error {
 }
 
 func (c *followCall) catchUp(ctx context.Context, initial bool) error {
+	if initial {
+		if err := c.sendFollowedContext(ctx); err != nil {
+			return err
+		}
+	}
 	startThrough := c.through
 	sentFrame := false
 	for {
@@ -167,6 +172,30 @@ func (c *followCall) catchUp(ctx context.Context, initial bool) error {
 	c.removedThrough = removed.Position
 	if initial || c.through != startThrough || sentFrame {
 		return c.send(ctx, &historypb.FollowSessionResponse{Frame: &historypb.FollowSessionResponse_CaughtUp{CaughtUp: &emptypb.Empty{}}})
+	}
+	return nil
+}
+
+// sendFollowedContext sends the followed items' entries after their held cursors through the stream's start, in
+// context frames.
+func (c *followCall) sendFollowedContext(ctx context.Context) error {
+	for after := uint64(0); after < c.through; {
+		readCtx, cancel := context.WithTimeout(ctx, c.service.requestTimeout)
+		page, err := c.reader.History.ReadFollowedContext(readCtx, c.sessionID, c.request.GetKinds(), c.view, after, c.through)
+		if err != nil {
+			err = failure(readCtx, err)
+		}
+		cancel()
+		if err != nil {
+			return err
+		}
+		if len(page.Entries) > 0 {
+			frame := &historypb.FollowSessionResponse_Context{Context: &historypb.WindowContext{Entries: page.Entries}}
+			if err := c.send(ctx, &historypb.FollowSessionResponse{Frame: frame}); err != nil {
+				return err
+			}
+		}
+		after = page.ThroughCursor
 	}
 	return nil
 }
