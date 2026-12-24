@@ -30,6 +30,7 @@ import { finishSessionCreate, withinSessionCreate } from "../observability/traci
 import { useFrontendConfig } from "../app_config/frontend_config";
 import { appDocumentTitle, threadDocumentTitle } from "../shell/tab_metadata";
 import { useThreadSync } from "./thread_sync";
+import { ProjectionEpochContext } from "./thread_evidence";
 import { CommandDeliveryHistory, DeliveryHistoryFallback } from "./command_delivery_history";
 import { ThreadConversation } from "./conversation";
 import { OutstandingDispatchCommands, inlineDispatches } from "./thread_commands";
@@ -320,31 +321,33 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
         {(!thread || !showConversation) && showInput && <DraftOnlyComposer drafts={drafts} />}
         {thread && showConversation && (
           <sync.Thread key={threadId} threadId={threadId}>
-            <ThreadConversation
-              showInput={showInput}
-              threadId={threadId}
-              drafts={drafts}
-              thread={thread}
-              available={
-                !thread.historical &&
-                !materializationUnconfirmed &&
-                inventoryFresh &&
-                (commandsRequireReadySandbox ? sandboxReady(sandbox) : sandbox !== undefined)
-              }
-              canQueueCommands={canQueueCommands}
-              canResumeSandbox={canResumeSandbox}
-              composerPlaceholder={composerPlaceholder}
-              onOpenDeliveryHistory={openDeliveryHistory}
-              onResumeSandbox={() => {
-                if (canResumeSandbox && thread && sandbox) {
-                  void resumeSandbox(sandbox).catch((reason: unknown) => setError(displayableError(reason)));
+            <ProjectionEpochContext.Provider value={thread.summary.projectionEpoch ?? ""}>
+              <ThreadConversation
+                showInput={showInput}
+                threadId={threadId}
+                drafts={drafts}
+                thread={thread}
+                available={
+                  !thread.historical &&
+                  !materializationUnconfirmed &&
+                  inventoryFresh &&
+                  (commandsRequireReadySandbox ? sandboxReady(sandbox) : sandbox !== undefined)
                 }
-              }}
-              traceSearch={traceSearch}
-              langfuseSearch={langfuseSearch}
-              sandbox={sandbox}
-              delivery={delivery}
-            />
+                canQueueCommands={canQueueCommands}
+                canResumeSandbox={canResumeSandbox}
+                composerPlaceholder={composerPlaceholder}
+                onOpenDeliveryHistory={openDeliveryHistory}
+                onResumeSandbox={() => {
+                  if (canResumeSandbox && thread && sandbox) {
+                    void resumeSandbox(sandbox).catch((reason: unknown) => setError(displayableError(reason)));
+                  }
+                }}
+                traceSearch={traceSearch}
+                langfuseSearch={langfuseSearch}
+                sandbox={sandbox}
+                delivery={delivery}
+              />
+            </ProjectionEpochContext.Provider>
           </sync.Thread>
         )}
         {attachment?.guarded && !thread?.historical && (

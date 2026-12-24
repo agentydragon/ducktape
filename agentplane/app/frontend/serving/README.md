@@ -1,9 +1,11 @@
 # Static frontend
 
-`//agentplane/app/frontend/serving:static_image` packages the React bundle and service worker on
-the pinned unprivileged nginx base. CI publishes it as `agentplane-frontend`, separately from the
-`agentplane-app` Go API image. The API process runs as `1000:1000`, listens on port 8080, and accepts a
-read-only root filesystem with one writable `/tmp` volume. `/healthz` reports local server health.
+`//agentplane/app/frontend/serving:static_image` packages the React bundle and service worker with
+nginx built from source (`@nginx` from the Bazel Central Registry) on Debian slim. nginx.org's images
+ship no Brotli module; this build loads [ngx_brotli](https://github.com/google/ngx_brotli)'s static
+module. CI publishes the image as `agentplane-frontend`, separately from the `agentplane-app` Go API
+image. The API process runs as `1000:1000`, listens on port 8080, and accepts a read-only root
+filesystem with one writable `/tmp` volume. `/healthz` reports local server health.
 
 The Kubernetes Gateway shares one hostname between the two Services:
 
@@ -20,10 +22,11 @@ The shell keeps its fixed `/main.js` and `/main.css` names. Every other script a
 content-hashed under `/chunks/`, including the libraries from the first load, so a deploy that changes
 only app code leaves them cached ([`vite_bundle`](../../../../devinfra/js/vite_bundle.bzl)).
 
-`:site` ([`static_site.py`](static_site.py)) merges the bundle and `sw.js`, writes a gzip copy of each
-text file for `gzip_static` (the Gateway does not compress), and writes an nginx map from each URI to
-an ETag of its content. nginx's own ETag (mtime and size) is off because Bazel normalizes mtimes, so
-two builds of the same size would share it; Last-Modified is cleared for the same reason.
+`:site` ([`static_site.py`](static_site.py)) merges the bundle and `sw.js`, writes Brotli and gzip
+copies of each text file (the Gateway does not compress), and writes an nginx map from each URI to an
+ETag of its content. nginx sends the Brotli copy when the request accepts `br`, else the gzip copy.
+nginx's own ETag (mtime and size) is off because Bazel normalizes mtimes, so two builds of the same
+size would share it; Last-Modified is cleared for the same reason.
 
 | Response                        | `Cache-Control`                       |
 | ------------------------------- | ------------------------------------- |

@@ -95,80 +95,57 @@ private def enumWindow? (ready : State World.probe) (ps : List HostPromise) (pee
     simp only [MachinePrivateReset.safe,Bool.and_eq_true,bne_iff_ne] at safe
     exact ⟨safe.1.1,trivial⟩⟩⟩
 
-/-- Check the read of a live alias in the actual input state. The
-binding can come from any previously completed statement. -/
-private def aliasAt? (ps : List HostPromise) (s : State World.probe) (pre : List LinkedUnit) :
-    (call save : LinkedUnit) → Option (Rotation ps s (pre ++ [call,save]) (pre ++ [save,call]))
-  | (j,.expr (.call (.var fn) (.var x :: tail)),env), (i,.decl .var name (.var y),other) => do
-    let row ← argumentAlias? (i+1) other name y
-    let some a := env.vars.lookup fn | none
-    let ⟨args⟩ ← MachineScope.Args.check tail
-    let allowed := readArgumentAllowed (i+1) row.source
-    let .isTrue ok := (inferInstance : Decidable (env.vars.lookup fn = some a ∧
-      allowed (.cell a) ∧ env.vars.lookup x = some row.source ∧
-      (env.capture (freeExprs tail)).nodes.all allowed ∧ row.source.region ≠ i+1 ∧
-      j+1 ≠ i+1 ∧ j+1 ≠ row.source.region ∧ pre.all (unrelated (i+1) row.source))) | none
-    match cell : s.cellAt row.source with
-    | some ⟨some v, flag⟩ =>
-      let .isTrue reached := (inferInstance : Decidable (s.region = 0 ∧ accessOk s [] allowed ∧
-        writableAt s row.dest ∧ v.nodes.all allowed)) | none
-      return ⟨8,⟨by
-        intro w hw d n enough
-        rw [MachineExchange.append _ pre, MachineExchange.append _ pre, M.bind_apply, M.bind_apply]
-        cases ran : Machine.runUnits (n+2) pre (linkState w d s) with
-        | ok result t =>
-          cases result
-          obtain ⟨found,fa,receiver,scope,outside,ne,otherRegion,okPre⟩ := ok
-          obtain ⟨zero,access,writable,safe⟩ := reached
-          obtain ⟨graph,roots,root,same⟩ := beforeAlias (s := linkState w d s) (Nat.succ_ne_zero _) okPre
-            (accessOk_sound access) (by constructor <;> simp [linkState]) zero ran
-          have live := Machine.runUnits_preservesWritable ran (a := row.dest) (writable_of_writableAt writable)
-          obtain ⟨k,rfl⟩ : ∃ k, n = k+6 := ⟨n-6,by omega⟩
-          exact firstArgument (j := j) row outside live (same.trans cell) rfl
-            (List.all_eq_true.mp safe) graph roots root ⟨ne,otherRegion⟩ found fa receiver args
-            (List.all_eq_true.mp scope) k
-        | _ => exact .refl _⟩⟩
-    | _ => none
-  | _,_ => none
+/-- Cross the peers with and without the shared prefix, which may stop. -/
+private def insert? {ps : List HostPromise} {s : State World.probe} {row : LinkedUnit}
+    (cross : ∀ peers, Option (Across ps s peers row)) (pre peers : List LinkedUnit) :
+    Option (Rotation ps s (pre ++ (peers ++ [row])) (pre ++ row :: peers)) := do
+  let late ← cross (pre ++ peers)
+  let early ← cross pre
+  let ⟨same⟩ ← StateMatch.probe early.next late.next
+  return ⟨max late.ticks early.ticks,⟨by
+    intro w hw d n enough
+    have a := late.move w hw d n (by omega)
+    have b := early.move w hw d n (by omega)
+    rw [same] at b
+    rw [← List.append_assoc]
+    exact insertion pre peers a b⟩⟩
 
-/-- A supplier independent of the prefix can itself be discharged first. -/
-private def aliasCall? (ps : List HostPromise) (ready : State World.probe) (pre : List LinkedUnit)
-    (owner : LinkedUnit) (init : MachineCollection.Declaration ps ready owner) (call save : LinkedUnit) :
-    Option (Rotation ps ready (pre ++ [owner,call,save]) (pre ++ [owner,save,call])) := do
+/-- A supplier independent of the prefix can itself be discharged first,
+so the rows after it are compared in the state it leaves. -/
+private def supplied? {ps : List HostPromise} {ready : State World.probe} {owner : LinkedUnit}
+    (init : MachineCollection.Declaration ps ready owner) (pre : List LinkedUnit) {xs ys : List LinkedUnit}
+    (rest : Rotation ps init.next (pre ++ xs) (pre ++ ys)) :
+    Option (Rotation ps ready (pre ++ owner :: xs) (pre ++ owner :: ys)) := do
   let .isTrue base := (inferInstance : Decidable (accessOk ready [] (outsideRegion (owner.id+1)) ∧
     ready.region = 0 ∧ pre.all (MachinePrivateReset.safe (owner.id+1)))) | none
-  let ⟨cost,⟨run⟩⟩ ← aliasAt? ps init.next pre call save
+  let ⟨cost,⟨run⟩⟩ := rest
   return ⟨max init.ticks cost,⟨by
     intro w hw d n enough
-    have stepOwner := init.step w hw d (n+2) (by omega)
-    have moved := window (first := owner) (n := n) pre (init.localStep w hw _) stepOwner
+    have moved := window (first := owner) (n := n) pre (init.localStep w hw _) (init.step w hw d (n+2) (by omega))
       (accessOk_outsideRegion base.1) (by constructor <;> simp [linkState]) base.2.1 base.2.2
-    have l := moved.bind (fun _ => Machine.runUnits (n+2) [call,save])
-    have r := moved.bind (fun _ => Machine.runUnits (n+2) [save,call])
-    rw [show pre ++ [owner,call,save] = (pre ++ [owner]) ++ [call,save] by simp,
-      show pre ++ [owner,save,call] = (pre ++ [owner]) ++ [save,call] by simp,
-      MachineExchange.append _ (pre ++ [owner]),MachineExchange.append _ (pre ++ [owner])]
     have step := run w hw d n (by omega)
     rw [MachineExchange.append _ pre, MachineExchange.append _ pre] at step
-    exact l.trans (step.trans r.symm)⟩⟩
+    rw [List.append_cons pre owner xs, List.append_cons pre owner ys,
+      MachineExchange.append _ (pre ++ [owner]), MachineExchange.append _ (pre ++ [owner])]
+    exact (moved.bind fun _ => Machine.runUnits (n+2) xs).trans
+      (step.trans (moved.bind fun _ => Machine.runUnits (n+2) ys).symm)⟩⟩
 
 /-- Check a single class and its alias without assuming any host facts. -/
 def classAlias? (ready : State World.probe) (pre : List LinkedUnit) (owner call save : LinkedUnit) :
     Option (Rotation [] ready (pre ++ [owner,call,save]) (pre ++ [owner,save,call])) := do
   let init ← class? [] ready owner
-  aliasCall? [] ready pre owner init call save
+  supplied? init pre (← insert? (fun peers => acrossSharedReads? [] init.next peers save) pre [call])
 
-/-- Only the last supplier before a single crossed call can supply an alias. -/
-private def argumentWindow? (work : Prepared p q) (ps : List HostPromise) (ready : State World.probe)
-    (pre : List LinkedUnit) (call save : LinkedUnit) :
-    Option (Rotation ps ready (pre ++ [call,save]) (pre ++ [save,call])) := do
-  guard (save.stmt matches .decl .var _ (.var _))
-  if let some proof := aliasAt? ps ready pre call save then return proof
+/-- Only the last supplier before the peers can supply the bindings a row reads. -/
+private def suppliedReads? (work : Prepared p q) (ps : List HostPromise) (ready : State World.probe)
+    (pre peers : List LinkedUnit) (row : LinkedUnit) :
+    Option (Rotation ps ready (pre ++ (peers ++ [row])) (pre ++ row :: peers)) :=
   match split : pre.reverse with
   | [] => none
-  | owner :: rev =>
+  | owner :: rev => do
     let init ← declaration? work ps ready owner
-    let h ← aliasCall? ps ready rev.reverse owner init call save
+    let h ← supplied? init rev.reverse
+      (← insert? (fun peers => acrossSharedReads? ps init.next peers row) rev.reverse peers)
     return by
       have same := congrArg List.reverse split
       simp only [List.reverse_reverse, List.reverse_cons] at same
@@ -192,21 +169,13 @@ def frameLaw? (work : Prepared p q) (ps : List HostPromise) (ready : State World
       exact a.trans b.symm⟩⟩
   match hit : peers with
   | [call] =>
-    if let some law := argumentWindow? work ps ready pre call row <|> computed? ready ps pre call row then
+    if let some law := computed? ready ps pre call row then
       return by rw [hit]; exact law
   | _ => pure ()
   -- An opaque prefix need not terminate. In that case check the same
   -- operation on each side of this crossing against its complete frame.
-  if let some late := commute? work ps ready (pre ++ peers) row then
-    if let some early := commute? work ps ready pre row then
-      if let some ⟨same⟩ := StateMatch.probe early.next late.next then
-        return ⟨max late.ticks early.ticks,⟨by
-          intro w hw d n enough
-          have a := late.move w hw d n (by omega)
-          have b := early.move w hw d n (by omega)
-          rw [same] at b
-          rw [← List.append_assoc]
-          exact insertion pre peers a b⟩⟩
+  if let some law := insert? (fun peers => commute? work ps ready peers row) pre peers then return law
+  if let some law := suppliedReads? work ps ready pre peers row then return law
   -- A frame certified at this step also proves normal completion of
   -- its supplier. Retain that evidence for every subsequent read.
   let laws := completionLaws ps

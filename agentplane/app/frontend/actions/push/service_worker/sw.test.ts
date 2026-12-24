@@ -400,7 +400,7 @@ describe("service worker notifications", () => {
       profile: "action_service",
       input: { session_id: "session-1", limit: 30, after_cursor: "9007199254740993" },
       change: { all_sessions: true },
-      scope: "Session session-1 · up to 30 events after 9007199254740993",
+      scope: "Session session-1 · up to 30 events after cursor 9007199254740993",
     },
     {
       group: "sessions",

@@ -45,24 +45,12 @@ private def runOne (flagged : Flags) (args : List String)
   -- Use the non-startup checker, but require full physical readback and
   -- exact machine evidence before the staging directory can be promoted.
   if (flagged.goal == .equivalence) && (flagged.emptyMap || flagged.keepGoing ||
-      flagged.deployment.isSome || flagged.callback.isSome || !flagged.host.entries.isEmpty ||
+      flagged.deployment.isSome || !flagged.host.entries.isEmpty ||
       flagged.errorRealm.isSome || flagged.allowCompilation || !flagged.freshGlobals.isEmpty ||
       !flagged.absentGlobals.isEmpty || (!authored && args.length != 3)) then
     IO.println (verdict "rejected" [("reason", .str
       "--equivalence-only requires atomic file output without --placement-only or host configuration")]).compress
     return 1
-  let registration ← try
-    flagged.callback.mapM fun file => do
-      if flagged.deployment.isSome || flagged.errorRealm.isSome || !flagged.host.entries.isEmpty || flagged.emptyMap ||
-          flagged.goal.skipStartup || (if authored then !args.contains "--chunk" || flagged.allowCompilation
-            else args.length != 3) then
-        throw (IO.userError "callback registration requires an atomic certified source log without other hosts")
-      IO.ofExcept (RegistrationConfig.parseLog (← readJson file) flagged.keepGoing)
-    catch e =>
-      IO.println (verdict "rejected" [("reason", .str e.toString)]).compress
-      return 1
-  let callback := registration.map Prod.fst
-  let expected := registration.bind Prod.snd
   if flagged.errorRealm.isSome && flagged.deployment.isSome then
     IO.println (verdict "rejected" [("reason", .str "--reference-error-realm conflicts with --deployment")]).compress
     return 1
@@ -82,7 +70,7 @@ private def runOne (flagged : Flags) (args : List String)
       IO.println (verdict "rejected" [("reason", .str e.toString)]).compress
       return 1
   unless flagged.freshGlobals.isEmpty && flagged.absentGlobals.isEmpty do
-    if flagged.deployment.isSome || flagged.callback.isSome || !FreshGlobal.compatible
+    if flagged.deployment.isSome || !FreshGlobal.compatible
         flagged.host.given (flagged.freshGlobals ++ flagged.absentGlobals) flagged.allowCompilation then
       IO.println (verdict "rejected" [("reason", .str "global observations require an isolated reference world")]).compress
       return 1
@@ -93,8 +81,7 @@ private def runOne (flagged : Flags) (args : List String)
     { budgetMs := flagged.referenceBudgetMs, report := reported
       frameMap := if flagged.frameMap then some frameMap else none
       goal := flagged.goal,
-      reportExchanges := flagged.reportExchanges, deployment, callback,
-      authored, expected }
+      reportExchanges := flagged.reportExchanges, deployment }
   let promises := host.given
   let report (fields : List (String × Json)) : IO (List (String × Json)) := do
     let fields := fields ++ [("mode", .str flagged.goal.label)]
@@ -103,7 +90,6 @@ private def runOne (flagged : Flags) (args : List String)
     let fields := if flagged.freshGlobals.isEmpty then fields else
         fields ++ [("referenceFreshGlobals", Lean.toJson flagged.freshGlobals)]
     let fields := if host.entries.isEmpty then fields else fields ++ [("hostPromises", hostPromisesJson host)]
-    let fields := fields ++ callback.toList.map fun spec => ("callbackRegistration", Lean.toJson spec)
     let fields := if flagged.allowCompilation then
         fields ++ [("referenceStringCompilation", .bool true)] else fields
     let fields := fields ++ flagged.errorRealm.toList.map fun snapshot =>
@@ -234,13 +220,13 @@ private def runOne (flagged : Flags) (args : List String)
           emptyMap
           profile := deployment.profile }
         let input ← IO.ofExcept (graph.push file)
-        let ⟨_, graph, _, _, _, _⟩ ← checkedGraphLog promises module input requests [] false refusal guarantees record
+        let ⟨_, graph, _, _, _⟩ ← checkedGraphLog promises module input requests [] false refusal guarantees record
         return ⟨graph.val.checked.program, none, fun strict =>
           ⟨guarantees.toCheckContext.normalStartup, .ast graph (graph.property.matched strict)⟩⟩
       | some path => do
         let out ← IO.ofExcept (outputDirectory path)
         runSource promises emptyMap sourcePath out work requests standIns keepGoing flagged.maxImportDepth refusal guarantees
-          record expected
+          record
     let single := match requests with
       | [.move request] => [("source", Json.str request.source), ("target", Json.str request.target)]
       | _ => []

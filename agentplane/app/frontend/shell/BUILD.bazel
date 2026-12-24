@@ -111,6 +111,7 @@ ts_library(
     ],
     tsconfig = "//agentplane/app/frontend:tsconfig",
     deps = [
+        ":lazy_screen",
         ":new_version",
         ":shell_css",
         ":sidebar",
@@ -140,10 +141,34 @@ ts_library(
         "//agentplane/app/frontend/sessions:live",
         "//agentplane/app/frontend/sessions:page",
         "//agentplane/app/frontend/sessions:thread_sync",
-        "//agentplane/app/frontend/sessions/electric:sync",
         "//agentplane/app/frontend/system",
         "//agentplane/app/frontend/transport:stream_status",
         "//agentplane/app/frontend/ui:icons",
+    ],
+)
+
+ts_library(
+    name = "lazy_screen",
+    srcs = ["lazy_screen.tsx"],
+    tsconfig = "//agentplane/app/frontend:tsconfig",
+    deps = [
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//util/frontend:chunk_load",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "lazy_screen_test",
+    srcs = ["lazy_screen.test.tsx"],
+    deps = [
+        ":lazy_screen",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/vitest",
+        "//util/frontend:chunk_load",
+        "//util/frontend:react_test_utils",
     ],
 )
 

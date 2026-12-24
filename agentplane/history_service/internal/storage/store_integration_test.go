@@ -1060,7 +1060,7 @@ func TestAnIdentityRunSessionReadsByItsExecutionIdentityIncarnation(t *testing.T
 	assertError(t, err, ErrNotFound)
 	_, err = successorStore.ReadObservations(t.Context(), sessionID, nil, nil, 1)
 	assertError(t, err, ErrNotFound)
-	_, err = successorStore.ReadFollowEntries(t.Context(), sessionID, 0, nil, true)
+	_, err = successorStore.ReadFollowEntries(t.Context(), sessionID, 0, nil, true, nil)
 	assertError(t, err, ErrNotFound)
 	attached := &sessionpb.Attached{SessionId: sessionID.String(), LastCursor: 1}
 	if err := store.RecordFeedState(t.Context(), sessionID, &historypb.SessionFeedState{Attached: attached}); err != nil {

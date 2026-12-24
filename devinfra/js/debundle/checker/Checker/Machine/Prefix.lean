@@ -1,7 +1,7 @@
 module
 
 public import Checker.Machine.Declaration
-public import Checker.Machine.LocalCall
+public import Checker.Machine.HostFree
 public import Checker.Machine.DenseSpread
 public import Checker.Machine.BaseClass
 public import Checker.Machine.Object
@@ -99,21 +99,6 @@ where
       let more := base.extend (.prepend head (.empty head.next))
       (List.append_assoc pre [u] tail) ▸ go (pre := pre ++ [u]) tail more
 
-/-- Entering the conditional, reading the boolean and selecting the branch
-consume three machine transitions before the chosen statement starts. -/
-private def branch? (s : State World.probe) :
-    (u : LinkedUnit) → Option (MachineDeclaration.Budget s u)
-  | (id, .ite (.bool true) t _, env) => do
-    let first ← MachineDeclaration.scalar? s (id, t, env)
-    return ⟨first.threshold + 3, first.next, by
-      intro fuel w hw d
-      match fuel with
-      | 0 | 1 | 2 => rfl
-      | n+3 =>
-        simp only [Nat.add_lt_add_iff_right]
-        exact first.run n w hw d⟩
-  | _ => none
-
 /-- Declaration instantiation already installed the function. Evaluating
 the declaration itself does not allocate a second closure. -/
 private def hoisted? (s : State World.probe) :
@@ -141,7 +126,7 @@ def ordinary? (nativeSpread : Bool) (s : State World.probe) (u : LinkedUnit) :
     MachineDeclaration.baseClass? s u <|> MachineDeclaration.derivedClass? s u <|>
     MachineDenseSpread.sparseBudget? s u <|>
     (if nativeSpread || ordinaryArray then MachineDenseSpread.arrayBudget? s u else none)
-    <|> branch? s u <|> MachineLocalCall.budget? s u
+    <|> HostFree.budget? s u
 
 def prefixBudget? (s : State World.probe) (us : List LinkedUnit) (nativeSpread := true) :
     Option (PrefixBudget s us) :=

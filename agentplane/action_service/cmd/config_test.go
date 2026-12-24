@@ -581,6 +581,7 @@ action_groups:
 		{"history", "wait_for_turn", history, "session_service_history"},
 		{"history", "get_session_summary", history, "session_service_history"},
 		{"history", "read_session_events", history, "session_service_history"},
+		{"history", "list_session_turns", history, "session_service_history"},
 	} {
 		t.Run(test.group+"/"+test.action, func(t *testing.T) {
 			settings := settingsFor(test.group, test.action)

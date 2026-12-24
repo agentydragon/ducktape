@@ -22,7 +22,8 @@ import (
 //
 // The Python fold and the generator that wrote this file (`fold/generate_golden.py`) are in git history
 // at commit a80ac930e0. The file is now a fixture: a deliberate change to this fold's output changes
-// the expectations it makes.
+// the expectations it makes. The browser's port of this fold (`app/frontend/sessions/fold/`) is held
+// to the same file, so such a change goes to both folds.
 //
 //go:embed golden.json
 var goldenJSON []byte

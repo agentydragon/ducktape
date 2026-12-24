@@ -25,7 +25,8 @@ theorem frames_alloc (r R) (o : Obj) : Frames r R (alloc o : M W Addr) := by
     split
     · rename_i objs entry
       refine ⟨by simp [hr], rfl, (fun _ _ => rfl), rfl, (fun _ h => h), ?_, ?_,
-        fun _ h => h, ⟨by simp, rfl⟩, List.prefix_refl _, List.prefix_refl _⟩
+        fun _ h => h, ⟨by simp, rfl⟩, List.prefix_refl _, List.prefix_refl _,
+        ⟨fun q ne => ⟨by simp [Ne.symm ne], rfl⟩, fun _ b h => ⟨b.value, h⟩⟩⟩
       · intro a outside _
         rw [objAt_push entry]
         split

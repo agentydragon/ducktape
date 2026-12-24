@@ -12,10 +12,10 @@ private def require (ok : Bool) (why : String) : IO Unit :=
 
 public def main : IO Unit := do
   let math := StableIntrinsic.standardMathPI
-  let half := row (.binary .div math.readExpr (.num 2))
+  let read := row math.readExpr
   let ps := [HostPromise.intrinsic math]
-  require (runsAhead ps half) "missing admitted Math.PI division"
-  require (!(runsAhead (HostPromise.withoutReads [.binding "Math"] ps).1 half)) "accepted a written binding"
+  require (runsAhead ps read) "missing admitted Math.PI read"
+  require (!(runsAhead (HostPromise.withoutReads [.binding "Math"] ps).1 read)) "accepted a written binding"
   require (!(runsAhead ps (row math.readExpr 2))) "accepted a write into another region"
   let symbol := row (StableIntrinsic.unreplacedSymbol.registryExpr "brand")
   require (runsAhead [.ecmascript] symbol && !runsAhead [] symbol) "registry admitted without its descriptor"

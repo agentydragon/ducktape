@@ -60,6 +60,14 @@ async def test_policy_cleanup_distinguishes_absent_and_replaced_records(catalog:
         assert await manager.get_policy_set(name) == replacement
 
 
+async def test_replacement_serves_records_after_the_controller_exits(catalog: PolicyController) -> None:
+    """A controller that exits, as one does after losing its Lease, is replaced on the listener its clients dial."""
+    identity = await catalog.create_identity("test-restart-survivor", "API-only test identity")
+    await catalog.process.current.kill()
+    # The listener stays open across generations: this call waits in its backlog for the replacement.
+    assert await catalog.get_identity(identity.identity.name) == identity
+
+
 async def test_identity_policy_watch(catalog: PolicyController) -> None:
     identity = await catalog.create_identity("test-agent", "API-only test identity")
     assert identity.identity.uid

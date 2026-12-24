@@ -21,10 +21,10 @@ lines, including comments, not binary size or runtime calls.
 
 | Scope                         | Modules | Example                               |
 | ----------------------------- | ------: | ------------------------------------- |
-| CLI import closure            |     176 | `Checker.Schedule`                    |
-| Test, fixture or example path |     217 | `Checker.Machine.Test.ProjectionTest` |
-| Direct proof audit root       |     187 | `Checker.Arithmetic.Frame`            |
-| Dependency of an audit        |       3 | `Checker.Initializer.Readback`        |
+| CLI import closure            |     166 | `Checker.Schedule`                    |
+| Test, fixture or example path |     220 | `Checker.Machine.Test.ProjectionTest` |
+| Direct proof audit root       |     189 | `Checker.Arithmetic.Frame`            |
+| Dependency of an audit        |       4 | `Checker.Initializer.Readback`        |
 | Support imported by tests     |       6 | `Checker.Registration.Controls`       |
 
 The audit roots come from the literal `modules` lists of `lean_proof_test`

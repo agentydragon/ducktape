@@ -23,7 +23,7 @@ import { CommandProgress } from "./command_progress";
 import { lifecyclePresentation } from "./history_rows";
 import { EvidencePanel, EvidenceToggle } from "./thread_evidence";
 import { StepLine, type StepMark } from "../../../../util/frontend/transcript/step_line";
-import { useThreadSync, type Payload } from "./thread_sync";
+import { useThreadSync, type Payload, type PayloadExtent } from "./thread_sync";
 
 function inputReference(entity: ThreadEntity): ThreadPayloadReference | null {
   switch (entity.entity.case) {
@@ -79,7 +79,7 @@ function PayloadView({
   fallbackText?: string;
   onBodyLoaded?: () => void;
 }): JSX.Element {
-  const { body, error, retry } = useThreadSync().usePayload(reference);
+  const { body, error, retry } = useThreadSync().usePayload(reference, "whole");
   const loadedReference = `${reference.projectionEpoch}:${reference.ownerId}:${reference.field}:${reference.generation}:${reference.revisionCursor}`;
   const reportedLoadedReference = useRef<string | null>(null);
   useEffect(() => {
@@ -113,22 +113,32 @@ function PayloadView({
  * runs cannot depend on whether a reference exists, so the one that needs it is a component. */
 function OptionalPayload({
   reference,
+  extent,
   children,
 }: {
   reference: ThreadPayloadReference | null;
+  extent: PayloadExtent;
   children: (payload: Payload | null) => ReactNode;
 }): JSX.Element {
-  return reference ? <LoadedPayload reference={reference}>{children}</LoadedPayload> : <>{children(null)}</>;
+  return reference ? (
+    <LoadedPayload reference={reference} extent={extent}>
+      {children}
+    </LoadedPayload>
+  ) : (
+    <>{children(null)}</>
+  );
 }
 
 function LoadedPayload({
   reference,
+  extent,
   children,
 }: {
   reference: ThreadPayloadReference;
+  extent: PayloadExtent;
   children: (payload: Payload) => ReactNode;
 }): JSX.Element {
-  return <>{children(useThreadSync().usePayload(reference))}</>;
+  return <>{children(useThreadSync().usePayload(reference, extent))}</>;
 }
 
 function FormattedBody({
@@ -258,7 +268,7 @@ function ReasoningPreview({
   onOverflowChange: (overflows: boolean) => void;
   summaryAside?: ReactNode;
 }): JSX.Element {
-  const { body, error, retry } = useThreadSync().usePayload(reference);
+  const { body, error, retry } = useThreadSync().usePayload(reference, open ? "whole" : "preview");
   const preview = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
@@ -490,11 +500,9 @@ function ToolCard({
           ? "streaming"
           : "incomplete"
         : undefined;
-  // TODO: only if folded lines ever need optimizing. Opening a run reads every call's whole arguments to
-  // draw its one-line summary (`PayloadShape.want` fetches whole bodies); a bounded summary computed in
-  // the thread projection would spare a folded row the fetch.
+  // A folded line draws its summary from the arguments' budgeted prefix.
   return (
-    <OptionalPayload reference={argumentsRef}>
+    <OptionalPayload reference={argumentsRef} extent={opened ? "whole" : "preview"}>
       {(args) => {
         const argumentsBody = args?.body ?? null;
         const call = argumentsBody === null ? null : parseShellCall(item.toolName, argumentsBody);

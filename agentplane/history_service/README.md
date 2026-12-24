@@ -157,7 +157,8 @@ journal deletion is enabled by this RPC.
 
 `FollowSession` reads raw runner entries in cursor order and can keep sending them as they commit.
 Go callers use the generated `historypb.HistoryServiceClient`, as for the other History RPCs.
-The browser continues following fold tables through Electric. Unary reads used by the browser also
+Browser callers follow through the App's Connect facade as a server stream; the browser's thread view
+still follows fold tables through Electric. Unary reads used by the browser also
 have generated ProtoJSON HTTP bindings (`/v1/sessions/...`); the integration app forwards those
 same-origin requests to History over gRPC using its App service SVID. The App SVID has an exact
 service-reader grant; browser-session authorization remains at the App boundary.
@@ -172,6 +173,49 @@ To start at a turn, list turns (below) and follow with `after_cursor` one below 
 An empty `kinds` filter sends every observation. `EventKind` numbers match the fields of the runner's
 `Event.observation` oneof. Ingest stores that number in `session_event.kind` (zero for no known
 observation); `(session_id, kind, cursor)` indexes filtered reads and turn listings.
+
+`view.skip_superseded_deltas` (on `FollowSession` and `ReadSessionEvents`) drops each `TextDelta`,
+`ToolArgumentsDelta` and `ToolOutputDelta` whose item field has a later completion (`ItemCompleted`,
+or `ToolArguments` for argument deltas) at or before the snapshot's committed tail, or a
+`ReadSessionEvents` window's end. History finds completions by reading them forward from a page's
+first delta until each delta's field is resolved, or back with the page for `before_cursor`. Dropped
+deltas count as covered: `through_cursor` passes them and they don't count toward a limit. A
+running item's deltas still stream until its completion commits.
+
+`view.bodies` budgets bodies: `ItemCompleted` text and tool output, `ToolArguments`, input text in
+`CommandAdmitted` and `HarnessUserMessageConfirmed`, and an item field's streamed deltas. The first
+budget matching a body's field and its item's kind applies. An item's kind comes from its
+`ItemStarted`, in the page or read back from the tail. A body over `max_bytes` keeps its first
+`prefix_bytes`, cut back to a character boundary, and the response lists a `BodyCut` with the full and
+kept sizes (`cuts` on the page or on the stream's `entries` frame). An item field's deltas stop at
+`prefix_bytes`, counted from the item's start: the delta that passes it comes cut, with a `BodyCut`
+of that delta's sizes, and later deltas of the field are left out and count as covered. A read that
+starts after the item's start, or after a gap between selected turns, counts the deltas it skipped
+by reading them, until they pass `prefix_bytes`; a follow stream keeps its counts across pages.
+`view.follow_items` names up to 32 items whose bodies and deltas come whole whatever their budget.
+On `FollowSession`, a followed item's `held_through_cursor` names its last entry the reader holds
+whole: before its first `entries` frame, the stream sends the item's later entries through its start,
+whole, in `context` frames of at most 128 entries or 1 MiB. Their `through_cursor` stays at the start.
+With `view.window_context`, the same frames first send what a view needs from at or before the start,
+under the kinds and budgets: the latest `ModelChanged`, `ReasoningEffortChanged` and harness lifecycle
+entry; the latest `TurnStarted` and the latest one naming a model, each with what ended it (its
+`TurnCompleted`, or `HarnessExited` or `HarnessLost`); the confirmed inputs of a turn still open; the
+`ItemStarted` and later entries of items started since the latest `TurnStarted` and not completed,
+and the reconciliations naming them; and the admissions of commands still open, among the last 256
+admitted. Context frames also send, once per stream and ahead of the first frame needing them, the
+entries at or before the start that the stream's entries depend on: a named item's `ItemStarted` and
+the reconciliations naming it, and a named command's `CommandAdmitted` and the entries settling it.
+Items' dependencies need `ITEM_STARTED` among the kinds, and commands' need `COMMAND_ADMITTED`; each
+lookup ends at that entry. On `ReadSessionEvents`, `window_context` fills the response's `context`
+with the window state where the page's first window starts and the dependencies through the page's
+last entry that the page does not hold. An item continued into the window comes as its `ItemStarted`;
+an item read fetches its earlier entries.
+
+`ReadEventBodies` reads on from a cut: up to 100 reads, each naming an entry's cursor and body field,
+from an `offset` the reader holds or only the `last_bytes`, from one snapshot. A read may also name a
+running item's streamed delta; its body is that item field's deltas from it on, through the field's
+completion or the tail. Bodies come in request order until `max_bytes` (at most 4 MiB): the body the
+budget ends in comes cut back to a character boundary, and later reads are left out.
 
 `entries` and `caught_up` frames report `through_cursor`, the highest cursor covered by sent entries
 or the filter. Correction frames retain the last such cursor. Resume with `after_cursor` equal to the
@@ -222,15 +266,17 @@ kind, counted from the row and block cursor indexes in the listing's snapshot.
 
 `ReadSessionEvents` reads one page of at most 1,000 entries from the window its request selects:
 after `after_cursor` (no selection reads from the beginning), the newest entries below
-`before_cursor`, up to 20 turns by ID, or up to 32 items by ID. A selected turn covers its listed range, widened back to the
+`before_cursor`, up to 20 turns by ID, up to 32 items by ID, or up to 32 commands by ID. A selected turn covers its listed range, widened back to the
 earliest `HarnessUserMessageConfirmed` naming it after the previous `TurnStarted`, since a Sampler
 confirms inputs before it starts their turn. Touching turn ranges merge; cursors between selected
 turns are outside the page, so `removed` and `settlements` omit them. A selected item covers its
 `ItemStarted` through its first `ItemCompleted`, or the tail while it has none, plus the later
 `ConversationReconciled` entries that name it; other items' entries in that span are left out. No
 index holds item IDs, so History finds each item's start by reading `ItemStarted` entries back from
-the tail. `ItemIds.after_cursor` continues an item page cut at its limit. `kinds` filters inside the
-window.
+the tail. `ItemIds.after_cursor` continues an item page cut at its limit. A selected command covers
+its `CommandAdmitted` and the later entries settling it, through the tail, found by reading
+admissions back from the tail; a command not yet admitted has none, since its reader knows it from
+sending it. `CommandIds.after_cursor` continues likewise. `kinds` filters inside the window.
 
 Normal read scope is applied in SQL before pagination, projection, or evidence lookup. It covers
 summary reads and batches, Sandbox discovery, raw event and observation pages, Thread entities,
@@ -243,13 +289,13 @@ reads require a newly authorized call.
 Backend reads are granted by `reader_service_callers`; there is no `reader_accounts` setting, and the
 strict settings model refuses the key. Errors carry a gRPC status and fixed detail:
 
-| Status              | Cause                                                                                                                                                                                                                         |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `NOT_FOUND`         | The Session is missing or outside the caller's retained Identity scope, or has no such turn or item.                                                                                                                          |
-| `OUT_OF_RANGE`      | `after_cursor` exceeds the committed tail.                                                                                                                                                                                    |
-| `INVALID_ARGUMENT`  | Invalid Session UUID, absent start, unspecified/unknown kind, a page cursor past the committed tail, a turn limit outside 1 to 100, or a page selecting no turn or item, more than 20 turns or 32 items, or an empty item ID. |
-| `PERMISSION_DENIED` | The RPC method is not admitted by this service's method policy.                                                                                                                                                               |
-| `UNAUTHENTICATED`   | Missing or invalid caller credentials.                                                                                                                                                                                        |
+| Status              | Cause                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NOT_FOUND`         | The Session is missing or outside the caller's retained Identity scope, or has no such turn or item, or no entry at a body read's cursor.                                                                                                                                                                                                             |
+| `OUT_OF_RANGE`      | `after_cursor` exceeds the committed tail.                                                                                                                                                                                                                                                                                                            |
+| `INVALID_ARGUMENT`  | Invalid Session UUID, absent start, unspecified/unknown kind, a page cursor past the committed tail, a turn limit outside 1 to 100, or a page selecting no turn or item, more than 20 turns or 32 items, an empty item ID, a malformed body budget or followed item, or a body read naming no body of its field or starting off a character boundary. |
+| `PERMISSION_DENIED` | The RPC method is not admitted by this service's method policy.                                                                                                                                                                                                                                                                                       |
+| `UNAUTHENTICATED`   | Missing or invalid caller credentials.                                                                                                                                                                                                                                                                                                                |
 
 ## Session writer and execution Sandbox
 

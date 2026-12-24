@@ -25,6 +25,10 @@ machine agreement at every budget.
    checks the binding or alias. Check the authored edge lists as well as
    owners. `import_order` alone gives priority and can leave a dependency
    that forces a different traversal.
+   Run [`checker_selector_candidates_test`](../checker/Checker/Selector/Test/CandidatesTest.lean)
+   to compare indexed and exhaustive matches. A repeated literal in a
+   multi-declarator statement must keep both unit positions and a single
+   statement position. Check the later matches stay in source order.
    For trial batches, `authored_spec_test` compares each verdict and receipt
    with a separate run across a refused write to an imported binding.
    [`applyResolved`](Cli/Application/RunAuthored.lean) starts each layout check
@@ -37,8 +41,21 @@ machine agreement at every budget.
    public name and address pairs. [Lookup](../EsmSplit/CoreJS/Modules/EntryExports.lean)
    additionally needs unique public names to turn permutation into
    agreement on the address returned for every key.
-   The [display fixture](../checker/Checker/Display/Test/MoveTest.lean) consumes a saved
-   ordered machine family for a renamed live export. The [reply fixture](../checker/Checker/Reply/Test/BranchTest.lean)
+   Build [`checker_resolved_test`](../checker/Checker/Test/ResolvedTest.lean)
+   to check local aliases, repeated providers, bare requests and binding
+   order in `ImportProviders.usedBy`. Run [`batch_move_test`](tests/scheduling/batch_move_test.mjs)
+   for a missing provider and `graph_realization_axioms_test` for
+   `GraphState.inspectBatch_checked` and `GraphState.applyAll_preservesPublicExports`.
+   For hoist indexing, `corejs_cell_footprint_axioms_test` audits
+   `CoreJS.initFunctions_eq_indexed` for every list of linked units.
+   [`hoist_capture_test`](../checker/Checker/Test/HoistCaptureTest.lean)
+   returns to the first module after a hoist in another module. Check
+   both captures, including a redirected call. Two opaque providers
+   share the first binding address but disagree on later bindings.
+   Compare the complete state at the missing destination, including
+   the earlier write and the allocation before failure.
+   The [rename test](tests/bindings/rename_binding_test.mjs) checks a renamed live
+   export across a writer that throws. The [reply fixture](../checker/Checker/Reply/Test/BranchTest.lean)
    distinguishes the stale binding on a truthy reply and checks that a
    throwing microtask leaves no successful observation.
 3. **Saved schedule guarantee.** [`MoveProof.holds`](../checker/Checker/LegacyHolds.lean)
@@ -79,11 +96,6 @@ machine agreement at every budget.
    For all strict files, [`PublishedStartup`](../checker/Checker/Graph/Trace.lean)
    also retains entry export agreement and the all-bound machine proof.
    Only then can the staged directory replace the destination.
-
-The [ordered callback replay](tests/scheduling/ordered_second_site_test.mjs) pins the accepted
-singleton batch and rename around a refused operation. It compares published
-files against strict replay and calls the retained writer. A two-child batch
-with the right accepted positions must fail before startup or publication.
 
 The [Bazel action](materialize.py) passes a manifest and checks exit status,
 verdict status and the entry file. It relies on the checker for certification.
@@ -417,7 +429,12 @@ alone could miss.
   through staged readback and `var_call_sequence_test` for an abrupt
   middle call and callback access. Audit `machine_region_exchange_axioms_test`,
   `machine_private_reset_axioms_test`, `isolated_initializer_axioms_test`
-  and `kept_crossing_axioms_test`.
+  and `checker_machine_footprint_axioms_test`.
+- [Statement footprints](ALGORITHM.md#statement-footprints): run
+  `checker_machine_footprint_test` and `corpus_captures_test`. After an opaque
+  host call, a constant may pass a local read or call. Refuse a call passing
+  a read of the binding it writes, a read of an object the host received, and any
+  move across the host call. Audit `checker_machine_footprint_axioms_test`.
 - [Two live aliases](debug/plain_trust/README.md) start at zero. Check
   the writer in the requested file with Acorn. After the two setters the
   entry must expose `[7, 0, 0]` then `[7, 9, 0]`, including the snapshot.
@@ -492,7 +509,7 @@ control, change the body to `return f();` and the last declaration to
 Advancing the initializer would change it to `"later"`. Require refusal.
 
 For a closure passed to an identity function, run `installed_forwarded_closure_test`,
-`closure_test` and `forwarded_closure_axioms_test`. The installed check used to
+`closure_test` and `checker_machine_host_free_axioms_test`. The installed check used to
 compare two recursive-evaluator depths after it had already compared the
 machine thresholds and complete stores. It now publishes the checked machine
 family directly; the verified swap suffices for the historical test audit.
@@ -529,6 +546,12 @@ entry too would change its value to 15. Reject that layout.
 
 ### Staged output checks
 
+- Run `shared_summary_rows_axioms_test` for [glue exports](../EsmSplit/Split.lean)
+  and [indexed modules](../EsmSplit/CoreJS/Transformation/Split/SplitProgram.lean).
+  `attachExports_eq` and `moduleOfIndexed_eq` compare the shared array with
+  the list-based model. Check public aliases with `named_exports_test` and
+  ordered provider requests with `batch_move_test`.
+
 - [Graph output](../checker/Checker/Graph/Output.lean) shares preparation, name
   restoration and staged verification. In [the live counter test](tests/corpus/corpus_exports_test.mjs),
   check that the CLI and fixture publish identical entry and counter files.
@@ -560,8 +583,13 @@ and require a stop without publication when the result exceeds the limit.
 
 **Selector diagnostics.** `selector_resolution_test` covers a three-way
 anonymous collision, two named groups claiming one declaration and duplicate
-pins alongside an unmatched template. `operations_selector_output_test`
-keeps the separate case of two declarations sharing one `var` binding.
+pins alongside an unmatched template. For anonymous claims, check that
+`claimUnit` selects only the final statement across zero or two intervening
+statements, including an assignment. Exercise alpha-renamed identifiers,
+nested gaps, a collision on the target and rejection of a trailing gap.
+`Checked.anonymousStatement` still requires a single anonymous source unit.
+`checker_selector_output_test` keeps the separate case of two declarations
+sharing one `var` binding.
 
 **Deferred replay.** `//devinfra/js/debundle/selectors:deferred_test`
 checks a delayed dependency alongside a failed replay, ambiguous anchors
@@ -636,21 +664,17 @@ it before its base.
 Run `checker_machine_class_members_test` and
 `checker_machine_class_members_axioms_test` for lexical class keys.
 Check the cutoff, symbol identity, merged accessors, deferred field keys
-and rejection of shadowed, host and coercing inputs. In
-`machine_heritage_test`, check a subclass with an aliased parent and a
+and rejection of shadowed, host and coercing inputs. For 70 literal methods,
+compare the complete published state with the machine at 286 ticks, require
+fuel exhaustion at 285 and reject a final key that reads the uninitialized
+class name. Check that the machine throws a reference error for that key.
+In `machine_heritage_test`, check a subclass with an aliased parent and a
 copied key at 15 and 16 ticks. Run `linked_class_pivot_test` for the
 exported subclass and a move before its key is initialized.
 
 Run `//devinfra/js/debundle:linked_pivot_check_test` for unit matching.
 Check shadowed bindings and the first mismatched capture across direct
 and indexed lookups in a two-row schedule.
-
-For callback publication, `registration_config_axioms_test` checks
-`SecondSite.published` and its caller `Checked.published`. Run it with
-`second_site_axioms_test`, `ordered_delivery_axioms_test` and
-`callback_startup_axioms_test` in the checker package. In the CLI package,
-`ordered_second_site_test` compares the files from strict and pinned replay
-and rejects a pin that includes the refused rename.
 
 For the final equivalence check, run `authored_spec_test` (located
 exchange refusal versus an explicit exchange report) and `host_profile_test`
@@ -682,24 +706,63 @@ inside allocations in `reached_fields_test`. Audit the heap frame in
 `machine_path_array_axioms_test`, `machine_nested_array_axioms_test` and
 `rotation_observation_axioms_test`.
 
+For record allocation, `machine_nested_array_axioms_test` audits
+`MachineLiteralObject.splitField`, `MachineLiteralObject.check?` and
+`MachineNestedArray.literalRecord`. It checks `MachineNestedArray.cons`,
+`array` and `field` for replay across nested writes,
+`MachineNestedArray.prepareOn?` for deferred publication and
+`prepareOn?_indexed` for equality with direct binding lookup. In
+`machine_literal_budget_test`, `indexedPublication` reverses two bindings
+for the same name. Compare the full heap with machine execution after
+allocating sibling arrays and overwriting a property. Include the array
+that became unreachable. The last array reads an operand directly and
+under negation. Reject an uninitialized operand at that point, a read
+outside the private regions, the wrong destination after a scope change
+and a frozen cell in the original scope.
+Audit `MachineObject.writesRun`,
+`check?`, `publication?` and `budget?` in `machine_literal_budget_axioms_test`.
+Run `machine_literal_budget_test` to compare the full state and fuel
+boundary with ordinary execution for distinct keys, a duplicate overwrite,
+computed keys and a nested record. Check lexical initialization and refusal
+of frozen `var` writes there too. `reached_fields_test` compares the
+declaration and host allocation states across 8,192 fields, checks source
+order and rejects moving a record across a call that reads its destination.
+
 When extending an allocation planner, include any new initializer roots
 in `HostRotation.allocationCandidate`. Recheck `reached_fields_test` for
 independent and conflicting property reads and `record_rotation_test`
 for host-dependent moves. After changing the proposed private heap, also
 check `reached_peers_test` and the captured reader in `reached_fields_test`:
 a peer calling the reader must still block moving the value it reads.
-For host rotation, audit `HostRotation.PeerRoots.extend?`, `PeerRoots.check?`,
-`peerIndex_eq`, `acrossReading?`,
-`planWindow?` and `allocation?` in `rotation_observation_axioms_test`.
+For host rotation, audit `HostRotation.PeerRoots.extend?`, `PeerRoots.resume`,
+`PeerRoots.check?`, `peerIndex_eq`, `acrossReading?`, `localWindow?`, `planWindow?`,
+`prepareAllocation?` and `allocation?` in `rotation_observation_axioms_test`.
+Audit `Compose.Driver.scan` and the history traversal in
+`joint_decision_axioms_test`. In `reached_fields_test`, `allocationFrame`
+must reject an incomplete frame before returning a deferred write. With
+the complete frame, compare the successor to ordinary machine execution.
 Run `record_rotation_test` and `reached_fields_test`. The latter checks
 successive declarations crossing a call that captures a separate binding.
 A second delayed call reading the moved binding must still block the
 move. The `allocationFrame` case also checks that a saved frame retains
 the binding reached through a hoisted reader. It rejects a mask missing
 that indirect target and a mask missing a later call's direct capture,
-then accepts the extended mask. The `peerRoots` case checks a cell past
+then accepts the extended mask. Resume the traversal after two delayed
+calls and check that a newly reached reader exposes its target while an
+independent binding stays private. Omitting a call from the worklist or
+its reader's target from the visited set must fail the check.
+
+The `peerRoots` case checks a cell past
 the end of the heap, an object handed to the host, and refusal to extend
-the index through an `await` that retains its environment.
+the index through an `await` that retains its environment. After assigning
+an object to the cell, the stale mask must fail and a fresh traversal must
+find the object's region.
+Between two scalar declarations,
+`allocationFrame` checks that allocation planning declines a regular
+expression, `localWindow?` accepts it, and the next allocation can use
+the returned frame. Both rules must reject the hoisted reader's target.
+The batch cases check that a hoisted reader blocks moving the expression
+only when the delayed call can reach the reader.
 Recheck `machine_batch_axioms_test`
 for composition with the residual exchange proof.
 
@@ -713,13 +776,10 @@ For physical publication run `keep_going_test` (refused then accepted rename and
 `operations_graph_realization_test` (stale physical spelling), `authored_spec_test` and
 `certified_startup_test`. See the [proof map](../PROOF_MAP.md).
 
-For the authored publication boundary, run `selector_registration_test`,
-`spec_comments_test` and `registration_config_axioms_test`. The
+For the authored publication boundary, run `selector_registration_test`
+and `spec_comments_test`. The
 `operation_log_no_selector_publication_test` checks that shared publication
 can compile independently of selector resolution and realization.
-`authored_publication_no_ordered_replay_test` keeps ordered log replay out
-of the authored path. Run `ordered_second_site_test` for the log consumer
-and `registration_config_axioms_test` for both proof modules.
 
 For request changes, check `Operation.parseLog` and `Operation.checkEntry` before
 `GraphState.apply`. Run `:operation_log_no_checker_test` in this package to

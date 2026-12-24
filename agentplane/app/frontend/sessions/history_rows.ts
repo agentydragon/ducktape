@@ -233,8 +233,13 @@ export function historyRows(segments: readonly ThreadEntity[]): HistoryRow[] {
   return rows;
 }
 
+/** The key of the row an entity starts. */
+export function entityRowKey(entity: ThreadEntity): string {
+  return `${entity.entity.case}:${entity.entityId}`;
+}
+
 export function rowKey(row: HistoryRow): string {
-  return `${row.entities[0].entity.case}:${row.entities[0].entityId}`;
+  return entityRowKey(row.entities[0]);
 }
 
 /** "12 tool calls, 3 reasoning steps": each kind counted separately, so a mixed run reads at a

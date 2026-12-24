@@ -118,7 +118,7 @@ private def literal? (ps : List HostPromise) (s : State World.probe) (env : Env)
       let .isTrue same := (inferInstance : Decidable (b = a)) | none
       have stable : ∀ w, HostPromise.Worlds ps w → StableIntrinsic.objectFreeze.Satisfied w :=
         fun w hw => HostPromise.closure_worlds hw _ mem
-      return ⟨record.cost+1+12,.obj a,u,fun w hw r => operand (stable w hw) (record.operand w r),by
+      return ⟨⟨record.cost+1+12,.obj a,u,by
         intro w hw d
         have frozen := wi_freeze w d own record.next
         rw [ran,same,transportResult] at frozen
@@ -131,7 +131,8 @@ private def literal? (ps : List HostPromise) (s : State World.probe) (env : Env)
           pure (.props env addr fields, [.objectDone addr])
         change ((Next.over k <$> guarded start) >>= Machine.run (n+record.cost)) (linkState w d s) = _
         simp only [start,map_eq_pure_bind,guarded,attempt,M.bind_apply,linked]
-        exact record.step w d k n⟩
+        exact record.step w d k n⟩,
+        fun w hw r => operand (stable w hw) (record.operand w r)⟩
     | _ => none
   | _ => none
 

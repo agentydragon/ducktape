@@ -10,7 +10,7 @@ import { ItemKind } from "../../../proto/event_pb";
 import { ChronologicalDebugProvider, useOpenChronologicalDebug } from "../sessions/chronological_debug";
 import { HistoryRowView } from "../sessions/history_row_views";
 import { historyRows } from "../sessions/history_rows";
-import { revealEvidenceOnTap } from "../sessions/thread_evidence";
+import { ProjectionEpochContext, revealEvidenceOnTap } from "../sessions/thread_evidence";
 import { testEntity, testItem } from "../sessions/testing/entity";
 import { reference, serving } from "../sessions/testing/state";
 import { ThreadSyncContext } from "../sessions/thread_sync";
@@ -33,17 +33,20 @@ function HistoryRowVisual({
     <QueryClientProvider client={client}>
       <ChronologicalDebugProvider threadId={IDLE_THREAD}>
         <ThreadSyncContext.Provider value={serving(bodies)}>
-          <RetainedDisclosureProvider>
-            <div style={{ width, marginInline: "auto", overflowY: "auto", scrollbarGutter: "stable" }}>
-              {/* Keep the shell's side gutters and leave room for the keyboard focus outline. */}
-              {/* VirtualizedHistory owns this delegated handler in the app; keep it around the isolated row. */}
-              <div data-testid="history-row-frame" onClick={revealEvidenceOnTap} style={{ padding: "6px 16px" }}>
-                <div data-testid="history-row">
-                  <HistoryRowView threadId={IDLE_THREAD} row={row} live={() => true} />
+          {/* The thread page provides its Session summary's epoch; the rows' stands in for it. */}
+          <ProjectionEpochContext.Provider value={row.entities[0].projectionEpoch}>
+            <RetainedDisclosureProvider>
+              <div style={{ width, marginInline: "auto", overflowY: "auto", scrollbarGutter: "stable" }}>
+                {/* Keep the shell's side gutters and leave room for the keyboard focus outline. */}
+                {/* VirtualizedHistory owns this delegated handler in the app; keep it around the isolated row. */}
+                <div data-testid="history-row-frame" onClick={revealEvidenceOnTap} style={{ padding: "6px 16px" }}>
+                  <div data-testid="history-row">
+                    <HistoryRowView threadId={IDLE_THREAD} row={row} live={() => true} />
+                  </div>
                 </div>
               </div>
-            </div>
-          </RetainedDisclosureProvider>
+            </RetainedDisclosureProvider>
+          </ProjectionEpochContext.Provider>
         </ThreadSyncContext.Provider>
       </ChronologicalDebugProvider>
     </QueryClientProvider>

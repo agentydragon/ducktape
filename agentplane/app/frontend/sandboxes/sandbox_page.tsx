@@ -7,7 +7,7 @@ import { ActionIcon, Alert, Anchor, Button, Group, Menu, Stack, Switch, Tabs, Te
 import { IconDotsVertical, IconPlus, IconTrash } from "../ui/icons";
 import { GrafanaIcon, HeadlampIcon, LangfuseIcon } from "../ui/brand_icons";
 import { type JSX, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { displayableError } from "../transport/client";
 import { archiveThread, findThread, getThread, type ThreadView } from "../sessions/client";
@@ -26,7 +26,7 @@ import { SandboxConsole } from "./sandbox_console";
 import { StatusView } from "./sandbox_status_view";
 import { containerStatuses, hasVmConsole, sandboxReady, sandboxSummary, sandboxSuspended } from "./sandbox_status";
 import { sessionActivityFresh } from "../sessions/thread_status";
-import { pendingThread } from "../sessions/authored_client";
+import { pendingThread, threadPath } from "../sessions/authored_client";
 import { NewThreadForm } from "../sessions/new_thread_form";
 import { SandboxThreadsTable } from "../sessions/sandbox_threads";
 import { useThreadsLive } from "../sessions/live";
@@ -84,6 +84,24 @@ function notReadyReason(sandbox: EnvironmentDescriptor): JSX.Element {
       </>
     );
   return <>Sandbox: {sandboxSummary(sandbox).label}. See Status for details.</>;
+}
+
+/** The `/sandboxes/:name` route: each Sandbox gets a fresh page, forms included. */
+export function SandboxRoute(): JSX.Element {
+  const { name } = useParams();
+  if (name === undefined) throw new Error("route parameter name is missing");
+  const navigate = useNavigate();
+  return (
+    <SandboxPage
+      key={name}
+      name={name}
+      onBack={() => void navigate("/sandboxes")}
+      onOpenThread={(threadId) => {
+        const pending = sessionStorage.getItem(pendingThread(threadId));
+        void navigate(pending ? threadPath(pending, threadId) : "/threads/" + encodeURIComponent(threadId));
+      }}
+    />
+  );
 }
 
 export function SandboxPage({

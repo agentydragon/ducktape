@@ -22,10 +22,10 @@ guarantee is <../SPEC.md>; this is how they are computed.
    template uses without declaring (pinning by use site) is placed at each
    non-import top-level declaration of the identifier it bound in that match;
    a match where it bound none, or two identifiers, yields no row.
-   An anonymous `source_match` context matches a fixed contiguous statement
-   window. Its row projects only the final statement's source unit; context source units
-   add no claims and never collide. Free-identifier bindings are
-   threaded through the whole window.
+   An anonymous `source_match` can use `STMT_LIST` gaps before its final
+   statement. Its row projects only that statement's source unit. Context
+   and skipped statements add no claims and never collide. Free-identifier
+   bindings are threaded through the matched statements across gaps.
 3. **References.** Each entity's rows are narrowed by the entities its
    template names until nothing changes (§ Template references).
 4. **Decision.** Each target is decided on its own rows: one distinct place

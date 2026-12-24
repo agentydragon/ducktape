@@ -62,6 +62,7 @@ py_library(
         "//cluster/cdk8s/providers/litellm:key",
         "//cluster/cdk8s/providers/litellm:providerconfig",
         "//cluster/cdk8s/providers/litellm:team",
+        "//model_catalog:catalog",
         "//model_catalog:policies",
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",

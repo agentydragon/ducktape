@@ -1768,6 +1768,21 @@ describe("card decision buttons capability", () => {
     ["sessions", "get_session", { session_id: "session-1" }],
     ["sessions", "list_sessions", { limit: 0 }],
     ["history", "read_session_events", { session_id: "session-1", after_cursor: "9007199254740993", limit: 50 }],
+    [
+      "history",
+      "read_session_events",
+      {
+        session_id: "session-1",
+        items: { item_ids: ["item-1"], after_cursor: "4" },
+        limit: 50,
+        kinds: ["EVENT_KIND_ITEM_COMPLETED"],
+        view: {
+          bodies: [{ field: "BODY_FIELD_TOOL_OUTPUT", max_bytes: 4096, prefix_bytes: 512 }],
+          window_context: true,
+        },
+      },
+    ],
+    ["history", "list_session_turns", { session_id: "session-1", limit: 20, before_turn_id: "turn-9" }],
     ["sessions", "get_dispatch", { command_id: "command-1" }],
     ["history", "read_turns", { session_id: "session-1", count: 5, page_cursor: "next" }],
     ["history", "wait_for_turn", { session_id: "session-1", after_cursor: "12", wait_seconds: 15 }],

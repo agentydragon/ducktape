@@ -1,3 +1,4 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 
 package(default_visibility = ["//agentplane/history_service:__subpackages__"])
@@ -50,4 +51,12 @@ go_test(
 exports_files(
     ["golden.json"],
     visibility = ["//agentplane/history_service:__subpackages__"],
+)
+
+# The browser's port of this fold is checked against the same scenarios.
+js_library(
+    name = "golden_js",
+    testonly = True,
+    srcs = ["golden.json"],
+    visibility = ["//agentplane/app/frontend/sessions/fold:__pkg__"],
 )

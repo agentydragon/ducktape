@@ -2,6 +2,7 @@ module
 
 public import Checker.Machine.Initializer
 public import EsmSplit.CoreJS.Footprint.CellsAgree
+public import EsmSplit.CoreJS.Footprint.PropertyReadFootprint
 public import EsmSplit.CoreJS.Host.HostPromise
 public import EsmSplit.CoreJS.Machine.MachineStableIntrinsic
 public import EsmSplit.CoreJS.OwnDataRead
@@ -44,6 +45,18 @@ theorem Reads.member {key : String} (base : Reads s env a i x)
     (get : ∀ n, getProp (Machine.call n) x (.str key) s = .ok v s) :
     Reads s env (.get a (.str key)) (i + 4) v :=
   Evaluates.member base get
+
+/-- The key is evaluated before the receiver, then the
+[in operator](https://tc39.es/ecma262/#sec-relational-operators-runtime-semantics-evaluation)
+calls HasProperty. -/
+theorem Reads.presence {key : String} (base : Reads s env a i x)
+    (test : hasProp (.str key) x s = .ok v s) :
+    Reads s env (.hasProp (.str (.text key)) a) (i + 4) v := by
+  intro k n
+  rw [show n + (i + 4) = n + 1 + i + 1 + 1 + 1 by omega]
+  change Machine.run (n + 1 + i) (.expr env a, .hasBase (.str key) :: k) s = _
+  rw [base]
+  exact resumeValue test k n
 
 /-- The direct branch of [ApplyStringOrNumericBinaryOperator](https://tc39.es/ecma262/#sec-applystringornumericbinaryoperator)
 and comparisons. Prove success for any call implementation. An object
@@ -229,6 +242,77 @@ def path? (stable : Addr → Prop) [DecidablePred stable] (s : State w) (env : E
     | _ => none
   | _ => none
 
+/-- Heap facts a read can depend on. An object row is compared as a whole.
+A failed lookup also passes through Object.prototype, which other code may
+change as long as it does not define the key there. -/
+inductive Fact where
+  | object (a : Addr)
+  | rootAbsent (key : String)
+
+@[expose] def Fact.Kept (ready : State u) (s : State w) : Fact → Prop
+  | .object a => s.objAt a = ready.objAt a
+  | .rootAbsent key => ready.RootOwnAbsent (.str key) → s.RootOwnAbsent (.str key)
+
+theorem Fact.same {ready : State u} {s : State w} (f : Fact) (rows : ∀ a, s.objAt a = ready.objAt a) :
+    f.Kept ready s := by
+  cases f with
+  | object a => exact rows a
+  | rootAbsent key =>
+    intro absent
+    unfold State.RootOwnAbsent at absent ⊢
+    rwa [rows]
+
+/-- Permit object rows and absent prototype keys separately. -/
+@[expose] def Fact.within (objects : Addr → Prop) (absent : String → Prop) : Fact → Prop
+  | .object a => objects a
+  | .rootAbsent key => absent key
+
+instance {objects : Addr → Prop} {absent : String → Prop} [DecidablePred objects] [DecidablePred absent] :
+    DecidablePred (Fact.within objects absent)
+  | .object a => inferInstanceAs (Decidable (objects a))
+  | .rootAbsent key => inferInstanceAs (Decidable (absent key))
+
+/-- The lookup on an ordinary receiver either stops at its own descriptor
+or misses both the receiver and Object.prototype. Other chains are refused. -/
+inductive Presence (stable : Fact → Prop) (s : State w) (a : Addr) (key : String) : Bool → Prop where
+  | own {o p} (found : s.objAt a = some o) (ordinary : o.proxy = none)
+      (slot : o.props.lookup (.str key) = some p) (known : p ≠ .unobserved) : Presence stable s a key true
+  | absent (keep : stable (.rootAbsent key)) (miss : AbsentProperty s a objectProto key) :
+      Presence stable s a key false
+
+private def presence? (stable : Fact → Prop) [DecidablePred stable] (s : State w) (a : Addr) (key : String) :
+    Option ((b : Bool) × PLift (Presence stable s a key b)) := do
+  let ⟨o, found⟩ ← (s.objAt a).attach
+  let .isTrue ordinary := (inferInstance : Decidable (o.proxy = none)) | none
+  match slot : o.props.lookup (.str key) with
+  | some .unobserved => none
+  | some (.data ..) | some (.accessor ..) | some (.named ..) =>
+    return ⟨true, ⟨.own found ordinary slot (by simp)⟩⟩
+  | none =>
+    let ⟨p, parent⟩ ← (s.objAt objectProto).attach
+    let .isTrue keep := (inferInstance : Decidable (stable (.rootAbsent key))) | none
+    let .isTrue receiver := (inferInstance : Decidable (o.proto = some objectProto ∧ o.integerView = none)) | none
+    let .isTrue root := (inferInstance : Decidable (p.proto = none ∧ p.integerView = none ∧
+      p.proxy = none ∧ p.props.lookup (.str key) = none)) | none
+    return ⟨false, ⟨.absent keep ⟨⟨o, found, receiver.1, receiver.2, ordinary, slot⟩, ⟨p, parent, root⟩⟩⟩⟩
+
+private theorem Presence.absentAt {stable : Fact → Prop} {ready : State u} {s : State w} {addr : Addr} {key : String}
+    (h : Presence stable ready addr key false) (safe : stable (.object addr))
+    (kept : ∀ f, stable f → f.Kept ready s) : AbsentProperty s addr objectProto key := by
+  cases h with
+  | absent keep miss =>
+    obtain ⟨o, found, rest⟩ := miss.receiverRecord
+    exact ⟨⟨o, (kept _ safe).trans found, rest⟩, kept _ keep miss.parentRecord⟩
+
+private theorem Presence.test {stable : Fact → Prop} {ready : State u} {s : State w} {addr : Addr} {key : String}
+    {b : Bool} (h : Presence stable ready addr key b) (safe : stable (.object addr))
+    (kept : ∀ f, stable f → f.Kept ready s) : hasProp (.str key) (.obj addr) s = .ok (.bool b) s := by
+  cases b with
+  | false => exact ((h.absentAt safe kept).observe (by decide) (Machine.call 0)).2
+  | true =>
+    cases h with
+    | own found ordinary slot known => exact hasProp_own ((kept _ safe).trans found) ordinary slot known
+
 private def binary? (op : BinOp) (left : Projection s env a) (right : Projection s env b) :
     Option (Projection s env (.binary op a b)) := do
   let ⟨value, ok⟩ ← directBinary? w op left.value right.value
@@ -284,17 +368,24 @@ inductive Unary : UnOp → Val → Val → Prop where
   | pos (n : Float) : Unary .pos (.num n) (.num n)
   | neg (n : Float) : Unary .neg (.num n) (.num (-n))
   | not (b : Bool) : Unary .not (.bool b) (.bool (!b))
+  | text (t : JSString) : Unary .toString (.str t) (.str t)
 
 /-- Retain the original operands and all-world operator equations for the
 audit; machine costs do not describe the evaluator's fuel. -/
-inductive Evidence (stable : Addr → Prop) (entries : List StableIntrinsic) (ready : State u) (env : Env) :
+inductive Evidence (stable : Fact → Prop) (entries : List StableIntrinsic) (ready : State u) (env : Env) :
     Expr → Val → List Addr → Nat → Prop where
   | literal {e v} (hit : Expr.literalValue? e = some v) : Evidence stable entries ready env e v [] 1
   | named {name src v mutable} (linked : env.vars.lookup name = some src)
       (live : ready.cellAt src = some ⟨some v, mutable⟩) :
       Evidence stable entries ready env (.var name) v [src] 1
-  | member {base key} (path : Path stable ready env (.get base key)) :
+  | member {base key} (path : Path (fun a => stable (.object a)) ready env (.get base key)) :
       Evidence stable entries ready env (.get base key) path.value [path.root] (pathExtra (.get base key) + 1)
+  | missing {base key a} (path : Path (fun a => stable (.object a)) ready env base) (receiver : path.value = .obj a)
+      (safe : stable (.object a)) (lookup : Presence stable ready a key false) :
+      Evidence stable entries ready env (.get base (.str (.text key))) .undef [path.root] (pathExtra base + 5)
+  | presence {base key a b} (path : Path (fun a => stable (.object a)) ready env base) (receiver : path.value = .obj a)
+      (safe : stable (.object a)) (lookup : Presence stable ready a key b) :
+      Evidence stable entries ready env (.hasProp (.str (.text key)) base) (.bool b) [path.root] (pathExtra base + 5)
   | direct {d : StableIntrinsic} (mem : d ∈ entries) (read : d.DirectRead) :
       Evidence stable entries ready env d.readExpr d.property.value.val [] 7
   | unary {a x op v cells i} (operand : Evidence stable entries ready env a x cells i) (ok : Unary op x v) :
@@ -319,7 +410,7 @@ abbrev Preserves (ready : State u) (cells : List Addr) (t : State w) :=
 theorem Evidence.replay {stable entries e cells cost} {ready : State u}
     (h : Evidence stable entries ready env e v cells cost)
     (hw : StableIntrinsic.Worlds entries w) (same : Preserves ready cells s)
-    (heap : ∀ a, stable a → s.objAt a = ready.objAt a) :
+    (heap : ∀ f, stable f → f.Kept ready s) :
     Reads s env e cost v := by
   induction h with
   | literal hit => exact Reads.literal hit
@@ -327,7 +418,13 @@ theorem Evidence.replay {stable entries e cells cost} {ready : State u}
     exact Reads.named (by
       simp only [readVar, linked, M.bind_apply, getState, (same src (by simp)).trans live]
       rfl)
-  | member p => exact p.replay s (same p.root (by simp)) heap
+  | member p => exact p.replay s (same p.root (by simp)) fun _ => heap (.object _)
+  | missing p receiver safe lookup =>
+    exact Reads.member (receiver ▸ p.replay s (same p.root (by simp)) fun _ => heap (.object _))
+      fun n => ((lookup.absentAt safe heap).observe (by decide) (Machine.call n)).1
+  | presence p receiver safe lookup =>
+    exact Reads.presence (receiver ▸ p.replay s (same p.root (by simp)) fun _ => heap (.object _))
+      (lookup.test safe heap)
   | direct mem direct => exact Evaluates.intrinsic (hw _ mem) direct
   | @unary a x op v cells i _ ok ih =>
     intro k n
@@ -346,7 +443,7 @@ theorem Evidence.read {entries e cells cost} {ready : State u} (h : Derivation e
     (hw : StableIntrinsic.Worlds entries w) (same : Preserves ready cells s) :
     Reads s env e cost v := h.replay hw same (fun _ bad => bad.elim)
 
-structure Operand (stable : Addr → Prop) (entries : List StableIntrinsic) (ready : State u) (env : Env) (e : Expr) where
+structure Operand (stable : Fact → Prop) (entries : List StableIntrinsic) (ready : State u) (env : Env) (e : Expr) where
   value : Val
   cost : Nat
   usesHost : Bool
@@ -355,10 +452,31 @@ structure Operand (stable : Addr → Prop) (entries : List StableIntrinsic) (rea
 
 abbrev Intrinsic {u : World} := Operand (u := u) (fun _ => False)
 
-private def reachedLeaf (stable : Addr → Prop) [DecidablePred stable] (entries : List StableIntrinsic) (ready : State u) (env : Env) :
+/-- An alternative lookup must return the first linked binding for
+every name, including the absence of a binding. -/
+abbrev Lookup (env : Env) := {f : Name → Option Addr // ∀ x, f x = env.vars.lookup x}
+
+def direct (env : Env) : Lookup env := ⟨fun x => env.vars.lookup x,fun _ => rfl⟩
+
+/-- Resolve the receiver along own data properties, then the key on it. -/
+private def lookup? (stable : Fact → Prop) [DecidablePred stable] (ready : State u) (env : Env)
+    (base : Expr) (key : String) :
+    Option ((path : Path (fun a => stable (.object a)) ready env base) ×' (a : Addr) ×' (_ : path.value = .obj a) ×'
+      (_ : stable (.object a)) ×' (b : Bool) ×' PLift (Presence stable ready a key b)) := do
+  let path ← path? (fun a => stable (.object a)) ready env base
+  match receiver : path.value with
+  | .obj a =>
+    let .isTrue safe := (inferInstance : Decidable (stable (.object a))) | none
+    let ⟨b, lookup⟩ ← presence? stable ready a key
+    return ⟨path, a, receiver, safe, b, lookup⟩
+  | _ => none
+
+private def reachedLeaf (stable : Fact → Prop) [DecidablePred stable] (entries : List StableIntrinsic) (ready : State u) (env : Env)
+    (lookup : Lookup env) :
     (e : Expr) → Option (Operand stable entries ready env e)
   | .var name => do
-    let ⟨src, linked⟩ ← (env.vars.lookup name).attach
+    let ⟨src, hit⟩ ← (lookup.val name).attach
+    have linked := (lookup.property name).symm.trans hit
     match live : ready.cellAt src with
     | some ⟨some v, _⟩ => return ⟨v, 1, false, [src], .named linked live⟩
     | _ => none
@@ -368,15 +486,25 @@ private def reachedLeaf (stable : Addr → Prop) [DecidablePred stable] (entries
       return ⟨d.property.value.val, 7, true, [], by rw [same]; exact .direct mem direct⟩
     match eq : e with
     | .get base key =>
-      let path ← path? stable ready env (.get base key)
-      return eq.symm ▸ (⟨_, _, false, _, .member path⟩ : Operand stable entries ready env (.get base key))
+      if let some path := path? (fun a => stable (.object a)) ready env (.get base key) then
+        return eq.symm ▸ (⟨_, _, false, _, .member path⟩ : Operand stable entries ready env (.get base key))
+      match field : key with
+      | .str (.text name) =>
+        let ⟨path, _, receiver, safe, false, ⟨lookup⟩⟩ ← lookup? stable ready env base name | none
+        return eq.symm ▸ field.symm ▸ (⟨_, _, false, _, .missing path receiver safe lookup⟩ :
+          Operand stable entries ready env (.get base (.str (.text name))))
+      | _ => none
+    | .hasProp (.str (.text name)) base =>
+      let ⟨path, _, receiver, safe, _, ⟨lookup⟩⟩ ← lookup? stable ready env base name
+      return eq.symm ▸ (⟨_, _, false, _, .presence path receiver safe lookup⟩ :
+        Operand stable entries ready env (.hasProp (.str (.text name)) base))
     | _ => none
 
 private theorem uniformTruth {v : Val} {chosen : Bool} (hit : toBoolean v = .ok chosen) (w : World) :
     toBoolean v w.hostObject = .ok chosen := by
   cases v <;> first | exact hit | cases hit
 
-private def reachedBinary {stable : Addr → Prop} {entries : List StableIntrinsic} {ready : State u} (op : BinOp)
+private def reachedBinary {stable : Fact → Prop} {entries : List StableIntrinsic} {ready : State u} (op : BinOp)
     (left : Operand stable entries ready env a) (right : Operand stable entries ready env b) :
     Option (Operand stable entries ready env (.binary op a b)) := do
   let .isTrue arith := decEq op.comparison false | none
@@ -394,16 +522,19 @@ private def reachedBinary {stable : Addr → Prop} {entries : List StableIntrins
 
 /-- Record host use only for leaves visited by the fold. A closed literal
 can be the independent peer of a descriptor-dependent expression. -/
-def derive? (stable : Addr → Prop) [DecidablePred stable] (entries : List StableIntrinsic) (ready : State u) (env : Env) (e : Expr) :
+def derive? (stable : Fact → Prop) [DecidablePred stable] (entries : List StableIntrinsic) (ready : State u)
+    (env : Env) (e : Expr) (lookup : Lookup env := direct env) :
     Option (Operand stable entries ready env e) :=
   fold (P := Operand stable entries ready env) {
-    leaf := reachedLeaf stable entries ready env
+    leaf := reachedLeaf stable entries ready env lookup
     unary := fun op p => do
       match which : op, hit : p.value with
       | .pos, .num n => return ⟨.num n, p.cost+2, p.usesHost, p.cells, by rw [which]; exact .unary (hit ▸ p.derivation) (.pos n)⟩
       | .neg, .num n => return ⟨.num (-n), p.cost+2, p.usesHost, p.cells, by rw [which]; exact .unary (hit ▸ p.derivation) (.neg n)⟩
       | .not, .bool b =>
         return ⟨.bool (!b), p.cost+2, p.usesHost, p.cells, by rw [which]; exact .unary (hit ▸ p.derivation) (.not b)⟩
+      | .toString, .str t =>
+        return ⟨.str t, p.cost+2, p.usesHost, p.cells, by rw [which]; exact .unary (hit ▸ p.derivation) (.text t)⟩
       | _, _ => none
     binary := reachedBinary
     select := fun test _yes _no => do
@@ -423,9 +554,9 @@ private def projectLeaf (contract : Contract w) (s : State w) (env : Env) (e : E
     let ⟨d, mem, shape⟩ ← StableIntrinsic.selectValue? contract.entries e
     let result := shape.result
     return ⟨[], result.value, result.cost, fun t _ _ => result.read (contract.holds d mem) t env⟩
-  let result ← reachedLeaf (fun _ => True) contract.entries s env e
+  let result ← reachedLeaf (fun _ => True) contract.entries s env (direct env) e
   return ⟨result.cells, result.value, result.cost, fun _ same heap =>
-    result.derivation.replay contract.holds same (fun _ _ => by simp only [State.objAt, heap])⟩
+    result.derivation.replay contract.holds same (fun f _ => f.same fun _ => by simp only [State.objAt, heap])⟩
 
 def project (contract : Contract w) (s : State w) (env : Env) : (e : Expr) → Option (Projection s env e) :=
   fold (P := Projection s env) {

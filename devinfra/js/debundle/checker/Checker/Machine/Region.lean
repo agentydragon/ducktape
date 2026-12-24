@@ -6,6 +6,7 @@ public import EsmSplit.CoreJS.Machine.MachineExpression
 public import EsmSplit.CoreJS.Modules.ProgramLink
 public import EsmSplit.CoreJS.PrimitiveLiteral
 public import EsmSplit.CoreJS.RegionLocal
+import EsmSplit.CoreJS.SuspendingFuel
 
 @[expose] public section
 
@@ -62,6 +63,27 @@ def Operand (w : World) (r : Nat) (R : Addr → Prop) (env : Env) (e : Expr) : P
   ∀ {k}, Uncaught w k →
     (∀ n v, Local r R (Machine.run n (.ret (.val v), k) : M w Ret)) →
     ∀ n, Local r R (Machine.run n (.expr env e, k) : M w Ret)
+
+/-- An evaluation with the same value and cost in every store is local.
+Fuel monotonicity excludes a result before the evaluation completes, so
+the law does not depend on the steps the expression takes. -/
+theorem Operand.evaluates {e : Expr} {v : Val} {cost : Nat}
+    (read : ∀ s : State w, Evaluates s env e cost v s) : Operand w r R env e := by
+  intro k _ cont n
+  by_cases short : n < cost
+  · have exhausted : (Machine.run n (.expr env e, k) : M w Ret) = fun _ => .fuel := by
+      funext s
+      have last : Machine.run cost (.expr env e, k) s = .fuel := by
+        rw [← Nat.zero_add cost]
+        exact (read s k 0).trans rfl
+      exact ((Machine.Suspending.mono n cost (by omega)).run _ s).elim id (·.trans last)
+    rw [exhausted]
+    exact local_outOfFuel
+  · rw [show n = n - cost + cost by omega]
+    have resume : (Machine.run (n - cost + cost) (.expr env e, k) : M w Ret) =
+        Machine.run (n - cost) (.ret (.val v), k) := funext fun s => read s k _
+    rw [resume]
+    exact cont _ _
 
 theorem Operand.func (f : Func) : Operand w r R env (.func f) := by
   intro k h cont n
@@ -357,18 +379,7 @@ private theorem closedOperand {key init : Expr} (safe : simpleStatic (.field tru
     Operand w r R env init := by
   obtain ⟨cert, _⟩ := Option.isSome_iff_exists.mp
     (show (ClosedEval.check? (initialState World.probe 0 []) init).isSome = true from safe)
-  intro k _ cont n
-  by_cases short : n < cert.cost
-  · have exhausted : (Machine.run n (.expr env init, k) : M w Ret) = fun _ => .fuel :=
-      funext fun s => (cert.exactRun w s env).short k n short
-    rw [exhausted]
-    exact local_outOfFuel
-  · rw [show n = n - cert.cost + cert.cost by omega]
-    have resume : (Machine.run (n - cert.cost + cert.cost) (.expr env init, k) : M w Ret) =
-        Machine.run (n - cert.cost) (.ret (.val cert.value), k) :=
-      funext fun s => (cert.exactRun w s env).done k _
-    rw [resume]
-    exact cont _ _
+  exact Operand.evaluates fun s => (cert.exactRun w s env).done
 
 /-- A static field runs during class evaluation. Instance fields and method
 bodies are deferred. Static blocks require a separate call proof. -/

@@ -1,4 +1,4 @@
-import { type JSX, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type JSX, type ReactNode, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import {
   ActionIcon,
   Alert,
@@ -119,17 +119,24 @@ function DecisionSummary({
   return <>{wait === "" ? verb : `${verb} after ${wait}`}</>;
 }
 
-/** A decided/terminal ActionRequest, kept as a durable receipt: the call as the operator saw it
- * when deciding, then the decision it is a record of and what came of it. */
-export function ActionHistoryCard({
-  request,
-  mcp,
-  compact = false,
-}: {
+interface ActionHistoryCardProps {
   request: ActionRequest;
   mcp: boolean;
   compact?: boolean;
-}): JSX.Element {
+}
+
+/** A decided/terminal ActionRequest, kept as a durable receipt: the call as the operator saw it
+ * when deciding, then the decision it is a record of and what came of it. Shows once the Action
+ * renderers have loaded. */
+export function ActionHistoryCard(props: ActionHistoryCardProps): JSX.Element {
+  return (
+    <Suspense fallback={null}>
+      <Receipt {...props} />
+    </Suspense>
+  );
+}
+
+function Receipt({ request, mcp, compact = false }: ActionHistoryCardProps): JSX.Element {
   const rendering = useActionRendering();
   const location = useLocation();
   const decision = request.decision;

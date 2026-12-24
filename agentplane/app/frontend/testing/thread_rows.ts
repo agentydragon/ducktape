@@ -1,10 +1,11 @@
-import { create, fromBinary, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
+import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { EventSchema, ItemKind, RecoveryDisposition, TurnStatus, type Event } from "../../../proto/event_pb";
 import { Operation } from "../../../proto/command_pb";
 import {
   ThreadCommandOutcome,
   ThreadCommandSchema,
   ThreadConfirmedInputSchema,
+  ThreadEntitySchema,
   ThreadFeedStatus,
   ThreadItemSchema,
   ThreadItemToolCompletionSchema,
@@ -16,7 +17,6 @@ import {
   type ThreadEntity,
   type ThreadPayloadReference,
 } from "../../../history_service/api/history/history_service_pb";
-import { electricEntityVariant } from "../sessions/testing/electric_entity";
 import { IDLE_THREAD, SUSPENDED_THREAD, UNNAMED_STOPPED_THREAD } from "./thread_ids";
 import { CONVERSATION_EPOCH } from "./thread_fixture";
 import { THREADS, threadById } from "./threads";
@@ -56,18 +56,20 @@ export function entity(
   cursor: number,
   entity: ThreadEntity["entity"],
   extra: { threadId?: string } = {}
-): Record<string, unknown> {
-  const { kind, pending, state } = electricEntityVariant(entity);
-  return {
-    thread_id: extra.threadId ?? THREADS[0].metadata.threadId,
-    projection_epoch: CONVERSATION_EPOCH,
-    entity_kind: kind,
-    entity_id: id,
-    cursor: String(cursor),
-    revision_cursor: String(cursor),
-    pending,
-    state,
-  };
+): ThreadEntity {
+  return create(ThreadEntitySchema, {
+    sessionId: extra.threadId ?? THREADS[0].metadata.threadId,
+    projectionEpoch: CONVERSATION_EPOCH,
+    entityId: id,
+    cursor: BigInt(cursor),
+    revisionCursor: BigInt(cursor),
+    entity,
+  });
+}
+
+/** `row`, as a row of `threadId`. */
+export function inThread(threadId: string, row: ThreadEntity): ThreadEntity {
+  return { ...row, sessionId: threadId };
 }
 
 export function viewState(
@@ -75,7 +77,7 @@ export function viewState(
   activeTurn: string | null,
   status: ThreadFeedStatus = ThreadFeedStatus.ACTIVE,
   appliedModel: string | null = "harness-claude-model"
-): Record<string, unknown> {
+): ThreadEntity {
   return entity("current", throughCursor, {
     case: "viewState",
     value: create(ThreadViewStateSchema, {
@@ -92,15 +94,15 @@ export function viewState(
   });
 }
 
-function scopeToThread(threadId: string, rows: Record<string, unknown>[]): Record<string, unknown>[] {
-  return rows.map((row) => (row.entity_kind === "view_state" ? { ...row, thread_id: threadId } : row));
+function scopeToThread(threadId: string, rows: ThreadEntity[]): ThreadEntity[] {
+  return rows.map((row) => (row.entity.case === "viewState" ? inThread(threadId, row) : row));
 }
 
 function fixtureEvent(observation: MessageInitShape<typeof EventSchema>["observation"]): Event {
   return create(EventSchema, { observation });
 }
 
-export function lifecycle(cursor: number, event: Event, threadId?: string): Record<string, unknown> {
+export function lifecycle(cursor: number, event: Event, threadId?: string): ThreadEntity {
   return entity(
     String(cursor),
     cursor,
@@ -125,7 +127,7 @@ export function item(
     turn?: string;
     threadId?: string;
   } = {}
-): Record<string, unknown> {
+): ThreadEntity {
   const completion =
     extra.complete === false
       ? undefined
@@ -168,7 +170,7 @@ export function command(
   operation: Operation,
   outcome: ThreadCommandOutcome,
   options: { reason?: string; text?: string; requestedValue?: string } = {}
-): Record<string, unknown> {
+): ThreadEntity {
   return entity(id, cursor, {
     case: "command",
     value: create(ThreadCommandSchema, {
@@ -190,7 +192,7 @@ export function confirmedInput(
   originCommandIds: string[],
   text: string,
   { threadId, turnId }: { threadId?: string; turnId?: string } = {}
-): Record<string, unknown> {
+): ThreadEntity {
   const ownerId = harnessMessageId || `confirmed:${cursor}`;
   return entity(
     entityId,
@@ -219,7 +221,7 @@ export const fixtureStderr: Event = fixtureEvent({
   value: { data: new TextEncoder().encode("warning: fixture stderr") },
 });
 
-export function standardRows(threadId: string): Record<string, unknown>[] {
+export function standardRows(threadId: string): ThreadEntity[] {
   const suspended = threadId === SUSPENDED_THREAD;
   const thread = threadById(threadId);
   if (!thread) throw new Error(`Unknown fixture Thread: ${threadId}`);
@@ -266,7 +268,7 @@ export const failedTurnEvent: Event = fixtureEvent({
   },
 });
 
-export function failedRows(threadId: string, afterContent: boolean): Record<string, unknown>[] {
+export function failedRows(threadId: string, afterContent: boolean): ThreadEntity[] {
   const rows = [
     viewState(afterContent ? 8 : 6, null),
     confirmedInput(4, "failed-input", "failed-input", ["input-failed"], "Inspect the test repository.", {
@@ -295,7 +297,7 @@ export const interruptedTurnEvent: Event = fixtureEvent({
   value: { turnId: "interleaved-turn", status: TurnStatus.INTERRUPTED, interruptedByCommandId: "interrupt" },
 });
 
-export function interleavedRows(threadId: string): Record<string, unknown>[] {
+export function interleavedRows(threadId: string): ThreadEntity[] {
   const rows = [
     viewState(18, null),
     item(3, "tool-1", ItemKind.TOOL_CALL, null, {
@@ -328,7 +330,7 @@ export function interleavedRows(threadId: string): Record<string, unknown>[] {
 }
 
 /** Close-packed command states so the semaphore and its real labels can be inspected on a phone. */
-export function commandProgressRows(threadId: string): Record<string, unknown>[] {
+export function commandProgressRows(threadId: string): ThreadEntity[] {
   const model = command(2, "progress-model", Operation.CHANGE_MODEL, ThreadCommandOutcome.PENDING, {
     requestedValue: "test-model-next",
   });
@@ -346,7 +348,7 @@ export function commandProgressRows(threadId: string): Record<string, unknown>[]
   const input =
     "Please review this change before it goes out. Check the tests and report any unexpected results or regressions.";
   return [
-    { ...viewState(5, "t-progress"), thread_id: threadId },
+    inThread(threadId, viewState(5, "t-progress")),
     model,
     effort,
     noop,
@@ -369,7 +371,7 @@ export function commandProgressRows(threadId: string): Record<string, unknown>[]
 }
 
 /** Local and remote pending inputs whose payload references are present but bodies are withheld. */
-export function pendingInputEchoRows(threadId: string): Record<string, unknown>[] {
+export function pendingInputEchoRows(threadId: string): ThreadEntity[] {
   const local = command(15, "locally-retained", Operation.SUBMIT_INPUT, ThreadCommandOutcome.PENDING, {
     text: "This browser already knows the text it sent.",
   });
@@ -378,7 +380,7 @@ export function pendingInputEchoRows(threadId: string): Record<string, unknown>[
   });
   payloadBodies.delete(payloadKey("locally-retained", ThreadPayloadField.COMMAND_INPUT, "15"));
   payloadBodies.delete(payloadKey("remote-pending", ThreadPayloadField.COMMAND_INPUT, "16"));
-  return [{ ...viewState(16, "t-input-echo"), thread_id: threadId }, local, remote];
+  return [inThread(threadId, viewState(16, "t-input-echo")), local, remote];
 }
 
 /**
@@ -389,7 +391,7 @@ export function pendingInputEchoRows(threadId: string): Record<string, unknown>[
  * vertical room at phone width, so the queued-input dot at the bottom falls off the page; the desktop
  * capture is where every state here is visible.
  */
-export function statesRows(threadId: string, outcomes = false): Record<string, unknown>[] {
+export function statesRows(threadId: string, outcomes = false): ThreadEntity[] {
   const suspended = threadId === SUSPENDED_THREAD;
   const rows = [
     viewState(28, suspended ? null : "t2", suspended ? ThreadFeedStatus.ENDED : ThreadFeedStatus.ACTIVE),
@@ -448,10 +450,10 @@ export function statesRows(threadId: string, outcomes = false): Record<string, u
 
 /** Mirror the screenshot's order: assistant text, a folded run, then an unfinished assistant-text
  * item whose streaming badge renders before its body. Copy is synthetic; only the row states matter. */
-export function streamingInterleavedRows(threadId: string): Record<string, unknown>[] {
+export function streamingInterleavedRows(threadId: string): ThreadEntity[] {
   const activeTurn = "streaming-turn";
   let cursor = 1;
-  const rows: Record<string, unknown>[] = [];
+  const rows: ThreadEntity[] = [];
 
   const appendAssistantText = (id: string, text: string, streaming: boolean): void => {
     rows.push(
@@ -522,7 +524,7 @@ export function streamingInterleavedRows(threadId: string): Record<string, unkno
 
 /** Three mundane observations that collapse into one comma-joined row, then a prominent one
  * (harness lost) that stands alone, then one final mundane one -- lone, so it groups with nothing. */
-export function lifecycleGroupRows(threadId: string): Record<string, unknown>[] {
+export function lifecycleGroupRows(threadId: string): ThreadEntity[] {
   const rows = [
     viewState(50, null),
     lifecycle(10, fixtureEvent({ case: "turnStarted", value: { turnId: "turn-visual" } }), threadId),
@@ -538,13 +540,13 @@ export function lifecycleGroupRows(threadId: string): Record<string, unknown>[] 
   return scopeToThread(threadId, rows);
 }
 
-export function shortThreadSwitchRows(threadId: string): Record<string, unknown>[] {
+export function shortThreadSwitchRows(threadId: string): ThreadEntity[] {
   if (threadId !== IDLE_THREAD && threadId !== UNNAMED_STOPPED_THREAD) {
-    return [{ ...viewState(80, null), thread_id: threadId }];
+    return [inThread(threadId, viewState(80, null))];
   }
-  const rekey = (row: Record<string, unknown>, id: string) => ({ ...row, entity_id: id });
+  const rekey = (row: ThreadEntity, id: string): ThreadEntity => ({ ...row, entityId: id });
   return [
-    { ...viewState(80, null), thread_id: threadId },
+    inThread(threadId, viewState(80, null)),
     rekey(lifecycle(1, fixtureEvent({ case: "setupStarted", value: {} }), threadId), "visual-setup"),
     rekey(
       lifecycle(
@@ -589,7 +591,7 @@ export function shortThreadSwitchRows(threadId: string): Record<string, unknown>
 
 /** Finished long Bash calls amid variable-height messages, matching the browser integration
  * history's content and virtualizer load. Tests choose geometry and perform every gesture. */
-export function collapsibleCommandRows(threadId: string, below: number): Record<string, unknown>[] {
+export function collapsibleCommandRows(threadId: string, below: number): ThreadEntity[] {
   let cursor = 0;
   const message = (prefix: string, index: number) =>
     item(
@@ -615,10 +617,10 @@ export function collapsibleCommandRows(threadId: string, below: number): Record<
     ),
     ...Array.from({ length: below }, (_, index) => message("below", index)),
   ];
-  return [{ ...viewState(cursor, null), thread_id: threadId }, ...rows];
+  return [inThread(threadId, viewState(cursor, null)), ...rows];
 }
 
-export function setupRows(threadId: string, running = false): Record<string, unknown>[] {
+export function setupRows(threadId: string, running = false): ThreadEntity[] {
   const output = (cursor: number, channel: "stdout" | "stderr", text: string) =>
     lifecycle(
       cursor,
@@ -629,7 +631,7 @@ export function setupRows(threadId: string, running = false): Record<string, unk
       threadId
     );
   return [
-    { ...viewState(7, null), thread_id: threadId },
+    inThread(threadId, viewState(7, null)),
     lifecycle(1, fixtureEvent({ case: "setupStarted", value: {} }), threadId),
     output(2, "stderr", "Cloning into project...\nUpdating files: 10%\r"),
     output(3, "stdout", "Workspace ready\n"),
@@ -645,7 +647,7 @@ export function setupRows(threadId: string, running = false): Record<string, unk
 }
 
 /** A standalone reasoning body tall enough to scroll under its sticky heading. */
-export function longStandaloneReasoningRows(threadId: string): Record<string, unknown>[] {
+export function longStandaloneReasoningRows(threadId: string): ThreadEntity[] {
   const rows = [
     viewState(24, null),
     confirmedInput(4, "user-1", "user-1", ["input-1"], "What should we try next?", {
@@ -661,7 +663,7 @@ export function longStandaloneReasoningRows(threadId: string): Record<string, un
 /** Shell tool calls in the shapes the two harnesses record them: Claude's `Bash` with the model's
  * description, a script past the input's cap, and Codex's joined `bash -lc` command with output past
  * the output's. Neighbouring reasoning keeps them one run. */
-export function shellCallRows(threadId: string): Record<string, unknown>[] {
+export function shellCallRows(threadId: string): ThreadEntity[] {
   const calls = shellCallFixtureData();
   const rows = [
     viewState(60, null),
@@ -694,7 +696,7 @@ export function shellCallRows(threadId: string): Record<string, unknown>[] {
 /** Two reasoning steps with no neighbouring tool call, so each stands alone, both unfinished: one in
  * the turn the harness is running, which is streaming, and one in an earlier turn that ended without
  * finishing it, which is incomplete. */
-export function unfinishedReasoningRows(threadId: string): Record<string, unknown>[] {
+export function unfinishedReasoningRows(threadId: string): ThreadEntity[] {
   const rows = [
     viewState(30, "turn-visual"),
     item(10, "r-stalled", ItemKind.REASONING, "A step its turn ended without finishing.", {
@@ -713,7 +715,7 @@ export function unfinishedReasoningRows(threadId: string): Record<string, unknow
 }
 
 /** What a recovery leaves on most of a finished turn: every item retained and finished, none badged. */
-function quietRecoveryRows(threadId: string): Record<string, unknown>[] {
+function quietRecoveryRows(threadId: string): ThreadEntity[] {
   const retained = { threadId, recovery: RecoveryDisposition.RETAINED };
   const retainedTool = (cursor: number, id: string) =>
     item(cursor, id, ItemKind.TOOL_CALL, null, {
@@ -723,7 +725,7 @@ function quietRecoveryRows(threadId: string): Record<string, unknown>[] {
       output: "Succeeded and retained: no badge",
     });
   return [
-    { ...viewState(50, null), thread_id: threadId },
+    inThread(threadId, viewState(50, null)),
     retainedTool(10, "retained-tool-1"),
     item(20, "retained-reasoning-in-run", ItemKind.REASONING, "Retained reasoning in a run: no badge", retained),
     retainedTool(30, "retained-tool-2"),
@@ -732,7 +734,7 @@ function quietRecoveryRows(threadId: string): Record<string, unknown>[] {
   ];
 }
 
-export function recoveryRows(threadId: string, kind: "messages" | "tools" | "quiet"): Record<string, unknown>[] {
+export function recoveryRows(threadId: string, kind: "messages" | "tools" | "quiet"): ThreadEntity[] {
   if (kind === "quiet") return quietRecoveryRows(threadId);
   const rows =
     kind === "tools"
@@ -795,14 +797,9 @@ export function recoveryRows(threadId: string, kind: "messages" | "tools" | "qui
           ),
         ];
   if (kind === "tools") {
-    const state = fromBinary(ThreadItemSchema, rows[0].state as Uint8Array);
-    rows[0].state = toBinary(
-      ThreadItemSchema,
-      create(ThreadItemSchema, {
-        ...state,
-        outputRef: payload(10, "revised-tool", ThreadPayloadField.OUTPUT, "aborted"),
-      })
-    );
+    const { entity: revised } = rows[0];
+    if (revised.case !== "item") throw new Error("the revised tool fixture is an item");
+    revised.value.outputRef = payload(10, "revised-tool", ThreadPayloadField.OUTPUT, "aborted");
   }
-  return [{ ...viewState(40, null), thread_id: threadId }, ...rows];
+  return [inThread(threadId, viewState(40, null)), ...rows];
 }

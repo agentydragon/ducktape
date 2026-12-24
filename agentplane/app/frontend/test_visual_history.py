@@ -728,12 +728,14 @@ async def test_dispatcher_queued_while_sandbox_wakes(
 
 @DESKTOP_AND_MOBILE
 async def test_history_sync_unavailable(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.set_flag(Flag.ENTITY_STREAM_DISCONNECTED)
+    await app.set_flag(Flag.THREAD_SYNC_RECONNECTING)
     await app.mount_thread(RUNNING_THREAD)
-    status = view.page.get_by_role("status").filter(has_text="History sync failed: HTTP 503; retrying")
+    status = view.page.get_by_role("status").filter(
+        has_text="History sync failed: thread stream is temporarily unavailable; retrying"
+    )
     await expect(status).to_be_visible()
     await view.capture()
-    await app.set_flag(Flag.ENTITY_STREAM_DISCONNECTED, on=False)
+    await app.set_flag(Flag.THREAD_SYNC_RECONNECTING, on=False)
     await expect(status).to_have_count(0, timeout=15000)
 
 
@@ -759,7 +761,7 @@ async def test_dispatch_watch_interruption_and_recovery(view: VisualPage, app: A
 @DESKTOP_AND_MOBILE
 async def test_dispatcher_workset(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.build(Scene.DISPATCH_WORKSET)
-    await app.set_flag(Flag.THREAD_SCOPE_UNAVAILABLE)
+    await app.set_flag(Flag.THREAD_SYNC_UNAVAILABLE)
     await app.mount_thread(RUNNING_THREAD)
     queued = view.page.locator('[data-command-id="7988d401-0000-4000-8000-000000000002"]')
     unknown = view.page.locator('[data-command-id="5034baaf-0000-4000-8000-000000000001"]')
@@ -768,7 +770,7 @@ async def test_dispatcher_workset(view: VisualPage, app: AgentplaneFixture) -> N
     history = view.page.get_by_role("region", name="Thread history")
     await expect(history).to_have_count(0)
     await view.capture(name="pending_before_history")
-    await app.set_flag(Flag.THREAD_SCOPE_UNAVAILABLE, on=False)
+    await app.set_flag(Flag.THREAD_SYNC_UNAVAILABLE, on=False)
     await expect(history).to_be_visible()
     await expect(queued).to_have_count(1)
     await expect(unknown).to_contain_text("Outcome unknown")

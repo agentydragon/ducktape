@@ -206,7 +206,7 @@ async def _followed_body(
         async with (
             asyncio.timeout(120),
             httpx.AsyncClient(base_url=service.url, timeout=35, event_hooks={"request": [forward]}) as electric,
-            serve_app_in_loop(BrowserProxy(electric, history_client, None)) as upstream,
+            serve_app_in_loop(BrowserProxy(electric, None)) as upstream,
             app_process(
                 db_url,
                 history.service,

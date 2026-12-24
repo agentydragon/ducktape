@@ -1,4 +1,5 @@
-"""Assemble the nginx docroot: each file, a gzip copy for `gzip_static`, and a map of content ETags.
+"""Assemble the nginx docroot: each file, Brotli and gzip copies for `brotli_static` and `gzip_static`, and a
+map of content ETags.
 
 nginx's own ETag is the file's mtime and size. Bazel normalizes mtimes, so two builds whose file has
 the same size would share one; the ETag here comes from the file's bytes instead.
@@ -17,7 +18,9 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
-# Formats Vite, the shell and the service worker emit that gzip shrinks.
+import brotli
+
+# Formats Vite, the shell and the service worker emit that compression shrinks.
 COMPRESSIBLE_SUFFIXES = frozenset({".css", ".html", ".js", ".json", ".map", ".svg", ".txt"})
 # Served paths go into nginx map strings unescaped, so they are limited to characters that need no quoting.
 SERVED_PATH = re.compile(r"/[A-Za-z0-9._/-]+")
@@ -41,7 +44,7 @@ def assemble_site(inputs: list[Path], out_dir: Path, build_id_page: str) -> list
             uri = "/" + (path.relative_to(source) if source.is_dir() else Path(path.name)).as_posix()
             if uri in sources:
                 raise ValueError(f"two inputs serve the same path: {uri=} {sources[uri]=} {path=}")
-            if not SERVED_PATH.fullmatch(uri) or uri.endswith(".gz"):
+            if not SERVED_PATH.fullmatch(uri) or uri.endswith((".br", ".gz")):
                 raise ValueError(f"cannot serve {uri=} from {path=}")
             sources[uri] = path
     if build_id_page not in sources:
@@ -59,15 +62,18 @@ def assemble_site(inputs: list[Path], out_dir: Path, build_id_page: str) -> list
 
 
 def serve(uri: str, content: bytes, out_dir: Path) -> SiteFile:
-    """Write `content` at `uri`, with a gzip copy where it is a text format that gzip shrinks."""
+    """Write `content` at `uri`, with Brotli and gzip copies where it is a text format that they shrink."""
     out = out_dir / uri.removeprefix("/")
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(content)
     if out.suffix in COMPRESSIBLE_SUFFIXES:
-        compressed = gzip.compress(content, compresslevel=9, mtime=0)
-        if len(compressed) < len(content):
-            out.with_name(out.name + ".gz").write_bytes(compressed)
-    # Weak: the gzip and identity responses share it, as the same content in two encodings.
+        for suffix, compressed in (
+            (".br", brotli.compress(content, quality=11)),
+            (".gz", gzip.compress(content, compresslevel=9, mtime=0)),
+        ):
+            if len(compressed) < len(content):
+                out.with_name(out.name + suffix).write_bytes(compressed)
+    # Weak: every encoding's response shares it, as the same content.
     return SiteFile(uri=uri, etag=f'W/"{hashlib.sha256(content).hexdigest()[:32]}"')
 
 

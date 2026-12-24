@@ -38,7 +38,7 @@ abbrev Advance (ps : List HostPromise) (s : State World.probe) (call row : Linke
   decide (¬ keep x.addr.region)
 
 open CoreJS.Machine in
-private theorem frameOutside {keep : Nat → Prop} [DecidablePred keep] {r : Nat} {u : LinkedUnit}
+theorem frameOutside {keep : Nat → Prop} [DecidablePred keep] {r : Nat} {u : LinkedUnit}
     (nonroot : ¬ keep 0) (inside : ¬ keep (u.id+1))
     (roots : (u.env.capture u.stmt.free).nodes.all (visibleToCall keep))
     (supported : MachineScope.supported u.stmt) (hidden : keep r) (n : Nat) (w : World) :
@@ -75,13 +75,15 @@ structure PeerRoots (peers : List LinkedUnit) where
 
 def PeerRoots.empty : PeerRoots [] := ⟨{},by simp⟩
 
+/-- Return the new direct roots as a worklist for a traversal that has
+already expanded the previous peers. The index still covers both words. -/
 def PeerRoots.extend? {peers} (roots : PeerRoots peers) (more : List LinkedUnit) :
-    Option (PeerRoots (peers ++ more)) := do
+    Option (PeerRoots (peers ++ more) × List Nat) := do
   if supported : more.all (fun u => MachineScope.supported u.stmt) then
     let direct := fun u : LinkedUnit =>
       (u.id+1) :: (u.env.capture u.stmt.free).nodes.map (fun n => n.addr.region)
     let added := more.flatMap direct
-    return ⟨roots.regions.insertMany added,by
+    return (⟨roots.regions.insertMany added,by
       intro u mem
       have keep {r : Nat} (h : r ∈ roots.regions) : r ∈ roots.regions.insertMany added :=
         Std.HashSet.mem_insertMany_list.mpr (.inl h)
@@ -92,11 +94,11 @@ def PeerRoots.extend? {peers} (roots : PeerRoots peers) (more : List LinkedUnit)
         Std.HashSet.mem_insertMany_list.mpr (.inr (List.contains_iff_mem.mpr
           (List.mem_flatMap.mpr ⟨u,new,h⟩)))
       exact ⟨List.all_eq_true.mp supported u new,add (.head _),
-        fun n h => add (.tail _ (List.mem_map.mpr ⟨n,h,rfl⟩))⟩⟩
+        fun n h => add (.tail _ (List.mem_map.mpr ⟨n,h,rfl⟩))⟩⟩, added)
   none
 
 def PeerRoots.ofList? (peers : List LinkedUnit) : Option (PeerRoots peers) :=
-  PeerRoots.empty.extend? peers
+  (PeerRoots.empty.extend? peers).map Prod.fst
 
 /-- A checked envelope of delayed calls. Its complement must include the
 destination and all the inputs required by the allocation plan. -/
@@ -111,19 +113,16 @@ structure AllocationFrame (s : State World.probe) (calls : List LinkedUnit) wher
   closed : ClosedWindow (fun r => r ∉ visible) s calls
 
 open MachinePrivateReset in
-def planWindow? (ps : List HostPromise) (s : State World.probe) (calls : List LinkedUnit) (row : LinkedUnit)
+private def planWindow (ps : List HostPromise) (s : State World.probe) (calls : List LinkedUnit) (row : LinkedUnit)
     {keep : Nat → Prop} [DecidablePred keep] {native : Bool} (plan : MachinePathArray.PlanOn keep s row native)
     (startNative : native → NativeArrayIteration s)
     (promised : native → HostPromise.nativeArrayIteration ∈ ps)
-    (checked : Thunk (Option (PLift (ClosedWindow keep s calls))) := Thunk.mk fun _ =>
-      if h : ClosedWindow keep s calls then some ⟨h⟩ else none) :
-    Option {h : Advances ps s calls row // ClosedWindow keep h.next calls} := do
+    (ok : ClosedWindow keep s calls) (safe : ¬ keep 0 ∧ keep (row.id+1)) :
+    {h : Advances ps s calls row // ClosedWindow keep h.next calls} := by
   have linked (w : World) (d : Display) (h : native = true) :
       NativeArrayIteration (linkState w d s) := by
     obtain ⟨⟨a,atA,pa,ia⟩,⟨b,atB,pb,ib⟩⟩ := startNative h
     exact ⟨⟨a,atA,pa,ia⟩,⟨b,atB,pb,ib⟩⟩
-  let ⟨ok⟩ ← checked.get
-  let .isTrue safe := (inferInstance : Decidable (¬ keep 0 ∧ keep (row.id+1))) | none
   have away : Away (row.id+1) (fun _ => False) (fun x => visibleToCall keep x = true) := by
     refine ⟨?_,fun _ _ h => h⟩
     intro x allowed eq
@@ -138,7 +137,7 @@ def planWindow? (ps : List HostPromise) (s : State World.probe) (calls : List Li
     rw [eq]
     exact accessOk_iff.mpr (((accessOk_sound (s := linkState World.probe [] s) ok.2.1).put
       away heap cells).withRegion 0)
-  return ⟨⟨plan.ticks,plan.next,by
+  exact ⟨⟨plan.ticks,plan.next,by
     intro w d n enough
     obtain ⟨_,_,ran,replay⟩ := plan.proof w
     exact (replay _ ⟨fun _ _ => ⟨rfl,rfl⟩⟩ (linked w d) _ enough).symm.trans (ran d),by
@@ -179,6 +178,17 @@ def planWindow? (ps : List HostPromise) (s : State World.probe) (calls : List Li
     · intro u mem
       exact (frames u mem safe.2).2⟩,next⟩
 
+def planWindow? (ps : List HostPromise) (s : State World.probe) (calls : List LinkedUnit) (row : LinkedUnit)
+    {keep : Nat → Prop} [DecidablePred keep] {native : Bool} (finish : Unit → MachinePathArray.PlanOn keep s row native)
+    (startNative : native → NativeArrayIteration s)
+    (promised : native → HostPromise.nativeArrayIteration ∈ ps)
+    (checked : Thunk (Option (PLift (ClosedWindow keep s calls))) := Thunk.mk fun _ =>
+      if h : ClosedWindow keep s calls then some ⟨h⟩ else none) :
+    Option (Unit → {h : Advances ps s calls row // ClosedWindow keep h.next calls}) := do
+  let ⟨ok⟩ ← checked.get
+  let .isTrue safe := (inferInstance : Decidable (¬ keep 0 ∧ keep (row.id+1))) | none
+  return fun _ => planWindow ps s calls row (finish ()) startNative promised ok safe
+
 /-- Expand each reached region once. Heap and cell rows can have different
 bounds, so follow both independently. -/
 private partial def followRegions (s : State World.probe) (seen : Std.HashSet Nat) :
@@ -194,7 +204,7 @@ private partial def followRegions (s : State World.probe) (seen : Std.HashSet Na
 
 /-- An edge out of the envelope must start in one of the indexed
 regions. Check those rows in both stores, including all handed roots. -/
-private def visibleAccess? (s : State World.probe) (visible : Std.HashSet Nat) :
+def visibleAccess? (s : State World.probe) (visible : Std.HashSet Nat) :
     Option (PLift (accessOk s [] (visibleToCall (fun r => r ∉ visible)) = true)) := do
   let allowed := visibleToCall (fun r => r ∉ visible)
   let .isTrue ok := (inferInstance : Decidable (
@@ -238,32 +248,50 @@ def PeerRoots.check? {peers} (roots : PeerRoots peers) (s : State World.probe)
         (List.all_eq_true.mp ok.2 r (Std.HashSet.mem_toList.mpr h)))
     exact ⟨seen own,List.all_eq_true.mpr fun n h => decide_eq_true (seen (nodes n h)),supported⟩⟩
 
+/-- A failed plan may still leave a usable envelope for an ordinary
+declaration. Share both the traversal and its independent closure check. -/
+structure Proposal (s : State World.probe) (peers : List LinkedUnit) where
+  visible : Std.HashSet Nat
+  check : Thunk (Option (PLift (ClosedWindow (fun r => r ∉ visible) s peers)))
+
+/-- Resume a traversal at the same checkpoint. Both inputs are hints.
+Only checking the result against the entire index and store can certify it. -/
+def PeerRoots.resume {peers} (roots : PeerRoots peers) (s : State World.probe)
+    (seen : Std.HashSet Nat) (todo : List Nat) : Proposal s peers :=
+  let v := followRegions s seen todo
+  ⟨v,Thunk.mk fun _ => roots.check? s v⟩
+
+def PeerRoots.propose {peers} (roots : PeerRoots peers) (s : State World.probe) : Proposal s peers :=
+  roots.resume s {} (0 :: roots.regions.toList)
+
+def AllocationFrame.proposal {s peers} (f : AllocationFrame s peers) : Proposal s peers :=
+  ⟨f.visible,Thunk.mk fun _ => some ⟨f.closed⟩⟩
+
 /-- Reject impossible initializers before scanning the store and peers.
 Include the scalar and projection cases of MachineNestedArray.element?,
 even at the root. MachinePathArray also starts with an array. -/
-private def allocationCandidate : Expr → Bool
+def allocationCandidate : Expr → Bool
   | .arr .. | .obj .. | .func .. | .derived _ _ (.var _) [] _ => true
   | .var .. | .get .. | .unary .. | .binary .. | .cond .. => true
   | e => e.literalValue?.isSome
 
 /-- All ordinary allocations, including nested arrays and objects, use
 the same reached-state proof regardless of the number of peers. -/
-def allocation? (ps : List HostPromise) (s : State World.probe) (peers : List LinkedUnit)
-    (row : LinkedUnit) (cached : Option (AllocationFrame s peers) := none)
-    (roots : Thunk (Option (PeerRoots peers)) := Thunk.mk fun _ => PeerRoots.ofList? peers) :
-    Option ((h : Advances ps s peers row) × AllocationFrame h.next peers) := do
+def prepareAllocation? (ps : List HostPromise) (s : State World.probe) (peers : List LinkedUnit)
+    (row : LinkedUnit) (proposal : Thunk (Option (Proposal s peers)) :=
+      Thunk.mk fun _ => (PeerRoots.ofList? peers).map (·.propose s))
+    (scope : Option {i : ScopeIndex // i.vars = row.env.vars} := none) :
+    Option (Unit → (h : Advances ps s peers row) × AllocationFrame h.next peers) := do
   let .decl _ _ init := row.stmt | none
   guard (allocationCandidate init)
-  let ⟨visible,proof⟩ ← show Option ((v : Std.HashSet Nat) ×
-      Thunk (Option (PLift (ClosedWindow (fun r => r ∉ v) s peers)))) from do
-    if let some f := cached then return ⟨f.visible,Thunk.mk fun _ => some ⟨f.closed⟩⟩
-    let direct ← roots.get
-    let v := followRegions s {} (0 :: direct.regions.toList)
-    return ⟨v,Thunk.mk fun _ => direct.check? s v⟩
+  let ⟨visible,proof⟩ ← proposal.get
   let keep := fun g => g ∉ visible
-  if let some plan := MachineNestedArray.planOn? keep s row <|> MachineDerived.planOn? keep s row then
-    let ⟨h,next⟩ ← planWindow? ps s peers row plan (by simp) (by simp) proof
-    return ⟨h,visible,next⟩
+  if let some finish := MachineNestedArray.prepareOn? keep s row scope <|>
+      (MachineDerived.planOn? keep s row).map (fun plan (_ : Unit) => plan) then
+    let applyPlan ← planWindow? ps s peers row finish (by simp) (by simp) proof
+    return fun _ =>
+      let ⟨h,next⟩ := applyPlan ()
+      ⟨h,visible,next⟩
   let .isTrue mem := (inferInstance : Decidable (HostPromise.nativeArrayIteration ∈ ps)) | none
   -- GetIterator reads both @@iterator and next. A receiver reached
   -- through a property lookup can alias the prototype even if its
@@ -271,8 +299,16 @@ def allocation? (ps : List HostPromise) (s : State World.probe) (peers : List Li
   guard (!peers.any (mayStoreKey "next"))
   let ⟨native⟩ ← nativeArrayIteration? s
   let plan ← MachinePathArray.planOn? true keep s row
-  let ⟨h,next⟩ ← planWindow? ps s peers row plan (fun _ => native) (fun _ => mem) proof
-  return ⟨h,visible,next⟩
+  let applyPlan ← planWindow? ps s peers row (fun _ => plan) (fun _ => native) (fun _ => mem) proof
+  return fun _ =>
+    let ⟨h,next⟩ := applyPlan ()
+    ⟨h,visible,next⟩
+
+def allocation? (ps : List HostPromise) (s : State World.probe) (peers : List LinkedUnit)
+    (row : LinkedUnit) (proposal : Thunk (Option (Proposal s peers)) :=
+      Thunk.mk fun _ => (PeerRoots.ofList? peers).map (·.propose s)) :
+    Option ((h : Advances ps s peers row) × AllocationFrame h.next peers) := do
+  return (← prepareAllocation? ps s peers row proposal) ()
 
 open MachinePrivateReset MachinePathArray in
 private def constructor? (ps : List HostPromise) (s : State World.probe) (row : LinkedUnit) :
@@ -340,13 +376,14 @@ private def constructor? (ps : List HostPromise) (s : State World.probe) (row : 
         exact before.kept r h.1⟩
   | _ => none
 
-def advance? (ps : List HostPromise) (s : State World.probe) (call row : LinkedUnit) :
+def advance? (ps : List HostPromise) (s : State World.probe) (call row : LinkedUnit) (tryAllocation := true) :
     Option (Advance ps s call row) := do
   if let some h := constructor? ps s row call then return h
   if let some h := crossing? s call row then
     return ⟨h.supplier.ticks,h.supplier.mid,fun w d n => h.supplier.run w d (n+2),fun w _ => h.rows w⟩
   if let some plan := MachineNullReceiver.plan? call.id s row <|> MachineFreshEnum.plan? call.id s row then
-    return (← planWindow? ps s [call] row plan (by simp) (by simp)).val
+    return ((← planWindow? ps s [call] row (fun _ => plan) (by simp) (by simp)) ()).val
+  guard tryAllocation
   return (← allocation? ps s [call] row).1
 
 end Debundle.Checker.HostRotation

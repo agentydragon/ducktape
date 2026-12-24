@@ -1,5 +1,6 @@
 module
 
+public import Checker.Machine.BaseClass
 public import Checker.RecordRotation
 
 public section
@@ -11,11 +12,10 @@ open CoreJS CoreJS.LinkedBehavior MachineProjection
 abbrev step {w : World} (fuel : Nat) (u : LinkedUnit) : M w Flow :=
   CoreJS.inRegion u.id (Machine.execStmt fuel u.env u.stmt)
 
-/-- Compute the supplier in the linked state. A field read needs the fresh
-object's identity; a numeric operand needs only its initialized binding. -/
+/-- Compute the supplier in the linked state. A later read resolves its own
+receivers in the state this row leaves. -/
 structure Supplier (s : State World.probe) (first : LinkedUnit) where
   mid : State World.probe
-  fresh : Option Addr
   ticks : Nat
   own : ∀ w n, Local (first.id+1) (fun _ => False) (Machine.execStmt n first.env first.stmt : M w Flow)
   run : ∀ w d fuel, ticks ≤ fuel → step fuel first (linkState w d s) = .ok .normal (linkState w d mid)
@@ -24,29 +24,27 @@ def supplier? (s : State World.probe) : (u : LinkedUnit) → Option (Supplier s 
   | (id, .decl kind name (.func f), env) => do
     let .isTrue own := (inferInstance : Decidable (LinkedBehavior.inRegion (id+1) env name = true)) | none
     let budget ← MachineDeclaration.function? s (id,.decl kind name (.func f),env)
-    return ⟨budget.next, none, budget.threshold,
+    return ⟨budget.next, budget.threshold,
       fun w => MachineRegion.declaration (MachineRegion.Operand.func f) (fun _ hit => inRegion_owns own hit) kind,
       fun w d fuel enough => (budget.run fuel w trivial d).trans (ite_eq_right (Nat.not_lt.mpr enough))⟩
   | (id, .decl kind name (.cls label self ctor ms), env) => do
     let .isTrue ok := (inferInstance : Decidable (LinkedBehavior.inRegion (id+1) env name ∧
       literalClassMembers ms ∧ ms.all MachineRegion.simpleStatic)) | none
     let b ← MachineDeclaration.baseClass? s (id,.decl kind name (.cls label self ctor ms),env)
-    return ⟨b.next,none,b.threshold,
+    return ⟨b.next,b.threshold,
       fun w => MachineRegion.declaration (MachineRegion.Operand.baseClass label self ctor ok.2.1 ok.2.2)
         (fun _ hit => inRegion_owns ok.1 hit) kind,
       fun w d fuel enough => (b.run fuel w trivial d).trans (ite_eq_right (Nat.not_lt.mpr enough))⟩
   | (id, .decl kind name (.obj fields), env) => do
     let .isTrue own := (inferInstance : Decidable (LinkedBehavior.inRegion (id+1) env name = true)) | none
     let ⟨budget,operand⟩ ← MachineObject.budget? s id kind name fields env
-    let cell ← env.vars.lookup name
-    let some ⟨some (.obj a),_⟩ := budget.next.cellAt cell | none
-    return ⟨budget.next, some a, budget.threshold,
+    return ⟨budget.next, budget.threshold,
       fun w => MachineRegion.declaration (operand w) (fun _ hit => inRegion_owns own hit) kind,
       fun w d fuel enough => (budget.run fuel w trivial d).trans (ite_eq_right (Nat.not_lt.mpr enough))⟩
   | row => do
     let ⟨own⟩ ← MachinePrivateReset.ownDeclaration? row
     let b ← MachineDeclaration.scalar? s row
-    return ⟨b.next,none,b.threshold,own,fun w d fuel enough =>
+    return ⟨b.next,b.threshold,own,fun w d fuel enough =>
       (b.run fuel w trivial d).trans (ite_eq_right (Nat.not_lt.mpr enough))⟩
 
 structure Crossing (s : State World.probe) (call first : LinkedUnit) where
@@ -81,7 +79,7 @@ structure Checked (ps : List HostPromise) (s : State World.probe) (call first re
 def check? (ps : List HostPromise) (s : State World.probe) (call first read : LinkedUnit) :
     Option (Checked ps s call first read) := do
   let h ← crossing? s call first
-  let dep ← RecordRotation.dependentWrite? ps h.supplier.mid h.supplier.fresh call read
+  let dep ← RecordRotation.dependentWrite? ps h.supplier.mid call (Thunk.mk fun _ => .none) read
   -- Other fields may allocate. Keep the moved read itself primitive.
   guard dep.value.primitive?.isSome
   return ⟨h,dep⟩
