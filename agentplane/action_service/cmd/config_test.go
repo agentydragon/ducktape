@@ -338,7 +338,7 @@ func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
 	}
 }
 
-func TestTheOrchestrationPeersAreSetExactlyWhenAnOrchestrationGroupCallsThem(t *testing.T) {
+func TestTheOrchestrationPeerIsSetExactlyWhenAnOrchestrationGroupCallsIt(t *testing.T) {
 	const orchestration = `action_groups:
   test-orchestration:
     title: Test orchestration
@@ -350,12 +350,7 @@ func TestTheOrchestrationPeersAreSetExactlyWhenAnOrchestrationGroupCallsThem(t *
   tls: {ca_file: /test/ca.pem, server_uri: "spiffe://agentplane/session-dispatcher", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: "spiffe://agentplane/actions"}
   request_timeout: 15s
 `
-	const history = `history_service:
-  target: test-history:8080
-  tls: {ca_file: /test/ca.pem, server_uri: "spiffe://agentplane/history-ingress", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: "spiffe://agentplane/actions"}
-  request_timeout: 10s
-`
-	c, err := loadTestConfig(t, requiredFile+orchestration+dispatcher+history)
+	c, err := loadTestConfig(t, requiredFile+orchestration+dispatcher)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -363,17 +358,12 @@ func TestTheOrchestrationPeersAreSetExactlyWhenAnOrchestrationGroupCallsThem(t *
 		peer.GetTls().GetServerUri() != peertls.SessionDispatcherURI || peer.GetTls().GetClientUri() != peertls.ActionsURI {
 		t.Errorf("session_dispatcher = %v", peer)
 	}
-	if peer := c.settings.GetHistoryService(); peer.GetTarget() != "test-history:8080" || requestTimeout(peer) != 10*time.Second ||
-		peer.GetTls().GetServerUri() != peertls.HistoryIngressURI || peer.GetTls().GetClientUri() != peertls.ActionsURI {
-		t.Errorf("history_service = %v", peer)
-	}
 	for name, file := range map[string]string{
-		"executor without the Dispatcher":               orchestration + history,
-		"executor outside the policy namespace":         strings.Replace(orchestration, "test-agentplane", "another-namespace", 1) + dispatcher + history,
-		"an orchestration group without the Dispatcher": orchestration + history,
-		"the peers without an orchestration group":      dispatcher + history,
-		"a peer without a timeout":                      orchestration + dispatcher + strings.Replace(history, "  request_timeout: 10s\n", "", 1),
-		"a group launching in another namespace":        strings.Replace(orchestration, "namespace: test-agentplane", "namespace: test-other", 1) + dispatcher + history,
+		"executor without the Dispatcher":         orchestration,
+		"executor outside the policy namespace":   strings.Replace(orchestration, "test-agentplane", "another-namespace", 1) + dispatcher,
+		"the peer without an orchestration group": dispatcher,
+		"a peer without a timeout":                orchestration + strings.Replace(dispatcher, "  request_timeout: 15s\n", "", 1),
+		"a group launching in another namespace":  strings.Replace(orchestration, "namespace: test-agentplane", "namespace: test-other", 1) + dispatcher,
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := loadTestConfig(t, requiredFile+file); err == nil {
@@ -451,10 +441,6 @@ action_groups:
 	const orchestrationPeers = `session_dispatcher:
   target: test-dispatcher:8080
   tls: {ca_file: /test/ca.pem, server_uri: "spiffe://agentplane/session-dispatcher", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: "spiffe://agentplane/actions"}
-  request_timeout: 15s
-history_service:
-  target: test-history:8080
-  tls: {ca_file: /test/ca.pem, server_uri: "spiffe://agentplane/history-ingress", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: "spiffe://agentplane/actions"}
   request_timeout: 15s
 `
 	const callerPeers = `session_delegation_dispatcher:
@@ -683,9 +669,8 @@ func TestActionsPeersPresentTheActionServiceSVID(t *testing.T) {
 			}
 		})
 	}
-	// Orchestration peers share the same validation and service role.
+	// The orchestration peer shares the same validation and service role.
 	source = strings.ReplaceAll(source, "session_delegation_dispatcher:", "session_dispatcher:")
-	source += "history_service:" + peer
 	source = strings.Replace(source, "executor_kind: EXECUTOR_KIND_ENVIRONMENTS, description: forwards the caller", "executor_kind: EXECUTOR_KIND_ORCHESTRATION_V1, description: test executor, namespace: test-agentplane", 1)
 	if _, err := loadTestConfig(t, source); err != nil {
 		t.Fatal(err)

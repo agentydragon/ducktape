@@ -306,7 +306,6 @@ def test_staging_session_delegation_tools_and_peer_credentials(
         ("github_observer", GITHUB_OBSERVER_URI, github_observer.service(namespace).authority),
         ("session_dispatcher", SESSION_DISPATCHER_URI, dispatcher.authority),
         ("session_delegation_dispatcher", SESSION_DISPATCHER_URI, dispatcher.authority),
-        ("history_service", HISTORY_SERVICE_URI, history.authority),
         ("session_delegation_history", HISTORY_SERVICE_URI, history.authority),
         ("session_service_history", HISTORY_SERVICE_URI, history.authority),
         ("session_service_dispatcher", SESSION_DISPATCHER_URI, dispatcher.authority),
@@ -422,7 +421,6 @@ def test_orchestration_direct_mode_does_not_enable_delegation(scratch_app: App) 
     docs = _render_actions(scratch_app, env)
     settings = mounted_settings.actions(docs)
     assert "session_dispatcher" in settings
-    assert "history_service" in settings
     assert "environment_service" in settings
     assert "session_delegation_dispatcher" not in settings
     assert "session_delegation_history" not in settings
