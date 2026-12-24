@@ -286,7 +286,7 @@ const publications = {
   mcpLinkageChanged: [OperatorActionService.method.watchMcpServers],
   mcpHealthChanged: [ActionService.method.watchActionGroups],
   pushBrowserAdded: [WebPushService.method.watchPushSubscriptions],
-  notificationExtraEntry: [SessionDispatcher.method.watchMailboxStatus, SessionDispatcher.method.watchMailbox],
+  notificationExtraEntry: [SessionDispatcher.method.watchMailboxStatus, SessionDispatcher.method.followMailbox],
 };
 
 type Flag =

@@ -25,7 +25,7 @@ import { SourceFailureKind, type SubscriptionSchema } from "../../../subscriptio
 
 type MailboxStatusInit = MessageInitShape<typeof MailboxStatusSchema>;
 
-// The Dispatcher's entries for the threads with notifications, as WatchMailbox frames.
+// The Dispatcher's entries for the threads with notifications, as FollowMailbox frames.
 const mailboxEvent = (cursor: number, provider: string, sourceEventKey: string, payload: object) =>
   create(MailboxEntrySchema, {
     cursor: BigInt(cursor),
@@ -137,7 +137,7 @@ function mailboxEntryFrames(
   session: string,
   afterCursor: bigint,
   extra: boolean
-): MessageInitShape<typeof SessionDispatcher.method.watchMailbox.output>[] {
+): MessageInitShape<typeof SessionDispatcher.method.followMailbox.output>[] {
   const showExtra = extra && session === IDLE_THREAD;
   const action = (cursor: number, state: string) =>
     mailboxEvent(cursor, "actions", `${ACTION_REQUEST_ID}/${cursor}`, { state });
@@ -339,14 +339,14 @@ export function notificationRoutes(hasFlag: (flag: NotificationFixtureFlag) => b
         drop
       );
     }),
-    rpcRoute(SessionDispatcher.method.watchMailbox, (input, signal) => {
+    rpcRoute(SessionDispatcher.method.followMailbox, (input, signal) => {
       const session = input.sessionId;
       if (mailboxStatusFixture(session, hasFlag("notificationExtraEntry")) === undefined)
         return noMailbox("session has no mailbox");
       const unavailable = hasFlag("notificationStatusUnavailable");
       const after = input.afterCursor;
       return liveRpcWatch(
-        SessionDispatcher.method.watchMailbox,
+        SessionDispatcher.method.followMailbox,
         unavailable ? [] : mailboxEntryFrames(session, after, hasFlag("notificationExtraEntry")),
         () => mailboxEntryFrames(session, after, hasFlag("notificationExtraEntry")),
         signal,
