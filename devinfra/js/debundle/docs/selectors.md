@@ -505,9 +505,11 @@ Such an entry also takes `comment:` (emitted above the statement) and `note:`. T
 numbered by their order among its `claim_statement` entries; ownership subsets
 and diagnostics (`anonymous_statements[i]`) use that index.
 
-`exact: true` turns alpha-renaming off: the statement's identifiers must equal
-the chunk's, one statement only. That pins minified names, so it is selector
-selector debt; rewrite it structurally.
+An anonymous claim cannot contain a top-level `STMT_LIST;` or
+`STMT_LIST_name;`. With `exact: true`, write exactly one top-level statement
+and use the chunk's identifier spellings. A block inside that statement can
+still contain `STMT_LIST;`, as in the `if` example above. Prefer structural
+anchors when minified names may change.
 
 Do not solve ambiguity with opaque hashes. A selector should be readable
 enough for a reviewer to audit and edit. When an anonymous statement needs

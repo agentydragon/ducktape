@@ -489,8 +489,6 @@ private def makeRows (context : SourceContext) (template : Program) (targets : A
           | none => pure ()
           | some state => rows ← appendMatch context targets exports state rows
   else
-    if claim && !(patternParts.back? matches some (.item _)) then
-      throw "claim_statement requires a fixed final statement"
     let normalized := normalizeParts patternParts
     let matchItem := fun pattern subject state => Selector.Match.matchTree pattern subject mode state
     let alignments ← if useIndex then
@@ -542,13 +540,18 @@ private def makeDraft (chunk : String) (context : SourceContext) (module : Modul
     s!"{module.path}: source_matches[{selectorIndex}] match parse: {why}")
   let (template, exports) ← (exportGuard template module.sourceExports claimStatement).mapError fun why =>
     s!"{module.path}: source_matches[{selectorIndex}] {why}"
-  if claimStatement && template.body.size > 1 &&
-      !(Lower.topDefs template.body[template.body.size - 1]!.item).isEmpty then
-    throw s!"{module.path}: source_matches[{selectorIndex}] anonymous claim ends in a binding declaration"
   let pattern ← (Selector.Project.patternWindow template.body).mapError (fun why =>
     s!"{module.path}: source_matches[{selectorIndex}] projection: {why}")
   let parts ← patternParts pattern
   if parts.isEmpty then throw s!"{module.path}: source_matches[{selectorIndex}] has an empty match window"
+  if let .claimStatement exact _ := sourceMatch.kind then
+    -- Check authored top-level gaps before normalization adds its own search gaps.
+    if parts.any isGap then
+      throw s!"{module.path}: source_matches[{selectorIndex}] claim_statement cannot contain a top-level STMT_LIST"
+    if exact && parts.size != 1 then
+      throw s!"{module.path}: source_matches[{selectorIndex}] exact claim_statement requires one top-level statement"
+    if template.body.size > 1 && !(Lower.topDefs template.body[template.body.size - 1]!.item).isEmpty then
+      throw s!"{module.path}: source_matches[{selectorIndex}] anonymous claim ends in a binding declaration"
   -- Rust collects template free identifiers in a sorted set. Preserve that
   -- order in diagnostics as well as reference classification.
   let freeNames := (patternFreeNames pattern).toList.mergeSort (· ≤ ·) |>.toArray

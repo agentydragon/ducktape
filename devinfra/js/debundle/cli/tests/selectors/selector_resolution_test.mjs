@@ -401,6 +401,48 @@ source_matches:
   }
 });
 
+test("anonymous claims require contiguous context and a single top-level statement in exact mode", async () => {
+  const setup = "const a = 5;";
+  const effect = "if (true) { void 3; void 4; }";
+  const pair = `${setup} ${effect}`;
+  const source = `${pair} export const result = a + 9;`;
+  const attempt = (label, pattern, exact = false) => {
+    const spec = `imports: []
+source_matches:
+  - match: '${pattern}'
+    claim_statement: true
+    exact: ${exact}
+`;
+    return runSpec(`claim-window-${label}`, source, [pin(pins[0]), ["effect", spec]], [], {
+      chunkImports: modulesOf("left", "effect"),
+    });
+  };
+  for (const [label, pattern] of [
+    ["leading", `STMT_LIST; ${effect}`],
+    ["middle", `${setup} STMT_LIST_between; ${effect}`],
+    ["trailing", `${effect} STMT_LIST;`],
+    ["deferred", "STMT_LIST; void AST_CONTAINS_BINDING(missing);"],
+  ]) {
+    rejected(await attempt(label, pattern), /source_matches\[0\].*claim_statement.*top-level STMT_LIST/);
+  }
+  rejected(await attempt("exact-pair", pair, true), /source_matches\[0\].*exact.*one top-level statement/);
+
+  for (const result of [
+    await attempt("context", pair),
+    await attempt("nested", "if (true) { STMT_LIST_setup; void 4; }", true),
+  ]) {
+    assert.equal(result.status, 0, result.verdict.reason);
+    assert.deepEqual(
+      result.verdict.moves.map(({ owner, units }) => [owner, units]),
+      [
+        ["left", [0]],
+        ["effect", [1]],
+      ]
+    );
+    assert.equal((await import(pathToFileURL(path.join(result.out, "main.mjs")))).result, 14);
+  }
+});
+
 test("anonymous claims require a whole statement after matching the source", async () => {
   const packed = "const a=5; const b=9,c=()=>a; ";
   const result = "export const result=b+c(5);";

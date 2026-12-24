@@ -560,8 +560,11 @@ and require a stop without publication when the result exceeds the limit.
 
 **Selector diagnostics.** `selector_resolution_test` covers a three-way
 anonymous collision, two named groups claiming one declaration and duplicate
-pins alongside an unmatched template. `operations_selector_output_test`
-keeps the separate case of two declarations sharing one `var` binding.
+pins alongside an unmatched template. For anonymous claims, check rejection
+of top-level gaps and multi-statement exact matches. Keep the positive cases
+for adjacent context, gaps inside blocks and top-level gaps in binding selectors.
+`checker_selector_output_test` keeps the separate case of two declarations
+sharing one `var` binding.
 
 **Deferred replay.** `//devinfra/js/debundle/selectors:deferred_test`
 checks a delayed dependency alongside a failed replay, ambiguous anchors
