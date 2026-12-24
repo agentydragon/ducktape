@@ -3190,6 +3190,21 @@ Rechecking and using an existing index took 2.3 and 0.36 ms respectively.
 This comparison excludes initial index construction. With four earlier
 bindings the two versions took about the same time.
 
+A nested initializer keeps the original heap available for fallback.
+After its first private write, Lean can reuse the new heap for the
+remaining writes if no intermediate replay retains it. Inlining
+[`cons`, `array` and `field`](../checker/Checker/Machine/NestedArray.lean)
+lets the caller release each intermediate state before the next write.
+The replay still proves the same sequence of allocations and property
+definitions, including overwrites.
+
+A [profile of 400 plans](https://app.buildbuddy.io/invocation/332aa8d3-36fe-4f72-b324-f33c3cc4c5ad)
+with eight array-valued fields and 12,000 extra heap regions took
+103–110 ms. Adding a final read of an uninitialized binding took
+105–106 ms and refused every plan. [With inlining](https://app.buildbuddy.io/invocation/ebad2c2b-5642-428f-866c-473c3ba315a3)
+both cases took about 8 ms. A single closed field still took about
+5 ms, including the initial copy of the shared heap.
+
 If allocation planning fails, `localWindow?` can use the same proposed
 envelope for a declaration with a separate local execution proof, such
 as a regular expression literal. The destination must be outside the

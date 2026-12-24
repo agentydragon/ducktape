@@ -692,14 +692,17 @@ inside allocations in `reached_fields_test`. Audit the heap frame in
 
 For record allocation, `machine_nested_array_axioms_test` audits
 `MachineLiteralObject.splitField`, `MachineLiteralObject.check?` and
-`MachineNestedArray.literalRecord`. It also checks
+`MachineNestedArray.literalRecord`. It checks `MachineNestedArray.cons`,
+`array` and `field` for replay across nested writes,
 `MachineNestedArray.prepareOn?` for deferred publication and
 `prepareOn?_indexed` for equality with direct binding lookup. In
 `machine_literal_budget_test`, `indexedPublication` reverses two bindings
-for the same name. Compare the nested allocation with the machine,
-including an operand read directly and under negation. Reject an
-uninitialized operand, a read outside the private regions, the wrong
-destination after a scope change and a frozen cell in the original scope.
+for the same name. Compare the full heap with machine execution after
+allocating sibling arrays and overwriting a property. Include the array
+that became unreachable. The last array reads an operand directly and
+under negation. Reject an uninitialized operand at that point, a read
+outside the private regions, the wrong destination after a scope change
+and a frozen cell in the original scope.
 Audit `MachineObject.writesRun`,
 `check?`, `publication?` and `budget?` in `machine_literal_budget_axioms_test`.
 Run `machine_literal_budget_test` to compare the full state and fuel
