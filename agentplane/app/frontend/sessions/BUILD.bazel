@@ -698,7 +698,6 @@ agentplane_vitest_test(
     # `live` reaches `@mantine/core` through `stream_status`; its hooks import react-dom at load.
     data = ["//:node_modules/react-dom"],
     deps = [
-        ":client",
         ":live",
         ":thread_status",
         "//:node_modules/@bufbuild/protobuf",
@@ -1098,7 +1097,6 @@ agentplane_vitest_test(
         "//:node_modules/react",
         "//:node_modules/react-router",
         "//:node_modules/vitest",
-        "//agentplane/app:app_service_pb",
         "//agentplane/app/frontend/sandboxes:live",
         "//agentplane/app/frontend/sessions/testing:state",
         "//agentplane/app/frontend/sessions/testing:thread_list_watch_routes",
@@ -1139,13 +1137,14 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//:node_modules/react-router",
-        "//agentplane/app/frontend/transport:client",
+        "//agentplane/app:app_service_pb",
         "//agentplane/app/frontend/transport:history_service_client",
         "//agentplane/app/frontend/transport:live",
         "//agentplane/app/frontend/transport:session_dispatcher_client",
         "//agentplane/app/frontend/transport:stream_reader",
         "//agentplane/app/frontend/transport:stream_status",
         "//agentplane/app/frontend/transport:thread_metadata",
+        "//agentplane/app/frontend/transport:watch_collection",
         "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
     ],
 )

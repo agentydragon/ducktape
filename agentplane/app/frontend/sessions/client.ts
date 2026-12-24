@@ -381,22 +381,6 @@ function validateThread(metadata: ThreadMetadata, summary: ThreadSummary): void 
   validateSummary(summary);
 }
 
-/** Read all App-owned metadata pages. */
-export async function listThreadMetadata(signal?: AbortSignal): Promise<Map<string, ThreadMetadata>> {
-  const metadata = new Map<string, ThreadMetadata>();
-  const tokens = new Set<string>();
-  let token = "";
-  for (;;) {
-    const page = await appServiceClient.listThreadMetadata({ limit: 200, pageToken: token }, { signal });
-    for (const row of page.threads) metadata.set(row.threadId, row);
-    if (!page.nextPageToken) break;
-    if (tokens.has(page.nextPageToken)) throw new Error("Thread metadata page token did not advance");
-    token = page.nextPageToken;
-    tokens.add(token);
-  }
-  return metadata;
-}
-
 export function selectThreadWindow(
   listing: ThreadListing,
   openThreadId: string | null,

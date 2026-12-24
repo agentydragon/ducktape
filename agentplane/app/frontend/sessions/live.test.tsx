@@ -13,12 +13,10 @@ import {
 import { cleanupMounted, mountWithMantine } from "../../../../util/frontend/testing/react";
 import { followSessions, followHistoricalThreads } from "../transport/session_dispatcher_client";
 import { followThreadMetadata } from "../transport/thread_metadata";
-import { WatchThreadMetadataResponseSchema } from "../../app_service_pb";
+import { type ThreadMetadata, WatchThreadMetadataResponseSchema } from "../../app_service_pb";
 import { followSessionSummaries } from "../transport/history_service_client";
-import { listThreadMetadata } from "./client";
 import { threadView } from "./testing/state";
 import { combinedConnection, useThreadsLive } from "./live";
-import type * as ClientModule from "./client";
 
 it.each([
   {
@@ -40,20 +38,24 @@ it.each([
   expect(combined).toEqual({ phase: "reconnecting", since: 1_000, attempt: 3, lastError: expected });
 });
 
-vi.mock("./client", async (importOriginal) => ({
-  ...(await importOriginal<typeof ClientModule>()),
-  listThreadMetadata: vi.fn(),
-}));
 vi.mock("../transport/session_dispatcher_client", () => ({
   followSessions: vi.fn(),
   followHistoricalThreads: vi.fn(),
 }));
 vi.mock("../transport/thread_metadata", () => ({ followThreadMetadata: vi.fn(() => () => {}) }));
 
-function metadataChanged(): void {
-  vi.mocked(followThreadMetadata)
-    .mock.calls.at(-1)![0]
-    .onFrame(create(WatchThreadMetadataResponseSchema, { changed: {}, updatesConnected: true }));
+/** Open the latest metadata watch connection with `rows`, through its caughtUp. */
+function metadataOpening(rows: readonly ThreadMetadata[]): void {
+  const metadata = vi.mocked(followThreadMetadata).mock.calls.at(-1)![0];
+  metadata.onOpen();
+  metadata.onConnection({ phase: "live", since: 0 });
+  for (const row of rows)
+    metadata.onFrame(
+      create(WatchThreadMetadataResponseSchema, { frame: { case: "upsert", value: row }, updatesConnected: true })
+    );
+  metadata.onFrame(
+    create(WatchThreadMetadataResponseSchema, { frame: { case: "caughtUp", value: {} }, updatesConnected: true })
+  );
 }
 
 vi.mock("../transport/history_service_client", () => ({ followSessionSummaries: vi.fn() }));
@@ -103,11 +105,8 @@ async function liveThread(
       session: undefined,
       historical: true,
     });
-    return [record.sessionId, item.metadata] as const;
+    return item.metadata;
   });
-  vi.mocked(listThreadMetadata).mockResolvedValue(
-    new Map([[value.metadata.threadId, value.metadata], ...historicalMetadata])
-  );
   const listing = { limit: 50, search: null, includeArchived: options.includeArchived ?? false };
   function Probe(): JSX.Element {
     return (
@@ -133,22 +132,52 @@ async function liveThread(
         })
       );
     historical.onFrame(create(WatchHistoricalThreadsResponseSchema, { frame: { case: "caughtUp", value: {} } }));
-    metadataChanged();
+    metadataOpening([value.metadata, ...historicalMetadata]);
   });
   const [request, selected] = watches.find(([request]) => request.selected !== undefined)!;
   const sendSummary = (observation: MessageInitShape<typeof WatchSessionSummariesResponseSchema>["observation"]) =>
     act(async () => selected.onFrame(create(WatchSessionSummariesResponseSchema, { observation })));
   await sendSummary({ case: "snapshot", value: { summaries: [value.summary] } });
-  return { probe: container.querySelector("span")!, inventory, historical, sendSummary, value, request };
+  const metadata = vi.mocked(followThreadMetadata).mock.calls.at(-1)![0];
+  return { probe: container.querySelector("span")!, inventory, historical, metadata, sendSummary, value, request };
 }
 
-it("updates watched summaries without fetching metadata again", async () => {
+it("updates watched summaries without reopening the metadata watch", async () => {
   const { probe, sendSummary, value } = await liveThread(
     (live) => live.snapshot?.threads[0]?.summary.projectionEpoch ?? "missing"
   );
   await sendSummary({ case: "summary", value: { ...value.summary, projectionEpoch: "epoch-2" } });
   expect(probe.textContent).toBe("epoch-2");
-  expect(listThreadMetadata).toHaveBeenCalledTimes(1);
+  expect(followThreadMetadata).toHaveBeenCalledTimes(1);
+});
+
+it("keeps the last Thread names through a reconnect's replay until its caughtUp", async () => {
+  const { probe, metadata, value } = await liveThread((live) => live.snapshot?.threads[0]?.metadata.name ?? "unnamed");
+  const upsert = (name: string) =>
+    metadata.onFrame(
+      create(WatchThreadMetadataResponseSchema, {
+        frame: { case: "upsert", value: { ...value.metadata, name } },
+        updatesConnected: true,
+      })
+    );
+  const caughtUp = () =>
+    metadata.onFrame(
+      create(WatchThreadMetadataResponseSchema, { frame: { case: "caughtUp", value: {} }, updatesConnected: true })
+    );
+  await act(async () => {
+    upsert("test-renamed");
+    caughtUp();
+  });
+  expect(probe.textContent).toBe("test-renamed");
+  await act(async () => {
+    metadata.onConnection({ phase: "reconnecting", since: 1, attempt: 1, lastError: null });
+    metadata.onOpen();
+    metadata.onConnection({ phase: "live", since: 2 });
+    upsert("test-renamed-while-offline");
+  });
+  expect(probe.textContent).toBe("test-renamed");
+  await act(async () => caughtUp());
+  expect(probe.textContent).toBe("test-renamed-while-offline");
 });
 
 it("replaces selected attachment fields together and clears missing values", async () => {
@@ -260,9 +289,6 @@ it("watches activity only for the open Thread and switches it when navigation ch
   const first = threadView({ metadata: { threadId: "first" } });
   const second = threadView({ metadata: { threadId: "second" } });
   const threads = [first, second];
-  vi.mocked(listThreadMetadata).mockResolvedValue(
-    new Map(threads.map((thread) => [thread.metadata.threadId, thread.metadata]))
-  );
   const listing = { limit: 50, search: null, includeArchived: false };
   function Probe({ open }: { open: string | null }): JSX.Element {
     const live = useThreadsLive(listing, open);
@@ -294,7 +320,7 @@ it("watches activity only for the open Thread and switches it when navigation ch
     historical.onOpen(true);
     historical.onConnection({ phase: "live", since: 0 });
     historical.onFrame(create(WatchHistoricalThreadsResponseSchema, { frame: { case: "caughtUp", value: {} } }));
-    metadataChanged();
+    metadataOpening(threads.map((thread) => thread.metadata));
   });
   const active = () => watches.filter((watch) => !watch.stopped && watch.request.selected !== undefined);
   const byId = (id: string) => active().find((watch) => watch.request.selected!.sessionIds!.includes(id))!;

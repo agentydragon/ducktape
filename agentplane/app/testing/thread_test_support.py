@@ -1,5 +1,6 @@
 """HTTP observations and mutations of real Go app Threads."""
 
+import asyncio
 from uuid import UUID
 
 import httpx
@@ -8,6 +9,7 @@ import httpx
 # gazelle:include_dep @pypi//protobuf
 from agentplane.app import app_service_pb2
 from agentplane.app.testing.connect import rpc
+from agentplane.app.testing.connect_stream import results, rpc_stream
 from agentplane.app.testing.models import ThreadMetadata
 from agentplane.controlplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
 from agentplane.history_service.api.history import history_service_pb2
@@ -44,32 +46,30 @@ class ThreadHTTP:
         )
         response.raise_for_status()
 
-    async def list_threads(self, *, sandbox: str | None = None) -> list[ThreadMetadata]:
-        page_token = ""
+    async def metadata(self) -> list[ThreadMetadata]:
+        """Every Thread's App metadata, newest first: the opening of a fresh metadata watch."""
         threads: list[ThreadMetadata] = []
-        while True:
-            response = await rpc(
+        async with asyncio.timeout(15), rpc_stream(self.http, "app", "WatchThreadMetadata") as response:
+            assert response.status_code == httpx.codes.OK, await response.aread()
+            async for frame in results(response):
+                if "caughtUp" in frame:
+                    return threads
+                threads.append(ThreadMetadata.model_validate(frame["upsert"]))
+        raise AssertionError("Thread metadata watch ended before caught_up")
+
+    async def list_threads(self, *, sandbox: str | None = None) -> list[ThreadMetadata]:
+        threads: list[ThreadMetadata] = []
+        for metadata in await self.metadata():
+            summary = await rpc(
                 self.http,
-                "app",
-                "ListThreadMetadata",
-                app_service_pb2.ListThreadMetadataRequest(limit=200, page_token=page_token),
+                "history",
+                "GetSessionSummary",
+                history_service_pb2.GetSessionSummaryRequest(session_id=str(metadata.thread_id)),
             )
-            response.raise_for_status()
-            page = response.json()
-            for row in page.get("threads", []):
-                metadata = ThreadMetadata.model_validate(row)
-                summary = await rpc(
-                    self.http,
-                    "history",
-                    "GetSessionSummary",
-                    history_service_pb2.GetSessionSummaryRequest(session_id=str(metadata.thread_id)),
-                )
-                if summary.status_code == httpx.codes.NOT_FOUND:
-                    continue
-                summary.raise_for_status()
-                history_sandbox = summary.json().get("environmentName")
-                if sandbox is None or history_sandbox == sandbox:
-                    threads.append(metadata)
-            page_token = page.get("nextPageToken", "")
-            if not page_token:
-                return threads
+            if summary.status_code == httpx.codes.NOT_FOUND:
+                continue
+            summary.raise_for_status()
+            history_sandbox = summary.json().get("environmentName")
+            if sandbox is None or history_sandbox == sandbox:
+                threads.append(metadata)
+        return threads

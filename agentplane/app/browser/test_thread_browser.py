@@ -1019,7 +1019,7 @@ async def test_composer_drafts_fork_across_tabs_and_restore_offline(thread_brows
         await second.close()
 
 
-async def test_history_updates_do_not_reload_thread_metadata(thread_browser: ThreadBrowser) -> None:
+async def test_history_updates_do_not_reload_the_thread_list(thread_browser: ThreadBrowser) -> None:
     page, source = thread_browser.page, thread_browser.source
     await thread_browser.start_replay()
     await expect(page.locator("nav.agentplane-sidebar").get_by_text("Browser thread", exact=True)).to_be_visible()
@@ -1028,7 +1028,7 @@ async def test_history_updates_do_not_reload_thread_metadata(thread_browser: Thr
     def observe(request: Request) -> None:
         path = urlsplit(request.url).path
         if path in (
-            "/upstream/app/agentplane.app.AppService/ListThreadMetadata",
+            "/upstream/app/agentplane.app.AppService/WatchThreadMetadata",
             "/upstream/history/agentplane.history_service.HistoryService/BatchGetSessionSummaries",
         ):
             reads.append(path)
@@ -1051,17 +1051,13 @@ async def test_sidebar_receives_rename_and_archive_from_another_app_replica(
     sidebar = page.locator("nav.agentplane-sidebar")
     await expect(sidebar.get_by_text("Browser thread", exact=True)).to_be_visible()
     requests = await page.requests()
-    for method, media_type in (
-        ("ListThreadMetadata", "application/proto"),
-        ("WatchThreadMetadata", "application/connect+proto"),
-    ):
-        path = f"/upstream/app/agentplane.app.AppService/{method}"
-        assert any(
-            urlsplit(request.url).path == path
-            and request.method == "POST"
-            and request.headers.get("content-type") == media_type
-            for request in requests
-        ), f"missing binary Connect request for {method}"
+    path = "/upstream/app/agentplane.app.AppService/WatchThreadMetadata"
+    assert any(
+        urlsplit(request.url).path == path
+        and request.method == "POST"
+        and request.headers.get("content-type") == "application/connect+proto"
+        for request in requests
+    ), "missing binary Connect request for WatchThreadMetadata"
     (thread,) = await store.list_threads(sandbox=SANDBOX)
     await store.rename(thread.id, "Test rename from another replica")
     await expect(sidebar.get_by_text("Test rename from another replica", exact=True)).to_be_visible()

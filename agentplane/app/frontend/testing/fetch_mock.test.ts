@@ -31,7 +31,7 @@ it("tracks each fetch until its handler resolves or rejects, even for identical 
 
 it("lets an explicitly unanswered command stay open without settling a sibling on abort", async () => {
   const started = deferred<void>();
-  const route = rpcRoute(AppService.method.listThreadMetadata, () => {
+  const route = rpcRoute(AppService.method.getThreadMetadata, () => {
     started.resolve();
     return UNANSWERED;
   });
@@ -81,11 +81,11 @@ const client = createClient(
 );
 
 it("reports a broken unary fixture even when the client catches the RPC error", async () => {
-  const route = rpcRoute(AppService.method.listThreadMetadata, () => {
+  const route = rpcRoute(AppService.method.getThreadMetadata, () => {
     throw new Error("invalid fixture");
   });
   registerRoutes(route);
-  await expect(client.listThreadMetadata({})).rejects.toMatchObject({ code: Code.Internal });
+  await expect(client.getThreadMetadata({})).rejects.toMatchObject({ code: Code.Internal });
   expect(ledger.violations).toEqual([`fixture failed for POST ${route.path}: Error: invalid fixture`]);
 });
 
@@ -109,19 +109,19 @@ it("reports failures from a watch body after fetch has settled", async () => {
 
 it("allows intentional service errors", async () => {
   registerRoutes(
-    rpcRoute(AppService.method.listThreadMetadata, () => {
+    rpcRoute(AppService.method.getThreadMetadata, () => {
       throw new ConnectError("offline", Code.Unavailable);
     })
   );
-  await expect(client.listThreadMetadata({})).rejects.toMatchObject({ code: Code.Unavailable });
+  await expect(client.getThreadMetadata({})).rejects.toMatchObject({ code: Code.Unavailable });
   expect(ledger.violations).toEqual([]);
 });
 
 it("rejects duplicate RPC paths even when their handlers differ", () => {
-  const method = AppService.method.listThreadMetadata;
+  const method = AppService.method.getThreadMetadata;
   const route = rpcRoute(method, () => ({}));
   registerRoutes(route);
-  expect(() => registerRoutes(rpcRoute(method, () => ({ nextPageToken: "other" })))).toThrow(
+  expect(() => registerRoutes(rpcRoute(method, () => ({ name: "other" })))).toThrow(
     `Duplicate fixture route: POST ${route.path}`
   );
 });

@@ -18,14 +18,15 @@ import type {
   Session,
 } from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 
-import { displayableError } from "../transport/client";
 import { type Live, type WatchHealth } from "../transport/live";
-import { backoff, type StreamConnection } from "../transport/stream_reader";
+import { type StreamConnection } from "../transport/stream_reader";
 import { useStreamStatus } from "../transport/stream_status";
 import { followSessionSummaries } from "../transport/history_service_client";
 import { followThreadMetadata } from "../transport/thread_metadata";
+import { WatchCollection } from "../transport/watch_collection";
+import type { ThreadMetadata } from "../../app_service_pb";
 
-import { type ThreadView, listThreadMetadata, selectThreadWindow, type ThreadListing } from "./client";
+import { type ThreadView, selectThreadWindow, type ThreadListing } from "./client";
 import {
   applySummaryUpdate,
   OPEN_THREAD_ACTIVITY_FIELDS,
@@ -48,6 +49,7 @@ export type ThreadsSnapshot = {
 const DISABLED_CONNECTION: StreamConnection = { phase: "live", since: 0 };
 const EMPTY_HISTORICAL_OVERRIDES: ReadonlyMap<string, boolean> = new Map();
 const NOOP_SET_HISTORICAL_OVERRIDES: Dispatch<SetStateAction<Map<string, boolean>>> = () => undefined;
+const NO_SNAPSHOT_CHUNKS = (chunk: never): readonly ThreadMetadata[] => chunk;
 
 export const THREAD_PAGE = 50;
 const SEARCH_PAUSE_MS = 300;
@@ -128,7 +130,6 @@ export function useThreadsLive(
     health: null,
   });
   const [connection, setConnection] = useState<StreamConnection>(() => ({ phase: "connecting", since: Date.now() }));
-  const [refreshError, setRefreshError] = useState<string | null>(null);
   const currentListing = useRef({ listing, openThreadId, detailedListing, historicalOverrides });
   currentListing.current = { listing, openThreadId, detailedListing, historicalOverrides };
   const refreshRef = useRef<() => void>(() => undefined);
@@ -138,24 +139,20 @@ export function useThreadsLive(
   useEffect(() => {
     setInventory(null);
     setState({ snapshot: null, health: null });
-    setRefreshError(null);
     if (!enabled) return;
     let closed = false;
     let inventoryReady = false;
     let updatesConnected = false;
     let disconnectedSince: number | null = null;
-    let metadata: Awaited<ReturnType<typeof listThreadMetadata>> | null = null;
+    // The last complete metadata, kept through a reconnect until the next opening completes.
+    let metadata: ReadonlyMap<string, ThreadMetadata> | null = null;
+    const metadataWatch = new WatchCollection<ThreadMetadata>({ kind: "Thread metadata", key: (row) => row.threadId });
     const historicalThreads = new Map<string, HistoricalThread>();
     let historicalStaging = new Map<string, HistoricalThread>();
     let historicalSnapshotPending = false;
     let historicalReady = false;
     const sessions = new Map<string, Session>();
     const summaries = new Map<string, ThreadSummary>();
-    const lifetime = new AbortController();
-    let metadataRunning = false;
-    let metadataDirty = false;
-    let retryAttempt = 0;
-    let retryTimer: number | undefined;
     let inventoryConnection: StreamConnection = { phase: "connecting", since: Date.now() };
     let metadataConnection: StreamConnection = { phase: "connecting", since: Date.now() };
     let historyConnection: StreamConnection = { phase: "connecting", since: Date.now() };
@@ -329,32 +326,6 @@ export function useThreadsLive(
       publish();
     }
 
-    function reloadMetadata(): void {
-      if (closed) return;
-      metadataDirty = true;
-      window.clearTimeout(retryTimer);
-      if (metadataRunning) return;
-      metadataRunning = true;
-      void (async () => {
-        while (metadataDirty && !closed) {
-          metadataDirty = false;
-          try {
-            const next = await listThreadMetadata(lifetime.signal);
-            if (closed) return;
-            metadata = next;
-            retryAttempt = 0;
-            setRefreshError(null);
-            refresh();
-          } catch (reason) {
-            if (closed || lifetime.signal.aborted) return;
-            metadataDirty = false;
-            setRefreshError(displayableError(reason));
-            retryTimer = window.setTimeout(reloadMetadata, backoff(retryAttempt++));
-          }
-        }
-        metadataRunning = false;
-      })();
-    }
     refreshRef.current = refresh;
     const stopInventory = followSessions({
       onOpen: (snapshot) => {
@@ -391,10 +362,13 @@ export function useThreadsLive(
       },
     });
     const stopMetadata = followThreadMetadata({
+      onOpen: () => metadataWatch.beginSnapshot(),
       onFrame: (frame) => {
-        if (frame.changed === undefined) throw new Error("App returned an empty Thread metadata watch frame.");
+        metadataWatch.apply(frame.frame, NO_SNAPSHOT_CHUNKS);
+        if (frame.frame.case !== "caughtUp") return;
         updatesConnected = frame.updatesConnected;
-        reloadMetadata();
+        metadata = metadataWatch.snapshotByKey();
+        refresh();
       },
       onConnection: (next) => {
         metadataConnection = next;
@@ -453,8 +427,6 @@ export function useThreadsLive(
       closed = true;
       generation++;
       refreshRef.current = () => undefined;
-      window.clearTimeout(retryTimer);
-      lifetime.abort();
       stopInventory();
       stopMetadata();
       stopHistorical();
@@ -467,9 +439,8 @@ export function useThreadsLive(
     refreshRef.current();
   }, [listing, openThreadId, detailedListing, historicalOverrides]);
 
-  const stalled = refreshError
-    ? `thread list refresh failed: ${refreshError}`
-    : state.snapshot && !state.snapshot.updates_connected
+  const stalled =
+    state.snapshot && !state.snapshot.updates_connected
       ? "thread updates disconnected; showing the last snapshot"
       : null;
   const stream = useStreamStatus("Threads", enabled ? connection : DISABLED_CONNECTION, enabled ? stalled : null);

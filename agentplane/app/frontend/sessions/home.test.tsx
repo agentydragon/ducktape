@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
 import { rpcFetch } from "../testing/connect_fetch";
-import type { AppService } from "../../app_service_pb";
 import { EnvironmentService } from "../../../controlplane/environments/v1/environment_service_pb";
 import { readySandbox } from "../testing/sandbox";
 import { act } from "react";
@@ -8,13 +7,13 @@ import { MemoryRouter } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { cleanupMounted, renderWithMantine } from "../../../../util/frontend/testing/react";
-import { threadMetadataRoutes } from "../testing/thread_metadata";
+import { threadMetadataRoute } from "../testing/thread_metadata";
 import { SessionDispatcher } from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { Home } from "./home";
 import { RoutedThreadsLiveProvider } from "./live";
 import { SandboxesLiveProvider } from "../sandboxes/live";
 import { Sidebar } from "../shell/sidebar";
-import { rpcWatchRoute, type ServedRpcWatch } from "../testing/rpc_watch";
+import { rpcWatchRoute } from "../testing/rpc_watch";
 import { threadListWatchRoutes } from "./testing/thread_list_watch_routes";
 import { threadView } from "./testing/state";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
@@ -54,14 +53,10 @@ async function render() {
     watch.send({ frame: { case: "caughtUp", value: {} } });
   });
   const threadWatches = threadListWatchRoutes(() => THREADS);
-  const listThreads = vi.fn(() => THREADS.map((row) => row.metadata));
-  const metadataOpened = vi.fn((watch: ServedRpcWatch<typeof AppService.method.watchThreadMetadata>) => {
-    watch.send({ changed: {}, updatesConnected: true });
-  });
-  const metadataRoutes = threadMetadataRoutes(listThreads, metadataOpened);
+  const metadata = threadMetadataRoute(() => THREADS.map((row) => row.metadata));
   vi.stubGlobal(
     "fetch",
-    rpcFetch([...metadataRoutes, mailboxRoute.route, environmentsRoute.route, ...threadWatches.routes])
+    rpcFetch([metadata.route, mailboxRoute.route, environmentsRoute.route, ...threadWatches.routes])
   );
   container = await renderWithMantine(
     <MemoryRouter>
@@ -76,11 +71,10 @@ async function render() {
   return {
     watchCounts: () => ({
       sessions: threadWatches.sessions.length,
-      metadata: metadataOpened.mock.calls.length,
+      metadata: metadata.served.length,
       summaries: threadWatches.summaries.length,
     }),
     summaryWatch: () => threadWatches.summaries.at(-1),
-    listThreads,
   };
 }
 
@@ -156,7 +150,7 @@ it("merges changed summary fields and clears absent values", async () => {
 });
 
 it("shares one search with the sidebar while reusing the generated update watches", async () => {
-  const { watchCounts, listThreads } = await render();
+  const { watchCounts } = await render();
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const input = searchBox(home());
   await act(async () => {
@@ -166,7 +160,6 @@ it("shares one search with the sidebar while reusing the generated update watche
   expect(searchBox(sidebar()).value).toBe("beta");
   await act(async () => vi.runAllTimers());
   expect(watchCounts()).toEqual({ sessions: 1, metadata: 1, summaries: 2 });
-  expect(listThreads).toHaveBeenCalledTimes(1);
   for (const scope of [home(), sidebar()]) {
     expect(row(scope, "Beta thread")).toBeDefined();
     expect(scope.textContent).not.toContain("Alpha thread");

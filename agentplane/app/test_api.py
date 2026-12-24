@@ -14,6 +14,7 @@ from google.protobuf.json_format import ParseDict
 from agentplane.app.testing.connect import rpc
 from agentplane.app.testing.connect_stream import results, rpc_stream
 from agentplane.app.testing.replication_process import AppProcess, spawn_go_app
+from agentplane.app.testing.thread_test_support import ThreadHTTP
 from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
 from agentplane.controlplane.environments.v1 import environment_service_pb2
 from util.net import listen_tcp
@@ -67,10 +68,7 @@ async def test_go_app_serves_environment_and_thread_views_from_generated_contrac
     assert templates.status_code == 200, templates.text
     assert templates.json()["names"] == ["pod"]
 
-    threads_response = await rpc(http, "app", "ListThreadMetadata")
-    assert threads_response.status_code == 200, threads_response.text
-    assert threads_response.json().get("threads", []) == []
-    assert not threads_response.json().get("nextPageToken")
+    assert await ThreadHTTP(http).metadata() == []
 
 
 async def test_unknown_history_session_returns_not_found(http: httpx.AsyncClient) -> None:

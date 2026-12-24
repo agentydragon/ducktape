@@ -4,6 +4,7 @@ import asyncio
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 import grpc
@@ -109,16 +110,30 @@ async def gateway_service(
         yield service
 
 
-async def _wait_updates_connected(stream: AsyncIterator[dict[str, object]], *, connected: bool) -> dict[str, object]:
-    async for result in stream:
-        if result.get("updatesConnected", False) is connected:
-            return result
+async def _upserts_until_updates_connected(stream: AsyncIterator[dict[str, Any]], *, connected: bool) -> list[str]:
+    """The Thread IDs upserted until a caught_up reports `connected`."""
+    upserted: list[str] = []
+    async for frame in stream:
+        if "upsert" in frame:
+            upserted.append(frame["upsert"]["threadId"])
+        elif frame.get("updatesConnected", False) is connected:
+            return upserted
     raise AssertionError(f"watch ended before updatesConnected became {connected}")
+
+
+async def _next_change(stream: AsyncIterator[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The next nonempty batch of upserts; a caught_up alone is a checkpoint without changes."""
+    upserts: list[dict[str, Any]] = []
+    async for frame in stream:
+        if "caughtUp" not in frame:
+            upserts.append(frame["upsert"])
+        elif upserts:
+            return upserts
+    raise AssertionError("watch ended before a change")
 
 
 async def test_the_streams_need_a_caller(app: AppProcess) -> None:
     async with httpx.AsyncClient(base_url=app.url) as unauthenticated:
-        assert (await rpc(unauthenticated, "app", "ListThreadMetadata")).status_code == 401
         for service, method in (
             ("environments", "WatchEnvironments"),
             ("egress", "WatchDecisions"),
@@ -145,15 +160,14 @@ async def test_history_summary_watch_does_not_create_app_thread_metadata(
         assert summary.status_code == 200, summary.text
         metadata = await rpc(http, "app", "GetThreadMetadata", {"threadId": str(thread_id)})
         assert metadata.status_code == 404
-        page = (await rpc(http, "app", "ListThreadMetadata")).json()
-        assert page.get("threads", []) == []
+        store = ThreadHTTP(http)
+        assert await store.metadata() == []
 
-        await ThreadHTTP(http).rename(thread_id, "Explicit App metadata")
-        page = (await rpc(http, "app", "ListThreadMetadata")).json()
-        assert [thread["threadId"] for thread in page["threads"]] == [str(thread_id)]
+        await store.rename(thread_id, "Explicit App metadata")
+        assert [thread.thread_id for thread in await store.metadata()] == [thread_id]
 
 
-async def test_thread_metadata_list_does_not_depend_on_history(
+async def test_thread_metadata_watch_does_not_depend_on_history(
     db_url: str,
     history_service: GoHistoryService,
     namespace: SandboxNamespace,
@@ -174,10 +188,9 @@ async def test_thread_metadata_list_does_not_depend_on_history(
         asyncio.timeout(10),
     ):
         thread_id = uuid4()
-        await ThreadHTTP(http).rename(thread_id, "Metadata without History")
-        response = await rpc(http, "app", "ListThreadMetadata")
-        assert response.status_code == 200, response.text
-        assert [thread["threadId"] for thread in response.json()["threads"]] == [str(thread_id)]
+        store = ThreadHTTP(http)
+        await store.rename(thread_id, "Metadata without History")
+        assert [thread.thread_id for thread in await store.metadata()] == [thread_id]
 
 
 async def test_thread_metadata_watch_follows_replica_commits(
@@ -205,9 +218,7 @@ async def test_thread_metadata_watch_follows_replica_commits(
         store = ThreadHTTP(other)
         async with asyncio.timeout(15), rpc_stream(http, "app", "WatchThreadMetadata") as response:
             stream = results(response)
-            initial = await anext(stream)
-            assert initial["changed"] == {}
-            assert initial["updatesConnected"] is True
+            assert await anext(stream) == {"caughtUp": {}, "updatesConnected": True}
             thread_id = await event_logs.seed("shelved", "test-global-thread")
             controller = await policy_controllers.serving(namespace.name)
             identity = await controller.create_identity("test-archive-identity", "Test archive execution Identity")
@@ -250,16 +261,12 @@ async def test_thread_metadata_watch_follows_replica_commits(
                     raise AssertionError("Dispatcher activity watch ended before confirming suspension")
             finally:
                 activity_watch.cancel()
-            page = (await rpc(http, "app", "ListThreadMetadata")).json()
-            assert page.get("threads", []) == []
             await store.rename(thread_id, "Added in another app replica")
-            assert (await anext(stream))["changed"] == {}
-            page = (await rpc(http, "app", "ListThreadMetadata")).json()
-            assert page["threads"][0]["threadId"] == str(thread_id)
+            (added,) = await _next_change(stream)
+            assert (added["threadId"], added["name"]) == (str(thread_id), "Added in another app replica")
             await store.rename(thread_id, "Renamed in another app replica")
-            assert (await anext(stream))["changed"] == {}
-            page = (await rpc(http, "app", "ListThreadMetadata")).json()
-            assert page["threads"][0]["name"] == "Renamed in another app replica"
+            (renamed,) = await _next_change(stream)
+            assert (renamed["threadId"], renamed["name"]) == (str(thread_id), "Renamed in another app replica")
             await store.archive(thread_id)
             session = (await rpc(http, "dispatcher", "GetSession", {"sessionId": str(thread_id)})).json()["session"]
             assert session["status"]["archived"] is True
@@ -273,18 +280,13 @@ async def test_thread_metadata_watch_follows_replica_commits(
             assert session["status"]["admission"] == "ADMISSION_CLOSED"
 
 
-async def test_thread_metadata_list_returns_newest_page(http: httpx.AsyncClient, store: ThreadHTTP) -> None:
+async def test_thread_metadata_watch_opens_newest_first(store: ThreadHTTP) -> None:
     oldest, middle, newest = uuid4(), uuid4(), uuid4()
     for thread_id, name in zip(
         (oldest, middle, newest), ("Oldest metadata", "Middle metadata", "Newest metadata"), strict=True
     ):
         await store.rename(thread_id, name)
-    page = (await rpc(http, "app", "ListThreadMetadata", {"limit": 1})).json()
-    assert ([thread["threadId"] for thread in page["threads"]], bool(page["nextPageToken"])) == ([str(newest)], True)
-    page = (await rpc(http, "app", "ListThreadMetadata", {"limit": 1, "page_token": page["nextPageToken"]})).json()
-    assert ([thread["threadId"] for thread in page["threads"]], bool(page["nextPageToken"])) == ([str(middle)], True)
-    page = (await rpc(http, "app", "ListThreadMetadata", {"limit": 1, "page_token": page["nextPageToken"]})).json()
-    assert ([thread["threadId"] for thread in page["threads"]], page.get("nextPageToken", "")) == ([str(oldest)], "")
+    assert [thread.thread_id for thread in await store.metadata()] == [newest, middle, oldest]
 
 
 async def test_thread_metadata_watch_reports_listener_loss_and_reconnect(
@@ -323,13 +325,12 @@ async def test_thread_metadata_watch_reports_listener_loss_and_reconnect(
             assert terminated.scalars().all() == [True]
         # A healthy metadata invalidation may already be buffered before the listener loss.
         # The watch reports current state on each wakeup, not only connection transitions.
-        await _wait_updates_connected(stream, connected=False)
+        await _upserts_until_updates_connected(stream, connected=False)
         thread_id = uuid4()
         await ThreadHTTP(http).rename(thread_id, "Metadata during listener gap")
         reconnect.set()
-        await _wait_updates_connected(stream, connected=True)
-        page = (await rpc(http, "app", "ListThreadMetadata")).json()
-        assert [thread["threadId"] for thread in page["threads"]] == [str(thread_id)]
+        # The lost notification is made up by the reread the listener's return wakes.
+        assert await _upserts_until_updates_connected(stream, connected=True) == [str(thread_id)]
 
 
 @pytest.fixture

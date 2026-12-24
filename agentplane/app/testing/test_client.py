@@ -159,7 +159,6 @@ async def test_thread_projection_propagates_metadata_authorization_failure() -> 
 
 async def test_artifact_inventory_pages_dispatcher_sessions_without_app_metadata() -> None:
     first, second, pending, other = (str(uuid4()) for _ in range(4))
-    observed: list[httpx.Request] = []
 
     def session(session_id: str, uid: str, *, central: bool = False) -> dict[str, object]:
         placement = (
@@ -170,7 +169,6 @@ async def test_artifact_inventory_pages_dispatcher_sessions_without_app_metadata
         return {"sessionId": session_id, "createdAt": "2026-11-01T00:00:00Z", "placement": placement}
 
     def respond(request: httpx.Request) -> httpx.Response:
-        observed.append(request)
         if request.url.path == procedure("dispatcher", "ListSessions"):
             body = MessageToDict(session_dispatcher_pb2.ListSessionsRequest.FromString(request.content))
             assert body["limit"] == 100
@@ -210,7 +208,6 @@ async def test_artifact_inventory_pages_dispatcher_sessions_without_app_metadata
     async with httpx.AsyncClient(base_url="https://app.test", transport=httpx.MockTransport(respond)) as http:
         views = [view async for view in Client(http).threads(sandbox_uid="test-uid")]
     assert [str(view.id) for view in views] == [first, second]
-    assert not any(request.url.path == procedure("app", "ListThreadMetadata") for request in observed)
 
 
 async def test_native_dispatcher_transport_avoids_operator_only_http_facade() -> None:

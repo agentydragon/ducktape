@@ -110,7 +110,6 @@ import {
   JournalStore,
   SystemComponentState,
   ListModelsResponseSchema,
-  ListThreadMetadataResponseSchema,
   WatchThreadMetadataResponseSchema,
 } from "../../app_service_pb";
 import { HeadlampSchema } from "../../public_config_pb";
@@ -810,16 +809,6 @@ registerRoutes(
     const thread = threadById(input.threadId);
     return thread === undefined ? fail(Code.NotFound, "thread not found") : threadState.mapThread(thread).metadata;
   }),
-  rpcRoute(AppService.method.listThreadMetadata, (request) => {
-    const listed = THREADS_WITH_SANDBOXES.map(threadState.mapThread);
-    const offset = Number(request.pageToken || "0");
-    const limit = request.limit || 50;
-    const threads = listed.slice(offset, offset + limit);
-    return create(ListThreadMetadataResponseSchema, {
-      threads: threads.map((thread) => thread.metadata),
-      nextPageToken: offset + threads.length < listed.length ? String(offset + threads.length) : "",
-    });
-  }),
   rpcRoute(HistoryService.method.getSessionSummary, (input) => {
     const thread = threadById(input.sessionId);
     if (thread === undefined) return fail(Code.NotFound, "session not found");
@@ -1049,16 +1038,23 @@ registerRoutes(
     )
   ),
   rpcRoute(AppService.method.watchThreadMetadata, (_input, signal) => {
-    const update = () => [
-      create(WatchThreadMetadataResponseSchema, {
-        changed: {},
-        updatesConnected: !flags.has("threadDatabaseDisconnected"),
-      }),
-    ];
+    // Each publish resends every Thread, which is a valid batch of changes.
+    const frames = () => {
+      const updatesConnected = !flags.has("threadDatabaseDisconnected");
+      return [
+        ...THREADS_WITH_SANDBOXES.map((thread) =>
+          create(WatchThreadMetadataResponseSchema, {
+            frame: { case: "upsert", value: threadState.mapThread(thread).metadata },
+            updatesConnected,
+          })
+        ),
+        create(WatchThreadMetadataResponseSchema, { frame: { case: "caughtUp", value: {} }, updatesConnected }),
+      ];
+    };
     return liveRpcWatch(
       AppService.method.watchThreadMetadata,
-      update(),
-      update,
+      frames(),
+      frames,
       signal,
       flags.has("threadStreamDropped")
     );

@@ -10,6 +10,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -17,7 +18,6 @@ import (
 func (h *Handler) RegisterRoutes(server httpapi.RouteRegistrar) {
 	httpapi.RegisterUnary(server, apppb.AppService_GetThreadMetadata_FullMethodName, h.GetThreadMetadata, false)
 	httpapi.RegisterUnary(server, apppb.AppService_RenameThread_FullMethodName, h.RenameThread, false)
-	httpapi.RegisterUnary(server, apppb.AppService_ListThreadMetadata_FullMethodName, h.ListThreadMetadata, false)
 	httpapi.RegisterUnary(server, apppb.AppService_AcknowledgeCommandNotice_FullMethodName, h.AcknowledgeCommandNotice, true)
 	httpapi.RegisterUnary(server, apppb.AppService_BatchGetCommandNoticeAcknowledgements_FullMethodName, h.BatchGetCommandNoticeAcknowledgements, true)
 	httpapi.RegisterUnary(server, apppb.AppService_ListCommandNoticeAcknowledgements_FullMethodName, h.ListCommandNoticeAcknowledgements, true)
@@ -42,15 +42,33 @@ func (h *Handler) subscribeThreadMetadata(ctx context.Context) (<-chan struct{},
 }
 
 func (h *Handler) connectWatch(ctx context.Context, _ *connect.Request[apppb.WatchThreadMetadataRequest], stream *connect.ServerStream[apppb.WatchThreadMetadataResponse]) error {
-	// Subscribe before the first invalidation so changes during the refresh wake the client.
+	// Subscribe before the first read so a change made during it wakes another read.
 	updates, unsubscribe, err := h.subscribeThreadMetadata(ctx)
 	if err != nil {
 		return httpapi.ConnectError(err)
 	}
 	defer unsubscribe()
+	shown := make(map[string]*apppb.ThreadMetadata)
 	for {
+		// Every change of the listener state wakes this loop, so either order of the two reads is current.
+		connected := h.updates.Connected()
+		threads, err := h.readThreadMetadata(ctx)
+		if err != nil {
+			return httpapi.ConnectError(rpcerror.Fail(ctx, codes.Internal, "list Thread metadata", err))
+		}
+		for _, thread := range threads {
+			if held, ok := shown[thread.GetThreadId()]; ok && proto.Equal(held, thread) {
+				continue
+			}
+			shown[thread.GetThreadId()] = thread
+			if err := stream.Send(&apppb.WatchThreadMetadataResponse{
+				Frame: &apppb.WatchThreadMetadataResponse_Upsert{Upsert: thread}, UpdatesConnected: connected,
+			}); err != nil {
+				return err
+			}
+		}
 		if err := stream.Send(&apppb.WatchThreadMetadataResponse{
-			Changed: &emptypb.Empty{}, UpdatesConnected: h.updates.Connected(),
+			Frame: &apppb.WatchThreadMetadataResponse_CaughtUp{CaughtUp: &emptypb.Empty{}}, UpdatesConnected: connected,
 		}); err != nil {
 			return err
 		}
@@ -58,7 +76,10 @@ func (h *Handler) connectWatch(ctx context.Context, _ *connect.Request[apppb.Wat
 		case <-ctx.Done():
 			return httpapi.ConnectError(status.FromContextError(ctx.Err()).Err())
 		case <-h.drainDone:
-			return nil
+			return stream.Send(&apppb.WatchThreadMetadataResponse{
+				Frame:            &apppb.WatchThreadMetadataResponse_ReconnectRequired{ReconnectRequired: &emptypb.Empty{}},
+				UpdatesConnected: h.updates.Connected(),
+			})
 		case <-updates:
 		}
 	}
