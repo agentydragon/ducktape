@@ -43,6 +43,6 @@ images:
     newTag: devel-20261223004956-251c063 # {"$imagepolicy": "flux-system:agentplane-environment-vm:tag"}
   # The `agentplane` command disk beside the VM guest and as an image volume in the environment Pod.
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-runner-disk
-    newTag: devel-20261224154852-b383fe6 # {"$imagepolicy": "flux-system:agentplane-runner-disk:tag"}
+    newTag: devel-20261224173132-2c68ac7 # {"$imagepolicy": "flux-system:agentplane-runner-disk:tag"}
 configurations:
   - kustomizeconfig
