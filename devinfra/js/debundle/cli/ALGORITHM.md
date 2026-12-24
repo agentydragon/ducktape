@@ -2594,8 +2594,8 @@ realm.
 A binding update that reads or tests a missing key now needs the
 `object-prototype-own-absent` promise for that key. Before, the checker took the
 key's absence from its own model of `Object.prototype` and reported
-`all-outcomes`, although a getter there can tell the two orders apart. Binding
-updates also no longer read properties of the realm's own objects.
+`all-outcomes`, although a getter there can tell the two orders apart. The shared expression fold
+now takes the promises themselves, so no rule can allow a missing key without one.
 
 A [spike](../x/relational/README.md) checks an order without rules for
 statement forms. It runs both orders side by side and synchronizes them at each

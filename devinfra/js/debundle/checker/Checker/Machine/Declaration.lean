@@ -67,13 +67,8 @@ def Update.declaration {s : State u} {id} {env : Env} {kind x e dest}
       (agree.mono fun c h => by unfold reads; split <;> simp [h]) heap
     exact MachineProjection.Reads.declarationBudget (s := t) (id := id) read bound live fuel⟩
 
-/-- What a row may read of the heap: the objects of the program, and a key
-that `Object.prototype` lacks if `absent` allows it. The page can change
-`Object.prototype`, so such a key needs a host promise. -/
-abbrev Readable (absent : String → Bool) : MachineProjection.Fact → Prop :=
-  MachineProjection.Fact.within (fun a => a.region ≠ 0) (fun key => absent key = true)
-
-def updateWith? (absent : String → Bool) (s : State u) :
+/-- Only reads of keys that the receiver lacks depend on `ps`. -/
+def updateWith? (ps : List HostPromise) (s : State u) :
     (row : LinkedUnit) → Option (Update s row)
   | (id, .decl .const x (.call (.var f) []), env) => do
     let c ← SharedPrefix.callee? s env f
@@ -86,13 +81,13 @@ def updateWith? (absent : String → Bool) (s : State u) :
       return Update.declaration bound access rhs.reads (fun _ => False) rhs.value rhs.cost
         (fun t agree _ => (rhs.exactRun t agree).done)
     -- Projections also handle own data properties, including in selected arms.
-    let rhs ← MachineProjection.derive? (Readable absent) [] s env e
+    let rhs ← MachineProjection.derive? (fun _ => True) ps [] s env e
     return Update.declaration bound access rhs.cells (fun _ => True) rhs.value rhs.cost
       (fun _ agree rows => rhs.derivation.replay (by simp [StableIntrinsic.Worlds]) agree
         fun f _ => f.same fun a => rows a trivial)
   | _ => none
 
-def update? (s : State u) (row : LinkedUnit) : Option (Update s row) := updateWith? (fun _ => false) s row
+def update? (s : State u) (row : LinkedUnit) : Option (Update s row) := updateWith? [] s row
 
 /-- Keep the realized write as proof data, so an ordinary scalar budget
 does not allocate a second description of the row. -/

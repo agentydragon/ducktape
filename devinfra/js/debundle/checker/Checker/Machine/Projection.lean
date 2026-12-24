@@ -525,7 +525,7 @@ private def reachedBinary {stable : Fact → Prop} {entries : List StableIntrins
 
 /-- Record host use only for leaves visited by the fold. A closed literal
 can be the independent peer of a descriptor-dependent expression. -/
-def derive? (stable : Fact → Prop) [DecidablePred stable] (entries : List StableIntrinsic) (ready : State u)
+private def deriveFrom? (stable : Fact → Prop) [DecidablePred stable] (entries : List StableIntrinsic) (ready : State u)
     (env : Env) (e : Expr) (lookup : Lookup env := direct env) :
     Option (Operand stable entries ready env e) :=
   fold (P := Operand stable entries ready env) {
@@ -549,7 +549,14 @@ def derive? (stable : Fact → Prop) [DecidablePred stable] (entries : List Stab
       | .error _ => none
   } e
 
-def intrinsic? {u : World} := derive? (u := u) (fun _ => False)
+/-- Read the given objects of the program. A key that the receiver lacks needs
+its promise: the page can put a getter for it on `Object.prototype`. -/
+def derive? (objects : Addr → Prop) [DecidablePred objects] (ps : List HostPromise) (entries : List StableIntrinsic)
+    (ready : State u) (env : Env) (e : Expr) (lookup : Lookup env := direct env) :
+    Option (Operand (Fact.within objects fun key => .objectPrototypeOwnAbsent key ∈ ps) entries ready env e) :=
+  deriveFrom? _ entries ready env e lookup
+
+def intrinsic? {u : World} := deriveFrom? (u := u) (fun _ => False)
 
 private def projectLeaf (contract : Contract w) (s : State w) (env : Env) (e : Expr) :
     Option (Projection s env e) := do

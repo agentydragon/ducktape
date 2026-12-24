@@ -96,8 +96,7 @@ def dependentWrite? (ps : List HostPromise) (s : State World.probe) (u : LinkedU
     if ok : dest.region ≠ 0 ∧ accessOk s [] (outsideRegion dest.region) ∧
         MachinePrivateReset.safe dest.region u then
       let host := intrinsics.get
-      let rhs ← derive? (Fact.within (fun a => keeps s u a.region) (fun key => .objectPrototypeOwnAbsent key ∈ ps))
-        host.entries s env e
+      let rhs ← derive? (fun a => keeps s u a.region) ps host.entries s env e
       let .isTrue cells := (inferInstance : Decidable (∀ a ∈ rhs.cells, keeps s u a.region)) | none
       have before (w : World) (hw : HostPromise.Worlds ps w) (d : Display) :
           Reads {linkState w d s with region := id+1} env e rhs.cost rhs.value :=

@@ -65,7 +65,7 @@ private def capture? (ps : List HostPromise) (s : State World.probe) :
 `Object.prototype` lacks it too. -/
 private def missing? (ps : List HostPromise) (s : State World.probe) (u : LinkedUnit) :
     Option (MachineDeclaration.BudgetFor (HostPromise.Worlds ps) s u) :=
-  (MachineDeclaration.updateWith? (fun key => ps.contains (.objectPrototypeOwnAbsent key)) s u).map fun x =>
+  (MachineDeclaration.updateWith? ps s u).map fun x =>
     ⟨x.budget.threshold, x.budget.next, fun fuel w _ => x.budget.run fuel w trivial⟩
 
 private def additional? (ps : List HostPromise) (s : State World.probe) (u : LinkedUnit) :=

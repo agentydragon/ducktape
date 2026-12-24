@@ -3,7 +3,7 @@ import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
-import { certifyEquivalence, movedLeaf, stageMove } from "../../check_move.mjs";
+import { certifyEquivalence, movedLeaf, stageMove, strictRefusal } from "../../check_move.mjs";
 
 const absent = (...keys) => keys.flatMap((key) => ["--host-promise", `object-prototype-own-absent:${key}`]);
 
@@ -65,19 +65,29 @@ for (const [name, context, first, second, page, flags] of [
   });
 }
 
-test("a read of a missing key can reach a later binding through the receiver", () => {
-  const read = "const v = o.f1;";
-  const tag = 'const tag = "y";';
-  const rows = ["const o = { f: () => tag };", read, tag];
-  const { entry, operation, out } = stageMove([...rows, "export { tag, v };"].join("\n"), [2], movedLeaf);
-  certifyEquivalence([entry, operation, out], 1);
+for (const row of [
+  "const v = o.f1;",
+  "const v = o.f1 + 1;",
+  "const v = o.f1 ? 1 : 2;",
+  "const v = p.x ? 1 : o.f1;",
+  "const v = o.c.f1;",
+  "const v = alias.f1;",
+  "p.x = o.f1;",
+]) {
+  test(`a getter that \`${row}\` calls can read a later binding`, () => {
+    const context = ["const o = { f: () => tag, c: { f: () => tag } };", "const alias = o;", "const p = { x: 0 };"];
+    const tag = 'const tag = "y";';
+    const { entry, operation, out } = stageMove([...context, row, tag, "export { tag };"].join("\n"), [4], movedLeaf);
+    strictRefusal([entry, operation, out]);
+    certifyEquivalence([entry, operation, out], 1);
 
-  const page = path.join(path.dirname(entry), "page.mjs");
-  writeFileSync(page, 'Object.defineProperty(Object.prototype, "f1", { get() { return this.f(); }, set() {} });');
-  assert.deepEqual(observeModule(entry, page), { output: "", error: "ReferenceError" });
-  writeFileSync(entry, [rows[0], tag, read, "export { tag, v };"].join("\n"));
-  assert.deepEqual(observeModule(entry, page), { output: "", exports: { tag: "y", v: "y" } });
-});
+    const page = path.join(path.dirname(entry), "page.mjs");
+    writeFileSync(page, 'Object.defineProperty(Object.prototype, "f1", { get() { return this.f(); }, set() {} });');
+    assert.deepEqual(observeModule(entry, page), { output: "", error: "ReferenceError" });
+    writeFileSync(entry, [...context, tag, row, "export { tag };"].join("\n"));
+    assert.deepEqual(observeModule(entry, page), { output: "", exports: { tag: "y" } });
+  });
+}
 
 test("own properties need no promise", () => {
   swapLast(["const box = { a: 1, b: 2 };"], "const first = box.a;", "const second = box.b;", [], 0);

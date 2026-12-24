@@ -45,13 +45,13 @@ theorem budget {w : World} {s t : State w} {env : Env} {base rhs : Expr} {key : 
 not the spelling of the receiver, determines the heap update. -/
 def check? (s : State World.probe) : (u : LinkedUnit) → Option (MachineDeclaration.Budget s u)
   | (id,.expr (.assign (.member base (.str (.text key))) rhs),env) => do
-    let receiver ← MachineProjection.derive? (MachineDeclaration.Readable fun _ => false) [] s env base
+    let receiver ← MachineProjection.derive? (fun _ => True) [] [] s env base
     let ⟨.obj a,address⟩ := (⟨receiver.value,rfl⟩ : {v // receiver.value = v}) | none
     let ⟨o,found⟩ ← (s.objAt a).attach
     if ok : a.region ≠ 0 ∧ o.proxy = none ∧ o.array = false ∧ o.integerView = none then
       match field : o.props.lookup (.str key) with
       | some (.data _ true e c) =>
-        let value ← MachineProjection.derive? (MachineDeclaration.Readable fun _ => false) [] s env rhs
+        let value ← MachineProjection.derive? (fun _ => True) [] [] s env rhs
         let heap := s.heap.modify a.region (·.modify a.index (Obj.withWrite (Obj.replaceData key value.value e c)))
         return ⟨receiver.cost+value.cost+7+3, {s with heap, region := 0}, by
           intro fuel w _ d
