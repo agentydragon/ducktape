@@ -985,7 +985,8 @@ async def test_composer_drafts_fork_across_tabs_and_restore_offline(thread_brows
         await expect(second_composer).to_have_value("Original draft from the first tab")
         await expect(second_drafts).to_have_accessible_name("Drafts")
 
-        async with page.expect_response(saved):
+        # Tabs drain one shared queue of pending edits: either tab can send this one.
+        async with page.context.expect_event("response", saved):
             await composer.fill("Online edit in the first tab")
         await expect(second_composer).to_have_value("Original draft from the first tab")
 
