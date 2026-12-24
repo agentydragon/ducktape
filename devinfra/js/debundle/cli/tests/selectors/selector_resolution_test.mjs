@@ -401,45 +401,56 @@ source_matches:
   }
 });
 
-test("anonymous claims require contiguous context and a single top-level statement in exact mode", async () => {
-  const setup = "const a = 5;";
+test("an anonymous claim selects only the last statement across a gap", async () => {
+  const setup = "const a = 14;";
   const effect = "if (true) { void 3; void 4; }";
-  const pair = `${setup} ${effect}`;
-  const source = `${pair} export const result = a + 9;`;
-  const attempt = (label, pattern, exact = false) => {
-    const spec = `imports: []
+  const gap = `${setup} STMT_LIST_between; ${effect}`;
+  const claim = (pattern, exact = false) => `imports: []
 source_matches:
   - match: '${pattern}'
     claim_statement: true
     exact: ${exact}
 `;
-    return runSpec(`claim-window-${label}`, source, [pin(pins[0]), ["effect", spec]], [], {
-      chunkImports: modulesOf("left", "effect"),
-    });
-  };
-  for (const [label, pattern] of [
-    ["leading", `STMT_LIST; ${effect}`],
-    ["middle", `${setup} STMT_LIST_between; ${effect}`],
-    ["trailing", `${effect} STMT_LIST;`],
-    ["deferred", "STMT_LIST; void AST_CONTAINS_BINDING(missing);"],
+  for (const [tag, between, result] of [
+    ["adjacent", "", "a"],
+    ["inserted", "let n = 13; n += 1;", "n"],
   ]) {
-    rejected(await attempt(label, pattern), /source_matches\[0\].*claim_statement.*top-level STMT_LIST/);
-  }
-  rejected(await attempt("exact-pair", pair, true), /source_matches\[0\].*exact.*one top-level statement/);
-
-  for (const result of [
-    await attempt("context", pair),
-    await attempt("nested", "if (true) { STMT_LIST_setup; void 4; }", true),
-  ]) {
-    assert.equal(result.status, 0, result.verdict.reason);
-    assert.deepEqual(
-      result.verdict.moves.map(({ owner, units }) => [owner, units]),
-      [
-        ["left", [0]],
-        ["effect", [1]],
-      ]
-    );
-    assert.equal((await import(pathToFileURL(path.join(result.out, "main.mjs")))).result, 14);
+    const source = `${setup} ${between} ${effect} export { ${result} as result };`;
+    // The catchall keeps the intervening assignment in source order and
+    // receives exactly the units left unclaimed by the two selectors.
+    const rest = between ? [["rest", "imports: []\n"]] : [];
+    const attempt = (label, pattern, exact = false, extra = []) => {
+      const members = [pin(pins[0]), ...rest, ["effect", claim(pattern, exact)], ...extra];
+      return runSpec(`claim-window-${tag}-${label}`, source, members, [], {
+        mode: between ? { kind: "catchall_file", target: "rest" } : undefined,
+        chunkImports: modulesOf(...members.map(([owner]) => owner)),
+      });
+    };
+    const accepted = async (label, pattern, exact) => {
+      const { status, verdict, out } = await attempt(label, pattern, exact);
+      assert.equal(status, 0, verdict.reason);
+      assert.deepEqual(
+        verdict.moves.map(({ owner, units }) => [owner, units]),
+        [["left", [0]], ...(between ? [["rest", [1, 2]]] : []), ["effect", [between ? 3 : 1]]]
+      );
+      assert.equal((await import(pathToFileURL(path.join(out, "main.mjs")))).result, 14);
+    };
+    await accepted("gap", gap);
+    await accepted("exact", `${setup} STMT_LIST; ${effect}`, true);
+    if (!between) {
+      await accepted("adjacent-exact", `${setup} ${effect}`, true);
+      await accepted("nested", "if (true) { STMT_LIST_setup; void 4; }", true);
+      continue;
+    }
+    await accepted("leading", `STMT_LIST; ${effect}`);
+    rejected(await attempt("no-gap", `${setup} ${effect}`), /noMatch/);
+    rejected(await attempt("wrong-name", `const b = 14; STMT_LIST; ${effect}`, true), /noMatch/);
+    const collision = await attempt("collision", gap, false, [["other", claim(effect)]]);
+    rejected(collision, /shares a resolved source unit/);
+    assert.equal(collision.verdict.selectorFailure.counts.unsatisfiable, 2);
+    const invalid = /claim_statement requires a fixed final statement/;
+    rejected(await attempt("trailing", `${effect} STMT_LIST;`), invalid);
+    rejected(await attempt("deferred", "void AST_CONTAINS_BINDING(missing); STMT_LIST;"), invalid);
   }
 });
 

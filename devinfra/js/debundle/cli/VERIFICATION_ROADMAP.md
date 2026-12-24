@@ -560,9 +560,11 @@ and require a stop without publication when the result exceeds the limit.
 
 **Selector diagnostics.** `selector_resolution_test` covers a three-way
 anonymous collision, two named groups claiming one declaration and duplicate
-pins alongside an unmatched template. For anonymous claims, check rejection
-of top-level gaps and multi-statement exact matches. Keep the positive cases
-for adjacent context, gaps inside blocks and top-level gaps in binding selectors.
+pins alongside an unmatched template. For anonymous claims, check that
+`claimUnit` selects only the final statement across zero or two intervening
+statements, including an assignment. Exercise exact matching, nested gaps,
+a collision on the target and rejection of a trailing gap.
+`Checked.anonymousStatement` still requires a single anonymous source unit.
 `checker_selector_output_test` keeps the separate case of two declarations
 sharing one `var` binding.
 

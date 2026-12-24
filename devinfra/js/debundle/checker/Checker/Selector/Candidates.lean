@@ -544,12 +544,10 @@ private def makeDraft (chunk : String) (context : SourceContext) (module : Modul
     s!"{module.path}: source_matches[{selectorIndex}] projection: {why}")
   let parts ← patternParts pattern
   if parts.isEmpty then throw s!"{module.path}: source_matches[{selectorIndex}] has an empty match window"
-  if let .claimStatement exact _ := sourceMatch.kind then
-    -- Check authored top-level gaps before normalization adds its own search gaps.
-    if parts.any isGap then
-      throw s!"{module.path}: source_matches[{selectorIndex}] claim_statement cannot contain a top-level STMT_LIST"
-    if exact && parts.size != 1 then
-      throw s!"{module.path}: source_matches[{selectorIndex}] exact claim_statement requires one top-level statement"
+  if claimStatement then
+    -- Only normalization may add the trailing search gap that claimUnit skips.
+    unless parts.back? matches some (.item _) do
+      throw s!"{module.path}: source_matches[{selectorIndex}] claim_statement requires a fixed final statement"
     if template.body.size > 1 && !(Lower.topDefs template.body[template.body.size - 1]!.item).isEmpty then
       throw s!"{module.path}: source_matches[{selectorIndex}] anonymous claim ends in a binding declaration"
   -- Rust collects template free identifiers in a sorted set. Preserve that
