@@ -2570,6 +2570,10 @@ preserves the earlier state through construction.
 
 ## Design updates
 
+A [spike](../x/relational/README.md) checks an order without rules for
+statement forms. It runs both orders side by side and synchronizes them at each
+statement that neither can follow. No caller uses it yet.
+
 [Summaries](#statement-footprints) now cover literals with more than 16,000
 elements, up to a cap of 1,048,576 steps. The step limit used to be the same
 for every statement.

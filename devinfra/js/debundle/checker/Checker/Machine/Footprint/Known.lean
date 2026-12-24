@@ -180,6 +180,12 @@ the checker from relying on a promise that the program may have broken.
 def Known.covers (k : Known ps ready pre) (needs : List Point) : Bool :=
   if k.linked.isSome then needs.all (·.promised ps) else needs.all fun p => !p.asks && k.holds p
 
+theorem Known.covers_nil (k : Known ps ready pre) : k.covers [] = true := by simp [covers]
+
+theorem Known.covers_append (k : Known ps ready pre) (as bs : List Point) :
+    k.covers (as ++ bs) = (k.covers as && k.covers bs) := by
+  unfold covers; split <;> exact List.all_append
+
 /-- The answers to assume at this point, under the same limit as `covers`. -/
 def Known.answers (k : Known ps ready pre) : Answers := if k.linked.isSome then promised? ps else fun _ => none
 
@@ -204,7 +210,7 @@ private theorem Known.covers_open (k : Known ps ready pre) {needs : List Point} 
     have := (held _ mem).1
     simp [Point.asks] at this⟩
 
-private theorem Known.agree (k : Known ps ready pre) {needs : List Point} (held : k.covers needs = true) {w : World}
+theorem Known.agree (k : Known ps ready pre) {needs : List Point} (held : k.covers needs = true) {w : World}
     (hw : Domain ps (k.uses needs) w) {d : Display} {fuel : Nat} {t : State w}
     (ran : Machine.runUnits fuel pre (linkState w d ready) = .ok () t) :
     ∃ σ, Agree σ needs k.state t ∧ Answered needs t := by
@@ -391,7 +397,7 @@ private def Known.name? (k : Known ps ready pre) (a : Addr) : Option (Known ps r
   | _ => none
 
 /-- Cover the listed points, with symbols where only a binding's value is lost. -/
-private def Known.cover? (k : Known ps ready pre) : List Point → Option (Known ps ready pre)
+def Known.cover? (k : Known ps ready pre) : List Point → Option (Known ps ready pre)
   | [] => some k
   | p :: ps =>
     if k.covers [p] then k.cover? ps
