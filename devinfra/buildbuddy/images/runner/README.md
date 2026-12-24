@@ -7,8 +7,7 @@ libraries are fetched as hash-pinned packages and assembled into the image. Nix
 assembles the image from the existing base layers and the tools' runtime
 closure; it installs nothing inside a running container. `/usr/local/bin`
 exposes the tools to BuildBuddy's runner, while the base filesystem and runtime
-configuration stay intact. The optional Debundle performance workflow profiles
-on this outer VM; Heaptrack captures compressed raw traces with
+configuration stay intact. Profiling runs on this outer VM; Heaptrack captures compressed raw traces with
 `heaptrack --raw --output <path> <program>`. The Ubuntu-built injector profiles
 an unchanged copy of the RBE-built analyzer with the runner base's native
 glibc, then attaches that exact executable alongside the trace. Injecting
