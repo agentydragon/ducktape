@@ -210,7 +210,9 @@ private def pushPostings (postings : Std.HashMap Feature (Array Nat))
     (features : List Feature) (position : Nat) : Std.HashMap Feature (Array Nat) := Id.run do
   let mut postings := postings
   for feature in features do
-    postings := postings.insert feature ((postings.getD feature #[]).push position)
+    -- Let push reuse the array. A separate lookup keeps it live in the map
+    -- and copies the entire posting list for each occurrence of a common feature.
+    postings := postings.alter feature fun previous => some ((previous.getD #[]).push position)
   return postings
 
 private def candidatePositions (index : SubjectPositionIndex)
@@ -440,12 +442,9 @@ private def appendMatch (context : SourceContext) (targets : Array Target) (expo
 private def checkedPatterns (parts : Array (Selector.Align.Part Selector.Match.Pattern)) :
     Except String Unit := do
   for part in parts do
-    let pattern? := match part with
-      | .gap => none
-      | .item pattern | .floating pattern => some pattern
-    if let some pattern := pattern? then
-      if let some anchor := (Selector.Match.bindingAnchors pattern)[0]? then
-        throw s!"unresolved AST_CONTAINS_BINDING anchor `{anchor}`"
+    match part with
+    | .gap => pure ()
+    | .item pattern | .floating pattern => Selector.Match.checkAnchors pattern
 
 private def positionsForParts (index : SubjectPositionIndex)
     (parts : Array (Selector.Align.Part Selector.Match.Pattern)) : Array (Array Nat) :=
@@ -458,6 +457,9 @@ private def makeRows (context : SourceContext) (template : Program) (targets : A
     (mode : Selector.Alpha.Mode) (budget : Nat) (claim useIndex throughLeading : Bool)
     (exports : ExportGuard) : Except String (Array Selector.Resolution.Row) := do
   checkedPatterns patternParts
+  -- Both declarator paths reuse the checked item. Window normalization only
+  -- changes gaps, so alignment also receives exactly the checked patterns.
+  let matchItem := fun pattern subject state => Selector.Match.matchTreeUnchecked pattern subject mode state
   let mut rows : Matches := {}
   let mut initial : Selector.Alpha.State := {}
   initial := { initial with free := freeNames.toList }
@@ -490,19 +492,18 @@ private def makeRows (context : SourceContext) (template : Program) (targets : A
         unless matchingStatements.contains statement do continue
         if work >= budget then throw "selector single-declarator match budget exhausted"
         work := work + 1
-        match ← Selector.Match.matchTree itemPattern context.subjects[statementNat]! mode initial with
+        match ← matchItem itemPattern context.subjects[statementNat]! initial with
         | none => pure ()
         | some state => rows ← appendMatch context targets exports state rows
       else
         for ordinal in matchingUnitsByStatement.getD statement #[] do
           if work >= budget then throw "selector single-declarator match budget exhausted"
           work := work + 1
-          match ← Selector.Match.matchTree itemPattern context.unitSubjects[Selector.Source.SourceUnitOrdinal.toNat ordinal]! mode initial with
+          match ← matchItem itemPattern context.unitSubjects[Selector.Source.SourceUnitOrdinal.toNat ordinal]! initial with
           | none => pure ()
           | some state => rows ← appendMatch context targets exports state rows
   else
     let normalized := normalizeParts patternParts
-    let matchItem := fun pattern subject state => Selector.Match.matchTree pattern subject mode state
     let alignments ← if useIndex then
       Selector.Align.alignAllIndexedM (positionsForParts context.subjectPositions normalized)
         matchItem normalized context.subjects initial budget

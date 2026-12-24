@@ -59,6 +59,21 @@ public def main : IO Unit := do
   check (splitCandidate.entity.rows[0]!.places[0]!.binding == some "second")
     "split-declarator target should retain the subject binding"
 
+  -- A repeated literal contributes once per statement but once per matching
+  -- declarator in the unit index. Later positions follow both split units.
+  let repeatedInput ← mkInput "main"
+    "const a = 'shared', b = 'shared'; const c = 'other'; const d = 'shared';"
+    #[moduleSpec "repeated" { sourceMatches := #[bindingMatch "const selected = 'shared';" "selected"] }]
+  let repeated ← onlyChunk repeatedInput
+  let exhaustive ← onlyChunk repeatedInput false
+  let shared := Feature.literal (.string "shared")
+  check (repeated.context.subjectPositions.byFeature[shared]? == some #[0, 2] &&
+      repeated.context.unitSubjectPositions.byFeature[shared]? == some #[0, 1, 3])
+    "repeated literal lost or duplicated a statement or unit position"
+  check (repeated.entities.map (·.entity) == exhaustive.entities.map (·.entity) &&
+      repeated.entities[0]!.entity.rows.map (·.places[0]!.binding) == #[some "a", some "b", some "d"])
+    "indexed repeated-literal candidates differ from exhaustive source order"
+
   -- An unchanged statement after a split export has different statement and unit
   -- positions. Its selector must still land on the original unit ordinal.
   let afterSplitInput ← mkInput "main" "export const first = 1, second = 2; const third = 3;"
@@ -211,24 +226,29 @@ public def main : IO Unit := do
   check (afterBindingChunk.entities[1]!.identity.anonymousStatementIndex == some 0)
     "anonymous selector outcome should use its anonymous-claim ordinal"
 
-  -- A guarded entity stays at its stable index with no provisional rows until
-  -- its named source-match anchor settles, then replays against that binding.
+  -- Replay across whole declarations, split units and statement windows.
+  -- Each shape has a distractor that refers to a different binding.
   let guardedInput ← mkInput "main"
-    "const selected = 1; const result = consume(selected);" #[moduleSpec "guarded" {
+    ("const a = 1; const b = 2; const wrong = consume(b); const right = consume(a); " ++
+     "const x = consume(0, b), y = consume(0, a); function skip() { return b; } function read() { return a; }")
+    #[moduleSpec "guarded" {
       sourceMatches := #[
         bindingMatch "const selected = 1;" "selected",
-        bindingMatch "const result = consume(AST_CONTAINS_BINDING(selected));" "result"
+        bindingMatch "const result = consume(AST_CONTAINS_BINDING(selected));" "result",
+        bindingMatch "const piece = consume(0, AST_CONTAINS_BINDING(selected));" "piece",
+        bindingMatch "function reader() { return AST_CONTAINS_BINDING(selected); }" "reader"
       ]
     }]
   let guardedChunk ← onlyChunk guardedInput
-  check (guardedChunk.entities.size == 2) "guarded generation should preserve both stable entity indices"
-  check (guardedChunk.entities[1]!.entity.rows.isEmpty)
-    "guarded entity should not expose provisional rows before anchor settlement"
+  check (guardedChunk.entities.size == 4) "guarded generation should preserve stable entity indices"
+  for i in [1:4] do
+    check (guardedChunk.entities[i]!.entity.rows.isEmpty)
+      "guarded entity should not expose provisional rows before anchor settlement"
   let guardedResults ← IO.ofExcept (settleCandidates guardedChunk)
-  check (guardedResults.size == 2 && guardedResults[1]!.isOk)
-    "guarded entity should replay when its named anchor settles"
-  check (guardedResults[1]!.toOption.get!.rows.size == 1)
-    "guarded replay should retain the source row containing the anchor binding"
+  for (expected, i) in #["right", "y", "read"].zipIdx 1 do
+    let .ok result := guardedResults[i]! | throw (IO.userError s!"guarded replay failed for {expected}")
+    check (result.rows.map (·.places[0]!.binding) == #[some expected])
+      s!"guarded replay should select only {expected}"
 
   let absentAnchorInput ← mkInput "main" "const result = consume(other);" #[moduleSpec "guarded" {
     sourceMatches := #[bindingMatch

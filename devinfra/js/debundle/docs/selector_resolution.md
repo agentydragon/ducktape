@@ -104,17 +104,19 @@ differentiators annotate failures and never resolve an entity.
 
 ## Differentiators
 
-Each `ambiguous` entity whose places are all listed then gets, per listed
-place, the best-ranked anchor that sets its statement apart
-(`add_differentiators`): a `ShapeIndex` built over just the listed places'
-statements reads off, by `ShapeIndex::distinguishing_feature`, a feature no
-other of them has — a literal, object key, class member, member-path call,
-declaration kind or arity; never a shape skeleton, which names no token, nor a
-volatile literal. A place with none is retried against the statements just
-before the other places, then just after. Places that share a statement never
-get one. The index covers at most `MAX_LISTED_CANDIDATES` statements per side,
-so the pass stays within the interactive budget; with `truncated`, an unlisted
-place might share the anchor, so none is given.
+For each untruncated `ambiguous` outcome, `Selector.Diagnostics.differentiators`
+compares the candidate statements, then their immediate predecessors, then
+their immediate successors. At each offset, count each feature once per
+statement across all candidate sites, including sites that already have a hint.
+For each site still missing a hint, take the best stable feature with count
+one. All eligible features have the same selectivity, so a single pass in
+encounter order suffices.
+
+A hint can name a literal, object key, class member, member-path call,
+declaration kind or arity. Volatile literals and bare callee names are
+ineligible. Places sharing a statement never receive a hint. With more than
+five distinct candidates, the outcome is truncated and omits hints because
+an unlisted place could share the anchor.
 
 ## Collisions
 

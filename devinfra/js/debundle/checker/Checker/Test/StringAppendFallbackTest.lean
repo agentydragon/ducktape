@@ -29,7 +29,9 @@ public def main : IO Unit := do
   ok := (← check "let seed" s [init,write,pivot] [init,pivot,write] [1] true true) && ok
   ok := (← check "also crosses seed" s [init,write,pivot] [pivot,init,write] [1,0] true true) && ok
   ok := (← check "var closure pivot" s [init,write,varPivot] [init,varPivot,write] [1] true true) && ok
-  ok := (← check "TDZ common prefix" s [tdz,init,write,pivot] [tdz,init,pivot,write] [2] false false) && ok
+  -- The first row throws in every world, so neither order reaches the pair.
+  -- The step rule only has to compare states that the prefix can reach.
+  ok := (← check "TDZ common prefix" s [tdz,init,write,pivot] [tdz,init,pivot,write] [2] true false) && ok
   -- An append can cross an independent initializer in either direction.
   -- Reading the string instead snapshots different values in the two orders.
   for (rhs, safe) in [(Expr.bool true, true), (.var "trace", false)] do

@@ -6,8 +6,8 @@ import Checker.Deployment.Startup
 import Checker.Graph
 import Checker.Graph.Readback.Trace
 import Checker.Graph.Trace
-import Checker.Machine.DirectCall
-import Checker.Machine.TerminalExport
+import Checker.Machine.Sites
+import Checker.Machine.TerminalCall
 import Checker.Reference
 import EsmSplit.CoreJS.Modules.EntryExports
 import EsmSplit.CoreJS.Modules.CheckedLink
@@ -431,6 +431,18 @@ private def installedMoveTest : IO Unit := do
 
 private instance : DecidableEq World.probe.σ := inferInstanceAs (DecidableEq Unit)
 
+/-- Resolve the same call on each installed link and check its operands, result
+cell, machine state and suffix. -/
+private def sharedCall {p q : CoreJS.Program} (pair : CheckedProbePair p q) (w : World) [DecidableEq w.σ] (count : Nat) :
+    Except String (MachineSites.Cut w 85 .lexical) := do
+  let a := (← MachineSites.firstActive (pair.before.forWorld w []) 85 count).cut
+  let b := (← MachineSites.firstActive (pair.after.forWorld w []) 85 count).cut
+  unless a.callee == b.callee && a.argument == b.argument && a.result == b.result do
+    throw "different direct call"
+  unless (StateMatch.state a.atCall b.atCall).isSome do throw "different call state"
+  let _ ← MachineExchange.checkOrdered a.rest b.rest
+  return a
+
 /-- Move both hoisted functions to a provider. The entry still calls the
 same function with the same callback, even before dispatch has replied. -/
 private def orderedGraphTest : IO Unit := do
@@ -445,8 +457,7 @@ private def orderedGraphTest : IO Unit := do
     have _links := GraphState.apply_orderedLinks accepted ordered
     let output := moved.layout.installed
     let pair ← IO.ofExcept (checkProbePair graph.installed output)
-    let ⟨site, left, right⟩ ← IO.ofExcept (MachineDirectCall.shared pair World.probe [] 85 0)
-    have _same := MachineCheckpoint.transfer (left.before.trans right.before.symm)
+    let site ← IO.ofExcept (sharedCall pair World.probe 0)
     unless site.rest.isEmpty do throw (IO.userError "expected a terminal callback")
     for program in [graph.installed, output] do
       let some [("result", cell)] := exports World.probe program | throw (IO.userError "missing result export")
@@ -460,7 +471,7 @@ private def orderedGraphTest : IO Unit := do
       if m.name != graph.entry then m else
         { m with imports := [⟨"worker.mjs", [("invoke", "invoke"), ("invoke", "callback")]⟩] } }
     let linked ← IO.ofExcept (checkLink wrong)
-    let ⟨changed, _⟩ ← IO.ofExcept (MachineDirectCall.locate linked 85 0)
+    let changed := (← IO.ofExcept (MachineSites.firstActive linked 85 0)).cut
     unless changed.callee == site.callee && changed.argument != site.argument && changed.result == site.result do
       throw (IO.userError "expected only the callback argument to change")
     if (checkMoveSchedule [] graph.installed wrong true).isOk then
@@ -529,8 +540,7 @@ private def reentrantOrderedGraphTest : IO Unit := do
         throw (IO.userError "publication changed a live export cell")
       for raises in [false, true] do
         let w := reentrantWorld raises
-        let ⟨site, left, right⟩ ← IO.ofExcept (MachineDirectCall.shared pair w [] 85 1)
-        have _same := MachineCheckpoint.transfer (left.before.trans right.before.symm)
+        let site ← IO.ofExcept (sharedCall pair w 1)
         unless site.result == resultCell && site.rest.isEmpty do
           throw (IO.userError "the reentrant host call lost its result cell or terminal position")
         let .obj callbackAddr := site.argument
@@ -589,18 +599,15 @@ private def reachedCallTest : IO Unit := do
   let _checked ← IO.ofExcept (checkLinkedMove [] pair)
   -- Run save on each installed link before comparing the operands of invoke.
   -- The lexical cut uses a per-statement budget of 85 + 15.
-  let ⟨cut, left, right⟩ ← IO.ofExcept (MachineDirectCall.shared pair World.probe [] 85 1)
-  have _same : Machine.runProgram World.probe [] 100 graph.installed =
-      Machine.runProgram World.probe [] 100 output :=
-    MachineCheckpoint.transfer (left.before.trans right.before.symm)
-  let ⟨save, reached⟩ ← IO.ofExcept (MachineDirectCall.locate original.link 85 0)
+  let cut ← IO.ofExcept (sharedCall pair World.probe 1)
+  let cursor ← IO.ofExcept (MachineSites.firstActive original.link 85 0)
+  let save := cursor.cut
   let .error "argument unavailable" := MachineSites.locate 85 0 save.rest original.link.ready .lexical
     | throw (IO.userError "expected an uninitialized argument before save")
   let .throw .null stopped := save.resume (.throw .null save.atCall)
     | throw (IO.userError "a failed save reached invoke")
   unless stopped.cellAt save.result == some ⟨none, false⟩ && stopped.cellAt cut.result == some ⟨none, false⟩ do
     throw (IO.userError "a throwing save initialized a binding")
-  let cursor : MachineSites.Cursor graph.installed World.probe [] 85 .lexical := ⟨save, reached⟩
   let next ← IO.ofExcept (cursor.next 0 .lexical)
   let site := next.cut
   unless site.rest.isEmpty && site.argument == save.argument &&
@@ -622,7 +629,7 @@ private def reachedCallTest : IO Unit := do
   unless cell == cut.result && cut.argument == .obj fn do
     throw (IO.userError "the control changed the saved callback or result cell")
   let changed : CheckedProbePair graph.installed wrong := ⟨original.link, ← IO.ofExcept (checkLink wrong)⟩
-  let .error "different direct call" := MachineDirectCall.shared changed World.probe [] 85 1
+  let .error "different direct call" := sharedCall changed World.probe 1
     | throw (IO.userError "expected a different callee after saving the callback")
   if (checkMoveSchedule [] graph.installed wrong).isOk then
     throw (IO.userError "accepted a retargeted second callee")
@@ -654,9 +661,10 @@ private def terminalExportTest : IO Unit := do
         MachineSites.Reached output [] target ∧
         target.resume (.throw .null written) = .throw .null written ∧
         target.resume (.ok .null written) = .ok () {written.assign site.result .null with region := 0} := by
-      obtain ⟨_, ⟨f, _, reached, replies⟩, _⟩ :=
-        GraphState.applyAll_checkedTerminalExport accepted ordered checked resolved exported World.probe [] 85
-      exact ⟨f, reached, replies (.throw .null written), replies (.ok .null written)⟩
+      obtain ⟨f, _, reached⟩ :=
+        MachineTerminalCall.both (GraphState.applyAll_orderedLinks accepted ordered) checked World.probe [] 85
+      exact ⟨f, reached, rfl, rfl⟩
+    have _exported := GraphState.applyAll_exportCell accepted ordered resolved exported World.probe
     let units := fun name => (output.find name).map fun m => m.body.map Prod.fst
     unless units "functions.mjs" == some [0, 1] && units "call.mjs" == some [2] &&
         units output.entry == some [] do

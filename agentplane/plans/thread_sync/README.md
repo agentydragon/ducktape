@@ -65,9 +65,9 @@ more and friendly display lives mainly in the authored-thread view.
   frames are one read away.
 - **One fold.** The browser's is the only one. Operator, 22:19 UTC: "it's not good to try to do
   fold-like jobs in two places (actions service and history, be that history's frontend or
-  backend)", and Action Service actions should be "thin wrappers around history grpcs". So
-  `history/read_turns` and its `TurnProjection` go. Agents list turn IDs and read them through thin
-  wrappers of the History RPCs below. They still read one format across harnesses: normalized Events
+  backend)", and Action Service actions should be "thin wrappers around history grpcs". So agents
+  list turn IDs and read them through `history/list_session_turns` and `history/read_session_events`,
+  thin wrappers of the History RPCs below. They still read one format across harnesses: normalized Events
   are one schema for Codex, Claude and the Sampler.
 - **Cost.** About 1.3 to 1.4 times the bytes of a fold-row API per open (below), and a TypeScript port
   of `threadfold`: 1,308 lines of Go plus 1,231 of tests. Its `golden.json` corpus already carried one
@@ -230,29 +230,16 @@ reasoning a 512 B prefix, arguments 2 KiB, input 16 KiB, output only its size.
 
 ## Rollout
 
-Steps 1 and 2, History's reads and their App routes, have landed. Each remaining step ships alone
-and is a [task DAG](../task_dag.md#11-history-reads-and-follows) node.
-Electric keeps serving until step 5, which removes the rollback. Operator,
+History's reads, their App routes, the agent reads and the browser cutover have landed. The
+remaining step is a [task DAG](../task_dag.md#11-history-reads-and-follows) node.
+Electric keeps serving until its removal, the last step, which removes the rollback. Operator,
 2026-12-23 21:44 UTC: "happy with this change invalidating the frontend's cache, and it can be an
 incompatible cutover that requires a frontend reload", so the frontend switches in one change with
 no side-by-side period.
 
-3. **Agent reads** (`AGENT_HISTORY_THIN_READS`): `history/read_session_events` passes the new selection and view filter through
-   and returns History's response as is; a new `history/list_session_turns` wraps
-   `ListSessionTurns`. Remove `history/read_turns` and
-   its `ReadTurns` and `TurnProjection` (`action_service/internal/sessionclient/`); the agent guides
-   (`action_service/docs/agents/session_delegation.md`, `action_service/session_delegation/README.md`)
-   and the App's `read_turns` notification and rendering move to `read_session_events`.
-   `wait_for_turn` already wraps `FollowSession`.
-4. **Frontend fold and cutover** (`THREAD_SYNC_WITHOUT_ELECTRIC`): the fold in `sessions/fold/`, passing
-   the golden scenarios, and `sessions/history_sync/`, which replaces `sessions/electric/` as the
-   `ThreadSync` implementation (`sessions/thread_sync.ts`) and folds with it, with the new IndexedDB
-   database; the thread browser tests move with it. The fold may be written first but lands in the
-   same merge as the code that uses it. Operator, 2026-12-23 23:28 UTC: "i'd like to not land an unwired ts api first". The old cache is discarded. A tab opened before the deploy
-   keeps using Electric until the new-version notice gets it reloaded. On staging, measure reload
-   bytes and time to a usable tail under a slow mobile profile, before and after. Rollback: revert
-   the frontend image while Electric is still deployed.
-5. **Remove Electric** (`ELECTRIC_REMOVAL`) after a short rollback window: the App's `electricproxy` and
+4. **Remove Electric** (`ELECTRIC_REMOVAL`) after a short rollback window following the browser cutover
+   (#27530). In that window, measure on staging the reload bytes and time to a usable tail under a
+   slow mobile profile, on History and, by reverting the frontend image, on Electric. Then remove the App's `electricproxy` and
    `/threads/{id}/sync/` route, the Deployment, replication slot and publication, settings and tests.
    Rewrite `docs/thread_view_sync.md`, delete the Electric limits doc and this plan, remove the last
    DAG node, update the system overview and README diagrams. Dropping the slot
@@ -279,12 +266,12 @@ which the view filter leaves out.
 
 ## Open questions
 
-- **Default budgets.** Proposed client constants as in Cases; tuned per model family after step 4's
-  measurement, since visible reasoning (Qwen) and hidden reasoning (GPT) differ in size.
+- **Default budgets.** Proposed client constants as in Cases; tuned per model family after the rollback
+  window's measurement, since visible reasoning (Qwen) and hidden reasoning (GPT) differ in size.
 - **Folded tool-call line.** A 2 KiB argument budget covers most calls (p90 1.1 KB for GPT and
   1.5 KB for Qwen; p99 4.0 and 4.6 KB). A large argument such as a file write shows the tool name and
   size until opened.
-- **Reopening for `follow_items`.** Opening a still-running output costs one stream reopen; step 4
-  measures whether that is noticeable on a phone.
+- **Reopening for `follow_items`.** Opening a still-running output costs one stream reopen; the
+  rollback window's measurement shows whether that is noticeable on a phone.
 - **Gap sizing.** Counts by kind estimate the rows in a gap; the scroll position may shift when the
-  gap loads. Step 4 checks whether that is visible.
+  gap loads. The rollback window checks whether that is visible.

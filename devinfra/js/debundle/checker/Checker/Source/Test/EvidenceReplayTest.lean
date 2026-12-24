@@ -1,9 +1,7 @@
 module
 
 import Checker.Machine.Source.Calls
-import Checker.Source.Allocation
 import Checker.Source.Method
-import Checker.Machine.Source.Startup
 import Checker.Source.Installation
 import Checker.Source.Isolation
 import EsmSplit.ESTreeEmit
@@ -72,84 +70,6 @@ private def allocationSource :=
   "function touch(fn){const other = fn; other.note = 2; return leftText;}" ++
   "export const written = makeA(13); export const sameText = touch(written);" ++
   "export const writtenText = written.toString();"
-
-/-- Even an inherited getter returning the right method must leave the
-state intact. Its receiver is the reader, not the prototype. -/
-private def methodControl (s : State World.probe) (receiver getter : Addr) : IO Unit := do
-  let .ok () changed := modifyObj functionProto (fun o =>
-      { o with props := (.str "toString", .accessor (.obj getter) .undef false true) :: o.props }) s
-    | throw (IO.userError "could not install inherited method getter")
-  let dispatch (writes : Bool) : Call World.probe := fun f base args => do
-    unless f == .obj getter && base == .obj receiver && args.isEmpty do
-      unknown "incorrect method getter call"
-    if writes then modifyState fun t => { t with region := t.region + 1 }
-    return .obj functionToString
-  unless (SourceMethod.intrinsic? s receiver).isSome && (SourceMethod.intrinsic? changed receiver).isNone do
-    throw (IO.userError "ordinary method evidence must stop at an inherited getter")
-  let check := fun writes => SourceMethod.checked? (dispatch writes) receiver changed
-  unless (check false).isSome && (check true).isNone do
-    throw (IO.userError "failed to distinguish a getter write from an inert read")
-
-private def linkedReads {p tree} {cert : SourceReplayWorld.Certified p tree}
-    (site other : SourceAllocation.Origin cert) (program : Program)
-    (side : program = p.initial.installed ∨ program = cert.candidate) : IO Unit := do
-  let some h := SourceLinkOrigin.hoist? site program side | throw (IO.userError "missing linked factory")
-  let some wrong := SourceLinkOrigin.hoist? other program side | throw (IO.userError "missing second hoist")
-  -- Match the full startup budget: 183 + 17 machine ticks.
-  -- Read an external binding and allocate an array in the next unit.
-  let some carried := MachineSourceStartup.startup? h 183 11 14 .independentDecls
-    | throw (IO.userError "independent declarations did not carry the reader")
-  unless carried.pre.map LinkedUnit.id == [12, 13] && carried.make.arg == 11 do
-    throw (IO.userError "wrong prefix for carried reader")
-  -- A successful write to the protected closure can leave its source
-  -- unchanged. The declaration frame must still reject that prefix.
-  if (MachineSourceStartup.startup? h 183 15 17 .independentDecls).isSome then
-    throw (IO.userError "accepted a competing object write")
-  if (MachineSourceStartup.startup? h 183 4 9 .independentDecls).isSome then
-    throw (IO.userError "silently fell back to receiver revalidation")
-  -- Units 4 and 5 call the same factory. Units 9 and 10 read those readers
-  -- directly after the other allocations and two intervening calls to show.
-  let some a := MachineSourceStartup.startup? h 183 4 9 .checkedCalls | throw (IO.userError "first startup read")
-  let some b := MachineSourceStartup.startup? h 183 5 10 .revalidate | throw (IO.userError "second startup read")
-  unless a.make.arg == 7 && b.make.arg == 9 && a.make.allocation.addr != b.make.allocation.addr &&
-      a.pre.map LinkedUnit.id == [5, 6, 7, 8] do
-    throw (IO.userError "missing distinct allocations or intervening units")
-  methodControl {b.before with region := b.id + 1} b.make.allocation.addr a.make.allocation.addr
-  -- A returned intrinsic read followed by a second factory allocation.
-  let some kept := MachineSourceStartup.startup? h 183 18 21 .checkedCalls
-    | throw (IO.userError "reader did not survive show and factory")
-  unless kept.pre.map LinkedUnit.id == [19, 20] && kept.make.arg == 13 do
-    throw (IO.userError "missing call prefix")
-  for r in [a, b, carried, kept] do
-    let inside := {r.before with region := r.id + 1}
-    let .ok (value, text) after := r.make.allocation.readBoth 194 inside
-      | throw (IO.userError "startup reader or verified source stopped")
-    unless value == .num r.make.arg && text == .str firstReader &&
-        (StateMatch.probe inside after).isSome do
-      throw (IO.userError "wrong startup capture, source or state")
-  -- The alias write returns exactly the same text as show. It does not
-  -- qualify for the frame even though normal startup succeeds.
-  if (MachineSourceStartup.startup? h 183 23 25 .checkedCalls).isSome then
-    throw (IO.userError "accepted a write through the reader alias")
-  let created := {a.make.before with region := a.make.id + 1}
-  if (SourceLinkOrigin.resolve? wrong created a.make.env a.make.factory).isSome then
-    throw (IO.userError "accepted wrong linked factory")
-  if (a.make.allocation.check? {a.before with region := a.id + 1} b.make.allocation.addr 197).isSome then
-    throw (IO.userError "accepted same-code different receiver")
-  -- Synthetic change to a captured cell, leaving code and the receiver untouched.
-  let some cell := a.make.allocation.env.vars.lookup site.d.param | throw (IO.userError "missing capture")
-  let stale := {a.before with region := a.id + 1}.assign cell (.num 9)
-  unless (a.make.allocation.check? stale a.make.allocation.addr 197).isSome &&
-      (a.make.allocation.observe? stale a.make.allocation.addr 197).isNone do
-    throw (IO.userError "stale capture was not distinguished from intact code")
-
-private def allocations {p tree} (cert : SourceReplayWorld.Certified p tree) : IO Unit := do
-  let some leftSite := SourceAllocation.origin? cert 0 | throw (IO.userError "missing first factory")
-  let some rightSite := SourceAllocation.origin? cert 1 | throw (IO.userError "missing second factory")
-  linkedReads leftSite rightSite p.initial.installed (.inl rfl)
-  linkedReads leftSite rightSite cert.candidate (.inr rfl)
-  unless leftSite.text == firstReader && rightSite.text == secondReader do
-    throw (IO.userError "unexpected reader text")
 
 private inductive Case where
   | normal | tamper | omitted | edited | wrong | fuel | stale | mismatch | stripped | earlier | staleGraph | captured | allocation
@@ -278,7 +198,6 @@ private def stage (root : System.FilePath) (name : String) (author p : CallableR
     unless state.display == p.final.startupDisplay && !p.final.startupDisplay.isEmpty do
       throw (IO.userError "expected a nonempty final display")
     if kind == .normal then hiddenRow view fuel state
-    if kind == .allocation then allocations certificate
     return accept
   let expected := kind == .normal || kind == .captured || kind == .allocation
   unless verdict.isOk == expected && (← out.pathExists) == expected do

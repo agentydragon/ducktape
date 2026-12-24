@@ -576,11 +576,11 @@ action_groups:
 		{"environments", "list", environment, "environment_service"},
 		{"sessions", "create", environment + dispatcher, "environment_service"},
 		{"sessions", "cancel_input", dispatcher, "session_service_dispatcher"},
-		{"history", "read_turns", history, "session_service_history"},
 		{"sessions", "get_dispatch", dispatcher, "session_service_dispatcher"},
 		{"history", "wait_for_turn", history, "session_service_history"},
 		{"history", "get_session_summary", history, "session_service_history"},
 		{"history", "read_session_events", history, "session_service_history"},
+		{"history", "list_session_turns", history, "session_service_history"},
 	} {
 		t.Run(test.group+"/"+test.action, func(t *testing.T) {
 			settings := settingsFor(test.group, test.action)
@@ -597,12 +597,12 @@ action_groups:
 			}
 		})
 	}
-	readTurns := settingsFor("history", "read_turns")
-	if _, err := loadTestConfig(t, readTurns+history+dispatcher); err == nil || !strings.HasPrefix(err.Error(), "session_service_dispatcher is set") {
+	listTurns := settingsFor("history", "list_session_turns")
+	if _, err := loadTestConfig(t, listTurns+history+dispatcher); err == nil || !strings.HasPrefix(err.Error(), "session_service_dispatcher is set") {
 		t.Fatalf("load with unused Dispatcher peer = %v", err)
 	}
 	wrongHistory := peer("session_service_history", peertls.AppURI)
-	if _, err := loadTestConfig(t, readTurns+wrongHistory); err == nil || !strings.Contains(err.Error(), "session_service_history.tls.server_uri") {
+	if _, err := loadTestConfig(t, listTurns+wrongHistory); err == nil || !strings.Contains(err.Error(), "session_service_history.tls.server_uri") {
 		t.Fatalf("load with untrusted History peer = %v", err)
 	}
 }

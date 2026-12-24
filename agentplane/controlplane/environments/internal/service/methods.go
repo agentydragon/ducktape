@@ -67,7 +67,9 @@ func (c Callers) Methods(resolver *auth.SVIDResolver) (auth.Methods, error) {
 	}
 	return auth.Methods{
 		environmentpb.EnvironmentService_GetEnvironmentResources_FullMethodName:              diagnostics,
+		environmentpb.EnvironmentService_WatchEnvironmentResources_FullMethodName:            diagnostics,
 		environmentpb.EnvironmentService_BatchGetEnvironmentResourceSummaries_FullMethodName: diagnostics,
+		environmentpb.EnvironmentService_WatchEnvironmentResourceSummaries_FullMethodName:    diagnostics,
 		environmentpb.EnvironmentService_GetRuntimeDiagnostics_FullMethodName:                diagnostics,
 		environmentpb.EnvironmentService_WatchRuntimeDiagnostics_FullMethodName:              diagnostics,
 		environmentpb.EnvironmentService_ListRuntimeAssignments_FullMethodName:               diagnostics,

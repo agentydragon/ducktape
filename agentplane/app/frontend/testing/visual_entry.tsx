@@ -31,7 +31,7 @@ import {
   setDispatcherActivity,
 } from "./dispatcher_inventory_fixtures";
 import { historyArchive } from "./history_archive";
-import { electricRoutes } from "./electric_fixtures";
+import { fixtureThreadSync } from "./fixture_thread_sync";
 import { LiveThread } from "./live_thread";
 import { requiredThread, threadById, THREADS, THREADS_WITH_SANDBOXES } from "./threads";
 import {
@@ -52,12 +52,16 @@ import {
   statesRows,
   streamingInterleavedRows,
   unfinishedReasoningRows,
+  inThread,
+  payloadBodies,
+  payloadKey,
   viewState,
 } from "./thread_rows";
 import { SessionDispatcher } from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 /**
  * Visual-test harness: Python configures canned data and explicitly mounts the app. No scene registry.
- * `fetch` (stubbed by fetch_mock.ts, imported first) answers API, Electric Shape, event stream and watch routes.
+ * `fetch` (stubbed by fetch_mock.ts, imported first) answers API, event stream and watch routes; the
+ * thread view reads the scene's rows through `fixtureThreadSync`.
  */
 import { eventStream, liveRpcWatch, rpcWatch, publishStreams } from "./network";
 import {
@@ -82,7 +86,7 @@ import { ConnectionService } from "../../../mcp_edge/api/connection/connection_s
 import {
   EnvironmentService,
   RuntimeAdmission,
-  ListVolumesResponseSchema,
+  VolumeChunkSchema,
   VolumeSchema,
   ResourceStatus,
   BatchGetEnvironmentResourceSummariesResponseSchema,
@@ -94,7 +98,7 @@ import "@mantine/core/styles.css";
 import { Paper } from "@mantine/core";
 import { HashRouter } from "react-router";
 
-import { clone, create, fromBinary, type JsonValue } from "@bufbuild/protobuf";
+import { clone, create, type JsonValue } from "@bufbuild/protobuf";
 
 import App from "../shell/app";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -117,9 +121,8 @@ import {
   HistoryService,
   ReadThreadEntitiesResponseSchema,
   ThreadEntityKind,
-  ThreadCommandSchema,
-  ThreadEntitySchema,
   SessionSummarySchema,
+  type ThreadEntity,
   WatchSessionSummariesResponseSchema,
 } from "../../../history_service/api/history/history_service_pb";
 import { actionIntegrationSummaryRoutes, actionPreview } from "../actions/testing/visual_fixtures";
@@ -222,10 +225,7 @@ const threadState: SandboxThreadFixtureState = {
     threadId === THREADS[2].metadata.threadId ? statesRows(threadId) : standardRows(threadId),
 };
 
-function realisticRolloutRows(
-  threadId: string,
-  entries: typeof rollout | typeof reportedRollout
-): Record<string, unknown>[] {
+function realisticRolloutRows(threadId: string, entries: typeof rollout | typeof reportedRollout): ThreadEntity[] {
   const rows = entries.map((entry, index) => {
     const cursor = index + 1;
     const id = `rollout-${cursor}`;
@@ -257,7 +257,7 @@ function realisticRolloutRows(
       failed: entry.failed,
     });
   });
-  return [{ ...viewState(entries.length, null), thread_id: threadId }, ...rows];
+  return [inThread(threadId, viewState(entries.length, null)), ...rows];
 }
 
 /** Serves the idle Thread as a finished Codex run named `name`, whose history is `entries`. */
@@ -281,15 +281,6 @@ function serveRollout(name: string, entries: typeof rollout | typeof reportedRol
   threadState.threadEntityRows = (id) => realisticRolloutRows(id, entries);
 }
 
-function threadScope(threadId: string) {
-  const through =
-    threadState.threadEntityRows(threadId).find((row) => row.entity_kind === "view_state")?.revision_cursor ?? "0";
-  return create(ReadThreadEntitiesResponseSchema, {
-    projectionEpoch: CONVERSATION_EPOCH,
-    throughCursor: BigInt(String(through)),
-  });
-}
-
 /** Switches a test sets on the mock services, before mounting or (`publish`) while a stream is open. */
 const publications = {
   connectionRenamed: [ConnectionService.method.watchConnections],
@@ -308,9 +299,9 @@ type Flag =
   | "threadDatabaseDisconnected"
   | "threadStreamDropped"
   | "inventoryStreamDropped"
-  | "entityStreamDisconnected"
-  | "entitySegmentsWithheld"
-  | "threadScopeUnavailable"
+  | "threadSyncReconnecting"
+  | "threadCatchingUp"
+  | "threadSyncUnavailable"
   | "commandAdmissionTimedOut"
   | "commandSubmissionRefused"
   | "dispatchWatchUnavailable"
@@ -331,7 +322,7 @@ type Flag =
   | "mcpHealthChanged"
   | "identityWatchUnavailable"
   | "identityBindingsUnavailable";
-const retainedVolumes = create(ListVolumesResponseSchema, {
+const retainedVolumes = create(VolumeChunkSchema, {
   volumes: [
     {
       request: {
@@ -372,6 +363,23 @@ const retainedVolumes = create(ListVolumesResponseSchema, {
 }).volumes;
 
 const flags = new Set<Flag>();
+
+const threadSync = fixtureThreadSync({
+  rows: (threadId) => threadState.threadEntityRows(threadId),
+  body: ({ ownerId, field, generation, chunkCount }) =>
+    payloadBodies
+      .get(payloadKey(ownerId, field, String(generation)))
+      ?.chunks.slice(0, Number(chunkCount))
+      .join("") ?? null,
+  state: () =>
+    flags.has("threadSyncUnavailable")
+      ? "unavailable"
+      : flags.has("threadSyncReconnecting")
+        ? "reconnecting"
+        : flags.has("threadCatchingUp")
+          ? "catchingUp"
+          : "live",
+});
 let migrationWatchOpened = 0;
 
 const snapshotComplete = { frame: { case: "snapshotComplete", value: {} } } as const;
@@ -429,35 +437,49 @@ registerRoutes(
       ],
     })
   ),
-  rpcRoute(AppService.method.getJournalStats, () => ({
-    sampler: {
-      measuredAt: timestampAgo(60000),
-      sessions: 10n,
-      blocks: 25n,
-      classifiedBlocks: 25n,
-      storedBytes: 1536n,
-      apbBlocks: 20n,
-      apbBytes: 1024n,
-      apbUncompressedBytes: 4096n,
-    },
-  })),
-  rpcRoute(AppService.method.getSystemStatus, () => ({
-    components: [
-      {
-        name: "Sampler",
-        journalStore: JournalStore.SAMPLER,
-        state: SystemComponentState.OK,
-        checkedAt: timestampAgo(4000),
-      },
-      {
-        name: "History Service",
-        journalStore: JournalStore.HISTORY,
-        state: SystemComponentState.DOWN,
-        detail: "UNAVAILABLE: connection refused",
-        checkedAt: timestampAgo(4000),
-      },
-    ],
-  })),
+  rpcRoute(AppService.method.watchJournalStats, (_, signal) =>
+    rpcWatch(
+      [
+        {
+          sampler: {
+            measuredAt: timestampAgo(60000),
+            sessions: 10n,
+            blocks: 25n,
+            classifiedBlocks: 25n,
+            storedBytes: 1536n,
+            apbBlocks: 20n,
+            apbBytes: 1024n,
+            apbUncompressedBytes: 4096n,
+          },
+        },
+      ],
+      signal
+    )
+  ),
+  rpcRoute(AppService.method.watchSystemStatus, (_, signal) =>
+    rpcWatch(
+      [
+        {
+          components: [
+            {
+              name: "Sampler",
+              journalStore: JournalStore.SAMPLER,
+              state: SystemComponentState.OK,
+              checkedAt: timestampAgo(4000),
+            },
+            {
+              name: "History Service",
+              journalStore: JournalStore.HISTORY,
+              state: SystemComponentState.DOWN,
+              detail: "UNAVAILABLE: connection refused",
+              checkedAt: timestampAgo(4000),
+            },
+          ],
+        },
+      ],
+      signal
+    )
+  ),
   // History is down in this mock: the first watch delivers one status and drops, and later ones are refused, so the
   // System page keeps that status as Last seen.
   rpcRoute(
@@ -557,9 +579,6 @@ registerRoutes(
       },
     },
   })),
-  rpcRoute(EnvironmentService.method.listVolumes, () =>
-    create(ListVolumesResponseSchema, { volumes: retainedVolumes })
-  ),
   rpcRoute(EnvironmentService.method.watchVolumes, (_input, signal) => {
     let previous = new Set(retainedVolumes.map((v) => v.request!.uid));
     return liveRpcWatch(
@@ -718,24 +737,29 @@ registerRoutes(
       ? { actionRequest: create(ActionRequestSchema, { ...request, state: ActionState.ALLOWED, version: 2n }) }
       : fail(Code.NotFound, "Action request not found");
   }),
-  rpcRoute(EnvironmentService.method.getEnvironmentResources, (input) => {
+  rpcRoute(EnvironmentService.method.watchEnvironmentResources, (input, signal) => {
     const sandbox = sandboxByUid(input.environmentUid);
-    return sandbox ? visualResources(sandbox) : undefined;
+    return rpcWatch(sandbox ? [visualResources(sandbox)] : [], signal);
   }),
-  rpcRoute(EnvironmentService.method.batchGetEnvironmentResourceSummaries, (input) => {
+  rpcRoute(EnvironmentService.method.watchEnvironmentResourceSummaries, (input, signal) => {
     const { environmentUids } = input;
-    return create(BatchGetEnvironmentResourceSummariesResponseSchema, {
-      items: environmentUids.map((uid) => {
-        const sandbox = sandboxByUid(uid);
-        if (!sandbox) return { environmentUid: uid, status: ResourceStatus.NOT_FOUND };
-        const resources = visualResources(sandbox);
-        return {
-          environmentUid: uid,
-          status: resources.status,
-          warnings: resources.readings.flatMap(({ warning }) => (warning ? [warning] : [])),
-        };
-      }),
-    });
+    return rpcWatch(
+      [
+        create(BatchGetEnvironmentResourceSummariesResponseSchema, {
+          items: environmentUids.map((uid) => {
+            const sandbox = sandboxByUid(uid);
+            if (!sandbox) return { environmentUid: uid, status: ResourceStatus.NOT_FOUND };
+            const resources = visualResources(sandbox);
+            return {
+              environmentUid: uid,
+              status: resources.status,
+              warnings: resources.readings.flatMap(({ warning }) => (warning ? [warning] : [])),
+            };
+          }),
+        }),
+      ],
+      signal
+    );
   }),
   rpcRoute(EnvironmentService.method.watchRuntimeDiagnostics, (input, signal) =>
     rpcWatch(
@@ -769,44 +793,23 @@ const archive = historyArchive();
 
 registerRoutes(
   ...commandRoutes(flags),
-  rpcRoute(HistoryService.method.readThreadEntities, (input) => {
-    const request = input;
-    if (request.window.case === "keys") {
-      const ids = new Set(
-        request.window.value.keys
-          .filter(({ entityKind }) => entityKind === ThreadEntityKind.COMMAND)
-          .map(({ entityId }) => entityId)
-      );
-      const entities = threadState
-        .threadEntityRows(input.sessionId)
-        .filter((row) => row.entity_kind === "command" && ids.has(String(row.entity_id)))
-        .map((row) =>
-          create(ThreadEntitySchema, {
-            sessionId: input.sessionId,
-            projectionEpoch: CONVERSATION_EPOCH,
-            entityId: String(row.entity_id),
-            cursor: BigInt(String(row.cursor)),
-            revisionCursor: BigInt(String(row.revision_cursor)),
-            entity: { case: "command", value: fromBinary(ThreadCommandSchema, row.state as Uint8Array) },
-          })
-        );
-      return { ...threadScope(input.sessionId), entities };
-    }
-    if (
-      request.projectionEpoch !== "" ||
-      request.window.case !== "range" ||
-      request.window.value.startEntityIndex !== 0n ||
-      request.window.value.limit !== 1
-    ) {
-      throw new Error("scope read must request range 0 with limit 1 at the current projection");
-    }
-    return flags.has("threadScopeUnavailable")
-      ? // A persistent service failure is distinct from a retired epoch's 410, which the
-        // production store resolves by reading the scope again.
-        fail(Code.Unavailable, "thread fold is temporarily unavailable")
-      : threadScope(input.sessionId);
+  // The delivery history reads old commands' rows from History's own fold.
+  rpcRoute(HistoryService.method.readThreadEntities, ({ sessionId, window }) => {
+    if (window.case !== "keys") throw new Error("the app reads History's fold only by command key");
+    const ids = new Set(
+      window.value.keys
+        .filter(({ entityKind }) => entityKind === ThreadEntityKind.COMMAND)
+        .map(({ entityId }) => entityId)
+    );
+    const rows = threadState.threadEntityRows(sessionId);
+    return create(ReadThreadEntitiesResponseSchema, {
+      projectionEpoch: CONVERSATION_EPOCH,
+      throughCursor: rows.find((row) => row.entity.case === "viewState")?.revisionCursor ?? 0n,
+      entities: rows
+        .filter((row) => row.entity.case === "command" && ids.has(row.entityId))
+        .map((row) => inThread(sessionId, row)),
+    });
   }),
-  ...electricRoutes(threadState, flags),
   rpcRoute(AppService.method.getThreadMetadata, (input) => {
     const thread = threadById(input.threadId);
     return thread === undefined ? fail(Code.NotFound, "thread not found") : threadState.mapThread(thread).metadata;
@@ -897,6 +900,15 @@ registerRoutes(
       { messageId: "first", position: 1n, revision: 2n, body: "Compare the last **two days** of WAL growth." },
     ],
   })),
+  rpcRoute(ThreadService.method.watchThread, ({ threadId }, signal) => {
+    const checkpoint = { thread: { threadId, agent: { name: "public-coder" } } };
+    return liveRpcWatch(
+      ThreadService.method.watchThread,
+      [checkpoint],
+      () => [{ message: postedMessages[0]! }, checkpoint],
+      signal
+    );
+  }),
   rpcRoute(ThreadService.method.postThreadMessage, async (input) => {
     postKeys.push(input.idempotencyKey);
     if (!navigator.onLine) return fail(Code.Unavailable, "Could not post message");
@@ -905,6 +917,7 @@ registerRoutes(
     const position = String(postedMessages.length + 3);
     const message = { messageId: position, position: BigInt(position), revision: 1n, body: text };
     postedMessages.unshift(message);
+    publishStreams(ThreadService.method.watchThread);
     return { message };
   }),
   rpcRoute(ThreadService.method.readThreadMessage, () => ({
@@ -1103,7 +1116,7 @@ const visualHarness = {
   },
   mountApp(route: string): void {
     window.location.hash = route;
-    mount(<App />);
+    mount(<App threadSync={threadSync.sync} />);
   },
   /** This page runs one build while the server holds another, as in a tab left open over a rollout. */
   serveNewBuild(): void {
@@ -1245,6 +1258,7 @@ const visualHarness = {
   set(flag: Flag, on = true): void {
     if (on) flags.add(flag);
     else flags.delete(flag);
+    threadSync.changed();
   },
   setDispatcherActivity,
   publish(flag: keyof typeof publications): void {
@@ -1308,7 +1322,7 @@ const visualHarness = {
   },
   wrappedOutputHistory(): void {
     threadState.threadEntityRows = (threadId) => [
-      { ...viewState(2, null), thread_id: threadId },
+      inThread(threadId, viewState(2, null)),
       item(1, "question", ItemKind.ASSISTANT_TEXT, "Inspect the output.", { threadId }),
       item(2, "wrap", ItemKind.TOOL_CALL, null, {
         threadId,
@@ -1329,7 +1343,7 @@ const visualHarness = {
   },
   /** Serve the running thread from a `LiveThread`, empty and mid-turn, that `live()` extends. */
   liveThread(): void {
-    const thread = new LiveThread(RUNNING_THREAD, "live-turn");
+    const thread = new LiveThread(RUNNING_THREAD, "live-turn", threadSync.changed);
     sessionActivityOverrides.set(
       RUNNING_THREAD,
       observedActivity(RUNNING_THREAD, { attached: true, activeTurnId: thread.turnId })

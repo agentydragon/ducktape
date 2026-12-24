@@ -25,6 +25,10 @@ machine agreement at every budget.
    checks the binding or alias. Check the authored edge lists as well as
    owners. `import_order` alone gives priority and can leave a dependency
    that forces a different traversal.
+   Run [`checker_selector_candidates_test`](../checker/Checker/Selector/Test/CandidatesTest.lean)
+   to compare indexed and exhaustive matches. A repeated literal in a
+   multi-declarator statement must keep both unit positions and a single
+   statement position. Check the later matches stay in source order.
    For trial batches, `authored_spec_test` compares each verdict and receipt
    with a separate run across a refused write to an imported binding.
    [`applyResolved`](Cli/Application/RunAuthored.lean) starts each layout check
@@ -37,6 +41,11 @@ machine agreement at every budget.
    public name and address pairs. [Lookup](../EsmSplit/CoreJS/Modules/EntryExports.lean)
    additionally needs unique public names to turn permutation into
    agreement on the address returned for every key.
+   Build [`checker_resolved_test`](../checker/Checker/Test/ResolvedTest.lean)
+   to check local aliases, repeated providers, bare requests and binding
+   order in `ImportProviders.usedBy`. Run [`batch_move_test`](tests/scheduling/batch_move_test.mjs)
+   for a missing provider and `graph_realization_axioms_test` for
+   `GraphState.inspectBatch_checked` and `GraphState.applyAll_preservesPublicExports`.
    For hoist indexing, `corejs_cell_footprint_axioms_test` audits
    `CoreJS.initFunctions_eq_indexed` for every list of linked units.
    [`hoist_capture_test`](../checker/Checker/Test/HoistCaptureTest.lean)
@@ -45,8 +54,8 @@ machine agreement at every budget.
    share the first binding address but disagree on later bindings.
    Compare the complete state at the missing destination, including
    the earlier write and the allocation before failure.
-   The [display fixture](../checker/Checker/Display/Test/MoveTest.lean) consumes a saved
-   ordered machine family for a renamed live export. The [reply fixture](../checker/Checker/Reply/Test/BranchTest.lean)
+   The [rename test](tests/bindings/rename_binding_test.mjs) checks a renamed live
+   export across a writer that throws. The [reply fixture](../checker/Checker/Reply/Test/BranchTest.lean)
    distinguishes the stale binding on a truthy reply and checks that a
    throwing microtask leaves no successful observation.
 3. **Saved schedule guarantee.** [`MoveProof.holds`](../checker/Checker/LegacyHolds.lean)
@@ -87,11 +96,6 @@ machine agreement at every budget.
    For all strict files, [`PublishedStartup`](../checker/Checker/Graph/Trace.lean)
    also retains entry export agreement and the all-bound machine proof.
    Only then can the staged directory replace the destination.
-
-The [ordered callback replay](tests/scheduling/ordered_second_site_test.mjs) pins the accepted
-singleton batch and rename around a refused operation. It compares published
-files against strict replay and calls the retained writer. A two-child batch
-with the right accepted positions must fail before startup or publication.
 
 The [Bazel action](materialize.py) passes a manifest and checks exit status,
 verdict status and the entry file. It relies on the checker for certification.
@@ -425,7 +429,13 @@ alone could miss.
   through staged readback and `var_call_sequence_test` for an abrupt
   middle call and callback access. Audit `machine_region_exchange_axioms_test`,
   `machine_private_reset_axioms_test`, `isolated_initializer_axioms_test`
-  and `kept_crossing_axioms_test`.
+  and `checker_machine_footprint_axioms_test`.
+- [Statement footprints](ALGORITHM.md#statement-footprints): run
+  `checker_machine_footprint_test` and `corpus_captures_test`. After an opaque
+  host call, a constant may pass a local read or call. Writes that meet may
+  swap only if the final value is the same. Refuse a call passing
+  a read of the binding it writes, a read of an object the host received, and any
+  move across the host call. Audit `checker_machine_footprint_axioms_test`.
 - [Two live aliases](debug/plain_trust/README.md) start at zero. Check
   the writer in the requested file with Acorn. After the two setters the
   entry must expose `[7, 0, 0]` then `[7, 9, 0]`, including the snapshot.
@@ -550,8 +560,8 @@ entry too would change its value to 15. Reject that layout.
   The [selector checks](../checker/Checker/Selector/Realization.lean) now share
   the staged decode. Audit `verifyDecode` and `checkSites` with
   `graph_realization_axioms_test`. Keep `operations_selector_realization_test`
-  and `selector_bindings_test` for stale locations and spelling: distinct
-  printed names can restore to one original name. Recheck stand-in preview
+  for stale locations and spelling: distinct printed names can restore to
+  one original name. Recheck stand-in preview
   and strict refusal with `static_graph_test`, and reinstallation with
   `template_provider_first_test`.
 
@@ -584,7 +594,11 @@ sharing one `var` binding.
 
 **Deferred replay.** `//devinfra/js/debundle/selectors:deferred_test`
 checks a delayed dependency alongside a failed replay, ambiguous anchors
-and repeat entries. Keep the indexed/exhaustive candidate comparison.
+and repeat entries. In [`checker_selector_candidates_test`](../checker/Checker/Selector/Test/CandidatesTest.lean),
+compare indexed and exhaustive replay across whole declarations, split units
+and statement windows. Each must select only the row referencing the settled
+binding. [`match_test`](../selectors/Selector/MatchTest.lean) checks that an
+early mismatch cannot hide an unresolved anchor in a later child.
 
 Audit `ExchangePlan.family`, `ExchangePlan.checkedFor?_iff` and
 `publicationFamily_behavioral` with `operations_startup_transfer_axioms_test`.
@@ -684,13 +698,6 @@ Run `//devinfra/js/debundle:linked_pivot_check_test` for unit matching.
 Check shadowed bindings and the first mismatched capture across direct
 and indexed lookups in a two-row schedule.
 
-For callback publication, `registration_config_axioms_test` checks
-`SecondSite.published` and its caller `Checked.published`. Run it with
-`second_site_axioms_test`, `ordered_delivery_axioms_test` and
-`callback_startup_axioms_test` in the checker package. In the CLI package,
-`ordered_second_site_test` compares the files from strict and pinned replay
-and rejects a pin that includes the refused rename.
-
 For the final equivalence check, run `authored_spec_test` (located
 exchange refusal versus an explicit exchange report) and `host_profile_test`
 (a weak intermediate layout followed by restored order). Audit
@@ -713,6 +720,8 @@ For the schedule capture-index refactor, run `property_read_test` in the
 checker package. Its independent-read, aliased-store and entry-output cases
 exercise capture matching, receiver aliases and the union of source/target
 capture IDs used by `Schedule.captureConflicts`.
+`stable_member_read_test` checks that a refusal names a method only when
+the failed exchange involves one of its readers.
 
 For operand proofs run `operations_machine_projection_axioms_test`,
 `arithmetic_frame_axioms_test` and `reached_call_guard_axioms_test`.
@@ -791,13 +800,10 @@ For physical publication run `keep_going_test` (refused then accepted rename and
 `operations_graph_realization_test` (stale physical spelling), `authored_spec_test` and
 `certified_startup_test`. See the [proof map](../PROOF_MAP.md).
 
-For the authored publication boundary, run `selector_registration_test`,
-`spec_comments_test` and `registration_config_axioms_test`. The
+For the authored publication boundary, run `selector_registration_test`
+and `spec_comments_test`. The
 `operation_log_no_selector_publication_test` checks that shared publication
 can compile independently of selector resolution and realization.
-`authored_publication_no_ordered_replay_test` keeps ordered log replay out
-of the authored path. Run `ordered_second_site_test` for the log consumer
-and `registration_config_axioms_test` for both proof modules.
 
 For request changes, check `Operation.parseLog` and `Operation.checkEntry` before
 `GraphState.apply`. Run `:operation_log_no_checker_test` in this package to

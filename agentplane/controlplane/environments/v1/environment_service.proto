@@ -47,8 +47,15 @@ service EnvironmentService {
   rpc GetEnvironmentResources(GetEnvironmentResourcesRequest) returns (GetEnvironmentResourcesResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
+  rpc WatchEnvironmentResources(GetEnvironmentResourcesRequest) returns (stream GetEnvironmentResourcesResponse) {
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+  }
   rpc BatchGetEnvironmentResourceSummaries(BatchGetEnvironmentResourceSummariesRequest)
       returns (BatchGetEnvironmentResourceSummariesResponse) {
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+  }
+  rpc WatchEnvironmentResourceSummaries(BatchGetEnvironmentResourceSummariesRequest)
+      returns (stream BatchGetEnvironmentResourceSummariesResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // Reports only the currently retained Environment-owned WorkloadCredential. Prior records are

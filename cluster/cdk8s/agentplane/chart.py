@@ -26,7 +26,6 @@ from cluster.cdk8s.agentplane import (
     database,
     docs,
     egress,
-    electric,
     environment_firecracker,
     environment_guest,
     environment_sandbox,
@@ -102,7 +101,6 @@ def environment_chart(
     app_credentials = database.postgres(env).app_secret
     app_database_url = app_credentials.key("uri").env_value(chart, "postgres-app-database-url")
     app_account = ServiceAccountRef(namespace=env.namespace, name=app_component.NAME)
-    electric.Electric(chart, "electric", env, placement=node_scheduling.HIL_OVH).add_platform_resources()
     llm_ingress.LlmIngress(
         chart,
         "llm-ingress",
@@ -168,7 +166,6 @@ def environment_chart(
         chart,
         "app",
         env,
-        electric=electric.service(env.namespace),
         database_url=app_database_url,
         placement=node_scheduling.HIL_OVH,
         registry_secret_name=image_automation.GITLAB_PULL_SECRET,

@@ -1,6 +1,5 @@
 module
 
-import Checker.PresentedCall
 import Checker.Source.Presentation
 import EsmSplit.ESTreeEmit
 import EsmSplit.ModuleFiles
@@ -17,39 +16,16 @@ private def plan (tag : String) (rename : Bool) : Except String Plan := do
     .rename ⟨"reader.mjs", "read", "fetchValue"⟩] else [move]
   prepare [("entry.mjs", source)] "entry.mjs" ops
 
-private def liveRead {p tree} {r : Replay p tree 200} (view : View r .final "value")
+/-- Replay requires the entire staged heap, even for an unrelated mutation. -/
+private def staleReads {p tree} {r : Replay p tree 200} (view : View r .final "value")
     (other : Addr) (rename : Bool) : IO Unit := do
-  let source ← IO.ofExcept (StartupPresentation.prepare p tree view.key)
   let s := r.staged.state
   let fn := Val.obj view.addr
-  let method := Val.obj functionToString
-  let machine := StartupPresentation.dispatchWith (W := World.probe) Machine.call (some source)
-  let live := machine 20 method
-  let staged := SourcePresentation.dispatch view 20 method
-  let .ok (.str label, .str text) _ := source.reflect 0 view.cell s
-    | throw (IO.userError "could not reflect the live export")
-  unless label.toString? == some (if rename then "fetchValue" else "read") && text.toString? == some view.text do
-    throw (IO.userError "reflection used a different spelling")
-  -- An argument cannot select a sibling. Ordinary calls still receive their own budget.
-  for call in [live, staged] do
-    let .ok (.str actual) _ := call fn [.obj other] s | throw (IO.userError "argument redirected the site")
-    unless actual == text do throw (IO.userError "wrong live text")
-  let .ok (.num 7) _ := machine 20 (.obj other) fn [] s | throw (IO.userError "lost ordinary call")
-  let .fuel := machine 0 method fn [] s | throw (IO.userError "intrinsic ignored zero fuel")
-  let .unknown (.model "non-object startup receiver") _ := live .undef [] s
-    | throw (IO.userError "accepted a primitive receiver")
-  let .unknown (.model "unverified startup receiver") _ := live (.obj other) [] s
-    | throw (IO.userError "sibling borrowed text")
-
-  -- The live read depends on the selected closure. Replay additionally
-  -- requires the entire staged heap, even for an unrelated mutation.
+  let staged := SourcePresentation.dispatch view 20 (.obj functionToString)
   let .ok () changed := modifyObj other (fun o => { o with code := none }) s
     | throw (IO.userError "failed to change sibling")
-  let .ok (.str after) _ := live fn [] changed | throw (IO.userError "sibling invalidated live read")
-  unless after == text do throw (IO.userError "sibling changed source text")
   let .unknown (.model "different presentation state") _ := staged fn [] changed
     | throw (IO.userError "replay lost its full-state check")
-
   let some sibling := s.objAt other | throw (IO.userError "missing sibling")
   let .ok () replaced := modifyObj view.addr (fun _ => sibling) s
     | throw (IO.userError "failed to change the origin")
@@ -59,10 +35,7 @@ private def liveRead {p tree} {r : Replay p tree 200} (view : View r .final "val
     | throw (IO.userError "failed to change method")
   let .ok () proxy := modifyObj functionToString (fun o => { o with kind := .proxy ⟨other, view.addr, true⟩ }) s
     | throw (IO.userError "failed to proxy method")
-  let invalid := [replaced, methodChanged, proxy] ++ (if rename then [{ s with display := [] }] else [])
-  for bad in invalid do
-    let .unknown (.model "unverified startup receiver") _ := live fn [] bad
-      | throw (IO.userError "live call accepted stale evidence")
+  for bad in [replaced, methodChanged, proxy] ++ (if rename then [{ s with display := [] }] else []) do
     let .unknown (.model "unverified presentation receiver") _ := staged fn [] bad
       | throw (IO.userError "replay missed the invalid receiver before comparing states")
 
@@ -77,7 +50,7 @@ private def exercise {p tree} (r : Replay p tree 200) (rename : Bool) : IO Unit 
     throw (IO.userError "equal-byte mode disagreed with the unchanged-source gate")
   let s := r.staged.state
   let some other := r.staged.address? "other" | throw (IO.userError "no sibling")
-  liveRead v other rename
+  staleReads v other rename
   let receiver := Val.obj v.addr
   let .ok method state := getProp (Machine.call 20) receiver (.str "toString") s
     | throw (IO.userError "intrinsic lookup failed")

@@ -3,14 +3,44 @@ package threads
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/postgres"
 
 	"github.com/agentydragon/ducktape/agentplane/app/internal/sqlcdb"
 
 	"github.com/google/uuid"
 )
+
+const DraftChannel = "agentplane_draft_changes"
+
+// DraftAccountKey partitions operator notifications without putting account details on LISTEN.
+func DraftAccountKey(operator Operator) string {
+	data, _ := json.Marshal([2]string{operator.Issuer, operator.Subject})
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+func DraftKey(scope OperatorScope) string {
+	return DraftAccountKey(scope.Operator) + ":" + scope.ThreadID.String()
+}
+
+func commitDraft(ctx context.Context, tx *sql.Tx, scope OperatorScope) error {
+	if err := postgres.Notify(ctx, tx, DraftChannel, DraftKey(scope)); err != nil {
+		return err
+	}
+	if scope.Issuer != "" {
+		if err := postgres.Notify(ctx, tx, DraftChannel, DraftAccountKey(scope.Operator)); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
 
 type Draft struct {
 	RevisionID uuid.UUID
@@ -52,20 +82,20 @@ func (s *Store) WriteDraftSequence(ctx context.Context, scope OperatorScope, bas
 }
 
 func (s *Store) writeDraft(ctx context.Context, scope OperatorScope, base, first, revision uuid.UUID, text string) (bool, error) {
-	if text == "" {
-		_, err := sqlcdb.New(s.db).RetireDraft(ctx, sqlcdb.RetireDraftParams{
-			ThreadID:        scope.ThreadID,
-			OperatorIssuer:  scope.Issuer,
-			OperatorSubject: scope.Subject,
-			RevisionID:      base,
-		})
-		return false, err
-	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
 	}
 	defer tx.Rollback()
+	if text == "" {
+		count, err := sqlcdb.New(tx).RetireDraft(ctx, sqlcdb.RetireDraftParams{
+			ThreadID: scope.ThreadID, OperatorIssuer: scope.Issuer, OperatorSubject: scope.Subject, RevisionID: base,
+		})
+		if err != nil || count == 0 {
+			return false, err
+		}
+		return false, commitDraft(ctx, tx, scope)
+	}
 	count, err := sqlcdb.New(tx).InsertDraft(ctx, sqlcdb.InsertDraftParams{
 		ThreadID:        scope.ThreadID,
 		OperatorIssuer:  scope.Issuer,
@@ -152,7 +182,7 @@ func (s *Store) writeDraft(ctx context.Context, scope OperatorScope, base, first
 			return false, err
 		}
 	}
-	return separated, tx.Commit()
+	return separated, commitDraft(ctx, tx, scope)
 }
 
 var ErrDraftBaseUnknown = errors.New("base draft revision is unknown")

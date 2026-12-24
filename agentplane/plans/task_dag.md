@@ -2889,9 +2889,7 @@ flowchart TD
     JOURNAL_STORAGE_DESIGN[Decision: efficient retained event storage]
     JOURNAL_STORAGE_BASELINE -->|measured baseline for final comparison| JOURNAL_STORAGE_DESIGN
     JOURNAL_REPRESENTATION_DESIGN[Decision, unscheduled: History as stored journals]
-    AGENT_HISTORY_THIN_READS[Ready: thin agent History reads, read_turns removed]
-    THREAD_SYNC_WITHOUT_ELECTRIC[In flight: browser thread sync and fold over History events]
-    THREAD_SYNC_WITHOUT_ELECTRIC -. hold: short rollback window .-> ELECTRIC_REMOVAL[Remove Electric]
+    ELECTRIC_REMOVAL[Hold: remove Electric after the browser cutover's rollback window]
     NATIVE_HARNESS_INTERFACES_DESIGN[Decision, unscheduled: native harness interfaces past the Runtime]
     JOURNAL_REPRESENTATION_DESIGN -. if (a): journal view before the Runtime stops deriving Events .-> NATIVE_HARNESS_INTERFACES_DESIGN
     SESSION_ACTIVITY_STREAM[Unscheduled: deliver on a Session's idle time, section 7]
@@ -3156,37 +3154,12 @@ half would follow
 journal view. **Open question:** where the neutral-command translator lives long-term; revisit when
 a feature such as driver-hosted tools crosses the common set.
 
-### `AGENT_HISTORY_THIN_READS` — thin agent History reads; remove `read_turns`
-
-**Ready.** Rollout step 3. Operator, 2026-12-23 22:19 UTC: Action
-Service actions should be "thin wrappers around history grpcs". `history/read_session_events`
-passes the selection and view filter through; a new `history/list_session_turns` wraps
-`ListSessionTurns`; `history/read_turns`, `ReadTurns` and `TurnProjection` go, and the agent guides
-and the App's `read_turns` rendering move to `read_session_events`. **Exit:** no Action Service
-code reshapes History responses.
-
-### `THREAD_SYNC_WITHOUT_ELECTRIC` — replace Electric with our own thread stream
-
-**In flight: [#27530](https://github.com/agentydragon/ducktape/pull/27530), out of draft per its
-thread on 2026-12-24 at 01:56 UTC.** Rollout step 4: port `threadfold` to
-`app/frontend/sessions/fold/`, emitting the same `ThreadEntity` messages from normalized Events, and
-`sessions/history_sync/` replaces `sessions/electric/` as the browser's `ThreadSync` and folds with
-it, with a new IndexedDB database. The App sets `Agentplane-Cache-Account` on `ListSessionTurns`, the
-browser's first read of a thread. The port may start now but lands in the same merge as its
-caller. Operator, 2026-12-23 23:28 UTC: "i'd like to not land an unwired ts api first". Operator, 2026-12-23 21:44 UTC: the change may invalidate the frontend's cache
-and be "an incompatible cutover that requires a frontend reload". Rollback: revert the frontend
-image while Electric is still deployed. The [authored Thread trial](thread_spike.md) proceeds
-independently. Defer
-[frontend memory tuning](../app/frontend/TODO.md#bound-reading-thread-bodies-ahead-by-size) until
-this node is done.
-
-**Exit:** vitest specs pass every `golden.json` scenario; browser tests for authorized backfill, live follow and reconnect across a concurrent
-append, and denial after access is revoked. On staging, reload bytes and time to a usable tail
-under a slow mobile profile, before and after.
-
 ### `ELECTRIC_REMOVAL` — remove Electric
 
-**Hold after `THREAD_SYNC_WITHOUT_ELECTRIC`: a short rollback window.** Rollout step 5: remove the
+**Hold: a short rollback window after the browser cutover (#27530), which moved the thread view
+onto History's Events and can be reverted with the frontend image.** In that window, measure on
+staging the reload bytes and time to a usable tail under a slow mobile profile, on History and, by
+reverting the frontend image, on Electric. Then the last rollout step: remove the
 App's `electricproxy` and `/threads/{id}/sync/` route, the Electric Deployment, replication slot and
 publication, settings and tests; rewrite `docs/thread_view_sync.md`, delete the Electric limits doc
 and the thread sync plan, and update the system overview and README diagrams. Dropping the slot is
@@ -3308,7 +3281,7 @@ ended and why, and what ended it. Where they are on devel (a428a59):
   or from the sampler's provider and execution failures; PROCESS_LOST from a harness exit or Runtime
   restart during the turn.
 - History folds only the status into `SessionSummary.last_turn_status`. The App's turn-error mark
-  and `get_session` read it; the App timeline and `read_turns` show the error from the event.
+  and `get_session` read it; the App timeline shows the error from the event.
 - The [HarnessHost Session status](../harness_host/README.md#session-status) carries the active turn and pending commands,
   not how turns ended.
 

@@ -4,6 +4,7 @@ import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import { DraftAttachmentSchema, type DraftAttachment } from "../../app_service_pb";
+import { followConnect } from "../transport/connect";
 import { appServiceClient } from "../transport/app_service_client";
 import { Listeners } from "../transport/listeners";
 import { Operation } from "../../../proto/command_pb";
@@ -387,6 +388,29 @@ export class ComposerDrafts extends Listeners {
     this.timer = setTimeout(() => void this.sync(), SYNC_DELAY);
   };
 
+  follow = (): (() => void) => {
+    let retry: number | undefined;
+    const schedule = () => {
+      window.clearTimeout(retry);
+      // Neither an unacknowledged write nor a dispatch receipt wakes the draft watch.
+      const awaitingReceipt =
+        this.attachment.target.case === "sessionId" &&
+        this.shared.some((draft) => this.recoverReceipts || this.submitted.has(draft.revisionId));
+      if (this.snapshot.problem || this.snapshot.pendingSync || awaitingReceipt)
+        retry = window.setTimeout(this.refresh, 15000);
+    };
+    const unsubscribe = this.subscribe(schedule);
+    const stop = followConnect(
+      (options) => appServiceClient.watchDraftChanges({ attachment: this.attachment }, options),
+      { onFrame: this.refresh, onConnection: () => {} }
+    );
+    return () => {
+      stop();
+      unsubscribe();
+      window.clearTimeout(retry);
+    };
+  };
+
   refresh = (): void => {
     void this.sync();
   };
@@ -492,6 +516,7 @@ export class ComposerDrafts extends Listeners {
       console.warn("Could not verify submitted drafts", error);
     } finally {
       this.checkingReceipts = false;
+      this.publish();
     }
   }
 
@@ -570,14 +595,14 @@ export function useComposerDrafts(threadId: string, local: LocalCommandSnapshot 
     window.addEventListener("storage", store.externalUpdate);
     window.addEventListener("focus", store.refresh);
     window.addEventListener("online", store.refresh);
-    const timer = window.setInterval(store.refresh, 15_000);
+    const stop = store.follow();
     return () => {
       unsubscribe?.();
       if (kind === "session") presence?.leave(threadId);
       window.removeEventListener("storage", store.externalUpdate);
       window.removeEventListener("focus", store.refresh);
       window.removeEventListener("online", store.refresh);
-      window.clearInterval(timer);
+      stop();
     };
   }, [store, presence, threadId, kind]);
   return {

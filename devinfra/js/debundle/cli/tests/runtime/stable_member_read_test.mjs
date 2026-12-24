@@ -41,7 +41,7 @@ test("an opaque call can replace Object.defineProperty before its capture", () =
   const source = "report(0); var defineProperty = Object.defineProperty;";
   assert.match(
     refuseSchedule(source, [1], movedLeaf, ["--host-promise", "ecmascript"]).reason,
-    /Object.defineProperty capture/
+    /reads Object\.defineProperty/
   );
 
   refuseSchedule(source, [1], movedLeaf);
@@ -61,8 +61,15 @@ test("an aliased write cannot cross the capture in either direction", () => {
     ],
   ]) {
     const verdict = refuseSchedule(source.join("\n"), units, movedLeaf, ["--host-promise", "ecmascript"]);
-    assert.match(verdict.reason, /Object\.defineProperty capture/);
+    assert.match(verdict.reason, /reads Object\.defineProperty/);
   }
+});
+
+test("a refusal elsewhere does not blame a displaced capture", () => {
+  // The second call passes the capture too, but it first fails to pass the first call.
+  const source = "const saved = Math.min; report(0); report(1);";
+  const { reason, refusal } = refuseSchedule(source, [2], movedLeaf, ["--host-promise", "ecmascript"]);
+  assert.doesNotMatch(reason, /Math\.min/, JSON.stringify(refusal));
 });
 
 test("a literal initializer can cross the capture", async () => {

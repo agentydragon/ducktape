@@ -40,10 +40,6 @@ ts_library(
     name = "cache_probe",
     srcs = ["cache_probe.ts"],
     tsconfig = TSCONFIG,
-    deps = [
-        "//:node_modules/@bufbuild/protobuf",
-        "//agentplane/history_service/api/history:history_service_pb",
-    ],
 )
 
 vite_script(
@@ -213,7 +209,7 @@ ts_library(
         "dispatch_fixtures.ts",
         "dispatcher_inventory_fixtures.ts",
         "draft_fixtures.ts",
-        "electric_fixtures.ts",
+        "fixture_thread_sync.tsx",
         "live_thread.ts",
         "notification_fixtures.ts",
         "sandbox_fixtures.ts",
@@ -271,15 +267,16 @@ ts_library(
         "//agentplane/app/frontend/sessions:local_commands",
         "//agentplane/app/frontend/sessions:thread_evidence",
         "//agentplane/app/frontend/sessions:thread_sync",
-        "//agentplane/app/frontend/sessions/testing:electric_entity",
         "//agentplane/app/frontend/sessions/testing:entity",
         "//agentplane/app/frontend/sessions/testing:model_catalog",
         "//agentplane/app/frontend/sessions/testing:session_summary_mask",
         "//agentplane/app/frontend/sessions/testing:state",
         "//agentplane/app/frontend/shell:app",
         "//agentplane/app/frontend/transport:client",
+        "//agentplane/app/frontend/transport:listeners",
         "//agentplane/app/frontend/transport:live",
         "//agentplane/app/frontend/transport:query",
+        "//agentplane/app/frontend/transport:stream_reader",
         "//agentplane/app/frontend/transport:stream_status",
         "//agentplane/controlplane/environments/v1:environment_service_pb",
         "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
@@ -321,7 +318,6 @@ ts_library(
         ":stream_lifecycle",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@connectrpc/connect",
-        "//agentplane/app/frontend/sessions/testing:electric_entity",
     ],
 )
 
@@ -497,7 +493,6 @@ ts_library(
         ":thread_ids",
         ":threads",
         "//:node_modules/@bufbuild/protobuf",
-        "//agentplane/app/frontend/sessions/testing:electric_entity",
         "//agentplane/history_service/api/history:history_service_pb",
         "//agentplane/proto:command_pb",
         "//agentplane/proto:event_pb",

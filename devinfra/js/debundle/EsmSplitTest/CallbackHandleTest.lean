@@ -1,7 +1,6 @@
 module
 
 import EsmSplit.CoreJS.Callback.CallbackHandle
-import EsmSplit.CoreJS.ExternalCall
 import EsmSplit.CoreJS.Machine.Machine
 
 public section
@@ -79,10 +78,7 @@ private def duplicateSlots : IO Unit := do
   let seeded : State echo := { s with world := { s.world with handed := #[b, a, a] } }
   let .isTrue alias := (inferInstance : Decidable (seeded.world.handed[2]? = some a))
     | throw (IO.userError "missing duplicate slot")
-  let ⟨first, reused, ⟨sent, info⟩⟩ := CallbackHandle.send seeded a
-  let .isTrue route := (inferInstance : Decidable (ExternalCall.eligible seeded "echo" .undef [.obj a] = true))
-    | throw (IO.userError "echo did not use the host conversation")
-  have _dispatch := ExternalCall.machine_one route sent 1
+  let ⟨first, reused, ⟨_, info⟩⟩ := CallbackHandle.send seeded a
   have old := info.keptLookup alias
   unless first == 1 && reused.world.handed == #[b, a, a] do
     throw (IO.userError "conversion did not reuse the first matching slot")

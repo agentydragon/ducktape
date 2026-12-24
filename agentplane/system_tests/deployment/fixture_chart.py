@@ -789,7 +789,6 @@ def add_app(chart: Chart, env: Environment) -> AppFixture:
         chart,
         "app",
         env,
-        electric=None,
         database_url=Database.APP.url(chart, namespace=env.namespace, key="async-uri"),
         placement=None,
         registry_secret_name=None,

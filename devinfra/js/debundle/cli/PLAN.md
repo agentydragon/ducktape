@@ -105,9 +105,8 @@ The [moved-write proof](../checker/Checker/Machine/FuelBoundary.lean) demonstrat
 two obligations on different linked schedules: agreement at every budget and
 normal startup at reference fuel. Publication still requires checking the staged files.
 The [terminal preview](../checker/Checker/Projected/Stop.lean) compares literal
-throws and unresolved imports after checked prefixes. Exact exchanges and the
-[callback prefix audit](../checker/Checker/Exchange/CutAudit.lean) now use machine
-runs at equal budgets. A weaker observation can justify a preview even
+throws and unresolved imports after checked prefixes. Exact exchanges use
+machine runs at equal budgets. A weaker observation can justify a preview even
 when it cannot justify certified startup.
 
 For an admitted `Object.defineProperty` capture moved across two scalar
@@ -197,9 +196,8 @@ states. Share full-row alignment, live lookup and checkpoint proofs
 across these consumers:
 
 - **O · Ordered.** Use the [ordered family](../checker/Checker/Machine/BeforeJobs.lean)
-  on both full schedules. [Display transfer](../checker/Checker/Display/Transfer.lean)
-  and [missed replies](../checker/Checker/Machine/MissedReplyCheck.lean) now use machine
-  checkpoints. [Layout proofs](../checker/Checker/LegacyHolds.lean) use the saved
+  on both full schedules. [Missed replies](../checker/Checker/Machine/MissedReplyCheck.lean)
+  use machine checkpoints. [Layout proofs](../checker/Checker/LegacyHolds.lean) use the saved
   machine evidence for ordered moves. Keep first-tick refusals and check
   unsupported scopes before publication.
 - <a id="stage-e"></a> **E · Exchanges.** Follow the [checker migration](#checker-structure).

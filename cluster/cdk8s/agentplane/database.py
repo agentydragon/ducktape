@@ -42,6 +42,7 @@ from cluster.cdk8s.cnpg.role_credentials import mint_db_role_secret
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.gitlab import image_automation
 
+# History's baseline migration grants this role, so a fresh database needs it. Nothing logs in as it.
 _ELECTRIC_ROLE = "electric"
 _HTTP_BODY_MONITOR_ROLE = "http_body_monitor"
 _SAMPLER_WAL_METRICS_CONFIG_MAP = "postgres-sampler-wal-queries"
@@ -60,7 +61,7 @@ def background_migrations() -> runner_pb2.Runner:
         pass_delay=Duration(seconds=60),
         poll=Duration(seconds=30),
         # Well under the slot limit, so a lagging slot keeps room to catch up after a pause, and at most
-        # 1 GiB, above Electric's usual lag of up to a few hundred MB.
+        # 1 GiB.
         max_retained_wal_bytes=min(MAX_SLOT_WAL_KEEP_BYTES // 2, 1 << 30),
         status_interval=Duration(seconds=5),
     )
@@ -133,7 +134,6 @@ class Db(Construct):
 
         for role in roles:
             _role_credentials(self, f"role-credentials-{role}", cluster=cluster, role=role)
-        _role_credentials(self, "role-credentials-electric", cluster=cluster, role=_ELECTRIC_ROLE, database_name="app")
 
         auxiliary_roles: list[ClusterSpecManagedRoles] = []
         if props.database_reader is not None:
@@ -242,12 +242,11 @@ class Db(Construct):
             resources=props.resources,
             primary_update_method=props.primary_update_method,
             resize_in_use_volumes=props.resize_in_use_volumes,
-            # max_slot_wal_keep_size bounds the WAL kept for every slot: Electric's and each
-            # standby's CNPG HA slot. A slot past it is invalidated. Electric then purges every
-            # shape and stays unready while rebuilding its replication pipeline; a standby, with
-            # no WAL archive to fall back on, needs a full re-clone. A switchover's first minute
-            # has written over 1 GB of WAL. Keep the budget well above such a burst and well
-            # below the volume's free space.
+            # max_slot_wal_keep_size bounds the WAL kept for every slot, such as each standby's
+            # CNPG HA slot. A slot past it is invalidated; a standby, with no WAL archive to fall
+            # back on, then needs a full re-clone. A switchover's first minute has written over
+            # 1 GB of WAL. Keep the budget well above such a burst and well below the volume's
+            # free space.
             # Every service Deployment's pools and LISTEN connections, summed at full overflow over
             # its replicas plus a rollout's surge Pod, exceed the default 100; a rejected connection
             # fails requests and can stop background loops such as the History Service fold.
@@ -275,9 +274,8 @@ class Db(Construct):
                     ClusterSpecManagedRoles(
                         name=_ELECTRIC_ROLE,
                         ensure=ClusterSpecManagedRolesEnsure.PRESENT,
-                        login=True,
-                        replication=True,
-                        password_secret=ClusterSpecManagedRolesPasswordSecret(name=role_secret_name(_ELECTRIC_ROLE)),
+                        login=False,
+                        replication=False,
                     )
                 ]
                 + auxiliary_roles

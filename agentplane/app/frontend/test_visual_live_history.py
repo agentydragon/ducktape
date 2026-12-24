@@ -1,8 +1,7 @@
 """How the history follows, and stops following, a running thread whose rows stream in.
 
-The fixture app's `LiveThread` publishes each protocol event's fold rows on the thread's Electric
-shapes, as History commits them. Replication, cursor/replay and reconnects stay in
-`agentplane/app/browser/test_thread_browser.py`.
+The fixture app's `LiveThread` hands the thread view each protocol event's fold rows as one commit.
+History's streams, cursors and reconnects stay in `agentplane/app/browser/test_thread_browser.py`.
 """
 
 import asyncio

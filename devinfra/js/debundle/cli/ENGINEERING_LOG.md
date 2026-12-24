@@ -878,7 +878,7 @@ The proof for arbitrary recursive calls remains separate.
 
 ## 2026-12-17: dispatch budgets for checked jobs
 
-[CallbackQueue.drain](../checker/Checker/Callback/Queue.lean) and
+[CallbackQueue.drain](https://github.com/agentydragon/ducktape/blob/2eec07329621d64215f00bb2a3b530847822c945/devinfra/js/debundle/checker/Checker/Callback/Queue.lean) and
 [ReactionTrace.steps_transfer](../checker/Checker/Graph/Readback/JobPrefix.lean)
 use [the same prefix law](../EsmSplit/CoreJS/Job/JobPrefix.lean). Each
 successful dispatch costs one unit. A short budget exhausts. The
@@ -896,39 +896,39 @@ successful first step alone cannot certify a completed checkpoint.
 
 ## 2026-12-17: sharing a live export across machine starts
 
-[SharedPresentation.inspectMachine](../checker/Checker/SharedPresentation.lean)
+[SharedPresentation.inspectMachine](https://github.com/agentydragon/ducktape/blob/2eec07329621d64215f00bb2a3b530847822c945/devinfra/js/debundle/checker/Checker/SharedPresentation.lean)
 checks the saved ordered placement at the requested fuel. It transfers
 the source checkpoint to the reinstalled program, then reads the live
 export from the source's final state. A normal run drains jobs first.
-A user throw must leave no pending jobs. The [regression](../checker/Checker/Machine/Test/PresentationTest.lean)
+A user throw must leave no pending jobs. The [regression](https://github.com/agentydragon/ducktape/blob/2eec07329621d64215f00bb2a3b530847822c945/devinfra/js/debundle/checker/Checker/Machine/Test/PresentationTest.lean)
 replaces a sibling with the renamed reader in a queued job or just
 before throwing. It also checks rejection of a pending job, an engine
 diagnostic and exhaustion.
 
 When a helper reads the verified source during startup,
-[inspectPresented](../checker/Checker/Machine/SharedPresentation.lean) checks the
+[inspectPresented](https://github.com/agentydragon/ducktape/blob/2eec07329621d64215f00bb2a3b530847822c945/devinfra/js/debundle/checker/Checker/Machine/SharedPresentation.lean) checks the
 ordered scopes and first actions before transferring the call and job
-drain. The [test](../checker/Checker/Test/SharedPresentationTest.lean) reflects the
+drain. The [test](https://github.com/agentydragon/ducktape/blob/2eec07329621d64215f00bb2a3b530847822c945/devinfra/js/debundle/checker/Checker/Test/SharedPresentationTest.lean) reflects the
 renamed function after a normal return and after its name becomes the
 message of a thrown TypeError. The [recursive proof](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/operations/Operations/RecursiveSharedPresentation.lean)
 retains its own audit.
 
 ## 2026-12-17: reflecting a live export after startup
 
-[SharedPresentation.Client.reflection](../checker/Checker/SharedPresentation.lean)
-uses [Evidence.reflect](../checker/Checker/PresentedCall.lean) to read a live
+[SharedPresentation.Client.reflection](https://github.com/agentydragon/ducktape/blob/2eec07329621d64215f00bb2a3b530847822c945/devinfra/js/debundle/checker/Checker/SharedPresentation.lean)
+uses [Evidence.reflect](https://github.com/agentydragon/ducktape/blob/2eec07329621d64215f00bb2a3b530847822c945/devinfra/js/debundle/checker/Checker/PresentedCall.lean) to read a live
 cell, get the name and call the intrinsic on that same function. Its
 ordinary calls use the machine. [StartupPresentation](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/operations/Operations/StartupPresentation.lean)
 retains the recursive startup comparison. At positive fuel both dispatchers
 agree on the intrinsic, including a refusal. Zero fuel and ordinary callees
 go to the supplied dispatcher with their original budget.
 
-[MachinePresentedCall](../checker/Checker/Machine/PresentedCall.lean) enters an
+[MachinePresentedCall](https://github.com/agentydragon/ducktape/blob/2eec07329621d64215f00bb2a3b530847822c945/devinfra/js/debundle/checker/Checker/Machine/PresentedCall.lean) enters an
 ordinary helper that returns `fn.toString()`. A call with 13 steps gives
 five to property lookup and three to method dispatch. Only that dispatch
 can use the checked presentation. Disabling it reproduces the whole
 machine run at every budget, including the job drain. The
-[startup test](../checker/Checker/Startup/Test/PresentationTest.lean) compares the two
+[startup test](https://github.com/agentydragon/ducktape/blob/2eec07329621d64215f00bb2a3b530847822c945/devinfra/js/debundle/checker/Checker/Startup/Test/PresentationTest.lean) compares the two
 machine states and reads the exports from each installation. It checks
 the branch on the renamed text and a later own override. The separate
 [CLI fixture](fixtures/cli/admission_function_source) checks that the
@@ -937,42 +937,42 @@ intrinsic stops publication and an override keeps its receiver after the move.
 [SourcePresentation](../checker/Checker/Source/Presentation.lean) also compares
 the entire staged probe state. A successful final presentation therefore
 agrees with the independently checked live read at that site. The
-[control](../checker/Checker/Source/Test/PresentationTest.lean) changes only a sibling.
+[control](https://github.com/agentydragon/ducktape/blob/2eec07329621d64215f00bb2a3b530847822c945/devinfra/js/debundle/checker/Checker/Source/Test/PresentationTest.lean) changes only a sibling.
 The live read still returns the verified text and replay refuses the
 different state. Replacing the intrinsic or the receiver's code instead
 stops both reads before the state comparison.
 
 ## 2026-12-17: carrying a reader across declarations
 
-[MachineSourceRead](../checker/Checker/Machine/Source/Read.lean) checks the binding,
+[MachineSourceRead](https://github.com/agentydragon/ducktape/blob/2eec07329621d64215f00bb2a3b530847822c945/devinfra/js/debundle/checker/Checker/Machine/Source/Read.lean) checks the binding,
 closure, captured argument, intrinsic and display at initialization. A
 successful machine prefix preserves those facts when each declaration
 writes only in its own unprotected region. The caller must still resolve
 the same binding at the read. The recursive startup checks share these
 obligations and keep their separate rules for intervening calls.
 
-The [test](../checker/Checker/Machine/Source/Test/ReadTest.lean) reads an alias and
+The [test](https://github.com/agentydragon/ducktape/blob/2eec07329621d64215f00bb2a3b530847822c945/devinfra/js/debundle/checker/Checker/Machine/Source/Test/ReadTest.lean) reads an alias and
 allocates an array containing both references. Writing a property through
 the alias leaves the captured value and source text unchanged, but fails
 the preservation check. Shadowing the reader with the alias also fails.
 
-[MachineSourceCallFrame](../checker/Checker/Machine/Source/CallFrame.lean) enters an
+[MachineSourceCallFrame](https://github.com/agentydragon/ducktape/blob/2eec07329621d64215f00bb2a3b530847822c945/devinfra/js/debundle/checker/Checker/Machine/Source/CallFrame.lean) enters an
 ordinary helper with the supplied arguments and checks its single returned
 expression in that scope. For any budget, a successful call preserves the
 reader's rows and display. The same test returns the reader and the
 arguments object in a fresh array. A helper that writes through its
 argument returns normally but fails the check, including through a proxy.
 
-[MachineSourcePrefix](../checker/Checker/Machine/Source/Prefix.lean) combines
+[MachineSourcePrefix](https://github.com/agentydragon/ducktape/blob/2eec07329621d64215f00bb2a3b530847822c945/devinfra/js/debundle/checker/Checker/Machine/Source/Prefix.lean) combines
 declarations with direct calls to these helpers. Each check uses the
-state left by the preceding unit. The [test](../checker/Checker/Machine/Source/Test/PrefixTest.lean)
+state left by the preceding unit. The [test](https://github.com/agentydragon/ducktape/blob/2eec07329621d64215f00bb2a3b530847822c945/devinfra/js/debundle/checker/Checker/Machine/Source/Test/PrefixTest.lean)
 passes a newly bound alias and a numeric literal to the same helper.
 Both calls finish at 17 statement steps. Redirecting the result cell
 into a protected row fails even if the helper preserves the reader.
 
 ## 2026-12-17: calling the factory that allocated a reader
 
-[SourceAllocation](../checker/Checker/Source/Allocation.lean) follows the
+[SourceAllocation](https://github.com/agentydragon/ducktape/blob/2eec07329621d64215f00bb2a3b530847822c945/devinfra/js/debundle/checker/Checker/Source/Allocation.lean) follows the
 machine call from the linked factory through parameter binding and
 allocation of the returned closure. The reader call and the source
 read use that same address, in sequence.
@@ -980,13 +980,13 @@ read use that same address, in sequence.
 pair at the reached initializer. The recursive factory and reader
 comparisons have a [separate audit](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/operations/Operations/RecursiveAllocation.lean).
 
-[MachineSourceFactory](../checker/Checker/Machine/Source/Factory.lean) connects that
+[MachineSourceFactory](https://github.com/agentydragon/ducktape/blob/2eec07329621d64215f00bb2a3b530847822c945/devinfra/js/debundle/checker/Checker/Machine/Source/Factory.lean) connects that
 allocation to the declaration `const reader = make(7)`. At 17 statement
 steps the actual call has seven left. The factory must resolve to the
 selected hoist. After storing the reader, the machine runs the original
 suffix in the root region. This equation also covers a failing suffix.
 
-The [test](../checker/Checker/Machine/Test/AllocationTest.lean) runs both installations.
+The [test](https://github.com/agentydragon/ducktape/blob/2eec07329621d64215f00bb2a3b530847822c945/devinfra/js/debundle/checker/Checker/Machine/Test/AllocationTest.lean) runs both installations.
 Two calls to one factory return identical text but capture different
 values. Another factory returns different text with the same value.
 The test repeats all three calls in one region after startup. Changing
@@ -996,11 +996,11 @@ source lookup and fails the allocation check.
 The proof covers a single-parameter factory that
 returns a zero-argument reader of that parameter.
 
-[MachineSourceStartup](../checker/Checker/Machine/Source/Startup.lean) follows
+[MachineSourceStartup](https://github.com/agentydragon/ducktape/blob/2eec07329621d64215f00bb2a3b530847822c945/devinfra/js/debundle/checker/Checker/Machine/Source/Startup.lean) follows
 the saved reader through intervening declarations and helper calls
 to a later `reader.toString()`. The prefix check returns the reached state
 and the preservation proof in one pass. At 17 statement steps, lookup
-gets 11 and the verified call gets nine. The [test](../checker/Checker/Machine/Source/Test/StartupTest.lean)
+gets 11 and the verified call gets nine. The [test](https://github.com/agentydragon/ducktape/blob/2eec07329621d64215f00bb2a3b530847822c945/devinfra/js/debundle/checker/Checker/Machine/Source/Test/StartupTest.lean)
 copies the resulting text and can throw that copy. Passing an alias
 through an identity function keeps the reader. Writing through that alias
 directly or inside a helper fails the check even when the reader still
@@ -1043,10 +1043,9 @@ when two of them name the same object. Conversion only changes the
 handle table. A caller that needs a retained closure supplies the heap
 lookup separately.
 
-[ExternalCall.machine_one](../EsmSplit/CoreJS/ExternalCall.lean) starts
+[ExternalCall.machine_one](https://github.com/agentydragon/ducktape/blob/2eec07329621d64215f00bb2a3b530847822c945/devinfra/js/debundle/EsmSplit/CoreJS/ExternalCall.lean) starts
 the conversation after converting one argument with an undefined
-receiver. [Startup](../checker/Checker/Callback/Startup.lean) and the
-[linked call](../checker/Checker/Machine/DirectCall.lean) still establish the
+receiver. The [linked call](https://github.com/agentydragon/ducktape/blob/2eec07329621d64215f00bb2a3b530847822c945/devinfra/js/debundle/checker/Checker/Machine/DirectCall.lean) still establishes the
 route and remaining budget. The [regression](../EsmSplitTest/CallbackHandleTest.lean)
 seeds the table with a duplicate, echoes the original object, throws a
 new one and returns the original through the older alias. The
@@ -1055,15 +1054,15 @@ conversion evidence and retains its recursive continuation theorem.
 
 ## 2026-12-17: callback delivery at a reached request
 
-[CallbackDelivery](../checker/Checker/Callback/Delivery.lean) follows the slot
-handed to the host at a [reply cursor](../checker/Checker/Reply/Tree.lean).
+[CallbackDelivery](https://github.com/agentydragon/ducktape/blob/2eec07329621d64215f00bb2a3b530847822c945/devinfra/js/debundle/checker/Checker/Callback/Delivery.lean) follows the slot
+handed to the host at a [reply cursor](https://github.com/agentydragon/ducktape/blob/2eec07329621d64215f00bb2a3b530847822c945/devinfra/js/debundle/checker/Checker/Reply/Tree.lean).
 The first delivery checks the captured cell and retained object again
 after the callback reports. The rest of the conversation determines
 whether each link initializes its result or propagates a throw.
 The checker compares both continuations at the actual host successor,
 before and after draining jobs. It certifies only the supplied reply.
 
-The [test](../checker/Checker/Callback/Test/DeliveryTest.lean) moves and renames a
+The [test](https://github.com/agentydragon/ducktape/blob/2eec07329621d64215f00bb2a3b530847822c945/devinfra/js/debundle/checker/Checker/Callback/Test/DeliveryTest.lean) moves and renames a
 writer. After a return or a caught exception, the next request must
 carry the new value. A rethrow preserves the write and skips that
 request. The [recursive interpreter](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/operations/Operations/RecursiveCallbackDelivery.lean)
@@ -1122,12 +1121,12 @@ and exhausts at ten.
 ## 2026-12-17: converting a fresh function argument
 
 For `const result = wrap(function () { ... })` with `return fn + ""`,
-[MachineFreshSource](../checker/Checker/Machine/FreshSource.lean) checks the
+[MachineFreshSource](https://github.com/agentydragon/ducktape/blob/2eec07329621d64215f00bb2a3b530847822c945/devinfra/js/debundle/checker/Checker/Machine/FreshSource.lean) checks the
 linked prefix, argument allocation and wrapper entry. At 21 statement
 ticks, 11 remain for dispatch and three for conversion. More fuel
 increases both budgets by the same amount.
 
-The [test](../checker/Checker/Machine/Test/FreshSourceTest.lean) reads a binding
+The [test](https://github.com/agentydragon/ducktape/blob/2eec07329621d64215f00bb2a3b530847822c945/devinfra/js/debundle/checker/Checker/Machine/Test/FreshSourceTest.lean) reads a binding
 changed by the prefix through the new closure. The stock machine stops
 at the host intrinsic. With authenticated source, the declaration
 receives the original spelling and the next unit copies it.
@@ -1144,7 +1143,7 @@ receiver, arguments and stored environment to the suspending machine.
 [RegExp factories](../checker/Checker/Machine/Construction.lean) use that
 equation before proving the effects of their own bodies. The same
 step covers [installed readers](../checker/Checker/Installed/Reader.lean) and
-[retained callbacks](../EsmSplit/CoreJS/RetainedCallback.lean).
+[retained callbacks](https://github.com/agentydragon/ducktape/blob/2eec07329621d64215f00bb2a3b530847822c945/devinfra/js/debundle/EsmSplit/CoreJS/RetainedCallback.lean).
 
 [MachineCallTest](../EsmSplit/CoreJS/Machine/Test/MachineCallTest.lean) saves
 `g = f`, replaces `f` and updates a shared cell. The saved function
@@ -1339,7 +1338,7 @@ At `84b710577f`, [ordered execution](../checker/Checker/Ordered/Execution.lean)
 and [machine schedules](../checker/Checker/Machine/Schedule.lean) share
 `runUnits_from_two`. Even when the active lists are empty, zero ticks
 distinguish an empty schedule from an inert declaration. Only a budget
-of one needs `sameStart`. The [retained callback](../checker/Checker/RetainedWitness.lean)
+of one needs `sameStart`. The [retained callback](https://github.com/agentydragon/ducktape/blob/2eec07329621d64215f00bb2a3b530847822c945/devinfra/js/debundle/checker/Checker/RetainedWitness.lean)
 runs at `n + 15`, so that condition is vacuous. The ordered and
 exchange tests passed even though this caller still supplied the old
 argument. When changing a shared premise, check downstream proof targets
@@ -1382,7 +1381,7 @@ schedule. Keep the first two fuel bounds separate from startup at
 [segment proofs](../checker/Checker/Machine/Segments.lean) without importing
 the recursive evaluator. `Schedule.activeBefore` and
 `MachineDirectCall.compareCuts` both use the checked suffix for any
-incoming state. The [interleaved call test](../checker/Checker/Test/InterleavedProgramsTest.lean)
+incoming state. The [interleaved call test](https://github.com/agentydragon/ducktape/blob/2eec07329621d64215f00bb2a3b530847822c945/devinfra/js/debundle/checker/Checker/Test/InterleavedProgramsTest.lean)
 rejects a changed suffix even when a throw skips it. At `84b710577f` the
 [exchange checker](../checker/Checker/Machine/Exchange.lean) still imports
 the evaluator through `LinkedPivotCheck`.
@@ -1402,7 +1401,7 @@ share a method and queue but save different receivers. Changing only
 the saved receiver restores the visible frame match. These observations
 constrain placement proofs; the [CLI](Cli/Main.lean) still
 requires all outcomes and normal startup. The retained writer in
-[HostExchangeWriter](../checker/Checker/Host/ExchangeWriter.lean) remains a
+[HostExchangeWriter](https://github.com/agentydragon/ducktape/blob/2eec07329621d64215f00bb2a3b530847822c945/devinfra/js/debundle/checker/Checker/Host/ExchangeWriter.lean) remains a
 test client.
 
 ## 2026-12-16: machine placement
@@ -1434,10 +1433,10 @@ the iterator; a spread still needs the native iterator check.
 
 Two regressions constrain what can replace evaluator equality:
 
-- [The retained writer](../checker/Checker/Host/Test/ExchangeTest.lean) sees a flag
+- [The retained writer](https://github.com/agentydragon/ducktape/blob/2eec07329621d64215f00bb2a3b530847822c945/devinfra/js/debundle/checker/Checker/Host/Test/ExchangeTest.lean) sees a flag
   before initialization on one side and after initialization on the
   other. A common call state correctly fails. From one primitive reply,
-  [`AtRequest.thrown`](../checker/Checker/Host/ExchangeWriter.lean) derives a
+  [`AtRequest.thrown`](https://github.com/agentydragon/ducktape/blob/2eec07329621d64215f00bb2a3b530847822c945/devinfra/js/debundle/checker/Checker/Host/ExchangeWriter.lean) derives a
   machine throw at each separately reached call. The retained writer
   updates both names of one exported cell; an equal-valued twin fails.
   For a primitive return, `WriterWindow.joined` checks both remaining

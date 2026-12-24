@@ -1,4 +1,4 @@
-import { create } from "@bufbuild/protobuf";
+import { clone, create } from "@bufbuild/protobuf";
 import type { ItemKind } from "../../../proto/event_pb";
 import {
   ThreadItemSchema,
@@ -6,11 +6,11 @@ import {
   ThreadItemToolCompletionSchema,
   ThreadPayloadField,
   ThreadPayloadReferenceSchema,
+  type ThreadEntity,
   type ThreadItem,
 } from "../../../history_service/api/history/history_service_pb";
-import { publishChunk, publishEntityWrites, type EntityWrite } from "./electric_fixtures";
 import { CONVERSATION_EPOCH } from "./thread_fixture";
-import { entity, payloadKey, payloadBodies, viewState } from "./thread_rows";
+import { entity, inThread, payloadKey, payloadBodies, viewState } from "./thread_rows";
 
 interface LiveItem {
   cursor: number;
@@ -19,25 +19,25 @@ interface LiveItem {
 }
 
 /**
- * A running thread a test extends one protocol event at a time. Each event is one fold commit, as
- * History writes it: the rows it changes reach later subset reads and the thread's open shapes.
- * Every method returns the event's cursor, which the history's projection cursor reaches once the
- * app has applied it.
+ * A running thread a test extends one protocol event at a time. Each event is one fold commit: the
+ * rows it changes, then `changed`, which tells the thread's readers. Every method returns the
+ * event's cursor, which the history's projection cursor reaches once the app has applied it.
  */
 export class LiveThread {
-  readonly #rows: Record<string, unknown>[] = [];
+  readonly #rows: ThreadEntity[] = [];
   readonly #items = new Map<string, LiveItem>();
   #through = 0;
 
   constructor(
     readonly threadId: string,
-    readonly turnId: string
+    readonly turnId: string,
+    private readonly changed: () => void
   ) {
     this.#rows.push(this.#viewState());
   }
 
-  /** The thread's entity rows in the order History first wrote them. */
-  rows(): Record<string, unknown>[] {
+  /** The thread's entity rows in the order they were first written. */
+  rows(): ThreadEntity[] {
     return this.#rows;
   }
 
@@ -50,8 +50,7 @@ export class LiveThread {
       item: create(ThreadItemSchema, { kind, toolName, turnId: this.turnId }),
     };
     this.#items.set(itemId, live);
-    this.#rows.push({});
-    return this.#commit(itemId, live, "insert");
+    return this.#commit(itemId, live);
   }
 
   textDelta(itemId: string, text: string): number {
@@ -99,7 +98,12 @@ export class LiveThread {
     const kept = write === "complete" && held === text;
     const base = write === "append" || kept ? reference : undefined;
     const generation = base === undefined ? cursor : Number(base.generation);
-    if (!kept) publishChunk(this.threadId, { cursor: live.cursor, id: itemId }, name, generation, text);
+    if (!kept) {
+      const key = payloadKey(itemId, name, String(generation));
+      const body = payloadBodies.get(key) ?? { ownerCursor: live.cursor, chunks: [] };
+      payloadBodies.set(key, body);
+      body.chunks.push(text);
+    }
     const chunks = payloadBodies.get(payloadKey(itemId, name, String(generation)))?.chunks.length ?? 0;
     this.#setReference(
       live.item,
@@ -115,7 +119,7 @@ export class LiveThread {
       })
     );
     finish(live.item);
-    return this.#commit(itemId, live, "update");
+    return this.#commit(itemId, live);
   }
 
   #reference(item: ThreadItem, field: ThreadPayloadField) {
@@ -147,23 +151,23 @@ export class LiveThread {
     }
   }
 
-  /** Write the item's row at the commit's cursor and the view state through it, then publish both. */
-  #commit(itemId: string, live: LiveItem, operation: "insert" | "update"): number {
-    const row = {
-      ...entity(itemId, live.cursor, { case: "item", value: live.item }, { threadId: this.threadId }),
-      revision_cursor: String(this.#through),
+  /** Write the item's row at the commit's cursor and the view state through it, then tell readers. */
+  #commit(itemId: string, live: LiveItem): number {
+    this.#rows[live.index] = {
+      ...entity(
+        itemId,
+        live.cursor,
+        { case: "item", value: clone(ThreadItemSchema, live.item) },
+        { threadId: this.threadId }
+      ),
+      revisionCursor: BigInt(this.#through),
     };
-    this.#rows[live.index] = row;
     this.#rows[0] = this.#viewState();
-    const writes: EntityWrite[] = [
-      { operation, row, index: live.index },
-      { operation: "update", row: this.#rows[0], index: 0 },
-    ];
-    publishEntityWrites(this.threadId, writes);
+    this.changed();
     return this.#through;
   }
 
-  #viewState(): Record<string, unknown> {
-    return { ...viewState(this.#through, this.turnId), thread_id: this.threadId };
+  #viewState(): ThreadEntity {
+    return inThread(this.threadId, viewState(this.#through, this.turnId));
   }
 }

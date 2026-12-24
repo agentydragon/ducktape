@@ -198,6 +198,12 @@ def first (link : CheckedLink p w d) (n count : Nat) (k : Kind := .global) :
   let a ← locate n count (unitsOf link.linked) link.ready k
   return ⟨a.cut, .first link a⟩
 
+/-- Count executable units only. Inert hoisted declarations do not move the site. -/
+def firstActive (link : CheckedLink p w d) (n count : Nat) : Except String (Cursor p w d n .lexical) := do
+  let .isTrue root := (inferInstance : Decidable (link.ready.region = 0)) | throw "not at root"
+  let a ← locate n count (OrderedMachine.active link) link.ready .lexical
+  return ⟨a.cut, .active link root a⟩
+
 /-- A final lexical initializer must still have its uninitialized constant
 at dispatch. Never discard a trailing unit to make the call terminal. -/
 def terminal (link : CheckedLink p w d) (n count : Nat) :

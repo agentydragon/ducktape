@@ -4,6 +4,7 @@ package journalcache
 import (
 	"context"
 	"log/slog"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -12,21 +13,23 @@ import (
 )
 
 type Cache struct {
+	mu               sync.Mutex
+	changed          chan struct{}
 	sampler, history atomic.Pointer[pb.JournalStats]
 }
 
 func Start(ctx context.Context, sampler, history pb.JournalStatsServiceClient) *Cache {
 	c := new(Cache)
 	if sampler != nil {
-		go collect(ctx, "sampler", sampler, &c.sampler)
+		go c.collect(ctx, "sampler", sampler, &c.sampler)
 	}
 	if history != nil {
-		go collect(ctx, "history", history, &c.history)
+		go c.collect(ctx, "history", history, &c.history)
 	}
 	return c
 }
 
-func collect(ctx context.Context, name string, client pb.JournalStatsServiceClient, dest *atomic.Pointer[pb.JournalStats]) {
+func (c *Cache) collect(ctx context.Context, name string, client pb.JournalStatsServiceClient, dest *atomic.Pointer[pb.JournalStats]) {
 	ticker := time.NewTicker(5 * time.Minute)
 	defer ticker.Stop()
 	for {
@@ -34,7 +37,13 @@ func collect(ctx context.Context, name string, client pb.JournalStatsServiceClie
 		sample, err := client.Measure(call, &pb.MeasureRequest{})
 		cancel()
 		if err == nil {
+			c.mu.Lock()
 			dest.Store(sample)
+			if c.changed != nil {
+				close(c.changed)
+				c.changed = nil
+			}
+			c.mu.Unlock()
 		} else if ctx.Err() == nil {
 			slog.WarnContext(ctx, "refresh journal stats", "store", name, "error", err)
 		}
@@ -49,4 +58,14 @@ func collect(ctx context.Context, name string, client pb.JournalStatsServiceClie
 // Snapshot returns immutable last-known values; a failed refresh does not replace them.
 func (c *Cache) Snapshot() *apppb.GetJournalStatsResponse {
 	return &apppb.GetJournalStatsResponse{Sampler: c.sampler.Load(), History: c.history.Load()}
+}
+
+// Changes closes after either measurement is replaced. Subscribe before Snapshot.
+func (c *Cache) Changes() <-chan struct{} {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.changed == nil {
+		c.changed = make(chan struct{})
+	}
+	return c.changed
 }

@@ -1,7 +1,7 @@
 module
 
 import Checker.Test.Fixtures.PrivateRegistrationFixture
-import Checker.Machine.DirectCall
+import Checker.Machine.Sites
 import Checker.Machine.PrivateRegistration
 
 open Debundle.Request
@@ -36,12 +36,11 @@ private def extract (target : String) (units : List Nat) (importOrder : List Str
 
 private def registration {w : World} {p : Program} (link : CheckedLink p w []) :
     IO (Addr × MachineSites.Cursor p w [] 85 .lexical) := do
-  let ⟨site, hit⟩ ← IO.ofExcept (MachineDirectCall.locate link 85 0)
-  let setup : MachineSites.Cursor p w [] 85 .lexical := ⟨site, hit⟩
+  let setup ← IO.ofExcept (MachineSites.firstActive link 85 0)
   let next ← IO.ofExcept (setup.next 0 .lexical)
   unless next.cut.atCall.cellAt next.cut.result == some ⟨none, false⟩ do
     throw (IO.userError "registration result already initialized")
-  return (site.result, next)
+  return (setup.cut.result, next)
 
 private def testPrivateCall (w : World) [DecidableEq w.σ] (deferred : Bool)
     (expose abrupt : Bool) (suffix : String) : IO Unit := do

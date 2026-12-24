@@ -53,16 +53,11 @@ source_matches:
     claim_statement: true
 `
 );
-const registration = { binding: "subscribe", callback: "send", first: true, late: "snapshot" };
-function run(label, expected, changes = {}, flags = []) {
+function run(label, expected) {
   const out = path.join(root, label);
-  const settings = write(label + ".json", JSON.stringify({ ...registration, ...changes }));
   const args = [
-    "--callback-registration",
-    settings,
-    "--lower-all",
+    "--equivalence-only",
     "--renames=on",
-    ...flags,
     "--spec-config",
     config,
     "--modules-root",
@@ -78,17 +73,14 @@ function run(label, expected, changes = {}, flags = []) {
   const verdict = JSON.parse(result.stdout);
   if (expected === 1) {
     assert.equal(verdict.status, "rejected");
-    assert.equal(verdict.certificateStartup, undefined);
     assert.equal(existsSync(out), false);
   } else {
     assert.equal(verdict.guarantee, "all-outcomes");
-    assert.equal(verdict.certificateStartup.world, "callback-registration");
-    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   }
   return { verdict, out };
 }
 
-test("registration retains the exported writer through a batch and its captured cell rename", async () => {
+test("a batch and a captured cell rename keep the registered writer and its live export", async () => {
   const { verdict, out } = run("accepted", 0);
   assert.equal(verdict.checks[0].request.moves.length, 2);
   assert.equal(verdict.renames[0].to, "currentValue");
@@ -110,19 +102,7 @@ test("registration retains the exported writer through a batch and its captured 
   }
 });
 
-test("a same-body substitute is not the registered export", () => {
-  assert.match(run("wrong", 1, { callback: "other" }).verdict.reason, /not the configured export/);
-});
-
-test("registration cannot bypass certification or combine worlds", () => {
-  run("preview", 1, {}, ["--placement-only"]);
-  run("world", 1, {}, ["--host-promise", "ecmascript"]);
-  run("propagate", 1, { propagate: true });
-  run("second", 1, { second: "another" });
-  run("compilation", 1, {}, ["--reference-string-compilation"]);
-});
-
-test("a refused earlier edit blocks callback publication", () => {
+test("a refused rename blocks publication", () => {
   // Attempting to rename spare to live collides with the original declaration.
   write(
     "modules/extra.yaml",
