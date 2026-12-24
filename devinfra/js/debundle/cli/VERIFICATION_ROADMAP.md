@@ -537,6 +537,12 @@ entry too would change its value to 15. Reject that layout.
 
 ### Staged output checks
 
+- Run `shared_summary_rows_axioms_test` for [glue exports](../EsmSplit/Split.lean)
+  and [indexed modules](../EsmSplit/CoreJS/Transformation/Split/SplitProgram.lean).
+  `attachExports_eq` and `moduleOfIndexed_eq` compare the shared array with
+  the list-based model. Check public aliases with `named_exports_test` and
+  ordered provider requests with `batch_move_test`.
+
 - [Graph output](../checker/Checker/Graph/Output.lean) shares preparation, name
   restoration and staged verification. In [the live counter test](tests/corpus/corpus_exports_test.mjs),
   check that the CLI and fixture publish identical entry and counter files.

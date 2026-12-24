@@ -86,9 +86,20 @@ def ModuleAssignment.picked (S : ModuleAssignment) (unitCount : Nat) : List (Mod
   S.modules.map fun (m, ids) =>
     (m, ((ids.filter (· < unitCount)).foldl (·.insert ·) (∅ : Std.TreeSet Nat)).toList)
 
+/-- Attach glue exports using the same summary array as import planning. -/
+def attachExports (arr : Array UnitSummary) (imported : Std.TreeMap ModName (List Name))
+    (base : List PlannedModule) : List PlannedModule :=
+  base.map fun md =>
+    { md with exports := glueExports (md.publishedFrom arr) (dedup (imported.getD md.name []).reverse) }
+
+theorem attachExports_eq (B : UnitSummaries) (imported : Std.TreeMap ModName (List Name))
+    (base : List PlannedModule) :
+    attachExports B.toArray imported base = base.map fun md =>
+      { md with exports := glueExports (md.published B) (dedup (imported.getD md.name []).reverse) } := rfl
+
 /-- Attach glue based on the actual named imports, then add import-only orphan
 edges. The returned map records the consumed local names used for glue. -/
-def finishPlan (B : UnitSummaries) (S : ModuleAssignment) (base : List PlannedModule) (rank : ModName → Nat) :
+def finishPlan (arr : Array UnitSummary) (S : ModuleAssignment) (base : List PlannedModule) (rank : ModName → Nat) :
     ModulePlan × Std.TreeMap ModName (List Name) :=
   -- a module exports exactly the names other modules import from it
   let imported : Std.TreeMap ModName (List Name) :=
@@ -96,9 +107,7 @@ def finishPlan (B : UnitSummaries) (S : ModuleAssignment) (base : List PlannedMo
       (fun acc o =>
         o.imports.foldl (fun acc e => acc.insert e.1 (e.2.reverse ++ acc.getD e.1 [])) acc)
       ∅
-  let withExports :=
-    base.map fun md =>
-      { md with exports := glueExports (md.published B) (dedup (imported.getD md.name []).reverse) }
+  let withExports := attachExports arr imported base
   let p1 : ModulePlan := { entry := S.entry, mods := withExports }
   -- a module nobody imports still has to run: the entry imports it for its effects
   let evalOrder := p1.evalOrder
@@ -173,7 +182,7 @@ def mkPlanWithImports (B : UnitSummaries) (S : ModuleAssignment) : ModulePlan ×
   let base : List PlannedModule :=
     S.modules.map fun (m, _) =>
       { name := m, stmts := stmtsOf.getD m [], imports := imports m, exports := [] }
-  finishPlan B S base rank
+  finishPlan arr S base rank
 
 /-- Places statements as the spec says, derives glue from the consumed names,
 and orders imports by where their source first appeared. -/

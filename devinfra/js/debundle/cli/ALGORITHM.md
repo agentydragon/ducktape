@@ -1650,6 +1650,13 @@ each touched file once, then checks the declared providers on that graph.
 [The batch regression](tests/scheduling/batch_move_test.mjs) forwards a unit through a new owner
 and checks the stale owner, duplicate target and omitted provider refusals.
 
+[Import planning](../EsmSplit/Split.lean) passes its summary array to
+`finishPlan` to derive glue exports. [Graph construction](../checker/Checker/Graph/Plan.lean)
+uses one array per file for the assignment check, each module's exports and
+each import's provider names. Both arrays include the final synthetic row
+that publishes the entry's public names. Only executable rows contribute
+statements, each with its original file ordinal.
+
 For a paired comparison, call [`GraphState.observeBeforeMotion`](../checker/Checker/Graph.lean)
 once with the current graph, existing paths, moves, import declarations
 and order policy. Planning, order or preparation failures return

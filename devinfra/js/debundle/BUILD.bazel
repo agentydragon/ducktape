@@ -1233,6 +1233,22 @@ lean_library(
     ],
 )
 
+lean_proof_test(
+    name = "shared_summary_rows_axioms_test",
+    modules = [
+        "EsmSplit.CoreJS.Transformation.Split.SplitProgram",
+        "EsmSplit.Split",
+    ],
+    required_theorems = [
+        "CoreJS.moduleOfIndexed_eq",
+        "EsmSplit.attachExports_eq",
+    ],
+    deps = [
+        ":corejs_split_program",
+        ":split",
+    ],
+)
+
 lean_library(
     name = "corejs_key_lookup",
     srcs = ["EsmSplit/CoreJS/KeyLookup.lean"],
