@@ -1,5 +1,6 @@
 module
 
+public import Checker.Machine.Footprint.Symbol
 public import EsmSplit.CoreJS.CellAssignment
 public import EsmSplit.CoreJS.State
 
@@ -9,14 +10,15 @@ public section
 
 A `Point` names one observation: a binding, an object, or the size of a row,
 which fixes the address of its next allocation. An `Edit` names one change
-together with the points it changes. The laws below hold for any two states,
-even of different worlds, that agree on the points an edit depends on. -/
+together with the points it changes. The laws below relate the probe state to
+any state, even of another world, that agrees with it on the points an edit
+depends on. A valuation gives the symbols in the probe state their values. -/
 
 namespace Debundle.Checker.Footprint
 
 open CoreJS
 
-variable {w w' : World}
+variable {w w' : World} {σ : Valuation}
 
 inductive Point where
   | binding (a : Addr)
@@ -40,34 +42,90 @@ inductive View where
   | .bindingCount r => .count ((s.cells[r]?).map Array.size)
   | .objectCount r => .count ((s.heap[r]?).map Array.size)
 
-/-- `t` looks like `s` at every listed point. -/
-@[expose] def Agree (ps : List Point) (s : State w) (t : State w') : Prop :=
-  ∀ p ∈ ps, p.view t = p.view s
+@[expose] def View.fill (σ : Valuation) : View → View
+  | .binding b => .binding (b.map (Fill.fill σ))
+  | .object o => .object (o.map (Fill.fill σ))
+  | v => v
 
-theorem Agree.refl (ps : List Point) (s : State w) : Agree ps s s := fun _ _ => rfl
+theorem View.fill_same (v : View) : v.fill Val.host = v := by
+  cases v with
+  | binding b | object b => cases b <;> simp [View.fill, Fill.same]
+  | _ => rfl
 
-theorem Agree.mono {ps qs : List Point} {s : State w} {t : State w'} (h : Agree qs s t)
-    (sub : ∀ p ∈ ps, p ∈ qs) : Agree ps s t := fun p mem => h p (sub p mem)
+/-- `t` looks like `s` at every listed point, once symbols have values. -/
+@[expose] def Agree (σ : Valuation) (ps : List Point) (s : State w) (t : State w') : Prop :=
+  ∀ p ∈ ps, p.view t = (p.view s).fill σ
 
-theorem Agree.binding {ps : List Point} {s : State w} {t : State w'} (h : Agree ps s t) {a : Addr}
-    (mem : .binding a ∈ ps) : t.cellAt a = s.cellAt a := by
+theorem Agree.refl (ps : List Point) (s : State w) : Agree Val.host ps s s := fun _ _ => (View.fill_same _).symm
+
+theorem Agree.mono {ps qs : List Point} {s : State w} {t : State w'} (h : Agree σ qs s t)
+    (sub : ∀ p ∈ ps, p ∈ qs) : Agree σ ps s t := fun p mem => h p (sub p mem)
+
+theorem Agree.binding {ps : List Point} {s : State w} {t : State w'} (h : Agree σ ps s t) {a : Addr}
+    (mem : .binding a ∈ ps) : t.cellAt a = (s.cellAt a).map (fill σ) := by
   have := h _ mem
-  simpa only [Point.view, View.binding.injEq] using this
+  simpa only [Point.view, View.fill, View.binding.injEq] using this
 
-theorem Agree.object {ps : List Point} {s : State w} {t : State w'} (h : Agree ps s t) {a : Addr}
-    (mem : .object a ∈ ps) : t.objAt a = s.objAt a := by
+theorem Agree.object {ps : List Point} {s : State w} {t : State w'} (h : Agree σ ps s t) {a : Addr}
+    (mem : .object a ∈ ps) : t.objAt a = (s.objAt a).map (fill σ) := by
   have := h _ mem
-  simpa only [Point.view, View.object.injEq] using this
+  simpa only [Point.view, View.fill, View.object.injEq] using this
 
-theorem Agree.bindingCount {ps : List Point} {s : State w} {t : State w'} (h : Agree ps s t) {r : Nat}
+theorem Agree.bindingCount {ps : List Point} {s : State w} {t : State w'} (h : Agree σ ps s t) {r : Nat}
     (mem : .bindingCount r ∈ ps) : (t.cells[r]?).map Array.size = (s.cells[r]?).map Array.size := by
   have := h _ mem
-  simpa only [Point.view, View.count.injEq] using this
+  simpa only [Point.view, View.fill, View.count.injEq] using this
 
-theorem Agree.objectCount {ps : List Point} {s : State w} {t : State w'} (h : Agree ps s t) {r : Nat}
+theorem Agree.objectCount {ps : List Point} {s : State w} {t : State w'} (h : Agree σ ps s t) {r : Nat}
     (mem : .objectCount r ∈ ps) : (t.heap[r]?).map Array.size = (s.heap[r]?).map Array.size := by
   have := h _ mem
-  simpa only [Point.view, View.count.injEq] using this
+  simpa only [Point.view, View.fill, View.count.injEq] using this
+
+def View.closed : View → Bool
+  | .binding b => b.all Fill.closed
+  | .object o => o.all Fill.closed
+  | _ => true
+
+theorem View.fill_closed {v : View} (h : v.closed = true) (σ : Valuation) : v.fill σ = v := by
+  cases v with
+  | binding b | object b =>
+    cases b with
+    | none => rfl
+    | some b => simp [View.fill, Fill.fixed (show Fill.closed b = true by simpa [View.closed] using h)]
+  | _ => rfl
+
+/-- `t` looks exactly like `s` at every listed point. -/
+@[expose] def Alike (ps : List Point) (s : State w) (t : State w') : Prop := ∀ p ∈ ps, p.view t = p.view s
+
+theorem Alike.agree {ps : List Point} {s : State w} {t : State w'} (h : Alike ps s t) : Agree Val.host ps s t :=
+  fun p mem => (h p mem).trans (View.fill_same _).symm
+
+theorem Agree.alike {ps : List Point} {s : State w} {t : State w'} (h : Agree Val.host ps s t) : Alike ps s t :=
+  fun p mem => (h p mem).trans (View.fill_same _)
+
+/-- Points without a symbol look the same under every valuation. -/
+theorem Agree.closed {ps : List Point} {s : State w} {t : State w'} (h : Agree σ ps s t)
+    (plain : ps.all (·.view s |>.closed) = true) : Alike ps s t :=
+  fun p mem => (h p mem).trans (View.fill_closed (List.all_eq_true.mp plain p mem) σ)
+
+theorem Alike.refl (ps : List Point) (s : State w) : Alike ps s s := fun _ _ => rfl
+
+theorem Alike.mono {ps qs : List Point} {s : State w} {t : State w'} (h : Alike qs s t)
+    (sub : ∀ p ∈ ps, p ∈ qs) : Alike ps s t := fun p mem => h p (sub p mem)
+
+theorem Alike.binding {ps : List Point} {s : State w} {t : State w'} (h : Alike ps s t) {a : Addr}
+    (mem : .binding a ∈ ps) : t.cellAt a = s.cellAt a := View.binding.inj (h _ mem)
+
+theorem Alike.object {ps : List Point} {s : State w} {t : State w'} (h : Alike ps s t) {a : Addr}
+    (mem : .object a ∈ ps) : t.objAt a = s.objAt a := View.object.inj (h _ mem)
+
+theorem Alike.bindingCount {ps : List Point} {s : State w} {t : State w'} (h : Alike ps s t) {r : Nat}
+    (mem : .bindingCount r ∈ ps) : (t.cells[r]?).map Array.size = (s.cells[r]?).map Array.size :=
+  View.count.inj (h _ mem)
+
+theorem Alike.objectCount {ps : List Point} {s : State w} {t : State w'} (h : Alike ps s t) {r : Nat}
+    (mem : .objectCount r ∈ ps) : (t.heap[r]?).map Array.size = (s.heap[r]?).map Array.size :=
+  View.count.inj (h _ mem)
 
 inductive Edit where
   | assign (a : Addr) (v : Val)
@@ -84,6 +142,23 @@ namespace Edit
   | .bind a b => { t with cells := t.cells.modify a.region (·.push b) }
   | .alloc a o => { t with heap := t.heap.modify a.region (·.push o) }
   | .replace a o => { t with heap := t.heap.modify a.region (·.modify a.index fun _ => o) }
+
+/-- A symbol changes what an edit stores, never where. -/
+@[expose] def fill (σ : Valuation) : Edit → Edit
+  | .assign a v => .assign a (Fill.fill σ v)
+  | .bind a b => .bind a (Fill.fill σ b)
+  | .alloc a o => .alloc a (Fill.fill σ o)
+  | .replace a o => .replace a (Fill.fill σ o)
+
+theorem fill_same (e : Edit) : e.fill Val.host = e := by cases e <;> simp [fill, Fill.same]
+
+def closed : Edit → Bool
+  | .assign _ v => Fill.closed v
+  | .bind _ b => Fill.closed b
+  | .alloc _ o | .replace _ o => Fill.closed o
+
+theorem fill_closed {e : Edit} (h : e.closed = true) (σ : Valuation) : e.fill σ = e := by
+  cases e <;> simp [fill, Fill.fixed h]
 
 /-- The edit acts on the address it names. -/
 @[expose] def Fits (t : State w) : Edit → Prop
@@ -108,6 +183,8 @@ namespace Edit
     | .alloc .., .objectCount r => [.objectCount r]
     | _, _ => []
   else [p]
+
+@[simp] theorem writes_fill (e : Edit) : (e.fill σ).writes = e.writes := by cases e <;> rfl
 
 @[simp] theorem run_region (e : Edit) (t : State w) : (e.run t).region = t.region := by cases e <;> rfl
 
@@ -225,10 +302,10 @@ theorem frame {e : Edit} {t : State w} (fits : e.Fits t) {p : Point} (away : p �
   cases e <;> cases p <;> simp_all [after, writes, Point.view]
 
 /-- After an edit, a point agrees once the edit's own inputs do. -/
-theorem agrees {e : Edit} {s : State w} {t : State w'} (fs : e.Fits s) (ft : e.Fits t) {p : Point}
-    (same : Agree (e.before p) s t) : p.view (e.run t) = p.view (e.run s) := by
+theorem agrees {e : Edit} {s : State w} {t : State w'} (fs : e.Fits s) (ft : (e.fill σ).Fits t) {p : Point}
+    (same : Agree σ (e.before p) s t) : p.view ((e.fill σ).run t) = (p.view (e.run s)).fill σ := by
   by_cases mem : p ∈ e.writes
-  · rw [view_run e fs, view_run e ft]
+  · rw [view_run e fs, view_run (e.fill σ) ft]
     simp only [before, mem, ↓reduceIte] at same
     cases e with
     | assign a v =>
@@ -236,29 +313,29 @@ theorem agrees {e : Edit} {s : State w} {t : State w'} (fs : e.Fits s) (ft : e.F
       | binding c =>
         obtain rfl : c = a := by simpa [writes] using mem
         have h := same (.slot c) (by simp)
-        simp only [Point.view, View.slot.injEq] at h
-        simp only [after, ↓reduceIte, View.binding.injEq]
-        cases hs : s.cellAt c <;> cases ht : t.cellAt c <;> simp_all
+        simp only [Point.view, View.fill, View.slot.injEq] at h
+        simp only [Edit.fill, after, View.fill, ↓reduceIte, View.binding.injEq]
+        cases hs : s.cellAt c <;> cases ht : t.cellAt c <;> simp_all [Fill.fill]
       | _ => simp [writes] at mem
     | bind a b =>
       cases p with
       | binding c | slot c =>
         obtain rfl : c = a := by simpa [writes] using mem
-        simp [after]
+        simp [after, Edit.fill, View.fill, Fill.fill]
       | bindingCount r =>
         have h := same (.bindingCount r) (by simp)
-        simp only [Point.view, View.count.injEq] at h
-        simp only [after, h]
+        simp only [Point.view, View.fill, View.count.injEq] at h
+        simp only [Edit.fill, after, View.fill, h]
       | _ => simp [writes] at mem
     | alloc a o =>
       cases p with
       | object c =>
         obtain rfl : c = a := by simpa [writes] using mem
-        simp [after]
+        simp [after, Edit.fill, View.fill, Fill.fill]
       | objectCount r =>
         have h := same (.objectCount r) (by simp)
-        simp only [Point.view, View.count.injEq] at h
-        simp only [after, h]
+        simp only [Point.view, View.fill, View.count.injEq] at h
+        simp only [Edit.fill, after, View.fill, h]
       | _ => simp [writes] at mem
     | replace a o =>
       cases p with
@@ -266,9 +343,9 @@ theorem agrees {e : Edit} {s : State w} {t : State w'} (fs : e.Fits s) (ft : e.F
         obtain rfl : c = a := by simpa [writes] using mem
         obtain ⟨_, hs⟩ := Option.isSome_iff_exists.mp fs
         obtain ⟨_, ht⟩ := Option.isSome_iff_exists.mp ft
-        simp only [after, ↓reduceIte, hs, ht, Option.map_some]
+        simp only [Edit.fill, after, View.fill, ↓reduceIte, hs, ht, Option.map_some]
       | _ => simp [writes] at mem
-  · rw [frame fs mem, frame ft mem]
+  · rw [frame fs mem, frame ft (by simpa using mem)]
     simp only [before, mem, ↓reduceIte] at same
     exact same p (by simp)
 
@@ -311,6 +388,26 @@ end Edit
   | e :: es, p => (beforeAll es p).flatMap e.before
 
 @[expose] def writesAll (es : List Edit) : List Point := es.flatMap Edit.writes
+
+@[expose] def fillAll (σ : Valuation) (es : List Edit) : List Edit := es.map (·.fill σ)
+
+theorem fillAll_same (es : List Edit) : fillAll Val.host es = es := by
+  induction es with
+  | nil => rfl
+  | cons e es ih => simp only [fillAll, List.map_cons, Edit.fill_same] at ih ⊢; rw [ih]
+
+theorem fillAll_closed {es : List Edit} (h : es.all Edit.closed = true) (σ : Valuation) : fillAll σ es = es := by
+  induction es with
+  | nil => rfl
+  | cons e es ih =>
+    simp only [List.all_cons, Bool.and_eq_true] at h
+    rw [fillAll, List.map_cons, Edit.fill_closed h.1]
+    exact congrArg (e :: ·) (ih h.2)
+
+theorem fillAll_append (es fs : List Edit) : fillAll σ (es ++ fs) = fillAll σ es ++ fillAll σ fs := List.map_append
+
+@[simp] theorem writesAll_fill (es : List Edit) : writesAll (fillAll σ es) = writesAll es := by
+  simp only [writesAll, fillAll, List.flatMap_map, Edit.writes_fill]
 
 theorem runAll_append (es fs : List Edit) (t : State w) : runAll (es ++ fs) t = runAll fs (runAll es t) :=
   List.foldl_append
@@ -355,7 +452,7 @@ theorem fitsAll_setRegion {es : List Edit} {t : State w} (r : Nat) :
     exact ih
 
 theorem agree_setRegion {ps : List Point} {s : State w} {t : State w'} (r q : Nat) :
-    Agree ps { s with region := r } { t with region := q } ↔ Agree ps s t := by
+    Agree σ ps { s with region := r } { t with region := q } ↔ Agree σ ps s t := by
   constructor <;> intro h p mem <;> have := h p mem <;> cases p <;> exact this
 
 theorem frameAll {es : List Edit} {t : State w} (fits : FitsAll es t) {p : Point} (away : p ∉ writesAll es) :
@@ -366,13 +463,19 @@ theorem frameAll {es : List Edit} {t : State w} (fits : FitsAll es t) {p : Point
     simp only [writesAll, List.flatMap_cons, List.mem_append, not_or] at away
     exact (ih fits.2 away.2).trans (Edit.frame fits.1 away.1)
 
-theorem agreesAll {es : List Edit} {s : State w} {t : State w'} (fs : FitsAll es s) (ft : FitsAll es t)
-    {p : Point} (same : Agree (beforeAll es p) s t) : p.view (runAll es t) = p.view (runAll es s) := by
+theorem agreesAll {es : List Edit} {s : State w} {t : State w'} (fs : FitsAll es s) (ft : FitsAll (fillAll σ es) t)
+    {p : Point} (same : Agree σ (beforeAll es p) s t) :
+    p.view (runAll (fillAll σ es) t) = (p.view (runAll es s)).fill σ := by
   induction es generalizing s t with
   | nil => exact same p (by simp [beforeAll])
   | cons e es ih =>
     exact ih fs.2 ft.2 fun q mem => Edit.agrees fs.1 ft.1 fun r inner =>
       same r (List.mem_flatMap.mpr ⟨q, mem, inner⟩)
+
+theorem alikeAll {es : List Edit} {s : State w} {t : State w'} (fs : FitsAll es s) (ft : FitsAll es t)
+    {p : Point} (same : Alike (beforeAll es p) s t) : p.view (runAll es t) = p.view (runAll es s) := by
+  have := agreesAll (σ := Val.host) fs ((fillAll_same es).symm ▸ ft) same.agree
+  rwa [fillAll_same, View.fill_same] at this
 
 end Debundle.Checker.Footprint
 end

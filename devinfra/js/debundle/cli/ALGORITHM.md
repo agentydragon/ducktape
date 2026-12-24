@@ -1784,10 +1784,11 @@ after the scan cannot recover a plain attempt the scan already refused.
 After `var seed = 32`, a later `const alias = seed` can cross an independent
 literal declaration. The literal-only checker could not justify the read.
 [Schedule](../checker/Checker/Schedule.lean) now follows the fixed script once,
-using [the same local check](../checker/Checker/Machine/LiveBindings.lean) for literal
-and alias steps. A successful prefix establishes which mutable cells are
-initialized. An unrecognized row discards those facts. The two declarations
-must write different cells and neither may read the other's destination.
+using [composed summaries](#statement-footprints) for literal and alias steps.
+A linked binding that starts out initialized and mutable stays so, even
+after an opaque row. The copy then carries a symbol for its value. The two
+declarations must write different cells and neither may read the other's
+destination.
 A prefix that stops before the pair has the same outcome in both schedules.
 The [alias pair](tests/publication/alias_pair_test.mjs) checks that the two exported
 bindings refer to one object in either order. A read of the other
@@ -1797,19 +1798,15 @@ as a lazy inventory, so a caller that only needs the failure does not
 construct the list of untested pairs.
 
 [LinkedExchange.step?](../checker/Checker/LinkedExchange.lean) checks each pair on
-the supplied script. [Composed summaries](#statement-footprints) decide a
-pair with known inputs, such as a discarded read beside an allocation
-(`linked_class_pivot_test` and `linked_pivot_placement_test`). Live bindings
-cover a read whose value the prefix does not establish. A call that may
+the supplied script. [Composed summaries](#statement-footprints) decide
+pairs that cannot reach the host, such as a discarded read beside an
+allocation (`linked_class_pivot_test` and `linked_pivot_placement_test`). They
+also cover a copy whose value the prefix does not establish. A call that may
 reach the host needs a private reset. The
-[frame](../checker/Checker/Machine/LiveBindings.lean) supplies the interval and
-local checks for a literal or binding copy. Resolve reads before recording
+[frame](../checker/Checker/Machine/LiveBindings.lean) supplies the interval
+checks for a literal or binding copy. Resolve reads before recording
 the destination. A lexical source needs a writer in the checked prefix;
 an initialized mutable cell can also be justified by the linked store.
-On every successful execution of that prefix, the frame can read the
-actual value from the resulting state. Two independent frames commute at
-every budget. This avoids evaluating the prefix again just to reconstruct
-its writers.
 Recheck `checker_effect_bridge_test` for missing and aliased writers.
 
 For example, a string append can cross
@@ -1822,12 +1819,10 @@ before that allocation. Recheck
 
 Three cases use the same traversal after a possibly suspending call:
 
-- [Literal allocation](../checker/Checker/Machine/RegionExchange.lean). A successful
-  prefix preserves the number of heap regions and the presence of linked
-  cells. Check distinct, allocated regions for both declarations. For
-  `const b = [seed]` use the same [initialized cells](../checker/Checker/Machine/LiveBindings.lean)
-  as for a scalar read. A declaration between the writer and the read can
-  establish an unrelated cell without losing the first fact. Both arrays
+- Literal allocation, by [equal summaries](#statement-footprints). An opaque
+  row preserves the size of every other row, which fixes the addresses of
+  both allocations. For `const b = [seed]` the array holds the value of `seed`
+  or a symbol for it. Both arrays
   can read the same earlier cell. The peer may allocate `a = [1]`,
   but `b = [a]` cannot move ahead of that initialization.
   A single literal data property on a fresh record always completes
@@ -2606,6 +2601,14 @@ Once the arguments have been evaluated, [the machine constructor proof](../EsmSp
 preserves the earlier state through construction.
 
 ## Design updates
+
+[Symbols](#unknown-values) replace `linkedAt?`, which swapped two copies or
+literal allocations by their syntax. `LinkedExchange.stepAt?` now tries only
+composed summaries and the private reset. The replaced rule also stopped at
+a literal expression or allocation between a lexical writer and its reader.
+Summaries carry the value past both. The
+[interval scan](../checker/Checker/StaticSegment.lean) still uses the binding and
+region frames, because it checks many rows without a concrete store.
 
 Pairs with known inputs now compare [composed summaries](#statement-footprints).
 This replaces `prefixPair?`, which ran both orders under one execution rule
@@ -3607,6 +3610,45 @@ statements, equal or overwritten writes and allocations of different rows in
 either order. The runs are then equal at every fuel. The second order reuses
 a row's summary when the points it needs have not changed.
 
+#### Unknown values
+
+After `var a = 1; host(() => { a = 2 })` the value of `a` is unknown, but `a`
+is still initialized: it was initialized and mutable when linking finished,
+and [no statement undoes that](../EsmSplit/CoreJS/Machine/MachineCallIsolation.lean).
+`const b = a` then writes a [symbol](../checker/Checker/Machine/Footprint/Symbol.lean)
+that stands for "the value `a` held after this many statements". A binding
+without that fact gets no symbol, so its read is refused.
+
+A symbol is a host identity with a reserved name. The
+[symbolic run](../checker/Checker/Machine/Footprint/Symbolic.lean) holds for every
+valuation of the symbols. These steps pass one on:
+
+- reading or writing a binding, including a declaration;
+- defining a data property and reading an own data property;
+- an element of an array, sparse array or argument list;
+- the result of a local call, and a discarded value.
+
+Every other step is proved for literal data only. It is refused when anything
+it reads, writes or returns holds a symbol. A branch, operator, call,
+property access or throw therefore cannot use one. Both orders of a pair
+start from the same probe state, so comparing results compares symbols.
+Different symbols count as different values. Composing summaries needs no
+separate substitution, because a later row reads the symbol that an earlier
+row stored.
+
+[`history`](../checker/Checker/Machine/Footprint/Known.lean) gives each
+symbol its value in one run: replay that many statements and read the
+binding. Later statements do not change it.
+
+A row that needs a lost value is summarized again with a symbol in its
+place. One more attempt is enough: a row that ran on the old value without
+inspecting it takes the same steps on a symbol.
+
+A literal can have thousands of elements, so fuel up to 65,536 is tried. An
+array of 16,000 elements fits. A longer literal has no summary.
+
+#### Facts about the prefix
+
 [Known](../checker/Checker/Machine/Footprint/Known.lean) carries facts through the
 prefix. A summarized statement advances the state. An opaque statement
 leaves the probe state where it was: its probe replies say nothing about
@@ -3620,7 +3662,8 @@ other worlds. Only these facts survive it:
 
 After a second opaque call that is not confined by its syntax, binding and
 object facts are therefore lost. Statements after it can still use rows
-allocated later. An opaque statement never moves: it can throw or stop, and
+allocated later, and copy the unknown values of bindings that were
+initialized and mutable at the link. An opaque statement never moves: it can throw or stop, and
 then the state shows which statements ran before it.
 
 Run `corpus_captures_test` for the [host-call layouts](fixtures/cli/captures_after_host/),

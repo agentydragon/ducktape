@@ -3553,7 +3553,6 @@ lean_library(
         ":checker_machine_region",
         ":checker_ordered_execution",
         "//devinfra/js/debundle:corejs_machine_call_isolation",
-        "//devinfra/js/debundle:corejs_suspending_fuel",
     ],
 )
 
@@ -3562,10 +3561,7 @@ lean_proof_test(
     modules = ["Checker.Machine.LiveBindings"],
     required_theorems = [
         "Debundle.Checker.MachineLiveBindings.evidence",
-        "Debundle.Checker.MachineLiveBindings.regionAt?",
         "Debundle.Checker.MachineLiveBindings.Facts.afterPrefix",
-        "Debundle.Checker.MachineLiveBindings.linkedStep?",
-        "Debundle.Checker.MachineRegionExchange.commute",
         "Debundle.Checker.MachineRegionExchange.sourceArray",
     ],
     deps = [":checker_machine_live_bindings"],
@@ -3714,8 +3710,6 @@ lean_proof_test(
         "Debundle.Checker.MachineExchange.checkStatic?",
         "Debundle.Checker.MachineExchange.checkStepsFor?",
         "Debundle.Checker.LinkedExchange.step?",
-        "Debundle.Checker.MachineLiveBindings.step?",
-        "Debundle.Checker.MachineLiveBindings.linkedStep?",
     ],
     deps = [
         ":checker_linked_exchange",
@@ -3840,11 +3834,24 @@ executable_test(
 )
 
 lean_library(
+    name = "checker_machine_footprint_symbol",
+    testonly = False,
+    srcs = ["Checker/Machine/Footprint/Symbol.lean"],
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle:corejs_runtime_ecmascript_array_construction",
+        "//devinfra/js/debundle:corejs_runtime_function_ops",
+        "//devinfra/js/debundle:corejs_state",
+    ],
+)
+
+lean_library(
     name = "checker_machine_footprint_edit",
     testonly = False,
     srcs = ["Checker/Machine/Footprint/Edit.lean"],
     module_system = True,
     deps = [
+        ":checker_machine_footprint_symbol",
         "//devinfra/js/debundle:corejs_cell_assignment",
         "//devinfra/js/debundle:corejs_state",
     ],
@@ -3859,6 +3866,16 @@ lean_library(
         ":checker_machine_footprint_edit",
         ":checker_machine_host_free",
         "//devinfra/js/debundle:corejs_guarded_property_write",
+    ],
+)
+
+lean_library(
+    name = "checker_machine_footprint_symbolic",
+    testonly = False,
+    srcs = ["Checker/Machine/Footprint/Symbolic.lean"],
+    module_system = True,
+    deps = [
+        ":checker_machine_footprint_run",
         "//devinfra/js/debundle:corejs_own_data_read",
     ],
 )
@@ -3869,7 +3886,7 @@ lean_library(
     srcs = ["Checker/Machine/Footprint/Classes.lean"],
     module_system = True,
     deps = [
-        ":checker_machine_footprint_run",
+        ":checker_machine_footprint_symbolic",
         "//devinfra/js/debundle:corejs_machine",
     ],
 )

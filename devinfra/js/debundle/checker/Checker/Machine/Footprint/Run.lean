@@ -3,14 +3,13 @@ module
 public import Checker.Machine.Footprint.Edit
 public import Checker.Machine.HostFree
 import EsmSplit.CoreJS.GuardedPropertyWrite
-import EsmSplit.CoreJS.OwnDataRead
 
 public section
 
 /-! A computation together with everything it reads and writes.
 
 `Run s m` is found by following `m` from one probe state `s`, but it speaks
-about every state that agrees with `s` at the points in `reads`. In each of
+about every state that looks like `s` at the points in `reads`. In each of
 them `m` has the same outcome and applies the same edits. An operation that
 could consult the host has no `Run`. -/
 
@@ -35,7 +34,7 @@ structure Run (s : State World.probe) (m : ∀ w, M w α) where
   reads : List Point
   edits : List Edit
   outcome : Outcome α
-  runs : ∀ w (t : State w), t.region = s.region → Agree reads s t →
+  runs : ∀ w (t : State w), t.region = s.region → Alike reads s t →
     FitsAll edits t ∧ m w t = outcome.at (runAll edits t)
 
 /-- The same result, reached at `t`. -/
@@ -95,7 +94,7 @@ theorem mem_merge {ps qs : List Point} {p : Point} : p ∈ merge ps qs ↔ p ∈
 namespace Run
 
 def cast {m m' : ∀ w, M w α} (a : Run s m)
-    (same : ∀ w (t : State w), t.region = s.region → Agree a.reads s t → m' w t = m w t) : Run s m' :=
+    (same : ∀ w (t : State w), t.region = s.region → Alike a.reads s t → m' w t = m w t) : Run s m' :=
   ⟨a.reads, a.edits, a.outcome, fun w t region agree =>
     ⟨(a.runs w t region agree).1, (same w t region agree).trans (a.runs w t region agree).2⟩⟩
 
@@ -112,7 +111,7 @@ def bind {m : ∀ w, M w α} {g : ∀ w, α → M w β} (a : Run s m)
       have first := a.runs w t region (agree.mono fun p mem => mem_merge.mpr (.inl mem))
       have fits := (a.runs _ s rfl (.refl _ _)).1
       have second := b.runs w (runAll a.edits t) (by simp [region]) fun p mem =>
-        agreesAll fits first.1 fun q inner =>
+        alikeAll fits first.1 fun q inner =>
           agree q (mem_merge.mpr (.inr (List.mem_flatMap.mpr ⟨p, mem, inner⟩)))
       refine ⟨fitsAll_append.mpr ⟨first.1, second.1⟩, ?_⟩
       rw [M.bind_apply, first.2, h, runAll_append]
@@ -159,6 +158,22 @@ private theorem sized {α : Type} {rows : Array (Array α)} {r n : Nat}
   obtain ⟨h, rfl⟩ := Array.getElem?_eq_some_iff.mp found
   exact ⟨h, eq⟩
 
+theorem alloc_next {w : World} {t : State w} {n : Nat} (o : Obj)
+    (size : (t.heap[t.region]?).map Array.size = some n) :
+    alloc o t = .ok ⟨t.region, n⟩ ((Edit.alloc ⟨t.region, n⟩ o).run t) := by
+  obtain ⟨h, eq⟩ := sized size
+  rw [alloc_eq_inPlace]
+  simp only [allocInPlace, h, ↓reduceDIte, eq]
+  rfl
+
+private theorem newCell_next {w : World} {t : State w} {n : Nat} (b : Binding)
+    (size : (t.cells[t.region]?).map Array.size = some n) :
+    newCell b t = .ok ⟨t.region, n⟩ ((Edit.bind ⟨t.region, n⟩ b).run t) := by
+  obtain ⟨h, eq⟩ := sized size
+  rw [newCell_eq_inPlace]
+  simp only [newCellInPlace, h, ↓reduceDIte, eq]
+  rfl
+
 /-- A new object takes the next address of the current region, whatever the
 region's earlier objects now hold. -/
 def alloc? (o : Obj) : Search (Run s (fun w => (alloc o : M w Addr))) :=
@@ -167,11 +182,7 @@ def alloc? (o : Obj) : Search (Run s (fun w => (alloc o : M w Addr))) :=
   | some n => return ⟨[.objectCount s.region], [.alloc ⟨s.region, n⟩ o], .ok ⟨s.region, n⟩, by
       intro w t region agree
       have size := (agree.objectCount (by simp)).trans row
-      refine ⟨⟨size, trivial⟩, ?_⟩
-      obtain ⟨h, eq⟩ := sized (region ▸ size : (t.heap[t.region]?).map Array.size = some n)
-      rw [alloc_eq_inPlace]
-      simp only [allocInPlace, h, ↓reduceDIte, eq, ← region]
-      rfl⟩
+      exact ⟨⟨size, trivial⟩, region ▸ alloc_next o (region ▸ size)⟩⟩
 
 def newCell? (b : Binding) : Search (Run s (fun w => (newCell b : M w Addr))) :=
   match row : (s.cells[s.region]?).map Array.size with
@@ -179,11 +190,7 @@ def newCell? (b : Binding) : Search (Run s (fun w => (newCell b : M w Addr))) :=
   | some n => return ⟨[.bindingCount s.region], [.bind ⟨s.region, n⟩ b], .ok ⟨s.region, n⟩, by
       intro w t region agree
       have size := (agree.bindingCount (by simp)).trans row
-      refine ⟨⟨size, trivial⟩, ?_⟩
-      obtain ⟨h, eq⟩ := sized (region ▸ size : (t.cells[t.region]?).map Array.size = some n)
-      rw [newCell_eq_inPlace]
-      simp only [newCellInPlace, h, ↓reduceDIte, eq, ← region]
-      rfl⟩
+      exact ⟨⟨size, trivial⟩, region ▸ newCell_next b (region ▸ size)⟩⟩
 
 def object? (a : Addr) : Search (Run s (fun w => (getNonProxyObj a : M w Obj))) :=
   match found : s.objAt a with
@@ -194,30 +201,6 @@ def object? (a : Addr) : Search (Run s (fun w => (getNonProxyObj a : M w Obj))) 
         have here := (agree.object (a := a) (by simp)).trans found
         simp only [getNonProxyObj, here, plain]; rfl⟩⟩
     else failure
-
-/-- GetValue on a binding. The engine's own error for an uninitialized
-binding differs between worlds, so that read has no footprint. -/
-def readVar? (env : Env) (x : Name) : Search (Run s (fun w => (readVar env x : M w Val))) :=
-  match bound : env.vars.lookup x with
-  | none => failure
-  | some a =>
-    match live : s.cellAt a with
-    | some ⟨some v, _⟩ => return ⟨[.binding a], [], .ok v, fun w t _ agree => ⟨trivial, by
-        have here := (agree.binding (a := a) (by simp)).trans live
-        simp only [readVar, bound, M.bind_apply, getState, here]; rfl⟩⟩
-    | _ => failure
-
-/-- PutValue also reads its target: it must be initialized and mutable. -/
-def writeVar? (env : Env) (x : Name) (v : Val) : Search (Run s (fun w => (writeVar env x v : M w Unit))) :=
-  match bound : env.vars.lookup x with
-  | none => failure
-  | some a =>
-    match live : s.cellAt a with
-    | some ⟨some _, true⟩ => return ⟨[.binding a], [.assign a v], .ok (), fun w t _ agree =>
-        ⟨⟨trivial, trivial⟩, by
-          have here := (agree.binding (a := a) (by simp)).trans live
-          simp only [writeVar, bound, M.bind_apply, getState, here]; rfl⟩⟩
-    | _ => failure
 
 def initVar? (env : Env) (x : Name) (v : Val) : Search (Run s (fun w => (initVar env x v : M w Unit))) :=
   match bound : env.vars.lookup x with
@@ -247,14 +230,17 @@ private theorem modify_at {α : Type} (rows : Array (Array α)) (a : Addr) (f : 
       · rfl
   · rfl
 
+theorem modifyObj_at {w : World} {t : State w} {a : Addr} {o : Obj} (here : t.objAt a = some o) (f : Obj → Obj) :
+    modifyObj a f t = .ok () ((Edit.replace a (f o)).run t) := by
+  simp only [modifyObj, modify_at t.heap a f here]
+  rfl
+
 def modifyObj? (a : Addr) (f : Obj → Obj) : Search (Run s (fun w => (modifyObj a f : M w Unit))) :=
   match found : s.objAt a with
   | none => failure
   | some o => return ⟨[.object a], [.replace a (f o)], .ok (), fun w t _ agree => by
       have here := (agree.object (a := a) (by simp)).trans found
-      refine ⟨⟨by simp only [Edit.Fits, here, Option.isSome_some], trivial⟩, ?_⟩
-      simp only [modifyObj, modify_at t.heap a f here]
-      rfl⟩
+      exact ⟨⟨by simp only [Edit.Fits, here, Option.isSome_some], trivial⟩, modifyObj_at here f⟩⟩
 
 /-! ## Composite operations -/
 
@@ -414,32 +400,9 @@ def setOwn? (n : Nat) (base key v : Val) :
                 subst same
                 refine (setProp_ownWritable _ _ _ here ok.2.1 ok.2.2.1 ok.2.2.2 field).trans ?_
                 rw [writeObj_of_region ok.1]
-                change modifyObj a f t = _
-                simp only [modifyObj, modify_at t.heap a f here]
-                rfl⟩
+                exact modifyObj_at here f⟩
             | _ => failure
           else failure
-      else failure
-  | _, _ => failure
-
-/-- Get on an own data property. Getters, proxies and prototype lookups
-have no footprint: they can reach objects that differ between worlds. -/
-def getOwn? (n : Nat) (base key : Val) :
-    Search (Run s (fun w => (getProp (Machine.call n) base key : M w Val))) :=
-  match base, key with
-  | .obj a, .str text =>
-    match text.toString? with
-    | none => failure
-    | some name =>
-      if same : text = (name : JSString) then
-        match found : s.objAt a with
-        | none => failure
-        | some o =>
-          match plain : o.proxy, own : o.props.lookup (.str name) with
-          | none, some (.data v _ _ _) => return ⟨[.object a], [], .ok v, fun w t _ agree => ⟨trivial, by
-              subst same
-              exact getProp_ownData _ ((agree.object (a := a) (by simp)).trans found) plain own⟩⟩
-          | _, _ => failure
       else failure
   | _, _ => failure
 
