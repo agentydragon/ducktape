@@ -80,14 +80,6 @@ theorem privateFrameWith {R : Addr → Prop} {w : World} {r : Nat} {u : LinkedUn
   rw [MachineScope.statement (w := w) (Agree.capture u.env u.stmt.free) supported n] at frame
   exact frame
 
-theorem privateFrame {w : World} {r : Nat} {u : LinkedUnit}
-    (nz : r ≠ 0) (other : u.id+1 ≠ r)
-    (roots : (u.env.capture u.stmt.free).nodes.all (reachable u))
-    (supported : MachineScope.supported u.stmt) (n : Nat) :
-    ReachFrame (Region u) r (fun _ => False) [] (Within u) (FlowSafe (Within u))
-      (Machine.execStmt (n+2) u.env u.stmt : M w Flow) :=
-  privateFrameWith (withinAway nz other) roots supported n
-
 theorem keptPrivateFromAccess {w : World} {s t : State w} {r : Nat} {u : LinkedUnit} {f : Flow}
     (nz : r ≠ 0) (other : u.id+1 ≠ r)
     (closed : Access [] (Within u) s)
@@ -95,7 +87,7 @@ theorem keptPrivateFromAccess {w : World} {s t : State w} {r : Nat} {u : LinkedU
     (supported : MachineScope.supported u.stmt) (n : Nat)
     (ran : inRegion u.id (Machine.execStmt (n+2) u.env u.stmt) s = .ok f t) :
     IsolatedInitializer.Kept r s t := by
-  have frame := privateFrame (w := w) nz other roots supported n
+  have frame := privateFrameWith (w := w) (withinAway nz other) roots supported n
   have kept := frame.preserves _ (closed.withRegion (u.id+1)) ⟨other,Or.inr rfl⟩
   obtain ⟨mid, done, rfl⟩ := inRegion_ok_state ran
   rw [done] at kept
@@ -251,57 +243,6 @@ theorem observePut {w : World} {s : State w} {r : Nat} {u : LinkedUnit}
     exact ⟨ok.1.1, trivial⟩
   exact observeAway ⟨by intro node h; cases node <;> first | exact h | exact h.1,fun _ _ h => h⟩ (outsideRealm nz) closed active n frame
     heap cells initial exit obs
-
-/-- A normal return must keep the entire state. An allocating initializer
-local to its own row can move to either side of the framed statement. -/
-theorem normalSwap {w : World} {u v : LinkedUnit} {n : Nat}
-    (ok : safe (v.id+1) u)
-    (loc : Local (v.id+1) (fun _ => False) (Machine.execStmt (n+2) v.env v.stmt : M w Flow)) :
-    let run := fun (row : LinkedUnit) => inRegion row.id (Machine.execStmt (n+2) row.env row.stmt : M w Flow)
-    let closed := Access [] (Outside (v.id+1)) (W := w)
-    CommuteOn closed (run u) (run v) ∧ CommuteOn closed (run v) (run u) := by
-  have frame := statementFrame (w := w) (Nat.succ_ne_zero _) ok n
-  have away : u.id+1 ≠ v.id+1 := by
-    simp only [safe, Bool.and_eq_true, bne_iff_ne] at ok
-    exact ok.1.1
-  have atRow : ∀ s : State w, Access [] (Outside (v.id+1)) s →
-      FramesAt (v.id+1) (fun _ => False) (Machine.execStmt (n+2) u.env u.stmt)
-        {s with region := u.id+1} :=
-    fun _ access => frame.framesAt _ (access.withRegion _) ⟨away, trivial⟩
-  exact ⟨frame_local_inRegion_commuteOn loc atRow, local_frame_inRegion_commuteOn loc atRow⟩
-
-def literalFields? (r : Nat) (env : Env) : (ps : List PropDef) →
-    Option (PLift (∀ w, MachineRegion.Fields w r (fun _ => False) env ps))
-  | [] => some ⟨fun _ => MachineRegion.Fields.nil⟩
-  | .init k e :: ps => do
-    let ⟨_,key⟩ ← k.literalValue?.attach
-    let ⟨_,value⟩ ← e.literalValue?.attach
-    let ⟨rest⟩ ← literalFields? r env ps
-    return ⟨fun w => MachineRegion.Fields.init (MachineRegion.Operand.literal key)
-      (MachineRegion.Operand.literal value) (rest w)⟩
-  | _ => none
-
-/-- A literal or a record of literal fields can allocate and initialize
-its own binding without reading a peer's cells. -/
-def ownDeclaration? : (u : LinkedUnit) →
-    Option (PLift (∀ w n, Local (u.id+1) (fun _ => False)
-      (Machine.execStmt n u.env u.stmt : M w Flow)))
-  | (i, .decl k x e, env) => do
-    if own : LinkedBehavior.inRegion (i+1) env x then
-      let operand : Option (PLift (∀ w, MachineRegion.Operand w (i+1) (fun _ => False) env e)) := do
-        match shape : e with
-        | .func f => return ⟨fun _ => shape ▸ MachineRegion.Operand.func f⟩
-        | .regexp data => return ⟨fun _ => shape ▸ MachineRegion.Operand.regexp data⟩
-        | .obj ps =>
-          let ⟨fields⟩ ← literalFields? (i+1) env ps
-          return ⟨fun w => shape ▸ MachineRegion.Operand.record (fields w)⟩
-        | _ =>
-          let ⟨_,lit⟩ ← e.literalValue?.attach
-          return ⟨fun _ => MachineRegion.Operand.literal lit⟩
-      let ⟨rhs⟩ ← operand
-      return ⟨fun w => MachineRegion.declaration (rhs w) (fun _ hit => inRegion_owns own hit) k⟩
-    else none
-  | _ => none
 
 private theorem returned {w : World} {cell : Addr} {u : LinkedUnit} {s t : State w} {f : Flow}
     (nz : cell.region ≠ 0) (closed : Access [] (Outside cell.region) s)

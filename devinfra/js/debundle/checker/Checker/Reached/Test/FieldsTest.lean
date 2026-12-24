@@ -3,11 +3,9 @@ module
 import Checker.Host.Allocation
 import Checker.Host.Crossing
 import Checker.Host.Footprint
-import Checker.Host.Rotation
 import Checker.Machine.Batch
 import Checker.Machine.Object
 import Checker.RecordRotation
-import Checker.Machine.PrivateReset
 import Checker.Startup.Transfer
 import EsmSplit.CoreJS.Equivalence.StateMatch
 import NativeJs.Input
@@ -32,29 +30,28 @@ private def moved (source : String) : IO (Program × Program) := do
   if (Compose.compare? pair.before.ready work.left work.right).isSome then
     throw (IO.userError "promoted a stop across the opaque call")
   let [call,first,read] := work.left | throw (IO.userError "missing call and declaration pair")
-  let some swap := HostRotation.check? [] pair.before.ready call first read
-    | throw (IO.userError "could not move both declarations across report")
-  if (MachinePrivateReset.ownDeclaration? read).isSome then
-    throw (IO.userError "treated a dependent read as private")
-  let mid := swap.supplier.mid
-  let dep := swap.dependent
-  let .decl .var _ rhs := read.stmt | throw (IO.userError "missing dependent var")
+  let some supplied := HostRotation.commute? work [] pair.before.ready [call] first
+    | throw (IO.userError "could not move the supplier across report")
+  let mid := supplied.next
+  let some moved := HostRotation.commute? work [] mid [call] read
+    | throw (IO.userError "could not move the dependent read across report")
+  let .decl .var x rhs := read.stmt | throw (IO.userError "missing dependent var")
   let owner ← match rhs with
     | .get (.var x) _ | .binary .mul _ (.var x) => pure x
     | _ => throw (IO.userError "unexpected dependent read")
-  let dest := dep.dest
+  let some dest := read.env.vars.lookup x | throw (IO.userError "missing dependent binding")
   let .fuel := Machine.runUnits 7 [read] mid | throw (IO.userError "read declaration finished early")
   let .ok () done := Machine.runUnits 8 [read] mid | throw (IO.userError "read declaration failed")
-  unless done.cellAt dest == some ⟨some dep.value,true⟩ do
+  unless (StateMatch.probe moved.next done).isSome do
     throw (IO.userError "read declaration wrote the wrong value")
   let cells := mid.cells.modify dest.region (·.modify dest.index fun b => {b with mutable := false})
   let frozen := {mid with cells}
-  if (RecordRotation.dependentWrite? [] frozen call (Thunk.mk fun _ => .none) read).isSome then
+  if (HostRotation.commute? work [] frozen [call] read).isSome then
     throw (IO.userError "accepted a frozen dependent destination")
   let .throw (.error .type _) _ := Machine.runUnits 8 [read] frozen
     | throw (IO.userError "frozen dependent destination did not throw")
   let capture : LinkedUnit := (call.id, .expr (.var owner), read.env)
-  if (HostRotation.check? [] pair.before.ready capture first read).isSome then
+  if (HostRotation.commute? work [] pair.before.ready [capture] first).isSome then
     throw (IO.userError "accepted a statement reading the protected binding")
   return (graph.installed,next.layout.installed)
 
@@ -107,10 +104,10 @@ private def freshRecord : IO Unit := do
   let pair ← IO.ofExcept (checkProbePair graph.installed next.layout.installed)
   let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
   let [peer,record] := work.left | throw (IO.userError "missing lookup and record")
-  let some _ := HostRotation.crossing? pair.before.ready peer record
+  let some _ := HostRotation.commute? work [] pair.before.ready [peer] record
     | throw (IO.userError "lookup could not cross an independent record")
   let exposed : LinkedUnit := (peer.id, .expr (.var "record"), record.env)
-  if (HostRotation.crossing? pair.before.ready exposed record).isSome then
+  if (HostRotation.commute? work [] pair.before.ready [exposed] record).isSome then
     throw (IO.userError "accepted a lookup of the moved record")
 
 private def keyTest (fields expr : String) (ps : List HostPromise) (v : Val) : IO Unit := do
@@ -125,13 +122,24 @@ private def keyTest (fields expr : String) (ps : List HostPromise) (v : Val) : I
   let pair ← IO.ofExcept (checkProbePair graph.installed next.layout.installed)
   let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
   let [call,first,read] := work.left | throw (IO.userError "missing membership rows")
-  let some h := HostRotation.check? ps pair.before.ready call first read
+  let some supplied := HostRotation.commute? work ps pair.before.ready [call] first
+    | throw (IO.userError s!"missing supplier proof for {expr}")
+  let some h := HostRotation.commute? work ps supplied.next [call] read
     | throw (IO.userError s!"missing lookup proof for {expr}")
-  let .ok () t := Machine.runUnits h.dependent.ticks [read] h.supplier.mid
+  let .ok () t := Machine.runUnits h.ticks [read] supplied.next
     | throw (IO.userError "lookup exhausted its proved budget")
-  unless t.cellAt h.dependent.dest == some ⟨some v,true⟩ do throw (IO.userError "wrong key result")
-  if !ps.isEmpty && (HostRotation.check? [.objectPrototypeOwnAbsent "other"] pair.before.ready call first read).isSome then
+  let some dest := read.env.vars.lookup "chosen" | throw (IO.userError "missing key binding")
+  unless t.cellAt dest == some ⟨some v,true⟩ do throw (IO.userError "wrong key result")
+  if !ps.isEmpty &&
+      (HostRotation.commute? work [.objectPrototypeOwnAbsent "other"] supplied.next [call] read).isSome then
     throw (IO.userError "accepted an unrelated prototype promise")
+
+/-- Move the rows past `call` one at a time, each from the state its predecessors leave. -/
+private def crossAll {p q : Program} (work : MachineFamily.Prepared p q) (call : LinkedUnit)
+    (ready : State World.probe) (rows : List LinkedUnit) : Option (Nat × State World.probe) :=
+  rows.foldlM (init := (0, ready)) fun (ticks, s) row => do
+    let h ← HostRotation.commute? work [] s [call] row
+    return (max ticks h.ticks, h.next)
 
 private def strings : IO Unit := do
   let source := "report('before'); const prefix = 'item'; const key = `[${prefix}]`; const label = key + ':' + prefix; export { label };"
@@ -144,9 +152,10 @@ private def strings : IO Unit := do
     | throw (IO.userError "missing machine observation for derived strings")
   let pair ← IO.ofExcept (checkProbePair graph.installed next.layout.installed)
   let [call,first,key,label] := OrderedMachine.active pair.before | throw (IO.userError "unexpected string schedule")
-  let some ⟨cost,_⟩ := HostRotation.series? [] call pair.before.ready [first,key,label]
+  let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
+  let some (cost,_) := crossAll work call pair.before.ready [first,key,label]
     | throw (IO.userError "missing constant sequence")
-  if (HostRotation.series? [] call pair.before.ready [key,first,label]).isSome then
+  if (crossAll work call pair.before.ready [key,first,label]).isSome then
     throw (IO.userError "accepted an uninitialized template binding")
   let .ok () t := Machine.runUnits cost [first,key,label] pair.before.ready
     | throw (IO.userError "derived strings exhausted their budget")
@@ -169,9 +178,9 @@ private def series : IO Unit := do
   let next ← IO.ofExcept ((graph.apply move []).mapError fun e => s!"{source}: {e.reason}")
   let pair ← IO.ofExcept (checkProbePair graph.installed next.layout.installed)
   let call :: rows := OrderedMachine.active pair.before | throw (IO.userError "missing report")
-  for i in [:rows.length] do
-    if (HostRotation.series? [] call pair.before.ready (rows.take (i+1))).isNone then
-      throw (IO.userError s!"failed to move row {i+1}")
+  let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
+  if (crossAll work call pair.before.ready rows).isNone then
+    throw (IO.userError "failed to move the whole sequence")
   let .behavioral (.observation ..) := next.layout.proof
     | throw (IO.userError "missing observation for the full rotation")
 

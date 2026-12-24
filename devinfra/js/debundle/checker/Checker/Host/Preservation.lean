@@ -127,43 +127,6 @@ theorem framedWindow {R : Addr → Prop} {A : HeapNode → Prop} {G : Nat → Pr
   exact replayWindow (H := fun _ => True) pre loc init trivial (fun _ _ => rfl)
     (fun _ _ _ _ _ _ _ _ => trivial) away realm access roots root ok
 
-/-- One private declaration can cross a lookup that might stop. Only
-the returning branch continues with a common post-state. -/
-theorem Crossing.rows {s call first} (h : Crossing s call first) (w : World) (d : Display)
-    (n : Nat) (enough : h.supplier.ticks ≤ n+2) :
-    SameAt (Machine.runUnits (n+2) [call,first] (linkState w d s))
-      (Machine.runUnits (n+2) [first,call] (linkState w d s)) := by
-  have init := h.supplier.run w d _ enough
-  by_cases stop : (step (n+2) call (linkState w d s)).Abrupt
-  · obtain ⟨moved,same⟩ := h.stopped enough stop
-    rw [cons, M.bind_abrupt stop, cons, M.bind_apply, init]
-    change SameAt _ (Machine.runUnits (n+2) [call] (linkState w d h.supplier.mid))
-    rw [cons, M.bind_abrupt moved]
-    have gone : ∀ {r : Res w Flow}, r.Abrupt → ∀ t, Res.abruptAs r ≠ .ok () t := by
-      intro r failed t
-      cases r <;> first | contradiction | exact fun eq => by cases eq
-    exact ⟨fun t => iff_of_false (gone stop t) (gone moved t), same⟩
-  · cases ran : step (n+2) call (linkState w d s) with
-    | ok flow out =>
-      obtain ⟨mid,firstRun,moved⟩ := h.supply enough ran
-      simp only [cons, M.bind_apply, ran, firstRun, init, moved]
-      exact .refl _
-    | _ => rw [ran] at stop; exact (stop trivial).elim
-
-theorem Checked.rows {s call first read} (h : Checked ps s call first read) (w : World) (hw : HostPromise.Worlds ps w) (d : Display)
-    (n : Nat) (enough : max h.supplier.ticks h.dependent.ticks ≤ n+2) :
-    SameAt (Machine.runUnits (n+2) [call,first,read] (linkState w d s))
-      (Machine.runUnits (n+2) [first,read,call] (linkState w d s)) := by
-  by_cases stop : (step (n+2) call (linkState w d s)).Abrupt
-  · obtain ⟨left,right,visible⟩ := h.abrupt hw enough stop []
-    exact ⟨fun t => iff_of_false (fun eq => by rw [eq] at left; exact left)
-      (fun eq => by rw [eq] at right; exact right),visible⟩
-  · cases ran : step (n+2) call (linkState w d s) with
-    | ok flow t =>
-      rw [h.returned hw enough ran []]
-      exact .refl _
-    | _ => rw [ran] at stop; exact (stop trivial).elim
-
 theorem SameAt.symm (h : SameAt a b) : SameAt b a :=
   ⟨fun _ => (h.normal _).symm,fun _ _ => (h.visible _ _).symm⟩
 

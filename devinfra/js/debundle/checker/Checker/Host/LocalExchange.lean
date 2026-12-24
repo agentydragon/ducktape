@@ -128,12 +128,6 @@ private def supplied? {ps : List HostPromise} {ready : State World.probe} {owner
     exact (moved.bind fun _ => Machine.runUnits (n+2) xs).trans
       (step.trans (moved.bind fun _ => Machine.runUnits (n+2) ys).symm)⟩⟩
 
-/-- Check a single class and its alias without assuming any host facts. -/
-def classAlias? (ready : State World.probe) (pre : List LinkedUnit) (owner call save : LinkedUnit) :
-    Option (Rotation [] ready (pre ++ [owner,call,save]) (pre ++ [owner,save,call])) := do
-  let init := (← summarized? [] ready pre owner).across
-  return supplied? init (← insert? (fun peers => (summarized? [] init.next peers save).map (·.across)) pre [call])
-
 /-- Only the last supplier before the peers can supply the bindings a row reads. -/
 private def suppliedReads? (work : Prepared p q) (ps : List HostPromise) (ready : State World.probe)
     (pre peers : List LinkedUnit) (row : LinkedUnit) :

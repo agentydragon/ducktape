@@ -1971,7 +1971,7 @@ needed on return. Keeping the state alive there would copy the outer
 heap array for each method. The checker also proves that every shorter
 budget stops before completing the class.
 
-[Host rotation](../checker/Checker/Host/Rotation.lean) starts at the linked state.
+[Host rotation](../checker/Checker/Host/Crossing.lean) starts at the linked state.
 At budgets covering both declarations, a returning call gives equal
 results for every common suffix in the two orders. For an abrupt call
 both schedules skip the suffix. The linked state has an empty checkpoint.
@@ -1998,7 +1998,7 @@ checks this with a closure that captures the record itself.
 For a sequence such as `sizes`, `weights`, `pick = key => sizes[key]`,
 `scale`, `chosen = sizes.large` and another record with four reads,
 compose these crossings at the state reached after each declaration.
-The ten-declaration test checks each prefix and the final script.
+The ten-declaration test moves them one at a time and checks the final script.
 The reference from `pick` to `sizes` crosses regions, but neither is
 visible to `report`. [The frame proof](../checker/Checker/Machine/PrivateReset.lean)
 checks the call's captured bindings and all outgoing edges from the
@@ -2011,7 +2011,7 @@ creating the first function captures the second binding without reading
 its value. After that allocation the rest of the heap is no longer
 disjoint from the second region. Check whether the earlier call stays
 within the global and call regions, using its captured environment and
-actual heap edges. The [crossing](../checker/Checker/Host/Rotation.lean) uses
+actual heap edges. The [moved row](../checker/Checker/Host/Footprint.lean) uses
 this smaller set for both the returning and abrupt cases.
 [Capture controls](tests/bindings/capture_group_test.mjs) distinguish an independent
 effect from a call that reads or writes the captured binding early.
@@ -2019,7 +2019,7 @@ effect from a call that reads or writes the captured binding early.
 If `middle = [1]` stays behind between the functions, first move
 `first` over the effect. In that reached state check all statements
 left behind, including the effect, for access to **either** private
-binding. [The sequence proof](../checker/Checker/Host/Crossing.lean)
+binding. [The scan](../checker/Checker/RotationObservation.lean)
 then advances `second` over the whole window. Each returning statement
 carries the same accessibility and checkpoint conditions forward; a
 throw or stop ends the comparison at its own visible snapshot. The
@@ -2277,7 +2277,7 @@ heap and queued roots. No assumption about the method's stability is
 needed. The [extraction test](../checker/Checker/Reached/Test/FieldsTest.lean) checks
 the saved observation and rejects a peer that reads the record itself.
 
-For a [sequence of string declarations](../checker/Checker/Host/Crossing.lean),
+For a [sequence of string declarations](../checker/Checker/RotationObservation.lean),
 check each expression in the state left by its predecessors. Every binding
 it reads must be initialized and preserved by the call; it may be mutable.
 The [expression proof](../checker/Checker/Machine/Projection.lean) uses ToString
@@ -2602,6 +2602,10 @@ subclasses and calls of local factories. The other older rules remain for rows i
   (`constructor?`). The general rule treats everything that the pending
   statement can reach as visible.
 
+The crossing rules that only tests still needed are gone: `crossing?`, its sequence and
+read forms `series?` and `HostRotation.check?`, and `classAlias?`. Their tests now call
+`commute?` and `frameLaw?`, which the scan and the pair replay use.
+
 [Budgets](#promised-answers) for completed prefixes now come from summaries
 first. The rules by statement form in `MachinePrefix.formRow?` and
 [Statement](../checker/Checker/Machine/Statement.lean) remain only as a fallback.
@@ -2845,7 +2849,7 @@ a failed exchange; it supplies no evidence for moving a declaration.
 The [record fixture](../checker/Checker/Test/RecordRotationTest.lean) uses
 `checkMoveSchedule` to accept a read through the original import and
 reject a redirect to an equal-valued copy. The [field fixture](../checker/Checker/Test/FieldHelperTest.lean)
-checks the class alias through `HostRotation.classAlias?`. The machine
+checks the class alias through `HostRotation.frameLaw?`. The machine
 [enum proof](../EsmSplit/CoreJS/Machine/MachineEnumBody.lean) still has to
 justify each assignment and the factory's return value.
 
@@ -3022,8 +3026,8 @@ of the original binding, but reading the replacement as the callee fails.
 [Observation](../checker/Checker/RotationObservation.lean) carries pending rows
 and compares actual normal or terminal outcomes. [Completion](../checker/Checker/Host/Completion.lean)
 weakens an exact step or supplies a sufficient bound. [Crossing](../checker/Checker/Host/Crossing.lean)
-asks for an ordinary step with an isolation proof before considering
-host-dependent laws. [Allocation](../checker/Checker/Host/Allocation.lean)
+moves a row by its summary before it considers rules for one pending call
+and host-dependent laws. [Allocation](../checker/Checker/Host/Allocation.lean)
 checks which regions are exposed to the whole window.
 [Local exchanges](../checker/Checker/Host/LocalExchange.lean) use these facts to
 justify moving a row across the window.
