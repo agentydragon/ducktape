@@ -65,7 +65,7 @@ Keep the observed value separate from whether its source is current. In every li
   target. Dim it, stop activity animations, and label it “Last seen” in accessible text and details.
   Report shared connection trouble once through the topbar stream registry.
 - Apply replacements, removals, and recoveries only on an authoritative read or the watch's
-  checkpoint. A socket opening and the spinner's grace period are not evidence of freshness.
+  checkpoint. A socket opening and the indicator's grace period are not evidence of freshness.
   Never reuse prior data across caller or target changes.
 - Gate controls on current evidence, independently of what is retained for display. Test the
   disconnect → partial replay → caught-up transition, including an actual change while offline.

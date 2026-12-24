@@ -65,6 +65,41 @@
   z-index: 10;
 }
 
+/* Connection trouble: a bar over the topbar's bottom edge, out of flow so it never moves the topbar's
+   content. The element is a 4px hover/focus target; the bar is its bottom 2px. */
+.agentplane-connection-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 4px;
+  --connection-color: var(--mantine-color-gray-5);
+  background: linear-gradient(90deg, transparent, var(--connection-color) 30%, var(--connection-color) 70%, transparent)
+    no-repeat bottom / 40% 2px;
+  animation: agentplane-connection-sweep 1.6s ease-in-out infinite;
+}
+
+.agentplane-connection-bar[data-connection="stale"] {
+  --connection-color: var(--mantine-color-yellow-6);
+}
+
+@keyframes agentplane-connection-sweep {
+  from {
+    background-position: -40% bottom;
+  }
+  to {
+    background-position: 140% bottom;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agentplane-connection-bar {
+    animation: none;
+    background-size: 100% 2px;
+    background-position: bottom;
+  }
+}
+
 .agentplane-topbar-title {
   flex: 1;
   min-width: 0;
