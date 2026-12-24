@@ -3,6 +3,7 @@ module
 public import Checker.Machine.ClassWorld
 public import Checker.Machine.Declaration
 public import Checker.Machine.LiteralBudget
+public import Checker.Machine.LiteralObject
 public import Checker.Machine.Projection
 public import Checker.Machine.Region
 
@@ -78,6 +79,21 @@ theorem initStep {mid : State w} {cost : Nat} (hit : text.toString? = some key)
     Machine.run n (.props env a (.init (.str text) rhs :: ps), k) s =
       if n < cost+5 then .fuel else Machine.run (n-(cost+5)) (.props env a ps, k) t := by
   exact fieldStep (MachineProjection.Reads.literal (v := .str text) rfl) (stringKey hit) read made ps k n
+
+/-- Both object expressions and declarations resume at the empty property
+list. Before that point a short run exhausts its fuel. -/
+theorem writesRun {ps : List PropDef} {cost : Nat} (writes : MachineLiteralObject.Writes a s ps t cost)
+    (env : Env) (k : List Frame) (n : Nat) :
+    Machine.run n (.props env a ps,k) s =
+      if n < cost then .fuel else Machine.run (n-cost) (.props env a [],k) t := by
+  induction writes generalizing n with
+  | nil => simp
+  | @init _ _ _ _ _ _ _ rest decoded rhs made _ ih =>
+    rw [initStep decoded (rhs.run _ env) made]
+    by_cases short : n < rhs.cost+5
+    · rw [ite_eq_left short, ite_eq_left (by omega)]
+    rw [ite_eq_right short, ih, Nat.sub_sub]
+    simp only [show n-(rhs.cost+5) < rest ↔ n < rhs.cost+5+rest by omega]
 
 /-- The inner object returns to its enclosing property before the parent
 can write it. Keep the allocated address, heap and exact continuation cost. -/
@@ -224,15 +240,45 @@ private def key? (plain : Bool) (s : State World.probe) (env : Env) : (name : Ex
           convertKey hit decoded, fun h => (literal h).elim⟩
       | _ => none
 
+private def Checked (plain : Bool) (kind : DeclKind) (env : Env) (x : Name) (a : Addr)
+    (s : State World.probe) (ps : List PropDef) (t : State World.probe) (cost : Nat) : Prop :=
+  (plain → Fields kind env x a s ps t ∧ ∀ w r, MachineRegion.Fields w r (fun _ => False) env ps) ∧
+  ∀ w d n, (Machine.run n (.props env a ps, [.objectDone a, .declStmt env kind x]) >>=
+    Ret.flow?) (linkState w d s) =
+    if n < cost then .fuel else .ok .normal (linkState w d t)
+
+private theorem checkedWrites {plain : Bool} {kind : DeclKind} {x : Name} {ps : List PropDef}
+    {s t u : State World.probe} {cost last : Nat} (own : a.region ≠ 0)
+    (writes : MachineLiteralObject.Writes a s ps t cost)
+    (done : Checked plain kind env x a t [] u last) :
+    Checked plain kind env x a s ps u (cost+last) := by
+  have linked (w : World) (d : Display) :
+      MachineLiteralObject.Writes a (linkState w d s) ps (linkState w d t) cost := by
+    clear done
+    induction writes with
+    | nil => exact .nil
+    | init decoded rhs made _ ih => exact .init decoded rhs (createData_from_probe own made w d) ih
+  constructor
+  · intro literal
+    clear linked
+    induction writes with
+    | nil => exact done.1 literal
+    | init decoded rhs made _ ih =>
+      exact ⟨.init decoded (fun f h => (rhs.notFunc f h).elim) made (ih done).1,
+        fun w r => MachineRegion.Fields.init (MachineRegion.Operand.literal (v := .str _) rfl)
+          (rhs.operand w r env) ((ih done).2 w r)⟩
+  intro w d n
+  rw [M.bind_apply, writesRun (linked w d)]
+  by_cases short : n < cost
+  · rw [ite_eq_left short, ite_eq_left (by omega)]
+  rw [ite_eq_right short, ← M.bind_apply, done.2]
+  simp only [show n-cost < last ↔ n < cost+last by omega]
+
 /-- Check each write against the object left by the preceding property.
 The empty tail consumes four ticks: props, objectDone, the declaration and return. -/
 private def properties? (plain : Bool) (kind : DeclKind) (env : Env) (x : Name) (dest a : Addr)
     (bound : env.vars.lookup x = some dest) (own : a.region ≠ 0) (s : State World.probe) :
-    (ps : List PropDef) → Option ((cost : Nat) × {t : State World.probe //
-      (plain → Fields kind env x a s ps t ∧ ∀ w r, MachineRegion.Fields w r (fun _ => False) env ps) ∧
-      ∀ w d n, (Machine.run n (.props env a ps, [.objectDone a, .declStmt env kind x]) >>=
-        Ret.flow?) (linkState w d s) =
-        if n < cost then .fuel else .ok .normal (linkState w d t)})
+    (ps : List PropDef) → Option ((cost : Nat) × {t // Checked plain kind env x a s ps t cost})
   | [] => do
     let some ⟨_, written⟩ := publish? s kind env x dest (.obj a) bound | none
     return ⟨4, s.assign dest (.obj a), fun _ => ⟨.done written, fun _ _ => MachineRegion.Fields.nil⟩, by
@@ -273,6 +319,29 @@ private def properties? (plain : Bool) (kind : DeclKind) (env : Env) (x : Name) 
     | _ => none
   | _ => none
 
+/-- Allocate the finished record when the keys are distinct and the values
+are closed. In both cases the certificate starts with an empty allocation
+and the ordinary publication check runs on the final state. -/
+private def freshProperties? (plain : Bool) (kind : DeclKind) (env : Env) (x : Name) (dest : Addr)
+    (bound : env.vars.lookup x = some dest) (s : State World.probe) (ps : List PropDef) :
+    Option ((cost : Nat) × {u // ∃ a t, alloc (MachineLiteralObject.ordinary []) s = .ok a t ∧
+      a.region ≠ 0 ∧ Checked plain kind env x a t ps u cost}) := do
+  let fields := MachineLiteralObject.check? s {} ps
+  match made : alloc (MachineLiteralObject.ordinary ((fields.map (·.props)).getD [])) s with
+  | .ok a mid =>
+    let .isTrue own := (inferInstance : Decidable (a.region ≠ 0)) | none
+    match found : fields with
+    | none =>
+      let ⟨cost, u, done⟩ ← properties? plain kind env x dest a bound own mid ps
+      return ⟨cost, u, a, mid, by simpa [found] using made, own, done⟩
+    | some batch =>
+      let ⟨last, u, done⟩ ← properties? plain kind env x dest a bound own mid []
+      return ⟨batch.cost+last, u, by
+        obtain ⟨start,hit,writes⟩ := batch.build [] (by simp [MachineLiteralObject.Covers]) own
+          (show alloc (MachineLiteralObject.ordinary batch.props) s = .ok a mid by simpa [found] using made)
+        exact ⟨a,start,hit,own,checkedWrites own writes done⟩⟩
+  | _ => none
+
 theorem objectRun {kind : DeclKind} {ps : List PropDef} {x : Name}
     (made : alloc { proto := some objectProto, props := [] } s = .ok a t) (n : Nat) :
     Machine.execStmt (n+2) env (.decl kind x (.obj ps)) s =
@@ -299,27 +368,27 @@ private def object? (plain : Bool) (s : State World.probe) (id : Nat) (kind : De
           ∀ w, MachineRegion.Operand w (id+1) (fun _ => False) env (.obj ps)} := do
     let some dest := (env.vars.lookup x).attach | none
     guard (s.cellAt dest.val).isSome
-    match made : alloc { proto := some objectProto, props := [] } {s with region := id+1} with
-    | .ok a t =>
-      let .isTrue own := (inferInstance : Decidable (a.region ≠ 0)) | none
-      let ⟨cost, u, saved, done⟩ ← properties? plain kind env x dest.val a dest.property own t ps
-      return ⟨⟨cost + 2, {u with region := 0}, by
-        intro fuel w _ d
-        match fuel with
-        | 0 | 1 => rw [ite_eq_left (by omega)] <;> rfl
-        | n + 2 =>
-          have linked := wi_alloc (display := d) w { proto := some objectProto, props := [] }
-            {s with region := id+1}
-          rw [made, transportResult] at linked
-          have ran := objectRun (kind := kind) (env := env) (ps := ps) (x := x) linked n
-          rw [done] at ran
-          change Machine.execStmt (n+2) env (.decl kind x (.obj ps))
-            {linkState w d s with region := id+1} = _ at ran
-          simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, CoreJS.inRegion,
-            modifyState, M.bind_apply, ran, show n+2 < cost + 2 ↔ n < cost by omega]
-          by_cases low : n < cost <;> simp only [low, ↓reduceIte] <;> rfl⟩,
-        fun h => ⟨.put made own (saved h).1, fun w => MachineRegion.Operand.record ((saved h).2 w (id+1))⟩⟩
-    | _ => none
+    let ⟨cost, u, checked⟩ ← freshProperties? plain kind env x dest.val dest.property {s with region := id+1} ps
+    return ⟨⟨cost + 2, {u with region := 0}, by
+      obtain ⟨a,t,made,_,_,done⟩ := checked
+      intro fuel w _ d
+      match fuel with
+      | 0 | 1 => rw [ite_eq_left (by omega)] <;> rfl
+      | n + 2 =>
+        have linked := wi_alloc (display := d) w (MachineLiteralObject.ordinary [])
+          {s with region := id+1}
+        rw [made, transportResult] at linked
+        have ran := objectRun (kind := kind) (env := env) (ps := ps) (x := x) linked n
+        rw [done] at ran
+        change Machine.execStmt (n+2) env (.decl kind x (.obj ps))
+          {linkState w d s with region := id+1} = _ at ran
+        simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, CoreJS.inRegion,
+          modifyState, M.bind_apply, ran, show n+2 < cost + 2 ↔ n < cost by omega]
+        by_cases low : n < cost <;> simp only [low, ↓reduceIte] <;> rfl⟩,
+      by
+        intro h
+        obtain ⟨a,t,made,own,saved,_⟩ := checked
+        exact ⟨.put made own (saved h).1, fun w => MachineRegion.Operand.record ((saved h).2 w (id+1))⟩⟩
 
 def publication? (s : State World.probe) :
     (u : LinkedUnit) → Option {b : MachineDeclaration.Budget s u // Publication s u b.next}

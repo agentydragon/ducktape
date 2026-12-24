@@ -2,7 +2,6 @@ module
 
 import Std.Data.HashSet.Lemmas
 public import Checker.Machine.LiteralBudget
-public import Checker.Machine.Object
 
 public section
 
@@ -75,26 +74,34 @@ allows each step to prove freshness without reading the growing object. -/
 @[expose] def Covers (seen : Std.HashSet String) (props : Properties) : Prop :=
   ∀ p ∈ props, ∀ key, p.1 = .str key → key ∈ seen
 
+/-- The batch certificate retains the actual writes, including their order
+and cost. The continuation after the last field belongs to the caller. -/
+inductive Writes (a : Addr) : State w → List PropDef → State w → Nat → Prop where
+  | nil {s : State w} : Writes a s [] s 0
+  | init {s mid t : State w} {text : JSString} {key : String} {e : Expr} {ps : List PropDef} {cost : Nat}
+      (decoded : text.toString? = some key) (rhs : MachineLiteralBudget.Plain e)
+      (made : createData a (.str key) rhs.value s = .ok () mid)
+      (tail : Writes a mid ps t cost) : Writes a s (.init (.str text) e :: ps) t (rhs.cost+5+cost)
+
 structure Fields (seen : Std.HashSet String) (ps : List PropDef) where
   props : Properties
-  ticks : Nat
-  replay : ∀ {w} {s t : State w} {a : Addr} (pre : Properties), Covers seen pre → a.region ≠ 0 →
+  cost : Nat
+  build : ∀ {w} {s t : State w} {a : Addr} (pre : Properties), Covers seen pre → a.region ≠ 0 →
     alloc (ordinary (pre ++ props)) s = .ok a t →
-    ∃ u, alloc (ordinary pre) s = .ok a u ∧ ∀ env k n,
-      Machine.run (n+ticks) (.props env a ps,k) u = Machine.run n (.ret .unit,k) t
+    ∃ u, alloc (ordinary pre) s = .ok a u ∧ Writes a u ps t cost
 
 def check? (probe : State World.probe) (seen : Std.HashSet String) :
     (ps : List PropDef) → Option (Fields seen ps)
-  | [] => some ⟨[],1,by
+  | [] => some ⟨[],0,by
       intro w s t a pre _ _ made
       rw [List.append_nil] at made
-      exact ⟨_,made,fun _ _ _ => rfl⟩⟩
+      exact ⟨_,made,.nil⟩⟩
   | .init (.str text) e :: ps => do
     let ⟨key,decoded⟩ ← text.toString?.attach
     let .isTrue fresh := (inferInstance : Decidable (key ∉ seen)) | none
     let rhs ← MachineLiteralBudget.plain? probe e
     let tail ← check? probe (seen.insert key) ps
-    return ⟨entry key rhs.value :: tail.props,rhs.cost+5+tail.ticks,by
+    return ⟨entry key rhs.value :: tail.props,rhs.cost+5+tail.cost,by
       intro w s t a pre covers privateRegion made
       have next : Covers (seen.insert key) (pre ++ [entry key rhs.value]) := by
         intro p h name eq
@@ -105,14 +112,10 @@ def check? (probe : State World.probe) (seen : Std.HashSet String) :
         subst p
         exact .inl (by simpa [entry] using eq)
       rw [← List.singleton_append, ← List.append_assoc] at made
-      obtain ⟨mid,allocated,rest⟩ := tail.replay _ next privateRegion made
+      obtain ⟨mid,allocated,rest⟩ := tail.build _ next privateRegion made
       obtain ⟨u,start,put⟩ := splitField privateRegion
         (fun p h eq => fresh (covers p h key eq)) allocated
-      refine ⟨u,start,?_⟩
-      intro env k n
-      rw [MachineObject.initStep decoded (rhs.run u env) put, ite_eq_right (by omega),
-        show n+(rhs.cost+5+tail.ticks)-(rhs.cost+5) = n+tail.ticks by omega]
-      exact rest env k n⟩
+      exact ⟨u,start,.init decoded rhs put rest⟩⟩
   | _ => none
 
 end Debundle.Checker.MachineLiteralObject

@@ -174,7 +174,7 @@ def literalRecord {a : Addr} {ps : List PropDef} {u : State World.probe}
     have h := wi_alloc (display := d) w (MachineLiteralObject.ordinary fields.props) s
     rw [made,transportResult] at h
     exact h
-  refine ⟨fields.ticks+2,u,inside,fun _ => alloc o >>= fun _ => pure (),
+  refine ⟨fields.cost+1+2,u,inside,fun _ => alloc o >>= fun _ => pure (),
     fun _ => (local_alloc _).bind' fun _ => local_pure _,?_,?_⟩
   · intro w d
     rw [M.bind_apply,linked]
@@ -185,8 +185,12 @@ def literalRecord {a : Addr} {ps : List PropDef} {u : State World.probe}
   · rw [M.bind_apply,hit]
     rfl
   have privateRegion : a.region ≠ 0 := ((alloc_region made).trans reg) ▸ away.1
-  obtain ⟨mid,start,read⟩ := fields.replay [] (by simp [MachineLiteralObject.Covers]) privateRegion hit
-  exact recordStep start (fun n k => read env k n)
+  obtain ⟨mid,start,writes⟩ := fields.build [] (by simp [MachineLiteralObject.Covers]) privateRegion hit
+  apply recordStep start
+  intro n k
+  rw [MachineObject.writesRun writes, ite_eq_right (by omega),
+    show n+(fields.cost+1)-fields.cost = n+1 by omega]
+  rfl
 
 def closure {f : Func} {v : Val} {u : State World.probe} (away : r ≠ 0 ∧ keep r)
     (reg : s.region = r) (made : makeFunc env f f.display s = .ok v u) (inside : u.region = r) :

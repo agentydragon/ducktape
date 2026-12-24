@@ -3,9 +3,11 @@ module
 import Checker.Host.Allocation
 import Checker.Host.Rotation
 import Checker.Machine.Batch
+import Checker.Machine.Object
 import Checker.RecordRotation
 import Checker.Machine.PrivateReset
 import Checker.Startup.Transfer
+import EsmSplit.CoreJS.Equivalence.StateMatch
 import NativeJs.Input
 
 open Debundle.Request
@@ -296,6 +298,9 @@ private def wideRecord : IO Unit := do
   let [call,row] := OrderedMachine.active linked | throw (IO.userError "unexpected record schedule")
   let some ⟨step,_⟩ := HostRotation.allocation? [] linked.ready [call] row
     | throw (IO.userError "could not move a wide record across an independent call")
+  let some budget := MachineObject.check? linked.ready row | throw (IO.userError "missing wide declaration")
+  unless budget.threshold == indices.length*6+6 && (StateMatch.probe budget.next step.next).isSome do
+    throw (IO.userError "wide declaration disagrees with the allocation plan")
   let .ok (.obj a) _ := readVar row.env "tree" step.next | throw (IO.userError "unpublished record")
   let some obj := step.next.objAt a | throw (IO.userError "missing record")
   unless obj.props.map Prod.fst == indices.map (fun i => PropertyKey.str s!"field{i}") do

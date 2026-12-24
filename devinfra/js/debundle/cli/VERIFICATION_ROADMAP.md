@@ -684,11 +684,14 @@ inside allocations in `reached_fields_test`. Audit the heap frame in
 
 For record allocation, `machine_nested_array_axioms_test` audits
 `MachineLiteralObject.splitField`, `MachineLiteralObject.check?` and
-`MachineNestedArray.literalRecord`. Run `machine_literal_budget_test`
-to compare the planned state with ordinary execution and check the tick
-count for distinct keys, a duplicate overwrite and a nested record.
-`reached_fields_test` checks source order across 8,192 fields and rejects
-moving a literal record across a call that reads its destination.
+`MachineNestedArray.literalRecord`. Audit `MachineObject.writesRun`,
+`check?`, `publication?` and `budget?` in `machine_literal_budget_axioms_test`.
+Run `machine_literal_budget_test` to compare the full state and fuel
+boundary with ordinary execution for distinct keys, a duplicate overwrite,
+computed keys and a nested record. Check lexical initialization and refusal
+of frozen `var` writes there too. `reached_fields_test` compares the
+declaration and host allocation states across 8,192 fields, checks source
+order and rejects moving a record across a call that reads its destination.
 
 When extending an allocation planner, include any new initializer roots
 in `HostRotation.allocationCandidate`. Recheck `reached_fields_test` for
