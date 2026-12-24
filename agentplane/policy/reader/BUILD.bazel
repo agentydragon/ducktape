@@ -38,6 +38,7 @@ go_test(
         "fixture_test.go",
         "identities_test.go",
         "index_test.go",
+        "policy_feed_test.go",
         "readiness_test.go",
         "rules_test.go",
     ],

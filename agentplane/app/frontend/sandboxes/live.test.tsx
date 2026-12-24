@@ -96,9 +96,12 @@ it("retains the previous inventory until a reconnect snapshot is complete", asyn
   expect(watches).toHaveLength(2);
   await act(async () => {
     watches[1]?.send({ frame: { case: "snapshot", value: { environments: [testSandbox("partial", "u2")] } } });
-    watches[1]?.send({ frame: { case: "upsert", value: testSandbox("too-early", "u3") } });
+    watches[1]?.send({ frame: { case: "upsert", value: testSandbox("partial-upsert", "u3") } });
   });
   expect(container.textContent).toBe("old:u1");
+  await act(async () => {
+    watches[1]?.drop();
+  });
   await act(async () => {
     await vi.advanceTimersByTimeAsync(5000);
   });

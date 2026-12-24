@@ -25,7 +25,9 @@ go_test(
     deps = [
         "//agentplane/controlplane/environments/observedstate",
         "//agentplane/controlplane/environments/v1:environment_service_go_proto",
+        "//agentplane/controlplane/session_dispatcher/dispatcher",
         "//agentplane/proto:identity_go_proto",
+        "@org_golang_google_protobuf//types/known/emptypb",
     ],
 )
 

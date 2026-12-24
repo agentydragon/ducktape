@@ -23,12 +23,22 @@ function completed(items: Item[]): WatchCollection<Item, Pick<Item, "name" | "ui
   return watched;
 }
 
+it("builds the opening snapshot from upserts and treats a later caughtUp as a checkpoint", () => {
+  const watched = collection();
+  expect(watched.apply<Item[]>({ case: "upsert", value: item("test-a", "uid-a", 1) }, (chunk) => chunk)).toBe(false);
+  expect(watched.apply<Item[]>({ case: "upsert", value: item("test-b", "uid-b", 1) }, (chunk) => chunk)).toBe(false);
+  expect(watched.completed).toBe(false);
+  expect(watched.apply<Item[]>({ case: "caughtUp" }, (chunk) => chunk)).toBe(true);
+  expect(watched.apply<Item[]>({ case: "caughtUp" }, (chunk) => chunk)).toBe(false);
+  expect(watched.snapshotValues()).toEqual([item("test-a", "uid-a", 1), item("test-b", "uid-b", 1)]);
+});
+
 it.each<[string, Frame]>([
-  ["upsert", { case: "upsert", value: item("test-b", "uid-b", 1) }],
+  ["upsert repeating a key", { case: "upsert", value: item("test-a", "uid-a", 2) }],
   ["removal", { case: "removed", value: { name: "test-a", uid: "uid-a" } }],
 ])("fails a replay's %s sent before the snapshot completes", (_name, frame) => {
   const watched = collection();
-  watched.apply<Item[]>({ case: "snapshot", value: [item("test-a", "uid-a", 1)] }, (chunk) => chunk);
+  watched.apply<Item[]>({ case: "upsert", value: item("test-a", "uid-a", 1) }, (chunk) => chunk);
   expect(() => watched.apply(frame, (chunk) => chunk)).toThrow();
 });
 
