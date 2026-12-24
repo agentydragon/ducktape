@@ -646,3 +646,61 @@ tok/s before the interrupted 16k probe. The 3 GiB MiniCPM5 expert
 cache with mmap stopped at startup. Neither qualifies as a matched
 comparison. Wait for more headroom and try direct model loading to
 avoid populating a second copy in the page cache.
+
+## 18:48–19:09 · Runtime merge and startup I/O
+
+[PR #27582](https://github.com/agentydragon/ducktape/pull/27582)
+merged at `799cabbe37`. The running router still used the older package
+when checked after merge. The experiments can run the new binary directly
+without a NixOS switch. A 9B direct-load attempt stopped at 24.5% host
+memory PSI (full, 10 s). A 3 GiB MiniCPM5 cache with direct expert reads
+stopped at 1.52 GiB of extra host swap. Neither increased disk swap.
+The queue now also checks the guard log after server shutdown in case the
+client saw a connection error first.
+
+There are three separate storage questions.
+
+- [Basalt requires Blackwell and CUDA](https://github.com/jesdga95/basalt#requirements).
+  On the [two 5090s](../2026-12-15_basalt_long_agents/README.md#findings)
+  split mode kept all 10,240 experts in VRAM. SSD access to Qwen4's
+  separate n-gram lookup table saved RAM. Test that table separately on Arc.
+- Opening a file can populate Linux's page cache before inference. b13676
+  [decides whether to prefetch](https://github.com/ggml-org/llama.cpp/blob/b13676/src/llama-model.cpp#L2049-L2058)
+  using total RAM and non-lazy weight bytes. A file can pass that check
+  when other work or a cgroup leaves much less space. For the next two
+  cache trials only, build the Nix package with the first argument of
+  `ml.init_mappings` forced to false. All 62 enabled upstream tests passed.
+  This experiment lives outside the merged package.
+- During inference the expert cache can read misses from mapped pages or
+  directly from disk. Compare these with resident inference. At each
+  request sample the NVMe read counter before sending, at the first
+  streamed output and at the end. Host counts include competing traffic.
+
+## 19:09–19:11 · MiniCPM5 with a 3 GiB direct expert cache
+
+One performance hold, Q4_K_M weights, 65,536 positions, Q4_0 KV, flash
+attention and batch/microbatch 512. Use the build above with
+`-cmoe --no-repack --moe-cache-mib 3072 -lm mmap --no-warmup` and
+`LLAMA_MOE_CACHE_DIRECT_IO=1`. Advise Linux to discard cached pages
+of this private GGUF before launch. The server opened the file with
+direct I/O and used 8 reader threads. Its 3,071 MiB device cache covered
+7,826 MiB of host experts. The scope peaked at 7,444 MiB under an 8 GiB
+limit. Host memory PSI reached 15.69%. Startup took 12.82 s.
+
+| Request   | Input / cached | Output |   TTFT | Decode tok/s | Server read MiB to first output | Server read MiB after first output |
+| --------- | -------------: | -----: | -----: | -----------: | ------------------------------: | ---------------------------------: |
+| Fresh     |        493 / 0 |     64 | 6.30 s |         4.43 |                           4,193 |                              6,710 |
+| Follow-up |      686 / 556 |     64 | 1.69 s |        12.78 |                           1,837 |                              2,692 |
+| Tool      |        235 / 2 |     32 | 1.94 s |        10.09 |                           2,074 |                              1,485 |
+| Result    |      293 / 249 |     16 | 1.37 s |        10.14 |                             870 |                                683 |
+
+The tool round trip passed. Values are deltas of the server's
+`/proc/PID/io` read_bytes, rounded to MiB at sample time. The NVMe
+device logged 6,965 and 2,770 MiB over the first two decode intervals.
+Small batches hit 79.91% of their expert lookups. The engine reported
+27,402 MiB uploaded. Replaying the 174 small-batch tokens with
+[llama.cpp's cache simulator](https://github.com/ggml-org/llama.cpp/blob/b13676/scripts/moe-cache-tune.py)
+and zero CPU share estimates 27,940 MiB uploaded with a 3 GiB cache and
+10,973 MiB with 5 GiB. Physical
+reads and throughput need separate measurements. Check resident weights before trading another
+2 GiB for fewer misses.
