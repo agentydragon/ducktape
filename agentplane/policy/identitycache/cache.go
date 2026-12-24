@@ -319,6 +319,10 @@ func (c *Cache) follow(ctx context.Context) (bool, error) {
 				put(pending, identity)
 			}
 		case *policypb.WatchIdentitiesResponse_CaughtUp:
+			if synced {
+				// A checkpoint: upserts and removals since the first caught_up already reached the view.
+				continue
+			}
 			c.mu.Lock()
 			c.refreshLocked()
 			c.synced, c.brokenAt = true, time.Time{}

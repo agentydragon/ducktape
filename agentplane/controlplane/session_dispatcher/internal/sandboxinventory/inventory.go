@@ -116,7 +116,8 @@ func (i *Inventory) follow(ctx context.Context) (bool, error) {
 			}
 		case *environmentpb.WatchEnvironmentsResponse_CaughtUp:
 			if synced {
-				return errors.New("WatchEnvironments completed its snapshot twice")
+				// A checkpoint: upserts and removals since the first caught_up already reached the inventory.
+				return nil
 			}
 			i.replace(pending)
 			synced = true

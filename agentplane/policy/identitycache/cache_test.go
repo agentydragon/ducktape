@@ -262,6 +262,19 @@ func TestCacheFollowsUpsertsAndRemovesOnlyTheNamedIncarnation(t *testing.T) {
 	waitFor(t, "the removal", func() bool { _, ok, _ := cache.Lookup("fake-agent"); return !ok })
 }
 
+func TestCacheOpensFromUpsertsAndKeepsChangesThroughACheckpoint(t *testing.T) {
+	cache, fake, _ := start(t, time.Minute)
+	session := open(fake)
+	caughtUp := snapshot()[1]
+	send(session, upsert(identity("fake-agent", "uid-1")), caughtUp)
+	waitFor(t, "the opening upserts", func() bool { _, ok, _ := cache.Lookup("fake-agent"); return ok })
+	send(session, upsert(identity("other-agent", "uid-other")), caughtUp, upsert(identity("last-agent", "uid-last")))
+	waitFor(t, "the upsert after the checkpoint", func() bool { _, ok, _ := cache.Lookup("last-agent"); return ok })
+	if _, ok, _ := cache.Lookup("other-agent"); !ok {
+		t.Fatal("a checkpoint dropped a change made after the first caught_up")
+	}
+}
+
 func TestCacheAnswersWithinGraceAfterABreakThenRefusesUntilResynced(t *testing.T) {
 	cache, fake, fakeClock := start(t, 10*time.Second)
 	first := open(fake)

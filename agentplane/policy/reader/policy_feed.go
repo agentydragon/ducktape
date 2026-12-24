@@ -74,8 +74,10 @@ func followFeed[T any](next func() (frame[T], error), namespace string, current 
 		if err != nil {
 			return err
 		}
+		// The stream opens with every record, then caught_up; a later caught_up is a checkpoint.
 		switch {
-		case f.complete && pending != nil:
+		case f.complete && pending == nil:
+		case f.complete:
 			var removed []string
 			for name := range current {
 				if _, found := pending[name]; !found {
@@ -109,9 +111,13 @@ func followFeed[T any](next func() (frame[T], error), namespace string, current 
 				}
 				pending[record.identity.GetName()] = record
 			}
-		case f.upsert != nil && pending == nil:
+		case f.upsert != nil:
 			if err := validate(f.upsert.identity); err != nil {
 				return err
+			}
+			if pending != nil {
+				pending[f.upsert.identity.GetName()] = f.upsert
+				continue
 			}
 			apply(f.upsert)
 		case f.removed != nil && pending == nil:

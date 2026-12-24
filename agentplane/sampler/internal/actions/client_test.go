@@ -464,6 +464,8 @@ func TestReplicaCatalogSurvivesReconnectAndReplacesWithdrawnTools(t *testing.T) 
 	}
 	publish(t, profiles, &action_servicepb.WatchExecutionProfilesResponse{Frame: &action_servicepb.WatchExecutionProfilesResponse_Snapshot{Snapshot: &action_servicepb.ListExecutionProfilesResponse{}}})
 	wait(func(c Catalog) bool { return !c.Ready(action) })
+	// A stream may open with upserts instead of snapshot chunks: they replace the catalog at caught_up.
+	publish(t, stream, &action_servicepb.WatchActionGroupsResponse{Frame: &action_servicepb.WatchActionGroupsResponse_Upsert{Upsert: &action_servicepb.ActionGroup{Key: "replacement"}}})
 	publish(t, stream, complete)
-	wait(func(c Catalog) bool { return c.Groups != nil && len(c.Groups) == 0 })
+	wait(func(c Catalog) bool { return len(c.Groups) == 1 && c.Groups["replacement"] != nil })
 }

@@ -69,7 +69,8 @@ func (c *Client) followGroups(ctx context.Context, ready func()) error {
 	if err != nil {
 		return err
 	}
-	// Discard incomplete snapshots on reconnect. Published maps are never mutated.
+	// The stream opens with every group, then caught_up; a later caught_up is a checkpoint. Discard incomplete
+	// snapshots on reconnect. Published maps are never mutated.
 	pending := make(map[string]*pb.ActionGroup)
 	for {
 		frame, err := stream.Recv()
@@ -86,7 +87,7 @@ func (c *Client) followGroups(ctx context.Context, ready func()) error {
 			}
 		case *pb.WatchActionGroupsResponse_CaughtUp:
 			if pending == nil {
-				return errors.New("duplicate group snapshot completion")
+				continue
 			}
 			c.catalog.mu.Lock()
 			c.catalog.view.Groups = pending
@@ -95,7 +96,8 @@ func (c *Client) followGroups(ctx context.Context, ready func()) error {
 			ready()
 		case *pb.WatchActionGroupsResponse_Upsert:
 			if pending != nil {
-				return errors.New("group update before snapshot completion")
+				pending[f.Upsert.Key] = f.Upsert
+				continue
 			}
 			c.catalog.mu.Lock()
 			next := maps.Clone(c.catalog.view.Groups)

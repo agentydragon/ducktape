@@ -2,8 +2,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { StreamConnection } from "./stream_reader";
 
-/** Common oneof shape of generated snapshot/upsert/remove watch responses. */
+/** Common oneof shape of generated set-watch responses. */
 export type CollectionFrame<T, S, R> =
+  // CLEANUP(added 2026-12-24): Remove once no Agentplane server sends set-watch `snapshot` chunks.
   | { case: "snapshot"; value: S }
   | { case: "caughtUp" }
   | { case: "upsert"; value: T }
@@ -35,8 +36,9 @@ export type CollectionConfig<T, R> = {
 };
 
 /**
- * Assemble one connection's collection. An upsert or removal before the snapshot completes breaks the
- * watch contract and throws. Callers own how to display a disconnected snapshot.
+ * Assemble one connection's collection. The stream opens with every current item, as upserts or
+ * snapshot chunks, then `caughtUp`; a later `caughtUp` is a checkpoint. A removal before the first
+ * `caughtUp` breaks the watch contract and throws. Callers own how to display a disconnected snapshot.
  */
 export class WatchCollection<T, R = never> {
   private readonly items = new Map<string, T>();
@@ -59,18 +61,17 @@ export class WatchCollection<T, R = never> {
     switch (frame.case) {
       case "snapshot":
         if (this.complete) throw new Error(`Unexpected ${kind} snapshot`);
-        for (const item of snapshotItems(frame.value)) {
-          const key = this.keyOf(item);
-          if (this.items.has(key)) throw new Error(`Duplicate ${kind} snapshot key ${key}`);
-          this.items.set(key, item);
-        }
+        for (const item of snapshotItems(frame.value)) this.open(item);
         return false;
       case "caughtUp":
-        if (this.complete) throw new Error(`Unexpected ${kind} snapshot completion`);
+        if (this.complete) return false;
         this.complete = true;
         return true;
       case "upsert":
-        if (!this.complete) throw new Error(`${kind} upsert before snapshot completion`);
+        if (!this.complete) {
+          this.open(frame.value);
+          return false;
+        }
         return this.put(frame.value);
       case "removed": {
         if (!this.complete) throw new Error(`${kind} removal before snapshot completion`);
@@ -117,6 +118,13 @@ export class WatchCollection<T, R = never> {
     const key = this.config.key(item);
     if (!key) throw new Error(`${this.config.kind} missing identity`);
     return key;
+  }
+
+  /** Add an item of the opening snapshot, which names each item once. */
+  private open(item: T): void {
+    const key = this.keyOf(item);
+    if (this.items.has(key)) throw new Error(`Duplicate ${this.config.kind} snapshot key ${key}`);
+    this.items.set(key, item);
   }
 
   private put(item: T): boolean {
