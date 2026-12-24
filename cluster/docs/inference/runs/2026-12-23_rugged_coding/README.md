@@ -735,3 +735,73 @@ swap device nearly full, wait for at least 1.55 GiB of space there
 before the next router replay. Try direct model loading to reduce
 page-cache traffic. The in-run stop thresholds still use raw
 MemAvailable, swap growth and pressure.
+
+## 20:06–20:11 · Qwen3.5 through the Nix router
+
+After other builds released RAM, repeated the router test twice. Use
+`load-mode = dio` with the private Qwen3.5 9B file to avoid filling the
+page cache while reading model weights. Same template, 139,264 positions,
+Q4_0 K/V, flash attention, one slot and thinking off. Both runs stayed
+on balanced with the 19 W MMIO limit. The earlier failed run had less
+headroom, so these runs cannot isolate the effect of direct loading.
+
+| Batch and microbatch | Model load | First tool TTFT including load | 4k resume | 16k resume | Peak memory PSI |
+| -------------------: | ---------: | -----------------------------: | --------: | ---------: | --------------: |
+|                  512 |    29.06 s |                        33.26 s |    2.04 s |     3.15 s |          11.50% |
+|                  256 |     6.82 s |                         9.22 s |    3.24 s |     3.01 s |           8.85% |
+
+In each case the alias loaded one model, the tool round trip passed,
+the router replay reused 4,002 of 4,319 tokens and 16,296 of 16,613
+tokens on request 5, and all eight profiles were unloaded after the
+explicit unload. The 16k resume processed 317 tokens. No consistent
+batch advantage here. Keep 256. The cold load times varied too much
+to rank startup performance by batch size.
+
+[PR #27600](https://github.com/agentydragon/ducktape/pull/27600)
+pins the Qwen3.5 9B template and enables direct loading for that profile.
+The template built by Nix matched the tested file byte for byte. All ten
+Nix checks passed and every rendered preset section matched the batch-256
+replay after substituting the two private model paths. No system switch.
+
+For further GPU trials allow at most half the idle GPUReclaim pool
+(up to 3.5 GiB) toward the start threshold. The CPU test gets no credit.
+Continue monitoring raw available memory, swap growth and pressure.
+
+## 20:13–20:17 · MiniCPM5 resident on Arc
+
+Use the merged Nix b13676 package with MiniCPM5 15B-A2.5B Q4_K_M,
+flash attention, Q4_0 K/V, one slot, batch and microbatch 512, thinking
+off, performance hold and `-lm dio`. All 29 layers offloaded. Vulkan
+model buffers used 8,545 MiB and the host buffer used 143 MiB. No expert
+cache. At 65,536 positions disable warmup as in the direct expert
+comparison. The device KV allocation was 504 MiB. Load took 11.81 s.
+The input counts matched the 3 GiB trial, including cache hits.
+
+| Request    | Output | Resident TTFT | Resident decode | 3 GiB expert cache TTFT | 3 GiB expert cache decode |
+| ---------- | -----: | ------------: | --------------: | ----------------------: | ------------------------: |
+| 493 tokens |     64 |        0.68 s |     34.79 tok/s |                  6.30 s |                4.43 tok/s |
+| 686 tokens |     64 |        0.34 s |     46.54 tok/s |                  1.69 s |               12.78 tok/s |
+| Tool       |     32 |        0.41 s |     46.76 tok/s |                  1.94 s |               10.09 tok/s |
+| Result     |     16 |        0.41 s |     46.70 tok/s |                  1.37 s |               10.14 tok/s |
+
+The tool round trip passed. Server reads measured 9,349 MiB at load
+and 9,350 MiB at shutdown. The host NVMe read counter rose by 10 MiB
+during each of the first two decode intervals. The machine was under less memory pressure
+during the resident run. Both trials had competing activity and the expert
+cache run used the temporary startup modification above.
+
+At **131,072 positions**, KV took 1,008 MiB. Load with warmup took
+24.29 s. Host memory PSI reached 21% during startup. The tool round trip
+passed. Each throughput response generated 96 tokens.
+
+| Input | Reused |   TTFT |      Decode |
+| ----: | -----: | -----: | ----------: |
+|   493 |      2 | 0.62 s | 47.20 tok/s |
+| 4,078 |      6 | 5.41 s | 42.81 tok/s |
+| 4,303 |  4,173 | 0.41 s | 41.86 tok/s |
+| 4,912 |  4,398 | 1.04 s | 42.89 tok/s |
+
+The first run started with 6.23 GiB GPUReclaim. Two seconds later
+GPUReclaim was zero and GPUActive had risen from 0.74 to 9.51 GiB.
+For further resident MiniCPM5 runs allow half of that pool up to 5 GiB
+toward startup. Check actual history and coding before recommending it.

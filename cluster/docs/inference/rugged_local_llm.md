@@ -19,7 +19,11 @@ power limits, Vulkan b13676 reduced fresh 16k time to first token
 from 100–106 to 47–50 seconds in two pairs run in opposite orders.
 Keeping empty thinking blocks in chat history also cut one replayed
 16k resume from 46 to 2.2 seconds. [PR #27582](https://github.com/agentydragon/ducktape/pull/27582) merged the new server package.
-The timings above used the upstream release. The running service still used the old package at the post-merge check.
+The timings above used the upstream release. In the Nix router,
+the same 16k resume reused 16,296 of 16,613 tokens and started in
+3.01 seconds with batch 256. [PR #27600](https://github.com/agentydragon/ducktape/pull/27600)
+ships that profile change. These measurements used a separate router.
+The running service still used the old package at the post-merge check.
 
 Ornith 1.5 9B Q4_K_M also passed the two-turn change with thinking
 disabled. In a separate long-context check it returned all requested
