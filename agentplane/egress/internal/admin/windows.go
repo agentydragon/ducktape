@@ -19,8 +19,11 @@ const windowSubscriberQueue = 16
 
 var errWindowOverflow = errors.New("decision window subscriber overflow")
 
+// windowUpdate is a change to a subject's window, or with heartbeat and no change, proof that the
+// feed and a history read still succeed.
 type windowUpdate struct {
-	delta     *egressadminpb.DecisionDelta
+	added     []*egressadminpb.Decision
+	removed   []string
 	heartbeat bool
 }
 
@@ -219,15 +222,15 @@ func (w *decisionWindows) apply(state *subjectWindow, added []decision.Record, h
 	}
 	previous := state.records
 	current := boundedWindow(previous, added, w.window)
-	delta := decisionDelta(decisionsOf(previous), decisionsOf(current))
+	update := windowChange(decisionsOf(previous), decisionsOf(current))
 	state.records = current
-	if len(delta.Added) == 0 && len(delta.RemovedEventIds) == 0 {
+	if len(update.added) == 0 && len(update.removed) == 0 {
 		if heartbeat {
 			w.broadcastLocked(state, windowUpdate{heartbeat: true})
 		}
 		return
 	}
-	w.broadcastLocked(state, windowUpdate{delta: delta})
+	w.broadcastLocked(state, update)
 }
 
 func (w *decisionWindows) broadcastLocked(state *subjectWindow, update windowUpdate) {

@@ -298,10 +298,12 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
   remove committed history. `ListDecisions` and `WatchDecisions` accept a ServiceAccount,
   unauthenticated requests, or `identity_uid` with the authenticated UID; another incarnation of a
   same-named Identity never matches. `at` is decision time.
-- `WatchDecisions` sends a complete snapshot on subscribing, then added decisions and removed event
-  IDs as the bounded window changes. Records are immutable and ordered by decision time and event ID;
-  removals include expiry and capacity eviction. A quiet, healthy history feed sends heartbeats; a lost feed or failed history read ends the stream
-  with `UNAVAILABLE`. A reconnect starts with a fresh snapshot, not a replay cursor.
+- `WatchDecisions` opens with an `upsert` of each decision in the window, then `caught_up`; as the
+  bounded window changes it sends added decisions as `upsert` and dropped ones as `removed`, each
+  change followed by `caught_up`. Records are immutable and ordered by decision time and event ID;
+  removals include expiry and capacity eviction. A quiet, healthy history feed repeats `caught_up`;
+  a lost feed or failed history read ends the stream with `UNAVAILABLE`, and a drain ends it with
+  `reconnect_required`. A reconnect starts with a fresh window, not a replay cursor.
 - The `EgressAdmin` gRPC service, when enabled, serves `ListDecisions`, `WatchDecisions`,
   `WatchCredentials`, and `GetHealth`. A nonempty `admin_grpc_service_callers` enables the API and
   admits only those exact service SPIFFE IDs over mTLS. It requires the forward listener's TLS and

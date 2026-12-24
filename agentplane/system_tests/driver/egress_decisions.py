@@ -34,11 +34,20 @@ async def snapshot_exact_identity(stub: rpc.EgressAdminAsyncStub, identity_uid: 
 
 
 async def _snapshot(stub: rpc.EgressAdminAsyncStub, decision_filter: pb.DecisionFilter) -> list[pb.Decision]:
+    """The retained window: the watch's opening upserts through its first caught_up."""
     stream = stub.WatchDecisions(pb.WatchDecisionsRequest(filter=decision_filter))
     try:
-        frame = await stream.read()
-        if not isinstance(frame, pb.WatchDecisionsResponse) or frame.WhichOneof("frame") != "snapshot":
-            raise RuntimeError("Egress decision watch ended without an initial snapshot")
-        return list(frame.snapshot.decisions)
+        decisions: list[pb.Decision] = []
+        while True:
+            frame = await stream.read()
+            if not isinstance(frame, pb.WatchDecisionsResponse):
+                raise RuntimeError("Egress decision watch ended before its opening caught up")
+            match frame.WhichOneof("frame"):
+                case "upsert":
+                    decisions.append(frame.upsert)
+                case "caught_up":
+                    return decisions
+                case other:
+                    raise RuntimeError(f"Egress decision watch sent {other=} before its opening caught up")
     finally:
         stream.cancel()

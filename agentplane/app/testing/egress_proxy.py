@@ -8,6 +8,7 @@ from collections.abc import AsyncIterator
 from typing import override
 
 import grpc
+from google.protobuf.empty_pb2 import Empty
 from google.protobuf.timestamp_pb2 import Timestamp
 
 from agentplane.egress.api.admin import egress_admin_pb2 as pb, egress_admin_pb2_grpc as rpc
@@ -32,18 +33,22 @@ class FakeEgressAdmin(rpc.EgressAdminServicer):
         )
 
         previous = {item.event_id: item for item in self.decisions.get(subject, [])}
-        yield pb.WatchDecisionsResponse(snapshot=pb.DecisionSnapshot(decisions=list(previous.values())))
+        for item in previous.values():
+            yield pb.WatchDecisionsResponse(upsert=item)
+        yield pb.WatchDecisionsResponse(caught_up=Empty())
         while True:
             await self.changed.wait()
             self.changed.clear()
             current = {item.event_id: item for item in self.decisions.get(subject, [])}
-            delta = pb.DecisionDelta(
-                added=[item for key, item in current.items() if key not in previous],
-                removed_event_ids=[key for key in previous if key not in current],
-            )
+            removed = [key for key in previous if key not in current]
+            added = [item for key, item in current.items() if key not in previous]
             previous = current
-            if delta.added or delta.removed_event_ids:
-                yield pb.WatchDecisionsResponse(delta=delta)
+            if removed or added:
+                for key in removed:
+                    yield pb.WatchDecisionsResponse(removed=pb.DecisionRemoval(event_id=key))
+                for item in added:
+                    yield pb.WatchDecisionsResponse(upsert=item)
+                yield pb.WatchDecisionsResponse(caught_up=Empty())
 
 
 def decision(at: str, method: str, host: str, outcome: str) -> pb.Decision:
