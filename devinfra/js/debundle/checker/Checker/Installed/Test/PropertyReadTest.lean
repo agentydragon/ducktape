@@ -1,8 +1,6 @@
 module
 
-import Checker.Machine.Capture
 import Checker.Graph.Realization
-import Checker.PropertyRead
 import Checker.Startup.Transfer
 import NativeJs.Input
 
@@ -40,10 +38,7 @@ private def check (readFirst numeric lexical : Bool) (read : String) (casesToChe
   let work := MachineFamily.prepare layout.pair rows
   let ⟨empty, _, exported⟩ ← IO.ofExcept ((checkLinkBoundary layout.pair rows).mapError (·.reason))
   let boundary := Thunk.mk fun _ => some (PLift.up (MachineFamily.Boundary.mk exported empty))
-  let us := rows.before.units
-  let vs := rows.after.units
-  let plan := ExchangeScript.scriptFor us vs
-  unless plan == some [0] do throw (IO.userError "missing installed property exchange")
+  unless ExchangeScript.scriptFor rows.before.units rows.after.units == some [0] do throw (IO.userError "missing installed property exchange")
   let markerFirst := if readFirst then work.left.reverse else work.left
   let [marker, (_, .decl kind x e, env)] := markerFirst | throw (IO.userError "expected a declaration read")
   let capture := fun s => MachineIntrinsicBudget.capture? moved.promises s env x e kind
@@ -55,18 +50,14 @@ private def check (readFirst numeric lexical : Bool) (read : String) (casesToChe
   let cells := reached.cells.modify first.dest.region (·.modify first.dest.index fun b => {b with mutable := false})
   let frozen := {reached with cells}
   unless (capture frozen).isSome == lexical &&
-      (MachineCapture.compare? moved.promises frozen work.left work.right).isSome == lexical do
+      (Compose.inferRuns? moved.promises frozen work.left work.right).isSome == lexical do
     throw (IO.userError "confused lexical initialization with writable assignment")
   for (writes, expected) in casesToCheck do
     let ⟨ps, _⟩ := HostPromise.withoutReads writes moved.promises
-    let current := PropertyRead.check? ps work boundary
-    let script := plan.bind (MachineCapture.script? ps layout.pair.before.ready us vs)
-    let machine := MachineCapture.compare? ps layout.pair.before.ready work.left work.right
-    let joint := Compose.checkFor? ps (fun _ hw => hw) work boundary
-    unless machine.isSome == expected && joint.isSome == expected &&
-        current.isSome == expected && script.isSome == expected do
+    let current := Compose.checkFor? ps (fun _ hw => hw) work boundary
+    unless current.isSome == expected do
       throw (IO.userError s!"wrong effective property read for {read} after {repr writes}")
-    if let some (placement, _) := current then
+    if let some placement := current then
       have _drained := fun w hw d n => MachineCheckpoint.transfer (placement.checked.before w hw d n)
       pure ()
     -- Refusing the exact exchange may still allow a weaker pivot proof.
@@ -125,12 +116,13 @@ public def main : IO Unit := do
     unless layout.checkedFor?.isSome && layout.proof.strength == .allOutcomes do
       throw (IO.userError s!"missing reached-cell transfer for {read}")
     let work := MachineFamily.prepare layout.pair (OrderedMachine.scheduleRows layout.pair)
-    let [_, peer, (i, stmt, env)] := work.left
+    let [seedRow, peer, (i, stmt, env)] := work.left
       | throw (IO.userError "expected prefixed declarations")
     let (_, .decl _ marker _, scope) := peer | throw (IO.userError "missing peer")
     let some dest := scope.vars.lookup marker | throw (IO.userError "missing marker")
     let redirected : LinkedUnit := (i, stmt, {env with vars := ("seed", dest) :: env.vars})
-    if (MachineCapture.first? [.ecmascript] layout.pair.before.ready true peer redirected).isSome then
+    if (Compose.inferRuns? [.ecmascript] layout.pair.before.ready [seedRow, peer, redirected]
+        [seedRow, redirected, peer]).isSome then
       throw (IO.userError "accepted crossed binding via alias")
   let owner := StableIntrinsic.objectDefineProperty.binding.identity.handle
   let math := StableIntrinsic.standardMathPI.binding.identity.handle
@@ -142,7 +134,7 @@ public def main : IO Unit := do
       unless layout.checkedFor?.isSome && layout.proof.strength == .allOutcomes do
         throw (IO.userError "missing independent var transfer")
       let work := MachineFamily.prepare layout.pair (OrderedMachine.scheduleRows layout.pair)
-      let checkPair := fun s => MachineCapture.compare? [.ecmascript] s work.left work.right
+      let checkPair := fun s => Compose.inferRuns? [.ecmascript] s work.left work.right
       let ready := layout.pair.before.ready
       unless (checkPair ready).isSome do throw (IO.userError "missing var exchange")
       for u in work.left do

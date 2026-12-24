@@ -1167,9 +1167,9 @@ after the move. [The factory test](../checker/Checker/Test/RegExpFactoryAuditTes
 shows why equal budgets alone do not suffice: a missing destination
 can alias the parameter allocated during the call.
 
-**Promised reads.** [Capture scripts](../checker/Checker/Machine/Capture.lean)
-resolve each descriptor at the reached state and advance the original
-rows. The terminal check compares statements and captures.
+**Promised reads.** [Composition](../checker/Checker/Machine/Compose.lean)
+resolves each descriptor at the reached state in both orders and compares
+the final states and thresholds.
 [The constructor test](../checker/Checker/Test/RegExpAuditTest.lean)
 rejects a target that replaces the constructor with its padded literal even
 when the requested swap is valid.
@@ -2519,23 +2519,14 @@ method or a key needing conversion cannot justify this call.
 the live destination and the completion boundary in either order.
 
 In `const seed=7; const marker=true; var saved=Object.defineProperty;`,
-moving `saved` first uses positions `[1,0]`. At the first crossing the
-checker has already initialized `seed`; at the second it starts at the link
-state. [Each crossing](../checker/Checker/Machine/Capture.lean) retains the reached
-declarations, observed property, live destinations and disjoint reads and writes.
-The common tail receives the same machine result at every budget. The final
-comparison checks the target's captures and scopes. Filtering either the
-Object binding or its defineProperty observation prevents the crossing.
-An empty script cannot substitute a different initializer.
-
-For the rotation to `marker, saved, seed`, position 0 exchanges the two
-ordinary declarations and position 1 crosses the promised read. The
-[same script](../checker/Checker/Machine/Capture.lean) uses the linked machine rule
-for an ordinary pair at the state reached by its current prefix. It then
-checks the property against the effective promises. The reverse script
-checks the same obligations in reverse order. The [test](../checker/Checker/Test/PropertyReadTest.lean)
-rejects reversing the positions without reversing the schedules and
-filtering out the required binding.
+moving `saved` first needs no list of positions. The
+[composition check](../checker/Checker/Machine/Compose.lean) runs each order from
+the link state and answers the read from the effective promises. Both orders
+must reach the same state at the same threshold. Filtering either the
+Object binding or its defineProperty observation leaves the read unanswered,
+so the check fails. The rotation to `marker, saved, seed` works the same way.
+The [test](../checker/Checker/Test/PropertyReadTest.lean) covers both rotations in
+both directions, with and without the promise.
 
 For arrays reading numeric bindings or own properties, the
 [linked checker](../checker/Checker/LinkedExchange.lean) can use a region proof

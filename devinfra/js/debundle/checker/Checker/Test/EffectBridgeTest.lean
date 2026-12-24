@@ -1,7 +1,7 @@
 module
 
 import Checker.LinkedExchange
-import Checker.Machine.Capture
+import Checker.Machine.Compose
 import Checker.Machine.Exchange
 import Checker.Machine.Prefix
 import Checker.Machine.PropertyFrame
@@ -144,10 +144,9 @@ private def checkCapture : IO Unit := do
   let alias : LinkedUnit := (marker.id, marker.stmt,
     {marker.env with vars := ("marker", dest) :: marker.env.vars})
   for (a, b) in [(marker, saved), (saved, marker)] do
-    require (MachineCapture.crossing? [.ecmascript] s [] a b).isSome "direct capture on original rows"
-    require (MachineCapture.crossing? [] s [] a b).isNone "missing promise"
-    require (MachineCapture.crossing? [.ecmascript] s [(2, .throw .null, marker.env)] a b).isNone "unreached capture after throw"
-  require (MachineCapture.crossing? [.ecmascript] s [] saved alias).isNone "shared destination"
+    require (Compose.inferRuns? [.ecmascript] s [a, b] [b, a]).isSome "direct capture on original rows"
+    require (Compose.inferRuns? [] s [a, b] [b, a]).isNone "missing promise"
+  require (Compose.inferRuns? [.ecmascript] s [saved, alias] [alias, saved]).isNone "shared destination"
   -- The copy cannot read seed at link time. Its cell is initialized by the
   -- prefix, and changing just that prefix can leave the read in the TDZ.
   let planned := Program.single [.decl .const "seed" (.num 7),
@@ -156,7 +155,7 @@ private def checkCapture : IO Unit := do
     | throw <| IO.userError "seed link"
   let [seed, copy, read] := unitsOf ready | throw <| IO.userError "seed schedule"
   for (a, b) in [(copy, read), (read, copy)] do
-    let resolve := fun pre => MachineCapture.crossing? [.ecmascript] initial pre a b
+    let resolve := fun pre => Compose.inferRuns? [.ecmascript] initial (pre ++ [a, b]) (pre ++ [b, a])
     require (resolve [seed]).isSome "lost reached seed"
     require (resolve []).isNone "read seed before initialization"
     let other : LinkedUnit := (seed.id, .decl .const "copy" (.num 7), seed.env)

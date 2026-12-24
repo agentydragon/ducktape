@@ -793,35 +793,12 @@ lean_proof_test(
     deps = [":checker_joint_decision"],
 )
 
-lean_library(
-    name = "checker_property_read",
-    testonly = False,
-    srcs = ["Checker/PropertyRead.lean"],
-    module_system = True,
-    deps = [
-        ":checker_joint_placement_machine",
-        ":checker_machine_capture",
-    ],
-)
-
-lean_proof_test(
-    name = "checker_property_read_axioms_test",
-    modules = ["Checker.PropertyRead"],
-    required_theorems = [
-        "Debundle.Checker.PropertyRead.check_after_binding_write",
-        "Debundle.Checker.PropertyRead.check_after_member_write",
-    ],
-    deps = [":checker_property_read"],
-)
-
 executable_test(
     name = "installed_property_read_test",
     src = "Checker/Installed/Test/PropertyReadTest.lean",
     module_system = True,
     deps = [
         ":checker_graph_realization",
-        ":checker_machine_capture",
-        ":checker_property_read",
         ":checker_startup_transfer",
         "//devinfra/js/debundle/native_js:input",
     ],
@@ -832,8 +809,6 @@ executable_test(
     src = "Checker/Test/PropertyReadTest.lean",
     module_system = True,
     deps = [
-        ":checker_machine_capture",
-        ":checker_property_read",
         ":checker_schedule_capture",
         ":checker_startup_transfer",
     ],
@@ -872,14 +847,12 @@ lean_library(
 
 lean_library(
     name = "checker_machine_capture",
-    testonly = False,
+    testonly = True,
     srcs = ["Checker/Machine/Capture.lean"],
     module_system = True,
     deps = [
-        ":checker_linked_exchange",
         ":checker_machine_exchange",
         ":checker_machine_intrinsic_budget",
-        ":checker_machine_schedule",
     ],
 )
 
@@ -887,15 +860,8 @@ lean_proof_test(
     name = "checker_machine_capture_axioms_test",
     modules = ["Checker.Machine.Capture"],
     required_theorems = [
-        "Debundle.Checker.MachineCapture.Comparison.capture",
-        "Debundle.Checker.MachineCapture.compare?",
-        "Debundle.Checker.MachineCapture.compare_after_member_write",
-        "Debundle.Checker.MachineCapture.compared?",
         "Debundle.Checker.MachineCapture.First.machine",
-        "Debundle.Checker.MachineCapture.Walk.machine",
-        "Debundle.Checker.MachineCapture.Script.machine",
-        "Debundle.Checker.MachineCapture.crossing?",
-        "Debundle.Checker.MachineCapture.first?",
+        "Debundle.Checker.MachineCapture.frame",
     ],
     deps = [":checker_machine_capture"],
 )
@@ -3695,7 +3661,7 @@ executable_test(
     module_system = True,
     deps = [
         ":checker_linked_exchange",
-        ":checker_machine_capture",
+        ":checker_machine_compose",
         ":checker_machine_exchange",
         ":checker_machine_prefix",
         ":checker_machine_property_frame",
