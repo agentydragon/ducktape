@@ -19,6 +19,12 @@ power limits, Vulkan b13676 reduced fresh 16k time to first token
 from 100–106 to 47–50 seconds in two pairs run in opposite orders.
 Keeping empty thinking blocks in chat history also cut one replayed
 16k resume from 46 to 2.2 seconds. These are experimental changes.
+
+Ornith 1.5 9B Q4_K_M also passed the two-turn change with thinking
+disabled. In a separate long-context check it returned all requested
+codes at 16k and 32k but only two of three at 64k and 96k. A memory
+pressure stop interrupted the 128k request before an answer. Keep
+these results separate from the configured window.
 See the [experiment plan](runs/2026-12-23_rugged_coding/PLAN.md) and
 [running experiment log](runs/2026-12-23_rugged_coding/README.md)
 for test conditions, profile controls and engine comparisons.

@@ -508,3 +508,65 @@ accounting for the initial system instructions and tool schemas.
 An advertised 128k profile can compact before a conversation reaches
 128k. Try 163,840 positions for the dense finalist and verify the
 server processes actual long inputs. Check the client separately.
+
+## 17:35–17:45 · b13676 package and template check
+
+Run the upstream Vulkan release from a temporary Nix derivation using
+`autoPatchelfHook`, with the same Mesa host driver. This still uses the
+upstream binaries. For Qwen3.5 9B use the
+[pinned tokenizer template](https://huggingface.co/Qwen/Qwen3.5-9B/blob/c202236235762e1c871ad0ccb60c8ee5ba337b9a/chat_template.jinja)
+with the history fix above. Use 139,264 positions, batch and microbatch
+512, Q4_0 K/V and reasoning disabled.
+
+- Fresh 16,370 input took 53.18 s to first token and decoded at 11.94 tok/s.
+- In the separate 16k resume replay, requests 4–6 reused 16,106 of
+  16,289, 16,296 of 16,613 and 16,620 of 16,851 tokens. TTFT was 1.26,
+  2.38 and 1.83 s respectively.
+- Both live OpenCode edits passed in 16 requests and 285 s. Concurrent
+  builds drove memory pressure up to 16.4% full over 10 s during the
+  session. Use the matched pairs above for speed comparisons.
+
+The template change preserves the serialization of previous turns.
+It does not add behavioral instructions. The source-built package
+and the actual router path still need separate checks.
+
+## 17:45–18:09 · Ornith at increasing depth
+
+Run Ornith 1.5 9B Q4_K_M under a performance hold, with b13676
+Vulkan from the temporary Nix derivation. Use 163,840 positions, Q4_0
+K/V, batch and microbatch 512, one slot and thinking off. The server
+allocated 1,440 MiB of KV. Use greedy sampling for the retrieval checks.
+
+Start with a fixed sequence of randomly chosen words. Insert one
+labeled record at the beginning and two more each time the input
+grows. Ask for the codes belonging to three named components, including
+the earliest record and one from the new segment. Count each requested
+value returned. For example, at 64k the requested components were
+`header`, `runner` and `fork`. The middle answer was the code for
+`trace`. Each question has a different set of distractors. This is a
+small check for retrieval failures, not an accuracy estimate.
+
+After each answer, append two requests targeting 128 and 512 new
+input tokens respectively, each with a 96-token answer. For the next
+depth, extend the original records and reuse the previous common prefix.
+Retrieval TTFT includes processing the new segment. All twelve completed
+requests logged `truncated = 0`.
+
+|  Input | Reused | Retrieval | Retrieval TTFT | Small TTFT | Small decode | Larger TTFT | Larger decode |
+| -----: | -----: | --------: | -------------: | ---------: | -----------: | ----------: | ------------: |
+| 15,993 |      0 |       3/3 |        48.80 s |     3.21 s |   7.52 tok/s |      3.24 s |    9.77 tok/s |
+| 32,407 | 15,481 |       3/3 |        77.16 s |     1.74 s |  13.13 tok/s |      4.00 s |    7.64 tok/s |
+| 63,668 | 31,895 |       2/3 |       316.61 s |     1.50 s |   8.33 tok/s |     13.78 s |    6.85 tok/s |
+| 95,699 | 63,156 |       2/3 |       359.11 s |     1.99 s |   5.47 tok/s |      7.72 s |    8.78 tok/s |
+
+The final request reached sampler initialization at **127,729** input
+tokens with a 95,187-token checkpoint. Sustained memory pressure tripped
+the guard before the answer finished. No recall or generation result at
+128k. At shutdown 5.94 GiB was available, disk swap use was zero and
+10-second full memory PSI was 31.35%. The power hold released as expected.
+
+Concurrent builds were active. The profile stayed on performance while
+the observed MMIO limit ranged from 22 to 27 W. Do not rank speed from
+this run. The server did retain the prefix through 96k, but the model
+missed requested records before hitting any context limit. Compare the
+same records at Q8_0 and check a longer coding session separately.
