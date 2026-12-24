@@ -9,6 +9,7 @@ import (
 	"time"
 
 	pb "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 )
 
@@ -44,28 +45,21 @@ func (c Catalog) Ready(action *pb.Action) bool {
 }
 
 func watchCatalog(ctx context.Context, resource string, timeout time.Duration, follow func(context.Context, func()) error) {
-	delay := 500 * time.Millisecond
-	for ctx.Err() == nil {
-		attempt, cancel := context.WithCancel(ctx)
+	_ = streaming.FollowSnapshots(ctx, func(stream context.Context) (bool, error) {
+		attempt, cancel := context.WithCancel(stream)
+		defer cancel()
 		// Bound snapshot acquisition. An established watch can stay quiet indefinitely.
 		timer := time.AfterFunc(timeout, cancel)
+		defer timer.Stop()
+		ready := false
 		err := follow(attempt, func() {
 			timer.Stop()
-			delay = 500 * time.Millisecond
+			ready = true
 		})
-		timer.Stop()
-		cancel()
-		if ctx.Err() != nil {
-			return
-		}
-		slog.WarnContext(ctx, "Action catalog watch ended, retrying", "resource", resource, "error", err, "delay", delay)
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(delay):
-		}
-		delay = min(2*delay, 30*time.Second)
-	}
+		return ready, err
+	}, func(err error) {
+		slog.WarnContext(ctx, "Action catalog watch ended, retrying", "resource", resource, "error", err)
+	})
 }
 
 func (c *Client) followGroups(ctx context.Context, ready func()) error {

@@ -67,8 +67,8 @@ func TestSettingsDefaultWatchTimingAndRequireAuthenticatedPeers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.reconnectDelay != 5*time.Second || got.assignmentTimeout != 30*time.Second {
-		t.Fatalf("watch timing defaults = %s and %s", got.reconnectDelay, got.assignmentTimeout)
+	if got.maxReconnectDelay != 5*time.Second || got.assignmentTimeout != 30*time.Second {
+		t.Fatalf("watch timing defaults = %s and %s", got.maxReconnectDelay, got.assignmentTimeout)
 	}
 	if got.environmentsTLS.ClientURI != peertls.RuntimeProxyURI || got.runnerSecurity.Mode != peertls.MutualTLS {
 		t.Fatalf("gateway peer identities were not retained: %+v", got)
@@ -84,7 +84,7 @@ func TestSettingsRejectInsecureRuntimeAndWatchTiming(t *testing.T) {
 			s.EnvironmentsTls.ClientUri = proto.String(peertls.SandboxControllerURI)
 		},
 		"assignment timeout before interval": func(s *environmentsconfig.RuntimeGatewaySettings) {
-			s.ReconnectDelay = durationpb.New(10 * time.Second)
+			s.MaxReconnectDelay = durationpb.New(10 * time.Second)
 			s.AssignmentTimeout = durationpb.New(5 * time.Second)
 		},
 	}

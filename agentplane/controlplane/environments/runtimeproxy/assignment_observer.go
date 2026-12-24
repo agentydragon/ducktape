@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/x509"
 	"fmt"
+	"log/slog"
 	"maps"
 	"net"
 	"strconv"
@@ -30,7 +31,7 @@ type AssignmentObserverConfig struct {
 	RunnerSecurity    peertls.Security
 	LivenessTimeout   time.Duration
 	AssignmentTimeout time.Duration
-	ReconnectDelay    time.Duration
+	MaxReconnectDelay time.Duration
 }
 
 type assignmentWorker struct {
@@ -71,7 +72,7 @@ func NewAssignmentObserver(config AssignmentObserverConfig) (*AssignmentObserver
 	if identity != peertls.RuntimeProxyURI {
 		return nil, fmt.Errorf("Runtime client identity must be %q", peertls.RuntimeProxyURI)
 	}
-	if config.AssignmentTimeout <= 0 || config.LivenessTimeout <= 0 || config.ReconnectDelay <= 0 {
+	if config.AssignmentTimeout <= 0 || config.LivenessTimeout <= 0 || config.MaxReconnectDelay <= 0 {
 		return nil, fmt.Errorf("Runtime liveness timeout and reconnect delay must be positive")
 	}
 	return &AssignmentObserver{
@@ -82,39 +83,42 @@ func NewAssignmentObserver(config AssignmentObserverConfig) (*AssignmentObserver
 
 // Follow stages full replacement snapshots and keeps the last complete set while disconnected.
 // recv is the Recv method of WatchRuntimeAssignments. A failed or truncated snapshot is never applied.
-func (o *AssignmentObserver) Follow(ctx context.Context, recv func() (*environmentpb.WatchRuntimeAssignmentsResponse, error)) error {
+// synced reports whether the stream applied a complete snapshot, the reset signal of [streaming.FollowSnapshotsUpTo].
+// Runtime observers run under ctx, so pass the watch's parent context rather than the stream's.
+func (o *AssignmentObserver) Follow(ctx context.Context, recv func() (*environmentpb.WatchRuntimeAssignmentsResponse, error)) (synced bool, err error) {
 	staged := make(map[string]*environmentpb.RuntimeAssignment)
 	deadline := time.Now().Add(o.config.AssignmentTimeout)
 	for {
 		frame, err := receiveAssignmentFrame(time.Until(deadline), recv)
 		if err != nil {
-			return err
+			return synced, err
 		}
 		if !time.Now().Before(deadline) {
-			return status.Error(codes.DeadlineExceeded, "Runtime assignment snapshot timed out")
+			return synced, status.Error(codes.DeadlineExceeded, "Runtime assignment snapshot timed out")
 		}
 		switch {
 		case frame.GetSnapshot() != nil:
 			for _, assignment := range frame.GetSnapshot().GetAssignments() {
 				if assignment == nil || assignment.GetEnvironmentUid() == "" || len(assignment.GetEnvironmentUid()) > 128 || assignment.GetGeneration() == 0 || staged[assignment.GetEnvironmentUid()] != nil {
-					return status.Error(codes.InvalidArgument, "invalid Runtime assignment snapshot")
+					return synced, status.Error(codes.InvalidArgument, "invalid Runtime assignment snapshot")
 				}
 				if len(staged) >= 4096 {
-					return status.Error(codes.ResourceExhausted, "Runtime assignment snapshot exceeds its limit")
+					return synced, status.Error(codes.ResourceExhausted, "Runtime assignment snapshot exceeds its limit")
 				}
 				if len(assignment.GetIncarnationUid()) > 128 || len(assignment.GetHost()) > 500 || len(assignment.GetExpectedPeerUri()) > 512 || len(assignment.GetAcceptedBootId()) > 256 {
-					return status.Error(codes.InvalidArgument, "Runtime assignment field exceeds its limit")
+					return synced, status.Error(codes.InvalidArgument, "Runtime assignment field exceeds its limit")
 				}
 				staged[assignment.GetEnvironmentUid()] = proto.Clone(assignment).(*environmentpb.RuntimeAssignment)
 			}
 		case frame.GetSnapshotComplete() != nil:
 			if err := o.replaceSnapshot(ctx, staged); err != nil {
-				return err
+				return synced, err
 			}
+			synced = true
 			deadline = time.Now().Add(o.config.AssignmentTimeout)
 			staged = make(map[string]*environmentpb.RuntimeAssignment)
 		default:
-			return status.Error(codes.InvalidArgument, "unexpected Runtime assignment frame")
+			return synced, status.Error(codes.InvalidArgument, "unexpected Runtime assignment frame")
 		}
 	}
 }
@@ -238,38 +242,33 @@ func assignmentCanBeObserved(assignment *environmentpb.RuntimeAssignment) bool {
 
 func (o *AssignmentObserver) runWorker(ctx context.Context, uid string, worker assignmentWorker) {
 	defer close(worker.done)
-	for ctx.Err() == nil {
-		_ = o.observe(ctx, worker.assignment, worker.token)
-		if ctx.Err() != nil {
-			return
-		}
-		timer := time.NewTimer(o.config.ReconnectDelay)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return
-		case <-timer.C:
-		}
-	}
+	_ = streaming.FollowSnapshotsUpTo(ctx, o.config.MaxReconnectDelay, func(stream context.Context) (bool, error) {
+		return o.observe(stream, worker.assignment, worker.token)
+	}, func(err error) {
+		slog.WarnContext(ctx, "Runtime gateway observation of Environment Runtime ended, reconnecting",
+			"environment_uid", uid, "environment", worker.assignment.GetEnvironmentName(), "error", err)
+	})
 }
 
-func (o *AssignmentObserver) observe(ctx context.Context, assignment *environmentpb.RuntimeAssignment, token uint64) error {
+// observe follows one Runtime's state stream. connected reports whether the Runtime authenticated and
+// became routable, the reset signal of [streaming.FollowSnapshotsUpTo].
+func (o *AssignmentObserver) observe(ctx context.Context, assignment *environmentpb.RuntimeAssignment, token uint64) (connected bool, err error) {
 	target := net.JoinHostPort(assignment.GetHost(), strconv.Itoa(int(assignment.GetPort())))
 	credentials, err := o.config.RunnerSecurity.ClientCredentials(assignment.GetExpectedPeerUri())
 	if err != nil {
-		return status.Error(codes.Unauthenticated, "Runtime peer identity is invalid")
+		return false, status.Error(codes.Unauthenticated, "Runtime peer identity is invalid")
 	}
 	conn, err := grpc.NewClient("passthrough:///"+target, observability.GRPCClientOptions(credentials,
 		grpc.WithNoProxy(), grpc.WithDisableRetry())...)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer conn.Close()
 	watch, err := environmentruntimepb.NewEnvironmentRuntimeClient(conn).WatchState(ctx, &environmentruntimepb.WatchStateRequest{
 		EnvironmentUid: assignment.GetEnvironmentUid(), IncarnationUid: assignment.GetIncarnationUid(),
 	})
 	if err != nil {
-		return err
+		return false, err
 	}
 	var live *runtimeConnection
 	defer func() {
@@ -281,7 +280,7 @@ func (o *AssignmentObserver) observe(ctx context.Context, assignment *environmen
 		}
 	}()
 	var observedBootID string
-	return streaming.ReceiveWithHeartbeat(ctx, o.config.LivenessTimeout,
+	err = streaming.ReceiveWithHeartbeat(ctx, o.config.LivenessTimeout,
 		status.Error(codes.Unavailable, "Environment Runtime state timed out"), watch.Recv, nil,
 		func(response *environmentruntimepb.WatchStateResponse) error {
 			if err := o.config.RunnerSecurity.AuthorizePeer(watch.Context(), assignment.GetExpectedPeerUri()); err != nil {
@@ -307,6 +306,7 @@ func (o *AssignmentObserver) observe(ctx context.Context, assignment *environmen
 			}
 			return nil
 		})
+	return live != nil, err
 }
 
 func sameRuntime(a, b *environmentpb.RuntimeAssignment) bool {

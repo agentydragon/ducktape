@@ -257,12 +257,16 @@ message RuntimeGatewaySettings {
     (buf.validate.field).required = true,
     (buf.validate.field).string.min_len = 1
   ];
-  // Delay between watch attempts. Defaults to 5s.
-  google.protobuf.Duration reconnect_delay = 7 [(buf.validate.field).duration.gt = {}];
   // Maximum age of the latest complete assignment inventory. Defaults to 30s.
   google.protobuf.Duration assignment_timeout = 8 [(buf.validate.field).duration.gt = {}];
   // Maximum silence on each authenticated Runtime stream. Defaults to 30s.
   google.protobuf.Duration runtime_heartbeat_timeout = 9 [(buf.validate.field).duration.gt = {}];
+  // Upper bound of the jittered backoff, from 100ms, between attempts of the assignment watch
+  // and of each Runtime observation. Defaults to 5s.
+  google.protobuf.Duration max_reconnect_delay = 10 [(buf.validate.field).duration.gt = {}];
+
+  reserved 7;
+  reserved reconnect_delay;
 }
 
 // A Prometheus-compatible instant-query endpoint. URL rules live in Go.

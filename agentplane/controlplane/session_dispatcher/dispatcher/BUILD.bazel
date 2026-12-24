@@ -69,6 +69,7 @@ go_library(
         "//agentplane/subscriptions/api:notifications_go_proto",
         "//agentplane/subscriptions/sourcecodec",
         "@com_github_google_uuid//:uuid",
+        "@com_github_sethvargo_go_retry//:go-retry",
         "@io_k8s_apimachinery//pkg/types",
         "@io_k8s_apimachinery//pkg/util/sets",
         "@io_k8s_client_go//util/workqueue",
