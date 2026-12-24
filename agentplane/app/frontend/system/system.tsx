@@ -140,9 +140,8 @@ function ServiceDetails({
   );
 }
 
-// Keep counts and byte totals exact, including beyond Number.MAX_SAFE_INTEGER.
-function bytes(n: bigint | undefined): string {
-  if (n === undefined) return "Unknown";
+// Keep byte totals exact, including beyond Number.MAX_SAFE_INTEGER.
+function bytes(n: bigint): string {
   const units = ["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"];
   let scale = 1n;
   let unit = 0;
@@ -194,42 +193,14 @@ function JournalStorage({
       ) : (
         <>
           <Text size="sm">
-            {m.sessions.toLocaleString()} sessions · Measured <TimeAgo value={at} />
+            {m.sessions.toLocaleString()} sessions · about {m.estimatedBlocks.toLocaleString()} blocks ·{" "}
+            <span title={m.diskBytes.toLocaleString() + " bytes"}>{bytes(m.diskBytes)}</span> on disk · Measured{" "}
+            <TimeAgo value={at} />
             {Date.now() - at.getTime() > 10 * 60_000 && " (stale)"}
           </Text>
-          <Table horizontalSpacing="xs" aria-label={store + " journal storage"}>
-            <Table.Thead>
-              <Table.Tr>
-                {["Format", "Blocks", "Stored", "Uncompressed"].map((h) => (
-                  <Table.Th key={h}>{h}</Table.Th>
-                ))}
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {(
-                [
-                  ["APB v1", m.apbBlocks, m.apbBytes, m.apbUncompressedBytes],
-                  [
-                    "All formats",
-                    m.blocks,
-                    m.storedBytes,
-                    m.apbBlocks === m.blocks && m.apbUncompressedBytes !== undefined
-                      ? m.apbUncompressedBytes
-                      : undefined,
-                  ],
-                ] as const
-              ).map(([format, count, stored, raw]) => (
-                <Table.Tr key={format}>
-                  <Table.Th>{format}</Table.Th>
-                  <Table.Td>{count.toLocaleString()}</Table.Td>
-                  <Table.Td title={stored.toLocaleString() + " bytes"}>{bytes(stored)}</Table.Td>
-                  <Table.Td title={raw === undefined ? undefined : raw.toLocaleString() + " bytes"}>
-                    {bytes(raw)}
-                  </Table.Td>
-                </Table.Tr>
-              ))}
-            </Table.Tbody>
-          </Table>
+          <Text size="xs" c="dimmed">
+            The block count is PostgreSQL&apos;s estimate. Disk size includes TOAST and indexes.
+          </Text>
         </>
       )}
     </Stack>

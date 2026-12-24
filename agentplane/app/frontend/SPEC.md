@@ -400,7 +400,8 @@ replaces the table. During reconnect the last seen rows stay visible with naviga
 The System page watches health checks and journal samples independently. It lists every
 component's health check first. Each service with a journal then gets
 its own section, headed by its name and status, holding that service's tables. History's and
-Sampler's sections each show the service's journal storage, its Goose schema version, why
+Sampler's sections each show the service's journal storage (Session count, PostgreSQL's estimate of
+its blocks and the block table's size on disk), its Goose schema version, why
 background migrations pause, and each background migration's state, rows updated and cursor. The
 migration data comes from that service's own `MigrationService.WatchMigrations` through the App's
 operator-only plain proxy.

@@ -430,7 +430,7 @@ async def test_system_status_page(view: VisualPage, app: AgentplaneFixture, view
     await _open_phone_navigation(page)
     await page.get_by_role("button", name="System status").click()
     sampler = page.get_by_role("region", name="Sampler")
-    await expect(sampler.get_by_role("table", name="sampler journal storage")).to_contain_text("APB v1")
+    await expect(sampler).to_contain_text("1.5 KiB on disk")
     await expect(sampler.get_by_role("table", name="Sampler background migrations")).to_contain_text("running_rewrite")
     history = page.get_by_role("region", name="History Service")
     await expect(history.get_by_role("table", name="History background migrations")).to_contain_text("running_backfill")
