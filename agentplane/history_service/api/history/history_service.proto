@@ -97,8 +97,14 @@ message ViewFilter {
   // lifecycle entry (HarnessStarted, HarnessExited or HarnessLost); the latest TurnStarted and the
   // latest one naming a model, each with what ended it (its TurnCompleted, or the harness exiting or
   // being lost); the confirmed inputs of a turn still open; the ItemStarted and later entries of items
-  // started since the latest TurnStarted and not completed; the admissions of commands still open,
-  // among the last 256 admitted; and the admissions of the commands these entries settle.
+  // started since the latest TurnStarted and not completed, and the reconciliations naming them; and
+  // the admissions of commands still open, among the last 256 admitted.
+  //
+  // Context frames also send the entries at or before the start that the stream's entries depend on,
+  // ahead of the first frame needing them, each once per stream: for an item an entry names, its
+  // ItemStarted and the reconciliations naming it; for a command, its CommandAdmitted and the entries
+  // settling it. Items' dependencies come only when the kinds include ITEM_STARTED, and commands' only
+  // when they include COMMAND_ADMITTED.
   bool window_context = 4;
 }
 
@@ -241,8 +247,9 @@ message FollowSessionResponse {
     SettledDeltas settled = 3;
     // Cleanup correction; later catch-ups may report a removed range below the starting cursor.
     CursorRange removed = 4;
-    // Entries at or below through_cursor that the view needs, sent before the stream's entries:
-    // followed items' entries after their held cursors, and with window_context the window context.
+    // Entries at or below the stream's start that the view needs: first the followed items' entries
+    // after their held cursors and, with window_context, the window context; later, before an entries
+    // frame, the dependencies of its entries.
     WindowContext context = 7;
     // Planned renewal when an idle stream's lease expires or the service drains: resume after through_cursor with
     // fresh auth. If either ends during a write, the stream ends without this frame.

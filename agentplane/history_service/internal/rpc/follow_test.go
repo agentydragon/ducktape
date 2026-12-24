@@ -627,24 +627,37 @@ func TestFollowSessionSendsAFollowedItemsHeldBackEntriesFirst(t *testing.T) {
 	follow.wantCaughtUp(5)
 }
 
-func TestFollowSessionSendsWindowContextBeforeItsEntries(t *testing.T) {
+func contextCursors(response *historypb.FollowSessionResponse) []uint64 {
+	var cursors []uint64
+	for _, entry := range response.GetContext().GetEntries() {
+		cursors = append(cursors, entry.GetCursor())
+	}
+	return cursors
+}
+
+func TestFollowSessionSendsWindowContextBeforeTheEntriesNeedingIt(t *testing.T) {
 	server := newServer(t, time.Minute)
 	sessionID, _ := server.record(t)
 	appendFollowEntries(t, server, sessionID,
-		testItemEntry(1, &eventpb.Event{Observation: &eventpb.Event_TurnStarted{TurnStarted: &eventpb.TurnStarted{TurnId: "test-turn", Model: "test-model"}}}),
-		testItemEntry(2, &eventpb.Event{Observation: &eventpb.Event_ItemStarted{ItemStarted: &eventpb.ItemStarted{ItemId: "test-reasoning"}}}),
-		testReasoningDelta(3, "abc"), testEntry(4))
+		testItemEntry(1, &eventpb.Event{Observation: &eventpb.Event_ItemStarted{ItemStarted: &eventpb.ItemStarted{ItemId: "test-old-item"}}}),
+		testItemEntry(2, &eventpb.Event{Observation: &eventpb.Event_TurnStarted{TurnStarted: &eventpb.TurnStarted{TurnId: "test-turn", Model: "test-model"}}}),
+		testItemEntry(3, &eventpb.Event{Observation: &eventpb.Event_ItemStarted{ItemStarted: &eventpb.ItemStarted{ItemId: "test-reasoning"}}}),
+		testReasoningDelta(4, "abc"), testEntry(5))
 	follow := server.follow(t, &historypb.FollowSessionRequest{
-		SessionId: sessionID.String(), Start: &historypb.FollowSessionRequest_AfterCursor{AfterCursor: 4},
+		SessionId: sessionID.String(), Start: &historypb.FollowSessionRequest_AfterCursor{AfterCursor: 5}, Follow: true,
 		View: &historypb.ViewFilter{WindowContext: true},
 	})
-	window := follow.receive()
-	var cursors []uint64
-	for _, entry := range window.GetContext().GetEntries() {
-		cursors = append(cursors, entry.GetCursor())
+	if window := follow.receive(); !slices.Equal(contextCursors(window), []uint64{2, 3, 4}) || window.GetThroughCursor() != 5 {
+		t.Fatalf("want the open turn and its running item in a context frame through 5, received %v", window)
 	}
-	if !slices.Equal(cursors, []uint64{1, 2, 3}) || window.GetThroughCursor() != 4 {
-		t.Fatalf("want the open turn and its running item in a context frame through 4, received %v", window)
+	follow.wantCaughtUp(5)
+	// A live entry naming an item from before the start comes after that item's ItemStarted.
+	appendFollowEntries(t, server, sessionID, testItemEntry(6, &eventpb.Event{Observation: &eventpb.Event_ConversationReconciled{
+		ConversationReconciled: &eventpb.ConversationReconciled{Items: []*eventpb.ItemRecovery{{ItemId: "test-old-item"}}},
+	}}))
+	if dependency := follow.receive(); !slices.Equal(contextCursors(dependency), []uint64{1}) || dependency.GetThroughCursor() != 5 {
+		t.Fatalf("want the old item's ItemStarted in a context frame through 5, received %v", dependency)
 	}
-	follow.wantCaughtUp(4)
+	follow.wantEntries(6)
+	follow.wantCaughtUp(6)
 }

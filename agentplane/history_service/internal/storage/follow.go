@@ -30,7 +30,11 @@ var ErrOutOfRange = errors.New("cursor beyond committed history")
 type FollowPage struct {
 	Entries []*eventlogpb.EventEntry
 	// The bodies of Entries the view's budgets cut.
-	Cuts          []*historypb.BodyCut
+	Cuts []*historypb.BodyCut
+	// With window_context, the entries at or before the stream's start that Entries depend on, sent before them, and
+	// the bodies of these the view's budgets cut.
+	Context       []*eventlogpb.EventEntry
+	ContextCuts   []*historypb.BodyCut
 	Settlements   []*historypb.SettledDeltas
 	ThroughCursor uint64
 	LastCursor    uint64
@@ -167,27 +171,64 @@ func (s *Store) ReadFollowEntries(ctx context.Context, sessionID uuid.UUID, afte
 			return err
 		}
 		page.Cuts = budget.takeCuts()
+		if view.dependencies() != nil {
+			items, commands := view.deps.unresolved(page.Entries)
+			if page.Context, err = view.deps.lookup(ctx, tx, sessionID, kinds, items, commands); err != nil {
+				return err
+			}
+			contextBudget := newBudget(view.filter)
+			if page.Context, _, err = contextBudget.apply(ctx, tx, sessionID, page.Context, len(page.Context)); err != nil {
+				return err
+			}
+			page.ContextCuts = contextBudget.takeCuts()
+		}
 		return nil
 	})
 	return page, err
+}
+
+// ContextFrames splits context entries and their cuts into frames of at most FollowEntriesLimit entries or
+// FollowBytesLimit bytes, one oversized entry alone.
+func ContextFrames(entries []*eventlogpb.EventEntry, cuts []*historypb.BodyCut) []*historypb.WindowContext {
+	var frames []*historypb.WindowContext
+	size := 0
+	for _, entry := range entries {
+		entrySize := proto.Size(entry) + 6
+		if count := len(frames); count == 0 || len(frames[count-1].GetEntries()) == FollowEntriesLimit || size+entrySize > FollowBytesLimit {
+			frames, size = append(frames, &historypb.WindowContext{}), 32
+		}
+		frame := frames[len(frames)-1]
+		frame.Entries, size = append(frame.Entries, entry), size+entrySize
+		for len(cuts) > 0 && cuts[0].GetCursor() == entry.GetCursor() {
+			frame.Cuts, cuts = append(frame.Cuts, cuts[0]), cuts[1:]
+		}
+	}
+	return frames
 }
 
 // FollowView is a view filter applied across one follow stream's consecutive pages.
 type FollowView struct {
 	filter *historypb.ViewFilter
 	budget *viewBudget
+	// With window_context, what the stream has sent of its entries' dependencies.
+	deps *dependencies
 }
 
 // NewFollowView applies the view to a stream that starts after the cursor.
 func NewFollowView(filter *historypb.ViewFilter, after uint64) *FollowView {
 	budget := newBudget(filter)
 	budget.startRun(after + 1)
-	return &FollowView{filter: filter, budget: budget}
+	view := &FollowView{filter: filter, budget: budget}
+	if filter.GetWindowContext() {
+		view.deps = newDependencies(after)
+	}
+	return view
 }
 
-// ReadFollowContext reads, from one snapshot, a page of what the stream's view needs from at or before start, its
-// first cursor, after after: the followed items' entries after their held cursors, whole, and with window_context
-// the window's state and continued items, under the view's budgets. ThroughCursor is start once none remain.
+// ReadFollowContext reads, from one snapshot, a page of what the stream's view needs from at or before start, the
+// cursor it starts after, after after: the followed items' entries after their held cursors, whole, and with
+// window_context the window's state, continued items, the selected items' reconciliations, and what these depend on,
+// under the view's budgets. ThroughCursor is start once none remain. Pages must share the view's start.
 func (s *Store) ReadFollowContext(ctx context.Context, sessionID uuid.UUID, kinds []historypb.EventKind, view *FollowView, after, start uint64) (FollowPage, error) {
 	page := FollowPage{ThroughCursor: start}
 	if after >= start || (len(view.followed()) == 0 && !view.windowContext()) {
@@ -219,6 +260,40 @@ func (s *Store) ReadFollowContext(ctx context.Context, sessionID uuid.UUID, kind
 					items[itemID] = itemSpan{first: first, last: start}
 				}
 			}
+			state = slices.DeleteFunc(state, func(entry *eventlogpb.EventEntry) bool { return !request.requests(entry) })
+			if len(items) > 0 && request.requestsKind(historypb.EventKind_EVENT_KIND_CONVERSATION_RECONCILED) {
+				first := start
+				for _, span := range items {
+					first = min(first, span.first)
+				}
+				err := scan(ctx, tx, sessionID, []historypb.EventKind{historypb.EventKind_EVENT_KIND_CONVERSATION_RECONCILED}, first-1, start, false, func(entry *eventlogpb.EventEntry) bool {
+					if slices.ContainsFunc(namedItems(entry), func(id string) bool { span, selected := items[id]; return selected && entry.GetCursor() >= span.first }) {
+						state = append(state, entry)
+					}
+					return true
+				})
+				if err != nil {
+					return err
+				}
+			}
+			// The selected items need nothing earlier: the reader holds a followed item's start, and a continued item's span
+			// begins there.
+			deps := newDependencies(start)
+			for id := range items {
+				deps.items[id] = true
+			}
+			pendingItems, pendingCommands := deps.unresolved(state)
+			needed, err := deps.lookup(ctx, tx, sessionID, kinds, pendingItems, pendingCommands)
+			if err != nil {
+				return err
+			}
+			for _, entry := range needed {
+				if !slices.ContainsFunc(state, func(held *eventlogpb.EventEntry) bool { return held.GetCursor() == entry.GetCursor() }) {
+					state = append(state, entry)
+				}
+			}
+			// Each page finds the same dependencies, so the stream has sent them all after its last.
+			view.deps = deps
 		}
 		budget := newBudget(view.filter)
 		window := cursorWindow{first: start + 1, last: start, kinds: itemKinds, items: items}
@@ -243,7 +318,7 @@ func (s *Store) ReadFollowContext(ctx context.Context, sessionID uuid.UUID, kind
 		}
 		// The state entries this page covers join the items' entries in cursor order.
 		state = slices.DeleteFunc(state, func(entry *eventlogpb.EventEntry) bool {
-			return entry.GetCursor() <= after || entry.GetCursor() > through || !request.requests(entry) ||
+			return entry.GetCursor() <= after || entry.GetCursor() > through ||
 				slices.ContainsFunc(entries, func(held *eventlogpb.EventEntry) bool { return held.GetCursor() == entry.GetCursor() })
 		})
 		if state, _, err = budget.apply(ctx, tx, sessionID, state, len(state)); err != nil {
@@ -274,6 +349,13 @@ func (v *FollowView) followed() []*historypb.FollowedItem {
 }
 
 func (v *FollowView) windowContext() bool { return v != nil && v.filter.GetWindowContext() }
+
+func (v *FollowView) dependencies() *dependencies {
+	if v == nil {
+		return nil
+	}
+	return v.deps
+}
 
 func (v *FollowView) skipsSuperseded() bool { return v != nil && v.filter.GetSkipSupersededDeltas() }
 
