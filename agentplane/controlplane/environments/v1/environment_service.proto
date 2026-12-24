@@ -25,7 +25,8 @@ service EnvironmentService {
   rpc ListEnvironments(ListEnvironmentsRequest) returns (ListEnvironmentsResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
-  // Sends an initial caller-visible snapshot, then coalesced updates and removals.
+  // Opens with one `upsert` per caller-visible Environment, then `caught_up`, then sends coalesced updates and
+  // removals.
   rpc WatchEnvironments(WatchEnvironmentsRequest) returns (stream WatchEnvironmentsResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
@@ -250,9 +251,11 @@ message RuntimeAssignmentRemoval {
 message WatchEnvironmentsRequest {}
 
 message WatchEnvironmentsResponse {
-  // Snapshot chunks replace the previous view only when caught_up arrives. Afterwards,
-  // upserts replace one EnvironmentDescriptor and removals remove that UID. Reconnect starts a new snapshot.
+  // The stream opens with one upsert per Environment, then caught_up. Afterwards, upserts replace one
+  // EnvironmentDescriptor and removals remove that UID. A reconnect opens again.
   oneof frame {
+    // CLEANUP(added 2026-12-24): Remove, with readers' handling of it, once staging's Environments opens watches
+    // with upserts.
     EnvironmentChunk snapshot = 1;
     google.protobuf.Empty caught_up = 2;
     EnvironmentDescriptor upsert = 3;
@@ -679,9 +682,11 @@ message WatchVolumesRequest {}
 message VolumeChunk { repeated Volume volumes = 1; }
 message VolumeRemoval { string uid = 1; }
 message WatchVolumesResponse {
-  // Replace the inventory at caught_up, then apply changes by volume UID.
-  // A reconnect starts a new snapshot.
+  // The stream opens with one upsert per Volume, then caught_up, then applies changes by Volume UID.
+  // A reconnect opens again.
   oneof frame {
+    // CLEANUP(added 2026-12-24): Remove, with readers' handling of it, once staging's Environments opens watches
+    // with upserts.
     VolumeChunk snapshot = 1;
     google.protobuf.Empty caught_up = 2;
     Volume upsert = 3;

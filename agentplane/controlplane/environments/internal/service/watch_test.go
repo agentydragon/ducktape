@@ -26,6 +26,7 @@ import (
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubefault"
 
@@ -577,25 +578,6 @@ func TestWatchEnvironmentClosesItsPodWatchOnWatchLoss(t *testing.T) {
 	}
 }
 
-func receiveCollection(t *testing.T, stream grpc.ServerStreamingClient[environmentpb.WatchEnvironmentsResponse]) []*environmentpb.EnvironmentDescriptor {
-	t.Helper()
-	var found []*environmentpb.EnvironmentDescriptor
-	for {
-		frame, err := stream.Recv()
-		if err != nil {
-			t.Fatal(err)
-		}
-		switch value := frame.Frame.(type) {
-		case *environmentpb.WatchEnvironmentsResponse_Snapshot:
-			found = append(found, value.Snapshot.Environments...)
-		case *environmentpb.WatchEnvironmentsResponse_CaughtUp:
-			return found
-		default:
-			t.Fatalf("unexpected frame %v", frame)
-		}
-	}
-}
-
 func TestWatchEnvironmentsScopesAndIncludesSandboxesWithoutAccounts(t *testing.T) {
 	f := newWatchFixture(t)
 	other := sandboxObject("")
@@ -606,7 +588,7 @@ func TestWatchEnvironmentsScopesAndIncludesSandboxesWithoutAccounts(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	ownRows := receiveCollection(t, own)
+	ownRows := grpcstream.Opening(t, own)
 	if len(ownRows) != 1 || ownRows[0].GetName() != sandboxName {
 		t.Fatalf("own snapshot = %v", ownRows)
 	}
@@ -614,7 +596,7 @@ func TestWatchEnvironmentsScopesAndIncludesSandboxesWithoutAccounts(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	allRows := receiveCollection(t, all)
+	allRows := grpcstream.Opening(t, all)
 	if len(allRows) != 2 || allRows[0].GetName() != "other" || allRows[1].GetName() != sandboxName {
 		t.Fatalf("reader snapshot = %v", allRows)
 	}
@@ -631,7 +613,7 @@ func TestCollectionWatchUpsertsAndRemovesOnIdentityBindingLoss(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	initial := receiveCollection(t, stream)
+	initial := grpcstream.Opening(t, stream)
 	if len(initial) != 1 {
 		t.Fatalf("initial = %v", initial)
 	}
@@ -662,7 +644,7 @@ func TestCollectionIdentityWatchRevalidatesIdleReplacementAndDeletion(t *testing
 			if err != nil {
 				t.Fatal(err)
 			}
-			initial := receiveCollection(t, stream)
+			initial := grpcstream.Opening(t, stream)
 			if len(initial) != 1 || initial[0].GetName() != f.target.Name {
 				t.Fatalf("initial Identity inventory = %v", initial)
 			}
@@ -688,7 +670,7 @@ func TestCollectionWatchTracksExecutionAccountChangesForBroadReaders(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	initial := receiveCollection(t, stream)
+	initial := grpcstream.Opening(t, stream)
 	if len(initial) != 1 || initial[0].GetExecutionAccount().GetUid() == "" {
 		t.Fatalf("initial broad-reader snapshot = %v", initial)
 	}
@@ -725,7 +707,7 @@ func TestCollectionWatchRevalidatesIdleDelegatedIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	receiveCollection(t, stream)
+	grpcstream.Opening(t, stream)
 	first := f.identities.calls.Load()
 	for f.identities.calls.Load() < first+2 {
 		select {
@@ -755,7 +737,7 @@ func TestCollectionWatchTracksIncarnationPodChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	receiveCollection(t, stream)
+	grpcstream.Opening(t, stream)
 	pod := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{Name: "vm-launcher", Namespace: f.target.Namespace},
 		Spec:       corev1.PodSpec{Containers: []corev1.Container{{Name: "runner", Image: "test"}}},
@@ -786,7 +768,7 @@ func TestCollectionWatchFencesSameNameReplacement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	receiveCollection(t, stream)
+	grpcstream.Opening(t, stream)
 	old := f.sandbox(t)
 	f.forget(t, old)
 	removed, err := stream.Recv()

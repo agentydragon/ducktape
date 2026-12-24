@@ -49,8 +49,8 @@ async def test_go_app_serves_environment_and_thread_views_from_generated_contrac
         assert response.status_code == 200
         async for message in results(response):
             frame = ParseDict(message, environment_service_pb2.WatchEnvironmentsResponse())
-            if frame.WhichOneof("frame") == "snapshot":
-                environments.extend(frame.snapshot.environments)
+            if frame.WhichOneof("frame") == "upsert":
+                environments.append(frame.upsert)
             elif frame.WhichOneof("frame") == "caught_up":
                 break
     (listed,) = [row for row in environments if row.name == "test-runner"]

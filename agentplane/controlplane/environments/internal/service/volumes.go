@@ -285,10 +285,7 @@ func (s *Service) WatchVolumes(_ *pb.WatchVolumesRequest, stream grpc.ServerStre
 		}
 		for _, v := range page.Volumes {
 			seen[v.Request.Uid] = v
-		}
-		if len(page.Volumes) > 0 {
-			chunk := &pb.VolumeChunk{Volumes: page.Volumes}
-			if err := send(&pb.WatchVolumesResponse{Frame: &pb.WatchVolumesResponse_Snapshot{Snapshot: chunk}}); err != nil {
+			if err := send(&pb.WatchVolumesResponse{Frame: &pb.WatchVolumesResponse_Upsert{Upsert: v}}); err != nil {
 				return err
 			}
 		}

@@ -95,10 +95,10 @@ boundary, this path is guidance on the mounted workspace volume; the Runner's ex
 remain authoritative. The target's workspace volume is shared by its Sessions; a distinct cwd is
 workflow organization, not isolation.
 
-`WatchEnvironments` sends an initial caller-visible inventory in bounded chunks and a completion
-marker, followed by per-environment upserts and UID-fenced removals. List, get, and both watches
+`WatchEnvironments` opens with one upsert per caller-visible Environment and `caught_up`, followed
+by per-environment upserts and UID-fenced removals. List, get, and both watches
 use `EnvironmentDescriptor`, with configuration, observed state, caller-specific actions, and
-Kubernetes diagnostics grouped into separate submessages. Reconnection starts a new snapshot;
+Kubernetes diagnostics grouped into separate submessages. Reconnection opens a new set;
 intermediate changes may be coalesced. Exact service SVIDs in `service_readers` can read all Sandboxes;
 the grant authorizes no writes and is not inherited by delegated callers. Identity callers see only Sandboxes bound to that Identity; their descriptors
 omit the execution ServiceAccount and automatic-wake eligibility. They expose resume eligibility,

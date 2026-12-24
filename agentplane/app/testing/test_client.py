@@ -983,13 +983,11 @@ async def test_history_session_wait_returns_once_the_summary_appears() -> None:
     ] * 2
 
 
-async def test_sandbox_subscription_assembles_proto_snapshot_chunks() -> None:
+async def test_sandbox_subscription_assembles_the_opening_upserts() -> None:
     async def snapshots(after: int, writer: asyncio.StreamWriter) -> None:
         del after
         body = _connect_stream(
-            {"snapshot": {"environments": [{"name": "one", "uid": "u1"}]}},
-            {"snapshot": {"environments": [{"name": "two", "uid": "u2"}]}},
-            {"caughtUp": {}},
+            {"upsert": {"name": "one", "uid": "u1"}}, {"upsert": {"name": "two", "uid": "u2"}}, {"caughtUp": {}}
         )
         await _respond(writer, "200 OK", body, "application/connect+proto")
 
@@ -1007,7 +1005,7 @@ async def test_sandbox_subscription_applies_upserts_and_removals_by_uid() -> Non
             writer,
             "200 OK",
             _connect_stream(
-                {"snapshot": {"environments": [{"name": "box", "uid": "old"}]}},
+                {"upsert": {"name": "box", "uid": "old"}},
                 {"caughtUp": {}},
                 {"removed": {"uid": "old"}},
                 {"upsert": {"name": "box", "uid": "new"}},
@@ -1034,7 +1032,7 @@ async def test_sandbox_subscription_reconnects_with_a_fresh_complete_snapshot() 
             writer,
             "200 OK",
             _connect_stream(
-                {"snapshot": {"environments": [{"name": "box", "uid": "old"}]}},
+                {"upsert": {"name": "box", "uid": "old"}},
                 {"caughtUp": {}},
                 error={"code": "unavailable", "message": "reconnect for a current snapshot"},
             ),
@@ -1045,7 +1043,7 @@ async def test_sandbox_subscription_reconnects_with_a_fresh_complete_snapshot() 
         await _respond(
             writer,
             "200 OK",
-            _connect_stream({"snapshot": {"environments": [{"name": "box", "uid": "new"}]}}, {"caughtUp": {}}),
+            _connect_stream({"upsert": {"name": "box", "uid": "new"}}, {"caughtUp": {}}),
             "application/connect+proto",
         )
 
@@ -1070,17 +1068,17 @@ async def test_sandbox_subscription_does_not_reconnect_after_grpc_denial() -> No
             await anext(client.sandbox_snapshots())
 
 
-async def test_sandbox_subscription_rejects_an_update_before_initial_snapshot() -> None:
+async def test_sandbox_subscription_rejects_a_removal_before_caught_up() -> None:
     async def early(_after: int, writer: asyncio.StreamWriter) -> None:
         await _respond(
             writer,
             "200 OK",
-            _connect_stream({"upsert": {"name": "too-early", "uid": "u"}}),
+            _connect_stream({"upsert": {"name": "opening", "uid": "u"}}, {"removed": {"uid": "u"}}),
             "application/connect+proto",
         )
 
     async with _app(early) as (client, _):
-        with pytest.raises(RuntimeError, match="before snapshot completion"):
+        with pytest.raises(RuntimeError, match="before caught_up"):
             await anext(client.sandbox_snapshots())
 
 

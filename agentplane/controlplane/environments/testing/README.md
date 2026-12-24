@@ -21,7 +21,7 @@ Controller manager and deployment wiring.
   The controller then replaces that Runtime's Pod, but it records the seal only from a live connection. Stop the
   process after the successor Pod appears ([`replace_runner_pod`](sandboxcluster/kubernetes.py)).
 - Use one [`EnvironmentInventory`](environment_inventory.py) per `WatchEnvironments` stream. It collects the
-  snapshot before publishing an inventory and checks UIDs on removals. Start fresh after reconnecting.
+  opening upserts before publishing an inventory and checks UIDs on removals. Start fresh after reconnecting.
 
 ## Go clients
 

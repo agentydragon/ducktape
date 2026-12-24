@@ -396,8 +396,8 @@ The Volumes page and Sandbox form use binary Connect for `ListVolumes`, `CreateV
 The App requires an operator browser session for these procedures.
 
 The shared Sandbox inventory uses the generated EnvironmentService watch `WatchEnvironments`.
-Protobuf snapshot chunks replace the inventory
-when complete; subsequent upserts and UID-fenced removals update individual Sandboxes. The
+The opening upserts replace the inventory
+at `caught_up`; subsequent upserts and UID-fenced removals update individual Sandboxes. The
 Action Service watch separately streams the execution account's effective Action policy.
 The Sandbox page filters the Dispatcher Session inventory by the exact Environment UID, then joins
 App titles and History summaries; archive state comes from Dispatcher. Harness and turn fields remain last-observed

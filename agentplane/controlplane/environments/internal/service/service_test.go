@@ -29,6 +29,7 @@ import (
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
@@ -1357,7 +1358,7 @@ func TestCollectionSnapshotSurvivesDeletionDuringEligibilityRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rows := receiveCollection(t, stream); len(rows) != 0 {
+	if rows := grpcstream.Opening(t, stream); len(rows) != 0 {
 		t.Fatalf("collection snapshot included the deleted Sandbox: %v", rows)
 	}
 	if !reader.changed {
