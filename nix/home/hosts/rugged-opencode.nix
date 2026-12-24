@@ -61,20 +61,6 @@ let
       output = 4096;
       toolCall = true;
     };
-    qwen2_5_coder_7b = {
-      id = "qwen2.5-coder:7b";
-      name = "Qwen2.5 Coder 7B | 32k | tools untested";
-      context = 32768;
-      output = 4096;
-      toolCall = false;
-    };
-    qwen3_8b = {
-      id = "qwen3:8b";
-      name = "Qwen3 8B | 32k | tools untested";
-      context = 32768;
-      output = 4096;
-      toolCall = false;
-    };
   };
   modelsForPicker =
     if routerEnabled then
@@ -106,8 +92,6 @@ let
     "qwen3.5-9b-128k" = "qwen35_9b_128k";
     minicpm5-15b-160k = "minicpm5_15b_160k";
     gemma4-e4b = "gemma4_e4b";
-    "qwen2.5-coder-7b" = "qwen2_5_coder_7b";
-    qwen3-8b = "qwen3_8b";
   };
   selectModel = forEvaluation: ''
     case "''${RUGGED_OPENCODE_MODEL:-qwen3-4b}" in
