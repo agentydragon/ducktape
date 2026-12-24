@@ -5198,7 +5198,6 @@ data:
       - agentplane-staging
     connections: 12
     request_timeout: 15s
-    watch_poll_interval: 0.500s
     watch_lease: 300s
     dispatcher:
       target: sessions.agentplane-staging.svc.cluster.local:8080
