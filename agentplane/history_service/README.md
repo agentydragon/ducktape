@@ -266,15 +266,17 @@ kind, counted from the row and block cursor indexes in the listing's snapshot.
 
 `ReadSessionEvents` reads one page of at most 1,000 entries from the window its request selects:
 after `after_cursor` (no selection reads from the beginning), the newest entries below
-`before_cursor`, up to 20 turns by ID, or up to 32 items by ID. A selected turn covers its listed range, widened back to the
+`before_cursor`, up to 20 turns by ID, up to 32 items by ID, or up to 32 commands by ID. A selected turn covers its listed range, widened back to the
 earliest `HarnessUserMessageConfirmed` naming it after the previous `TurnStarted`, since a Sampler
 confirms inputs before it starts their turn. Touching turn ranges merge; cursors between selected
 turns are outside the page, so `removed` and `settlements` omit them. A selected item covers its
 `ItemStarted` through its first `ItemCompleted`, or the tail while it has none, plus the later
 `ConversationReconciled` entries that name it; other items' entries in that span are left out. No
 index holds item IDs, so History finds each item's start by reading `ItemStarted` entries back from
-the tail. `ItemIds.after_cursor` continues an item page cut at its limit. `kinds` filters inside the
-window.
+the tail. `ItemIds.after_cursor` continues an item page cut at its limit. A selected command covers
+its `CommandAdmitted` and the later entries settling it, through the tail, found by reading
+admissions back from the tail; a command not yet admitted has none, since its reader knows it from
+sending it. `CommandIds.after_cursor` continues likewise. `kinds` filters inside the window.
 
 Normal read scope is applied in SQL before pagination, projection, or evidence lookup. It covers
 summary reads and batches, Sandbox discovery, raw event and observation pages, Thread entities,
