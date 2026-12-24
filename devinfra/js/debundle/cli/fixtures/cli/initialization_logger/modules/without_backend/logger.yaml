@@ -5,6 +5,5 @@ members:
     selector: { binding: { name: setLogger, kind: function_declaration } }
 source_matches:
   - match: setLogger(new Backend());
-    exact: true
     claim_statement: true
 imports: [{ chunk: main }]
