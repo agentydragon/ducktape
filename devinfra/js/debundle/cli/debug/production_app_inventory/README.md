@@ -5,7 +5,7 @@ Vite build with the `browser-page` host profile. The [whole-entry trial](#whole-
 eventually moved all 9,707 executable entry units. That measures acceptance of a requested
 split. It does not establish that the workers match the app's original source modules.
 
-See the [plan](../../PLAN.md#follow-up-work) for open work on large graphs. The harness
+The harness
 and per-chunk details stay in the private repository with the snapshot.
 
 ## Runs and inputs

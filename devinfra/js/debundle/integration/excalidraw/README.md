@@ -48,21 +48,6 @@ The [Lean integration](checks/README.md) explains the
 placement and browser checks. Its `excalidraw_operations_split_browser_smoke`
 compares the test-only preview with the original editor in Chromium.
 
-## Startup source attribution
-
-Use the [preview inventory](checks/preview_inventory.md#reproduce)
-to find where a declaration landed. Run it on the complete `:bundle` and
-`:operations_placement_preview` with `--owners` for upstream files or `--units`
-for individual declarations and effects. The diagnostic verifies the pinned
-source table and both original editor and main chunks by SHA-256. It joins
-source locations and names by chunk and original ordinal, ignoring historical
-output paths, then checks the bodies in the emitted files.
-
-The other active chunks contribute to placement totals but lack this source
-attribution. Recovery counts describe the preview only; they do not determine
-publication. The [blocker survey](remaining_startup_blockers.md) describes the
-earlier layout at `27c5124e6a` and subsequent trials.
-
 ## Bundle shape
 
 Measured at `@excalidraw/excalidraw` 0.18.1 (2026-11-10):

@@ -128,15 +128,14 @@ the boundary. Update downstream consumers when changing enum names.
 
 ## Checker and proofs
 
-Use the [Debundle plan](cli/PLAN.md#current-priorities) for dependencies
-and [SPEC.md](cli/SPEC.md) for the contract. Check reusable proof obligations
-on the actual linked schedule. Pair each rule with a fixture and a nearby
-unsafe control.
+Read [the algorithm](cli/ALGORITHM.md) before changing the checker and the
+[plan](cli/PLAN.md) before extending it. [SPEC.md](cli/SPEC.md) holds the contract.
+No rule may look at the form of a statement: extend the summary interpreter
+instead. Pair each new fact with a fixture and a nearby unsafe control.
 
-When changing a rule or assumption, refactoring the checker, or reporting
-a counterexample or failed proof, update [cli/ALGORITHM.md](cli/ALGORITHM.md#design-updates) in the
-same PR. Follow the [verification roadmap](cli/VERIFICATION_ROADMAP.md#recheck-after-a-change)
-to record the affected proof, caller and evidence.
+When the algorithm, a refusal or an assumption changes, update
+[cli/ALGORITHM.md](cli/ALGORITHM.md) in the same PR. When a step of the plan lands,
+remove it from [cli/PLAN.md](cli/PLAN.md).
 
 For a JavaScript regression, identify the underlying [ECMAScript operation](README.md#modeling-an-ecmascript-algorithm)
 and the other callers that share its law. Use the spec's vocabulary. Keep

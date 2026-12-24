@@ -35,8 +35,7 @@ uses [config.yaml](../fixtures/cli/bindings_initialized/config.yaml) to move onl
 then calls the original and split versions and checks the exception and value.
 Run `bbr test //devinfra/js/debundle/checker:corpus_bindings_test`.
 The mutable control still requires refusal without output because the original
-write succeeds. The [raw closure counterexample](const_writer/README.md) still
-applies before [common lowering](../SPEC.md#acceptance).
+write succeeds.
 
 ### Move a calculation ahead of an independent initializer
 
@@ -44,26 +43,6 @@ The [four arithmetic and call cases](../fixtures/cli/arithmetic_primitives/)
 keep the local binding with its reader. The [arithmetic corpus](../tests/corpus/corpus_arithmetic_test.mjs)
 now tests the source and emitted exports with strict comparisons and
 checks refusal for a changed snapshot and uninitialized reads.
-
-## Preview compatibility when migrating batch checks
-
-In the [WeakMap batch](../../checker/Checker/Test/ExplicitBatchOrderTest.lean), requesting
-`key.mjs` then `alias.mjs` gives an `up-to-stop` preview. The graph
-checker no longer retries with earlier requests. Requesting `table.mjs`
-first is a separate input with a full proof.
-
-The [CLI regression](../tests/bindings/retained_requests_test.mjs) checks both modes.
-Strict startup refuses without writing output even though the source
-finishes normally. `--placement-only` emits an importable preview, reports
-`up-to-stop` and omits `certificateStartup`.
-
-## Defect in an unmerged candidate
-
-The [raw closure mismatch](const_writer/README.md) concerns the evidence
-for the writer split. Replacing the imported assignment target with a local
-one in the checked function body hides a difference in stored code.
-Matching calls alone cannot justify that rewrite. Check the actual function
-read back from disk when proving a replacement rule.
 
 ## Confirmed public behavior mismatches
 

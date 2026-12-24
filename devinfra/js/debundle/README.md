@@ -67,8 +67,7 @@ The **debundle CLI**, `//devinfra/js/debundle`, checks
 an authored JavaScript split against the original program. The
 [contract](cli/SPEC.md#acceptance) requires explicit ordered requests for
 every owner and agreement on one suspending machine through startup.
-The [held reader fixture](cli/PLAN.md#after-startup-a-stateful-caller)
-also checks one client on the reinstalled output. Ordinary startup says
+Startup says
 nothing about arbitrary later calls. See the [CLI guide](cli/README.md)
 for current behavior and the [work queue](TODO.md#remaining-dispatch-order)
 for priorities.
@@ -185,8 +184,9 @@ and reparses the staged output in Lean before publication. The CLI needs no Node
 
 ## Further reading
 
-- [Proof glossary: source IDs, linked schedules and frames](docs/proof_glossary.md)
-- [Unchanged deferred functions and opaque calls](docs/deferred_call_equivalence.md)
+- [How the checker compares two statement orders](cli/ALGORITHM.md)
+- [Checker steps not built yet](cli/PLAN.md)
+- [Glossary](docs/glossary.md)
 - [Structural checker commands and Node comparisons](x/experiments/README.md)
 - [Historical scale measurements](x/experiments/README.md#5-how-far-does-the-check-scale)
 - [Lessons from the experiment](docs/lessons_learned.md)

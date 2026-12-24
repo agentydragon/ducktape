@@ -14,8 +14,6 @@ The editor spec now places `DEFAULT_ELEMENT_PROPS` and `ORIG_ID` in
 [constants.yaml](../../../spec/modules/editor/packages/excalidraw/constants.yaml).
 It groups `_newElementBase` and its ten callers in
 [newElement.yaml](../../../spec/modules/editor/packages/excalidraw/element/newElement.yaml).
-See the [source-order repairs](../../../deferred_placements.md#source-order-repairs-in-the-editor-and-main-chunk)
-for how the palette initializes before the defaults.
 
 ## Reproduce the historical placement
 

@@ -187,34 +187,28 @@ another; measure each change on the actual workload with output comparison.
    context construction both derive units from the program. Build a reusable
    decomposition once and feed both consumers. This overlaps #2. Medium effort;
    medium-low confidence.
-6. **Cache the changing capture window in schedule checks — 0–5% now.**
-   Maintain crossed units' capture and region information incrementally rather
-   than rescanning the window for each pivot. The payoff may grow with the
-   spec. See the [schedule scaling plan](schedule_check_scaling.md); it records
-   an earlier 497-unit batch where schedule checking itself was only about 1.5%
-   of the run. Medium effort; low confidence on the present workload.
-7. **Use typed selector-feature keys — 0–3%.**
+6. **Use typed selector-feature keys — 0–3%.**
    Feature indexing formats structural values into strings. A local typed-key
    experiment passed focused parity tests but was not timed; structural hashing
    may offset the allocation savings. Small effort; low confidence.
-8. **Intersect selector feature postings — 0–2% here.**
+7. **Intersect selector feature postings — 0–2% here.**
    `candidatePositions` selects the rarest required feature, then runs full
    matching on its candidates. Intersecting required-feature postings may
    cheaply rule out more candidates. It could help selector-heavy specs more;
    collect posting-size and matcher-work evidence first. Medium effort; low
    confidence.
-9. **Improve native lexer lookahead and punctuation dispatch — 0–3%.**
+8. **Improve native lexer lookahead and punctuation dispatch — 0–3%.**
    The [lexer](../../native_js/NativeJs/Lexer.lean) searches punctuation
    candidates, and parser lookahead can scan a token again. Direct dispatch or
    cached lookahead could reduce parsing work. Preserve longest-token behavior
    and run the parser differential corpus. Small-to-medium effort; low
    confidence.
-10. **Cache prepared source data across partial rebuilds — 10–40% on eligible
-    spec-only reruns, 0% cold.** Key parsed source and deterministic indexes by
-    input content and parser version. Bazel already caches fully unchanged
-    actions; this targets a changed spec with unchanged source. The cache must
-    preserve or recheck the same correctness guarantees. Large effort; low
-    confidence until an incremental-workload benchmark exists.
+9. **Cache prepared source data across partial rebuilds — 10–40% on eligible
+   spec-only reruns, 0% cold.** Key parsed source and deterministic indexes by
+   input content and parser version. Bazel already caches fully unchanged
+   actions; this targets a changed spec with unchanged source. The cache must
+   preserve or recheck the same correctness guarantees. Large effort; low
+   confidence until an incremental-workload benchmark exists.
 
 **TODO (pipeline, opportunity 10): cache dependency summaries across spec edits.**
 Today `startSummarizeModules` parses unchanged dependencies again when an

@@ -3,13 +3,13 @@
 Start with a JavaScript bundle and YAML describing which implementations
 belong together. The [contract](SPEC.md#acceptance) requires exact
 ordered requests, including `[]`, and one suspending machine. This guide
-describes the current CLI. See the [checker plan](PLAN.md#checker-structure)
-for the shared schedule decision and its proof obligations.
+describes the current CLI. [How the check works](ALGORITHM.md) explains
+which moves pass and how to read a refusal.
 
 For [real bundle work](../README.md#getting-started), pass
 [`--equivalence-only`](#equivalence-without-a-startup-witness) explicitly.
-The SemVer walkthrough below demonstrates the existing certified startup
-path with host promises.
+The SemVer walkthrough below uses the default mode, which also runs the
+original once in a reference world.
 
 ## Recover minified SemVer
 
@@ -70,62 +70,43 @@ behavior.
 
 For a successful verdict read `scope` (`ast` or `files`) and `agreement` together.
 Strict files require `all-budget-checkpoints`; strict AST checks establish a
-`reference-checkpoint` only. A preview reports `preview-observation` with
-`previewMachineGuarantee`, or `placement` without it. `guarantee` remains
-the layout classification. `proofRoute` identifies the saved schedule route,
-while `proofEvidence` identifies the stored proof (ordered links, a checkpoint
-family, identity or observation). Neither alone certifies startup. `entry` names the rooted program and `referenceFuel`
-is the machine budget, distinct from the wall-clock timeout.
-`presentation: "common-display"` means both sides use the requested spellings;
-a rename may change a function's observable name relative to the original text.
+`reference-checkpoint` only. A preview reports `preview-observation`. `guarantee`
+is always `all-outcomes`; it alone does not certify startup. `entry` names the
+rooted program and `referenceFuel` is the machine budget, distinct from the
+wall-clock timeout. `presentation: "common-display"` means both sides use the
+requested spellings; a rename may change a function's observable name relative
+to the original text.
 
-By default the CLI lowers the static dependency graph, checks the synchronous layout proof at every evaluator bound and runs the original on the suspending machine through the end of its job queue. The proof transfers that execution to the candidate in the same world with the same complete state. Ordinary success requires an `all-outcomes` proof and a startup witness for a world satisfying the selected host promises. A declined host request, unsupported operation, uncaught exception, exhausted fuel or timeout returns `rejected` before publishing.
-
-For every strict file output, including a changed evaluation order, the
-checker requires machine agreement at every fuel bound. This includes the first tick on
-the full linked schedules, before dropping inert declarations. A layout
-can pass the reference run but fail this check. The AST-only invocation
-does not publish files and keeps the reference-bound startup check.
+By default the CLI lowers the static dependency graph, [compares both statement
+orders](ALGORITHM.md) and runs the original on the suspending machine through the
+end of its job queue. The comparison holds in every admitted world and at every
+step bound, so that run also describes the split. A declined host request,
+unsupported operation, uncaught exception, exhausted fuel or timeout returns
+`rejected` before publishing. The AST-only invocation does not publish files.
 
 The verdict reports `mode: "certified-startup"`. The CLI runs the shared CoreJS startup world, which a deployment file can configure for a Window. On success, `certificateStartup` identifies the completed execution. The checkpoint includes module initialization and the FIFO drain of modeled Promise jobs, including jobs queued by resumed activations. A pending Promise with no runnable job does not imply more work. This checkpoint does not run later client calls, timers or the browser event loop. Startup certification makes no claim about them ([contract](SPEC.md#acceptance)).
 
-[Startup transfer](../checker/Checker/Startup/Transfer.lean) checks the installed programs at the same machine bound. Ordered schedules and supported prefix exchanges can transfer the complete state including paused frames before draining. [Direct exchanges](../checker/Checker/Machine/Exchange.lean) allow a suspension before the reordered declarations. The universal rule swaps `let` or `const` primitive literal initializers at distinct linked cells. For a [suspension-free prefix](../checker/Checker/SharedPrefix.lean), the checker can instead replay the same exchange indices on the machine in the probe world. It proves that both schedules produce their respective linked post-states in every world and display, so equality at the probe suffices.
-
-This transfer covers `const` declarations with primitive literals, initialized binding reads ([GetValue](https://tc39.es/ecma262/#sec-getvalue)), and zero-argument [Call](https://tc39.es/ecma262/#sec-call) to an ordinary non-proxy closure whose body only returns a numeric literal. Before [InitializeReferencedBinding](https://tc39.es/ecma262/#sec-initializereferencedbinding), the checker resolves each read in the state left by earlier declarations. It declines an uninitialized read or an unsupported call.
-
-For a single adjacent swap such as `const spare = 5; const alias = seed;`, the machine can instead run the common prefix in the selected world. It checks that `seed` has a value at that point, that the literal writes neither the source nor the destination of the alias, and that the entire reordered schedule matches the candidate, including captures. The [example](tests/scheduling/machine_exchange_test.mjs) reads a `var` assigned after an async call suspends. This check transfers startup for the selected world. File publication also requires an `all-outcomes` layout proof and machine agreement for every admitted world, display and budget.
-
 A stop during the job drain reports `reference.phase: "jobs"` and prevents publication.
 
-When a layout has a weaker certificate, the publication refusal includes `allOutcomesFailure`. It gives the first reason the exact check could not establish the layout and any associated units with their zero-based positions in both linked schedules.
-
 For a strict refusal at the source or startup transfer gate, read
-`startupBlocker` before interpreting the proof diagnostics. A source stop
-takes priority over a weak layout. For example, converting an object key
-can stop the reference machine even when a move also lacks a proof.
+`startupBlocker` first. A source stop takes priority over a refused layout. For example,
+converting an object key can stop the reference machine even when a move is
+also refused.
 
-| `startupBlocker`                                        | Evidence                                                                           |
-| ------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `missing-semantics`, `reference-world`                  | The machine lacks a rule or the selected world could not answer.                   |
-| `machine-fuel`, `reference-timeout`, `transfer-timeout` | A machine step limit or one of the two wall-clock limits was reached.              |
-| `source-throw`, `engine-error`, `promise-violated`      | The source threw, stopped on an engine error or violated a premise.                |
-| `world-admission`                                       | The source completed but the world did not meet the selected premises.             |
-| `schedule-proof`, `startup-transfer`                    | The source completed but the layout proof was too weak or startup transfer failed. |
+| `startupBlocker`                                        | Evidence                                                                    |
+| ------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `missing-semantics`, `reference-world`                  | The machine lacks a rule or the selected world could not answer.            |
+| `machine-fuel`, `reference-timeout`, `transfer-timeout` | A machine step limit or one of the two wall-clock limits was reached.       |
+| `source-throw`, `engine-error`, `promise-violated`      | The source threw, stopped on an engine error or violated a premise.         |
+| `world-admission`                                       | The source completed but the world did not meet the selected premises.      |
+| `schedule-proof`, `startup-transfer`                    | The source completed but the layout was refused or startup transfer failed. |
 
 To find a unit in a minified bundle, read `unit.source.module` and take
 `text.slice(...unit.source.range)` in JavaScript. The optional range gives
 half-open UTF-16 offsets in that original file. For `const x = 1, y = 2;`,
 the second unit points to `y = 2`. Other statements use their full span.
 Synthetic units have no range. The same lookup works for the units in
-`refusal.scheduleFailure` and the exchange inventory below.
-
-Pass `--report-exchanges` to include the saved adjacent-exchange refusal when
-a layout earned a weaker guarantee. In `allOutcomesFailure.exchangeInventory`,
-`checked` counts script positions through the refused pair, including positions
-covered by grouped proofs. `refusals` names that pair. `untested` lists subsequent
-requested pairs in order, assuming each preceding swap took place. `units`
-locates both sets of IDs in the source and candidate. Reporting never runs the
-checker again. A final capture mismatch or invalid position has no refused pair.
+`refusal.scheduleFailure`.
 
 ### Equivalence without a startup witness
 
@@ -152,15 +133,10 @@ call ahead of a different host call can change their order and is refused.
 An accepted verdict reports `mode: "equivalence-only"`. It means there is
 [no observable difference](SPEC.md#acceptance) between the original and the
 graph reinstalled from the staged files, in any CoreJS world that keeps the
-assumptions you named. The
-`guarantee` field says which proof was found:
-
-- `all-outcomes` (`agreement: "all-budget-runs"`): equal results at every
-  evaluator budget, including model stops.
-- `up-to-stop` (`agreement: "observable-runs"`): equal normal results,
-  thrown values and effects. If startup throws or stops, private state that
-  nothing can reach any more may differ. For example, the split of
-  `setup(); const limit = 5;` may initialize `limit` before `setup()` throws.
+assumptions you named. `guarantee: "all-outcomes"` with `agreement:
+"all-budget-runs"` means equal results at every evaluator budget, including
+throws and model stops. For example, `setup(); const limit = 5;` keeps its
+order: if `setup()` throws, `limit` must stay uninitialized in both programs.
 
 Equivalence skips reference execution and omits `reference`, `referenceFuel`
 and `certificateStartup`. The proof does not establish that the model covers every
@@ -173,9 +149,9 @@ another file needs `import-meta-absent-env`: the host sets `import.meta` for
 each file, so the bundle cannot show that both files would read the same value.
 
 This mode requires file output, full lowering and an atomic request without
-deployment settings. If the final schedule has neither proof, see `refusal.scheduleFailure`
-for the failed exchange and its source locations. Pass `--report-exchanges`
-to see which exchanges kept an accepted split from `all-outcomes`.
+deployment settings. If the orders cannot be shown equal, see
+[`refusal.scheduleFailure`](ALGORITHM.md#refusals) for the two statements and
+how the programs could differ.
 
 ### Try authored layouts before publishing
 
@@ -206,7 +182,7 @@ parsed entry, fully lowered graph and original link. Each proposal starts
 from that graph and checks its own selection, candidate link and proof
 with fresh receipts. The CLI prints one JSON line per layout in order,
 continues after refusals and exits 1 if any layout was rejected. Trials
-exclude `--frame-map`, `--max-import-depth` and `--report-exchanges`.
+exclude `--frame-map` and `--max-import-depth`.
 
 For selector edits, use the same arguments and JSON with
 `--selector-batch` in place of `--trial-batch`. Each successful row has
@@ -284,7 +260,7 @@ index, elapsed milliseconds and provisional or rejected status.
 
 ### Placement preview
 
-For placement development, pass `--placement-only` before the input arguments. This mode can emit a preview of checked moves with incomplete startup or a weaker proof. Its verdict reports `mode: "placement-only"`. The same mode is available to an explicitly configured preview materialization. [CLI regressions](tests/runtime/certified_startup_test.mjs)
+For placement development, pass `--placement-only` before the input arguments. This mode can emit a preview of checked moves whose startup run is incomplete. The layout check is the same. Its verdict reports `mode: "placement-only"`. The same mode is available to an explicitly configured preview materialization. [CLI regressions](tests/runtime/certified_startup_test.mjs)
 
 ## Standalone ECMAScript deployment
 
@@ -370,8 +346,7 @@ realm. It applies only to the original WeakMap constructor.
 }
 ```
 
-The [machine proof](../EsmSplit/CoreJS/NativeSourceCall.lean) follows the
-saved method's heap object through dispatch and reply decoding. Calling the
+Dispatch follows the saved method's heap object. Calling the
 original method reads no `Symbol.toStringTag` getter. A replacement method
 runs its own code. Neither source record supplies a tag observation, and
 the tag observations below supply no constructor source.
@@ -511,9 +486,7 @@ observations cannot rule out a temporary replacement.
 Only the [closed bodies](../EsmSplit/CoreJS/Runtime/ECMAScript/Function/Dynamic.lean)
 supported in the isolated reference world can compile. Each source record
 covers an ordinary zero-argument call on its own builtin. No source is
-supplied for JavaScript functions. The [proof](../checker/Checker/NodeVmSource.lean)
-shows that reading any measured source preserves the compilation state for the
-next unobserved request, including calls to previously compiled functions.
+supplied for JavaScript functions.
 
 The [optional Node observations](#pinned-node-function-source) above can be
 included when measured in this same VM. For example, the constructor's
@@ -755,15 +728,12 @@ receiver and argument order.
 transition. Each move is planned as on its own: its selection, target and
 `importOrder` are checked against the layout the earlier moves leave. The
 linked graph is checked once, after the last move.
-[`GraphState.check`](../checker/Checker/Graph.lean) calls
-[`checkMoveNaming`](../checker/Checker/Schedule.lean) for the schedule, then checks
-each original module's public cells. Every graph move is checked against the original
-program, not the previous state, so a batch has the guarantee of its moves one
-at a time: `Preserves` from the original graph to the final layout, in every
-world that satisfies the [host profile](#host-promises)'s stable intrinsics
-(`GraphState.preservesBaseline`). The separate [common validator](../checker/Checker/Common/Next.lean)
-stores a machine certificate. For that case the theorem gives equal machine
-checkpoints and program results in every world at every display and budget.
+[`GraphState.check`](../checker/Checker/Graph.lean) [compares the two
+orders](ALGORITHM.md), then checks each original module's public cells. Every
+move is checked against the original program, not the previous state, so a batch
+has the guarantee of its moves one at a time: `all-outcomes` from the original
+graph to the final layout, in every
+world that satisfies the [host profile](#host-promises).
 An import-free input with a batch takes the graph route.
 
 **Accepted sets.** A batch checks the final layout. It may pass through a
@@ -776,12 +746,10 @@ list any request that must survive after its last named use moves
 **Refusals.** A refused batch is one refusal of its operation, with
 `implicated`: the positions (from 1) of the moves that select a unit the
 refusal names. A move that cannot be planned is implicated alone. A schedule
-refusal names the first pair of units that cannot exchange; an export refusal
+refusal names the statements where the two orders part; an export refusal
 names the units that declare or read the changed public names. `implicated` is
 absent when the refusal names no moved unit. A refusal reports only the first
-failure, and a linked-pivot refusal can turn on units outside the named pair
-(`unit 2211 has access to the moved region of unit 2216`), so `implicated` is
-a lead, neither minimal nor complete.
+failure, so `implicated` is a lead, neither minimal nor complete.
 
 **Authored layouts.** Check all owners in one batch. A refused owner
 or requested rename blocks publication. To check a smaller split, supply
@@ -807,12 +775,8 @@ is the message a strict run prints after `operation N:`.
 
 **Soundness.** For a fixed initial state and step function,
 [`applyKeepGoing_replay`](../checker/Checker/Graph.lean) proves that strict replay of
-the reported one-based positions recovers the whole state, including the
-levels recorded by the request-file CLI. A refusal leaves that state unchanged.
-On the graph path, `GraphState.applyKeepGoing_orderedLinks` recovers the
-original and final installed programs' ordered links when the retained layout
-has the ordered tag. Equal runs from an initializer exchange alone do not
-give that tag. The authored-spec converter has its own loop, described below.
+the reported one-based positions recovers the whole state. A refusal leaves that
+state unchanged. The authored-spec converter has its own loop, described below.
 
 Every check compares the current layout with the original program, never with
 an earlier operation. An operation that depends on a skipped one is checked
@@ -847,177 +811,28 @@ assignment, and a live array shared with the consumer.
 
 Initializers can combine primitive values and module binding reads with unary,
 binary, logical, and conditional operators. Calls and property reads, including
-optional chains, can be opaque initializers. If every initializer is a literal
-or a binding read and the source consists entirely of those declarations, Lean
-can accept a change in execution order that preserves every modeled outcome.
-See [Uncaught exceptions](#uncaught-exceptions).
+optional chains, may also run as opaque initializers.
 
-When the source contains a computed or opaque initializer, a closure, or
-a retained expression, `if`, block, or `try` statement, each move checks
-the linked evaluation order. Lean brings each requested unit forward across
-its intervening neighbors. It can exchange `const`, `let` and `var`
-initializers that write distinct linked cells when each is a primitive literal
-or numeric arithmetic on proved numbers. A `var` initializer needs a writable
-cell from linking. Each exchange checks the reads in the prefix
-where they would execute, then passes the same state to the remaining units.
-The [initializer exchange fixture](fixtures/initializer_exchange/) reaches the
-same order in one move and in two successive moves. Its Node consumer observes
-the same startup call and exported result in both layouts. The
-[var exchange fixture](fixtures/var_exchange/) exercises mixed declaration
-kinds and a refused early read of a `var` cell.
+Every move checks the linked evaluation order of all modules. The checker
+follows both orders through the statements it can run, and requires the same
+statement and equal memory at each one it cannot, such as an unknown call.
+[How the check works](ALGORITHM.md) describes this in full. In practice:
 
-A function expression can cross a closed primitive initializer in either direction
-when each declaration writes its own region. Creating the function captures live
-cell addresses, so even a function that will read the other binding can move.
-Its object, prototype and any self-binding get the same addresses under its original
-unit identity. Calling the function during initialization can read the binding
-immediately, as the [eager-call refusal](fixtures/initializer_exchange/eager.mjs) shows.
-
-A **pivot** is a unit the checker moves ahead of a group of other units.
-When no such exchange applies, an allocation-only declaration can still
-serve as a pivot, even across effectful or opaque units.
-Lean proves that it cannot throw where it now runs, so it cannot suppress an
-effect the source runs first
-([machine allocation budgets](../checker/Checker/Machine/Compose.lean)): its
-initializer is made of primitives, binding reads, functions, regular
-expressions, literal arithmetic, local unary operators, arrays, object
-literals with string keys and classes whose static fields read no binding,
-and every binding it reads or writes is initialized at that point. Other
-declarations stay in order. Each object and
-binding it allocates lives in its statement's own region
-([`State.lean`](../EsmSplit/CoreJS/State.lean)), so allocation order does
-not change any address. The checker refuses the move if, in the linked state,
-any stored pointer reaches that region, for example a hoisted function that
-reads the binding. It also refuses if a crossed or earlier unit captures a
-binding there, including through an opaque statement's captures. Either could
-observe the binding before initialization, where the source throws a
-`ReferenceError`. The proof
-([schedule check](../checker/Checker/Schedule.lean))
-relates normal completions and uncaught exceptions; see
-[Uncaught exceptions](#uncaught-exceptions).
-
-A pivot may cross a
-nonempty run of `const` or `let` function initializers when every closure
-captures a binding in the pivot's region. The checker also proves that both
-the pivot and crossed initializers are quiet, complete, local allocations,
-that their linked regions are distinct, and that the prefix cannot already
-reach those regions. Because the crossed window contains only closure
-initializers, it cannot call a closure or hand one to a host before the pivot
-initializes the captured binding. The
-[deferred capture fixture](fixtures/deferred_capture/) checks a post-initialization
-call, the exported live aliases and the function's name and source text; its
-controls refuse an earlier call and a host hand-off.
-
-A crossed closure initializer, including `var`, may also capture the pivot in
-a deferred body. The checker tries postponing that initializer until after
-the crossed window in both schedules. Every temporary move must pass the
-ordinary completion and frame checks. The checker then exchanges the pivot
-and restores the closure's position. Independent startup effects may remain
-between the two initializers. An immediately following declaration that only
-copies the closure's binding can move with the closure during the proof. Each
-temporary crossing still checks both bindings, including calls and host
-hand-offs through the alias. [Crossed capture fixture](fixtures/crossed_capture/)
-
-A previously evaluated class or function initializer may also capture the
-pivot in a deferred body. The checker temporarily postpones that initializer
-until after the exchange, proves the pivot move, then restores the initializer
-to its place in the candidate prefix. If the next declaration is another
-deferred class or function that captures the first, the checker may postpone
-the pair in order. Each declaration must pass the ordinary completion and
-frame checks at every temporary crossing. An intervening call through the class
-or function, or handing it to an opaque consumer, can expose the captured
-cell and prevent the move. [Prefix capture cases](tests/bindings/capture_group_test.mjs)
-
-The checker can apply the same postponement during a temporary exchange
-when its region witness names another observer in the prefix or crossed
-window. It checks up to three successive capture witnesses per proof branch.
-The leaf exchanges still require the ordinary completion and frame proofs.
-[Prefix and crossed capture fixture](fixtures/prefix_and_crossed_capture/)
-
-A hoisted function's declaration step can sit in the crossed window while its
-closure already points into the moved region. The checker can omit inert steps
-from the frame check: linking installed those closures in both programs, and
-the steps leave the running state unchanged. The check still starts from the
-full linked heap. A call, alias or hand-off in an executing unit can make the
-closure reachable and prevent the move.
-
-The [effect exchange fixture](fixtures/effect_exchange/) keeps an IIFE that
-writes a global registry first in the entry, and moves a table, an arrow and a
-class past it one at a time. Its consumer observes the same registry, values
-and identities.
-
-An initializer may read bindings of other statements, such as an index object
-over moved tables. Lean then also protects each read binding's region
-([`LinkedPivotRead.lean`](../checker/Checker/LinkedPivotRead.lean)): no
-crossed unit may capture a binding there, and the linked state may hold no
-pointer into it. Before the moved declaration, only the region's own
-allocation-only declaration may touch it. So crossed code cannot write the
-read bindings, and the moved initializer reads the same values. Lean also
-proves that such a declaration does not throw where it now runs
-([machine reads](../checker/Checker/LinkedPivotRead.lean)): its
-initializer is made of primitives, binding reads, arrays and string-keyed
-object literals, and each binding it reads exists at link time and is
-initialized by its own lexical declaration among the units placed earlier.
-Otherwise the move is refused (`may read a binding before its
-initialization (TDZ)`). The
-[index exchange fixture](fixtures/index_exchange/) moves two tables past an
-effectful prologue, then the index object over both.
-
-A declaration reading a fixed-key path such as `o.k.j`, or Number arithmetic over bindings, can run
-ahead when Lean knows the value in both schedules
-([machine projection](../checker/Checker/Machine/Projection.lean)):
-`o` holds a record literal with distinct static keys. Each lookup must resolve
-to its own data property, and the last lookup must return a primitive literal.
-Each intermediate property must hold a fresh record literal with distinct
-static keys. The proof substitutes the same value at the same evaluator
-depth in both schedules. After a refusal on the original rows, the checker
-prepares receiver facts at crossing reads in each order. It can
-keep a flat record's primitive fields across an effectful call. It checks
-that the binding and new record belong to the same region, then checks a
-closed set of regions that excludes them. Each executing unit must stay
-inside that set, including code that can run via a capture or host callback.
-An unreachable hoisted closure may still capture the binding. A local
-initializer can also allocate a method that captures it in an excluded
-region when the locality proof shows that only that region changes.
-For a class with literal methods, the checker can carry the constructor fact
-through steps that preserve its binding and region. A subclass can use the
-base constructor's own data `prototype` to prove that heritage lookup runs
-without invoking code. The checker verifies that building the subclass only
-writes its own excluded region.
-For `new Set([o.k])`, the projection checks the own read after the global lookup
-and uses the resulting primitive to check whether construction can reach
-the record. Under `ecmascript`, the intrinsic constructor can also
-preserve prefix facts through its iterator and adder checks.
-A getter or a prototype lookup supplies no
-own data descriptor. A lexical declaration also needs an allocated binding cell. Every statement
-preserves the presence of cells allocated by linking, including across opaque calls.
-The proof uses replacements that match by unit identity, syntax and linked
-captures. When one schedule cannot establish the same replacement, the
-checker uses the original statement in both schedules and checks the move
-with the common replacements.
-For a single lookup, the checker can also prove the result is `undefined`.
-It checks that the fresh record omits the key, that its prototype is the
-null-terminated intrinsic root, and that the root lacks the key. The explicit
-`object-prototype-own-absent:<key>` promise preserves that last fact through
-the crossed prefix. A promise for another key cannot justify the read.
-The same receiver facts decide `"key" in record`. A known own primitive
-field, including one containing `undefined`, proves presence without a host
-promise. A missing field needs the matching prototype-key promise. In
-`"key" in record ? a : b`, a primitive literal in the selected branch
-suffices. The other branch can contain a throwing call. The projected guard
-and result preserve the source evaluator's fuel boundaries.
-The
-[stable member read fixture](fixtures/stable_member_read/) moves
-`chosen = sizes.large` past a host call.
-
-An object or array literal can also include these reads among allocation-only values,
-as in `{ fontFamily: FONT_FAMILY.Excalifont, size: 20 }`
-or `["plain", variants.large.file]`. The
-[nested member read fixture](fixtures/nested_member_read/) moves both kinds of
-literal past a host call. The [two-hop member read fixture](fixtures/two_hop_member_read/)
-moves a const array reading a nested const record ahead of an allocation-only declaration or a host call.
-The [deep member read fixture](fixtures/deep_member_read/) follows three and four
-own data descriptors from the same root.
+- Declarations between two unknown statements may change places when each reads
+  the same values as before. The
+  [initializer exchange fixture](fixtures/initializer_exchange/) reaches the same
+  order in one move and in two. The [var exchange fixture](fixtures/var_exchange/)
+  mixes declaration kinds and refuses an early read of a `var` cell.
+- A function may move ahead of a binding that it captures, because creating it
+  reads nothing. Calling it too early reads the binding, as the
+  [eager-call refusal](fixtures/initializer_exchange/eager.mjs) shows.
+  [Deferred](fixtures/deferred_capture/) and
+  [crossed capture](fixtures/crossed_capture/) fixtures.
+- A property read such as `sizes.large` may move while the checker knows the
+  object. The [two-hop](fixtures/two_hop_member_read/) and
+  [deep member read](fixtures/deep_member_read/) fixtures follow nested records.
+- Nothing moves past an unknown statement, not even `const limit = 5`: the
+  statement could throw, and then only one program would have set `limit`.
 
 A supported `export default <expression>` stays in its original module and
 evaluates once, in the checked statement order. The default import sees the
@@ -1034,7 +849,7 @@ Any single-name declaration whose initializer lowers can move, including
 with opaque bodies. The initializer runs as one unit of the checked schedule,
 so an effectful one moves only together with the units around it that keep
 its order, e.g. a contiguous run peeled into a new module; moving it past
-another effect is refused (`cannot exchange units`). A destructuring
+another effect is refused. A destructuring
 declaration, with all of its declarators, is likewise one unit: its getter
 reads, iterator steps and defaults keep their order, and it exports every name
 it binds ([destructuring test](tests/bindings/destructuring_test.mjs)). Other units move
@@ -1052,9 +867,8 @@ move around each under the same schedule checks. A unit containing a direct
 
 Any top-level `if`, block, `try`, loop, `switch`, labeled statement or `throw`
 can also move, as one unit of the checked schedule. It moves only where its
-order is kept, e.g. with the neighbours around it, and never ahead of an
-earlier effect (`cannot exchange units`): a world request or a statement that
-may throw cannot run ahead. Each `var` it declares moves with it and is
+order is kept, e.g. with the neighbours around it, and never past an unknown
+statement. Each `var` it declares moves with it and is
 exported to the units that read it. Modules are strict, so a function declared
 in a nested block stays block-scoped. The
 [control-flow move test](tests/runtime/control_flow_move_test.mjs) covers each kind.
@@ -1148,8 +962,7 @@ literals with string keys, regular expression literals, primitive literals and
 reads of other bindings. The [data tables fixture](fixtures/data_tables/)
 moves three tables into one module and an index object that aliases them into
 another. Its consumer checks the shared identities, a mutation seen through the
-index, and regular expression state. Such a declaration can cross earlier
-statements with effects under the rule above.
+index, and regular expression state.
 
 A class declaration and a class expression bound by `const`, `let` or `var`
 move alike: the definition is one unit of the linked schedule. Its heritage,
@@ -1157,9 +970,7 @@ computed keys, static fields and static blocks run while that unit runs, so a
 definition that calls code moves only where its order relative to other
 effects is kept. Method, accessor and constructor bodies run later and may use
 any lowered syntax, including bodies Lean keeps opaque. Like any binding, the
-class must move with its writers. A class without heritage whose definition
-only allocates (fixed keys, static initializers under the allocation-only rule
-above) can cross earlier effects. A subclass cannot move ahead of its parent
+class must move with its writers. A subclass cannot move ahead of its parent
 class if the parent stays behind. The
 [class definitions test](tests/bindings/class_definitions_test.mjs) runs each shape (a
 self-reference through the class's own name, `super`, static fields and
@@ -1177,8 +988,7 @@ and static private fields, methods and accessors, a getter without a setter,
 `#x in o` in methods and in a static block, a subclass with a private field that
 calls `super`, and a factory evaluating one class body twice. Its consumer
 checks brands, counts and the `TypeError` for a foreign receiver or a missing
-setter. A class with private names allocates its tables in a call, so it never
-runs ahead of an earlier effect. A private method or accessor resolves `super`
+setter. A private method or accessor resolves `super`
 from the prototype, or from the class for a static one, like a public method.
 The [private super fixture](fixtures/private_super/) moves a subclass whose
 private methods and accessors read, call and assign through `super`, after its
@@ -1233,13 +1043,9 @@ its well-known members follow from ECMA-262 without a further premise
 object around a class with a generator `[Symbol.iterator]`, a
 `[Symbol.toStringTag]` getter and a static computed field. Its consumer
 iterates the class. The class itself moves with the constants its keys read,
-never ahead of them. Under `ecmascript`, a base class with methods and
-accessors keyed by string literals or the ambient `Symbol.iterator` can also
-run ahead when the linked schedule check succeeds. The
-[iterator class fixture](fixtures/symbol_keys/advance.mjs) moves the class
-ahead of a logging prologue and checks iteration and the method's name.
-The [symbol keys test](tests/runtime/symbol_keys_test.mjs) checks refusals when the host
-promise is absent and when a local `Symbol` getter supplies the key.
+never ahead of them.
+The [symbol keys test](tests/runtime/symbol_keys_test.mjs) checks refusals when the class
+would run ahead of those constants and when a local `Symbol` getter supplies the key.
 
 Select a top-level expression statement by its original ordinal in `units`.
 The new module evaluates the whole expression, including its receiver, property
@@ -1378,7 +1184,6 @@ runs in source order as a separate opaque unit with its own captured cells.
 The captured member is read from the current world. A present field key can
 therefore call user code or throw. If the bindings or syntax fail the check,
 the whole module uses its ordinary opaque stand-in.
-[Field helper and cache regression](tests/runtime/bounds_cache_write_test.mjs) · [Alias and callback writes](tests/bindings/field_alias_test.mjs)
 
 Debundle collects typed stand-in summaries in Lean. The resolver refuses
 direct `eval` in stand-in modules. `--lower-all` lowers every module instead.
@@ -1386,9 +1191,7 @@ direct `eval` in stand-in modules. `--lower-all` lowers every module instead.
 An ordered layout relates the two installed CoreJS programs, including
 any stand-ins. In the [BigInt example](tests/publication/static_graph_test.mjs), the placement
 check reports `all-outcomes` for a move that keeps the provider first. The
-reference world stops at that provider before the moved unit runs. The
-[ordered graph test](../checker/Checker/Test/MoveTest.lean) checks that both installations
-contain the opaque provider and that deployment startup refuses the graph.
+reference world stops at that provider before the moved unit runs.
 Certified mode and `--placement-only --lower-all` both reject the BigInt
 literal during decoding.
 
@@ -1403,10 +1206,6 @@ modules; the guarantee still covers every world. A move whose proof needs an
 untouched module's concrete values, for example to run an initializer that
 reads one of its bindings ahead of an effect, can be refused where the
 lowered module would have allowed it.
-
-Revisit: the premise could be replaced by frame checks quantified over any
-prefix heap that keeps the region discipline, so that the proof would not
-depend on how the world models the module.
 
 ### Dynamic imports and `import.meta`
 
@@ -1464,8 +1263,8 @@ The proof does not model module loading. Lean checks these facts:
   bare specifier under `--browser-empty-import-map`.
 - Every original module's public names resolve to the same live cells, as for
   any move.
-- Each move preserves normal completion of the static graph, including the
-  final state, and every uncaught exception (see
+- Each move preserves the run of the static graph, including its final state
+  and every uncaught exception (see
   [Uncaught exceptions](#uncaught-exceptions)). The graph has no top-level
   `await`.
 
@@ -1777,27 +1576,11 @@ differ, even if current values coincide. A failed schedule check gives
 not establish that JavaScript would behave differently. Other refusals
 can omit the field.
 
-When the linked schedule checker refuses, `scheduleFailure` retains its
-`obligation`, any named `movedUnits` and `crossedUnits` with source and
-candidate module positions (zero based), and the exact exchange refusal. The
-`reason` names the pair that stopped the last comparison tried, which can be a
-later pair than the exact one. If one of the two reads a global as its first
-action and crosses another unit that does the same, the `reason` names those
-two units and the globals instead. If that pair's later unit may throw, the refusal
-carries `obligationCode: structural_initializer_may_throw_ahead` and the
-unit's linked ID in `pivotUnit`. For a recognized ordinary enum, `missingHostPromises` lists the missing prototype-key premises for its fresh-allocation rule. The linked cell and crossed-window checks still apply. A `regionWitness` records the protected region, its declaring `unit` when the
-region belongs to one, and the `pivotUnit` that would move. Its `subject`
-identifies the pivot's allocation and known bindings, or the specific binding
-the pivot reads. Binding addresses carry their region and index. A
-`window-scope` cause gives the accessing unit's position in that check
-(`already-evaluated` or `would-be-crossed`) and whether it captures a node or
-runs in the protected region. A `linked-state` cause can follow an actual path
-from a window capture, a record, or a host-held object into the protected
-region. Closure steps identify the capture by name or opaque capture slot
-when available. The frame check treats a captured binding as available to
-the unit, including when the capture is only used inside a deferred body.
+When the comparison of the two orders refuses, `scheduleFailure` says which
+statements swapped, where each order stood and how the programs could differ.
+[Fields and what to do](ALGORITHM.md#refusals)
 
-For an order refusal, find the affected statements in `namedUnits` using
+For an order refusal, find the affected statements in `scheduleFailure.units` using
 [`source.range`](#certified-startup). Follow each `candidate.module` through
 `scheduleFailure.candidateOrder` by its `firstImporter` back to the entry
 (`null`). Rows list modules on these routes in candidate evaluation order.
@@ -1848,9 +1631,8 @@ load the emitted entry and each selected module in Node.
 
 ## Sequential placement
 
-At each step Lean derives the cumulative placement from the current graph,
-checks it against the original program, and proves that the current and
-next programs agree on normal completion and uncaught exceptions. Only the final graph is
+At each step Lean derives the cumulative placement from the current graph and
+proves it equal to the original program. Only the final graph is
 emitted.
 
 The [computed-initializer fixture](fixtures/computed_initializer/) moves
@@ -1863,17 +1645,6 @@ The [initializer-exchange fixture](fixtures/initializer_exchange/) first moves
 `scale` into a new module. It then extracts `const code = 1` so it runs before
 `const answer = scale * 7`. The entry still calls `report(42, 1)` once and
 exports `result = 43`.
-
-The [computed-keys fixture](fixtures/computed_keys/) moves
-`var sizes = { [small]: 100, [large]: 1e3, [2 * 3]: "six", [null]: true }`
-ahead of `report("sizes")`. A computed key may be a primitive literal,
-literal arithmetic, or a read of a binding that holds a primitive other than a
-symbol: as linked, or from its declarer's literal initializer. `ToPropertyKey`
-on an object runs user code, so a key binding holding an object is refused.
-Key reads count as reads, so the crossed units cannot write them.
-The linked projection also handles a computed key whose own record property
-has a known string value. Its proof preserves the cost of evaluating the read
-and the order of the property's key evaluation and value evaluation.
 
 The [opaque-initializer fixture](fixtures/opaque_initializer/) extracts a call
 to `registry.make(seed)` and a read of `registry.current`. The host records
@@ -1976,78 +1747,12 @@ an implicit assumption of the operation implementation.
 
 ## Uncaught exceptions
 
-Every accepted move preserves both kinds of outcome ([`Equivalent .endings`](../EsmSplit/CoreJS/Equivalence/SuspendingEquivalence.lean)), and the
-guarantee composes across chained moves:
+An accepted split throws the same value at the same point as the original, with
+the same memory, output and pending jobs. It also stops at the same statement
+when a run reaches code the model does not define. Nothing after a stop is
+modeled, so nothing after it is claimed.
 
-- **Normal completion.** In each modeled host, if either program finishes
-  normally, the other finishes with the same final state, including output and
-  host effects.
-- **Uncaught exceptions.** If either program lets an exception escape module
-  evaluation, the other lets the same thrown value escape, with the same output
-  and host effects at that point. The heap the host can reach then is the same:
-  every object and binding reachable from the thrown value or from objects
-  already handed to the host (`View`).
-- **Stops**, at level `up-to-stop` or `all-outcomes`. A run that reaches code the model
-  does not define ends `unknown`. If either program stops, the other stops with
-  the same output, host effects and heap reachable from handed objects
-  (`StopEquivalent`). Nothing after a stop is modeled, so nothing after it is
-  claimed. `Preserves` alone says nothing about runs that stop.
-
-The verdict's `guarantee` names what the published output's check established
-against the original (`Strength`); `guarantees` lists it per accepted move or batch:
-
-| Level          | Established                                                   | Rule                                                  |
-| -------------- | ------------------------------------------------------------- | ----------------------------------------------------- |
-| `all-outcomes` | equal runs at every bound and in every world, states included | exact order or exact exchanges                        |
-| `up-to-stop`   | `Preserves` and `StopEquivalent`                              | linked pivot moves and capture-group rotations        |
-| `endings`      | `Preserves` only                                              | a rotation whose units are not all proven to complete |
-
-Two moves can both establish `all-outcomes` and give Lean clients different
-evidence. In the [linked schedule test](../checker/Checker/Graph/Test/TraceTest.lean),
-moving an inert `var` declaration past two initializers keeps the executable
-order. The checker returns `OrderedLinks` for the original and split programs,
-even when exchanges are allowed. Reversing the two independent initializers
-requires an exact exchange. It proves equal runs without preserving order.
-
-With exchanges disabled, the same reversal fails at executable position 0.
-The checker's `scheduleDifference` identifies the two unit IDs. Restoring
-the original order and importing the other provider's cell as `a` gives a
-binding mismatch at position 2, even though both cells hold `7`. These
-positions count only executable units, starting at zero. Both checks refuse
-the changed capture.
-
-A capture-group rotation ([capture group test](tests/bindings/capture_group_test.mjs)) reaches
-`up-to-stop` when every rotated unit passes the completion check and the units
-before the group cannot reach their regions: the group then never stops, so a
-stop lies before or after it in both orders. Otherwise a rotated unit may stop,
-its local frame says nothing about a run that stops, and the move gets `endings`.
-
-For an allocating pivot Lean proves normal completion at the new position.
-A subclass or enum IIFE can run ahead of several independent declarations
-when the checker proves the reverse move of each declaration. Each check
-uses the prefix left by the preceding exchange. Enum assignments can still
-invoke inherited setters or throw. An initializer that reads one of the
-crossed declarations can observe its TDZ and fails the reverse check. [Completion proof](../checker/Checker/Machine/Compose.lean)
-and [adjacent exchange tests](tests/scheduling/adjacent_exchange_test.mjs).
-
-An ordinary string enum such as `var Kind = (r => (r.first = "one", r.second = "two", r))(Kind || {})`
-can also cross an observable call. Supply `--host-promise object-prototype-own-absent:first`
-and `--host-promise object-prototype-own-absent:second` when the deployment meets both
-conditions. The checker resolves `Kind` to its linked mutable cell, verifies that it
-starts undefined, and proves neither prefix can reach its region. It checks the
-null-terminated intrinsic prototype and every distinct first-written key at link
-time and carries just those observations through the crossed units. The original
-arrow, argument, parameter cell, data properties and returned identity are preserved.
-
-The same rule accepts numeric pairs such as `r[(r.high = 4)] = "high"`.
-The inner assignment writes the number to `high`. The outer assignment uses
-that number as the property key and writes the string `"high"` to `"4"`.
-Supply the prototype-absence promise for each of those keys. One initializer
-can mix numeric pairs and string fields. All keys must be distinct after
-number-to-string conversion, including across both kinds of assignment.
-[Enum proof](../EsmSplit/CoreJS/Machine/MachineEnumBody.lean)
-
-If each unit can throw, reordering them can change which exception escapes.
+If two statements can throw, reordering them can change which exception escapes.
 The checker refuses this move of unit 1 (`second`) into `second.mjs`:
 
 ```js
@@ -2058,10 +1763,6 @@ export const result = second;
 
 The original throws a `ReferenceError` naming `first`. Running `second` first
 would throw one naming `second`.
-
-Without a completing pivot on either side, initializers keep their order.
-Examples outside the completion fragment include `!binding`, an object literal with duplicate keys, or
-a class whose static field reads a binding.
 
 ## Reference run
 
@@ -2138,7 +1839,7 @@ publication. A startup witness requires a normal drain and an admitted world.
 If module evaluation stops, the entry reports `before-stop` when every
 selected unit completed, `after-stop` when none did, and `straddles-stop`
 otherwise. A move marked `after-stop` has no modeled behavior in this
-world after the stop, whatever its level.
+world after the stop.
 
 ### Fresh global properties in the reference run
 
@@ -2195,10 +1896,11 @@ promises sit in one flat list. A bundle such as `ecmascript` is itself a
 promise that implies finer ones. `--host-promise ID` (repeatable, a leading
 flag in every mode) puts a promise and what it implies in force
 ([`HostPromise.lean`](../EsmSplit/CoreJS/Host/HostPromise.lean)). Each accepted
-move then preserves normal completion **and** uncaught exceptions
-([Uncaught exceptions](#uncaught-exceptions)) in every host that satisfies
-them: they are the hypothesis `HostPromise.Worlds`, not axioms. Neither
-guarantee is weakened. Refused: an unknown id; a promise given twice,
+move is then proved `all-outcomes` in every host that satisfies
+them: they are the hypothesis `HostPromise.Worlds`, not axioms. When comparing
+statement orders, the checker uses a promise only
+[until the first statement it cannot follow](ALGORITHM.md#host-promises),
+because such a statement could replace the global. Refused: an unknown id; a promise given twice,
 directly or through an implication; two promises that fix one host read to
 different results.
 
@@ -2231,12 +1933,6 @@ supplies the same observation for `require`.
 the global binding `Object` returns the intrinsic and its own data property
 `defineProperty` returns the native method. Both reads have no observable
 effects. The property is writable, so both reads are part of the promise.
-For a declaration that captures the method, Debundle also checks its order in
-both linked schedules. Inert declarations, literal initializers and closure
-creation cannot change the method. For any other crossing, the schedule must
-check without stable host reads: a call or write through an alias may replace it.
-A refusal reports the step that failed. It names the method only if that step
-involves a unit that reads it.
 See the [runnable example](fixtures/writable_intrinsic/README.md).
 
 When startup installs a stable host property read, it declines a write to
@@ -2298,8 +1994,7 @@ object. A [computed write through an alias](tests/runtime/math_member_test.mjs) 
 
 The current checker assumes the reads in the premise table stay stable throughout initialization.
 For example, JavaScript allows `Object.defineProperty = replacement`. A host
-where a later read returns the replacement does not satisfy the promise.
-The schedule checker drops the observation for a property when the linked source has a top-level assignment or deletion through its global or a copied lexical alias. A computed key can invalidate every observed property on that receiver. Assignment to a global binding does not lower; an unmodeled host-property
+where a later read returns the replacement does not satisfy the promise. Assignment to a global binding does not lower; an unmodeled host-property
 write stops replay as `unknown`, not as a JavaScript exception. Opaque code
 and [stand-ins](#untouched-modules-as-opaque-stand-ins) must also respect the
 declared reads. An accepted move is conditional on that assumption: the
@@ -2316,12 +2011,7 @@ call before relaxing today's stable-read premise.
 the intrinsic returns is ECMAScript's, not a premise: the GlobalSymbolRegistry
 holds one symbol per string for the whole agent, so CoreJS makes a registered
 symbol a function of its key (`SymbolId.registered`). `Symbol.for` reads and
-writes no state, and which unit registers a key first is unobservable. The
-[symbol registry fixture](fixtures/symbol_registry/) moves two
-`Symbol.for("app.element")` declarations, together and the second alone, into
-modules that run first; an object key, which ToString converts with user code,
-stays refused. One declaration is a `var`, as in React's bundles, the other a
-`const`.
+writes no state, and which unit registers a key first is unobservable.
 
 `--host-promise native-object-freeze` applies when reading the global `Object`
 binding and its `freeze` property has no observable effects and returns the
@@ -2330,11 +2020,8 @@ Before selecting it, check preload scripts, opaque units and imported modules
 for replacements or getters. The promise must be selected separately from
 `ecmascript`.
 
-With this promise the scheduler can advance `const options = Object.freeze({
-enabled: true })` when the fresh object literal completes using only local
-allocation and has no immediate binding or property-key reads. Native freeze
-returns that same object, prevents extensions and makes every own property
-non-configurable and every own data property non-writable. The
+Native freeze returns the same object, prevents extensions and makes every own
+property non-configurable and every own data property non-writable. The
 [Object.freeze test](tests/runtime/object_freeze_test.mjs) also exercises a locally bound
 `Object` and freezing an existing object that an earlier statement writes.
 
@@ -2343,10 +2030,8 @@ imported modules and opaque units leave the relevant binding and own property
 intact throughout initialization.
 
 Each call to `Symbol(<string literal>)` allocates a fresh identity in the running
-unit's region. The schedule check requires every crossed unit to be isolated
-from that region. The [fresh symbol fixture](fixtures/fresh_symbol/) moves
-declarations with the same description and checks that their exports keep
-distinct identities and property keys.
+unit's region. The [fresh symbol test](tests/bindings/fresh_symbol_test.mjs) refuses
+moves that would run user code early.
 
 | Promise                  | Statement                                                                                                                                                                                                                                                                                               | What it admits                                                                                                                                                                     |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -2373,19 +2058,7 @@ own data properties on `%Array.prototype%[Symbol.iterator]` and
 `%ArrayIteratorPrototype%.next`, and both prototype objects stay unchanged.
 The promise is independent of `ecmascript`.
 
-The scheduler can advance an array literal whose elements are strings or
-spreads of bindings holding dense string arrays. It checks the native
-descriptors and the linked source-array records at both positions. The
-evaluator frame preserves the own descriptors of these sealed prototypes
-across each unit. An unproved prefix step discards array values, so the
-schedule has to establish them again from a later producer. The sufficient-fuel
-proof compares a spread with its flat literal, including `[]`, at a depth where
-both allocate the same array. Linked string concatenations and template conversions
-can likewise use an unpadded string. Fuel monotonicity carries any observed
-completion, throw or stop to a common depth. An `all-outcomes` exchange still
-checks equality at every evaluator depth, including exhaustion. Emitted JavaScript
-retains the original initializers.
-[Array spread fixtures](fixtures/array_spread/)
+The [array spread fixture](fixtures/array_spread/) copies a string array with it.
 
 ### Own keys on the ordinary-object root
 
@@ -2402,13 +2075,10 @@ promise. This guard leaves other keys alone.
 The verdict adds `hostPromises`: every promise in force, each with `id`,
 `text` and `impliedBy` (the given promise that implies it, or `null` for a
 given one). It lists the promises offered to every move, not which moves
-needed them. The [host promise test](tests/runtime/host_profile_test.mjs) moves
-`const ANGLE = Math.PI / 12` and `var HALF = Math.PI / 2` ahead of a logging
-prologue: each is refused without promises, accepted with `ecmascript`,
-and the consumer prints the same output. Other arithmetic over promised reads
-and primitive literals, such as `2 * Math.PI`, moves the same way. Comparisons,
-object operands and operations that throw do not. A fact a bundle implies, such as
-`unreplaced-Math`, is listed in the verdict but cannot be given on its own.
+needed them; `hostPromisesUsed` says whether the comparison needed any. The
+[host promise test](tests/runtime/host_profile_test.mjs) covers refusals with and
+without `ecmascript`. A fact a bundle implies, such as `unreplaced-Math`, is
+listed in the verdict but cannot be given on its own.
 
 ## Import order
 
@@ -2538,53 +2208,7 @@ keeps the identity, so the thrown values the guarantee compares do not show
 the new spelling; the model already lets no program read that text.
 [Remaining work](plans/binding_identities.md)
 
-## Certificates for expensive transitions
-
-The checker should first handle small operations by deriving their transition
-evidence directly. If planning or proof construction becomes expensive, the
-same operation can carry a certificate that supplies the expensive result.
-
-The certificate belongs to the transition:
-
-```text
-current proven CoreJS
-  + operation
-  + optional certificate
-  -> next proven CoreJS
-```
-
-The certificate is checked against the actual current CoreJS state and the
-requested operation. It does not need to contain a bundle digest. The bundle
-is an explicit checker input, and a certificate is accepted only when its
-witnesses validate against that input. Certificates can therefore avoid
-repeating expensive search or proof construction while preserving the same
-acceptance theorem as the direct path.
-
-The intended composition rule is:
-
-```text
-baseline ≃ current
-current  ≃ next
-----------------
-baseline ≃ next
-```
-
-Because every accepted transition produces a proven state, a sequence of
-accepted operations yields a proven final state by transitivity. Checks that
-span the existing graph, such as cycle formation or an early read exposed by
-combining moves, become preconditions of the transition that would introduce
-them. A final audit may still be useful as a defensive check, but semantic
-acceptance does not depend on postponing all checking until the end.
-
-## Further coverage
-
-A further runtime fixture could exercise two generated modules whose
-requested import order changes which initializer runs first.
-
-Later operations may cover reordering, re-exports, moving dynamic imports, lazy
-boundaries, loaders, and caches. This approach owns its operation syntax,
-state machine, diagnostics, and future operation-log serialization. It should
-reuse CoreJS semantics and shared graph and proof rules.
+## Diagnostics
 
 ### Diagnostic frames after a split
 
@@ -2614,7 +2238,7 @@ reached, or that arbitrary stack observations are equivalent.
 
 Set `DEBUNDLE_PROFILE=1` to record elapsed nanoseconds on stderr, one
 `debundle-profile STAGE N ns` line per completed or failed stage. Compare
-runs with the same input, options and `proofRoute`. Raw `log` includes
+runs with the same input and options. Raw `log` includes
 `link` and `startup`; authored runs time `select` per chunk, then `plan`,
 `link`, `execute` and `startup` separately. Both time entry parsing,
 discovery and `publish` (including staged readback). Publication also reports

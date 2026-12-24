@@ -12,7 +12,7 @@ record obligation counts, vendor experiments and cost. Open work:
 - **Reviewed vendor table.** Key entries by package and export path. Draft one package at a time, review each entry and report which entries the checker used. `translate --table` lists the rewrites a tree relies on.
 - **Decorators and registrations.** Establish which targets and registries each vendor helper can change before allowing applications on different targets to commute (§ 2).
 - **Cost and budget.** Profile before raising the step budget. Exhausted units must fall back to unknown code. [Measured costs](../effects/README.md#cost)
-- **Proved rules.** Use the [footprint certificate plan](../docs/footprint_soundness.md) for the interpreter proof work. Prioritize rules that failed audits, including deferred or skipped calls.
+- **Proved rules.** The checker already proves [summaries of single statements](../cli/ALGORITHM.md). Prioritize rules that failed audits, including deferred or skipped calls.
 - **Premise P3.** Check whether a bundle's world can install accessors or conversion hooks on escaped objects before relying on P3. An observable-state library defining accessors on instances can invalidate it. [Premises](../effects/README.md#premises)
 
 ## 2. Hints for what is left

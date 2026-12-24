@@ -32,10 +32,8 @@ suspending machine. Compare the original and reinstalled split before
 jobs and through the FIFO drain at every original budget, including zero
 and one, in each admitted world and common display. Preserve public live
 cells and [certify normal startup](cli/SPEC.md#what-success-must-mean).
-The recursive evaluator's depth is no longer a contract. See the
-[implementation gaps](cli/PLAN.md#current-priorities).
 Equivalence under arbitrary subsequent client interactions is a
-[research objective](cli/PLAN.md#research-client-interaction-equivalence).
+[research objective](cli/PLAN.md#later-calls).
 Test real consumers now, and extend the guarantee one observation at a time.
 
 A sequence of individually proved operations is one implementation choice.

@@ -1,6 +1,6 @@
 # Lean debundler design review
 
-IDs follow the [original review](https://github.com/agentydragon/ducktape/blob/0b14a9905b188d16e8c9c0aadca29c256cd14ba3/devinfra/js/debundle/lean/plans/design_review.md). Check off an item with its evidence. Follow the [plain library priorities](../cli/PLAN.md#current-priorities) and [feature ladder](../cli/FEATURE_LADDER.md). **D1** is a [research objective](../cli/PLAN.md#research-client-interaction-equivalence). Use the [small specs](../cli/PLAN.md#small-specs) to choose which model changes come next.
+IDs follow the [original review](https://github.com/agentydragon/ducktape/blob/0b14a9905b188d16e8c9c0aadca29c256cd14ba3/devinfra/js/debundle/lean/plans/design_review.md). Check off an item with its evidence. The checker itself follows [its own plan](../cli/PLAN.md); the items here concern the model and the proofs around it. Use the [feature ladder](../cli/FEATURE_LADDER.md) to choose which model changes come next.
 
 ## Architecture and order of work
 
@@ -22,7 +22,7 @@ to `devel`. Two failures constrain the design:
 Work across these boundaries in small steps:
 
 1. **Debundle checks an authored layout (D1, E3).** The
-   [publication gate](../PROOF_MAP.md) checks ownership, ordered requests,
+   [publication gate](../ARCHITECTURE.md#follow-a-request) checks ownership, ordered requests,
    public cells and the program read back from the staged files. Maintain
    the [fixed layout contract](../SPEC.md#placement-planning-is-out-of-scope).
 2. **CoreJS defines JavaScript behavior (B1–B10).** The writable global
@@ -33,23 +33,15 @@ Work across these boundaries in small steps:
    [`worldAnswer`](../EsmSplit/CoreJS/Runtime/Host/Interaction.lean).
    Keep a declined request distinct from an absent property or a throw.
    Audit callback reentry and ownership of escaped objects.
-4. **Extend proofs incrementally (D1–D4).** The [held reader](../cli/PLAN.md#after-startup-a-stateful-caller)
-   follows a particular client through writes and throws. Check a second
-   client before designing a general interaction theorem.
+4. **Extend proofs incrementally (D1–D4).** [Later calls](../cli/PLAN.md#later-calls)
+   need a theorem about clients. Try two concrete clients before a general one.
 
 Use recordings for diagnostics. Track replay consumers, older proof
 paths and the Rust comparison separately under E.
 
 ## D. Proof
 
-- [ ] **D1. Behavior (research).** Prove that accepted CoreJS moves and renames preserve interactions and endings for every admissible reply. Apply the result to the actual installed programs. Reject a test mutation that changes only the branch a recording missed. Two evaluator stops prove nothing about that branch.
-      [Strict startup](../cli/Cli/Application/Startup.lean) requires
-      `all-outcomes` and normal completion in an admitted world. The
-      [published proof](../cli/Cli/Application/PublishGraph.lean)
-      transfers both checkpoints to the installed files. Neither that
-      witness nor the held reader proves D1.
-- [ ] **D2. Unknown calls.** [`OrderedLinks.openCall`](https://github.com/agentydragon/ducktape/pull/23636) matches a reached direct initializer call with identical state and continuation. It does not prove progress through the suffix. Extend to `f(2)` versus `f(1 + 1)` with equal receiver, arguments, reachable state (including globals and handed objects) and interaction history. Allow unrelated private rows to differ. Test a callback that exposes a difference.
-      [GraphTraceTest](../checker/Checker/Graph/Test/TraceTest.lean) reaches a second call after saving a callback. [MoveTest](../checker/Checker/Test/MoveTest.lean) uses `GraphState.apply_orderedLinks` to follow a reply into a moved export. These are proof clients in tests; the CLI does not require an open-call witness.
+- [ ] **D1. Later calls (research).** Prove that accepted CoreJS moves and renames also preserve what [clients do after startup](../cli/PLAN.md#later-calls). Neither startup equality nor the reference run proves it.
 - [ ] **D3. Frames.** Factor one repeated frame argument out of two consumers, e.g. iterator and constructor proofs. Measure the savings before generalizing.
 - [ ] **D4. Evaluator changes.** Give bind, abrupt completion and requests stable interface lemmas. Migrate a proof that currently splits on every [`Res`](../EsmSplit/CoreJS/State.lean) constructor.
 
@@ -58,8 +50,6 @@ paths and the Rust comparison separately under E.
 - [ ] **A1. Host.** Distinguish ECMAScript intrinsics from embedder values in `Val.host` diagnostics and dispatch (B1).
 - [ ] **A2. Promise.** Name [`HostPromise`](../EsmSplit/CoreJS/Host/HostPromise.lean) assumptions so readers can distinguish them from JavaScript promises. Account for CLI spellings.
 - [ ] **A3. Unknown.** Distinguish a model gap, a declined world request and an absent binding. Test each through the verdict, including the difference between a missing name and an unanswered lookup.
-- [x] **A4. Proof vocabulary.** The [glossary and README link](https://github.com/agentydragon/ducktape/pull/23612) distinguish proof frames from continuations.
-- [ ] **A5. Guarantee names.** Map [`Strength`](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/EsmSplit/CoreJS/ThrowEquivalent.lean) labels to their exact claims. Give D1 its own verdict only once proved.
 
 ## B. CoreJS and ECMAScript
 
@@ -83,15 +73,7 @@ paths and the Rust comparison separately under E.
 - [ ] **C1. Protocol.** Account for [`World`](../EsmSplit/CoreJS/World.lean)'s `step`, observation fields and `talk` in one interaction semantics. Migrate a property read and a reentrant call first.
 - [ ] **C2. Replies.** Specify legal replies per request and who must supply them. Show that a default `none` cannot silently certify a program.
 - [ ] **C3. Assumptions.** Separate restrictions on worlds (sealed properties, absent keys, error realm) from the operations they implement. Refuse a contradicted assumption.
-      [`writtenReads`](../EsmSplit/CoreJS/Host/HostWriteFilter.lean) tracks top-level
-      mutations and copies by linked cell. [`checkMoveNaming`](../checker/Checker/Schedule.lean)
-      also drops stability assumptions for a conflicting `Object.defineProperty`
-      capture. Keep the [direct, aliased and opaque controls](../cli/fixtures/writable_intrinsic/README.md).
-      Open question: can a method patched inside a startup call invalidate
-      another promised read? Try a direct write and `Object.defineProperty`
-      on the same target. Check which premises actually survive and compare
-      saved and fresh reads in Node. This is a hypothesis, not a known
-      accepted mismatch.
+      A promise now lapses at the first statement the checker cannot follow. [Contracts](../cli/PLAN.md#step-1-contracts-for-outside-calls) would say what survives it.
 - [ ] **C4. Values.** The [boundary types](../README.md#builtins-and-web-apis)
       are documented. Consolidate conversions while preserving object identity
       and limiting access to handed handles.
@@ -100,10 +82,10 @@ paths and the Rust comparison separately under E.
 
 ## E. Retire or retain with evidence
 
-- [ ] **E1. Replay.** Inventory sort plans, clocks, entropy and [deployment startup](../checker/Checker/Deployment/Startup.lean). Keep differential tests separate from the publication requirements. Check what `GraphTraceTest` still exercises before renaming it.
-      With deployment `checkStartup` enabled, [the CLI](../cli/Cli/Main.lean) requires a fully lowered atomic placement and checks the witness against output readback. [Deployment startup](../checker/Checker/Deployment/Startup.lean) still replays both programs, even with `--placement-only`. [`publicationTest`](../checker/Checker/Graph/Test/TraceTest.lean) rejects stand-ins and a mismatched installed program.
+- [ ] **E1. Replay.** Inventory sort plans, clocks, entropy and [deployment startup](../checker/Checker/Deployment/Startup.lean). Keep differential tests separate from the publication requirements.
+      With deployment `checkStartup` enabled, [the CLI](../cli/Cli/Main.lean) requires a fully lowered atomic placement and checks the witness against output readback. [Deployment startup](../checker/Checker/Deployment/Startup.lean) still replays both programs, even with `--placement-only`.
 - [ ] **E2. Concrete worlds.** List CLI, model and integration consumers of the ECMAScript and Window worlds. Keep the implementations needed for diagnostics and comparisons.
-- [ ] **E3. Old paths.** Check consumers before retiring weaker guarantees. Audit [stand-ins](../cli/README.md#untouched-modules-as-opaque-stand-ins) separately: account for opaque callbacks or require full lowering for D1.
+- [ ] **E3. Old paths.** Audit [stand-ins](../cli/README.md#untouched-modules-as-opaque-stand-ins) separately: account for opaque callbacks or require full lowering for D1.
 - [x] **E4. Closed prefixes.** [#23461](https://github.com/agentydragon/ducktape/pull/23461) and [#23462](https://github.com/agentydragon/ducktape/pull/23462) closed without landing. Keep an effectful prefix in the small specs. The proof must work after host interactions.
 - [ ] **E5. Reachability.** Recheck the archived inventory against binaries, tests and downstream users before moving or deleting modules. Start with effects, translation and initializer proofs. See [code structure](code_structure.md).
 - [ ] **E6. Documentation.** Check historical proof and replay notes against the live CLI. Move obsolete examples out of the [Debundle manual](../cli/README.md) and test the remaining commands.

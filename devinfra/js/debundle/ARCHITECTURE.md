@@ -30,39 +30,19 @@ and a separate [time budget](checker/Checker/ExecutionBudget.lean) per phase.
    proves the accepted subsequence replays. [Reporting](cli/Cli/Reporting/Refusal.lean)
    renders the checker-specific evidence.
    [GraphState.apply](checker/Checker/Graph.lean) checks transitions.
-   A batch checks its final layout. [Schedule](checker/Checker/Schedule.lean)
-   and the [machine checks](checker/Checker/Machine/) supply evidence for
-   particular programs. Keep general execution laws in CoreJS.
-4. [Replay](checker/Checker/Graph/Replay.lean) proves that skipping refusals
-   is equivalent to applying the accepted subsequence. Graph-specific theorems
-   then establish which properties survive the replay. Use
-   [refusal rows](checker/Checker/Diagnostics/Refusal.lean) for diagnostics;
-   the proof in `CheckedLayout` refers to the installed program itself.
+   A batch checks its final layout by [comparing the two
+   orders](checker/Checker/Relational/). [Summaries](checker/Checker/Machine/Footprint/)
+   describe one statement each. Keep general execution laws in CoreJS.
+4. [Replay](checker/Checker/Replay/Execution.lean) also proves that skipping
+   refusals is equivalent to applying the accepted subsequence. Use
+   [refusal rows](checker/Checker/Diagnostics/Refusal.lean) for diagnostics.
 5. [OutputLayout.stage](checker/Checker/Graph/Output.lean) checks the
    staged tree once. [Graph realization](checker/Checker/Graph/Realization.lean)
    accounts for written imports and returns the verified decode.
    [Publication](cli/Cli/Application/PublishGraph.lean) ties
    selection, reinstallation and startup to that decode before promotion.
-   The [scalar](checker/Checker/Scalar/Tree.lean) and
-   [held reader](checker/Checker/Test/Fixtures/LiveThrowFixture.lean)
-   fixtures use the same gate. [Guarantee reports](cli/Cli/Reporting/Guarantee.lean)
-   classify the reference run's coverage separately from the proved strength.
-
-## Which schedule check to call
-
-[PreparedLayout.finish](checker/Checker/Graph.lean) passes its linked
-pair and delayed incoming regions to [checkMoveNaming](checker/Checker/Schedule.lean).
-It needs the structured refusal to report the crossing and source locations.
-`checkMoveSchedule` starts from two programs and builds the pair.
-`checkLinkedMove` accepts the pair but returns just the reason on failure.
-
-For a new initializer, start with the [row laws](checker/Checker/Machine/Prefix.lean).
-[Preparation](checker/Checker/Schedule/Prepare.lean) shares checks on
-the two orders. [JointDecision](checker/Checker/JointDecision.lean)
-can compare the changed rows together. A proof by individual crossings
-instead follows the positions on the evolving schedule. Preserve the first
-refusal and distinguish untested positions. [Preview](checker/Checker/PreviewReceipt.lean)
-reads the saved evidence. A list of positions alone proves nothing.
+   [Guarantee reports](cli/Cli/Reporting/Guarantee.lean) say how much of the
+   split the reference run reached.
 
 ## Where to add a semantic rule
 
@@ -74,12 +54,10 @@ reasoning about what a step leaves unchanged.
 
 [Modules](EsmSplit/CoreJS/Modules/) owns linking and installation.
 [Host](EsmSplit/CoreJS/Host/) describes the assumptions admitted by the model.
-[Observation](EsmSplit/CoreJS/Observation/) and [equivalence](EsmSplit/CoreJS/Equivalence/)
-specify the behavior that must agree. Put reusable preservation results under
-[Transformation](EsmSplit/CoreJS/Transformation/) and the procedure that
-recognizes a specific layout in the [checker](checker/Checker/).
-See the [verification roadmap](cli/VERIFICATION_ROADMAP.md) for the
-proof, fixture and unsafe control to revisit.
+To let the checker follow a new kind of statement, extend the
+[interpreter](checker/Checker/Machine/Footprint/Interpreter.lean) and return a
+summary with its proof. The comparison needs no change.
+[How the check works](cli/ALGORITHM.md)
 
 ## Changing module boundaries
 
@@ -87,8 +65,8 @@ Use a feature's `Test/` directory for nearby controls, [EsmSplitTest](EsmSplitTe
 for standalone model examples and tests, and [integration](integration/) for
 applications. Keep exported theorem names stable when moving a file. Update
 Lean imports, source labels and proof audit `modules` together. The existing
-Bazel packages supply the module roots: `checker/Checker/Graph/Replay.lean`
-is `Checker.Graph.Replay`. A nested BUILD file changes that calculation.
+Bazel packages supply the module roots: `checker/Checker/Graph/Output.lean`
+is `Checker.Graph.Output`. A nested BUILD file changes that calculation.
 
 Run the dependency checks in `//devinfra/js/debundle/checker`:
 

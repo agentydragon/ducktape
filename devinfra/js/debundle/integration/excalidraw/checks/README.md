@@ -98,12 +98,11 @@ the editor chunk.
   general rule. Compare readable placement and execute the published tree.
 
 The separate deployment build requires `all-outcomes` and normal modeled
-startup for the complete [active spec](../spec). The current
-full layout earns `up-to-stop`. The browser smoke uses a test-only placement
+startup for the complete [active spec](../spec). The modeled startup stops at a
+Window read, so the browser smoke uses a test-only placement
 preview. Code outside the requested moves stays in the original chunks.
 
-The [restoration backlog](../deferred_placements.md) tracks
-remaining declarations from the original 61 deferred owners. The [strict placement pin](operations_accepted_placements.json) lists
+The [strict placement pin](operations_accepted_placements.json) lists
 every accepted owner and source unit.
 Jotai and Zustand both called their store constructor `createStore`. The active
 selectors use `createJotaiStore` and `createZustandStore` to give both bindings
@@ -153,14 +152,12 @@ and `history` shares one with `App`, so they fail on those owners' refusals.
 The active Excalidraw rule supplies `import-meta-absent-env` for the static HTML
 deployment. Jotai's vanilla owner and part of Zustand's vanilla owner already
 pass. The React bindings still have separate setup-time call and dependency
-obligations. See the [setup-time proof work](../../../cli/plans/setup_time_initializers.md)
-and the [current placement trials](../deferred_placements.md).
+obligations. [Following bundled code](../../../cli/PLAN.md#step-2-follow-bundled-code-to-its-end)
 
 Debundle can relocate literal relative `import()` calls and checks that the
 reparsed output requests the same target. Font subsetting still reaches
 `WorkerPool.create`, which inspects the module's own URL and compares it with
-the worker URL. Its [deployment decision](../../../cli/PLAN.md#status-2026-12-06)
-is independent of literal import relocation.
+the worker URL. That is independent of literal import relocation.
 [Dynamic import contract](../../../cli/README.md#dynamic-imports-and-importmeta)
 
 The first calls of the PromisePool and lodash.throttle CommonJS require
@@ -214,22 +211,11 @@ and checks either certified output or refusal without a tree. Read the
 [uncached run](https://app.buildbuddy.io/invocation/d920d4ba-4d71-42b6-a48b-483080aaa5ec)
 and [recheck at 2295f783](https://app.buildbuddy.io/invocation/14bdcafd-a202-4429-abf3-fad38a1c737f)
 refused: reference startup stopped at schedule position 478 on
-`unsupported host in top in window`. The layout also proved only
-`up-to-stop`. Model the Window membership query separately from proving
-the changed order at every budget. A normal reference run would still
-need that stronger proof. The browser smoke supplies no startup certificate.
+`unsupported host in top in window`. The browser smoke supplies no startup certificate.
 
 ```sh
 bbr test //devinfra/js/debundle/integration/excalidraw/checks:excalidraw_operations_split_browser_smoke
 ```
-
-To inspect physical ownership without a source-map table, run
-`bbr --run_remotely=true run //devinfra/js/debundle/integration/excalidraw/checks:preview_inventory -- --moves`.
-It checks the preview against the original bundle and reports executable bodies by
-owner, excluding re-exports. On the [geometry trial](https://app.buildbuddy.io/invocation/4ec43452-e438-4c85-a953-4e953ea3d525)
-the six math modules held 37 bodies: point 12, vector 10, line 2, segment 4,
-polygon 6 and ellipse 3. The [browser checks](https://app.buildbuddy.io/invocation/f3aba0c2-8bf2-4162-ad00-0f3e4d820417)
-passed while strict publication still refused the layout with `up-to-stop`.
 
 ### Empty collection constructors
 
@@ -260,30 +246,6 @@ with a `startup` section, which requires replay of the original and candidate
 and comparison of their observations. It checks the emitted module and verifies
 that missing promises, unsupported observer delivery and input mismatches
 prevent publication.
-
-### Direct AST lowering for negated initializers
-
-On the same authored placement, adding logical negation and negated number literals to Lean's ESTree lowerer gave these historical counts. Each row counts source units after static imports are removed. The replay predates source-only diagnostics; `externallyLowered` records how many statements came from the supplied CoreJS program.
-
-| Chunk  | Non-import units | Directly lowered before | Directly lowered after | Still externally lowered |
-| ------ | ---------------: | ----------------------: | ---------------------: | -----------------------: |
-| Editor |            1,782 |                     469 |                    472 |                    1,310 |
-| Main   |            1,620 |                     169 |                    179 |                    1,441 |
-
-Both placements still fail `OrderOk`. The editor still has 70,439 inverted pairs without a move proof. These operators were already available to the move checker through the external lowering. [Baseline replay](https://app.buildbuddy.io/invocation/2f60d14e-bc44-4045-80f7-59d6c223643b) · [Unary lowering replay](https://app.buildbuddy.io/invocation/2151901a-bb18-401a-b5b7-e7fe709aaddb)
-
-### Proved moves for negated initializers
-
-The editor replay has 294,024 inverted pairs after excluding imports. On the
-same schedule, extending the allocation proof to logical negation and negated
-number literals reduced pairs lacking a move proof from 73,489 to 70,439.
-All 3,050 newly covered pairs already passed the structural independence check,
-leaving 19,024 such pairs without a move proof. Unit 1584, a tool-options
-object initialized with `!0` and `!1`, accounts for 1,024 newly covered pairs.
-Unit 103, a zlib constants object with negative error codes, accounts for 236.
-The complete editor schedule still fails `OrderOk`.
-[Baseline pair report](https://app.buildbuddy.io/invocation/9b56495c-aa2a-4034-a2ce-674fc72cf55b) ·
-[Extended proof pair report](https://app.buildbuddy.io/invocation/30d817ef-4e12-4d32-84a2-8ace0c26cda6)
 
 ## First run: 2026-11-21
 

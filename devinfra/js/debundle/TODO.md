@@ -5,9 +5,8 @@
 This file is the dispatch queue, not a design record or changelog. Detailed
 plans and evidence live here:
 
-- [Lean Debundle](cli/PLAN.md) tracks the behavior proof, the
-  checks on emitted files and the [test inputs](cli/PLAN.md#test-inputs)
-  from individual moves through complete libraries. Use that plan for checker work.
+- [Checker steps not built yet](cli/PLAN.md). Take one only when a split we need runs
+  into the limit.
 - <docs/selector_resolution.md> — how selectors resolve, and the measured reason
   the architecture is shaped that way.
 - <plans/selector_language.md> — the remaining selector-language work.
@@ -20,9 +19,8 @@ a second priority queue.
 
 For [real bundles](README.md#getting-started), use `--equivalence-only`.
 Start with a fixed source, authored owners and ordered requests. A strict
-success must certify the installed files. Keep a native client and a nearby
-unsafe control for every new rule. The [architecture](ARCHITECTURE.md)
-and [proof map](PROOF_MAP.md) identify the checks to extend.
+success must certify the installed files. The [architecture](ARCHITECTURE.md)
+shows where each check lives.
 
 1. **Find wrong results on accepted splits.** Source and output share
    [parsing, binding resolution and lowering](cli/debug/plain_trust/README.md).
@@ -30,51 +28,31 @@ and [proof map](PROOF_MAP.md) identify the checks to extend.
    closure that writes through an alias, throws and leaves a queued reader.
    Check identity, value and job order. Reduce the first difference to a
    public regression and block the affected path until it is fixed.
-2. **Check the lifetime of host assumptions.** Exercise an intrinsic patched
-   inside a startup call. Read it before and after, directly and through
-   aliases. Trace [which assumptions the checker can still use](plans/design_review.md#c-world-interface).
-   Require the actual changed lookup, a justified independent proof or
-   refusal. The current syntax filter alone cannot settle this question.
-3. **Extend initializer coverage from real refusals.** The [four primitive layouts](cli/fixtures/cli/arithmetic_primitives/)
-   now guard number and string operations, calls and writes. Use the next
-   missing expression from a complete input to extend the [shared proof](cli/ALGORITHM.md#composition-of-exact-rows).
-   Check the reached operands in each order and pair the split with an
-   unsafe control.
-4. **Try a new complete library.** The [nine strict examples](integration/library_splits/COMPLEXITY_LADDER.md#strict-checks-on-complete-bundles)
+2. **Try a new complete library.** The [nine strict examples](integration/library_splits/COMPLEXITY_LADDER.md#strict-checks-on-complete-bundles)
    are controls. Try a complete minified Immer entry. Call `produce` with
    a nested update and check that the original is intact and an untouched
    branch keeps its identity. Author the upstream layout, report source recovery
    separately from certification and reproduce any blocker on a synthetic
    input. [Lodash](integration/library_splits/lodash/README.md) still
    needs implementation-defined function text for strict startup.
-5. **Check a second stateful client.** The [held reader](cli/PLAN.md#after-startup-a-stateful-caller)
-   already covers one sequence. Reuse its proof on a different installed
-   split with a saved callback and an intervening write. Check each result
-   and the state after a throw. Require success on the source and transfer
-   to the reinstalled output before reporting that specific claim.
-6. **Make selector failures actionable.** Start with the first conflicting
+3. **Make selector failures actionable.** Start with the first conflicting
    capture in a multi-statement template. Show its source span and the
    competing owners for the same input in the [diagnostics](#selector-outcome-diagnostics).
    Keep the interactive budget. The author chooses the fix.
-7. **Identify exhausted resources.** Carry the source site, operation and
+4. **Identify exhausted resources.** Carry the source site, operation and
    limit through the [verdict](cli/README.md#certified-startup).
    Start with [string expansion and Proxy dispatch](TODO.md#implementation-limits-that-can-block-a-certificate).
    Distinguish exhaustion, unsupported semantics and a real throw.
-8. **Measure scaling on changed orders.** Vary shared prefix length, crossings
-   and live receivers independently. Include a late refusal. Count row
-   evaluations and script visits, then measure time and peak memory on
-   [complete entries](integration/library_splits/PLAIN_COST.md#repeating-the-measurement).
+5. **Measure scaling on changed orders.** Vary shared prefix length, crossings
+   and live objects independently. Include a late refusal. Measure time and
+   peak memory on [complete entries](integration/library_splits/PLAIN_COST.md#repeating-the-measurement).
    Optimize the dominant stage with identical verdicts and output.
-9. **Check later loads in the deployed app.** Start with one
+6. **Check later loads in the deployed app.** Start with one
    [browser action](#browser-follow-up) that loads a locale. Compare the
    resolved URL, loaded module and visible result on both deployments.
    Change the referrer or remove the target in a standalone control.
    State which [loader assumptions](docs/import_guarantees.md#deployment-realization)
    remain outside the proof.
-
-Keep arbitrary [host interaction](cli/PLAN.md#deferred-work)
-as research. Recheck historical [acceptance findings](docs/acceptance_gaps.md)
-before treating them as open bugs.
 
 ### Browser follow-up
 
@@ -118,7 +96,7 @@ These bounds come from the implementation, not ECMAScript. Reaching a model boun
 - [String replacement](EsmSplit/CoreJS/Runtime/ECMAScript/String/Replace.lean): report expansion work separately from a missing `Symbol.replace` assumption. Preserve the operation and source site through the CLI.
 - [Proxy property access](EsmSplit/CoreJS/Runtime/Object/Properties.lean): `proxyGetDispatchLimit` and `proxySetDispatchLimit` each allow 32 Proxy dispatches. A longer chain can be valid. Replace the fixed depth with an explicit evaluation budget and test exhaustion separately from exceptions thrown by a trap.
 - [Typed array allocation](EsmSplit/CoreJS/Runtime/ECMAScript/TypedArrays/Operations.lean) now checks `maxBufferBytes`. Keep [allocation and copy](model/TypedArraysTest.lean) distinct from invalid lengths when surfacing the budget through the verdict. [Apply](EsmSplit/CoreJS/Runtime/ECMAScript/Function/Apply.lean) already meters visited indices; keep the [early getter and fuel controls](cli/tests/reporting/resource_limits_test.mjs).
-- [Exchange checking](checker/Checker/Schedule.lean): measure time and peak memory on long schedules with many crossing pairs and live receivers. Check that adding unrelated declarations cannot change the verdict.
+- [Comparing orders](checker/Checker/Relational/Certify.lean): a refusal with `why: "work"` means the checker's own bound ran out, not that the orders differ.
 
 ## Other work
 
