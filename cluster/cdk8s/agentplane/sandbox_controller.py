@@ -299,7 +299,6 @@ def mount_settings(
         scope, container=workload.container, name="environments-runtime-proxy"
     )
     serving = config_pb2.EnvironmentService(
-        shared_listener_only=True,
         policy_namespace=namespace,
         service_readers=sorted(authority.service_readers),
         service_managers=sorted(authority.service_managers),

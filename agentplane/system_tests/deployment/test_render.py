@@ -89,7 +89,6 @@ def test_fixture_exposes_environments(full_fixture: rendered_fixture.RenderedFix
     assert certificate["uris"] == [SESSION_DISPATCHER_URI]
     assert not any(d["kind"] in {"Service", "Deployment"} and d["metadata"]["name"] == "environments" for d in docs)
     environments = mounted_settings.environments(docs)
-    assert environments["environment_service"]["shared_listener_only"]
     assert environments["policy_service"]["tls"]["client_uri"] == SANDBOX_CONTROLLER_URI
 
 
