@@ -158,3 +158,46 @@ func (d *dependencies) commandEntries(ctx context.Context, tx *sql.Tx, sessionID
 	})
 	return entries, err
 }
+
+// contextDependencies adds to a window context, under the request's kinds, the reconciliations through through naming
+// the items the view reads, then the entries through through that the context and held entries depend on and neither
+// holds. The read items need nothing earlier: the reader holds a followed item's start, and a read item's span begins
+// there. It returns the context in cursor order and what it resolved.
+func contextDependencies(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, request pageRequest, items itemSelection, contextEntries, held []*eventlogpb.EventEntry, through uint64) ([]*eventlogpb.EventEntry, *dependencies, error) {
+	contextEntries = slices.DeleteFunc(contextEntries, func(entry *eventlogpb.EventEntry) bool { return !request.requests(entry) })
+	if len(items) > 0 && request.requestsKind(historypb.EventKind_EVENT_KIND_CONVERSATION_RECONCILED) {
+		first := through
+		for _, span := range items {
+			first = min(first, span.first)
+		}
+		err := scan(ctx, tx, sessionID, []historypb.EventKind{historypb.EventKind_EVENT_KIND_CONVERSATION_RECONCILED}, first-1, through, false, func(entry *eventlogpb.EventEntry) bool {
+			if slices.ContainsFunc(namedItems(entry), func(id string) bool { span, read := items[id]; return read && entry.GetCursor() >= span.first }) {
+				contextEntries = append(contextEntries, entry)
+			}
+			return true
+		})
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	deps := newDependencies(through)
+	for id := range items {
+		deps.items[id] = true
+	}
+	holds := map[uint64]bool{}
+	for _, entry := range slices.Concat(contextEntries, held) {
+		holds[entry.GetCursor()] = true
+	}
+	pendingItems, pendingCommands := deps.unresolved(slices.Concat(contextEntries, held))
+	needed, err := deps.lookup(ctx, tx, sessionID, request.kinds, pendingItems, pendingCommands)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, entry := range needed {
+		if !holds[entry.GetCursor()] {
+			contextEntries = append(contextEntries, entry)
+		}
+	}
+	slices.SortFunc(contextEntries, func(a, b *eventlogpb.EventEntry) int { return compareCursors(a.GetCursor(), b.GetCursor()) })
+	return contextEntries, deps, nil
+}

@@ -92,19 +92,27 @@ message ViewFilter {
   // Items whose bodies and deltas come whole whatever their budget: disclosures the reader has open.
   // At most 32.
   repeated FollowedItem follow_items = 3;
-  // FollowSession only: context frames first send, under the kinds and budgets, what a view needs
-  // from at or before the start. That is the latest ModelChanged, ReasoningEffortChanged and harness
-  // lifecycle entry (HarnessStarted, HarnessExited or HarnessLost); the latest TurnStarted and the
-  // latest one naming a model, each with what ended it (its TurnCompleted, or the harness exiting or
-  // being lost); the confirmed inputs of a turn still open; the ItemStarted and later entries of items
-  // started since the latest TurnStarted and not completed, and the reconciliations naming them; and
-  // the admissions of commands still open, among the last 256 admitted.
+  // What a view needs from before its entries, under the kinds and budgets.
   //
-  // Context frames also send the entries at or before the start that the stream's entries depend on,
-  // ahead of the first frame needing them, each once per stream: for an item an entry names, its
-  // ItemStarted and the reconciliations naming it; for a command, its CommandAdmitted and the entries
-  // settling it. Items' dependencies come only when the kinds include ITEM_STARTED, and commands' only
-  // when they include COMMAND_ADMITTED.
+  // The window state at a cursor is the latest ModelChanged, ReasoningEffortChanged and harness
+  // lifecycle entry (HarnessStarted, HarnessExited or HarnessLost) at or before it; the latest
+  // TurnStarted and the latest one naming a model, each with what ended it (its TurnCompleted, or the
+  // harness exiting or being lost); the confirmed inputs of a turn still open; and the admissions of
+  // commands still open, among the last 256 admitted.
+  //
+  // An entry's dependencies are, for an item it names, the item's ItemStarted and the reconciliations
+  // naming it, and for a command it names, the command's CommandAdmitted and the entries settling it.
+  // Items' dependencies come only when the kinds include ITEM_STARTED, and commands' only when they
+  // include COMMAND_ADMITTED.
+  //
+  // On FollowSession, context frames first send the window state at the start, the ItemStarted and
+  // later entries of items started since the latest TurnStarted and not completed, and the
+  // reconciliations naming these items. Then, ahead of the first frame needing them and once per
+  // stream, they send the dependencies of the stream's entries that are at or before its start.
+  //
+  // On ReadSessionEvents, the response's context holds the window state where the page's first window
+  // starts and the dependencies through the page's last entry that the page does not hold. An item
+  // continued into the window comes as its ItemStarted; an item read fetches its earlier entries.
   bool window_context = 4;
 }
 
@@ -231,7 +239,8 @@ message Entries {
 }
 
 message WindowContext {
-  // Ascending cursors; at most 128 entries or 1 MiB per frame, one oversized entry alone.
+  // Ascending cursors. A FollowSession frame holds at most 128 entries or 1 MiB, one oversized entry
+  // alone.
   repeated .agentplane.proto.EventEntry entries = 1;
   // The bodies of these entries that the view's budgets cut.
   repeated BodyCut cuts = 2;
@@ -354,6 +363,8 @@ message ReadSessionEventsResponse {
   repeated CursorRange removed = 5;
   // The bodies of these entries that the view's budgets cut.
   repeated BodyCut cuts = 6;
+  // With view.window_context, what the page's entries need from outside it. Absent for an empty page.
+  WindowContext context = 7;
 }
 
 message CursorRange {

@@ -927,9 +927,6 @@ func (s *Store) ReadSelectedPage(ctx context.Context, sessionID uuid.UUID, reque
 	if err := validView(request.GetView()); err != nil {
 		return nil, err
 	}
-	if request.GetView().GetWindowContext() {
-		return nil, invalid("window context on a page read")
-	}
 	page := pageRequest{limit: int(request.GetLimit()), kinds: request.GetKinds(), view: request.GetView()}
 	switch selected := request.GetSelect().(type) {
 	case nil:
@@ -1126,6 +1123,8 @@ func (s *Store) readWindows(ctx context.Context, sessionID uuid.UUID, request pa
 		budget := newBudget(request.view)
 		settled := map[uint64]bool{}
 		removed := map[uint64]bool{}
+		// The cursor the first window holding entries starts after.
+		var contextStart uint64
 		for _, window := range windows {
 			remaining := limit - len(page.Entries)
 			if remaining == 0 {
@@ -1141,6 +1140,9 @@ func (s *Store) readWindows(ctx context.Context, sessionID uuid.UUID, request pa
 			}
 			if err := canonicalizeHTTPBodyEntries(entries); err != nil {
 				return err
+			}
+			if len(page.Entries) == 0 && len(entries) > 0 {
+				contextStart = window.first - 1
 			}
 			page.Entries = append(page.Entries, entries...)
 			through := window.first - 1
@@ -1176,6 +1178,21 @@ func (s *Store) readWindows(ctx context.Context, sessionID uuid.UUID, request pa
 			}
 		}
 		page.Cuts = budget.takeCuts()
+		if request.view.GetWindowContext() && len(page.Entries) > 0 {
+			state, _, err := windowState(ctx, tx, sessionID, contextStart)
+			if err != nil {
+				return err
+			}
+			contextEntries, _, err := contextDependencies(ctx, tx, sessionID, request, nil, state, page.Entries, page.Entries[len(page.Entries)-1].GetCursor())
+			if err != nil {
+				return err
+			}
+			contextBudget := newBudget(request.view)
+			if contextEntries, _, err = contextBudget.apply(ctx, tx, sessionID, contextEntries, len(contextEntries)); err != nil {
+				return err
+			}
+			page.Context = &historypb.WindowContext{Entries: contextEntries, Cuts: contextBudget.takeCuts()}
+		}
 		if v.FeedState != nil {
 			page.FeedState = &historypb.SessionFeedState{}
 			return proto.Unmarshal(v.FeedState, page.FeedState)
