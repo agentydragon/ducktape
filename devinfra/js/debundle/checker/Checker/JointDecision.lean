@@ -14,7 +14,7 @@ open CoreJS CoreJS.LinkedBehavior
 /-- The only evidence accepted for an exact change of order. The domain
 records whether any action actually needed the effective host promises. -/
 abbrev Agreement (ps : List HostPromise) (work : MachineFamily.Prepared p q) :=
-  (used : Bool) × PLift (MachineFamily.PrefixRuns (Statement.Domain ps used)
+  (used : Bool) × PLift (MachineFamily.PrefixRuns (Domain ps used)
     work.pair.before.ready work.left work.right)
 
 /-- Widths of the irreducible intervals of the requested permutation.
@@ -36,21 +36,25 @@ private def widths (slots : Schedule.Inventory) : List Nat := Id.run do
   if fixed > 0 then out := out.push fixed
   return out.toList
 
+abbrev RunsFor (worlds : World → Prop) (s : State World.probe) (xs ys : List LinkedUnit) :=
+  ∀ w, worlds w → ∀ d n, Machine.runUnits (n+2) xs (linkState w d s) =
+    Machine.runUnits (n+2) ys (linkState w d s)
+
 abbrev Runs (s : State World.probe) (xs ys : List LinkedUnit) :=
   ∀ w d n, Machine.runUnits (n+2) xs (linkState w d s) =
     Machine.runUnits (n+2) ys (linkState w d s)
 
 /-- The judgment selects the local proof obligation. Neither consumer
 chooses cuts, creates scripts or traverses the schedule independently. -/
-structure Laws (s : State World.probe) (R : List LinkedUnit → List LinkedUnit → Type) where
+structure Laws (ps : List HostPromise) (s : State World.probe) (R : List LinkedUnit → List LinkedUnit → Type) where
   lift : ∀ {xs ys}, Runs s xs ys → R xs ys
   trans : ∀ {xs ys zs}, R xs ys → R ys zs → R xs zs
   append : ∀ {xs ys}, R xs ys → ∀ tail, R (xs ++ tail) (ys ++ tail)
-  pair : ∀ pre a b tail, Thunk (LinkedExchange.Checkpoint s pre) → Option (R (pre ++ a :: b :: tail) (pre ++ b :: a :: tail))
+  pair : ∀ pre a b tail, Thunk (LinkedExchange.Checkpoint ps s pre) → Option (R (pre ++ a :: b :: tail) (pre ++ b :: a :: tail))
 
-variable {R : List LinkedUnit → List LinkedUnit → Type} {s : State World.probe}
+variable {ps : List HostPromise} {R : List LinkedUnit → List LinkedUnit → Type} {s : State World.probe}
 
-private def join (laws : Laws s R) {pre a b xs ys} (h : R (pre ++ a) (pre ++ b))
+private def join (laws : Laws ps s R) {pre a b xs ys} (h : R (pre ++ a) (pre ++ b))
     (k : R (pre ++ a ++ xs) (pre ++ a ++ ys)) : R (pre ++ (a ++ xs)) (pre ++ (b ++ ys)) := by
   rw [← List.append_assoc, ← List.append_assoc]
   exact laws.trans k (laws.append h ys)
@@ -58,7 +62,7 @@ private def join (laws : Laws s R) {pre a b xs ys} (h : R (pre ++ a) (pre ++ b))
 /-- A barrier elsewhere in a permutation may prevent the region scan
 from certifying the whole interval. Reuse it for an adjacent inversion
 at the current cut when the ordinary pair rules are inconclusive. -/
-private def regionPair? {s pre} (base : LinkedExchange.Checkpoint s pre) (a b : LinkedUnit) :
+private def regionPair? {ps s pre} (base : LinkedExchange.Checkpoint ps s pre) (a b : LinkedUnit) :
     Option (PLift (MachineExchange.PairAt (fun w t => ∃ d, t = linkState w d s) pre a b)) := do
   let slots ← Schedule.inventory? [a,b] [b,a]
   let path := MachineLiveBindings.analyze base.cut.facts none [a,b]
@@ -69,21 +73,27 @@ private def regionPair? {s pre} (base : LinkedExchange.Checkpoint s pre) (a b : 
     obtain ⟨d,rfl⟩ := start
     exact cert mid facts (MachineRegionExchange.prefixStore ran).1 n⟩
 
-private def exactLaws (s : State World.probe) : Laws s (fun a b => PLift (Runs s a b)) where
-  lift h := ⟨h⟩
-  trans a b := ⟨fun w d n => (a.down w d n).trans (b.down w d n)⟩
-  append a tail := ⟨by
-    intro w d n
-    rw [MachineExchange.append, MachineExchange.append, M.bind_apply, M.bind_apply, a.down w d n]⟩
+/-- Equal runs, and whether any step relied on a promise. -/
+abbrev Exact (ps : List HostPromise) (s : State World.probe) (xs ys : List LinkedUnit) :=
+  (used : Bool) × PLift (RunsFor (Domain ps used) s xs ys)
+
+private def exactLaws (ps : List HostPromise) (s : State World.probe) : Laws ps s (Exact ps s) where
+  lift h := ⟨false, ⟨fun w _ => h w⟩⟩
+  trans a b := ⟨a.1 || b.1, ⟨fun w hw d n =>
+    (a.2.down w (fun h => hw (by simp [h])) d n).trans (b.2.down w (fun h => hw (by simp [h])) d n)⟩⟩
+  append a tail := ⟨a.1, ⟨by
+    intro w hw d n
+    rw [MachineExchange.append, MachineExchange.append, M.bind_apply, M.bind_apply, a.2.down w hw d n]⟩⟩
   pair pre a b tail base := do
-    let ⟨swap⟩ ← LinkedExchange.stepAt? base.get a b <|> regionPair? base.get a b
-    return ⟨by
-      intro w d n
+    let ⟨used, ⟨swap⟩⟩ ← LinkedExchange.stepAt? base.get a b <|>
+      (regionPair? base.get a b).map fun ⟨pair⟩ => ⟨false, ⟨fun w n s start => pair w n s start.2⟩⟩
+    return ⟨used, ⟨by
+      intro w hw d n
       apply MachineExchange.afterPrefix
       intro mid ran
       change Machine.runUnits _ ([a,b] ++ tail) mid = Machine.runUnits _ ([b,a] ++ tail) mid
       rw [MachineExchange.append, MachineExchange.append, M.bind_apply, M.bind_apply,
-        swap w n _ ⟨d,rfl⟩ mid ran]⟩
+        swap w n _ ⟨hw,d,rfl⟩ mid ran]⟩⟩
 
 private def remaining (xs ys : List LinkedUnit) (err : ExactProjectedSwap.ExchangeRefusal) :
     ExactProjectedSwap.ExchangeRefusal :=
@@ -98,16 +108,16 @@ open MachineLiveBindings
 
 /-- Supplied words are consumed as written. Only the interval driver
 chooses positions when there was no supplied word. -/
-def replay (laws : Laws s R) (xs ys : List LinkedUnit) (steps : ExchangeScript.Plan) :=
+def replay (laws : Laws ps s R) (xs ys : List LinkedUnit) (steps : ExchangeScript.Plan) :=
   MachineExchange.foldPositions (R := R) (S := R)
     (fun ordered => laws.lift fun w d n => congrFun (ordered.runs w n) (linkState w d s))
     laws.trans (fun pre a b tail => laws.pair pre a b tail
-      (Thunk.mk fun _ => LinkedExchange.checkpoint (linkedCut s pre))) xs ys steps
+      (Thunk.mk fun _ => LinkedExchange.checkpoint ps (linkedCut s pre))) xs ys steps
 
 /-- Positions in a failed interval are local to it. Keep the common prefix
 out of the permutation, and extend its facts only through the current
 local rows preceding the requested exchange. -/
-private def replayFrom (laws : Laws s R) {pre} (base : LinkedExchange.Checkpoint s pre)
+private def replayFrom (laws : Laws ps s R) {pre} (base : LinkedExchange.Checkpoint ps s pre)
     (xs ys : List LinkedUnit) (steps : ExchangeScript.Plan) :=
   -- The first local scope usually serves every shortened prefix of a rotation.
   -- ScopeIndex.of checks the actual bindings again at every row.
@@ -137,14 +147,14 @@ def explain (scan : ScheduleFrontier.ScheduleIndex.Failure)
   let conflict : ExactProjectedSwap.BindingConflict := ⟨hit.priorKey,hit.currentKey,dep⟩
   return {err with reason := s!"{err.reason}: {conflict.reason}", bindingConflict := some conflict}
 
-private def certify (laws : Laws s R) (index : Schedule.Inventory)
+private def certify (laws : Laws ps s R) (index : Schedule.Inventory)
     (pre : Thunk (List LinkedUnit)) (a b : List LinkedUnit) (facts : Facts)
     (valid : ∀ w d n mid, Machine.runUnits (n+2) pre.get (linkState w d s) = .ok () mid → facts.Holds mid)
     (path : Analysis facts a) : Except ExactProjectedSwap.ExchangeRefusal (R (pre.get ++ a) (pre.get ++ b)) := do
   let cut : LinkedCut s pre.get := ⟨facts, by
     rintro w n _ ⟨d,rfl⟩ mid ran
     exact valid w d n mid ran⟩
-  let base := Thunk.mk fun _ => LinkedExchange.checkpoint cut
+  let base := Thunk.mk fun _ => LinkedExchange.checkpoint ps cut
   -- Fixed points need no concrete store. Inside a nontrivial closed
   -- interval, try to summarize all rows before constructing a swap word.
   if index.val.rank 0 != 1 && a.any (fun u => match u.stmt with
@@ -165,7 +175,7 @@ private def certify (laws : Laws s R) (index : Schedule.Inventory)
   | .error failed =>
     (replayFrom laws base.get a b (index.plan 0)).mapError (explain failed)
 
-private def intervals (laws : Laws s R) : List Nat → (pre : Thunk (List LinkedUnit)) →
+private def intervals (laws : Laws ps s R) : List Nat → (pre : Thunk (List LinkedUnit)) →
     (xs ys : List LinkedUnit) → (facts : Facts) →
     (∀ w d n mid, Machine.runUnits (n+2) pre.get (linkState w d s) = .ok () mid → facts.Holds mid) →
     Except ExactProjectedSwap.ExchangeRefusal (R (pre.get ++ xs) (pre.get ++ ys))
@@ -193,22 +203,22 @@ private def intervals (laws : Laws s R) : List Nat → (pre : Thunk (List Linked
       exact path.holds (valid w d n mid ran) last)
     return by simpa only [a,b,List.take_append_drop] using join laws first rest
 
-def close (laws : Laws s R) (pre xs ys : List LinkedUnit) (slots : Schedule.Inventory) :
+def close (laws : Laws ps s R) (pre xs ys : List LinkedUnit) (slots : Schedule.Inventory) :
     Except ExactProjectedSwap.ExchangeRefusal (R (pre ++ xs) (pre ++ ys)) :=
   let path := finalFacts (Facts.linked s) none pre
   intervals laws (widths slots) (Thunk.mk fun _ => pre) xs ys path.final (fun _ d _ _ h =>
     path.holds (Facts.afterPrefix (pre := []) (fuel := 0) ⟨d,rfl⟩ rfl) h)
 
-private def frame (inventory : Schedule.Inventory) (changed : Option LinkedUnit)
+private def frame (ps : List HostPromise) (inventory : Schedule.Inventory) (changed : Option LinkedUnit)
     (s : State World.probe) (pre xs ys : List LinkedUnit) :
-    Except ExactProjectedSwap.ExchangeRefusal (PLift (Runs s (pre ++ xs) (pre ++ ys))) := do
+    Except ExactProjectedSwap.ExchangeRefusal (Exact ps s (pre ++ xs) (pre ++ ys)) := do
   if h : xs = [] ∧ ys = [] then
-    return ⟨by rw [h.1,h.2]; exact fun _ _ _ => rfl⟩
+    return ⟨false, ⟨by rw [h.1,h.2]; exact fun _ _ _ _ => rfl⟩⟩
   if let some row := changed then
     throw { reason := s!"unit {row.id} redirected a spread without an equal machine result", units := [row.id] }
   let some slots := (if pre.isEmpty then some inventory else Schedule.inventory? xs ys)
     | throw ("invalid residual occurrences" : ExactProjectedSwap.ExchangeRefusal)
-  close (exactLaws s) pre xs ys slots
+  close (exactLaws ps s) pre xs ys slots
 
 /-- Check the inventory before composing the two linked orders. -/
 def derive (ps : List HostPromise) {pair : CheckedProbePair p q} (prepared : Schedule.Preparation pair)
@@ -222,7 +232,7 @@ def derive (ps : List HostPromise) {pair : CheckedProbePair p q} (prepared : Sch
       throw { reason := s!"unit {row.id} changed its statement or captured bindings", units := [row.id] }
   let some scanned := cuts.get | throw ("unmatched pending occurrences" : ExactProjectedSwap.ExchangeRefusal)
   let s := work.pair.before.ready
-  Compose.compareAt scanned 2 (frame inventory prepared.changed.get s) fun slots err =>
+  Compose.compareAt scanned 2 (frame ps inventory prepared.changed.get s) fun slots err =>
     -- A completed prefix can disagree before we visit any open interval.
     -- Scan its footprints once, using the inventory that located the pair.
     match MachineExchange.segment? scanned.left.done scanned.right.done (Facts.linked s) (some slots) with

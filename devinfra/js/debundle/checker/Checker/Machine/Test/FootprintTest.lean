@@ -32,7 +32,7 @@ private def linkUnits (body : List Stmt) : IO (State World.probe × List LinkedU
 private def decide (n : Nat) (body : List Stmt) : IO Verdict := do
   let (ready, units) ← linkUnits body
   let window := units.drop (units.length-n)
-  let k := (Footprint.Known.start ready).extend (units.take (units.length-n))
+  let k := (Footprint.Known.start [] ready).extend (units.take (units.length-n))
   if (k.compare? window window.reverse List.reverse fun rows same => by rw [List.map_reverse, same]).isSome then
     return .swap
   return if window.all fun u => (Footprint.summary? k.state u).isSome then .keep else .opaque
@@ -41,7 +41,7 @@ private def decide (n : Nat) (body : List Stmt) : IO Verdict := do
 private def lastSummary (body : List Stmt) : IO (Option (Option (Nat × Bool))) := do
   let (ready, units) ← linkUnits body
   let some u := units.getLast? | throw (IO.userError "empty program")
-  let k := (Footprint.Known.start ready).extend units.dropLast
+  let k := (Footprint.Known.start [] ready).extend units.dropLast
   return some ((Footprint.summary? k.state u).map fun x => (x.threshold, x.throws))
 
 public def main : IO Unit := do
@@ -152,6 +152,25 @@ public def main : IO Unit := do
   check "pointer to a moved allocation" .keep (after [.expr (.assign (.var "shared") (.obj [])), copy])
   check "pointers to two allocations" .keep (after [.expr (.assign (.var "shared") (.obj [])),
     .expr (.assign (.var "shared") (.obj []))])
+  -- A promised answer counts only while the host is still in its first state.
+  let min := HostRef.property "%Math%" "min"
+  let promises := [HostPromise.ecmascript, .importMetaAbsent "env"]
+  let answers (ps : List HostPromise) (before : List Stmt) (needs : List Footprint.Point) := do
+    let (ready, units) ← linkUnits before
+    let k := (Footprint.Known.start ps ready).extend units
+    return if k.covers needs then some (k.uses needs) else none
+  let native := Footprint.Point.answer min (.identity "%Math.min%")
+  let env := Footprint.Point.answer (.importMeta "env") .undef
+  for (name, ps, before, needs, expected) in [
+      ("no promise", [], [box], [native], none),
+      ("promised answers", promises, [box], [native, env], some true),
+      ("no answer needed", promises, [box], [], some false),
+      ("another answer", promises, [box], [.answer min .undef], none),
+      ("after a local call", promises, [count, counter, const "a" (call "count")], [native], some true),
+      ("after a host call", promises, [start], [native], none),
+      ("after a host call without promises", promises, [start], [], some false)] do
+    let got ← answers ps before needs
+    unless got == expected do throw (IO.userError s!"{name}: {repr got} instead of {repr expected}")
   -- Exhaustion is part of the summary: this pair has different thresholds.
   let some (some (short, false)) ← lastSummary [label] | throw (IO.userError "expected a literal summary")
   let some (some (long, false)) ← lastSummary [twice, const "a" (call "twice" [.num 1])]

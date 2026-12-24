@@ -53,7 +53,7 @@ theorem MachineFamily.orderedFor?_iff (ps : List HostPromise) (pair : CheckedPro
 
 def atBound (s : State World.probe) (d : Display) (n : Nat)
     (contract : MachineProjection.Contract w) :
-    JointDecision.Laws s (fun a b => PLift (Machine.runUnits (n+8) a (linkState w d s) =
+    JointDecision.Laws [] s (fun a b => PLift (Machine.runUnits (n+8) a (linkState w d s) =
       Machine.runUnits (n+8) b (linkState w d s))) where
   lift h := ⟨h w d (n+6)⟩
   trans a b := ⟨a.down.trans b.down⟩
@@ -106,14 +106,14 @@ def Compose.Cuts.atFuel? {s us vs} (cuts : Compose.Cuts [] s us vs)
     return ⟨by
       conv => lhs; rw [cuts.left.split, MachineExchange.append]
       conv => rhs; rw [cuts.right.split, MachineExchange.append]
-      rw [M.bind_apply, M.bind_apply, left.run (n+8) w (fun _ => Statement.noPromises w trivial) d,
-        right.run (n+8) w (fun _ => Statement.noPromises w trivial) d, ← costs, ← same, ite_eq_left short]⟩
+      rw [M.bind_apply, M.bind_apply, left.run (n+8) w (fun _ => noPromises w trivial) d,
+        right.run (n+8) w (fun _ => noPromises w trivial) d, ← costs, ← same, ite_eq_left short]⟩
   let ⟨rest⟩ ← residualAt? left.next d n contract cuts.left.rest cuts.right.rest positions cuts.left.done.length sharePrefix
   return ⟨by
     conv => lhs; rw [cuts.left.split, MachineExchange.append]
     conv => rhs; rw [cuts.right.split, MachineExchange.append]
-    rw [M.bind_apply, M.bind_apply, left.run (n+8) w (fun _ => Statement.noPromises w trivial) d,
-      right.run (n+8) w (fun _ => Statement.noPromises w trivial) d, ← costs, ← same]
+    rw [M.bind_apply, M.bind_apply, left.run (n+8) w (fun _ => noPromises w trivial) d,
+      right.run (n+8) w (fun _ => noPromises w trivial) d, ← costs, ← same]
     by_cases short : n+8 < left.threshold
     · rw [ite_eq_left short]
     · rw [ite_eq_right short]; exact rest⟩

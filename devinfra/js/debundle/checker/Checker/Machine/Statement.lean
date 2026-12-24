@@ -6,6 +6,7 @@ public import Checker.Machine.RegExp
 public import Checker.Machine.StringAppendPlacement
 public import Checker.Machine.Prefix
 public import Checker.Machine.Discard
+public import Checker.PromiseDomain
 
 public section
 
@@ -60,16 +61,8 @@ private def capture? (ps : List HostPromise) (s : State World.probe) :
         read c.bound c.access.live fuel⟩
   | _ => none
 
-theorem noPromises (w : World) (_ : True) : HostPromise.Worlds [] w :=
-  fun _ h => nomatch h
-
 private def additional? (ps : List HostPromise) (s : State World.probe) (u : LinkedUnit) :=
   MachineRegExp.row? ps s u <|> capture? ps s u
-
-/-- The tag is computed from the proof used, not the presence of promises
-on the command line. A conditional row restricts the whole prefix. -/
-abbrev Domain (ps : List HostPromise) (used : Bool) (w : World) :=
-  used = true → HostPromise.Worlds ps w
 
 def step? (nativeSpread : Bool) (ps : List HostPromise) (s : State World.probe) (u : LinkedUnit) :
     Option ((used : Bool) × MachineDeclaration.BudgetFor (Domain ps used) s u) := do

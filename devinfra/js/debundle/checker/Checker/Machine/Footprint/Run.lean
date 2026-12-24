@@ -11,7 +11,8 @@ public section
 `Run s m` is found by following `m` from one probe state `s`, but it speaks
 about every state that looks like `s` at the points in `reads`. In each of
 them `m` has the same outcome and applies the same edits. An operation that
-could consult the host has no `Run`. -/
+could consult the host has no `Run`, except for a host read whose answer is
+itself one of the points. -/
 
 namespace Debundle.Checker.Footprint
 
@@ -35,7 +36,7 @@ structure Run (s : State World.probe) (m : ∀ w, M w α) where
   edits : List Edit
   outcome : Outcome α
   runs : ∀ w (t : State w), t.region = s.region → Alike reads s t →
-    FitsAll edits t ∧ m w t = outcome.at (runAll edits t)
+    FitsAll edits t ∧ (Answered reads t → m w t = outcome.at (runAll edits t))
 
 /-- The same result, reached at `t`. -/
 @[expose] def moved {w : World} (r : Res World.probe α) (t : State w) : Res w α :=
@@ -96,7 +97,7 @@ namespace Run
 def cast {m m' : ∀ w, M w α} (a : Run s m)
     (same : ∀ w (t : State w), t.region = s.region → Alike a.reads s t → m' w t = m w t) : Run s m' :=
   ⟨a.reads, a.edits, a.outcome, fun w t region agree =>
-    ⟨(a.runs w t region agree).1, (same w t region agree).trans (a.runs w t region agree).2⟩⟩
+    ⟨(a.runs w t region agree).1, fun host => (same w t region agree).trans ((a.runs w t region agree).2 host)⟩⟩
 
 /-- The second half runs from the state the first one leaves. What it reads
 there is traced back to the points the first half does not itself settle. -/
@@ -113,21 +114,21 @@ def bind {m : ∀ w, M w α} {g : ∀ w, α → M w β} (a : Run s m)
       have second := b.runs w (runAll a.edits t) (by simp [region]) fun p mem =>
         alikeAll fits first.1 fun q inner =>
           agree q (mem_merge.mpr (.inr (List.mem_flatMap.mpr ⟨p, mem, inner⟩)))
-      refine ⟨fitsAll_append.mpr ⟨first.1, second.1⟩, ?_⟩
-      rw [M.bind_apply, first.2, h, runAll_append]
-      exact second.2⟩
+      refine ⟨fitsAll_append.mpr ⟨first.1, second.1⟩, fun host => ?_⟩
+      rw [M.bind_apply, first.2 (host.mono fun p mem => mem_merge.mpr (.inl mem)), h, runAll_append]
+      exact second.2 (host.mono fun p mem => mem_merge.mpr (.inr mem)).after⟩
   | .throw v => return ⟨a.reads, a.edits, .throw v, fun w t region agree =>
-      ⟨(a.runs w t region agree).1, by rw [M.bind_apply, (a.runs w t region agree).2, h]; rfl⟩⟩
+      ⟨(a.runs w t region agree).1, fun host => by rw [M.bind_apply, (a.runs w t region agree).2 host, h]; rfl⟩⟩
   | .fuel => return ⟨a.reads, a.edits, .fuel, fun w t region agree =>
-      ⟨(a.runs w t region agree).1, by rw [M.bind_apply, (a.runs w t region agree).2, h]; rfl⟩⟩
+      ⟨(a.runs w t region agree).1, fun host => by rw [M.bind_apply, (a.runs w t region agree).2 host, h]; rfl⟩⟩
 
-def ret (v : α) : Run s (fun w => (pure v : M w α)) := ⟨[], [], .ok v, fun _ _ _ _ => ⟨trivial, rfl⟩⟩
+def ret (v : α) : Run s (fun w => (pure v : M w α)) := ⟨[], [], .ok v, fun _ _ _ _ => ⟨trivial, fun _ => rfl⟩⟩
 
 def ofBlind {m : ∀ w, M w α} (h : ∀ w, Blind (m World.probe) (m w)) : Search (Run s m) :=
   match out : m World.probe s with
-  | .ok v _ => return ⟨[], [], .ok v, fun w t _ _ => ⟨trivial, by rw [h w s t, out]; rfl⟩⟩
-  | .throw v _ => return ⟨[], [], .throw v, fun w t _ _ => ⟨trivial, by rw [h w s t, out]; rfl⟩⟩
-  | .fuel => return ⟨[], [], .fuel, fun w t _ _ => ⟨trivial, by rw [h w s t, out]; rfl⟩⟩
+  | .ok v _ => return ⟨[], [], .ok v, fun w t _ _ => ⟨trivial, fun _ => by rw [h w s t, out]; rfl⟩⟩
+  | .throw v _ => return ⟨[], [], .throw v, fun w t _ _ => ⟨trivial, fun _ => by rw [h w s t, out]; rfl⟩⟩
+  | .fuel => return ⟨[], [], .fuel, fun w t _ _ => ⟨trivial, fun _ => by rw [h w s t, out]; rfl⟩⟩
   | .unknown .. | .violated _ => failure
 
 def then_ {m : ∀ w, M w α} {g : ∀ w, α → M w β} (a : Run s m)
@@ -138,8 +139,8 @@ def attempt {m : ∀ w, M w α} (a : Run s m) : Run s (fun w => CoreJS.attempt (
   ⟨a.reads, a.edits, (match a.outcome with
     | .ok v => .ok (.ok v)
     | .throw v => .ok (.error v)
-    | .fuel => .fuel), fun w t region agree => ⟨(a.runs w t region agree).1, by
-      rw [CoreJS.attempt, (a.runs w t region agree).2]
+    | .fuel => .fuel), fun w t region agree => ⟨(a.runs w t region agree).1, fun host => by
+      rw [CoreJS.attempt, (a.runs w t region agree).2 host]
       cases a.outcome <;> rfl⟩⟩
 
 /-- Take one of two known branches. -/
@@ -182,7 +183,7 @@ def alloc? (o : Obj) : Search (Run s (fun w => (alloc o : M w Addr))) :=
   | some n => return ⟨[.objectCount s.region], [.alloc ⟨s.region, n⟩ o], .ok ⟨s.region, n⟩, by
       intro w t region agree
       have size := (agree.objectCount (by simp)).trans row
-      exact ⟨⟨size, trivial⟩, region ▸ alloc_next o (region ▸ size)⟩⟩
+      exact ⟨⟨size, trivial⟩, fun _ => region ▸ alloc_next o (region ▸ size)⟩⟩
 
 def newCell? (b : Binding) : Search (Run s (fun w => (newCell b : M w Addr))) :=
   match row : (s.cells[s.region]?).map Array.size with
@@ -190,14 +191,14 @@ def newCell? (b : Binding) : Search (Run s (fun w => (newCell b : M w Addr))) :=
   | some n => return ⟨[.bindingCount s.region], [.bind ⟨s.region, n⟩ b], .ok ⟨s.region, n⟩, by
       intro w t region agree
       have size := (agree.bindingCount (by simp)).trans row
-      exact ⟨⟨size, trivial⟩, region ▸ newCell_next b (region ▸ size)⟩⟩
+      exact ⟨⟨size, trivial⟩, fun _ => region ▸ newCell_next b (region ▸ size)⟩⟩
 
 def object? (a : Addr) : Search (Run s (fun w => (getNonProxyObj a : M w Obj))) :=
   match found : s.objAt a with
   | none => failure
   | some o =>
     if plain : o.proxy = none then
-      return ⟨[.object a], [], .ok o, fun w t _ agree => ⟨trivial, by
+      return ⟨[.object a], [], .ok o, fun w t _ agree => ⟨trivial, fun _ => by
         have here := (agree.object (a := a) (by simp)).trans found
         simp only [getNonProxyObj, here, plain]; rfl⟩⟩
     else failure
@@ -206,7 +207,7 @@ def initVar? (env : Env) (x : Name) (v : Val) : Search (Run s (fun w => (initVar
   match bound : env.vars.lookup x with
   | none => failure
   | some a => return ⟨[], [.assign a v], .ok (), fun w t _ _ =>
-      ⟨⟨trivial, trivial⟩, by simp only [initVar, bound]; rfl⟩⟩
+      ⟨⟨trivial, trivial⟩, fun _ => by simp only [initVar, bound]; rfl⟩⟩
 
 private theorem modify_at {α : Type} (rows : Array (Array α)) (a : Addr) (f : α → α) {x : α}
     (found : (rows[a.region]?).bind (·[a.index]?) = some x) :
@@ -240,7 +241,7 @@ def modifyObj? (a : Addr) (f : Obj → Obj) : Search (Run s (fun w => (modifyObj
   | none => failure
   | some o => return ⟨[.object a], [.replace a (f o)], .ok (), fun w t _ agree => by
       have here := (agree.object (a := a) (by simp)).trans found
-      exact ⟨⟨by simp only [Edit.Fits, here, Option.isSome_some], trivial⟩, modifyObj_at here f⟩⟩
+      exact ⟨⟨by simp only [Edit.Fits, here, Option.isSome_some], trivial⟩, fun _ => modifyObj_at here f⟩⟩
 
 /-! ## Composite operations -/
 
@@ -396,7 +397,7 @@ def setOwn? (n : Nat) (base key v : Val) :
               let f := Obj.withWrite (Obj.replaceData name v e c)
               return ⟨[.object a], [.replace a (f o)], .ok (), fun w t _ agree => by
                 have here := (agree.object (a := a) (by simp)).trans found
-                refine ⟨⟨by simp only [Edit.Fits, here, Option.isSome_some], trivial⟩, ?_⟩
+                refine ⟨⟨by simp only [Edit.Fits, here, Option.isSome_some], trivial⟩, fun _ => ?_⟩
                 subst same
                 refine (setProp_ownWritable _ _ _ here ok.2.1 ok.2.2.1 ok.2.2.2 field).trans ?_
                 rw [writeObj_of_region ok.1]

@@ -23,16 +23,17 @@ the statement's own region; a completion returns to region zero. -/
 /-- What one statement does from every state, of any world, that agrees with
 the probe state `s` at `needs`, whatever values `s` has symbols for there. It
 writes and allocates exactly `edits` with those values, ends as `exit` says,
-and exhausts exactly the fuel bounds below `threshold`. A statement that
-could consult the host or inspect a symbol has no summary. -/
+and exhausts exactly the fuel bounds below `threshold`. The host must give the
+answers listed in `needs`. A statement that could consult the host in any
+other way, or inspect a symbol, has no summary. -/
 structure Summary (s : State World.probe) (u : LinkedUnit) where
   needs : List Point
   edits : List Edit
   exit : Except Val Flow
   threshold : Nat
-  runs : ∀ w σ (t : State w), Agree σ needs s t → FitsAll (fillAll σ edits) t ∧ ∀ fuel,
+  runs : ∀ w σ (t : State w), Agree σ needs s t → FitsAll (fillAll σ edits) t ∧ (Answered needs t → ∀ fuel,
     CoreJS.inRegion u.id (Machine.execStmt fuel u.env u.stmt) t =
-      if fuel < threshold then .fuel else ending exit u.id (runAll (fillAll σ edits) t)
+      if fuel < threshold then .fuel else ending exit u.id (runAll (fillAll σ edits) t))
 
 theorem Summary.fits (x : Summary s u) : FitsAll x.edits s := by
   have := (x.runs _ Val.host s (.refl _ _)).1
@@ -41,10 +42,10 @@ theorem Summary.fits (x : Summary s u) : FitsAll x.edits s := by
 @[expose] def Summary.throws (x : Summary s u) : Bool := x.exit matches .error _
 
 theorem Summary.runUnits (x : Summary s u) (normal : x.throws = false) {w : World} {σ : Valuation}
-    {t : State w} (agree : Agree σ x.needs s t) (us : List LinkedUnit) (fuel : Nat) :
+    {t : State w} (agree : Agree σ x.needs s t) (host : Answered x.needs t) (us : List LinkedUnit) (fuel : Nat) :
     Machine.runUnits fuel (u :: us) t =
       if fuel < x.threshold then .fuel else Machine.runUnits fuel us { runAll (fillAll σ x.edits) t with region := 0 } := by
-  have step := (x.runs w σ t agree).2 fuel
+  have step := (x.runs w σ t agree).2 host fuel
   obtain ⟨id, stmt, env⟩ := u
   change (CoreJS.inRegion id (Machine.execStmt fuel env stmt) >>= fun _ => Machine.runUnits fuel us) t = _
   change CoreJS.inRegion id (Machine.execStmt fuel env stmt) t = _ at step
@@ -128,9 +129,9 @@ def summary? (s : State World.probe) (u : LinkedUnit) : Option (Summary s u) := 
         (agree_setRegion _ _).mpr (agree.mono h)
       have first := short.runs w σ { t with region := u.id+1 } rfl (sub fun p mem => mem_merge.mpr (.inl mem))
       have second := done.runs w σ { t with region := u.id+1 } rfl (sub fun p mem => mem_merge.mpr (.inr mem))
-      refine ⟨(fitsAll_setRegion _).mp second.1, at_boundary (fun le => Suspending.unitStep_le le _ _ _ _) ?_ ?_ ?_⟩
-      · rw [in_region, first.2, low]; rfl
-      · rw [in_region, second.2, ended, runAll_setRegion]
+      refine ⟨(fitsAll_setRegion _).mp second.1, fun host => at_boundary (fun le => Suspending.unitStep_le le _ _ _ _) ?_ ?_ ?_⟩
+      · rw [in_region, first.2 (host.mono fun p mem => mem_merge.mpr (.inl mem)), low]; rfl
+      · rw [in_region, second.2 (host.mono fun p mem => mem_merge.mpr (.inr mem)), ended, runAll_setRegion]
         cases exit <;> rfl
       · cases exit <;> simp [ending]⟩
   | _ => none

@@ -6,7 +6,7 @@ open CoreJS Debundle.Checker
 
 /-- Force the production interval driver to succeed without any local
 exchange evidence. An accidental fall back to adjacent replay must fail. -/
-private def noReplay (s : State World.probe) : JointDecision.Laws s (fun _ _ => Unit) where
+private def noReplay (s : State World.probe) : JointDecision.Laws [] s (fun _ _ => Unit) where
   lift _ := ()
   append _ _ := ()
   trans _ _ := ()

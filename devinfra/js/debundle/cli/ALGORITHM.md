@@ -2609,6 +2609,11 @@ now looks for a unit that one of them really cannot cross: both read a global
 as their first action, and no promise fixes either global. It only explains
 the refusal.
 
+[Summaries](#promised-answers) can now depend on how the host answers a read.
+The answer is one more input, next to bindings and objects. An adjacent
+exchange in `JointDecision` therefore records whether it relied on a named
+promise. Before, only completed prefixes could.
+
 [`EquivalentPublication`](Cli/Application/PublishGraph.lean) now quantifies
 over `HostPromise.Worlds` of the promises named on the command line. The proof
 already carried them; publication used to require that there were none.
@@ -3607,8 +3612,9 @@ A [summary](../checker/Checker/Machine/Footprint/Summary.lean) states what one
 statement needs, writes and allocates, how it ends and its exact fuel
 threshold. It holds from every state, in every world, that agrees with the
 probe at the needed points. A [point](../checker/Checker/Machine/Footprint/Edit.lean)
-is a binding, a binding's mutability, an object or the size of a row. Row
-sizes matter because they choose the next heap address.
+is a binding, a binding's mutability, an object, the size of a row or the
+host's answer to one read. Row sizes matter because they choose the next
+heap address.
 
 The [interpreter](../checker/Checker/Machine/Footprint/Interpreter.lean) follows
 the machine's own steps and records each access. It covers literals,
@@ -3682,6 +3688,26 @@ object facts are therefore lost. Statements after it can still use rows
 allocated later, and copy the unknown values of bindings that were
 initialized and mutable at the link. An opaque statement never moves: it can throw or stop, and
 then the state shows which statements ran before it.
+
+#### Promised answers
+
+A read of the host is an input like any other. The point
+`answer Math.min %Math.min%` says that the host, in its current private state,
+gives this answer and keeps that state. Agreement with the probe state cannot
+show this, so `Summary`, `Trace` and `Same` require it separately, as
+`Answered`.
+
+`Known` discharges such a point from a [named promise](README.md#host-promises),
+and only while every earlier statement has a summary. A summary is an exact
+account of what a statement does, and an edit cannot touch the host. So the
+host is still in the state in which initialization starts. A write to
+`Math.min` goes to the host and has no summary. This holds for an alias, a
+computed key, a local function and a callback alike, because the summary
+follows the evaluation, not the syntax. After such a statement no promise
+applies. An opaque statement that leaves the built-in alone has the same cost.
+
+A flag records whether a result used a promise. A result that did not holds
+in every world.
 
 Run `corpus_captures_test` for the [host-call layouts](fixtures/cli/captures_after_host/),
 `checker_machine_footprint_test` and `checker_machine_footprint_axioms_test`.

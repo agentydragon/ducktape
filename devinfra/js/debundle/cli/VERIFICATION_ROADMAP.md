@@ -437,8 +437,9 @@ alone could miss.
   a read of the binding it writes, a read of an object the host received, and any
   move across the host call. Pair each copy of an unknown value with an
   uninitialized source, a source written in between, and a branch, call,
-  operator or property access on the copy. Audit
-  `checker_machine_footprint_axioms_test`.
+  operator or property access on the copy. A [promised answer](ALGORITHM.md#promised-answers)
+  must fail to cover a need without the promise, when the promise gives a different
+  answer, and after any host call. Audit `checker_machine_footprint_axioms_test`.
 - [Two live aliases](debug/plain_trust/README.md) start at zero. Check
   the writer in the requested file with Acorn. After the two setters the
   entry must expose `[7, 0, 0]` then `[7, 9, 0]`, including the snapshot.
