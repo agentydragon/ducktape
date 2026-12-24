@@ -28,9 +28,9 @@ func TestConnectionsAreListedOldestFirstWithEveryGrantInRevisionOrder(t *testing
 	s := serve(t)
 	start := now().Add(-time.Hour)
 	newer := s.connect(t, "test-newer", start.Add(time.Minute), &callerIdentity,
-		storedGrant{status: grantRevoked},
+		storedGrant{identity: &otherIdentity, status: grantRevoked},
 		storedGrant{identity: &callerIdentity, status: grantActive})
-	older := s.connect(t, "test-older", start, nil, storedGrant{status: grantRevoked})
+	older := s.connect(t, "test-older", start, nil, storedGrant{identity: &otherIdentity, status: grantRevoked})
 	listed, err := s.client.ListConnections(as(t, testOperator), &pb.ListConnectionsRequest{})
 	if err != nil {
 		t.Fatal(err)
@@ -44,10 +44,10 @@ func TestConnectionsAreListedOldestFirstWithEveryGrantInRevisionOrder(t *testing
 	grants := got[1].GetGrants()
 	if len(grants) != 2 ||
 		grants[0].GetRevision() != 1 || grants[0].GetStatus() != pb.GrantStatus_GRANT_STATUS_REVOKED ||
-		grants[0].GetCaller() != nil || grants[0].GetRevokedAt() == nil ||
+		grants[0].GetIdentity().GetUid() != otherIdentity.UID || grants[0].GetRevokedAt() == nil ||
 		grants[1].GetRevision() != 2 || grants[1].GetStatus() != pb.GrantStatus_GRANT_STATUS_ACTIVE ||
 		grants[1].GetIdentity().GetName() != callerIdentity.Name || grants[1].GetIdentity().GetUid() != callerIdentity.UID ||
-		grants[1].GetCaller() != nil || grants[1].GetActivatedAt() == nil || grants[1].GetRevokedAt() != nil {
+		grants[1].GetActivatedAt() == nil || grants[1].GetRevokedAt() != nil {
 		t.Errorf("grants %v", grants)
 	}
 

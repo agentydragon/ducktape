@@ -142,16 +142,13 @@ func subjectColumns(subject decision.Subject) (namespace, name, identity, uid *s
 	case decision.ServiceAccount:
 		return &subject.Namespace, &subject.Name, nil, nil
 	case decision.Identity:
-		if subject.UID != "" {
-			uid = &subject.UID
-		}
-		return nil, nil, &subject.Name, uid
+		return nil, nil, &subject.Name, &subject.UID
 	default:
 		panic(fmt.Sprintf("unknown decision subject %T", subject))
 	}
 }
 
-func decisions(rows []sqlcdb.EgressDecision) []decision.Record {
+func decisions(rows []sqlcdb.EgressDecision) ([]decision.Record, error) {
 	records := make([]decision.Record, len(rows))
 	for i, r := range rows {
 		record := decision.Record{
@@ -164,18 +161,17 @@ func decisions(rows []sqlcdb.EgressDecision) []decision.Record {
 		case r.SubjectNamespace != nil && r.SubjectName != nil:
 			record.Subject = decision.ServiceAccount{Namespace: *r.SubjectNamespace, Name: *r.SubjectName}
 		case r.SubjectIdentity != nil:
-			identity := decision.Identity{Name: *r.SubjectIdentity}
-			if r.SubjectIdentityUID != nil {
-				identity.UID = *r.SubjectIdentityUID
+			if r.SubjectIdentityUID == nil {
+				return nil, fmt.Errorf("decision %s names Identity %q without a UID", r.EventID, *r.SubjectIdentity)
 			}
-			record.Subject = identity
+			record.Subject = decision.Identity{Name: *r.SubjectIdentity, UID: *r.SubjectIdentityUID}
 		}
 		if r.ImpersonatedNamespace != nil && r.ImpersonatedName != nil {
 			record.Impersonated = &decision.ServiceAccount{Namespace: *r.ImpersonatedNamespace, Name: *r.ImpersonatedName}
 		}
 		records[i] = record
 	}
-	return records
+	return records, nil
 }
 
 // Recent is one subject's retained decisions, oldest first and at most the store's capacity of the
@@ -201,7 +197,10 @@ func (s *Store) Recent(ctx context.Context, subject decision.Subject) ([]decisio
 	if err != nil {
 		return nil, err
 	}
-	records := decisions(rows)
+	records, err := decisions(rows)
+	if err != nil {
+		return nil, err
+	}
 	slices.Reverse(records)
 	return records, nil
 }
@@ -218,7 +217,7 @@ func (s *Store) ByEventIDs(ctx context.Context, eventIDs []uuid.UUID) ([]decisio
 	if err != nil {
 		return nil, err
 	}
-	return decisions(rows), nil
+	return decisions(rows)
 }
 
 // Readable checks that the history table can be queried without loading a subject window. Watch

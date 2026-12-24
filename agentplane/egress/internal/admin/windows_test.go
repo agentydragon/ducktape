@@ -190,13 +190,12 @@ func windowTestRecord(subject decision.Subject, at time.Time) decision.Record {
 	return decision.Record{EventID: uuid.New(), At: at, Subject: subject}
 }
 
-func TestExactIdentityWindowFiltersNameNotifications(t *testing.T) {
+func TestExactIdentityWindowDropsOtherIncarnations(t *testing.T) {
 	id := decision.Identity{Name: "builder", UID: "current"}
 	now := time.Now()
 	current := windowTestRecord(id, now)
 	previous := windowTestRecord(decision.Identity{Name: id.Name, UID: "prior"}, now)
-	legacy := windowTestRecord(decision.Identity{Name: id.Name}, now)
-	decisions := &windowTestDecisions{records: map[uuid.UUID]decision.Record{current.EventID: current, previous.EventID: previous, legacy.EventID: legacy}}
+	decisions := &windowTestDecisions{records: map[uuid.UUID]decision.Record{current.EventID: current, previous.EventID: previous}}
 	changes := &windowTestChanges{callbacks: make(chan func(history.Change) error, 1)}
 	windows := newDecisionWindows(decisions, changes)
 	subscriber, _, err := windows.subscribe(t.Context(), id)
@@ -205,7 +204,7 @@ func TestExactIdentityWindowFiltersNameNotifications(t *testing.T) {
 	}
 	defer windows.unsubscribe(id, subscriber)
 	changed := <-changes.callbacks
-	if err := changed(history.Events{EventIDs: []uuid.UUID{previous.EventID, legacy.EventID, current.EventID}}); err != nil {
+	if err := changed(history.Events{EventIDs: []uuid.UUID{previous.EventID, current.EventID}}); err != nil {
 		t.Fatal(err)
 	}
 	select {

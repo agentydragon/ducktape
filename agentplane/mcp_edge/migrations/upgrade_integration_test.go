@@ -22,10 +22,12 @@ func TestBaselinePreservesAppliedHistory(t *testing.T) {
 	postgres.Exec(t, db, `INSERT INTO mcp_edge_goose_version(version_id,is_applied) VALUES(6,true),(7,true)`)
 	postgres.Exec(t, db, `INSERT INTO external_connection(id,display_name,version,created_at,updated_at,bound_identity_name,bound_identity_uid)
  VALUES(gen_random_uuid(),'existing',1,now(),now(),'agent',gen_random_uuid())`)
+	const applied = `SELECT count(*) FROM mcp_edge_goose_version WHERE version_id > 0`
+	before := postgres.Count(t, db, applied)
 	if err := Up(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
-	if postgres.Count(t, db, `SELECT count(*) FROM mcp_edge_goose_version WHERE version_id > 0`) != 3 || postgres.Count(t, db, `SELECT count(*) FROM external_connection WHERE bound_identity_name='agent'`) != 1 {
+	if postgres.Count(t, db, applied) != before || postgres.Count(t, db, `SELECT count(*) FROM external_connection WHERE bound_identity_name='agent'`) != 1 {
 		t.Fatal("startup changed v8 history or identities")
 	}
 }

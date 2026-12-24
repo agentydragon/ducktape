@@ -460,10 +460,3 @@ func TestReasonOfNamesStoredReasonsAndAnUnnamedOneAsUnknown(t *testing.T) {
 		}
 	}
 }
-
-func TestLegacyIdentityDecisionKeepsUnknownUID(t *testing.T) {
-	got := decisionsOf([]decision.Record{record(decision.Identity{Name: "builder"})})[0]
-	if got.GetIdentityUid() != "" {
-		t.Fatalf("legacy decision UID = %q, want unknown", got.GetIdentityUid())
-	}
-}

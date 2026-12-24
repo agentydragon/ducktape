@@ -208,8 +208,8 @@ message Grant {
   string connection_id = 2;
   // From 1; a reconnect revokes the previous grant and adds the next revision.
   int32 revision = 3;
-  // Historical ServiceAccount attribution from grants consented before the Identity cutover. Never an active subject.
-  agentplane.proto.ServiceAccount caller = 4;
+  reserved 4;
+  reserved "caller";
   // The verified downstream OAuth issuer and client of the pair.
   string issuer = 5;
   string client_id = 6;
@@ -217,8 +217,8 @@ message Grant {
   google.protobuf.Timestamp created_at = 9;
   google.protobuf.Timestamp activated_at = 10;
   google.protobuf.Timestamp revoked_at = 11;
-  // The exact Identity incarnation selected at consent for grants created after the cutover. A later operator rebind
-  // changes Connection.bound_identity; it does not rewrite this audit fact.
+  // The exact Identity incarnation selected at consent. A later operator rebind changes Connection.bound_identity; it
+  // does not rewrite this audit fact.
   agentplane.proto.Identity identity = 12;
 }
 

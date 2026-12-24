@@ -11,7 +11,7 @@ import {
   ListConnectionIdentitiesResponseSchema,
   type Connection,
 } from "../../../mcp_edge/api/connection/connection_service_pb";
-import { IdentitySchema as PrincipalIdentitySchema, ServiceAccountSchema } from "../../../proto/identity_pb";
+import { IdentitySchema as PrincipalIdentitySchema } from "../../../proto/identity_pb";
 import { PERSONAL_IDENTITY_UID, sampleConnection } from "../connections/testing/fixture";
 import { NOW } from "./clock";
 import { rpcRoute, type RpcRoute } from "./connect_fetch";
@@ -32,8 +32,7 @@ function retiredConnectionRows(): Connection[] {
           ...grant,
           id: "20000000-0000-4000-8000-000000000002",
           connectionId: "10000000-0000-4000-8000-000000000002",
-          identity: undefined,
-          caller: create(ServiceAccountSchema, { namespace: "agentplane-visual", name: "retired" }),
+          identity: create(PrincipalIdentitySchema, { name: "retired", uid: "30000000-0000-4000-8000-000000000004" }),
           status: GrantStatus.REVOKED,
           revokedAt: timestampFromDate(new Date("2026-09-09T12:03:00Z")),
         })

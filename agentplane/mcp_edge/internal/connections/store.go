@@ -170,14 +170,10 @@ func withGrants(ctx context.Context, q *sqlcdb.Queries, rows []sqlcdb.ExternalCo
 		return nil, err
 	}
 	for _, g := range grants {
-		identity, err := identityFromColumns(g.OriginalIdentityName, g.OriginalIdentityUID)
-		if err != nil {
-			return nil, err
-		}
 		owner := &connections[index[g.ConnectionID]]
 		owner.grants = append(owner.grants, grant{
-			id: g.ID, connectionID: g.ConnectionID, revision: g.Revision, identity: identity,
-			issuer: g.Issuer, clientID: g.ClientID, status: grantStatus(g.Status),
+			id: g.ID, connectionID: g.ConnectionID, revision: g.Revision, issuer: g.Issuer, clientID: g.ClientID,
+			identity: &auth.Identity{Name: g.OriginalIdentityName, UID: g.OriginalIdentityUID.String()}, status: grantStatus(g.Status),
 			createdAt: g.CreatedAt, activatedAt: g.ActivatedAt, revokedAt: g.RevokedAt,
 		})
 	}
