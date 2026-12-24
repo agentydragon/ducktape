@@ -207,7 +207,7 @@ func (s *Service) WatchActionGroups(request *action_servicepb.WatchActionGroupsR
 			}
 		}
 		if shown == nil {
-			if err := s.sendGroupSnapshot(ctx, writeCtx, stream, views); err != nil {
+			if err := s.sendGroupOpening(ctx, writeCtx, stream, views); err != nil {
 				return err
 			}
 			shown = make(map[string]*action_servicepb.ActionGroup, len(views))
@@ -239,11 +239,11 @@ func (s *Service) WatchActionGroups(request *action_servicepb.WatchActionGroupsR
 	}
 }
 
-// sendGroupSnapshot sends the groups as snapshot frames of at most snapshotChunk groups, then caught_up.
-func (s *Service) sendGroupSnapshot(ctx, writeCtx context.Context, stream grpc.ServerStreamingServer[action_servicepb.WatchActionGroupsResponse], groups []*action_servicepb.ActionGroup) error {
-	for chunk := range slices.Chunk(groups, snapshotChunk) {
+// sendGroupOpening sends an upsert of each group, then caught_up.
+func (s *Service) sendGroupOpening(ctx, writeCtx context.Context, stream grpc.ServerStreamingServer[action_servicepb.WatchActionGroupsResponse], groups []*action_servicepb.ActionGroup) error {
+	for _, group := range groups {
 		if err := send(ctx, writeCtx, s.gate, stream, &action_servicepb.WatchActionGroupsResponse{
-			Frame: &action_servicepb.WatchActionGroupsResponse_Snapshot{Snapshot: &action_servicepb.ActionGroupChunk{ActionGroups: chunk}},
+			Frame: &action_servicepb.WatchActionGroupsResponse_Upsert{Upsert: group},
 		}); err != nil {
 			return err
 		}

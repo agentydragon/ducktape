@@ -185,7 +185,7 @@ func (p *pushServed) watch(t *testing.T, token string) pushWatch {
 func TestASubscriptionWatchSendsTheOperatorsSubscriptionsThenEachChange(t *testing.T) {
 	p := servePush(t, serve(t), true)
 	subscriptions := push.NewSubscriptions(p.db)
-	held := snapshotChunk + 1
+	held := 3
 	for i := range held {
 		if err := subscriptions.Save(t.Context(), operatorPrincipal(p.issuer), push.Registration{
 			Endpoint: fmt.Sprintf("https://push.test/test-held-%03d", i), P256dh: "test-p256dh", Auth: "test-auth",
@@ -196,17 +196,14 @@ func TestASubscriptionWatchSendsTheOperatorsSubscriptionsThenEachChange(t *testi
 	p.subscribe(t, p.otherOperatorToken, subscription("test-elsewhere", 1))
 
 	stream := p.watch(t, p.operatorToken)
-	var chunks []int
-	for _, chunk := range grpcstream.Snapshot(t, stream) {
-		for _, subscription := range chunk.GetPushSubscriptions() {
-			if !strings.HasPrefix(subscription.GetEndpoint(), "https://push.test/test-held-") {
-				t.Errorf("the snapshot shows %s", subscription.GetEndpoint())
-			}
+	opening := grpcstream.Opening(t, stream)
+	for _, subscription := range opening {
+		if !strings.HasPrefix(subscription.GetEndpoint(), "https://push.test/test-held-") {
+			t.Errorf("the opening shows %s", subscription.GetEndpoint())
 		}
-		chunks = append(chunks, len(chunk.GetPushSubscriptions()))
 	}
-	if len(chunks) != 2 || chunks[0] != snapshotChunk || chunks[1] != 1 {
-		t.Errorf("snapshot chunks of %v subscriptions, want %d then 1", chunks, snapshotChunk)
+	if len(opening) != held {
+		t.Errorf("an opening of %d subscriptions, want %d", len(opening), held)
 	}
 
 	// Each change the operator cannot see sends nothing, so the frame after them is the change it can.

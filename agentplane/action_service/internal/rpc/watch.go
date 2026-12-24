@@ -21,8 +21,8 @@ import (
 )
 
 const (
-	// snapshotChunk bounds the requests in one snapshot frame.
-	snapshotChunk = 64
+	// listPage bounds the requests read from the store at once.
+	listPage = 64
 	// recheckInterval is how often a watch with nothing to send checks its bearer again.
 	recheckInterval = 5 * time.Second
 	// watchWriteTimeout bounds waiting for a watch Send to clear transport backpressure.
@@ -172,7 +172,7 @@ func (s *Service) WatchActionRequests(request *action_servicepb.WatchActionReque
 	writeCtx, stopWrites := watchWriteContext(ctx, s.gate)
 	defer stopWrites()
 	w := setWatch{service: s, ctx: ctx, writeCtx: writeCtx, stream: stream, principal: grpcgate.Admitted(ctx).Principal, states: states}
-	if err := w.snapshot(); err != nil {
+	if err := w.open(); err != nil {
 		return err
 	}
 	for {
@@ -216,28 +216,24 @@ func (w *setWatch) selects(state action_servicepb.ActionState) bool {
 	return len(w.states) == 0 || slices.Contains(w.states, state)
 }
 
-// snapshot sends the filtered set as snapshot frames of at most snapshotChunk requests, then caught_up.
-func (w *setWatch) snapshot() error {
+// open sends an upsert of each request in the filtered set, then caught_up.
+func (w *setWatch) open() error {
 	w.shown = map[uuid.UUID]int64{}
-	page := store.ListFilter{States: w.states, Limit: snapshotChunk}
+	page := store.ListFilter{States: w.states, Limit: listPage}
 	for {
 		requests, next, err := w.service.store.List(w.ctx, w.principal, page)
 		if err != nil {
 			return err
 		}
-		if len(requests) > 0 {
-			views, err := requestViews(requests)
-			if err != nil {
+		views, err := requestViews(requests)
+		if err != nil {
+			return err
+		}
+		for i, view := range views {
+			if err := w.send(&action_servicepb.WatchActionRequestsResponse{Frame: &action_servicepb.WatchActionRequestsResponse_Upsert{Upsert: view}}); err != nil {
 				return err
 			}
-			if err := w.send(&action_servicepb.WatchActionRequestsResponse{Frame: &action_servicepb.WatchActionRequestsResponse_Snapshot{
-				Snapshot: &action_servicepb.ActionRequestChunk{ActionRequests: views},
-			}}); err != nil {
-				return err
-			}
-			for _, request := range requests {
-				w.shown[request.ID] = request.Version
-			}
+			w.shown[requests[i].ID] = requests[i].Version
 		}
 		if next == nil {
 			break

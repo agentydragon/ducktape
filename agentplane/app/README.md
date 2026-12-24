@@ -791,8 +791,9 @@ access through its valid sets; verify actual access through the proxy in use.
 
 ## Action live updates and browser notifications
 
-`/#/actions` follows `ActionService.WatchActionRequests` over Connect. Watches send a
-bounded snapshot followed by upserts; reconnecting opens a new watch and replays a fresh snapshot.
+`/#/actions` follows `ActionService.WatchActionRequests` over Connect. Watches open
+with one upsert per item and `caughtUp`, then send upserts; reconnecting opens a new watch, which opens with the
+whole set again.
 An unavailable watch is shown as disconnected rather than silently presenting stale state as live.
 Each stream is tied to the operator session and a fresh federated bearer. The browser reconnects
 after an upstream stream ends, so the next request exchanges a fresh token. Logout or session
