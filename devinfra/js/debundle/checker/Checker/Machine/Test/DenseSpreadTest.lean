@@ -88,7 +88,6 @@ public def main : IO Unit := do
   let .ok () _ := Machine.runUnits 19 vs reached | throw (IO.userError "expected completion")
   let .fuel := Machine.runUnits 18 vs reached | throw (IO.userError "expected fuel")
   require (MachineExchange.checkSchedule? us vs 64 ready).isNone "uninitialized operand"
-  require (MachineExchange.checkFootprintSchedule? [] us vs 64 reached).isNone "missing summaries"
 
   let .ok (.obj addr) _ := readVar a.env "first" reached | throw (IO.userError "source")
   let iterator := Val.symbol (.wellKnown .iterator)

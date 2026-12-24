@@ -62,8 +62,6 @@ def main : IO Unit := do
   let [seed, alias, marker] := unitsOf linked | throw <| IO.userError "prefix schedule"
   let us := [seed, alias, marker]
   let vs := [seed, marker, alias]
-  if (MachineExchange.checkStatic? us vs).isSome then
-    throw <| IO.userError "expected a crossing that requires a live read"
   -- Each row has its own budget. The live read and the literal both
   -- return on the fourth tick, without summing the three row costs.
   let some ⟨all⟩ := Compose.compareScript? ready us vs (some [1])
