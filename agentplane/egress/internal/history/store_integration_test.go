@@ -549,15 +549,15 @@ func TestFollowWakesWhenAReplicaCommitsAndEndsWhenItsConnectionIsLost(t *testing
 	channeltest.ReceiveWithin(t, 5*time.Second, resumedEnded, "reconnected feed shutdown after cancellation")
 }
 
-func TestBaselinePreservesDecisionsWithoutIdentityUID(t *testing.T) {
+func TestBaselinePreservesDecisions(t *testing.T) {
 	db := postgres.Open(t, integrationDatabase.Clone(t))
 	postgres.Exec(t, db, `INSERT INTO egress_decision
-		(event_id, decided_at, producer_id, connection_id, phase, method, host, port, outcome, substituted, subject_identity)
-		VALUES (gen_random_uuid(), now(), gen_random_uuid(), 'conn', 'request', 'GET', 'example.org', 443, 'allow', false, 'agent')`)
+		(event_id, decided_at, producer_id, connection_id, phase, method, host, port, outcome, substituted, subject_identity, subject_identity_uid)
+		VALUES (gen_random_uuid(), now(), gen_random_uuid(), 'conn', 'request', 'GET', 'example.org', 443, 'allow', false, 'agent', 'test-agent-uid')`)
 	if err := migrations.Up(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
-	if n := postgres.Count(t, db, `SELECT count(*) FROM egress_decision WHERE subject_identity = 'agent' AND subject_identity_uid IS NULL`); n != 1 {
+	if n := postgres.Count(t, db, `SELECT count(*) FROM egress_decision WHERE subject_identity = 'agent' AND subject_identity_uid = 'test-agent-uid'`); n != 1 {
 		t.Fatalf("preserved decisions = %d, want 1", n)
 	}
 }
