@@ -1153,3 +1153,73 @@ The first run started with more power headroom. MMIO PL1 varied from
 22–27 W in that run and 19–27 W in the other two. The apparent 2.46 s
 16k prefill gain falls within the variation seen across previous runs
 at 512. The 256 microbatch saves 125 MiB. Keep 512/512 for now.
+
+## 22:35–22:39 · Flint 1.1 on Arc and SSD
+
+Verified Unsloth UD-IQ3_XXS at the revision in the candidate table,
+14,584,710,912 bytes, SHA-256
+`ed3bd0d02b69dcb4a9bef0b5dc523ce29287c3ecf3797b2186761e576c34915d`.
+The file has 12.03 GiB of routed experts. Six of 256 experts per sparse
+layer are active. Use b13676 on Vulkan in performance mode, 65,536
+positions, one slot, flash attention, Q4_0 K/V, batch and microbatch
+512, `--no-warmup --cache-ram 0 --ctx-checkpoints 4 --fit off`.
+
+- With SSD streaming, use the same scratch build as the MiniCPM5
+  [expert cache experiment](#19091911--minicpm5-with-a-3-gib-direct-expert-cache) to suppress eager file population,
+  `-cmoe --no-repack --moe-cache-mib 5120 -lm mmap` and
+  `LLAMA_MOE_CACHE_DIRECT_IO=1`. The server allocated 5,119 MiB for
+  uploaded experts. Small batches of up to eight tokens hit the cache
+  76.85% of the time. Peak GPU active memory was 7.89 GiB.
+- With all 50 layers on the GPU, use the unmodified Nix build and
+  `-lm dio` with the expert cache disabled. Peak GPU active memory was
+  15.04 GiB. Both runs allocated 504 MiB for full attention and
+  24.61 MiB for sliding attention in the KV cache.
+
+| Placement          |    Load | 481 input TTFT | Decode tok/s | 598 input TTFT | Decode tok/s | First visible tool call | First visible answer |
+| ------------------ | ------: | -------------: | -----------: | -------------: | -----------: | ----------------------: | -------------------: |
+| 5 GiB expert cache | 16.59 s |         4.94 s |         9.30 |         3.12 s |        11.98 |                  8.31 s |               3.70 s |
+| Resident           | 21.61 s |         1.58 s |        29.47 |         1.01 s |        30.45 |                  2.54 s |               1.27 s |
+
+Each of the first two requests generated 64 tokens, all reasoning
+despite `--reasoning off`. The second reused 476 tokens. A separate
+read-file call and tool result both parsed correctly. Those two requests
+had 150 and 175 input tokens, with 145 cached for the result. The host
+MMIO limit held at 27 W during the SSD run and fell to 22 W during the
+resident run. Peak full memory pressure was 14.55% and 11.82%.
+
+The SSD server reported 36,290 MiB of direct expert reads through
+shutdown. Its process read counter increased by 19,662 MiB after
+startup across the four requests, including 2,470 MiB from first token
+to last in the first decode. The resident process read 1 MiB across
+all four. Treat logical direct reads and physical disk traffic
+separately. Keep the experts resident when memory allows.
+
+## 22:39–22:49 · Flint with a 160k allocation
+
+Wait for 21.5 GiB combined available memory and reclaimable GPU pool,
+with low pressure and at least 3 GiB free in zram. These are launch
+checks. Retain the swap, memory, temperature and AC stops during the
+run. The first 64k load had reused 7.11 GiB from the GPU pool, which
+Linux counts separately from available memory. Here the launch check
+took about seven minutes to pass.
+
+Repeat the resident configuration at 163,840 positions with
+`--reasoning auto` and preserve `reasoning_content` on each follow-up
+as recommended by [Recursive](https://huggingface.co/RecursiveSI/flint-v1.1).
+Generate 128 tokens per request. All were reasoning tokens. TTFT is
+time to first reasoning token. A separate visible answer would take
+longer. The server reused every token in the slot on all five
+follow-ups. No request was truncated.
+
+| Fresh input |    TTFT | Decode tok/s | +119 TTFT | +119 tok/s | +503 TTFT | +503 tok/s |
+| ----------: | ------: | -----------: | --------: | ---------: | --------: | ---------: |
+|       4,066 |  8.82 s |        27.62 |    0.77 s |      28.48 |    1.42 s |      28.33 |
+|      16,354 | 41.04 s |        25.54 |    0.90 s |      25.36 |    1.92 s |      25.61 |
+|       4,066 |  8.45 s |        28.42 |    0.80 s |      28.69 |         — |          — |
+
+The 28.12 s startup is excluded. MMIO PL1 varied from 22 to 27 W
+during the performance hold. KV occupied 1,260 + 24.61 MiB on Arc.
+Active GPU memory peaked at 16.06 GiB, including the desktop. Available
+memory dipped to 6.79 GiB, aggregate swap grew from 3.53 to 4.55 GiB
+and peak full memory pressure reached 23.59% against a 24% cutoff.
+A usable preset needs room for the rest of the desktop.

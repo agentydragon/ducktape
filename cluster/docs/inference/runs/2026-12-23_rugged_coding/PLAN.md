@@ -38,11 +38,11 @@ server at a time. Move tests earlier when weights become available and
 stop spending time on combinations that have lost on both speed and
 quality.
 
-| Original window | Work                                               | Progress at 22:22 PST                                                                                                                                                             |
+| Original window | Work                                               | Progress at 22:49 PST                                                                                                                                                             |
 | --------------- | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Hours 0–1       | Baseline, isolation, verifier and pinned downloads | Done. The installed model passed the frozen task and a failing control established that the verifier detects an unchanged starter.                                                |
 | Hours 1–3       | Compare runtimes with identical Qwen3.5 9B weights | Initial comparison done. Vulkan b13676 leads at the large allocation. Source build and router passed. #27582 merged. 9B history reuse verified through the router. #27600 merged. |
-| Hours 3–5       | Screen coding models                               | Compare matched external coding evaluations. MiniCPM5 leads on speed. Prioritize Qwen4 and Flint for coding.                                                                      |
+| Hours 3–5       | Screen coding models                               | Compare matched external coding evaluations. Flint reaches 29.5 tok/s with all experts on Arc. Measure depth before recommending it. Qwen4 is downloading.                        |
 | Hours 5–8       | Tune finalists                                     | MiniCPM5 #27609 merged and weights cached. Measured 122,883 input tokens. Resident experts and no draft lead.                                                                     |
 | Hours 8–11      | Qualify long history and actual OpenCode behavior  | OpenCode checks closed. Continue direct server measurements at depth. Separate configured and occupied context.                                                                   |
 | Hours 11–12     | Repeat finalists and prepare the recommendation    | Pending. Repeat important pairs in reverse order, include a sustained performance hold, check desktop impact and validate the selected configuration.                             |
@@ -64,8 +64,9 @@ first wave should answer a different question with each model.
 - **MiniCPM5 15B-A2.5B Q4_K_M** is the smaller sparse candidate. Check
   its tool format, long-context cost and resident vs streamed experts.
 - **Flint 1.1 UD-IQ3_XXS** has strong published coding results at
-  higher precision. Check reasoning replay, actual memory
-  headroom and the cost of expert misses before increasing context.
+  higher precision. Resident decode was over twice as fast as with a
+  5 GiB expert cache at short depth. Check reasoning replay and memory
+  headroom at the larger context.
 - **Qwen4 35B-A3B UD-IQ3_XXS** was deferred in the original plan because
   of memory pressure. The SSD experiment brings it into this wave. Check
   sparse access to the separate 11.52 GB embedding table as well as expert

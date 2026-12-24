@@ -18,6 +18,12 @@ evaluations. Flint 1.1 looks promising on a different benchmark suite.
 Neither result establishes quality at UD-IQ3_XXS. Treat the local
 OpenCode examples as individual integration checks.
 
+[Flint 1.1 UD-IQ3_XXS](runs/2026-12-23_rugged_coding/README.md#22352239--flint-11-on-arc-and-ssd)
+fits on Arc with 64k allocated. It generated 29–30 reasoning tokens/s on
+short prompts and used about 15 GiB of shared memory for the GPU. A
+5 GiB expert cache cut this to about 8 GiB and 9–12 tokens/s. Prefer
+resident experts when the desktop has enough free memory.
+
 MiniCPM5 15B-A2.5B Q4_K_M is the fastest challenger tested so far.
 With all layers on Arc it generated 42.8 tokens/s after a 4k prompt.
 At 64k, cached follow-ups ran at 12–20 tokens/s across two runs.
