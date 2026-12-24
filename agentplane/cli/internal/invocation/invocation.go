@@ -159,7 +159,3 @@ func (a *Invocation) readInput(flag, path string, stdin bool) ([]byte, error) {
 	}
 	return data, nil
 }
-
-// Context is canceled by a signal, independently of the command deadline, so
-// Actions can reconcile an uncertain submission with its existing recovery budget.
-func (a *Invocation) Context() context.Context { return a.ctx }

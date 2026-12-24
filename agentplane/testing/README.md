@@ -32,7 +32,7 @@ here or in the owning service's `testing/`.
 - [`kubernetes_apiserver_fixtures.py`](kubernetes_apiserver_fixtures.py): `kubeconfig` (session) + `api_server`
   (per test) fixtures over the above; import both by name into a conftest only where the tests beneath use them,
   else register per module ([STYLE.md § Testing](../../STYLE.md#testing)).
-- [`crd_admission.py`](crd_admission.py) → `crd_namespace()` → `.kind(...)` for create, spec and status writes.
+- [`crd_admission.py`](crd_admission.py) → `crd_namespace()` → `.kind(...)` for create writes.
   `rejects_*` requires HTTP 422 from schema or CEL admission.
 - [`certificate_crd.py`](certificate_crd.py) installs the cert-manager Certificate CRD for workload credential tests.
 - [`kubernetes.py`](kubernetes.py): `CustomObjectsClient` Protocol, typed cast of the dynamic custom-object API (adds

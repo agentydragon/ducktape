@@ -424,7 +424,6 @@ func TestFollowWakesWhenAReplicaCommitsAndEndsWhenItsConnectionIsLost(t *testing
 	subject, unrelated := uniqueSubject(), uniqueSubject()
 	type followResult struct {
 		change Change
-		err    error
 	}
 	start := func() (<-chan followResult, <-chan error) {
 		frames, ended := make(chan followResult, 32), make(chan error, 1)

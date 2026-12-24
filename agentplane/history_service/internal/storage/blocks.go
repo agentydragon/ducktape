@@ -281,10 +281,6 @@ func CountEventPayloads(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, fi
 	return countEventPayloadsRow.Count, countEventPayloadsRow.Total, err
 }
 
-func deleteEventRanges(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, ranges []*historypb.CursorRange) error {
-	return deleteEventRangesObserved(ctx, tx, sessionID, ranges, nil)
-}
-
 func deleteEventRangesObserved(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, ranges []*historypb.CursorRange, measured *appendMeasurements) error {
 	q := sqlcdb.New(tx)
 	if len(ranges) == 0 {

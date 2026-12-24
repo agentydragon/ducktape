@@ -18,14 +18,3 @@ func Encode[M proto.Message](resource any, message M) (M, error) {
 	}
 	return message, protojson.Unmarshal(data, message)
 }
-
-// Decode reads a typed message into a resource using its usual JSON decoder.
-// Unknown JSON fields are ignored by default, so unstructured requests that
-// require strict validation need their own decoder.
-func Decode(message proto.Message, resource any) error {
-	data, err := protojson.Marshal(message)
-	if err != nil {
-		return err
-	}
-	return json.Unmarshal(data, resource)
-}

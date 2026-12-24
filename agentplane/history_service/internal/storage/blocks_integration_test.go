@@ -298,7 +298,7 @@ func TestReadVersionedSparseBlockOfPreviouslyUnpackedKind(t *testing.T) {
 	if err != nil || len(refs) != 2 || refs[0].cursor != 2 || refs[1].cursor != 1 {
 		t.Fatalf("reverse: %+v, %v", refs, err)
 	}
-	if err := deleteEventRanges(t.Context(), tx, id, []*historypb.CursorRange{{First: 1, Last: 1}}); err != nil {
+	if err := deleteEventRangesObserved(t.Context(), tx, id, []*historypb.CursorRange{{First: 1, Last: 1}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	surviving, err := ReadEntry(t.Context(), tx, id, 3)

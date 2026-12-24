@@ -100,16 +100,6 @@ async def request_standing_registration(
     return Registration(record_uid=registration_uid, credential_id=uri.rsplit("/", 1)[1], uri=uri)
 
 
-async def revoke_registration(
-    controller: PolicyController, owner: policy_service_pb2.WorkloadRegistrationOwner
-) -> None:
-    """Revoke `owner`'s current registration as the Sandbox Controller does once its Sandbox is gone."""
-    async with controller.client(SANDBOX_CONTROLLER_URI) as policy:
-        current = await policy.inspect_workload_registration(owner)
-        assert current is not None
-        await policy.revoke_workload_registration(owner, record_uid=current.record_uid)
-
-
 async def issue_certificates(api: KubernetesApiServer, ca: CertificateAuthority, namespace: str) -> None:
     """Do what cert-manager does for every Certificate in `namespace` not yet Ready: a key pair for its URI from `ca`
     in its Secret, labelled from its secretTemplate, then the Certificate Ready."""

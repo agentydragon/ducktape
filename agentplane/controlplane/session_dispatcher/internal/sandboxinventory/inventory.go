@@ -44,15 +44,6 @@ type Inventory struct {
 	next     int
 }
 
-// New reads Environments in namespace through environments and resolves the Identity each one names through
-// identities. Run keeps its watched view.
-func New(environments environmentpb.EnvironmentServiceClient, namespace string, identities auth.IdentityUIDReader) (*Inventory, error) {
-	if environments == nil {
-		return nil, errors.New("EnvironmentService client is required")
-	}
-	return NewSource(Remote{environments}, namespace, identities)
-}
-
 type Source interface {
 	GetEnvironment(context.Context, *environmentpb.GetEnvironmentRequest) (*environmentpb.EnvironmentDescriptor, error)
 	ListEnvironments(context.Context, *environmentpb.ListEnvironmentsRequest) (*environmentpb.ListEnvironmentsResponse, error)
