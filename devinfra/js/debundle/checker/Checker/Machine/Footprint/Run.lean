@@ -131,9 +131,28 @@ def ofBlind {m : ∀ w, M w α} (h : ∀ w, Blind (m World.probe) (m w)) : Searc
   | .fuel => return ⟨[], [], .fuel, fun w t _ _ => ⟨trivial, fun _ => by rw [h w s t, out]; rfl⟩⟩
   | .unknown .. | .violated _ => failure
 
+/-- `bind`, for a continuation that ignores the state. It runs at `s`, so
+the edits need not be applied to a copy of the store. -/
 def then_ {m : ∀ w, M w α} {g : ∀ w, α → M w β} (a : Run s m)
     (h : ∀ v w, Blind (g World.probe v) (g w v)) : Search (Run s (fun w => m w >>= g w)) :=
-  a.bind fun v => ofBlind fun w => h v w
+  match first : a.outcome with
+  | .ok v =>
+    have after {w} {t : State w} (region : t.region = s.region) (agree : Alike a.reads s t) (host : Answered a.reads t) :
+        (m w >>= g w) t = moved (g World.probe v s) (runAll a.edits t) := by
+      rw [M.bind_apply, (a.runs w t region agree).2 host, first]
+      exact h v w s _
+    match last : g World.probe v s with
+    | .ok x _ => return ⟨a.reads, a.edits, .ok x, fun w t region agree =>
+        ⟨(a.runs w t region agree).1, fun host => by rw [after region agree host, last]; rfl⟩⟩
+    | .throw x _ => return ⟨a.reads, a.edits, .throw x, fun w t region agree =>
+        ⟨(a.runs w t region agree).1, fun host => by rw [after region agree host, last]; rfl⟩⟩
+    | .fuel => return ⟨a.reads, a.edits, .fuel, fun w t region agree =>
+        ⟨(a.runs w t region agree).1, fun host => by rw [after region agree host, last]; rfl⟩⟩
+    | .unknown .. | .violated _ => failure
+  | .throw x => return ⟨a.reads, a.edits, .throw x, fun w t region agree =>
+      ⟨(a.runs w t region agree).1, fun host => by rw [M.bind_apply, (a.runs w t region agree).2 host, first]; rfl⟩⟩
+  | .fuel => return ⟨a.reads, a.edits, .fuel, fun w t region agree =>
+      ⟨(a.runs w t region agree).1, fun host => by rw [M.bind_apply, (a.runs w t region agree).2 host, first]; rfl⟩⟩
 
 def attempt {m : ∀ w, M w α} (a : Run s m) : Run s (fun w => CoreJS.attempt (m w)) :=
   ⟨a.reads, a.edits, (match a.outcome with

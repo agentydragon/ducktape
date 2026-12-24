@@ -86,17 +86,15 @@ private def bounds := [16, 64, 256, 1024, 4096, 16384, 65536]
 private def answering (answers : Answers) : World :=
   { World.probe with hostRef := fun ref st => (answers ref).map (·, st) }
 
-private def last? (answers : Answers) (s : State World.probe) (u : LinkedUnit) : (low : Nat) → List Nat → Option Nat
+/-- The number of steps to the end, with a range of bounds that contains the
+last one that exhausts. -/
+private def steps? (answers : Answers) (s : State World.probe) (u : LinkedUnit) :
+    (low : Nat) → List Nat → Option (Nat × Nat × Nat)
   | _, [] => none
   | low, high :: more => do
     let (ran, left) ← (statement? answers high u.env u.stmt (active s u)).run (work + high)
-    if ran.outcome matches .fuel then last? answers s u high more
-    else
-      let exhausts n := (Machine.execStmt n u.env u.stmt : M (answering answers) Flow)
-        (linkState _ s.display (active s u)) matches .fuel
-      -- Without a nested call the bound is the number of steps taken.
-      let steps := work + high - left
-      return if exhausts steps && !exhausts (steps+1) then steps else boundary exhausts 16 low high
+    if ran.outcome matches .fuel then steps? answers s u high more
+    else return (work + high - left, low, high)
 
 private theorem in_region {w : World} {m : M w Flow} (id : Nat) (t : State w) :
     CoreJS.inRegion id m t = match m { t with region := id+1 } with
@@ -114,12 +112,10 @@ private theorem at_boundary {α : Type} {w : World} {run : Nat → Res w α} {k 
     · exact (finished (done.symm.trans h)).elim
     · exact h.symm.trans done
 
-/-- Follow a statement from `s` and keep what it reads and writes. `s` need
-not be the state it later runs from: only `needs` has to agree there, and the
-host has to give the answers used. -/
-def summary? (answers : Answers) (s : State World.probe) (u : LinkedUnit) : Option (Summary s u) := do
-  let k ← last? answers s u 0 bounds
+/-- The summary, if `k` is the last bound that exhausts. -/
+private def summaryAt? (answers : Answers) (s : State World.probe) (u : LinkedUnit) (k : Nat) : Option (Summary s u) := do
   let short ← attempt? answers s u k
+  guard (short.outcome matches .fuel)
   let done ← attempt? answers s u (k+1)
   let ⟨exit, ended⟩ : { e : Except Val Flow // done.outcome = (match e with | .ok f => .ok f | .error v => .throw v) } ←
     match h : done.outcome with
@@ -141,6 +137,17 @@ def summary? (answers : Answers) (s : State World.probe) (u : LinkedUnit) : Opti
         cases exit <;> rfl
       · cases exit <;> simp [ending]⟩
   | _ => none
+
+/-- Follow a statement from `s` and keep what it reads and writes. `s` need
+not be the state it later runs from: only `needs` has to agree there, and the
+host has to give the answers used. -/
+def summary? (answers : Answers) (s : State World.probe) (u : LinkedUnit) : Option (Summary s u) := do
+  let (steps, low, high) ← steps? answers s u 0 bounds
+  -- Without a nested call the bound is the number of steps taken.
+  if let some x := summaryAt? answers s u steps then return x
+  summaryAt? answers s u (boundary (fun n =>
+    (Machine.execStmt n u.env u.stmt : M (answering answers) Flow) (linkState _ s.display (active s u)) matches .fuel)
+    16 low high)
 
 end Debundle.Checker.Footprint
 end

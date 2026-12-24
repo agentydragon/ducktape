@@ -115,15 +115,16 @@ private def exactLaws (ps : List HostPromise) (native : Bool) :
       ⟨head.threshold,head.next,fun fuel w hw => head.run fuel w (fun h => hw (by simp [h]))⟩
     ⟨a || b, .prepend first (restrictPrefix tail (fun h => by simp [h]))⟩
 
-/-- Resolve an update before assigning. The success branch can consume the
-old store once the update carries the proof of its reads. Other statements
-still use the full set of exact laws. -/
+/-- Find the proof first, then build the next store. The success branch then
+consumes the old one. `update?` comes first only for speed: it finds a binding
+update in one pass. -/
 private def advance? (ps : List HostPromise) (native : Bool) (s : State World.probe) (u : LinkedUnit) :
     Except {t // t = s} ((used : Bool) × MachineDeclaration.BudgetFor (Domain ps used) s u) := do
   if let some write := MachineDeclaration.update? s u then
     let b := write.budget
     return ⟨false,b.threshold,b.next,fun fuel w _ => b.run fuel w trivial⟩
-  let some b := step? native ps s u | throw ⟨s,rfl⟩
+  if let some x := Footprint.completes? ps s u then return x.budget
+  let some b := form? native ps s u | throw ⟨s,rfl⟩
   return b
 
 /-- Stream the maximal exact prefix. Return its length so a barrier leaves

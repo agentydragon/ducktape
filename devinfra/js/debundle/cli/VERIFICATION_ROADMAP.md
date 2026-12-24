@@ -434,7 +434,9 @@ alone could miss.
   `checker_machine_footprint_budget_test` for the exact threshold and state, the
   promise flag, and refusal of a throw, an uninitialized read, a getter, a
   setter, a replaced built-in and a spread without permission. `record_prefix_test`
-  checks a partial cut. Audit `checker_machine_footprint_axioms_test`.
+  checks a partial cut. Audit `checker_machine_footprint_axioms_test`. After a
+  change to how budgets are found, compare the manual targets
+  `//devinfra/js/debundle/cli:statement_budgets_{960,3840}_bench`.
 - [Statement footprints](ALGORITHM.md#statement-footprints): run
   `checker_machine_footprint_test` and `corpus_captures_test`. After an opaque
   host call, a constant may pass a local read or call. Writes that meet may

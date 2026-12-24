@@ -2141,3 +2141,27 @@ js_test(
     entry_point = "tests/scheduling/preferred_stage_test.mjs",
     env = {"COMMON_STAGE": "$(rootpath //devinfra/js/debundle/checker:preferred_stage_runner)"},
 )
+
+# Run before and after a change to how the checker finds statement budgets, and
+# compare the two sizes. `perf stat` on the same input gives steadier numbers.
+[
+    js_test(
+        name = "statement_budgets_%d_bench" % (6 * groups),
+        size = "medium",
+        args = [str(groups)],
+        data = [
+            "check_move.mjs",
+            "//devinfra/js/debundle",
+        ],
+        entry_point = "tests/bench/statement_budgets_bench.mjs",
+        env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
+        tags = [
+            "bench",
+            "manual",
+        ],
+    )
+    for groups in (
+        160,
+        640,
+    )
+]
