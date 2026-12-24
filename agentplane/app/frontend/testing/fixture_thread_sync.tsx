@@ -33,9 +33,10 @@ export interface FixtureThreads {
 export function fixtureThreadSync(threads: FixtureThreads): { sync: ThreadSync; changed: () => void } {
   const changes = new Listeners();
   let version = 0;
-  // When the scene's sync last left `live`, which a reconnecting stream counts its outage from.
-  let since = Date.now();
   let shownState = threads.state();
+  // One object per state, as a window keeps its connection until it changes: the stream status
+  // registry re-reports a connection whenever its identity changes.
+  let connection = connectionFor(shownState, Date.now());
   const ThreadContext = createContext<string | null>(null);
 
   function useThreadId(): string {
@@ -51,16 +52,11 @@ export function fixtureThreadSync(threads: FixtureThreads): { sync: ThreadSync; 
 
   function useThread(): ThreadState {
     const threadId = useThreadId();
-    const state = threads.state();
-    if (state === "unavailable") return { window: null, error: FIXTURE_SYNC_ERROR };
-    const connection: StreamConnection =
-      state === "reconnecting"
-        ? { phase: "reconnecting", since, attempt: 1, lastError: FIXTURE_SYNC_ERROR }
-        : { phase: "live", since };
+    if (shownState === "unavailable") return { window: null, error: FIXTURE_SYNC_ERROR };
     return {
       window: {
         rows: threads.rows(threadId),
-        caughtUp: state !== "catchingUp",
+        caughtUp: shownState !== "catchingUp",
         olderAvailable: false,
         loadingOlder: false,
         loadOlder: () => undefined,
@@ -86,10 +82,19 @@ export function fixtureThreadSync(threads: FixtureThreads): { sync: ThreadSync; 
     sync: { Thread, useThread, useCommandRows, usePayload },
     changed: () => {
       const state = threads.state();
-      if (state !== shownState && shownState === "live") since = Date.now();
-      shownState = state;
+      if (state !== shownState) {
+        // A reconnecting stream counts its outage from when the scene's sync last left `live`.
+        connection = connectionFor(state, shownState === "live" ? Date.now() : connection.since);
+        shownState = state;
+      }
       version++;
       changes.notify();
     },
   };
+}
+
+function connectionFor(state: FixtureSyncState, since: number): StreamConnection {
+  return state === "reconnecting"
+    ? { phase: "reconnecting", since, attempt: 1, lastError: FIXTURE_SYNC_ERROR }
+    : { phase: "live", since };
 }
