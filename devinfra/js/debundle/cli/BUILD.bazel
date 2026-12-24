@@ -966,6 +966,7 @@ js_test(
 js_test(
     name = "lone_surrogate_test",
     data = [
+        "check_move.mjs",
         "fixtures/lone_surrogate/consumer.mjs",
         "fixtures/lone_surrogate/entry.mjs",
         "fixtures/lone_surrogate/operations.json",

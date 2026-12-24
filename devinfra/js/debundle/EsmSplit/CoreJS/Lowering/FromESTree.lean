@@ -58,7 +58,7 @@ private def patternType (p : ESTree.Pattern) : String :=
 private partial def anyNode (p : Node → Bool) (n : Node) : Bool :=
   p n || n.children.any (anyNode p)
 
-/-- The `s16:` literal key lists a string's code points in hexadecimal. An
+/-- The `s16:` literal key and ill-formed cooked template text list a string's code points in hexadecimal. An
 isolated surrogate is its own code point. -/
 private def illFormedString (codes : String) : Except String JSString := do
   let units ← (codes.splitOn ",").mapM fun hex => do
@@ -71,6 +71,10 @@ private def illFormedString (codes : String) : Except String JSString := do
     else
       throw s!"invalid code point {hex} in a string literal"
   return JSString.ofUnits units.flatten
+
+/-- The cooked text of a template segment; `none` for a malformed escape. -/
+def cookedText (q : ESTree.TemplateElement) : Except String (Option JSString) :=
+  q.cooked.mapM fun (text : String) => if q.cookedWellFormed then pure ↑text else illFormedString text
 
 private def literal (key : String) : Except String Expr := do
   match key with
@@ -392,9 +396,7 @@ private def linkedTemplate (lower : ESTree.Expr → Except LoweringError Expr) (
   unless rest.length == t.expressions.size do
     throw "template element count does not match substitutions"
   let cooked := fun (q : ESTree.TemplateElement) => do
-    unless q.cookedWellFormed do
-      throw "template text contains an isolated UTF-16 surrogate"
-    let some text := q.cooked | throw "template element has no cooked text"
+    let some text ← liftStringError (cookedText q) | throw "template element has no cooked text"
     return Expr.str text
   let mut result ← cooked first
   for (expression, quasi) in t.expressions.toList.zip rest do

@@ -27,7 +27,7 @@ private def comparableItem (item : ModuleItem) : ModuleItem :=
     identifier := fun id => { name := id.name }
     literal := comparableLiteral
     templateElement := fun tagged t =>
-      if tagged || !t.cookedWellFormed then t else { t with raw := "" }
+      if tagged then t else { t with raw := "" }
     function := fun f => pure { f with opaqueCaptures := none, site := none }
     taggedQuasi := fun t => pure { t with templateBinding := none }
   } item
