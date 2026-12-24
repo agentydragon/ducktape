@@ -49,6 +49,9 @@ def Within (u : LinkedUnit) (node : HeapNode) : Prop := reachable u node = true
 
 def Region (u : LinkedUnit) (g : Nat) : Prop := g = 0 ∨ g = u.id + 1
 
+theorem withinRealm (u : LinkedUnit) (node : HeapNode) (zero : node.addr.region = 0) : Within u node := by
+  simp [Within, reachable, zero]
+
 theorem withinAway {u : LinkedUnit} {r : Nat} (nz : r ≠ 0) (other : u.id+1 ≠ r) :
     Away r (fun _ => False) (Within u) := by
   refine ⟨?_,fun _ _ h => h⟩
@@ -167,20 +170,26 @@ theorem replayWrite {w : World} {s : State w} {u : LinkedUnit} {a : Addr}
 /-- Replacing a region outside the request and checkpoint roots preserves
 the visible graph, including every queued reaction and microtask error. -/
 theorem visibleAway {A : HeapNode → Prop} {w : World} {s : State w} {r : Nat}
-    (away : Away r (fun _ => False) A) (closed : Access [] A s) (roots : CheckpointRoots A s)
+    (away : Away r (fun _ => False) A) (realm : ∀ node : HeapNode, node.addr.region = 0 → A node)
+    (closed : Access [] A s) (roots : CheckpointRoots A s)
     (heap : Array Obj) (cells : Array Binding) :
     VisibleFrame A s (s.put r heap cells) := by
-  refine ⟨rfl, rfl, rfl, rfl, closed.handed, roots.queued, roots.errors, closed.closed, ?_, ?_⟩
+  refine ⟨rfl, rfl, rfl, rfl, realm, closed.handed, roots.queued, roots.errors, closed.closed, ?_, ?_⟩
   · intro a outside
     rw [State.objAt_put, ite_eq_right (show a.region ≠ r from away.region (.obj a) outside)]
   · intro a outside
     rw [State.cellAt_put, ite_eq_right (show a.region ≠ r from away.region (.cell a) outside)]
 
-theorem visiblePut {w : World} {s : State w} {r : Nat}
+/-- A private row is never the realm's, so its complement holds every built-in. -/
+theorem outsideRealm {r : Nat} (nz : r ≠ 0) (node : HeapNode) (zero : node.addr.region = 0) :
+    Outside r node :=
+  (outsideRegion_iff r node).mp (by simpa [outsideRegion, zero] using Ne.symm nz)
+
+theorem visiblePut {w : World} {s : State w} {r : Nat} (nz : r ≠ 0)
     (closed : Access [] (Outside r) s) (roots : CheckpointRoots (Outside r) s)
     (heap : Array Obj) (cells : Array Binding) :
     VisibleFrame (Outside r) s (s.put r heap cells) := by
-  exact visibleAway ⟨by intro node h; cases node <;> first | exact h | exact h.1,fun _ _ h => h⟩ closed roots heap cells
+  exact visibleAway ⟨by intro node h; cases node <;> first | exact h | exact h.1,fun _ _ h => h⟩ (outsideRealm nz) closed roots heap cells
 
 open CoreJS.LinkedBehavior.JobObservation
 
@@ -188,7 +197,8 @@ open CoreJS.LinkedBehavior.JobObservation
 private allocation. The frame propagates the initial checkpoint roots
 through the call, including all newly queued work. -/
 theorem observeEffect {R : Addr → Prop} {A : HeapNode → Prop} {G : Nat → Prop} {w : World} {s : State w} {r : Nat} {id : Nat} {effect : M w Flow}
-    (away : Away r R A) (closed : Access [] A s) (active : Runs G r (id+1))
+    (away : Away r R A) (realm : ∀ node : HeapNode, node.addr.region = 0 → A node)
+    (closed : Access [] A s) (active : Runs G r (id+1))
     (frame : ReachFrame G r R [] A (FlowSafe A)
       effect)
     (heap : Array Obj) (cells : Array Binding)
@@ -205,17 +215,18 @@ theorem observeEffect {R : Addr → Prop} {A : HeapNode → Prop} {G : Nat → P
   cases h : effect {s with region := id+1} with
   | throw v t =>
     rw [h] at graph roots
-    have same := (visibleAway ⟨away.region,fun _ _ h => h⟩ graph.2 roots heap cells).snapshot_eq graph.1
+    have same := (visibleAway ⟨away.region,fun _ _ h => h⟩ realm graph.2 roots heap cells).snapshot_eq graph.1
     simp only [Res.put, Res.abruptAs, Observes, same]
   | unknown why t =>
     rw [h] at graph roots
-    have same := (visibleAway ⟨away.region,fun _ _ h => h⟩ graph roots heap cells).snapshot_eq
+    have same := (visibleAway ⟨away.region,fun _ _ h => h⟩ realm graph roots heap cells).snapshot_eq
       (show SafeVal A .undef by simp [SafeVal, Val.nodes])
     simp only [Res.put, Res.abruptAs, Observes, same]
   | _ => rfl
 
 theorem observeAway {R : Addr → Prop} {A : HeapNode → Prop} {G : Nat → Prop} {w : World} {s : State w} {r : Nat} {u : LinkedUnit}
-    (away : Away r R A) (closed : Access [] A s) (active : Runs G r (u.id+1)) (n : Nat)
+    (away : Away r R A) (realm : ∀ node : HeapNode, node.addr.region = 0 → A node)
+    (closed : Access [] A s) (active : Runs G r (u.id+1)) (n : Nat)
     (frame : ReachFrame G r R [] A (FlowSafe A)
       (Machine.execStmt (n+2) u.env u.stmt : M w Flow))
     (heap : Array Obj) (cells : Array Binding)
@@ -223,7 +234,7 @@ theorem observeAway {R : Addr → Prop} {A : HeapNode → Prop} {G : Nat → Pro
     let run := inRegion u.id (Machine.execStmt (n+2) u.env u.stmt : M w Flow)
     Observes (Res.abruptAs (run s)) exit obs ↔
       Observes (Res.abruptAs (run (s.put r heap cells))) exit obs := by
-  exact observeEffect away closed active frame heap cells initial exit obs
+  exact observeEffect away realm closed active frame heap cells initial exit obs
 
 theorem observePut {w : World} {s : State w} {r : Nat} {u : LinkedUnit}
     (nz : r ≠ 0) (closed : Access [] (Outside r) s) (ok : safe r u) (n : Nat)
@@ -236,7 +247,7 @@ theorem observePut {w : World} {s : State w} {r : Nat} {u : LinkedUnit}
   have active : Runs (fun _ => True) r (u.id+1) := by
     simp only [safe, Bool.and_eq_true, bne_iff_ne] at ok
     exact ⟨ok.1.1, trivial⟩
-  exact observeAway ⟨by intro node h; cases node <;> first | exact h | exact h.1,fun _ _ h => h⟩ closed active n frame
+  exact observeAway ⟨by intro node h; cases node <;> first | exact h | exact h.1,fun _ _ h => h⟩ (outsideRealm nz) closed active n frame
     heap cells initial exit obs
 
 /-- A normal return must keep the entire state. An allocating initializer

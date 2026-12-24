@@ -50,7 +50,7 @@ inductive StartupEntry (context : CheckContext) : Bool → CoreJS.Program → Js
         obtain ⟨files, _, verified⟩ := both
         exact ⟨files, verified⟩))
 
-/-- The file claim for an unconditionally equivalent split. The same tree
+/-- The file claim for a split with no observable difference in any world. The same tree
 must realize the requested moves and preserve public exports. -/
 structure EquivalentPublication (input : GraphInput) (initial final : GraphState)
     (accepted : List Operation) (tree : ModuleFiles.Readback) (actual : Except String CoreJS.Program) : Prop where
@@ -59,7 +59,7 @@ structure EquivalentPublication (input : GraphInput) (initial final : GraphState
   realized : GraphRealization.Realized input initial final accepted tree
   exports : PreservesPublicExports initial.before.modules initial.installed final.layout.installed
   runs : ∀ output, reinstall actual final.templates = .ok output →
-    CoreJS.Machine.Suspending.Equivalent .allOutcomes (fun _ => True) final.installed output
+    CoreJS.Machine.Suspending.Equivalent .upToStop (fun _ => True) final.installed output
 
 inductive PreviewEntry (context : CheckContext) : Bool → CoreJS.Program → Strength → Prop where
   | staged (graph : ReportedGraph context) (mode : context.goal.skipStartup = true)
@@ -112,14 +112,14 @@ def publishGraph (sink : ReportSink) (checked : ReportedGraph sink.toCheckContex
   let layout := output.val
   let machine := report.preview.get
   let ⟨required⟩ ← show IO (PLift ((sink.goal == .equivalence) = true →
-      input.standIns = [] ∧ state.promises = [] ∧ state.layout.strength = .allOutcomes)) from do
+      input.standIns = [] ∧ state.promises = [] ∧ state.layout.strength ≠ .endings)) from do
     if enabled : (sink.goal == .equivalence) then
       if full : input.standIns = [] then
         if empty : state.promises = [] then
-          if exactLevel : state.layout.strength = .allOutcomes then
+          if observable : state.layout.strength ≠ .endings then
             unless machine.isSome do throw (IO.userError "equivalence requires a machine proof")
-            return ⟨fun _ => ⟨full, empty, exactLevel⟩⟩
-          throw (IO.userError "equivalence requires an all-outcomes proof")
+            return ⟨fun _ => ⟨full, empty, observable⟩⟩
+          throw (IO.userError "equivalence requires a proof of no observable difference")
         throw (IO.userError "equivalence requires an unconditional proof")
       throw (IO.userError "equivalence requires fully lowered input")
     else return ⟨fun h => False.elim (enabled h)⟩
@@ -146,14 +146,13 @@ def publishGraph (sink : ReportSink) (checked : ReportedGraph sink.toCheckContex
             have saved := evidence.retained mode hit
             refine ⟨layout.restoredFiles tree, saved, ?_⟩
             intro enabled
-            obtain ⟨full, empty, exactLevel⟩ := required enabled
+            obtain ⟨full, empty, observable⟩ := required enabled
             obtain ⟨realized, exports⟩ := physical _ _ evidence.agreed full
             refine ⟨input, initial, accepted, tree, full, saved.decoded.trans realized.decoded.symm,
               realized, exports, ?_⟩
             intro candidate installed
-            have same := saved.guarantee candidate installed
-            rw [exactLevel, empty] at same
-            exact fun w _ => same w (by simp [CoreJS.HostPromise.Worlds]))⟩)
+            exact ((saved.guarantee candidate installed).observable observable).mono fun _ _ => by
+              simp [empty, CoreJS.HostPromise.Worlds])⟩)
       else none
     else none
     return (⟨by

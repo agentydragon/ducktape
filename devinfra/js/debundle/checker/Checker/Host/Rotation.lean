@@ -50,6 +50,7 @@ def supplier? (s : State World.probe) : (u : LinkedUnit) → Option (Supplier s 
 structure Crossing (s : State World.probe) (call first : LinkedUnit) where
   supplier : Supplier s first
   framed : ∀ w d n, ∃ A G, Away (first.id+1) (fun _ => False) A ∧
+    (∀ node : HeapNode, node.addr.region = 0 → A node) ∧
     Access [] A (linkState w d s) ∧ Runs G (first.id+1) (call.id+1) ∧
     ReachFrame G (first.id+1) (fun _ => False) [] A (FlowSafe A)
       (Machine.execStmt (n+2) call.env call.stmt : M w Flow)
@@ -61,7 +62,7 @@ def crossing? (s : State World.probe) (call first : LinkedUnit) :
   if ok : accessOk s [] (outsideRegion (first.id+1)) ∧ MachinePrivateReset.safe (first.id+1) call then
     return ⟨supply,by
       intro w d n
-      refine ⟨Outside (first.id+1),fun _ => True,?_,accessOk_outsideRegion ok.1,?_,
+      refine ⟨Outside (first.id+1),fun _ => True,?_,outsideRealm (Nat.succ_ne_zero _),accessOk_outsideRegion ok.1,?_,
         MachinePrivateReset.statementFrame (Nat.succ_ne_zero _) ok.2 n⟩
       · exact ⟨by intro node h; cases node <;> first | exact h | exact h.1, fun _ _ h => h⟩
       · simp only [MachinePrivateReset.safe, Bool.and_eq_true, bne_iff_ne] at ok
@@ -69,7 +70,7 @@ def crossing? (s : State World.probe) (call first : LinkedUnit) :
   else
     if ok : call.id+1 ≠ first.id+1 ∧ accessOk s [] (reachable call) ∧
         (call.env.capture call.stmt.free).nodes.all (reachable call) ∧ MachineScope.supported call.stmt then
-      return ⟨supply,fun w d n => ⟨Within call,Region call,withinAway (Nat.succ_ne_zero _) ok.1,
+      return ⟨supply,fun w d n => ⟨Within call,Region call,withinAway (Nat.succ_ne_zero _) ok.1,withinRealm call,
         accessOk_sound ok.2.1,⟨ok.1,Or.inr rfl⟩,privateFrame (Nat.succ_ne_zero _) ok.1 ok.2.2.1 ok.2.2.2 n⟩⟩
     else none
 
@@ -96,7 +97,7 @@ theorem Crossing.supply (h : Crossing s call first) (enough : h.supplier.ticks �
       step (n+2) call (linkState w d h.supplier.mid) = .ok flow mid := by
   let start := linkState w d s
   have init := h.supplier.run w d _ enough
-  obtain ⟨A,G,_,closed,active,frame⟩ := h.framed w d n
+  obtain ⟨A,G,_,_,closed,active,frame⟩ := h.framed w d n
   have atRow := frame.framesAt _ (closed.withRegion (call.id+1)) active
   have loc := h.supplier.own w (n+2)
   obtain ⟨heap,cells,eq⟩ := loc.inRegion_put init
@@ -177,8 +178,8 @@ theorem Crossing.stopped (h : Crossing s call first)
         Observes (Res.abruptAs (step (n+2) call (linkState w d h.supplier.mid))) exit obs := by
   have init := h.supplier.run w d (n+2) enough
   obtain ⟨heap,cells,eq⟩ := (h.supplier.own w (n+2)).inRegion_put init
-  obtain ⟨A,G,away,closed,active,frame⟩ := h.framed w d n
-  have one := MachinePrivateReset.observeAway away closed active n frame heap cells
+  obtain ⟨A,G,away,realm,closed,active,frame⟩ := h.framed w d n
+  have one := MachinePrivateReset.observeAway away realm closed active n frame heap cells
     (by constructor <;> simp [linkState])
   have moved : (step (n+2) call ((linkState w d s).put (first.id+1) heap cells)).Abrupt := by
     unfold step at stops ⊢

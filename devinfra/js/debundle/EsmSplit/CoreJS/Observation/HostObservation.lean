@@ -23,9 +23,11 @@ def content (s : State W) : HeapNode → Option (Obj ⊕ Binding)
   | .obj a => (s.objAt a).map .inl
   | .cell a => (s.cellAt a).map .inr
 
-/-- The nodes the host can reach after an uncaught `v`: the handed objects, the
-thrown value, and everything they point to. -/
+/-- The nodes any later code can reach after an uncaught `v`: the built-ins and
+the global object (heap region 0), the handed objects, the thrown value, and
+everything they point to. A callback installed on a prototype stays callable. -/
 inductive Exposed (s : State W) (v : Val) : HeapNode → Prop where
+  | realm {node : HeapNode} : node.addr.region = 0 → Exposed s v node
   | handed {a} : a ∈ s.world.handed → Exposed s v (.obj a)
   | thrown {node} : node ∈ v.nodes → Exposed s v node
   | edge {a b} : Exposed s v a → Edge s a b → Exposed s v b

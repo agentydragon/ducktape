@@ -144,7 +144,7 @@ theorem Matched.observeQueued (matched : Matched hidden a b)
     exact isolated.1.1.1.1
   refine matched.observeWithJobs left right flag equal valid kept ?_ (fun _ _ => CheckedQueue.step nz flag)
   rw [returned]
-  exact ⟨⟨root ▸ Ne.symm nz, checked⟩, checked.roots.visible access (fun h => h.1 rfl) flag⟩
+  exact ⟨⟨root ▸ Ne.symm nz, checked⟩, checked.roots.visible access (outsideRow_realm nz) (fun h => h.1 rfl) flag⟩
 
 /-- The complete program reply and the private and public binding observations. -/
 def Observed (a : Cut w n .lexical) (hidden : Addr) (flag : Val) (d : Display) (p q : Program) : Prop :=

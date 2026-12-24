@@ -82,15 +82,18 @@ can be hidden only if the handed, exported, operand, exception and queued
 roots remain outside it and all edges from outside stay outside. -/
 def envelope? {w : World} (s : State w) (q : Nat) (err : Val) (operands : List Val)
     (exports : List (Option Addr)) : Option (PLift (snapshot (s.put q #[] #[]) err = snapshot s err)) := do
+  let .isFalse nonzero := decEq q 0 | none
   let allowed := fun (n : HeapNode) => n.addr.region != q
   if closed : accessOk s exports allowed then
     if vis : err.nodes.all allowed then
       if jobs : s.jobs.all (fun j => j.nodes.all allowed) then
         guard (operands.all (fun v => v.nodes.all allowed))
         let A := fun n => allowed n = true
+        have realm (node : HeapNode) (zero : node.addr.region = 0) : A node := by
+          exact bne_iff_ne.mpr fun eq => nonzero (eq.symm.trans zero)
         have away (node : HeapNode) (h : A node) : node.addr.region ≠ q := by simpa [A, allowed] using h
         have access : Access exports A s := accessOk_sound closed
-        have held := view_put (access.withCells (other := []) (by simp)) (List.all_eq_true.mp vis)
+        have held := view_put (access.withCells (other := []) (by simp)) realm (List.all_eq_true.mp vis)
           away (#[] : Array Obj) (#[] : Array CoreJS.Binding)
         have kept := retainedView_eraseRow (A := A)
           (by simpa only [Array.all_eq_true_iff_forall_mem, List.all_eq_true] using jobs) access.closed away

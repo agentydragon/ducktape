@@ -289,10 +289,12 @@ theorem Access.assign {cells : List (Option Addr)} {A : HeapNode → Prop} {s : 
 
 namespace LinkedBehavior
 
-/-- Every exposed node lies in a closed envelope that holds the thrown value. -/
+/-- Every exposed node lies in a closed envelope that holds the realm and the thrown value. -/
 theorem Exposed.envelope {A : HeapNode → Prop} {t : State W} {v : Val} (access : Access [] A t)
+    (realm : ∀ node : HeapNode, node.addr.region = 0 → A node)
     (safe : SafeVal A v) {node : HeapNode} (h : Exposed t v node) : A node := by
   induction h with
+  | realm zero => exact realm _ zero
   | handed ha => exact access.handed _ ha
   | thrown hn => exact safe _ hn
   | edge _ he ih => exact access.closed _ _ ih he

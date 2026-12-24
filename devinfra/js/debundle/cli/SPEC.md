@@ -88,11 +88,24 @@ Neither an offset nor the reference budget alone proves these equations.
 `endings` compares reachable normal states in full and observed user
 throws at sufficient budgets. `up-to-stop` additionally compares model
 stops and uncaught engine errors. Preserve observable effects and the
-heap reachable through exposed objects and queued jobs. Equal diagnostic
-text or equal exhaustion at every small budget is not required.
-No observation extends beyond a stop. Prove the requested strength
-on the fixed pair. Weaker evidence is for explicit preview only and
-never rescues a strict refusal.
+heap reachable through the built-ins, the global object, exposed objects
+and queued jobs. Equal diagnostic text or equal exhaustion at every small
+budget is not required. No observation extends beyond a stop. Prove the
+requested strength on the fixed pair.
+
+**No observable difference (`--equivalence-only`)** (owner decision,
+2026-12-23). This mode accepts `all-outcomes` or `up-to-stop` without
+host promises. After a startup that throws or stops, the split may differ
+only in state that no surviving code can reach. For example, a private
+constant may be initialized before a call that throws, when nothing that
+outlives the throw refers to it. A callback on a prototype, a global, a
+queued job, the thrown value or an object given to the host counts as
+surviving code. Normal completion must still give the whole state. The
+claim is about clients of the original entry: code that imports a new
+module of the split directly after its startup failed can see the difference.
+The verdict reports the proved strength in `guarantee`. `endings` evidence
+is for explicit preview only. Certified startup still needs its own
+exact evidence, and weaker evidence never rescues its refusal.
 
 **Renamed spellings (presentation)** (owner decision). A binding carries an identity; its spelling is presentation. A rename changes only the presentation, never the checked CoreJS program. JavaScript exposes a spelling in the `name` of a function or class named after the binding (SetFunctionName), in engine error text and in source text. CoreJS reads the first two from the presentation. Compare the machine runs under every common presentation. So a renamed output is guaranteed to behave as the **input would if it were written with the new spellings**: a renamed function's `name` changes in the output exactly as it would in that respelled input. It is not guaranteed to behave as the input as originally spelled when the program depends on those names, e.g. `registry[cls.name] = cls`. Renames are accepted on this contract; they are not refused because a name might be read. Source text (`Function.prototype.toString`) and stack traces are not modeled: reaching `toString` stops the run. [Renaming bindings](README.md#renaming-bindings)
 

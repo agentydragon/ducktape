@@ -1303,7 +1303,7 @@ relation directly or project exact equality. Never catch a strict
 failure to run a weaker check. Label preview output separately.
 
 The [scan](../checker/Checker/Machine/Compose.lean) stops at the first action
-without a normal step. For a literal throw or unresolved import, the
+without a normal step. For a literal throw, the
 [terminal law](../checker/Checker/Projected/Stop.lean) checks the exit and the
 visible frame of the two reached states, including queued roots and
 callback errors. The completed prefixes can differ in length and cost.
@@ -1315,13 +1315,13 @@ also separates the two orders at four ticks (throw versus exhaustion).
 The [fixture](../checker/Checker/Test/PrivateThrowPivotTest.lean) checks both limits.
 A projected evaluator result or script alone supplies no machine witness.
 
-An [unresolved import](../checker/Checker/Projected/Stop.lean) after checked
-initializers stops the machine before the job drain. Neither schedule can finish
-normally or throw a user exception. To prove `upToStop`, compare the two
-stop snapshots as well. The [test](../checker/Checker/Projected/Test/StopTest.lean)
-uses the same linked rows for both obligations and keeps export identity
-from the linked verdict. Moving a write before the import can change a
-stopped cell without changing the snapshot. This rules out exact agreement.
+A model stop is not terminal. An engine may resolve an import that the
+model cannot, and then run the following statements. So the rows after a
+stop must be compared like any others. The [test](../checker/Checker/Projected/Test/StopTest.lean)
+checks that an unresolved import gives no terminal law. For a throw it uses
+the same linked rows for both obligations and keeps export identity from
+the linked verdict. Moving a write before the throw can change a private
+cell without changing the snapshot. This rules out exact agreement.
 
 For startup, require a normal source execution and a transfer proof
 for the [machine checkpoint](../checker/Checker/Startup/Transfer.lean) at that
@@ -2330,8 +2330,8 @@ schedules using the machine. Check exports and the link boundary before
 saving an observation. Use the structural checks only to diagnose an
 unproved exchange. The [same traversal](../checker/Checker/Machine/Compose.lean)
 accumulates either exact thresholds or sufficient bounds. A normal
-completion feeds the entire state to the continuation. A throw or
-unresolved import stops both runs at their respective frontiers.
+completion feeds the entire state to the continuation. A throw stops
+both runs at their respective frontiers.
 Compare the actual target rows and their captures, the suffix and export cells.
 This matters even when the machine cannot reach the suffix. Store the
 resulting observation with the verdict. [Preview](../checker/Checker/PreviewReceipt.lean) can reuse
@@ -2683,16 +2683,15 @@ completion and independence are certified in its pending prefix.
 Two terminal runs may instead agree on the observable exit, including
 queued callbacks. Keep the exact refusal with this weaker observation.
 
-For `--equivalence-only`, only the final layout needs all outcomes.
-`SelectorReadback.execute` submits one atomic batch; an operation log
-can restore source order after an intermediate exchange. The CLI sets
-`GraphInput.exactAt` to the number of moves and batches (one for the
-authored batch). Each accepted layout decrements the count. Renames
-preserve the layout. At one, `checkMoveNaming` skips `HostRotation.batch?`
-after an exact failure and reports the located schedule refusal instead
-of claiming a weaker guarantee. With `--report-exchanges`, keep the
-observation and its exchange inventory for diagnostics. The publication
-gate independently requires an unconditional all-outcomes machine proof.
+`--equivalence-only` publishes with either strength, so every layout check
+tries the exact family first and then the observation. A layout reached by
+[later moves](tests/runtime/host_profile_test.mjs) can be exact even if an
+earlier one was not. The [publication gate](Cli/Application/PublishGraph.lean)
+independently requires the machine proof for the staged files, at
+`upToStop` or better, in every world. [`Exposed`](../EsmSplit/CoreJS/Observation/HostObservation.lean)
+roots its heap view in region 0 (built-ins and the global object) as well
+as handed objects and the thrown value. Each frame proof must therefore
+show that the region it hides is outside the realm and unreachable from it.
 
 The [script fixture](../checker/Checker/Machine/Test/LiteralScriptTest.lean)
 checks that a list of moves alone cannot supply preview evidence.
@@ -3374,8 +3373,8 @@ a list of positions cannot recover a missing proof. Recheck
 `explicit_batch_order_test` for a preview without strict startup.
 
 At `upToStop`, the
-[unresolved import check](../checker/Checker/Projected/Stop.lean) compares observations
-at the first unsupported request even if the stopped bindings differ. Under
+[terminal throw check](../checker/Checker/Projected/Stop.lean) compares observations
+at the throw even if private bindings differ. Under
 the ECMAScript promise, the [collection check](../checker/Checker/Machine/Collection.lean)
 certifies one constructor step at every budget above its computed cost. It can follow
 a shared prefix and cross multiple declarations. The traversal compares

@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.VisibleFrame
 public import EsmSplit.CoreJS.Host.HostPromise
 public import Checker.NormalExport
 public import Checker.TraceObservation
@@ -59,25 +60,24 @@ def refute? {ps : List HostPromise} {w : World} (hw : HostPromise.Worlds ps w)
 
 open CoreJS.LinkedBehavior.JobObservation
 
-/-- At a model stop, there is no thrown value. Without a handoff
-there is no root from which the host can reach a binding directly.
-A pending job can still retain the binding. -/
-theorem hidden {w : World} {s : State w} (empty : s.world.handed = #[]) :
-    View s .undef = fun _ => none := by
-  have absent {node} (h : Exposed s .undef node) : False := by
-    induction h with
-    | handed h => simp [empty] at h
-    | thrown h => simp [Val.nodes] at h
-    | edge _ _ ih => exact ih
-  funext node
-  exact ite_eq_right absent
-
-/-- A quiet stop with an empty queue exposes no heap. The machine
-result can still distinguish two different values of a private cell. -/
-theorem quietSnapshot {w : World} {s : State w} (out : s.out = #[])
-    (world : s.world = ⟨w.init, #[]⟩) (empty : s.jobs = #[]) :
-    snapshot s .undef = ⟨#[], ⟨w.init, #[]⟩, fun _ => none, #[], fun _ => none⟩ :=
-  snapshot_empty.mpr ⟨out, world, empty, hidden (by rw [world])⟩
+/-- At a model stop there is no thrown value. Without a handoff only the
+built-ins remain reachable, so two states that agree on them look the same.
+Their machine results can still distinguish a private cell. -/
+theorem quietSnapshot {w : World} {s t : State w} (out : s.out = t.out) (world : s.world = t.world)
+    (handed : s.world.handed = #[]) (left : s.jobs = #[]) (right : t.jobs = #[])
+    (heap : s.heap[0]? = some builtins ∧ t.heap[0]? = some builtins)
+    (cells : s.cells[0]? = some #[] ∧ t.cells[0]? = some #[]) :
+    snapshot s .undef = snapshot t .undef := by
+  refine snapshot_empty.mpr ⟨out, world, left, ?_⟩ |>.trans (snapshot_empty.mpr ⟨rfl, rfl, right, rfl⟩).symm
+  refine view_congr (realm_access heap.1 cells.1 handed) (fun _ zero => zero)
+    (by simp [SafeVal, Val.nodes]) (by rw [world]) fun node zero => ?_
+  cases node with
+  | obj a =>
+    change a.region = 0 at zero
+    simp only [content, State.objAt, zero, heap.1, heap.2]
+  | cell a =>
+    change a.region = 0 at zero
+    simp only [content, State.cellAt, zero, cells.1, cells.2]
 
 /-- A pending await makes this cell part of the stop observation, even
 when the host has not received an object. The two runs may use different

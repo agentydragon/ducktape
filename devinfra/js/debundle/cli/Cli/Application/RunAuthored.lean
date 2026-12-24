@@ -251,8 +251,8 @@ private def applyResolved (input : TrialInput) (root out work : System.FilePath)
     fun (i, why) => { operation := batch.count + i, refusal := Refusal.ofReason why.reason })
   record (batch.history plan.names.kept.toList)
   if trial then
-    unless plan.names.state.layout.strength == .allOutcomes do
-      throw (IO.userError "trial requires an all-outcomes proof")
+    if plan.names.state.layout.strength == .endings then
+      throw (IO.userError "trial requires a proof of no observable difference")
     return none
   return some (← publish run plan (numberLevels (batch.check.toList.map (·.ids.head!)) found))
 
@@ -260,7 +260,7 @@ private def applyResolved (input : TrialInput) (root out work : System.FilePath)
 the entry and its dependencies before it receives the first proposal. -/
 def prepareAuthoredInput (path : System.FilePath) (name : String)
     (promises : List CoreJS.HostPromise) (profile : CoreJS.HostProfile)
-    (exactFinal : Bool) (renameMembers : Bool) (emptyMap := false)
+    (renameMembers : Bool) (emptyMap := false)
     (standIns := false) (collectConstructorOffsets := false) :
     IO (List String → IO TrialInput) := do
   let root := path.parent.getD "."
@@ -273,7 +273,7 @@ def prepareAuthoredInput (path : System.FilePath) (name : String)
   return fun boundSources => do
     let files ← timedStage "discover" fun _ => discover entry deps root standIns boundSources
       (CoreJS.HostPromise.importMetaAbsentKeys promises) emptyMap collectConstructorOffsets profile
-    let files := { files with repeatSelections := true, exactAt := if exactFinal then 1 else 0 }
+    let files := { files with repeatSelections := true }
     let input : TrialInput := {
       parsed, files, byFile := indexSources files, promises, name
       initial := Thunk.mk fun _ =>
@@ -300,7 +300,7 @@ def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out
     | none => pure none
   let prepare ← show IO (List String → IO TrialInput) from do
     if let some input := cached then return fun _ => pure input
-    let load ← prepareAuthoredInput path name promises guarantees.deployment.profile guarantees.exactFinal
+    let load ← prepareAuthoredInput path name promises guarantees.deployment.profile
       renameMembers emptyMap standIns guarantees.frameMap.isSome
     return fun boundSources => do
       let input ← load boundSources

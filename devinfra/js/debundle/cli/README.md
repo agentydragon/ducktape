@@ -149,19 +149,26 @@ The [host test](tests/runtime/host_profile_test.mjs) runs both versions with
 a getter and a method that either returns an object or throws it. Moving the
 call ahead of a different host call can change their order and is refused.
 
-An accepted verdict reports `mode: "equivalence-only"` and
-`agreement: "all-budget-runs"`. For every CoreJS world, common display and
-evaluator budget, the suspending machine gives equal results for the original
-and the graph reinstalled from the staged files. This includes model stops.
+An accepted verdict reports `mode: "equivalence-only"`. It means there is
+[no observable difference](SPEC.md#acceptance) between the original and the
+graph reinstalled from the staged files, in any CoreJS world. The
+`guarantee` field says which proof was found:
+
+- `all-outcomes` (`agreement: "all-budget-runs"`): equal results at every
+  evaluator budget, including model stops.
+- `up-to-stop` (`agreement: "observable-runs"`): equal normal results,
+  thrown values and effects. If startup throws or stops, private state that
+  nothing can reach any more may differ. For example, the split of
+  `setup(); const limit = 5;` may initialize `limit` before `setup()` throws.
+
 Equivalence skips reference execution and omits `reference`, `referenceFuel`
 and `certificateStartup`. The proof does not establish that the model covers every
 browser behavior.
 
 This mode requires file output, full lowering and an atomic request without
-host promises or deployment settings. It rejects weaker proofs before publishing.
-If the final schedule fails the exact check, see `refusal.scheduleFailure`
+host promises or deployment settings. If the final schedule has neither proof, see `refusal.scheduleFailure`
 for the failed exchange and its source locations. Pass `--report-exchanges`
-to try the weaker observation too and get its exchange inventory when available.
+to see which exchanges kept an accepted split from `all-outcomes`.
 
 ### Try authored layouts before publishing
 

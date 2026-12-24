@@ -187,6 +187,13 @@ theorem Equivalent.weaken (h : Equivalent s worlds p q) (t : Strength) :
     · exact ⟨h.1, fun v => h.2 (.user v)⟩
   | endings => exact h
 
+/-- Every level except `endings` rules out an observable difference. -/
+theorem Equivalent.observable (h : Equivalent s worlds p q) (level : s ≠ .endings) :
+    Equivalent .upToStop worlds p q := by
+  cases s with
+  | endings => exact (level rfl).elim
+  | _ => exact h.weaken .upToStop
+
 theorem Equivalent.endings (h : Equivalent s worlds p q) : Equivalent .endings worlds p q := by
   cases s <;> exact h.weaken .endings
 

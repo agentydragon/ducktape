@@ -124,7 +124,7 @@ private instance : DecidableEq World.probe.σ := by
   infer_instance
 
 private def comparePending {early} (a b : Pending early) :=
-  VisibleFrame.check a.allowed [a.seen] [.num 3] a.state b.state
+  VisibleFrame.check (fun n => n.addr.region == 0 || a.allowed n) (fun _ zero => by simp [zero]) [a.seen] [.num 3] a.state b.state
 
 /-- EvaluateCall saves the receiver along with the method. Both boxes share
 the same function, and the binding points to the second box at both throws. -/
@@ -148,10 +148,11 @@ private def checkReceiver : IO Unit := do
 
   -- Await allocates two handlers. Only the queued one retains this call.
   let allowed : HeapNode → Bool := fun
-    | .cell a => a == late.seen || a == box
-    | .obj a => a.region == globalObject.region || [handler, promise, fn, saved, current].contains a ||
+    | .cell a => a.region == 0 || a == late.seen || a == box
+    | .obj a => a.region == 0 || [handler, promise, fn, saved, current].contains a ||
         method.nodes.contains (.obj a)
-  let check (s : State World.probe) := VisibleFrame.check allowed [late.seen] [.num 3] s early.state
+  let check (s : State World.probe) := VisibleFrame.check allowed
+    (fun n zero => by cases n <;> simp_all [allowed, HeapNode.addr]) [late.seen] [.num 3] s early.state
   match check late.state with
   | .error "different visible objects" => pure ()
   | .error reason => throw (IO.userError s!"wrong receiver refusal: {reason}")

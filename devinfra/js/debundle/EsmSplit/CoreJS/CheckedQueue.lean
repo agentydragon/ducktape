@@ -111,7 +111,7 @@ theorem step (nonzero : hidden.region ≠ 0) (flag : Val) :
     obtain ⟨same, more⟩ := List.cons.inj (first.symm.trans fifo)
     subst head tail
     simp only [before, ran, Res.Preserves, Res.Accessible, Res.StateOutcome] at graph keep ⊢
-    exact ⟨⟨fun eq => region (keep.region.symm.trans eq), rest⟩, rest.roots.visible graph.2 (fun h => h.1 rfl) flag⟩
+    exact ⟨⟨fun eq => region (keep.region.symm.trans eq), rest⟩, rest.roots.visible graph.2 (outsideRow_realm nonzero) (fun h => h.1 rfl) flag⟩
 
 end CheckedQueue
 

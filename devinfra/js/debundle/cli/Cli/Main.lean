@@ -128,7 +128,9 @@ private def runOne (flagged : Flags) (args : List String)
   let finish {physical} (done : Completion guarantees.toCheckContext physical) (extra : List (String × Json)) : IO UInt32 := do
     let refusedAny := !(← kept.get).refused.isEmpty
     let scope := if physical then "files" else "ast"
-    let agreement := if (guarantees.goal == .equivalence) then "all-budget-runs"
+    let level := done.preview.map (·.val)
+    let agreement := if (guarantees.goal == .equivalence) then
+        if level == some .allOutcomes then "all-budget-runs" else "observable-runs"
       else if guarantees.goal.skipStartup then
         if done.preview.isSome then "preview-observation" else "placement"
       else if physical then "all-budget-checkpoints" else "reference-checkpoint"
@@ -295,7 +297,7 @@ private def runRepl (flagged : Flags) (entry : String) : IO UInt32 := do
     throw (IO.userError "--repl requires equivalence trials without host, deployment or publication flags")
   let path : System.FilePath := entry
   let some name := path.fileName | throw (IO.userError "expected an input filename")
-  let load ← prepareAuthoredInput path name [] .openWorldReferences (exactFinal := true)
+  let load ← prepareAuthoredInput path name [] .openWorldReferences
     (renameMembers := flagged.renames.getD false)
   let cache ← IO.mkRef (some (← load []))
   let nonce ← IO.monoNanosNow

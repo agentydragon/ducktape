@@ -69,7 +69,7 @@ private def enumWindow? (ready : State World.probe) (ps : List HostPromise) (pee
     unfold init at run
     rw [run]
     refine replayWindow (G := fun _ => True) (H := H) peers (localAction site) run start same ?_
-      ?_ (accessOk_outsideRegion ok.1) (initial _ _ _ _) ok.2.1 ?_
+      ?_ (outsideRealm (Nat.succ_ne_zero _)) (accessOk_outsideRegion ok.1) (initial _ _ _ _) ok.2.1 ?_
     · intro u mem z f t closed before ran
       have safe := List.all_eq_true.mp ok.2.2.1 u mem
       have frame := statementFrame (w := w) (Nat.succ_ne_zero _) safe n

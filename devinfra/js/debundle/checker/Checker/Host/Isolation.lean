@@ -113,8 +113,11 @@ theorem Isolation.frame (c : Isolation s cell entries callee argument) (flag : B
     VisibleFrame (Outside cell) (update (s.assign cell (.bool flag)) next)
       (update s next) := by
   apply VisibleFrame.symm
-  refine ⟨rfl, rfl, rfl, rfl, c.access.handed, c.queued,
+  refine ⟨rfl, rfl, rfl, rfl, fun node zero => ?_, c.access.handed, c.queued,
     fun v _ => outsideVal _ v, ?_, fun _ _ => rfl, fun a ha => ?_⟩
+  · cases node with
+    | obj => rfl
+    | cell a => exact bne_iff_ne.mpr fun eq => CallIsolation.isolated.nonzero c.isolated (eq ▸ zero)
   · exact (c.access.world (update s next).world c.access.handed).closed
   · exact (State.cellAt_assign_other s cell (.bool flag) a (bne_iff_ne.mp ha)).symm
 

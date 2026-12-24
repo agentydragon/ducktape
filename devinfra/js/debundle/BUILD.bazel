@@ -3641,12 +3641,23 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_realm_closure",
+    srcs = ["EsmSplit/CoreJS/RealmClosure.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_heap_graph",
+        ":corejs_realm",
+    ],
+)
+
+lean_library(
     name = "corejs_visible_frame",
     srcs = ["EsmSplit/CoreJS/VisibleFrame.lean"],
     module_system = True,
     deps = [
         ":corejs_heap_access",
         ":corejs_interaction",
+        ":corejs_realm_closure",
     ],
 )
 
@@ -3655,6 +3666,9 @@ lean_proof_test(
     modules = ["EsmSplit.CoreJS.VisibleFrame"],
     required_theorems = [
         "CoreJS.VisibleFrame.symm",
+        "CoreJS.builtins_closed",
+        "CoreJS.realm_access",
+        "CoreJS.view_congr",
         "CoreJS.VisibleFrame.snapshot_eq",
         "CoreJS.VisibleFrame.visible",
         "CoreJS.VisibleFrame.readCell",

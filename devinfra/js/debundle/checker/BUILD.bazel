@@ -37,6 +37,7 @@ test_runner(
         ":checker_trace_observation",
         "//devinfra/js/debundle:corejs_dense_array_spread",
         "//devinfra/js/debundle:corejs_job_observation",
+        "//devinfra/js/debundle:corejs_visible_frame_check",
         "//devinfra/js/debundle/native_js:input",
         "//devinfra/js/debundle/request:operation_log",
     ],
@@ -142,6 +143,7 @@ lean_library(
         ":checker_normal_export",
         ":checker_trace_observation",
         "//devinfra/js/debundle:corejs_host_promise",
+        "//devinfra/js/debundle:corejs_visible_frame",
     ],
 )
 
@@ -149,7 +151,6 @@ lean_proof_test(
     name = "host_stop_crossing_axioms_test",
     modules = ["Checker.Host.StopCrossing"],
     required_theorems = [
-        "Debundle.Checker.HostStopCrossing.hidden",
         "Debundle.Checker.HostStopCrossing.quietSnapshot",
         "Debundle.Checker.HostStopCrossing.notAllOutcomes",
         "Debundle.Checker.HostStopCrossing.refute?",
@@ -8009,7 +8010,7 @@ lean_proof_test(
     modules = ["Checker.Projected.Stop"],
     required_theorems = [
         "Debundle.Checker.HostRotation.terminal?",
-        "Debundle.Checker.HostRotation.Stopped.compare",
+        "Debundle.Checker.HostRotation.SameAt.ofThrow",
         "Debundle.Checker.HostRotation.compareTerminal?",
         "Debundle.Checker.HostRotation.ExitFrame.atEntry",
     ],
