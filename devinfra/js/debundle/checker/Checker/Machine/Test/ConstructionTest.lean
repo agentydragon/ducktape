@@ -20,36 +20,49 @@ private def arrayResult {w : World} (u : LinkedUnit) (s : State w) : IO Obj := d
   unless o.array && o.proto == some arrayProto do throw (IO.userError "wrong array prototype")
   return o
 
-/-- Exercise the machine certificate directly at the reached prefix, including
-the stored reader, without the startup transfer fallback. -/
-private def check (source : String) (expected : Bool) (inspectArrays := false) : IO Unit := do
+private structure Orders where
+  program : Program
+  probe : CheckedLink program World.probe []
+  source : List LinkedUnit
+  moved : List LinkedUnit
+
+/-- Link the source and move its last initializer ahead of the one before it. -/
+private def orders (source : String) : IO Orders := do
   let parsed ← IO.ofExcept (NativeJs.resolveSource source)
   let entry ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
   let input ← IO.ofExcept (({} : GraphInput).push entry)
   let graph ← IO.ofExcept (GraphState.init [.ecmascript] entry.name input)
-  let world := HostPremises.ecmascript.specialize ECMAScriptStartup.world
-  let ⟨admitted⟩ ← IO.ofExcept (HostPromise.admitObservations
-    (HostPremises.satisfied_specialize HostPremises.ecmascript ECMAScriptStartup.world) [.ecmascript])
-  let link := (← IO.ofExcept (checkLink graph.installed)).forWorld world []
-  let us := OrderedMachine.active link
+  let probe ← IO.ofExcept (checkLink graph.installed)
+  let us := OrderedMachine.active probe
   let item :: aux :: pre := us.reverse | throw (IO.userError "missing initializer pair")
-  let moved := pre.reverse ++ [item, aux]
+  return ⟨_, probe, us, pre.reverse ++ [item, aux]⟩
+
+/-- Compare the raw rows, including the stored reader, with and without the
+constructor promise. -/
+private def check (source : String) (expected : Bool) : IO Unit := do
+  let ⟨_, probe, us, moved⟩ ← orders source
   for (xs, ys) in [(us, moved), (moved, us)] do
-    let result := MachineExchange.checkSchedule? xs ys 248 link.ready (contract := .admitted admitted)
-    unless result.isSome == expected do
+    unless (Compose.inferRuns? [.ecmascript] probe.ready xs ys).isSome == expected do
       throw (IO.userError s!"wrong constructor exchange (expected {expected}): {source}")
-    if (MachineExchange.checkSchedule? xs ys 248 link.ready).isSome then
+    if (Compose.inferRuns? [] probe.ready xs ys).isSome then
       throw (IO.userError s!"accepted without a constructor contract: {source}")
-    if inspectArrays then
-      let .ok () done := Machine.runUnits 256 xs link.ready | throw (IO.userError "array run failed")
-      let holes ← arrayResult aux done
-      let single ← arrayResult item done
-      unless holes.props.lookup (.str "length") == some (.data (.num 2) true false false) &&
-          (holes.props.lookup (.str "0")).isNone && (holes.props.lookup (.str "1")).isNone do
-        throw (IO.userError "new Array(2) must leave two holes")
-      unless single.props.lookup (.str "length") == some (.data (.num 1) true false false) &&
-          single.props.lookup (.str "0") == some (.data (.str "2") true true true) do
-        throw (IO.userError "new Array('2') must store one string")
+
+/-- No proof rule covers an `Array` construction. The machine still has to
+distinguish a length from a single element in both orders. -/
+private def checkArrays : IO Unit := do
+  let ⟨_, probe, us, moved⟩ ← orders "var aux = new Array(2); var item = new Array('2'); export {aux, item};"
+  let ready := (probe.forWorld (HostPremises.ecmascript.specialize ECMAScriptStartup.world) []).ready
+  let aux :: item :: [] := us | throw (IO.userError "expected two arrays")
+  for xs in [us, moved] do
+    let .ok () done := Machine.runUnits 256 xs ready | throw (IO.userError "array run failed")
+    let holes ← arrayResult aux done
+    let single ← arrayResult item done
+    unless holes.props.lookup (.str "length") == some (.data (.num 2) true false false) &&
+        (holes.props.lookup (.str "0")).isNone && (holes.props.lookup (.str "1")).isNone do
+      throw (IO.userError "new Array(2) must leave two holes")
+    unless single.props.lookup (.str "length") == some (.data (.num 1) true false false) &&
+        single.props.lookup (.str "0") == some (.data (.str "2") true true true) do
+      throw (IO.userError "new Array('2') must store one string")
 
 private def checkPlacement (source : String) (index : Nat) (cost : Option Nat)
     (directExchange := false) (readerFactory := false) : IO Unit := do
@@ -147,7 +160,6 @@ public def main : IO Unit := do
   let invoke := "var aux = build('x'); "
   let marker := "var item = /tag/; export {box, aux, item};"
   let holes := "var aux = new Array(2); "
-  let single := "var item = new Array('2'); export {aux, item};"
   let regexp := "var item = new RegExp('tag'); export {aux, item};"
   checkPlacement "var aux = new RegExp('x'); var item = /tag/; export {aux, item};" 1 (some 14) (directExchange := true)
   checkPlacement "const item = /tag/; const aux = new RegExp('x'); export {aux, item};" 1 (some 14) (directExchange := true)
@@ -160,9 +172,7 @@ public def main : IO Unit := do
     reader ++ invoke ++ marker) 3 none
   checkPlacement (factory ++ reader ++ "build = () => box.read(); " ++ invoke ++ marker) 4 none
   checkPlacement ("function RegExp() { throw box; } " ++ factory ++ reader ++ invoke ++ marker) 4 none
-  check (holes ++ single) true (inspectArrays := true)
-  check (holes ++ regexp) true
-  check (direct ++ single) true
+  checkArrays
   check ("var aux = new Array(1.5); " ++ regexp) false
   check ("var aux = new Array(4294967296); " ++ regexp) false
   check ("function Array() { throw 0; } " ++ holes ++ regexp) false

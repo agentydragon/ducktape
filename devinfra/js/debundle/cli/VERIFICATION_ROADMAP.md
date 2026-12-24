@@ -144,7 +144,7 @@ report in `certified_startup_test` and `joint_decision_axioms_test`.
 for the existing writable property and the separate absent-key rule.
 Run `//devinfra/js/debundle:writable_global_axioms_test` for assignment
 to an ordinary writable global and the saved-value comparison.
-Run `machine_own_write_axioms_test` and `checker_effect_bridge_test` for
+Run `machine_own_write_axioms_test` and `linked_exchange_test` for
 the reached statement. Check the fuel boundary, the new value through an
 alias and both orders against another field, object, allocation, RHS
 read and overwrite. Keep the refusal cases for missing or non-writable
@@ -155,7 +155,7 @@ to read the overwritten property.
 Run `machine_property_patch_axioms_test` for the guarded map, preservation
 of other descriptors and commutation. Run `machine_property_frame_axioms_test`
 for replay from the resolved reads and preservation across independent
-patches. In `checker_effect_bridge_test`, compare the frame threshold
+patches. In `linked_exchange_test`, compare the frame threshold
 with the reached write and require duplicate descriptors to fail the
 frame check in addition to the ordinary receiver controls.
 
@@ -167,12 +167,12 @@ to the first key through an alias. Check both directions of conflicts
 on a snapshot, RHS, intermediate receiver and root binding. Keep
 `checker_static_segment_test` for binding and region intervals.
 
-**Binding updates.** Run `checker_effect_bridge_test` on the alias of
+**Binding updates.** Run `linked_exchange_test` on the alias of
 a fresh object and a read through the alias. Moving the read across the
 alias initializer must fail. Audit `MachineDeclaration.Update.declaration`
 and its exchange caller with `checker_shared_prefix_axioms_test` and
 `checker_machine_exchange_axioms_test`. In `checker_machine_projection_test`,
-compare the prefix budget and exchange effect for `~(2 + -1)` at 11 and
+compare the prefix budget and machine result for `~(2 + -1)` at 11 and
 12 ticks across all declaration kinds. Replace `2` with a live binding and
 cross an independent declaration, then reject a write to that binding.
 Reject `void` of an uninitialized binding. Vary the host object's HTMLDDA
@@ -181,7 +181,7 @@ truth value as independent of the world.
 
 **Statement rules.** Check `joint_decision_axioms_test` for the sequence
 law and `host_rotation_axioms_test` for the isolation requirement. Check
-mutable versus immutable writes in `checker_effect_bridge_test` and
+mutable versus immutable writes in `linked_exchange_test` and
 the unselected branch and host contracts in `operations_machine_projection_test`.
 
 **Region dependencies.** In `operations_static_segment_test`, require
@@ -212,16 +212,15 @@ The later inversion stays untested.
 [closure guard](../checker/Checker/Reached/CallGuard.lean) audits. Neither
 transport proof should need a case for the new operator.
 
-**Extension gate.** [EffectBridgeTest](../checker/Checker/Test/EffectBridgeTest.lean)
-checks the value of `!copy.flag`, the alias cell it reads and bounded
+**Extension gate.** [LinkedExchangeTest](../checker/Checker/Test/LinkedExchangeTest.lean)
+checks the value of `!copy.flag`, the alias cell it reads and the
 exchange in both directions. [RecordPrefixTest](../checker/Checker/Test/RecordPrefixTest.lean)
 requires the all-budget family across a fresh allocation alone and with
 another declaration. Moving the read before `copy` must fail and the
 machine must throw a ReferenceError.
 
 **Saved calls.** [SharedPrefixTest](../checker/Checker/Test/SharedPrefixTest.lean)
-checks the call frame and bounded exchange from 12 through 16 ticks,
-including the first successful execution at 13.
+checks the call frame and the cell that holds the saved closure.
 
 **Ownership refusals.** [Selector resolution](tests/selectors/selector_resolution_test.mjs)
 checks the first owner, repeated claim and declaration in the CLI result.
@@ -257,8 +256,8 @@ Audit `Compose.scanPair` with `checker_startup_transfer_axioms_test`.
 check shortest scripts and redundant steps. `dense_redirect_test` checks
 capture changes with a native iteration premise. Audit `joint_decision_axioms_test`.
 
-**Scalar crossings.** Run `checker_effect_bridge_test`. In
-[`checkScalarCuts`](../checker/Checker/Test/EffectBridgeTest.lean) the destinations
+**Scalar crossings.** Run `linked_exchange_test`. In
+[`checkScalarCuts`](../checker/Checker/Test/LinkedExchangeTest.lean) the destinations
 are distinct, so both orders must complete at four ticks per statement.
 The two declarations each choose a literal, one of two earlier writers or
 the peer. Vary both declaration kinds, the number of established writers
@@ -649,7 +648,7 @@ For comma lifting recheck `machine_literal_peer_test` at the nested threshold an
 
 For checkpoint extension recheck `joint_decision_axioms_test` and
 `machine_batch_axioms_test`. Run `machine_exchange_test` and
-`checker_effect_bridge_test` with initialized reads, missing writers and
+`linked_exchange_test` with initialized reads, missing writers and
 redirected captures. Recheck resets in both orders with
 `operations_graph_var_undefined_call_test`.
 

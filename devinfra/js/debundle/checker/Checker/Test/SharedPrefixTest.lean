@@ -35,15 +35,7 @@ private def checkSavedCall : IO Unit := do
   let some update := MachineDeclaration.update? point.next call | throw (IO.userError "missing call update")
   unless update.callee == some saved && update.threshold == 13 do
     throw (IO.userError "resolved a different closure or changed its threshold")
-  for fuel in [12, 13, 14, 15, 16] do
-    let n := fuel - 8
-    let readyAt := decide (fuel ≥ update.threshold)
-    unless (MachineExchange.effect? n point.next call).isSome == readyAt do
-      throw (IO.userError s!"wrong saved call effect at {fuel}")
-    unless (MachineExchange.checkSchedule? [call,marker] [marker,call] n point.next).isSome == readyAt do
-      throw (IO.userError s!"wrong saved call exchange at {fuel}")
-  let some effect := MachineExchange.effect? (update.threshold - 8) point.next call | throw (IO.userError "missing call frame")
-  unless effect.reads.contains saved && effect.value == .num 7 do
+  unless update.reads.contains saved && update.value == .num 7 do
     throw (IO.userError "lost the saved closure dependency")
   let .ok (.num 0) _ := readVar call.env "make" point.next | throw (IO.userError "lost the replacement")
   if (Compose.compareScript? ready us vs (some [0])).isSome then

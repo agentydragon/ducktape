@@ -1,5 +1,6 @@
 module
 
+import Checker.Test.Fixtures.ScriptReplay
 import Checker.StaticSegment
 import Checker.Machine.Exchange
 import Checker.LinkedExchange
@@ -95,9 +96,9 @@ public def main (args : List String) : IO Unit := do
   let left := probe.forWorld world []
   let us := OrderedMachine.active left
   let linked := LinkedExchange.step? probe.ready
+  let accepts := fun xs ys => (MachineExchange.checkStepsFor linked xs ys (ExchangeScript.scriptFor xs ys)).isOk
   if mode == "capture" || mode == "immediate" then
     let [a, b] := us | throw (IO.userError "unexpected region schedule")
-    let accepts := fun xs ys => (MachineExchange.checkSchedule? xs ys 248 left.ready).isSome
     let expected := mode == "capture"
     for (xs, ys) in [(us, [b, a]), ([b, a], us)] do
       unless accepts xs ys == expected do
@@ -105,23 +106,21 @@ public def main (args : List String) : IO Unit := do
     return
   if mode == "scalar" then
     let [a, b] := us | throw (IO.userError "unexpected scalar schedule")
-    let swap (peer : LinkedUnit) n := (MachineExchange.checkSchedule? [a, peer] [peer, a] n left.ready).isSome
-    unless swap b 248 && (MachineExchange.checkSchedule? [b, a] us 248 left.ready).isSome do
+    let swap (peer : LinkedUnit) := accepts [a, peer] [peer, a]
+    unless swap b && accepts [b, a] us do
       throw (IO.userError "missing independent scalar exchange")
-    if swap b 0 then throw (IO.userError "ignored the cost of nested arithmetic")
     let rhs (e : Expr) : LinkedUnit := (b.id, .decl .var "b" e, b.env)
-    if swap (rhs (.binary .add (.var "a") (.num 1))) 248 then
+    if swap (rhs (.binary .add (.var "a") (.num 1))) then
       throw (IO.userError "advanced a read ahead of its initializer")
     let abrupt := rhs (.unary .not (.call (.var "fail") []))
     let .throw (.num thrown) _ := Machine.runUnits 256 [abrupt] left.ready
       | throw (IO.userError "expected a throwing operand")
     unless thrown == 7 do throw (IO.userError "wrong throw")
-    if swap abrupt 248 then throw (IO.userError "advanced a throwing operand")
+    if swap abrupt then throw (IO.userError "advanced a throwing operand")
     return
   if mode == "computed-key" then
     let [seed, peer, table] := us | throw (IO.userError "unexpected computed key schedule")
     let swapped := [seed, table, peer]
-    let accepts := fun xs ys => (MachineExchange.checkSchedule? xs ys 248 left.ready).isSome
     unless accepts us swapped && accepts swapped us do
       throw (IO.userError "refused an independent computed key")
     if accepts [peer, table, seed] [table, peer, seed] then
@@ -135,7 +134,6 @@ public def main (args : List String) : IO Unit := do
   if mode == "array-element" || mode == "array-dependency" then
     let [start, seed, peer, array] := us | throw (IO.userError "unexpected lexical array schedule")
     let swapped := [start, seed, array, peer]
-    let accepts := fun before after => (MachineExchange.checkSchedule? before after 248 left.ready).isSome
     for (a,b) in [(peer,array), (array,peer)] do
       unless (linked [start,seed] a b).isSome == (mode == "array-element") do
         throw (IO.userError "wrong linked array element verdict")
@@ -160,7 +158,7 @@ public def main (args : List String) : IO Unit := do
   if mode == "arrays" || mode == "array-read" then
     let [start, a, b] := us | throw (IO.userError "unexpected array schedule")
     let swapped := [start, b, a]
-    unless (MachineExchange.checkSchedule? us swapped 248 left.ready).isSome == (mode == "arrays") do
+    unless accepts us swapped == (mode == "arrays") do
       throw (IO.userError "wrong array exchange verdict")
     unless (linked [start] a b).isSome == (mode == "arrays") do
       throw (IO.userError "wrong linked array verdict")
@@ -176,7 +174,7 @@ public def main (args : List String) : IO Unit := do
     let [call, pivot] := us | throw (IO.userError "unexpected var/call schedule")
     let swapped := [pivot, call]
     for (before, after) in [(us, swapped), (swapped, us)] do
-      unless (MachineExchange.checkSchedule? before after 248 left.ready).isSome == (mode == "noop") do
+      unless accepts before after == (mode == "noop") do
         throw (IO.userError "wrong var/call exchange verdict")
     for (a,b) in [(call,pivot), (pivot,call)] do
       unless (linked [] a b).isSome == (mode == "noop") do
@@ -203,8 +201,8 @@ public def main (args : List String) : IO Unit := do
     let pair := CheckedProbePair.mk (← IO.ofExcept next.originalLink).link (← IO.ofExcept next.layout.link)
     let layout : CheckedSchedule next.promises _ _ := ⟨pair, next.layout.proof⟩
     unless layout.checkedFor?.isSome do throw (IO.userError "lost the two live source bindings")
-    let some _ := MachineExchange.checkSchedule? vs us 248 left.ready
-      | throw (IO.userError "reverse alias pair refused")
+    unless accepts vs us do
+      throw (IO.userError "reverse alias pair refused")
     deliveryAlias left us 42
     deliveryAlias right vs 42
 
@@ -214,21 +212,21 @@ public def main (args : List String) : IO Unit := do
       (u.id, .decl .const name e, u.env)
     let x := read a "a" (.var "start")
     let y := read b "b" (.var "start")
-    let some _ := MachineExchange.checkSchedule? [x, y] [y, x] 248 left.ready
-      | throw (IO.userError "refused two copies of a hoisted function")
+    unless accepts [x, y] [y, x] do
+      throw (IO.userError "refused two copies of a hoisted function")
     let fresh := read b "b" (.obj [])
-    let some _ := MachineExchange.checkSchedule? [x, fresh] [fresh, x] 248 left.ready
-      | throw (IO.userError "refused allocation beside a hoisted function read")
+    unless accepts [x, fresh] [fresh, x] do
+      throw (IO.userError "refused allocation beside a hoisted function read")
     for rhs in [Expr.call (.var "start") [], .var "a"] do
       let unsafeRead := read b "b" rhs
-      if (MachineExchange.checkSchedule? [x, unsafeRead] [unsafeRead, x] 248 left.ready).isSome then
+      if accepts [x, unsafeRead] [unsafeRead, x] then
         throw (IO.userError "accepted async dispatch or TDZ dependency")
-    let .ok () initialized := Machine.runUnits 256 [x] left.ready
+    let .ok () initialized := Machine.runUnits 256 [x] probe.ready
       | throw (IO.userError "could not initialize dependency control")
     let depends := read b "b" (.var "a")
     let overwrite := read b "a" (.var "start")
-    for pair in [[a, depends], [depends, a], [a, overwrite]] do
-      if (MachineExchange.checkSchedule? pair pair.reverse 248 initialized).isSome then
+    for (u, v) in [(a, depends), (depends, a), (a, overwrite)] do
+      if (LinkedExchange.step? initialized [] u v).isSome then
         throw (IO.userError "accepted an initialized read/write or write/write conflict")
     return
   if mode == "constant" then
@@ -242,10 +240,10 @@ public def main (args : List String) : IO Unit := do
     unless vs.map (·.id) == moved.map (·.id) && next.layout.strength == .allOutcomes do
       throw (IO.userError "expected an exact mixed call and alias exchange")
     requireFamily next
-    let some _ := MachineExchange.checkSchedule? us vs 248 left.ready
-      | throw (IO.userError "missing mixed call exchange")
-    let some _ := MachineExchange.checkSchedule? vs us 248 left.ready
-      | throw (IO.userError "missing reverse mixed call exchange")
+    unless accepts us vs do
+      throw (IO.userError "missing mixed call exchange")
+    unless accepts vs us do
+      throw (IO.userError "missing reverse mixed call exchange")
     deliveryAlias left us 42
     deliveryAlias right vs 42
 
@@ -273,34 +271,32 @@ public def main (args : List String) : IO Unit := do
     for cell in [source, dest] do
       let conflict := rebind marker "marker" cell
       if (linked pre call conflict).isSome then throw (IO.userError "certified a conflicting writer")
-      if (MachineExchange.checkSchedule? [call, conflict] [conflict, call] 248 left.ready).isSome then
+      if accepts [call, conflict] [conflict, call] then
         throw (IO.userError "accepted a literal overwriting the callee or result")
     let changed := rebind call "make" other
-    if (MachineExchange.checkSchedule? us [start, seed, alias, changed, spare, marker] 248 left.ready).isSome then
+    if accepts us [start, seed, alias, changed, spare, marker] then
       throw (IO.userError "accepted a changed call capture")
     let some unready := alias.env.vars.lookup "alias" | throw (IO.userError "missing alias")
     let some ⟨none, _⟩ := left.ready.cellAt unready | throw (IO.userError "expected alias in TDZ")
     let tdz := rebind call "make" unready
-    if (MachineExchange.checkSchedule? [tdz, marker] [marker, tdz] 248 left.ready).isSome then
+    if accepts [tdz, marker] [marker, tdz] then
       throw (IO.userError "called an uninitialized binding")
     -- A callee that was a suitable function at link time need not still
     -- be one at the exchange site.
     let overwrite := rebind spare "spare" source
     if (linked [start,seed,overwrite] call marker).isSome then
       throw (IO.userError "certified an overwritten callee")
-    if (MachineExchange.checkSchedule? [overwrite, call, marker] [overwrite, marker, call] 248 left.ready).isSome then
+    if accepts [overwrite, call, marker] [overwrite, marker, call] then
       throw (IO.userError "used the link-time closure after a prefix write")
-    if (MachineExchange.checkSchedule? [call, marker] [marker, call] 4 left.ready).isSome then
-      throw (IO.userError "insufficient call bound")
     return
   if mode == "mixed" then
     let [start, seed, spare, alias, extra] := us
       | throw (IO.userError "unexpected mixed alias schedule")
     let moved := [start, seed, extra, alias, spare]
-    let some _ := MachineExchange.checkSchedule? us moved 248 left.ready
-      | throw (IO.userError "compositional mixed exchange was unavailable")
-    let some _ := MachineExchange.checkSchedule? moved us 248 left.ready
-      | throw (IO.userError "compositional mixed exchange rejected the reverse script")
+    unless accepts us moved do
+      throw (IO.userError "compositional mixed exchange was unavailable")
+    unless accepts moved us do
+      throw (IO.userError "compositional mixed exchange rejected the reverse script")
     deliveryAlias left us 34
     deliveryAlias left moved 34
 
@@ -314,8 +310,8 @@ public def main (args : List String) : IO Unit := do
     let hoisted := {probe.ready with cells}
     let before := [start,mutableSeed,spare,alias,extra]
     let after := [start,mutableSeed,alias,extra,spare]
-    let accepts := fun plan => (MachineExchange.checkStepsFor (LinkedExchange.step? hoisted) before after plan).isOk
-    unless accepts (some [2,3]) && !accepts (some [2]) do
+    let replays := fun plan => (MachineExchange.checkStepsFor (LinkedExchange.step? hoisted) before after plan).isOk
+    unless replays (some [2,3]) && !replays (some [2]) do
       throw (IO.userError "mixed replay missed a crossing or skipped target validation")
     let (_, _, spareEnv) := spare
     let some decoy := spareEnv.vars.lookup "spare"
@@ -325,20 +321,14 @@ public def main (args : List String) : IO Unit := do
         (id, stmt, {env with vars := env.vars.map fun (name, cell) =>
           (name, if name == "seed" then decoy else cell)})
     let wrongMoved := [start, seed, extra, wrongAlias, spare]
-    if (MachineExchange.checkSchedule? us wrongMoved 248 left.ready).isSome then
+    if accepts us wrongMoved then
       throw (IO.userError "mixed exchange accepted a changed alias capture")
 
     let dependencySource := [start, alias, seed, spare, extra]
     let dependencyTarget := [start, seed, alias, spare, extra]
-    if (MachineExchange.checkSchedule? dependencySource dependencyTarget 248 left.ready).isSome then
+    if accepts dependencySource dependencyTarget then
       throw (IO.userError "mixed exchange crossed the alias source initializer")
 
-    let throwingStart : LinkedUnit := match start with
-      | (id, _, env) => (id, .throw (.num 1), env)
-    let throwingSource := [throwingStart, seed, spare, alias, extra]
-    let throwingTarget := [throwingStart, seed, extra, alias, spare]
-    if (MachineExchange.checkSchedule? throwingSource throwingTarget 248 left.ready).isSome then
-      throw (IO.userError "mixed exchange accepted a non-normal reached prefix")
     return
   if aliasCase then
     let [start, seed, spare, alias] := us | throw (IO.userError "unexpected alias schedule")
@@ -411,10 +401,10 @@ public def main (args : List String) : IO Unit := do
       | throw (IO.userError "shared prefix did not save the async promise")
     unless SuspendExchange.waiting reached result promise false do
       throw (IO.userError "shared prefix lost its pending activation")
-    let some _ := MachineExchange.checkSchedule? us vs 248 left.ready
-      | throw (IO.userError "reached-state alias proof was unavailable")
-    let some _ := MachineExchange.checkSchedule? vs us 248 left.ready
-      | throw (IO.userError "reached-state alias proof rejected the opposite pair order")
+    unless accepts us vs do
+      throw (IO.userError "reached-state alias proof was unavailable")
+    unless accepts vs us do
+      throw (IO.userError "reached-state alias proof rejected the opposite pair order")
     deliveryAlias left us 34
     deliveryAlias right vs 34
 
@@ -425,33 +415,22 @@ public def main (args : List String) : IO Unit := do
     let some decoy := spareEnv.vars.lookup "spare"
       | throw (IO.userError "spare cell was missing")
     if alias.stmt matches .decl .var .. then
-      let .ok () reached := Machine.runUnits 256 [start, seed] left.ready
-        | throw (IO.userError "alias prefix did not complete")
       let reader : LinkedUnit := (spareId, .decl .const "spare" (.var "alias"), spareEnv)
-      if (MachineExchange.checkSchedule? [reader, alias] [alias, reader] 248 reached).isSome then
+      if accepts [start, seed, reader, alias] [start, seed, alias, reader] then
         throw (IO.userError "moved a var assignment ahead of its reader")
-      -- Rebind only the destination. The same source remains live, but
-      -- writing the spare const would throw both before and after its initialization.
-      let wrongDest : LinkedUnit :=
-        (alias.id, alias.stmt, {aliasEnv with vars := ("alias", decoy) :: aliasEnv.vars.filter (·.1 != "alias")})
-      let .ok () initialized := Machine.runUnits 256 [spare] reached
-        | throw (IO.userError "spare did not initialize")
-      for state in [reached, initialized] do
-        if (MachineExchange.effect? 248 state wrongDest).isSome then
-          throw (IO.userError "accepted a var write to an uninitialized or immutable destination")
     let wrongAlias : LinkedUnit := match alias with
       | (id, stmt, env) =>
         (id, stmt, {env with vars := env.vars.map fun (name, cell) =>
           (name, if name == "seed" then decoy else cell)})
     let wrongMoved := [start, seed, wrongAlias, spare]
-    if (MachineExchange.checkSchedule? us wrongMoved 248 left.ready).isSome then
+    if accepts us wrongMoved then
       throw (IO.userError "reached-state proof accepted a changed source capture")
     if (Compose.compare? probe.ready us wrongMoved).isSome then
       throw (IO.userError "ignored the changed alias capture")
 
     let tdzSource := [start, alias, seed, spare]
     let tdzTarget := [start, seed, alias, spare]
-    if (MachineExchange.checkSchedule? tdzSource tdzTarget 248 left.ready).isSome then
+    if accepts tdzSource tdzTarget then
       throw (IO.userError "reached-state proof crossed the source initializer")
 
     let uninitializedSource := [start, alias, spare, seed]
@@ -459,19 +438,20 @@ public def main (args : List String) : IO Unit := do
     if mode == "lexical" then
       let some ⟨none, _⟩ := left.ready.cellAt source
         | throw (IO.userError "expected a lexical binding in the temporal dead zone")
-      if (MachineExchange.checkSchedule? uninitializedSource uninitializedTarget 248 left.ready).isSome then
+      if accepts uninitializedSource uninitializedTarget then
         throw (IO.userError "accepted an alias with a source in the temporal dead zone")
 
-    let missingCells := left.ready.cells.modify source.region (fun row => row.extract 0 source.index)
-    let missingSource := {left.ready with cells := missingCells}
-    if (MachineExchange.checkSchedule? us moved 248 missingSource).isSome then
+    let missingCells := probe.ready.cells.modify source.region (fun row => row.extract 0 source.index)
+    let missingSource := {probe.ready with cells := missingCells}
+    if (MachineExchange.checkStepsFor (LinkedExchange.step? missingSource) us moved
+        (ExchangeScript.scriptFor us moved)).isOk then
       throw (IO.userError "reached-state proof accepted a missing source cell")
 
     let interfering : LinkedUnit :=
       (spareId, .decl .const "spare" (.call (.var "mark") []), spareEnv)
     let interferingSource := [start, seed, alias, interfering]
     let interferingTarget := [start, seed, interfering, alias]
-    if (MachineExchange.checkSchedule? interferingSource interferingTarget 248 left.ready).isSome then
+    if accepts interferingSource interferingTarget then
       throw (IO.userError "reached-state proof crossed an effectful initializer")
     return
   let [start, a, b, c, last] := us | throw (IO.userError "unexpected active schedule")

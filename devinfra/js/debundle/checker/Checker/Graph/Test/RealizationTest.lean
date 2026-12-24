@@ -1,5 +1,6 @@
 module
 
+import Checker.Test.Fixtures.ScriptReplay
 import Checker.Test.Fixtures.LiveThrowFixture
 import Checker.Graph.Realization
 import Checker.Startup.Transfer

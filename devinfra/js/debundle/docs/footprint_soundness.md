@@ -85,15 +85,13 @@ necessary: moving an assignment must not turn its target into an immutable impor
 
 ## Checked lexical exchanges on the suspending machine
 
-[`MachineExchange.reachedStep?`](../checker/Checker/Machine/Exchange.lean)
-checks one crossing at one initial state and one bound. It runs the current
-prefix to obtain the input state. For two lexical declarations in one scope
-it infers their rows and the
-[bridge](../checker/Checker/EffectBridge.lean) checks declarations,
-immediate reads and binding addresses. Different spellings can name one cell,
-so pairs from different scopes compare physical cells instead.
-The step proofs then establish commutation, including when both aliases copy
-the same reference.
+[`LinkedExchange.stepAt?`](../checker/Checker/LinkedExchange.lean) checks one
+crossing after a given prefix. It composes the summaries of the two statements
+in each order and requires the same result. A summary names cells by address,
+so two spellings of one cell conflict and two aliases may copy the same
+reference. The proof covers every initial state that agrees with the linked
+start, at every budget. A [private reset](../checker/Checker/Machine/PrivateReset.lean)
+covers a call that may reach the host.
 
 This does not prove the experimental abstract interpreter correct. It does not
 verify the frontend's text, binding annotations or graph correspondence.

@@ -1,7 +1,7 @@
 module
 
 import Checker.Machine.ClosedExpression
-import Checker.Machine.Exchange
+import Checker.Machine.Compose
 
 open CoreJS Debundle.Checker
 
@@ -46,11 +46,10 @@ public def main : IO Unit := do
       .binary .add (.obj []) pi] do
     if (closed promises expr).isSome then
       throw (IO.userError "accepted a cell read, coercion, stopped operation or comparison")
-  let filtered := HostPromise.withoutReads [.binding "Math"] [.ecmascript]
-  let missing := MachineProjection.Contract.admitted (filtered.2 w admitted)
+  let missing := (HostPromise.withoutReads [.binding "Math"] promises).1
   for us in [[marker, save], [save, marker]] do
-    let check := fun n c => MachineExchange.checkSchedule? us us.reverse n ready (some [0]) c
-    unless (check 6 contract).isSome && (check 5 contract).isNone && (check 6 missing).isNone do
+    let check := fun ps => (Compose.inferRuns? ps probe us us.reverse).isSome
+    unless check promises && !check missing do
       throw (IO.userError "exchange ignored the effective Math binding")
     for fuel in [0, 1, 13] do
       let .fuel := Machine.runUnits fuel us ready | throw (IO.userError "early completion")
@@ -64,15 +63,11 @@ public def main : IO Unit := do
       (Expr.binary .div (.num 1) pi, 1 / number, 14),
       (Expr.binary .div (.binary .add pi (.num 1)) pi, (number + 1) / number, 24)] do
     let row : LinkedUnit := (save.id, .decl .var "saved" expr, save.env)
-    let some x := MachineExchange.framed? contract ready row | throw (IO.userError "missing arithmetic frame")
-    let some y := MachineExchange.framed? contract ready marker | throw (IO.userError "missing literal frame")
-    if (MachineExchange.framed? missing ready row).isSome then throw (IO.userError "filtered Math")
-    unless x.threshold == cutoff do throw (IO.userError "incorrect frame threshold")
-    if safe : x.Independent y then
-      have _allFuel := x.commute y safe
-      for order in [[row, marker], [marker, row]] do
-        let .fuel := Machine.runUnits (cutoff - 1) order ready | throw (IO.userError "early result")
-        let .ok () final := Machine.runUnits cutoff order ready | throw (IO.userError "late result")
-        let .ok (.num saved) _ := readVar save.env "saved" final | throw (IO.userError "missing saved")
-        unless saved == expected do throw (IO.userError "wrong arithmetic result")
-    else throw (IO.userError "independent frames conflict")
+    for order in [[row, marker], [marker, row]] do
+      unless (Compose.inferRuns? promises probe order order.reverse).isSome do
+        throw (IO.userError "missing arithmetic exchange")
+      if (Compose.inferRuns? missing probe order order.reverse).isSome then throw (IO.userError "filtered Math")
+      let .fuel := Machine.runUnits (cutoff - 1) order ready | throw (IO.userError "early result")
+      let .ok () final := Machine.runUnits cutoff order ready | throw (IO.userError "late result")
+      let .ok (.num saved) _ := readVar save.env "saved" final | throw (IO.userError "missing saved")
+      unless saved == expected do throw (IO.userError "wrong arithmetic result")

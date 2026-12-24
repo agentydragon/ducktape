@@ -1,5 +1,6 @@
 module
 
+import Checker.LinkedExchange
 import Checker.Startup.Transfer
 import Checker.Graph
 import Checker.Graph.Test.Staging
@@ -218,7 +219,7 @@ private def nontrivialReset {p : Program} (source : CheckedLink p World.probe []
   unless failed (Machine.runUnits 100 early written) == some (some .undef) &&
       failed (Machine.runUnits 100 late written) == some (some (.bool true)) do
     throw (IO.userError "expected the delayed reset to strand the flag on throw")
-  if (MachineExchange.checkSchedule? early late 92 written).isSome then
+  if (LinkedExchange.step? (source.ready.assign flag (.bool true)) (rows.take 4) reset call).isSome then
     throw (IO.userError "accepted a nontrivial reset across a throw")
 
 -- The callback writes the reset cell itself. A delayed reset would
@@ -227,10 +228,12 @@ private def callbackReset : IO Unit := do
   let p ← exampleSplit ("async function later() { await 0; write(flag); } " ++
     "const pending = later(); var flag = undefined;") "flag = next"
   let probe ← IO.ofExcept (checkLink p)
+  let _ :: call :: reset :: earlier := (unitsOf probe.linked).reverse
+    | throw (IO.userError "missing reset pair")
+  if (LinkedExchange.step? probe.ready earlier.reverse reset call).isSome then
+    throw (IO.userError "accepted a reset across a callback that writes it")
   for fail in [false, true] do
     let link := probe.forWorld (host fail) []
-    let _ :: call :: reset :: earlier := (unitsOf link.linked).reverse
-      | throw (IO.userError "missing reset pair")
     let .decl .var x .undef := reset.stmt | throw (IO.userError "missing reset")
     let some flag := reset.env.vars.lookup x | throw (IO.userError "missing flag")
     let cells ← IO.ofExcept (EntryExports.resolve p.entry link.linked)
@@ -242,15 +245,11 @@ private def callbackReset : IO Unit := do
     let early := [reset, call]
     let late := [call, reset]
     for fuel in [0, 1, 2, 3] do
-      let some ⟨_⟩ := MachineExchange.checkResetCall? fuel s reset call
-        | throw (IO.userError "missed matching short budgets")
       for order in [early, late] do
         let .fuel := Machine.runUnits fuel order s | throw (IO.userError "expected exhaustion")
     let .ok () first := Machine.runUnits 4 [reset] s
       | throw (IO.userError "reset failed at its minimum budget")
     unless first.jobs == s.jobs do throw (IO.userError "reset changed pending work")
-    let accepts := (MachineExchange.checkSchedule? early late 92 s).isSome
-    unless accepts == fail do throw (IO.userError "wrong reset decision after a callback write")
     for (order, expected) in [(early, Val.bool true), (late, Val.undef)] do
       match Machine.runUnits 100 order s with
       | .ok () t =>

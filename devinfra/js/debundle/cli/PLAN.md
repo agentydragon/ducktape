@@ -38,9 +38,9 @@ the read to depend on that allocation and require refusal
 The [negated field test](../checker/Checker/Test/RecordPrefixTest.lean) follows
 this pattern. Extend [the expression proof](../checker/Checker/Machine/Projection.lean)
 for the new operator. [Declaration](../checker/Checker/Machine/Declaration.lean)
-supplies the result, threshold, reads and replay law. Check the bounded
-effect and the prefix against the same reached state in
-[EffectBridgeTest](../checker/Checker/Test/EffectBridgeTest.lean).
+supplies the result, threshold, reads and replay law. Check the update
+and the prefix against the same reached state in
+[LinkedExchangeTest](../checker/Checker/Test/LinkedExchangeTest.lean).
 
 Keep one owner for each decision. Switch a production caller and delete
 the displaced code in the same PR.
