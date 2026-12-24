@@ -17,6 +17,11 @@ Keep existing startup checks as separate coverage.
   requested behavior, use semantic selectors independent of generated names,
   and record timings for authoring, grouped checks, retries and publication.
 
+- When delegating spec work, use the [round brief and integration checks](docs/feature_workflow.md#run-a-recovery-round-with-several-authors).
+  Assign an operation and its likely owners. Allow edits to existing owners.
+  Keep selectors independently testable without giving each one a file.
+  Review the combined tree and account for provisional helpers every round.
+
 - Use `debundle --repl ENTRY.js` for adaptive selector edits when each next
   proposal depends on the previous verdict. A REPL session pins the entry and
   transitive dependency graph; restart it after any graph change. When all

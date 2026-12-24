@@ -192,6 +192,8 @@ formatting and imports.
 
 ## Run a recovery round with several authors
 
+### Plan from the remaining source
+
 Start each round from the same accepted revision. Hand out disjoint
 behavior questions, not ranges of minified symbols. Give each author the
 entry, dependencies, spec tree, and an ownership index from the last file
@@ -205,16 +207,53 @@ Unit numbers are coordinates within that capture. Never use them as
 selectors. Check the index even when a name looks new: two plausible names
 can describe the same declaration.
 
-Ask each author for a directory of additions relative to the modules root,
-the expected units and imports in dependency order, one caller that shows
-why they matter, deferred dependencies, and elapsed minutes. Keep the
-coordinator responsible for shared config, validation and publishing.
-Use a time limit and reassign missing work; a dispatched request is not a
-completed handoff.
+For broad recovery, agree on a denominator before assigning work. For
+example, use the original entry's UTF-8 bytes, with dependencies measured
+separately. Join the index to a parser inventory by source and unit. Verify
+the ordinal mapping against known declarations, including multiple
+declarators. For UTF-16 offsets use `Buffer.byteLength(text.slice(start, end))`
+in Node. Count the union of explicitly recovered source spans once. Exclude
+catchalls, pending trials and generated scaffolding. Report tables and
+third-party code separately so they cannot obscure missing behavior.
 
-1. Reject duplicate paths or overlapping units before copying. Check
-   caller relationships, argument roles and stable anchors against source.
-   Keep config order and chunk requests in sync with the additions.
+Group the remainder by declaration kind. Could the current candidate
+generator reach the goal even if every candidate passed? Include classes,
+variable initializers and setup statements. Follow references from large
+declarations to their providers, consumers and eager effects. Rank useful
+groups by the additional bytes they could recover and the measured cost
+of similar attempts. Assign a shared provider once. Track the union of
+bytes waiting on each blocker; several blockers can affect the same group.
+
+### Give each author a brief
+
+Fill this in before dispatch. The coordinator owns shared config, validation
+and publication. Assign one writer per existing module; coordinate shared
+edits before authors start.
+
+> Recover **[operation]** for **[caller or example]** on **[base, input,
+> checker and flags]**. Start with **[existing owners and index]**. Follow
+> **[providers and consumers]**. Extend the owner that would normally change
+> with this code. Use separate selectors inside it for independent matches.
+> For a new file, explain its responsibility and why it stands alone.
+> Preserve **[runtime and offline checks]**. By **[deadline]**, notify
+> **[coordinator via agreed channel]** with the revision, owner changes,
+> expected units and imports, evidence, elapsed time and any blocked work.
+
+An author may isolate one helper to diagnose a failure. Before handing it
+off, try the intended grouping. For example, two selectors for parsing and
+formatting an event can share one protocol module even if unrelated
+declarations sit between them. Leave those declarations with their owners.
+If grouping fails, return the attempted layout and diagnostic. Track any
+temporary split with the missing dependency and who will revisit it.
+
+### Integrate the round
+
+1. Collect the actual revisions. Reassign missing work. Reconcile concurrent
+   edits and conflicting unit claims. Accept edits to existing paths and
+   intentional transfers between owners. Check callers, argument roles and
+   stable anchors against source. Update imports, config order and chunk
+   requests together. A flattened list of units across owners need not be
+   sorted: A, B, A is a normal source layout. Let the checker verify execution.
 2. For uncertain selector alternatives run
    `debundle --equivalence-only --selector-batch layouts.json main.js`.
    Each row checks the whole selection against the shared input and stops
@@ -225,12 +264,66 @@ completed handoff.
    try a subset without the ordering-sensitive declarations (classes,
    adjacent declarators or eager initializers). Preserve the omitted files
    and test them separately before attributing the cost to a specific one.
-4. Compare actual ownership to the handoff, including old units that should
-   stay put. Review emitted sizes and names. Feed the new index and
-   unresolved dependencies into the next round.
+4. Compare the published ownership index with the expected changes. Check
+   for lost or unexpectedly reassigned units and changed binding names.
+   Compare transitive imports before and after grouping: a helper used
+   offline can start loading the entire entry through a sibling. Exercise
+   the entry and the affected standalone consumers.
+5. Review the [module shape](module_shape.md) before starting another round.
+   Look at the size distribution, new small files, single-consumer helpers
+   and competing directory names for the same feature. Fold private helpers
+   into their natural owners or record a specific exception. Rerun the
+   combined check after edits. Carry forward the new index, remaining byte
+   totals, unresolved dependencies and provisional splits.
 
 For a timing comparison, keep the binary, inputs, row order and machine
 fixed. Time both selector and layout batches with `DEBUNDLE_PROFILE=1`.
 Separate one-time parse and discovery from each row's selection. Reverse
 the run order on the repeat. If parsing dominates both, adding a selector
 pass before every ordinary run will probably make things slower.
+
+### Compare two publications
+
+Use two accepted runs on the **same input**, each with `verdict.json` and
+its emitted directory `out/`. This review lists unit transfers, additions
+and removals, then files with new line counts, smallest first. Inspect
+both ends. A transfer is expected when folding a helper. A removal without
+a planned replacement needs investigation. For a changed input, rematch
+selectors before comparing; ordinals can shift.
+
+```sh
+python - before after <<'PY'
+import json
+import sys
+from pathlib import Path
+from statistics import median
+
+
+def inventory(directory):
+    root = Path(directory)
+    verdict = json.loads((root / "verdict.json").read_text())
+    owners, sizes = {}, {}
+    for move in verdict["moves"]:
+        target = move["target"]
+        for unit in move["units"]:
+            key = (move["source"], unit)
+            if key in owners:
+                raise ValueError(f"Repeated claim: {key}")
+            owners[key] = target
+        path = root / "out" / target
+        sizes[target] = len(path.read_text().splitlines())
+    if sizes:
+        print(root, len(sizes), "files; median lines:", median(sizes.values()))
+    return owners, sizes
+
+
+old, before = inventory(sys.argv[1])
+new, after = inventory(sys.argv[2])
+for key in sorted(old.keys() | new.keys()):
+    if old.get(key) != new.get(key):
+        print("ownership", key, old.get(key), "->", new.get(key))
+for target, lines in sorted(after.items(), key=lambda pair: pair[1]):
+    if before.get(target) != lines:
+        print("lines", target, before.get(target), "->", lines)
+PY
+```
