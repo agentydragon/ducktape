@@ -136,10 +136,7 @@ bindings of each linked statement via `unitEnvOk`. The
 callee, argument, state and suffix at dispatch. For a numeric argument,
 [compare the reached results](../checker/Checker/Machine/PrivateNumeric.lean)
 at the actual remaining budgets: `2` and `1 + 1` agree at 100 ticks,
-but a different sum and a nested call fail this check. The machine
-[writer proof](../checker/Checker/Host/ExchangeWriter.lean) and its
-[controls](../checker/Checker/Host/Test/ExchangeTest.lean) exercise the exchange
-independently of recursive call and suffix proofs.
+but a different sum and a nested call fail this check.
 
 The [undefined call guard](../EsmSplit/CoreJS/UndefinedCall.lean)
 checks a binding call with ordinary variable arguments. With an active
@@ -2592,12 +2589,8 @@ both rotation directions and the identity of the exported function.
 [Callback exchanges](../checker/Checker/Exchange/Cut.lean) replay a nonempty
 script on the captured prefix. They compare the unchanged tail by ID,
 syntax and free names and check that each captured schedule runs like its
-original linked rows. For a call outside the exchange, split its prefix
-into the exchanged rows and the shared rows up to the declaration.
-[Machine run equality](../checker/Checker/Exchange/CutAudit.lean) transfers that
-successful prefix at the same budget in either direction. This preserves
-the argument, host state and continuation for every retained reply.
-A throw before the declaration cannot supply the required witness.
+original linked rows. No proof carries a later host call or its replies
+across that comparison.
 
 A [reached record](../checker/Checker/Reached/Record.lean) allocates one fresh receiver.
 Each data-property definition uses the preceding state and preserves the objects
@@ -2710,8 +2703,8 @@ The [authored entry](Cli/Application/RunAuthored.lean) supplies
 [selector-derived comments](../checker/Checker/Selector/Comments.lean).
 The common publisher receives comment text by source position.
 
-Recheck `graph_realization_axioms_test`, `keep_going_test`,
-`operations_graph_retained_reply_test` and `registration_frame_test`.
+Recheck `graph_realization_axioms_test`, `keep_going_test` and
+`registration_frame_test`.
 
 The authored CLI shares a deferred rename scan per chunk. A placement
 with renaming off needs no such scan. [Measurements](../integration/library_splits/PLAIN_COST.md#machine-cli-scan-bindings-on-demand)

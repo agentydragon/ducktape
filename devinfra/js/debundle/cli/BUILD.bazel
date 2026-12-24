@@ -1480,16 +1480,6 @@ filegroup(
 )
 
 js_test(
-    name = "decision_prefix_test",
-    data = [
-        "fixtures/d1_denial/entry.mjs",
-        "//devinfra/js/debundle/checker:decision_prefix_runner",
-    ],
-    entry_point = "tests/scheduling/decision_prefix_test.mjs",
-    env = {"DECISION_PREFIX": "$(rootpath //devinfra/js/debundle/checker:decision_prefix_runner)"},
-)
-
-js_test(
     name = "d1_denial_test",
     data = [
         "fixtures/d1_denial/config.yaml",
@@ -1921,18 +1911,6 @@ js_test(
     },
 )
 
-js_test(
-    name = "selector_bindings_test",
-    data = [
-        "fixtures/d1_denial/entry.mjs",
-        "fixtures/d1_denial/modules/input/cell.yaml",
-        "fixtures/d1_denial/modules/input/values.yaml",
-        "//devinfra/js/debundle/checker:selector_bindings_runner",
-    ],
-    entry_point = "tests/selectors/selector_bindings_test.mjs",
-    env = {"SELECTOR_BINDINGS": "$(rootpath //devinfra/js/debundle/checker:selector_bindings_runner)"},
-)
-
 lean_library(
     name = "cli_runtime_guard",
     testonly = True,
@@ -1959,20 +1937,6 @@ lean_library(
         "//devinfra/js/debundle/checker:checker_schedule_report",
         "//devinfra/js/debundle/request:operation_log",
     ],
-)
-
-js_test(
-    name = "startup_presentation_test",
-    data = ["//devinfra/js/debundle/checker:startup_presentation_runner"],
-    entry_point = "tests/reporting/startup_presentation_test.mjs",
-    env = {"STARTUP_RUNNER": "$(rootpath //devinfra/js/debundle/checker:startup_presentation_runner)"},
-)
-
-js_test(
-    name = "shared_presentation_test",
-    data = ["//devinfra/js/debundle/checker:shared_presentation_runner"],
-    entry_point = "tests/reporting/shared_presentation_test.mjs",
-    env = {"SHARED_RUNNER": "$(rootpath //devinfra/js/debundle/checker:shared_presentation_runner)"},
 )
 
 js_test(

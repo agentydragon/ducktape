@@ -21,10 +21,10 @@ lines, including comments, not binary size or runtime calls.
 
 | Scope                         | Modules | Example                               |
 | ----------------------------- | ------: | ------------------------------------- |
-| CLI import closure            |     166 | `Checker.Schedule`                    |
-| Test, fixture or example path |     220 | `Checker.Machine.Test.ProjectionTest` |
-| Direct proof audit root       |     189 | `Checker.Arithmetic.Frame`            |
-| Dependency of an audit        |       4 | `Checker.Initializer.Readback`        |
+| CLI import closure            |     172 | `Checker.Schedule`                    |
+| Test, fixture or example path |     203 | `Checker.Machine.Test.ProjectionTest` |
+| Direct proof audit root       |     150 | `Checker.Arithmetic.Frame`            |
+| Dependency of an audit        |       3 | `Checker.Initializer.Readback`        |
 | Support imported by tests     |       6 | `Checker.Registration.Controls`       |
 
 The audit roots come from the literal `modules` lists of `lean_proof_test`
@@ -34,7 +34,7 @@ checkout and can change as imports move. An unclassified module appears
 as `other` and needs a caller search before removal.
 
 `Checker.Reached.CallGuard` has its own audit. `Checker.IntrinsicMove`
-and `Checker.Host.ExchangeWriter` have independent tests as well.
+has an independent test as well.
 These checks establish properties of those APIs; to claim a CLI route,
 follow the checker from the entry point and exercise its acceptance and
 refusal paths. Keep independent oracles and negative controls even when

@@ -1,6 +1,6 @@
 module
 
-public import Checker.Callback.Queue
+public import Checker.Machine.Checkpoint
 public import Checker.SuspendExchange
 import Checker.Graph.Trace
 import Checker.Rename
@@ -98,7 +98,7 @@ theorem machine {w d fuel p r} {paused final : State w}
     (ready : beforeJobs w d fuel p = exit r paused paused)
     (drain : Machine.drainJobs fuel fuel paused = .ok () final) :
     Machine.runProgram w d fuel p = exit r paused final := by
-  rw [CallbackQueue.machine, ready]
+  rw [MachineCheckpoint.finish, ready]
   cases r <;> first | rfl | exact drain
 
 def Saw (p : Program) (d : Display) (fuel : Nat) (r : Reply) (denial : Bool) : Prop :=

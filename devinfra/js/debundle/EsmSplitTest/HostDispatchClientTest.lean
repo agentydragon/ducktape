@@ -1,18 +1,36 @@
 module
 
-import EsmSplit.CoreJS.ExternalCall
+import EsmSplit.CoreJS.Machine.Machine
 import EsmSplit.CoreJS.Modules.LinkWorld
 import EsmSplit.CoreJS.SplitFootprints
 import EsmSplit.CoreJS.Equivalence.SyntaxMatch
-import EsmSplit.CoreJS.ThrowingRegistration
 import EsmSplit.Split
 
 public section
 
-open CoreJS CoreJS.HoistedFunctionLink CoreJS.LinkedBehavior CoreJS.ThrowingRegistration
+open CoreJS CoreJS.LinkedBehavior
+
+private def reader : Func :=
+  .mk (.binding ⟨1, "read"⟩) .normal false [] [.ret (.var "value")]
+
+/-- Save the supplied handle before throwing. A later request can use only
+that saved handle and forwards the callback's actual answer. -/
+private abbrev host : World where
+  σ := Option Nat
+  init := none
+  step := fun _ _ _ st => (.unknown "unexpected primitive call", st)
+  talk := fun
+    | .host "register" _ [.handle k] false, _ =>
+      (.throw (.prim (.str "registration failed")), some k)
+    | .host "recall" _ [] false, some k => (.call (.handle k) (.prim .undef) [], some k)
+    | .value v, st => (.done v, st)
+    | _, st => (.unknown "unexpected host request", st)
+
+private def callSaved (fuel : Nat) : M host Val :=
+  Machine.converse fuel hostCode [] (.host "recall" (.prim .undef) [] false)
 
 private def statements (name : String) : List Stmt :=
-  [.decl .let_ "value" (.bool false), .funDecl RetainedCallback.reader,
+  [.decl .let_ "value" (.bool false), .funDecl reader,
    .decl .const "result" (.call (.host name) [.var "read"])]
 
 private def bundle : EsmSplit.UnitSummaries :=
@@ -48,11 +66,9 @@ private def check (name : String) : IO Unit := do
     let some o := s.objAt a | throw (IO.userError "missing reader object")
     let some (.closure fn closed []) := o.code | throw (IO.userError "expected a closure")
     let some cell := first.env.vars.lookup "value" | throw (IO.userError "missing owner binding")
-    unless linked.ready.region == 0 && o.proxy.isNone && (SyntaxMatch.funcEq fn RetainedCallback.reader).isSome &&
+    unless linked.ready.region == 0 && o.proxy.isNone && (SyntaxMatch.funcEq fn reader).isSome &&
         closed.vars.lookup "value" == some cell && s.cellAt cell == some ⟨some (.bool false), true⟩ do
       throw (IO.userError "expected the hoisted reader of the live owner cell")
-    unless hostFallback s callee a == (name == "register") do
-      throw (IO.userError "misclassified host fallback for the reader")
     if name == "register" then
       let .throw (.str "registration failed") t := Machine.runProgram host [] 64 p
         | throw (IO.userError "registration did not throw")

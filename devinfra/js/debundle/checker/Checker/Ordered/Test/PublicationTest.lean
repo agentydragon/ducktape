@@ -4,7 +4,7 @@ import Checker.Machine.Client
 import Checker.Scalar.Tree
 import Checker.Startup.Transfer
 import Checker.Machine.Publication
-import Checker.Machine.ReplyPrefix
+import Checker.Machine.Sites
 import Checker.Machine.Outer.Publication
 import EsmSplit.CoreJS.Machine.Machine
 import NativeJs.Input
@@ -159,15 +159,17 @@ private def checkChain (p q : Program) (names : EntryExports.Bindings) : IO Unit
   let some count := (unitsOf pair.before.linked).findIdx? (fun u =>
       u.stmt matches .decl .const _ (.call _ [.var _]))
     | throw (IO.userError "missing save call")
-  let first ← IO.ofExcept (MachineReplyPrefix.first pair.before pair.after 49 count)
-  let second ← IO.ofExcept (first.next 0)
-  let call := second.source.cut
-  unless call.argument == first.source.cut.argument && names.lookup "result" == some call.result do
+  let first ← IO.ofExcept (MachineSites.first pair.before 49 count .lexical)
+  let second ← IO.ofExcept (first.next 0 .lexical)
+  let movedFirst ← IO.ofExcept (MachineSites.first pair.after 49 count .lexical)
+  let moved ← IO.ofExcept (movedFirst.next 0 .lexical)
+  let call := second.cut
+  unless call.argument == first.cut.argument && names.lookup "result" == some call.result do
     throw (IO.userError "the second call lost the saved callback or result")
-  match reply : second.source.cut.production with
+  match call.production with
   | .ok (.num 4) written =>
-    have _runs := second.runs reply
-    for (program, site) in [(p, call), (q, second.candidate.cut)] do
+    unless moved.cut.production matches .ok (.num 4) _ do throw (IO.userError "the split callback changed its reply")
+    for (program, site) in [(p, call), (q, moved.cut)] do
       let .fuel := site.resume (Machine.call 0 site.callee .undef [site.argument] site.atCall)
         | throw (IO.userError "an exhausted callback reached the suffix")
       let .ok () returned := site.resume (.ok (.num 4) written)

@@ -28,6 +28,14 @@ test("renames follow moves, rewrite callable text and keep public names", () => 
   assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), original);
 });
 
+test("operation logs refuse --renames", () => {
+  const out = path.join(process.env.TEST_TMPDIR, "renames-without-spec");
+  const run = operations(path.join(fixture, "entry.mjs"), path.join(fixture, "operations.json"), out, ["--renames=on"]);
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.match(JSON.parse(run.stdout).reason, /requires --spec-config/);
+  assert.equal(existsSync(out), false);
+});
+
 test("moving a factory respells its nested capture and preserves its result", async () => {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "nested-capture-"));
   const entry = path.join(root, "entry.mjs");

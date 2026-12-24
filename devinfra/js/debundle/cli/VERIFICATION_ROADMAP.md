@@ -560,8 +560,8 @@ entry too would change its value to 15. Reject that layout.
   The [selector checks](../checker/Checker/Selector/Realization.lean) now share
   the staged decode. Audit `verifyDecode` and `checkSites` with
   `graph_realization_axioms_test`. Keep `operations_selector_realization_test`
-  and `selector_bindings_test` for stale locations and spelling: distinct
-  printed names can restore to one original name. Recheck stand-in preview
+  for stale locations and spelling: distinct printed names can restore to
+  one original name. Recheck stand-in preview
   and strict refusal with `static_graph_test`, and reinstallation with
   `template_provider_first_test`.
 

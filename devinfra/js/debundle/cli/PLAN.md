@@ -105,9 +105,8 @@ The [moved-write proof](../checker/Checker/Machine/FuelBoundary.lean) demonstrat
 two obligations on different linked schedules: agreement at every budget and
 normal startup at reference fuel. Publication still requires checking the staged files.
 The [terminal preview](../checker/Checker/Projected/Stop.lean) compares literal
-throws and unresolved imports after checked prefixes. Exact exchanges and the
-[callback prefix audit](../checker/Checker/Exchange/CutAudit.lean) now use machine
-runs at equal budgets. A weaker observation can justify a preview even
+throws and unresolved imports after checked prefixes. Exact exchanges use
+machine runs at equal budgets. A weaker observation can justify a preview even
 when it cannot justify certified startup.
 
 For an admitted `Object.defineProperty` capture moved across two scalar
