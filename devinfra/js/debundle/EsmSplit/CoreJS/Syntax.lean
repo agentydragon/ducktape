@@ -389,12 +389,12 @@ inductive Expr where
   | logical (op : LogOp) (a b : Expr)
   | cond (c t e : Expr)
   | seq (a b : Expr)
-/-- The superclass arguments selected after the prefix has executed. A conditional
+/-- The superclass arguments selected after the prefix has executed. Each branch of the
 prefix saves its choice and the lexical environments of each selected argument. -/
 inductive SuperCall where
   | forward
   | explicit (args : List Expr)
-  | conditional (choice : Name) (consequent alternate : List Expr)
+  | conditional (choice : Name) (consequent alternate : SuperCall)
 inductive Target where
   | var (x : Name)
     /-- PutValue must throw TypeError. Raw lowering uses this for imports.
@@ -562,6 +562,17 @@ def Program.single (ss : List Stmt) : Program where
   modules :=
     [{ name := "main", imports := [], body := (List.range ss.length).zip ss, exports := [] }]
 
+/-- Induction on the branches alone: no `SuperCall` occurs in an argument expression that a proof descends into. -/
+theorem SuperCall.branchInduction {motive : SuperCall → Prop} (forward : motive .forward)
+    (explicit : ∀ args, motive (.explicit args))
+    (conditional : ∀ choice yes no, motive yes → motive no → motive (.conditional choice yes no)) :
+    ∀ args, motive args
+  | .forward => forward
+  | .explicit args => explicit args
+  | .conditional choice yes no =>
+    conditional choice yes no (branchInduction forward explicit conditional yes)
+      (branchInduction forward explicit conditional no)
+
 /-! ## Hoisting: which names a scope declares -/
 
 mutual
@@ -715,7 +726,7 @@ def ClassMember.free : ClassMember → List Name
 def freeSuperArgs : SuperCall → List Name
   | .forward => []
   | .explicit args => freeExprs args
-  | .conditional choice yes no => choice :: (freeExprs yes ++ freeExprs no)
+  | .conditional choice yes no => choice :: (freeSuperArgs yes ++ freeSuperArgs no)
 /-- The prefix, super arguments and remaining body share the constructor's scope.
 The forwarding form checks the fresh arguments object's intrinsic iterator. -/
 def derivedCtorFree : Option (List Stmt × SuperCall × Func) → List Name

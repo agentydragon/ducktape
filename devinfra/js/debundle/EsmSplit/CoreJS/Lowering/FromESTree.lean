@@ -687,24 +687,28 @@ private def directSuper? (stmt : ESTree.Stmt) :
     | _ => .sequence rest.toArray
   return (prior, args, some (rebuild residual))
 
-/-- An if/else can select the superclass call when both arms end with a direct call.
-Keep each arm's prefix, including lexical declaration scope. -/
-private def terminalSuper? (arm : ESTree.Stmt) : Option (List ESTree.Stmt × Array ESTree.Element) := do
-  let statements :=
-    match arm with
-    | .block body => body.toList
-    | _ => [arm]
-  let last ← statements.getLast?
-  let (earlier, call, residual) ← directSuper? last
-  if residual.isNone then
-    some (statements.dropLast ++ earlier, call)
-  else
-    none
+/-- The superclass call of a constructor's statement list: one direct call, or an if/else whose arms each hold one.
+`before` and `after` are the statements around it in its list. -/
+private inductive SuperTree where
+  | call (before : List ESTree.Stmt) (args : Array ESTree.Element) (after : List ESTree.Stmt)
+  | branch (before : List ESTree.Stmt) (test : ESTree.Expr) (yes no : SuperTree) (after : List ESTree.Stmt)
+  deriving Inhabited
 
-private def conditionalSuper? (stmt : ESTree.Stmt) :
-    Option (ESTree.Expr × (List ESTree.Stmt × Array ESTree.Element) × (List ESTree.Stmt × Array ESTree.Element)) := do
-  let .if_ test consequent (some alternate) := stmt | none
-  return (test, ← terminalSuper? consequent, ← terminalSuper? alternate)
+private partial def superTree? : List ESTree.Stmt → Option SuperTree
+  | [] => none
+  | stmt :: after =>
+    if let some (before, args, residual) := directSuper? stmt then
+      some (.call before args (residual.toList ++ after))
+    else
+      let arm : ESTree.Stmt → Option SuperTree
+        | .block body => superTree? body.toList
+        | single => superTree? [single]
+      let here := do
+        let .if_ test consequent (some alternate) := stmt | none
+        return SuperTree.branch [] test (← arm consequent) (← arm alternate) after
+      here <|> (superTree? after).map fun
+        | .call before args after => .call (stmt :: before) args after
+        | .branch before test yes no after => .branch (stmt :: before) test yes no after
 
 private def ordinarySourceSite (f : ESTree.Function) (kind : FuncKind) : Option (Nat × Nat) := do
   guard (kind == .normal)
@@ -748,11 +752,11 @@ private def deferredFunction (privates : List String) (location : Option ModuleI
 
 /-- Each closure reads the selected arm's actual cells. Creating it does not
 evaluate its argument. A spread still attempts iteration at the original argument position. -/
-private def delayedSuperArguments (arm : Nat) (args : List Expr) :
+private def delayedSuperArguments (arm : String) (args : List Expr) :
     List Name × List Stmt × List Expr :=
   let wrapped :=
     args.zipIdx.map fun (arg, i) =>
-      let slot := s!":super-argument:{arm}:{i}"
+      let slot := s!":super-argument{arm}:{i}"
       let (spread, operand) := arg.argument
       let thunk := Expr.func (.mk (.fixed "") .arrow false [] [.ret operand])
       let call := Expr.call (.var slot) []
@@ -1462,29 +1466,61 @@ private partial def linkedBeforeSuper (cx : Lowering) (statements : List ESTree.
   for stmt in statements do
     match stmt with
     | .declaration (.variable d) =>
-      liftStringError (checkBeforeSuper true true false (.stmt stmt))
+      liftStringError (checkBeforeSuper true false (.stmt stmt))
       for v in d.declarations do
         before := before ++ (← linkedPrefixDeclarator (linkedExpr cx true) d.kind v before.size)
     | .expression e _ =>
-      liftStringError (checkBeforeSuper true true false (.ofExpr e))
+      liftStringError (checkBeforeSuper true false (.ofExpr e))
       before := before.push (.expr (← linkedExpr cx true (.fixed "") e))
     | _ =>
       -- Any other statement runs to completion or throws before the superclass call; a
       -- non-normal completion makes the derived constructor's evaluation unknown.
-      liftStringError (checkBeforeSuper true true false (.stmt stmt))
+      liftStringError (checkBeforeSuper true false (.stmt stmt))
       before := before.push (← linkedStatement cx .function stmt)
   return before.toList
 private partial def linkedSuperArguments (cx : Lowering) (rawArgs : Array ESTree.Element) :
     Except LoweringError (List Expr) :=
   rawArgs.toList.mapM fun arg => do
-    liftStringError (checkBeforeSuper true true false (.ofElement arg))
+    liftStringError (checkBeforeSuper true false (.ofElement arg))
     linkedArgument (linkedExpr cx true (.fixed "")) (some arg)
-private partial def linkedSuperArm (cx : Lowering) (arm : Nat) (statements : List ESTree.Stmt)
-    (args : Array ESTree.Element) : Except LoweringError (List Name × Stmt × List Expr) := do
-  let before ← linkedBeforeSuper cx statements
-  let args ← linkedSuperArguments cx args
-  let (slots, assign, delayed) := delayedSuperArguments arm args
-  return (slots, .block (before ++ assign), delayed)
+/-- The statements after a superclass call in the block of an if/else arm. An arrow created in that block keeps its
+lexical bindings, and is called once the superclass call has returned. -/
+private partial def linkedAfterSuper (cx : Lowering) (arm : String) (statements : List ESTree.Stmt) :
+    Except LoweringError (List Name × List Stmt × List Stmt) := do
+  if statements.isEmpty then return ([], [], [])
+  for stmt in statements do
+    liftStringError (checkBeforeSuper true false (.stmt stmt))
+  let body ← linkedBlockBody cx.arrow .function statements.toArray
+  unless (varNamesOf body).isEmpty do
+    throw "unsupported var declaration after a conditional super call"
+  let slot := s!":super-after{arm}"
+  return ([slot], [.expr (.assign (.var slot) (.func (.mk (.fixed "") .arrow false [] body)))],
+    [.expr (.call (.var slot) [])])
+/-- One list of `superTree?`, below a choice: the constructor cells it sets, its statements up to the superclass
+call, the call and the statements after it. `arm` spells the choices that lead here. -/
+private partial def linkedSuperTree (cx : Lowering) (arm : String) :
+    SuperTree → Except LoweringError (List Name × List Stmt × SuperCall × List Stmt)
+  | .call before args after => do
+    let before ← linkedBeforeSuper cx before
+    let args ← linkedSuperArguments cx args
+    let (slots, assign, delayed) := delayedSuperArguments arm args
+    let (afterSlots, saveAfter, after) ← linkedAfterSuper cx arm after
+    return (slots ++ afterSlots, before ++ assign ++ saveAfter, .explicit delayed, after)
+  | .branch before test yes no after => do
+    let before ← linkedBeforeSuper cx before
+    liftStringError (checkBeforeSuper true false (.ofExpr test))
+    let test ← linkedExpr cx true (.fixed "") test
+    let (yesSlots, yes, yesCall, yesAfter) ← linkedSuperTree cx (arm ++ ":0") yes
+    let (noSlots, no, noCall, noAfter) ← linkedSuperTree cx (arm ++ ":1") no
+    let (afterSlots, saveAfter, after) ← linkedAfterSuper cx arm after
+    let choice := s!":super-branch{arm}"
+    let afterArms :=
+      if yesAfter.isEmpty && noAfter.isEmpty then []
+      else [Stmt.ite (.var choice) (.block yesAfter) (.block noAfter)]
+    return (choice :: yesSlots ++ noSlots ++ afterSlots,
+      before ++ [.expr (.assign (.var choice) (.cond test (.bool true) (.bool false))),
+        .ite (.var choice) (.block yes) (.block no)] ++ saveAfter,
+      .conditional choice yesCall noCall, afterArms ++ after)
 /-- Split a derived constructor around the superclass call. The prefix and
 the remaining function body run with the same parameter and local cells. -/
 private partial def linkedDerivedConstructor (cx : Lowering) (name : DisplayName) (fn : ESTree.Function) :
@@ -1493,52 +1529,36 @@ private partial def linkedDerivedConstructor (cx : Lowering) (name : DisplayName
   for param in fn.params do
     let (target, fallback) := splitBindingDefault param
     if let some e := fallback then
-      liftStringError (checkBeforeSuper false false false (.ofExpr e))
+      liftStringError (checkBeforeSuper false false (.ofExpr e))
     match target with
     | .object props =>
       for (_, propertyDefault) in ← liftStringError (objectParameterBindings props) do
         if let some e := propertyDefault then
-          liftStringError (checkBeforeSuper false false false (.ofExpr e))
+          liftStringError (checkBeforeSuper false false (.ofExpr e))
     | .rest argument =>
       discard <| liftStringError (patternIdentifier argument >>= localBinding)
     | _ =>
       discard <| liftStringError (patternIdentifier target >>= localBinding)
   let .block statements := fn.body | throw "expected a constructor body block"
-  let (prefixStmts, remaining) :=
-    statements.toList.span fun stmt => (directSuper? stmt).isNone && (conditionalSuper? stmt).isNone
-  let first :: tail := remaining | throw "expected a direct super call"
-  let (before, args, stmts) ←
-    if let some (commaPrefix, rawArgs, rest) := directSuper? first then
-      do
-        let before ← linkedBeforeSuper cxs (prefixStmts ++ commaPrefix)
-        let forward :=
-          match rawArgs with
-          | #[.spread (.identifier arguments)] =>
-            (ESTreeName.identifier arguments).toOption == some "arguments" && arguments.binding == some .nested
-          | _ => false
-        let args ←
-          if forward && before.isEmpty && fn.params.isEmpty then
-            pure SuperCall.forward
-          else
-            SuperCall.explicit <$> linkedSuperArguments cxs rawArgs
-        pure (before, args, rest.toList ++ tail)
-    else if let some (test, (yesPrefix, yesCall), (noPrefix, noCall)) :=
-      conditionalSuper? first then
-      do
-        let before ← linkedBeforeSuper cxs prefixStmts
-        liftStringError (checkBeforeSuper true true false (.ofExpr test))
-        let test ← linkedExpr cxs true (.fixed "") test
-        let (yesSlots, yes, yesArgs) ← linkedSuperArm cxs 0 yesPrefix yesCall
-        let (noSlots, no, noArgs) ← linkedSuperArm cxs 1 noPrefix noCall
-        let choice := ":super-branch"
-        let declareSlots := (yesSlots ++ noSlots).map fun slot => Stmt.decl .let_ slot .undef
-        let testChoice := Stmt.decl .const choice (.cond test (.bool true) (.bool false))
-        let branch := Stmt.ite (.var choice) yes no
-        pure
-            (before ++ declareSlots ++ [testChoice, branch],
-              SuperCall.conditional choice yesArgs noArgs, tail)
-    else
-      throw "expected a direct super call"
+  let some tree := superTree? statements.toList | throw "expected a direct super call"
+  let (before, args, afterArms, stmts) ←
+    match tree with
+    | .call before rawArgs after => do
+      let before ← linkedBeforeSuper cxs before
+      let forward :=
+        match rawArgs with
+        | #[.spread (.identifier arguments)] =>
+          (ESTreeName.identifier arguments).toOption == some "arguments" && arguments.binding == some .nested
+        | _ => false
+      let args ←
+        if forward && before.isEmpty && fn.params.isEmpty then
+          pure SuperCall.forward
+        else
+          SuperCall.explicit <$> linkedSuperArguments cxs rawArgs
+      pure (before, args, [], after)
+    | .branch before test yes no after => do
+      let (slots, before, args, afterArms) ← linkedSuperTree cxs "" (.branch before test yes no [])
+      pure (slots.map (Stmt.decl .let_ · .undef) ++ before, args, afterArms, after)
   let prefixVars := varNamesOf before
   let checkFunctionOverlap := fun body =>
     if (funDecls body).any (fun f => prefixVars.contains f.name) then
@@ -1552,7 +1572,7 @@ private partial def linkedDerivedConstructor (cx : Lowering) (name : DisplayName
     -- The argument slots are already bound. A getter or coercion can throw before
     -- any constructor statement, superclass call or instance-field initializer runs.
     checkFunctionOverlap body
-    return (initializers ++ before, args, .mk name .classCtor false slots body)
+    return (initializers ++ before, args, .mk name .classCtor false slots (afterArms ++ body))
   | .complete body =>
     -- An opaque body may depend on the derived constructor's home object or new.target.
     if let some (_, _, _, invocation) := body.opaqueBody then
@@ -1560,6 +1580,12 @@ private partial def linkedDerivedConstructor (cx : Lowering) (name : DisplayName
         | .refused why => why
         | _ => "unsupported derived constructor body")
     checkFunctionOverlap body.body
+    let body ←
+      match body with
+      | .mk name kind self params body site => pure (Func.mk name kind self params (afterArms ++ body) site)
+      | .withRest name kind self fixed rest body site =>
+        pure (Func.withRest name kind self fixed rest (afterArms ++ body) site)
+      | _ => throw "unsupported derived constructor body"
     return (before, args, body)
   | .defaults slots arity initializers body =>
     -- derivedScope enters both halves of the body at once. A body lexical binding must
@@ -1571,7 +1597,7 @@ private partial def linkedDerivedConstructor (cx : Lowering) (name : DisplayName
     if prefixVars.any reads.contains then
       throw "var before super overlaps default parameters or their references"
     checkFunctionOverlap body
-    return (initializers ++ before, args, .withDefaults name .classCtor false slots arity body)
+    return (initializers ++ before, args, .withDefaults name .classCtor false slots arity (afterArms ++ body))
   /-- Class elements with default or explicit derived constructors. -/
   private partial def linkedClassScoped (cx : Lowering) (scope : LinkedExprScope) (hint : DisplayName)
       (c : ESTree.Class) : Except LoweringError Expr := do

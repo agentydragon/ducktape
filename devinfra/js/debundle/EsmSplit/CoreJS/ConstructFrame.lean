@@ -200,26 +200,27 @@ theorem dispatchConstruct_reachFrame {r R cells A}
         case normal =>
           apply active.bind
           intro original safeObj
-          have argvFrame :
+          have argvFrame (selected : SuperCall) :
             ReachFrame G r R cells A (fun vs => ∀ v ∈ vs, SafeVal A v)
-              (evalSuperArguments (arguments env) env args superArgs : M W (List Val)) := by
-            cases superArgs with
-            | explicit es => exact evalArgsFrame env es he
-            | conditional choice yes
-              no =>
+              (evalSuperArguments (arguments env) env args selected : M W (List Val)) := by
+            induction selected using SuperCall.branchInduction with
+            | explicit es => simpa only [evalSuperArguments] using evalArgsFrame env es he
+            | conditional choice yes no yesFrame noFrame =>
+              simp only [evalSuperArguments]
               apply (reachFrame_readVar away errors env choice he).bind
               intro branch safeBranch
               clear safeBranch
               cases branch <;> try exact reachFrame_unknown r R cells A _ _
               case bool chosen =>
                 cases chosen
-                · exact evalArgsFrame env no he
-                · exact evalArgsFrame env yes he
+                · exact noFrame
+                · exact yesFrame
             | forward =>
-              unfold evalSuperArguments forwardFreshArguments
+              simp only [evalSuperArguments]
+              unfold forwardFreshArguments
               apply (reachFrame_checkOwnDataMethod away iteratorRoot _ _ _).bind
               exact fun _ _ => reachFrame_pure r R cells A args safeArgs
-          apply argvFrame.bind
+          apply (argvFrame superArgs).bind
           intro argv hargv
           apply active.bind
           intro current _

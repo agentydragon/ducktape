@@ -159,8 +159,8 @@ partial def superCallEq : MatchEq SuperCall
     (listEq exprEq args args').map fun h => ⟨congrArg SuperCall.explicit h.down⟩
   | .conditional choice yes no, .conditional choice' yes' no' => do
     let ⟨c⟩ ← scalarEq choice choice'
-    let ⟨y⟩ ← listEq exprEq yes yes'
-    let ⟨n⟩ ← listEq exprEq no no'
+    let ⟨y⟩ ← superCallEq yes yes'
+    let ⟨n⟩ ← superCallEq no no'
     return ⟨c ▸ y ▸ n ▸ rfl⟩
   | _, _ => none
 partial def derivedCtorEq : MatchEq (Option (List Stmt × SuperCall × Func))

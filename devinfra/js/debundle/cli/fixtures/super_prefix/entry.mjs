@@ -37,4 +37,19 @@ class EarlyThis extends Base {
     super("late");
   }
 }
-export { Branching, EarlyThis, Guarded, log };
+class Selecting extends Base {
+  constructor(input, read = () => input) {
+    if (typeof input === "string") super(input);
+    else {
+      const { value, late, ...others } = input;
+      if (late) {
+        const text = `late ${value}`;
+        super(text);
+        this.text = text;
+      } else super(value);
+      this.others = others;
+    }
+    this.same = read() === input;
+  }
+}
+export { Branching, EarlyThis, Guarded, Selecting, log };
