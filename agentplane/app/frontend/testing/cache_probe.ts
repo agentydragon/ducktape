@@ -6,6 +6,13 @@ interface Saved {
   olderAvailable: boolean;
 }
 
+interface Held {
+  entries: number;
+  start: string;
+  through: string;
+  olderAvailable: boolean;
+}
+
 function read<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
@@ -13,7 +20,7 @@ function read<T>(request: IDBRequest<T>): Promise<T> {
   });
 }
 
-async function openCache() {
+async function openCache(): Promise<IDBDatabase | undefined> {
   const { storageBuckets } = navigator as Navigator & {
     storageBuckets: { keys(): Promise<string[]>; open(name: string): Promise<{ indexedDB: IDBFactory }> };
   };
@@ -26,7 +33,7 @@ async function openCache() {
 }
 
 /** What the cache holds of `thread`; null if nothing, false if there is no cache database. */
-async function saved(thread: string) {
+async function saved(thread: string): Promise<Held | null | false> {
   const db = await openCache();
   if (!db) return false;
   try {
