@@ -35,29 +35,6 @@ structure Across (ps : List HostPromise) (s : State World.probe) (peers : List L
     SameAt (Machine.runUnits (n+2) (peers ++ [row]) (linkState w d s))
       (Machine.runUnits (n+2) peers (linkState w d next))
 
-/-- Use the same statement driver for a fixed block as for a complete
-order. A partial proof only describes the rows the driver finished. -/
-private def crossingLaws (ps : List HostPromise) (peers : List LinkedUnit)
-    (cross : ∀ s row, Option (Across ps s peers row)) :
-    Compose.Laws (fun s row => Across ps s peers row)
-      (fun s rows => Rotation ps s (peers ++ rows) (rows ++ peers)) where
-  check := cross
-  next := fun h => h.next
-  empty := fun _ => ⟨0,⟨by simp only [List.append_nil,List.nil_append]; exact fun _ _ _ _ _ => .refl _⟩⟩
-  prepend := fun {s row tail} h ⟨cost,⟨rest⟩⟩ =>
-    ⟨max h.ticks cost,⟨by
-      intro w hw d n enough
-      have run := h.run w hw d n (by omega)
-      have one := h.move w hw d n (by omega)
-      have more := one.bind (fun _ => Machine.runUnits (n+2) tail)
-      change SameAt
-        ((Machine.runUnits (n+2) (peers ++ [row]) >>= fun _ => Machine.runUnits (n+2) tail) (linkState w d s))
-        ((Machine.runUnits (n+2) peers >>= fun _ => Machine.runUnits (n+2) tail) (linkState w d h.next)) at more
-      rw [← MachineExchange.append, ← MachineExchange.append, List.append_assoc, List.singleton_append] at more
-      apply more.trans
-      rw [List.cons_append, cons _ row, M.bind_apply, run]
-      exact rest w hw d n (by omega)⟩⟩
-
 private def acrossCall? (ps : List HostPromise) (call : LinkedUnit) (s : State World.probe)
     (row : LinkedUnit) (intrinsics : Thunk (Intrinsics ps) := Thunk.mk fun _ => .none)
     (tryAllocation := true) : Option (Across ps s [call] row) := do
@@ -71,13 +48,6 @@ private def acrossCall? (ps : List HostPromise) (call : LinkedUnit) (s : State W
   return ⟨h.ticks,{s.assign h.dest h.value with region := 0},
     fun w hw d n enough => h.step w hw d n enough,
     fun w hw d n enough => writeRows h w hw d n enough []⟩
-
-def series? (ps : List HostPromise) (call : LinkedUnit) (s : State World.probe) (rows : List LinkedUnit) :
-    Option (Rotation ps s (call :: rows) (rows ++ [call])) := do
-    let front := (crossingLaws ps [call] (fun s row => acrossCall? ps call s row)).scan s rows
-    let .isTrue done := (inferInstance : Decidable (front.rest = [])) | none
-    have same : front.done = rows := by simpa only [done,List.append_nil] using front.split.symm
-    return same ▸ front.budget
 
 def class? (ps : List HostPromise) (s : State World.probe) :
     (u : LinkedUnit) → Option (MachineCollection.Declaration ps s u)

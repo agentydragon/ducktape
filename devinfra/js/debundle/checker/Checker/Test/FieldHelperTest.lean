@@ -63,8 +63,9 @@ private def checkField (program : Program) (mode : String) : IO Unit := do
   let expected := mode == "class-alias" || mode == "alias"
   let some alias := units[pos + 1]? | throw (IO.userError "missing alias")
   let before := (units.take pos).filter (fun u => !u.stmt.inert)
-  let some owner := before.getLast? | throw (IO.userError "missing class declaration")
-  let certified := (HostRotation.classAlias? ready before.dropLast owner field alias).isSome
+  let pair ← IO.ofExcept (LinkedBehavior.checkProbePair program program)
+  let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
+  let certified := (HostRotation.frameLaw? work [] pair.before.ready before [field] alias).isSome
   unless certified == expected do
     throw (IO.userError s!"expected the all-world machine alias window to be {expected}, got {certified}")
 

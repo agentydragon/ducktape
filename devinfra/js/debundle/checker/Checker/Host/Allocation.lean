@@ -357,8 +357,6 @@ private def constructor? (ps : List HostPromise) (s : State World.probe) (row : 
 def advance? (ps : List HostPromise) (s : State World.probe) (call row : LinkedUnit) (tryAllocation := true) :
     Option (Advance ps s call row) := do
   if let some h := constructor? ps s row call then return h
-  if let some h := crossing? s call row then
-    return ⟨h.supplier.ticks,h.supplier.mid,fun w d n => h.supplier.run w d (n+2),fun w _ => h.rows w⟩
   if let some plan := MachineNullReceiver.plan? call.id s row <|> MachineFreshEnum.plan? call.id s row then
     return (← planWindow? ps s [call] row plan (by simp) (by simp)).val
   guard tryAllocation
