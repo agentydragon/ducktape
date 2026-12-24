@@ -16,7 +16,7 @@ it("publishes deltas only to matching live watches and removes canceled readers"
     [{ updatesConnected: true }],
     () => {
       updates.push("published");
-      return [{ frame: { case: "caughtUp", value: {} } }];
+      return [{ frame: { case: "caughtUp" as const, value: {} } }];
     },
     undefined
   );
