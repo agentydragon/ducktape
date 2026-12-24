@@ -12,6 +12,7 @@ import (
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/google/uuid"
 )
@@ -53,7 +54,10 @@ func sessionForConversation(ctx context.Context, tx *sql.Tx, conversationID stri
 	if err := flushPendingJournalBeforeConversationRead(ctx, tx, conversationID); err != nil {
 		return nil, err
 	}
-	session, err := queryLockedSession(ctx, tx, `SELECT `+sessionColumns+` FROM sampler_session WHERE conversation_id=$1 FOR UPDATE`, conversationID)
+	started := time.Now()
+	row, err := sqlcdb.New(tx).LockSessionOfConversation(ctx, conversationID)
+	recordTransactionPhase(ctx, sessionLock, started)
+	session, err := sessionResult(sqlcdb.GetSessionRow(row), err)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, protocol.ErrMissing
 	}

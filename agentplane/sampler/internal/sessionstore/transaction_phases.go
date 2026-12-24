@@ -2,7 +2,6 @@ package sessionstore
 
 import (
 	"context"
-	"database/sql"
 	"log/slog"
 	"time"
 
@@ -46,13 +45,6 @@ func recordTransactionPhase(ctx context.Context, phase int, started time.Time) {
 	if phases := transactionPhasesFrom(ctx); phases != nil {
 		phases.elapsed[phase] += time.Since(started)
 	}
-}
-
-func queryLockedSession(ctx context.Context, tx *sql.Tx, query string, args ...any) (*Session, error) {
-	started := time.Now()
-	session, err := scanSession(tx.QueryRowContext(ctx, query, args...))
-	recordTransactionPhase(ctx, sessionLock, started)
-	return session, err
 }
 
 func (p *transactionPhases) recordContextReads(timing contentdb.ReadTiming) {

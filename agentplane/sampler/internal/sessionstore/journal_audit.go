@@ -13,10 +13,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
-	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/eventcodec"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
-	"github.com/lib/pq"
+	historyaudit "github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore/historyaudit"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -189,20 +189,9 @@ func (s *Store) auditJournalSessionIDs(ctx context.Context, o JournalAuditOption
 	}
 	var ids []string
 	err := postgres.ReadTransaction(ctx, s.db, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, `SELECT id FROM sampler_session ORDER BY id LIMIT $1`, o.MaxSessions+1)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		ids = make([]string, 0, min(o.MaxSessions+1, 256))
-		for rows.Next() {
-			var id string
-			if err := rows.Scan(&id); err != nil {
-				return err
-			}
-			ids = append(ids, id)
-		}
-		return rows.Err()
+		var err error
+		ids, err = sqlcdb.New(tx).ListJournalSessions(ctx, "", int32(o.MaxSessions+1))
+		return err
 	})
 	if err != nil {
 		return nil, false, err
@@ -261,8 +250,8 @@ func (s *Store) auditJournalSession(ctx context.Context, historyDB *sql.DB, id s
 	result.Cursor = header.cursor
 	result.Quiescent = len(result.QuiescenceReasons) == 0
 	result.RecentTailEntries = min(header.cursor-bounds.floor, o.RecentTail)
-	if err := samplerTx.QueryRowContext(ctx, `SELECT cursor FROM sampler_export_checkpoint WHERE session_id=$1 AND destination=$2`, id, o.Destination).Scan(&result.Checkpoint); err == nil {
-		result.CheckpointFound = true
+	if checkpoint, err := sqlcdb.New(samplerTx).ExportCheckpoint(ctx, id, o.Destination); err == nil {
+		result.Checkpoint, result.CheckpointFound = uint64(checkpoint), true
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return JournalAuditSession{}, err
 	}
@@ -460,29 +449,20 @@ func (s *Store) auditJournalSession(ctx context.Context, historyDB *sql.DB, id s
 }
 
 func readAuditHeader(ctx context.Context, tx *sql.Tx, id string) (auditHeader, error) {
-	var h auditHeader
-	var cursor int64
-	var configuration []byte
-	var setup int32
-	err := tx.QueryRowContext(ctx, `SELECT ss.id,ss.source_id,ss.cursor,ss.configuration,ss.setup_state,ss.blocked,
-		ss.active_turn,ss.active_command,(c.owner IS NOT NULL AND c.lease_until>statement_timestamp()),
-		EXISTS(SELECT 1 FROM sampler_command x WHERE x.session_id=ss.id AND x.outcome=$2),
-		EXISTS(SELECT 1 FROM sampler_intent x WHERE x.conversation_id=c.id AND x.result_json IS NULL),
-		EXISTS(SELECT 1 FROM sampler_cell x WHERE x.conversation_id=c.id AND x.status='live'),
-		EXISTS(SELECT 1 FROM sampler_process x WHERE x.conversation_id=c.id AND x.status NOT IN ('exited','exited_unread','abandoned')),
-		EXISTS(SELECT 1 FROM sampler_interrupt x WHERE x.conversation_id=c.id AND x.result_json IS NULL)
-		FROM sampler_session ss JOIN sampler_conversation c ON c.id=ss.conversation_id WHERE ss.id=$1`,
-		id, int32(samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED)).Scan(&h.id, &h.sourceID, &cursor, &configuration, &setup, &h.blocked,
-		&h.activeTurn, &h.activeCommand, &h.liveOwner, &h.queued, &h.intent, &h.cell, &h.process, &h.interrupt)
+	row, err := sqlcdb.New(tx).AuditHeader(ctx, acceptedOutcome, id)
 	if err != nil {
 		return auditHeader{}, err
 	}
-	if cursor < 0 {
+	if row.Cursor < 0 {
 		return auditHeader{}, errors.New("negative sampler cursor")
 	}
-	h.cursor, h.setupState = uint64(cursor), sessionpb.SetupState(setup)
-	h.configuration = new(sessionconfig.Configuration)
-	if err := proto.Unmarshal(configuration, h.configuration); err != nil {
+	h := auditHeader{
+		id: row.ID, sourceID: row.SourceID, cursor: uint64(row.Cursor), configuration: new(sessionconfig.Configuration),
+		setupState: sessionpb.SetupState(row.SetupState), blocked: row.Blocked, activeTurn: row.ActiveTurn,
+		activeCommand: row.ActiveCommand, liveOwner: row.LiveOwner, queued: row.Queued, intent: row.Intent, cell: row.Cell,
+		process: row.Process, interrupt: row.Interrupt,
+	}
+	if err := proto.Unmarshal(row.Configuration, h.configuration); err != nil {
 		return auditHeader{}, fmt.Errorf("decode Session configuration: %w", err)
 	}
 	return h, nil
@@ -534,28 +514,21 @@ func auditHistoryBinding(ctx context.Context, tx *sql.Tx, h auditHeader, through
 		executor == nil || executor.GetNamespace() == "" || executor.GetName() == "" || executor.GetUid() == "" {
 		return auditHistoryMetadata{}, "history_sampler_identity_incomplete", nil
 	}
-	var source, writer, ownerName, ownerUID, environmentName, environmentUID sql.NullString
-	var cursor int64
-	var feedState []byte
-	err := tx.QueryRowContext(ctx, `SELECT source_id,last_cursor,feed_state,writer_service_uri,execution_identity_name,execution_identity_uid,
-		environment_name,environment_uid
-		FROM session_history WHERE id=$1::uuid`, h.id).
-		Scan(&source, &cursor, &feedState, &writer, &ownerName, &ownerUID, &environmentName, &environmentUID)
+	binding, err := historyaudit.New(tx).SessionBinding(ctx, h.id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return auditHistoryMetadata{}, "history_session_missing", nil
 	}
 	if err != nil {
 		return auditHistoryMetadata{}, "", err
 	}
-	if cursor < 0 {
+	if binding.LastCursor < 0 {
 		return auditHistoryMetadata{}, "history_cursor_invalid", nil
 	}
-	meta := auditHistoryMetadata{found: true, cursor: uint64(cursor)}
-	writerMatches := writer.Valid && writer.String == journalAuditWriter
-	if !source.Valid || source.String != h.sourceID || !writerMatches ||
-		!ownerName.Valid || ownerName.String != identity.GetName() || !ownerUID.Valid || ownerUID.String != identity.GetUid() ||
-		!environmentName.Valid || environmentName.String != executor.GetName() ||
-		!environmentUID.Valid || environmentUID.String != executor.GetUid() {
+	meta := auditHistoryMetadata{found: true, cursor: uint64(binding.LastCursor)}
+	matches := func(value sql.NullString, want string) bool { return value.Valid && value.String == want }
+	if !matches(binding.SourceID, h.sourceID) || !matches(binding.WriterServiceURI, journalAuditWriter) ||
+		!matches(binding.ExecutionIdentityName, identity.GetName()) || !matches(binding.ExecutionIdentityUID, identity.GetUid()) ||
+		!matches(binding.EnvironmentName, executor.GetName()) || !matches(binding.EnvironmentUID, executor.GetUid()) {
 		return meta, "history_binding_mismatch", nil
 	}
 	if meta.cursor < through {
@@ -564,9 +537,9 @@ func auditHistoryBinding(ctx context.Context, tx *sql.Tx, h auditHeader, through
 	if meta.cursor > h.cursor {
 		return meta, "history_cursor_ahead", nil
 	}
-	if len(feedState) != 0 {
+	if len(binding.FeedState) != 0 {
 		feed := new(historypb.SessionFeedState)
-		if err := proto.Unmarshal(feedState, feed); err != nil {
+		if err := proto.Unmarshal(binding.FeedState, feed); err != nil {
 			return meta, "history_feed_state_invalid", nil
 		}
 		if feed.GetSealed() != nil {
@@ -586,60 +559,42 @@ type (
 )
 
 func readAuditLocalMetadata(ctx context.Context, tx *sql.Tx, id string, after, through uint64, limit int) ([]auditLocalMetadata, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT storage,first_sequence,last_sequence,stored_bytes FROM (
-		SELECT 'row'::text storage,sequence first_sequence,sequence last_sequence,octet_length(entry)::bigint stored_bytes
-		FROM sampler_event WHERE session_id=$1 AND sequence>$2 AND sequence<=$3
-		UNION ALL SELECT 'block'::text,first_sequence,last_sequence,octet_length(payload)::bigint
-		FROM sampler_event_block WHERE session_id=$1 AND first_sequence>$2 AND first_sequence<=$3
-	) records ORDER BY first_sequence LIMIT $4`, id, after, through, limit)
+	rows, err := sqlcdb.New(tx).AuditLocalMetadata(ctx, sqlcdb.AuditLocalMetadataParams{
+		RowLimit: int32(limit), SessionID: id, After: int32(after), Through: int32(through),
+	})
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var result []auditLocalMetadata
-	for rows.Next() {
-		var r auditLocalMetadata
-		var first, last int64
-		if err := rows.Scan(&r.kind, &first, &last, &r.storedBytes); err != nil {
-			return nil, err
-		}
-		if first < 0 || last < 0 {
+	result := make([]auditLocalMetadata, 0, len(rows))
+	for _, row := range rows {
+		if row.FirstSequence < 0 || row.LastSequence < 0 {
 			return nil, errors.New("negative local journal range")
 		}
-		r.first, r.last = uint64(first), uint64(last)
-		result = append(result, r)
+		result = append(result, auditLocalMetadata{
+			kind: row.Storage, first: uint64(row.FirstSequence), last: uint64(row.LastSequence), storedBytes: row.StoredBytes,
+		})
 	}
-	return result, rows.Err()
+	return result, nil
 }
 
 func readAuditLocalPayloads(ctx context.Context, tx *sql.Tx, id string, records []auditLocalMetadata) (map[uint64][]byte, error) {
-	var rowsIDs, blockIDs []int64
+	var rowsIDs, blockIDs []int32
 	for _, r := range records {
 		if r.kind == "row" {
-			rowsIDs = append(rowsIDs, int64(r.first))
+			rowsIDs = append(rowsIDs, int32(r.first))
 		} else {
-			blockIDs = append(blockIDs, int64(r.first))
+			blockIDs = append(blockIDs, int32(r.first))
 		}
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT storage,first_sequence,payload FROM (
-		SELECT 'row'::text storage,sequence first_sequence,entry payload FROM sampler_event WHERE session_id=$1 AND sequence=ANY($2::integer[])
-		UNION ALL SELECT 'block'::text,first_sequence,payload FROM sampler_event_block WHERE session_id=$1 AND first_sequence=ANY($3::integer[])
-	) records ORDER BY first_sequence`, id, pq.Array(rowsIDs), pq.Array(blockIDs))
+	rows, err := sqlcdb.New(tx).AuditLocalPayloads(ctx, id, rowsIDs, blockIDs)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	result := make(map[uint64][]byte, len(records))
-	for rows.Next() {
-		var kind string
-		var first int64
-		var payload []byte
-		if err := rows.Scan(&kind, &first, &payload); err != nil {
-			return nil, err
-		}
-		result[uint64(first)] = payload
+	for _, row := range rows {
+		result[uint64(row.FirstSequence)] = row.Payload
 	}
-	return result, rows.Err()
+	return result, nil
 }
 
 func decodeAuditLocalRecord(meta auditLocalMetadata, payload []byte) ([]*eventlogpb.EventEntry, string, error) {
@@ -716,15 +671,6 @@ func sameAuditEntry(a, b *eventlogpb.EventEntry) bool {
 	return err == nil && string(left) == string(right)
 }
 
-type auditHistoryRecord struct {
-	kind                string
-	cursor, first, last uint64
-	eventKind           int32
-	cursors, sizes      pq.Int64Array
-	payload             []byte
-	storedBytes         int64
-}
-
 func readAuditHistoryEntries(ctx context.Context, tx *sql.Tx, sessionID string, cursors []int64, byteLimit int64) (map[uint64]*eventlogpb.EventEntry, map[uint64]string, int64, int64, bool, error) {
 	entries := make(map[uint64]*eventlogpb.EventEntry, len(cursors))
 	statuses := make(map[uint64]string)
@@ -732,120 +678,57 @@ func readAuditHistoryEntries(ctx context.Context, tx *sql.Tx, sessionID string, 
 		return nil, nil, 0, 0, false, errors.New("History audit page is outside its bounds")
 	}
 	first, last := uint64(cursors[0]), uint64(cursors[len(cursors)-1])
-	// Select blocks by actual cursor membership, with interval bounds to keep the
-	// page seek bounded. Membership includes sparse blocks of every kind that
-	// cross the page boundary.
-	metaRows, err := tx.QueryContext(ctx, `SELECT storage,cursor,first_cursor,last_cursor,stored_bytes FROM (
-		SELECT 'row'::text storage,cursor,0::bigint first_cursor,0::bigint last_cursor,octet_length(payload)::bigint stored_bytes
-		FROM session_event WHERE session_id=$1 AND cursor=ANY($2::bigint[])
-		UNION ALL SELECT 'block'::text,NULL::bigint,first_cursor,last_cursor,octet_length(payload)::bigint
-		FROM session_event_block WHERE session_id=$1 AND first_cursor<=$3 AND last_cursor>=$4
-			AND cursors && $2::bigint[]
-	) records LIMIT $5`, sessionID, pq.Array(cursors), last, first, len(cursors)*2+1)
+	q := historyaudit.New(tx)
+	// A page holds at most two records per cursor; read one more to detect excess.
+	limit := int32(len(cursors)*2 + 1)
+	rowSizes, err := q.EventRowSizes(ctx, sessionID, cursors, limit)
 	if err != nil {
 		return nil, nil, 0, 0, false, err
 	}
-	var keys []auditHistoryRecord
-	var totalBytes int64
-	for metaRows.Next() {
-		var record auditHistoryRecord
-		var cursor, blockFirst, blockLast sql.NullInt64
-		if err := metaRows.Scan(&record.kind, &cursor, &blockFirst, &blockLast, &record.storedBytes); err != nil {
-			metaRows.Close()
-			return nil, nil, 0, 0, false, err
-		}
-		if cursor.Valid {
-			record.cursor = uint64(cursor.Int64)
-		}
-		if blockFirst.Valid {
-			record.first = uint64(blockFirst.Int64)
-		}
-		if blockLast.Valid {
-			record.last = uint64(blockLast.Int64)
-		}
-		totalBytes += record.storedBytes
-		keys = append(keys, record)
-	}
-	if err := metaRows.Err(); err != nil {
-		metaRows.Close()
+	blockSizes, err := q.EventBlockSizes(ctx, historyaudit.EventBlockSizesParams{
+		SessionID: sessionID, Last: int64(last), First: int64(first), Cursors: cursors, RowLimit: limit,
+	})
+	if err != nil {
 		return nil, nil, 0, 0, false, err
 	}
-	metaRows.Close()
-	if len(keys) > len(cursors)*2 || totalBytes > byteLimit {
+	var totalBytes int64
+	rowCursors := make([]int64, 0, len(rowSizes))
+	for _, row := range rowSizes {
+		totalBytes += row.StoredBytes
+		rowCursors = append(rowCursors, row.Cursor)
+	}
+	blockFirsts := make([]int64, 0, len(blockSizes))
+	for _, block := range blockSizes {
+		totalBytes += block.StoredBytes
+		blockFirsts = append(blockFirsts, block.FirstCursor)
+	}
+	if len(rowSizes)+len(blockSizes) > len(cursors)*2 || totalBytes > byteLimit {
 		return nil, nil, 0, totalBytes, true, nil
 	}
-	var rowCursors, blockFirsts []int64
-	for _, record := range keys {
-		if record.kind == "row" {
-			rowCursors = append(rowCursors, int64(record.cursor))
-		} else {
-			blockFirsts = append(blockFirsts, int64(record.first))
-		}
-	}
-	rows, err := tx.QueryContext(ctx, `SELECT storage,cursor,first_cursor,last_cursor,kind,cursors,sizes,payload FROM (
-		SELECT 'row'::text storage,cursor,0::bigint first_cursor,0::bigint last_cursor,kind,NULL::bigint[] cursors,NULL::integer[] sizes,payload
-		FROM session_event WHERE session_id=$1 AND cursor=ANY($2::bigint[])
-		UNION ALL SELECT 'block'::text,NULL::bigint,first_cursor,last_cursor,kind,cursors,sizes,payload
-		FROM session_event_block WHERE session_id=$1 AND first_cursor=ANY($3::bigint[])
-	) records ORDER BY storage,first_cursor,cursor`, sessionID, pq.Array(rowCursors), pq.Array(blockFirsts))
+	blocks, err := q.EventBlocks(ctx, sessionID, blockFirsts)
 	if err != nil {
 		return nil, nil, 0, 0, false, err
 	}
-	var records []auditHistoryRecord
-	for rows.Next() {
-		var record auditHistoryRecord
-		var cursor, blockFirst, blockLast sql.NullInt64
-		var kind sql.NullInt64
-		if err := rows.Scan(&record.kind, &cursor, &blockFirst, &blockLast, &kind, &record.cursors, &record.sizes, &record.payload); err != nil {
-			rows.Close()
-			return nil, nil, 0, 0, false, err
-		}
-		if cursor.Valid {
-			record.cursor = uint64(cursor.Int64)
-		}
-		if blockFirst.Valid {
-			record.first = uint64(blockFirst.Int64)
-		}
-		if blockLast.Valid {
-			record.last = uint64(blockLast.Int64)
-		}
-		if kind.Valid {
-			record.eventKind = int32(kind.Int64)
-		}
-		records = append(records, record)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
+	rows, err := q.EventRows(ctx, sessionID, rowCursors)
+	if err != nil {
 		return nil, nil, 0, 0, false, err
 	}
-	rows.Close()
-	for _, record := range records {
-		if record.kind == "row" {
-			entry := new(eventlogpb.EventEntry)
-			if err := proto.Unmarshal(record.payload, entry); err != nil || entry.GetCursor() != record.cursor || entry.GetEvent() == nil || eventKind(entry) != record.eventKind {
-				return nil, nil, 0, 0, false, fmt.Errorf("invalid History event row at cursor %d", record.cursor)
-			}
-			if entries[record.cursor] != nil {
-				return nil, nil, 0, 0, false, fmt.Errorf("overlapping History storage at cursor %d", record.cursor)
-			}
-			entries[record.cursor] = entry
-			continue
-		}
-		frames, err := eventblock.Decode(record.payload)
+	for _, block := range blocks {
+		frames, err := eventblock.Decode(block.Payload)
 		if err != nil {
-			return nil, nil, 0, 0, false, fmt.Errorf("decode History block at %d: %w", record.first, err)
+			return nil, nil, 0, 0, false, fmt.Errorf("decode History block at %d: %w", block.FirstCursor, err)
 		}
-		if len(frames) != len(record.cursors) || len(frames) != len(record.sizes) || len(frames) == 0 ||
-			record.cursors[0] != int64(record.first) || record.cursors[len(record.cursors)-1] != int64(record.last) {
-			return nil, nil, 0, 0, false, fmt.Errorf("History block index disagrees at %d", record.first)
+		if len(frames) != len(block.Cursors) || len(frames) != len(block.Sizes) || len(frames) == 0 ||
+			block.Cursors[0] != block.FirstCursor || block.Cursors[len(block.Cursors)-1] != block.LastCursor {
+			return nil, nil, 0, 0, false, fmt.Errorf("History block index disagrees at %d", block.FirstCursor)
 		}
 		var previous uint64
 		for i, frame := range frames {
 			entry := new(eventlogpb.EventEntry)
-			if err := proto.Unmarshal(frame, entry); err != nil || entry.GetEvent() == nil || entry.GetCursor() != uint64(record.cursors[i]) ||
-				entry.GetCursor() < record.first || entry.GetCursor() > record.last || (i > 0 && entry.GetCursor() <= previous) ||
-				int64(len(frame)) != record.sizes[i] || eventKind(entry) != record.eventKind {
-				return nil, nil, 0, 0, false, fmt.Errorf("invalid History block entry at %d", record.first)
+			if err := proto.Unmarshal(frame, entry); err != nil || entry.GetEvent() == nil || entry.GetCursor() != uint64(block.Cursors[i]) ||
+				entry.GetCursor() < uint64(block.FirstCursor) || entry.GetCursor() > uint64(block.LastCursor) || (i > 0 && entry.GetCursor() <= previous) ||
+				len(frame) != int(block.Sizes[i]) || eventKind(entry) != block.Kind {
+				return nil, nil, 0, 0, false, fmt.Errorf("invalid History block entry at %d", block.FirstCursor)
 			}
 			previous = entry.GetCursor()
 			if entries[entry.GetCursor()] != nil {
@@ -854,37 +737,50 @@ func readAuditHistoryEntries(ctx context.Context, tx *sql.Tx, sessionID string, 
 			entries[entry.GetCursor()] = entry
 		}
 	}
-	for _, tableAndKind := range []struct{ table, kind string }{{"session_event_settled_range", "settled"}, {"session_event_removed_range", "removed"}} {
-		ranges, err := tx.QueryContext(ctx, `SELECT first_cursor,last_cursor FROM `+tableAndKind.table+` WHERE session_id=$1 AND first_cursor<=$3 AND last_cursor>=$2 ORDER BY first_cursor`, sessionID, first, last)
-		if err != nil {
+	for _, row := range rows {
+		cursor := uint64(row.Cursor)
+		entry := new(eventlogpb.EventEntry)
+		if err := proto.Unmarshal(row.Payload, entry); err != nil || entry.GetCursor() != cursor || entry.GetEvent() == nil || eventKind(entry) != row.Kind {
+			return nil, nil, 0, 0, false, fmt.Errorf("invalid History event row at cursor %d", cursor)
+		}
+		if entries[cursor] != nil {
+			return nil, nil, 0, 0, false, fmt.Errorf("overlapping History storage at cursor %d", cursor)
+		}
+		entries[cursor] = entry
+	}
+	mark := func(status string, lo, hi int64) error {
+		for cursor := max(first, uint64(lo)); cursor <= min(last, uint64(hi)); cursor++ {
+			if entries[cursor] != nil {
+				return fmt.Errorf("History cursor %d is retained and %s", cursor, status)
+			}
+			statuses[cursor] = status
+		}
+		return nil
+	}
+	settled, err := q.SettledRanges(ctx, sessionID, int64(last), int64(first))
+	if err != nil {
+		return nil, nil, 0, 0, false, err
+	}
+	for _, r := range settled {
+		if err := mark("settled", r.FirstCursor, r.LastCursor); err != nil {
 			return nil, nil, 0, 0, false, err
 		}
-		for ranges.Next() {
-			var lo, hi uint64
-			if err := ranges.Scan(&lo, &hi); err != nil {
-				ranges.Close()
-				return nil, nil, 0, 0, false, err
-			}
-			for cursor := max(first, lo); cursor <= min(last, hi); cursor++ {
-				if entries[cursor] != nil {
-					ranges.Close()
-					return nil, nil, 0, 0, false, fmt.Errorf("History cursor %d is retained and %s", cursor, tableAndKind.kind)
-				}
-				statuses[cursor] = tableAndKind.kind
-			}
-		}
-		if err := ranges.Err(); err != nil {
-			ranges.Close()
+	}
+	removed, err := q.RemovedRanges(ctx, sessionID, int64(last), int64(first))
+	if err != nil {
+		return nil, nil, 0, 0, false, err
+	}
+	for _, r := range removed {
+		if err := mark("removed", r.FirstCursor, r.LastCursor); err != nil {
 			return nil, nil, 0, 0, false, err
 		}
-		ranges.Close()
 	}
 	for cursor := range entries {
 		if statuses[cursor] != "" {
 			return nil, nil, 0, 0, false, fmt.Errorf("History cursor %d has conflicting storage status", cursor)
 		}
 	}
-	return entries, statuses, int64(len(records)), totalBytes, false, nil
+	return entries, statuses, int64(len(rows) + len(blocks)), totalBytes, false, nil
 }
 
 func eventKind(entry *eventlogpb.EventEntry) int32 {

@@ -10,7 +10,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/content"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore/internal/contentdb"
-	"github.com/lib/pq"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
+	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 )
 
 func (conversation *Conversation) projectHistory(ctx context.Context, tx *sql.Tx, store *contentdb.Store, key providerrequest.ProjectionKey, project func(int) ([]json.RawMessage, error)) (string, string, error) {
@@ -19,27 +20,22 @@ func (conversation *Conversation) projectHistory(ctx context.Context, tx *sql.Tx
 	if source.Count != native.RecordCount() {
 		return "", "", fmt.Errorf("request source context has uncommitted records")
 	}
-	var previousSource, previousView sql.NullString
-	err := tx.QueryRowContext(ctx, `SELECT r.source_context_id,r.context_id
-		FROM sampler_provider_attempt a
-		JOIN sampler_request_recipe r ON (r.step_id,r.recipe_id)=(a.step_id,a.recipe_id)
-		WHERE a.conversation_id=$1 AND a.request_position IS NOT NULL AND r.projection_key=$2 AND r.source_context_id IS NOT NULL
-		ORDER BY a.request_position DESC LIMIT 1`, conversation.ID, key).Scan(&previousSource, &previousView)
+	previous, err := sqlcdb.New(tx).PreviousProjection(ctx, conversation.ID, string(key))
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return "", "", err
 	}
 	start := 0
 	head := ""
-	if previousSource.Valid {
-		extends, err := store.ContextExtends(source.Head, previousSource.String)
+	if previous.SourceContextID != nil {
+		extends, err := store.ContextExtends(source.Head, *previous.SourceContextID)
 		if err != nil {
 			return "", "", err
 		}
 		if extends {
-			if start, err = store.ContextItemCount(previousSource.String); err != nil {
+			if start, err = store.ContextItemCount(*previous.SourceContextID); err != nil {
 				return "", "", err
 			}
-			head = previousView.String
+			head = deref(previous.ContextID)
 			var projectedCount int
 			if projectedCount, err = store.ContextItemCount(head); err != nil {
 				return "", "", err
@@ -69,42 +65,32 @@ func (conversation *Conversation) projectHistory(ctx context.Context, tx *sql.Tx
 }
 
 func previousRequest(ctx context.Context, tx *sql.Tx, conversationID string, kind PendingIntentKind) (ProviderRequest, error) {
-	var request ProviderRequest
-	var context sql.NullString
-	var prefix pq.StringArray
-	err := tx.QueryRowContext(ctx, `SELECT r.profile_id,r.context_id,r.prefix_ids
-		FROM sampler_provider_attempt a
-		JOIN sampler_request_recipe r ON (r.step_id,r.recipe_id)=(a.step_id,a.recipe_id)
-		JOIN sampler_model_step step ON step.step_id=a.step_id
-		WHERE a.conversation_id=$1 AND a.request_position IS NOT NULL AND ($2='' OR step.kind=$2)
-		ORDER BY a.request_position DESC LIMIT 1`, conversationID, string(kind)).Scan(&request.ProfileID, &context, &prefix)
+	row, err := sqlcdb.New(tx).PreviousRequest(ctx, conversationID, string(kind))
 	if errors.Is(err, sql.ErrNoRows) {
 		return ProviderRequest{}, nil
 	}
-	for _, id := range prefix {
+	if err != nil {
+		return ProviderRequest{}, err
+	}
+	request := ProviderRequest{ProfileID: content.ContentID(row.ProfileID), ContextID: deref(row.ContextID)}
+	for _, id := range row.PrefixIds {
 		request.PrefixIDs = append(request.PrefixIDs, content.ContentID(id))
 	}
-	request.ContextID = context.String
-	return request, err
+	return request, nil
 }
 
 // providerRoutes reads every route the conversation's recipes recorded, including retired routes.
 func providerRoutes(ctx context.Context, tx *sql.Tx, conversationID string) ([]ProviderRequest, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT r.api,r.connection,r.provider_model,r.url,r.projection_key
-		FROM sampler_model_step step
-		JOIN sampler_request_recipe r ON r.step_id=step.step_id
-		WHERE step.conversation_id=$1`, conversationID)
+	rows, err := sqlcdb.New(tx).ProviderRoutes(ctx, conversationID)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var routes []ProviderRequest
-	for rows.Next() {
-		var route ProviderRequest
-		if err := rows.Scan(&route.API, &route.Connection, &route.ProviderModel, &route.URL, &route.ProjectionKey); err != nil {
-			return nil, err
-		}
-		routes = append(routes, route)
+	routes := make([]ProviderRequest, 0, len(rows))
+	for _, row := range rows {
+		routes = append(routes, ProviderRequest{
+			API: protocol.APIStyle(row.Api), Connection: row.Connection, ProviderModel: row.ProviderModel, URL: row.URL,
+			ProjectionKey: providerrequest.ProjectionKey(row.ProjectionKey),
+		})
 	}
-	return routes, rows.Err()
+	return routes, nil
 }

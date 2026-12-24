@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/google/uuid"
 )
@@ -23,8 +24,8 @@ func lockProviderSession(ctx context.Context, tx *sql.Tx, owner Owner, sessionID
 	if !errors.Is(err, protocol.ErrMissing) {
 		return session, err
 	}
-	var exists bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sampler_session WHERE id=$1)`, sessionID).Scan(&exists); err != nil {
+	exists, err := sqlcdb.New(tx).SessionExists(ctx, sessionID)
+	if err != nil {
 		return nil, err
 	}
 	if exists {
@@ -43,20 +44,15 @@ func (s *Store) ReadProviderFinish(ctx context.Context, owner Owner, intentID st
 		if err != nil {
 			return err
 		}
-		var kind, resultStatus string
-		var generation int
-		var hasResultStatus bool
-		var unresolved bool
-		err = tx.QueryRowContext(ctx, `SELECT step.kind,i.generation,i.result_json IS NULL,COALESCE(a.result_status,''),COALESCE(a.has_result_status,FALSE)
-			FROM `+providerAttemptRows+` WHERE i.id=$1 AND step.conversation_id=$2`,
-			intentID, conversation.ID).Scan(&kind, &generation, &unresolved, &resultStatus, &hasResultStatus)
+		finish, err := sqlcdb.New(tx).ProviderFinishState(ctx, intentID, conversation.ID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return protocol.ErrMissing
 		}
 		if err != nil {
 			return err
 		}
-		if generation != owner.Generation {
+		kind, resultStatus, unresolved, hasResultStatus := finish.Kind, finish.ResultStatus, finish.Unresolved, finish.HasResultStatus
+		if int(finish.Generation) != owner.Generation {
 			return &LostOwnershipError{Reason: "provider intent belongs to another owner generation"}
 		}
 		state.ResultStatus = resultStatus
@@ -98,11 +94,10 @@ func (s *Store) beginProviderAfterHostLoss(ctx context.Context, owner Owner, ses
 			return err
 		}
 		var previous *ProviderAttempt
-		previous, _, err = scanProviderAttempt(tx.QueryRowContext(ctx, `SELECT `+providerAttemptColumns+`
-			FROM `+providerAttemptRows+` WHERE i.id=$1 AND step.conversation_id=$2 AND step.kind=$3
-				AND a.result_status='abandoned' AND a.retry_suppression='host_loss'
-				AND step.command_id=$4 AND NOT EXISTS(SELECT 1 FROM sampler_provider_attempt n WHERE n.predecessor_id=a.intent_id)
-			FOR UPDATE OF i`, previousIntentID, owner.ConversationID, string(kind), *session.ActiveCommand))
+		row, err := sqlcdb.New(tx).LockHostLossPredecessor(ctx, sqlcdb.LockHostLossPredecessorParams{
+			IntentID: previousIntentID, ConversationID: owner.ConversationID, Kind: string(kind), CommandID: *session.ActiveCommand,
+		})
+		previous, _, err = providerAttemptResult(sqlcdb.CurrentProviderAttemptRow(row), err)
 		if errors.Is(err, sql.ErrNoRows) {
 			return protocol.ErrPrecondition
 		}

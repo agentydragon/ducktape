@@ -10,13 +10,13 @@ import (
 	"log/slog"
 	"os"
 	"slices"
-	"strings"
 	"sync/atomic"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/journal/eventblock"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/eventcodec"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/lib/pq"
 )
@@ -115,7 +115,7 @@ func (s *Store) ListJournalSessions(ctx context.Context, after string, limit int
 	}
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
-	return postgres.QueryColumn[string](ctx, s.db, `SELECT id FROM sampler_session WHERE id>$1 ORDER BY id LIMIT $2`, after, limit)
+	return sqlcdb.New(s.db).ListJournalSessions(ctx, after, int32(limit))
 }
 
 // CompactJournal retains the default paced behavior for in-process callers.
@@ -282,36 +282,17 @@ func (s *Store) prepareJournalRepack(ctx context.Context, sessionID string, stat
 	var sources []repackStorage
 	hasMore := false
 	err := postgres.ReadTransaction(ctx, s.db, sql.TxOptions{ReadOnly: true}, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, `
-			WITH storage AS (
-				SELECT sequence AS first_sequence,sequence AS last_sequence,entry AS payload,FALSE AS is_block,octet_length(entry) AS stored_bytes
-				FROM sampler_event WHERE session_id=$1 AND sequence>$2 AND sequence<=$3
-				UNION ALL
-				SELECT first_sequence,last_sequence,payload,TRUE,octet_length(payload)
-				FROM sampler_event_block WHERE session_id=$1 AND first_sequence<=$3 AND last_sequence>$2
-			), limited AS (
-				SELECT * FROM storage ORDER BY first_sequence LIMIT $5
-			), ordered AS (
-				SELECT *,row_number() OVER (ORDER BY first_sequence) AS ordinal,
-					sum(stored_bytes) OVER (ORDER BY first_sequence ROWS UNBOUNDED PRECEDING) AS cumulative_bytes
-				FROM limited
-			)
-			SELECT first_sequence,last_sequence,
-				CASE WHEN cumulative_bytes<=$4 THEN payload END,is_block,stored_bytes
-			FROM ordered
-			WHERE ordinal<=$5 AND (cumulative_bytes<=$4 OR ordinal=1 OR cumulative_bytes-stored_bytes<=$4)
-			ORDER BY first_sequence`, sessionID, state.through, state.opening, eventblock.MaxStoredBytes, eventblock.MaxEntries+1)
+		rows, err := sqlcdb.New(tx).RepackSources(ctx, sqlcdb.RepackSourcesParams{
+			SessionID: sessionID, Through: int64(state.through), Opening: int64(state.opening),
+			MaxBytes: eventblock.MaxStoredBytes, MaxEntries: eventblock.MaxEntries + 1,
+		})
 		if err != nil {
 			return err
 		}
-		defer rows.Close()
 		var previous uint64
-		for rows.Next() {
-			var source repackStorage
-			var storedBytes int
-			if err := rows.Scan(&source.first, &source.last, &source.payload, &source.block, &storedBytes); err != nil {
-				return err
-			}
+		for _, row := range rows {
+			source := repackStorage{first: uint64(row.FirstSequence), last: uint64(row.LastSequence), payload: row.Payload, block: row.IsBlock}
+			storedBytes := row.StoredBytes
 			if len(sources) >= eventblock.MaxEntries {
 				hasMore = true
 				break
@@ -337,7 +318,7 @@ func (s *Store) prepareJournalRepack(ctx context.Context, sessionID string, stat
 			sources = append(sources, source)
 			previous = source.last
 		}
-		return rows.Err()
+		return nil
 	})
 	if err != nil {
 		return repackPlan{}, err
@@ -613,34 +594,18 @@ func (s *Store) applyJournalRepack(ctx context.Context, sessionID string, previo
 	})
 }
 
-// Batch verification and replacement use the same inclusive cursor range.
-const (
-	repackEventRange = `session_id=$1 AND sequence BETWEEN $2 AND $3`
-	repackBlockRange = `session_id=$1 AND first_sequence<=$3 AND last_sequence>=$2`
-)
-
 func compareJournalSources(ctx context.Context, tx *sql.Tx, sessionID string, state journalRepackState, expected []repackStorage) error {
 	first, last := state.through+1, state.opening
 	if len(expected) > 0 {
 		first, last = expected[0].first, expected[len(expected)-1].last
 	}
-	rows, err := tx.QueryContext(ctx, `
-		SELECT sequence,sequence,entry,FALSE FROM sampler_event
-		WHERE `+repackEventRange+`
-		UNION ALL
-		SELECT first_sequence,last_sequence,payload,TRUE FROM sampler_event_block
-		WHERE `+repackBlockRange+`
-		ORDER BY 1`, sessionID, first, last)
+	rows, err := sqlcdb.New(tx).RepackStorage(ctx, sessionID, int64(first), int64(last))
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
 	index := 0
-	for rows.Next() {
-		var actual repackStorage
-		if err := rows.Scan(&actual.first, &actual.last, &actual.payload, &actual.block); err != nil {
-			return err
-		}
+	for _, row := range rows {
+		actual := repackStorage{first: uint64(row.FirstSequence), last: uint64(row.LastSequence), payload: row.Payload, block: row.IsBlock}
 		if index >= len(expected) {
 			return ErrJournalBatchChanged
 		}
@@ -648,9 +613,6 @@ func compareJournalSources(ctx context.Context, tx *sql.Tx, sessionID string, st
 			return ErrJournalBatchChanged
 		}
 		index++
-	}
-	if err := rows.Err(); err != nil {
-		return err
 	}
 	if index != len(expected) {
 		return ErrJournalBatchChanged
@@ -685,21 +647,18 @@ func replaceJournalStorage(ctx context.Context, tx *sql.Tx, sessionID string, so
 			raw = append(raw, int64(row.first))
 		}
 	}
+	q := sqlcdb.New(tx)
 	for _, deletion := range []struct {
-		query string
-		keys  []int64
+		remove func(context.Context, string, []int64) (int64, error)
+		keys   []int64
 	}{
-		{`DELETE FROM sampler_event WHERE session_id=$1 AND sequence=ANY($2)`, raw},
-		{`DELETE FROM sampler_event_block WHERE session_id=$1 AND first_sequence=ANY($2)`, blocks},
+		{q.DeleteRepackEvents, raw},
+		{q.DeleteRepackBlocks, blocks},
 	} {
 		if len(deletion.keys) == 0 {
 			continue
 		}
-		deleted, err := tx.ExecContext(ctx, deletion.query, sessionID, pq.Array(deletion.keys))
-		if err != nil {
-			return err
-		}
-		count, err := deleted.RowsAffected()
+		count, err := deletion.remove(ctx, sessionID, deletion.keys)
 		if err != nil {
 			return err
 		}
@@ -724,34 +683,23 @@ func insertRepackOutputs(ctx context.Context, tx *sql.Tx, sessionID string, outp
 	if len(selected) == 0 {
 		return nil
 	}
-	table, columns := "sampler_event", "session_id,sequence,entry"
+	firsts := make([]int32, 0, len(selected))
+	lasts := make([]int32, 0, len(selected))
+	payloads := make([][]byte, 0, len(selected))
+	for _, output := range selected {
+		if !blocks && output.first != output.last {
+			return fmt.Errorf("standalone output spans cursors %d–%d", output.first, output.last)
+		}
+		firsts, lasts, payloads = append(firsts, int32(output.first)), append(lasts, int32(output.last)), append(payloads, output.payload)
+	}
+	q := sqlcdb.New(tx)
+	var count int64
+	var err error
 	if blocks {
-		table, columns = "sampler_event_block", "session_id,first_sequence,last_sequence,payload"
+		count, err = q.InsertRepackBlocks(ctx, sqlcdb.InsertRepackBlocksParams{SessionID: sessionID, Firsts: firsts, Lasts: lasts, Payloads: payloads})
+	} else {
+		count, err = q.InsertRepackEvents(ctx, sessionID, firsts, payloads)
 	}
-	var query strings.Builder
-	fmt.Fprintf(&query, "INSERT INTO %s(%s) VALUES ", table, columns)
-	args := make([]any, 0, len(selected)*4)
-	for i, output := range selected {
-		if i > 0 {
-			query.WriteByte(',')
-		}
-		base := len(args) + 1
-		if blocks {
-			fmt.Fprintf(&query, "($%d,$%d,$%d,$%d)", base, base+1, base+2, base+3)
-			args = append(args, sessionID, output.first, output.last, output.payload)
-		} else {
-			if output.first != output.last {
-				return fmt.Errorf("standalone output spans cursors %d–%d", output.first, output.last)
-			}
-			fmt.Fprintf(&query, "($%d,$%d,$%d)", base, base+1, base+2)
-			args = append(args, sessionID, output.first, output.payload)
-		}
-	}
-	result, err := tx.ExecContext(ctx, query.String(), args...)
-	if err != nil {
-		return err
-	}
-	count, err := result.RowsAffected()
 	if err != nil {
 		return err
 	}
@@ -774,7 +722,8 @@ func (s *Store) withJournalLocks(ctx context.Context, sessionID string, budget J
 	var lockStarted time.Time
 	var holdExceeded atomic.Bool
 	err := postgres.Transaction(transactionCtx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(transactionCtx, `SELECT set_config('lock_timeout',$1,true)`, fmt.Sprintf("%dms", budget.Wait.Milliseconds())); err != nil {
+		q := sqlcdb.New(tx)
+		if err := q.SetLockTimeout(transactionCtx, fmt.Sprintf("%dms", budget.Wait.Milliseconds())); err != nil {
 			return err
 		}
 		startHold := func() {
@@ -785,9 +734,7 @@ func (s *Store) withJournalLocks(ctx context.Context, sessionID string, budget J
 			})
 		}
 		if conversation {
-			var pending bool
-			err := tx.QueryRowContext(transactionCtx, `SELECT pending_intent_id IS NOT NULL FROM sampler_conversation
-				WHERE id=(SELECT conversation_id FROM sampler_session WHERE id=$1) FOR UPDATE`, sessionID).Scan(&pending)
+			pending, err := q.LockSessionConversationPending(transactionCtx, sessionID)
 			if err != nil {
 				return err
 			}
@@ -796,8 +743,7 @@ func (s *Store) withJournalLocks(ctx context.Context, sessionID string, budget J
 				return ErrJournalBatchChanged
 			}
 		}
-		var cursor int64
-		err := tx.QueryRowContext(transactionCtx, `SELECT cursor FROM sampler_session WHERE id=$1 FOR UPDATE`, sessionID).Scan(&cursor)
+		cursor, err := q.LockSessionCursor(transactionCtx, sessionID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return protocol.ErrMissing
 		}

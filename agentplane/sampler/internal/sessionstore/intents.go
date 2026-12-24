@@ -12,6 +12,7 @@ import (
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
@@ -110,16 +111,18 @@ func (s *Store) beginIntent(ctx context.Context, tx *sql.Tx, owner Owner, conver
 		if err := insertProviderAttempt(ctx, tx, id, owner, request.Kind, requestWire, request.ProviderRequest, session, *policy, nil); err != nil {
 			return nil, err
 		}
-	} else if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_intent(id,conversation_id,generation,effect_kind,request_json) VALUES($1,$2,$3,$5,$4::json)`,
-		id, owner.ConversationID, owner.Generation, requestWire, request.Kind); err != nil {
+	} else if err := sqlcdb.New(tx).InsertIntent(ctx, sqlcdb.InsertIntentParams{
+		IntentID: id, ConversationID: owner.ConversationID, Generation: int32(owner.Generation), Kind: string(request.Kind), Request: requestWire,
+	}); err != nil {
 		return nil, err
 	}
 	if request.Kind == PendingIntentCell && request.Call != nil {
 		if err := persistCallForExecution(ctx, tx, conversation, *request.Call); err != nil {
 			return nil, err
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_tool_dispatch(conversation_id,call_id,intent_id,generation)
-			VALUES($1,$2,$3,$4)`, owner.ConversationID, []byte(request.Call.CallID), id, owner.Generation); err != nil {
+		if err := sqlcdb.New(tx).InsertToolDispatch(ctx, sqlcdb.InsertToolDispatchParams{
+			ConversationID: owner.ConversationID, CallID: []byte(request.Call.CallID), IntentID: id, Generation: int32(owner.Generation),
+		}); err != nil {
 			return nil, err
 		}
 	}
@@ -480,16 +483,12 @@ func (s *Store) FinishCompaction(ctx context.Context, owner Owner, intentID stri
 		if err := persistConversationWithContextRefs(ctx, tx, conversation); err != nil {
 			return err
 		}
-		// Only this owner-fenced success path knows the producing attempt.
-		// The replacement and boundary include notices drained during adoption.
-		if _, err := tx.ExecContext(ctx, `WITH adopted AS (
-			INSERT INTO sampler_compaction_adoption(conversation_id,intent_id,source_context_id,replacement_context_id,
-				transcript_sequence,transcript_context_id,turn_complete)
-			VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING conversation_id,intent_id
-		) UPDATE sampler_conversation c SET current_adoption_id=a.intent_id FROM adopted a WHERE c.id=a.conversation_id`,
-			conversation.ID, intentID, nullableContextID(sourceHead), conversation.activeContextID,
-			conversation.boundary.Count+conversation.Transcript.RecordCount(), nullableContextID(conversation.transcriptContextID),
-			conversation.TurnComplete()); err != nil {
+		if err := sqlcdb.New(tx).AdoptCompaction(ctx, sqlcdb.AdoptCompactionParams{
+			ConversationID: conversation.ID, IntentID: intentID, SourceContextID: optionalID(sourceHead),
+			ReplacementContextID: conversation.activeContextID,
+			TranscriptSequence:   int64(conversation.boundary.Count + conversation.Transcript.RecordCount()),
+			TranscriptContextID:  optionalID(conversation.transcriptContextID), TurnComplete: conversation.TurnComplete(),
+		}); err != nil {
 			return err
 		}
 		return s.completeCompactionCommand(ctx, tx, session, sources)
@@ -562,13 +561,16 @@ func (s *Store) RecordNested(ctx context.Context, owner Owner, kind IntentKind, 
 				return &protocol.UnknownEffectError{Reason: "cannot start this nested effect during compaction"}
 			}
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_intent(id,conversation_id,generation,effect_kind,request_json)
-            VALUES($1,$2,$3,$5,$4::json)`, id, owner.ConversationID, owner.Generation, requestWire, kind); err != nil {
+		q := sqlcdb.New(tx)
+		if err := q.InsertIntent(ctx, sqlcdb.InsertIntentParams{
+			IntentID: id, ConversationID: owner.ConversationID, Generation: int32(owner.Generation), Kind: string(kind), Request: requestWire,
+		}); err != nil {
 			return err
 		}
 		if cellID, ok := ctx.Value(nestedCellKey{}).(string); ok {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_nested_execution(intent_id,conversation_id,generation,cell_id)
-				VALUES($1,$2,$3,$4)`, id, owner.ConversationID, owner.Generation, cellID); err != nil {
+			if err := q.InsertNestedExecution(ctx, sqlcdb.InsertNestedExecutionParams{
+				IntentID: id, ConversationID: owner.ConversationID, Generation: int32(owner.Generation), CellID: cellID,
+			}); err != nil {
 				return err
 			}
 		}
@@ -623,12 +625,7 @@ func settleEffectResult(ctx context.Context, tx *sql.Tx, id string, kind IntentK
 
 // A raw SQL NULL is the only unresolved state; a JSON null settles the effect.
 func settleOpaqueIntentResult(ctx context.Context, tx *sql.Tx, intentID, wire string) error {
-	tag, err := tx.ExecContext(ctx, `UPDATE sampler_intent
-        SET result_json=$2::json WHERE id=$1 AND result_json IS NULL`, intentID, wire)
-	if err != nil {
-		return err
-	}
-	count, err := tag.RowsAffected()
+	count, err := sqlcdb.New(tx).SettleOpaqueIntent(ctx, wire, intentID)
 	if err != nil {
 		return err
 	}
@@ -675,31 +672,22 @@ func sameNativeContext(left, right protocol.Context) bool {
 	return sameJSONValue(l, r)
 }
 
-const intentInputRows = `sampler_intent i
-	LEFT JOIN sampler_provider_attempt a ON a.intent_id=i.id
-	LEFT JOIN sampler_request_recipe r ON (r.step_id,r.recipe_id)=(a.step_id,a.recipe_id)`
-
-// Keep any retained input from an older attempt that differs from its recipe.
-const intentInput = `COALESCE(i.request_json,r.request_json)`
-
 func intentFor(ctx context.Context, tx *sql.Tx, id string) (*Intent, error) {
-	var intent Intent
-	var request []byte
-	err := tx.QueryRowContext(ctx, `SELECT i.id::text,i.conversation_id::text,i.generation,`+intentInput+`,i.result_json FROM `+intentInputRows+` WHERE i.id=$1`, id).Scan(
-		&intent.ID, &intent.ConversationID, &intent.Generation, &request, &intent.ResultWire,
-	)
+	row, err := sqlcdb.New(tx).GetIntent(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, protocol.ErrMissing
 	}
 	if err != nil {
 		return nil, err
 	}
-	decoded, err := decodeIntentPayload(request)
+	decoded, err := decodeIntentPayload(row.Request)
 	if err != nil {
 		return nil, err
 	}
-	intent.Kind, intent.CallID = decoded.Kind, decoded.callID()
-	return &intent, nil
+	return &Intent{
+		ID: row.ID, ConversationID: row.ConversationID, Generation: int(row.Generation), Kind: decoded.Kind, CallID: decoded.callID(),
+		ResultWire: row.ResultJson,
+	}, nil
 }
 
 // storedIntentPayload is the subset of an intent's stored input the store reads, whatever its kind.
@@ -744,22 +732,11 @@ func decodeIntentPayload(raw []byte) (storedIntentPayload, error) {
 }
 
 func hasUnresolvedIntent(ctx context.Context, tx *sql.Tx, conversationID, exceptID string) (bool, error) {
-	var found bool
-	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sampler_intent WHERE conversation_id=$1 AND result_json IS NULL AND ($2='' OR id<>$2::uuid))`, conversationID, exceptID).Scan(&found)
-	return found, err
+	return sqlcdb.New(tx).HasUnresolvedIntent(ctx, conversationID, exceptID)
 }
 
 func hasCompactionBlockingWork(ctx context.Context, tx *sql.Tx, owner Owner) (bool, error) {
-	// A live cell under this owner can finish its tool and executor intents
-	// independently of the provider request. Older work may have lost its host.
-	var blocking bool
-	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sampler_cell
-		WHERE conversation_id=$1 AND generation<>$2 AND status='live')
-		OR EXISTS(SELECT 1 FROM sampler_intent WHERE conversation_id=$1 AND result_json IS NULL
-			AND (generation<>$2 OR effect_kind NOT IN ('tool','executor')
-				OR NOT EXISTS (SELECT 1 FROM sampler_cell WHERE conversation_id=$1 AND generation=$2 AND status='live')))`,
-		owner.ConversationID, owner.Generation).Scan(&blocking)
-	return blocking, err
+	return sqlcdb.New(tx).HasCompactionBlockingWork(ctx, owner.ConversationID, int32(owner.Generation))
 }
 
 func settlePendingCalls(conversation *Conversation, message func(protocol.ToolInvocation) string) ([]map[string]any, error) {

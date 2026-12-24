@@ -17,6 +17,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/eventcodec"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
@@ -81,8 +82,9 @@ func replaceRowsWithBlock(t *testing.T, store *Store, sessionID string, first, l
 		if _, err := tx.ExecContext(ctx, `DELETE FROM sampler_event WHERE session_id=$1 AND sequence BETWEEN $2 AND $3`, sessionID, first, last); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, insertJournalBlock, sessionID, first, last, payload)
-		return err
+		return sqlcdb.New(tx).InsertJournalBlock(ctx, sqlcdb.InsertJournalBlockParams{
+			SessionID: sessionID, FirstSequence: int32(first), LastSequence: int32(last), Payload: payload,
+		})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -434,7 +436,9 @@ func TestInventoryValidatesOwnerCoverageAndEncodingClasses(t *testing.T) {
 	postgres.Exec(t, store.DB(), `DELETE FROM sampler_event WHERE session_id=$1`, unsupported.ID)
 	// Simulate a retained row predating the APB write guard.
 	postgres.Exec(t, store.DB(), "ALTER TABLE sampler_event_block DISABLE TRIGGER set_block_metadata")
-	if _, err := store.DB().ExecContext(t.Context(), insertJournalBlock, unsupported.ID, 1, 2, []byte("future-block")); err != nil {
+	if err := sqlcdb.New(store.DB()).InsertJournalBlock(t.Context(), sqlcdb.InsertJournalBlockParams{
+		SessionID: unsupported.ID, FirstSequence: 1, LastSequence: 2, Payload: []byte("future-block"),
+	}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -554,7 +558,9 @@ func TestInventoryReportsOverlappingJournalStorage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DB().ExecContext(t.Context(), insertJournalBlock, session.ID, 1, 1, payload); err != nil {
+	if err := sqlcdb.New(store.DB()).InsertJournalBlock(t.Context(), sqlcdb.InsertJournalBlockParams{
+		SessionID: session.ID, FirstSequence: 1, LastSequence: 1, Payload: payload,
+	}); err != nil {
 		t.Fatal(err)
 	}
 	inventory, err := store.VerifyJournalInventory(t.Context())

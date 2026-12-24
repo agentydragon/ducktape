@@ -5,8 +5,8 @@ import (
 	"database/sql"
 
 	"github.com/agentydragon/ducktape/agentplane/postgres"
-
 	"github.com/agentydragon/ducktape/agentplane/sampler/historyexport"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 )
 
@@ -27,13 +27,8 @@ func (s *Store) HistoryExportBacklog(ctx context.Context, target string) (Export
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
 	var backlog ExportBacklog
-	err := s.db.QueryRowContext(ctx, `SELECT
-		COUNT(*) FILTER (WHERE pending_entries > 0), COALESCE(SUM(pending_entries), 0)::bigint
-		FROM (
-			SELECT GREATEST(ss.cursor - COALESCE(cp.cursor, 0), 0)::bigint AS pending_entries
-			FROM sampler_session ss
-			LEFT JOIN sampler_export_checkpoint cp ON cp.session_id=ss.id AND cp.destination=$1
-		) pending`, target).Scan(&backlog.PendingSessions, &backlog.PendingEntries)
+	row, err := sqlcdb.New(s.db).ExportBacklog(ctx, target)
+	backlog.PendingSessions, backlog.PendingEntries = row.PendingSessions, row.PendingEntries
 	return backlog, err
 }
 
@@ -44,26 +39,17 @@ func (s *Store) PendingSessions(ctx context.Context, target, after string, limit
 	if limit <= 0 || limit > 4096 {
 		return nil, protocol.ErrInvalid
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT ss.id, GREATEST(ss.cursor - COALESCE(cp.cursor, 0), 0),
-		    CASE WHEN cp.cursor > 0 AND NOT ss.blocked THEN COALESCE(ss.active_turn, '') ELSE '' END
-		FROM sampler_session ss
-		LEFT JOIN sampler_export_checkpoint cp ON cp.session_id=ss.id AND cp.destination=$1
-		WHERE ss.id>$2 AND (cp.cursor IS NULL OR cp.cursor<ss.cursor
-			OR ($4 AND EXISTS (SELECT 1 FROM sampler_journal_protection p WHERE p.session_id=ss.id AND p.reclaimed_through>0)))
-		ORDER BY ss.id LIMIT $3`, target, after, limit, reconcile)
+	rows, err := sqlcdb.New(s.db).PendingExportSessions(ctx, sqlcdb.PendingExportSessionsParams{
+		Destination: target, After: after, Reconcile: reconcile, RowLimit: int32(limit),
+	})
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var sessions []historyexport.PendingSession
-	for rows.Next() {
-		var session historyexport.PendingSession
-		if err := rows.Scan(&session.ID, &session.Entries, &session.CoalesceTurn); err != nil {
-			return nil, err
-		}
-		sessions = append(sessions, session)
+	for _, row := range rows {
+		sessions = append(sessions, historyexport.PendingSession{ID: row.ID, Entries: int(row.Entries), CoalesceTurn: row.CoalesceTurn})
 	}
-	return sessions, rows.Err()
+	return sessions, nil
 }
 
 func (s *Store) ExportSnapshot(ctx context.Context, sessionID string) (historyexport.Snapshot, error) {
@@ -85,8 +71,8 @@ func (s *Store) ExportSnapshot(ctx context.Context, sessionID string) (historyex
 		}
 		result = historyexport.Snapshot{Description: description, SourceID: session.SourceID, Cursor: session.Cursor, ReclaimedThrough: bounds.floor}
 		if bounds.floor > 0 {
-			var destination string
-			if err := tx.QueryRowContext(ctx, `SELECT destination FROM sampler_journal_protection WHERE session_id=$1`, sessionID).Scan(&destination); err != nil {
+			destination, err := sqlcdb.New(tx).JournalProtectionDestination(ctx, sessionID)
+			if err != nil {
 				return err
 			}
 			state, err := readJournalProtectionState(ctx, tx, sessionID, destination)

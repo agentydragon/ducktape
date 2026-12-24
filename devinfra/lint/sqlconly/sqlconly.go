@@ -12,7 +12,7 @@ import (
 // services are the directories, relative to agentplane/, of the services whose queries sqlc generates.
 var services = []string{
 	"action_service", "app", "controlplane/environments", "controlplane/session_dispatcher", "egress",
-	"github_observer", "history_service", "mcp_edge", "policy_controller", "thread_service",
+	"github_observer", "history_service", "mcp_edge", "policy_controller", "sampler", "thread_service",
 }
 
 var Analyzer = &analysis.Analyzer{

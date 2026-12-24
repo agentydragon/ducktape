@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	"github.com/lib/pq"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 )
 
 // manifestOwners counts the distinct IDs in the reviewed manifest.
@@ -22,33 +22,29 @@ type manifestOwners struct {
 // rewrite is safe when the account has no remaining Sessions and every manifest entry is owned by
 // the Sessions service.
 func Forward(ctx context.Context, db *sql.DB, sessionIDs []string, accountUID string) error {
-	return withLockedManifest(ctx, db, sessionIDs, accountUID, func(tx *sql.Tx, owners manifestOwners) error {
-		var accountSessions int
-		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM sampler_session WHERE account_uid = $1`, accountUID).Scan(&accountSessions); err != nil {
+	return withLockedManifest(ctx, db, sessionIDs, accountUID, func(q *sqlcdb.Queries, owners manifestOwners) error {
+		accountSessions, err := q.CountAccountSessions(ctx, accountUID)
+		if err != nil {
 			return fmt.Errorf("count Sessions owned by account UID: %w", err)
 		}
 		if accountSessions == 0 && owners.sessionsService == len(sessionIDs) {
 			return nil // The forward rewrite already committed.
 		}
-		if accountSessions != len(sessionIDs) || owners.account != len(sessionIDs) {
+		if accountSessions != int64(len(sessionIDs)) || owners.account != len(sessionIDs) {
 			return errors.New("Session-ID manifest does not exactly match all Sessions currently owned by the supplied account UID")
 		}
-		result, err := tx.ExecContext(ctx, `
-			UPDATE sampler_session
-			SET account_uid = '', service_spiffe_id = $1
-			WHERE account_uid = $2 AND id = ANY($3::text[])`,
-			peertls.SessionsURI, accountUID, pq.Array(sessionIDs))
+		changed, err := q.AssignSessionsService(ctx, peertls.SessionsURI, accountUID, sessionIDs)
 		if err != nil {
 			return fmt.Errorf("assign Sessions service ownership: %w", err)
 		}
-		return requireRowsAffected(result, len(sessionIDs))
+		return requireRowsAffected(changed, len(sessionIDs))
 	})
 }
 
 // Reverse restores only the listed Sessions to accountUID. Each entry must either still be owned
 // by the Sessions service or already have the requested account owner, making retries idempotent.
 func Reverse(ctx context.Context, db *sql.DB, sessionIDs []string, accountUID string) error {
-	return withLockedManifest(ctx, db, sessionIDs, accountUID, func(tx *sql.Tx, owners manifestOwners) error {
+	return withLockedManifest(ctx, db, sessionIDs, accountUID, func(q *sqlcdb.Queries, owners manifestOwners) error {
 		if owners.found != len(sessionIDs) {
 			return errors.New("Session-ID manifest contains an unknown Session")
 		}
@@ -58,15 +54,11 @@ func Reverse(ctx context.Context, db *sql.DB, sessionIDs []string, accountUID st
 		if owners.sessionsService == 0 {
 			return nil
 		}
-		result, err := tx.ExecContext(ctx, `
-			UPDATE sampler_session
-			SET account_uid = $1, service_spiffe_id = NULL
-			WHERE service_spiffe_id = $2 AND id = ANY($3::text[])`,
-			accountUID, peertls.SessionsURI, pq.Array(sessionIDs))
+		changed, err := q.RestoreAccountOwner(ctx, accountUID, peertls.SessionsURI, sessionIDs)
 		if err != nil {
 			return fmt.Errorf("restore account ownership: %w", err)
 		}
-		return requireRowsAffected(result, owners.sessionsService)
+		return requireRowsAffected(changed, owners.sessionsService)
 	})
 }
 
@@ -79,22 +71,13 @@ func Inventory(ctx context.Context, db *sql.DB, accountUID string) ([]string, er
 		return nil, errors.New("account UID must not be empty")
 	}
 
-	rows, err := db.QueryContext(ctx, `SELECT id FROM sampler_session WHERE account_uid = $1 ORDER BY id`, accountUID)
+	ids, err := sqlcdb.New(db).AccountSessionIDs(ctx, accountUID)
 	if err != nil {
 		return nil, fmt.Errorf("list Sessions owned by account UID: %w", err)
 	}
-	defer rows.Close()
-
-	ids := make([]string, 0)
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, fmt.Errorf("read account-owned Session ID: %w", err)
-		}
-		ids = append(ids, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("read account-owned Session IDs: %w", err)
+	// The manifest is a JSON array even when empty.
+	if ids == nil {
+		ids = []string{}
 	}
 	return ids, nil
 }
@@ -119,7 +102,7 @@ func validateInput(sessionIDs []string, accountUID string) error {
 	return nil
 }
 
-func withLockedManifest(ctx context.Context, db *sql.DB, sessionIDs []string, accountUID string, operation func(*sql.Tx, manifestOwners) error) error {
+func withLockedManifest(ctx context.Context, db *sql.DB, sessionIDs []string, accountUID string, operation func(*sqlcdb.Queries, manifestOwners) error) error {
 	if err := validateInput(sessionIDs, accountUID); err != nil {
 		return err
 	}
@@ -131,19 +114,16 @@ func withLockedManifest(ctx context.Context, db *sql.DB, sessionIDs []string, ac
 
 	// Hold off Session inserts and owner changes until validation and the rewrite commit. Under
 	// READ COMMITTED, validation sees writes that committed while this lock was being acquired.
-	if _, err := tx.ExecContext(ctx, `LOCK TABLE sampler_session IN SHARE ROW EXCLUSIVE MODE`); err != nil {
+	q := sqlcdb.New(tx)
+	if err := q.LockSessionsForOwnershipCutover(ctx); err != nil {
 		return fmt.Errorf("lock sampler_session for ownership cutover: %w", err)
 	}
-	var owners manifestOwners
-	if err := tx.QueryRowContext(ctx, `
-		SELECT count(*),
-		       count(*) FILTER (WHERE account_uid = $2),
-		       count(*) FILTER (WHERE service_spiffe_id = $3)
-		FROM sampler_session WHERE id = ANY($1::text[])`,
-		pq.Array(sessionIDs), accountUID, peertls.SessionsURI).Scan(&owners.found, &owners.account, &owners.sessionsService); err != nil {
+	counts, err := q.ManifestOwners(ctx, accountUID, peertls.SessionsURI, sessionIDs)
+	if err != nil {
 		return fmt.Errorf("read Session ownership: %w", err)
 	}
-	if err := operation(tx, owners); err != nil {
+	owners := manifestOwners{found: int(counts.Found), account: int(counts.Account), sessionsService: int(counts.SessionsService)}
+	if err := operation(q, owners); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -152,11 +132,7 @@ func withLockedManifest(ctx context.Context, db *sql.DB, sessionIDs []string, ac
 	return nil
 }
 
-func requireRowsAffected(result sql.Result, expected int) error {
-	actual, err := result.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("check ownership rewrite result: %w", err)
-	}
+func requireRowsAffected(actual int64, expected int) error {
 	if actual != int64(expected) {
 		return fmt.Errorf("ownership rewrite affected %d Sessions, expected %d", actual, expected)
 	}
