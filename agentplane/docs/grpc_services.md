@@ -79,18 +79,26 @@ follows it; code that differs converges on it.
   with Python's `asyncio.timeout` or a Go context. [`streaming.SendWithin`](../grpc/streaming/send.go)
   bounds a Go server's write under transport backpressure.
   After a write timeout or cancellation, return from the handler to release any outstanding
-  send. A watch's planned end follows [Watch RPCs](#watch-rpcs).
+  send. A watch's planned end follows [Watch and Follow RPCs](#ending-and-serving).
 
-## Watch RPCs
+## Watch and Follow RPCs
 
-A `Watch<Things>` RPC streams state: the state when the stream opens, then its changes. No watch
-sends only changes, and none only announces a change for the caller to re-read: watch the data
-itself. Never pair a watch with a List or Get to load the starting state; a one-shot reader stops at
-the first `caught_up` or value. A Get for an item the view lacks yet, as
-[`identitycache`](../policy/identitycache/cache.go) does for an Identity another service just
-created, is not a starting read.
+Two streaming reads, named by operation:
 
-**Collections** use one typed frame per message:
+- **`Watch<Things>`** keeps a caller's copy of current state: a set of keyed items that are added,
+  updated and removed, or one object that changes.
+- **`Follow<Thing>`** reads an append-only sequence forward from a cursor, such as a Session's
+  History or a mailbox.
+
+Both open with what exists, then send what happens next. No stream sends only changes, and none only
+announces a change for the caller to re-read: stream the data itself. Never pair one with a List or
+Get to load the starting state; a one-shot reader stops at the first `caught_up` or value. A Get for
+an item the view lacks yet, as [`identitycache`](../policy/identitycache/cache.go) does for an
+Identity another service just created, is not a starting read.
+
+### Watch
+
+A watch of a set uses one typed frame per message:
 
 ```proto
 message WatchThingsResponse {
@@ -122,23 +130,30 @@ message WatchThingsResponse {
   starts fresh. A malformed token, or one from another scope or filter, fails `INVALID_ARGUMENT`.
   Without a token, every connection starts fresh.
 
-**One object:** each message is the object's complete current value, the first one its value when
-the stream opens. The server may skip intermediate values; a reconnect starts with the current
-value.
+A watch of one object sends the object's complete current value in each message, the first one its
+value when the stream opens. The server may skip intermediate values; a reconnect starts with the
+current value.
 
-**Ending:** a collection or log watch that the serving service ends on purpose (lease expiry, drain
-while idle) sends `reconnect_required` last. The frame, not the OK status, shows the end was planned:
-a proxy in between, such as the App's, can end a stream with OK too. Any other end is a failure,
-and the client reconnects with backoff. A one-object watch has no such frame: its client reconnects
-after any end.
+### Follow
 
-**Serving:** subscribe to changes before reading the starting state, so that no commit falls
-between them. Send on change. Poll only a source without a change feed, such as resource readings.
+- The request names where to start: after a cursor, where zero is the beginning, or at the tail.
+- Entries arrive in cursor order, each once, never coalesced or skipped. An entry never changes
+  after it is appended.
+- `caught_up` says the follower has every entry committed so far. It may repeat.
+- A log that drops entries (retention, cleanup, compaction) sends the dropped cursor range as
+  `removed`, so a follower holding them can drop them too.
+- To resume, follow again after the last cursor received. A cursor ahead of the log fails
+  `OUT_OF_RANGE`.
 
-**Exception, logs:** `FollowSession`, `WatchMailbox` and the Thread service's `WatchThread` send
-entries in order after a cursor the request names. Every entry arrives once, never coalesced or
-skipped. `caught_up` marks the committed tail, and the ending and error rules above apply, with the
-cursor in place of the token.
+### Ending and serving
+
+- A set watch or a follow that the serving service ends on purpose (lease expiry, drain while idle)
+  sends `reconnect_required` last. The frame, not the OK status, shows the end was planned: a proxy
+  in between, such as the App's, can end a stream with OK too. Any other end is a failure, and the
+  client reconnects with backoff. A one-object watch has no such frame: its client reconnects after
+  any end.
+- Subscribe to changes before reading the starting state, so that no commit falls between them.
+  Send on change. Poll only a source without a change feed, such as resource readings.
 
 ## Clients
 
