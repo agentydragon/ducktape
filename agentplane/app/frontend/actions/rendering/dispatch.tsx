@@ -162,8 +162,16 @@ export class ActionRendering {
   }
 }
 
-/** Renderers fetched with their chunk the first time an Action view asks for them. If the fetch fails,
- * every Action gets the host's generic view, as one without a renderer does. */
+/** The registry in place of renderers that did not load: every Action gets the host's generic view,
+ * as one without a renderer does. */
+export class MissingActionRendering extends ActionRendering {
+  constructor() {
+    super(new Map());
+  }
+}
+
+/** Renderers fetched with their chunk the first time an Action view asks for them, or
+ * `MissingActionRendering` if the fetch fails. */
 export class ActionRenderingChunk {
   #rendering: Promise<ActionRendering> | undefined;
 
@@ -172,7 +180,7 @@ export class ActionRenderingChunk {
   get rendering(): Promise<ActionRendering> {
     this.#rendering ??= importChunk(this.importRendering).catch((error: unknown) => {
       console.warn("Actions show generic views: their renderers did not load", error);
-      return new ActionRendering(new Map());
+      return new MissingActionRendering();
     });
     return this.#rendering;
   }
