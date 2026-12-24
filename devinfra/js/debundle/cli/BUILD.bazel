@@ -331,6 +331,16 @@ js_test(
 )
 
 js_test(
+    name = "statement_forms_test",
+    data = [
+        "check_move.mjs",
+        "//devinfra/js/debundle",
+    ],
+    entry_point = "tests/runtime/statement_forms_test.mjs",
+    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
+)
+
+js_test(
     name = "regexp_literal_test",
     data = [
         "check_move.mjs",
