@@ -32,7 +32,9 @@ def test_static_routes_leave_api_and_auth_on_the_app(staging_manifests: list[dic
     assert api_rule["timeouts"]["request"] == "3600s"
 
 
-def test_frontend_has_no_runtime_credentials_or_outbound_access(staging_manifests: list[dict[str, Any]]) -> None:
+def test_frontend_has_no_runtime_credentials_and_reaches_only_its_peers(
+    staging_manifests: list[dict[str, Any]],
+) -> None:
     pod = find_resource(staging_manifests, "Deployment", frontend.NAME)["spec"]["template"]["spec"]
     account = find_resource(staging_manifests, "ServiceAccount", frontend.NAME)
     assert pod["automountServiceAccountToken"] is False
@@ -44,8 +46,11 @@ def test_frontend_has_no_runtime_credentials_or_outbound_access(staging_manifest
     assert container["securityContext"]["readOnlyRootFilesystem"] is True
     assert container["securityContext"]["allowPrivilegeEscalation"] is False
     assert container["securityContext"]["capabilities"]["drop"] == ["ALL"]
-    assert one(container["volumeMounts"])["mountPath"] == "/tmp"
-    assert "emptyDir" in one(pod["volumes"])
+    volumes = {volume["name"]: volume for volume in pod["volumes"]}
+    mounts = {mount["mountPath"]: volumes[mount["name"]] for mount in container["volumeMounts"]}
+    assert set(mounts) == {"/tmp", "/etc/nginx/peers"}
+    assert "emptyDir" in mounts["/tmp"]
+    assert mounts["/etc/nginx/peers"]["configMap"]["name"] == frontend.peers(staging.ENV.namespace).name
     assert not any(
         subject["kind"] == "ServiceAccount" and subject["name"] == frontend.NAME
         for doc in staging_manifests
@@ -53,9 +58,25 @@ def test_frontend_has_no_runtime_credentials_or_outbound_access(staging_manifest
         for subject in doc.get("subjects", [])
     )
     policy = find_resource(staging_manifests, "CiliumNetworkPolicy", frontend.NAME)["spec"]
-    assert policy["egressDeny"] == [{"toEntities": ["all"]}]
-    assert not policy.get("egress")
-    assert one(policy["ingress"])["fromEntities"] == ["ingress"]
+    own_pods = policy["endpointSelector"]["matchLabels"]
+    dns, peers = policy["egress"]
+    assert one(dns["toEndpoints"])["matchLabels"]["k8s-app"] == "kube-dns"
+    assert {port["port"] for rule in dns["toPorts"] for port in rule["ports"]} == {"53"}
+    # The peers are this policy's own Pods, on the port it admits them to.
+    assert one(peers["toEndpoints"])["matchLabels"].items() >= own_pods.items()
+    gateway, peer_ingress = policy["ingress"]
+    assert gateway["fromEntities"] == ["ingress"]
+    assert one(peer_ingress["fromEndpoints"])["matchLabels"].items() >= own_pods.items()
+    assert peer_ingress["toPorts"] == peers["toPorts"] == gateway["toPorts"]
+
+
+def test_frontend_peers_resolve_to_every_frontend_pod(staging_manifests: list[dict[str, Any]]) -> None:
+    peers = frontend.peers(staging.ENV.namespace)
+    service = find_resource(staging_manifests, "Service", peers.name)["spec"]
+    assert service["clusterIP"] == "None"
+    assert service["selector"] == find_resource(staging_manifests, "Service", frontend.NAME)["spec"]["selector"]
+    conf = find_resource(staging_manifests, "ConfigMap", peers.name)["data"]["peers.conf"]
+    assert f"server {peers.authority} resolve;" in conf
 
 
 def test_hostname_spread_names_existing_deployments(staging_manifests: list[dict[str, Any]]) -> None:

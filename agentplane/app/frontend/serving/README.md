@@ -15,8 +15,9 @@ The Kubernetes Gateway shares one hostname between the two Services:
 | All remaining paths, including auth and streams                                                | `app`      |
 
 The UI uses hash routing, so `/#/threads/...` loads the root document. Existing API URLs and OIDC
-callbacks stay intact. nginx serves files only and has no API proxy, runtime credentials, Kubernetes
-token or outbound network access. The API owns authentication, CSRF protection and Electric access.
+callbacks stay intact. nginx serves files only and has no API proxy, runtime credentials or Kubernetes
+token. Its one outbound connection is to the other frontend Pods, for a chunk it lacks (below). The API
+owns authentication, CSRF protection and Electric access.
 
 The shell keeps its fixed `/main.js` and `/main.css` names. Every other script and stylesheet is
 content-hashed under `/chunks/`, including the libraries from the first load, so a deploy that changes
@@ -35,10 +36,18 @@ size would share it; Last-Modified is cleared for the same reason.
 | Errors, missing chunks included | `no-store`                            |
 
 A rollout reaches a browser on its next page load: `index.html`, `main.js` and `main.css` answer
-304 while unchanged. While Pods roll, those three and the chunks they name can come from different
-versions; revalidation does not keep the mix past the roll. `sw.js` revalidates too, so push handling
-updates.
-A tab left open across a deploy can still request a chunk the new Pods no longer serve. Missing assets
+304 while unchanged. `sw.js` revalidates too, so push handling updates.
+
+While Pods roll, the Gateway sends each request to either build, so a page from one can ask a Pod of
+the other for a chunk it lacks. That Pod asks the other frontend Pods for it, one after another, and
+passes on the first 200 ([`default.conf`](default.conf)). It marks the request it forwards, and a Pod
+answers a marked request from its own files, so Pods that all lack a chunk do not ask each other again.
+Only `/chunks/` misses are forwarded. The headless `frontend-peers` Service names the Pods, Ready or
+not, so the old Pods know a new one before the Gateway sends it its first page; nginx re-resolves it
+every 5 seconds. The image's own [`peers.conf`](peers.conf) names only the server itself, so a lone
+server answers a missing chunk with 404.
+
+A tab left open across a deploy can still request a chunk that no running Pod serves. Missing assets
 return 404 instead of the HTML shell.
 
 `:site` also stamps `index.html` with an `agentplane-build` meta tag, a hash of every other served
@@ -46,6 +55,7 @@ file's ETag. An open tab compares its own with the served one when it returns to
 chunk fails to load, and offers a reload ([`new_version.tsx`](../shell/new_version.tsx)).
 
 Run `bbr test //agentplane/app/frontend/serving:test_static_image` for the real image, read-only
-filesystem, compression, cache headers, revalidation, the build stamp, asset types and missing-path
-behavior. App browser tests compose this same image with the API behind their TLS HTTP/2 ingress,
+filesystem, compression, cache headers, revalidation, the build stamp, asset types, missing-path
+behavior, and two servers fetching chunks from each other. No test runs the Cilium policy that lets
+the Pods reach each other; staging is the first cluster that does. App browser tests compose this same image with the API behind their TLS HTTP/2 ingress,
 including root-scope service-worker registration.

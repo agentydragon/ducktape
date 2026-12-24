@@ -740,8 +740,9 @@ over mTLS. The browser joins these with Dispatcher inventory and App-owned title
 there is no App History relay or membership cache.
 The separate `History PostgreSQL → Electric → app → browser` arrows show replicated and returned data.
 The HTTPS Gateway routes static files directly to the frontend Service and all API, login and stream
-requests to the app Service. The frontend has no backend credentials and makes no outbound service
-calls; its History reads use the app's same-origin facade.
+requests to the app Service. The frontend has no backend credentials, and its only outbound calls go
+to its own Pods, for a chunk the other build has during a rollout
+([serving](../app/frontend/serving/README.md)). Its History reads use the app's same-origin facade.
 
 ## Notifications
 

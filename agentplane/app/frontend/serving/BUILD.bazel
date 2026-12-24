@@ -52,6 +52,14 @@ select_file(
     subpath = "conf/mime.types",
 )
 
+# default.conf includes it by this path; a Deployment mounts its own peers over the directory.
+pkg_files(
+    name = "nginx_peers_conf_files",
+    srcs = ["peers.conf"],
+    prefix = "/etc/nginx/peers",
+    strip_prefix = strip_prefix.files_only(),
+)
+
 pkg_files(
     name = "nginx_global_conf_files",
     srcs = [
@@ -85,6 +93,7 @@ pkg_tar(
         ":nginx_conf_files",
         ":nginx_global_conf_files",
         ":nginx_module_files",
+        ":nginx_peers_conf_files",
         ":web_files",
     ],
 )
@@ -132,6 +141,7 @@ py_test(
         "//devinfra/oci",
         "@pypi//brotli",  # keep: httpx decodes br responses only with it installed
         "@pypi//httpx",
+        "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@pypi//tenacity",
         "@pypi//testcontainers",
