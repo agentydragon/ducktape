@@ -1072,6 +1072,7 @@ lean_library(
         ":checker_joint_decision",
         ":checker_linked_exchange",
         ":checker_machine_batch",
+        ":checker_machine_closed_expression",
         ":checker_machine_exchange",
         ":checker_machine_schedule",
         ":checker_ordered_placement",
@@ -2935,22 +2936,24 @@ lean_proof_test(
 )
 
 lean_library(
-    name = "checker_machine_division",
+    name = "checker_machine_closed_expression",
     testonly = False,
-    srcs = ["Checker/Machine/Division.lean"],
+    srcs = ["Checker/Machine/ClosedExpression.lean"],
     module_system = True,
-    deps = [":checker_machine_collection"],
+    deps = [
+        ":checker_machine_collection",
+        ":checker_machine_projection",
+    ],
 )
 
 lean_proof_test(
-    name = "machine_division_axioms_test",
-    modules = ["Checker.Machine.Division"],
+    name = "machine_closed_expression_axioms_test",
+    modules = ["Checker.Machine.ClosedExpression"],
     required_theorems = [
-        "Debundle.Checker.MachineDivision.operand",
-        "Debundle.Checker.MachineDivision.member",
-        "Debundle.Checker.MachineDivision.check?",
+        "Debundle.Checker.MachineClosedExpression.operand",
+        "Debundle.Checker.MachineClosedExpression.check?",
     ],
-    deps = [":checker_machine_division"],
+    deps = [":checker_machine_closed_expression"],
 )
 
 lean_library(
@@ -3228,6 +3231,7 @@ lean_library(
         "//devinfra/js/debundle:corejs_primitive_literal",
         "//devinfra/js/debundle:corejs_program_link",
         "//devinfra/js/debundle:corejs_region_local",
+        "//devinfra/js/debundle:corejs_suspending_fuel",
     ],
 )
 
@@ -3237,6 +3241,7 @@ lean_proof_test(
     required_theorems = [
         "Debundle.Checker.MachineRegion.advance",
         "Debundle.Checker.MachineRegion.Operand.binary",
+        "Debundle.Checker.MachineRegion.Operand.evaluates",
         "Debundle.Checker.MachineRegion.advanceBind",
         "Debundle.Checker.MachineRegion.members",
         "Debundle.Checker.MachineRegion.Operand.baseClass",
@@ -3839,10 +3844,13 @@ lean_library(
 )
 
 executable_test(
-    name = "checker_machine_division_test",
-    src = "Checker/Machine/Test/DivisionTest.lean",
+    name = "checker_machine_closed_expression_test",
+    src = "Checker/Machine/Test/ClosedExpressionTest.lean",
     module_system = True,
-    deps = [":checker_machine_exchange"],
+    deps = [
+        ":checker_machine_closed_expression",
+        ":checker_machine_exchange",
+    ],
 )
 
 executable_test(
@@ -4403,8 +4411,8 @@ lean_library(
         ":checker_host_allocation",
         ":checker_host_completion",
         ":checker_machine_base_class",
+        ":checker_machine_closed_expression",
         ":checker_machine_collection",
-        ":checker_machine_division",
         ":checker_machine_freeze",
         ":checker_machine_lexical_read",
         ":checker_machine_symbol",

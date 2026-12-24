@@ -53,37 +53,8 @@ theorem operand (hw : Native w) : Operand w r R env (fresh text) := by
       exact (local_alloc _).bind' fun _ => local_pure _
 
 theorem registry (hw : Native w) (direct : StableIntrinsic.unreplacedSymbol.DirectRead) :
-    Operand w r R env (StableIntrinsic.unreplacedSymbol.registryExpr text) := by
-  intro k h cont n
-  match n with
-  | 0 | 1 | 2 | 3 => exact local_outOfFuel
-  | 4 | 5 | 6 =>
-    have early (n : Nat) :
-        (Machine.run (n+4) (.expr env (StableIntrinsic.unreplacedSymbol.registryExpr text),k) : M w Ret) =
-          Machine.run n (.ret (.val (.host IntrinsicName.symbol)),.methodBase env (.str "for") [.str text] :: k) := by
-      funext s
-      exact binding hw _ n
-    rw [early]
-    exact local_outOfFuel
-  | n+7 =>
-    let d := StableIntrinsic.unreplacedSymbol
-    have start :
-        (Machine.run (n+7) (.expr env (d.registryExpr text),k) : M w Ret) =
-          Machine.run n (.args env [.str text],.callArgs (.host IntrinsicName.symbolFor)
-            (.host IntrinsicName.symbol) :: k) := by
-      funext s
-      change Machine.run (n+3+3) (.expr env (.prim (.globalRef "Symbol") []),
-        .methodBase env (.str "for") [.str text] :: k) s = _
-      rw [binding hw]
-      change ((Next.over k <$> guarded (do
-        let f ← hostMember d.binding.identity.handle d.property.key
-        pure (.args env [.str text], [.callArgs f (.host IntrinsicName.symbol)]))) >>= Machine.run n) s = _
-      rw [StableIntrinsic.member_ok hw direct.1 direct.2.2]
-      rfl
-    rw [start]
-    match n with
-    | 0 | 1 | 2 | 3 | 4 | 5 | 6 => exact local_outOfFuel
-    | n+7 => exact cont (n+1) (.symbol (.registered text))
+    Operand w r R env (StableIntrinsic.unreplacedSymbol.registryExpr text) :=
+  Operand.evaluates fun _ => Evaluates.registry hw direct rfl text
 
 def check? (ps : List HostPromise) (s : State World.probe) (env : Env) :
     (e : Expr) → Option (MachineCollection.Initializer ps s env e)

@@ -2396,7 +2396,9 @@ given one). It lists the promises offered to every move, not which moves
 needed them. The [host promise test](tests/runtime/host_profile_test.mjs) moves
 `const ANGLE = Math.PI / 12` and `var HALF = Math.PI / 2` ahead of a logging
 prologue: each is refused without promises, accepted with `ecmascript`,
-and the consumer prints the same output. A fact a bundle implies, such as
+and the consumer prints the same output. Other arithmetic over promised reads
+and primitive literals, such as `2 * Math.PI`, moves the same way. Comparisons,
+object operands and operations that throw do not. A fact a bundle implies, such as
 `unreplaced-Math`, is listed in the verdict but cannot be given on its own.
 
 ## Import order

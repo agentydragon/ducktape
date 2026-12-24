@@ -1,5 +1,6 @@
 module
 
+import Checker.Machine.ClosedExpression
 import Checker.Machine.Exchange
 
 open CoreJS Debundle.Checker
@@ -23,6 +24,28 @@ public def main : IO Unit := do
   if (project (.binary .div pi (.var "denominator"))).isSome ||
       (project (.binary .div StableIntrinsic.mathMin.readExpr (.num 2))).isSome then
     throw (IO.userError "accepted a dynamic denominator or coerced method")
+  -- The rule that crosses host work uses the same derivation. It needs a
+  -- promise for each read and an operator that settles on its operands.
+  let .ok _ probe := link p (initialState World.probe p.regions []) | throw (IO.userError "probe link")
+  let closed := fun ps e => MachineClosedExpression.check? ps probe save.env e
+  let promises := [HostPromise.ecmascript]
+  for (expr, ticks) in [
+      (half, 11), (Expr.binary .mul (.num 2) pi, 11), (.binary .exp pi (.num 0), 11),
+      (.binary .add (.str "angle ") pi, 11),
+      (.binary .div (.binary .add pi (.num 1)) (.binary .mul (.num 2) pi), 25)] do
+    let some initial := closed promises expr | throw (IO.userError "missing closed expression")
+    unless initial.cost == ticks do throw (IO.userError "operands do not account for the whole cost")
+    let rebound := (HostPromise.withoutReads [.binding "Math"] promises).1
+    if [[], [.intrinsic .mathMin], rebound].any fun ps => (closed ps expr).isSome then
+      throw (IO.userError "accepted a read without its promise")
+  let method := StableIntrinsic.mathMin.readExpr
+  for expr in [
+      Expr.binary .mul pi (.var "denominator"), .binary .mul (.var "marker") pi,
+      .binary .mul (.num 2) method, .binary .add method (.str ""), .binary .strictEq method method,
+      .binary .lt pi (.num 4), .binary .exp pi (.num 2), .binary .mul pi (.prim (.bigint 1) []),
+      .binary .add (.obj []) pi] do
+    if (closed promises expr).isSome then
+      throw (IO.userError "accepted a cell read, coercion, stopped operation or comparison")
   let filtered := HostPromise.withoutReads [.binding "Math"] [.ecmascript]
   let missing := MachineProjection.Contract.admitted (filtered.2 w admitted)
   for us in [[marker, save], [save, marker]] do
