@@ -704,3 +704,34 @@ and zero CPU share estimates 27,940 MiB uploaded with a 3 GiB cache and
 10,973 MiB with 5 GiB. Physical
 reads and throughput need separate measurements. Check resident weights before trading another
 2 GiB for fewer misses.
+
+## 19:11–19:28 · Shared GPU memory and admission checks
+
+After the 3 GiB direct run exited, `/proc/meminfo` showed about 0.6 GiB
+of GPUActive and 4.6 GiB of GPUReclaim. On Rugged's Linux 7.3.8,
+[TTM returns pages to a reusable pool](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/ttm/ttm_pool.c#L339-L376).
+[MemAvailable](https://github.com/torvalds/linux/blob/v7.3/mm/show_mem.c#L32-L70)
+does not include that pool. Track both counters. GPU memory can also
+be absent from the job's cgroup usage. Host stops remain essential.
+
+- At 19:24 the mapped-read comparison started with 12.61 GiB available
+  and just 0.07 GiB in GPUReclaim. Same 3 GiB cache and startup change,
+  but `LLAMA_MOE_CACHE_DIRECT_IO=0`. The process reported direct reads
+  off. Host swap grew 1.54 GiB in 17 seconds and the guard stopped it
+  before an answer. Cannot rank the two paths by throughput.
+- At 19:27 an isolated b13676 router read the new Nix preset with
+  Qwen3.5 9B, batch and microbatch 512 and the pinned history template.
+  All ten Nix checks passed and the built template matched the replay
+  file byte for byte. At launch 12.23 GiB was available with 2.32 GiB
+  of GPUReclaim. The model loaded but the guard stopped the first tool
+  request after 1.52 GiB of swap growth. In one sample the host showed
+  7.60 GiB GPUActive and the test cgroup reported just 1,833 MiB.
+  The user running the disposable router could read the two test models.
+  Some untested artifacts owned by the system service failed its metadata
+  probes. Do not infer that every profile loaded.
+
+Disk swap use fell slightly during both attempts. With the compressed
+swap device nearly full, wait for at least 1.55 GiB of space there
+before the next router replay. Try direct model loading to reduce
+page-cache traffic. The in-run stop thresholds still use raw
+MemAvailable, swap growth and pressure.

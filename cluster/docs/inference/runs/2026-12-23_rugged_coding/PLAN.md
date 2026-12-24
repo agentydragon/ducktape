@@ -38,14 +38,14 @@ server at a time. Move tests earlier when weights become available and
 stop spending time on combinations that have lost on both speed and
 quality.
 
-| Original window | Work                                               | Progress at 19:11 PST                                                                                                                                                         |
-| --------------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Hours 0–1       | Baseline, isolation, verifier and pinned downloads | Done. The installed model passed the frozen task and a failing control established that the verifier detects an unchanged starter.                                            |
-| Hours 1–3       | Compare runtimes with identical Qwen3.5 9B weights | Initial comparison done. Vulkan b13676 leads at the large allocation. Source build and router passed. #27582 merged. Repeat the interrupted 16k trial.                        |
-| Hours 3–5       | Screen coding models                               | Started early. Ornith passed a two-turn task. MiniCPM5 passed the tool check with 1.5 and 3 GiB expert caches. Qwen4 and Flint are downloading. MiMo is queued.               |
-| Hours 5–8       | Tune finalists                                     | In progress. Prefix reuse, KV, batch and power screens are in the log. Sparse placement and alternate weight quants remain open.                                              |
-| Hours 8–11      | Qualify long history and actual OpenCode behavior  | Small resumed edits done. Bounded tool output checked. Ornith retrieved 2/3 at both 64k and 96k. The guard interrupted 128k. Focus remaining agent time on multi-file coding. |
-| Hours 11–12     | Repeat finalists and prepare the recommendation    | Pending. Repeat important pairs in reverse order, include a sustained performance hold, check desktop impact and validate the selected configuration.                         |
+| Original window | Work                                               | Progress at 19:28 PST                                                                                                                                                                        |
+| --------------- | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Hours 0–1       | Baseline, isolation, verifier and pinned downloads | Done. The installed model passed the frozen task and a failing control established that the verifier detects an unchanged starter.                                                           |
+| Hours 1–3       | Compare runtimes with identical Qwen3.5 9B weights | Initial comparison done. Vulkan b13676 leads at the large allocation. Source build and router passed. #27582 merged. Verify 9B history reuse through the router after the interrupted trial. |
+| Hours 3–5       | Screen coding models                               | Started early. Ornith passed a two-turn task. MiniCPM5 passed the tool check with 1.5 and 3 GiB expert caches. Qwen4 and Flint are downloading. MiMo is queued.                              |
+| Hours 5–8       | Tune finalists                                     | In progress. Prefix reuse, KV, batch and power screens are in the log. Sparse placement and alternate weight quants remain open.                                                             |
+| Hours 8–11      | Qualify long history and actual OpenCode behavior  | Small resumed edits done. Bounded tool output checked. Ornith retrieved 2/3 at both 64k and 96k. The guard interrupted 128k. Focus remaining agent time on multi-file coding.                |
+| Hours 11–12     | Repeat finalists and prepare the recommendation    | Pending. Repeat important pairs in reverse order, include a sustained performance hold, check desktop impact and validate the selected configuration.                                        |
 
 ## Model coverage
 
