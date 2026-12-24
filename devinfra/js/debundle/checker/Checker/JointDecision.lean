@@ -56,6 +56,8 @@ private def join (laws : Laws ps s R) {pre a b xs ys} (h : R (pre ++ a) (pre ++ 
   rw [← List.append_assoc, ← List.append_assoc]
   exact laws.trans k (laws.append h ys)
 
+-- CLEANUP(added 2026-12-24): Delete `regionPair?` once `Footprint.summary?` covers literals
+--   that take more than 65,536 steps, such as an array of 20,000 elements.
 /-- A barrier elsewhere in a permutation may prevent the region scan
 from certifying the whole interval. Reuse it for an adjacent inversion
 at the current cut when the ordinary pair rules are inconclusive. -/
@@ -74,7 +76,7 @@ private def regionPair? {ps s pre} (base : LinkedExchange.Checkpoint ps s pre) (
 abbrev Exact (ps : List HostPromise) (s : State World.probe) (xs ys : List LinkedUnit) :=
   (used : Bool) × PLift (RunsFor (Domain ps used) s xs ys)
 
-private def exactLaws (ps : List HostPromise) (s : State World.probe) : Laws ps s (Exact ps s) where
+def exactLaws (ps : List HostPromise) (s : State World.probe) : Laws ps s (Exact ps s) where
   lift used h := ⟨used, ⟨h⟩⟩
   trans a b := ⟨a.1 || b.1, ⟨fun w hw d n =>
     (a.2.down w (fun h => hw (by simp [h])) d n).trans (b.2.down w (fun h => hw (by simp [h])) d n)⟩⟩
@@ -144,19 +146,6 @@ private def certify (laws : Laws ps s R) (index : Schedule.Inventory)
     rintro w n _ ⟨d,rfl⟩ mid ran
     exact valid w d n mid ran⟩
   let base := Thunk.mk fun _ => LinkedExchange.checkpoint ps cut
-  -- Fixed points need no concrete store. Inside a nontrivial closed
-  -- interval, try to summarize all rows before constructing a swap word.
-  if index.val.rank 0 != 1 && a.any (fun u => match u.stmt with
-      | .expr (.assign (.member _ (.str (.text _))) _) => true
-      | _ => false) then
-    if let some reached := base.get.ordinary.get then
-      if let .ok ⟨cert⟩ := MachineExchange.propertyInterval? a b reached.next index then
-        return laws.lift false fun w _ d n => MachineExchange.afterPrefix _ _ _ _ _ fun t h => by
-          rw [reached.run (n+2) w trivial d] at h
-          split at h
-          · contradiction
-          cases h
-          exact cert w d n
   match MachineExchange.interval? a b facts s.heap.size index path with
   | .ok ⟨cert⟩ =>
     return laws.lift false fun w _ d n => MachineExchange.afterPrefix _ _ _ _ _ fun t h =>

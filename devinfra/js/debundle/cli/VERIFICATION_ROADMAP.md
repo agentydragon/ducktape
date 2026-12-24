@@ -152,20 +152,16 @@ properties, accessors, arrays and proxies. In `reached_fields_test`, split
 an exported snapshot across an aliased write and change the snapshot
 to read the overwritten property.
 
-Run `machine_property_patch_axioms_test` for the guarded map, preservation
-of other descriptors and commutation. Run `machine_property_frame_axioms_test`
-for replay from the resolved reads and preservation across independent
-patches. In `linked_exchange_test`, compare the frame threshold
-with the reached write and require duplicate descriptors to fail the
-frame check in addition to the ordinary receiver controls.
-
-Run `machine_property_frontier_axioms_test`, `checker_static_segment_axioms_test`
-and `joint_decision_axioms_test` for the exchange law, rank transfer and
-prefix lift. In `checker_property_scan_test`, disable adjacent replay
-and reverse writes to distinct keys on one object. Redirect the last write
-to the first key through an alias. Check both directions of conflicts
-on a snapshot, RHS, intermediate receiver and root binding. Keep
-`checker_static_segment_test` for binding and region intervals.
+**Whole intervals.** Run `checker_static_segment_axioms_test` and
+`joint_decision_axioms_test` for the rank transfer and the prefix lift. In
+`checker_property_scan_test`, the comparison of the whole interval, the
+driver and pair replay must agree on the verdict and on the use of promises.
+The driver and replay must name the same refused pair. Check both directions
+of conflicts on a snapshot, RHS, intermediate receiver and root binding, and
+refuse the same key, two new keys, a setter and a frozen receiver. The
+reversal of 128 writes runs under the ordinary test timeout, which pair
+replay would exceed. Keep `checker_static_segment_test` for binding and
+region intervals.
 
 **Binding updates.** Run `linked_exchange_test` on the alias of
 a fresh object and a read through the alias. Moving the read across the

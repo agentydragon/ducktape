@@ -828,10 +828,10 @@ interval, use the containing region for **every** read and write. A cell
 access then conflicts with a write to its whole region. Keep unsupported
 actions as barriers and restart the facts there. If a binding cannot be
 lifted to its own region, retain the cell scan with allocation barriers.
-Scan the ranks once. On failure replay positions local to the interval, extending
+Scan the ranks once. On failure compare the composed summaries of the whole
+interval. If that refuses too, replay positions local to the interval, extending
 a shared checkpoint through the current local prefix. Its facts hold on every
-successful run. Compute an ordinary execution budget at the reached state
-only when neither the binding nor the region proof suffices. Calls require
+successful run. Calls require
 a private reset or retained closure frame; a residual discarded read needs
 completed-prefix evidence.
 
@@ -2585,6 +2585,15 @@ preserves the earlier state through construction.
 
 ## Design updates
 
+An interval whose static scan fails is now settled by one comparison of the
+[composed summaries](#statement-footprints) of its two orders. Before, each of its
+inversions was a separate proof, and each proof summarized the earlier rows of
+the interval again. Reversing 128 property writes took over a minute that way,
+which is why intervals with a literal property assignment had their own scan.
+That scan, its property frames and their exchange law are gone. Pair replay
+remains for refusals and for intervals where a row has no summary. The static
+region rule for one pair stays until summaries cover literals of any length.
+
 A [summarized row](#ahead-of-host-calls) can now move ahead of host calls. This
 rule comes before the older ones, which each recognize one statement shape. It
 also accepts rows they refused, such as a local call that updates private
@@ -2991,31 +3000,19 @@ the threshold and the full final state, including heap and binding values.
 For `alias = obj`, a read of `obj.y` can therefore move across
 `alias.x = 2` even though a read of `obj.x` may change.
 
-The [property frame](../checker/Checker/Machine/PropertyFrame.lean) records the
-binding cells and resolved (object address, String key) pairs used by
-a row. Follow literal member chains one receiver at a time, including
-the base and RHS of a write. Retain the destination permission for a
-`var` assignment and the writable descriptor for a property assignment.
-Agreement on these reads suffices for the same threshold and update at
-a different store. A collision between resource keys only adds ordering.
+When the [interval scan](../checker/Checker/StaticSegment.lean) finds a
+dependency or a row without a frame, [the interval driver](../checker/Checker/JointDecision.lean)
+compares the [composed summaries](#statement-footprints) of the interval's two
+orders. It summarizes each row at the state it reaches in each order, so many
+writes to distinct keys of one object need one comparison instead of a proof
+per inversion. The result records whether any row used a promise, just as
+replay does.
 
-The [patch proof](../checker/Checker/Machine/PropertyPatch.lean) requires one
-matching descriptor on an ordinary receiver. With an existing writable
-data property, the guarded machine write equals a map changing only
-the value. It preserves key order, attributes and the enumeration
-revision. Two such maps on distinct keys commute even on one receiver.
-An insertion could change enumeration order and needs a separate law.
-
-For a nontrivial interval containing a literal member assignment,
-[the interval driver](../checker/Checker/JointDecision.lean) tries the common
-prefix’s ordinary budget. If it succeeds, build [one frame per source
-row](../checker/Checker/Machine/PropertyFrontier.lean) at its reached state.
-Run the existing [rank scan](../checker/Checker/StaticSegment.lean) on binding
-and property keys together. Disjoint patches preserve each other’s reads
-in both directions. The exchange proof covers all fuel bounds and
-leaves the same state for the tail. A successful scan needs no adjacent
-replay. If the prefix or a frame is unavailable or a dependency crosses,
-retain the existing interval and local proofs.
+If that comparison refuses, replay the adjacent swaps. Replay summarizes the
+earlier rows again for each swap, but it accepts intervals where only some
+pairs need a summary, and it names the pair that stops. An existing writable
+data property keeps its place in the key order. An insertion does not, so two
+new keys on one object never swap.
 
 A [retained call](../checker/Checker/Machine/Declaration.lean) produces the same
 update as a nonallocating declaration. It reads the callee cell and the

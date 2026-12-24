@@ -3481,7 +3481,6 @@ lean_library(
     deps = [
         ":checker_machine_footprint_known",
         ":checker_machine_live_bindings",
-        ":checker_machine_prefix",
     ],
 )
 
@@ -3630,7 +3629,6 @@ executable_test(
         ":checker_machine_compose",
         ":checker_machine_exchange",
         ":checker_machine_prefix",
-        ":checker_machine_property_frame",
         ":checker_script_replay_fixture",
     ],
 )
@@ -4564,79 +4562,11 @@ lean_library(
 )
 
 lean_library(
-    name = "checker_machine_property_patch",
-    testonly = False,
-    srcs = ["Checker/Machine/PropertyPatch.lean"],
-    module_system = True,
-    deps = [
-        ":checker_scalar_key",
-        "//devinfra/js/debundle:corejs_binding_update",
-        "//devinfra/js/debundle:corejs_guarded_property_write",
-    ],
-)
-
-lean_proof_test(
-    name = "machine_property_patch_axioms_test",
-    modules = ["Checker.Machine.PropertyPatch"],
-    required_theorems = [
-        "Debundle.Checker.MachineProperty.get",
-        "Debundle.Checker.MachineProperty.put",
-        "Debundle.Checker.MachineProperty.field_other",
-        "Debundle.Checker.MachineProperty.overwrite_comm",
-    ],
-    deps = [":checker_machine_property_patch"],
-)
-
-lean_library(
-    name = "checker_machine_property_frame",
-    testonly = False,
-    srcs = ["Checker/Machine/PropertyFrame.lean"],
-    module_system = True,
-    deps = [
-        ":checker_machine_own_write",
-        ":checker_machine_property_patch",
-    ],
-)
-
-lean_proof_test(
-    name = "machine_property_frame_axioms_test",
-    modules = ["Checker.Machine.PropertyFrame"],
-    required_theorems = [
-        "Debundle.Checker.MachineProperty.Patch.commute",
-        "Debundle.Checker.MachineProperty.Agree.across",
-        "Debundle.Checker.MachineProperty.frame?",
-    ],
-    deps = [":checker_machine_property_frame"],
-)
-
-lean_library(
-    name = "checker_machine_property_frontier",
-    testonly = False,
-    srcs = ["Checker/Machine/PropertyFrontier.lean"],
-    module_system = True,
-    deps = [
-        ":checker_machine_frontier",
-        ":checker_machine_property_frame",
-    ],
-)
-
-lean_proof_test(
-    name = "machine_property_frontier_axioms_test",
-    modules = ["Checker.Machine.PropertyFrontier"],
-    required_theorems = [
-        "Debundle.Checker.MachineProperty.exchange",
-        "Debundle.Checker.MachineProperty.collect",
-    ],
-    deps = [":checker_machine_property_frontier"],
-)
-
-lean_library(
     name = "checker_static_segment",
     testonly = False,
     srcs = ["Checker/StaticSegment.lean"],
     module_system = True,
     deps = [
-        ":checker_machine_property_frontier",
         ":checker_machine_region_frontier",
         ":checker_schedule_prepare",
     ],
@@ -4649,7 +4579,6 @@ lean_proof_test(
         "Debundle.Checker.MachineExchange.checkSegments?",
         "Debundle.Checker.MachineExchange.transfer",
         "Debundle.Checker.MachineExchange.interval?",
-        "Debundle.Checker.MachineExchange.propertyInterval?",
         "Debundle.Checker.MachineRegionExchange.exchange",
         "Debundle.Checker.MachineLiveBindings.analyze",
     ],

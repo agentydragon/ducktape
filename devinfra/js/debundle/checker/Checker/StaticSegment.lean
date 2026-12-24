@@ -1,6 +1,5 @@
 module
 
-public import Checker.Machine.PropertyFrontier
 public import Checker.Machine.RegionFrontier
 public import Checker.Schedule.Prepare
 
@@ -77,20 +76,6 @@ def interval? (us vs : List LinkedUnit) (f : Facts) (size : Nat) (slots : Schedu
       return ⟨fun s h eq => mixed s ⟨h,eq⟩⟩
   let ⟨cert⟩ ← segment? us vs f (some slots) path
   return ⟨fun s h _ n => cert.run s h n⟩
-
-/-- Once the common prefix supplies an ordinary reached store, the
-same rank check can use concrete field identities across aliases. -/
-def propertyInterval? (us vs : List LinkedUnit) (s : State World.probe) (slots : Schedule.Inventory) :
-    Except ScheduleIndex.Failure (PLift (∀ w d n,
-      Machine.runUnits (n+2) us (LinkedBehavior.linkState w d s) =
-      Machine.runUnits (n+2) vs (LinkedBehavior.linkState w d s))) := do
-  let some block := MachineProperty.collect s us | throw (.other "missing property frame")
-  let ⟨cert⟩ ← certify? (vs := vs) (enabled := @MachineProperty.Enabled)
-    (P := fun {w} t => ∃ d, t = LinkedBehavior.linkState w d s)
-    MachineProperty.exchange slots block.actions block.units (by
-      rintro w _ ⟨d,rfl⟩
-      exact block.ready w d)
-  return ⟨fun w d => cert _ ⟨d,rfl⟩⟩
 
 def checkSegments? (us vs : List LinkedUnit) : Option (PLift (EqualRuns us vs)) :=
   (segment? us vs).toOption.map fun ⟨cert⟩ => ⟨cert.machine⟩
