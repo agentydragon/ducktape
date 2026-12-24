@@ -63,7 +63,11 @@ private def record (ps : List PropDef) (batched : Bool) (ticks : Nat) : IO Unit 
 module bound the same name in the opposite order. A cached address gives
 no permission to write a frozen cell. -/
 private def indexedPublication : IO Unit := do
-  let e := Expr.arr [.obj [.init (.str "items") (.arr [.var "other", .unary .neg (.var "other")])]]
+  -- Allocate siblings and overwrite a field before publication. A late
+  -- refusal must leave the same starting state available for the retry.
+  let e := Expr.arr [.arr [.num 0], .obj [
+    .init (.str "items") (.arr [.num 1]),
+    .init (.str "items") (.arr [.var "other", .unary .neg (.var "other")])]]
   let p := Program.single [.decl .var "saved" e, .decl .const "other" (.num 7)]
   let .ok linked initial := link p (initialState World.probe p.regions []) | throw (IO.userError "link")
   let [u, _] := unitsOf linked | throw (IO.userError "schedule")

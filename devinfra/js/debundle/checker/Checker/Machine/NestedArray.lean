@@ -36,6 +36,10 @@ def leaf {e : Expr} (reg : s.region = r) (read : MachinePathArray.Input keep s e
   ⟨read.cost,s,reg,fun _ => pure (),fun _ => local_pure _,fun _ _ => rfl,
     fun _ _ t holds inside => ⟨t,rfl,holds,inside,fun n k => read.read t holds k n⟩⟩
 
+-- Inline cons, array and field so the caller can release an intermediate
+-- replay before checking the next element, allocating the array or writing
+-- the field. Retaining its next state would share the heap at each write.
+@[inline]
 def cons {e : Expr} {es : List Expr} {v : Val} {vs : List Val}
     (plain : e.argument.1 = false) (first : ReplayOn keep r s (.expr env e) (.val v))
     (tail : ReplayOn keep r first.next (.args env es) (.vals vs)) :
@@ -62,6 +66,7 @@ def cons {e : Expr} {es : List Expr} {v : Val} {vs : List Val}
       match vs with
       | [] | [_] | _ :: _ :: _ => rfl⟩
 
+@[inline]
 def array {es : List Expr} {vs : List Val} {a : Addr} {u : State World.probe}
     (away : r ≠ 0 ∧ keep r) (args : ReplayOn keep r s (.args env es) (.vals vs))
     (made : alloc (arrayObject vs) args.next = .ok a u) (region : u.region = r) :
@@ -99,6 +104,7 @@ def empty {a : Addr} (reg : s.region = r) :
   ⟨1,s,reg,fun _ => pure (),fun _ => local_pure _,fun _ _ => rfl,
     fun _ _ t holds inside => ⟨t,rfl,holds,inside,fun _ _ => rfl⟩⟩
 
+@[inline]
 def field {a : Addr} {e : Expr} {v : Val} {text : JSString} {key : String}
     {ps : List PropDef} {mid : State World.probe}
     (away : r ≠ 0 ∧ keep r) (own : a.region = r)
