@@ -1,44 +1,31 @@
 // @vitest-environment happy-dom
-import { afterEach, expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 
 import { create } from "@bufbuild/protobuf";
 import { timestampDate, timestampFromDate } from "@bufbuild/protobuf/wkt";
 
 import { AppService, SystemComponentState } from "../../app_service_pb";
-import { getSystemStatus } from "./system_status_client";
-import { rpcFetch, rpcRoute } from "../testing/connect_fetch";
+import { checked } from "./system_status_client";
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-  vi.restoreAllMocks();
-});
-
-it("decodes the generated AppService response", async () => {
-  const method = AppService.method.getSystemStatus;
-  const fetch = vi.fn(
-    rpcFetch([
-      rpcRoute(method, () =>
-        create(method.output, {
-          components: [
-            {
-              name: "Healthy component",
-              state: SystemComponentState.OK,
-              checkedAt: timestampFromDate(new Date("2026-01-01T00:00:00Z")),
-            },
-            {
-              name: "Down component",
-              state: SystemComponentState.DOWN,
-              detail: "UNAVAILABLE: fixture connection refused",
-              checkedAt: timestampFromDate(new Date("2026-01-01T00:00:00Z")),
-            },
-          ],
-        })
-      ),
-    ])
+it("decodes a health observation", () => {
+  const method = AppService.method.watchSystemStatus;
+  const components = checked(
+    create(method.output, {
+      components: [
+        {
+          name: "Healthy component",
+          state: SystemComponentState.OK,
+          checkedAt: timestampFromDate(new Date("2026-01-01T00:00:00Z")),
+        },
+        {
+          name: "Down component",
+          state: SystemComponentState.DOWN,
+          detail: "UNAVAILABLE: fixture connection refused",
+          checkedAt: timestampFromDate(new Date("2026-01-01T00:00:00Z")),
+        },
+      ],
+    })
   );
-  vi.stubGlobal("fetch", fetch);
-
-  const components = await getSystemStatus();
   expect(
     components.map(({ name, state, detail, checkedAt }) => ({
       name,
@@ -60,17 +47,7 @@ it("decodes the generated AppService response", async () => {
       checkedAt: new Date("2026-01-01T00:00:00Z"),
     },
   ]);
-  expect(
-    fetch.mock.calls.map(
-      ([input]) => new URL(input instanceof Request ? input.url : String(input), "http://test").pathname
-    )
-  ).toEqual(["/upstream/app/agentplane.app.AppService/GetSystemStatus"]);
 });
-
-it("treats an omitted components field as an empty list", async () => {
-  vi.stubGlobal(
-    "fetch",
-    rpcFetch([rpcRoute(AppService.method.getSystemStatus, () => create(AppService.method.getSystemStatus.output))])
-  );
-  await expect(getSystemStatus()).resolves.toEqual([]);
+it("accepts an empty health observation", () => {
+  expect(checked(create(AppService.method.watchSystemStatus.output))).toEqual([]);
 });

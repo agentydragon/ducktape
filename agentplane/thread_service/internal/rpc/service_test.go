@@ -138,6 +138,16 @@ func TestAuthoredThread(t *testing.T) {
 	if err != nil || !proto.Equal(old.Message, first.Message) {
 		t.Fatalf("old: %v %v", old, err)
 	}
+	observer, err := app.WatchThread(ctx, &pb.WatchThreadRequest{ThreadId: id, AfterChange: second.Message.Change, IncludeThread: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if update, err := observer.Recv(); err != nil || !proto.Equal(update.Message, updated.Message) {
+		t.Fatalf("browser replay: %v %v", update, err)
+	}
+	if snapshot, err := observer.Recv(); err != nil || !proto.Equal(snapshot.Thread, latest.Thread) {
+		t.Fatalf("browser checkpoint: %v %v", snapshot, err)
+	}
 	if _, err := app.RevokeParticipant(ctx, &pb.RevokeParticipantRequest{ThreadId: id, Agent: agent}); err != nil {
 		t.Fatal(err)
 	}
@@ -146,6 +156,9 @@ func TestAuthoredThread(t *testing.T) {
 	}
 	if _, err := actions.PostThreadMessage(asAgent, post); status.Code(err) != codes.NotFound {
 		t.Fatalf("revoked: %v", err)
+	}
+	if revoked, err := observer.Recv(); err != nil || !revoked.GetThread().GetRevoked() {
+		t.Fatalf("revocation: %v %v", revoked, err)
 	}
 	if _, err := watch.Recv(); status.Code(err) != codes.NotFound {
 		t.Fatalf("watch after revocation: %v", err)

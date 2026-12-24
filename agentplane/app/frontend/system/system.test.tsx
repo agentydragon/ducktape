@@ -9,6 +9,7 @@ import { Code } from "@connectrpc/connect";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 
 import {
+  AppService,
   JournalStore,
   GetJournalStatsResponseSchema,
   SystemComponentState,
@@ -18,18 +19,28 @@ import { MigrationService } from "../../../proto/migrations_pb";
 import { rpcFetch } from "../testing/connect_fetch";
 import { rpcWatchRoute, type ServedRpcWatch } from "../testing/rpc_watch";
 import type { CheckedComponentStatus } from "./system_status_client";
-import * as systemStatusClient from "./system_status_client";
 import { SystemStatus } from "./system";
+
+let health: ServedRpcWatch<typeof AppService.method.watchSystemStatus>[];
+let initial: CheckedComponentStatus[] | null;
+let journal: ReturnType<typeof makeStats>;
+const makeStats = () => create(GetJournalStatsResponseSchema);
 
 const mounted: Array<{ root: ReturnType<typeof createRoot>; container: HTMLDivElement }> = [];
 let migrationWatches: ServedRpcWatch<typeof MigrationService.method.watchMigrations>[];
 let samplerMigrationWatches: ServedRpcWatch<typeof MigrationService.method.watchMigrations>[];
 beforeEach(() => {
   vi.useFakeTimers();
-  vi.spyOn(systemStatusClient, "getJournalStats").mockResolvedValue(create(GetJournalStatsResponseSchema));
+  initial = [];
+  journal = makeStats();
+  const checks = rpcWatchRoute(AppService.method.watchSystemStatus, (w) =>
+    initial ? w.send({ components: initial }) : w.refuse(Code.Unavailable, "test upstream unavailable")
+  );
+  health = checks.served;
+  const stats = rpcWatchRoute(AppService.method.watchJournalStats, (w) => w.send(journal));
   const history = rpcWatchRoute(MigrationService.method.watchMigrations, undefined, "history");
   const sampler = rpcWatchRoute(MigrationService.method.watchMigrations, undefined, "sampler");
-  vi.stubGlobal("fetch", rpcFetch([history.route, sampler.route]));
+  vi.stubGlobal("fetch", rpcFetch([history.route, sampler.route, checks.route, stats.route]));
   migrationWatches = history.served;
   samplerMigrationWatches = sampler.served;
 });
@@ -72,11 +83,8 @@ async function render(): Promise<HTMLDivElement> {
   return container;
 }
 
-/** `getSystemStatus` answering its successive calls with the given lists. */
-function answer(...lists: CheckedComponentStatus[][]) {
-  const get = vi.spyOn(systemStatusClient, "getSystemStatus");
-  for (const data of lists) get.mockResolvedValueOnce(data);
-  return get;
+function answer(list: CheckedComponentStatus[]) {
+  initial = list;
 }
 
 /** The section a service's own name heads. */
@@ -103,18 +111,18 @@ it("lists each component with its state and why it is down", async () => {
   expect(down).toContain(DOWN.detail);
 });
 
-it("asks again every 15 seconds and shows the newer answer", async () => {
-  const get = answer([DOWN], [HEALTHY]);
+it("replaces a health snapshot on the same stream", async () => {
+  answer([DOWN]);
   const container = await render();
   expect(rowOf(container, DOWN.name)).toBeDefined();
-  await act(async () => vi.advanceTimersByTimeAsync(15_000));
-  expect(get).toHaveBeenCalledTimes(2);
+  await act(async () => health[0]!.send({ components: [HEALTHY] }));
+  expect(health).toHaveLength(1);
   expect(rowOf(container, HEALTHY.name)).toBeDefined();
   expect(container.textContent).not.toContain(DOWN.name);
 });
 
 it("reports a failed read instead of an empty list", async () => {
-  vi.spyOn(systemStatusClient, "getSystemStatus").mockRejectedValue(new Error("test upstream unavailable"));
+  initial = null;
   const container = await render();
   expect(container.querySelector('[role="alert"]')?.textContent).toContain("test upstream unavailable");
 });
@@ -124,17 +132,15 @@ it("keeps APB sizes, unknown metadata, and a missing store distinct", async () =
     { ...HEALTHY, journalStore: JournalStore.SAMPLER },
     { ...DOWN, journalStore: JournalStore.HISTORY },
   ]);
-  vi.mocked(systemStatusClient.getJournalStats).mockResolvedValue(
-    create(GetJournalStatsResponseSchema, {
-      sampler: {
-        measuredAt: CHECKED_AT,
-        blocks: 3n,
-        apbBlocks: 2n,
-        apbBytes: 1024n,
-        apbUncompressedBytes: 8192n,
-      },
-    })
-  );
+  journal = create(GetJournalStatsResponseSchema, {
+    sampler: {
+      measuredAt: CHECKED_AT,
+      blocks: 3n,
+      apbBlocks: 2n,
+      apbBytes: 1024n,
+      apbUncompressedBytes: 8192n,
+    },
+  });
   const view = await render();
   const sampler = sectionOf(view, HEALTHY.name);
   const history = sectionOf(view, DOWN.name);

@@ -249,6 +249,9 @@ the stream; a successful review leaves it open. A stalled send is bounded by fiv
 
 ## Returned facts
 
+Operator resource watches send a summary batch or a single Sandbox detail immediately,
+then sample again 30 seconds after each delivery. Each read rechecks authorization.
+
 - `target` is the Sandbox object's immutable identity; a runner Pod or VM incarnation UID is separate.
 - Diagnostic fields include creation time, bootstrap binding, preset, controller lifecycle phase, idle
   suspension settings and blockers, raw Sandbox status, and the current Pod. Pod diagnostics are

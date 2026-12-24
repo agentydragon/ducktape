@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"reflect"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/hostresources"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
@@ -12,6 +13,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -223,4 +225,36 @@ func filesystemWarning(reading *environmentpb.ResourceReading, capacity, free in
 		result = resourceWarning(reading, environmentpb.EnvironmentResourceWarning_REASON_LOW_INODES, *freeInodes == 0)
 	}
 	return result
+}
+
+// Resource measurements are point samples. Each stream has at most one read in flight.
+func watchResources[Request, Response any](request *Request, stream grpc.ServerStreamingServer[Response], read func(context.Context, *Request) (*Response, error)) error {
+	ctx := stream.Context()
+	for {
+		if err := auth.RevalidateStream(ctx); err != nil {
+			return err
+		}
+		call, cancel := context.WithTimeout(ctx, 30*time.Second)
+		value, err := read(call, request)
+		cancel()
+		if err != nil {
+			return err
+		}
+		if err := sendEnvironmentWatch(ctx, stream.Send, value); err != nil {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return status.FromContextError(ctx.Err()).Err()
+		case <-time.After(30 * time.Second):
+		}
+	}
+}
+
+func (s *Service) WatchEnvironmentResources(request *environmentpb.GetEnvironmentResourcesRequest, stream grpc.ServerStreamingServer[environmentpb.GetEnvironmentResourcesResponse]) error {
+	return watchResources(request, stream, s.GetEnvironmentResources)
+}
+
+func (s *Service) WatchEnvironmentResourceSummaries(request *environmentpb.BatchGetEnvironmentResourceSummariesRequest, stream grpc.ServerStreamingServer[environmentpb.BatchGetEnvironmentResourceSummariesResponse]) error {
+	return watchResources(request, stream, s.BatchGetEnvironmentResourceSummaries)
 }

@@ -42,6 +42,7 @@ type SessionReader interface {
 
 // Updates reports the state of the connection that delivers database notifications.
 type Updates interface {
+	SubscribeKey(string, ...string) (<-chan struct{}, func(), error)
 	Connected() bool
 	Subscribe(channels ...string) (<-chan struct{}, func(), error)
 }

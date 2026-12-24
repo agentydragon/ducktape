@@ -437,35 +437,49 @@ registerRoutes(
       ],
     })
   ),
-  rpcRoute(AppService.method.getJournalStats, () => ({
-    sampler: {
-      measuredAt: timestampAgo(60000),
-      sessions: 10n,
-      blocks: 25n,
-      classifiedBlocks: 25n,
-      storedBytes: 1536n,
-      apbBlocks: 20n,
-      apbBytes: 1024n,
-      apbUncompressedBytes: 4096n,
-    },
-  })),
-  rpcRoute(AppService.method.getSystemStatus, () => ({
-    components: [
-      {
-        name: "Sampler",
-        journalStore: JournalStore.SAMPLER,
-        state: SystemComponentState.OK,
-        checkedAt: timestampAgo(4000),
-      },
-      {
-        name: "History Service",
-        journalStore: JournalStore.HISTORY,
-        state: SystemComponentState.DOWN,
-        detail: "UNAVAILABLE: connection refused",
-        checkedAt: timestampAgo(4000),
-      },
-    ],
-  })),
+  rpcRoute(AppService.method.watchJournalStats, (_, signal) =>
+    rpcWatch(
+      [
+        {
+          sampler: {
+            measuredAt: timestampAgo(60000),
+            sessions: 10n,
+            blocks: 25n,
+            classifiedBlocks: 25n,
+            storedBytes: 1536n,
+            apbBlocks: 20n,
+            apbBytes: 1024n,
+            apbUncompressedBytes: 4096n,
+          },
+        },
+      ],
+      signal
+    )
+  ),
+  rpcRoute(AppService.method.watchSystemStatus, (_, signal) =>
+    rpcWatch(
+      [
+        {
+          components: [
+            {
+              name: "Sampler",
+              journalStore: JournalStore.SAMPLER,
+              state: SystemComponentState.OK,
+              checkedAt: timestampAgo(4000),
+            },
+            {
+              name: "History Service",
+              journalStore: JournalStore.HISTORY,
+              state: SystemComponentState.DOWN,
+              detail: "UNAVAILABLE: connection refused",
+              checkedAt: timestampAgo(4000),
+            },
+          ],
+        },
+      ],
+      signal
+    )
+  ),
   // History is down in this mock: the first watch delivers one status and drops, and later ones are refused, so the
   // System page keeps that status as Last seen.
   rpcRoute(
@@ -723,24 +737,29 @@ registerRoutes(
       ? { actionRequest: create(ActionRequestSchema, { ...request, state: ActionState.ALLOWED, version: 2n }) }
       : fail(Code.NotFound, "Action request not found");
   }),
-  rpcRoute(EnvironmentService.method.getEnvironmentResources, (input) => {
+  rpcRoute(EnvironmentService.method.watchEnvironmentResources, (input, signal) => {
     const sandbox = sandboxByUid(input.environmentUid);
-    return sandbox ? visualResources(sandbox) : undefined;
+    return rpcWatch(sandbox ? [visualResources(sandbox)] : [], signal);
   }),
-  rpcRoute(EnvironmentService.method.batchGetEnvironmentResourceSummaries, (input) => {
+  rpcRoute(EnvironmentService.method.watchEnvironmentResourceSummaries, (input, signal) => {
     const { environmentUids } = input;
-    return create(BatchGetEnvironmentResourceSummariesResponseSchema, {
-      items: environmentUids.map((uid) => {
-        const sandbox = sandboxByUid(uid);
-        if (!sandbox) return { environmentUid: uid, status: ResourceStatus.NOT_FOUND };
-        const resources = visualResources(sandbox);
-        return {
-          environmentUid: uid,
-          status: resources.status,
-          warnings: resources.readings.flatMap(({ warning }) => (warning ? [warning] : [])),
-        };
-      }),
-    });
+    return rpcWatch(
+      [
+        create(BatchGetEnvironmentResourceSummariesResponseSchema, {
+          items: environmentUids.map((uid) => {
+            const sandbox = sandboxByUid(uid);
+            if (!sandbox) return { environmentUid: uid, status: ResourceStatus.NOT_FOUND };
+            const resources = visualResources(sandbox);
+            return {
+              environmentUid: uid,
+              status: resources.status,
+              warnings: resources.readings.flatMap(({ warning }) => (warning ? [warning] : [])),
+            };
+          }),
+        }),
+      ],
+      signal
+    );
   }),
   rpcRoute(EnvironmentService.method.watchRuntimeDiagnostics, (input, signal) =>
     rpcWatch(
@@ -881,6 +900,15 @@ registerRoutes(
       { messageId: "first", position: 1n, revision: 2n, body: "Compare the last **two days** of WAL growth." },
     ],
   })),
+  rpcRoute(ThreadService.method.watchThread, ({ threadId }, signal) => {
+    const checkpoint = { thread: { threadId, agent: { name: "public-coder" } } };
+    return liveRpcWatch(
+      ThreadService.method.watchThread,
+      [checkpoint],
+      () => [{ message: postedMessages[0]! }, checkpoint],
+      signal
+    );
+  }),
   rpcRoute(ThreadService.method.postThreadMessage, async (input) => {
     postKeys.push(input.idempotencyKey);
     if (!navigator.onLine) return fail(Code.Unavailable, "Could not post message");
@@ -889,6 +917,7 @@ registerRoutes(
     const position = String(postedMessages.length + 3);
     const message = { messageId: position, position: BigInt(position), revision: 1n, body: text };
     postedMessages.unshift(message);
+    publishStreams(ThreadService.method.watchThread);
     return { message };
   }),
   rpcRoute(ThreadService.method.readThreadMessage, () => ({
