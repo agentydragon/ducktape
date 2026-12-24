@@ -179,7 +179,16 @@ async def launcher_drives_only_the_sandbox_it_launched(
         read = await launcher.submit(
             "history",
             "read_session_events",
-            {**session, "turns": {"turn_ids": [turn.turn_id]}, "limit": 1000},
+            {
+                **session,
+                "turns": {"turn_ids": [turn.turn_id]},
+                "kinds": [
+                    "EVENT_KIND_HARNESS_USER_MESSAGE_CONFIRMED",
+                    "EVENT_KIND_ITEM_STARTED",
+                    "EVENT_KIND_ITEM_COMPLETED",
+                ],
+                "limit": 1000,
+            },
             title="Read a test Session's turn",
             wait=True,
         )

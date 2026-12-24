@@ -538,16 +538,28 @@ async def test_parent_cli_delegates_to_native_and_central_children(
                 listed = await list_turns(child)
                 turns = list(reversed(listed.turns))
                 assert [turn.status for turn in turns] == [event_pb2.TURN_STATUS_COMPLETED] * len(expected)
+                # The CLI's output reaches the test through the parent's exec_command output, which
+                # Codex truncates, so the read leaves out the bulky kinds (boundary records, deltas).
                 read = await succeeded(
                     "history",
                     "read_session_events",
                     session_id=child,
                     turns={"turn_ids": [turn.turn_id for turn in turns]},
+                    kinds=TURN_SUMMARY_KINDS,
                     limit=1000,
                 )
                 page = Parse(json.dumps(read), history_service_pb2.ReadSessionEventsResponse())
                 assert len(page.entries) < 1000
                 assert (turn_answers(page), confirmed_inputs(page)) == (expected, inputs)
+
+
+TURN_SUMMARY_KINDS = [
+    "EVENT_KIND_HARNESS_USER_MESSAGE_CONFIRMED",
+    "EVENT_KIND_TURN_STARTED",
+    "EVENT_KIND_ITEM_STARTED",
+    "EVENT_KIND_ITEM_COMPLETED",
+    "EVENT_KIND_TURN_COMPLETED",
+]
 
 
 def turn_answers(page: history_service_pb2.ReadSessionEventsResponse) -> list[str]:
