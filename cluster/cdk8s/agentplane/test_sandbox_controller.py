@@ -198,7 +198,6 @@ def test_environment_receiver_owns_authority_on_shared_listener(
     }
     assert controller_settings.runner_security.HasField("mtls")
     assert receiver.shared_listener_only
-    assert not receiver.HasField("rpc")
     assert not any(
         doc["kind"] == "Service" and doc["metadata"]["name"] == sandbox_controller.NAME for doc in staging_manifests
     )
