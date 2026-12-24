@@ -3939,9 +3939,23 @@ lean_library(
     ],
 )
 
+lean_library(
+    name = "checker_machine_footprint_budget",
+    testonly = False,
+    srcs = ["Checker/Machine/Footprint/Budget.lean"],
+    module_system = True,
+    private_deps = [":checker_machine_footprint_known"],
+    deps = [
+        ":checker_machine_declaration",
+        ":checker_machine_footprint_summary",
+        ":checker_promise_domain",
+    ],
+)
+
 lean_proof_test(
     name = "checker_machine_footprint_axioms_test",
     modules = [
+        "Checker.Machine.Footprint.Budget",
         "Checker.Machine.Footprint.Known",
         "Checker.Machine.Footprint.Summary",
         "Checker.Machine.Footprint.Trace",
@@ -3951,14 +3965,27 @@ lean_proof_test(
         "Debundle.Checker.Footprint.Known.step",
         "Debundle.Checker.Footprint.Trace.append",
         "Debundle.Checker.Footprint.Trace.same?",
+        "Debundle.Checker.Footprint.budget?",
+        "Debundle.Checker.Footprint.hostlessBudget?",
         "Debundle.Checker.Footprint.keepsLayout",
         "Debundle.Checker.Footprint.keepsRows",
         "Debundle.Checker.Footprint.summary?",
     ],
     deps = [
+        ":checker_machine_footprint_budget",
         ":checker_machine_footprint_known",
         ":checker_machine_footprint_summary",
         ":checker_machine_footprint_trace",
+    ],
+)
+
+executable_test(
+    name = "checker_machine_footprint_budget_test",
+    src = "Checker/Machine/Test/FootprintBudgetTest.lean",
+    module_system = True,
+    deps = [
+        ":checker_machine_compose",
+        "//devinfra/js/debundle:corejs_state_match",
     ],
 )
 
@@ -4411,6 +4438,7 @@ lean_library(
         ":checker_machine_base_class",
         ":checker_machine_declaration",
         ":checker_machine_dense_spread",
+        ":checker_machine_footprint_budget",
         ":checker_machine_host_free",
         ":checker_machine_literal_budget",
         ":checker_machine_object",

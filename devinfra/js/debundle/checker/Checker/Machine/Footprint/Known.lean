@@ -131,10 +131,10 @@ structure Known (ps : List HostPromise) (ready : State World.probe) (pre : List 
 
 @[expose] def Known.holds (k : Known ps ready pre) : Point → Bool := k.facts.holds
 
-private theorem view_link (w : World) (d : Display) (s : State World.probe) (p : Point) :
+theorem view_link (w : World) (d : Display) (s : State World.probe) (p : Point) :
     p.view (linkState w d s) = p.view s := by cases p <;> rfl
 
-private theorem runAll_link (w : World) (d : Display) (es : List Edit) (s : State World.probe) :
+theorem runAll_link (w : World) (d : Display) (es : List Edit) (s : State World.probe) :
     runAll es (linkState w d s) = linkState w d (runAll es s) := by
   induction es generalizing s with
   | nil => rfl

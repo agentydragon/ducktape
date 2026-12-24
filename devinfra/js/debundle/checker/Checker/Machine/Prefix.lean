@@ -1,6 +1,7 @@
 module
 
 public import Checker.Machine.Declaration
+public import Checker.Machine.Footprint.Budget
 public import Checker.Machine.HostFree
 public import Checker.Machine.DenseSpread
 public import Checker.Machine.BaseClass
@@ -117,7 +118,8 @@ def sharedRow? (s : State World.probe) (u : LinkedUnit) : Option (MachineDeclara
     MachineDeclaration.function? s u <|> MachineDeclaration.literalObject? s u <|>
     MachineObject.check? s u <|> MachineOwnWrite.check? s u
 
-def ordinary? (nativeSpread : Bool) (s : State World.probe) (u : LinkedUnit) :
+/-- The rules by statement form, for what has no summary. -/
+def formRow? (nativeSpread : Bool) (s : State World.probe) (u : LinkedUnit) :
     Option (MachineDeclaration.Budget s u) :=
   let ordinaryArray := match u.stmt with
     | .decl .const _ (.arr es) | .expr (.arr es) => es.all fun e => e.literalValue?.isSome || (e matches .var _ | .get .. | .binary ..)
@@ -127,6 +129,12 @@ def ordinary? (nativeSpread : Bool) (s : State World.probe) (u : LinkedUnit) :
     MachineDenseSpread.sparseBudget? s u <|>
     (if nativeSpread || ordinaryArray then MachineDenseSpread.arrayBudget? s u else none)
     <|> HostFree.budget? s u
+
+/-- The exact budget of a statement that needs no host promise. A summary
+gives it wherever the interpreter can follow the statement. -/
+def ordinary? (nativeSpread : Bool) (s : State World.probe) (u : LinkedUnit) :
+    Option (MachineDeclaration.Budget s u) :=
+  Footprint.hostlessBudget? s u <|> formRow? nativeSpread s u
 
 def prefixBudget? (s : State World.probe) (us : List LinkedUnit) (nativeSpread := true) :
     Option (PrefixBudget s us) :=

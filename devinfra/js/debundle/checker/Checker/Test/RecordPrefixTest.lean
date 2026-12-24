@@ -137,7 +137,8 @@ private def partialAgreement : IO Unit := do
   let program (host : Bool) := Program.single [
     .decl .const "angle" (if host then .get (.prim (.globalRef "Math") []) (.str "PI") else .num 7),
     .decl .const "flag" (.bool true),
-    .ite (.var "flag") (.expr (.get (.prim (.globalRef "Math") []) (.str "PI"))) (.expr (.num 2))]
+    -- No budget covers an inherited lookup.
+    .ite (.var "flag") (.expr (.get (.obj []) (.str "missing"))) (.expr (.num 2))]
   let world := HostPremises.ecmascript.specialize World.probe
   for (left,right) in [(true,true),(true,false),(false,true)] do
     let pair ← IO.ofExcept (checkProbePair (program left) (program right))
