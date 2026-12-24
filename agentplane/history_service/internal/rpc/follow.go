@@ -46,7 +46,10 @@ func (s *Service) FollowSession(request *historypb.FollowSessionRequest, stream 
 	if err != nil {
 		return err
 	}
-	call := &followCall{service: s, reader: reader, stream: stream, sessionID: sessionID, request: request, through: after}
+	call := &followCall{
+		service: s, reader: reader, stream: stream, sessionID: sessionID, request: request, through: after,
+		view: storage.NewFollowView(request.GetView(), after),
+	}
 	initial := true
 	for {
 		if leased.Err() != nil {
@@ -81,6 +84,7 @@ type followCall struct {
 	sessionID uuid.UUID
 	request   *historypb.FollowSessionRequest
 	through   uint64
+	view      *storage.FollowView
 	// removedThrough is the position of the last removal this stream reported.
 	removedThrough uint64
 }
@@ -119,7 +123,7 @@ func (c *followCall) catchUp(ctx context.Context, initial bool) error {
 	sentFrame := false
 	for {
 		readCtx, cancel := context.WithTimeout(ctx, c.service.requestTimeout)
-		page, err := c.reader.History.ReadFollowEntries(readCtx, c.sessionID, c.through, c.request.GetKinds(), wantsSettlements(c.request.GetKinds()), c.request.GetView())
+		page, err := c.reader.History.ReadFollowEntries(readCtx, c.sessionID, c.through, c.request.GetKinds(), wantsSettlements(c.request.GetKinds()), c.view)
 		if err != nil {
 			err = failure(readCtx, err)
 		}
