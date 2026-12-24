@@ -1,5 +1,4 @@
-import { appActionRendering } from "../actions/rendering/index";
-import { ActionRenderingContext } from "../actions/rendering/dispatch";
+import { ActionRenderingChunk, ActionRenderingContext } from "../actions/rendering/dispatch";
 import { ActionIcon, Stack, Text, Title } from "@mantine/core";
 import { IconMenu2 } from "../ui/icons";
 import { type JSX, Suspense, useCallback, useEffect, useMemo, useState } from "react";
@@ -36,6 +35,11 @@ const SystemStatus = lazyScreen(async () => (await import("../system/system")).S
 const ThreadIndex = lazyScreen(async () => (await import("../sessions/authored")).ThreadIndex);
 const ThreadPage = lazyScreen(async () => (await import("../sessions/page")).ThreadPage);
 const VolumesPage = lazyScreen(async () => (await import("../sandboxes/volumes")).VolumesPage);
+
+// Most of what Action views weigh, so the first load leaves them out; one with no Action to show never fetches them.
+const APP_ACTION_RENDERING = new ActionRenderingChunk(
+  async () => (await import("../actions/rendering/index")).appActionRendering
+);
 
 // Hash routing: the API serves the bundle at "/" only, so no path has to reach the server.
 function sandboxPath(name: string): string {
@@ -216,7 +220,7 @@ function AppRoutes(): JSX.Element {
 
 export default function App(): JSX.Element {
   return (
-    <ActionRenderingContext.Provider value={appActionRendering}>
+    <ActionRenderingContext.Provider value={APP_ACTION_RENDERING}>
       <ThreadSyncContext.Provider value={threadSync}>
         <HashRouter>
           <RoutedThreadsLiveProvider>

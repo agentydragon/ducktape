@@ -200,6 +200,7 @@ agentplane_vitest_test(
         "//agentplane/action_service/api/contracts:action_service_pb",
         "//agentplane/action_service/api/contracts:execution_profile_mode_pb",
         "//agentplane/action_service/api/contracts:operator_action_service_pb",
+        "//agentplane/app/frontend/actions/rendering:dispatch",
         "//agentplane/app/frontend/actions/testing:harness",
         "//agentplane/app/frontend/testing:connect_fetch",
     ],

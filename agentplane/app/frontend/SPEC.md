@@ -52,6 +52,12 @@ It also leaves out every screen but Home, and the Settings dialog: each loads th
 opens. If one cannot load, as when a tab from before a rollout asks for code the new build lacks,
 its place shows the error and a Reload button, and the sidebar and other routes keep working.
 
+The first load also leaves out the Action renderers, fetched when the first Action view opens:
+until they arrive, a pending queue shows its heading without rows. If they cannot load, every
+Action shows the generic view of an Action without a renderer, which offers no decision buttons on
+its compact card. A pending queue then says so above its rows and offers a reload; the full card
+keeps its buttons.
+
 ## Agent messages
 
 Links in agent-written Markdown open in a new tab or window, leaving the thread open. Completed
