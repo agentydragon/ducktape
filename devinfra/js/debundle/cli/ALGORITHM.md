@@ -3047,7 +3047,24 @@ distinct numeric fields after an independent call. The
 [batched plan](https://app.buildbuddy.io/invocation/edfec790-8882-443b-96de-61687aac1921)
 took 3.75 ms in the same Lean profiler sweep. Both accepted all six
 widths from 8 to 8,192. These timings cover the host allocation planner
-alone. The separate `MachineObject` declaration check still writes each field.
+alone.
+
+The [declaration checker](../checker/Checker/Machine/Object.lean)
+uses the same ordered descriptors and erased `MachineLiteralObject.Writes`
+trace. `MachineObject.writesRun` proves the fuel boundary up to the empty
+property list. The nested planner consumes its final property step there.
+For a declaration, the checker runs the usual four-step continuation on
+the finished object, including the destination write. A frozen `var`
+still fails. The trace also supplies the publication and region proofs
+for declarations with literal names. Computed keys still require the
+sequential checker and cannot supply those stronger proofs.
+
+In [five paired Lean profiler sweeps](https://app.buildbuddy.io/invocation/04c0aeff-3138-4ec4-bc7f-bad051383bed)
+of `MachineObject.check?` on synthetic numeric records, median time fell
+from 822 to 2.76 ms for 8,192 fields and from 43.4 to 0.434 ms for
+2,048 fields. The eight-field control took 9.92 and 6.02 µs respectively.
+Both versions returned identical fuel thresholds and full states at all
+nine widths, including empty and single-field records.
 
 During [host rotation](../checker/Checker/RotationObservation.lean),
 try two reusable proofs for declarations crossing delayed actions.

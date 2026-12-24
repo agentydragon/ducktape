@@ -3250,10 +3250,7 @@ lean_library(
     testonly = False,
     srcs = ["Checker/Machine/LiteralObject.lean"],
     module_system = True,
-    deps = [
-        ":checker_machine_literal_budget",
-        ":checker_machine_object",
-    ],
+    deps = [":checker_machine_literal_budget"],
 )
 
 lean_library(
@@ -4606,6 +4603,7 @@ lean_library(
         ":checker_machine_class_world",
         ":checker_machine_declaration",
         ":checker_machine_literal_budget",
+        ":checker_machine_literal_object",
         ":checker_machine_projection",
         ":checker_machine_region",
     ],
@@ -4637,6 +4635,9 @@ lean_proof_test(
         "Debundle.Checker.MachineLiteralBudget.numeric?",
         "Debundle.Checker.MachineLiteralBudget.check?",
         "Debundle.Checker.MachineObject.initStep",
+        "Debundle.Checker.MachineObject.writesRun",
+        "Debundle.Checker.MachineObject.publication?",
+        "Debundle.Checker.MachineObject.budget?",
         "Debundle.Checker.MachineObject.check?",
     ],
     deps = [
@@ -9357,9 +9358,11 @@ executable_test(
         ":checker_host_allocation",
         ":checker_host_rotation",
         ":checker_machine_batch",
+        ":checker_machine_object",
         ":checker_machine_private_reset",
         ":checker_record_rotation",
         ":checker_startup_transfer",
+        "//devinfra/js/debundle:corejs_state_match",
         "//devinfra/js/debundle/native_js:input",
     ],
 )
