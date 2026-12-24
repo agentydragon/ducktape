@@ -1,3 +1,5 @@
 entry.mjs
 replaced.mjs
 grown.mjs
+constructed.mjs
+replaced_constructor.mjs

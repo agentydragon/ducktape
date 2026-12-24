@@ -29,7 +29,7 @@ def quietEnter : Control → Bool
   | .expr _ e =>
     match e with
     | .undef | .null | .bool _ | .num _ | .str _ | .host _ | .this | .arr _ | .get .. | .chain .. | .assign ..
-    | .assignOp .. | .call .. | .callMethod .. | .binary .. | .logical .. | .cond .. | .seq .. | .prim .. => true
+    | .assignOp .. | .call .. | .callMethod .. | .new .. | .binary .. | .logical .. | .cond .. | .seq .. | .prim .. => true
     | .unary op a => !(op matches .typeof) || !(a matches .var _)
     | _ => false
   | .args .. | .target .. | .props .. | .members .. | .stmts .. => true
@@ -80,7 +80,7 @@ def hostless : Ret → Bool
   | _ => false
 
 def quietResume (r : Ret) : Frame → Bool
-  | .objectDone _ | .getBase .. | .chainBase .. | .assignTarget .. | .callCallee .. | .methodBase .. | .binaryLeft ..
+  | .objectDone _ | .getBase .. | .chainBase .. | .assignTarget .. | .callCallee .. | .newCallee .. | .methodBase .. | .binaryLeft ..
   | .seqLeft .. | .argTail _ | .targetBase .. | .targetKey _ | .propsRest .. | .exprStmt | .retStmt | .breakScope
   | .membersCons _ | .labelScope _ | .labelContinue _ | .throwStmt | .catch .. | .finally .. | .afterFinally _ | .stmtsRest .. => true
   | .propKey _ _ (.init ..) => true
@@ -157,7 +157,7 @@ theorem blind_resume {w : World} {r : Ret} {f : Frame} (ok : quietResume r f = t
     cases p <;> first
       | (cases ok; done)
       | (cases r <;> (simp only [resume, Ret.val?, mismatch, toKey]; blind))
-  | objectDone | getBase | chainBase | assignTarget | callCallee | methodBase | binaryLeft | seqLeft | argTail
+  | objectDone | getBase | chainBase | assignTarget | callCallee | newCallee | methodBase | binaryLeft | seqLeft | argTail
   | targetBase | targetKey | propsRest | membersCons | exprStmt | retStmt | breakScope | labelScope | labelContinue | throwStmt
   | «catch» | «finally» | afterFinally | stmtsRest =>
     cases r <;> (simp only [resume, Ret.val?, Ret.vals?, Ret.ref?, Ret.unit?, Ret.flow?, Ret.keys?, mismatch, give]; blind)
@@ -375,6 +375,8 @@ private def resumeClosed? (answers : Answers) (n : Nat) (call : Calls n) (eval :
     return (← (← call s value receiver vs).then_
       (g := fun w v => (pure (.chain env tail v .undef false, []) : M w Next)) fun _ _ => blind_pure _).cast
       fun _ _ _ _ _ => rfl
+  | .newArgs callee, .vals vs => do
+    return (giveOpen (← (← construct? n callee vs).lift?)).cast fun _ _ _ _ _ => rfl
   | .getKey base, .val key => do
     return (giveOpen (← get? answers n base key)).cast fun _ _ _ _ _ => rfl
   | f, r => do (← resumeLiteral? answers n eval r f s).lift?

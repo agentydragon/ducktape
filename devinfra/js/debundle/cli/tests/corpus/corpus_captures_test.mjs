@@ -362,9 +362,24 @@ test("a counter advances past local calls of intrinsics that a promise identifie
   runSpec("captures_promised_calls", { equivalence: "up-to-stop", modules });
 });
 
+test("a counter advances past local calls that construct promised intrinsics", async () => {
+  const layout = {
+    equivalence: "all-outcomes",
+    entry: "constructed.mjs",
+    config: "constructed.yaml",
+    modules: ["counter.yaml", "instances.yaml"],
+  };
+  const { entry, importOutput } = runSpec("captures_promised_calls", { ...layout, flags: assuming });
+  for (const api of [await import(entry), await importOutput()]) {
+    assert.deepEqual({ ...api }, { cache: new Map(), words: /a+/g, first: 1, calls: 1 });
+  }
+  runSpec("captures_promised_calls", { ...layout, expected: 1 });
+});
+
 for (const [source, config, modules] of [
   ["replaced", "early", ["choice.yaml", "replacement.yaml"]],
   ["grown", "early_lock", ["lock.yaml", "growth.yaml"]],
+  ["replaced_constructor", "early_instance", ["instance.yaml", "constructor.yaml"]],
 ]) {
   test(`a promised call cannot pass the write that it depends on in ${source}.mjs`, () => {
     const { verdict } = runSpec("captures_promised_calls", {

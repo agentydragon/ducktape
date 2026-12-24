@@ -221,6 +221,24 @@ public def main : IO Unit := do
       ("frozen prototype", invoke "Object" "freeze" [member "Object" "prototype"]),
       ("primitive prototype", invoke "Object" "create" [.num 1]), ("random number", invoke "Math" "random" [])] do
     check s!"refused {name}" .opaque [const "seen" look, label] (ps := members)
+  -- [[Construct]] on an intrinsic that the evaluator answers itself.
+  let make (x : String) (args : List Expr := []) := Expr.new (global x) args
+  for (name, look) in [("map", make "Map"), ("set", make "Set"), ("weak map", make "WeakMap"), ("weak set", make "WeakSet"),
+      ("map of nothing", make "Map" [.undef]), ("set of nothing", make "Set" [.null]), ("array", make "Array" [.num 3]),
+      ("expression", make "RegExp" [.str "a+", .str "g"]), ("local result", .call (arrow [] [.ret (make "Map")]) [])] do
+    check s!"constructed {name}" .swap [const "seen" look, label] (ps := members)
+    check s!"constructed {name} without the promise" .opaque [const "seen" look, label]
+    check s!"constructed {name} after a host call" .opaque [start, const "seen" look, label] (ps := members)
+  check "constructor through an alias" .swap [const "Kind" (global "Map"), const "seen" (.new (.var "Kind") []), label]
+    (ps := members)
+  check "two maps" .swap [const "a" (make "Map"), const "b" (make "Map")] (ps := members)
+  check "argument writes" .keep [counter, const "seen" (make "Array" [.assign (.var "calls") (.num 1)]),
+    const "read" (.var "calls")] (ps := members)
+  -- A collection reads its iterable, and the host makes a date.
+  for (name, look) in [("set of an array", make "Set" [.arr [.num 1]]), ("map of an array", make "Map" [.arr []]),
+      ("invalid length", make "Array" [.num (-1)]), ("date", make "Date"), ("object", make "Object"),
+      ("host function", .new (.host "external") []), ("number", .new (.num 1) [])] do
+    check s!"refused {name} construction" .opaque [const "seen" look, label] (ps := members)
   -- However the program replaces the method, no later read may use the promise.
   let replace (target : Expr) (key : Expr := .str "min") := Expr.assign (.member target key) (.num 1)
   for (name, write) in [("direct write", [Stmt.expr (replace (global "Math"))]),
