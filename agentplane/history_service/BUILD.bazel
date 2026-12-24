@@ -32,7 +32,6 @@ py_library(
         "//agentplane/history_service/api/history:history_service_pb2",
         "//agentplane/history_service/api/history:history_service_pb2_grpc",
         "@pypi//grpcio",
-        "@pypi//more_itertools",
         "@pypi//protobuf",
     ],
 )

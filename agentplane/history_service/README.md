@@ -617,29 +617,19 @@ Session summaries (`GetSessionSummary`, and `BatchGetSessionSummaries` for up to
 at once, leaving out any it has no history for) read that fold and report the committed cursor beside
 the folded one.
 
-`WatchSessionSummaries` in selected mode follows up to 200 named Sessions in the caller's read scope. It
-subscribes before reading and sends a full snapshot first, then changed summaries and removals.
-Notifications are wakeups, not data: after listener recovery the service rereads the selected rows.
-A reconnect starts with a new snapshot and fresh authorization.
+`WatchSessionSummaries` follows up to 200 named Sessions in the caller's read scope. It subscribes
+before reading, opens with one `upsert` per Session that History has, then `caught_up`, and then sends
+each changed summary as an `upsert` and each Session that leaves the result as `removed`. Each fold
+commit and each recorded Session NOTIFYs the history database, and every replica forwards that as a
+wakeup to reread the selected rows. The watch fails `UNAVAILABLE` while the listener is disconnected.
+An idle stream ends with `reconnect_required` after `watch_lease` or a replica drain; a lease or drain
+during a write ends it without another frame. A reconnect opens again, with fresh authorization.
 
 The request's `field_mask` names the `SessionSummary` fields the reader wants (proto field paths such as
 `last_event_at` or `attached.spec.model`). The service compares and sends rows reduced to those fields
 plus `session_id`, so a change to any other field, such as the cursors that advance with every committed
-event, sends nothing. By default, an update carries every requested field. With `field_updates` enabled,
-changes to existing rows instead carry a summary and a list of changed top-level fields. Replace each
-named field, clearing it if absent in the summary; nested selections are grouped under their top-level
-field. New rows still arrive as full summaries. Older servers can send full summaries even with the
-option set. An empty set, unknown paths, and paths through a repeated field are `INVALID_ARGUMENT`.
-
-`WatchSessionSummaries` tells a reader when to re-read: each fold commit NOTIFYs the history
-database, and every replica forwards that to its watchers as a payload-free `changed`. A stream opens
-with one `changed` to cover whatever the caller missed, and an idle stream ends with
-`reconnect_required` after `watch_lease` or a replica drain. A lease/drain during a write ends the
-stream without another frame. A request with `recorded_after` also gets `session_recorded` for each
-Session History records at a later position, the backlog first and then each as its first push binds
-it, so the app can create a Thread view for Sessions it did not start. The binding draws the Session's
-`recorded_position` under a transaction advisory lock held to commit, so positions become visible in
-ascending order and a caller that reconnects after the last position it handled misses none.
+event, sends nothing. An upsert carries every requested field. An empty set, unknown paths, and paths
+through a repeated field are `INVALID_ARGUMENT`.
 
 `ReadThreadEntities` serves a window of a Session's fold rows, by entity index or by key, as typed
 `ThreadEntity` values. Common identity and cursor metadata sits on the entity; its oneof identifies

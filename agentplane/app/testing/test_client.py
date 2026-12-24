@@ -957,9 +957,7 @@ async def test_follow_session_resumes_after_planned_renewal_and_rejects_a_bare_e
 async def test_history_session_wait_returns_once_the_summary_appears() -> None:
     thread_id = uuid4()
     bodies: list[history_service_pb2.WatchSessionSummariesRequest] = []
-    empty = history_service_pb2.WatchSessionSummariesResponse(
-        snapshot=history_service_pb2.BatchGetSessionSummariesResponse()
-    )
+    empty = history_service_pb2.WatchSessionSummariesResponse(caught_up=empty_pb2.Empty())
     renewal = history_service_pb2.WatchSessionSummariesResponse(reconnect_required=empty_pb2.Empty())
     recorded = history_service_pb2.WatchSessionSummariesResponse(
         upsert=history_service_pb2.SessionSummary(session_id=str(thread_id))

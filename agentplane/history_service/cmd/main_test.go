@@ -39,6 +39,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
+	"google.golang.org/protobuf/types/known/fieldmaskpb"
 )
 
 // callDeadline only bounds a call that stopped making progress, so a hang fails the test.
@@ -123,15 +124,15 @@ func pushJournal(t *testing.T, service running, sessionID uuid.UUID, entries ...
 // A pushed journal is stored, folded, announced to a watcher and read back on the same native gRPC listener.
 func TestAJournalPushedToTheIngressIsFoldedAndReadFromTheAPI(t *testing.T) {
 	service := start(t, nil)
-	watch, err := service.reads.WatchSessionSummaries(callContext(t), &historypb.WatchSessionSummariesRequest{})
+	sessionID := uuid.New()
+	watch, err := service.reads.WatchSessionSummaries(callContext(t), cursorWatch(sessionID))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := watch.Recv(); err != nil {
-		t.Fatalf("the watch did not open: %v", err)
+	if response, err := watch.Recv(); err != nil || response.GetCaughtUp() == nil {
+		t.Fatalf("the watch did not open: %v, %v", response, err)
 	}
 
-	sessionID := uuid.New()
 	pushJournal(t, service, sessionID, journalEntry(1), journalEntry(2), journalEntry(3))
 
 	for {
@@ -148,6 +149,14 @@ func TestAJournalPushedToTheIngressIsFoldedAndReadFromTheAPI(t *testing.T) {
 				summary.GetCommittedCursor(), summary.GetFoldedThrough(), err)
 		}
 	}
+}
+
+// cursorWatch watches one Session's commit and fold cursors.
+func cursorWatch(sessionID uuid.UUID) *historypb.WatchSessionSummariesRequest {
+	return &historypb.WatchSessionSummariesRequest{Selected: &historypb.SelectedSessionSummaries{
+		SessionIds: []string{sessionID.String()},
+		FieldMask:  &fieldmaskpb.FieldMask{Paths: []string{"committed_cursor", "folded_through"}},
+	}}
 }
 
 func TestTheIngressSettlesDeltasOnlyWhenConfigured(t *testing.T) {
@@ -196,11 +205,11 @@ func TestEachMethodEnforcesItsCallerContract(t *testing.T) {
 
 func TestShuttingDownEndsOpenWatchesWithReconnectRequired(t *testing.T) {
 	service := start(t, nil)
-	watch, err := service.reads.WatchSessionSummaries(callContext(t), &historypb.WatchSessionSummariesRequest{})
+	watch, err := service.reads.WatchSessionSummaries(callContext(t), cursorWatch(uuid.New()))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if response, err := watch.Recv(); err != nil || response.GetChanged() == nil {
+	if response, err := watch.Recv(); err != nil || response.GetCaughtUp() == nil {
 		t.Fatalf("the watch did not open: %v, %v", response, err)
 	}
 	if err := service.stop(); !errors.Is(err, context.Canceled) {
@@ -289,7 +298,7 @@ func TestAWatchRenewsAtTheConfiguredLease(t *testing.T) {
 	// A watch that kept the default lease, or took the request timeout's, would not end within this.
 	ctx, cancel := context.WithTimeout(callContext(t), 5*time.Second)
 	defer cancel()
-	watch, err := service.reads.WatchSessionSummaries(ctx, &historypb.WatchSessionSummariesRequest{})
+	watch, err := service.reads.WatchSessionSummaries(ctx, cursorWatch(uuid.New()))
 	if err != nil {
 		t.Fatal(err)
 	}

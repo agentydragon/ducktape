@@ -2,7 +2,6 @@ package rpc
 
 import (
 	"io"
-	"slices"
 	"testing"
 	"time"
 
@@ -11,7 +10,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
@@ -44,18 +42,19 @@ func (w watching) receive() *historypb.WatchSessionSummariesResponse {
 	return response
 }
 
-func (w watching) wantChanged() {
+// opening returns the summaries the watch opens with, up to its caught_up.
+func (w watching) opening() []*historypb.SessionSummary {
 	w.t.Helper()
-	if response := w.receive(); response.GetChanged() == nil {
-		w.t.Fatalf("want changed, received %v", response)
-	}
-}
-
-func (w watching) wantOpened(sessionID uuid.UUID, position uint64) {
-	w.t.Helper()
-	response := w.receive()
-	if opened := response.GetSessionRecorded(); opened.GetSessionId() != sessionID.String() || opened.GetPosition() != position {
-		w.t.Fatalf("want %s opened at %d, received %v", sessionID, position, response)
+	var summaries []*historypb.SessionSummary
+	for {
+		response := w.receive()
+		if response.GetCaughtUp() != nil {
+			return summaries
+		}
+		if response.GetUpsert() == nil {
+			w.t.Fatalf("want an upsert or caught_up while opening, received %v", response)
+		}
+		summaries = append(summaries, response.GetUpsert())
 	}
 }
 
@@ -69,99 +68,11 @@ func (w watching) wantReconnectAndCleanEnd() {
 	}
 }
 
-// currentPosition is the position of the last Session recorded so far, which earlier tests have advanced.
-func (s testServer) currentPosition(t *testing.T) uint64 {
-	t.Helper()
-	var position uint64
-	if err := s.db.QueryRowContext(t.Context(), "SELECT COALESCE(max(recorded_position), 0) FROM session_history").Scan(&position); err != nil {
-		t.Fatal(err)
-	}
-	return position
-}
-
-// settled returns once the hub has passed on every notification committed before the call, so a watch opened
-// after it hears only about what happens next.
-func (s testServer) settled(t *testing.T) {
-	t.Helper()
-	barrier, unsubscribe, err := s.hub.Subscribe(projection.ChannelSummaries)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer unsubscribe()
-	s.notifySummaries(t)
-	channeltest.ReceiveWithin(t, callDeadline, barrier, "hub notification delivery")
-}
-
 func (s testServer) notifySummaries(t *testing.T) {
 	t.Helper()
 	if _, err := s.db.ExecContext(t.Context(), "SELECT pg_notify($1, '')", projection.ChannelSummaries); err != nil {
 		t.Fatal(err)
 	}
-}
-
-func TestAWatchOpensWithChangedAndRepeatsItAfterEachChange(t *testing.T) {
-	server := newServer(t, time.Hour)
-	watch := server.watch(t, &historypb.WatchSessionSummariesRequest{})
-	watch.wantChanged()
-	server.notifySummaries(t)
-	watch.wantChanged()
-	// A Session recorded wakes the watch too, but a request that asked for no openings is told of none.
-	server.record(t)
-	watch.wantChanged()
-	server.notifySummaries(t)
-	watch.wantChanged()
-}
-
-func TestAWatchAskingForSessionsNamesTheSessionsRecordedAfterThePosition(t *testing.T) {
-	server := newServer(t, time.Hour)
-	before := server.currentPosition(t)
-	first, firstPosition := server.record(t)
-	second, secondPosition := server.record(t)
-	server.settled(t)
-
-	watch := server.watch(t, &historypb.WatchSessionSummariesRequest{RecordedAfter: proto.Uint64(before)})
-	watch.wantChanged()
-	watch.wantOpened(first, firstPosition)
-	watch.wantOpened(second, secondPosition)
-
-	third, thirdPosition := server.record(t)
-	watch.wantChanged()
-	watch.wantOpened(third, thirdPosition)
-
-	// A caller that reconnects with the last position it handled is told of what came after it only.
-	reconnected := server.watch(t, &historypb.WatchSessionSummariesRequest{RecordedAfter: proto.Uint64(secondPosition)})
-	reconnected.wantChanged()
-	reconnected.wantOpened(third, thirdPosition)
-}
-
-func TestSessionsBeyondOnePageAreAllNamedInOrder(t *testing.T) {
-	server := newServer(t, time.Hour)
-	before := server.currentPosition(t)
-	recorded := map[uuid.UUID]bool{}
-	for range recordingsPage + 1 {
-		sessionID, _ := server.record(t)
-		recorded[sessionID] = true
-	}
-	server.settled(t)
-
-	watch := server.watch(t, &historypb.WatchSessionSummariesRequest{RecordedAfter: proto.Uint64(before)})
-	watch.wantChanged()
-	var positions []uint64
-	for range recordingsPage + 1 {
-		opened := watch.receive().GetSessionRecorded()
-		sessionID, err := uuid.Parse(opened.GetSessionId())
-		if err != nil || !recorded[sessionID] {
-			t.Fatalf("named %q, which was not recorded", opened.GetSessionId())
-		}
-		delete(recorded, sessionID)
-		positions = append(positions, opened.GetPosition())
-	}
-	if !slices.IsSorted(positions) || slices.Min(positions) <= before {
-		t.Errorf("positions %v are not ascending after %d", positions, before)
-	}
-	// Everything recorded was named; the next message is the wakeup for what changes next.
-	server.notifySummaries(t)
-	watch.wantChanged()
 }
 
 func TestSummaryWatchesReconnectOnLeaseExpiryOrDrain(t *testing.T) {
@@ -174,54 +85,29 @@ func TestSummaryWatchesReconnectOnLeaseExpiryOrDrain(t *testing.T) {
 		{name: "drain", lease: time.Hour, drain: true},
 	} {
 		t.Run(end.name, func(t *testing.T) {
-			for _, mode := range []string{"notifications", "selected"} {
-				t.Run(mode, func(t *testing.T) {
-					server := newServer(t, end.lease)
-					request := &historypb.WatchSessionSummariesRequest{}
-					if mode == "selected" {
-						request.Selected = &historypb.SelectedSessionSummaries{FieldMask: everySummaryField()}
-					}
-					watch := server.watch(t, request)
-					if mode == "selected" {
-						if response := watch.receive(); response.GetSnapshot() == nil {
-							t.Fatalf("want snapshot, received %v", response)
-						}
-					} else {
-						watch.wantChanged()
-					}
-					if end.drain {
-						server.service.Drain()
-					}
-					watch.wantReconnectAndCleanEnd()
-				})
+			server := newServer(t, end.lease)
+			watch := server.watch(t, selectedWatch(everySummaryField()))
+			watch.opening()
+			if end.drain {
+				server.service.Drain()
 			}
+			watch.wantReconnectAndCleanEnd()
 		})
 	}
 }
 
-func TestSelectedSummariesSnapshotAndUpdates(t *testing.T) {
+func TestSelectedSummariesOpenWithUpsertsThenFollowChanges(t *testing.T) {
 	server := newServer(t, time.Hour)
 	sessionID, _ := server.record(t)
 	missing := uuid.New()
-	stream, err := server.client.WatchSessionSummaries(callContext(t), selectedWatch(everySummaryField(), sessionID.String(), missing.String()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	first, err := stream.Recv()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if snapshot := first.GetSnapshot(); snapshot == nil || len(snapshot.GetSummaries()) != 1 || snapshot.GetSummaries()[0].GetSessionId() != sessionID.String() {
-		t.Fatalf("snapshot: %v", first)
+	watch := server.watch(t, selectedWatch(everySummaryField(), sessionID.String(), missing.String()))
+	if opening := watch.opening(); len(opening) != 1 || opening[0].GetSessionId() != sessionID.String() {
+		t.Fatalf("opening: %v", opening)
 	}
 	if _, err := server.history.BindWriter(t.Context(), missing, testWriter, ""); err != nil {
 		t.Fatal(err)
 	}
-	next, err := stream.Recv()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if next.GetUpsert().GetSessionId() != missing.String() {
+	if next := watch.receive(); next.GetUpsert().GetSessionId() != missing.String() {
 		t.Fatalf("update: %v", next)
 	}
 }
@@ -236,25 +122,15 @@ func TestSelectedSummariesRespectDelegatedReadScope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, err := stream.Recv()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := first.GetSnapshot().GetSummaries(); len(got) != 1 || got[0].GetSessionId() != ownID.String() {
-		t.Fatalf("snapshot exposes wrong scope: %v", first)
+	if got := (watching{t: t, stream: stream}).opening(); len(got) != 1 || got[0].GetSessionId() != ownID.String() {
+		t.Fatalf("opening exposes wrong scope: %v", got)
 	}
 }
 
-func TestSelectedSummariesRejectRecordedAfter(t *testing.T) {
+func TestSummaryWatchesRequireASelection(t *testing.T) {
 	server := newServer(t, time.Hour)
-	stream, err := server.client.WatchSessionSummaries(callContext(t), &historypb.WatchSessionSummariesRequest{
-		RecordedAfter: proto.Uint64(0), Selected: &historypb.SelectedSessionSummaries{SessionIds: []string{uuid.NewString()}, FieldMask: everySummaryField()},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = stream.Recv()
-	if status.Code(err) != codes.InvalidArgument {
+	stream := server.watch(t, &historypb.WatchSessionSummariesRequest{})
+	if _, err := stream.stream.Recv(); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("got %v, want InvalidArgument", err)
 	}
 }
@@ -277,10 +153,10 @@ func TestSelectedSummariesWithAFieldSetCarryOnlyThoseFields(t *testing.T) {
 	server := newServer(t, time.Hour)
 	sessionID, _ := server.record(t)
 	appendFollowEntries(t, server, sessionID, testEntry(1))
-	full := server.watch(t, selectedWatch(everySummaryField(), sessionID.String())).receive().GetSnapshot().GetSummaries()
-	narrow := server.watch(t, selectedWatch(&fieldmaskpb.FieldMask{Paths: []string{"committed_cursor"}}, sessionID.String())).receive().GetSnapshot().GetSummaries()
+	full := server.watch(t, selectedWatch(everySummaryField(), sessionID.String())).opening()
+	narrow := server.watch(t, selectedWatch(&fieldmaskpb.FieldMask{Paths: []string{"committed_cursor"}}, sessionID.String())).opening()
 	if len(full) != 1 || full[0].GetCommittedCursor() == 0 {
-		t.Fatalf("the unreduced snapshot must have a cursor to reduce to: %v", full)
+		t.Fatalf("the whole summary must have a cursor to reduce to: %v", full)
 	}
 	want := &historypb.SessionSummary{SessionId: sessionID.String(), CommittedCursor: full[0].GetCommittedCursor()}
 	if len(narrow) != 1 || !proto.Equal(narrow[0], want) {
@@ -296,8 +172,8 @@ func TestSelectedSummariesWithAFieldSetSendNothingForChangesOutsideIt(t *testing
 	everything := server.watch(t, selectedWatch(everySummaryField(), ids...))
 	// No fold runs in this server, so appending moves the committed cursor but never the folded one.
 	foldOnly := server.watch(t, selectedWatch(&fieldmaskpb.FieldMask{Paths: []string{"folded_through"}}, ids...))
-	everything.receive()
-	foldOnly.receive()
+	everything.opening()
+	foldOnly.opening()
 
 	appendFollowEntries(t, server, changing, testEntry(1))
 	server.notifySummaries(t)
@@ -310,25 +186,6 @@ func TestSelectedSummariesWithAFieldSetSendNothingForChangesOutsideIt(t *testing
 	}
 	if got := foldOnly.receive().GetUpsert(); got.GetSessionId() != later.String() {
 		t.Fatalf("a change outside the field set sent %v", got)
-	}
-}
-
-func TestSelectedSummariesFieldUpdates(t *testing.T) {
-	server := newServer(t, time.Hour)
-	id, _ := server.record(t)
-	request := selectedWatch(&fieldmaskpb.FieldMask{Paths: []string{"committed_cursor", "environment_name", "environment_uid"}}, id.String())
-	request.Selected.FieldUpdates = true
-	watch := server.watch(t, request)
-	if watch.receive().GetSnapshot() == nil {
-		t.Fatal("missing snapshot")
-	}
-	appendFollowEntries(t, server, id, testEntry(1))
-	server.notifySummaries(t)
-	update := watch.receive().GetSummaryUpdate()
-	if update == nil || len(update.GetChangedFields()) != 1 || update.GetChangedFields()[0] != "committed_cursor" ||
-		update.GetSummary().GetSessionId() != id.String() || update.GetSummary().GetCommittedCursor() == 0 ||
-		update.GetSummary().EnvironmentName != nil || update.GetSummary().EnvironmentUid != nil {
-		t.Fatalf("unexpected update: %v", update)
 	}
 }
 
