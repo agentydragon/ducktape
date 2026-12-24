@@ -748,10 +748,9 @@ inside allocations in `reached_fields_test`. Audit the heap frame in
 For record allocation, `machine_nested_array_axioms_test` audits
 `MachineLiteralObject.splitField`, `MachineLiteralObject.check?` and
 `MachineNestedArray.literalRecord`. It checks `MachineNestedArray.cons`,
-`array` and `field` for replay across nested writes,
-`MachineNestedArray.prepareOn?` for deferred publication and
-`prepareOn?_indexed` for equality with direct binding lookup. In
-`machine_literal_budget_test`, `indexedPublication` reverses two bindings
+`array` and `field` for replay across nested writes, and
+`MachineNestedArray.planOn?` for publication. In
+`machine_literal_budget_test`, `shadowedPublication` reverses two bindings
 for the same name. Compare the full heap with machine execution after
 allocating sibling arrays and overwriting a property. Include the array
 that became unreachable. The last array reads an operand directly and
@@ -767,18 +766,17 @@ of frozen `var` writes there too. `reached_fields_test` compares the
 declaration and host allocation states across 8,192 fields, checks source
 order and rejects moving a record across a call that reads its destination.
 
-When extending an allocation planner, include any new initializer roots
-in `HostRotation.allocationCandidate`. Recheck `reached_fields_test` for
+After changing how a row moves ahead of a host call, recheck `reached_fields_test` for
 independent and conflicting property reads and `record_rotation_test`
 for host-dependent moves. After changing the proposed private heap, also
 check `reached_peers_test` and the captured reader in `reached_fields_test`:
 a peer calling the reader must still block moving the value it reads.
 For host rotation, audit `HostRotation.PeerRoots.extend?`, `PeerRoots.resume`,
-`PeerRoots.check?`, `summarized?`, `localWindow?`, `planWindow?`,
-`prepareAllocation?` and `allocation?` in `rotation_observation_axioms_test`.
+`PeerRoots.check?`, `summarized?`, `localWindow?`, `planWindow?`
+and `spread?` in `rotation_observation_axioms_test`.
 Audit `Compose.Driver.scan` and the history traversal in
 `joint_decision_axioms_test`. In `reached_fields_test`, `allocationFrame`
-must reject an incomplete frame before returning a deferred write. With
+must reject an incomplete frame. With
 the complete frame, compare the successor to ordinary machine execution.
 Run `record_rotation_test` and `reached_fields_test`. The latter checks
 successive declarations crossing a call that captures a separate binding.

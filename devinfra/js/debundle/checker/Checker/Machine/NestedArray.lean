@@ -345,22 +345,8 @@ private def prepareWith? (keep : Nat → Prop) [DecidablePred keep] (s : State W
 
 /-- Resolve operands and the destination in the same linked scope. Each
 read still uses the cell value at its own point in the allocation tree. -/
-def prepareOn? (keep : Nat → Prop) [DecidablePred keep] (s : State World.probe) (u : LinkedUnit)
-    (scope : Option {i : ScopeIndex // i.vars = u.env.vars} := none) : Option (Unit → PlanOn keep s u) :=
-  prepareWith? keep s u (match scope with
-    | none => MachineProjection.direct u.env
-    | some ⟨i,vars⟩ => ⟨fun x => i.map[x]?,fun x => (i.exact x).trans (by rw [vars])⟩)
-
-/-- Indexing changes neither refusal nor the complete deferred plan. -/
-theorem prepareOn?_indexed (keep : Nat → Prop) [DecidablePred keep] (s : State World.probe) (u : LinkedUnit)
-    (scope : {i : ScopeIndex // i.vars = u.env.vars}) :
-    prepareOn? keep s u (some scope) = prepareOn? keep s u := by
-  have unique (a b : MachineProjection.Lookup u.env) : a = b :=
-    Subtype.ext (funext fun x => (a.property x).trans (b.property x).symm)
-  exact congrArg (prepareWith? keep s u) (unique _ _)
-
 def planOn? (keep : Nat → Prop) [DecidablePred keep] (s : State World.probe) (u : LinkedUnit) : Option (PlanOn keep s u) := do
-  return (← prepareOn? keep s u) ()
+  return (← prepareWith? keep s u (MachineProjection.direct u.env)) ()
 
 abbrev Replay (peer r : Nat) (s : State World.probe) (c : Control) (result : Ret)
     (reserve : Nat := 0) := ReplayOn (privateRegion peer) r s c result reserve

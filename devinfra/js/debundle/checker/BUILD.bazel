@@ -2750,48 +2750,6 @@ executable_test(
 )
 
 lean_library(
-    name = "checker_machine_derived",
-    testonly = False,
-    srcs = ["Checker/Machine/Derived.lean"],
-    module_system = True,
-    deps = [
-        ":checker_machine_heritage",
-        ":checker_machine_nested_array",
-    ],
-)
-
-lean_proof_test(
-    name = "machine_derived_axioms_test",
-    modules = ["Checker.Machine.Derived"],
-    required_theorems = [
-        "Debundle.Checker.MachineDerived.parent?",
-        "Debundle.Checker.MachineDerived.buildWorld",
-        "Debundle.Checker.MachineDerived.localBuild",
-        "Debundle.Checker.MachineDerived.plan?",
-    ],
-    deps = [":checker_machine_derived"],
-)
-
-lean_library(
-    name = "checker_machine_factory",
-    testonly = False,
-    srcs = ["Checker/Machine/Factory.lean"],
-    module_system = True,
-    private_deps = ["//devinfra/js/debundle:corejs_machine_call"],
-    deps = [
-        ":checker_machine_nested_array",
-        "//devinfra/js/debundle:corejs_factory_scope",
-    ],
-)
-
-lean_proof_test(
-    name = "machine_factory_axioms_test",
-    modules = ["Checker.Machine.Factory"],
-    required_theorems = ["Debundle.Checker.MachineFactory.plan?"],
-    deps = [":checker_machine_factory"],
-)
-
-lean_library(
     name = "checker_machine_literal_object",
     testonly = False,
     srcs = ["Checker/Machine/LiteralObject.lean"],
@@ -2827,8 +2785,7 @@ lean_proof_test(
         "Debundle.Checker.MachineNestedArray.record",
         "Debundle.Checker.MachineNestedArray.field",
         "Debundle.Checker.MachineNestedArray.fields?",
-        "Debundle.Checker.MachineNestedArray.prepareOn?",
-        "Debundle.Checker.MachineNestedArray.prepareOn?_indexed",
+        "Debundle.Checker.MachineNestedArray.planOn?",
         "Debundle.Checker.MachineNestedArray.plan?",
     ],
     deps = [
@@ -4103,8 +4060,6 @@ lean_library(
     private_deps = [
         ":checker_host_preservation",
         ":checker_machine_array_argument",
-        ":checker_machine_derived",
-        ":checker_machine_factory",
         ":checker_machine_fresh_enum",
         ":checker_machine_nested_array",
         ":checker_machine_null_receiver",
@@ -4144,9 +4099,6 @@ lean_library(
         ":checker_host_preservation",
         ":checker_machine_collection",
         ":checker_machine_compose",
-        ":checker_machine_derived",
-        ":checker_machine_factory",
-        ":checker_machine_nested_array",
     ],
 )
 
@@ -4266,8 +4218,7 @@ lean_proof_test(
         "Debundle.Checker.HostRotation.PeerRoots.check?",
         "Debundle.Checker.HostRotation.localWindow?",
         "Debundle.Checker.HostRotation.planWindow?",
-        "Debundle.Checker.HostRotation.prepareAllocation?",
-        "Debundle.Checker.HostRotation.allocation?",
+        "Debundle.Checker.HostRotation.spread?",
         "Debundle.Checker.HostRotation.window",
         "Debundle.Checker.HostRotation.frameLaw?",
         "Debundle.Checker.HostRotation.reordered?",
@@ -7936,6 +7887,7 @@ executable_test(
     module_system = True,
     deps = [
         ":checker_host_allocation",
+        ":checker_host_footprint",
         ":checker_host_rotation",
         ":checker_machine_batch",
         ":checker_machine_object",

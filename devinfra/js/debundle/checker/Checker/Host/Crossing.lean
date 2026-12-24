@@ -309,7 +309,7 @@ def commute? (work : Prepared p q) (ps : List HostPromise)
     if let some a := privateStep? ps s pending row h roots proof.down.2 then return a
   -- A single peer already used the same frame in acrossCall?.
   guard (tryAllocation && pending.length != 1)
-  return (← allocation? ps s pending row (Thunk.mk fun _ => some (roots.propose s))).1.across
+  return (← spread? ps s pending row (Thunk.mk fun _ => some (roots.propose s))).1.across
 
 end Debundle.Checker.HostRotation
 end
