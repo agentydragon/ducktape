@@ -65,8 +65,9 @@ private def retainedLoop : IO Unit := do
   unless (before.stmt matches .loop ..) && before.env != after.env do
     throw (IO.userError "expected a changed loop scope")
   let _ ← IO.ofExcept (MachineFamily.schedule pair 2 rows)
-  let some _ := transferUnits [] pair.before pair.after 248
-    | throw (IO.userError "loop suffix required a shared run")
+  let moved ← IO.ofExcept (checkLinkedMove [] pair true)
+  unless (⟨pair, moved.proof⟩ : CheckedSchedule _ _ _).checkedFor?.isSome do
+    throw (IO.userError "loop suffix required a shared run")
   let some i := after.env.vars.lookup "i" | throw (IO.userError "missing loop variable")
   let .ok () final := Machine.runProgram World.probe [] 256 next.layout.installed
     | throw (IO.userError "loop did not complete")

@@ -127,14 +127,11 @@ private def check (source : String) (outputDir : System.FilePath) (reject twice 
           IO.ofExcept (ConstructedOutput.checkNoWrittenImports printed.writtenImports)
           unless printed.files.size > 1 do
             throw (IO.userError "expected a physical split")
-          let staged ← IO.ofExcept (MachineStartup.stage (n := 248) initialized log printed src)
+          let staged ← IO.ofExcept (MachineStartup.stage initialized log printed src)
           have _both := staged.both
           let actual := GraphRealization.decode input next printed
           have decoded : actual = .ok checked.program := staged.decoded
-          if layout == "exchange" || alias then
-            let .isTrue present := decEq staged.family.isSome true
-              | throw (IO.userError "exchange lost its all-budget machine family")
-            have _all := staged.exactRuns present staged.installed world src.admitted
+          have _all := staged.exactRuns staged.installed world src.admitted
           if twice then
             let .fuel := Machine.drainJobs 256 1 src.evaluated
               | throw (IO.userError "a single job should not finish both awaits")
@@ -156,7 +153,7 @@ private def check (source : String) (outputDir : System.FilePath) (reject twice 
               let otherSrc ← IO.ofExcept (MachineStartup.produce [.ecmascript] graph.installed
                 different.startupDisplay 256 observed)
               let .error "output filenames differ from the constructed modules" :=
-                  MachineStartup.stage (n := 248) initialized alternate printed otherSrc
+                  MachineStartup.stage initialized alternate printed otherSrc
                 | throw (IO.userError "expected refusal of the stale physical readback")
               pure (.ok ())
           else
@@ -213,12 +210,12 @@ private def check (source : String) (outputDir : System.FilePath) (reject twice 
                     | throw (IO.userError "missing the target activation")
                   if before == after then throw (IO.userError "unchanged activation scope")
                   have _scopes := OrderedMachine.stagedEvidence initialized log ordered decoded
-                    src.linked staged.target.linked (staged.ordered ordered).1
-                  have _exports := (staged.exactLayout (staged.ordered ordered).2 installed).sameExports
+                    src.linked staged.target.linked (staged.ordered ordered)
+                  have _exports := (staged.exactLayout installed).sameExports
                   have _sameRuns (n : Nat) :
                       Machine.runProgram world next.startupDisplay n graph.installed =
                       Machine.runProgram world next.startupDisplay n candidate :=
-                    staged.exactRuns (staged.ordered ordered).2 installed world src.admitted next.startupDisplay n
+                    staged.exactRuns installed world src.admitted next.startupDisplay n
                   -- Run the reinstalled program independently of the transferred state.
                   let output ← IO.ofExcept (MachineStartup.produce [.ecmascript] candidate next.startupDisplay 256 observed)
                   discard <| checkRun output "entry.mjs" reject

@@ -1,5 +1,6 @@
 module
 
+import Checker.LinkedExchange
 import Checker.Graph
 import Checker.Startup.Transfer
 import Checker.Machine.Compose

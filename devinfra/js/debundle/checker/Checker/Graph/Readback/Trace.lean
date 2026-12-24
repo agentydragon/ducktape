@@ -96,8 +96,8 @@ theorem StartupTraceReadback.throw_retained {p w d fuel module name addr final v
   checkpointRun_retained (point := .completed) (v := v) checked.threw ⟨rfl, rfl⟩ kept exit jobs expected
 
 /-- Transfer the pre-drain checkpoint to the decoded installation, keeping
-the export address as well as its value. The checkpoint equality is checked
-separately from the post-drain startup verdict by `checkBeforeJobs`. -/
+the export address as well as its value. The caller supplies the checkpoint
+equality, separately from the post-drain startup verdict. -/
 theorem GraphState.applyKeepGoing_startupReadback {ps entry input} {state next : GraphState}
     {ops : List Operation} {existing : List String} {levels : Array (Option Level)}
     {refused : List LogRefusal}

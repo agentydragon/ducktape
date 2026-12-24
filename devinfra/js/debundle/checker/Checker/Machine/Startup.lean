@@ -22,9 +22,9 @@ structure Staged (input : GraphInput) (next : GraphState) (tree : EsmSplit.Modul
   target : Evidence ps next.layout.installed w next.startupDisplay fuel
   sameUnits : target.evaluated = src.evaluated
   sameFinal : target.final = src.final
-  family : Option (PLift (MachineFamily.CheckedFor (HostPromise.Worlds ps) p next.layout.installed))
+  family : MachineFamily.CheckedFor (HostPromise.Worlds ps) p next.layout.installed
   ordered : (next.layout.proof matches .ordered _) = true →
-    OrderedMachine.Evidence next.installed next.layout.installed ∧ family.isSome = true
+    OrderedMachine.Evidence next.installed next.layout.installed
 
 theorem Staged.both {input next tree} {src : Evidence ps p w next.startupDisplay fuel}
     (s : Staged input next tree src) :
@@ -47,7 +47,7 @@ def stage {entry input} {state next : GraphState} {ops : List Operation}
     (log : applyKeepGoing (leveled (·.layout.strength) (·.apply · existing)) (state, #[]) ops =
       ((next, levels), refused))
     (tree : EsmSplit.ModuleFiles.Readback)
-    {n : Nat} (src : Evidence ps state.installed w next.startupDisplay (n+8)) :
+    (src : Evidence ps state.installed w next.startupDisplay fuel) :
     Except String (Staged input next tree src) := do
   let ⟨decoded⟩ ← ConstructedOutput.checkDecodedOutput (GraphRealization.decode input next tree)
     next.checked.program
@@ -71,17 +71,15 @@ def stage {entry input} {state next : GraphState} {ops : List Operation}
       have family : MachineFamily.CheckedFor (HostPromise.Worlds ps) state.installed next.layout.installed :=
         baseline ▸ checked
       have present := ((MachineFamily.orderedFor?_iff ps pair placement).mp (by simp [found])).1
-      let same := family.before w src.admitted next.startupDisplay (n+8)
-      return ⟨decoded, installed, strength, carry src target same, rfl, rfl, some ⟨family⟩, fun _ =>
-        ⟨(placement.machine.get present).down, rfl⟩⟩
+      let same := family.before w src.admitted next.startupDisplay fuel
+      return ⟨decoded, installed, strength, carry src target same, rfl, rfl, family, fun _ =>
+        (placement.machine.get present).down⟩
   | .initial _ | .certified _ | .behavioral .. =>
     let schedule : CheckedSchedule ps state.installed next.layout.installed :=
       ⟨⟨original.link, saved⟩, promises ▸ baseline ▸ next.layout.proof⟩
-    if let some ⟨family⟩ := schedule.checkedFor? then
-      let same := family.before w src.admitted next.startupDisplay (n+8)
-      return ⟨decoded, installed, strength, carry src target same, rfl, rfl, some ⟨family⟩, by simp [tag]⟩
-    let ⟨same⟩ ← checkBeforeJobs src.admitted src.linked target n (some schedule)
-    return ⟨decoded, installed, strength, carry src target same, rfl, rfl, none, by simp [tag]⟩
+    let some ⟨family⟩ := schedule.checkedFor? | throw "unresolved entry exports"
+    let same := family.before w src.admitted next.startupDisplay fuel
+    return ⟨decoded, installed, strength, carry src target same, rfl, rfl, family, by simp [tag]⟩
 
 end Debundle.Checker.MachineStartup
 

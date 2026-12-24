@@ -1,5 +1,6 @@
 module
 
+import Checker.Test.Fixtures.SavedStartup
 import Checker.Installed.Readback
 import Checker.LiteralView
 import Checker.Startup.Transfer

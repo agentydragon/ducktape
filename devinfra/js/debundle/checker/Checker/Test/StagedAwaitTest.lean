@@ -73,7 +73,12 @@ private def check (seed : String) : IO Unit := do
           match lookup : cells.lookup "live" with
           | none => throw (IO.userError "missing live binding")
           | some live =>
-            let ⟨same⟩ ← IO.ofExcept (checkBeforeJobs allowed source target 248)
+            let pair : CheckedProbePair next.installed next.layout.installed :=
+              ⟨(← IO.ofExcept next.originalLink).link, ← IO.ofExcept next.layout.link⟩
+            let some ⟨family⟩ := (⟨pair, next.layout.proof⟩ : CheckedSchedule _ _ _).checkedFor?
+              | throw (IO.userError "missing all-budget machine evidence")
+            have baseline := GraphState.applyKeepGoing_baseline run
+            have same := baseline ▸ family.before world allowed next.startupDisplay 256
             match traced : machineTrace 256 0 (unitsOf source.linked) source.ready with
             | .stopped .. => throw (IO.userError "source stopped")
             | .normal _ paused =>

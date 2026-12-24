@@ -1,5 +1,7 @@
 module
 
+import Checker.Machine.IntrinsicBudget
+import Checker.Machine.Compose
 import Checker.Graph.Realization
 import Checker.Startup.Transfer
 import NativeJs.Input

@@ -1,5 +1,7 @@
 module
 
+import Checker.Reached.Record
+import Checker.Machine.Compose
 import Checker.LinkedExchange
 import Checker.RecordRotation
 import Checker.Startup.Transfer
@@ -104,23 +106,16 @@ public def main : IO Unit := do
     unless work.count == 5 do throw (IO.userError "wrong rotation cut")
     let expected := if work.left.map (·.id) == [0,1,2,3,4] then [1,2,3] else [3,2,1]
     let plan := some expected
-    let l := pair.before.forWorld w []
-    let r := pair.after.forWorld w []
     let raw := (MachineExchange.checkStepsFor (LinkedExchange.step? pair.before.ready) a b plan).isOk
     let exact := (Compose.compareFor? [.ecmascript] (fun _ hw => hw) pair.before.ready work.left work.right).isSome
     let missing := (Compose.compare? pair.before.ready work.left work.right).isSome
     let unpromised := (checkLinkedMove [] pair true).toOption.any (·.proof.strength == .allOutcomes)
-    let low := (scheduleBefore? [.ecmascript] l r 3 (some layout) .empty).isSome
-    let stripped := (scheduleBefore? [.ecmascript] l r 4 (some layout) .empty).isSome
-    let bounded := (checkBeforeJobs admitted l r 4 (some layout)).isOk
-    let started := (checkBeforeJobs admitted l r (referenceFuel-8) (some layout)).isOk
-    let .behavioral (.conditional family _ steps) := layout.proof
+    let .behavioral (.conditional family) := layout.proof
       | throw (IO.userError s!"wrong record startup route: family={layout.checkedFor?.isSome}, exact={exact}")
     have _all (n : Nat) := family.before w admitted [] n
-    let steps := steps.materialize
-    unless steps == plan && layout.checkedFor?.isSome && !raw && exact && !missing && !unpromised &&
-        low && !stripped && bounded && started do
-      throw (IO.userError s!"record route: steps={steps}, raw={raw}, exact={exact}, missing={missing}, unpromised={unpromised}, low={low}, stripped={stripped}, bounded={bounded}, startup={started}")
+    unless (ExchangeScript.scriptFor a b) == plan && layout.checkedFor?.isSome && !raw && exact && !missing &&
+        !unpromised do
+      throw (IO.userError s!"record route: raw={raw}, exact={exact}, missing={missing}, unpromised={unpromised}")
     let some (_,env) := pair.before.linked.find? (·.1.name == "entry") | throw (IO.userError "missing entry")
     let refs := [("label", Val.str "short"),("threshold", Val.num 6),("angle",StableIntrinsic.standardMathPI.property.value.val)]
     let start := linkState w [] pair.before.ready

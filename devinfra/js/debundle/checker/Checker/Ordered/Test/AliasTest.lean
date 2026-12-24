@@ -72,6 +72,11 @@ private def opaqueCutoff : IO Unit := do
   if (OrderedMachine.exhaustsOne? [symbol] link.ready).isSome then
     throw (IO.userError "certified fuel exhaustion on a receiver stop")
 
+private def certified (ps : List HostPromise) (p q : Program) : IO Bool := do
+  let pair ← IO.ofExcept (checkProbePair p q)
+  let .ok checked := checkLinkedMove ps pair | return false
+  return (⟨pair, checked.proof⟩ : CheckedSchedule ps p q).checkedFor?.isSome
+
 -- With only one tick an await statement can stop before the inert
 -- declaration would return. The same filtered schedule is not enough.
 private def tinyBounds : IO Unit := do
@@ -101,11 +106,9 @@ private def tinyBounds : IO Unit := do
     let some ⟨same⟩ := checked.placement.before? pair fuel
       | throw (IO.userError s!"missing checkpoint at {fuel} ticks")
     have _runs := MachineCheckpoint.transfer (same World.probe [])
-  have admitted : HostPromise.Worlds [] World.probe := by simp [HostPromise.Worlds]
   let layout : CheckedSchedule [] p q := ⟨pair, checked.proof⟩
   if layout.checkedFor?.isSome then
     throw (IO.userError "certified every fuel despite a different leading pause")
-  let _ ← IO.ofExcept (checkBeforeJobs admitted pair.before pair.after 92 (some layout))
   if (checked.placement.before? pair 1).isSome then
     throw (IO.userError "claimed the same first tick after dropping an inert row")
   for program in [p, q] do
@@ -162,14 +165,14 @@ private def bareRead : IO Unit := do
   let some wider := readEnv (OrderedMachine.active right) | throw (IO.userError "missing candidate reader")
   unless original.vars.lookup "unused" == none && (wider.vars.lookup "unused").isSome do
     throw (IO.userError "candidate did not gain the unrelated binding")
-  unless (transferSchedule [] left right 64).isSome do
+  unless ← certified [] (read "a" []) (read "a" added) do
     throw (IO.userError "bare pair with an unrelated import failed to transfer")
   let us := OrderedMachine.active left
   let vs := OrderedMachine.active shadow
   unless us.map (·.id) == vs.map (·.id) do throw (IO.userError "shadow changed the unit order")
   let some (.scopeBinding _ 2 "picked") := firstLinkedScheduleDifference us vs
     | throw (IO.userError "expected the read of picked to change cells")
-  if (transferSchedule [] left shadow 64).isSome then
+  if ← certified [] (read "a" []) (read "b" added) then
     throw (IO.userError "bare pair accepted the shadowing cell")
   -- The same free binding still matches under an await, but the suspended
   -- declaration could retain the wider scope. No machine rule covers it.
@@ -181,10 +184,6 @@ private def bareRead : IO Unit := do
   for fuel in [0, 1, 2, 100] do
     if (checked.placement.before? pair fuel).isSome then
       throw (IO.userError s!"structural links authorized {fuel} machine ticks")
-  have admitted : HostPromise.Worlds [] World.probe := by simp [HostPromise.Worlds]
-  let .error "unsupported machine schedule" :=
-      checkBeforeJobs admitted pair.before pair.after 92 (some ⟨pair, checked.proof⟩)
-    | throw (IO.userError "startup bypassed the missing scope proof")
 
 /-- Changing only the export keeps the linked rows and initial values.
 The selected entry must still expose the live cell, not its snapshot. -/
@@ -291,8 +290,6 @@ public def main (args : List String) : IO Unit := do
     if fuel < 8 then
       let .fuel := Machine.runProgram world next.startupDisplay fuel output
         | throw (IO.userError "short bound completed the asynchronous split")
-  let some _ := transferSchedule [.ecmascript] left right 248
-    | throw (IO.userError "ordered machine transfer failed")
   -- The async activation retains its captures, not the wider caller scope.
   let originalScope ← checkDelivery left 42
   let splitScope ← checkDelivery right 42
@@ -320,5 +317,5 @@ public def main (args : List String) : IO Unit := do
     let [z] := (OrderedMachine.active redirected).filter reader | throw (IO.userError "missing wrong reader")
     unless u.env != v.env && v.env.vars.lookup "twin" != z.env.vars.lookup "twin" do
       throw (IO.userError "expected a changed scope and a redirected capture")
-  if (transferSchedule [.ecmascript] left redirected 248).isSome then
+  if ← certified [.ecmascript] next.installed wrong then
     throw (IO.userError "accepted a changed capture")

@@ -72,8 +72,8 @@ machine agreement at every budget.
    publishes machine evidence on staged output; the weak WeakMap move keeps
    its placement verdict without machine evidence. Neither certifies startup.
    Run `authored_spec_test` for Window preview and rejection of unused replay
-   input even with a family. Run `machine_literal_script_test` to distinguish
-   a script alone from a saved family at the weaker displayed level, and
+   input even with a family. Run `machine_literal_script_test` for a saved
+   family at the weaker displayed level, and
    `preview_receipt_axioms_test` for the staged guarantee.
 4. **Normal startup.** [`ReportSink.checkRun`](Cli/Application/Startup.lean) requires
    [`strictSource` and `prepareStartup`](../checker/Checker/Startup/Transfer.lean).
@@ -235,7 +235,7 @@ runs with the reference word on all 24 orders of four mixed declarations,
 in both directions, with and without a prefix offset. Project the saved
 runs past that prefix and require the original word. Check the first
 refusal and the untested suffix in `certified_startup_test`. A plan is
-untrusted input to `JointDecision.replay`; final captures must still agree.
+untrusted input to `Compose.checkFor?`; final captures must still agree.
 
 **Prefix alignment.** `record_prefix_test` reaches an opaque statement at
 different positions and checks that a one-sided completion remains pending
@@ -624,7 +624,7 @@ early mismatch cannot hide an unresolved anchor in a later child.
 Audit `ExchangePlan.family`, `ExchangePlan.checkedFor?_iff` and
 `publicationFamily_behavioral` with `operations_startup_transfer_axioms_test`.
 Exercise both sides of the strength check with `mixed_seed_pivot_test` and
-`projected_stop_test`; `machine_literal_script_test` checks bounded replay.
+`projected_stop_test`.
 
 Use `operations_selector_candidates_test` for indexed versus exhaustive matching,
 `authored_spec_test` for chunk coverage and `operations_machine_capture_axioms_test`

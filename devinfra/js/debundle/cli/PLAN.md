@@ -63,9 +63,8 @@ the displaced code in the same PR.
 3. **Move proofs.** [JointDecision.close](../checker/Checker/JointDecision.lean)
    owns the closed intervals. [StaticSegment](../checker/Checker/StaticSegment.lean)
    checks both binding and region footprints with one dependency scan
-   per attempted proof. Exact, preview
-   and fixed-budget consumers provide composition laws and a local pair
-   proof. Keep that interface when extending the effect vocabulary.
+   per attempted proof. The exact and preview consumers provide
+   composition laws and a local pair proof. Keep that interface when extending the effect vocabulary.
    [Script replay](../checker/Checker/Machine/Exchange.lean) checks supplied
    positions and unresolved crossings, including the first refusal. [Rotations](../checker/Checker/RotationObservation.lean)
    lift the [local exchange](../checker/Checker/Host/LocalExchange.lean) and

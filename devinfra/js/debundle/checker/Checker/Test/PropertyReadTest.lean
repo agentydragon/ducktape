@@ -1,5 +1,8 @@
 module
 
+import Checker.LinkedExchange
+import Checker.Machine.Exchange
+import Checker.Machine.Compose
 import Checker.Schedule.Capture
 import Checker.Startup.Transfer
 
@@ -162,7 +165,6 @@ public def main : IO Unit := do
       let layout : CheckedSchedule [.ecmascript] _ _ := ⟨pair, published.proof⟩
       unless layout.checkedFor?.isSome && layout.proof.strength == .allOutcomes do
         throw (IO.userError "missing admitted property transfer")
-      let _ ← IO.ofExcept (checkBeforeJobs admitted (pair.before.forWorld w []) (pair.after.forWorld w []) 40 (some layout))
       let some saved := Compose.checkFor? [.ecmascript] (fun _ hw => hw) work boundary
         | throw (IO.userError "property proof missing")
       have _drained (n : Nat) := MachineCheckpoint.transfer (saved.checked.before w admitted [] n)

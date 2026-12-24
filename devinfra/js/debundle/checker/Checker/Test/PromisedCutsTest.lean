@@ -1,5 +1,6 @@
 module
 
+import Checker.Test.Fixtures.SavedStartup
 import Checker.AdmittedCaptureCut
 import Checker.Test.Fixtures.AlignedScalarFixture
 import Checker.Common.Entry

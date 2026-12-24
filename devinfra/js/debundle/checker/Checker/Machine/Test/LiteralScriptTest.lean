@@ -1,5 +1,6 @@
 module
 
+import Checker.Machine.Compose
 import Checker.Exchange.Transfer
 import Checker.PreviewReceipt
 import Checker.Schedule
@@ -31,9 +32,6 @@ public def main : IO Unit := do
       throw (IO.userError "accepted a missing or stale script")
   unless route.strength == .allOutcomes do throw (IO.userError "missing all-budget result")
   let .machine _ := route | throw (IO.userError "missing saved literal family")
-  let scriptOnly : MachineRoute p q := .script work ⟨Thunk.mk fun _ => plan.get.map .ofList⟩
-  if (scriptOnly.checkedFor? [] pair).isSome then
-    throw (IO.userError "script alone supplied preview evidence")
   let saved : CheckedSchedule [] p q := ⟨pair, .behavioral route⟩
   let some preview := saved.preview? | throw (IO.userError "lost the certified preview")
   let some ⟨checked⟩ := preview.family? | throw (IO.userError "lost deployment checkpoints")

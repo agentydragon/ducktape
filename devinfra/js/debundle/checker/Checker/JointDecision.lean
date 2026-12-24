@@ -106,14 +106,6 @@ private def remaining (xs ys : List LinkedUnit) (err : ExactProjectedSwap.Exchan
 
 open MachineLiveBindings
 
-/-- Supplied words are consumed as written. Only the interval driver
-chooses positions when there was no supplied word. -/
-def replay (laws : Laws ps s R) (xs ys : List LinkedUnit) (steps : ExchangeScript.Plan) :=
-  MachineExchange.foldPositions (R := R) (S := R)
-    (fun ordered => laws.lift fun w d n => congrFun (ordered.runs w n) (linkState w d s))
-    laws.trans (fun pre a b tail => laws.pair pre a b tail
-      (Thunk.mk fun _ => LinkedExchange.checkpoint ps (linkedCut s pre))) xs ys steps
-
 /-- Positions in a failed interval are local to it. Keep the common prefix
 out of the permutation, and extend its facts only through the current
 local rows preceding the requested exchange. -/

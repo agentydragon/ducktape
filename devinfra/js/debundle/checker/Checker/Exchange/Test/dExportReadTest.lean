@@ -44,7 +44,9 @@ def test : IO Unit := do
       let source := pair.before
       let target := pair.after
       let admitted : HostPromise.Worlds [] World.probe := by simp [HostPromise.Worlds]
-      let ⟨same⟩ ← IO.ofExcept (checkBeforeJobs admitted source target 120 (some ⟨pair, checked.proof⟩))
+      let some ⟨family⟩ := (⟨pair, checked.proof⟩ : CheckedSchedule [] _ _).checkedFor?
+        | throw (IO.userError "the exact exchange has no saved family")
+      have same := family.before World.probe admitted [] 128
       match trace : machineTrace 128 0 (unitsOf source.linked) source.ready with
       | .stopped _ final _ (.threw thrown) =>
         unless thrown matches .obj _ do

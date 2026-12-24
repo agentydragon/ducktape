@@ -1,5 +1,6 @@
 module
 
+import Checker.Test.Fixtures.SavedStartup
 import Checker.Common.Next
 import Checker.Common.Entry
 import Checker.Scalar.Tree

@@ -121,7 +121,9 @@ private def checkedTrace {p q allow} (pair : CheckedProbePair p q) (checked : Ch
     have admitted : HostPromise.Worlds [] w := by simp [HostPromise.Worlds]
     let source := pair.before.forWorld w d
     let target := pair.after.forWorld w d
-    let ⟨same⟩ ← IO.ofExcept (checkBeforeJobs admitted source target n (some ⟨pair, checked.proof⟩))
+    let some ⟨family⟩ := (⟨pair, checked.proof⟩ : CheckedSchedule [] p q).checkedFor?
+      | throw (IO.userError "missing all-budget machine evidence")
+    have same := family.before w admitted d (n+8)
     let trace := machineTrace (n+8) 0 (unitsOf source.linked) source.ready
     match hit : trace with
     | .normal _ final =>
@@ -167,11 +169,9 @@ private def scheduleTest : IO Unit := do
   for swaps in [false, true] do
     unless checkMoveSchedule [] source (split [first, second]) swaps matches .ok (.ordered _) do
       throw (IO.userError "an inert declaration obscured preserved executable order")
-  -- Without a saved layout, startup checks both alignment and scope itself.
-  let transfers (candidate : CoreJS.Program) : IO Bool := do
-    let pair ← IO.ofExcept (checkProbePair source candidate)
-    return (transferUnits [] pair.before pair.after 8).isSome
-  unless ← transfers (split [first, second]) do
+  let relocated ← IO.ofExcept (checkProbePair source (split [first, second]))
+  let kept ← IO.ofExcept (checkLinkedMove [] relocated)
+  unless (⟨relocated, kept.proof⟩ : CheckedSchedule [] _ _).checkedFor?.isSome do
     throw (IO.userError "startup rejected a relocated inert declaration")
   let exchanged := split [second, first]
   let .normal .. ← exchangedTrace source exchanged 8
@@ -192,8 +192,6 @@ private def scheduleTest : IO Unit := do
     unless (final.cellAt cell).bind Binding.value == some (.num 7) do
       throw (IO.userError "the capture edit should preserve the observed value")
   refuse retargeted (.scopeBinding 2 3 "a")
-  if ← transfers retargeted then
-    throw (IO.userError "startup accepted the same value through a different binding")
   if (checkMoveSchedule [] source retargeted true).isOk then
     throw (IO.userError "allowing exchanges admitted a changed capture")
 

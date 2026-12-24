@@ -160,8 +160,7 @@ first ticks differ. AST-only checks still use the reference bound.
 Placement previews keep the stated observation strength.
 
 For a reordered layout, `prepareStartup` shares the saved machine proof
-between startup and publication. A bare script can justify one startup
-checkpoint, but cannot justify file publication. The checker records
+between startup and publication. The checker records
 the evidence when it checks the schedule. For instance, moving
 `const area = 6 * 7` ahead of `const fee = base + 2` can leave the
 assignment outside the changed prefix. [Arithmetic placement](../checker/Checker/Arithmetic/Placement.lean)
@@ -192,7 +191,6 @@ The source run must still complete and drain. A checked exchange stores
 one [verdict](../checker/Checker/Machine/ExchangePlan.lean): an unconditional
 machine family, a family for admitted worlds, or an observation up to a
 stop. The verdict determines the strength and the preview evidence.
-A script supplies positions to [bounded replay](../checker/Checker/Machine/BeforeJobs.lean).
 Only a family can certify every budget. An identity layout retains
 program equality once and still checks that entry exports resolve.
 
@@ -2336,8 +2334,8 @@ Compare the actual target rows and their captures, the suffix and export cells.
 This matters even when the machine cannot reach the suffix. Store the
 resulting observation with the verdict. [Preview](../checker/Checker/PreviewReceipt.lean) can reuse
 that observation, but only a family can transfer a startup checkpoint.
-[StartupTransfer](../checker/Checker/Startup/Transfer.lean) can reuse machine
-evidence or check the transfer separately. [Publication](Cli/Main.lean)
+Without one, [window replay](../checker/Checker/Deployment/Startup.lean) runs
+the candidate. [Publication](Cli/Main.lean)
 combines [file checks](../EsmSplit/ModuleFiles.lean),
 [selector realization](../checker/Checker/Selector/Realization.lean) and
 [readback](../checker/Checker/Graph/Readback/Trace.lean). These are separate
@@ -2603,7 +2601,8 @@ call that reads a promised built-in, which had no rule.
 
 [Window replay](../checker/Checker/Deployment/Startup.lean) used to justify a
 placement known only up to a stop by swapping statements one pair at a time at
-one budget, with a separate rule for each statement shape. It now runs the
+one budget, with a separate rule for each statement shape. No other caller
+needed a proof at a single budget, so that route is gone. Replay now runs the
 candidate once. The saved proof already equates normal endings, so completion
 at the source's budget is all that was missing.
 
@@ -2892,14 +2891,13 @@ row rules as the exchange scan and can release each intermediate set of
 initialized bindings. If an opaque statement clears the set, later
 reads still need a new supplier or an independent link premise.
 
-The same `close` fold serves exact equality, [preview](../checker/Checker/Machine/Batch.lean)
-and [a fixed budget](../checker/Checker/Machine/BeforeJobs.lean). A consumer supplies
+The same `close` fold serves exact equality and
+[preview](../checker/Checker/Machine/Batch.lean). A consumer supplies
 four laws: lift an exact comparison, compose consecutive changes, extend
 both sides by the same tail and discharge one crossing. For instance, a
 preview crossing can introduce a minimum budget; composition takes the
 maximum of those bounds. There is no lift from preview evidence to exact
-equality. A stop at one budget can discharge only that budget's remaining
-work, and only after agreement of the linked scopes.
+equality.
 
 For an unresolved interval the [planner](../checker/Checker/Schedule/Prepare.lean)
 visits the target slots in reverse. Count already visited slots to the left
@@ -3074,11 +3072,8 @@ required a separate completion proof at the chosen bound and restricted
 the declaration kinds. No consumer needs that extra premise. Copying the
 callee after the replacement still fails, as does a stale swap index.
 
-For [bounded startup](../checker/Checker/Machine/BeforeJobs.lean), specialize
-the same completed prefixes to the requested fuel. Check both full
-linked scopes before using a common stop. A caller can omit the route
-and ask the interval engine to choose crossings. Validate any saved or
-supplied script using the same cursor. Every position must remove an
+Validate any saved or supplied script using the same cursor. Every
+position must remove an
 inversion of target ranks and the final ranks must be in order. This
 also proves minimality without generating a reference script.
 For three independent declarations, both shortest reversals
