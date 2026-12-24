@@ -102,7 +102,6 @@ def config(
     runtime: catalog_pb2.Catalog,
     app_origin: str,
     oidc_issuer: str,
-    electric_url: HttpEndpointUrl,
 ) -> config_pb2.Settings:
     cfg = settings(
         namespace=namespace,
@@ -113,7 +112,6 @@ def config(
         connection_service_url=connection_service_url,
         app_origin=app_origin,
         oidc_issuer=oidc_issuer,
-        electric_url=electric_url,
         public_coder_policy_sets=[
             GAFFER_CONTRIBUTE_POLICY,
             COMMON_GITHUB_READ_SET,

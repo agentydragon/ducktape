@@ -4348,10 +4348,6 @@ spec:
       namespace: agentplane-staging
     - apiVersion: apps/v1
       kind: Deployment
-      name: electric
-      namespace: agentplane-staging
-    - apiVersion: apps/v1
-      kind: Deployment
       name: llm-ingress
       namespace: agentplane-staging
     - apiVersion: apps/v1

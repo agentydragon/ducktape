@@ -237,7 +237,6 @@ def settings(
     public_coder_policy_sets: list[str],
     app_origin: str,
     oidc_issuer: str,
-    electric_url: HttpEndpointUrl,
     frontend_config: public_config_pb2.FrontendConfig,
     thread_service_enabled: bool = False,
 ) -> config_pb2.Settings:
@@ -307,7 +306,6 @@ def settings(
         history_service_target=history_service.service(namespace).authority,
         history_service_tls=workload_tls.service_client_tls(HISTORY_SERVICE_URI, client_uri=APP_URI),
         listen_address="0.0.0.0:8080",
-        electric_url=str(electric_url),
         oidc=oidc(issuer=oidc_issuer, public_base_url=app_origin),
     )
     write_service_timeouts(configured)

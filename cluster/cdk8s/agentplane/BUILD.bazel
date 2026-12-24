@@ -71,25 +71,6 @@ py_library(
 )
 
 py_library(
-    name = "electric",
-    srcs = ["electric.py"],
-    deps = [
-        ":database",
-        ":environment",
-        ":service_workload",
-        "//cluster/cdk8s:cilium",
-        "//cluster/cdk8s:node_scheduling",
-        "//cluster/cdk8s:probes",
-        "//cluster/cdk8s:secret_ref",
-        "//cluster/cdk8s:service_ref",
-        "//cluster/cdk8s/providers/cilium:network_policy",
-        "@pypi//cdk8s",
-        "@pypi//cdk8s_plus_34",
-        "@pypi//constructs",
-    ],
-)
-
-py_library(
     name = "service_workload",
     srcs = ["service_workload.py"],
     deps = [
@@ -1028,7 +1009,6 @@ py_library(
         ":database",
         ":docs",
         ":egress",
-        ":electric",
         ":environment",
         ":environment_firecracker",
         ":environment_guest",
