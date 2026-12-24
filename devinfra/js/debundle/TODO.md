@@ -40,12 +40,13 @@ and [proof map](PROOF_MAP.md) identify the checks to extend.
    missing expression from a complete input to extend the [shared proof](cli/ALGORITHM.md#composition-of-exact-rows).
    Check the reached operands in each order and pair the split with an
    unsafe control.
-4. **Extend the equivalent editor split.** Start from the 153-module
-   [Excalidraw](integration/excalidraw/checks/README.md#browser-smoke)
-   split. Keep location-sensitive imports in place and isolate the
-   `Math.min` capture refusal without host promises. Run the editor on
-   the emitted files. Window membership blocks the separate deployment
-   check; it need not block this work.
+4. **Name the units that cannot swap.** Without `ecmascript`, the full
+   Excalidraw split is refused because `new Map` (unit 1560) runs ahead of
+   `Math.min` (unit 176) and other built-in uses. The refusal names unit 1551
+   instead, an arrow function that is not the cause. It reports the first
+   adjacent pair in the residual order that no rule covers. Prefer a crossed
+   unit that also needs the host, and test it with
+   `const f = () => 1; const a = Math.min; const b = new Map`, moving `b` first.
 5. **Try a new complete library.** The [nine strict examples](integration/library_splits/COMPLEXITY_LADDER.md#strict-checks-on-complete-bundles)
    are controls. Try a complete minified Immer entry. Call `produce` with
    a nested update and check that the original is intact and an untouched

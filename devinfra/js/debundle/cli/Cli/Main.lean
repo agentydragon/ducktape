@@ -50,11 +50,11 @@ private def runOne (flagged : Flags) (args : List String)
   -- Use the non-startup checker, but require full physical readback and
   -- exact machine evidence before the staging directory can be promoted.
   if (flagged.goal == .equivalence) && (flagged.emptyMap || flagged.keepGoing ||
-      flagged.deployment.isSome || !flagged.host.entries.isEmpty ||
+      flagged.deployment.isSome ||
       flagged.errorRealm.isSome || flagged.allowCompilation || !flagged.freshGlobals.isEmpty ||
       !flagged.absentGlobals.isEmpty || (!authored && args.length != 3)) then
     emit (verdict "rejected" [("reason", .str
-      "--equivalence-only requires atomic file output without --placement-only or host configuration")])
+      "--equivalence-only requires atomic file output without --placement-only, a deployment or reference settings")])
     return 1
   if flagged.errorRealm.isSome && flagged.deployment.isSome then
     emit (verdict "rejected" [("reason", .str "--reference-error-realm conflicts with --deployment")])
@@ -272,7 +272,7 @@ private def decodeReplTry (json : Json) (snapshot : String) : Except String Repl
 
 private def replSettingsAllowed (flagged : Flags) : Bool :=
   flagged.goal != .preview && !flagged.frameMap && !flagged.reportExchanges && !flagged.keepGoing &&
-    flagged.host.entries.isEmpty && flagged.deployment.isNone &&
+    flagged.deployment.isNone &&
     flagged.freshGlobals.isEmpty && flagged.absentGlobals.isEmpty && flagged.errorRealm.isNone &&
     !flagged.allowCompilation && !flagged.emptyMap && flagged.maxImportDepth.isNone
 
@@ -294,10 +294,10 @@ private def executeReplTry (flagged : Flags) (entry snapshot : String)
 to the entry and all of its transitive dependencies. -/
 private def runRepl (flagged : Flags) (entry : String) : IO UInt32 := do
   unless replSettingsAllowed flagged do
-    throw (IO.userError "--repl requires equivalence trials without host, deployment or publication flags")
+    throw (IO.userError "--repl requires equivalence trials without deployment, reference or publication flags")
   let path : System.FilePath := entry
   let some name := path.fileName | throw (IO.userError "expected an input filename")
-  let load ← prepareAuthoredInput path name [] .openWorldReferences
+  let load ← prepareAuthoredInput path name flagged.host.given .openWorldReferences
     (renameMembers := flagged.renames.getD false)
   let cache ← IO.mkRef (some (← load []))
   let nonce ← IO.monoNanosNow

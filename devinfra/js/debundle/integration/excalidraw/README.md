@@ -27,7 +27,7 @@ module it bundles. Every other chunk is `inline_in_entry`.
 
 Use `checks:operations_equivalence_test` to extend the
 [`--equivalence-only` split](../../README.md#getting-started). It checks
-the 141- and 153-module layouts and two larger refusals on the full bundle.
+the 141-module editor layout and the full 392-module layout on the full bundle.
 
 For separate deployment coverage, `:operations_split` resolves
 [`spec/`](spec) and checks

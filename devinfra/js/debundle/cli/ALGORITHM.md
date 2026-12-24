@@ -2602,6 +2602,10 @@ preserves the earlier state through construction.
 
 ## Design updates
 
+[`EquivalentPublication`](Cli/Application/PublishGraph.lean) now quantifies
+over `HostPromise.Worlds` of the promises named on the command line. The proof
+already carried them; publication used to require that there were none.
+
 [`checkUnder`](../checker/Checker/Schedule.lean) tries every comparison before
 it looks at syntax. `throwingAdvance?` used to refuse a schedule when no unit
 of a crossing looked safe to run early, even if

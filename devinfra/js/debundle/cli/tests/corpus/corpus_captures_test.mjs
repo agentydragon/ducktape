@@ -122,7 +122,7 @@ test("capturing Object.defineProperty before the callback would save the native 
   assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
 });
 
-function afterHost(source, config = source, { expected = 0, equivalence = "all-outcomes" } = {}) {
+function afterHost(source, config = source, { expected = 0, equivalence = "all-outcomes", flags = [] } = {}) {
   const modules = {
     entry: ["start", "box", "label"],
     call: ["start", "twice", "label"],
@@ -130,11 +130,13 @@ function afterHost(source, config = source, { expected = 0, equivalence = "all-o
     shared: ["box", "borrower", "label"],
     early: ["label", "start", "box"],
     exposed: ["label", "box"],
+    assumed: ["angle", "start"],
     computed: ["box", "next", "start"],
     computed_exposed: ["box", "next", "borrower"],
   }[config].map((name) => name + ".yaml");
   return runSpec("captures_after_host", {
     equivalence,
+    flags,
     entry: source + ".mjs",
     config: config === "entry" ? "config.yaml" : config + ".yaml",
     modules,
@@ -202,6 +204,25 @@ test("arithmetic on a local property advances past a host call", async () => {
 
 test("arithmetic cannot advance past a host call that received its operand", () => {
   refusedAfterHost("computed_exposed", "computed_exposed");
+});
+
+test("a built-in read advances past a host call only under a named assumption", async () => {
+  // Without the assumption, `Math.PI` could be a getter that observes the call.
+  refusedAfterHost("assumed", "assumed");
+  const { verdict, importOutput } = afterHost("assumed", "assumed", {
+    equivalence: "up-to-stop",
+    flags: ["--host-promise", "ecmascript"],
+  });
+  assert.deepEqual(
+    verdict.hostPromises.filter((row) => !row.impliedBy).map((row) => row.id),
+    ["ecmascript"]
+  );
+  globalThis.host = () => 5;
+  try {
+    assert.deepEqual({ ...(await importOutput("assumed.mjs")) }, { start: 5, angle: Math.PI / 12 });
+  } finally {
+    delete globalThis.host;
+  }
 });
 
 test("a constant cannot advance past a host call that received its reader", () => {

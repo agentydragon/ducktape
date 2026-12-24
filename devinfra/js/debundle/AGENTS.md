@@ -6,7 +6,9 @@
 
 Follow the [current workflow](README.md#getting-started): use
 `--equivalence-only` and exercise the emitted entry. On refusal, isolate
-the blocker instead of adding host promises or counting a preview as success.
+the blocker instead of counting a preview as success. Name a host promise only
+for something the bundle cannot decide, or record the missing proof it stands
+in for in `TODO.md`.
 Keep existing startup checks as separate coverage.
 
 ## Spec authoring

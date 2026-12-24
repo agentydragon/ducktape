@@ -191,11 +191,21 @@ an ellipse without console, page or network errors. The original-editor target r
 Use small standalone inputs for browser module semantics such as bare imports.
 
 `operations_equivalence_test` requests `--equivalence-only` with all chunks present.
-It compares the emitted placements with the pinned owners and units for both the
-141-module editor split and the 153-module split including 12 main modules.
-The 392-owner request and the 336-owner variant retaining location-sensitive
-vendors must both fail without publishing files. None of these checks runs
-a reference startup.
+It compares the emitted placements with the pinned owners and units. The
+141-module editor split needs no assumptions. The full 392-module split needs
+`ecmascript` and `import-meta-absent-env`, and must fail without them and
+publish nothing. None of these checks runs a reference startup. The Chromium
+test serves the full split.
+
+Both assumptions are facts about the page that the bundle cannot decide:
+
+- `import-meta-absent-env`: a host sets `import.meta` for each file. Jotai and
+  Zustand read `import.meta.env`, and those reads move to other files.
+- `ecmascript`: the split reorders uses of built-ins. `hx = new Map` runs ahead
+  of `Hi = Math.min`, `L4 = new Set(…)` and several `Object.assign` calls. If an
+  earlier script replaced `Map` with a constructor that patches `Math.min`,
+  `Hi` would differ. Only a layout that keeps these in source order could do
+  without the assumption.
 
 `operations_publication_test` exercises the deployment gate separately. It runs
 the full spec with the [Window deployment](../spec/deployment.json)
