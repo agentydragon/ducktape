@@ -253,7 +253,7 @@ def _egress_credentials(scope: Construct, *, namespace: str) -> None:
             _LITELLM_ALL_MODELS_CREDENTIAL,
             AGENTPLANE_AGENTS_ALL_MODELS_KEY,
             f"Opt-in inference with every model served by LiteLLM at {litellm.API_BASE}. "
-            "Uses a separate virtual key with a shared spending budget.",
+            "This virtual key has no spending cap.",
         ),
     ):
         EgressCredential(

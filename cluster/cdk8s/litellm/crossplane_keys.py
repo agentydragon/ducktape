@@ -200,8 +200,6 @@ def chart(app: App) -> Chart:
             name="agentplane-agents-all-models",
             models=[route.id for route in SERVED_ROUTES],
             consumer="agentplane-inference-all-models",
-            max_budget=50,
-            budget_duration="30d",
         ),
         _DynamicKey(
             name="cheap-experiments",

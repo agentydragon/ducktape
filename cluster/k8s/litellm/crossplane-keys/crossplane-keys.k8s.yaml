@@ -154,9 +154,7 @@ metadata:
   namespace: litellm
 spec:
   forProvider:
-    budgetDuration: 30d
     keyAlias: agentplane-agents-all-models
-    maxBudget: 50
     metadataSecretRef:
       name: litellm-key-metadata-agentplane-agents-all-models
     models:

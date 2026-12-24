@@ -4618,7 +4618,7 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    description: Opt-in inference with every model served by LiteLLM at http://litellm.litellm.svc.cluster.local:4000. Uses a separate virtual key with a shared spending budget.
+    description: Opt-in inference with every model served by LiteLLM at http://litellm.litellm.svc.cluster.local:4000. This virtual key has no spending cap.
     source:
       secretRef:
         key: api-key
