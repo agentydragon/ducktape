@@ -30,6 +30,10 @@ discarding the output, as if redirected to `/dev/null`. One possibility is that 
 interpret an instruction to understand the GitHub workflow as a requirement to run a
 command before every GitHub request. The wording responsible, if any, is unknown.
 
+**Follow-up.** In [two interviews about repeated guide calls](/agentplane/x/feedback/guide_interviews.md),
+both agents retrieved lines their keyword searches had omitted. Neither case showed
+discarded output or a requirement to reread the guide before each request.
+
 ## 2026-12-23 · Open: agents need reminders to fix CI on their own PRs
 
 **Observed.** The operator often has to ask an agent to return to a PR it opened and

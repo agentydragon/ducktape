@@ -1,5 +1,9 @@
 # Were two agents rereading the subscriptions guide unnecessarily?
 
+The [original orchestration feedback report](https://github.com/agentydragon/ducktape/blob/297d62d460db85b5e701ab3a5689e2e6f4b741a4/agentplane/plans/orchestration_feedback.md#L26-L31)
+raised the possibility that agents were running `agentplane guide` repeatedly and discarding
+the output. We investigated two apparent repeats involving the subscriptions guide.
+
 **We found no evidence of unnecessary rereading in these two cases.** Each agent searched
 the guide for keywords, then requested the lines around a JSON example. Both searches had
 omitted fields or punctuation needed to see the complete request. These cases don't justify
