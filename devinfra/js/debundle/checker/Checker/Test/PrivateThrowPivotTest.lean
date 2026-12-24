@@ -4,6 +4,7 @@ import Checker.Schedule
 import Checker.PreviewReceipt
 import EsmSplit.CoreJS.Equivalence.SuspendingEquivalence
 import EsmSplit.CoreJS.VisibleFrameCheck
+import Checker.Projected.Stop
 
 open CoreJS CoreJS.LinkedBehavior CoreJS.LinkedBehavior.JobObservation
 open CoreJS.Machine.Suspending Debundle.Checker

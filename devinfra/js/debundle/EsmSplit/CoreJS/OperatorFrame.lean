@@ -1,7 +1,8 @@
 module
 
 public import EsmSplit.CoreJS.Request.Call
-public import EsmSplit.CoreJS.Request.Property
+public import EsmSplit.CoreJS.BindingFrame
+import EsmSplit.CoreJS.Request.Property
 
 @[expose] public section
 

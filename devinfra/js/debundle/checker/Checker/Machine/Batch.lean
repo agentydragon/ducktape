@@ -2,6 +2,7 @@ module
 
 public import Checker.RotationObservation
 public import Checker.JointDecision
+import Checker.Host.Preservation
 
 public section
 

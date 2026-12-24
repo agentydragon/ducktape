@@ -4,6 +4,9 @@ public import Checker.Machine.Scope.Check
 public import EsmSplit.CoreJS.Machine.MachineCallIsolation
 import EsmSplit.CoreJS.Machine.Frame.MachineEntryFrame
 import EsmSplit.CoreJS.Machine.Frame.MachineResumeFrame
+import EsmSplit.CoreJS.ExpressionFrame
+import EsmSplit.CoreJS.Machine.Frame.MachineUnwindFrame
+import EsmSplit.CoreJS.Request.Property
 
 public section
 

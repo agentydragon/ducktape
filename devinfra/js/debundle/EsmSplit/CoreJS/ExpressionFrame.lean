@@ -3,6 +3,7 @@ module
 public import EsmSplit.CoreJS.InvocationFrame
 public import EsmSplit.CoreJS.OperatorFrame
 public import EsmSplit.CoreJS.Runtime.ClassOps
+import EsmSplit.CoreJS.Request.Property
 
 @[expose] public section
 

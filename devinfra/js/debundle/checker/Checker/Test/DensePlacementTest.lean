@@ -4,6 +4,7 @@ import Checker.DenseDecision
 import Checker.Graph
 import Checker.Machine.Family
 import NativeJs.Input
+import Checker.Machine.Compose
 
 open Debundle.Request
 

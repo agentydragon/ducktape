@@ -1,6 +1,8 @@
 module
 
 public import Checker.Host.LocalExchange
+public import Checker.Machine.Compose
+import Checker.Host.Completion
 
 public section
 

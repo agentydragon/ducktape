@@ -1,10 +1,11 @@
 module
 
-public import EsmSplit.CoreJS.Machine.Frame.MachineLoopFrame
+import EsmSplit.CoreJS.Machine.Frame.MachineLoopFrame
 public import EsmSplit.CoreJS.Machine.Frame.MachineInvocationFrame
-public import EsmSplit.CoreJS.Machine.Frame.MachineFrameRules
-public import EsmSplit.CoreJS.ExpressionFrame
-public import EsmSplit.CoreJS.ObjectFrame
+import EsmSplit.CoreJS.Machine.Frame.MachineFrameRules
+import EsmSplit.CoreJS.ExpressionFrame
+import EsmSplit.CoreJS.ObjectFrame
+import EsmSplit.CoreJS.Request.Property
 
 @[expose] public section
 

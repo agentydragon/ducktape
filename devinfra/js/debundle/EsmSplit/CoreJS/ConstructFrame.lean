@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.ConstructDispatch
 public import EsmSplit.CoreJS.InvocationFrame
+import EsmSplit.CoreJS.Request.Property
 
 @[expose] public section
 

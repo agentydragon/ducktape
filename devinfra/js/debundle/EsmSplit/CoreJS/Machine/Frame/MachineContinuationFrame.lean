@@ -3,6 +3,7 @@ module
 public import EsmSplit.CoreJS.InvocationFrame
 public import EsmSplit.CoreJS.Machine.Frame.MachineActivationFrame
 public import EsmSplit.CoreJS.Machine.Frame.MachineStopFrame
+import EsmSplit.CoreJS.Request.Property
 
 @[expose] public section
 

@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.ArgumentRead
 public import EsmSplit.CoreJS.ObjectFrame
+import EsmSplit.CoreJS.Request.Property
 
 public section
 

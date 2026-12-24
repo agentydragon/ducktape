@@ -2,14 +2,15 @@ module
 
 import Std.Data.HashSet.Lemmas
 public import Checker.Host.Allocation
-public import Checker.Host.Completion
-public import Checker.Machine.BaseClass
-public import Checker.Machine.ClosedExpression
+import Checker.Host.Completion
+import Checker.Machine.BaseClass
+import Checker.Machine.ClosedExpression
 public import Checker.Machine.Collection
-public import Checker.Machine.Freeze
-public import Checker.Machine.LexicalRead
-public import Checker.Machine.Symbol
-public import EsmSplit.CoreJS.Host.HostWriteFilter
+public import Checker.Machine.Schedule
+import Checker.Machine.Freeze
+import Checker.Machine.LexicalRead
+import Checker.Machine.Symbol
+import EsmSplit.CoreJS.Host.HostWriteFilter
 
 public section
 

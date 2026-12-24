@@ -1,9 +1,10 @@
 module
 
-public import EsmSplit.CoreJS.ExpressionFrame
+import EsmSplit.CoreJS.ExpressionFrame
 public import EsmSplit.CoreJS.Machine.Frame.MachineInvocationFrame
-public import EsmSplit.CoreJS.Machine.Frame.MachineOpaqueFrame
-public import EsmSplit.CoreJS.ObjectFrame
+import EsmSplit.CoreJS.Machine.Frame.MachineOpaqueFrame
+import EsmSplit.CoreJS.ObjectFrame
+import EsmSplit.CoreJS.Machine.Frame.MachineFrameRules
 
 public section
 

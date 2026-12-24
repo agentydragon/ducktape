@@ -8,6 +8,7 @@ import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
 import EsmSplit.ESTreeEmit
 import EsmSplit.ModuleFiles
 import NativeJs.Input
+import EsmSplit.CoreJS.KeyLookup
 
 open Debundle.Request
 

@@ -2,6 +2,7 @@ module
 
 public import Checker.Host.Crossing
 public import Checker.Machine.EnumDeclaration
+import Checker.Host.Completion
 
 public section
 

@@ -2,6 +2,7 @@ module
 
 public import Checker.Ordered.Machine
 public import Checker.Graph.Realization
+import EsmSplit.CoreJS.KeyLookup
 
 open Debundle.Request
 

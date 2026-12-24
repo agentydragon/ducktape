@@ -13,6 +13,7 @@ import EsmSplit.CoreJS.Modules.ConstructedOutput
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
 import EsmSplit.ModuleFiles
 import NativeJs.Input
+import EsmSplit.CoreJS.KeyLookup
 
 open Debundle.Request
 

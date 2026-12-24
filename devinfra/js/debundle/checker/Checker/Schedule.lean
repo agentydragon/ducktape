@@ -1,27 +1,30 @@
 module
 
-public import Checker.DenseDecision
-public import Checker.JointDecision
-public import Checker.LinkedExchange
-public import Checker.Machine.Batch
-public import Checker.Machine.Exchange
-public import Checker.Exchange.Transfer
+import Checker.DenseDecision
+import Checker.JointDecision
+import Checker.LinkedExchange
+import Checker.Machine.Batch
+import Checker.Machine.Exchange
+import Checker.Exchange.Transfer
 public import Checker.Machine.Schedule
 public import Checker.Ordered.Placement
-public import Checker.RotationObservation
+import Checker.RotationObservation
 public import Checker.Schedule.Evidence
 import Checker.Machine.ClosedExpression
 import Checker.Schedule.Prepare
 import Checker.Schedule.Capture
-public import EsmSplit.CoreJS.LinkedScheduleDifference
+import EsmSplit.CoreJS.LinkedScheduleDifference
 public import EsmSplit.CoreJS.Host.HostPromise
 public import EsmSplit.CoreJS.Modules.LinkWorld
-public import EsmSplit.CoreJS.WindowEnvelope
-public import EsmSplit.CoreJS.LocalPivotShape
-public import EsmSplit.CoreJS.PivotInputs
-public import EsmSplit.CoreJS.OrdinaryEnumAdmission
-public import EsmSplit.CoreJS.RunAhead
-public import EsmSplit.CoreJS.Equivalence.StateMatch
+public import Checker.JointPlacementMachine
+public import Checker.Machine.ExchangePlan
+public import EsmSplit.CoreJS.Footprint.Reachability
+import EsmSplit.CoreJS.WindowEnvelope
+import EsmSplit.CoreJS.LocalPivotShape
+import EsmSplit.CoreJS.PivotInputs
+import EsmSplit.CoreJS.OrdinaryEnumAdmission
+import EsmSplit.CoreJS.RunAhead
+import EsmSplit.CoreJS.Equivalence.StateMatch
 
 public section
 

@@ -7,6 +7,7 @@ public import Checker.Machine.Projection
 public import Checker.SharedPrefix
 public import EsmSplit.CoreJS.DenseArraySpread
 public import EsmSplit.CoreJS.SuspendingFuel
+import Checker.Ordered.Execution
 
 public section
 

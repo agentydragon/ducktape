@@ -5,6 +5,7 @@ import Checker.PairedComparison
 import Checker.Startup.Transfer
 import Checker.Machine.Checkpoint
 import NativeJs.Input
+import Checker.Host.Completion
 
 open Debundle.Request
 
