@@ -2,29 +2,11 @@
 package upstream
 
 import (
-	"bytes"
 	"context"
 	"errors"
-	"fmt"
-	"io"
-	"net"
 	"net/http"
-	"net/http/httputil"
-	"net/url"
-	"strings"
-	"time"
 	"unicode/utf8"
 )
-
-// UpstreamProxy relays streamed HTTP requests to one configured service.
-//
-// It never follows redirects and has no whole-request timeout. Its default transport bounds
-// connection establishment to five seconds, while the caller's context controls the lifetime of
-// the response stream.
-type UpstreamProxy struct {
-	transport http.RoundTripper
-	baseURL   *url.URL
-}
 
 // HandlerUpstream relays a request to an in-process Connect handler, which carries it to its
 // gRPC target without an HTTP hop. Only Accept, Content-Type, Connect-Protocol-Version and User-Agent
@@ -127,136 +109,6 @@ func (w *flushingFacadeResponseWriter) FlushError() error {
 		w.WriteHeader(http.StatusOK)
 	}
 	return http.NewResponseController(w.underlying).Flush()
-}
-
-// NewUpstreamProxy creates a streaming proxy for baseURL. Only client's transport is used; a nil
-// client or transport gets a default one.
-func NewUpstreamProxy(client *http.Client, baseURL string) (*UpstreamProxy, error) {
-	base, err := url.Parse(baseURL)
-	if err != nil {
-		return nil, fmt.Errorf("parse upstream URL: %w", err)
-	}
-	if !base.IsAbs() || base.Host == "" || (base.Scheme != "http" && base.Scheme != "https") {
-		return nil, fmt.Errorf("upstream URL must be an absolute HTTP(S) URL")
-	}
-	base.Path = ""
-	base.RawPath = ""
-	base.RawQuery = ""
-	base.Fragment = ""
-	return &UpstreamProxy{transport: proxyTransport(client), baseURL: base}, nil
-}
-
-// RelayRequest is the complete outbound request of UpstreamProxy.Relay; nothing from the inbound
-// request except its context is forwarded implicitly.
-type RelayRequest struct {
-	Method string
-	Path   string
-	Query  string
-	// Header is the exact outbound header set (Accept-Encoding is forced to identity).
-	Header http.Header
-	// Body is nil for no request body.
-	Body []byte
-	// ResponseHeaders lists the lower-case upstream response headers exposed to the caller, first
-	// value only. Every other header, trailer and informational response is dropped.
-	ResponseHeaders map[string]struct{}
-	// CacheControl replaces any upstream Cache-Control.
-	CacheControl string
-	// OnError handles a failure before any response byte was written.
-	OnError func(http.ResponseWriter, *http.Request, error)
-}
-
-// Relay streams the upstream response to w with an httputil.ReverseProxy. Redirects are returned
-// as-is, each read is flushed, and r's context cancels the upstream request.
-func (p *UpstreamProxy) Relay(w http.ResponseWriter, r *http.Request, relay RelayRequest) {
-	proxy := &httputil.ReverseProxy{
-		Transport:     p.transport,
-		FlushInterval: -1,
-		Rewrite: func(pr *httputil.ProxyRequest) {
-			target := *p.baseURL
-			target.Path = "/" + strings.TrimLeft(relay.Path, "/")
-			target.RawQuery = relay.Query
-			out := pr.Out
-			out.URL = &target
-			out.Host = ""
-			out.Method = relay.Method
-			out.Header = relay.Header.Clone()
-			out.Header.Set("Accept-Encoding", "identity")
-			out.Trailer = nil
-			out.TransferEncoding = nil
-			out.Body = nil
-			out.ContentLength = 0
-			if relay.Body != nil {
-				out.Body = io.NopCloser(bytes.NewReader(relay.Body))
-				out.ContentLength = int64(len(relay.Body))
-			}
-		},
-		ModifyResponse: func(response *http.Response) error {
-			exposed := make(http.Header)
-			for name, values := range response.Header {
-				if _, ok := relay.ResponseHeaders[strings.ToLower(name)]; ok && len(values) > 0 {
-					exposed[name] = values[:1]
-				}
-			}
-			exposed.Set("Cache-Control", relay.CacheControl)
-			response.Header = exposed
-			response.Trailer = nil
-			// net/http repopulates Trailer when the body reaches EOF; ReverseProxy reads it after Close.
-			response.Body = &trailerDroppingBody{ReadCloser: response.Body, response: response}
-			return nil
-		},
-		ErrorHandler: relay.OnError,
-	}
-	proxy.ServeHTTP(relayWriter{w}, r)
-}
-
-type trailerDroppingBody struct {
-	io.ReadCloser
-	response *http.Response
-}
-
-func (b *trailerDroppingBody) Close() error {
-	err := b.ReadCloser.Close()
-	b.response.Trailer = nil
-	return err
-}
-
-// relayWriter keeps ReverseProxy from leaking headers outside ModifyResponse and sends the headers
-// of live streams before the first event.
-type relayWriter struct{ http.ResponseWriter }
-
-func (w relayWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
-
-func (w relayWriter) WriteHeader(statusCode int) {
-	if statusCode < 200 {
-		// ReverseProxy copies unfiltered 1xx headers here; the 1xx response itself is dropped.
-		clear(w.Header())
-		return
-	}
-	contentType := w.Header().Get("Content-Type")
-	w.ResponseWriter.WriteHeader(statusCode)
-	if strings.HasPrefix(contentType, "text/event-stream") {
-		_ = http.NewResponseController(w.ResponseWriter).Flush()
-	}
-}
-
-func proxyTransport(client *http.Client) http.RoundTripper {
-	if client == nil || client.Transport == nil {
-		return defaultProxyTransport()
-	}
-	return client.Transport
-}
-
-func defaultProxyTransport() *http.Transport {
-	return &http.Transport{
-		Proxy:                 http.ProxyFromEnvironment,
-		DialContext:           (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
-		ForceAttemptHTTP2:     true,
-		TLSHandshakeTimeout:   5 * time.Second,
-		ExpectContinueTimeout: time.Second,
-		IdleConnTimeout:       90 * time.Second,
-		MaxIdleConns:          100,
-		DisableCompression:    true,
-	}
 }
 
 func truncateRunes(value string, limit int) string {

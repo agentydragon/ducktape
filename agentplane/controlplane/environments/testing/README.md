@@ -8,8 +8,7 @@ place of the leader-only reconcilers. Use the [k3s stack](../../../system_tests/
 Controller manager and deployment wiring.
 
 - Supply a [Policy Controller](../../../policy/testing/policy_controller_process.py) with an Environments
-  database. Replicas share its Sandbox and template records. [`SandboxRecords`](sandbox_records.py) writes the row
-  and its change notification in one transaction.
+  database. Replicas share its Sandbox and template records.
 - Set `caller_uri` for the primary client. The server presents the Sandbox Controller SVID.
   [Reserve an endpoint](environment_service_endpoint.py) when the Policy Controller needs the peer address
   before startup. The endpoint supplies its own CA. `restart(while_stopped=…)` retains the listener and credentials.

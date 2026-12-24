@@ -38,40 +38,8 @@ class CrdAdmission:
             await self.api.create_namespaced_custom_object(self.group, self.version, self.namespace, self.plural, body),
         )
 
-    async def replace_spec(self, resource: dict[str, Any], spec: dict[str, Any]) -> dict[str, Any]:
-        return cast(
-            dict[str, Any],
-            await self.api.replace_namespaced_custom_object(
-                self.group,
-                self.version,
-                self.namespace,
-                self.plural,
-                resource["metadata"]["name"],
-                {**resource, "spec": spec},
-            ),
-        )
-
-    async def replace_status(self, resource: dict[str, Any], status: dict[str, Any]) -> dict[str, Any]:
-        return cast(
-            dict[str, Any],
-            await self.api.replace_namespaced_custom_object_status(
-                self.group,
-                self.version,
-                self.namespace,
-                self.plural,
-                resource["metadata"]["name"],
-                {**resource, "status": status},
-            ),
-        )
-
     async def rejects_create(self, spec: dict[str, Any], name: str = "test-rejected") -> None:
         await _rejected(self.create(name, spec), f"{name} {spec}")
-
-    async def rejects_spec(self, resource: dict[str, Any], spec: dict[str, Any]) -> None:
-        await _rejected(self.replace_spec(resource, spec), spec)
-
-    async def rejects_status(self, resource: dict[str, Any], status: dict[str, Any]) -> None:
-        await _rejected(self.replace_status(resource, status), status)
 
 
 @dataclass(frozen=True)

@@ -46,21 +46,6 @@ func openMigrationDatabase(t *testing.T) *sql.DB {
 	return postgres.Open(t, integrationDatabase.Clone(t))
 }
 
-// The previous store supplied only service_attribution for service callers.
-const (
-	legacyDispatch = `INSERT INTO dispatch
-		(command_id, session_id, sandbox_name, sandbox_uid, command, created_at, updated_at, operation_value, state_value, service_attribution)
-		SELECT 'command-' || n, 'target', 'sandbox', gen_random_uuid(), '', now(), now(), 1, 1, $1::jsonb
-		FROM generate_series($2::int, $3::int) n`
-	legacySession = `INSERT INTO session
-		(session_id, sandbox_name, sandbox_uid, spec, created_at, updated_at, state_value, service_attribution)
-		SELECT 'session-' || n, 'sandbox', gen_random_uuid(), '', now(), now(), 1, $1::jsonb
-		FROM generate_series($2::int, $3::int) n`
-	delegatedProof = `{"actor_spiffe_id":"spiffe://agentplane/actions",
-		"identity":{"name":"recorded","uid":"00000000-0000-4000-8000-000000000001"},
-		"action":{"RequestID":"00000000-0000-4000-8000-000000000002","ExecutionID":"00000000-0000-4000-8000-000000000003"}}`
-)
-
 func TestIndexRetainedContinuations(t *testing.T) {
 	ctx := t.Context()
 	db := openMigrationDatabase(t)

@@ -88,11 +88,6 @@ class EnvironmentServiceClient:
             raise RuntimeError(f"EnvironmentService returned a different target for {requested}")
         return descriptor
 
-    async def get_environment_identity_record(self, target: EnvironmentRef) -> identity_pb2.Identity | None:
-        request = environment_service_pb2.GetEnvironmentIdentityRecordRequest(environment_uid=self._uid(target))
-        response = await self.unary(self.stub.GetEnvironmentIdentityRecord, request)
-        return response.identity if response.HasField("identity") else None
-
     async def suspend_environment(self, target: EnvironmentRef) -> None:
         await self.unary(
             self.stub.SuspendEnvironment,

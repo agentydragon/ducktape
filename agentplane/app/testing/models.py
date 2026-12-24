@@ -97,12 +97,3 @@ def thread_view_from_proto_json(
             "last_turn_status": summary.get("lastTurnStatus"),
         }
     )
-
-
-class SubsetRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    where: str | None = None
-    params: dict[str, str] | None = None
-    order_by: str | None = None
-    limit: int | None = None

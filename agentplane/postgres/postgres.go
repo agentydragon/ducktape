@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
 	_ "github.com/lib/pq"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -259,23 +258,4 @@ func QueryColumn[T any](ctx context.Context, db querier, query string, args ...a
 		values = append(values, value)
 	}
 	return values, rows.Err()
-}
-
-// QueryVersions reads a UUID and its current version for each row in a watch query.
-func QueryVersions(ctx context.Context, db querier, query string, args ...any) (map[uuid.UUID]int64, error) {
-	rows, err := db.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	versions := map[uuid.UUID]int64{}
-	for rows.Next() {
-		var id uuid.UUID
-		var version int64
-		if err := rows.Scan(&id, &version); err != nil {
-			return nil, err
-		}
-		versions[id] = version
-	}
-	return versions, rows.Err()
 }

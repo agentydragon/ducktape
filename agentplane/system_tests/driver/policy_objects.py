@@ -100,13 +100,6 @@ class PolicyObjects:
             raise LookupError(f"PolicySet/{name} is missing")
         return found
 
-    async def get_binding(self, name: str) -> policy_service_pb2.PolicyBinding:
-        async with policy_manager_client(self.cluster) as manager:
-            found = await manager.get_policy_binding(name)
-        if found is None:
-            raise LookupError(f"PolicyBinding/{name} is missing")
-        return found
-
     async def bind(
         self, sandbox: environment_service_pb2.EnvironmentDescriptor, name: str, auto_approve: list[dict[str, Any]]
     ) -> tuple[str, str]:

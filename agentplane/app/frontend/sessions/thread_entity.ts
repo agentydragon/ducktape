@@ -4,7 +4,6 @@ import {
   type EntityKey,
   ThreadEntityKind,
   type ThreadEntity,
-  type ThreadPayloadReference,
 } from "../../../history_service/api/history/history_service_pb";
 
 export function threadEntityKind(entity: ThreadEntity): ThreadEntityKind {
@@ -36,19 +35,5 @@ export function threadEntityTurnId(entity: ThreadEntity): string | null {
       return entity.entity.value.turnId ?? null;
     default:
       return null;
-  }
-}
-
-export function threadEntityPayloadReferences(entity: ThreadEntity): ThreadPayloadReference[] {
-  switch (entity.entity.case) {
-    case "item":
-      return [entity.entity.value.textRef, entity.entity.value.argumentsRef, entity.entity.value.outputRef].filter(
-        (reference): reference is ThreadPayloadReference => reference !== undefined
-      );
-    case "confirmedInput":
-    case "command":
-      return entity.entity.value.inputRef === undefined ? [] : [entity.entity.value.inputRef];
-    default:
-      return [];
   }
 }

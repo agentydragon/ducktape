@@ -117,14 +117,6 @@ class PolicyClient:
                         f"PolicyBinding/{name} generation {binding.generation} needs {condition_type}"
                     )
 
-    async def update_policy_binding(
-        self, name: str, record_uid: str, spec: Mapping[str, Any]
-    ) -> policy_service_pb2.PolicyBinding:
-        request = policy_service_pb2.UpdatePolicyBindingRequest(name=name, record_uid=record_uid)
-        ParseDict(dict(spec), request.spec)
-        response = await call_unary(self._service.UpdatePolicyBinding, request, timeout_s=self._timeout_s)
-        return response.binding
-
     async def delete_policy_set(self, name: str, *, record_uid: str) -> None:
         await self._allow_missing(
             self._service.DeletePolicySet, policy_service_pb2.DeletePolicySetRequest(name=name, record_uid=record_uid)

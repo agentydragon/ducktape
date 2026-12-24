@@ -109,10 +109,6 @@ func (g githubFixture) access() githubstate.AccessKey {
 	return githubstate.AccessKey{AppID: g.app, InstallationID: g.installation, RepositoryID: g.repository}
 }
 
-func (g githubFixture) pullRequest(number int64) githubstate.SubjectKey {
-	return githubstate.SubjectKey{RepositoryID: g.repository, Kind: "pull_request", Key: fmt.Sprint(number)}
-}
-
 func (g githubFixture) source(subject githubmodel.Subject, events ...githubmodel.EventFilter) githubmodel.Source {
 	return githubmodel.Source{Repository: testRepositoryName, Subject: subject, Events: events}
 }
@@ -401,13 +397,4 @@ func (g githubFixture) subscriptionState(t *testing.T, id uuid.UUID) subscriptio
 		t.Fatal(err)
 	}
 	return state
-}
-
-func (g githubFixture) status(t *testing.T, sub githubSubscription) githubstate.Status {
-	t.Helper()
-	status, ok := g.get(t, sub.ID).SourceStatus.(sourceadapter.GitHubStatus)
-	if !ok {
-		t.Fatal("a GitHub subscription has no GitHub status")
-	}
-	return status.Status
 }

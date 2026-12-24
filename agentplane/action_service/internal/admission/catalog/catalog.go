@@ -26,10 +26,6 @@ var keyPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
 
 const maxKeyLength = 200
 
-// DirectToolSeparator joins a group's key and an Action's into the name of a direct tool, which is split at the first
-// one.
-const DirectToolSeparator = "__"
-
 // ActionDefinition is one Action's description and parameter contract.
 type ActionDefinition struct {
 	Description           string
@@ -156,9 +152,6 @@ type Catalog struct {
 	// changed is closed by the next Update; nil in the zero Catalog, which never changes.
 	changed chan struct{}
 }
-
-// ExecutionProfiles are the server-configured profiles keyed by stable ID.
-type ExecutionProfiles map[string]executionprofile.Profile
 
 // Groups are the catalog's groups in key order, as they stood when the iteration began.
 func (c *Catalog) Groups() iter.Seq2[string, *Group] {

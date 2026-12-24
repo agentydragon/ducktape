@@ -25,7 +25,6 @@ from agentplane.system_tests.driver.policy_service import policy_client, policy_
 
 # gazelle:include_dep @pypi//protobuf
 
-API_VERSION = f"{GROUP}/v1alpha1"
 IDENTITY_UID_LABEL = f"{GROUP}/identity-uid"
 # Sandbox claim synchronization runs every 60 s, including after the Kubernetes object is gone.
 CLAIM_RELEASE_SECONDS = 75

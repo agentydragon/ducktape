@@ -31,20 +31,6 @@ func (c TestClient) Update(object client.Object) {
 	}
 }
 
-func (c TestClient) Delete(object client.Object) {
-	c.t.Helper()
-	if err := c.client.Delete(context.Background(), object); err != nil {
-		c.t.Fatal(err)
-	}
-}
-
-func (c TestClient) Get(namespace, name string, object client.Object) {
-	c.t.Helper()
-	if err := c.client.Get(context.Background(), client.ObjectKey{Namespace: namespace, Name: name}, object); err != nil {
-		c.t.Fatal(err)
-	}
-}
-
 // StartForTest runs a control plane that t stops when it ends. It fails t if the control plane
 // cannot start, and reports an error if it cannot stop.
 func StartForTest(t testing.TB, options ...Option) *Server {
