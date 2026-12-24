@@ -187,7 +187,7 @@ func (s *egressFacadeService) WatchCredentials(_ *egresspb.WatchCredentialsReque
 	s.clientIdentity, _ = peertls.PeerIdentity(stream.Context())
 	md, _ := metadata.FromIncomingContext(stream.Context())
 	s.authorization = md.Get("authorization")
-	return stream.Send(&egresspb.WatchCredentialsResponse{Frame: &egresspb.WatchCredentialsResponse_Snapshot{Snapshot: &egresspb.CredentialSnapshot{Credentials: []*rulespb.Credential{{Name: "github", Uid: "uid", Description: "GitHub access"}}}}})
+	return stream.Send(&egresspb.WatchCredentialsResponse{Frame: &egresspb.WatchCredentialsResponse_Upsert{Upsert: &rulespb.Credential{Name: "github", Uid: "uid", Description: "GitHub access"}}})
 }
 
 func TestGeneratedEgressFacadeUsesAppSVID(t *testing.T) {
@@ -205,7 +205,7 @@ func TestGeneratedEgressFacadeUsesAppSVID(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer stream.Close()
-	if !stream.Receive() || len(stream.Msg().GetSnapshot().GetCredentials()) != 1 || stream.Msg().GetSnapshot().GetCredentials()[0].GetDescription() != "GitHub access" {
+	if !stream.Receive() || stream.Msg().GetUpsert().GetDescription() != "GitHub access" {
 		t.Fatalf("credentials = %v, stream error = %v", stream.Msg(), stream.Err())
 	}
 	if len(service.authorization) != 0 || service.clientIdentity != peertls.AppURI {

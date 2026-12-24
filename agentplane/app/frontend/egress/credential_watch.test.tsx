@@ -30,9 +30,7 @@ it("applies credential snapshots and UID-fenced changes, then clears on disconne
   const { container, unmount } = await mountReact(<Host />);
   const watch = watches[0];
   await act(async () => {
-    watch.send({
-      frame: { case: "snapshot", value: { credentials: [{ name: "github", uid: "old", description: "first" }] } },
-    });
+    watch.send({ frame: { case: "upsert", value: { name: "github", uid: "old", description: "first" } } });
     await vi.advanceTimersByTimeAsync(0);
   });
   expect(container.textContent).toBe("unavailable");

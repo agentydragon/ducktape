@@ -15,11 +15,10 @@ import "agentplane/proto/browser_access.proto";
 // the operator does not hold. `ALREADY_EXISTS` is a push endpoint another operator registered.
 // `FAILED_PRECONDITION` is Web Push that is not configured. `UNAVAILABLE` is a draining service.
 //
-// Every `Watch*` stream sends the current set as `snapshot` frames of a bounded number of items each, then
-// `caught_up` (alone, for an empty set), then one `upsert` per item that changes afterwards, carrying the item
-// as it now stands. A client replaces what it holds under the item's identity. A change wakes the server but the item
-// is read from the table, so changes in quick succession may arrive as one `upsert`. Nothing is replayed: a new
-// stream starts from a new snapshot, which is the whole set. The bearer is checked again before every frame: a
+// Every `Watch*` stream opens with one `upsert` per current item, then `caught_up` (alone, for an empty set), then
+// one `upsert` per item that changes afterwards, carrying the item as it now stands. A client replaces what it holds
+// under the item's identity. A change wakes the server but the item is read from the table, so changes in quick
+// succession may arrive as one `upsert`. Nothing is replayed: a new stream opens again with the whole set. The bearer is checked again before every frame: a
 // stream whose bearer expires or stops being accepted ends `UNAUTHENTICATED`, and the client opens another with a
 // fresh token. A stream that ends `UNAUTHENTICATED` before its first frame was refused at the door, and retrying it
 // with the same token cannot succeed.
@@ -76,10 +75,9 @@ message WatchPushSubscriptionsRequest {}
 
 // Exactly one field is set.
 message WatchPushSubscriptionsResponse {
+  reserved 1;
+  reserved "snapshot";
   oneof frame {
-    // CLEANUP(added 2026-12-24): Remove, with readers' handling of it, once staging's Action Service opens watches
-    // with upserts.
-    PushSubscriptionChunk snapshot = 1;
     google.protobuf.Empty caught_up = 2;
     PushSubscription upsert = 3;
     // The `endpoint` of a subscription that is gone.
@@ -88,10 +86,6 @@ message WatchPushSubscriptionsResponse {
     // A stream whose bearer expired ends `UNAUTHENTICATED` instead.
     google.protobuf.Empty reconnect_required = 5;
   }
-}
-
-message PushSubscriptionChunk {
-  repeated PushSubscription push_subscriptions = 1;
 }
 
 // A browser's registration for Web Push, never more authority than the operator's own.

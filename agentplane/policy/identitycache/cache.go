@@ -314,10 +314,6 @@ func (c *Cache) follow(ctx context.Context) (bool, error) {
 			return synced, err
 		}
 		switch frame := frame.GetFrame().(type) {
-		case *policypb.WatchIdentitiesResponse_Snapshot:
-			for _, identity := range frame.Snapshot.GetIdentities() {
-				put(pending, identity)
-			}
 		case *policypb.WatchIdentitiesResponse_CaughtUp:
 			if synced {
 				// A checkpoint: upserts and removals since the first caught_up already reached the view.

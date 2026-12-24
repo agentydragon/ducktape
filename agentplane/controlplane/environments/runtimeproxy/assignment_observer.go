@@ -88,10 +88,6 @@ func NewAssignmentObserver(config AssignmentObserverConfig) (*AssignmentObserver
 // Runtime observers run under ctx, so pass the watch's parent context rather than the stream's.
 func (o *AssignmentObserver) Follow(ctx context.Context, recv func() (*environmentpb.WatchRuntimeAssignmentsResponse, error)) (synced bool, err error) {
 	view := make(map[string]*environmentpb.RuntimeAssignment)
-	// CLEANUP(added 2026-12-24): Remove the snapshot case once no EnvironmentService replica sends
-	// WatchRuntimeAssignments snapshot chunks. Such a replica sends the whole set before every caught_up, so on its
-	// stream a caught_up after no chunk is an empty set.
-	chunked, replacing := false, false
 	deadline := time.Now().Add(o.config.AssignmentTimeout)
 	for {
 		frame, err := receiveAssignmentFrame(time.Until(deadline), recv)
@@ -102,20 +98,7 @@ func (o *AssignmentObserver) Follow(ctx context.Context, recv func() (*environme
 			return synced, status.Error(codes.DeadlineExceeded, "Runtime assignment snapshot timed out")
 		}
 		switch {
-		case frame.GetSnapshot() != nil:
-			if !replacing {
-				view = make(map[string]*environmentpb.RuntimeAssignment)
-				chunked, replacing = true, true
-			}
-			for _, assignment := range frame.GetSnapshot().GetAssignments() {
-				if err := stageAssignment(view, assignment, true); err != nil {
-					return synced, err
-				}
-			}
 		case frame.GetUpsert() != nil:
-			if chunked {
-				return synced, status.Error(codes.InvalidArgument, "Runtime assignment upsert on a snapshot stream")
-			}
 			if err := stageAssignment(view, frame.GetUpsert(), !synced); err != nil {
 				return synced, err
 			}
@@ -126,7 +109,7 @@ func (o *AssignmentObserver) Follow(ctx context.Context, recv func() (*environme
 			}
 		case frame.GetRemoved() != nil:
 			uid := frame.GetRemoved().GetEnvironmentUid()
-			if chunked || !synced || uid == "" {
+			if !synced || uid == "" {
 				return synced, status.Error(codes.InvalidArgument, "unexpected Runtime assignment removal")
 			}
 			if view[uid] == nil {
@@ -137,10 +120,6 @@ func (o *AssignmentObserver) Follow(ctx context.Context, recv func() (*environme
 				return synced, err
 			}
 		case frame.GetCaughtUp() != nil:
-			if chunked && !replacing {
-				view = make(map[string]*environmentpb.RuntimeAssignment)
-			}
-			replacing = false
 			if err := o.replaceSnapshot(ctx, maps.Clone(view)); err != nil {
 				return synced, err
 			}

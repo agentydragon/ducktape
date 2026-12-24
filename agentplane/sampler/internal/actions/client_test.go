@@ -436,11 +436,11 @@ func TestReplicaCatalogSurvivesReconnectAndReplacesWithdrawnTools(t *testing.T) 
 		t.Fatal("unexpected cold snapshot")
 	}
 	action := &action_servicepb.Action{Name: "tool", AllowedProfileIds: []string{"caller"}}
-	chunk := &action_servicepb.WatchActionGroupsResponse{Frame: &action_servicepb.WatchActionGroupsResponse_Snapshot{Snapshot: &action_servicepb.ActionGroupChunk{
-		ActionGroups: []*action_servicepb.ActionGroup{{Key: "builtin", Actions: []*action_servicepb.Action{action}}},
-	}}}
+	opening := &action_servicepb.WatchActionGroupsResponse{Frame: &action_servicepb.WatchActionGroupsResponse_Upsert{
+		Upsert: &action_servicepb.ActionGroup{Key: "builtin", Actions: []*action_servicepb.Action{action}},
+	}}
 	complete := &action_servicepb.WatchActionGroupsResponse{Frame: &action_servicepb.WatchActionGroupsResponse_CaughtUp{CaughtUp: &emptypb.Empty{}}}
-	publish(t, stream, chunk)
+	publish(t, stream, opening)
 	publish(t, stream, complete)
 	wait(func(c Catalog) bool {
 		return c.Groups["builtin"] != nil && !c.Ready(action) && c.Ready(&action_servicepb.Action{})
@@ -451,11 +451,11 @@ func TestReplicaCatalogSurvivesReconnectAndReplacesWithdrawnTools(t *testing.T) 
 	wait(func(c Catalog) bool { return c.Groups["builtin"] != nil && len(c.Groups["builtin"].Actions) == 0 })
 	close(stream)
 	stream = nextStream(t, service.streams)
-	publish(t, stream, chunk)
+	publish(t, stream, opening)
 	close(stream)
 	stream = nextStream(t, service.streams)
 	if group := second.Catalog().Groups["builtin"]; group == nil || len(group.Actions) != 0 {
-		t.Fatal("incomplete snapshot replaced last complete catalog")
+		t.Fatal("incomplete opening replaced last complete catalog")
 	}
 	close(profiles)
 	profiles = nextStream(t, service.profileStreams)
@@ -464,7 +464,7 @@ func TestReplicaCatalogSurvivesReconnectAndReplacesWithdrawnTools(t *testing.T) 
 	}
 	publish(t, profiles, &action_servicepb.WatchExecutionProfilesResponse{Frame: &action_servicepb.WatchExecutionProfilesResponse_Snapshot{Snapshot: &action_servicepb.ListExecutionProfilesResponse{}}})
 	wait(func(c Catalog) bool { return !c.Ready(action) })
-	// A stream may open with upserts instead of snapshot chunks: they replace the catalog at caught_up.
+	// A new stream's opening replaces the catalog at caught_up.
 	publish(t, stream, &action_servicepb.WatchActionGroupsResponse{Frame: &action_servicepb.WatchActionGroupsResponse_Upsert{Upsert: &action_servicepb.ActionGroup{Key: "replacement"}}})
 	publish(t, stream, complete)
 	wait(func(c Catalog) bool { return len(c.Groups) == 1 && c.Groups["replacement"] != nil })

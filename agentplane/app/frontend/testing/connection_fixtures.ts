@@ -67,12 +67,9 @@ export const connectionRoutes: RpcRoute[] = [
     liveRpcWatch(
       ConnectionService.method.watchConnections,
       [
-        {
-          frame: {
-            case: "snapshot" as const,
-            value: { connections: [sampleConnection(), ...retiredConnectionRows()] },
-          },
-        },
+        ...[sampleConnection(), ...retiredConnectionRows()].map((value) => ({
+          frame: { case: "upsert" as const, value },
+        })),
         caughtUp,
       ],
       () => [
@@ -96,34 +93,27 @@ export const credentialRoutes: RpcRoute[] = [
   rpcRoute(EgressAdmin.method.watchCredentials, (_input, signal) =>
     rpcWatch(
       [
-        create(WatchCredentialsResponseSchema, {
-          frame: {
-            case: "snapshot",
-            value: {
-              credentials: [
-                {
-                  name: "harness-github-pat",
-                  uid: "credential-uid",
-                  description: "GitHub API access",
-                  targets: [{ method: 2, header: "Authorization", scheme: "Bearer" }],
-                },
-                {
-                  name: "harness-kube-token",
-                  uid: "credential-kube-uid",
-                  description: "Kubernetes API access as kube-reader",
-                  targets: [{ method: 2, header: "Authorization", scheme: "Bearer" }],
-                  kubernetesServiceAccount: { namespace: "agentplane-visual", name: "kube-reader" },
-                },
-                {
-                  name: "build-cache",
-                  uid: "credential-build-cache",
-                  description: "Build cache access",
-                  targets: [{ method: 2, header: "x-build-cache-key" }],
-                },
-              ],
-            },
+        ...[
+          {
+            name: "harness-github-pat",
+            uid: "credential-uid",
+            description: "GitHub API access",
+            targets: [{ method: 2, header: "Authorization", scheme: "Bearer" }],
           },
-        }),
+          {
+            name: "harness-kube-token",
+            uid: "credential-kube-uid",
+            description: "Kubernetes API access as kube-reader",
+            targets: [{ method: 2, header: "Authorization", scheme: "Bearer" }],
+            kubernetesServiceAccount: { namespace: "agentplane-visual", name: "kube-reader" },
+          },
+          {
+            name: "build-cache",
+            uid: "credential-build-cache",
+            description: "Build cache access",
+            targets: [{ method: 2, header: "x-build-cache-key" }],
+          },
+        ].map((value) => create(WatchCredentialsResponseSchema, { frame: { case: "upsert", value } })),
         create(WatchCredentialsResponseSchema, { frame: { case: "caughtUp", value: {} } }),
       ],
       signal

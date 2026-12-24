@@ -72,7 +72,7 @@ it("returns disconnect's generated linkage", async () => {
   expect(disconnect).toHaveBeenCalledWith(create(method.input, { serverId: "example" }), expect.any(AbortSignal));
 });
 
-it("replays generated linkage snapshots and upserts", async () => {
+it("passes the generated opening upserts, caught_up and later upserts through", async () => {
   let opens = 0;
   stop = followMcpLinkages({
     onOpen: () => opens++,
@@ -83,25 +83,19 @@ it("replays generated linkage snapshots and upserts", async () => {
 
   watch().send({
     frame: {
-      case: "snapshot",
+      case: "upsert",
       value: {
-        linkages: [
-          {
-            serverId: "example",
-            serverUrl: "https://mcp.example.test",
-            status: McpLinkageStatus.LINKED,
-            scopes: ["openid"],
-          },
-        ],
+        serverId: "example",
+        serverUrl: "https://mcp.example.test",
+        status: McpLinkageStatus.LINKED,
+        scopes: ["openid"],
       },
     },
   });
   watch().send({
     frame: {
-      case: "snapshot",
-      value: {
-        linkages: [{ serverId: "second", serverUrl: "https://second.example.test", status: McpLinkageStatus.UNLINKED }],
-      },
+      case: "upsert",
+      value: { serverId: "second", serverUrl: "https://second.example.test", status: McpLinkageStatus.UNLINKED },
     },
   });
   watch().send({ frame: { case: "caughtUp", value: {} } });
@@ -122,23 +116,15 @@ it("replays generated linkage snapshots and upserts", async () => {
     frames.map((frame) => toJson(WatchMcpServersResponseSchema, create(WatchMcpServersResponseSchema, { frame })))
   ).toEqual([
     {
-      snapshot: {
-        linkages: [
-          {
-            serverId: "example",
-            serverUrl: "https://mcp.example.test",
-            status: "MCP_LINKAGE_STATUS_LINKED",
-            scopes: ["openid"],
-          },
-        ],
+      upsert: {
+        serverId: "example",
+        serverUrl: "https://mcp.example.test",
+        status: "MCP_LINKAGE_STATUS_LINKED",
+        scopes: ["openid"],
       },
     },
     {
-      snapshot: {
-        linkages: [
-          { serverId: "second", serverUrl: "https://second.example.test", status: "MCP_LINKAGE_STATUS_UNLINKED" },
-        ],
-      },
+      upsert: { serverId: "second", serverUrl: "https://second.example.test", status: "MCP_LINKAGE_STATUS_UNLINKED" },
     },
     { caughtUp: {} },
     {

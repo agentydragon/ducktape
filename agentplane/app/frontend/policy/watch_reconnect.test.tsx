@@ -49,10 +49,7 @@ it("drops stale policy on stream loss and publishes only a completed replacement
     const originalSets = sets.served.at(-1)!;
     await act(async () => {
       originalBindings.send({
-        frame: {
-          case: "snapshot",
-          value: { bindings: [{ identity: { namespace: "policies", name: "grant", uid: "old" } }] },
-        },
+        frame: { case: "upsert", value: { identity: { namespace: "policies", name: "grant", uid: "old" } } },
       });
       originalBindings.send({ frame: { case: "caughtUp", value: {} } });
       originalSets.send({ frame: { case: "caughtUp", value: {} } });
@@ -76,10 +73,7 @@ it("drops stale policy on stream loss and publishes only a completed replacement
     expect(replacementSets).not.toBe(originalSets);
     await act(async () => {
       replacementBindings.send({
-        frame: {
-          case: "snapshot",
-          value: { bindings: [{ identity: { namespace: "policies", name: "grant", uid: "new" } }] },
-        },
+        frame: { case: "upsert", value: { identity: { namespace: "policies", name: "grant", uid: "new" } } },
       });
       replacementBindings.send({ frame: { case: "caughtUp", value: {} } });
       await vi.advanceTimersByTimeAsync(0);

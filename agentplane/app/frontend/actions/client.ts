@@ -223,9 +223,6 @@ export function followActionRequests(handlers: {
     ...handlers,
     onFrame: (message) => {
       switch (message.frame.case) {
-        case "snapshot":
-          message.frame.value.actionRequests.forEach(validateActionRequest);
-          break;
         case "upsert":
           validateActionRequest(message.frame.value);
           break;

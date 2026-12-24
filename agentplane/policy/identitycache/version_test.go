@@ -15,7 +15,7 @@ import (
 func TestWaitAfterLosesNoChangeUnderConcurrentWriters(t *testing.T) {
 	const writers, names = 8, 20
 	cache, fake, _ := start(t, time.Minute)
-	send(open(fake), snapshot()...)
+	send(open(fake), opening()...)
 	if err := cache.WaitCurrent(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestWaitAfterLosesNoChangeUnderConcurrentWriters(t *testing.T) {
 func TestGraceExpiryBumpsTheVersionAndWakesWaitersWithAStaleSnapshot(t *testing.T) {
 	cache, fake := startOn(t, 50*time.Millisecond, time.Now)
 	session := open(fake)
-	send(session, snapshot(identity("fake-agent", "uid-1"))...)
+	send(session, opening(identity("fake-agent", "uid-1"))...)
 	if err := cache.WaitCurrent(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -120,16 +120,16 @@ func TestGraceExpiryBumpsTheVersionAndWakesWaitersWithAStaleSnapshot(t *testing.
 func TestReconnectWithIdenticalContentDoesNotBumpTheVersion(t *testing.T) {
 	cache, fake, _ := start(t, time.Minute)
 	first := open(fake)
-	send(first, snapshot(identity("fake-agent", "uid-1"), identity("other-agent", "uid-2"))...)
+	send(first, opening(identity("fake-agent", "uid-1"), identity("other-agent", "uid-2"))...)
 	if err := cache.WaitCurrent(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	before := cache.Snapshot()
 	close(first)
 	second := open(fake)
-	// Neither the identical snapshot nor an identical upsert changes the view; the new Identity does, and frames
+	// Neither the identical opening nor an identical upsert changes the view; the new Identity does, and frames
 	// apply in order, so seeing it means the earlier frames were applied.
-	send(second, snapshot(identity("fake-agent", "uid-1"), identity("other-agent", "uid-2"))...)
+	send(second, opening(identity("fake-agent", "uid-1"), identity("other-agent", "uid-2"))...)
 	send(second, upsert(identity("fake-agent", "uid-1")), upsert(identity("new-agent", "uid-3")))
 	waitFor(t, "the new Identity", func() bool { _, ok, _ := cache.Lookup("new-agent"); return ok })
 	if after := cache.Snapshot(); after.Version != before.Version+1 {
@@ -138,10 +138,10 @@ func TestReconnectWithIdenticalContentDoesNotBumpTheVersion(t *testing.T) {
 	// A reconnect with different content does bump it.
 	close(second)
 	third := open(fake)
-	send(third, snapshot(identity("fake-agent", "uid-1"))...)
+	send(third, opening(identity("fake-agent", "uid-1"))...)
 	waitFor(t, "the changed resync", func() bool { _, ok, _ := cache.Lookup("other-agent"); return !ok })
 	if cache.Snapshot().Version <= before.Version+1 {
-		t.Fatal("a snapshot with different content did not bump the version")
+		t.Fatal("an opening with different content did not bump the version")
 	}
 }
 
@@ -152,10 +152,10 @@ func TestSnapshotIsStaleBeforeTheFirstSnapshotAndAfterGraceAndStaysImmutable(t *
 		t.Fatalf("initial version %d, want 1", initial.Version)
 	}
 	if _, _, err := initial.Lookup("fake-agent"); !errors.Is(err, ErrStale) {
-		t.Fatalf("before any snapshot: %v, want ErrStale", err)
+		t.Fatalf("before any opening: %v, want ErrStale", err)
 	}
 	session := open(fake)
-	send(session, snapshot(identity("fake-agent", "uid-1"))...)
+	send(session, opening(identity("fake-agent", "uid-1"))...)
 	if err := cache.WaitCurrent(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +191,7 @@ func TestWaitAfterReturnsAtOnceForANewerVersionAndEndsWithItsContext(t *testing.
 func TestWaitForCreatedAndGoneAcrossAReplacementAndADelete(t *testing.T) {
 	cache, fake, _ := start(t, time.Minute)
 	session := open(fake)
-	send(session, snapshot(identity("fake-agent", "uid-old"))...)
+	send(session, opening(identity("fake-agent", "uid-old"))...)
 	if err := cache.WaitFor(t.Context(), Created(identity("fake-agent", "uid-old"))); err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +237,7 @@ func TestWaitForKeepsWaitingWhileTheViewIsStale(t *testing.T) {
 	}
 	waited := make(chan error, 1)
 	go func() { waited <- cache.WaitFor(t.Context(), Gone("fake-agent", "uid-1")) }()
-	send(session, snapshot()...)
+	send(session, opening()...)
 	if err := <-waited; err != nil {
 		t.Fatal(err)
 	}

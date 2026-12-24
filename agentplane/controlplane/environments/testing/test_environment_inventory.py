@@ -50,13 +50,7 @@ _EARLY = _descriptor("early", "early-uid")
     [
         ([], _removed("early-uid"), "before caught_up"),
         ([_upsert(_EARLY)], _upsert(_EARLY), "repeated a UID"),
-        (
-            [],
-            environment_service_pb2.WatchEnvironmentsResponse(
-                snapshot=environment_service_pb2.EnvironmentChunk(environments=[_EARLY])
-            ),
-            "unexpected watch frame",
-        ),
+        ([], environment_service_pb2.WatchEnvironmentsResponse(), "unexpected watch frame"),
     ],
 )
 def test_malformed_openings_are_rejected(

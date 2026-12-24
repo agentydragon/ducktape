@@ -96,18 +96,17 @@ func (s *codeModeActionService) WatchActionGroups(_ *pb.WatchActionGroupsRequest
 	if err != nil {
 		return err
 	}
-	snapshot := &pb.ActionGroupChunk{ActionGroups: []*pb.ActionGroup{{
+	group := &pb.ActionGroup{
 		Key: "fixture", ExecutorKind: pb.ExecutorKind_EXECUTOR_KIND_POD, Available: true,
 		Actions: []*pb.Action{{
 			Group: "fixture", Name: "echo", Description: "Fixture Action", InputSchema: schema,
 			ProfileMode: s.profileMode, AllowedProfileIds: append([]string(nil), s.allowedProfileIDs...),
 		}},
-	}}}
+	}
 	if s.duplicate {
-		group := snapshot.ActionGroups[0]
 		group.Actions = append(group.Actions, group.Actions[0])
 	}
-	if err := stream.Send(&pb.WatchActionGroupsResponse{Frame: &pb.WatchActionGroupsResponse_Snapshot{Snapshot: snapshot}}); err != nil {
+	if err := stream.Send(&pb.WatchActionGroupsResponse{Frame: &pb.WatchActionGroupsResponse_Upsert{Upsert: group}}); err != nil {
 		return err
 	}
 	if err := stream.Send(&pb.WatchActionGroupsResponse{Frame: &pb.WatchActionGroupsResponse_CaughtUp{CaughtUp: &emptypb.Empty{}}}); err != nil {

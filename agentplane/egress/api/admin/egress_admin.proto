@@ -199,19 +199,15 @@ message DecisionHistoryHealth {
 
 message WatchCredentialsRequest {}
 
-message CredentialSnapshot {
-  repeated Credential credentials = 1;
-}
 message CredentialRemoval {
   string name = 1;
   string uid = 2;
 }
 // Frames contain no Secret reference or value; an impersonation credential names its ServiceAccount.
 message WatchCredentialsResponse {
+  reserved 1;
+  reserved "snapshot";
   oneof frame {
-    // CLEANUP(added 2026-12-24): Remove, with readers' handling of it, once staging's egress proxy opens watches with
-    // upserts.
-    CredentialSnapshot snapshot = 1;
     Credential upsert = 2;
     CredentialRemoval removed = 3;
     google.protobuf.Empty caught_up = 4;

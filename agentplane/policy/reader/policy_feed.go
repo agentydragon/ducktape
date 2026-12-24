@@ -18,7 +18,6 @@ type resource[T any] struct {
 }
 
 type frame[T any] struct {
-	snapshot []*resource[T]
 	complete bool
 	upsert   *resource[T]
 	removed  *policypb.PolicyResourceIdentity
@@ -104,13 +103,6 @@ func followFeed[T any](next func() (frame[T], error), namespace string, current 
 			}
 			pending = nil
 			completed()
-		case f.snapshot != nil && pending != nil:
-			for _, record := range f.snapshot {
-				if err := validate(record.identity); err != nil {
-					return err
-				}
-				pending[record.identity.GetName()] = record
-			}
 		case f.upsert != nil:
 			if err := validate(f.upsert.identity); err != nil {
 				return err
@@ -148,8 +140,6 @@ func WatchEgressCredentials(w *Watches, service policypb.PolicyServiceClient, na
 				return f, err
 			}
 			switch item := response.GetFrame().(type) {
-			case *policypb.WatchEgressCredentialsResponse_Snapshot:
-				f.snapshot = wrapAll(item.Snapshot.GetCredentials())
 			case *policypb.WatchEgressCredentialsResponse_CaughtUp:
 				f.complete = true
 			case *policypb.WatchEgressCredentialsResponse_Upsert:
@@ -173,8 +163,6 @@ func (w *PolicyWatches) watchSets(ctx context.Context) (func() (frame[*policypb.
 			return f, err
 		}
 		switch item := response.GetFrame().(type) {
-		case *policypb.WatchPolicySetsResponse_Snapshot:
-			f.snapshot = wrapAll(item.Snapshot.GetPolicySets())
 		case *policypb.WatchPolicySetsResponse_CaughtUp:
 			f.complete = true
 		case *policypb.WatchPolicySetsResponse_Upsert:
@@ -198,8 +186,6 @@ func (w *PolicyWatches) watchBindings(ctx context.Context) (func() (frame[*polic
 			return f, err
 		}
 		switch item := response.GetFrame().(type) {
-		case *policypb.WatchPolicyBindingsResponse_Snapshot:
-			f.snapshot = wrapAll(item.Snapshot.GetBindings())
 		case *policypb.WatchPolicyBindingsResponse_CaughtUp:
 			f.complete = true
 		case *policypb.WatchPolicyBindingsResponse_Upsert:
@@ -218,12 +204,4 @@ type record interface {
 
 func wrap[T record](item T) *resource[T] {
 	return &resource[T]{identity: item.GetIdentity(), value: item}
-}
-
-func wrapAll[T record](items []T) []*resource[T] {
-	snapshot := make([]*resource[T], len(items))
-	for i, item := range items {
-		snapshot[i] = wrap(item)
-	}
-	return snapshot
 }

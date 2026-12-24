@@ -220,23 +220,15 @@ message RuntimeAssignment {
   RuntimeAdmission admission = 11;
 }
 
-message RuntimeAssignmentsSnapshot {
-  repeated RuntimeAssignment assignments = 1;
-}
-
 message WatchRuntimeAssignmentsRequest {}
 
 message WatchRuntimeAssignmentsResponse {
-  reserved 3;
-  reserved "gateways";
+  reserved 1, 3;
+  reserved "snapshot", "gateways";
   // A stream opens with one upsert per assignment, then caught_up. Upserts and removals follow changes, and
   // caught_up repeats as a checkpoint: a reader that sees none within its timeout reconnects. A reconnect opens
   // again.
-  // CLEANUP(added 2026-12-24): Remove snapshot once no replica sends it. A replica that sends snapshot chunks sends
-  // the whole set before every caught_up instead, on each change and every five seconds; an empty set is caught_up
-  // alone.
   oneof frame {
-    RuntimeAssignmentsSnapshot snapshot = 1;
     google.protobuf.Empty caught_up = 2;
     RuntimeAssignment upsert = 4;
     RuntimeAssignmentRemoval removed = 5;
@@ -251,12 +243,11 @@ message RuntimeAssignmentRemoval {
 message WatchEnvironmentsRequest {}
 
 message WatchEnvironmentsResponse {
+  reserved 1;
+  reserved "snapshot";
   // The stream opens with one upsert per Environment, then caught_up. Afterwards, upserts replace one
   // EnvironmentDescriptor and removals remove that UID. A reconnect opens again.
   oneof frame {
-    // CLEANUP(added 2026-12-24): Remove, with readers' handling of it, once staging's Environments opens watches
-    // with upserts.
-    EnvironmentChunk snapshot = 1;
     google.protobuf.Empty caught_up = 2;
     EnvironmentDescriptor upsert = 3;
     // An Environment deleted or no longer visible.
@@ -267,10 +258,6 @@ message WatchEnvironmentsResponse {
 // Tag 3 matches EnvironmentTarget.uid, which `removed` carried before: replicas of either form interoperate.
 message EnvironmentRemoval {
   string uid = 3;
-}
-
-message EnvironmentChunk {
-  repeated EnvironmentDescriptor environments = 1;
 }
 
 message GetEnvironmentRequest {
@@ -679,15 +666,13 @@ message ListVolumesResponse {
 message DeleteVolumeRequest { string uid = 1; }
 
 message WatchVolumesRequest {}
-message VolumeChunk { repeated Volume volumes = 1; }
 message VolumeRemoval { string uid = 1; }
 message WatchVolumesResponse {
+  reserved 1;
+  reserved "snapshot";
   // The stream opens with one upsert per Volume, then caught_up, then applies changes by Volume UID.
   // A reconnect opens again.
   oneof frame {
-    // CLEANUP(added 2026-12-24): Remove, with readers' handling of it, once staging's Environments opens watches
-    // with upserts.
-    VolumeChunk snapshot = 1;
     google.protobuf.Empty caught_up = 2;
     Volume upsert = 3;
     VolumeRemoval removed = 4;

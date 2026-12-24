@@ -36,13 +36,13 @@ import { PolicyService } from "../../../policy/v1/policy_service_pb";
 import { rpcFetch } from "../testing/connect_fetch";
 import { rpcWatchRoute } from "../testing/rpc_watch";
 
-const liveSandboxData: { snapshot: { environments: EnvironmentDescriptor[] } | null } = {
-  snapshot: { environments: [] },
+const liveSandboxData: { opening: { environments: EnvironmentDescriptor[] } | null } = {
+  opening: { environments: [] },
 };
 
 afterEach(async () => {
   await cleanupMounted();
-  liveSandboxData.snapshot = { environments: [] };
+  liveSandboxData.opening = { environments: [] };
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -65,24 +65,20 @@ async function render(
   initialVolumes: Volume[] = []
 ) {
   const volumes = rpcWatchRoute(EnvironmentService.method.watchVolumes, (watch) => {
-    watch.send({ frame: { case: "snapshot", value: { volumes: initialVolumes } } });
+    for (const value of initialVolumes) watch.send({ frame: { case: "upsert", value } });
     watch.send({ frame: { case: "caughtUp", value: {} } });
   });
   const assignments = rpcWatchRoute(EnvironmentService.method.watchRuntimeAssignments, (watch) =>
     watch.send({ frame: { case: "caughtUp", value: {} } })
   );
   const identities = rpcWatchRoute(PolicyService.method.watchIdentities, (watch) => {
-    watch.send({
-      frame: {
-        case: "snapshot",
-        value: { identities: identityNames.map((name) => ({ identity: { name, uid: name } })) },
-      },
-    });
+    for (const name of identityNames)
+      watch.send({ frame: { case: "upsert", value: { identity: { name, uid: name } } } });
     watch.send({ frame: { case: "caughtUp", value: {} } });
   });
   const inventory = rpcWatchRoute(EnvironmentService.method.watchEnvironments, (watch) => {
-    if (!liveSandboxData.snapshot) return;
-    watch.send({ frame: { case: "snapshot", value: liveSandboxData.snapshot } });
+    if (!liveSandboxData.opening) return;
+    for (const value of liveSandboxData.opening.environments) watch.send({ frame: { case: "upsert", value } });
     watch.send({ frame: { case: "caughtUp", value: {} } });
   });
   vi.stubGlobal("fetch", rpcFetch([identities.route, inventory.route, assignments.route, volumes.route]));
@@ -266,7 +262,7 @@ it("creates under the preset-derived placeholder when the name is left empty", a
 });
 
 it("skips retained identities and occupied Sandbox names when launching with preset grants", async () => {
-  liveSandboxData.snapshot = { environments: [testSandbox("test-preset-2", CREATED.uid)] };
+  liveSandboxData.opening = { environments: [testSandbox("test-preset-2", CREATED.uid)] };
   const { container } = await render(UNSET_DEFAULTS, ["test-preset-1"]);
   expect(input(container, "Name").placeholder).toBe("test-preset-3");
   expect(input(container, "Identity name").value).toBe("test-preset-3");
@@ -319,7 +315,7 @@ it("requires choosing an existing Identity again after its name is reused", asyn
 });
 
 it("waits for the Sandbox inventory before launching with a suggested name", async () => {
-  liveSandboxData.snapshot = null;
+  liveSandboxData.opening = null;
   const { container } = await render();
   const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New sandbox")!;
   expect(button.disabled).toBe(true);
@@ -371,7 +367,7 @@ it("starts a new Sandbox with the app's wake and idle suspension defaults whatev
 it("shows existing wake policy and updates the displayed Sandbox incarnation", async () => {
   const sandbox = clone(EnvironmentDescriptorSchema, CREATED_INVENTORY);
   sandbox.configuration!.wakeOnSend = true;
-  liveSandboxData.snapshot = { environments: [sandbox] };
+  liveSandboxData.opening = { environments: [sandbox] };
   const { container } = await render();
   const checkbox = container.querySelector<HTMLInputElement>(
     'input[aria-label="Wake on message for test-created-sandbox"]'
@@ -392,7 +388,7 @@ it("shows existing wake policy and updates the displayed Sandbox incarnation", a
 it("clears the pending wake policy when the request fails at the transport", async () => {
   const sandbox = clone(EnvironmentDescriptorSchema, CREATED_INVENTORY);
   sandbox.configuration!.wakeOnSend = false;
-  liveSandboxData.snapshot = { environments: [sandbox] };
+  liveSandboxData.opening = { environments: [sandbox] };
   const { container } = await render();
   const checkbox = container.querySelector<HTMLInputElement>(
     'input[aria-label="Wake on message for test-created-sandbox"]'
@@ -448,7 +444,7 @@ async function press(element: HTMLElement, key: string): Promise<void> {
 it("shows a Sandbox's idle suspension time and saves an edit to the incarnation shown", async () => {
   const sandbox = clone(EnvironmentDescriptorSchema, CREATED_INVENTORY);
   sandbox.configuration!.idleSuspendAfter = create(DurationSchema, { seconds: 1800n });
-  liveSandboxData.snapshot = { environments: [sandbox] };
+  liveSandboxData.opening = { environments: [sandbox] };
   const { container } = await render();
   expect(idleInput(container).value).toBe("30");
 
@@ -465,7 +461,7 @@ it("shows a Sandbox's idle suspension time and saves an edit to the incarnation 
 it("turns idle suspension off when the time is cleared", async () => {
   const sandbox = clone(EnvironmentDescriptorSchema, CREATED_INVENTORY);
   sandbox.configuration!.idleSuspendAfter = create(DurationSchema, { seconds: 1800n });
-  liveSandboxData.snapshot = { environments: [sandbox] };
+  liveSandboxData.opening = { environments: [sandbox] };
   const { container } = await render();
   const patch = vi.spyOn(sandboxClient, "setEnvironmentIdleSuspend").mockResolvedValue(undefined);
 
@@ -481,7 +477,7 @@ it("turns idle suspension off when the time is cleared", async () => {
 it("puts back the stored idle suspension time and reports a refused edit", async () => {
   const sandbox = clone(EnvironmentDescriptorSchema, CREATED_INVENTORY);
   sandbox.configuration!.idleSuspendAfter = create(DurationSchema, { seconds: 1800n });
-  liveSandboxData.snapshot = { environments: [sandbox] };
+  liveSandboxData.opening = { environments: [sandbox] };
   const { container } = await render();
   vi.spyOn(sandboxClient, "setEnvironmentIdleSuspend").mockRejectedValue(new Error("Test edit refused"));
 
@@ -513,15 +509,15 @@ it("requires a sample of the pressured resource before declaring recovery", () =
 });
 
 it("retains Sandbox rows but fences their controls until the replacement inventory completes", async () => {
-  liveSandboxData.snapshot = null;
+  liveSandboxData.opening = null;
   const { container, inventory: watches } = await render();
   const inventory = () => watches.at(-1)!;
   const button = () => container.querySelector<HTMLButtonElement>('button[aria-label="Suspend"]');
-  const snapshot = (name: string, uid: string) => ({
-    frame: { case: "snapshot" as const, value: { environments: [readySandbox(name, uid)] } },
+  const upsert = (name: string, uid: string) => ({
+    frame: { case: "upsert" as const, value: readySandbox(name, uid) },
   });
   await act(async () => {
-    inventory().send(snapshot("original", "u1"));
+    inventory().send(upsert("original", "u1"));
     inventory().send({ frame: { case: "caughtUp", value: {} } });
   });
   expect(button()?.disabled).toBe(false);
@@ -532,7 +528,7 @@ it("retains Sandbox rows but fences their controls until the replacement invento
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5000);
     });
-    await act(async () => inventory().send(snapshot("replacement", "u2")));
+    await act(async () => inventory().send(upsert("replacement", "u2")));
     expect(container.textContent).toContain("original");
     expect(container.textContent).not.toContain("replacement");
     expect(button()?.disabled).toBe(true);
@@ -547,7 +543,7 @@ it("retains Sandbox rows but fences their controls until the replacement invento
       await vi.advanceTimersByTimeAsync(5000);
     });
     await act(async () => {
-      inventory().send(snapshot("replacement", "u2"));
+      inventory().send(upsert("replacement", "u2"));
       inventory().send({ frame: { case: "caughtUp", value: {} } });
     });
     expect(container.textContent).toContain("replacement");
@@ -567,7 +563,7 @@ function volumeButton(container: HTMLElement, label: string): HTMLButtonElement 
 async function renderVolumes(volumes: Volume[]) {
   const inventory = rpcWatchRoute(EnvironmentService.method.watchVolumes, (watch) => {
     if (inventory.served.length > 1) return;
-    watch.send({ frame: { case: "snapshot", value: { volumes } } });
+    for (const value of volumes) watch.send({ frame: { case: "upsert", value } });
     watch.send({ frame: { case: "caughtUp", value: {} } });
   });
   vi.stubGlobal("fetch", rpcFetch([inventory.route]));
@@ -608,7 +604,7 @@ it("keeps the last rows read-only until the full replacement arrives", async () 
       await vi.advanceTimersByTimeAsync(5000);
     });
     const replacement = create(VolumeSchema, { request: { uid: "new" }, claimUid: "other", backingState: "Bound" });
-    await act(async () => watches[1]!.send({ frame: { case: "snapshot", value: { volumes: [replacement] } } }));
+    await act(async () => watches[1]!.send({ frame: { case: "upsert", value: replacement } }));
     expect(volumeButton(container, "Delete volume disk").disabled).toBe(true);
     expect(container.textContent).not.toContain("new");
     await act(async () => watches[1]!.send({ frame: { case: "caughtUp", value: {} } }));

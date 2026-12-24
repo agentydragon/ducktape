@@ -271,20 +271,15 @@ message WatchActionRequestsRequest {
 
 // Exactly one field is set.
 message WatchActionRequestsResponse {
+  reserved 1;
+  reserved "snapshot";
   oneof frame {
-    // CLEANUP(added 2026-12-24): Remove, with readers' handling of it, once staging's Action Service opens watches
-    // with upserts.
-    ActionRequestChunk snapshot = 1;
     google.protobuf.Empty caught_up = 2;
     ActionRequest upsert = 3;
     // Planned renewal: reconnect with fresh authorization. A successful stream ends with it; bare EOF is a failure.
     // A stream whose bearer expired ends `UNAUTHENTICATED` instead.
     google.protobuf.Empty reconnect_required = 4;
   }
-}
-
-message ActionRequestChunk {
-  repeated ActionRequest action_requests = 1;
 }
 
 // The condition on a receipt that ends a watch.
@@ -349,20 +344,15 @@ message WatchActionGroupsRequest {
 
 // Exactly one field is set.
 message WatchActionGroupsResponse {
+  reserved 1;
+  reserved "snapshot";
   oneof frame {
-    // CLEANUP(added 2026-12-24): Remove, with readers' handling of it, once staging's Action Service opens watches
-    // with upserts.
-    ActionGroupChunk snapshot = 1;
     google.protobuf.Empty caught_up = 2;
     ActionGroup upsert = 3;
     // Planned renewal: reconnect with fresh authorization. A successful stream ends with it; bare EOF is a failure.
     // A stream whose bearer expired ends `UNAUTHENTICATED` instead.
     google.protobuf.Empty reconnect_required = 4;
   }
-}
-
-message ActionGroupChunk {
-  repeated ActionGroup action_groups = 1;
 }
 
 message GetActionRequest {

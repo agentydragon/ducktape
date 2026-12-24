@@ -165,10 +165,9 @@ message WatchConnectionsRequest {}
 
 // Exactly one field is set.
 message WatchConnectionsResponse {
+  reserved 1;
+  reserved "snapshot";
   oneof frame {
-    // CLEANUP(added 2026-12-24): Remove, with readers' handling of it, once staging's MCP edge opens watches with
-    // upserts.
-    ConnectionChunk snapshot = 1;
     google.protobuf.Empty caught_up = 2;
     Connection upsert = 3;
     // Planned renewal while the stream is idle: reconnect with fresh authorization. A successful stream ends with it;
@@ -176,10 +175,6 @@ message WatchConnectionsResponse {
     // A stream whose bearer expired ends `UNAUTHENTICATED` instead.
     google.protobuf.Empty reconnect_required = 4;
   }
-}
-
-message ConnectionChunk {
-  repeated Connection connections = 1;
 }
 
 // An external client's access to Actions, acting as one Identity. Nothing is deleted: unbinding revokes.

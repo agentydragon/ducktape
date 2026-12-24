@@ -25,27 +25,6 @@ func Recv[Frame any](t testing.TB, stream receiver[Frame]) Frame {
 	return frame
 }
 
-// Snapshot reads through caught_up, preserving chunk boundaries for size
-// and ordering assertions. The next Recv reads the first live update.
-func Snapshot[Chunk any, Frame interface {
-	GetSnapshot() *Chunk
-	GetCaughtUp() *emptypb.Empty
-}](t testing.TB, stream receiver[Frame]) []*Chunk {
-	t.Helper()
-	var chunks []*Chunk
-	for {
-		frame := Recv(t, stream)
-		if frame.GetCaughtUp() != nil {
-			return chunks
-		}
-		chunk := frame.GetSnapshot()
-		if chunk == nil {
-			t.Fatalf("unexpected %T before caught_up: %v", frame, frame)
-		}
-		chunks = append(chunks, chunk)
-	}
-}
-
 // Opening reads a set watch's opening upserts through caught_up, in order. The next Recv reads the first change.
 func Opening[Resource any, Frame interface {
 	GetUpsert() *Resource
