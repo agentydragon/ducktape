@@ -41,7 +41,7 @@ type assignmentWorker struct {
 	done       chan struct{}
 }
 
-// AssignmentObserver observes the endpoints in complete EnvironmentService snapshots.
+// AssignmentObserver observes the endpoints in EnvironmentService's complete assignment set.
 type AssignmentObserver struct {
 	config AssignmentObserverConfig
 
@@ -81,12 +81,17 @@ func NewAssignmentObserver(config AssignmentObserverConfig) (*AssignmentObserver
 	}, nil
 }
 
-// Follow stages full replacement snapshots and keeps the last complete set while disconnected.
-// recv is the Recv method of WatchRuntimeAssignments. A failed or truncated snapshot is never applied.
+// Follow keeps the stream's assignment set, and the last complete set while disconnected. recv is the Recv method of
+// WatchRuntimeAssignments. The stream opens with every assignment, then caught_up; a truncated opening is never
+// applied. Later upserts and removals apply at once, and each caught_up renews the set's freshness.
 // synced reports whether the stream applied a complete snapshot, the reset signal of [streaming.FollowSnapshotsUpTo].
 // Runtime observers run under ctx, so pass the watch's parent context rather than the stream's.
 func (o *AssignmentObserver) Follow(ctx context.Context, recv func() (*environmentpb.WatchRuntimeAssignmentsResponse, error)) (synced bool, err error) {
-	staged := make(map[string]*environmentpb.RuntimeAssignment)
+	view := make(map[string]*environmentpb.RuntimeAssignment)
+	// CLEANUP(added 2026-12-24): Remove the snapshot case once no EnvironmentService replica sends
+	// WatchRuntimeAssignments snapshot chunks. Such a replica sends the whole set before every caught_up, so on its
+	// stream a caught_up after no chunk is an empty set.
+	chunked, replacing := false, false
 	deadline := time.Now().Add(o.config.AssignmentTimeout)
 	for {
 		frame, err := receiveAssignmentFrame(time.Until(deadline), recv)
@@ -98,29 +103,69 @@ func (o *AssignmentObserver) Follow(ctx context.Context, recv func() (*environme
 		}
 		switch {
 		case frame.GetSnapshot() != nil:
+			if !replacing {
+				view = make(map[string]*environmentpb.RuntimeAssignment)
+				chunked, replacing = true, true
+			}
 			for _, assignment := range frame.GetSnapshot().GetAssignments() {
-				if assignment == nil || assignment.GetEnvironmentUid() == "" || len(assignment.GetEnvironmentUid()) > 128 || assignment.GetGeneration() == 0 || staged[assignment.GetEnvironmentUid()] != nil {
-					return synced, status.Error(codes.InvalidArgument, "invalid Runtime assignment snapshot")
+				if err := stageAssignment(view, assignment, true); err != nil {
+					return synced, err
 				}
-				if len(staged) >= 4096 {
-					return synced, status.Error(codes.ResourceExhausted, "Runtime assignment snapshot exceeds its limit")
+			}
+		case frame.GetUpsert() != nil:
+			if chunked {
+				return synced, status.Error(codes.InvalidArgument, "Runtime assignment upsert on a snapshot stream")
+			}
+			if err := stageAssignment(view, frame.GetUpsert(), !synced); err != nil {
+				return synced, err
+			}
+			if synced {
+				if err := o.replaceSnapshot(ctx, maps.Clone(view)); err != nil {
+					return synced, err
 				}
-				if len(assignment.GetIncarnationUid()) > 128 || len(assignment.GetHost()) > 500 || len(assignment.GetExpectedPeerUri()) > 512 || len(assignment.GetAcceptedBootId()) > 256 {
-					return synced, status.Error(codes.InvalidArgument, "Runtime assignment field exceeds its limit")
-				}
-				staged[assignment.GetEnvironmentUid()] = proto.Clone(assignment).(*environmentpb.RuntimeAssignment)
+			}
+		case frame.GetRemoved() != nil:
+			uid := frame.GetRemoved().GetEnvironmentUid()
+			if chunked || !synced || uid == "" {
+				return synced, status.Error(codes.InvalidArgument, "unexpected Runtime assignment removal")
+			}
+			if view[uid] == nil {
+				continue
+			}
+			delete(view, uid)
+			if err := o.replaceSnapshot(ctx, maps.Clone(view)); err != nil {
+				return synced, err
 			}
 		case frame.GetCaughtUp() != nil:
-			if err := o.replaceSnapshot(ctx, staged); err != nil {
+			if chunked && !replacing {
+				view = make(map[string]*environmentpb.RuntimeAssignment)
+			}
+			replacing = false
+			if err := o.replaceSnapshot(ctx, maps.Clone(view)); err != nil {
 				return synced, err
 			}
 			synced = true
 			deadline = time.Now().Add(o.config.AssignmentTimeout)
-			staged = make(map[string]*environmentpb.RuntimeAssignment)
 		default:
 			return synced, status.Error(codes.InvalidArgument, "unexpected Runtime assignment frame")
 		}
 	}
+}
+
+// stageAssignment validates one received assignment and puts a copy into view. unique refuses a second copy of
+// one Environment's assignment, as within the stream's opening set.
+func stageAssignment(view map[string]*environmentpb.RuntimeAssignment, assignment *environmentpb.RuntimeAssignment, unique bool) error {
+	if assignment == nil || assignment.GetEnvironmentUid() == "" || len(assignment.GetEnvironmentUid()) > 128 || assignment.GetGeneration() == 0 || unique && view[assignment.GetEnvironmentUid()] != nil {
+		return status.Error(codes.InvalidArgument, "invalid Runtime assignment")
+	}
+	if view[assignment.GetEnvironmentUid()] == nil && len(view) >= 4096 {
+		return status.Error(codes.ResourceExhausted, "Runtime assignment set exceeds its limit")
+	}
+	if len(assignment.GetIncarnationUid()) > 128 || len(assignment.GetHost()) > 500 || len(assignment.GetExpectedPeerUri()) > 512 || len(assignment.GetAcceptedBootId()) > 256 {
+		return status.Error(codes.InvalidArgument, "Runtime assignment field exceeds its limit")
+	}
+	view[assignment.GetEnvironmentUid()] = proto.Clone(assignment).(*environmentpb.RuntimeAssignment)
+	return nil
 }
 
 // Synchronized remains true across brief outages, bounded by the last complete snapshot.

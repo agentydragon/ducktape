@@ -228,11 +228,23 @@ message WatchRuntimeAssignmentsRequest {}
 message WatchRuntimeAssignmentsResponse {
   reserved 3;
   reserved "gateways";
-  // Each replacement snapshot ends at caught_up. Reconnect starts a fresh snapshot.
+  // A stream opens with one upsert per assignment, then caught_up. Upserts and removals follow changes, and
+  // caught_up repeats as a checkpoint: a reader that sees none within its timeout reconnects. Reconnect starts a
+  // fresh snapshot.
+  // CLEANUP(added 2026-12-24): Remove snapshot once no replica sends it. A replica that sends snapshot chunks sends
+  // the whole set before every caught_up instead, on each change and every five seconds; an empty set is caught_up
+  // alone.
   oneof frame {
     RuntimeAssignmentsSnapshot snapshot = 1;
     google.protobuf.Empty caught_up = 2;
+    RuntimeAssignment upsert = 4;
+    RuntimeAssignmentRemoval removed = 5;
   }
+}
+
+// An Environment that no longer has a Runtime assignment, or no longer exists.
+message RuntimeAssignmentRemoval {
+  string environment_uid = 1;
 }
 
 message WatchEnvironmentsRequest {}

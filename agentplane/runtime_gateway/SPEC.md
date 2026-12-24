@@ -2,7 +2,7 @@
 
 The Runtime Gateway serves HarnessHost for Sessions and Executor for Central Sampler. It reuses one Environments channel for the assignment watch. The gateway opens an authenticated Runtime stream per assigned endpoint, verifies the peer URI, Environment and incarnation, and only forwards to the accepted boot.
 
-Each complete snapshot replaces the local inventory. A disconnect or partial refresh neither withdraws assignments nor extends their lifetime. Readiness and new RPCs (including operations on existing handles) expire 30 seconds after the last complete snapshot by default. During that window a missed withdrawal can still admit calls. A received withdrawal fences new calls immediately. Already admitted streams are never replayed; draining limits execution to held Executor operations.
+A stream's opening set replaces the local inventory at its first `caught_up`; later upserts and removals apply at once, and each `caught_up` renews the inventory's freshness. A disconnect or partial opening neither withdraws assignments nor extends their lifetime. Readiness and new RPCs (including operations on existing handles) expire 30 seconds after the last `caught_up` by default. During that window a missed withdrawal can still admit calls. A received withdrawal fences new calls immediately. Already admitted streams are never replayed; draining limits execution to held Executor operations.
 
 ## Controller lifecycle
 
