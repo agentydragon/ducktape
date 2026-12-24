@@ -7,3 +7,5 @@ computed.mjs
 computed_exposed.mjs
 assumed.mjs
 order.mjs
+second.mjs
+second_shared.mjs

@@ -3888,15 +3888,27 @@ lean_library(
 )
 
 lean_library(
+    name = "checker_machine_footprint_visible",
+    testonly = False,
+    srcs = ["Checker/Machine/Footprint/Visible.lean"],
+    module_system = True,
+    deps = [
+        ":checker_machine_footprint_edit",
+        ":checker_machine_unreached",
+    ],
+)
+
+lean_library(
     name = "checker_machine_footprint_known",
     testonly = False,
     srcs = ["Checker/Machine/Footprint/Known.lean"],
     module_system = True,
     private_deps = ["//devinfra/js/debundle:corejs_machine_call_isolation"],
     deps = [
-        ":checker_isolated_initializer",
         ":checker_machine_exchange",
         ":checker_machine_footprint_trace",
+        ":checker_machine_footprint_visible",
+        ":checker_machine_region",
         ":checker_promise_domain",
     ],
 )
@@ -3921,8 +3933,10 @@ lean_proof_test(
         "Checker.Machine.Footprint.Known",
         "Checker.Machine.Footprint.Summary",
         "Checker.Machine.Footprint.Trace",
+        "Checker.Machine.Footprint.Visible",
     ],
     required_theorems = [
+        "Debundle.Checker.Footprint.Closed.grow",
         "Debundle.Checker.Footprint.Known.compare?",
         "Debundle.Checker.Footprint.Known.step",
         "Debundle.Checker.Footprint.Trace.append",
@@ -3938,6 +3952,7 @@ lean_proof_test(
         ":checker_machine_footprint_known",
         ":checker_machine_footprint_summary",
         ":checker_machine_footprint_trace",
+        ":checker_machine_footprint_visible",
     ],
 )
 

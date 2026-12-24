@@ -89,6 +89,22 @@ public def main : IO Unit := do
     const "start" (host [arrow [] [assign 1]]), const "seen" (.var "calls"), label]
   -- The reply is unknown, so the binding that holds it stays uninitialized here.
   check "reply of the host" .opaque [start, const "seen" (.var "start"), label]
+  -- A second host call can reach only what the statements so far have exposed.
+  let again (args : List Expr := []) := const "again" (host args)
+  let picked := const "picked" (read "box")
+  let slot := Stmt.decl .let_ "slot" (.num 0)
+  let open_ := const "start" (host [arrow [] [.expr (.assign (.var "slot") (.num 1)), .ret (.var "slot")]])
+  let store (x : Name) := Stmt.expr (.assign (.var "slot") (.var x))
+  check "object private to two host calls" .swap [start, box, again, picked, label]
+  check "function private to two host calls" .swap [start, twice, again, const "a" (call "twice" [.num 2]), label]
+  check "object handed to the second host call" .keep [start, box, again [.var "box"], picked, label]
+  check "object captured by the second host call" .keep [start, box, again [arrow [] [.ret (.var "box")]], picked, label]
+  check "object stored within reach of the host" .keep [box, slot, open_, store "box", again, picked, label]
+  check "object beside a stored one" .swap [box, slot, open_, const "other" (record 2), store "other", again, picked, label]
+  check "object reached through a stored one" .keep
+    [box, slot, open_, const "outer" (.obj [.init (.str "inner") (.var "box")]), store "outer", again, picked, label]
+  check "object beside an unknown value" .swap
+    [box, slot, open_, const "copy" (.var "slot"), again [arrow [] [.ret (.var "copy")]], picked, label]
   -- Neither statement may be the host call, since it can throw or stop.
   check "across the host call" .opaque [start, label]
   check "two host calls" .opaque [start, const "again" (host)]

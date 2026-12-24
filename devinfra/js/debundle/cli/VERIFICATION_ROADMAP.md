@@ -437,7 +437,9 @@ alone could miss.
   host call, a constant may pass a local read or call. Writes that meet may
   swap only if the final value is the same. Refuse a call passing
   a read of the binding it writes, a read of an object the host received, and any
-  move across the host call. Pair each copy of an unknown value with an
+  move across the host call. After a second host call, keep an object
+  that neither call can reach. Refuse one that the second call receives, captures,
+  or finds through an object stored within its reach. Pair each copy of an unknown value with an
   uninitialized source, a source written in between, and a branch, call,
   operator or property access on the copy. A [promised answer](ALGORITHM.md#promised-answers)
   must fail to cover a need without the promise, when the promise gives a different
