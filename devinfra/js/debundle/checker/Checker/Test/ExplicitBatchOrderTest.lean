@@ -82,7 +82,7 @@ private def weakWinner (s : GraphState) (moves : List MoveOperation) : IO Unit :
 private def check (blocked : Bool) : IO Unit := do
   let entry := "entry.mjs"
   let source := if blocked then
-    "const table = new WeakMap([]); const key = new WeakMap([]); const barrier = new WeakMap([]); const alias = (new WeakMap([]), table); export const pair = [key, alias, barrier];"
+    "const table = new WeakMap(null); const key = new WeakMap(null); const barrier = new WeakMap([]); const alias = (new WeakMap([]), table); export const pair = [key, alias, barrier];"
     else "const table = new WeakMap([]); const key = { id: 7 }; const alias = table; export const pair = [key, alias];"
   let parsed ← IO.ofExcept (NativeJs.resolveSource source)
   let file ← IO.ofExcept (GraphModule.fromAST entry parsed.program (some parsed.writtenImports.toList))
@@ -109,16 +109,17 @@ one declaration. A consumer still has to see the initialized table. -/
 private def checkSequence : IO Unit := do
   let program := fun body => Program.mk "main" [⟨"main", [], body, []⟩]
   let seed := (0, Stmt.decl .const "seed" (.num 1))
-  let table := (1, Stmt.decl .const "table" (.new (.prim (.globalRef "WeakMap") []) [.arr []]))
+  let table := (1, Stmt.decl .const "table" (.new (.prim (.globalRef "WeakMap") []) [.null]))
   let marker := (2, Stmt.decl .const "marker" (.bool true))
   let value := (3, Stmt.decl .const "value" (.num 2))
   let useTable := (3, Stmt.decl .const "value" (.var "table"))
   let orders := fun last => checkProbePair (program [seed, table, marker, last])
     (program [seed, marker, last, table])
   let valid ← IO.ofExcept (orders value)
-  let .exchanged _ (some _) (.observation ..) ←
-      IO.ofExcept (checkLinkedMove [.ecmascript] valid true)
-    | throw (IO.userError "wrong strength for constructor after shared prefix")
+  let .exchanged _ _ verdict ← IO.ofExcept (checkLinkedMove [.ecmascript] valid true)
+    | throw (IO.userError "refused a constructor after a shared prefix")
+  unless verdict.strength == .allOutcomes do
+    throw (IO.userError "wrong strength for constructor after shared prefix")
   let early ← IO.ofExcept (orders useTable)
   if (checkLinkedMove [.ecmascript] early true).isOk then
     throw (IO.userError "accepted a premature read")

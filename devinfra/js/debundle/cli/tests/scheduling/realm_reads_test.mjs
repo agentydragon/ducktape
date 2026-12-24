@@ -64,6 +64,36 @@ for (const [owner, keys] of [
     ));
 }
 
+// The value read can also choose a branch. In the changed realm the untaken
+// one runs and reads a later binding.
+for (const [name, owner, picked, change] of [
+  ["a presence test", "Map.prototype", '"forEach" in held ? "a" : tag', "delete Map.prototype.forEach;"],
+  [
+    "Object.isExtensible",
+    "Set.prototype",
+    'Object.isExtensible(held) ? "a" : tag',
+    "Object.preventExtensions(Set.prototype);",
+  ],
+  ["Object.isFrozen", "Set.prototype", 'Object.isFrozen(held) ? tag : "a"', "Object.freeze(Set.prototype);"],
+  ["Object.isSealed", "Set.prototype", 'Object.isSealed(held) ? tag : "a"', "Object.seal(Set.prototype);"],
+]) {
+  test(`${name} on a realm object does not decide a branch`, () => {
+    const held = `const held = ${owner};`;
+    const pick = `const picked = ${picked};`;
+    const tag = 'const tag = "y";';
+    const source = (rows) => [...rows, "export { picked, tag };"].join("\n");
+    const { entry, operation, out } = stageMove(source([held, pick, tag]), [2], movedLeaf);
+    const swapped = path.join(path.dirname(entry), "swapped.mjs");
+    const preload = path.join(path.dirname(entry), "change.mjs");
+    writeFileSync(swapped, source([held, tag, pick]));
+    writeFileSync(preload, change);
+    assert.equal(observeModule(entry, preload).error, "ReferenceError");
+    assert.deepEqual(observeModule(swapped, preload).exports, { picked: "y", tag: "y" });
+    const verdict = certifyEquivalence([...ecmascript, entry, operation, out], 1);
+    assert.equal(verdict.refusal?.operation, 1, verdict.reason);
+  });
+}
+
 test("promised reads of the prototypes themselves still exchange", () => {
   const { args } = stageExchange(["const first = Object.prototype;", "const second = Array.prototype;"]);
   certifyEquivalence([...ecmascript, ...args]);

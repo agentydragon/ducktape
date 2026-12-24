@@ -2578,7 +2578,7 @@ itself, an exchange of reads of two of its own properties was still accepted as
 
 A summary that needs a realm object is now refused. A summary's proof covers
 every state that agrees on the points it needs, so the rest holds in any realm.
-The older rules that read own properties, `MachineProjection.path?`,
+The older rules that read own properties or test for them, in `MachineProjection`,
 `HostFree.get?` and the array spreads, stop at realm objects too. `new Map([])`
 has no budget, because no promise fixes the adder that it reads. A checked
 prefix spreads an array only under `native-array-iteration`. The

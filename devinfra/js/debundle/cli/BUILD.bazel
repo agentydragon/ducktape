@@ -1567,6 +1567,7 @@ filegroup(
         data = _CLI_FIXTURE_DATA + glob(["fixtures/cli/" + group + "_*/**"]) + {
             "captures": ["//devinfra/js/debundle:observe_module"],
             "exports": ["//devinfra/js/debundle/checker:checker_graph_realization_test_runner"],
+            "initialization": ["//devinfra/js/debundle:observe_module"],
         }.get(group, []),
         entry_point = "tests/corpus/corpus_" + group + "_test.mjs",
         env = _PARSE_ENV | (

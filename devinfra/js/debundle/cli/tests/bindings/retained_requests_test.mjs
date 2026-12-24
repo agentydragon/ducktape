@@ -34,8 +34,8 @@ function splitLastUse({ batch = false, graph = false, imports, blockers = false,
     entry,
     blockers
       ? `
-    const table = new WeakMap([]);
-    const key = new WeakMap([]);
+    const table = new WeakMap(null);
+    const key = new WeakMap(null);
     const barrier = new WeakMap([]);
     const alias = (new WeakMap([]), table);
     export const pair = [key, alias, barrier];

@@ -461,7 +461,8 @@ alone could miss.
 - Reads of [realm objects](ALGORITHM.md#statement-footprints): run
   `realm_reads_test`. It changes the realm before the program starts and runs
   both orders in Node. Refuse two reads of a prototype's own properties,
-  directly and through a binding, unless promises cover both reads. Keep
+  directly and through a binding, unless promises cover both reads. Refuse a
+  presence test or `Object.isFrozen` that picks a branch. Keep
   promised reads of the prototypes themselves and reads of program objects.
   `checker_machine_collection_test` refuses a collection built from an array.
 - [Moving a summarized row ahead of host calls](ALGORITHM.md#ahead-of-host-calls):

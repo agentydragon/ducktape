@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { test } from "node:test";
 
+import { observeModule } from "../../../TestSupport/observe_module.mjs";
 import { runSpec } from "../../cli_fixture.mjs";
 
 test("the public parser captures the installed function from a shared registry", async () => {
@@ -205,6 +208,29 @@ test("reads of three empty collections cross the prologue under a second host pr
   assert.ok(first instanceof WeakMap);
   assert.deepEqual([[...second], [...third]], [[], []]);
   assert.ok(all.length === 3 && [first, second, third].every((value, i) => all[i] === value));
+});
+
+test("a collection built from an array stays before the prologue", () => {
+  // The constructor reads its adder from the prototype. The page can put a
+  // getter there, and no promise says that it did not.
+  const { entry, verdict } = runSpec("initialization_collections", {
+    ...collections,
+    entry: "arrays.mjs",
+    ecmascript: true,
+    flags: ["--host-promise", "typeof-require-undefined"],
+    expected: 1,
+  });
+  assert.ok(verdict.refusal?.scheduleFailure, verdict.reason);
+  const rows = readFileSync(entry, "utf8").split("\n");
+  const prologue = rows.findIndex((row) => row.startsWith("!("));
+  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "adder-"));
+  const moved = path.join(tmp, "moved.mjs");
+  writeFileSync(moved, [...rows.splice(prologue, 3), ...rows].join("\n"));
+  const preload = path.join(tmp, "getter.mjs");
+  const getter = "get() { if (globalThis.prologue) throw new RangeError(); return add; }";
+  writeFileSync(preload, `const { add } = Set.prototype; Object.defineProperty(Set.prototype, "add", { ${getter} });`);
+  assert.equal(observeModule(entry, preload).error, undefined);
+  assert.equal(observeModule(moved, preload).error, "RangeError");
 });
 
 test("the reads stay when no promise covers the collection bindings", () => {

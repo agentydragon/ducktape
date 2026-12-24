@@ -1,5 +1,5 @@
-var first = new WeakMap([]);
-let second = new Set([]);
+var first = new WeakMap(null);
+let second = new Set();
 const third = new Map(null);
 !(function () {
   globalThis.prologue = true;

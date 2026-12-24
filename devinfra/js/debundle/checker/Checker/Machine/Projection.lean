@@ -283,6 +283,8 @@ inductive Presence (stable : Fact → Prop) (s : State w) (a : Addr) (key : Stri
 
 private def presence? (stable : Fact → Prop) [DecidablePred stable] (s : State w) (a : Addr) (key : String) :
     Option ((b : Bool) × PLift (Presence stable s a key b)) := do
+  -- The page can change a realm object before the program starts.
+  guard (a.region ≠ 0)
   let ⟨o, found⟩ ← (s.objAt a).attach
   let .isTrue ordinary := (inferInstance : Decidable (o.proxy = none)) | none
   match slot : o.props.lookup (.str key) with
