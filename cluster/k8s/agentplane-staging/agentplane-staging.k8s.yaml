@@ -4614,7 +4614,7 @@ spec:
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
-  name: litellm-all-models
+  name: litellm-agentplane-agents-all-models
   namespace: agentplane-staging
 spec:
   forProvider:
@@ -4712,7 +4712,7 @@ spec:
     rules:
       - clusterInternal: true
         credentialRef:
-          name: litellm-all-models
+          name: litellm-agentplane-agents-all-models
         hosts:
           - litellm.litellm.svc.cluster.local
         methods:
@@ -4724,7 +4724,7 @@ spec:
         type: egress
       - clusterInternal: true
         credentialRef:
-          name: litellm-all-models
+          name: litellm-agentplane-agents-all-models
         hosts:
           - litellm.litellm.svc.cluster.local
         methods:
@@ -4740,7 +4740,7 @@ spec:
         type: egress
   referencePolicies:
     credentials:
-      litellm-all-models:
+      litellm-agentplane-agents-all-models:
         resolve: Always
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
