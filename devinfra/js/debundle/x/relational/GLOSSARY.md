@@ -48,4 +48,5 @@ Terms for checking a split by comparing its two statement orders. Where our code
 | Refusal                   | The checker cannot prove the orders equal.                                                                                                                                                                                 | [`Refusal`](Relational/Refusal.lean) |
 | Candidate counterexample  | What a refusal describes: a way in which the programs could differ. **Deviation:** a counterexample would be a real difference. The checker may refuse equal programs.                                                     | `Refusal.explain`                    |
 
-The remaining attributions are the usual ones for these words, not quotations.
+The linked papers were looked up. The attributions without a link are the usual ones for these words and were not checked
+against a source.
