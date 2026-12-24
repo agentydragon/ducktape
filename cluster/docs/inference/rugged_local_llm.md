@@ -26,6 +26,21 @@ and the 11.52 GB embedding table read on demand. A 5 GiB expert
 cache managed 8.1 tokens/s. The resident run used 17.09 GiB of
 active GPU memory including the desktop. At [16k occupied](runs/2026-12-23_rugged_coding/README.md#01320136--qwen4-with-a-larger-expert-cache-and-at-16k)
 it ran at 20.9 tokens/s with 1.27 s to first token on a cached +130. Thinking was off.
+With [reasoning enabled](runs/2026-12-23_rugged_coding/README.md#0404-onward--qwen4-with-reasoning-at-depth),
+the first 129-token follow-up at 16k took 1.24 s to start and 3.91 s
+to show text, at 20.9 tokens/s. **Prefer all 42 layers on Arc for
+warm requests.** On [matched 96k histories](runs/2026-12-23_rugged_coding/README.md#04360440--matched-qwen4-layer-placement)
+it ran at 19.7 tokens/s versus 13.8–14.0 with 37 layers. Appending
+a Nix file at 64k took 20.26 s to start reasoning versus 47.76 s.
+The 96k and file requests used all 96 sampled tokens for reasoning.
+The first 64k request after loading generated more slowly with full
+offload. Both placements encountered host memory pressure during
+longer runs.
+[After checkpoint restores](runs/2026-12-23_rugged_coding/README.md#04400446--qwen4-at-128k-after-restores)
+the server reached 131,904 input tokens. Cached additions of 129 and
+513 tokens took 1.53 and 3.94 s to first reasoning, 6.00 and 8.27 s
+to visible text, at 18.4 and 18.9 tokens/s. This experiment used
+synthetic history and a 139,264-position slot.
 
 [Flint 1.1 UD-IQ3_XXS](runs/2026-12-23_rugged_coding/README.md#22352239--flint-11-on-arc-and-ssd)
 fits on Arc with 64k allocated. It generated 29–30 reasoning tokens/s on

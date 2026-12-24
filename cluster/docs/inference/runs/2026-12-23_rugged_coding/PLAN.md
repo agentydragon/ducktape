@@ -6,20 +6,23 @@ unsuccessful attempts, in the [running log](README.md). The
 A candidate is experimental until its Nix configuration and live behavior
 have both been checked.
 
-## Paused December 24 at 02:05 PST
+## December 24 progress
 
-[Checkpoint](README.md#0205--paused-until-ac). Wait for AC before
-resuming inference. The Muse download can continue independently.
-Flint and the two OpenCode selector removals merged in #27688 and
-#27691. Both new model blobs are cached. Activation is separate.
+[Qwen4 with reasoning](README.md#0404-onward--qwen4-with-reasoning-at-depth)
+passed the tool check. [Matched requests at 96k](README.md#04360440--matched-qwen4-layer-placement)
+favor full offload over 37 layers for warm use. The [growth test](README.md#04400446--qwen4-at-128k-after-restores)
+reached 131,904 input tokens across restores. Pressure stopped both
+layer placements on some extensions. Flint and the two OpenCode
+selector removals merged in #27688 and #27691. The MiniCPM5 and Flint
+blobs are cached. Activation is separate.
 
-1. Recheck AC, profile, available RAM and the merged picker settings.
+1. Check uninterrupted Qwen4 prefill on actual source code and two
+   short additions at 128k. Distinguish cold prompt cost from the
+   cost of updating an existing prefix.
+2. Check AC, profile, available RAM and the merged picker settings.
    Run the same short b13676 requests on AC across the original
    nine presets. Keep the one battery result separate. The two
    retired profiles still have router aliases.
-2. Qwen4 ran with resident experts and 5 and 9 GiB caches. Retry
-   the resident reasoning run with an 8k checkpoint. Check prefix reuse
-   and throughput through at least 64k when memory permits.
 3. Flint reached 82,725 input tokens. Resume the 82,820-token slot.
    MiniCPM5 can resume from 122,978 cached tokens. Keep the pressure
    guards. Check follow-up cost through 128k if possible.

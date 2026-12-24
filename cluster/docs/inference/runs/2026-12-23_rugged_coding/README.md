@@ -1541,3 +1541,152 @@ Confirmed balanced mode, no test listener, the original router alone
 with all eight profiles unloaded, and no queued inference. The low
 priority Muse transfer remains independent. Check both file lengths
 and digests before inference. Resume only on AC.
+
+### 04:04 onward · Qwen4 with reasoning at depth
+
+Use the [resident recipe](#01230125--qwen4-resident-experts-and-lazy-embeddings)
+with `-c 139264 --reasoning auto`. Keep the direct tool check separate
+from the synthetic history. Append the assistant message with
+`reasoning_content` intact. Request 96 tokens at temperature 0 with
+seed 753, prompt caching and EOS ignored. Save the slot after each
+completed stage. The first stage uses a fresh 8k prompt. Later stages
+extend the same prefix. At each multiple of 16k, append two short
+follow-ups before saving. The server counts include template tokens.
+
+A battery attempt stopped at load on the full memory PSI guard
+(24.17% over 10 s). AC came online before the next start. The first AC
+load also stopped on pressure (26.51%). Both had over 6 GiB available
+at the sampled minimum. Available memory alone did not predict
+whether loading would succeed.
+
+At 04:07 on AC the server started in 11.07 s. It used the performance
+profile and a 27 W MMIO PL1. The structured tool call parsed, with
+reasoning at 1.90 s and the first tool delta at 3.21 s. The result
+request reused 237 of 261 tokens and took 1.56 s to reasoning and
+3.58 s to visible text.
+
+At 512/512 batch and microbatch, the pressure guard stopped the
+extension to 32k with 5.32 GiB available and 25.75% full memory PSI.
+The server had saved 17,311 tokens. Restoring those took 0.26 s.
+A shorter extension toward 24k also stopped, at 5.54 GiB available
+and 24.08% full PSI. Linux counted 708 memory compaction stalls,
+including 543 failed attempts, from 04:16:11 to 04:16:32 across the
+whole host. This motivated reducing the batch sizes while keeping
+the weights, KV types, context allocation and pressure thresholds fixed.
+
+At 128/128 the GPU compute buffer shrank from 222.78 to 125.16 MiB,
+but the 24k extension still stopped at 24.09% full PSI. No new
+generation completed. At 04:18, return to 512/512 and set `-ngl 37`.
+The server reported 36 repeating layers plus the output layer on
+Arc. The Vulkan0 weight buffer fell from 15,670 to 13,887 MiB, but
+Vulkan_Host grew from 273 to 2,056 MiB. Both use shared memory.
+The server loaded in 12.82 s and restored the same 17,311 tokens.
+
+First token includes reasoning. First visible measures time until
+the server returns content or a tool call. Decode counts both kinds
+of output. These are individual requests with synthetic filler from
+a small vocabulary. They measure cache reuse and speed. They do
+not measure long-context accuracy or the cost of paging in a larger
+set of embeddings for real code.
+
+| GPU layers |  Input | Cached |   New | First token | First visible | Decode tok/s |
+| ---------: | -----: | -----: | ----: | ----------: | ------------: | -----------: |
+|         42 |  8,203 |      0 | 8,203 |     30.63 s |       32.26 s |        21.20 |
+|         42 | 16,384 |  8,298 | 8,086 |     44.45 s |       46.92 s |        20.77 |
+|         42 | 16,608 | 16,479 |   129 |      1.24 s |        3.91 s |        20.88 |
+|         42 | 17,216 | 16,703 |   513 |      3.04 s |        7.00 s |        21.04 |
+|         37 | 24,576 | 17,311 | 7,265 |     39.89 s |       46.91 s |        11.63 |
+|         37 | 32,768 | 24,671 | 8,097 |     55.64 s |       61.28 s |        14.58 |
+|         37 | 32,992 | 32,863 |   129 |      1.51 s |        7.13 s |        14.59 |
+|         37 | 33,600 | 33,087 |   513 |      4.21 s |        9.71 s |        14.88 |
+|         37 | 40,960 | 33,695 | 7,265 |     56.00 s |       61.84 s |        14.14 |
+|         37 | 49,152 | 41,055 | 8,097 |     72.12 s |       77.77 s |        14.54 |
+|         37 | 49,376 | 49,247 |   129 |      1.77 s |        9.09 s |        11.53 |
+|         37 | 49,984 | 49,471 |   513 |      5.06 s |       10.50 s |        15.01 |
+|         37 | 57,344 | 50,079 | 7,265 |     71.30 s |       76.89 s |        14.62 |
+|         37 | 65,536 | 57,439 | 8,097 |     88.74 s |       94.60 s |        13.82 |
+|         37 | 65,760 | 65,631 |   129 |      2.04 s |        7.82 s |        14.25 |
+|         37 | 66,368 | 65,855 |   513 |      6.54 s |       12.14 s |        14.63 |
+|         37 | 73,728 | 66,463 | 7,265 |     89.84 s |       95.65 s |        14.14 |
+|         37 | 81,920 | 73,823 | 8,097 |    109.85 s |      115.69 s |        13.96 |
+|         37 | 82,144 | 82,015 |   129 |      2.33 s |        8.07 s |        14.17 |
+|         37 | 82,752 | 82,239 |   513 |      7.37 s |       13.07 s |        14.29 |
+|         37 | 90,112 | 82,847 | 7,265 |    108.11 s |      114.26 s |        13.21 |
+|         37 | 98,304 | 90,207 | 8,097 |    124.48 s |      130.49 s |        13.63 |
+|         37 | 98,528 | 98,399 |   129 |      2.54 s |        8.53 s |        13.58 |
+|         37 | 99,136 | 98,623 |   513 |      8.41 s |       14.28 s |        13.88 |
+
+With 37 layers on Arc, both follow-ups completed through 96k.
+A 129-token addition took 2.04 s at 64k and 2.54 s at 96k to start
+generating. Adding 8,097 tokens took 88.74 and 124.48 s respectively.
+This matters for agents that read large files or tool results. The
+96k slot saved 99,231 tokens. During the next extension the pressure
+guard tripped at 27.16% full memory PSI with 5.51 GiB available.
+The highest completed input with 37 layers on Arc was 99,136 tokens.
+
+The 37-layer run held the performance profile on AC. MMIO PL1 varied
+between 22 and 27 W. Peak active GPU memory including the desktop
+was 18.42 GiB and available RAM bottomed at 4.68 GiB. Lowering the
+offload count did not materially reduce peak GPU memory. The two
+placements ran under different host conditions. The longer run
+alone does not establish that moving layers to the CPU avoids stalls.
+
+### 04:36–04:40 · Matched Qwen4 layer placement
+
+**Prefer all 42 layers on Arc for warm use.** At 96k, full offload
+generated 19.7 tokens/s against 13.8–14.0 for 37 layers. The first
+request after loading went the other way for decode speed and visible
+latency. It coincided with full memory PSI reaching 20.28% in the
+42-layer run. Repeat starts under matched host load
+before attributing the difference to placement.
+
+Restore the same saved slot before **each** row. The slots came from
+the 37-layer run. Use the same user input on both servers, with the
+same 96-token cap and 512/512 batches. Run all rows in order on
+`-ngl 999` first and then on `-ngl 37`. Both ran on AC with performance
+and 27 W MMIO PL1 throughout. Exclude start (16.83 / 12.57 s) and
+slot restore (0.39–0.54 s) from request latency. The final row
+appends the [Rugged OpenCode Nix module](https://github.com/agentydragon/ducktape/blob/32d9ba10ca102d7ed62085bfa7581fa4601110ba/nix/home/hosts/rugged-opencode.nix)
+plus the same short instruction instead of a list of words.
+This times file input without running OpenCode. A dash means reasoning
+used the entire sample with no visible text.
+
+|  Input | Cached |   New | First token, 42 / 37 | Visible, 42 / 37 | Decode tok/s, 42 / 37 |
+| -----: | -----: | ----: | -------------------: | ---------------: | --------------------: |
+| 66,592 | 66,463 |   129 |      2.63 s / 2.93 s | 13.10 s / 8.66 s |          8.55 / 14.38 |
+| 66,976 | 66,463 |   513 |      3.38 s / 6.42 s | 7.41 s / 12.04 s |         20.33 / 14.65 |
+| 99,360 | 99,231 |   129 |      1.32 s / 2.53 s |            — / — |         19.69 / 13.96 |
+| 99,744 | 99,231 |   513 |      5.96 s / 8.80 s |            — / — |         19.75 / 13.75 |
+| 70,358 | 66,463 | 3,895 |    20.26 s / 47.76 s |            — / — |         20.78 / 14.20 |
+
+The file request processed 192.4 versus 81.6 new tokens/s. This is a
+short code addition to synthetic history. It does not measure a fresh
+64k code prompt. Active GPU memory peaked at 18.07 / 18.33 GiB and
+the minimum available RAM was 6.27 / 5.81 GiB.
+
+### 04:40–04:46 · Qwen4 at 128k after restores
+
+Return to full offload with 512/512 batches. Starting from 99,231
+saved tokens, the server passed 112k and saved 115,615 tokens.
+The next extension hit 25.29% full memory PSI with 6.44 GiB
+available. Restarting from that slot let the run finish. The two
+servers loaded in 11.56 and 14.82 s. Peak GPU active was 18.12 and
+18.13 GiB. Both ran on AC with performance active. MMIO PL1 varied
+between 22 and 27 W and was 22 W for both sets of follow-ups.
+
+| GPU layers |   Input |  Cached |   New | First token | First visible | Decode tok/s |
+| ---------: | ------: | ------: | ----: | ----------: | ------------: | -----------: |
+|         42 | 106,496 |  99,231 | 7,265 |     47.84 s |       52.23 s |        18.81 |
+|         42 | 114,688 | 106,591 | 8,097 |     53.51 s |       57.97 s |        18.35 |
+|         42 | 114,912 | 114,783 |   129 |      1.47 s |        5.79 s |        19.05 |
+|         42 | 115,520 | 115,007 |   513 |      3.72 s |        7.94 s |        19.45 |
+|         42 | 122,880 | 115,615 | 7,265 |     50.59 s |       55.11 s |        18.25 |
+|         42 | 131,072 | 122,975 | 8,097 |     56.23 s |       60.93 s |        17.55 |
+|         42 | 131,296 | 131,167 |   129 |      1.53 s |        6.00 s |        18.36 |
+|         42 | 131,904 | 131,391 |   513 |      3.94 s |        8.27 s |        18.93 |
+
+At the deepest request the server reused 131,391 tokens and processed
+513 new ones. The full request left 7,360 positions for generation
+in the 139,264-position slot. These results establish cache reuse at
+depth across restarts. The long growth test needed multiple restores.
+The automatic memory stops still matter on a busy desktop.
