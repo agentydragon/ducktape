@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcherconfig"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/subscriptions/api/notificationspb"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -47,43 +48,56 @@ var (
 	ErrSubscriptionQuota    = errors.New("active subscription quota exceeded")
 )
 
-const subscriptionColumns = `subscription_id, session_id, source_spec, coalesce(creation_key, ''), coalesce(lifetime_days, 0),
-	revision, expires_at, cancelled_at IS NOT NULL, accepted, decision_cursor`
+func subscriptionFrom(row sqlcdb.MailboxSubscription) (*Subscription, error) {
+	id, err := uuid.Parse(row.SubscriptionID)
+	if err != nil {
+		return nil, err
+	}
+	sub := &Subscription{
+		ID: id, SessionID: row.SessionID, Source: row.SourceSpec, Days: row.LifetimeDays.Int32, Version: row.Revision,
+		ExpiresAt: row.ExpiresAt, Cancelled: row.CancelledAt.Valid,
+	}
+	if row.CreationKey != nil {
+		sub.Key = *row.CreationKey
+	}
+	if row.Accepted.Valid {
+		sub.Accepted = &row.Accepted.Bool
+	}
+	if row.DecisionCursor.Valid {
+		sub.DecisionCursor = &row.DecisionCursor.Int64
+	}
+	return sub, nil
+}
 
-func scanSubscription(row interface{ Scan(...any) error }) (*Subscription, error) {
-	var sub Subscription
-	err := row.Scan(&sub.ID, &sub.SessionID, &sub.Source, &sub.Key, &sub.Days, &sub.Version, &sub.ExpiresAt, &sub.Cancelled, &sub.Accepted, &sub.DecisionCursor)
+// subscriptionResult converts a subscription read, ErrNotFound when it found none.
+func subscriptionResult(row sqlcdb.MailboxSubscription, err error) (*Subscription, error) {
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
-	return &sub, nil
+	return subscriptionFrom(row)
 }
 
 // Lock after the Session, before counting. Another Session of this Identity
 // can concurrently take the last slot. Releases can only reduce usage.
-func checkSubscriptionQuota(ctx context.Context, tx *sql.Tx, session string, exclude uuid.UUID, limits *dispatcherconfig.SubscriptionLimits) error {
-	var owner sql.NullString
-	if err := tx.QueryRowContext(ctx, "SELECT execution_identity_uid::text FROM session WHERE session_id=$1", session).Scan(&owner); err != nil {
-		return err
-	}
-	if !owner.Valid {
-		return ErrNotFound
-	}
-	if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", "subscription-owner:"+owner.String); err != nil {
-		return err
-	}
-	var count, others int
-	err := tx.QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE session_id=$1),
-		count(DISTINCT session_id) FILTER (WHERE session_id<>$1)
-		FROM mailbox_subscription JOIN session USING(session_id)
-		WHERE execution_identity_uid=$2 AND subscription_id<>$3 AND cancelled_at IS NULL AND accepted IS NOT FALSE AND expires_at>statement_timestamp()`, session, owner.String, exclude).Scan(&count, &others)
+func checkSubscriptionQuota(ctx context.Context, q *sqlcdb.Queries, session string, exclude uuid.UUID, limits *dispatcherconfig.SubscriptionLimits) error {
+	owner, err := q.SessionExecutionIdentityUID(ctx, session)
 	if err != nil {
 		return err
 	}
-	if count >= int(limits.GetActivePerSession()) || others >= int(limits.GetSessionsPerIdentity()) {
+	if owner == nil {
+		return ErrNotFound
+	}
+	if err := q.AdvisoryXactLock(ctx, "subscription-owner:"+owner.String()); err != nil {
+		return err
+	}
+	usage, err := q.SubscriptionQuotaUsage(ctx, session, owner.String(), exclude.String())
+	if err != nil {
+		return err
+	}
+	if usage.ThisSession >= int64(limits.GetActivePerSession()) || usage.OtherSessions >= int64(limits.GetSessionsPerIdentity()) {
 		return ErrSubscriptionQuota
 	}
 	return nil
@@ -91,15 +105,15 @@ func checkSubscriptionQuota(ctx context.Context, tx *sql.Tx, session string, exc
 
 func (s *Store) CreateSubscription(ctx context.Context, sessionID string, spec SubscriptionSpec, limits *dispatcherconfig.SubscriptionLimits, caller Caller) (*Subscription, error) {
 	var sub *Subscription
-	err := transaction(ctx, s.DB, func(tx *sql.Tx) error {
-		mailbox, err := lockMailbox(ctx, tx, sessionID, caller)
+	err := s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
+		mailbox, err := lockMailbox(ctx, q, sessionID, caller)
 		if err != nil {
 			return err
 		}
 		if mailbox.ID == uuid.Nil {
 			return ErrNoMailbox
 		}
-		sub, err = scanSubscription(tx.QueryRowContext(ctx, "SELECT "+subscriptionColumns+" FROM mailbox_subscription WHERE session_id=$1 AND creation_key=$2", sessionID, spec.Key))
+		sub, err = subscriptionResult(q.SubscriptionByKey(ctx, sessionID, spec.Key))
 		if err == nil {
 			if sub.Days != spec.Days || !bytes.Equal(sub.Source, spec.Source) {
 				return ErrSubscriptionConflict
@@ -112,13 +126,13 @@ func (s *Store) CreateSubscription(ctx context.Context, sessionID string, spec S
 		if mailbox.Closed {
 			return ErrSessionClosed
 		}
-		if err := checkSubscriptionQuota(ctx, tx, sessionID, uuid.Nil, limits); err != nil {
+		if err := checkSubscriptionQuota(ctx, q, sessionID, uuid.Nil, limits); err != nil {
 			return err
 		}
-		sub, err = scanSubscription(tx.QueryRowContext(ctx, `INSERT INTO mailbox_subscription
-			(session_id, provider, provider_spiffe_id, source_spec, expires_at, creation_key, lifetime_days)
-			VALUES ($1,$2,$3,$4,statement_timestamp()+$5::integer*interval '24 hours',$6,$5)
-			RETURNING `+subscriptionColumns, sessionID, spec.Provider, spec.ProviderSPIFFEID, spec.Source, spec.Days, spec.Key))
+		sub, err = subscriptionResult(q.InsertSubscription(ctx, sqlcdb.InsertSubscriptionParams{
+			SessionID: sessionID, Provider: spec.Provider, ProviderSpiffeID: spec.ProviderSPIFFEID, SourceSpec: spec.Source,
+			LifetimeDays: spec.Days, CreationKey: spec.Key,
+		}))
 		return err
 	})
 	if err != nil {
@@ -128,32 +142,33 @@ func (s *Store) CreateSubscription(ctx context.Context, sessionID string, spec S
 }
 
 func (s *Store) GetSubscription(ctx context.Context, session string, id uuid.UUID, caller Caller) (*Subscription, error) {
-	scope, args := OwnerScope(caller, "s.", 3)
-	return scanSubscription(s.DB.QueryRowContext(ctx, "SELECT "+subscriptionColumns+` FROM mailbox_subscription
-		JOIN session s USING(session_id) WHERE session_id=$1 AND subscription_id=$2 AND `+scope, append([]any{session, id}, args...)...))
+	scope := ScopeOf(caller)
+	row, err := s.q.GetSubscriptionForCaller(ctx, sqlcdb.GetSubscriptionForCallerParams{
+		SessionID: session, SubscriptionID: id.String(), Privileged: scope.Privileged, OwnerNames: scope.Names, OwnerUids: scope.UIDs,
+	})
+	return subscriptionResult(row.MailboxSubscription, err)
 }
 
 func (s *Store) ListSubscriptions(ctx context.Context, session string, after int64, caller Caller) ([]*Subscription, error) {
 	if _, err := s.GetMailbox(ctx, session, caller); err != nil {
 		return nil, err
 	}
-	scope, args := OwnerScope(caller, "s.", 3)
-	rows, err := s.DB.QueryContext(ctx, "SELECT "+subscriptionColumns+` FROM mailbox_subscription
-		JOIN session s USING(session_id) WHERE session_id=$1 AND revision>$2 AND `+scope+`
-		ORDER BY revision LIMIT 128`, append([]any{session, after}, args...)...)
+	scope := ScopeOf(caller)
+	rows, err := s.q.ListSubscriptionsForCaller(ctx, sqlcdb.ListSubscriptionsForCallerParams{
+		SessionID: session, After: after, Privileged: scope.Privileged, OwnerNames: scope.Names, OwnerUids: scope.UIDs,
+	})
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var result []*Subscription
-	for rows.Next() {
-		sub, err := scanSubscription(rows)
+	for _, row := range rows {
+		sub, err := subscriptionFrom(row.MailboxSubscription)
 		if err != nil {
 			return nil, err
 		}
 		result = append(result, sub)
 	}
-	return result, rows.Err()
+	return result, nil
 }
 
 type Renewal struct {
@@ -166,12 +181,12 @@ type Renewal struct {
 // with decisions, Session close and other changes to this Session's quota.
 func (s *Store) UpdateSubscription(ctx context.Context, session string, id uuid.UUID, renewal *Renewal, caller Caller) (*Subscription, error) {
 	var sub *Subscription
-	err := transaction(ctx, s.DB, func(tx *sql.Tx) error {
-		mailbox, err := lockMailbox(ctx, tx, session, caller)
+	err := s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
+		mailbox, err := lockMailbox(ctx, q, session, caller)
 		if err != nil {
 			return err
 		}
-		sub, err = scanSubscription(tx.QueryRowContext(ctx, "SELECT "+subscriptionColumns+" FROM mailbox_subscription WHERE session_id=$1 AND subscription_id=$2 FOR UPDATE", session, id))
+		sub, err = subscriptionResult(q.LockSubscription(ctx, session, id.String()))
 		if err != nil {
 			return err
 		}
@@ -179,7 +194,7 @@ func (s *Store) UpdateSubscription(ctx context.Context, session string, id uuid.
 			if sub.Cancelled {
 				return nil
 			}
-			sub, err = scanSubscription(tx.QueryRowContext(ctx, "UPDATE mailbox_subscription SET cancelled_at=statement_timestamp() WHERE subscription_id=$1 RETURNING "+subscriptionColumns, id))
+			sub, err = subscriptionResult(q.CancelSubscription(ctx, id.String()))
 			return err
 		}
 		if mailbox.Closed {
@@ -193,10 +208,10 @@ func (s *Store) UpdateSubscription(ctx context.Context, session string, id uuid.
 		}
 		// Serialize even a still-live renewal with a concurrent claim on
 		// the owner's last slot as the original expiry passes.
-		if err := checkSubscriptionQuota(ctx, tx, session, id, renewal.Limits); err != nil {
+		if err := checkSubscriptionQuota(ctx, q, session, id, renewal.Limits); err != nil {
 			return err
 		}
-		sub, err = scanSubscription(tx.QueryRowContext(ctx, "UPDATE mailbox_subscription SET expires_at=statement_timestamp()+$2::integer*interval '24 hours' WHERE subscription_id=$1 RETURNING "+subscriptionColumns, id, renewal.Days))
+		sub, err = subscriptionResult(q.RenewSubscription(ctx, renewal.Days, id.String()))
 		return err
 	})
 	if err != nil {
@@ -215,38 +230,36 @@ type SubscriptionDecision struct {
 // DecideSubscription serializes with cancellation and Session close. The first
 // decision wins. Retries return its original entry even if source state changed.
 func (s *Store) DecideSubscription(ctx context.Context, id uuid.UUID, decision SubscriptionDecision, caller ServiceCaller) (*MailboxEntry, error) {
-	var sessionID, provider string
-	err := s.DB.QueryRowContext(ctx, `SELECT session_id, provider FROM mailbox_subscription
-		WHERE subscription_id = $1 AND provider_spiffe_id = $2`, id, caller.SPIFFEID).Scan(&sessionID, &provider)
+	owner, err := s.q.ProviderSubscriptionSession(ctx, id.String(), caller.SPIFFEID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
+	sessionID, provider := owner.SessionID, owner.Provider
 	var entry *MailboxEntry
-	err = transaction(ctx, s.DB, func(tx *sql.Tx) error {
-		mailbox, err := lockMailbox(ctx, tx, sessionID, caller)
+	err = s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
+		mailbox, err := lockMailbox(ctx, q, sessionID, caller)
 		if err != nil {
 			return err
 		}
-		var cursor sql.NullInt64
-		var active bool
-		err = tx.QueryRowContext(ctx, `SELECT decision_cursor, cancelled_at IS NULL AND expires_at > statement_timestamp()
-			FROM mailbox_subscription WHERE subscription_id = $1 AND session_id = $2 AND provider_spiffe_id = $3
-			FOR UPDATE`, id, sessionID, caller.SPIFFEID).Scan(&cursor, &active)
+		state, err := q.LockSubscriptionDecision(ctx, id.String(), sessionID, caller.SPIFFEID)
 		if err != nil {
 			return err
 		}
-		if cursor.Valid {
-			entry, err = scanMailboxEntry(tx.QueryRowContext(ctx, `SELECT `+mailboxEntryColumns+` FROM mailbox_entry
-				WHERE session_id = $1 AND cursor = $2`, sessionID, cursor.Int64))
+		if state.DecisionCursor.Valid {
+			row, err := q.GetMailboxEntry(ctx, sessionID, state.DecisionCursor.Int64)
+			if err != nil {
+				return err
+			}
+			entry, err = mailboxEntryFrom(row)
 			return err
 		}
 		if mailbox.Closed {
 			return ErrSessionClosed
 		}
-		if !active {
+		if !state.Active {
 			return ErrSubscriptionInactive
 		}
 		if !decision.Accepted && strings.TrimSpace(decision.Detail) == "" {
@@ -256,16 +269,16 @@ func (s *Store) DecideSubscription(ctx context.Context, id uuid.UUID, decision S
 		if err != nil {
 			return err
 		}
-		entry, err = insertMailboxEntry(ctx, tx, mailbox, `INSERT INTO mailbox_entry
-			(session_id, cursor, kind, provider, source_event_key, subscription_ids, payload)
-			VALUES ($1, $2, $3, $4, $5, ARRAY[$6::text], $7)`,
-			mailboxEventKind, provider, "subscription-decision:"+id.String(), id.String(), payload)
+		entry, err = insertMailboxEntry(ctx, tx, q, mailbox, func(cursor int64) error {
+			return q.InsertMailboxEvent(ctx, sqlcdb.InsertMailboxEventParams{
+				SessionID: sessionID, Cursor: cursor, Kind: mailboxEventKind, Provider: provider,
+				SourceEventKey: "subscription-decision:" + id.String(), SubscriptionIds: []string{id.String()}, Payload: payload,
+			})
+		})
 		if err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE mailbox_subscription SET accepted = $2, decision_cursor = $3
-			WHERE subscription_id = $1`, id, decision.Accepted, entry.Cursor)
-		return err
+		return q.RecordSubscriptionDecision(ctx, decision.Accepted, entry.Cursor, id.String())
 	})
 	if err != nil {
 		return nil, err
@@ -275,40 +288,26 @@ func (s *Store) DecideSubscription(ctx context.Context, id uuid.UUID, decision S
 
 // cancelWatches runs under the admission lock. Only the closing transition
 // consumes live rows. The close trigger remains a fallback for old replicas.
-func cancelWatches(ctx context.Context, tx *sql.Tx, session string, caller Caller) error {
-	rows, err := tx.QueryContext(ctx, `WITH ended AS (
-		UPDATE mailbox_subscription SET cancelled_at = statement_timestamp()
-		WHERE session_id = $1 AND cancelled_at IS NULL AND accepted IS NOT FALSE
-		  AND expires_at > statement_timestamp()
-		RETURNING subscription_id, source_spec
-	) SELECT subscription_id, source_spec FROM ended ORDER BY subscription_id`, session)
-	if err != nil {
+func cancelWatches(ctx context.Context, tx *sql.Tx, q *sqlcdb.Queries, session string, caller Caller) error {
+	ended, err := q.CancelSessionSubscriptions(ctx, session)
+	if err != nil || len(ended) == 0 {
 		return err
 	}
-	defer rows.Close()
-	var ids []string
-	var sources []json.RawMessage
-	for rows.Next() {
-		var id string
-		var spec []byte
-		if err := rows.Scan(&id, &spec); err != nil {
-			return err
-		}
+	ids := make([]string, 0, len(ended))
+	sources := make([]json.RawMessage, 0, len(ended))
+	for _, row := range ended {
 		source := new(notificationspb.Source)
-		if err := proto.Unmarshal(spec, source); err != nil {
+		if err := proto.Unmarshal(row.SourceSpec, source); err != nil {
 			return err
 		}
 		data, err := protojson.Marshal(source)
 		if err != nil {
 			return err
 		}
-		ids = append(ids, id)
+		ids = append(ids, row.SubscriptionID)
 		sources = append(sources, data)
 	}
-	if err := rows.Err(); err != nil || len(ids) == 0 {
-		return err
-	}
-	mailbox, err := lockMailbox(ctx, tx, session, caller)
+	mailbox, err := lockMailbox(ctx, q, session, caller)
 	if err != nil {
 		return err
 	}
@@ -320,6 +319,6 @@ func cancelWatches(ctx context.Context, tx *sql.Tx, session string, caller Calle
 		return err
 	}
 	// Each subscription can only be cancelled once, even across close/reopen cycles.
-	_, err = appendMailboxEvent(ctx, tx, mailbox, MailboxEvent{Provider: "dispatcher", SourceEventKey: "subscriptions-cancelled:" + ids[0], SubscriptionIDs: ids, Payload: payload})
+	_, err = appendMailboxEvent(ctx, tx, q, mailbox, MailboxEvent{Provider: "dispatcher", SourceEventKey: "subscriptions-cancelled:" + ids[0], SubscriptionIDs: ids, Payload: payload})
 	return err
 }

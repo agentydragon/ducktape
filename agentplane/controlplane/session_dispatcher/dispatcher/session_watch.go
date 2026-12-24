@@ -25,17 +25,15 @@ func sessionWatchKey(caller store.Caller) string {
 }
 
 func sessionWatchDigest(caller store.Caller) [32]byte {
-	scope, args := store.OwnerScope(caller, "", 1)
-	// SQL and its scalar arguments are the complete ListSessions filter. Service actors with
-	// the same read scope share tokens; delegating to another Identity changes the digest.
+	// The owner scope is the complete ListSessions filter. Service actors with the same read
+	// scope share tokens; delegating to another Identity changes the digest.
 	data, err := json.Marshal(struct {
 		Resource string
-		Scope    string
-		Args     []any
-	}{"sessions", scope, args})
+		Scope    store.OwnerScope
+	}{"sessions", store.ScopeOf(caller)})
 	if err != nil {
 		panic(err)
-	} // ownerScope only emits strings and booleans.
+	} // OwnerScope holds only strings and booleans.
 	return resumetoken.Digest(data)
 }
 
@@ -65,9 +63,9 @@ func (s *Service) WatchSessions(request *dispatcherpb.WatchSessionsRequest, stre
 	}
 	stream = accessStream[dispatcherpb.WatchSessionsResponse]{stream, s, caller}
 	watch := currentRecordWatch[*store.Session, dispatcherpb.WatchSessionsResponse]{
-		key:          sessionWatchKey(caller),
-		digest:       sessionWatchDigest(caller),
-		counterQuery: "SELECT version FROM session_watch_version WHERE singleton",
+		key:         sessionWatchKey(caller),
+		digest:      sessionWatchDigest(caller),
+		highVersion: s.Store.SessionsWatchVersion,
 		rows: func(ctx context.Context, last int64) ([]*store.Session, error) {
 			return s.Store.SessionsAfter(ctx, last, caller)
 		},
@@ -89,7 +87,8 @@ func (s *Service) WatchSessions(request *dispatcherpb.WatchSessionsRequest, stre
 // Sessions and historical Threads use independent committed version counters and notification keys.
 // Both replay current rows in version order and checkpoint only records sent to this subscriber.
 type currentRecordWatch[Row, Frame any] struct {
-	key, counterQuery   string
+	key                 string
+	highVersion         func(context.Context) (int64, error)
 	digest              [32]byte
 	rows                func(context.Context, int64) ([]Row, error)
 	rowFrame            func(Row) (*Frame, int64, error)
@@ -118,8 +117,8 @@ func (w currentRecordWatch[Row, Frame]) run(s *Service, token string, stream grp
 	}
 	leaseCtx, endLease := context.WithTimeout(ctx, s.WatchLease)
 	defer endLease()
-	var high int64
-	if err := s.Store.DB.QueryRowContext(leaseCtx, w.counterQuery).Scan(&high); err != nil {
+	high, err := w.highVersion(leaseCtx)
+	if err != nil {
 		return watchEnd(ctx, leaseCtx, apiError(err))
 	}
 	if last > high {

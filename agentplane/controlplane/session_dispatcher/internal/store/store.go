@@ -10,8 +10,10 @@ import (
 	"time"
 
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
+	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -51,32 +53,40 @@ type Store struct {
 	DB                 *sql.DB
 	QueueCap           int
 	SharedEnvironments bool
+	q                  *sqlcdb.Queries
 }
 
-func NewStore(db *sql.DB, queueCap int) *Store { return &Store{DB: db, QueueCap: queueCap} }
+func NewStore(db *sql.DB, queueCap int) *Store {
+	return &Store{DB: db, QueueCap: queueCap, q: sqlcdb.New(db)}
+}
 
-func transaction(ctx context.Context, db *sql.DB, f func(*sql.Tx) error) error {
-	return postgres.Transaction(ctx, db, sql.TxOptions{}, f)
+// transaction runs f with the queries bound to one read-write transaction.
+func (s *Store) transaction(ctx context.Context, f func(*sql.Tx, *sqlcdb.Queries) error) error {
+	return postgres.Transaction(ctx, s.DB, sql.TxOptions{}, func(tx *sql.Tx) error { return f(tx, s.q.WithTx(tx)) })
+}
+
+// snapshot runs f with the queries bound to one read-only snapshot.
+func (s *Store) snapshot(ctx context.Context, f func(*sqlcdb.Queries) error) error {
+	return postgres.ReadTransaction(ctx, s.DB, postgres.SnapshotOptions(), func(tx *sql.Tx) error { return f(s.q.WithTx(tx)) })
 }
 
 func notify(ctx context.Context, tx *sql.Tx, sessionID string) error {
 	return postgres.Notify(ctx, tx, NotifyChannel, sessionID)
 }
 
-func sessionLock(ctx context.Context, tx *sql.Tx, sessionID string) error {
-	_, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", "session:"+sessionID)
-	return err
+func sessionLock(ctx context.Context, q *sqlcdb.Queries, sessionID string) error {
+	return q.AdvisoryXactLock(ctx, "session:"+sessionID)
 }
 
 // lockLiveSandbox holds admission open until commit. EndSandbox takes the exclusive
 // lock before recording a durable tombstone, so stale inventory cannot resurrect work.
 // Acquire this before Session, command and ownership locks.
-func lockLiveSandbox(ctx context.Context, tx *sql.Tx, sandboxUID string, shared bool) error {
-	if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 0))", "sandbox:"+sandboxUID); err != nil {
+func lockLiveSandbox(ctx context.Context, q *sqlcdb.Queries, sandboxUID string, shared bool) error {
+	if err := q.AdvisoryXactLockShared(ctx, "sandbox:"+sandboxUID); err != nil {
 		return err
 	}
-	var deleted bool
-	if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM public.deleted_sandbox WHERE sandbox_uid=$1)", sandboxUID).Scan(&deleted); err != nil {
+	deleted, err := q.SandboxDeleted(ctx, sandboxUID)
+	if err != nil {
 		return err
 	}
 	if deleted {
@@ -87,20 +97,17 @@ func lockLiveSandbox(ctx context.Context, tx *sql.Tx, sandboxUID string, shared 
 	}
 	// FOR SHARE also conflicts with non-key updates to the deletion timestamp.
 	// Hold the row through admission, never across a Runtime call.
-	var present bool
-	err := tx.QueryRowContext(ctx, `SELECT true FROM environment_records.sandbox_record WHERE uid=$1 FOR SHARE`, sandboxUID).Scan(&present)
-	if errors.Is(err, sql.ErrNoRows) {
+	if _, err := q.LockSandboxRecord(ctx, sandboxUID); errors.Is(err, sql.ErrNoRows) {
 		return ErrSandboxDeleted
-	}
-	if err != nil {
+	} else if err != nil {
 		return err
 	}
 	// A concurrent writer replaces the spec under the parent lock. Use a new
 	// READ COMMITTED snapshot after any wait: a join in the locking query
 	// could still see the old spec. Missing projections are storage errors,
 	// not proof of deletion (which would permanently cancel work).
-	if err := tx.QueryRowContext(ctx, `SELECT delete_requested_at IS NOT NULL
-        FROM environment_records.environment_spec WHERE environment_uid=$1`, sandboxUID).Scan(&deleted); err != nil {
+	deleted, err = q.EnvironmentDeleteRequested(ctx, sandboxUID)
+	if err != nil {
 		return fmt.Errorf("read Environment deletion state: %w", err)
 	}
 	if deleted {
@@ -147,9 +154,28 @@ func initialWakeAssessment() *environmentpb.WakeAssessment {
 	return &environmentpb.WakeAssessment{State: environmentpb.WakeState_WAKE_STATE_NOT_EVALUATED}
 }
 
-func nullIfEmpty(s string) any {
-	if s == "" {
+func nullIfEmpty(s string) sql.NullString {
+	return sql.NullString{String: s, Valid: s != ""}
+}
+
+func optionalString(s sql.NullString) *string {
+	if !s.Valid {
 		return nil
 	}
-	return s
+	return &s.String
+}
+
+func optionalTime(t sql.NullTime) *time.Time {
+	if !t.Valid {
+		return nil
+	}
+	return &t.Time
+}
+
+// uuidText is the canonical text of a nullable uuid column, empty when NULL.
+func uuidText(u *uuid.UUID) string {
+	if u == nil {
+		return ""
+	}
+	return u.String()
 }

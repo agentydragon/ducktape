@@ -3,10 +3,17 @@ package sqlconly
 
 import (
 	"go/ast"
+	"slices"
 	"strings"
 
 	"golang.org/x/tools/go/analysis"
 )
+
+// services are the directories, relative to agentplane/, of the services whose queries sqlc generates.
+var services = []string{
+	"action_service", "app", "controlplane/environments", "controlplane/session_dispatcher", "egress",
+	"github_observer", "history_service", "mcp_edge", "policy_controller", "thread_service",
+}
 
 var Analyzer = &analysis.Analyzer{
 	Name: "sqlconly",
@@ -20,10 +27,7 @@ func run(pass *analysis.Pass) (any, error) {
 	if !ok {
 		return nil, nil
 	}
-	service, _, _ := strings.Cut(path, "/")
-	switch service {
-	case "action_service", "app", "egress", "environments", "github_observer", "history_service", "mcp_edge", "policy_controller", "thread_service":
-	default:
+	if !slices.ContainsFunc(services, func(service string) bool { return strings.HasPrefix(path+"/", service+"/") }) {
 		return nil, nil
 	}
 	// Versioned migrations and test fixtures operate on schemas older than the generated queries.

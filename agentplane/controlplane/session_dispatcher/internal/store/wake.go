@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/wake"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 )
@@ -26,22 +27,27 @@ func (b SharedWakeBudget) ReserveWakeAttempt(ctx context.Context, caller wake.Wa
 
 func (s *Store) reserveWakeAttempt(ctx context.Context, caller wake.WakeBudgetKey, sandboxUID string, generation int64, shared bool) (time.Duration, error) {
 	var delay time.Duration
-	err := transaction(ctx, s.DB, func(tx *sql.Tx) error {
+	err := s.transaction(ctx, func(_ *sql.Tx, q *sqlcdb.Queries) error {
 		var err error
-		delay, err = reserveInTx(ctx, tx, caller, sandboxUID, generation, shared)
+		delay, err = reserveInTx(ctx, q, caller, sandboxUID, generation, shared)
 		return err
 	})
 	return delay, err
 }
 
 func (b SharedWakeBudget) Debit(ctx context.Context, tx *sql.Tx, caller wake.WakeBudgetKey, uid string, generation int64) (time.Duration, error) {
-	return reserveInTx(ctx, tx, caller, uid, generation, true)
+	return reserveInTx(ctx, b.Store.q.WithTx(tx), caller, uid, generation, true)
 }
 
-func reserveInTx(ctx context.Context, tx *sql.Tx, caller wake.WakeBudgetKey, sandboxUID string, generation int64, shared bool) (time.Duration, error) {
-	var table, lockKey, predicate, actorColumns, actorParameters string
-	var actorArgs []any
-	// Both statements bind the Sandbox, generation, and timestamp before the actor fields.
+// wakeBudget is a caller's attempts in the window and whether one already spent this generation.
+type wakeBudget struct {
+	attempts  int64
+	oldest    time.Time
+	duplicate bool
+}
+
+func reserveInTx(ctx context.Context, q *sqlcdb.Queries, caller wake.WakeBudgetKey, sandboxUID string, generation int64, shared bool) (time.Duration, error) {
+	var lockKey string
 	if caller.ServiceSPIFFEID != "" {
 		if caller.Namespace != "" || caller.Name != "" || caller.UID != "" {
 			return 0, errors.New("service wake budget cannot contain account fields")
@@ -49,76 +55,75 @@ func reserveInTx(ctx context.Context, tx *sql.Tx, caller wake.WakeBudgetKey, san
 		if err := auth.ValidateServiceCallers([]string{caller.ServiceSPIFFEID}); err != nil {
 			return 0, err
 		}
-		table = "service_wake_attempt"
 		lockKey = "dispatcher-service-wake:" + caller.ServiceSPIFFEID
-		predicate = "service_spiffe_id=$4"
-		actorColumns, actorParameters = "service_spiffe_id", "$4"
-		actorArgs = []any{caller.ServiceSPIFFEID}
 	} else {
 		if caller.Namespace == "" || caller.Name == "" || caller.UID == "" {
 			return 0, errors.New("wake caller namespace, name and UID are required")
 		}
-		table = "wake_attempt"
 		// Keep sharing a lock with older writers that stored attempts without a UID.
 		lockKey = "dispatcher-wake:" + caller.Namespace + ":" + caller.Name
-		predicate = "caller_namespace=$4 AND caller_name=$5 AND caller_uid IN ($6,'')"
-		actorColumns, actorParameters = "caller_namespace,caller_name,caller_uid", "$4,$5,$6"
-		actorArgs = []any{caller.Namespace, caller.Name, caller.UID}
 	}
-
-	var retryAfter time.Duration
+	if err := q.AdvisoryXactLock(ctx, lockKey); err != nil {
+		return 0, err
+	}
 	if shared {
-		table = "public." + table
-	}
-	err := func() error {
-		if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", lockKey); err != nil {
-			return err
-		}
-		if shared {
-			if err := lockLiveSandbox(ctx, tx, sandboxUID, true); err != nil {
-				if errors.Is(err, ErrSandboxDeleted) {
-					return wake.ErrTargetGone
-				}
-				return err
+		if err := lockLiveSandbox(ctx, q, sandboxUID, true); err != nil {
+			if errors.Is(err, ErrSandboxDeleted) {
+				return 0, wake.ErrTargetGone
 			}
+			return 0, err
 		}
-		var now time.Time
-		if err := tx.QueryRowContext(ctx, "SELECT clock_timestamp()").Scan(&now); err != nil {
-			return err
+	}
+	now, err := q.ClockTimestamp(ctx)
+	if err != nil {
+		return 0, err
+	}
+	windowStart := now.Add(-WakeWindow)
+	var budget wakeBudget
+	if caller.ServiceSPIFFEID != "" {
+		if err := q.DeleteExpiredServiceWakeAttempts(ctx, windowStart); err != nil {
+			return 0, err
 		}
-		windowStart := now.Add(-WakeWindow)
-		if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE attempted_at <= $1", windowStart); err != nil {
-			return err
+		row, err := q.ServiceWakeBudget(ctx, sqlcdb.ServiceWakeBudgetParams{
+			WindowStart: windowStart, SandboxUID: sandboxUID, WakeGeneration: generation, ServiceSpiffeID: caller.ServiceSPIFFEID,
+		})
+		if err != nil {
+			return 0, err
 		}
-
-		var count int
-		var oldest sql.NullTime
-		var duplicate bool
-		if err := tx.QueryRowContext(ctx, `SELECT count(*), min(attempted_at),
-			count(*) FILTER (WHERE sandbox_uid=$1 AND wake_generation=$2) > 0
-			FROM `+table+` WHERE attempted_at>$3 AND `+predicate,
-			append([]any{sandboxUID, generation, windowStart}, actorArgs...)...).Scan(&count, &oldest, &duplicate); err != nil {
-			return err
+		budget = wakeBudget{attempts: row.Attempts, oldest: row.Oldest, duplicate: row.Duplicate}
+	} else {
+		if err := q.DeleteExpiredWakeAttempts(ctx, windowStart); err != nil {
+			return 0, err
 		}
-		if duplicate {
-			return nil
+		row, err := q.AccountWakeBudget(ctx, sqlcdb.AccountWakeBudgetParams{
+			WindowStart: windowStart, SandboxUID: sandboxUID, WakeGeneration: generation,
+			CallerNamespace: caller.Namespace, CallerName: caller.Name, CallerUID: caller.UID,
+		})
+		if err != nil {
+			return 0, err
 		}
-		if count >= WakeLimit {
-			retryAfter = max(oldest.Time.Add(WakeWindow).Sub(now), time.Millisecond)
-			return nil
-		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO `+table+` (sandbox_uid,wake_generation,attempted_at,`+actorColumns+`)
-			VALUES ($1,$2,$3,`+actorParameters+`)`, append([]any{sandboxUID, generation, now}, actorArgs...)...)
-		return err
-	}()
-	return retryAfter, err
+		budget = wakeBudget{attempts: row.Attempts, oldest: row.Oldest, duplicate: row.Duplicate}
+	}
+	if budget.duplicate {
+		return 0, nil
+	}
+	if budget.attempts >= WakeLimit {
+		return max(budget.oldest.Add(WakeWindow).Sub(now), time.Millisecond), nil
+	}
+	if caller.ServiceSPIFFEID != "" {
+		return 0, q.InsertServiceWakeAttempt(ctx, sqlcdb.InsertServiceWakeAttemptParams{
+			SandboxUID: sandboxUID, WakeGeneration: generation, AttemptedAt: now, ServiceSpiffeID: caller.ServiceSPIFFEID,
+		})
+	}
+	return 0, q.InsertWakeAttempt(ctx, sqlcdb.InsertWakeAttemptParams{
+		SandboxUID: sandboxUID, WakeGeneration: generation, AttemptedAt: now,
+		CallerNamespace: caller.Namespace, CallerName: caller.Name, CallerUID: caller.UID,
+	})
 }
 
 // A null incarnation means no wake cycle; the empty string means a wake before
 // any incarnation existed. The distinction is retained from the Python schema.
 func (s *Store) NoteWaking(ctx context.Context, id string, owner SessionOwner, incarnation *string, isSession bool, assessment *environmentpb.WakeAssessment) (bool, error) {
-	table, key := wakeTable(isSession)
-	waiting := waitingState(isSession)
 	value := ""
 	if incarnation != nil {
 		value = *incarnation
@@ -128,20 +133,24 @@ func (s *Store) NoteWaking(ctx context.Context, id string, owner SessionOwner, i
 		return false, err
 	}
 	var stillQueued bool
-	err = transaction(ctx, s.DB, func(tx *sql.Tx) error {
-		current, err := ownerMatch(ctx, tx, owner)
+	err = s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
+		current, err := ownerMatch(ctx, tx, q, owner)
 		if err != nil || !current {
 			return err
 		}
 		// Persist uncertainty before the external wake call; cancellation must retain it.
-		result, err := tx.ExecContext(ctx, `UPDATE `+table+` SET wake_from_incarnation=COALESCE(wake_from_incarnation,$3),
-			wake_assessment=$5,updated_at=now() WHERE `+key+`=$1 AND session_id=$2 AND state_value=$4
-			AND EXISTS (SELECT 1 FROM session WHERE session_id=$2 AND closed_at IS NULL)`,
-			id, owner.SessionID, value, waiting, assessmentBytes)
-		if err != nil {
-			return err
+		var n int64
+		if isSession {
+			n, err = q.NoteSessionWaking(ctx, sqlcdb.NoteSessionWakingParams{
+				Incarnation: value, WakeAssessment: assessmentBytes, TargetID: id, SessionID: owner.SessionID,
+				WaitingState: int32(SessionWaitingState),
+			})
+		} else {
+			n, err = q.NoteDispatchWaking(ctx, sqlcdb.NoteDispatchWakingParams{
+				Incarnation: value, WakeAssessment: assessmentBytes, CommandID: id, SessionID: owner.SessionID,
+				WaitingState: int32(QueueState),
+			})
 		}
-		n, err := result.RowsAffected()
 		if err != nil || n == 0 {
 			return err
 		}
@@ -152,18 +161,22 @@ func (s *Store) NoteWaking(ctx context.Context, id string, owner SessionOwner, i
 }
 
 func (s *Store) NoteWakeRequestedAt(ctx context.Context, id string, owner SessionOwner, isSession bool, requestedAt time.Time) (*time.Time, error) {
-	table, key := wakeTable(isSession)
-	waiting := waitingState(isSession)
 	var result *time.Time
-	err := transaction(ctx, s.DB, func(tx *sql.Tx) error {
-		current, err := ownerMatch(ctx, tx, owner)
+	err := s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
+		current, err := ownerMatch(ctx, tx, q, owner)
 		if err != nil || !current {
 			return err
 		}
 		var requested time.Time
-		err = tx.QueryRowContext(ctx, `UPDATE `+table+` SET wake_requested_at=$3,updated_at=now()
-			WHERE `+key+`=$1 AND session_id=$2 AND state_value=$4 AND wake_requested_at IS NULL
-			RETURNING wake_requested_at`, id, owner.SessionID, requestedAt, waiting).Scan(&requested)
+		if isSession {
+			requested, err = q.NoteSessionWakeRequestedAt(ctx, sqlcdb.NoteSessionWakeRequestedAtParams{
+				RequestedAt: requestedAt, TargetID: id, SessionID: owner.SessionID, WaitingState: int32(SessionWaitingState),
+			})
+		} else {
+			requested, err = q.NoteDispatchWakeRequestedAt(ctx, sqlcdb.NoteDispatchWakeRequestedAtParams{
+				RequestedAt: requestedAt, CommandID: id, SessionID: owner.SessionID, WaitingState: int32(QueueState),
+			})
+		}
 		if err == nil {
 			result = &requested
 			return notify(ctx, tx, owner.SessionID)
@@ -172,45 +185,39 @@ func (s *Store) NoteWakeRequestedAt(ctx context.Context, id string, owner Sessio
 			return err
 		}
 		var old sql.NullTime
-		err = tx.QueryRowContext(ctx, `SELECT wake_requested_at FROM `+table+`
-			WHERE `+key+`=$1 AND session_id=$2 AND state_value=$3`, id, owner.SessionID, waiting).Scan(&old)
+		if isSession {
+			old, err = q.SessionWakeRequestedAt(ctx, id, owner.SessionID, int32(SessionWaitingState))
+		} else {
+			old, err = q.DispatchWakeRequestedAt(ctx, id, owner.SessionID, int32(QueueState))
+		}
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
 		if err != nil {
 			return err
 		}
-		if old.Valid {
-			result = &old.Time
-		}
+		result = optionalTime(old)
 		return nil
 	})
 	return result, err
 }
 
 func (s *Store) ClearWakeState(ctx context.Context, id string, owner SessionOwner, isSession bool) error {
-	table, key := wakeTable(isSession)
-	waiting := waitingState(isSession)
-	return transaction(ctx, s.DB, func(tx *sql.Tx) error {
-		current, err := ownerMatch(ctx, tx, owner)
+	return s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
+		current, err := ownerMatch(ctx, tx, q, owner)
 		if err != nil || !current {
 			return err
 		}
-		result, err := tx.ExecContext(ctx, `UPDATE `+table+` SET wake_from_incarnation=NULL,
-			wake_requested_at=NULL,updated_at=now() WHERE `+key+`=$1 AND session_id=$2
-			AND state_value=$3 AND (wake_from_incarnation IS NOT NULL OR wake_requested_at IS NOT NULL)`,
-			id, owner.SessionID, waiting)
-		if err != nil {
+		var n int64
+		if isSession {
+			n, err = q.ClearSessionWakeState(ctx, id, owner.SessionID, int32(SessionWaitingState))
+		} else {
+			n, err = q.ClearDispatchWakeState(ctx, id, owner.SessionID, int32(QueueState))
+		}
+		if err != nil || n == 0 {
 			return err
 		}
-		n, err := result.RowsAffected()
-		if err != nil {
-			return err
-		}
-		if n > 0 {
-			return notify(ctx, tx, owner.SessionID)
-		}
-		return nil
+		return notify(ctx, tx, owner.SessionID)
 	})
 }
 
@@ -236,29 +243,28 @@ func (s *Store) FailExpiredWake(
 	if err != nil {
 		return nil, nil, 0, err
 	}
-	table, key := wakeTable(isSession)
-	waiting := waitingState(isSession)
 	var dispatch *Dispatch
 	var session *Session
 	var remaining time.Duration
-	err = transaction(ctx, s.DB, func(tx *sql.Tx) error {
-		current, err := ownerMatch(ctx, tx, owner)
+	err = s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
+		current, err := ownerMatch(ctx, tx, q, owner)
 		if err != nil || !current {
 			return err
 		}
 		var requested time.Time
-		err = tx.QueryRowContext(ctx, `SELECT wake_requested_at FROM `+table+` WHERE `+key+`=$1
-			AND session_id=$2 AND state_value=$3 AND wake_requested_at IS NOT NULL
-			AND EXISTS (SELECT 1 FROM session WHERE session_id=$2 AND closed_at IS NULL) FOR UPDATE`,
-			id, owner.SessionID, waiting).Scan(&requested)
+		if isSession {
+			requested, err = q.LockSessionWakeRequest(ctx, id, owner.SessionID, int32(SessionWaitingState))
+		} else {
+			requested, err = q.LockDispatchWakeRequest(ctx, id, owner.SessionID, int32(QueueState))
+		}
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
 		if err != nil {
 			return err
 		}
-		var now time.Time
-		if err := tx.QueryRowContext(ctx, "SELECT clock_timestamp()").Scan(&now); err != nil {
+		now, err := q.ClockTimestamp(ctx)
+		if err != nil {
 			return err
 		}
 		remaining = requested.Add(WakeDeadline).Sub(now)
@@ -267,15 +273,24 @@ func (s *Store) FailExpiredWake(
 		}
 		remaining = 0
 		if isSession {
-			session, err = scanSession(tx.QueryRowContext(ctx, `UPDATE session SET state_value=$3,
-				reason=$4,updated_at=$5,delivery_blocker=COALESCE($7,delivery_blocker),wake_assessment=$8
-				WHERE session_id=$1 AND session_id=$2 AND state_value=$6
-				RETURNING `+sessionColumns, id, owner.SessionID, SessionFailedState, reason, now, waiting, blockerBytes, assessmentBytes))
+			var row sqlcdb.FailExpiredSessionWakeRow
+			row, err = q.FailExpiredSessionWake(ctx, sqlcdb.FailExpiredSessionWakeParams{
+				FailedState: int32(SessionFailedState), Reason: reason, Now: now, Blocker: blockerBytes,
+				WakeAssessment: assessmentBytes, TargetID: id, SessionID: owner.SessionID, WaitingState: int32(SessionWaitingState),
+			})
+			if err == nil {
+				session, err = sessionFrom(sqlcdb.GetSessionRow(row))
+			}
 		} else {
-			dispatch, err = scanDispatch(tx.QueryRowContext(ctx, `UPDATE dispatch AS d SET state_value=CASE WHEN delivery_attempted THEN $9::integer ELSE $3::integer END,
-				reason=$4,updated_at=$5,delivery_blocker=COALESCE($7,delivery_blocker),wake_assessment=$8
-				WHERE command_id=$1 AND session_id=$2 AND state_value=$6
-				RETURNING `+dispatchColumns, id, owner.SessionID, FailedState, reason, now, QueueState, blockerBytes, assessmentBytes, UnknownState))
+			var row sqlcdb.Dispatch
+			row, err = q.FailExpiredDispatchWake(ctx, sqlcdb.FailExpiredDispatchWakeParams{
+				UnknownState: int32(UnknownState), FailedState: int32(FailedState), Reason: reason, Now: now,
+				Blocker: blockerBytes, WakeAssessment: assessmentBytes, CommandID: id, SessionID: owner.SessionID,
+				QueuedState: int32(QueueState),
+			})
+			if err == nil {
+				dispatch, err = dispatchFrom(row)
+			}
 		}
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
@@ -286,18 +301,4 @@ func (s *Store) FailExpiredWake(
 		return notify(ctx, tx, owner.SessionID)
 	})
 	return dispatch, session, remaining, err
-}
-
-func wakeTable(isSession bool) (table, key string) {
-	if isSession {
-		return "session", "session_id"
-	}
-	return "dispatch", "command_id"
-}
-
-func waitingState(isSession bool) int32 {
-	if isSession {
-		return int32(SessionWaitingState)
-	}
-	return int32(QueueState)
 }

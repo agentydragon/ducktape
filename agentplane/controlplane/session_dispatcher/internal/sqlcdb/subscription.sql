@@ -1,0 +1,61 @@
+-- name: SessionExecutionIdentityUID :one
+SELECT execution_identity_uid FROM session WHERE session_id = $1;
+
+-- name: SubscriptionQuotaUsage :one
+SELECT count(*) FILTER (WHERE w.session_id = sqlc.arg(session_id)) AS this_session,
+    count(DISTINCT w.session_id) FILTER (WHERE w.session_id <> sqlc.arg(session_id)) AS other_sessions
+FROM mailbox_subscription w JOIN session s ON s.session_id = w.session_id
+WHERE s.execution_identity_uid = sqlc.arg(owner_uid)::uuid AND w.subscription_id <> sqlc.arg(exclude)::uuid
+    AND w.cancelled_at IS NULL AND w.accepted IS NOT FALSE AND w.expires_at > statement_timestamp();
+
+-- name: SubscriptionByKey :one
+SELECT * FROM mailbox_subscription WHERE session_id = sqlc.arg(session_id) AND creation_key = sqlc.arg(creation_key)::text;
+
+-- name: InsertSubscription :one
+INSERT INTO mailbox_subscription (session_id, provider, provider_spiffe_id, source_spec, expires_at, creation_key, lifetime_days)
+VALUES (sqlc.arg(session_id), sqlc.arg(provider), sqlc.arg(provider_spiffe_id), sqlc.arg(source_spec),
+    statement_timestamp() + sqlc.arg(lifetime_days)::integer * interval '24 hours', sqlc.arg(creation_key)::text, sqlc.arg(lifetime_days)::integer)
+RETURNING *;
+
+-- name: GetSubscriptionForCaller :one
+SELECT sqlc.embed(w) FROM mailbox_subscription w JOIN session s ON s.session_id = w.session_id
+WHERE w.session_id = sqlc.arg(session_id) AND w.subscription_id = sqlc.arg(subscription_id)::uuid
+    AND (sqlc.arg(privileged)::bool OR (s.execution_identity_name, s.execution_identity_uid::text) IN
+        (SELECT unnest(sqlc.arg(owner_names)::text[]), unnest(sqlc.arg(owner_uids)::text[])));
+
+-- name: ListSubscriptionsForCaller :many
+SELECT sqlc.embed(w) FROM mailbox_subscription w JOIN session s ON s.session_id = w.session_id
+WHERE w.session_id = sqlc.arg(session_id) AND w.revision > sqlc.arg(after)
+    AND (sqlc.arg(privileged)::bool OR (s.execution_identity_name, s.execution_identity_uid::text) IN
+        (SELECT unnest(sqlc.arg(owner_names)::text[]), unnest(sqlc.arg(owner_uids)::text[])))
+ORDER BY w.revision LIMIT 128;
+
+-- name: LockSubscription :one
+SELECT * FROM mailbox_subscription WHERE session_id = $1 AND subscription_id = $2 FOR UPDATE;
+
+-- name: CancelSubscription :one
+UPDATE mailbox_subscription SET cancelled_at = statement_timestamp() WHERE subscription_id = $1 RETURNING *;
+
+-- name: RenewSubscription :one
+UPDATE mailbox_subscription SET expires_at = statement_timestamp() + sqlc.arg(lifetime_days)::integer * interval '24 hours'
+WHERE subscription_id = sqlc.arg(subscription_id) RETURNING *;
+
+-- name: ProviderSubscriptionSession :one
+SELECT session_id, provider FROM mailbox_subscription WHERE subscription_id = $1 AND provider_spiffe_id = $2;
+
+-- name: LockSubscriptionDecision :one
+SELECT decision_cursor, (cancelled_at IS NULL AND expires_at > statement_timestamp())::bool AS active
+FROM mailbox_subscription WHERE subscription_id = $1 AND session_id = $2 AND provider_spiffe_id = $3
+FOR UPDATE;
+
+-- name: RecordSubscriptionDecision :exec
+UPDATE mailbox_subscription SET accepted = sqlc.arg(accepted)::bool, decision_cursor = sqlc.arg(decision_cursor)::bigint
+WHERE subscription_id = sqlc.arg(subscription_id);
+
+-- name: CancelSessionSubscriptions :many
+WITH ended AS (
+    UPDATE mailbox_subscription SET cancelled_at = statement_timestamp()
+    WHERE session_id = $1 AND cancelled_at IS NULL AND accepted IS NOT FALSE AND expires_at > statement_timestamp()
+    RETURNING subscription_id, source_spec
+)
+SELECT ended.subscription_id::text AS subscription_id, ended.source_spec FROM ended ORDER BY ended.subscription_id;

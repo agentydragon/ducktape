@@ -4,10 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"time"
 
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/placement"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/sqlcdb"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/postgres/lease"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
@@ -48,8 +48,8 @@ func (o ActivityOwner) Matches(session *harnesshostpb.Session) bool {
 
 func (s *Store) AcquireSamplerActivity(ctx context.Context) (ActivityOwner, error) {
 	owner := ActivityOwner{Central: true}
-	err := transaction(ctx, s.DB, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO sandbox_activity_watch (central_sampler) VALUES (true) ON CONFLICT DO NOTHING`); err != nil {
+	err := s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
+		if err := q.InsertSamplerActivityWatch(ctx); err != nil {
 			return err
 		}
 		var err error
@@ -61,8 +61,8 @@ func (s *Store) AcquireSamplerActivity(ctx context.Context) (ActivityOwner, erro
 
 func (s *Store) AcquireActivity(ctx context.Context, uid string) (ActivityOwner, error) {
 	var owner ActivityOwner
-	err := transaction(ctx, s.DB, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO sandbox_activity_watch (sandbox_uid) VALUES ($1) ON CONFLICT DO NOTHING`, uid); err != nil {
+	err := s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
+		if err := q.InsertSandboxActivityWatch(ctx, uid); err != nil {
 			return err
 		}
 		var err error
@@ -72,15 +72,15 @@ func (s *Store) AcquireActivity(ctx context.Context, uid string) (ActivityOwner,
 	return owner, err
 }
 
-func fenceActivity(ctx context.Context, tx *sql.Tx, owner ActivityOwner) error {
+func fenceActivity(ctx context.Context, tx *sql.Tx, q *sqlcdb.Queries, owner ActivityOwner) error {
 	if err := owner.table().Fence(ctx, tx, owner.lease); err != nil {
 		return err
 	}
-	var epoch uuid.NullUUID
-	if err := tx.QueryRowContext(ctx, `SELECT stream_epoch FROM sandbox_activity_watch WHERE holder=$1`, owner.lease.Holder).Scan(&epoch); err != nil {
+	epoch, err := q.ActivityStreamEpoch(ctx, &owner.lease.Holder)
+	if err != nil {
 		return err
 	}
-	if !epoch.Valid || epoch.UUID != owner.Epoch {
+	if epoch == nil || *epoch != owner.Epoch {
 		return lease.ErrLost
 	}
 	return nil
@@ -90,15 +90,15 @@ func fenceActivity(ctx context.Context, tx *sql.Tx, owner ActivityOwner) error {
 // an identical down record, avoiding a write/notification/reconcile loop.
 func (s *Store) BeginActivityEpoch(ctx context.Context, owner ActivityOwner, invalidate bool) (ActivityOwner, error) {
 	owner.Epoch = uuid.New()
-	err := transaction(ctx, s.DB, func(tx *sql.Tx) error {
+	err := s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
 		if err := owner.table().Fence(ctx, tx, owner.lease); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE sandbox_activity_watch SET stream_epoch=$2 WHERE holder=$1`, owner.lease.Holder, owner.Epoch); err != nil {
+		if err := q.SetActivityStreamEpoch(ctx, &owner.Epoch, &owner.lease.Holder); err != nil {
 			return err
 		}
 		if invalidate {
-			return writeHostActivity(ctx, tx, owner, nil, dispatcherpb.SessionActivity_Unknown_REASON_STREAM_LOST, nil, true)
+			return writeHostActivity(ctx, q, owner, nil, dispatcherpb.SessionActivity_Unknown_REASON_STREAM_LOST, nil, true)
 		}
 		return nil
 	})
@@ -106,25 +106,24 @@ func (s *Store) BeginActivityEpoch(ctx context.Context, owner ActivityOwner, inv
 }
 
 func (s *Store) RecordHostActivity(ctx context.Context, owner ActivityOwner, updates map[string]*harnesshostpb.Session) error {
-	return transaction(ctx, s.DB, func(tx *sql.Tx) error {
-		if err := fenceActivity(ctx, tx, owner); err != nil {
+	return s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
+		if err := fenceActivity(ctx, tx, q, owner); err != nil {
 			return err
 		}
-		return writeHostActivity(ctx, tx, owner, updates, 0, nil, false)
+		return writeHostActivity(ctx, q, owner, updates, 0, nil, false)
 	})
 }
 
 func (s *Store) LoseActivityStream(ctx context.Context, owner ActivityOwner) error {
-	return transaction(ctx, s.DB, func(tx *sql.Tx) error {
-		if err := fenceActivity(ctx, tx, owner); err != nil {
+	return s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
+		if err := fenceActivity(ctx, tx, q, owner); err != nil {
 			return err
 		}
-		if err := writeHostActivity(ctx, tx, owner, nil, dispatcherpb.SessionActivity_Unknown_REASON_STREAM_LOST, nil, false); err != nil {
+		if err := writeHostActivity(ctx, q, owner, nil, dispatcherpb.SessionActivity_Unknown_REASON_STREAM_LOST, nil, false); err != nil {
 			return err
 		}
 		// Late callbacks from this stream can no longer commit, even under the same lease.
-		_, err := tx.ExecContext(ctx, `UPDATE sandbox_activity_watch SET stream_epoch=NULL WHERE holder=$1`, owner.lease.Holder)
-		return err
+		return q.SetActivityStreamEpoch(ctx, nil, &owner.lease.Holder)
 	})
 }
 
@@ -132,8 +131,8 @@ func (s *Store) RecordEnvironmentDown(ctx context.Context, owner ActivityOwner, 
 	if owner.Central {
 		return errors.New("central Sessions cannot be EnvironmentDown")
 	}
-	return transaction(ctx, s.DB, func(tx *sql.Tx) error {
-		if err := fenceActivity(ctx, tx, owner); err != nil {
+	return s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
+		if err := fenceActivity(ctx, tx, q, owner); err != nil {
 			return err
 		}
 		cause, err := confirm(ctx)
@@ -143,16 +142,22 @@ func (s *Store) RecordEnvironmentDown(ctx context.Context, owner ActivityOwner, 
 		if cause == dispatcherpb.SessionActivity_EnvironmentDown_CAUSE_UNSPECIFIED {
 			return errors.New("EnvironmentDown was not confirmed")
 		}
-		return writeHostActivity(ctx, tx, owner, nil, 0, &cause, false)
+		return writeHostActivity(ctx, q, owner, nil, 0, &cause, false)
 	})
 }
 
-func writeHostActivity(ctx context.Context, tx *sql.Tx, owner ActivityOwner, updates map[string]*harnesshostpb.Session, unknown dispatcherpb.SessionActivity_Unknown_Reason, down *dispatcherpb.SessionActivity_EnvironmentDown_Cause, preserveUnobserved bool) error {
-	var uid any
-	if !owner.Central {
-		uid = owner.lease.Key[0]
+func writeHostActivity(ctx context.Context, q *sqlcdb.Queries, owner ActivityOwner, updates map[string]*harnesshostpb.Session, unknown dispatcherpb.SessionActivity_Unknown_Reason, down *dispatcherpb.SessionActivity_EnvironmentDown_Cause, preserveUnobserved bool) error {
+	var rows []sqlcdb.CentralActivityCandidatesRow
+	var err error
+	if owner.Central {
+		rows, err = q.CentralActivityCandidates(ctx)
+	} else {
+		var sandboxRows []sqlcdb.SandboxActivityCandidatesRow
+		sandboxRows, err = q.SandboxActivityCandidates(ctx, owner.lease.Key[0].(string))
+		for _, row := range sandboxRows {
+			rows = append(rows, sqlcdb.CentralActivityCandidatesRow(row))
+		}
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT session_id,spec,native_continuation,activity,activity_epoch::text FROM session WHERE $1 OR sandbox_uid=$2 ORDER BY session_id`, owner.Central, uid)
 	if err != nil {
 		return err
 	}
@@ -161,20 +166,12 @@ func writeHostActivity(ctx context.Context, tx *sql.Tx, owner ActivityOwner, upd
 		activity []byte
 		pin      []byte
 		harness  sessionpb.Harness
-		epoch    sql.NullString
+		epoch    *uuid.UUID
 	}
 	var candidates []candidate
-	for rows.Next() {
-		var id string
-		var specBytes, activity, pin []byte
-		var epoch sql.NullString
-		if err := rows.Scan(&id, &specBytes, &pin, &activity, &epoch); err != nil {
-			rows.Close()
-			return err
-		}
+	for _, row := range rows {
 		spec := &sessionpb.SessionSpec{}
-		if err := proto.Unmarshal(specBytes, spec); err != nil {
-			rows.Close()
+		if err := proto.Unmarshal(row.Spec, spec); err != nil {
 			return err
 		}
 		wanted := placement.EnvironmentHosted
@@ -182,18 +179,11 @@ func writeHostActivity(ctx context.Context, tx *sql.Tx, owner ActivityOwner, upd
 			wanted = placement.CentralSampler
 		}
 		if placement.PlacementOf(spec) == wanted {
-			candidates = append(candidates, candidate{id: id, activity: activity, epoch: epoch, pin: pin, harness: spec.GetPlacement().GetEnvironmentHosted().GetHarness()})
+			candidates = append(candidates, candidate{id: row.SessionID, activity: row.Activity, epoch: row.ActivityEpoch, pin: row.NativeContinuation, harness: spec.GetPlacement().GetEnvironmentHosted().GetHarness()})
 		}
 	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return err
-	}
-	if err := rows.Close(); err != nil {
-		return err
-	}
-	var now time.Time
-	if err := tx.QueryRowContext(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
+	now, err := q.ClockTimestamp(ctx)
+	if err != nil {
 		return err
 	}
 	for _, row := range candidates {
@@ -234,7 +224,7 @@ func writeHostActivity(ctx context.Context, tx *sql.Tx, owner ActivityOwner, upd
 				}
 				if !proto.Equal(current, pin) {
 					if row.pin == nil {
-						if err := lockHarnessStore(ctx, tx, uid); err != nil {
+						if err := lockHarnessStore(ctx, q, uid); err != nil {
 							return err
 						}
 					}
@@ -242,7 +232,7 @@ func writeHostActivity(ctx context.Context, tx *sql.Tx, owner ActivityOwner, upd
 					if err != nil {
 						return err
 					}
-					if _, err := tx.ExecContext(ctx, `UPDATE session SET native_continuation=$2,harness_store_uid=$3 WHERE session_id=$1`, row.id, data, uid); err != nil {
+					if err := q.SetNativeContinuation(ctx, data, uid.String(), row.id); err != nil {
 						return err
 					}
 				}
@@ -253,7 +243,7 @@ func writeHostActivity(ctx context.Context, tx *sql.Tx, owner ActivityOwner, upd
 		previous := &dispatcherpb.SessionActivity{}
 		if proto.Unmarshal(row.activity, previous) == nil {
 			previous.RecordedAt = activity.RecordedAt
-			if proto.Equal(previous, activity) && (unknown != 0 || (down != nil && *down == dispatcherpb.SessionActivity_EnvironmentDown_CAUSE_DELETED) || (row.epoch.Valid && row.epoch.String == owner.Epoch.String())) {
+			if proto.Equal(previous, activity) && (unknown != 0 || (down != nil && *down == dispatcherpb.SessionActivity_EnvironmentDown_CAUSE_DELETED) || (row.epoch != nil && *row.epoch == owner.Epoch)) {
 				continue
 			}
 		}
@@ -261,7 +251,7 @@ func writeHostActivity(ctx context.Context, tx *sql.Tx, owner ActivityOwner, upd
 		if err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE session SET activity=$2,activity_epoch=$3 WHERE session_id=$1`, row.id, data, owner.Epoch); err != nil {
+		if err := q.SetSessionActivity(ctx, data, owner.Epoch.String(), row.id); err != nil {
 			return err
 		}
 	}
@@ -269,40 +259,30 @@ func writeHostActivity(ctx context.Context, tx *sql.Tx, owner ActivityOwner, upd
 }
 
 func (s *Store) ActivitySandboxes(ctx context.Context, after int64) (map[ActivitySandbox]struct{}, int64, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT sandbox_name,sandbox_uid::text,spec,version FROM session WHERE version>$1 ORDER BY version`, after)
+	rows, err := s.q.SessionPlacementsAfter(ctx, after)
 	if err != nil {
 		return nil, after, err
 	}
-	defer rows.Close()
 	keys := map[ActivitySandbox]struct{}{}
-	for rows.Next() {
-		var key ActivitySandbox
-		var data []byte
-		if err := rows.Scan(&key.Name, &key.UID, &data, &after); err != nil {
-			return nil, after, err
-		}
+	for _, row := range rows {
+		after = row.Version
 		spec := &sessionpb.SessionSpec{}
-		if err := proto.Unmarshal(data, spec); err != nil {
+		if err := proto.Unmarshal(row.Spec, spec); err != nil {
 			return nil, after, err
 		}
 		if placement.PlacementOf(spec) == placement.EnvironmentHosted {
-			keys[key] = struct{}{}
+			keys[ActivitySandbox{Name: row.SandboxName, UID: row.SandboxUID}] = struct{}{}
 		}
 	}
-	return keys, after, rows.Err()
+	return keys, after, nil
 }
 
 func (s *Store) HasHostedActivity(ctx context.Context, uid string) (bool, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT spec FROM session WHERE sandbox_uid=$1`, uid)
+	specs, err := s.q.SandboxSessionSpecs(ctx, uid)
 	if err != nil {
 		return false, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var data []byte
-		if err := rows.Scan(&data); err != nil {
-			return false, err
-		}
+	for _, data := range specs {
 		spec := &sessionpb.SessionSpec{}
 		if err := proto.Unmarshal(data, spec); err != nil {
 			return false, err
@@ -311,16 +291,16 @@ func (s *Store) HasHostedActivity(ctx context.Context, uid string) (bool, error)
 			return true, nil
 		}
 	}
-	return false, rows.Err()
+	return false, nil
 }
 
 func (s *Store) ReleaseActivity(ctx context.Context, owner ActivityOwner) error {
-	return transaction(ctx, s.DB, func(tx *sql.Tx) error { return owner.table().Release(ctx, tx, owner.lease) })
+	return s.transaction(ctx, func(tx *sql.Tx, _ *sqlcdb.Queries) error { return owner.table().Release(ctx, tx, owner.lease) })
 }
 
 func (s *Store) RenewActivity(ctx context.Context, owner ActivityOwner) error {
-	return transaction(ctx, s.DB, func(tx *sql.Tx) error {
-		if err := fenceActivity(ctx, tx, owner); err != nil {
+	return s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
+		if err := fenceActivity(ctx, tx, q, owner); err != nil {
 			return err
 		}
 		_, err := owner.table().Renew(ctx, tx, owner.lease, LeaseDuration)
@@ -330,14 +310,12 @@ func (s *Store) RenewActivity(ctx context.Context, owner ActivityOwner) error {
 
 // Serialize the first continuation with deletion of its independent Volume.
 // Legacy Sandbox-owned stores have no Volume row; retired rows are tombstones.
-func lockHarnessStore(ctx context.Context, tx *sql.Tx, uid uuid.UUID) error {
-	var shared bool
-	if err := tx.QueryRowContext(ctx, "SELECT to_regnamespace('environment_records') IS NOT NULL").Scan(&shared); err != nil || !shared {
+func lockHarnessStore(ctx context.Context, q *sqlcdb.Queries, uid uuid.UUID) error {
+	shared, err := q.EnvironmentRecordsPresent(ctx)
+	if err != nil || !shared {
 		return err
 	}
-	var live bool
-	err := tx.QueryRowContext(ctx, `SELECT purpose='HarnessStore' AND NOT deleting AND NOT retired
- FROM environment_records.environment_volume WHERE uid=$1 FOR SHARE`, uid).Scan(&live)
+	live, err := q.LockHarnessStoreVolume(ctx, uid.String())
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}

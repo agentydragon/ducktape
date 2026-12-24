@@ -13,33 +13,30 @@ type SessionClaim struct {
 	Identity  *identitypb.Identity
 }
 
-// Closed detached Sessions cannot reopen. Their claims expire at the next sync.
-// Live Environments retain claims even across a reversible close.
-const holdsClaim = "(environment_deleted_at IS NULL OR (retain_detached_input AND closed_at IS NULL))"
-
+// ListOpenSessionClaims lists the Sessions that hold a claim. Closed detached Sessions cannot reopen: their
+// claims expire at the next sync. Live Environments retain claims even across a reversible close.
 func (s *Store) ListOpenSessionClaims(ctx context.Context) ([]SessionClaim, error) {
-	return s.sessionClaims(ctx, "WHERE "+holdsClaim)
+	rows, err := s.q.ListOpenSessionClaims(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var claims []SessionClaim
+	for _, row := range rows {
+		claims = append(claims, SessionClaim{SessionID: row.SessionID, Identity: &identitypb.Identity{Name: row.ExecutionIdentityName, Uid: row.ExecutionIdentityUID}})
+	}
+	return claims, nil
 }
 
 // ListSandboxSessionClaims lists only Sessions that no longer need their claim. Call it after
 // EndSandbox to release the claims of the Sessions that call ended.
 func (s *Store) ListSandboxSessionClaims(ctx context.Context, sandboxUID string) ([]SessionClaim, error) {
-	return s.sessionClaims(ctx, "WHERE sandbox_uid=$1 AND NOT "+holdsClaim, sandboxUID)
-}
-
-func (s *Store) sessionClaims(ctx context.Context, where string, args ...any) ([]SessionClaim, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT session_id, execution_identity_name, execution_identity_uid::text FROM session `+where, args...)
+	rows, err := s.q.ListSandboxSessionClaims(ctx, sandboxUID)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var claims []SessionClaim
-	for rows.Next() {
-		claim := SessionClaim{Identity: &identitypb.Identity{}}
-		if err := rows.Scan(&claim.SessionID, &claim.Identity.Name, &claim.Identity.Uid); err != nil {
-			return nil, err
-		}
-		claims = append(claims, claim)
+	for _, row := range rows {
+		claims = append(claims, SessionClaim{SessionID: row.SessionID, Identity: &identitypb.Identity{Name: row.ExecutionIdentityName, Uid: row.ExecutionIdentityUID}})
 	}
-	return claims, rows.Err()
+	return claims, nil
 }

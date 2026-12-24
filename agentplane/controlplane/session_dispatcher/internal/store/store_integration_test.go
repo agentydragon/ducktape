@@ -475,7 +475,7 @@ func TestSandboxCleanupWaitsForInFlightSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer gate.Rollback()
-	if err := sessionLock(ctx, gate, sessionID); err != nil {
+	if err := sessionLock(ctx, store.q.WithTx(gate), sessionID); err != nil {
 		t.Fatal(err)
 	}
 	gatePID := postgres.BackendPID(t, ctx, gate)
