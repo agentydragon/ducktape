@@ -28,7 +28,7 @@ func (h *Handler) ListDraftThreads(ctx context.Context, _ *apppb.ListDraftThread
 	}
 	ids, err := h.store.DraftThreads(ctx, operator)
 	if err != nil {
-		return nil, rpcerror.Withhold(ctx, codes.Unavailable, "Could not list draft presence", err)
+		return nil, rpcerror.Fail(ctx, codes.Unavailable, "Could not list draft presence", err)
 	}
 	result := &apppb.ListDraftThreadsResponse{AccountKey: threadstore.DraftAccountKey(operator)}
 	for _, id := range ids {
@@ -82,7 +82,7 @@ func (h *Handler) ListThreadDrafts(ctx context.Context, request *apppb.ListThrea
 	}
 	drafts, err := h.store.ListDrafts(ctx, scope)
 	if err != nil {
-		return nil, rpcerror.Withhold(ctx, codes.Unavailable, "Could not list drafts", err)
+		return nil, rpcerror.Fail(ctx, codes.Unavailable, "Could not list drafts", err)
 	}
 	response := &apppb.ListThreadDraftsResponse{AccountKey: account}
 	for _, d := range drafts {
@@ -137,7 +137,7 @@ func (h *Handler) WriteThreadDraft(ctx context.Context, request *apppb.WriteThre
 		return nil, status.Error(codes.FailedPrecondition, "Base draft revision has not been saved")
 	}
 	if err != nil {
-		return nil, rpcerror.Withhold(ctx, codes.Unavailable, "Could not save draft", err)
+		return nil, rpcerror.Fail(ctx, codes.Unavailable, "Could not save draft", err)
 	}
 	return &apppb.WriteThreadDraftResponse{Separated: separated}, nil
 }

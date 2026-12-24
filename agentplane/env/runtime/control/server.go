@@ -203,7 +203,7 @@ func (s *Server) Admit(ctx context.Context, admit func(*Authorization) error) er
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if err := s.validateLocked(authorization); err != nil {
-		return rpcerror.Withhold(ctx, codes.Unavailable, "Environment Runtime control call does not match the current incarnation", err)
+		return rpcerror.Fail(ctx, codes.Unavailable, "Environment Runtime control call does not match the current incarnation", err)
 	}
 	return admit(authorization)
 }

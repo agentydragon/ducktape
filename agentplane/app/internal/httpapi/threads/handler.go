@@ -160,7 +160,7 @@ func (h *Handler) GetThreadMetadata(ctx context.Context, request *apppb.GetThrea
 	}
 	thread, err := h.store.GetThread(ctx, id)
 	if err != nil {
-		return nil, rpcerror.Withhold(ctx, codes.Internal, "read Thread metadata", err)
+		return nil, rpcerror.Fail(ctx, codes.Internal, "read Thread metadata", err)
 	}
 	if thread == nil {
 		return nil, status.Error(codes.NotFound, "Thread metadata not found")
@@ -182,7 +182,7 @@ func (h *Handler) ListThreadMetadata(ctx context.Context, request *apppb.ListThr
 	}
 	page, err := h.store.ListPage(ctx, limit, after)
 	if err != nil {
-		return nil, rpcerror.Withhold(ctx, codes.Internal, "list Thread metadata", err)
+		return nil, rpcerror.Fail(ctx, codes.Internal, "list Thread metadata", err)
 	}
 	response := &apppb.ListThreadMetadataResponse{Threads: make([]*apppb.ThreadMetadata, 0, len(page.Threads))}
 	for _, thread := range page.Threads {
@@ -191,7 +191,7 @@ func (h *Handler) ListThreadMetadata(ctx context.Context, request *apppb.ListThr
 	if page.Next != nil {
 		response.NextPageToken, err = encodeThreadPageToken(page.Next)
 		if err != nil {
-			return nil, rpcerror.Withhold(ctx, codes.Internal, "encode Thread metadata page token", err)
+			return nil, rpcerror.Fail(ctx, codes.Internal, "encode Thread metadata page token", err)
 		}
 	}
 	return response, nil

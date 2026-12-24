@@ -51,7 +51,7 @@ func (s *Service) GetEgressCredential(ctx context.Context, req *policypb.GetEgre
 	}
 	out, err := credentialMessage(record, s.namespace)
 	if err != nil {
-		return nil, rpcerror.Withhold(ctx, codes.Internal, "invalid stored credential definition", err)
+		return nil, rpcerror.Fail(ctx, codes.Internal, "invalid stored credential definition", err)
 	}
 	return &policypb.GetEgressCredentialResponse{Record: out}, nil
 }
@@ -67,7 +67,7 @@ func (s *Service) CreateEgressCredential(ctx context.Context, req *policypb.Crea
 	}
 	out, err := credentialMessage(record, s.namespace)
 	if err != nil {
-		return nil, rpcerror.Withhold(ctx, codes.Internal, "invalid stored credential definition", err)
+		return nil, rpcerror.Fail(ctx, codes.Internal, "invalid stored credential definition", err)
 	}
 	return &policypb.CreateEgressCredentialResponse{Record: out}, nil
 }
@@ -96,7 +96,7 @@ func (s *Service) UpdateEgressCredential(ctx context.Context, req *policypb.Upda
 	}
 	out, err := credentialMessage(record, s.namespace)
 	if err != nil {
-		return nil, rpcerror.Withhold(ctx, codes.Internal, "invalid stored credential definition", err)
+		return nil, rpcerror.Fail(ctx, codes.Internal, "invalid stored credential definition", err)
 	}
 	return &policypb.UpdateEgressCredentialResponse{Record: out}, nil
 }
@@ -123,7 +123,7 @@ func (s *Service) DeleteEgressCredential(ctx context.Context, req *policypb.Dele
 		}
 		stored, err := storedAs[*recordspb.EgressCredential](record)
 		if err != nil {
-			return rpcerror.Withhold(ctx, codes.Internal, "invalid stored credential definition", err)
+			return rpcerror.Fail(ctx, codes.Internal, "invalid stored credential definition", err)
 		}
 		if len(stored.GetOwnerReferences()) != 0 {
 			return errOwnedCredential

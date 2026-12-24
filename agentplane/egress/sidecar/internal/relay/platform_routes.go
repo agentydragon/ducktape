@@ -196,7 +196,7 @@ func (f *routeForwarder) forward(_ any, workload grpc.ServerStream) error {
 		var err error
 		token, err = readToken(f.tokenFile)
 		if err != nil {
-			return rpcerror.Withhold(workload.Context(), codes.Unavailable, fmt.Sprintf("egress sidecar has no token at %s", f.tokenFile), err)
+			return rpcerror.Fail(workload.Context(), codes.Unavailable, "egress sidecar has no token", err)
 		}
 	}
 	incoming, _ := metadata.FromIncomingContext(workload.Context())

@@ -36,7 +36,7 @@ func (h *Handler) subscribeThreadMetadata(ctx context.Context) (<-chan struct{},
 	}
 	updates, unsubscribe, err := h.updates.Subscribe(threadstore.UpdatesChannel)
 	if err != nil {
-		return nil, nil, rpcerror.Withhold(ctx, codes.Internal, "subscribe to Thread metadata updates", err)
+		return nil, nil, rpcerror.Fail(ctx, codes.Internal, "subscribe to Thread metadata updates", err)
 	}
 	return updates, unsubscribe, nil
 }
@@ -82,7 +82,7 @@ func (h *Handler) watchDrafts(ctx context.Context, request *connect.Request[appp
 	}
 	changes, stop, err := h.updates.SubscribeKey(threadstore.DraftChannel, key)
 	if err != nil {
-		return httpapi.ConnectError(rpcerror.Withhold(ctx, codes.Unavailable, "Draft changes unavailable", err))
+		return httpapi.ConnectError(rpcerror.Fail(ctx, codes.Unavailable, "Draft changes unavailable", err))
 	}
 	defer stop()
 	for {

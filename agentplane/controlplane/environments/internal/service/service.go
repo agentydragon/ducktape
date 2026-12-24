@@ -290,7 +290,7 @@ func (s *Service) listIdentityEnvironments(
 ) (*environmentpb.ListEnvironmentsResponse, error) {
 	var list sandboxapi.SandboxList
 	if err := s.sandboxObjects.List(ctx, &list, client.InNamespace(s.namespace)); err != nil {
-		return nil, rpcerror.Withhold(ctx, codes.Unavailable, "Sandbox inventory is unavailable", err)
+		return nil, rpcerror.Fail(ctx, codes.Unavailable, "Sandbox inventory is unavailable", err)
 	}
 	slices.SortFunc(list.Items, func(left, right sandboxapi.Sandbox) int {
 		return strings.Compare(left.Name, right.Name)
@@ -320,7 +320,7 @@ func (s *Service) listIdentityEnvironments(
 		}
 		visible, err := s.revalidateDescriptor(ctx, descriptor, caller, false)
 		if err != nil {
-			return nil, rpcerror.Withhold(ctx, codes.Unavailable, "Sandbox Identity is unavailable", err)
+			return nil, rpcerror.Fail(ctx, codes.Unavailable, "Sandbox Identity is unavailable", err)
 		}
 		if visible {
 			response.Items = append(response.Items, descriptor)
@@ -338,7 +338,7 @@ func (s *Service) listAll(ctx context.Context, request *environmentpb.ListEnviro
 		opts = append(opts, client.Continue(request.GetPageToken()))
 	}
 	if err := s.sandboxObjects.List(ctx, &list, opts...); err != nil {
-		return nil, rpcerror.Withhold(ctx, codes.Unavailable, "Sandbox inventory is unavailable", err)
+		return nil, rpcerror.Fail(ctx, codes.Unavailable, "Sandbox inventory is unavailable", err)
 	}
 	response := &environmentpb.ListEnvironmentsResponse{NextPageToken: list.Continue}
 	for i := range list.Items {
@@ -349,7 +349,7 @@ func (s *Service) listAll(ctx context.Context, request *environmentpb.ListEnviro
 		}
 		visible, err := s.revalidateDescriptor(ctx, descriptor, caller, true)
 		if err != nil {
-			return nil, rpcerror.Withhold(ctx, codes.Unavailable, "Sandbox execution account is unavailable", err)
+			return nil, rpcerror.Fail(ctx, codes.Unavailable, "Sandbox execution account is unavailable", err)
 		}
 		if !visible {
 			continue
@@ -586,7 +586,7 @@ func (s *Service) describe(
 			wakeCaller := lifecycle.ServiceWakeCaller{SPIFFEID: caller.service.SPIFFEID}
 			wake, err := s.lifecycle.AssessAutomaticWake(ctx, target, wakeCaller)
 			if err != nil {
-				return nil, rpcerror.Withhold(ctx, codes.Unavailable, "automatic wake eligibility is unavailable", err)
+				return nil, rpcerror.Fail(ctx, codes.Unavailable, "automatic wake eligibility is unavailable", err)
 			}
 			if wake.GetState() == environmentlifecyclepb.WakeState_WAKE_STATE_ELIGIBLE {
 				automaticWake = environmentpb.AutomaticWakeState_AUTOMATIC_WAKE_STATE_AVAILABLE
@@ -677,7 +677,7 @@ func (s *Service) exactTarget(ctx context.Context, uid string) (*identitypb.Envi
 		return nil, status.Error(codes.NotFound, "environment not found")
 	}
 	if err != nil {
-		return nil, rpcerror.Withhold(ctx, codes.Unavailable, "environment lookup failed", err)
+		return nil, rpcerror.Fail(ctx, codes.Unavailable, "environment lookup failed", err)
 	}
 	return &identitypb.EnvironmentTarget{Namespace: s.namespace, Name: name, Uid: uid}, nil
 }

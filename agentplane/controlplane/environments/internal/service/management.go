@@ -218,7 +218,7 @@ func (s *Service) identityName(ctx context.Context, uid string) (string, error) 
 	}
 	identity, found, err := catalog.LookupUID(uid)
 	if err != nil {
-		return "", rpcerror.Withhold(ctx, codes.Unavailable, "identity catalog unavailable", err)
+		return "", rpcerror.Fail(ctx, codes.Unavailable, "identity catalog unavailable", err)
 	}
 	if found {
 		return identity.Name, nil

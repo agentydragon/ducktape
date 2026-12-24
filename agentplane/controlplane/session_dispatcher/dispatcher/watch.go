@@ -43,7 +43,7 @@ func (s *Service) subscribeDispatches(ctx context.Context, sessionID string) (<-
 		changed, unsubscribe, err = s.Hub.SubscribeKey(store.NotifyChannel, sessionID)
 	}
 	if err != nil {
-		return nil, nil, rpcerror.Withhold(ctx, codes.Unavailable, "dispatcher watch subscription unavailable", err)
+		return nil, nil, rpcerror.Fail(ctx, codes.Unavailable, "dispatcher watch subscription unavailable", err)
 	}
 	return changed, unsubscribe, nil
 }
@@ -89,7 +89,7 @@ func (s *Service) WatchDispatches(request *dispatcherpb.WatchDispatchesRequest, 
 	}
 	filterBytes, err := store.Wire(filter)
 	if err != nil {
-		return rpcerror.Withhold(ctx, codes.Internal, "cannot encode watch filter", err)
+		return rpcerror.Fail(ctx, codes.Internal, "cannot encode watch filter", err)
 	}
 	digest := resumetoken.Digest(append([]byte("dispatches\x00"), filterBytes...))
 	last, err := resumetoken.Decode(request.GetResumeToken(), digest)

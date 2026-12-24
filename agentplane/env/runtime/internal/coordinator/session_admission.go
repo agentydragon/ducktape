@@ -253,7 +253,7 @@ func (h *harnessHost) RestoreHandoff(ctx context.Context, req *harnesshostpb.Res
 		return nil, status.Error(codes.FailedPrecondition, "handoff seal changed")
 	}
 	if _, err := workspace.Resolve(next.Cwd, r.config.WorkspaceRoot); err != nil {
-		return nil, status.Error(codes.FailedPrecondition, "destination workspace unavailable")
+		return nil, status.Errorf(codes.FailedPrecondition, "destination workspace unavailable: %v", err)
 	}
 	next.Handoff = proto.CloneOf(handoff)
 	next.HandoffSeal = seal
@@ -310,11 +310,11 @@ func (r *Runtime) inspectHandoff(ctx context.Context, req *harnesshostpb.Inspect
 	}
 	dir := filepath.Join(r.config.StateDir, "environments", uid.String())
 	if _, err := os.Stat(filepath.Join(dir, "runtime-resources.db")); err != nil {
-		return nil, nil, nil, status.Error(codes.FailedPrecondition, "previous Runtime state unavailable")
+		return nil, nil, nil, status.Errorf(codes.FailedPrecondition, "previous Runtime state unavailable: %v", err)
 	}
 	source, backing, err := cosistate.Open(dir, lifecycle.Namespace, bootstrap.SelectionRegistration(), bootstrap.EventRegistration(), retained.SessionRecordRegistration(), retained.IngressAckRegistration(), cosistate.EnvironmentSealRegistration())
 	if err != nil {
-		return nil, nil, nil, status.Error(codes.FailedPrecondition, "previous Runtime state unavailable or still in use")
+		return nil, nil, nil, status.Errorf(codes.FailedPrecondition, "previous Runtime state unavailable or still in use: %v", err)
 	}
 	defer backing.Close()
 	envSeal, found, err := cosistate.ReadEnvironmentSeal(ctx, source)
@@ -339,7 +339,7 @@ func (r *Runtime) inspectHandoff(ctx context.Context, req *harnesshostpb.Inspect
 	}
 	path := filepath.Join(r.config.StateDir, "sessions", req.SessionId, "journal.sqlite")
 	if _, err := os.Stat(path); err != nil {
-		return nil, nil, nil, status.Error(codes.FailedPrecondition, "retained journal unavailable")
+		return nil, nil, nil, status.Errorf(codes.FailedPrecondition, "retained journal unavailable: %v", err)
 	}
 	log, err := journal.Open(ctx, path, record.EventSourceId)
 	if err != nil {

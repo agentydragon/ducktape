@@ -58,7 +58,7 @@ func (s *Service) WatchCredentials(_ *egressadminpb.WatchCredentialsRequest, str
 			}
 			item, err := rules.CredentialOf(credential)
 			if err != nil {
-				return rpcerror.Withhold(ctx, codes.Internal, "credential metadata invalid", err)
+				return rpcerror.Fail(ctx, codes.Internal, "credential metadata invalid", err)
 			}
 			next[item.Name] = item
 			snapshot = append(snapshot, item)

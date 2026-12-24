@@ -207,7 +207,7 @@ func (s *Service) WatchProviderSubscriptions(req *dispatcherpb.WatchProviderSubs
 	}
 	changed, unsubscribe, err := s.Hub.SubscribeKey(store.ProviderNotifyChannel, req.Provider)
 	if err != nil {
-		return rpcerror.Withhold(ctx, codes.Unavailable, "provider watch unavailable", err)
+		return rpcerror.Fail(ctx, codes.Unavailable, "provider watch unavailable", err)
 	}
 	defer unsubscribe()
 	lease, end := context.WithTimeout(ctx, s.WatchLease)
