@@ -93,7 +93,7 @@ private inductive SuperSite where
   | memberObject
   | callee
 
-/-- Whether the nearest function boundary above is the body of a derived class's constructor. -/
+/-- Whether the nearest function boundary above, other than an arrow, is the body of a derived class's constructor. -/
 private inductive CtorState where
   | none
   | derivedClassBody
@@ -142,6 +142,8 @@ private partial def opaqueContext? (q : ContextQuery) (newTarget derived owned :
       else .none
     -- The body comes first among a function's children.
     | .expr (.function_ _), .constructorFunction => if index == 0 then .constructorBody else .none
+    -- An arrow keeps the constructor's `super(...)`.
+    | .expr (.arrow _), .constructorBody => .constructorBody
     | _, .constructorBody => if isFunctionNode n || isClassNode n then .none else .constructorBody
     | _, _ => .none
   let owned' :=

@@ -94,13 +94,12 @@ test("a static field cannot run before the external binding it reads", () => {
   });
 });
 
-test("refuse an object literal key with an isolated surrogate before the move check", () => {
-  // Decoding already refuses it; the completion fragment excludes it as well.
+test("refuse to move an object literal whose key is an isolated surrogate past an effect", () => {
+  // The literal does not lower, so it runs as unknown code.
   rejectMove(
     '!(function () { globalThis.seen = "prologue"; })(); const record = { "\\uD800": 1 }; export { record };',
     [1],
-    workerLeaf,
-    { reason: /string literal differs from its annotation/ }
+    workerLeaf
   );
 });
 

@@ -8,6 +8,7 @@ import {
   certify,
   previewAfterRefusal,
   refuseMove,
+  refuseSchedule,
   stageMove,
   strictRefusal,
 } from "../../check_move.mjs";
@@ -131,6 +132,50 @@ test("refuse a reader of one destructured name moved away from its declaration",
     movedReadingEntry
   );
 });
+
+// CoreJS lowers none of these, so each runs as unknown code that its neighbours can still move around.
+for (const [kind, prologue, declaration, seen, expected] of [
+  ["object rest pattern", "", "const { x, ...others } = { x: 1, y: 2, z: 3 };", "others", { y: 2, z: 3 }],
+  [
+    "constructor with an array rest parameter",
+    "class Base {}",
+    "class Item extends Base { constructor(...[v]) { super(); this.v = v; } }",
+    "new Item(4).v",
+    4,
+  ],
+  [
+    "constructor that calls `super` in an arrow",
+    "class Base {}",
+    "class Item extends Base { constructor() { const start = () => super(); start(); this.v = 5; } }",
+    "new Item().v",
+    5,
+  ],
+  ["`let` with two object rest patterns", "", "let { ...p } = { x: 1 }, { ...q } = p;", "q", { x: 1 }],
+  ["class under a computed key", "", 'const table = { ["k"]: class {} };', "table.k.name", "k"],
+]) {
+  const source = `${prologue} const a = 2; ${declaration} export const seen = ${seen}; export { a };`;
+  const constant = prologue ? 1 : 0;
+
+  test(`move a constant past an unread ${kind}`, () => {
+    const { entry, operation, out } = stageMove(source, [constant], movedLeaf);
+    previewAfterRefusal([entry, operation, out], { reason: "opaque code" });
+    for (const file of [entry, path.join(out, "entry.mjs")]) {
+      assert.deepEqual(observeModule(file), { output: "", exports: { a: 2, seen: expected } });
+    }
+  });
+
+  test(`move an unread ${kind} with its contiguous neighbours`, () => {
+    const { entry, operation, out } = stageMove(source, prologue ? [0, 1, 2] : [0, 1], movedLeaf);
+    previewAfterRefusal([entry, operation, out], { reason: "opaque code" });
+    for (const file of [entry, path.join(out, "entry.mjs")]) {
+      assert.deepEqual(observeModule(file), { output: "", exports: { a: 2, seen: expected } });
+    }
+  });
+
+  test(`refuse to move an unread ${kind} ahead of an effect`, () => {
+    refuseSchedule(`${prologue} globalThis.effect = 1; ${declaration}`, prologue ? [0, 2] : [1], movedLeaf);
+  });
+}
 
 for (const [kind, declaration, nullProto] of [
   ["getter and setter", "const b = { get x() { return a; }, set x(v) {} };", false],

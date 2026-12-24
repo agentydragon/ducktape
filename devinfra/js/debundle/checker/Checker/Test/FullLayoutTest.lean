@@ -121,21 +121,25 @@ private def providerOrigin (source : String) (selective : Bool) : IO Unit := do
   let state ← IO.ofExcept (GraphState.init promises entry (← IO.ofExcept (full.push file)))
   let _ ← IO.ofExcept (state.checkDeploymentStartup deployment)
 
-/-- An expression the lowering refuses (an array hole beside a spread) refuses decoding when initialization needs it.
+/-- An expression the lowering refuses (an array hole beside a spread) makes its declaration unknown code, which
+deployment startup cannot run.
 The same expression in an exported function can survive startup as a deferred body. -/
 def main : IO Unit := do
   let entry := "entry.mjs"
   let dep := "provider.mjs"
   let input ← IO.ofExcept (decode {} entry
     "import { later } from './provider.mjs'; const x = 3; export { later }; export const result = x;")
-  let .error refusal := decode input dep "const n = [, ...[]]; export function later() { return n; }"
-    | throw (IO.userError "decoded the eager array hole")
-  unless refusal == "provider.mjs: statement 0: unsupported array hole" do throw (IO.userError refusal)
+  let deployment : WindowDeployment := { window := {}, startup := {}, checkStartup := true, json := .null }
+  let eager ← IO.ofExcept (decode input dep "const n = [, ...[]]; export function later() { return n; }")
+  let eagerState ← IO.ofExcept (GraphState.init [] entry eager)
+  let some provider := eagerState.installed.find dep | throw (IO.userError "missing provider")
+  let (_, .opaque ..) :: _ := provider.body | throw (IO.userError "lowered the eager array hole")
+  let .error _ := eagerState.checkDeploymentStartup deployment
+    | throw (IO.userError "certified startup through unknown code")
   let full ← IO.ofExcept (decode input dep "export function later() { return [, ...[]]; }")
   let initial ← IO.ofExcept (GraphState.init [] entry full)
   let request := Operation.move ⟨entry, "worker.mjs", [1], .exact []⟩
   let moved ← IO.ofExcept ((initial.apply request []).mapError (·.reason))
-  let deployment : WindowDeployment := { window := {}, startup := {}, checkStartup := true, json := .null }
   match accepted : moved.checkDeploymentStartup deployment with
   | .error why => throw (IO.userError why)
   | .ok startup =>

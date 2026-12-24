@@ -466,8 +466,16 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
         lowerConcrete).tryCatch fun _ => retain none
     -- Concrete lowering resolves names statically, so it never sees the cells a
     -- direct `eval` reaches.
-    checkOperationsDeclarationContext (.stmt j) ((checkedDeclarationSyntax j).getD (ESTree.Node.stmt j).type)
-      located format.absent
+    let concrete := do
+      checkOperationsDeclarationContext (.stmt j) ((checkedDeclarationSyntax j).getD (ESTree.Node.stmt j).type)
+        located format.absent
+      lowerConcrete' located
+    -- A declaration that does not lower runs as a world request, like a statement. Code that needs its
+    -- module location has no such fallback here: `retain` was tried above where its module keeps its path.
+    if located.isSome then return ← concrete
+    return ← concrete.tryCatch fun refusal =>
+      (retain none).mapError fun why => refusal.mapReason fun concreteWhy =>
+        s!"{concreteWhy}; as an opaque unit: {why.reason}"
   | .linked =>
     pure ()
   lowerConcrete' located

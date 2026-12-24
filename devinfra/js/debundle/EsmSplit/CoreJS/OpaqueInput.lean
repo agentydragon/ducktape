@@ -41,13 +41,17 @@ private partial def names (n : ESTree.Node) : StateT Names (Except String) Unit 
 private def hoisted (f : ESTree.Function) : Except String OpaqueHoist := do
   let some id := f.id | throw "expected an identifier"
   let name ← FromESTree.moduleBinding id
-  if f.generator then
-    throw "unsupported opaque generator function declaration"
   let arity :=
     (f.params.toList.takeWhile fun
       | .assign .. | .rest _ => false
       | _ => true).length
-  return (name, arity, if f.async then .asyncFn else .ordinary true)
+  return (name, arity, if f.generator then .generator f.async else if f.async then .asyncFn else .ordinary true)
+
+/-- A module-level statement contains the method or function of every `super` and `new.target` in it, so retaining
+all of it keeps their context. -/
+private def needsContext (s : ESTree.Stmt) (loaderNames : Option (List Name)) : Bool :=
+  OpaqueContext.needsOpaqueContext (.stmt s) (wholeUnit := true) (superMembers := true) (newTarget := true)
+    (moduleLocationChecked := loaderNames.isSome)
 
 /-- Lower executable module-body units. Static import and export syntax belongs to the module linker.
 The traversal includes references from deferred code, even when the initial world step never calls it. -/
@@ -55,9 +59,7 @@ def unit (origin : Nat) (s : ESTree.Stmt) (loaderNames : Option (List Name) := n
     Except String Stmt := do
   if let some why := Lower.outsideModel (.statement s) then
     throw why
-  if
-      OpaqueContext.needsOpaqueContext (.stmt s) (wholeUnit := true) (moduleLocationChecked :=
-        loaderNames.isSome) then
+  if needsContext s loaderNames then
     throw "opaque unit requires source-module or method context"
   let kind := (ESTree.Node.stmt s).type
   unless
@@ -98,9 +100,7 @@ def unitStructural (origin : Nat) (s : ESTree.Stmt) (loaderNames : Option (List 
     Except StructuralRefusal Stmt := do
   if let some why := Lower.outsideModel (.statement s) then
     throw (.unclassified why)
-  if
-      OpaqueContext.needsOpaqueContext (.stmt s) (wholeUnit := true) (moduleLocationChecked :=
-        loaderNames.isSome) then
+  if needsContext s loaderNames then
     throw (.coded .opaqueUnitContext "opaque unit requires source-module or method context")
   (unit origin s loaderNames).mapError StructuralRefusal.unclassified
 

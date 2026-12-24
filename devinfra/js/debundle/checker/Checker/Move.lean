@@ -46,10 +46,9 @@ private def movableDeclaration : CoreJS.Stmt → Bool
   -- likewise one unit, binding all of its names together.
   | .decl _ _ _ | .bind _ _ _ => true
   | .funDecl fn => hoistedDeclarationKind fn.kind
-  | .opaque _ [(_, .const)] [] _ .world => true
-  -- An opaque `if`, block, `try` or loop is one world request with every name it
-  -- can mean; each `var` it declares is a module cell that moves with it.
-  | .opaque _ decls [] _ .world => decls.all (·.2 == .var)
+  -- An opaque statement or declaration is one world request with every name it
+  -- can mean; each name it declares is a module cell that moves with it.
+  | .opaque _ _ [] _ .world => true
   -- Concretely lowered control flow (`switch`, a labeled statement, `throw`) is
   -- one schedule unit like an expression statement. Modules are strict, so a
   -- function declared in a nested block stays block-scoped (no Annex B hoisting).

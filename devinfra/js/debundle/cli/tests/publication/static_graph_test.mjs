@@ -52,12 +52,19 @@ test("an all-outcomes placement with a stand-in cannot certify startup", () => {
   const dependency = path.join(input, "dependency.mjs");
   const source = readFileSync(dependency, "utf8");
   writeFileSync(dependency, source.replace("(() => 2)?.();", "[, ...[2]];").replace("* parts;", "* parts[1];"));
-  for (const flags of [[], ["--placement-only", "--lower-all"]]) {
-    const out = path.join(tmp, flags.length ? "stand-in-lower-all" : "stand-in-certified");
-    const refused = split(input, out, "entry.mjs", flags);
-    assert.equal(refused.status, 1, refused.stdout + refused.stderr);
-    assert.match(JSON.parse(refused.stdout).reason, /dependency\.mjs: statement 0: unsupported array hole/);
-    assert.equal(existsSync(out), false);
+  // Reading the dependency in full retains the statement it cannot lower. Only that reading has its source range.
+  for (const [name, flags, status] of [
+    ["stand-in-lower-all", ["--placement-only", "--lower-all"], 0],
+    ["stand-in-certified", [], 1],
+  ]) {
+    const out = path.join(tmp, name);
+    const result = split(input, out, "entry.mjs", flags);
+    assert.equal(result.status, status, result.stdout + result.stderr);
+    const { reference } = JSON.parse(result.stdout);
+    assert.equal(reference.reason, "opaque code");
+    assert.equal(reference.module, "dependency.mjs");
+    assert.ok(reference.range);
+    assert.equal(existsSync(out), status === 0);
   }
 });
 

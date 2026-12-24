@@ -198,12 +198,12 @@ test("move subclasses whose constructors branch, throw or read `this` before sup
   assert.deepEqual(observed, original);
 });
 
-test("refuse a constructor that calls super twice", () => {
+test("a class whose constructor calls super twice runs as unknown code", () => {
   // Needs the receiver's binding state; the model has one superclass call per constructor.
   rejectMove(
     "class A {} class B extends A { constructor() { super(); super(); } } export { B };",
     [0],
     [],
-    /unsupported linked expression Super/
+    /^reference startup stopped at schedule position 1: opaque code$/
   );
 });

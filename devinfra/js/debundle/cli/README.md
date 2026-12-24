@@ -844,6 +844,11 @@ This path supports inline exports and standalone named export lists. A move
 must keep assignments with their binding declarations, including assignments
 inside nested functions. Retained statements can declare block-local bindings.
 
+A declaration that does not lower, such as one with an object rest pattern,
+runs as unknown code, like a retained statement: its neighbours can move
+around it, and it moves only where its order is kept. A certified startup
+stops at it.
+
 Any single-name declaration whose initializer lowers can move, including
 `new C()`, calls, object literals that call, function expressions and arrows
 with opaque bodies. The initializer runs as one unit of the checked schedule,
