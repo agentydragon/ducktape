@@ -962,7 +962,7 @@ async def test_history_session_wait_returns_once_the_summary_appears() -> None:
     )
     renewal = history_service_pb2.WatchSessionSummariesResponse(reconnect_required=empty_pb2.Empty())
     recorded = history_service_pb2.WatchSessionSummariesResponse(
-        summary=history_service_pb2.SessionSummary(session_id=str(thread_id))
+        upsert=history_service_pb2.SessionSummary(session_id=str(thread_id))
     )
     streams = [_history_stream(empty, renewal), _history_stream(empty, recorded)]
 

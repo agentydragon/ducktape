@@ -165,15 +165,16 @@ it("keeps a summary group's rows until its reconnect catches up", async () => {
   const { probe, selected, sendSummary, value } = await liveThread(
     (live) => live.snapshot?.threads[0]?.summary.projectionEpoch ?? "missing"
   );
-  await act(async () => selected.onOpen?.());
   await sendSummary({ case: "upsert", value: { ...value.summary, projectionEpoch: "epoch-2" } });
-  expect(probe.textContent).toBe(value.summary.projectionEpoch);
-  await sendSummary({ case: "caughtUp", value: {} });
+  await act(async () => selected.onOpen?.());
+  await sendSummary({ case: "upsert", value: { ...value.summary, projectionEpoch: "epoch-3" } });
   expect(probe.textContent).toBe("epoch-2");
+  await sendSummary({ case: "caughtUp", value: {} });
+  expect(probe.textContent).toBe("epoch-3");
   // A reconnect that opens without the Session drops its summary.
   await act(async () => selected.onOpen?.());
   await sendSummary({ case: "caughtUp", value: {} });
-  expect(probe.textContent).toBe("");
+  expect(probe.textContent).toBe("missing");
 });
 
 it("keeps the last Thread names through a reconnect's replay until its caughtUp", async () => {
