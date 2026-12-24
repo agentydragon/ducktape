@@ -1763,7 +1763,6 @@ lean_library(
         "//devinfra/js/debundle/checker:checker_node_vm",
         "//devinfra/js/debundle/checker:checker_preview_receipt",
         "//devinfra/js/debundle/checker:checker_reference",
-        "//devinfra/js/debundle/checker:checker_registration_config",
         "//devinfra/js/debundle/checker:checker_startup_transfer",
     ],
 )
@@ -1797,8 +1796,6 @@ lean_library(
         "//devinfra/js/debundle:estree_units",
         "//devinfra/js/debundle:module_files",
         "//devinfra/js/debundle/checker:checker_discover",
-        "//devinfra/js/debundle/checker:checker_ordered_delivery",
-        "//devinfra/js/debundle/checker:checker_registration_replay",
         "//devinfra/js/debundle/request:operation_log",
     ],
 )
@@ -1815,7 +1812,6 @@ lean_library(
         "//devinfra/js/debundle/checker:checker_discover",
         "//devinfra/js/debundle/checker:checker_graph_source_index",
         "//devinfra/js/debundle/checker:checker_receipt",
-        "//devinfra/js/debundle/checker:checker_registration_selected",
         "//devinfra/js/debundle/checker:checker_resolved",
         "//devinfra/js/debundle/checker:checker_selector_candidates",
         "//devinfra/js/debundle/checker:checker_selector_comments",
@@ -2005,33 +2001,6 @@ js_test(
     entry_point = "tests/bindings/graph_retained_reply_emitted_test.mjs",
     env = {
         "REPLY_PREFIX_EVIDENCE": "$(rootpath //devinfra/js/debundle/checker:checker_graph_retained_reply_evidence)",
-        "DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)",
-    },
-)
-
-js_test(
-    name = "ordered_delivery_test",
-    data = ["//devinfra/js/debundle"],
-    entry_point = "tests/publication/ordered_delivery_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "ordered_second_site_test",
-    data = ["//devinfra/js/debundle"],
-    entry_point = "tests/scheduling/ordered_second_site_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "display_move_test",
-    data = [
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle/checker:display_move_runner",
-    ],
-    entry_point = "tests/runtime/display_move_test.mjs",
-    env = {
-        "DISPLAY_MOVE_RUNNER": "$(rootpath //devinfra/js/debundle/checker:display_move_runner)",
         "DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)",
     },
 )

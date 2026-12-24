@@ -45,8 +45,8 @@ machine agreement at every budget.
    share the first binding address but disagree on later bindings.
    Compare the complete state at the missing destination, including
    the earlier write and the allocation before failure.
-   The [display fixture](../checker/Checker/Display/Test/MoveTest.lean) consumes a saved
-   ordered machine family for a renamed live export. The [reply fixture](../checker/Checker/Reply/Test/BranchTest.lean)
+   The [rename test](tests/bindings/rename_binding_test.mjs) checks a renamed live
+   export across a writer that throws. The [reply fixture](../checker/Checker/Reply/Test/BranchTest.lean)
    distinguishes the stale binding on a truthy reply and checks that a
    throwing microtask leaves no successful observation.
 3. **Saved schedule guarantee.** [`MoveProof.holds`](../checker/Checker/LegacyHolds.lean)
@@ -87,11 +87,6 @@ machine agreement at every budget.
    For all strict files, [`PublishedStartup`](../checker/Checker/Graph/Trace.lean)
    also retains entry export agreement and the all-bound machine proof.
    Only then can the staged directory replace the destination.
-
-The [ordered callback replay](tests/scheduling/ordered_second_site_test.mjs) pins the accepted
-singleton batch and rename around a refused operation. It compares published
-files against strict replay and calls the retained writer. A two-child batch
-with the right accepted positions must fail before startup or publication.
 
 The [Bazel action](materialize.py) passes a manifest and checks exit status,
 verdict status and the entry file. It relies on the checker for certification.
@@ -672,13 +667,6 @@ Run `//devinfra/js/debundle:linked_pivot_check_test` for unit matching.
 Check shadowed bindings and the first mismatched capture across direct
 and indexed lookups in a two-row schedule.
 
-For callback publication, `registration_config_axioms_test` checks
-`SecondSite.published` and its caller `Checked.published`. Run it with
-`second_site_axioms_test`, `ordered_delivery_axioms_test` and
-`callback_startup_axioms_test` in the checker package. In the CLI package,
-`ordered_second_site_test` compares the files from strict and pinned replay
-and rejects a pin that includes the refused rename.
-
 For the final equivalence check, run `authored_spec_test` (located
 exchange refusal versus an explicit exchange report) and `host_profile_test`
 (a weak intermediate layout followed by restored order). Audit
@@ -779,13 +767,10 @@ For physical publication run `keep_going_test` (refused then accepted rename and
 `operations_graph_realization_test` (stale physical spelling), `authored_spec_test` and
 `certified_startup_test`. See the [proof map](../PROOF_MAP.md).
 
-For the authored publication boundary, run `selector_registration_test`,
-`spec_comments_test` and `registration_config_axioms_test`. The
+For the authored publication boundary, run `selector_registration_test`
+and `spec_comments_test`. The
 `operation_log_no_selector_publication_test` checks that shared publication
 can compile independently of selector resolution and realization.
-`authored_publication_no_ordered_replay_test` keeps ordered log replay out
-of the authored path. Run `ordered_second_site_test` for the log consumer
-and `registration_config_axioms_test` for both proof modules.
 
 For request changes, check `Operation.parseLog` and `Operation.checkEntry` before
 `GraphState.apply`. Run `:operation_log_no_checker_test` in this package to

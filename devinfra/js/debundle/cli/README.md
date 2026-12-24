@@ -87,7 +87,7 @@ the full linked schedules, before dropping inert declarations. A layout
 can pass the reference run but fail this check. The AST-only invocation
 does not publish files and keeps the reference-bound startup check.
 
-The verdict reports `mode: "certified-startup"`. The CLI runs the shared CoreJS startup world, which a deployment file can configure for a Window. On success, `certificateStartup` identifies the completed execution. The checkpoint includes module initialization and the FIFO drain of modeled Promise jobs, including jobs queued by resumed activations. A pending Promise with no runnable job does not imply more work. This checkpoint does not run later client calls, timers or the browser event loop.
+The verdict reports `mode: "certified-startup"`. The CLI runs the shared CoreJS startup world, which a deployment file can configure for a Window. On success, `certificateStartup` identifies the completed execution. The checkpoint includes module initialization and the FIFO drain of modeled Promise jobs, including jobs queued by resumed activations. A pending Promise with no runnable job does not imply more work. This checkpoint does not run later client calls, timers or the browser event loop. Startup certification makes no claim about them ([contract](SPEC.md#acceptance)).
 
 [Startup transfer](../checker/Checker/Startup/Transfer.lean) checks the installed programs at the same machine bound. Ordered schedules and supported prefix exchanges can transfer the complete state including paused frames before draining. [Direct exchanges](../checker/Checker/Machine/Exchange.lean) allow a suspension before the reordered declarations. The universal rule swaps `let` or `const` primitive literal initializers at distinct linked cells. For a [suspension-free prefix](../checker/Checker/SharedPrefix.lean), the checker can instead replay the same exchange indices on the machine in the probe world. It proves that both schedules produce their respective linked post-states in every world and display, so equality at the probe suffices.
 
@@ -204,84 +204,6 @@ command with an output directory for a file verdict.
 ### Placement preview
 
 For placement development, pass `--placement-only` before the input arguments. This mode can emit a preview of checked moves with incomplete startup or a weaker proof. Its verdict reports `mode: "placement-only"`. The same mode is available to an explicitly configured preview materialization. [CLI regressions](tests/runtime/certified_startup_test.mjs)
-
-## Synchronous callback registration
-
-For a source log that moves a writer and renames its captured Boolean, pass
-`--callback-registration registration.json` with a host description like:
-
-```json
-{ "binding": "subscribe", "callback": "send", "late": "snapshot", "first": true }
-```
-
-In the [example](tests/runtime/display_move_test.mjs), `subscribe(update)` runs before
-`let snapshot = flag`. The host calls the exact function exported as `send`
-with `true`. The writer sets `flag`, then reads the uninitialized `snapshot`.
-The host catches that specific ReferenceError, so the initializer copies
-the surviving write. A later call with `false` returns `true` and changes the
-live export to `false`. The CLI certifies synchronous registration and
-initialization. Set `"propagate": true` to let the same error escape.
-The reference run then reports a throw at registration, before the snapshot
-is initialized. The CLI issues no startup certificate and publishes no files.
-
-The startup certificate ends after the modeled Promise jobs drain. The CLI does not schedule
-later calls or certify a Node transcript. At publication, `Validated.readback`
-uses the program decoded from the staged files and reinstalled with the
-checked template registry. It connects the configured export (including an
-alias) to the retained function and the live Boolean export to its cell under
-the checked rename. For a normally completed registration,
-[Validated.sequence](../checker/Checker/Callback/Startup.lean) proves that any finite
-sequence of Boolean calls through the retained handle returns the original
-snapshot on each call and writes each argument to the live export. For the
-checked guard `if (typeof bit === "string") throw bit;`, [Evidence.abrupt](../checker/Checker/Display/Derived.lean)
-proves that the first string after a Boolean prefix is thrown before assignment.
-The delivery loop skips the suffix. If the host catches that string and
-starts a fresh Boolean sequence, the first call sees the store left by the
-throw. [Validated.observeBoth](../checker/Checker/Callback/Startup.lean) tracks the
-same retained handle, snapshot and live export through both sequences on
-the source and reinstalled output. An empty second sequence preserves
-the last value written before the throw.
-
-The [test runner](../checker/Checker/Display/Test/MoveTest.lean) evaluates both linked
-programs and checks parameter allocations, returns, live writes, callback
-identity and name, and the retained snapshot. The [Node regression](tests/runtime/display_move_test.mjs)
-exercises the source and CLI-published files, including first, middle and last
-string failures. It rejects a changed throw or an extra call even if the
-final Boolean agrees.
-
-The checker derives the writer, argument and snapshot from the linked graph.
-Another function with an identical body cannot substitute for the named
-export. The option requires a certified source log with no additional
-host promises, error realm, browser import map assumption or deployment.
-It is unavailable for AST-only checks and authored placements. Without the
-option the default world stops at the unresolved `subscribe` binding.
-
-The default is an atomic log. For both registration protocols, the
-[publication proof](../checker/Checker/Ordered/Delivery.lean) uses the whole accepted
-log, including each move inside a batch. The resulting graph must still
-pass the ordered writer and rename checks.
-
-To use `--keep-going`, pin the complete list of
-one-based accepted positions in the registration JSON, for example
-`"accepted": [1, 3]` for a move, a refused operation and a rename. The checker
-runs **all** requests and compares the actual positions before startup. The
-accepted operations must be a checked batch containing exactly one move,
-followed by one rename. Give the target its `importOrder` (including `[]`)
-and declare the source row in `imports`. The pin retains both rows for replay.
-A batch containing two moves still counts as one log position but cannot
-satisfy this policy. The CLI reports
-the refusals and exits 2 on successful partial publication; an ID mismatch
-or propagated throw exits 1 with no certificate or output directory.
-
-The [replay test](tests/scheduling/ordered_second_site_test.mjs) adds `"second": "confirm"`.
-On a caught TDZ error, the host acknowledges the same callback after the
-snapshot. With the checked callback name, later calls through that handle
-start in the state returned by confirmation. They have the same Boolean
-and guarded-string behavior as the single-site writer. Propagating the
-startup error preserves the write and skips both the snapshot and
-confirmation. The proof covers one renamed private scalar in one source
-part, a synchronous Boolean writer and a fixed host protocol. It does
-not authorize arbitrary callback batches or host responses.
 
 ## Standalone ECMAScript deployment
 
@@ -2148,7 +2070,7 @@ Keys must start with `__`, contain only ASCII letters, digits and underscores,
 and end in a letter or digit. These names exclude standard globals and legacy
 Object.prototype accessors. Adding a selected key to Object.prototype stops
 startup. Other global properties still need independent evidence. This option
-cannot be combined with deployment or callback profiles and grants no string
+cannot be combined with a deployment and grants no string
 compilation permission.
 
 A bare identifier read can return a stored number or an explicitly stored
