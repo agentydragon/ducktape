@@ -325,6 +325,12 @@ message ReadSessionEventsRequest {
     // none), and the ConversationReconciled entries after its start that name it. At most 32;
     // NOT_FOUND if the Session has no such item.
     ItemIds items = 8;
+    // These commands' entries, in cursor order: each command's CommandAdmitted and the later
+    // entries settling it (HarnessUserMessageConfirmed naming it as an origin, CommandFailed,
+    // CommandNoop, ModelChanged, ReasoningEffortChanged, and the TurnCompleted it interrupted),
+    // through the tail. At most 32. A command the Session has not admitted, such as one still
+    // queued, has no entries.
+    CommandIds commands = 9;
   }
   uint32 limit = 3;
   ViewFilter view = 5;
@@ -345,13 +351,20 @@ message ItemIds {
   uint64 after_cursor = 2;
 }
 
+message CommandIds {
+  repeated string command_ids = 1;
+  // Exclusive. Continues a page that stopped at its limit from its last entry; zero reads from
+  // each command's admission.
+  uint64 after_cursor = 2;
+}
+
 message ReadSessionEventsResponse {
   uint64 last_cursor = 1;
   // Runner entries in ascending cursor order. For unfiltered reads, a cursor of the selected window
   // missing between them, before the first of them, or after the last of them when the page holds
   // the window's last entry, is covered by a range of one of `settlements` or of `removed`.
-  // Cursors between two selected turns, and other items' entries in an item read, are outside the
-  // window.
+  // Cursors between two selected turns, other items' entries in an item read, and other commands'
+  // entries in a command read, are outside the window.
   repeated .agentplane.proto.EventEntry entries = 2;
   // Absent for imported history without a retained runner attachment.
   SessionFeedState feed_state = 3;

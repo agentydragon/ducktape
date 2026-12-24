@@ -110,10 +110,10 @@ func itemWindows(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, last uint
 	after := selection.GetAfterCursor()
 	var windows []cursorWindow
 	if spanWindowKinds := append(slices.Clone(spanKinds), reconciledKinds...); len(spanWindowKinds) > 0 {
-		windows = append(windows, cursorWindow{first: max(first, after+1), last: end, kinds: spanWindowKinds, items: items})
+		windows = append(windows, cursorWindow{first: max(first, after+1), last: end, kinds: spanWindowKinds, keeps: items.keeps})
 	}
 	if len(reconciledKinds) > 0 && end < last {
-		windows = append(windows, cursorWindow{first: max(end+1, after+1), last: last, kinds: reconciledKinds, items: items})
+		windows = append(windows, cursorWindow{first: max(end+1, after+1), last: last, kinds: reconciledKinds, keeps: items.keeps})
 	}
 	return windows, nil
 }
