@@ -113,12 +113,12 @@ func TestSubjectWindowSharesSnapshotAndReadsCommittedIDsIncrementally(t *testing
 	for i, subscriber := range []*windowSubscriber{first, second} {
 		select {
 		case update := <-subscriber.updates:
-			if update.delta == nil || len(update.delta.Added) != 1 || update.delta.Added[0].GetEventId() != late.EventID.String() ||
-				!slices.Equal(update.delta.RemovedEventIds, []string{oldest.EventID.String()}) {
+			if len(update.added) != 1 || update.added[0].GetEventId() != late.EventID.String() ||
+				!slices.Equal(update.removed, []string{oldest.EventID.String()}) {
 				t.Fatalf("subscriber %d update = %+v, want late add and capacity eviction", i, update)
 			}
 		case <-time.After(time.Second):
-			t.Fatalf("subscriber %d did not receive shared delta", i)
+			t.Fatalf("subscriber %d did not receive the shared change", i)
 		}
 	}
 	if err := changed(history.Heartbeat{}); err != nil {
@@ -209,9 +209,9 @@ func TestExactIdentityWindowDropsOtherIncarnations(t *testing.T) {
 	}
 	select {
 	case update := <-subscriber.updates:
-		added := update.delta.GetAdded()
+		added := update.added
 		if len(added) != 1 || added[0].GetIdentityUid() != id.UID || added[0].GetEventId() != current.EventID.String() {
-			t.Fatalf("unexpected delta: %v", update.delta)
+			t.Fatalf("unexpected change: %+v", update)
 		}
 	case <-time.After(time.Second):
 		t.Fatal("missing exact Identity update")

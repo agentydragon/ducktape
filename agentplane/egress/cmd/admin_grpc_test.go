@@ -295,11 +295,14 @@ func TestAdminListenerServesGRPCAndShutsDownWithAnOpenWatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first, err := stream.Recv(); err != nil || first.GetSnapshot() == nil {
-		t.Fatalf("initial watch snapshot: %v, %v", first, err)
+	if first, err := stream.Recv(); err != nil || first.GetCaughtUp() == nil {
+		t.Fatalf("opening of an empty window: %v, %v", first, err)
 	}
 
 	shutdown()
+	if frame, err := stream.Recv(); err != nil || frame.GetReconnectRequired() == nil {
+		t.Fatalf("frame on shutdown: %v, %v; want reconnect_required", frame, err)
+	}
 	if _, err := stream.Recv(); !errors.Is(err, io.EOF) {
 		t.Fatalf("the watch ended with %v, want a clean end", err)
 	}

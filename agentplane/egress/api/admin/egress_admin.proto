@@ -12,8 +12,8 @@ import "agentplane/proto/browser_access.proto";
 service EgressAdmin {
   // The decisions the proxy retains for the filter, oldest first, bounded by its history window.
   rpc ListDecisions(ListDecisionsRequest) returns (ListDecisionsResponse);
-  // The retained window on subscribing, then changes to that window; quiet streams send heartbeats.
-  // Ends if the history feed or caller authorization fails, or the service drains.
+  // The retained window on subscribing, then changes to that window; quiet streams repeat caught_up.
+  // Fails if the history feed or caller authorization fails; ends with reconnect_required on drain.
   rpc WatchDecisions(WatchDecisionsRequest) returns (stream WatchDecisionsResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
@@ -113,8 +113,8 @@ message WatchDecisionsRequest {
   DecisionFilter filter = 1;
 }
 
-// CLEANUP(added 2026-12-24): Remove DecisionSnapshot, DecisionDelta and their frames once Egress
-//   sends upsert, removed and caught_up and the App frontend that reads them runs on staging.
+// CLEANUP(added 2026-12-24): Remove DecisionSnapshot, DecisionDelta and their frames, which Egress no
+//   longer sends, once every Egress replica on staging runs an image that sends upsert, removed and caught_up.
 // The whole retained window as `ListDecisions` returns it, not a change since the last response.
 message DecisionSnapshot {
   repeated Decision decisions = 1;
@@ -132,12 +132,11 @@ message DecisionRemoval {
 message WatchDecisionsResponse {
   oneof frame {
     DecisionSnapshot snapshot = 1;
-    // The history feed and read succeeded; this is not a claim that the writer lost no records.
     google.protobuf.Empty heartbeat = 2;
     DecisionDelta delta = 3;
-    // Standard watch frames: an upsert per retained decision, then caught_up, then changes.
-    // Decisions are immutable, so a later upsert is a new decision. A repeated caught_up means
-    // what a heartbeat does.
+    // An upsert per retained decision, then caught_up, then changes, each followed by caught_up.
+    // Decisions are immutable, so a later upsert is a new decision. A repeated caught_up on a quiet
+    // stream says the history feed and read succeeded, not that the writer lost no records.
     Decision upsert = 4;
     DecisionRemoval removed = 5;
     google.protobuf.Empty caught_up = 6;

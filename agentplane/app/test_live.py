@@ -397,19 +397,17 @@ async def test_generated_egress_watch_streams_decisions_with_the_app_svid(
     async with asyncio.timeout(10), rpc_stream(http, "egress", "WatchDecisions", params) as response:
         stream = results(response)
         first = ParseDict(await anext(stream), egress_admin_pb2.WatchDecisionsResponse())
-        assert first.WhichOneof("frame") == "snapshot"
-        (admitted,) = first.snapshot.decisions
+        admitted = first.upsert
         assert (admitted.method, admitted.host) == ("GET", "api.github.com")
         assert admitted.at.ToDatetime(tzinfo=UTC) == datetime(2026, 9, 2, 10, 0, 1, tzinfo=UTC)
         assert admitted.outcome == egress_admin_pb2.Decision.OUTCOME_ALLOW
         assert admitted.HasField("rule")
         assert admitted.rule == 0
         assert not admitted.HasField("reason")
+        assert await anext(stream) == {"caughtUp": {}}
         egress_admin.decisions[subject].append(decision("2026-09-02T10:00:02Z", "POST", "pypi.org", "deny"))
         egress_admin.notify()
-        second = ParseDict(await anext(stream), egress_admin_pb2.WatchDecisionsResponse())
-        assert second.WhichOneof("frame") == "delta"
-        (refused,) = second.delta.added
+        refused = ParseDict(await anext(stream), egress_admin_pb2.WatchDecisionsResponse()).upsert
         assert refused.host == "pypi.org"
         assert refused.outcome == egress_admin_pb2.Decision.OUTCOME_DENY
     assert egress_admin.tokens == [None]

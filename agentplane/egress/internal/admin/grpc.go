@@ -151,8 +151,10 @@ func (s *Service) ListDecisions(ctx context.Context, request *egressadminpb.List
 	return &egressadminpb.ListDecisionsResponse{Decisions: decisionsOf(records)}, nil
 }
 
-// WatchDecisions sends an initial recent window, then changes to it. A quiet feed sends
-// heartbeats only after the history read succeeds. No watch lease interrupts a healthy stream.
+// WatchDecisions opens with an upsert of each decision in the recent window, then caught_up, then
+// sends changes to the window, each followed by caught_up. A quiet feed repeats caught_up only after
+// the history read succeeds. It ends with reconnect_required when the service drains; no watch lease
+// interrupts a healthy stream.
 func (s *Service) WatchDecisions(request *egressadminpb.WatchDecisionsRequest, stream grpc.ServerStreamingServer[egressadminpb.WatchDecisionsResponse]) error {
 	return s.watchDecisions(request, stream, auth.RevalidateStream)
 }
@@ -166,6 +168,16 @@ func (s *Service) watchDecisions(request *egressadminpb.WatchDecisionsRequest, s
 	watchCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	defer context.AfterFunc(s.draining, cancel)()
+	// The drain cancels watchCtx, so the planned end is written on the call's own context.
+	reconnect := func() error {
+		err := streaming.SendWithin(ctx, watchWriteTimeout, stream.Send, &egressadminpb.WatchDecisionsResponse{
+			Frame: &egressadminpb.WatchDecisionsResponse_ReconnectRequired{ReconnectRequired: &emptypb.Empty{}},
+		})
+		if errors.Is(err, streaming.ErrSendTimeout) {
+			return status.Error(codes.DeadlineExceeded, "decision watch write deadline expired")
+		}
+		return err
+	}
 	if s.windows == nil {
 		return historyFailure(errors.New("decision history feed is unavailable"))
 	}
@@ -175,7 +187,7 @@ func (s *Service) watchDecisions(request *egressadminpb.WatchDecisionsRequest, s
 			return status.FromContextError(ctx.Err()).Err()
 		}
 		if s.draining.Err() != nil {
-			return nil
+			return reconnect()
 		}
 		return historyFailure(err)
 	}
@@ -183,12 +195,10 @@ func (s *Service) watchDecisions(request *egressadminpb.WatchDecisionsRequest, s
 	if err := revalidate(ctx); err != nil {
 		return err
 	}
-	if err := streaming.SendWithin(
-		watchCtx, watchWriteTimeout, stream.Send,
-		&egressadminpb.WatchDecisionsResponse{Frame: &egressadminpb.WatchDecisionsResponse_Snapshot{
-			Snapshot: &egressadminpb.DecisionSnapshot{Decisions: snapshot},
-		}},
-	); err != nil {
+	send := func(frame *egressadminpb.WatchDecisionsResponse) error {
+		return streaming.SendWithin(watchCtx, watchWriteTimeout, stream.Send, frame)
+	}
+	if err := sendWindowChange(send, windowUpdate{added: snapshot}); err != nil {
 		return watchWriteError(ctx, s.draining, err)
 	}
 	ticker := time.NewTicker(5 * time.Second)
@@ -198,12 +208,15 @@ func (s *Service) watchDecisions(request *egressadminpb.WatchDecisionsRequest, s
 		case <-ctx.Done():
 			return status.FromContextError(ctx.Err()).Err()
 		case <-s.draining.Done():
-			return nil
+			return reconnect()
 		case <-ticker.C:
 			if err := revalidate(ctx); err != nil {
 				return err
 			}
 		case <-subscription.done:
+			if s.draining.Err() != nil {
+				return reconnect()
+			}
 			if subscription.err == nil {
 				subscription.err = errors.New("decision history feed ended")
 			}
@@ -212,19 +225,28 @@ func (s *Service) watchDecisions(request *egressadminpb.WatchDecisionsRequest, s
 			if err := revalidate(ctx); err != nil {
 				return err
 			}
-			var frame *egressadminpb.WatchDecisionsResponse
-			if update.delta != nil {
-				frame = &egressadminpb.WatchDecisionsResponse{Frame: &egressadminpb.WatchDecisionsResponse_Delta{Delta: update.delta}}
-			} else if update.heartbeat {
-				frame = &egressadminpb.WatchDecisionsResponse{Frame: &egressadminpb.WatchDecisionsResponse_Heartbeat{Heartbeat: &emptypb.Empty{}}}
-			} else {
-				continue
-			}
-			if err := streaming.SendWithin(watchCtx, watchWriteTimeout, stream.Send, frame); err != nil {
+			if err := sendWindowChange(send, update); err != nil {
 				return watchWriteError(ctx, s.draining, err)
 			}
 		}
 	}
+}
+
+// sendWindowChange sends a change's removals and additions, then caught_up; a heartbeat has neither.
+func sendWindowChange(send func(*egressadminpb.WatchDecisionsResponse) error, update windowUpdate) error {
+	for _, eventID := range update.removed {
+		if err := send(&egressadminpb.WatchDecisionsResponse{Frame: &egressadminpb.WatchDecisionsResponse_Removed{
+			Removed: &egressadminpb.DecisionRemoval{EventId: eventID},
+		}}); err != nil {
+			return err
+		}
+	}
+	for _, item := range update.added {
+		if err := send(&egressadminpb.WatchDecisionsResponse{Frame: &egressadminpb.WatchDecisionsResponse_Upsert{Upsert: item}}); err != nil {
+			return err
+		}
+	}
+	return send(&egressadminpb.WatchDecisionsResponse{Frame: &egressadminpb.WatchDecisionsResponse_CaughtUp{CaughtUp: &emptypb.Empty{}}})
 }
 
 func watchWriteError(ctx, draining context.Context, err error) error {
@@ -240,9 +262,9 @@ func watchWriteError(ctx, draining context.Context, err error) error {
 	return err
 }
 
-// decisionDelta compares bounded windows by their durable event identity. This also reports
+// windowChange compares bounded windows by their durable event identity. This also reports
 // late commits and expiry, which cannot safely be represented by an advancing timestamp cursor.
-func decisionDelta(previous, current []*egressadminpb.Decision) *egressadminpb.DecisionDelta {
+func windowChange(previous, current []*egressadminpb.Decision) windowUpdate {
 	old := make(map[string]bool, len(previous))
 	fresh := make(map[string]bool, len(current))
 	for _, item := range previous {
@@ -251,18 +273,18 @@ func decisionDelta(previous, current []*egressadminpb.Decision) *egressadminpb.D
 	for _, item := range current {
 		fresh[item.GetEventId()] = true
 	}
-	delta := &egressadminpb.DecisionDelta{}
+	var update windowUpdate
 	for _, item := range current {
 		if !old[item.GetEventId()] {
-			delta.Added = append(delta.Added, item)
+			update.added = append(update.added, item)
 		}
 	}
 	for _, item := range previous {
 		if !fresh[item.GetEventId()] {
-			delta.RemovedEventIds = append(delta.RemovedEventIds, item.GetEventId())
+			update.removed = append(update.removed, item.GetEventId())
 		}
 	}
-	return delta
+	return update
 }
 
 // subjectOf is the decisions' subject the filter selects; nil selects the refusals that never
