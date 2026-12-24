@@ -8,7 +8,22 @@ import (
 	"testing"
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
+	"google.golang.org/protobuf/reflect/protoreflect"
 )
+
+func TestRecoveryEventKindsMatchProto(t *testing.T) {
+	fields := (&eventpb.Event{}).ProtoReflect().Descriptor().Fields()
+	for name, want := range map[string]int32{
+		"harness_started":       harnessStartedKind,
+		"harness_exited":        harnessExitedKind,
+		"harness_launch_failed": harnessLaunchFailedKind,
+	} {
+		field := fields.ByName(protoreflect.Name(name))
+		if field == nil || int32(field.Number()) != want {
+			t.Fatalf("%s field number = %v, want %d", name, field, want)
+		}
+	}
+}
 
 func TestObservedItemKeepsOwningTurnWhenItCompletesLater(t *testing.T) {
 	journal := openTestJournal(t)
@@ -49,7 +64,7 @@ func TestHarnessFailureBackfillResumesAndKeepsEvidence(t *testing.T) {
 		}
 		failure = entry.Cursor
 		for range 2*harnessFailureBackfillPageSize + 1 {
-			if _, err := j.Append(ctx, &eventpb.Event{Observation: &eventpb.Event_SetupOutput{SetupOutput: &eventpb.SetupOutput{}}}, AppendOptions{}); err != nil {
+			if _, err := j.Append(ctx, &eventpb.Event{Observation: &eventpb.Event_HarnessExited{HarnessExited: &eventpb.HarnessExited{StoppedByRunner: true}}}, AppendOptions{}); err != nil {
 				return err
 			}
 		}
@@ -61,7 +76,9 @@ func TestHarnessFailureBackfillResumesAndKeepsEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	db := openJournalFile(t, path)
-	setVersionFourSchema(t, db)
+	if _, err := db.ExecContext(ctx, "UPDATE checkpoint SET harness_failure_through_cursor=NULL"); err != nil {
+		t.Fatal(err)
+	}
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
