@@ -153,211 +153,11 @@ it has sent, so any replica serves any stream (O2), and a reconnect is the same 
 
 ## API
 
-Changes to `history_service/api/history/history_service.proto`; RPCs not shown are unchanged.
-`FollowSession` gains `BROWSER_ACCESS_CALLER`. Reads name absolute IDs. Operator, 22:28 UTC: "the
-api should be more like "give me ID 123456" or "tell me last 20 turn IDs"", not "give me whatever
-turn is 3 turns ago from the current one". So `StartBack` goes; it has no caller outside History's
-tests.
-
-```proto
-service HistoryService {
-  // Changed: a view filter, window context, browser access; no back start.
-  rpc FollowSession(FollowSessionRequest) returns (stream FollowSessionResponse);
-  // Changed: a view filter, and reads by turn, item or end cursor.
-  rpc ReadSessionEvents(ReadSessionEventsRequest) returns (ReadSessionEventsResponse);
-  // New: the Session's turn IDs, newest first.
-  rpc ListSessionTurns(ListSessionTurnsRequest) returns (ListSessionTurnsResponse);
-  // New: body text of entries, in byte-bounded parts.
-  rpc ReadEventBodies(ReadEventBodiesRequest) returns (ReadEventBodiesResponse);
-}
-
-message FollowSessionRequest {
-  // Fields 1, 2 and 4 to 6 unchanged.
-  // Removed: the StartBack start.
-  reserved 3;
-  // New: filters for a thread view. Absent keeps today's stream.
-  ViewFilter view = 7;
-}
-
-message ReadSessionEventsRequest {
-  string session_id = 1;
-  // Changed: one selection. after_cursor keeps its number.
-  oneof select {
-    uint64 after_cursor = 2;
-    // New: the newest limit matching entries before this cursor.
-    uint64 before_cursor = 6;
-    // New: these turns' entries. At most 20.
-    TurnIds turns = 7;
-    // New: these items' entries wherever they are, with the ConversationReconciled
-    // entries that name them. At most 32.
-    ItemIds items = 8;
-  }
-  // Fields 3 and 4 unchanged.
-  ViewFilter view = 5;
-}
-
-message TurnIds {
-  repeated string turn_ids = 1;
-}
-
-message ItemIds {
-  repeated string item_ids = 1;
-}
-
-message ReadSessionEventsResponse {
-  // Fields 1 to 5 unchanged.
-  // New, with a view filter.
-  repeated BodyCut cuts = 6;
-  // New: with view.window_context.
-  WindowContext context = 7;
-}
-
-message ListSessionTurnsRequest {
-  string session_id = 1;
-  // At most 100.
-  uint32 limit = 2;
-  // Absent lists from the newest turn.
-  string before_turn_id = 3;
-}
-
-message ListSessionTurnsResponse {
-  // Newest first.
-  repeated SessionTurn turns = 1;
-  uint64 through_cursor = 2;
-}
-
-message SessionTurn {
-  string turn_id = 1;
-  // Its TurnStarted entry.
-  uint64 first_cursor = 2;
-  // Its TurnCompleted entry; absent while the turn runs.
-  optional uint64 completed_cursor = 3;
-  agentplane.proto.TurnStatus status = 4;
-  // The turn's entries by kind, to size it before reading it.
-  repeated KindCount counts = 5;
-}
-
-message ViewFilter {
-  // Drop TextDelta, ToolArgumentsDelta and ToolOutputDelta entries of an item whose completion
-  // (ItemCompleted, or ToolArguments for argument deltas) the read covers. History reads the
-  // range's completions first, so a page never sends deltas its range supersedes.
-  bool skip_superseded_deltas = 1;
-  // The first budget matching a body's field and item kind applies. A body no budget
-  // matches comes whole.
-  repeated BodyBudget bodies = 2;
-  // Items whose bodies and deltas come whole whatever their budget: disclosures the reader
-  // has open. Each names the bytes already held; an open first sends the item's later
-  // deltas past them. At most 32.
-  repeated FollowedItem follow_items = 3;
-  // Send what the view needs from before the read's first entry: a context frame on
-  // FollowSession, the context field on ReadSessionEvents.
-  bool window_context = 4;
-}
-
-enum BodyField {
-  BODY_FIELD_UNSPECIFIED = 0;
-  // ItemCompleted text and TextDelta.
-  BODY_FIELD_TEXT = 1;
-  // ToolArguments and ToolArgumentsDelta.
-  BODY_FIELD_TOOL_ARGUMENTS = 2;
-  // ItemCompleted tool output and ToolOutputDelta.
-  BODY_FIELD_TOOL_OUTPUT = 3;
-  // CommandAdmitted input and HarnessUserMessageConfirmed text.
-  BODY_FIELD_INPUT = 4;
-}
-
-message BodyBudget {
-  BodyField field = 1;
-  // Empty matches every item kind.
-  repeated agentplane.proto.ItemKind item_kinds = 2;
-  // Bodies up to this size come whole. At most 256 KiB.
-  uint32 max_bytes = 3;
-  // Longer bodies come as their first prefix_bytes, cut on a character boundary, and a
-  // running item's deltas stop there. 0 sends no text. At most max_bytes.
-  uint32 prefix_bytes = 4;
-}
-
-message FollowedItem {
-  string item_id = 1;
-  uint64 held_bytes = 2;
-}
-
-// A body a budget cut short.
-message BodyCut {
-  uint64 cursor = 1;
-  BodyField field = 2;
-  uint64 full_bytes = 3;
-  uint64 kept_bytes = 4;
-}
-
-message KindCount {
-  EventKind kind = 1;
-  uint64 count = 2;
-}
-
-message Entries {
-  // Field 1 unchanged.
-  // New, with a view filter.
-  repeated BodyCut cuts = 2;
-}
-
-message FollowSessionResponse {
-  oneof frame {
-    // Fields 1 to 5 unchanged.
-    // New: only as the first frame, with window_context.
-    WindowContext context = 7;
-  }
-  // Field 6 unchanged.
-}
-
-// What the view needs from before the window, in ascending cursor order and under the
-// request's filter.
-message WindowContext {
-  // The latest entry of each view-state kind (model, reasoning effort, harness lifecycle),
-  // the TurnStarted and confirmed inputs of the turn the window starts in, the ItemStarted
-  // of items the window continues, and CommandAdmitted entries still open at the window
-  // start: no confirmation, failure or no-op names them yet.
-  repeated .agentplane.proto.EventEntry entries = 1;
-  repeated BodyCut cuts = 2;
-}
-
-message ReadEventBodiesRequest {
-  string session_id = 1;
-  // At most 100.
-  repeated BodyRead reads = 2;
-  // The response stops at this many bytes of text, on a character boundary. At most 4 MiB.
-  uint32 max_bytes = 3;
-}
-
-message BodyRead {
-  // ItemCompleted or ToolArguments entry, or an item's first delta for a running item.
-  uint64 cursor = 1;
-  BodyField field = 2;
-  oneof from {
-    // Bytes already held.
-    uint64 offset = 3;
-    // Only the end, for a long command output.
-    uint32 last_bytes = 4;
-  }
-}
-
-message ReadEventBodiesResponse {
-  repeated EventBody bodies = 1;
-}
-
-message EventBody {
-  uint64 cursor = 1;
-  BodyField field = 2;
-  uint64 offset = 3;
-  string text = 4;
-  uint64 full_bytes = 5;
-}
-```
-
-With `skip_superseded_deltas`, a live stream still sends a running item's deltas up to its budget,
-then its completion. Errors follow the other History reads: `NOT_FOUND` for a missing or
-out-of-scope Session or turn, `INVALID_ARGUMENT` for a bound, `OUT_OF_RANGE` for a cursor past the
-tail.
+History serves the reads: [`history_service.proto`](../../history_service/api/history/history_service.proto)
+and the [History README](../../history_service/README.md). They are a view-filtered `FollowSession`
+with followed items and window context; `ReadSessionEvents` by cursor, turn, item or command ID,
+with page context; `ListSessionTurns`; and `ReadEventBodies`. The App's `history` caller facade
+serves all four to the browser.
 
 ## Cases
 
@@ -385,7 +185,7 @@ reasoning a 512 B prefix, arguments 2 KiB, input 16 KiB, output only its size.
   `follow_items`.
 - **Streaming reasoning.** Folded, a visible reasoning block such as Qwen's streams its first 512 B,
   enough for its folded line, then only its completion. Expanding it reopens the stream with it in
-  `follow_items`, which sends the deltas past the held bytes and follows it; collapsing it reopens
+  `follow_items`, which sends the deltas past its held cursor and follows it; collapsing it reopens
   without it.
 - **Reconnect, roll, lease end.** Reopen from `through_cursor` with the same filter, as
   `FollowSession` callers do today.
@@ -421,33 +221,22 @@ reasoning a 512 B prefix, arguments 2 KiB, input 16 KiB, output only its size.
 
 ## App and authorization
 
-- The App adds `FollowSession`, `ListSessionTurns` and `ReadEventBodies` to its `history` upstream
-  binding, the caller facade that forwards `ReadSessionEvents` and `WatchSessionSummaries`. No App
-  handler, cache or RPC. It sets its `Agentplane-Cache-Account` header on `ListSessionTurns`, the
-  browser's first read of a thread, as on `ReadThreadEntities`. The browser uses binary Connect
-  through `followConnect`.
-- History applies the caller's Identity scope as for `ReadSessionEvents`. `FollowSession` already
-  ends with `reconnect_required` at its lease or a drain, so a revoked reader is refused at its next
-  open.
-- Bounds: 100 listed turns, 20 turn reads, 32 item reads, 32 followed items, budgets at most
-  256 KiB, body reads 4 MiB. Frames stay at 128 entries or 1 MiB, as today.
+- The App sets its `Agentplane-Cache-Account` header on `ListSessionTurns`, the browser's first read
+  of a thread, as on `ReadThreadEntities`. The browser uses binary Connect through `followConnect`.
+- `FollowSession` ends with `reconnect_required` at its lease or a drain, so a revoked reader is
+  refused at its next open.
+- Bounds: 100 listed turns, 20 turn reads, 32 item or command reads, 32 followed items, budgets at
+  most 256 KiB, body reads 4 MiB. Frames stay at 128 entries or 1 MiB.
 
 ## Rollout
 
-Each step ships alone and is a [task DAG](../task_dag.md#11-history-reads-and-follows) node.
+Steps 1 and 2, History's reads and their App routes, have landed. Each remaining step ships alone
+and is a [task DAG](../task_dag.md#11-history-reads-and-follows) node.
 Electric keeps serving until step 5, which removes the rollback. Operator,
 2026-12-23 21:44 UTC: "happy with this change invalidating the frontend's cache, and it can be an
 incompatible cutover that requires a frontend reload", so the frontend switches in one change with
 no side-by-side period.
 
-1. **History reads** (`HISTORY_VIEW_FILTERED_READS`): `ViewFilter` on `FollowSession` and `ReadSessionEvents`; turn, item and
-   `before_cursor` reads; `ListSessionTurns`; `WindowContext`; `ReadEventBodies`; `StartBack`
-   removed. Go component tests over Postgres; no k3s. Tests: a delta is dropped only when its
-   completion is covered; a running item stops at its prefix and resumes with `follow_items`; the
-   window context carries open commands and continued items; a turn read includes its confirmed
-   inputs; turn counts match the turn's entries.
-2. **App routing** (`HISTORY_READS_APP_ROUTES`) of the three procedures. The cache-account header
-   moves to `ListSessionTurns` with step 4.
 3. **Agent reads** (`AGENT_HISTORY_THIN_READS`): `history/read_session_events` passes the new selection and view filter through
    and returns History's response as is; a new `history/list_session_turns` wraps
    `ListSessionTurns`. Remove `history/read_turns` and
