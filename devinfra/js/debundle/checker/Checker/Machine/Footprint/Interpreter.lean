@@ -2,6 +2,7 @@ module
 
 public import Checker.Machine.Footprint.Classes
 public import Checker.Machine.Footprint.HostRead
+public import Checker.Machine.Footprint.Intrinsic
 import EsmSplit.CoreJS.Machine.MachineCall
 
 public section
@@ -510,6 +511,9 @@ private def call? (answers : Answers) : (n : Nat) → Calls n
             simp only [suspendingLocalCall, ok.1.2, Bool.false_eq_true, ↓reduceIte, ordinaryCallBody]⟩
         else failure
       | _, _ => failure
+  | n+1, _, .host name, this, args => do
+    tick
+    (← callIntrinsic? n name this args).lift?
   | _+1, _, _, _, _ => failure
 
 private def run? (answers : Answers) : (n : Nat) → (c : Config) → (s : State World.probe) →

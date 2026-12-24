@@ -345,3 +345,35 @@ test("a built-in read cannot advance past a host call that may replace it", () =
     assert.ok(verdict.refusal?.scheduleFailure, verdict.reason);
   }
 });
+
+test("a counter advances past local calls of intrinsics that a promise identifies", async () => {
+  const modules = ["counter.yaml", "calls.yaml"];
+  const { entry, importOutput, verdict } = runSpec("captures_promised_calls", {
+    equivalence: "all-outcomes",
+    flags: assuming,
+    modules,
+  });
+  assert.ok(verdict.hostPromises.some((row) => row.id === "ecmascript"));
+  for (const api of [await import(entry), await importOutput()]) {
+    assert.deepEqual({ ...api }, { kind: Symbol.for("node"), settings: { size: 1 }, list: true, first: 1, calls: 1 });
+    assert.ok(Object.isSealed(api.settings));
+  }
+  runSpec("captures_promised_calls", { equivalence: "all-outcomes", modules, expected: 1 });
+});
+
+for (const [source, config, modules] of [
+  ["replaced", "early", ["choice.yaml", "replacement.yaml"]],
+  ["grown", "early_lock", ["lock.yaml", "growth.yaml"]],
+]) {
+  test(`a promised call cannot pass the write that it depends on in ${source}.mjs`, () => {
+    const { verdict } = runSpec("captures_promised_calls", {
+      equivalence: "all-outcomes",
+      flags: assuming,
+      entry: source + ".mjs",
+      config: config + ".yaml",
+      modules,
+      expected: 1,
+    });
+    assert.ok(verdict.refusal?.scheduleFailure, verdict.reason);
+  });
+}

@@ -1,0 +1,4 @@
+members:
+  - selector: { binding: { name: tag } }
+  - selector: { binding: { name: kind } }
+imports: []

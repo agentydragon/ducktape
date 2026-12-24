@@ -2618,6 +2618,8 @@ The answer is one more input, next to bindings and objects. An adjacent
 exchange in `JointDecision` therefore records whether it relied on a named
 promise. Before, only completed prefixes could. A read of a promised global or
 intrinsic property now has a summary, including inside a called local function.
+So does a call of an intrinsic that CoreJS evaluates itself, such as `Symbol.for`
+or `Object.seal`.
 
 [`EquivalentPublication`](Cli/Application/PublishGraph.lean) now quantifies
 over `HostPromise.Worlds` of the promises named on the command line. The proof
@@ -3629,7 +3631,20 @@ variables, own data properties, object and array allocation, function values,
 [Host reads](../checker/Checker/Machine/Footprint/HostRead.lean) are covered when a
 [promise](#promised-answers) gives the answer: a global, or a property of an
 intrinsic such as `Math.min`. Any other step, such as a setter, a prototype
-lookup or a call to the host, gives no summary.
+lookup or a call that the host answers, gives no summary.
+
+[[[Call]]](https://tc39.es/ecma262/#sec-ecmascript-function-objects-call-thisargument-argumentslist)
+on an [intrinsic](../checker/Checker/Machine/Footprint/Intrinsic.lean) is covered
+when CoreJS evaluates it without asking the host: `Symbol`, `Symbol.for`,
+`Symbol.keyFor`, `String`, `Array`, `Array.isArray`, `RegExp`, `Object.create`,
+`Object.freeze` and the other integrity functions. The rule starts from the
+callee's value, so it does not matter how the program reached the function.
+Obtaining that value from the realm is a host read and needs a promise. These
+calls still have no summary when they
+
+- convert an object, or inspect a value that belongs to the host;
+- throw an error object of the realm, as `Array(-1)` does;
+- change an object of the realm, as `Object.freeze(Object.prototype)` does.
 
 A [trace](../checker/Checker/Machine/Footprint/Trace.lean) composes the
 summaries of a list. Each row starts with the same fuel, so a completed

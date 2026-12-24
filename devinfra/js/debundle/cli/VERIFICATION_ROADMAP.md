@@ -448,6 +448,12 @@ alone could miss.
   directly, through an alias and in a local call. Refuse each without the promise,
   and refuse a `Math.min` read after the program replaces it directly, through an
   alias, with a computed key, in a local function or in a callback.
+  Call each covered intrinsic directly, through an alias and in a local call.
+  Refuse a call that converts an object, throws, or changes a realm object, and
+  keep `Object.freeze` in order with a write to the same object.
+  A promise about only the initial host state would be enough for `Known`, whose
+  linked states all have the host in `World.init`. Consider it once no other rule
+  needs the answer in every state; until then `Domain` would need a third level.
   Audit `checker_machine_footprint_axioms_test`.
 - [Moving a summarized row ahead of host calls](ALGORITHM.md#ahead-of-host-calls):
   run `corpus_captures_test`. A call that updates private state may move ahead of a
