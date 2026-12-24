@@ -1063,16 +1063,14 @@ registerRoutes(
     const wanted = new Set(input.selected?.sessionIds);
     const fields = input.selected?.fieldMask?.paths ?? [];
     const frames = () => [
-      create(WatchSessionSummariesResponseSchema, {
-        observation: {
-          case: "snapshot",
-          value: {
-            summaries: THREADS_WITH_SANDBOXES.map(threadState.mapThread)
-              .filter((thread) => wanted.has(thread.metadata.threadId))
-              .map((thread) => maskSessionSummary(thread.summary, fields)),
-          },
-        },
-      }),
+      ...THREADS_WITH_SANDBOXES.map(threadState.mapThread)
+        .filter((thread) => wanted.has(thread.metadata.threadId))
+        .map((thread) =>
+          create(WatchSessionSummariesResponseSchema, {
+            observation: { case: "upsert", value: maskSessionSummary(thread.summary, fields) },
+          })
+        ),
+      create(WatchSessionSummariesResponseSchema, { observation: { case: "caughtUp", value: {} } }),
     ];
     return liveRpcWatch(
       HistoryService.method.watchSessionSummaries,

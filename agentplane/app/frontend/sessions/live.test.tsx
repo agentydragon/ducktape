@@ -137,18 +137,43 @@ async function liveThread(
   const [request, selected] = watches.find(([request]) => request.selected !== undefined)!;
   const sendSummary = (observation: MessageInitShape<typeof WatchSessionSummariesResponseSchema>["observation"]) =>
     act(async () => selected.onFrame(create(WatchSessionSummariesResponseSchema, { observation })));
-  await sendSummary({ case: "snapshot", value: { summaries: [value.summary] } });
+  await sendSummary({ case: "upsert", value: value.summary });
+  await sendSummary({ case: "caughtUp", value: {} });
   const metadata = vi.mocked(followThreadMetadata).mock.calls.at(-1)![0];
-  return { probe: container.querySelector("span")!, inventory, historical, metadata, sendSummary, value, request };
+  return {
+    probe: container.querySelector("span")!,
+    inventory,
+    historical,
+    metadata,
+    selected,
+    sendSummary,
+    value,
+    request,
+  };
 }
 
 it("updates watched summaries without reopening the metadata watch", async () => {
   const { probe, sendSummary, value } = await liveThread(
     (live) => live.snapshot?.threads[0]?.summary.projectionEpoch ?? "missing"
   );
-  await sendSummary({ case: "summary", value: { ...value.summary, projectionEpoch: "epoch-2" } });
+  await sendSummary({ case: "upsert", value: { ...value.summary, projectionEpoch: "epoch-2" } });
   expect(probe.textContent).toBe("epoch-2");
   expect(followThreadMetadata).toHaveBeenCalledTimes(1);
+});
+
+it("keeps a summary group's rows until its reconnect catches up", async () => {
+  const { probe, selected, sendSummary, value } = await liveThread(
+    (live) => live.snapshot?.threads[0]?.summary.projectionEpoch ?? "missing"
+  );
+  await act(async () => selected.onOpen?.());
+  await sendSummary({ case: "upsert", value: { ...value.summary, projectionEpoch: "epoch-2" } });
+  expect(probe.textContent).toBe(value.summary.projectionEpoch);
+  await sendSummary({ case: "caughtUp", value: {} });
+  expect(probe.textContent).toBe("epoch-2");
+  // A reconnect that opens without the Session drops its summary.
+  await act(async () => selected.onOpen?.());
+  await sendSummary({ case: "caughtUp", value: {} });
+  expect(probe.textContent).toBe("");
 });
 
 it("keeps the last Thread names through a reconnect's replay until its caughtUp", async () => {
@@ -303,6 +328,7 @@ it("watches activity only for the open Thread and switches it when navigation ch
   expect(active()).toHaveLength(2);
   expect(fields("first")).toContain("last_model_activity_at");
   expect(fields("second")).not.toContain("last_model_activity_at");
+  // CLEANUP(added 2026-12-24): with the snapshot frame (history_service.proto).
   const sendSnapshots = async () =>
     act(async () => {
       for (const watch of active()) {
@@ -327,7 +353,7 @@ it("watches activity only for the open Thread and switches it when navigation ch
     byId("first").handlers.onFrame(
       create(WatchSessionSummariesResponseSchema, {
         observation: {
-          case: "summary",
+          case: "upsert",
           value: { ...first.summary, lastModelActivityAt: timestampFromDate(new Date("2026-01-01T00:00:00Z")) },
         },
       })

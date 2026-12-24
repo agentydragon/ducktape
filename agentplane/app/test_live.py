@@ -155,7 +155,7 @@ async def test_history_summary_watch_does_not_create_app_thread_metadata(
         stream = results(response)
         assert await anext(stream) == {"snapshot": {}}
         await event_logs.seed("runner-1", str(thread_id))
-        assert (await anext(stream))["summary"]["sessionId"] == str(thread_id)
+        assert (await anext(stream))["upsert"]["sessionId"] == str(thread_id)
 
         summary = await rpc(http, "history", "GetSessionSummary", {"sessionId": str(thread_id)})
         assert summary.status_code == 200, summary.text

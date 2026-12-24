@@ -221,7 +221,7 @@ func TestSelectedSummariesSnapshotAndUpdates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if next.GetSummary().GetSessionId() != missing.String() {
+	if next.GetUpsert().GetSessionId() != missing.String() {
 		t.Fatalf("update: %v", next)
 	}
 }
@@ -301,14 +301,14 @@ func TestSelectedSummariesWithAFieldSetSendNothingForChangesOutsideIt(t *testing
 
 	appendFollowEntries(t, server, changing, testEntry(1))
 	server.notifySummaries(t)
-	if got := everything.receive().GetSummary(); got.GetSessionId() != changing.String() || got.GetCommittedCursor() == 0 {
+	if got := everything.receive().GetUpsert(); got.GetSessionId() != changing.String() || got.GetCommittedCursor() == 0 {
 		t.Fatalf("the unreduced watch must see the append: %v", got)
 	}
 	// The next frame the reduced watch sends is for a Session that appears, not for the append before it.
 	if _, err := server.history.BindWriter(t.Context(), later, testWriter, ""); err != nil {
 		t.Fatal(err)
 	}
-	if got := foldOnly.receive().GetSummary(); got.GetSessionId() != later.String() {
+	if got := foldOnly.receive().GetUpsert(); got.GetSessionId() != later.String() {
 		t.Fatalf("a change outside the field set sent %v", got)
 	}
 }
