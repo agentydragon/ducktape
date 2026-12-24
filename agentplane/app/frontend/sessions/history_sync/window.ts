@@ -103,8 +103,13 @@ export function opening(listing: ListSessionTurnsResponse, saved: SavedEvents | 
   const older = turns.at(oldest + 1);
   // A listing shorter than its limit holds the Session's first turn: what precedes it is the Session's start.
   if (older === undefined && turns.length < LISTED_TURNS) return { case: "follow", afterCursor: 0n };
-  // What comes between two turns, such as the input starting the later one, opens with the later.
-  return { case: "follow", afterCursor: older?.completedCursor ?? turns[oldest].firstCursor - 1n };
+  // The window opens with the earlier turn's completion, so the row grouping it with the later
+  // turn's start is whole from the first screen and keeps its key as older pages arrive. What comes
+  // between the two turns, such as the input starting the later one, opens with the later.
+  return {
+    case: "follow",
+    afterCursor: older?.completedCursor !== undefined ? older.completedCursor - 1n : turns[oldest].firstCursor - 1n,
+  };
 }
 
 export interface WindowState {

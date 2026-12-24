@@ -139,10 +139,10 @@ describe("opening", () => {
       expected: { case: "follow", afterCursor: 0n },
     },
     {
-      name: "a window opens where the turn before the ones filling a screen ended",
+      name: "a window opens with the completion of the turn before the ones filling a screen",
       turns: [turn(300, [[EventKind.ITEM_STARTED, 50]]), turn(200, [[EventKind.ITEM_STARTED, 50]]), turn(100, [], 180)],
       saved: null,
-      expected: { case: "follow", afterCursor: 180n },
+      expected: { case: "follow", afterCursor: 179n },
     },
     {
       name: "a window after a turn that never ended opens at the oldest turn filling a screen",
