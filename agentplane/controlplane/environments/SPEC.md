@@ -66,7 +66,7 @@ diagnostics. Session activity and archival safety come from the Dispatcher.
 
 ## Sandbox resource readings
 
-`GetEnvironmentResources` and `BatchGetEnvironmentResourceSummaries` are exact-target,
+`WatchEnvironmentResources` and `WatchEnvironmentResourceSummaries` are exact-target,
 operator-only reads through the App. They do not wake the Sandbox and return available sources independently of Runtime connectivity. The batch accepts at most 100 targets and uses one metrics query for the namespace.
 Only fresh readings generate warnings; unknown quantities are absent, including when a metric
 server is down or a driver does not report filesystem statistics.

@@ -7,27 +7,24 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
-	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/emptypb"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/types"
 )
 
 const runtimeAssignmentChunk = 64
 
 // checkRuntimeAssignmentCaller keeps workload identities and delegated service calls out of this diagnostic API.
-func checkRuntimeAssignmentCaller(ctx context.Context, allowProxy bool) error {
+func checkRuntimeAssignmentCaller(ctx context.Context) error {
 	admission, err := auth.Admitted(ctx)
 	if err != nil {
 		return err
 	}
-	if caller, ok := admission.(auth.ServiceAdmission); !ok || caller.Caller.SPIFFEID != peertls.AppURI && !(allowProxy && caller.Caller.SPIFFEID == peertls.RuntimeProxyURI) {
-		return status.Error(codes.PermissionDenied, "Runtime assignments require the App service peer")
+	if caller, ok := admission.(auth.ServiceAdmission); !ok || caller.Caller.SPIFFEID != peertls.AppURI && caller.Caller.SPIFFEID != peertls.RuntimeProxyURI {
+		return status.Error(codes.PermissionDenied, "Runtime assignments require the App or Runtime proxy service peer")
 	}
 	return nil
 }
@@ -57,71 +54,10 @@ func runtimeAssignment(sandbox *sandboxapi.Sandbox) (*environmentpb.RuntimeAssig
 	}, nil
 }
 
-// ListRuntimeAssignments returns one bounded page from the controller's namespace. Sandboxes without an
-// assignment are omitted; an assignment with an empty incarnation UID is retained as a withdrawal.
-func (s *Service) ListRuntimeAssignments(ctx context.Context, request *environmentpb.ListRuntimeAssignmentsRequest) (*environmentpb.ListRuntimeAssignmentsResponse, error) {
-	if err := checkRuntimeAssignmentCaller(ctx, false); err != nil {
-		return nil, err
-	}
-	if request == nil || request.GetLimit() < 1 || request.GetLimit() > maxLimit {
-		return nil, status.Errorf(codes.InvalidArgument, "limit must be between 1 and %d", maxLimit)
-	}
-	rows, next, err := s.records.List(ctx, s.namespace, request.GetPageToken(), int64(request.GetLimit()))
-	if err != nil {
-		return nil, rpcerror.Fail(ctx, codes.Unavailable, "Runtime assignment inventory is unavailable", err)
-	}
-	response := &environmentpb.ListRuntimeAssignmentsResponse{
-		Items:         make([]*environmentpb.RuntimeAssignment, 0, len(rows)),
-		NextPageToken: next,
-	}
-	for i := range rows {
-		assignment, err := runtimeAssignment(&rows[i])
-		if err != nil {
-			return nil, err
-		}
-		if assignment != nil {
-			response.Items = append(response.Items, assignment)
-		}
-	}
-	return response, nil
-}
-
-// GetRuntimeAssignment reads the assignment from the exact current Environment row.
-func (s *Service) GetRuntimeAssignment(ctx context.Context, request *environmentpb.GetRuntimeAssignmentRequest) (*environmentpb.GetRuntimeAssignmentResponse, error) {
-	if err := checkRuntimeAssignmentCaller(ctx, false); err != nil {
-		return nil, err
-	}
-	if request == nil || request.GetEnvironmentUid() == "" {
-		return nil, status.Error(codes.InvalidArgument, "environment UID is required")
-	}
-	target, err := s.exactTarget(ctx, request.GetEnvironmentUid())
-	if err != nil {
-		return nil, err
-	}
-	sandbox, err := s.records.Get(ctx, types.NamespacedName{Namespace: target.Namespace, Name: target.Name})
-	if err != nil {
-		if apierrors.IsNotFound(err) {
-			return nil, status.Error(codes.NotFound, "Runtime assignment not found")
-		}
-		return nil, status.Error(codes.Unavailable, "Runtime assignment lookup failed")
-	}
-	if string(sandbox.UID) != request.GetEnvironmentUid() {
-		return nil, status.Error(codes.NotFound, "Runtime assignment not found")
-	}
-	assignment, err := runtimeAssignment(sandbox)
-	if err != nil {
-		return nil, err
-	}
-	if assignment == nil {
-		return nil, status.Error(codes.NotFound, "Runtime assignment not found")
-	}
-	return &environmentpb.GetRuntimeAssignmentResponse{Assignment: assignment}, nil
-}
-
 // WatchRuntimeAssignments sends full replacement snapshots on record changes and every five seconds.
 func (s *Service) WatchRuntimeAssignments(_ *environmentpb.WatchRuntimeAssignmentsRequest, stream grpc.ServerStreamingServer[environmentpb.WatchRuntimeAssignmentsResponse]) error {
 	ctx := stream.Context()
-	if err := checkRuntimeAssignmentCaller(ctx, true); err != nil {
+	if err := checkRuntimeAssignmentCaller(ctx); err != nil {
 		return err
 	}
 	interval := s.assignmentInterval

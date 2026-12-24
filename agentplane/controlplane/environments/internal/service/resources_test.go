@@ -103,7 +103,11 @@ func TestDetailedAndBatchResourcesPreserveIndependentGuestSamples(t *testing.T) 
 			t.Errorf("batch summary diverged from detailed readings: %+v", summary)
 		}
 	}
-	if _, err := rpc.BatchGetEnvironmentResourceSummaries(ctx, &environmentpb.BatchGetEnvironmentResourceSummariesRequest{EnvironmentUids: []string{"invalid"}}); status.Code(err) != codes.InvalidArgument {
+	invalid, err := rpc.WatchEnvironmentResourceSummaries(ctx, &environmentpb.BatchGetEnvironmentResourceSummariesRequest{EnvironmentUids: []string{"invalid"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := invalid.Recv(); status.Code(err) != codes.InvalidArgument {
 		t.Errorf("invalid UID batch error = %v, want InvalidArgument", err)
 	}
 }

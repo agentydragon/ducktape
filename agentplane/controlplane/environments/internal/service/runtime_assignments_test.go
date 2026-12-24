@@ -16,7 +16,7 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-func TestRuntimeAssignmentListAndGetAreAppOnlyAndBounded(t *testing.T) {
+func TestWatchRuntimeAssignmentsMapsRecordsForAppAndProxyOnly(t *testing.T) {
 	first := sandboxObject(sandboxUID)
 	first.Status.RuntimeAssignment = &sandboxapi.RuntimeAssignment{
 		Generation: 7, IncarnationUID: "pod-uid", Host: "10.0.0.1", Port: 9191, ExpectedPeerURI: "spiffe://runner",
@@ -27,40 +27,32 @@ func TestRuntimeAssignmentListAndGetAreAppOnlyAndBounded(t *testing.T) {
 	second.Status.RuntimeAssignment = &sandboxapi.RuntimeAssignment{Generation: 8, Admission: sandboxapi.RuntimeDraining}
 	objects := readerWithObjects(t, first, second)
 	rpc := serveDiscovery(t, objects, runtimeconfig.Catalog{})
-	app := serviceContext(t, peertls.AppURI)
-
-	page, err := rpc.ListRuntimeAssignments(app, &environmentpb.ListRuntimeAssignmentsRequest{Limit: 1})
-	if err != nil || len(page.GetItems()) != 1 || page.GetNextPageToken() != first.Name {
-		t.Fatalf("first page = %v, %v", page, err)
+	ctx, cancel := context.WithTimeout(serviceContext(t, peertls.AppURI), 15*time.Second)
+	defer cancel()
+	stream, err := rpc.WatchRuntimeAssignments(ctx, &environmentpb.WatchRuntimeAssignmentsRequest{})
+	if err != nil {
+		t.Fatal(err)
 	}
-	assignment := page.GetItems()[0]
-	if assignment.GetEnvironmentUid() != string(first.UID) || assignment.GetEnvironmentName() != first.Name ||
+	byUID := map[string]*environmentpb.RuntimeAssignment{}
+	for _, assignment := range receiveRuntimeAssignmentSnapshot(t, stream) {
+		byUID[assignment.GetEnvironmentUid()] = assignment
+	}
+	assignment := byUID[string(first.UID)]
+	if len(byUID) != 2 || assignment.GetEnvironmentName() != first.Name ||
 		assignment.GetGeneration() != 7 || assignment.GetIncarnationUid() != "pod-uid" || assignment.GetHost() != "10.0.0.1" ||
 		assignment.GetPort() != 9191 || assignment.GetExpectedPeerUri() != "spiffe://runner" ||
 		assignment.GetAdmission() != environmentpb.RuntimeAdmission_RUNTIME_ADMISSION_SERVING || assignment.GetAcceptedBootId() != "boot-1" {
-		t.Fatalf("mapped assignment = %v", assignment)
+		t.Fatalf("mapped assignments = %v", byUID)
 	}
-	last, err := rpc.ListRuntimeAssignments(app, &environmentpb.ListRuntimeAssignmentsRequest{Limit: 1, PageToken: page.GetNextPageToken()})
-	if err != nil || len(last.GetItems()) != 1 || last.GetNextPageToken() != "" || last.GetItems()[0].GetIncarnationUid() != "" {
-		t.Fatalf("withdrawal page = %v, %v", last, err)
+	if withdrawn := byUID[string(second.UID)]; withdrawn.GetAdmission() != sandboxapi.RuntimeDraining || withdrawn.GetIncarnationUid() != "" {
+		t.Fatalf("withdrawn assignment = %v", withdrawn)
 	}
-	got, err := rpc.GetRuntimeAssignment(app, &environmentpb.GetRuntimeAssignmentRequest{EnvironmentUid: string(second.UID)})
-	if err != nil || got.GetAssignment().GetAdmission() != sandboxapi.RuntimeDraining || got.GetAssignment().GetIncarnationUid() != "" {
-		t.Fatalf("get withdrawn assignment = %v, %v", got, err)
+	denied, err := rpc.WatchRuntimeAssignments(serviceContext(t, peertls.ActionsURI), &environmentpb.WatchRuntimeAssignmentsRequest{})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := rpc.ListRuntimeAssignments(serviceContext(t, peertls.ActionsURI), &environmentpb.ListRuntimeAssignmentsRequest{Limit: 1}); status.Code(err) != codes.PermissionDenied {
-		t.Fatalf("non-App list = %v", err)
-	}
-	for _, peer := range []string{peertls.RuntimeProxyURI, peertls.ActionsURI} {
-		if _, err := rpc.GetRuntimeAssignment(serviceContext(t, peer), &environmentpb.GetRuntimeAssignmentRequest{EnvironmentUid: string(first.UID)}); status.Code(err) != codes.PermissionDenied {
-			t.Fatalf("assignment lookup by %s: %v", peer, err)
-		}
-	}
-	if _, err := rpc.ListRuntimeAssignments(app, &environmentpb.ListRuntimeAssignmentsRequest{Limit: maxLimit + 1}); status.Code(err) != codes.InvalidArgument {
-		t.Fatalf("oversized list = %v", err)
-	}
-	if _, err := rpc.GetRuntimeAssignment(app, &environmentpb.GetRuntimeAssignmentRequest{EnvironmentUid: "bad-uid"}); status.Code(err) != codes.InvalidArgument {
-		t.Fatalf("malformed UID = %v", err)
+	if _, err := denied.Recv(); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("non-App watch = %v", err)
 	}
 }
 

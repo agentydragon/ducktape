@@ -36,7 +36,7 @@ func checkResourceCaller(ctx context.Context) error {
 	return nil
 }
 
-func (s *Service) GetEnvironmentResources(ctx context.Context, request *environmentpb.GetEnvironmentResourcesRequest) (*environmentpb.GetEnvironmentResourcesResponse, error) {
+func (s *Service) environmentResources(ctx context.Context, request *environmentpb.GetEnvironmentResourcesRequest) (*environmentpb.GetEnvironmentResourcesResponse, error) {
 	if err := checkResourceCaller(ctx); err != nil {
 		return nil, err
 	}
@@ -61,7 +61,7 @@ func (s *Service) GetEnvironmentResources(ctx context.Context, request *environm
 	return s.finishEnvironmentResources(ctx, target, snapshot, results[0])
 }
 
-func (s *Service) BatchGetEnvironmentResourceSummaries(ctx context.Context, request *environmentpb.BatchGetEnvironmentResourceSummariesRequest) (*environmentpb.BatchGetEnvironmentResourceSummariesResponse, error) {
+func (s *Service) environmentResourceSummaries(ctx context.Context, request *environmentpb.BatchGetEnvironmentResourceSummariesRequest) (*environmentpb.BatchGetEnvironmentResourceSummariesResponse, error) {
 	if err := checkResourceCaller(ctx); err != nil {
 		return nil, err
 	}
@@ -252,9 +252,9 @@ func watchResources[Request, Response any](request *Request, stream grpc.ServerS
 }
 
 func (s *Service) WatchEnvironmentResources(request *environmentpb.GetEnvironmentResourcesRequest, stream grpc.ServerStreamingServer[environmentpb.GetEnvironmentResourcesResponse]) error {
-	return watchResources(request, stream, s.GetEnvironmentResources)
+	return watchResources(request, stream, s.environmentResources)
 }
 
 func (s *Service) WatchEnvironmentResourceSummaries(request *environmentpb.BatchGetEnvironmentResourceSummariesRequest, stream grpc.ServerStreamingServer[environmentpb.BatchGetEnvironmentResourceSummariesResponse]) error {
-	return watchResources(request, stream, s.BatchGetEnvironmentResourceSummaries)
+	return watchResources(request, stream, s.environmentResourceSummaries)
 }
