@@ -121,7 +121,7 @@ if (!browser) {
   exercise(112, 251, { owners: 392, reason: /unit 23 uses import/ });
 }
 // Jotai and Zustand read `import.meta.env`, which a page leaves undefined.
-// Later statements such as `new Map` need the built-ins to be the standard ones.
+// The split also reorders uses of built-ins, such as `Math.min` and `new Map`.
 exercise(112, 251, {
   owners: 392,
   units: 2816,

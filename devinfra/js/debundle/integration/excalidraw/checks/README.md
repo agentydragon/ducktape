@@ -197,11 +197,15 @@ It compares the emitted placements with the pinned owners and units. The
 publish nothing. None of these checks runs a reference startup. The Chromium
 test serves the full split.
 
-The two assumptions differ. A host sets `import.meta` for each file, and Jotai
-and Zustand read `import.meta.env`, so only the host can promise that a moved
-read sees the same value. `ecmascript` stands in for a missing proof: without
-it the check first stops at `new Map` moving ahead of an arrow function, where
-an unknown constructor could not observe the arrow.
+Both assumptions are facts about the page that the bundle cannot decide:
+
+- `import-meta-absent-env`: a host sets `import.meta` for each file. Jotai and
+  Zustand read `import.meta.env`, and those reads move to other files.
+- `ecmascript`: the split reorders uses of built-ins. `hx = new Map` runs ahead
+  of `Hi = Math.min`, `L4 = new Set(…)` and several `Object.assign` calls. If an
+  earlier script replaced `Map` with a constructor that patches `Math.min`,
+  `Hi` would differ. Only a layout that keeps these in source order could do
+  without the assumption.
 
 `operations_publication_test` exercises the deployment gate separately. It runs
 the full spec with the [Window deployment](../spec/deployment.json)
