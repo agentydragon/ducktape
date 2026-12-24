@@ -18,7 +18,6 @@ opaque world with the actual receiver and arguments. -/
 def initial (url : String) (id : Nat) : Expr :=
   .obj [.proto .null, .init (.str "url") (.str url), .init (.str "resolve") (.func (resolver id))]
 
-set_option maxHeartbeats 1000000 in
 /-- Evaluate the actual initializer in a fresh object region. The surrounding
 realm and cells, output, and the arbitrary world's entire state survive. The
 result has exactly two own data properties; its resolver captures no cells. -/
@@ -40,7 +39,8 @@ theorem initial_heap (url : String) (id : Nat) (vars : List (Name × Addr)) (rea
             ("name", .data (.str "resolve") false false true)] }
     Machine.run 20 (.expr ⟨vars, .undef, none⟩ (initial url id), []) s =
       .ok (.val (.obj a)) { s with heap := #[realm, #[record, fn]] } := by
-  rfl
+  -- `rfl` also closes this, but takes about a minute to unfold the machine.
+  cbv
 
 end CoreJS.NativeRecord
 
