@@ -294,7 +294,7 @@ async function render({
       }),
       rpcRoute(EgressAdmin.method.watchDecisions, (request, signal) => {
         egressWatches.push({ request, signal });
-        return rpcWatch([{ frame: { case: "snapshot" as const, value: { decisions: [] } } }], signal);
+        return rpcWatch([{ frame: { case: "caughtUp" as const, value: {} } }], signal);
       }),
       rpcRoute(appMethods.listModels, async () => {
         if (modelCatalogResponse) return modelCatalogResponse;
