@@ -48,7 +48,7 @@ func (s *Service) FollowSession(request *historypb.FollowSessionRequest, stream 
 	}
 	call := &followCall{
 		service: s, reader: reader, stream: stream, sessionID: sessionID, request: request, through: after,
-		view: storage.NewFollowView(request.GetView(), after),
+		view: storage.NewFollowView(request.GetView(), after, request.GetWindowHeld()),
 	}
 	initial := true
 	for {

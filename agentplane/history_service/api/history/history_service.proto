@@ -78,6 +78,11 @@ message FollowSessionRequest {
   bool follow = 6;
   // Filters for a thread view. Absent sends every entry the kinds select.
   ViewFilter view = 7;
+  // The reader already holds the window through after_cursor, as left by an earlier stream of its own
+  // that caught up: the context frames leave out the window state and the items it continues, and send
+  // only the followed items' later entries and the dependencies of the stream's entries. Needs
+  // view.window_context and an after_cursor start; otherwise INVALID_ARGUMENT.
+  bool window_held = 8;
 }
 
 message ViewFilter {
@@ -107,10 +112,10 @@ message ViewFilter {
   // Items' dependencies come only when the kinds include ITEM_STARTED, and commands' only when they
   // include COMMAND_ADMITTED.
   //
-  // On FollowSession, context frames first send the window state at the start, and the ItemStarted
-  // and later entries of items started since the latest TurnStarted and neither completed nor
-  // reconciled. Then, ahead of the first frame needing them and once per stream, they send the
-  // dependencies of the stream's entries that are at or before its start.
+  // On FollowSession, context frames first send, unless the request's window_held, the window state at
+  // the start, and the ItemStarted and later entries of items started since the latest TurnStarted and
+  // neither completed nor reconciled. Then, ahead of the first frame needing them and once per stream,
+  // they send the dependencies of the stream's entries that are at or before its start.
   //
   // On ReadSessionEvents, the response's context holds the window state where the page's first window
   // starts and the dependencies through the page's last entry that the page does not hold. An item

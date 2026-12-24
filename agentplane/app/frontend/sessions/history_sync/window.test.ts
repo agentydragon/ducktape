@@ -346,6 +346,29 @@ it("opens the next stream at once when History asks it to reconnect", async () =
   expect(history.stream.request().start).toEqual({ case: "afterCursor", value: 5n });
 });
 
+it.each<{ name: string; start: Opening }>([
+  { name: "a window followed from a cursor", start: { case: "follow", afterCursor: 4n } },
+  { name: "a window opened at the tail", start: { case: "tail", through: 9n } },
+  { name: "a window from saved Events, which may no longer match History", start: { case: "resume", saved: SAVED } },
+])("$name asks for the whole window until a stream of its own has caught up", async ({ start }) => {
+  const { history } = open(start);
+  await vi.waitFor(() => expect(history.streams).toHaveLength(1));
+  expect(history.stream.request().windowHeld).toBe(false);
+  history.send({ frame: { case: "context", value: { entries: [started(3, "test-continued")] } } });
+  // A connection lost before catching up may not have brought all of the window.
+  expect(history.stream.request().windowHeld).toBe(false);
+  history.caughtUp(100);
+  expect(history.stream.request()).toMatchObject({ start: { case: "afterCursor", value: 100n }, windowHeld: true });
+});
+
+it("keeps holding its window across a suspension", () => {
+  const { history, view } = open();
+  history.caughtUp(5);
+  view.suspend();
+  view.resume();
+  expect(history.stream.request()).toMatchObject({ start: { case: "afterCursor", value: 5n }, windowHeld: true });
+});
+
 it("folds saved Events at once, then follows on from where they end", () => {
   const { history, view } = open({
     case: "resume",

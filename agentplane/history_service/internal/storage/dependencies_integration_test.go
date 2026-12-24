@@ -27,7 +27,7 @@ func TestWindowContextSendsWhatLaterEntriesDependOnFirst(t *testing.T) {
 	)
 	follow := func(kinds []historypb.EventKind) (*FollowView, FollowPage) {
 		t.Helper()
-		view := NewFollowView(&historypb.ViewFilter{WindowContext: true}, 9)
+		view := NewFollowView(&historypb.ViewFilter{WindowContext: true}, 9, false)
 		windowContext, err := store.ReadFollowContext(t.Context(), sessionID, kinds, view, 0, 9)
 		if err != nil {
 			t.Fatal(err)

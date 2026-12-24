@@ -89,7 +89,7 @@ func TestReadsSkipDeltasTheirReadCoversCompletionsOf(t *testing.T) {
 				kinds []historypb.EventKind
 				want  []uint64
 			}{{nil, []uint64{1, 4, 5, 7, 9, 10, 11, 12}}, {text, []uint64{10, 12}}} {
-				page, err := store.ReadFollowEntries(t.Context(), sessionID, 0, test.kinds, true, NewFollowView(skip, 0))
+				page, err := store.ReadFollowEntries(t.Context(), sessionID, 0, test.kinds, true, NewFollowView(skip, 0, false))
 				if err != nil || !slices.Equal(cursors(&historypb.ReadSessionEventsResponse{Entries: page.Entries}), test.want) || page.ThroughCursor != 12 {
 					t.Errorf("follow kinds %v: %v through %d, %v, want %v", test.kinds, page.Entries, page.ThroughCursor, err, test.want)
 				}

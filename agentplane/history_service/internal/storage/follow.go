@@ -57,9 +57,16 @@ func (s *Store) ResolveFollowStart(ctx context.Context, sessionID uuid.UUID, req
 		return 0, err
 	}
 	switch request.GetStart().(type) {
-	case *historypb.FollowSessionRequest_AfterCursor, *historypb.FollowSessionRequest_Tail:
+	case *historypb.FollowSessionRequest_AfterCursor:
+	case *historypb.FollowSessionRequest_Tail:
+		if request.GetWindowHeld() {
+			return 0, invalid("held window from the tail")
+		}
 	default:
 		return 0, invalid("missing follow start")
+	}
+	if request.GetWindowHeld() && !request.GetView().GetWindowContext() {
+		return 0, invalid("held window without window context")
 	}
 	var after uint64
 	err := postgres.Transaction(ctx, s.db, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
@@ -210,15 +217,18 @@ func ContextFrames(entries []*eventlogpb.EventEntry, cuts []*historypb.BodyCut) 
 type FollowView struct {
 	filter *historypb.ViewFilter
 	budget *viewBudget
+	// The reader holds the window at the stream's start, so the stream sends no window state.
+	windowHeld bool
 	// With window_context, what the stream has sent of its entries' dependencies.
 	deps *dependencies
 }
 
-// NewFollowView applies the view to a stream that starts after the cursor.
-func NewFollowView(filter *historypb.ViewFilter, after uint64) *FollowView {
+// NewFollowView applies the view to a stream that starts after the cursor. windowHeld says the reader holds the window
+// through that cursor.
+func NewFollowView(filter *historypb.ViewFilter, after uint64, windowHeld bool) *FollowView {
 	budget := newBudget(filter)
 	budget.startRun(after + 1)
-	view := &FollowView{filter: filter, budget: budget}
+	view := &FollowView{filter: filter, budget: budget, windowHeld: windowHeld}
 	if filter.GetWindowContext() {
 		view.deps = newDependencies(after)
 	}
@@ -227,11 +237,12 @@ func NewFollowView(filter *historypb.ViewFilter, after uint64) *FollowView {
 
 // ReadFollowContext reads, from one snapshot, a page of what the stream's view needs from at or before start, the
 // cursor it starts after, after after: the followed items' entries after their held cursors, whole, and with
-// window_context the window's state, continued items, the selected items' reconciliations, and what these depend on,
-// under the view's budgets. ThroughCursor is start once none remain. Pages must share the view's start.
+// window_context, unless the reader holds the window, the window's state, continued items, the selected items'
+// reconciliations, and what these depend on, under the view's budgets. ThroughCursor is start once none remain. Pages
+// must share the view's start.
 func (s *Store) ReadFollowContext(ctx context.Context, sessionID uuid.UUID, kinds []historypb.EventKind, view *FollowView, after, start uint64) (FollowPage, error) {
 	page := FollowPage{ThroughCursor: start}
-	if after >= start || (len(view.followed()) == 0 && !view.windowContext()) {
+	if after >= start || (len(view.followed()) == 0 && !view.sendsWindow()) {
 		return page, nil
 	}
 	request := pageRequest{limit: FollowEntriesLimit, kinds: kinds, view: view.filter}
@@ -250,7 +261,7 @@ func (s *Store) ReadFollowContext(ctx context.Context, sessionID uuid.UUID, kind
 			}
 		}
 		var state []*eventlogpb.EventEntry
-		if view.windowContext() {
+		if view.sendsWindow() {
 			var turn *eventlogpb.EventEntry
 			if state, turn, err = windowState(ctx, tx, sessionID, start); err != nil {
 				return err
@@ -327,7 +338,9 @@ func (v *FollowView) followed() []*historypb.FollowedItem {
 	return v.filter.GetFollowItems()
 }
 
-func (v *FollowView) windowContext() bool { return v != nil && v.filter.GetWindowContext() }
+func (v *FollowView) sendsWindow() bool {
+	return v != nil && v.filter.GetWindowContext() && !v.windowHeld
+}
 
 func (v *FollowView) dependencies() *dependencies {
 	if v == nil {

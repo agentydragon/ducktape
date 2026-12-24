@@ -37,6 +37,9 @@ func TestFollowStarts(t *testing.T) {
 		{"beginning", &historypb.FollowSessionRequest{Start: &historypb.FollowSessionRequest_AfterCursor{}}, 0, nil},
 		{"cursor", &historypb.FollowSessionRequest{Start: &historypb.FollowSessionRequest_AfterCursor{AfterCursor: 2}}, 2, nil},
 		{"tail", &historypb.FollowSessionRequest{Start: &historypb.FollowSessionRequest_Tail{Tail: &emptypb.Empty{}}}, 4, nil},
+		{"held window", &historypb.FollowSessionRequest{Start: &historypb.FollowSessionRequest_AfterCursor{AfterCursor: 2}, View: &historypb.ViewFilter{WindowContext: true}, WindowHeld: true}, 2, nil},
+		{"held window without window context", &historypb.FollowSessionRequest{Start: &historypb.FollowSessionRequest_AfterCursor{AfterCursor: 2}, WindowHeld: true}, 0, ErrInvalidArgument},
+		{"held window from the tail", &historypb.FollowSessionRequest{Start: &historypb.FollowSessionRequest_Tail{Tail: &emptypb.Empty{}}, View: &historypb.ViewFilter{WindowContext: true}, WindowHeld: true}, 0, ErrInvalidArgument},
 		{"no start", &historypb.FollowSessionRequest{}, 0, ErrInvalidArgument},
 		{"unknown kind", &historypb.FollowSessionRequest{Start: &historypb.FollowSessionRequest_AfterCursor{}, Kinds: []historypb.EventKind{9999}}, 0, ErrInvalidArgument},
 		{"unspecified filter", &historypb.FollowSessionRequest{Start: &historypb.FollowSessionRequest_AfterCursor{}, Kinds: []historypb.EventKind{0}}, 0, ErrInvalidArgument},
@@ -240,7 +243,7 @@ func TestFollowedContextSendsEntriesAfterHeldCursorsWhole(t *testing.T) {
 	cutText := []*historypb.BodyBudget{{Field: historypb.BodyField_BODY_FIELD_TEXT}}
 	view := NewFollowView(&historypb.ViewFilter{Bodies: cutText, FollowItems: []*historypb.FollowedItem{
 		{ItemId: "reasoning-item", HeldThroughCursor: 2}, {ItemId: "unheld-item"},
-	}}, 7)
+	}}, 7, false)
 	for _, test := range []struct {
 		name  string
 		kinds []historypb.EventKind
@@ -267,7 +270,7 @@ func TestFollowedContextSendsEntriesAfterHeldCursorsWhole(t *testing.T) {
 		appendEntries(t, store, sessionID, textDelta(cursor, "reasoning-item", "é"))
 	}
 	start += FollowEntriesLimit + 1
-	view = NewFollowView(&historypb.ViewFilter{FollowItems: []*historypb.FollowedItem{{ItemId: "reasoning-item", HeldThroughCursor: 7}}}, start)
+	view = NewFollowView(&historypb.ViewFilter{FollowItems: []*historypb.FollowedItem{{ItemId: "reasoning-item", HeldThroughCursor: 7}}}, start, false)
 	var paged []uint64
 	for after := uint64(0); after < start; {
 		page, err := store.ReadFollowContext(t.Context(), sessionID, nil, view, after, start)
