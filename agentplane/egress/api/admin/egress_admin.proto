@@ -17,8 +17,9 @@ service EgressAdmin {
   rpc WatchDecisions(WatchDecisionsRequest) returns (stream WatchDecisionsResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
-  // The current redacted credential inventory, then upserts and UID-fenced removals.
-  // Ends if the credential cache becomes unavailable or authorization expires.
+  // Opens with one upsert per credential of the redacted inventory, then caught_up, then sends upserts and UID-fenced
+  // removals. Ends with reconnect_required when the service drains; fails if the credential cache becomes
+  // unavailable or authorization expires.
   rpc WatchCredentials(WatchCredentialsRequest) returns (stream WatchCredentialsResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
@@ -192,13 +193,16 @@ message CredentialRemoval {
   string name = 1;
   string uid = 2;
 }
-// Snapshot chunks are committed on caught_up, before any upserts or removals.
 // Frames contain no Secret reference or value; an impersonation credential names its ServiceAccount.
 message WatchCredentialsResponse {
   oneof frame {
+    // CLEANUP(added 2026-12-24): Remove, with readers' handling of it, once staging's egress proxy opens watches with
+    // upserts.
     CredentialSnapshot snapshot = 1;
     Credential upsert = 2;
     CredentialRemoval removed = 3;
     google.protobuf.Empty caught_up = 4;
+    // Planned renewal: the service is draining, and the client reconnects. A successful stream ends with it.
+    google.protobuf.Empty reconnect_required = 5;
   }
 }

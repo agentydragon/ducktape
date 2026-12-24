@@ -307,8 +307,8 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
   admits only those exact service SPIFFE IDs over mTLS. It requires the forward listener's TLS and
   SPIFFE client CA. Service callers gain no Rules, Identity or ServiceAccount authority. Bearers
   are rejected, including when combined with a certificate. Decision and credential watches
-  revalidate the admitted certificate without a forced lease and end on expiry or proxy drain. Credential watches send an initial snapshot followed by upserts and UID-fenced removals,
-  and end when informer health is unavailable. Their protobuf contains only public descriptions, placeholders and presentation targets;
+  revalidate the admitted certificate without a forced lease and end on expiry or proxy drain. Credential watches open with one upsert per credential and `caught_up`, then send upserts and
+  UID-fenced removals; they end with `reconnect_required` on proxy drain, and fail when informer health is unavailable. Their protobuf contains only public descriptions, placeholders and presentation targets;
   it never exposes sources or Secret values. The standard gRPC health service beside it reports
   readiness (the empty service) and liveness (`livez`) to any caller.
 - Responses contain at most 200 recent records by default, ordered by decision time then event

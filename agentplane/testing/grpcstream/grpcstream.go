@@ -46,6 +46,26 @@ func Snapshot[Chunk any, Frame interface {
 	}
 }
 
+// Opening reads a set watch's opening upserts through caught_up, in order. The next Recv reads the first change.
+func Opening[Resource any, Frame interface {
+	GetUpsert() *Resource
+	GetCaughtUp() *emptypb.Empty
+}](t testing.TB, stream receiver[Frame]) []*Resource {
+	t.Helper()
+	var items []*Resource
+	for {
+		frame := Recv(t, stream)
+		if frame.GetCaughtUp() != nil {
+			return items
+		}
+		item := frame.GetUpsert()
+		if item == nil {
+			t.Fatalf("unexpected %T before caught_up: %v", frame, frame)
+		}
+		items = append(items, item)
+	}
+}
+
 // Upsert requires the next frame to carry a resource.
 func Upsert[Resource any, Frame interface{ GetUpsert() *Resource }](t testing.TB, stream receiver[Frame]) *Resource {
 	t.Helper()
