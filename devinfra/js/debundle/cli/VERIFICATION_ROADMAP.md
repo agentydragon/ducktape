@@ -604,6 +604,9 @@ Reversing the requests must fail the schedule check. Leaving the private
 cell in the entry must fail the public export check.
 `checker_selector_resolution_e2e_test` checks split declarators, an empty
 catchall across an import and a conflicting explicit catchall claim.
+For a deferred `through_match`, compare indexed and exhaustive replay,
+check that the prefix ends at the last declarator of the matching statement
+and require an anonymous claim on the same template to fail.
 [The named export variant](fixtures/cli/bindings_prefix_rest/metadata.mjs)
 keeps both public names for a moved closure and checks their identity.
 `checker_selector_readback_test` rejects ownership of an import or export

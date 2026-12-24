@@ -838,7 +838,7 @@ def settleWithEntities (chunk : ChunkCandidates) :
     let boundPattern ← Selector.Project.bindAnchors data.pattern bindings
     let parts ← patternParts boundPattern
     makeRows context data.template data.targets data.freeNames parts data.mode data.budget
-      data.claim data.useIndex false data.exports
+      data.claim data.useIndex (candidate.identity.kind == .throughMatch) data.exports
   Selector.Deferred.settleWithEntities (chunk.entities.map (·.entity)) deferred resolveAnchor replay
 
 def settleCandidates (chunk : ChunkCandidates) : Except String (Array Selector.Resolution.Result) :=

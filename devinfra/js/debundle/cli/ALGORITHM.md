@@ -792,6 +792,9 @@ alpha-renamed patterns may have top-level gaps before the target. Reject
 a trailing gap so that skipping the implicit trailing search gap always
 leaves the target position. After alignment, `claimUnit` checks that this
 statement is anonymous and occupies one unit. Only that unit enters the row.
+When an `AST_CONTAINS_BINDING` guard settles, replay uses the candidate's
+selector kind to distinguish this check from a `through_match` endpoint.
+Both use statement alignment, but a prefix can end on a split declaration.
 
 **Startup prefixes.** For each `through_match`, take the last split ordinal
 of the unique matched statement and order endpoints by source ordinal. The

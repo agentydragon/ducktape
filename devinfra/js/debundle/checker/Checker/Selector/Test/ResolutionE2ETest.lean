@@ -166,6 +166,27 @@ public def main : IO Unit := do
   check (split.ownership.units.map (·.owner) == #[some "startup", some "startup", some "rest", some "rest"])
     "the catchall took a split declarator from the prefix"
 
+  -- Only the first packed declaration refers to the settled binding.
+  let anchor : SourceMatch := { matchSource := "const selected = 1;", kind := .bindings ⟨.local "selected", #[]⟩ }
+  let endpoint := "const DECLARATORS, value = AST_CONTAINS_BINDING(selected);"
+  let guarded : ChunkProgram := { throughInput with
+    program := (← IO.ofExcept (NativeJs.resolveSource
+      "const a = 1; const x = 0, y = a; const b = 2; const p = 0, q = b;")).program
+    modules := #[{ path := "startup", spec := {
+      sourceMatches := #[anchor], throughMatch := some endpoint, imports := some #[]
+    } }]
+  }
+  IO.ofExcept (assertIndexEquivalent #[guarded])
+  let replayed ← IO.ofExcept (resolveChunk (withRest guarded))
+  check (replayed.ownership.units.map (·.owner) ==
+      #[some "startup", some "startup", some "startup", some "rest", some "rest", some "rest"])
+    "deferred through_match must claim through the last split unit of the matching declaration"
+  let anonymous := { guarded with modules := #[{ path := "startup", spec := {
+    sourceMatches := #[anchor, { matchSource := endpoint, kind := .claimStatement none }], imports := some #[]
+  } }] }
+  let .error why := resolveChunk anonymous | throw (IO.userError "a deferred anonymous claim accepted a declaration")
+  check (why.contains "claim_statement requires one anonymous statement") why
+
   let seriesSource := "const seed = { prelude: 1, first: 2, second: 3, continuation: 4, final: 5, tail: 6 }; opaquePrelude(seed.prelude); const first = seed.first; export { first as exposed }; const second = seed.second; const opaqueContinuation = seed.continuation; const final = seed.final; export { final, tail }; import './kept.mjs'; const tail = seed.tail;"
   let seriesProgram ← IO.ofExcept (NativeJs.resolveSource seriesSource)
   let series : ChunkProgram := { throughInput with
