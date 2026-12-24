@@ -229,8 +229,8 @@ message WatchRuntimeAssignmentsResponse {
   reserved 3;
   reserved "gateways";
   // A stream opens with one upsert per assignment, then caught_up. Upserts and removals follow changes, and
-  // caught_up repeats as a checkpoint: a reader that sees none within its timeout reconnects. Reconnect starts a
-  // fresh snapshot.
+  // caught_up repeats as a checkpoint: a reader that sees none within its timeout reconnects. A reconnect opens
+  // again.
   // CLEANUP(added 2026-12-24): Remove snapshot once no replica sends it. A replica that sends snapshot chunks sends
   // the whole set before every caught_up instead, on each change and every five seconds; an empty set is caught_up
   // alone.

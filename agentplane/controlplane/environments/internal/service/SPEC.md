@@ -177,17 +177,19 @@ and accepted boot. The elected controller publishes accepted bindings; the
 [Runtime gateway](../../../../runtime_gateway/SPEC.md) watches assignments and authenticates each Runtime
 connection itself.
 
-- The App and Runtime gateway can use `WatchRuntimeAssignments`. The App displays each complete
-  replacement snapshot on the Sandboxes page. Only the App can list assignments or read one
+- The App and Runtime gateway can use `WatchRuntimeAssignments`. The App displays the current set
+  on the Sandboxes page. Only the App can list assignments or read one
   by Environment UID. Discovery grants no right to change a binding or submit work.
 - When reconciling a draining assignment, the controller publishes a boot ID only from a fresh
   authenticated snapshot matching the current target, even if the workload has lost readiness.
   Draining still blocks new work. A previous assignment alone cannot establish the boot ID.
 - An empty incarnation withdraws a route but keeps its generation. An absent assignment supplies no
   endpoint. Neither proves that compute stopped or that a disk is safe to move.
-- The [watch](runtime_assignments.go) sends a complete replacement snapshot on every change and
-  every five seconds. Consumers publish a new set only on `caught_up`; a partial snapshot
-  neither withdraws nor renews a route. Expiry of a disconnected replica's last snapshot and
+- The [watch](runtime_assignments.go) opens with one `upsert` per assignment, then `caught_up`. It
+  reads the records again on every change and every five seconds, sends upserts and removals for
+  what changed, and ends each read with `caught_up`. Consumers publish the opening only at
+  `caught_up` and take each `caught_up` as proof that their view is current; an incomplete opening
+  neither withdraws nor renews a route. Expiry of a disconnected replica's last view and
   generation checks are in the gateway contract.
 - An assignment says where a Runtime should be. It does not attest that any gateway replica can
   reach it; reachability is local gateway evidence, and one replica's observation never authorizes
