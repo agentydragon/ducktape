@@ -368,6 +368,39 @@ test("the default catchall only receives unclaimed declarations", async () => {
   }
 });
 
+test("a binding window skips inserted statements and selects the same functions as a use-site pin", async () => {
+  const first = "function first(ANYTHING, ANYTHING) { STMT_LIST; }";
+  const second = "function second(value) { return first(ARGS) + 6; }";
+  for (const [tag, between, index] of [
+    ["adjacent", "", 1],
+    ["inserted", "const u = 7; const v = 8;", 3],
+  ]) {
+    const source = `function a(x, y) { return x + 5; } ${between}
+      function b(z) { return a(z, 1) + 6; } export const result = b(3);`;
+    const attempt = (label, pattern) => {
+      const spec = `imports: []
+source_matches:
+  - match: '${pattern}'
+    bindings: [first, second]
+`;
+      return runSpec(`binding-window-${tag}-${label}`, source, [["pair", spec]], [], {
+        chunkImports: modulesOf("pair"),
+      });
+    };
+    for (const [label, pattern] of [
+      ["gap", `${first} STMT_LIST; ${second}`],
+      ["use", second],
+    ]) {
+      const { status, verdict, out } = await attempt(label, pattern);
+      assert.equal(status, 0, verdict.reason);
+      assert.deepEqual(verdict.moves[0].units, [0, index]);
+      assert.deepEqual(verdict.moves[0].members, { 0: { a: "first" }, [index]: { b: "second" } });
+      assert.equal((await import(pathToFileURL(path.join(out, "main.mjs")))).result, 14);
+    }
+    if (between) rejected(await attempt("no-gap", `${first} ${second}`), /noMatch/);
+  }
+});
+
 test("anonymous claims require a whole statement after matching the source", async () => {
   const packed = "const a=5; const b=9,c=()=>a; ";
   const result = "export const result=b+c(5);";

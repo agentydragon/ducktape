@@ -171,6 +171,13 @@ is not a place of that entity. A claimed free identifier is the entity's own
 binding, never a reference or a global. A claim of free identifiers only does
 not claim the matched statement.
 
+In a `source_matches[]` entry with `bindings`, top-level statements match
+in order and are adjacent by default. A top-level `STMT_LIST;` or
+`STMT_LIST_name;` matches zero or more intervening statements. The fixed
+statements share the same identifier correspondence across the gap.
+The gap itself contributes no bindings or claims. If several alignments
+survive reference narrowing, each target still needs a unique place.
+
 A `source_matches[]` entry with `exact: true` skips alpha-renaming: its
 identifiers must equal the chunk's. Literals, operators, member property names,
 object keys and tree structure are significant.
