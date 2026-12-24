@@ -1093,3 +1093,63 @@ The server accepted 138/223 at 4k and 249/249 at 16k. Neither rewrite
 outpaced its controls. Throughput also varied substantially on inputs
 with no draft tokens, so the precise cost of enabling lookup is
 uncertain.
+
+## 22:03–22:16 · MiniCPM5 through 120k
+
+Continue the 160k conversation with 4k steps and a checkpoint every
+8k. All seven completed requests reported zero truncation in the
+server log. Performance mode stayed active.
+
+|   Input |  Cached |   New |    TTFT | Decode tok/s |
+| ------: | ------: | ----: | ------: | -----------: |
+| 106,499 | 102,498 | 4,001 | 84.25 s |        13.77 |
+| 110,595 | 106,594 | 4,001 | 85.90 s |        13.88 |
+| 114,691 | 110,690 | 4,001 | 89.67 s |        13.48 |
+| 114,918 | 114,786 |   132 |  3.48 s |        13.34 |
+| 115,529 | 115,013 |   516 | 12.49 s |        13.32 |
+| 118,787 | 115,624 | 3,163 | 74.16 s |        12.95 |
+| 122,883 | 118,882 | 4,001 | 96.04 s |        13.09 |
+
+The memory pressure guard interrupted the next extension twice at
+27.78% and 24.22%. Between attempts the server restored the 122,978
+token slot from 994 MB in 433 ms. The GPU had about 11 GiB active
+and the host reported over 11 GiB available at both stops. This
+establishes how much history the server processed. It leaves headroom
+under desktop load, reliable recall and sustained use at 160k open.
+
+## 22:18 · Evidence for the downloaded quant families
+
+- [MoScale's Qwen4 comparison](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/discussions/65)
+  uses a 17.2 GB Unsloth UD-IQ3_XXS trunk, IQ4_NL embedding table and
+  Q4_0 KV on llama.cpp b13005. At high thinking effort the community
+  report gives 90.2% on HumanEval+ (164 problems) for both this
+  configuration and BF16. The long-context scores on 16 documents of
+  99–111k tokens were 98.8 vs 100. The model revision differs from
+  ours. The later agent comparison used a different IQ3 quantizer and
+  one problem. Keep the 17.2 GB trunk as the first Qwen4 candidate.
+- [AtomicChat's Flint 1.1 measurements](https://huggingface.co/AtomicChat/Flint-v1.1-GGUF#low-bit-iq-builds)
+  cover 16 blocks of 4,096 code tokens. Unsloth IQ3_XXS at 14.58 GB
+  matched BF16's most likely next token 60.59% of the time. The
+  18.54 GB Q3_K_XL matched 65.19% with lower mean KL divergence
+  (1.237 vs 1.855). This favors trying the larger file if the smaller
+  one has 4 GB to spare. These are distribution comparisons within
+  one report. They cannot establish a coding pass rate or rank Flint
+  against Qwen4.
+
+## 22:17–22:22 · MiniCPM5 batch and microbatch
+
+Separate the logical batch from the physical microbatch in the same Nix
+160k server. Use performance mode and generate 64 tokens per response.
+The 4,078 and 16,366 token prompts reused 0 and 6 tokens, respectively.
+The cached 16k results add 130 then 514 new tokens.
+
+| Batch | Microbatch | GPU compute | 4k TTFT | 16k TTFT | 16k tok/s | Cached TTFT at 16k | Peak memory PSI |
+| ----: | ---------: | ----------: | ------: | -------: | --------: | -----------------: | --------------: |
+|  2048 |        512 |     249 MiB |  5.61 s |  42.65 s |     30.03 |      0.93 / 2.59 s |           9.10% |
+|  2048 |        256 |     124 MiB |  6.23 s |  47.73 s |     33.95 |      0.84 / 2.46 s |          15.34% |
+|   512 |        512 |     249 MiB |  7.14 s |  45.11 s |     30.29 |      0.98 / 2.52 s |          11.87% |
+
+The first run started with more power headroom. MMIO PL1 varied from
+22–27 W in that run and 19–27 W in the other two. The apparent 2.46 s
+16k prefill gain falls within the variation seen across previous runs
+at 512. The 256 microbatch saves 125 MiB. Keep 512/512 for now.

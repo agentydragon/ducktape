@@ -26,7 +26,11 @@ adds the experimental selector
 `RUGGED_OPENCODE_MODEL=minicpm5-15b-160k rugged-opencode-offline`.
 The merged preset requires system activation. The 9.12 GB blob was
 verified and cached on Rugged at 21:16. The 160k label describes the
-allocation. Budget about 11 GiB for GPU buffers in shared memory.
+allocation. A [growing conversation](runs/2026-12-23_rugged_coding/README.md#22032216--minicpm5-through-120k)
+reached 122,883 input tokens at 13.1 tokens/s. At 115k, appending 132
+tokens cost 3.48 s to first token and 516 cost 12.49 s. Memory pressure
+stopped both attempts to go deeper. Budget about 11 GiB for GPU buffers
+in shared memory and allow extra room for other applications.
 
 The installed Qwen3.5 9B 128k profile completed the frozen OpenCode
 coding task in 92 seconds with direct tools. In a separate session it
