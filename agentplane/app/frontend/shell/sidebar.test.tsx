@@ -215,7 +215,8 @@ async function render(
       rpcRoute(AppService.method.listThreadMetadata, () => ({
         threads: listedThreads.map((row) => row.metadata),
       })),
-      rpcRoute(EnvironmentService.method.batchGetEnvironmentResourceSummaries, () => ({ items: [] })),
+      rpcWatchRoute(EnvironmentService.method.watchEnvironmentResourceSummaries, (watch) => watch.send({ items: [] }))
+        .route,
       rpcRoute(AppService.method.listModels, listModels),
       rpcRoute(dispatcher.archiveSession, archiveSession),
       rpcRoute(dispatcher.unarchiveSession, () => ({})),

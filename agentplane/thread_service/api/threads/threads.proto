@@ -28,7 +28,9 @@ service ThreadService {
   rpc EditThreadMessage(EditThreadMessageRequest) returns (EditThreadMessageResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
-  rpc WatchThread(WatchThreadRequest) returns (stream WatchThreadResponse);
+  rpc WatchThread(WatchThreadRequest) returns (stream WatchThreadResponse) {
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+  }
 }
 
 // The operator is always a participant. The initial agent cannot be replaced.
@@ -109,8 +111,11 @@ message EditThreadMessageResponse { Message message = 1; }
 message WatchThreadRequest {
   string thread_id = 1;
   int64 after_change = 2;
+  // Request a Thread checkpoint after replay and on changes including revocation.
+  bool include_thread = 3;
 }
 message WatchThreadResponse {
+  Thread thread = 2; // Only for include_thread; follows all messages through last_change.
   // Reconnect after the last applied change on clean EOF.
   Message message = 1;
 }

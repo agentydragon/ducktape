@@ -2,9 +2,6 @@ package threads
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"strings"
 
@@ -23,12 +20,6 @@ type DraftStore interface {
 	WriteDraftSequence(context.Context, threadstore.OperatorScope, uuid.UUID, uuid.UUID, uuid.UUID, string) (bool, error)
 }
 
-func draftAccountKey(operator threadstore.Operator) string {
-	data, _ := json.Marshal([2]string{operator.Issuer, operator.Subject})
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
-}
-
 func (h *Handler) ListDraftThreads(ctx context.Context, _ *apppb.ListDraftThreadsRequest) (*apppb.ListDraftThreadsResponse, error) {
 	operator, err := verifiedOperator(ctx)
 	if err != nil {
@@ -38,7 +29,7 @@ func (h *Handler) ListDraftThreads(ctx context.Context, _ *apppb.ListDraftThread
 	if err != nil {
 		return nil, status.Error(codes.Unavailable, "Could not list draft presence")
 	}
-	result := &apppb.ListDraftThreadsResponse{AccountKey: draftAccountKey(operator)}
+	result := &apppb.ListDraftThreadsResponse{AccountKey: threadstore.DraftAccountKey(operator)}
 	for _, id := range ids {
 		if _, err := h.requireSession(ctx, id); err != nil {
 			switch status.Code(err) {
@@ -59,7 +50,7 @@ func (h *Handler) draftScope(ctx context.Context, attachment *apppb.DraftAttachm
 	switch target := attachment.GetTarget().(type) {
 	case *apppb.DraftAttachment_SessionId:
 		scope, err := h.operatorScope(ctx, target.SessionId)
-		return scope, draftAccountKey(scope.Operator), err
+		return scope, threadstore.DraftAccountKey(scope.Operator), err
 	case *apppb.DraftAttachment_AuthoredThreadId:
 		return authoredDraftScope(ctx, target.AuthoredThreadId)
 	default:
@@ -76,7 +67,7 @@ func authoredDraftScope(ctx context.Context, authored string) (threadstore.Opera
 	if err != nil {
 		return threadstore.OperatorScope{}, "", err
 	}
-	account := draftAccountKey(operator)
+	account := threadstore.DraftAccountKey(operator)
 	// Reserve the empty issuer (rejected by verifiedOperator) for authored
 	// drafts. Even identical Thread and Session UUIDs have disjoint revision,
 	// replay and presence keys. The account digest includes issuer and subject.

@@ -132,6 +132,9 @@ type threadMetadataChangesFake struct {
 	unsubscribed chan struct{}
 }
 
+func (f *threadMetadataChangesFake) SubscribeKey(string, ...string) (<-chan struct{}, func(), error) {
+	return f.Subscribe()
+}
 func (f *threadMetadataChangesFake) Connected() bool { return f.connected.Load() }
 
 func (f *threadMetadataChangesFake) Subscribe(...string) (<-chan struct{}, func(), error) {

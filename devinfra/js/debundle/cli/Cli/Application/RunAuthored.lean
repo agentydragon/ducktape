@@ -256,13 +256,41 @@ private def applyResolved (input : TrialInput) (root out work : System.FilePath)
     return none
   return some (← publish run plan (numberLevels (batch.check.toList.map (·.ids.head!)) found))
 
+/-- Prepare the input graph independently of any one layout. A REPL can load
+the entry and its dependencies before it receives the first proposal. -/
+def prepareAuthoredInput (path : System.FilePath) (name : String)
+    (promises : List CoreJS.HostPromise) (profile : CoreJS.HostProfile)
+    (exactFinal : Bool) (renameMembers : Bool) (emptyMap := false)
+    (standIns := false) (collectConstructorOffsets := false) :
+    IO (List String → IO TrialInput) := do
+  let root := path.parent.getD "."
+  let parsed ← timedStage "parse" fun _ => loadModule path
+    (collectConstructorOffsets := collectConstructorOffsets) (identifierSpans := renameMembers)
+  let entry ← IO.ofExcept
+    (GraphModule.fromAST name parsed.program parsed.writtenImports parsed.constructorOffsets)
+  let deps ← IO.ofExcept (entry.dependencies.mapError fun why => s!"{name}: {why}")
+  IO.ofExcept (EsmSplit.validateModulePaths [name])
+  return fun boundSources => do
+    let files ← timedStage "discover" fun _ => discover entry deps root standIns boundSources
+      (CoreJS.HostPromise.importMetaAbsentKeys promises) emptyMap collectConstructorOffsets profile
+    let files := { files with repeatSelections := true, exactAt := if exactFinal then 1 else 0 }
+    let input : TrialInput := {
+      parsed, files, byFile := indexSources files, promises, name
+      initial := Thunk.mk fun _ =>
+        match GraphState.init promises name files with
+        | .error why => .error why
+        | .ok init => .ok ⟨init, rfl⟩
+    }
+    pure input
+
 /-- Resolve authored selectors against the very same ASTs used by Operations.
 The resulting placements stay in memory throughout the matching and move path. -/
 def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out work : System.FilePath)
     (tree : AuthoredSpec.Tree) (chunkModules : List Resolved.ChunkModule)
     (standIns : Bool) (maxImportDepth : Option Nat) (renameMembers : Bool)
     (report : IO.Ref Receipt.History) (refusal : IO.Ref (Option LogRefusal))
-    (selectorFailure : IO.Ref (Option Json)) (guarantees : ReportSink)
+    (selectorFailure : IO.Ref (Option Json)) (selectorSelection : IO.Ref (Option Json))
+    (guarantees : ReportSink)
     (trial : Option (IO.Ref (Option TrialInput))) (selectorsOnly : Bool := false) :
     IO (Option (Completion guarantees.toCheckContext true)) := do
   let some name := path.fileName | throw (IO.userError "expected an input filename")
@@ -272,24 +300,10 @@ def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out
     | none => pure none
   let prepare ← show IO (List String → IO TrialInput) from do
     if let some input := cached then return fun _ => pure input
-    let parsed ← timedStage "parse" fun _ => loadModule path (collectConstructorOffsets := guarantees.frameMap.isSome)
-      (identifierSpans := renameMembers)
-    let entry ← IO.ofExcept
-      (GraphModule.fromAST name parsed.program parsed.writtenImports parsed.constructorOffsets)
-    let deps ← IO.ofExcept (entry.dependencies.mapError fun why => s!"{name}: {why}")
-    IO.ofExcept (EsmSplit.validateModulePaths [name])
+    let load ← prepareAuthoredInput path name promises guarantees.deployment.profile guarantees.exactFinal
+      renameMembers emptyMap standIns guarantees.frameMap.isSome
     return fun boundSources => do
-      let files ← timedStage "discover" fun _ => discover entry deps root standIns boundSources
-        (CoreJS.HostPromise.importMetaAbsentKeys promises) emptyMap guarantees.frameMap.isSome guarantees.deployment.profile
-      -- SelectorReadback.execute checks one atomic batch. Display renames preserve its layout.
-      let files := { files with repeatSelections := true, exactAt := if guarantees.exactFinal then 1 else 0 }
-      let input : TrialInput := {
-        parsed, files, byFile := indexSources files, promises, name
-        initial := Thunk.mk fun _ =>
-          match GraphState.init promises name files with
-          | .error why => .error why
-          | .ok init => .ok ⟨init, rfl⟩
-      }
+      let input ← load boundSources
       if let some cache := trial then cache.set (some input)
       pure input
   -- Resolution filters import priority to owners with claims. Check the
@@ -360,7 +374,38 @@ def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out
     let origin ← timedStage "select" fun _ => fromSelector chunk (SelectorResolution.certifyWithOriginsDetailed files file input)
     emitPlacement chunk origin.checked.receipt.findings
     certified := ⟨file, input, rfl, rfl, rfl, rfl, origin⟩ :: certified
-  if selectorsOnly && trial.isSome then return none
+  if selectorsOnly && trial.isSome then
+    let rows := certified.reverse.flatMap fun chunk => Id.run do
+      let checked := chunk.origin.checked
+      let mut rows := checked.modules.toList.flatMap fun module =>
+        module.spec.members.toList.zipIdx.filterMap fun (member, index) => do
+          let [unit] := checked.index.getD member.binding.name [] | none
+          guard (chunk.origin.taken.contains unit)
+          some (Json.mkObj [
+            ("chunk", .str chunk.spec.chunk),
+            ("file", .str chunk.file),
+            ("owner", .str (module.canonicalPath.getD module.path)),
+            ("kind", .str "member"),
+            ("selectorIndex", Lean.toJson index),
+            ("unit", Lean.toJson unit),
+            ("binding", .str member.binding.name),
+            ("name", Lean.toJson (member.name.getD member.binding.name)),
+          ])
+      rows := rows ++ checked.receipt.hits.filterMap fun hit => do
+        guard (chunk.origin.taken.contains hit.ordinal)
+        some (Json.mkObj [
+          ("chunk", .str chunk.spec.chunk),
+          ("file", .str chunk.file),
+          ("owner", .str hit.target.owner),
+          ("kind", .str "source_match"),
+          ("selectorIndex", Lean.toJson hit.target.selectorIndex),
+          ("unit", Lean.toJson hit.ordinal),
+          ("binding", Lean.toJson hit.binding),
+          ("name", Lean.toJson (hit.target.names.map Prod.snd)),
+        ])
+      return rows
+    selectorSelection.set (some (.arr rows.toArray))
+    return none
   applyResolved input root out work tree certified.reverse chunkModules
     maxImportDepth renameMembers report refusal guarantees trial.isSome
 

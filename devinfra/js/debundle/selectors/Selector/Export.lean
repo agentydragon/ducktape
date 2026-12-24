@@ -88,7 +88,7 @@ structure Owner where
 structure Candidate where
   bodyIndex : Nat
   binding : Option String := none
-  deriving Repr, BEq, Ord, Inhabited
+  deriving Repr, BEq, Ord, Hashable, Inhabited
 
 structure NearMiss where
   bodyIndex : Nat
@@ -418,11 +418,9 @@ def decisionValue (program : ESTree.Program) (source : Source.Index)
     let references := if byReferences then info.references.map (·.target) else #[]
     return .resolved (← statementIndex source place.unit) (targetBinding target place) references
   | .ambiguous places =>
-    let mut candidates := #[]
-    for place in places do
-      let candidate ← placeCandidate source target place
-      if !candidates.contains candidate then candidates := candidates.push candidate
-    let orderedCandidates := candidates.toList.mergeSort (fun left right => compare left right == .lt)
+    let candidates ← places.mapM (placeCandidate source target)
+    let orderedCandidates := (Resolution.unique candidates).toList.mergeSort fun left right =>
+      compare left right == .lt
     let truncated := orderedCandidates.length > 5
     let differentiators ← if truncated then pure #[] else do
       let hints ← Selector.Diagnostics.differentiators program

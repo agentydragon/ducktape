@@ -70,7 +70,7 @@ func Run(ctx context.Context, config settings.Config) error {
 	defer db.Close()
 	db.SetConnMaxLifetime(30 * time.Minute)
 
-	wakeupHub, err := wakeups.Listen(ctx, config.DatabaseURL, threads.UpdatesChannel, session.SessionUpdatesChannel)
+	wakeupHub, err := wakeups.Listen(ctx, config.DatabaseURL, threads.UpdatesChannel, threads.DraftChannel, session.SessionUpdatesChannel)
 	if err != nil {
 		return fmt.Errorf("start PostgreSQL update listener: %w", err)
 	}
@@ -184,7 +184,7 @@ func Run(ctx context.Context, config settings.Config) error {
 		Updates: wakeupHub, DrainDone: server.DrainDone(),
 	})
 	appConfigHandler := apphttp.NewAppConfigHandler(config, policySetNames)
-	statusHandler := apphttp.NewSystemStatusHandler(serviceStatus, journalcache.Start(facadeContext, samplerStats, historyStats))
+	statusHandler := apphttp.NewSystemStatusHandler(serviceStatus, journalcache.Start(facadeContext, samplerStats, historyStats), server.DrainDone())
 	streams := streamhttp.Dependencies{
 		Auth: appAuth, SandboxNamespace: s.GetSandboxNamespace(), Sandboxes: environments,
 		Federator: federator, Console: consoleConnector, Logger: logger,

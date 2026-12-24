@@ -59,8 +59,8 @@ duplicated.
 A completed worker should put its artifact commit or branch and check results
 in its final reply whether or not it could send the message. If the reply
 could not be delivered through the inbox, the orchestrator can recover it by
-reading the worker's retained turn, for example with
-[`history/read_turns`](https://github.com/agentydragon/ducktape/blob/devel/agentplane/action_service/docs/agents/session_delegation.md)
+reading the worker's retained turn, for example with `history/list_session_turns` and
+[`history/read_session_events`](https://github.com/agentydragon/ducktape/blob/devel/agentplane/action_service/docs/agents/session_delegation.md)
 with read access to the worker's Session. Check the artifact itself
 before integrating it. This works independently of whether an inbox message
 woke the parent.

@@ -30,7 +30,7 @@ func TestSystemStatusUsesGeneratedProtoJSONAndCallerAuthentication(t *testing.T)
 	fixture := testauth.New(t)
 	authentication := fixture.Auth
 	server := newHTTPServer(authentication)
-	apphttp.NewSystemStatusHandler(checker, new(journalcache.Cache)).RegisterRoutes(server)
+	apphttp.NewSystemStatusHandler(checker, new(journalcache.Cache), server.DrainDone()).RegisterRoutes(server)
 	handler := server.Handler(authentication)
 
 	request := httptest.NewRequest(http.MethodPost, "/upstream/app"+apppb.AppService_GetSystemStatus_FullMethodName, strings.NewReader(`{}`))

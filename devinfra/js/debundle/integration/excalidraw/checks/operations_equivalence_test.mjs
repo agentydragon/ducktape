@@ -141,5 +141,9 @@ if (!process.argv.includes("--browser")) {
 exercise(112, 12, { owners: 153, units: 1667 });
 if (!process.argv.includes("--browser")) {
   exercise(112, 251, { owners: 392, reason: /unit 23 uses import/ });
-  exercise(112, 251, { keepLocationSensitive: true, owners: 336, reason: /cannot justify the Math\.min capture/ });
+  exercise(112, 251, {
+    keepLocationSensitive: true,
+    owners: 336,
+    reason: /may throw ahead of units it follows in the source/,
+  });
 }

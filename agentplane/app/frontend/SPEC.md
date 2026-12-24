@@ -17,6 +17,8 @@ verbatim bubbles; agent replies render Markdown. The composer shares the Session
 icons. Scrolling up loads older messages automatically. Only the author
 can edit a message; earlier revisions remain readable. A failed send keeps the draft and retry key
 until the draft changes. Session activity and Interrupt require a matching subscription.
+The messenger watches delivery subscriptions and applies message edits and revocation at
+Thread checkpoints. Reconnecting reloads the requested window before resuming changes.
 
 New messages use the same autosave and Drafts picker as Sessions. Drafts belong to the
 signed-in operator and authored Thread. Switching attached Sessions, leaving the Thread or
@@ -278,6 +280,10 @@ Check status and retain their original input.
 
 ## Composer drafts
 
+The composer watches changes to this operator's drafts for its attachment. Sidebar pencils
+watch Session draft changes across the account. Each watch triggers a fresh read on connection
+and after changes. Pending local writes retry even without a server notification.
+
 - Drafts are private to the signed-in operator and Thread. The picker lists saved drafts; each tab
   chooses its own editor and keeps the selected text when switching Threads. Sync updates the list,
   never the text in an open editor. Tabs that have verified the same account share pending edits
@@ -338,6 +344,8 @@ about expired deletion coverage remains after recovery.
 
 ## Sandbox resources
 
+The browser watches summaries in batches and opens a detail watch for the visible Status tab.
+
 The Sandbox status icon in the sidebar, Sandbox list, and Sandbox header has a fixed-width slot so warnings do not shift names.
 Its lower-right corner shows a red memory stick for low memory and a red disk for low space or inodes when the Environments service reports resource pressure.
 Notification counts are colored, outlined digits with no background.
@@ -361,11 +369,12 @@ controller's first unmet barrier and its resource/process identity, available ad
 journal seal identity, acknowledgement cursor, and surfaced lifecycle error. When progress belongs
 to an older generation, it is labeled as last progress and its blocker and error are withheld.
 
-The browser uses binary Connect to watch, list, create and delete retained volumes.
-List reads follow the volume UID cursor through all pages. Mutations never retry over JSON.
-The new Sandbox form fetches retained volumes automatically on open and after volume creation.
-Workspace and harness store pickers share the inventory. A failed read offers a retry without
-blocking launches using template defaults. The Volumes page (/volumes) watches all retained volumes,
+The browser uses binary Connect to watch, create and delete retained volumes. Mutations never
+retry over JSON. Both launch pickers share a watch. An unavailable selection stays visible
+and blocks launch until it becomes available again or the operator changes it. During reconnect,
+the last choices stay visible but cannot be selected. Template defaults need no inventory.
+
+The Volumes page (/volumes) watches all retained volumes,
 including attached and deleting ones, with links to the attached Sandboxes. Only the inventory
 offers deletion. An unattached volume with a pinned pending, bound, lost or missing claim can be
 deleted after confirming its full ID and storage details. The service rechecks attachment and claim
@@ -388,7 +397,8 @@ replaces the table. During reconnect the last seen rows stay visible with naviga
 
 ## System status
 
-The System page lists every component's health check first. Each service with a journal then gets
+The System page watches health checks and journal samples independently. It lists every
+component's health check first. Each service with a journal then gets
 its own section, headed by its name and status, holding that service's tables. History's and
 Sampler's sections each show the service's journal storage, its Goose schema version, why
 background migrations pause, and each background migration's state, rows updated and cursor. The

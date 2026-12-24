@@ -21,9 +21,11 @@ service AppService {
 
   // Read the health checks for services the app depends on.
   rpc GetSystemStatus(GetSystemStatusRequest) returns (GetSystemStatusResponse);
+  rpc WatchSystemStatus(GetSystemStatusRequest) returns (stream GetSystemStatusResponse);
 
   // Last successful measurements, refreshed independently of browser requests.
   rpc GetJournalStats(GetJournalStatsRequest) returns (GetJournalStatsResponse);
+  rpc WatchJournalStats(GetJournalStatsRequest) returns (stream GetJournalStatsResponse);
 
   // Browser-safe deployment settings for optional search links.
   rpc GetFrontendConfig(GetFrontendConfigRequest) returns (GetFrontendConfigResponse);
@@ -47,6 +49,8 @@ service AppService {
 
   // Private composer drafts for the authenticated operator.
   // Presence only: the sidebar never needs the contents of another Session's drafts.
+  // Initial and subsequent invalidations scoped to the authenticated operator.
+  rpc WatchDraftChanges(WatchDraftChangesRequest) returns (stream WatchDraftChangesResponse);
   rpc ListDraftThreads(ListDraftThreadsRequest) returns (ListDraftThreadsResponse);
   rpc ListThreadDrafts(ListThreadDraftsRequest) returns (ListThreadDraftsResponse);
   rpc WriteThreadDraft(WriteThreadDraftRequest) returns (WriteThreadDraftResponse);
@@ -262,6 +266,10 @@ message ThreadDraft {
   google.protobuf.Timestamp updated_at = 3;
 }
 
+message WatchDraftChangesRequest {
+  DraftAttachment attachment = 1; // Omit for the Session draft presence index.
+}
+message WatchDraftChangesResponse {}
 message ListDraftThreadsRequest {}
 
 message ListDraftThreadsResponse {

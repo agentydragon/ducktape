@@ -3,7 +3,7 @@ module
 import EsmSplit.CoreJS.Machine.Machine
 import Checker.Machine.Private
 import Checker.Machine.PrivateNumeric
-import Checker.Machine.DirectCall
+import Checker.Machine.Sites
 
 open CoreJS CoreJS.LinkedBehavior Debundle.Checker
 
@@ -42,8 +42,8 @@ private def compareDispatch {p q} (l : CheckedLink p World.probe []) (r : Checke
     Except String Addr := do
   let hidden ← hiddenCell l
   unless hidden == (← hiddenCell r) do throw "moved private binding"
-  let ⟨a, _⟩ ← MachineDirectCall.locate l 85 1
-  let ⟨b, _⟩ ← MachineDirectCall.locate r 85 1
+  let ⟨a, _⟩ ← MachineSites.firstActive l 85 1
+  let ⟨b, _⟩ ← MachineSites.firstActive r 85 1
   let _ ← MachinePrivate.checkPair hidden a b
   let some _ := StateMatch.probe b.atCall (a.atCall.assign hidden (.bool true))
     | throw "changed callback state"

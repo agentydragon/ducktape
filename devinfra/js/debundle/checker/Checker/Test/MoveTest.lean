@@ -6,7 +6,7 @@ import Checker.Test.Fixtures.PrivateRegistrationFixture
 import Checker.Machine.ExportRead
 import Checker.Machine.PrivateNumeric
 import Checker.Machine.PrivateObservation
-import Checker.Machine.DirectCall
+import Checker.Machine.Sites
 import Checker.Machine.Outer.Rows
 import Checker.Host.Branch
 import Checker.Graph
@@ -862,7 +862,7 @@ private def testDirectCallContinuation : IO Unit := do
     let .unknown (.model "deferred function host: test host") _ := Machine.runProgram World.probe [] (n + 15) p
       | throw (IO.userError "expected the machine to stop at host")
     let linked ← IO.ofExcept (checkLink p)
-    let ⟨site, reached⟩ ← IO.ofExcept (MachineDirectCall.locate linked n 1)
+    let ⟨site, reached⟩ ← IO.ofExcept (MachineSites.firstActive linked n 1)
     have _program := reached.program
     let atCall := site.atCall
     let .throw .null immediate := site.resume (.throw .null atCall)
@@ -946,8 +946,8 @@ private def testPrivateAlias : IO Unit := do
   let actual ← IO.ofExcept (checkProbePair p moved.layout.installed)
   let hidden ← hiddenCell actual.before
   unless (← hiddenCell actual.after) == hidden do throw (IO.userError "moved aliased cell")
-  let ⟨a, _⟩ ← IO.ofExcept (MachineDirectCall.locate actual.before 85 1)
-  let ⟨b, _⟩ ← IO.ofExcept (MachineDirectCall.locate actual.after 85 1)
+  let ⟨a, _⟩ ← IO.ofExcept (MachineSites.firstActive actual.before 85 1)
+  let ⟨b, _⟩ ← IO.ofExcept (MachineSites.firstActive actual.after 85 1)
   let _ ← IO.ofExcept (MachinePrivate.checkPair hidden a b)
   if (PrivateRoot.check actual hidden).isSome then
     throw (IO.userError "machine accepted an exported private alias")
@@ -974,11 +974,9 @@ private def testMovedOpenCall : IO Unit := do
     have _links := GraphState.apply_orderedLinks accepted ordered
     checkModule moved.layout.installed "worker.mjs" [0] []
     let pair ← IO.ofExcept (checkProbePair state.installed moved.layout.installed)
-    let ⟨sourceSite, left⟩ ← IO.ofExcept (MachineDirectCall.locate pair.before 85 1)
-    let ⟨movedSite, right⟩ ← IO.ofExcept (MachineDirectCall.locate pair.after 85 1)
-    let ⟨shared⟩ ← IO.ofExcept (MachineDirectCall.compareCuts sourceSite movedSite right)
+    let ⟨sourceSite, left⟩ ← IO.ofExcept (MachineSites.firstActive pair.before 85 1)
+    let ⟨movedSite, right⟩ ← IO.ofExcept (MachineSites.firstActive pair.after 85 1)
     have _programs := And.intro left.program right.program
-    have _runs := And.intro left.before shared.before
     for (program, site) in [(state.installed, sourceSite), (moved.layout.installed, movedSite)] do
       let some [("result", cell)] := exports World.probe program | throw (IO.userError "missing result export")
       unless site.argument == .num 7 && site.result == cell && site.rest.length == 1 do
@@ -1023,10 +1021,9 @@ private def testMovedPrefix : IO Unit := do
       throw (IO.userError "the first call did not move")
     have _links := GraphState.apply_orderedLinks accepted ordered
     let pair ← IO.ofExcept (checkProbePair state.installed moved.layout.installed)
-    let ⟨first, left⟩ ← IO.ofExcept (MachineDirectCall.locate pair.before 85 0)
-    let ⟨movedFirst, right⟩ ← IO.ofExcept (MachineDirectCall.locate pair.after 85 0)
-    let ⟨shared⟩ ← IO.ofExcept (MachineDirectCall.compareCuts first movedFirst right)
-    have _runs := And.intro left.before shared.before
+    let ⟨first, left⟩ ← IO.ofExcept (MachineSites.firstActive pair.before 85 0)
+    let ⟨movedFirst, right⟩ ← IO.ofExcept (MachineSites.firstActive pair.after 85 0)
+    have _runs := And.intro left.before right.before
     let some sourceCells := exports World.probe state.installed | throw (IO.userError "missing source exports")
     let some result := sourceCells.lookup "result" | throw (IO.userError "missing source result")
     for (program, call) in [(state.installed, first), (moved.layout.installed, movedFirst)] do
@@ -1090,11 +1087,15 @@ private def testExportReads (abrupt : Bool) : IO Unit := do
         let pair ← IO.ofExcept (checkProbePair graph.installed output)
         -- After live and twin, suspend invoke(bump) at the same 64-tick bound as the full run.
         let n := 49
-        let ⟨sourceSite, left⟩ ← IO.ofExcept (MachineDirectCall.locate pair.before n 2)
-        let ⟨movedSite, right⟩ ← IO.ofExcept (MachineDirectCall.locate pair.after n 2)
-        let ⟨shared⟩ ← IO.ofExcept (MachineDirectCall.compareCuts sourceSite movedSite right)
+        let sourceSite := (← IO.ofExcept (MachineSites.firstActive pair.before n 2)).cut
+        let movedSite := (← IO.ofExcept (MachineSites.firstActive pair.after n 2)).cut
+        let .isTrue scopes := (inferInstance : Decidable
+            (OrderedMachine.compatible (OrderedMachine.active pair.before) (OrderedMachine.active pair.after) = true))
+          | throw (IO.userError "unsupported machine scope")
+        have evidence := OrderedMachine.evidence (GraphState.applyKeepGoing_orderedLinks run ordered)
+          pair.before pair.after scopes
         have checked := GraphState.applyKeepGoing_machineExportRead run ordered
-          (probe := probe) resolved alias (left.before.trans shared.before.symm)
+          (probe := probe) resolved alias (evidence.before pair 64 (by omega) World.probe [])
         let observed : { obs // (∃ published, exports World.probe output = some published ∧ ("seen", live) ∈ published) ∧
             machineExitRead live (Machine.runProgram World.probe [] 64 output) = obs } :=
           ⟨machineExitRead live (Machine.runProgram World.probe [] 64 graph.installed), checked⟩

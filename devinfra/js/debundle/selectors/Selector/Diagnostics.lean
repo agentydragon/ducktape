@@ -1,5 +1,6 @@
 module
 
+public import Std
 public import EsmSplit.ESTree.Syntax
 public import Selector.Project
 
@@ -35,13 +36,13 @@ inductive TopLevelKind where
   | expressionStatement
   | statement
   | moduleDeclaration
-  deriving Repr, BEq, Ord, Inhabited
+  deriving Repr, BEq, Ord, Hashable, Inhabited
 
 inductive VarKind where
   | var
   | let_
   | const
-  deriving Repr, BEq, Ord, Inhabited
+  deriving Repr, BEq, Ord, Hashable, Inhabited
 
 inductive Feature where
   | topLevelKind (value : TopLevelKind)
@@ -55,7 +56,7 @@ inductive Feature where
   | memberProperty (value : String)
   | callCallee (value : String)
   | importSource (value : String)
-  deriving Repr, BEq, Ord, Inhabited
+  deriving Repr, BEq, Ord, Hashable, Inhabited
 
 structure Hint where
   candidateBodyIndex : Nat
@@ -69,11 +70,15 @@ structure RankedHint where
   feature : Feature
   deriving Repr, Inhabited
 
-def pushUnique (features : Array Feature) (feature : Feature) : Array Feature :=
-  if features.contains feature then features else features.push feature
+/-- One entry per feature in first encounter order, even across sibling subtrees. -/
+structure StatementFeatures where
+  seen : Std.HashSet Feature := {}
+  ordered : Array Feature := #[]
+  deriving Inhabited
 
-def pushAll (into : Array Feature) (source : Array Feature) : Array Feature :=
-  source.foldl pushUnique into
+def StatementFeatures.insert (features : StatementFeatures) (feature : Feature) : StatementFeatures :=
+  if features.seen.contains feature then features
+  else { seen := features.seen.insert feature, ordered := features.ordered.push feature }
 
 def isAnythingName (name : String) : Bool :=
   Selector.Project.isKeyword name "ANYTHING"
@@ -146,9 +151,8 @@ def featureCost : Feature → Nat
   | .boolLiteral _ => 1
   | .topLevelKind _ | .varKind _ | .functionArity _ | .importSource _ => 0
 
-def featureBefore (left right : Feature) (leftSelectivity rightSelectivity : Nat) : Bool :=
-  if leftSelectivity != rightSelectivity then leftSelectivity < rightSelectivity
-  else if stability left != stability right then stability left > stability right
+def featureBefore (left right : Feature) : Bool :=
+  if stability left != stability right then stability left > stability right
   else if anchorClass left != anchorClass right then anchorClass left < anchorClass right
   else if featureCost left != featureCost right then featureCost left < featureCost right
   else compare left right == .lt
@@ -224,62 +228,63 @@ def keyChildren (kind : String) (category : Selector.Match.Category) : Bool :=
   (kind == "Property" && category == .property) ||
   (category == .classMember && ["Constructor", "Method", "ClassProp"].contains kind)
 
-partial def subjectFeatures (subject : Selector.Match.Subject) : Array Feature := Id.run do
+partial def collectFeatures (features : StatementFeatures) (subject : Selector.Match.Subject) :
+    StatementFeatures := Id.run do
   match subject with
-  | .literal (.string value) => return #[.stringLiteral value]
-  | .literal (.number value) | .literal (.bigint value) => return #[.numberLiteral value]
-  | .literal (.bool value) => return #[.boolLiteral value]
-  | .literal _ | .identifier .. => return #[]
+  | .literal (.string value) => return features.insert (.stringLiteral value)
+  | .literal (.number value) | .literal (.bigint value) => return features.insert (.numberLiteral value)
+  | .literal (.bool value) => return features.insert (.boolLiteral value)
+  | .literal _ | .identifier .. => return features
   | .node category kind _labels children =>
-    if kind == "CallExpression" && isRegexPredicateCall children then return #[]
+    if kind == "CallExpression" && isRegexPredicateCall children then return features
     if isHoleStatement kind children || (kind == "Property" && isObjectPropertyRun children) then
-      return #[]
-    let mut features := #[]
+      return features
+    let mut features := features
     if keyChildren kind category then
       if let some key := child? children 0 then
         if let some name := staticName? key then
           let feature := if category == .classMember then .classMember name else .objectKey name
-          features := pushUnique features feature
+          features := features.insert feature
         else if let some name := privateName? key then
-          features := pushUnique features <| if category == .classMember then
+          features := features.insert <| if category == .classMember then
             .classMember ("#" ++ name) else .objectKey ("#" ++ name)
     if kind == "MemberExpression" then
       if let some property := child? children 1 then
         if let some name := staticName? property then
-          features := pushUnique features (.memberProperty name)
+          features := features.insert (.memberProperty name)
         else if let some name := privateName? property then
-          features := pushUnique features (.memberProperty ("#" ++ name))
+          features := features.insert (.memberProperty ("#" ++ name))
     if kind == "CallExpression" then
       if let some callee := child? children 0 then
         if let some name := expressionLabel? callee then
-          features := pushUnique features (.callCallee name)
+          features := features.insert (.callCallee name)
     else if kind == "ImportExpression" then
-      features := pushUnique features (.callCallee "import")
+      features := features.insert (.callCallee "import")
     for (child, index) in children.zipIdx do
       let staticKey := keyChildren kind category && index == 0 && (propertyName? child).isSome
       let moduleSource := (kind == "Import" || kind == "ExportAll" || kind == "ExportNamed") &&
         index == 0 && isStringSubject child
       if !staticKey && !moduleSource then
-        features := pushAll features (subjectFeatures child)
+        features := collectFeatures features child
     return features
 
 def topLevelFeatures (topLevel : ESTree.TopLevel) : Except String (Array Feature) := do
-  let mut features := #[.topLevelKind (topLevelKind topLevel.item)]
+  let mut features := StatementFeatures.insert {} (.topLevelKind (topLevelKind topLevel.item))
   match topLevelDecl topLevel.item with
   | some (.variable declaration) =>
     match declaration.kind with
-    | .var => features := pushUnique features (.varKind .var)
-    | .let_ => features := pushUnique features (.varKind .let_)
-    | .const => features := pushUnique features (.varKind .const)
+    | .var => features := features.insert (.varKind .var)
+    | .let_ => features := features.insert (.varKind .let_)
+    | .const => features := features.insert (.varKind .const)
     | .using | .awaitUsing => pure ()
   | some (.function_ function) =>
-    features := pushUnique features (.functionArity function.params.size)
+    features := features.insert (.functionArity function.params.size)
   | _ => pure ()
   if let .import_ declaration := topLevel.item then
     if !declaration.attributes.isEmpty then
       throw "import attributes are not supported by selector differentiator extraction"
     match declaration.source.string? with
-    | some source => features := pushUnique features (.importSource source)
+    | some source => features := features.insert (.importSource source)
     | none => throw "cannot derive selector diagnostic import-source feature"
   if let .exportNamed declaration := topLevel.item then
     if !declaration.attributes.isEmpty then
@@ -288,7 +293,7 @@ def topLevelFeatures (topLevel : ESTree.TopLevel) : Except String (Array Feature
     if !declaration.attributes.isEmpty then
       throw "export attributes are not supported by selector differentiator extraction"
   let subject ← Selector.Project.subject topLevel
-  return pushAll features (subjectFeatures subject)
+  return (collectFeatures features subject).ordered
 
 def featuresForStatement (program : ESTree.Program) (statement : Nat) : Except String (Array Feature) := do
   let some topLevel := program.body[statement]? | throw s!"selector diagnostic references missing top-level statement {statement}"
@@ -302,15 +307,15 @@ def statementAtOffset (bodySize statement : Nat) (offset : Int) : Option Nat :=
   | 1 => if statement + 1 < bodySize then some (statement + 1) else none
   | _ => none
 
-def countFeature (items : Array (Nat × Nat × Array Feature)) (feature : Feature) : Nat :=
-  items.foldl (fun count (_, _, features) => count + if features.contains feature then 1 else 0) 0
-
-def bestUniqueFeature (items : Array (Nat × Nat × Array Feature)) (itemIndex : Nat) : Option Feature := Id.run do
-  let some (_, _, features) := items[itemIndex]? | return none
-  let ranked := features.toList.mergeSort fun left right =>
-    featureBefore left right (countFeature items left) (countFeature items right)
-  return ranked.find? fun feature =>
-    countFeature items feature == 1 && stableFeature feature
+/-- All eligible features have selectivity one, so only their remaining rank
+matters. Keep the first minimum in statement order. -/
+def bestUniqueFeature (counts : Std.HashMap Feature Nat) (features : Array Feature) :
+    Option Feature := Id.run do
+  let mut best : Option Feature := none
+  for feature in features do
+    if counts[feature]? == some 1 && stableFeature feature then
+      if best.all (featureBefore feature) then best := some feature
+  return best
 
 def rankHintBefore (left right : RankedHint) : Bool :=
   if left.candidateBodyIndex != right.candidateBodyIndex then
@@ -340,12 +345,16 @@ def differentiators (program : ESTree.Program) (candidateBodyIndices : Array Nat
   for offset in ([0, -1, 1] : List Int) do
     if pending.isEmpty then break
     let mut items : Array (Nat × Nat × Array Feature) := #[]
+    let mut counts : Std.HashMap Feature Nat := {}
     for candidate in candidateIndices do
       if let some anchor := statementAtOffset program.body.size candidate offset then
-        items := items.push (candidate, anchor, ← featuresForStatement program anchor)
-    for ((candidate, anchor, _), itemIndex) in items.zipIdx do
+        let features ← featuresForStatement program anchor
+        for feature in features do
+          counts := counts.alter feature fun count => some (count.getD 0 + 1)
+        items := items.push (candidate, anchor, features)
+    for (candidate, anchor, features) in items do
       if pending.contains candidate then
-        if let some feature := bestUniqueFeature items itemIndex then
+        if let some feature := bestUniqueFeature counts features then
           pending := pending.filter (· != candidate)
           result := result.push { candidateBodyIndex := candidate, anchorBodyIndex := anchor, feature }
   return (result.toList.mergeSort rankHintBefore).toArray.map hintJson

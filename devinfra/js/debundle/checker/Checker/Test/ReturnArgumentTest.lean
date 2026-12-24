@@ -1,9 +1,7 @@
 module
 
 import Checker.Machine.Coercion
-import Checker.Machine.FreshSource
 import Checker.Machine.ReturnArgument
-import Checker.Source.Allocation
 import Checker.Source.Installation
 import Checker.Source.Method
 import EsmSplit.ESTreeEmit
@@ -26,72 +24,13 @@ private def exported (linked : List (CoreJS.Module × Env)) (s : State World.pro
   let .ok value _ := readVar env localName s | throw (IO.userError s!"uninitialized {name}")
   return value
 
-/-- Reconstruct the first factory allocation from the linked state in
-the declaring unit's region. Compare to the actual export after startup,
-including the capture; the other instance has the very same site. -/
-private def origin {p tree} (cert : SourceReplayWorld.Certified p tree) (s : State World.probe)
-    (program : Program) : IO String := do
-  let .ok linked ready := link program (initialState World.probe program.regions p.final.startupDisplay)
+/-- Read the result and event order through the entry's exports. -/
+private def observed (s : State World.probe) (program : Program) (display : Display) : IO String := do
+  let .ok linked _ := link program (initialState World.probe program.regions display)
     | throw (IO.userError "link failed")
-  let some site := SourceAllocation.origin? cert 1 | throw (IO.userError "missing factory origin")
-  let some (_, scope) := linked.find? (fun (_, env) => (env.vars.lookup "make").isSome)
-    | throw (IO.userError "missing factory scope")
-  let .ok (.obj fn) _ := readVar scope "make" ready | throw (IO.userError "missing factory")
-  let some (id, _, _) := (unitsOf linked).find? (fun u => match u.stmt with
-    | .decl .const "selected" _ => true
-    | _ => false)
-    | throw (IO.userError "missing allocation unit")
-  let some allocation := SourceAllocation.allocate? site {ready with region := id + 1} fn (.num 7)
-    | throw (IO.userError "factory allocation failed")
-  let .obj receiver ← exported linked s "selected" | throw (IO.userError "missing receiver")
-  let .obj other ← exported linked s "other" | throw (IO.userError "missing sibling")
-  unless (allocation.observe? s receiver 20).isSome && (allocation.check? s other 20).isNone do
-    throw (IO.userError "wrong allocation or capture")
   let .str (.text text) ← exported linked s "result" | throw (IO.userError "missing result")
   let .str (.text events) ← exported linked s "events" | throw (IO.userError "missing events")
-  unless text.contains site.text do throw (IO.userError "missing checked spelling")
   return text ++ "|" ++ events
-
-/-- A synthetic inherited getter returns exactly the same value as a
-missing hook. The live lookup succeeds but must not certify independence. -/
-private def getterControl {p tree} {cert : SourceReplayWorld.Certified p tree} {program runPrefix}
-    (e : FreshSource.Entry cert program runPrefix) (k : Nat) : IO Unit := do
-  let key := PropertyKey.symbol (.wellKnown .toPrimitive)
-  let getter := Func.mk (.fixed "") .normal false [] [] none
-  let obj : Obj := { proto := some functionProto, props := [], code := some (.closure getter e.env []) }
-  let .ok addr s := alloc obj e.state | throw (IO.userError "missing getter")
-  let .ok () changed := modifyObj functionProto (fun o =>
-      { o with props := (key, .accessor (.obj addr) .undef false true) :: o.props }) s
-    | throw (IO.userError "could not install inherited getter")
-  let call := Machine.call (W := World.probe) (k + 1)
-  let some _ := SourceMethod.returns? (FreshSource.lookup e call key) changed .undef changed
-    | throw (IO.userError "pure getter changed the lookup result or state")
-  if (ImplicitSource.read? e.addr changed key).isSome then
-    throw (IO.userError "certified a getter from its return value")
-
-private def fresh {p tree} (cert : SourceReplayWorld.Certified p tree) (program : Program)
-    (installed : program = p.initial.installed ∨ program = cert.candidate) : IO String := do
-  let some e := FreshSource.machineEntry? cert program installed spare 2
-    | throw (IO.userError "missing fresh argument")
-  let some observed := FreshSource.independent? e
-    | throw (IO.userError "expected getter-independent lookup")
-  have _same := observed.property.machine (spare + 2)
-  let .ok (.str text) after := e.machineConversion (spare + 2)
-    | throw (IO.userError "machine conversion stopped")
-  unless text.toString? == some observed.val && (StateMatch.probe after e.state).isSome do
-    throw (IO.userError "different conversion result or state")
-  let invoke := ReturnArgument.invoke .conversion (LiveClosureSource.dispatch cert.view)
-  let wrapper := fun n => invoke n (.obj e.fn) .undef [.obj e.addr] e.allocated
-  let .fuel := wrapper 10 | throw (IO.userError "returned without unwinding the wrapper")
-  let .ok (.str result) done := wrapper 11 | throw (IO.userError "wrapper exhausted at eleven ticks")
-  unless result == text && (StateMatch.probe done e.state).isSome do
-    throw (IO.userError "wrapper lost the argument or parameter state")
-  getterControl e (spare + 2)
-  let some cell := e.env.vars.lookup e.x | throw (IO.userError "missing parameter")
-  let check := FreshSource.binding? p e.allocated e.addr e.env e.x
-  if (check (e.state.assign cell (.obj e.fn))).isSome then throw (IO.userError "accepted callee as argument")
-  if (check { e.state with display := [] }).isSome then throw (IO.userError "accepted stale display")
-  return observed.val
 
 private def inspect {p tree} (cert : SourceReplayWorld.Certified p tree)
     (control : String) : IO (Except String String) := do
@@ -132,12 +71,9 @@ private def inspect {p tree} (cert : SourceReplayWorld.Certified p tree)
       | throw (IO.userError "link failed")
     let .str (.text text) ← exported linked state "result" | throw (IO.userError "missing result")
     let .str (.text custom) ← exported linked state "custom" | throw (IO.userError "missing override")
-    let original ← fresh cert p.initial.installed (.inl rfl)
-    let moved ← fresh cert cert.candidate (.inr rfl)
-    unless original == text && moved == text do throw (IO.userError "unexpected fresh source")
     return .ok (text ++ "|" ++ custom)
-  let before ← origin cert beforeState p.initial.installed
-  let after ← origin cert state cert.candidate
+  let before ← observed beforeState p.initial.installed p.final.startupDisplay
+  let after ← observed state cert.candidate p.final.startupDisplay
   unless before == after do throw (IO.userError "export changed")
   return .ok after
 

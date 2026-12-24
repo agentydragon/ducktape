@@ -474,3 +474,32 @@ func TestDraftSequenceFencesConcurrentInsert(t *testing.T) {
 		t.Fatalf("surviving drafts=%v, err=%v", drafts, err)
 	}
 }
+
+func TestDraftWakeups(t *testing.T) {
+	store, db, url := openStore(t)
+	scope := OperatorScope{ThreadID: uuid.New(), Operator: Operator{Issuer: "https://issuer.example", Subject: "operator"}}
+	other := scope
+	other.Subject = "other"
+	sibling := scope
+	sibling.ThreadID = uuid.New()
+	observe := wakeups.ObserveKeys(t, db, url, DraftChannel, DraftAccountKey(scope.Operator), DraftKey(scope), DraftAccountKey(other.Operator), DraftKey(other), DraftKey(sibling))
+	write := func(base, id uuid.UUID, text string, changed bool) {
+		t.Helper()
+		woke := observe(func() {
+			if _, err := store.WriteDraft(t.Context(), scope, base, id, text); err != nil {
+				t.Fatal(err)
+			}
+		})
+		for key, got := range woke {
+			want := changed && (key == DraftAccountKey(scope.Operator) || key == DraftKey(scope))
+			if got != want {
+				t.Errorf("draft wakeup %q = %t, want %t", key, got, want)
+			}
+		}
+	}
+	id := uuid.MustParse("11111111-1111-8111-8111-111100000001")
+	write(uuid.Nil, id, "hello", true)
+	write(uuid.Nil, id, "hello", false)
+	write(id, uuid.Nil, "", true)
+	write(id, uuid.Nil, "", false)
+}

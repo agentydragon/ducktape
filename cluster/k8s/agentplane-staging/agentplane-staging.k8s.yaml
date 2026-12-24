@@ -390,46 +390,6 @@ spec:
           cnpg.io/reload: "true"
       type: kubernetes.io/basic-auth
 ---
-apiVersion: generators.external-secrets.io/v1alpha1
-kind: Password
-metadata:
-  name: postgres-electric-generator
-  namespace: agentplane-staging
-spec:
-  allowRepeat: true
-  digits: 8
-  length: 40
-  noUpper: false
-  symbols: 0
----
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: postgres-electric
-  namespace: agentplane-staging
-spec:
-  dataFrom:
-    - sourceRef:
-        generatorRef:
-          apiVersion: generators.external-secrets.io/v1alpha1
-          kind: Password
-          name: postgres-electric-generator
-  refreshInterval: 8760h
-  target:
-    name: postgres-electric
-    template:
-      data:
-        dbname: app
-        host: postgres-rw.agentplane-staging.svc
-        password: "{{ .password }}"
-        port: "5432"
-        uri: postgresql://electric:{{ .password }}@postgres-rw.agentplane-staging.svc:5432/app
-        username: electric
-      metadata:
-        labels:
-          cnpg.io/reload: "true"
-      type: kubernetes.io/basic-auth
----
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -2032,11 +1992,9 @@ spec:
         passwordSecret:
           name: postgres-policy
       - ensure: present
-        login: true
+        login: false
         name: electric
-        passwordSecret:
-          name: postgres-electric
-        replication: true
+        replication: false
       - ensure: present
         login: true
         name: agentplane_reader
@@ -2229,199 +2187,6 @@ spec:
       name: pg_stat_statements
   name: policy
   owner: policy
----
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: electric
-  namespace: agentplane-staging
-automountServiceAccountToken: false
----
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  labels:
-    app.kubernetes.io/name: electric
-  name: electric
-  namespace: agentplane-staging
-spec:
-  minReadySeconds: 0
-  progressDeadlineSeconds: 600
-  replicas: 1
-  revisionHistoryLimit: 10
-  selector:
-    matchLabels:
-      cdk8s.io/metadata.addr: agentplane-electric-deployment-c86a4b11
-  strategy:
-    type: Recreate
-  template:
-    metadata:
-      labels:
-        app.kubernetes.io/name: electric
-        cdk8s.io/metadata.addr: agentplane-electric-deployment-c86a4b11
-    spec:
-      automountServiceAccountToken: false
-      containers:
-        - env:
-            - name: POSTGRES_USER
-              valueFrom:
-                secretKeyRef:
-                  key: username
-                  name: postgres-electric
-            - name: POSTGRES_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  key: password
-                  name: postgres-electric
-            - name: POSTGRES_HOST
-              valueFrom:
-                secretKeyRef:
-                  key: host
-                  name: postgres-electric
-            - name: POSTGRES_PORT
-              valueFrom:
-                secretKeyRef:
-                  key: port
-                  name: postgres-electric
-            - name: POSTGRES_DB
-              value: sandbox_service
-            - name: DATABASE_URL
-              value: postgresql://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@$(POSTGRES_HOST):$(POSTGRES_PORT)/$(POSTGRES_DB)
-            - name: ELECTRIC_DB_POOL_SIZE
-              value: "10"
-            - name: ELECTRIC_INSECURE
-              value: "true"
-            - name: ELECTRIC_PORT
-              value: "3000"
-            - name: ELECTRIC_STORAGE
-              value: fast_file
-            - name: ELECTRIC_STORAGE_DIR
-              value: /var/lib/electric
-            - name: ELECTRIC_PERSISTENT_STATE
-              value: file
-            - name: ELECTRIC_MANUAL_TABLE_PUBLISHING
-              value: "true"
-            - name: ELECTRIC_REPLICATION_STREAM_ID
-              value: agentplane_history
-            - name: ELECTRIC_MAX_SHAPES
-              value: "1024"
-          image: docker.io/electricsql/electric:1.8.1@sha256:9b4cebe2d8f51fb3ebaeb156e443ba09deaa7c9e731f146e81f7e48238bae211
-          imagePullPolicy: IfNotPresent
-          livenessProbe:
-            failureThreshold: 3
-            httpGet:
-              path: /v1/health
-              port: 3000
-              scheme: HTTP
-            initialDelaySeconds: 20
-            periodSeconds: 30
-          name: electric
-          ports:
-            - containerPort: 3000
-              name: http
-              protocol: TCP
-          readinessProbe:
-            failureThreshold: 3
-            httpGet:
-              path: /v1/health
-              port: 3000
-              scheme: HTTP
-            initialDelaySeconds: 5
-            periodSeconds: 10
-          resources:
-            limits:
-              memory: 1024Mi
-            requests:
-              cpu: 100m
-              memory: 256Mi
-          securityContext:
-            allowPrivilegeEscalation: false
-            capabilities:
-              drop:
-                - ALL
-            privileged: false
-            readOnlyRootFilesystem: false
-            runAsNonRoot: true
-          volumeMounts:
-            - mountPath: /var/lib/electric
-              name: storage
-      dnsPolicy: ClusterFirst
-      hostNetwork: false
-      nodeSelector:
-        topology.kubernetes.io/zone: hil-ovh
-      restartPolicy: Always
-      securityContext:
-        fsGroup: 65534
-        fsGroupChangePolicy: Always
-        runAsGroup: 65534
-        runAsNonRoot: true
-        runAsUser: 65534
-        seccompProfile:
-          type: RuntimeDefault
-      serviceAccountName: electric
-      setHostnameAsFQDN: false
-      shareProcessNamespace: false
-      terminationGracePeriodSeconds: 60
-      volumes:
-        - emptyDir:
-            sizeLimit: 5120Mi
-          name: storage
----
-apiVersion: v1
-kind: Service
-metadata:
-  labels:
-    app.kubernetes.io/name: electric
-  name: electric
-  namespace: agentplane-staging
-spec:
-  externalIPs: []
-  ports:
-    - name: http
-      port: 3000
-      protocol: TCP
-      targetPort: 3000
-  selector:
-    cdk8s.io/metadata.addr: agentplane-electric-deployment-c86a4b11
-  type: ClusterIP
----
-apiVersion: cilium.io/v2
-kind: CiliumNetworkPolicy
-metadata:
-  name: electric
-  namespace: agentplane-staging
-spec:
-  egress:
-    - toEndpoints:
-        - matchLabels:
-            k8s-app: kube-dns
-            k8s:io.kubernetes.pod.namespace: kube-system
-      toPorts:
-        - ports:
-            - port: "53"
-              protocol: UDP
-            - port: "53"
-              protocol: TCP
-    - toEndpoints:
-        - matchLabels:
-            k8s:cnpg.io/cluster: postgres
-            k8s:io.kubernetes.pod.namespace: agentplane-staging
-      toPorts:
-        - ports:
-            - port: "5432"
-              protocol: TCP
-  endpointSelector:
-    matchLabels:
-      app.kubernetes.io/name: electric
-  ingress:
-    - fromEndpoints:
-        - matchLabels:
-            app.kubernetes.io/name: app
-            k8s:io.kubernetes.pod.namespace: agentplane-staging
-      toPorts:
-        - ports:
-            - port: "3000"
-              protocol: TCP
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -4771,8 +4536,8 @@ spec:
               - resume
             history:
               - get_session_summary
+              - list_session_turns
               - read_session_events
-              - read_turns
               - wait_for_turn
             sessions:
               - cancel_input
@@ -7673,7 +7438,6 @@ data:
     policy_service_target: policy-controller.agentplane-staging.svc.cluster.local:8083
     history_service_target: history-service.agentplane-staging.svc.cluster.local:8080
     listen_address: 0.0.0.0:8080
-    electric_url: http://electric.agentplane-staging.svc:3000/
     oidc:
       issuer: https://auth.allegedly.works/application/o/agentplane-staging/
       public_base_url: https://agentplane-staging.allegedly.works
@@ -8289,14 +8053,6 @@ spec:
       toPorts:
         - ports:
             - port: "8080"
-              protocol: TCP
-    - toEndpoints:
-        - matchLabels:
-            app.kubernetes.io/name: electric
-            k8s:io.kubernetes.pod.namespace: agentplane-staging
-      toPorts:
-        - ports:
-            - port: "3000"
               protocol: TCP
     - toEndpoints:
         - matchLabels:
@@ -9101,22 +8857,23 @@ data:
     If the task requires a target outside that view, inspect the live catalog for an Action offering
     service authority. Submit a separate request for the narrowest read that answers the question;
     include the target and the reason for wider access in its title or description. Use the identifiers
-    its schema requires. For example, `history/read_turns` takes a Session UUID without a Sandbox
-    lookup. Approval allows the Action to use its service
+    its schema requires. For example, `history/list_session_turns` takes a Session UUID without a
+    Sandbox lookup. Approval allows the Action to use its service
     principal; the backend still enforces that principal's grants and the request's target and filters.
 
     For a retained thread whose Session UUID you already have, first inspect
-    `agentplane actions show history/read_turns`. If it offers an `action_service` profile with ID
-    `action_service`, a scoped request for the first page is:
+    `agentplane actions show history/list_session_turns`. If it offers an `action_service` profile with
+    ID `action_service`, a scoped request for its newest turns is:
 
     ```sh
-    agentplane actions submit history/read_turns --profile action_service \
-      --title 'Read the requested Session history' \
-      --arguments '{"session_id":"11111111-1111-4111-8111-111111111111","count":20}'
+    agentplane actions submit history/list_session_turns --profile action_service \
+      --title 'List the requested Session turns' \
+      --arguments '{"session_id":"11111111-1111-4111-8111-111111111111","limit":20}'
     ```
 
     Use the actual Session UUID and describe the purpose of the read for the operator. Follow the
-    returned Action request ID; a pending receipt contains no turns.
+    returned Action request ID; a pending receipt contains no turns. Read the turns you need with
+    `history/read_session_events` under the same profile.
 
     Choose a returned `target` and refresh it with `environments__get` (CLI: `agentplane environments get`).
     Keep the UID; a replacement with the same name has a different UID and is a different target.
@@ -9231,14 +8988,14 @@ data:
     ```json
     {
       "session_id": "11111111-1111-4111-8111-111111111111",
-      "after_cursor": "<through_cursor from the previous history__read_turns>",
+      "after_cursor": "<through_cursor from the previous history__list_session_turns>",
       "wait_seconds": 30
     }
     ```
 
     A wait that ends without a completion still succeeds: it reports `completed: false` with the cursor
-    reached, which becomes the next `after_cursor`. A completed wait names the turn and its status; the
-    final assistant message comes from the retained turn. Whether the Dispatcher delivered this command
+    reached, which becomes the next `after_cursor`. A completed wait names the turn and its status; its
+    final assistant message is in the turn's events. Whether the Dispatcher delivered this command
     is its own read, `sessions__get_dispatch`:
 
     ```json
@@ -9251,19 +9008,43 @@ data:
     { "session_id": "11111111-1111-4111-8111-111111111111" }
     ```
 
-    Pass that input to `sessions__get_session` and to `history__get_session_summary`. Call
-    `history__read_turns` for retained turns; if a result has `next_cursor`, pass it as `page_cursor` on
-    the next call:
+    Pass that input to `sessions__get_session` and to `history__get_session_summary`. List retained
+    turns, newest first, with `history__list_session_turns`; pass the oldest listed `turn_id` as
+    `before_turn_id` to list further back:
 
     ```json
-    { "session_id": "11111111-1111-4111-8111-111111111111", "count": 20 }
+    { "session_id": "11111111-1111-4111-8111-111111111111", "limit": 20 }
     ```
 
-    If a page reports an `error`, its turns may be partial. A retry can repeat the unfinished turn
-    because the continuation starts after the last completed turn. If the same error and cursor recur,
-    stop paging. For `DataLoss`, inspect `history__read_session_events` under the same authority with
-    the Session UUID, the page's `through_cursor` as the decimal string `after_cursor`, and a small
-    `limit`. This reads raw events after the last covered position. Report any missing coverage.
+    Each turn has its `turn_id`, `first_cursor`, `completed_cursor` (absent while it runs), `status`,
+    and retained entry `counts` by kind. Read chosen turns with `history__read_session_events`, cutting
+    tool output short:
+
+    ```json
+    {
+      "session_id": "11111111-1111-4111-8111-111111111111",
+      "turns": { "turn_ids": ["<turn_id>"] },
+      "limit": 200,
+      "kinds": [
+        "EVENT_KIND_HARNESS_USER_MESSAGE_CONFIRMED",
+        "EVENT_KIND_TURN_STARTED",
+        "EVENT_KIND_ITEM_STARTED",
+        "EVENT_KIND_TOOL_ARGUMENTS",
+        "EVENT_KIND_ITEM_COMPLETED",
+        "EVENT_KIND_TURN_COMPLETED"
+      ],
+      "view": { "bodies": [{ "field": "BODY_FIELD_TOOL_OUTPUT", "max_bytes": 2048, "prefix_bytes": 512 }] }
+    }
+    ```
+
+    Entries come in cursor order. `harness_user_message_confirmed` carries each input the harness
+    received, with the command IDs it came from. Each `item_started` names its item's `kind`; the
+    `item_completed` text of the turn's last `ITEM_KIND_ASSISTANT_TEXT` item is its final assistant
+    message. `cuts` lists the bodies a budget shortened: read such an item whole with
+    `"items": {"item_ids": ["<item_id>"]}` and no `view`. A page holding `limit` entries may stop inside
+    the turn: continue with its last entry's cursor as `after_cursor`, keeping `kinds`, and stop at the
+    turn's `completed_cursor`. `removed` lists ranges History no longer retains; report any missing
+    coverage.
 
     For another instruction, submit a new command UUID and wait from the cursor you already read.
     Inputs can share a turn, so correlate delivery by command ID. Preserve coverage, gaps, and errors
@@ -9281,7 +9062,8 @@ data:
 
     Put the substituted `sessions__create` input in `create-session.json` first. Then use
     `sessions/submit_input`, `history/wait_for_turn`, `sessions/get_dispatch`, `sessions/get_session`,
-    `history/get_session_summary`, and `history/read_turns` with their respective recipe inputs.
+    `history/get_session_summary`, `history/list_session_turns`, and `history/read_session_events` with
+    their respective recipe inputs.
     Retain each submission's Action idempotency key and request ID as well as the Session and command IDs.
     These operations require Action access and follow its approval policy. For direct Dispatcher operations,
     see `agentplane session-dispatcher --help`.
@@ -9310,8 +9092,9 @@ data:
       interruption is not rollback of effects.
     - If creation's reply is uncertain, read `sessions__get_session` and `history__get_session_summary`
       with the same Session UUID. If input's reply is uncertain, read `sessions__get_dispatch` with the
-      same command UUID to learn whether delivery started, then `history__read_turns` or
-      `history__wait_for_turn` for the turn itself. Continue read-only reconciliation and inspect any
+      same command UUID to learn whether delivery started, then `history__wait_for_turn` or
+      `history__read_session_events` with `"commands": {"command_ids": ["<command_id>"]}` for the
+      input's admission and the entries settling it. Continue read-only reconciliation and inspect any
       observed effects; never send the uncertain work again under a new ID. A refused read, an elapsed
       wait, or a failed page read leaves the outcome unresolved.
 
@@ -9829,8 +9612,8 @@ data:
     A completed worker should put its artifact commit or branch and check results
     in its final reply whether or not it could send the message. If the reply
     could not be delivered through the inbox, the orchestrator can recover it by
-    reading the worker's retained turn, for example with
-    [`history/read_turns`](https://github.com/agentydragon/ducktape/blob/devel/agentplane/action_service/docs/agents/session_delegation.md)
+    reading the worker's retained turn, for example with `history/list_session_turns` and
+    [`history/read_session_events`](https://github.com/agentydragon/ducktape/blob/devel/agentplane/action_service/docs/agents/session_delegation.md)
     with read access to the worker's Session. Check the artifact itself
     before integrating it. This works independently of whether an inbox message
     woke the parent.
@@ -12795,12 +12578,12 @@ data:
               - action_service
               - caller_identity
             direct_tool_profile_id: caller_identity
-          read_session_events:
+          list_session_turns:
             allowed_profiles:
               - action_service
               - caller_identity
             direct_tool_profile_id: caller_identity
-          read_turns:
+          read_session_events:
             allowed_profiles:
               - action_service
               - caller_identity
@@ -12812,8 +12595,8 @@ data:
             direct_tool_profile_id: caller_identity
         direct_tools:
           - get_session_summary
+          - list_session_turns
           - read_session_events
-          - read_turns
           - wait_for_turn
       home_assistant:
         title: Home Assistant MCP

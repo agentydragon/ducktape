@@ -27,11 +27,9 @@ public def main : IO Unit := do
   let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
   let some [i] := ExchangeScript.scriptFor work.rows.before.units work.rows.after.units
     | throw (IO.userError "expected one exchange position")
-  let .error raw := MachineExchange.checkStepsFor
+  let .ok _ := MachineExchange.checkStepsFor
       (LinkedExchange.step? pair.before.ready) work.left work.right (some [i])
-    | throw (IO.userError "raw adjacent replay unexpectedly certified the allocation")
-  unless raw.units == [1,2] do
-    throw (IO.userError "raw replay lost the crossed read and allocation")
+    | throw (IO.userError "adjacent replay lost the read beside an allocation")
   unless i == 1 do throw (IO.userError "wrong script position")
   unless plan.checkedFor?.isSome do throw (IO.userError "lost the all-budget checkpoint")
   let atBound (route : Option (MachineRoute p q)) := MachineRoute.before? [] pair.before pair.after 0 route
@@ -49,6 +47,8 @@ public def main : IO Unit := do
   if (Compose.compareScript? work.pair.before.ready [seed, changed, pivot]
         [seed, pivot, changed] (some [i])).isSome then
     throw (IO.userError "accepted a read of the moved allocation")
+  if (LinkedExchange.step? work.pair.before.ready [seed] changed pivot).isSome then
+    throw (IO.userError "adjacent replay accepted a read of the moved allocation")
   for n in [:5] do
     for (units, ready) in [(unitsOf pair.before.linked, pair.before.ready),
         (unitsOf pair.after.linked, pair.after.ready)] do

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from "react";
 import { MemoryRouter } from "react-router";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 
 import { cleanupMounted, renderWithMantine } from "../../../../util/frontend/testing/react";
 import * as sessionsLive from "../sessions/live";
@@ -40,10 +40,6 @@ const liveSandboxData: { snapshot: { environments: EnvironmentDescriptor[] } | n
   snapshot: { environments: [] },
 };
 
-beforeEach(() => {
-  vi.spyOn(sandboxClient, "listVolumes").mockResolvedValue([]);
-});
-
 afterEach(async () => {
   await cleanupMounted();
   liveSandboxData.snapshot = { environments: [] };
@@ -63,7 +59,15 @@ CREATED_INVENTORY.observedState!.phase = EnvironmentPhase.CREATING;
 // What the app serves when its configuration leaves the new-Sandbox defaults unset.
 const UNSET_DEFAULTS: NewSandboxDefaults = create(NewSandboxDefaultsSchema);
 
-async function render(newSandboxDefaults: NewSandboxDefaults = UNSET_DEFAULTS, identityNames: string[] = []) {
+async function render(
+  newSandboxDefaults: NewSandboxDefaults = UNSET_DEFAULTS,
+  identityNames: string[] = [],
+  initialVolumes: Volume[] = []
+) {
+  const volumes = rpcWatchRoute(EnvironmentService.method.watchVolumes, (watch) => {
+    watch.send({ frame: { case: "snapshot", value: { volumes: initialVolumes } } });
+    watch.send({ frame: { case: "snapshotComplete", value: {} } });
+  });
   const assignments = rpcWatchRoute(EnvironmentService.method.watchRuntimeAssignments, (watch) =>
     watch.send({ frame: { case: "snapshotComplete", value: {} } })
   );
@@ -81,7 +85,7 @@ async function render(newSandboxDefaults: NewSandboxDefaults = UNSET_DEFAULTS, i
     watch.send({ frame: { case: "snapshot", value: liveSandboxData.snapshot } });
     watch.send({ frame: { case: "snapshotComplete", value: {} } });
   });
-  vi.stubGlobal("fetch", rpcFetch([identities.route, inventory.route, assignments.route]));
+  vi.stubGlobal("fetch", rpcFetch([identities.route, inventory.route, assignments.route, volumes.route]));
   const onOpen = vi.fn();
   const preset = create(SandboxPresetSchema, {
     name: "test-preset",
@@ -113,7 +117,7 @@ async function render(newSandboxDefaults: NewSandboxDefaults = UNSET_DEFAULTS, i
     </MemoryRouter>
   );
   await choose(container, "Launch preset", "Test preset");
-  return { container, onOpen, identities: identities.served, inventory: inventory.served };
+  return { container, onOpen, volumes: volumes.served, identities: identities.served, inventory: inventory.served };
 }
 
 function input(container: HTMLElement, label: string): HTMLInputElement {
@@ -684,7 +688,6 @@ it("only submits confirmed unused volumes and continues after a per-volume refus
   await act(async () => confirm.click());
   expect(remove.mock.calls).toEqual([["workspace"], ["unused"]]);
   expect(container.querySelector('[role="alert"]')?.textContent).toContain("workspace. Now attached");
-  expect(sandboxClient.listVolumes).not.toHaveBeenCalled();
 });
 
 it("observes claim changes after an unconfirmed delete and lets the operator finish it explicitly", async () => {
@@ -712,54 +715,73 @@ it("observes claim changes after an unconfirmed delete and lets the operator fin
   await act(async () => volumeButton(container, "Retry deleting volume volume-a").click());
   await act(async () => confirm().click());
   expect(remove).toHaveBeenCalledTimes(2);
-  expect(sandboxClient.listVolumes).not.toHaveBeenCalled();
   await act(async () => watch.send({ frame: { case: "removed", value: { uid: request.uid } } }));
   expect(container.textContent).toContain("No retained volumes.");
   expect(container.querySelector('[role="alert"]')).toBeNull();
 });
 
-it("recovers both volume pickers after a failed inventory read", async () => {
-  vi.mocked(sandboxClient.listVolumes).mockRejectedValueOnce(new Error("Unavailable"));
-  const { container } = await render();
-  expect(volumeButton(container, "Choose Workspace volume").disabled).toBe(true);
-  const retry = [...container.querySelectorAll("button")].find((node) => node.textContent === "Retry");
-  await act(async () => retry!.click());
-  expect(volumeButton(container, "Choose Workspace volume").disabled).toBe(false);
-  expect(volumeButton(container, "Choose Harness store").disabled).toBe(false);
+it("blocks an unavailable selection but lets the operator switch to defaults while offline", async () => {
+  const { container, volumes } = await render();
+  const disk = create(VolumeSchema, {
+    request: { uid: "external", purpose: "Workspace" },
+    claimUid: "owned",
+    backingState: "Bound",
+  });
+  await act(async () => volumeButton(container, "Choose Workspace volume").click());
+  await act(async () => volumes[0]!.send({ frame: { case: "upsert", value: disk } }));
+  await act(async () => volumeButton(container, "Select external").click());
+  await type(input(container, "Name"), "picked");
+  const launch = [...container.querySelectorAll("button")].find((b) => b.textContent === "New sandbox")!;
+  expect(launch.disabled).toBe(false);
+  await act(async () => volumes[0]!.send({ frame: { case: "upsert", value: { ...disk, environmentUid: "another" } } }));
+  expect(launch.disabled).toBe(true);
+  expect(container.textContent).toContain("selected workspace volume is unavailable");
+  await act(async () => volumes[0]!.send({ frame: { case: "upsert", value: disk } }));
+  expect(launch.disabled).toBe(false);
+  await act(async () => volumes[0]!.drop());
+  expect(launch.disabled).toBe(true);
+  expect(volumeButton(container, "Choose Harness store").disabled).toBe(true);
+  await act(async () =>
+    [...container.querySelectorAll("button")].find((b) => b.textContent === "Use template default")!.click()
+  );
+  expect(launch.disabled).toBe(false);
 });
 
 it("passes only available retained slots to the launch request", async () => {
-  vi.mocked(sandboxClient.listVolumes).mockResolvedValue([
-    create(VolumeSchema, {
-      request: {
-        uid: "tree",
-        purpose: "Workspace",
-        layout: "DirectoryTree",
-        storageClass: "hdd",
-        capacityBytes: 10737418240n,
-      },
-      claimUid: "a",
-      backingState: "Bound",
-    }),
-    create(VolumeSchema, {
-      request: {
-        uid: "store",
-        purpose: "HarnessStore",
-        layout: "DirectoryTree",
-        storageClass: "ssd",
-        capacityBytes: 10737418240n,
-      },
-      claimUid: "b",
-      backingState: "Pending",
-    }),
-    create(VolumeSchema, {
-      request: { uid: "busy", purpose: "HarnessStore", layout: "DirectoryTree", storageClass: "ssd" },
-      claimUid: "c",
-      backingState: "Bound",
-      environmentUid: "other",
-    }),
-  ]);
-  const { container } = await render();
+  const { container } = await render(
+    UNSET_DEFAULTS,
+    [],
+    [
+      create(VolumeSchema, {
+        request: {
+          uid: "tree",
+          purpose: "Workspace",
+          layout: "DirectoryTree",
+          storageClass: "hdd",
+          capacityBytes: 10737418240n,
+        },
+        claimUid: "a",
+        backingState: "Bound",
+      }),
+      create(VolumeSchema, {
+        request: {
+          uid: "store",
+          purpose: "HarnessStore",
+          layout: "DirectoryTree",
+          storageClass: "ssd",
+          capacityBytes: 10737418240n,
+        },
+        claimUid: "b",
+        backingState: "Pending",
+      }),
+      create(VolumeSchema, {
+        request: { uid: "busy", purpose: "HarnessStore", layout: "DirectoryTree", storageClass: "ssd" },
+        claimUid: "c",
+        backingState: "Bound",
+        environmentUid: "other",
+      }),
+    ]
+  );
   const post = vi.spyOn(sandboxClient, "launchEnvironment").mockResolvedValue(CREATED as never);
   const click = async (label: string) => {
     const button = [...container.querySelectorAll("button")].find((node) => node.textContent === label);

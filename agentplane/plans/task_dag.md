@@ -2889,7 +2889,6 @@ flowchart TD
     JOURNAL_STORAGE_DESIGN[Decision: efficient retained event storage]
     JOURNAL_STORAGE_BASELINE -->|measured baseline for final comparison| JOURNAL_STORAGE_DESIGN
     JOURNAL_REPRESENTATION_DESIGN[Decision, unscheduled: History as stored journals]
-    AGENT_HISTORY_THIN_READS[Ready: thin agent History reads, read_turns removed]
     ELECTRIC_REMOVAL[Hold: remove Electric after the browser cutover's rollback window]
     NATIVE_HARNESS_INTERFACES_DESIGN[Decision, unscheduled: native harness interfaces past the Runtime]
     JOURNAL_REPRESENTATION_DESIGN -. if (a): journal view before the Runtime stops deriving Events .-> NATIVE_HARNESS_INTERFACES_DESIGN
@@ -3155,15 +3154,6 @@ half would follow
 journal view. **Open question:** where the neutral-command translator lives long-term; revisit when
 a feature such as driver-hosted tools crosses the common set.
 
-### `AGENT_HISTORY_THIN_READS` — thin agent History reads; remove `read_turns`
-
-**Ready.** Rollout step 3. Operator, 2026-12-23 22:19 UTC: Action
-Service actions should be "thin wrappers around history grpcs". `history/read_session_events`
-passes the selection and view filter through; a new `history/list_session_turns` wraps
-`ListSessionTurns`; `history/read_turns`, `ReadTurns` and `TurnProjection` go, and the agent guides
-and the App's `read_turns` rendering move to `read_session_events`. **Exit:** no Action Service
-code reshapes History responses.
-
 ### `ELECTRIC_REMOVAL` — remove Electric
 
 **Hold: a short rollback window after the browser cutover (#27530), which moved the thread view
@@ -3291,7 +3281,7 @@ ended and why, and what ended it. Where they are on devel (a428a59):
   or from the sampler's provider and execution failures; PROCESS_LOST from a harness exit or Runtime
   restart during the turn.
 - History folds only the status into `SessionSummary.last_turn_status`. The App's turn-error mark
-  and `get_session` read it; the App timeline and `read_turns` show the error from the event.
+  and `get_session` read it; the App timeline shows the error from the event.
 - The [HarnessHost Session status](../harness_host/README.md#session-status) carries the active turn and pending commands,
   not how turns ended.
 

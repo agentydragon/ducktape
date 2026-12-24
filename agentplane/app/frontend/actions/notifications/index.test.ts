@@ -146,7 +146,6 @@ describe("action notification formatting", () => {
     ["history", "get_session_summary", "Read Session summary"],
     ["history", "read_session_events", "Read Session events"],
     ["history", "list_session_turns", "List Session turns"],
-    ["history", "read_turns", "Read Session turns"],
     ["history", "wait_for_turn", "Wait for a Session turn"],
   ])("formats %s / %s", (group, name, title) => {
     expect(

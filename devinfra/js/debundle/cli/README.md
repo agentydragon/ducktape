@@ -197,9 +197,66 @@ exclude `--frame-map`, `--max-import-depth` and `--report-exchanges`.
 For selector edits, use the same arguments and JSON with
 `--selector-batch` in place of `--trial-batch`. Each successful row has
 `status: "provisional"` and `scope: "selectors"`. This catches unmatched
-patterns and overlapping claims before planning. A successful row can
-still fail scheduling, linking, renaming or publication. Use the full
-command with an output directory for a file verdict.
+patterns and overlapping claims before planning. Each successful row also
+contains a `selection` array with one record for each resolved selector
+target: `chunk`, `owner`, `kind` (`member` or `source_match`), `selectorIndex`,
+`file`, `unit`, `binding`, and readable `name` (null for an anonymous
+statement claim). Only claimed units appear; private helper units do not.
+Compare these records across rows to see which units and bindings each owner
+actually claims. `selectorIndex` is zero-based within the corresponding
+selector list. A successful row can still fail scheduling, linking, renaming
+or publication. Use the full command with an output directory for a file
+verdict.
+
+### Try layouts interactively
+
+When the next selector edit depends on the previous verdict, start
+`debundle --repl main.js`. The REPL runs equivalence trials only. It rejects
+host, deployment and publication options. Keep the process open while you edit
+the spec. Once it reports `ready`, the entry and its transitive dependency
+graph are fixed for the session; restart after changing source or analysis
+settings. Use `--renames=on` before `--repl` to enable renames for every trial.
+If graph loading fails, the CLI reports the reason to stderr and exits without
+a `ready` event.
+
+Read the first JSON line on stdout before sending requests. It contains a
+session-specific snapshot:
+
+```json
+{ "event": "ready", "version": 1, "snapshot": "snapshot-123" }
+```
+
+Send one JSON object per line on stdin, including the final newline. Each
+request needs a string `id`, `op: "try"`, the current `snapshot`, a spec path,
+a modules root and a `chunks` array using the same `ID=MODULE` syntax as
+`--chunk`:
+
+```json
+{
+  "id": "42",
+  "op": "try",
+  "snapshot": "snapshot-123",
+  "spec": "config.yaml",
+  "modules": "modules",
+  "chunks": ["main=main.js"]
+}
+```
+
+Each request reloads the spec and selector YAML. By default it searches the
+configured roots under `modules`; add a `manifest` path to name the exact
+selector files. A request may change the layout, selectors and chunk bindings,
+but the entry graph remains the one loaded when the session became ready.
+
+Read one flushed `result` line from stdout per request. It echoes the `id`
+and current snapshot. `provisional` and `rejected` include the full verdict;
+each trial starts from the original graph even after an error or refusal. An
+`error` status indicates malformed JSON, an unknown operation, a stale snapshot
+or another request-shape problem. Read its `reason`, correct the request and
+continue the same session.
+
+Trials skip startup and publish no files. Run the chosen spec with
+`--equivalence-only` and an output directory, then exercise the emitted entry
+before crediting the split.
 
 The CLI flushes progress and findings to stderr as JSON lines. Read stdout
 for the verdict. A `progress` event names the stage starting; a `finding`
@@ -2160,6 +2217,8 @@ For a declaration that captures the method, Debundle also checks its order in
 both linked schedules. Inert declarations, literal initializers and closure
 creation cannot change the method. For any other crossing, the schedule must
 check without stable host reads: a call or write through an alias may replace it.
+A refusal reports the step that failed. It names the method only if that step
+involves a unit that reads it.
 See the [runnable example](fixtures/writable_intrinsic/README.md).
 
 When startup installs a stable host property read, it declines a write to

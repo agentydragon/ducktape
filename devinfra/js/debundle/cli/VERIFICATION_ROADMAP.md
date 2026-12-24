@@ -432,7 +432,8 @@ alone could miss.
   and `checker_machine_footprint_axioms_test`.
 - [Statement footprints](ALGORITHM.md#statement-footprints): run
   `checker_machine_footprint_test` and `corpus_captures_test`. After an opaque
-  host call, a constant may pass a local read or call. Refuse a call passing
+  host call, a constant may pass a local read or call. Writes that meet may
+  swap only if the final value is the same. Refuse a call passing
   a read of the binding it writes, a read of an object the host received, and any
   move across the host call. Audit `checker_machine_footprint_axioms_test`.
 - [Two live aliases](debug/plain_trust/README.md) start at zero. Check
@@ -559,8 +560,8 @@ entry too would change its value to 15. Reject that layout.
   The [selector checks](../checker/Checker/Selector/Realization.lean) now share
   the staged decode. Audit `verifyDecode` and `checkSites` with
   `graph_realization_axioms_test`. Keep `operations_selector_realization_test`
-  and `selector_bindings_test` for stale locations and spelling: distinct
-  printed names can restore to one original name. Recheck stand-in preview
+  for stale locations and spelling: distinct printed names can restore to
+  one original name. Recheck stand-in preview
   and strict refusal with `static_graph_test`, and reinstallation with
   `template_provider_first_test`.
 
@@ -593,7 +594,11 @@ sharing one `var` binding.
 
 **Deferred replay.** `//devinfra/js/debundle/selectors:deferred_test`
 checks a delayed dependency alongside a failed replay, ambiguous anchors
-and repeat entries. Keep the indexed/exhaustive candidate comparison.
+and repeat entries. In [`checker_selector_candidates_test`](../checker/Checker/Selector/Test/CandidatesTest.lean),
+compare indexed and exhaustive replay across whole declarations, split units
+and statement windows. Each must select only the row referencing the settled
+binding. [`match_test`](../selectors/Selector/MatchTest.lean) checks that an
+early mismatch cannot hide an unresolved anchor in a later child.
 
 Audit `ExchangePlan.family`, `ExchangePlan.checkedFor?_iff` and
 `publicationFamily_behavioral` with `operations_startup_transfer_axioms_test`.
@@ -698,6 +703,8 @@ For the schedule capture-index refactor, run `property_read_test` in the
 checker package. Its independent-read, aliased-store and entry-output cases
 exercise capture matching, receiver aliases and the union of source/target
 capture IDs used by `Schedule.captureConflicts`.
+`stable_member_read_test` checks that a refusal names a method only when
+the failed exchange involves one of its readers.
 
 For operand proofs run `operations_machine_projection_axioms_test`,
 `arithmetic_frame_axioms_test` and `reached_call_guard_axioms_test`.

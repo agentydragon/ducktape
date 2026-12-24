@@ -75,7 +75,6 @@ from cluster.cdk8s.agentplane import (
     command_sandbox,
     control_plane_workload,
     egress,
-    electric,
     environment_firecracker,
     environment_vm,
     github_observer,
@@ -193,7 +192,7 @@ _CALLER_ACTIONS = {
         "submit_input",
     ],
     "threads": ["read_thread", "read_message", "post_message", "edit_message"],
-    "history": ["get_session_summary", "read_session_events", "read_turns", "wait_for_turn"],
+    "history": ["get_session_summary", "list_session_turns", "read_session_events", "wait_for_turn"],
 }
 _SESSION_PROFILE_IDS = frozenset({_CALLER_IDENTITY_PROFILE, _ACTION_SERVICE_PROFILE})
 
@@ -786,7 +785,6 @@ def environment() -> Environment:
         connection_service_url=AnyHttpUrl(f"https://{_CONNECTION_SERVICE.authority}"),
         app_origin=app_origin,
         oidc_issuer=oidc_issuer,
-        electric_url=AnyHttpUrl(electric.service(STAGING_NAMESPACE).url),
     )
     return Environment(
         namespace=STAGING_NAMESPACE,

@@ -164,7 +164,7 @@ rules:
       type: exact_actions
       executionProfileId: null
       actions:
-        history: [read_turns]
+        history: [list_session_turns]
   - type: action_auto_approve
     policy:
       type: exact_actions
