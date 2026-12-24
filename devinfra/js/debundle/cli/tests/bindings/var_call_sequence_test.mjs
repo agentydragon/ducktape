@@ -131,20 +131,23 @@ test("keep the strict startup refusal for a middle throw and compare its skipped
   assert.deepEqual(observe(candidate), original);
 });
 
-test("refuse when the middle callback reads the moved var", () => {
+test("a var the middle callback reads can move only when its write changes nothing", () => {
   const reads = source({ callbackReadsMoved: true });
-  // Reassigning undefined is harmless here, but the same read observes an earlier true.
-  for (const initializer of ["undefined", "true"]) {
-    const text = reads.replace("var moved = undefined;", "var moved = " + initializer + ";");
-    const { entry, result, verdict } = run(text);
-    assert.equal(result.status, 1, result.stdout + result.stderr);
-    assert.equal(verdict.status, "rejected");
-    assert.equal(verdict.refusal.operation, 1);
-    assert.match(verdict.reason, /cannot exchange units/);
-    assert.equal(observe(entry).exports.middleResult, true);
-    const reordered = movedBeforeCalls(text, path.dirname(entry));
-    assert.equal(observe(reordered).exports.middleResult, initializer === "undefined");
-  }
+  // A hoisted var is already undefined, so writing undefined earlier is harmless.
+  const harmless = run(reads);
+  assert.equal(harmless.result.status, 0, harmless.result.stdout + harmless.result.stderr);
+  const original = observe(harmless.entry);
+  assert.equal(original.exports.middleResult, true);
+  assert.deepEqual(observe(path.join(harmless.out, "entry.mjs")), original);
+
+  const text = reads.replace("var moved = undefined;", "var moved = true;");
+  const { entry, result, verdict } = run(text);
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.equal(verdict.refusal.operation, 1);
+  assert.equal(verdict.refusal.blocker, "schedule-proof");
+  assert.equal(observe(entry).exports.middleResult, true);
+  const reordered = movedBeforeCalls(text, path.dirname(entry));
+  assert.equal(observe(reordered).exports.middleResult, false);
 });
 
 test("a middle write would survive an early undefined initializer", () => {

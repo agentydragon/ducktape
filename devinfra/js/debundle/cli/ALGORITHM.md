@@ -3624,6 +3624,9 @@ The [interpreter](../checker/Checker/Machine/Footprint/Interpreter.lean) follows
 the machine's own steps and records each access. It covers literals,
 variables, own data properties, object and array allocation, function values,
 [classes](../checker/Checker/Machine/Footprint/Classes.lean) and local calls.
+`typeof` also reads an object operand, to see whether it is callable. An update
+such as `count++` reads and writes one reference, unless converting the old value
+to a number could run code.
 [Host reads](../checker/Checker/Machine/Footprint/HostRead.lean) are covered when a
 [promise](#promised-answers) gives the answer: a global, or a property of an
 intrinsic such as `Math.min`. Any other step, such as a setter, a prototype

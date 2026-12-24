@@ -29,7 +29,7 @@ def quietEnter : Control → Bool
   | .expr _ e =>
     match e with
     | .undef | .null | .bool _ | .num _ | .str _ | .host _ | .this | .arr _ | .get .. | .chain .. | .assign ..
-    | .assignOp .. | .call .. | .callMethod .. | .new .. | .binary .. | .logical .. | .cond .. | .seq .. | .prim .. => true
+    | .assignOp .. | .call .. | .callMethod .. | .new .. | .binary .. | .logical .. | .cond .. | .seq .. | .prim .. | .update .. => true
     | .unary op a => !(op matches .typeof) || !(a matches .var _)
     | _ => false
   | .args .. | .target .. | .props .. | .members .. | .stmts .. => true
@@ -71,9 +71,12 @@ theorem blind_enter {w : World} {c : Control} (ok : quietEnter c = true) (h₀ :
 def plainOperands (op : BinOp) (x y : Val) : Bool :=
   !Val.isHost x && !Val.isHost y && !objectAddition op x y
 
-/-- Only `typeof` looks at the state, and only for an object. -/
-def plainOperand (op : UnOp) (v : Val) : Bool :=
-  !Val.isHost v && (!(op matches .typeof) || !(v matches .obj _))
+/-- `typeof` looks at the state for an object, and at the world for a host value
+whose type the language does not fix. -/
+def plainOperand : UnOp → Val → Bool
+  | .typeof, .obj _ => false
+  | .typeof, .host name => (intrinsicType? name).isSome
+  | _, v => !Val.isHost v
 
 def hostless : Ret → Bool
   | .val v => !Val.isHost v
@@ -99,12 +102,25 @@ theorem blind_binary {w : World} {op : BinOp} {x y : Val} (ok : plainOperands op
 
 private theorem unop_plain {w : World} {op : UnOp} {v : Val} (ok : plainOperand op v = true)
     (s : State World.probe) (t : State w) : unop t op v = unop s op v := by
-  simp only [plainOperand, Bool.and_eq_true, Bool.not_eq_true'] at ok
-  have local_ := toBoolean_local ok.1 w.hostObject World.probe.hostObject
   cases op with
-  | not => simp only [unop, local_]
-  | typeof => cases v <;> first | rfl | (simp at ok; done) | (have := ok.1; simp [Val.isHost] at this)
+  | typeof =>
+    cases v with
+    | obj => cases ok
+    | host name =>
+      obtain ⟨tag, known⟩ := Option.isSome_iff_exists.mp (show (intrinsicType? name).isSome = true from ok)
+      simp only [unop, typeOf, HostValue.typeof?, known, Option.map_some, Option.orElse_some]
+    | _ => rfl
+  | not =>
+    have plain : Val.isHost v = false := by cases v <;> first | rfl | cases ok
+    simp only [unop, toBoolean_local plain w.hostObject World.probe.hostObject]
   | _ => rfl
+
+theorem blind_unary {w : World} {op : UnOp} {v : Val} (ok : plainOperand op v = true) :
+    Blind (do lift (unop (← getState) op v) : M World.probe Val) (do lift (unop (← getState) op v) : M w Val) := by
+  intro s t
+  change lift (unop t op v) t = moved (lift (unop s op v) s) t
+  rw [unop_plain ok s t]
+  exact blind_lift _ s t
 
 local macro "blind" : tactic => `(tactic|
   repeat' first
@@ -218,6 +234,22 @@ private def writeLiteral? (env : Env) (x : Name) (v : Val) : Search (Run s (fun 
       rw [Fill.fixed plain σ]).run
   else failure
 
+/-- A unary operator on a value. For an object, `typeof` asks whether it is callable. -/
+private def unary? (op : UnOp) (v : Val) : Search (Run s (fun w => (do lift (unop (← getState) op v) : M w Val))) :=
+  if ok : plainOperand op v then Run.ofBlind fun _ => blind_unary ok
+  else
+    match op, v with
+    | .typeof, .obj a =>
+      match value : unop s .typeof (.obj a) with
+      | .ok v => return ⟨[.object a], [], .ok v, fun w t _ agree => ⟨trivial, fun _ => by
+          have here := agree.object (a := a) (by simp)
+          have same : unop t .typeof (.obj a) = unop s .typeof (.obj a) := by
+            simp only [unop, typeOf, isCallable, here]; rfl
+          change lift (unop t .typeof (.obj a)) t = _
+          rw [same, value]; rfl⟩⟩
+      | _ => failure
+    | _, _ => failure
+
 /-- Expressions other than a variable, and statements. -/
 private def enterLiteral? (n : Nat) (c : Control) (s : State World.probe) :
     Search (Run s (fun w => enter (Machine.hooks w n) c)) :=
@@ -260,6 +292,16 @@ private def enter? (n : Nat) (c : Control) (s : State World.probe) :
     Search (Symbolic s (fun w _ => enter (Machine.hooks w n) c)) :=
   match c with
   | .expr env (.var x) => do return (giveOpen (← readVar? env x)).cast fun _ _ _ _ _ => rfl
+  | .expr env (.unary .typeof (.var x)) =>
+    if absent : (env.vars.lookup x).isNone then
+      return (Symbolic.ret (.ret (.val (.str "undefined")), [])).cast fun _ _ _ _ _ => by
+        simp only [enter, absent, ↓reduceIte]; rfl
+    else do
+      return (giveOpen (← (← readVar? env x).bind (g := fun w _ v => (do lift (unop (← getState) .typeof v) : M w Val)) fun v => do
+        if plain : closed v = true then
+          return (← (← unary? .typeof v).lift?).cast fun _ σ _ _ _ => by rw [Fill.fixed plain σ]
+        else failure)).cast fun _ _ _ _ _ => by
+          simp only [enter, absent, Bool.false_eq_true, ↓reduceIte, bind_assoc]
   | c => do (← enterLiteral? n c s).lift?
 
 /-- A class method, getter or setter on the prototype or the constructor. -/
@@ -272,6 +314,47 @@ private def member? (env : Env) (proto c : Addr) (static : Bool) (k : Val) (kind
     (← Run.ofBlind fun _ => blind_key k).bind fun key => do
       (← defineMethod? env _ _ key false kind f own).then_ fun _ _ => blind_pure _
   else failure
+
+/-- GetValue on a reference to a variable or a property. -/
+private def load? (answers : Answers) (n : Nat) (env : Env) : (ref : Ref) →
+    Search (Run s (fun w => (getRef (Machine.call n) env ref : M w Val)))
+  | .name x => do return (← readVar? env x).run.cast fun _ _ _ _ => rfl
+  | .prop base key => do return (← get? answers n base key).run.cast fun _ _ _ _ => rfl
+  | _ => failure
+
+/-- PutValue on such a reference. -/
+private def store? (n : Nat) (env : Env) (v : Val) : (ref : Ref) →
+    Search (Run s (fun w => (putRef (Machine.call n) env ref v : M w Unit)))
+  | .name x => do return (← writeLiteral? env x v).cast fun _ _ _ _ => rfl
+  | .prop base key => do return (← setOwn? n base key v).cast fun _ _ _ _ => rfl
+  | _ => failure
+
+/-- The rest of an update expression, once the old value is read. -/
+private def updated {w : World} (call : Call w) (env : Env) (ref : Ref) (inc pre : Bool) (v : Val) : M w Next := do
+  match v with
+  | .bigint old =>
+    let new := if inc then old + 1 else old - 1
+    putRef call env ref (.bigint new)
+    give (.val (.bigint (if pre then new else old)))
+  | v =>
+    let old ← lift (toNumber v)
+    let new := if inc then old + 1.0 else old - 1.0
+    putRef call env ref (.num new)
+    give (.val (.num (if pre then new else old)))
+
+/-- [ToNumeric](https://tc39.es/ecma262/#sec-tonumeric) of an object can run code, so it has no footprint here. -/
+private def updated? (n : Nat) (env : Env) (ref : Ref) (inc pre : Bool) (v : Val) :
+    Search (Run s (fun _ => updated (Machine.call n) env ref inc pre v)) :=
+  match v with
+  | .bigint old => do
+    return (← done? _ (← store? n env (.bigint (if inc then old + 1 else old - 1)) ref)).cast fun _ _ _ _ => rfl
+  | .undef | .null | .bool _ | .num _ | .str _ => do
+    return (← (← Run.ofBlind fun _ => blind_lift (toNumber _)).bind
+      (g := fun w old => (do
+        putRef (Machine.call n) env ref (.num (if inc then old + 1.0 else old - 1.0))
+        give (.val (.num (if pre then (if inc then old + 1.0 else old - 1.0) else old))) : M w Next)) fun old => do
+        done? _ (← store? n env (.num (if inc then old + 1.0 else old - 1.0)) ref)).cast fun _ _ _ _ => rfl
+  | _ => failure
 
 private def resumeLiteral? (answers : Answers) (n : Nat) (eval : Evals n) (r : Ret) (f : Frame) (s : State World.probe) :
     Search (Run s (fun w => resume (Machine.hooks w n) r f)) :=
@@ -354,6 +437,11 @@ private def resumeLiteral? (answers : Answers) (n : Nat) (eval : Evals n) (r : R
       return (← (← get? answers n value key).run.then_
         (g := fun w v => (pure (.chain env tail v value false, []) : M w Next)) fun _ _ => blind_pure _).cast
         fun _ _ _ _ => rfl
+    | .unaryOperand op, .val v => do
+      return (← give? (← unary? op v)).cast fun _ _ _ _ => rfl
+    | .updateTarget env inc pre, .ref ref => do
+      return (← (← load? answers n env ref).bind (g := fun _ v => updated (Machine.call n) env ref inc pre v)
+        (updated? n env ref inc pre)).cast fun _ _ _ _ => rfl
     | .primArgs p, .vals vs => do
       return (← give? (← hostPrim? answers (fun _ => Machine.call n) p vs)).cast fun _ _ _ _ => rfl
     | _, _ => failure
