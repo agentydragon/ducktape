@@ -641,7 +641,8 @@ partial def templateTree (mode : Mode) (kind : String) (tag : Option Expr)
   if let some tag := tag then children := children.push (item (← exprTree mode tag))
   let mut quasis := #[]
   for quasi in template.quasis do
-    quasis := quasis.push (item (.literal (.templateQuasi (quasi.cooked.getD quasi.raw))))
+    let text := (quasi.cooked.filter fun _ => quasi.cookedWellFormed).getD quasi.raw
+    quasis := quasis.push (item (.literal (.templateQuasi text)))
   let mut expressions := #[]
   for expression in template.expressions do expressions := expressions.push (item (← exprTree mode expression))
   children := children.push (item (listNode "quasis" quasis))

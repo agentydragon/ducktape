@@ -206,11 +206,14 @@ private def unicodeText (codePoints : List Nat) : String :=
 private def hexDigits (cp : Nat) : String :=
   Nat.toDigits 16 cp |> String.ofList
 
+private def codePointList (codePoints : List Nat) : String :=
+  String.intercalate "," (codePoints.map hexDigits)
+
 private def stringLiteral (c : Cursor) (quote : Char) : Except String (ESTree.Literal × Cursor) := do
   let (codePoints, stop) ← stringBody (c.advance quote) quote
   let cooked := unicodeText codePoints
   let key :=
-    if codePoints.any isSurrogate then "s16:" ++ String.intercalate "," (codePoints.map hexDigits)
+    if codePoints.any isSurrogate then "s16:" ++ codePointList codePoints
     else "s:" ++ cooked
   return ({ key := some key, raw := some (c.slice stop), value := some (.string cooked) }, stop)
 
@@ -234,11 +237,12 @@ private partial def templateBody (c : Cursor) (codePoints : Option (List Nat) :=
     The cursor returned by this function is immediately after the following `${` or closing backtick. -/
 def scanTemplate (c : Cursor) : Except String (Token × Cursor) := do
   let (codePoints, endOfText, tail) ← templateBody c
+  let cookedWellFormed := !(codePoints.any (·.any isSurrogate))
   let quasi : ESTree.TemplateElement := {
     raw := ((c.slice endOfText).replace "\r\n" "\n").replace "\r" "\n"
-    cooked := codePoints.map unicodeText
+    cooked := codePoints.map (if cookedWellFormed then unicodeText else codePointList)
     tail
-    cookedWellFormed := !(codePoints.any (·.any isSurrogate))
+    cookedWellFormed
   }
   let stop := endOfText.skipAscii (if tail then 1 else 2)
   return (token c endOfText (.quasi quasi) false, stop)

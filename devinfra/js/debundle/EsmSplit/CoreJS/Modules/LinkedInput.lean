@@ -32,11 +32,10 @@ private def loweringRefusal (error : LoweringError) : StructuralRefusal :=
   .concreteLowering error
 /-- Reparsing can change offsets, literal spellings, and local binder indices. A module
 binding marked `T` can become an import marked `V`. The linker checks its actual cell.
-A tag observes segment spellings, so a tagged template keeps its raw text. Ill-formed cooked text may lose
-UTF-16 code units in Lean's JSON decoder, so with `keepMalformedTemplateRaw` opaque readback keeps its spelling too.
+A tag observes segment spellings, so a tagged template keeps its raw text.
 With `importer`, the unit's module path, each relative `import()` specifier is the module path it requests: a
 moved unit keeps its requests although its specifiers change. -/
-private def unitSyntax (item : ESTree.ModuleItem) (keepMalformedTemplateRaw := false)
+private def unitSyntax (item : ESTree.ModuleItem)
     (importer : Option String := none) : ESTree.ModuleItem :=
   Id.run <| ESTree.Map.moduleItem {
     span := fun _ => none
@@ -48,7 +47,7 @@ private def unitSyntax (item : ESTree.ModuleItem) (keepMalformedTemplateRaw := f
       { id with binder := none, binding := if id.binding == some .imported then some .module else id.binding }
     literal := fun l => { l with raw := none }
     templateElement := fun tagged t =>
-      if tagged || (keepMalformedTemplateRaw && !t.cookedWellFormed) then t else { t with raw := "" }
+      if tagged then t else { t with raw := "" }
     function := fun f => pure { f with site := none }
     taggedQuasi := fun q => pure { q with templateBinding := none } } item
 
@@ -700,8 +699,8 @@ def executableSlots (nodes : Array ESTree.TopLevel) : Array Nat := Id.run do
 restoration. Relative dynamic imports are compared by their resolved targets.
 Use this before pairing lexical constructor occurrences. -/
 def sameSiteSyntax (source emitted : ESTree.ModuleItem) (sourcePath emittedPath : String) : Bool :=
-  unitSyntax (unwrapExportedDeclaration source) true (importer := sourcePath) ==
-    unitSyntax (unwrapExportedDeclaration emitted) true (importer := emittedPath)
+  unitSyntax (unwrapExportedDeclaration source) (importer := sourcePath) ==
+    unitSyntax (unwrapExportedDeclaration emitted) (importer := emittedPath)
 
 /-- Lower linked output syntax using its original executable ordinals. Imports
 and exports come from the syntax, and the body must account for every ordinal.
@@ -735,8 +734,8 @@ def parseLinkedModuleWithOrdinals (name : String) (nodes : Array ESTree.TopLevel
         let (some expected, some origin) := (original.nodes[id]?, original.paths[id]?) |
           throw s!"source unit {id} is missing"
         unless
-          unitSyntax actual (keepMalformedTemplateRaw := true) (importer := name) ==
-            unitSyntax (unwrapExportedDeclaration expected.item) (keepMalformedTemplateRaw := true)
+          unitSyntax actual (importer := name) ==
+            unitSyntax (unwrapExportedDeclaration expected.item)
               (importer := origin) do
           throw s!"{name}: emitted syntax differs from original {kind} {id}"
     return (id, stmt)
@@ -804,10 +803,10 @@ def installTemplates (p : Program) (sites : List TemplateSite) : Except String P
     let mut raw := #[]
     let mut cooked := #[]
     for q in segments do
-      unless q.rawWellFormed && q.cookedWellFormed do
+      unless q.rawWellFormed do
         throw "tagged template contains an isolated UTF-16 surrogate"
       raw := raw.push (.str q.raw)
-      cooked := cooked.push (match q.cooked with
+      cooked := cooked.push (match ← FromESTree.cookedText q with
         | none => Expr.undef
         | some text => .str text)
     let array :=

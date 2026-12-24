@@ -904,7 +904,7 @@ input; a graph pins it (see [Dynamic imports](#dynamic-imports-and-importmeta)).
 
 CoreJS strings are UTF-16 code units, so a string literal with an isolated
 surrogate, such as the regular-expression source `"[\uD800-\uDBFF]"`, lowers
-like any other string. The [lone-surrogate fixture](fixtures/lone_surrogate/)
+like any other string. So does template text, tagged or not. The [lone-surrogate fixture](fixtures/lone_surrogate/)
 moves such literals out of their module. Its consumer reads the same code units
 and builds the same regular expressions from them in both layouts.
 
@@ -1333,8 +1333,7 @@ the tag syntax. Creating the objects early is unobservable wherever the
 provider runs: each one is fresh and frozen, and nothing reaches it before its
 site is evaluated. An
 import-free input with a tagged template takes the graph route, which installs
-that provider. Cooked or raw text with an isolated UTF-16 surrogate and an
-optional-chain tag are refused. The
+that provider. An optional-chain tag is refused. The
 [tagged template fixture](fixtures/tagged_templates/) moves sites and checks
 per-site identity, raw and cooked strings and a member tag's receiver.
 

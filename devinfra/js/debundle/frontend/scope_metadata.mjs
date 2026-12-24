@@ -98,6 +98,8 @@ export function resolveIdentifiers({ scopes }, isExternal) {
   return meaning;
 }
 
+const codePointList = (text) => Array.from(text, (c) => c.codePointAt(0).toString(16)).join(",");
+
 export function literalKey(node) {
   if (node.regex) {
     // Both the key and pattern would lose the same surrogate in Lean's JSON
@@ -109,8 +111,7 @@ export function literalKey(node) {
   if (node.value === null) return "null";
   // Lean's JSON decoder replaces isolated surrogates with U+FFFD. Keep a
   // distinct, lossless key that string lowering reads as UTF-16 code units.
-  if (typeof node.value === "string" && !node.value.isWellFormed())
-    return `s16:${Array.from(node.value, (c) => c.codePointAt(0).toString(16)).join(",")}`;
+  if (typeof node.value === "string" && !node.value.isWellFormed()) return `s16:${codePointList(node.value)}`;
   return `${{ string: "s", number: "n", boolean: "b" }[typeof node.value]}:${node.value}`;
 }
 
@@ -157,8 +158,10 @@ function annotate(node, meaning, unitRanges, binders, legacy, scopes) {
   // A move rewrites a literal import() specifier inside a callable printed from source.
   if (!legacy && node.type === "ImportExpression" && node.source.type === "Literal")
     Object.assign(out.source, { start: node.source.start, end: node.source.end });
-  if (node.type === "TemplateElement" && typeof node.value.cooked === "string" && !node.value.cooked.isWellFormed())
+  if (node.type === "TemplateElement" && typeof node.value.cooked === "string" && !node.value.cooked.isWellFormed()) {
+    out.value = { ...out.value, cooked: codePointList(node.value.cooked) };
     out.cookedWellFormed = false;
+  }
   if (node.type === "TemplateElement" && !node.value.raw.isWellFormed()) out.rawWellFormed = false;
   if (node.type === "Identifier") {
     const m = meaning.get(node);

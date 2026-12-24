@@ -69,7 +69,7 @@ function comparePrograms(expected, actual) {
       }
     } else if (want !== got) {
       // Lean strings hold Unicode scalar values. The dumper retains the original code units in
-      // the literal key or raw template text and records ill-formed cooked template values.
+      // the literal key and in the raw and cooked template text.
       if (typeof want !== "string" || want.toWellFormed() !== got) mismatch(want, got);
     }
   }
