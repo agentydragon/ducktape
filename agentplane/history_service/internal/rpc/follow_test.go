@@ -661,3 +661,32 @@ func TestFollowSessionSendsWindowContextBeforeTheEntriesNeedingIt(t *testing.T) 
 	follow.wantEntries(6)
 	follow.wantCaughtUp(6)
 }
+
+func TestFollowSessionLeavesOutTheWindowAReaderHolds(t *testing.T) {
+	server := newServer(t, time.Minute)
+	sessionID, _ := server.record(t)
+	appendFollowEntries(t, server, sessionID,
+		testItemEntry(1, &eventpb.Event{Observation: &eventpb.Event_ItemStarted{ItemStarted: &eventpb.ItemStarted{ItemId: "test-old-item"}}}),
+		testItemEntry(2, &eventpb.Event{Observation: &eventpb.Event_TurnStarted{TurnStarted: &eventpb.TurnStarted{TurnId: "test-turn", Model: "test-model"}}}),
+		testItemEntry(3, &eventpb.Event{Observation: &eventpb.Event_ItemStarted{ItemStarted: &eventpb.ItemStarted{ItemId: "test-reasoning"}}}),
+		testReasoningDelta(4, "abc"), testEntry(5))
+	follow := server.follow(t, &historypb.FollowSessionRequest{
+		SessionId: sessionID.String(), Start: &historypb.FollowSessionRequest_AfterCursor{AfterCursor: 5}, Follow: true,
+		View:       &historypb.ViewFilter{WindowContext: true, FollowItems: []*historypb.FollowedItem{{ItemId: "test-reasoning", HeldThroughCursor: 3}}},
+		WindowHeld: true,
+	})
+	// Without the open turn and its running item: only what the reader asked to follow past its held cursor.
+	if followed := follow.receive(); !slices.Equal(contextCursors(followed), []uint64{4}) || followed.GetThroughCursor() != 5 {
+		t.Fatalf("want only the followed item's later delta in a context frame through 5, received %v", followed)
+	}
+	follow.wantCaughtUp(5)
+	// The reader may not hold what a live entry depends on, so that still comes first.
+	appendFollowEntries(t, server, sessionID, testItemEntry(6, &eventpb.Event{Observation: &eventpb.Event_ConversationReconciled{
+		ConversationReconciled: &eventpb.ConversationReconciled{Items: []*eventpb.ItemRecovery{{ItemId: "test-old-item"}}},
+	}}))
+	if dependency := follow.receive(); !slices.Equal(contextCursors(dependency), []uint64{1}) || dependency.GetThroughCursor() != 5 {
+		t.Fatalf("want the old item's ItemStarted in a context frame through 5, received %v", dependency)
+	}
+	follow.wantEntries(6)
+	follow.wantCaughtUp(6)
+}

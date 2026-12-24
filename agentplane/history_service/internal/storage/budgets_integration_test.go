@@ -99,7 +99,7 @@ func TestBudgetsCutBodiesByFieldAndItemKind(t *testing.T) {
 	assertCuts(t, "completions", page.GetCuts(),
 		budgetCut(4, historypb.BodyField_BODY_FIELD_TEXT, 4), budgetCut(7, historypb.BodyField_BODY_FIELD_TOOL_OUTPUT, 0))
 
-	follow, err := store.ReadFollowEntries(t.Context(), sessionID, 3, completed, true, NewFollowView(budgetView, 3))
+	follow, err := store.ReadFollowEntries(t.Context(), sessionID, 3, completed, true, NewFollowView(budgetView, 3, false))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +199,7 @@ func TestBudgetsStopDeltasPastPrefixCountedFromItemStart(t *testing.T) {
 			store := NewStore(testDB(t), options)
 			sessionID := opened(t, store)
 			// A stream opened before the journal's end keeps its counts for later pages.
-			stream := NewFollowView(deltaView, 0)
+			stream := NewFollowView(deltaView, 0, false)
 			for _, journal := range deltaJournal[:8] {
 				appendEntries(t, store, sessionID, journal())
 			}
@@ -217,7 +217,7 @@ func TestBudgetsStopDeltasPastPrefixCountedFromItemStart(t *testing.T) {
 			}
 			assertDeltaPage(t, "later follow page", later.Entries, later.Cuts, []uint64{9, 11, 12, 13}, boundaryCut)
 			// A stream opened mid-item counts the item's earlier deltas.
-			opened, err := store.ReadFollowEntries(t.Context(), sessionID, 8, nil, true, NewFollowView(deltaView, 8))
+			opened, err := store.ReadFollowEntries(t.Context(), sessionID, 8, nil, true, NewFollowView(deltaView, 8, false))
 			if err != nil {
 				t.Fatal(err)
 			}

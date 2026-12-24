@@ -83,7 +83,8 @@ Entries never change, so a repeated entry is the same entry. Settled and removed
 entries. A cut body is replaced by a read of more of it.
 
 History keeps nothing between requests. A stream holds its request and the per-item byte counts it
-has sent, so any replica serves any stream (O2), and a reconnect is the same request (P6).
+has sent, so any replica serves any stream (O2). A reconnect repeats the request from the watermark,
+saying the reader holds the window there, so History sends none of it again (P6).
 
 ## Reads
 
@@ -106,6 +107,7 @@ view filter:
   its start: the latest model, effort and harness lifecycle changes, the latest turn start and what
   ended it, the open turn's inputs, items the window continues, and open command admissions. A live
   entry naming an older item or command gets that item's start or that command's admission first.
+  With `window_held`, a stream sends only those dependencies and followed items' later entries.
   Page reads return the same context, with continued items as their `ItemStarted` only.
 - `follow_items` follows named items whole from their held cursor.
 
@@ -142,8 +144,10 @@ against 164 and 196 KB with every body.
 - **Commands.** Commands this browser sent are read by ID however old, so their outcomes stay
   visible.
 - **Reconnect, roll, lease end.** `reconnect_required` reopens the stream at once from the watermark
-  with the same request; a failed stream reopens after a backoff. A failed read stops the window's
-  reads until it is retried.
+  with the same request; a failed stream reopens after a backoff. Once a stream of the window has
+  caught up, later ones set `window_held`. Each opening's first stream, saved Events included, asks
+  for the whole window, as saved Events may no longer match History. A failed read stops the
+  window's reads until it is retried.
 - **Leaving a thread** suspends its window, which closes its stream. The 8 most recently left
   windows stay in memory and follow on when the reader returns.
 

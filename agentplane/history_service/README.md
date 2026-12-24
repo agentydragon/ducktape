@@ -205,10 +205,13 @@ nor reconciled; and the admissions of commands still open, among the last 256 ad
 entries at or before the start that the stream's entries depend on: a named item's `ItemStarted` and
 the reconciliations naming it, and a named command's `CommandAdmitted` and the entries settling it.
 Items' dependencies need `ITEM_STARTED` among the kinds, and commands' need `COMMAND_ADMITTED`; each
-lookup ends at that entry. On `ReadSessionEvents`, `window_context` fills the response's `context`
-with the window state where the page's first window starts and the dependencies through the page's
-last entry that the page does not hold. An item continued into the window comes as its `ItemStarted`;
-an item read fetches its earlier entries.
+lookup ends at that entry. `window_held`, with `window_context` and an `after_cursor` start, says
+the reader already holds the window through that cursor: the context frames then send only followed
+items' later entries and the dependencies, and leave out the window state and continued items.
+Without both it is `INVALID_ARGUMENT`. On `ReadSessionEvents`, `window_context` fills the
+response's `context` with the window state where the page's first window starts and the
+dependencies through the page's last entry that the page does not hold. An item continued into
+the window comes as its `ItemStarted`; an item read fetches its earlier entries.
 
 `ReadEventBodies` reads on from a cut: up to 100 reads, each naming an entry's cursor and body field,
 from an `offset` the reader holds or only the `last_bytes`, from one snapshot. A read may also name a

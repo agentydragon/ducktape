@@ -30,7 +30,7 @@ func modelTurnStarted(cursor uint64, turnID, model string) *eventlogpb.EventEntr
 
 func readContext(t *testing.T, store *Store, sessionID uuid.UUID, kinds []historypb.EventKind, view *historypb.ViewFilter, start uint64) FollowPage {
 	t.Helper()
-	page, err := store.ReadFollowContext(t.Context(), sessionID, kinds, NewFollowView(view, start), 0, start)
+	page, err := store.ReadFollowContext(t.Context(), sessionID, kinds, NewFollowView(view, start, false), 0, start)
 	if err != nil {
 		t.Fatal(err)
 	}

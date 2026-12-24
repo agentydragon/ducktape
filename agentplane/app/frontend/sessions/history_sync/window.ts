@@ -150,6 +150,9 @@ export class HistoryWindow extends Listeners {
   #olderAvailable: boolean;
   #shown = false;
   #caughtUp = false;
+  // Whether a stream of this window has caught up. From then on the window holds what History's
+  // window context would send at its watermark, so later streams ask History to leave it out.
+  #holdsWindow = false;
   #loadingOlder = false;
   // A failed read, and what tries it again.
   #error: string | null = null;
@@ -351,6 +354,7 @@ export class HistoryWindow extends Listeners {
       view: viewFilter(
         [...this.#followed].map((itemId) => ({ itemId, heldThroughCursor: heldThrough.get(itemId) ?? 0n }))
       ),
+      windowHeld: this.#holdsWindow,
     };
   }
 
@@ -364,7 +368,7 @@ export class HistoryWindow extends Listeners {
         this.#fold.add(frame.value.entries, frame.value.cuts);
         break;
       case "caughtUp":
-        this.#caughtUp = this.#shown = true;
+        this.#caughtUp = this.#shown = this.#holdsWindow = true;
         break;
       case "settled":
         this.#fold.drop(frame.value.ranges);
