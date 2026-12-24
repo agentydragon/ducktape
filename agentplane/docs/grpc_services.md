@@ -130,8 +130,16 @@ message WatchThingsResponse {
   starts fresh. A malformed token, or one from another scope or filter, fails `INVALID_ARGUMENT`.
   Without a token, every connection starts fresh.
 
-`WatchThread` is the exception for now. Its starting state would be every message of the Thread,
-so its client reads a window with `ReadThread` and watches after that read's `last_change`.
+Exceptions for now:
+
+- `WatchThread`: its starting state would be every message of the Thread, so its client reads a
+  window with `ReadThread` and watches after that read's `last_change`.
+- App `WatchDraftChanges` only announces that the operator's drafts changed. Its client rereads
+  them with `ListDraftThreads` or `ListThreadDrafts` around its own writes and checks the account
+  each read names, so streaming the drafts would not remove those reads.
+- Dispatcher `WatchSubscriptions` resumes after an integer `after_version`, where zero starts fresh,
+  instead of a `resume_token`. Its lease ends with OK and no `reconnect_required`; its client
+  resumes after any end.
 
 A watch of one object sends the object's complete current value in each message, the first one its
 value when the stream opens. The server may skip intermediate values; a reconnect starts with the
