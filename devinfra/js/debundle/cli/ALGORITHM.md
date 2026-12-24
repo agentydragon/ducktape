@@ -3067,8 +3067,10 @@ before caching the frame. The cursor shares the declaration proof with
 the private fallback and tries allocation only once per row, including
 for a single delayed call. A new delayed action or a step through another
 crossing rule discards the cached frame. A miss still tries the other
-crossing rules. The all-outcomes check and its refusal still precede
-this observation pass.
+crossing rules. Without direct roots or a saved frame, the cursor skips
+the window checks and leaves the declaration proof unevaluated. The
+single-call rules can still run. The all-outcomes check and its refusal
+still precede this observation pass.
 
 Before building the [allocation frame](../checker/Checker/Host/Allocation.lean),
 check the declaration's initializer. A call such as `make()` cannot start

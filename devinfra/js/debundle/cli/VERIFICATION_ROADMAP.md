@@ -700,9 +700,12 @@ that indirect target and a mask missing a later call's direct capture,
 then accepts the extended mask. The `peerRoots` case checks a cell past
 the end of the heap, an object handed to the host, and refusal to extend
 the index through an `await` that retains its environment.
-For a regular expression between two
-scalar declarations, check that a hoisted reader blocks moving the
-expression only when the delayed call can reach the reader.
+Between two scalar declarations,
+`allocationFrame` checks that allocation planning declines a regular
+expression, `localWindow?` accepts it, and the next allocation can use
+the returned frame. Both rules must reject the hoisted reader's target.
+The batch cases check that a hoisted reader blocks moving the expression
+only when the delayed call can reach the reader.
 Recheck `machine_batch_axioms_test`
 for composition with the residual exchange proof.
 

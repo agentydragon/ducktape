@@ -107,7 +107,9 @@ private def advanceWindow? (work : Prepared p q) (ps : List HostPromise) (s : St
       exact .refl _⟩,.unchecked⟩
   let scopes := Thunk.mk fun _ => roots
   let declaration := Thunk.mk fun _ => declaration? work ps s row
-  if row.stmt matches .decl .. then
+  -- Without roots or a saved frame, no window can use the declaration.
+  -- Leave the independent single-call rules in commute? available.
+  if (row.stmt matches .decl ..) && (roots.isSome || !(cache matches .unchecked)) then
     let proposal := Thunk.mk fun _ => match cache with
       | .allocation saved => some saved.proposal
       | _ => roots.map (·.propose s)
