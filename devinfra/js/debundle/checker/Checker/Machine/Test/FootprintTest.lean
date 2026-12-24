@@ -105,6 +105,32 @@ public def main : IO Unit := do
     [box, slot, open_, const "outer" (.obj [.init (.str "inner") (.var "box")]), store "outer", again, picked, label]
   check "object beside an unknown value" .swap
     [box, slot, open_, const "copy" (.var "slot"), again [arrow [] [.ret (.var "copy")]], picked, label]
+  -- `typeof` reads its operand, and an object to see whether it is callable.
+  let typeOf (e : Expr) := const "kind" (.unary .typeof e)
+  check "typeof a primitive" .swap [start, counter, typeOf (.var "calls"), label]
+  check "typeof an object" .swap [start, box, typeOf (.var "box"), label]
+  check "typeof a function" .swap [start, twice, typeOf (.var "twice"), label]
+  check "typeof a computed value" .swap [start, box, typeOf (.seq (.num 1) (.var "box")), label]
+  check "typeof an undeclared name" .swap [start, typeOf (.var "missing"), label]
+  check "typeof an uninitialized binding" .opaque [start, typeOf (.var "later"), const "later" (.num 1)]
+  check "typeof an object the host received" .keep [box, const "start" (host [.var "box"]), typeOf (.var "box"), label]
+  check "typeof a value the host wrote" .opaque [counter,
+    const "start" (host [arrow [] [assign 1]]), const "copy" (.var "calls"), typeOf (.var "copy"), label]
+  check "typeof a reassigned binding" .keep [start, counter, typeOf (.var "calls"), .expr (.assign (.var "calls") (.str "none"))]
+  -- An update reads and writes one reference.
+  let update (t : Target) (inc := true) (pre := false) := Expr.update t inc pre
+  let field_ := Target.member (.var "box") (.str "v")
+  for (name, e) in [("postfix increment", update (.var "calls")), ("prefix decrement", update (.var "calls") false true),
+      ("property increment", update field_), ("prefix property increment", update field_ true true)] do
+    check name .swap [start, counter, box, const "seen" e, label]
+    check s!"two of {name}" .keep [start, counter, box, const "seen" e, const "again" e]
+  check "bigint increment" .swap [start, .decl .let_ "big" (.prim (.bigint 7) []), const "seen" (update (.var "big")), label]
+  check "increment of a string" .swap [start, .decl .let_ "text" (.str "7"), const "seen" (update (.var "text")), label]
+  check "increment beside a read" .keep [start, counter, .expr (update (.var "calls")), const "seen" (.var "calls")]
+  check "increment of an object" .opaque [start, box, .decl .let_ "held" (.var "box"), const "seen" (update (.var "held")), label]
+  check "increment of a const" .opaque [start, twice, const "one" (.num 1), const "seen" (update (.var "one")), label]
+  check "increment of a value the host wrote" .keep [counter,
+    const "start" (host [arrow [] [assign 1]]), const "seen" (update (.var "calls")), label]
   -- Neither statement may be the host call, since it can throw or stop.
   check "across the host call" .opaque [start, label]
   check "two host calls" .opaque [start, const "again" (host)]

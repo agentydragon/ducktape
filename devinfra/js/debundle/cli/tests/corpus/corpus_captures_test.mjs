@@ -134,6 +134,8 @@ function afterHost(source, config = source, { expected = 0, equivalence = "all-o
     order: ["lookup"],
     computed: ["box", "next", "start"],
     computed_exposed: ["box", "next", "borrower"],
+    update: ["start", "label"],
+    update_early: ["start", "counter", "after"],
     second: ["box", "start", "again", "label"],
     second_shared: ["box", "start", "again_borrower", "label"],
   }[config].map((name) => name + ".yaml");
@@ -170,6 +172,23 @@ for (const [source, picked] of [
     }
   });
 }
+
+test("a constant advances past an update and typeof after a host call", async () => {
+  const { entry, importOutput } = afterHost("update");
+  const token = {};
+  globalThis.host = () => token;
+  try {
+    for (const api of [await import(entry), await importOutput("update.mjs")]) {
+      assert.deepEqual({ ...api }, { start: token, previous: 1, kind: "function", after: 2, label: "ready" });
+    }
+  } finally {
+    delete globalThis.host;
+  }
+});
+
+test("a read cannot advance past an update of the binding", () => {
+  refusedAfterHost("update", "update_early");
+});
 
 test("a constant advances past a read that neither of two host calls can affect", async () => {
   const { entry, importOutput } = afterHost("second");
