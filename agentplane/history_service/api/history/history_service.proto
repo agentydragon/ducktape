@@ -107,10 +107,10 @@ message ViewFilter {
   // Items' dependencies come only when the kinds include ITEM_STARTED, and commands' only when they
   // include COMMAND_ADMITTED.
   //
-  // On FollowSession, context frames first send the window state at the start, the ItemStarted and
-  // later entries of items started since the latest TurnStarted and not completed, and the
-  // reconciliations naming these items. Then, ahead of the first frame needing them and once per
-  // stream, they send the dependencies of the stream's entries that are at or before its start.
+  // On FollowSession, context frames first send the window state at the start, and the ItemStarted
+  // and later entries of items started since the latest TurnStarted and neither completed nor
+  // reconciled. Then, ahead of the first frame needing them and once per stream, they send the
+  // dependencies of the stream's entries that are at or before its start.
   //
   // On ReadSessionEvents, the response's context holds the window state where the page's first window
   // starts and the dependencies through the page's last entry that the page does not hold. An item

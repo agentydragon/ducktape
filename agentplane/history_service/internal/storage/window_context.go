@@ -90,7 +90,7 @@ var turnEnds = []historypb.EventKind{
 // on: the latest model, reasoning effort and harness lifecycle entries; the latest TurnStarted and the latest one
 // naming a model, each with what ended it by start; the confirmed inputs of a turn open at start; and the admissions of
 // commands still open at start, looked for among the last openCommandScan. continued maps each item started since the
-// latest TurnStarted and not completed by start to its ItemStarted cursor.
+// latest TurnStarted and neither completed nor reconciled by start to its ItemStarted cursor.
 func windowState(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, start uint64) (entries []*eventlogpb.EventEntry, continued map[string]uint64, err error) {
 	held := map[uint64]*eventlogpb.EventEntry{}
 	add := func(entry *eventlogpb.EventEntry) {
@@ -205,7 +205,9 @@ func compareCursors(a, b uint64) int {
 	return 0
 }
 
-// continuedItems maps the items started after after and not completed by through to their ItemStarted cursors.
+// continuedItems maps the items started after after and neither completed nor reconciled by through to their
+// ItemStarted cursors. A reconciliation reports on an interrupted item, which streams no further; should an entry name
+// it later, that entry's dependencies bring its start.
 func continuedItems(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, after, through uint64) (map[string]uint64, error) {
 	started := map[string]uint64{}
 	err := scan(ctx, tx, sessionID, []historypb.EventKind{historypb.EventKind_EVENT_KIND_ITEM_STARTED}, after, through, false, func(entry *eventlogpb.EventEntry) bool {
@@ -219,8 +221,11 @@ func continuedItems(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, after,
 	for _, cursor := range started {
 		first = min(first, cursor)
 	}
-	err = scan(ctx, tx, sessionID, []historypb.EventKind{historypb.EventKind_EVENT_KIND_ITEM_COMPLETED}, first, through, false, func(entry *eventlogpb.EventEntry) bool {
-		delete(started, entry.GetEvent().GetItemCompleted().GetItemId())
+	ends := []historypb.EventKind{historypb.EventKind_EVENT_KIND_ITEM_COMPLETED, historypb.EventKind_EVENT_KIND_CONVERSATION_RECONCILED}
+	err = scan(ctx, tx, sessionID, ends, first, through, false, func(entry *eventlogpb.EventEntry) bool {
+		for _, id := range namedItems(entry) {
+			delete(started, id)
+		}
 		return len(started) > 0
 	})
 	return started, err
