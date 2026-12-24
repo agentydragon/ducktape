@@ -271,6 +271,11 @@ earlier Number past a copy, then make the conversion read that copy.
 and object case. Audit `MachineProjection.Evidence.replay` with
 `operations_machine_projection_axioms_test`.
 
+**Missing keys.** Run `absent_key_test` in the CLI. It swaps reads and presence
+tests of keys that the receiver lacks, with no promise, with a promise for one of
+the two keys, and with both. It also runs both orders in Node on a page that put
+getters on `Object.prototype`, to show that the refused orders differ.
+
 **Binding frontier.** Run `record_prefix_test` on both directions of
 an alias exchange after a conditional, with and without an unrelated
 declaration between writer and reader. Require the unconditional machine

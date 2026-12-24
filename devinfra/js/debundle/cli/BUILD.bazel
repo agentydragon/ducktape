@@ -760,6 +760,17 @@ js_test(
 )
 
 js_test(
+    name = "absent_key_test",
+    data = [
+        "check_move.mjs",
+        "//devinfra/js/debundle",
+        "//devinfra/js/debundle:observe_module",
+    ],
+    entry_point = "tests/runtime/absent_key_test.mjs",
+    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
+)
+
+js_test(
     name = "stable_member_read_test",
     data = [
         "check_move.mjs",

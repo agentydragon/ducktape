@@ -61,8 +61,15 @@ private def capture? (ps : List HostPromise) (s : State World.probe) :
         read c.bound c.access.live fuel⟩
   | _ => none
 
+/-- A read of a key that the receiver lacks, where the promises say that
+`Object.prototype` lacks it too. -/
+private def missing? (ps : List HostPromise) (s : State World.probe) (u : LinkedUnit) :
+    Option (MachineDeclaration.BudgetFor (HostPromise.Worlds ps) s u) :=
+  (MachineDeclaration.updateWith? (fun key => ps.contains (.objectPrototypeOwnAbsent key)) s u).map fun x =>
+    ⟨x.budget.threshold, x.budget.next, fun fuel w _ => x.budget.run fuel w trivial⟩
+
 private def additional? (ps : List HostPromise) (s : State World.probe) (u : LinkedUnit) :=
-  MachineRegExp.row? ps s u <|> capture? ps s u
+  MachineRegExp.row? ps s u <|> capture? ps s u <|> missing? ps s u
 
 /-- The rules by statement form, for what has no summary. -/
 def form? (nativeSpread : Bool) (ps : List HostPromise) (s : State World.probe) (u : LinkedUnit) :

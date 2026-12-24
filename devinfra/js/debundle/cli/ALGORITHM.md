@@ -1905,6 +1905,13 @@ test gives `false`. These lookups are leaves of the shared
 with nested receivers, operators and conditionals. Only the selected
 branch is evaluated or needs preserved reads.
 
+Swapping two statements needs the same promise. In
+`const a = box.first; const b = box.second`, either read calls a getter if the
+page put one on `Object.prototype`. [Binding updates](../checker/Checker/Machine/Declaration.lean)
+therefore read only own properties of the program's objects.
+[Statement](../checker/Checker/Machine/Statement.lean) accepts a missing key
+when the promise for it is listed.
+
 A private literal declaration can [cross a sequence of statements](../checker/Checker/RotationObservation.lean).
 For `hook("x"); const tag = "y"`, first check that the entire linked
 window stays outside the binding's region. Replay each returning
@@ -2584,6 +2591,11 @@ has no budget, because no promise fixes the adder that it reads. A checked
 prefix spreads an array only under `native-array-iteration`. The
 [tests](tests/scheduling/realm_reads_test.mjs) run both orders in a changed
 realm.
+A binding update that reads or tests a missing key now needs the
+`object-prototype-own-absent` promise for that key. Before, the checker took the
+key's absence from its own model of `Object.prototype` and reported
+`all-outcomes`, although a getter there can tell the two orders apart. Binding
+updates also no longer read properties of the realm's own objects.
 
 A [spike](../x/relational/README.md) checks an order without rules for
 statement forms. It runs both orders side by side and synchronizes them at each
