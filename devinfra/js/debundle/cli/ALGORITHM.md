@@ -1558,8 +1558,9 @@ execution separately. JavaScript startup has no general completion bound.
 
 ### One layout attempt
 
-**Projected record reads.** The [record comparison](../checker/Checker/RecordRotation.lean)
-checks the [reached receiver](../checker/Checker/Reached/Record.lean), not just
+**Projected record reads.** The [declaration crossing](../checker/Checker/RecordRotation.lean)
+and the row budgets share one [expression fold](../checker/Checker/Machine/Projection.lean).
+They depend on the [reached receiver](../checker/Checker/Reached/Record.lean), not just
 the value at the property. The [machine projection](../checker/Checker/Machine/Projection.lean)
 keeps the original operands and their transition costs. Matching values
 at a large budget cannot justify a substitution at smaller budgets.
@@ -1828,16 +1829,25 @@ private declaration's region. A normal swap with a local declaration
 preserves the full store. On an abrupt exit, replacing the private row
 preserves observations only with a closure proof for host handles, pending
 jobs and microtask errors. The [record check](../checker/Checker/Reached/Test/FieldsTest.lean)
-recognizes the allocating row. After the host call returns, the
-[dependent field read](../checker/Checker/RecordRotation.lean) uses the preserved
-binding and receiver to recover the same own data property at the same
-five-tick cost. Writing `chosen` takes three more ticks. With a writable
+recognizes the allocating row. The [dependent read](../checker/Checker/RecordRotation.lean)
+derives the initializer once with the shared [expression fold](../checker/Checker/Machine/Projection.lean).
+The derivation records every binding it read and requires each object it
+read to be in a region the call preserves. If the call also preserves
+those bindings, the derivation replays after the return with the same
+value and cost. The rule does not depend on the operators or path depth
+in the initializer. Nor does it depend on the declaration keyword:
+a `var` needs a live writable cell for PutValue, while `const` and `let`
+initialize theirs. Writing `chosen` takes three more ticks. With a
 destination isolated from the call, replaying just that write before the
 call gives the same full return state as writing after the call. This
 allows changes in other regions and preserves jobs queued by the call.
 For `var threshold = 2 * spacing`, the same check needs only the numeric
 binding of `spacing` to survive. Both cases reject reads captured by the
-call and frozen destinations.
+call and frozen destinations. The [crossing controls](../checker/Checker/Reached/Test/FieldsTest.lean)
+try each initializer under all three keywords. They refuse the move when
+the call receives the object, an alias or a closure that writes the
+binding. An intrinsic read such as `Math.PI * width` also needs a promise
+that no earlier source write invalidates.
 
 In the [authored layout](fixtures/resolved/source/main.js), the hoisted
 `describe` closes over `label` before `record("start")` runs. The
@@ -1850,17 +1860,18 @@ and capture only allowed names.
 A call through `describe` or another hoist that captures it fails this
 check. The root region must remain available for intrinsics.
 
-For [HasProperty](https://tc39.es/ecma262/#sec-hasproperty), an own
-data descriptor counts as present even when its value is `undefined`.
+For [HasProperty](https://tc39.es/ecma262/#sec-hasproperty), any own
+descriptor on an ordinary receiver counts as present. This includes a
+property holding `undefined` and an accessor, whose getter does not run.
 A miss requires a checked ordinary receiver and a matching
 `object-prototype-own-absent` promise. The [statement frame](../checker/Checker/Machine/PrivateReset.lean)
 preserves absence of this particular key on the root. Check the
 [receiver and root](../EsmSplit/CoreJS/Footprint/PropertyReadFootprint.lean) both
 before and after the call. The lookup gives `undefined` and the membership
-test gives `false`. A literal conditional evaluates only its selected
-branch. The [machine proof](../checker/Checker/RecordRotation.lean) counts five
-expression ticks for the test and eight for the conditional, plus three
-for the declaration.
+test gives `false`. These lookups are leaves of the shared
+[expression fold](../checker/Checker/Machine/Projection.lean), so they compose
+with nested receivers, operators and conditionals. Only the selected
+branch is evaluated or needs preserved reads.
 
 A private literal declaration can [cross a sequence of statements](../checker/Checker/RotationObservation.lean).
 For `hook("x"); const tag = "y"`, first check that the entire linked
@@ -2226,10 +2237,10 @@ needed. The [extraction test](../checker/Checker/Reached/Test/FieldsTest.lean) c
 the saved observation and rejects a peer that reads the record itself.
 
 For a [sequence of string declarations](../checker/Checker/Host/Crossing.lean),
-check each expression in the state left by its predecessors. Require
-initialized immutable string bindings for every operand. The [expression
-proof](../checker/Checker/RecordRotation.lean) uses ToString on a primitive string
-and the string case of ApplyStringOrNumericBinaryOperator. Each adjacent
+check each expression in the state left by its predecessors. Every binding
+it reads must be initialized and preserved by the call; it may be mutable.
+The [expression proof](../checker/Checker/Machine/Projection.lean) uses ToString
+on a primitive string and ApplyStringOrNumericBinaryOperator on primitives. Each adjacent
 move preserves the call's visible exits and its entire normal result.
 Compose those moves before checking the common suffix. The
 [template fixture](../checker/Checker/Reached/Test/FieldsTest.lean) computes

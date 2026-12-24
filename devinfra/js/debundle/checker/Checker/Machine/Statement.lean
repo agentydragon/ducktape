@@ -2,7 +2,6 @@ module
 
 public import Checker.Arithmetic.Placement
 public import Checker.DenseDecision
-public import Checker.RecordRotation
 public import Checker.Machine.RegExp
 public import Checker.Machine.StringAppendPlacement
 public import Checker.Machine.Prefix
@@ -65,8 +64,7 @@ theorem noPromises (w : World) (_ : True) : HostPromise.Worlds [] w :=
   fun _ h => nomatch h
 
 private def additional? (ps : List HostPromise) (s : State World.probe) (u : LinkedUnit) :=
-  MachineRegExp.row? ps s u <|> capture? ps s u <|>
-    RecordRotation.readBudget? ps (fun _ hw => hw) s u
+  MachineRegExp.row? ps s u <|> capture? ps s u
 
 /-- The tag is computed from the proof used, not the presence of promises
 on the command line. A conditional row restricts the whole prefix. -/
