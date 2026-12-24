@@ -29,6 +29,7 @@ structure GraphInput where
   decodes with those its own code cannot add (`ModuleLocation.absentImportMetaKeys`). -/
   absentKeys : List String := []
   emptyMap : Bool := false
+  staticResolve : Bool := false
   /-- Authored atomic placement may check the same source again with new import lists. -/
   repeatSelections : Bool := false
   /-- Shared by every concrete module and the staged output decoder. -/
@@ -46,8 +47,11 @@ def GraphInput.finishLowering (input : GraphInput) (entry : String) : GraphInput
   return { input with files, literalOrigin := some ⟨original, h⟩ }
 
 def GraphInput.push (input : GraphInput) (file : GraphModule) : Except String GraphInput := do
+  if input.staticResolve then
+    unless file.nodes.all (fun node => ModuleLocation.importMetaUrlSealed (.ofModuleItem node.item)) do
+      throw s!"{file.name}: static URL resolution requires sealed import.meta.url reads"
   let (original, sites) ← (LinkedInput.decodeOperationsModule file.name file.nodes input.nextUnit.toNat
-    input.absentKeys input.emptyMap input.profile).mapError
+    input.absentKeys input.emptyMap input.staticResolve input.profile).mapError
     fun why => s!"{file.name}: {why}"
   return { input with
     files := input.files.push (file, original, sites),

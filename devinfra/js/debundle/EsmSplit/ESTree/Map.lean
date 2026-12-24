@@ -18,6 +18,8 @@ structure Hooks (m : Type → Type) where
   span : Option Span → Option Span := id
   identifier : Identifier → Identifier := id
   literal : Literal → Literal := id
+  /-- Runs after an expression and its children have been rebuilt. -/
+  expression : Expr → Expr := id
   /-- `tagged`: the element is a quasi of a tagged template. -/
   templateElement : (tagged : Bool) → TemplateElement → TemplateElement := fun _ t => t
   /-- Runs before the function's children are rebuilt. -/
@@ -35,7 +37,9 @@ def moduleExportName : ModuleExportName → ModuleExportName
 
 mutual
 
-partial def expr : Expr → m Expr
+partial def expr (e : Expr) : m Expr := h.expression <$> exprRaw e
+
+partial def exprRaw : Expr → m Expr
   | .identifier id => pure (.identifier (h.identifier id))
   | .literal l => pure (.literal (h.literal { l with span := h.span l.span }))
   | .this_ => pure .this_

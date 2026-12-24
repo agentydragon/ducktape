@@ -37,7 +37,7 @@ UTF-16 code units in Lean's JSON decoder, so with `keepMalformedTemplateRaw` opa
 With `importer`, the unit's module path, each relative `import()` specifier is the module path it requests: a
 moved unit keeps its requests although its specifiers change. -/
 private def unitSyntax (item : ESTree.ModuleItem) (keepMalformedTemplateRaw := false)
-    (importer : Option String := none) : ESTree.ModuleItem :=
+    (importer : Option String := none) (staticResolve := false) : ESTree.ModuleItem :=
   Id.run <| ESTree.Map.moduleItem {
     span := fun _ => none
     importSpecifier := fun l =>
@@ -45,8 +45,19 @@ private def unitSyntax (item : ESTree.ModuleItem) (keepMalformedTemplateRaw := f
       | some target => { key := some ("s:" ++ target), value := some (.string target) }
       | none => l
     identifier := fun id =>
-      { id with binder := none, binding := if id.binding == some .imported then some .module else id.binding }
+      { id with span := none, binder := none, binding := if id.binding == some .imported then some .module else id.binding }
     literal := fun l => { l with raw := none }
+    expression := fun e =>
+      if !staticResolve then e
+      else match importer with
+        | none => e
+        | some path =>
+          let target :=
+            if ModuleInput.isImportMetaUrl e then some path
+            else ModuleInput.resolvedMetaTarget path e
+          match target with
+          | some target => .unknown ("static-import-meta-url:" ++ target) none #[]
+          | none => e
     templateElement := fun tagged t =>
       if tagged || (keepMalformedTemplateRaw && !t.cookedWellFormed) then t else { t with raw := "" }
     function := fun f => pure { f with site := none }
@@ -382,7 +393,9 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
     if scripts.contains (origin, 0) then
       return ← retain none
   | .operations location pinned absent =>
-    if ModuleLocation.relocatable absent location (.stmt j) then
+    if ModuleLocation.relocatable absent location (.stmt j) ||
+        (!pinned && location.staticResolve && ModuleLocation.dependent absent (.stmt j) &&
+          !ModuleLocation.unresolved absent location (.stmt j)) then
       -- Concretely, so that a move carries the same requests or model stops.
       located := some location
       if pinned then
@@ -699,9 +712,10 @@ def executableSlots (nodes : Array ESTree.TopLevel) : Array Nat := Id.run do
 /-- Equal ordered expression trees (including nested constructors) after spelling
 restoration. Relative dynamic imports are compared by their resolved targets.
 Use this before pairing lexical constructor occurrences. -/
-def sameSiteSyntax (source emitted : ESTree.ModuleItem) (sourcePath emittedPath : String) : Bool :=
-  unitSyntax (unwrapExportedDeclaration source) true (importer := sourcePath) ==
-    unitSyntax (unwrapExportedDeclaration emitted) true (importer := emittedPath)
+def sameSiteSyntax (source emitted : ESTree.ModuleItem) (sourcePath emittedPath : String)
+    (staticResolve := false) : Bool :=
+  unitSyntax (unwrapExportedDeclaration source) true (importer := sourcePath) (staticResolve := staticResolve) ==
+    unitSyntax (unwrapExportedDeclaration emitted) true (importer := emittedPath) (staticResolve := staticResolve)
 
 /-- Lower linked output syntax using its original executable ordinals. Imports
 and exports come from the syntax, and the body must account for every ordinal.
@@ -711,9 +725,9 @@ the original unit at each ordinal. Only operations output may reference template
 sites, which keep their original bindings; the checker installs the registry. -/
 def parseLinkedModuleWithOrdinals (name : String) (nodes : Array ESTree.TopLevel) (ids : List Nat)
     (profile : HostProfile := .empty) (sourceNodes : Option OriginalUnits := none)
-    (pinned := false) (absentKeys : List String := []) (emptyMap := false) : Except String Module := do
+    (pinned := false) (absentKeys : List String := []) (emptyMap := false) (staticResolve := false) : Except String Module := do
   let format :=
-    if sourceNodes.isSome then BodyFormat.operations ⟨name, emptyMap⟩ pinned (ModuleLocation.absentImportMetaKeys absentKeys nodes)
+    if sourceNodes.isSome then BodyFormat.operations ⟨name, emptyMap, staticResolve⟩ pinned (ModuleLocation.absentImportMetaKeys absentKeys nodes)
     else .linked
   let parsed ←
     (parse format profile name nodes 0 (some ids.toArray)).mapError StructuralRefusal.reason
@@ -735,9 +749,9 @@ def parseLinkedModuleWithOrdinals (name : String) (nodes : Array ESTree.TopLevel
         let (some expected, some origin) := (original.nodes[id]?, original.paths[id]?) |
           throw s!"source unit {id} is missing"
         unless
-          unitSyntax actual (keepMalformedTemplateRaw := true) (importer := name) ==
+          unitSyntax actual (keepMalformedTemplateRaw := true) (importer := name) (staticResolve := staticResolve) ==
             unitSyntax (unwrapExportedDeclaration expected.item) (keepMalformedTemplateRaw := true)
-              (importer := origin) do
+              (importer := origin) (staticResolve := staticResolve) do
           throw s!"{name}: emitted syntax differs from original {kind} {id}"
     return (id, stmt)
   return {
@@ -913,8 +927,8 @@ follow the preceding files in the graph-wide identity space. The graph checker
 pins units with nonrelocatable `import()` or `import.meta` uses (see `BodyFormat.operations`).
 The module's template sites are returned for `installTemplates`. -/
 def decodeOperationsModule (name : String) (nodes : Array ESTree.TopLevel) (base : Nat) (absentKeys : List String)
-    (emptyMap := false) (profile : HostProfile := .openWorldReferences) : Except String (Module × List TemplateSite) := do
-  let parsed ← (parse (.operations ⟨name, emptyMap⟩ true (ModuleLocation.absentImportMetaKeys absentKeys nodes)) profile
+    (emptyMap := false) (staticResolve := false) (profile : HostProfile := .openWorldReferences) : Except String (Module × List TemplateSite) := do
+  let parsed ← (parse (.operations ⟨name, emptyMap, staticResolve⟩ true (ModuleLocation.absentImportMetaKeys absentKeys nodes)) profile
     name nodes base).mapError StructuralRefusal.reason
   return (parsed.numbered name base, parsed.templates)
 

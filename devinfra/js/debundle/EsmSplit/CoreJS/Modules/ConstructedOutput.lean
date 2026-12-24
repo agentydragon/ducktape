@@ -58,7 +58,7 @@ bytes the frontend compared with its input, so it rereads as the stand-in
 built from that input. -/
 def decodePhysical (files : ESTree.Files) (constructed : Program)
     (profile : HostProfile := .worldReferences) (sourceNodes : Option LinkedInput.OriginalUnits := none)
-    (pinned : List String := []) (standIns : List Module := []) (absentKeys : List String := []) (emptyMap := false) :
+    (pinned : List String := []) (standIns : List Module := []) (absentKeys : List String := []) (emptyMap := false) (staticResolve := false) :
     Except String Program := do
   let names := files.keys
   unless names.Perm (constructed.modules.map (·.name)) do
@@ -70,7 +70,7 @@ def decodePhysical (files : ESTree.Files) (constructed : Program)
     let some file := files.get? m.name | throw s!"missing output module {m.name}"
     let nodes ← ESTreeUnits.nodes file
     LinkedInput.parseLinkedModuleWithOrdinals m.name nodes (m.body.map Prod.fst) profile sourceNodes
-      (pinned := pinned.contains m.name) (absentKeys := absentKeys) (emptyMap := emptyMap)
+      (pinned := pinned.contains m.name) (absentKeys := absentKeys) (emptyMap := emptyMap) (staticResolve := staticResolve)
   let modules : List Module ← lowered.mapM Task.get
   return { entry := constructed.entry, modules }
 
@@ -84,9 +84,9 @@ its frozen target in the physical program, before this step. -/
 @[expose]
 def decodeConstructedOutput (files : ESTree.Files) (constructed : Program)
     (profile : HostProfile := .worldReferences) (sourceNodes : Option LinkedInput.OriginalUnits := none)
-    (pinned : List String := []) (standIns : List Module := []) (absentKeys : List String := []) (emptyMap := false) :
+    (pinned : List String := []) (standIns : List Module := []) (absentKeys : List String := []) (emptyMap := false) (staticResolve := false) :
     Except String Program :=
-  finish standIns (decodePhysical files constructed profile sourceNodes pinned standIns absentKeys emptyMap)
+  finish standIns (decodePhysical files constructed profile sourceNodes pinned standIns absentKeys emptyMap staticResolve)
 
 /-- Share the independent decode with clients that also install templates. -/
 def checkDecodedOutput (decoded : Except String Program) (constructed : Program) :
@@ -102,10 +102,10 @@ def checkDecodedOutput (decoded : Except String Program) (constructed : Program)
 representation of the constructed program without evaluating either layout. -/
 def checkConstructedOutput (files : ESTree.Files) (constructed : Program)
     (profile : HostProfile := .worldReferences) (sourceNodes : Option LinkedInput.OriginalUnits := none)
-    (pinned : List String := []) (standIns : List Module := []) (absentKeys : List String := []) (emptyMap := false) :
+    (pinned : List String := []) (standIns : List Module := []) (absentKeys : List String := []) (emptyMap := false) (staticResolve := false) :
     Except String
-      (PLift (decodeConstructedOutput files constructed profile sourceNodes pinned standIns absentKeys emptyMap = .ok constructed)) :=
-  checkDecodedOutput (decodeConstructedOutput files constructed profile sourceNodes pinned standIns absentKeys emptyMap)
+      (PLift (decodeConstructedOutput files constructed profile sourceNodes pinned standIns absentKeys emptyMap staticResolve = .ok constructed)) :=
+  checkDecodedOutput (decodeConstructedOutput files constructed profile sourceNodes pinned standIns absentKeys emptyMap staticResolve)
     constructed
 
 /-- Check the independently emitted layout against both sides of the evidence

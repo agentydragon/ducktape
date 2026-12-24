@@ -49,6 +49,9 @@ a native browser resolves module requests without any global or scoped import ma
 structure Location where
   path : String
   emptyMap : Bool := false
+  /-- The deployment promises native, synchronous, total and effect-free `import.meta.resolve`
+  for canonical relative requests within its static module tree. -/
+  staticResolve : Bool := false
 
 def Location.rejects (location : Location) (request : String) : Bool :=
   location.emptyMap && packageSpecifier request
@@ -62,6 +65,25 @@ def literalImportSpecifier : ESTree.Expr → Option String
 resolves. -/
 def literalImportTarget (importer : String) (e : ESTree.Expr) : Option String := do
   (resolve importer (← literalImportSpecifier e)).toOption
+
+/-- A direct, non-optional `import.meta.resolve` call with one string literal. -/
+def literalMetaResolveSpecifier : ESTree.Expr → Option String
+  | .call (.member { object := .metaProperty metaName propertyName, property := .identifier method, optional := false })
+      #[.expr (.literal literal)] false => do
+    guard ((ESTreeName.identifier metaName).toOption == some "import")
+    guard ((ESTreeName.identifier propertyName).toOption == some "meta")
+    guard ((ESTreeName.identifier method).toOption == some "resolve")
+    (ESTreeName.stringLiteral literal).toOption
+  | _ => none
+
+/-- Resolve a canonical relative `import.meta.resolve` literal from `path` to a module path.
+The static resolver premise excludes import maps, hooks and URL suffixes; requiring the
+canonical spelling keeps the checker and the host resolver on the same module-tree path. -/
+def resolvedMetaTarget (path : String) (e : ESTree.Expr) : Option String := do
+  let request ← literalMetaResolveSpecifier e
+  let target ← (resolve path request).toOption
+  guard (EsmSplit.relativeUrlSpecifier path target == request)
+  return target
 
 /-- The specifier `l` of an `import()` at `origin`, rewritten to request the same module path from `importer`. -/
 def rebaseImportSpecifier (origin importer : String) (l : ESTree.Literal) : ESTree.Literal :=

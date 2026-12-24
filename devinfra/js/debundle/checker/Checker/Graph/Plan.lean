@@ -60,11 +60,12 @@ structure GraphPart where
   /-- The `import.meta` keys a host promise makes absent in this module (`ModuleLocation.absentImportMetaKeys`). -/
   absent : List String := []
   emptyMap : Bool := false
+  staticResolve : Bool := false
   literalOrigin : Option LiteralWriterRoute.Origin := none
-  selectionRows : Option (SelectionRows (some file.nodes) ⟨file.name, emptyMap⟩ absent) := none
+  selectionRows : Option (SelectionRows (some file.nodes) ⟨file.name, emptyMap, staticResolve⟩ absent) := none
 
 @[expose] def GraphPart.location (part : GraphPart) : ModuleInput.Location :=
-  ⟨part.file.name, part.emptyMap⟩
+  ⟨part.file.name, part.emptyMap, part.staticResolve⟩
 
 /-- The planner can recognize the checked source row while it is still using
 file-local ordinals. The final provider and raw linked capture are checked again
@@ -116,6 +117,11 @@ private def GraphPart.build (part : GraphPart) (spec : EsmSplit.ModuleAssignment
   -- Keep every other unit that uses `import()` or `import.meta` at its original module path.
   for m in modules do
     if m.name != part.file.name then
+      if part.staticResolve then
+        EsmSplit.validateModulePaths [part.file.name, m.name]
+        let request := EsmSplit.relativeUrlSpecifier m.name part.file.name
+        unless (← ModuleInput.resolve m.name request) == part.file.name do
+          throw s!"cannot recover the original module URL from {m.name}"
       for (id, stmt) in m.body do
         let some ordinal := GraphUnitId.localOrdinal (GraphUnitId.ofNat id) part.base part.file.nodes.size
           | throw s!"graph unit {id} is outside module base {part.base.toNat} and its {part.file.nodes.size} source units"

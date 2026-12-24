@@ -139,13 +139,27 @@ private def coreIdentifier (name : String) : Except String Identifier := do
   return identifier name
 
 /-- Each `import()` specifier of a unit moved from `origin` to `importer` requests the same module path. -/
-private def rebaseImports (origin : Option String) (importer : String) (ast : TopLevel) : TopLevel :=
+private def rebaseImports (origin : Option String) (importer : String) (staticResolve : Bool)
+    (ast : TopLevel) : TopLevel :=
   match origin with
   | some origin =>
     if origin == importer then ast
     else
+      let entrySpecifier := relativeUrlSpecifier importer origin
+      let resolveMetaUrl (span : Option Span) : Expr := .call
+        (.member {
+          object := .metaProperty (identifier "import") (identifier "meta")
+          property := .identifier { name := "resolve", span }
+          optional := false })
+        #[.expr (.literal (literal entrySpecifier))] false
       { ast with
         item := Id.run <| ESTree.Map.moduleItem {
+          expression := fun e =>
+            if staticResolve && CoreJS.ModuleInput.isImportMetaUrl e then
+              match e with
+              | .member { property := .identifier id, .. } => resolveMetaUrl id.span
+              | _ => e
+            else e
           function := pure, taggedQuasi := pure
           importSpecifier := CoreJS.ModuleInput.rebaseImportSpecifier origin importer } ast.item }
   | none => ast
@@ -153,10 +167,11 @@ private def rebaseImports (origin : Option String) (importer : String) (ast : To
 /-- Each constructed row keeps its authenticated source ordinal. Take the
 executable syntax from that row, as a request from `importer` for a unit of the
 original module at `origin`, and publish exports from the constructed graph. -/
-private def sourceStatement (nodes : Array TopLevel) (origin : Option String) (importer : String) (id : Nat) :
+private def sourceStatement (nodes : Array TopLevel) (origin : Option String) (importer : String)
+    (staticResolve : Bool) (id : Nat) :
     Except String TopLevel := do
   let some ast := nodes[id]? | throw s!"source unit {id} is missing"
-  let ast := rebaseImports origin importer ast
+  let ast := rebaseImports origin importer staticResolve ast
   match ast.item with
   | .exportDefault (.expression _) => return ast
   -- The declaration node has no span of its own; a function or class keeps its print range.
@@ -200,7 +215,7 @@ def displayItem (display : String → String) (item : ModuleItem) : ModuleItem :
 `worker` module was split from that module, so the names it exports to the
 others follow `display`; other modules keep their public names. -/
 private def coreModule (m : CoreJS.Module) (nodes : Array TopLevel) (origin : Option String)
-    (hashbang : Option String) (display : String → String) (worker : String → Bool) :
+    (hashbang : Option String) (display : String → String) (worker : String → Bool) (staticResolve : Bool) :
     Except String (Program × List (Nat × Nat)) := do
   let imports ←
     m.imports.mapM fun req => do
@@ -211,7 +226,7 @@ private def coreModule (m : CoreJS.Module) (nodes : Array TopLevel) (origin : Op
         return ModuleItem.import_
           { specifiers := specs.toArray, source := literal (relativeUrlSpecifier m.name req.source), attributes := #[] }
   let body ← m.body.mapM fun (id, _) => do
-    let statement ← sourceStatement nodes origin m.name id
+    let statement ← sourceStatement nodes origin m.name staticResolve id
     return { statement with item := displayItem display statement.item }
   let exportList (pairs : List (String × String)) : Except String (List ModuleItem) := do
     if pairs.isEmpty then return []
@@ -235,7 +250,7 @@ private def coreModule (m : CoreJS.Module) (nodes : Array TopLevel) (origin : Op
 
 /-- `corePrograms`, with the body index each module prints each source unit at, as `(unit, index)`. -/
 def coreProgramsPlaced (program : CoreJS.Program) (nodes : Array TopLevel) (source : String)
-    (origin : Option String) (display : String → String := id) :
+    (origin : Option String) (display : String → String := id) (staticResolve := false) :
     Except String (Files × Std.TreeMap String (List (Nat × Nat))) := do
   let names := program.modules.map (·.name)
   validateModulePaths names
@@ -244,7 +259,7 @@ def coreProgramsPlaced (program : CoreJS.Program) (nodes : Array TopLevel) (sour
   let worker (name : String) := names.contains name && some name != origin
   program.modules.foldlM (init := ({}, {})) fun (files, placed) m => do
     let (ast, units) ←
-      coreModule m nodes origin (if m.name == program.entry then hashbangOf source else none) display worker
+      coreModule m nodes origin (if m.name == program.entry then hashbangOf source else none) display worker staticResolve
     return (files.insert m.name ast, placed.insert m.name units)
 
 /-- Adapt the constructor's actual CoreJS modules to the existing ESTree
@@ -253,8 +268,8 @@ and a moved unit's `import()` specifiers are rewritten to request the same modul
 their specifiers. `display` spells the bindings of the original module's lexical scope
 (`Approaches.Operations.Renames`). -/
 def corePrograms (program : CoreJS.Program) (nodes : Array TopLevel) (source : String) (origin : Option String)
-    (display : String → String := id) : Except String Files :=
-  (·.1) <$> coreProgramsPlaced program nodes source origin display
+    (display : String → String := id) (staticResolve := false) : Except String Files :=
+  (·.1) <$> coreProgramsPlaced program nodes source origin display staticResolve
 
 end EsmSplit.ESTreeEmit
 
