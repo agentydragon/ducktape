@@ -947,3 +947,54 @@ token at 41.29 tokens/s decode. After 15,992 tokens, the next 131 and
 decode. A host memory pressure reading of 25.44% stopped the 32k
 request. The higher precision costs 896 MiB and has no demonstrated
 speed benefit. Keep Q4_0 for the next depth measurements.
+
+## 20:51–20:59 · Nix server and MiniCPM5 batch sizes
+
+Use b13676 from Nix with `-lm dio`, all layers on Vulkan, one slot,
+flash attention, Q4_0 K/V and 128 generated tokens per request.
+Send 4k, 16k and 4k prompts with cached extensions at each depth.
+Restart the server between rows.
+
+| Model      | Positions | Batch and microbatch | Profile     | First and last 4k TTFT | 16k TTFT | 16k decode | Cached TTFT at 16k | Cached decode at 16k |
+| ---------- | --------: | -------------------: | ----------- | ---------------------- | -------: | ---------: | ------------------ | -------------------- |
+| Qwen3.5 9B |   139,264 |                  512 | balanced    | 11.77 / 10.60 s        |  61.67 s |      12.78 | 1.78 / 3.78 s      | 10.03 / 11.29        |
+| MiniCPM5   |   163,840 |                 1024 | performance | 6.25 / 7.38 s          |  44.74 s |      30.86 | 0.90 / 2.64 s      | 28.16 / 28.86        |
+| MiniCPM5   |   163,840 |                  512 | performance | 8.20 / 6.18 s          |  43.09 s |      30.02 | 0.96 / 2.20 s      | 31.65 / 31.79        |
+
+Decode rates are tokens/s. The tokenizer and chat template change the
+follow-up lengths. Qwen processed 259 and 643 new tokens, MiniCPM5
+130 and 514. The 16k inputs were 16,370 and 16,366 tokens.
+The balanced run stayed at a 19 W MMIO limit. The performance runs
+spanned 19–24 and 19–27 W respectively. Maximum observed memory
+pressure was 18.01%, 17.44% and 5.66%. Competing work included Nix
+evaluation. Do not infer a package regression or a precise model speed
+ratio from these rows. There is no consistent case for batch 1024.
+Keep 512 for MiniCPM5.
+
+## 20:59–21:00 · MiniCPM5 through the Nix router
+
+[PR #27609](https://github.com/agentydragon/ducktape/pull/27609)
+keeps all layers resident, uses direct I/O
+on load, and allocates 1,260 MiB of KV. Use the generated preset with
+only the path to the digest-verified GGUF substituted. A separate router
+on loopback reported all nine entries unloaded. Requesting the new
+alias loaded only MiniCPM5. The first call took 23.04 s to start,
+including load. The tool result passed. With a performance hold, a
+4,078-token prompt started in 6.79 s at 35.64 tokens/s decode. The
+next request reused 4,173 of 4,303 tokens and started in 0.595 s at
+34.34 tokens/s. Unloading restored the initial state.
+
+All 11 Nix profile checks and the provisioner test passed. The old
+preset is a byte-for-byte prefix of the new one. Both launchers built.
+Home Manager exposes the new selector only with the router enabled.
+The selector is opt-in. Applying the change provisions a new 9.12 GB
+model even if it is never selected.
+
+## 21:01 · Qwen4 quantization evidence
+
+[Bartowski's Qwen4 sweep](https://huggingface.co/bartowski/Qwen4-35B-A3B-GGUF/blob/main/perplexity.md)
+compares 100 chunks of wiki.test.raw against BF16 with b12969. Mean KL
+divergence was 0.0586 for Q4_K_M, 0.1291 for Q3_K_M and 0.1705 for
+IQ3_XXS. This is a reason to consider a larger quant if memory permits.
+It measures next-token distributions on text. It cannot predict how many
+coding tasks Unsloth's different UD-IQ3_XXS will solve.
