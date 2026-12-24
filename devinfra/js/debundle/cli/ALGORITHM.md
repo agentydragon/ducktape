@@ -3205,20 +3205,14 @@ Every outgoing edge starts in one of those rows, so the resulting
 `Access` proof also covers the full store. A closure in a visible row
 can still expose a binding outside the proposal and defeat the check.
 
-The [reading rule](../checker/Checker/Host/Crossing.lean) checks the
-operand and execution budget, then checks that region zero and the
-peers' regions contain every peer capture and are closed under heap
-and binding edges. `peerIndex_eq` identifies the indexed regions with
-the frame predicate. The declaration changes only its own region outside
-this set, so the next declaration can reuse the proof. Delaying another
-action invalidates it.
-
-If the peers capture bindings elsewhere, the allocation rule can
-instead use the larger set of regions reachable from those captures.
+The frame is the set of regions reachable from the peers' captures,
+including region zero and the peers' own regions.
 It checks each initializer's reads, destination and required host promises
 at the reached state. `Local.inRegion_put` and `Access.put` prove that
 updating only a region outside this set preserves closure, even when the
-new row holds a function that captures other bindings.
+new row holds a function that captures other bindings. The next
+declaration can therefore reuse the frame. Delaying another action
+invalidates it.
 
 The observation scan checks the initializer, the destination's write
 permission and the whole peer frame before it publishes a binding.
