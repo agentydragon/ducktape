@@ -442,7 +442,7 @@ private def resume? (n : Nat) (call : Calls n) (r : Ret) (f : Frame) (s : State 
     | _, _ => failure
 
 /-- Neither a result nor a throw, which belong to the frame below. -/
-def evaluates : Control → Bool
+@[expose] def evaluates : Control → Bool
   | .ret _ | .raise _ => false
   | _ => true
 

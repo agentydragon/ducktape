@@ -272,25 +272,6 @@ structure Cut (starts : (w : World) → State w → Prop) (pre : List LinkedUnit
   facts : Facts
   valid : ∀ w n s, starts w s → ∀ mid, Machine.runUnits (n+2) pre s = .ok () mid → facts.Holds mid
 
-private def stepAt? {starts : (w : World) → State w → Prop} {pre : List LinkedUnit}
-    (cut : Cut starts pre) {a b : LinkedUnit} (left : Evidence cut.facts a) (right : Evidence cut.facts b) :
-    Option (PLift (PairAt starts pre a b)) := do
-  let x ← left.binding
-  let y ← right.binding
-  if safe : x.cell ≠ y.cell ∧ y.cell ∉ x.reads ∧ x.cell ∉ y.reads then
-    return ⟨by
-      intro w n s start mid ran
-      have h := cut.valid w n s start mid ran
-      obtain ⟨l,lcell,lreads⟩ := x.frame mid h
-      obtain ⟨r,rcell,rreads⟩ := y.frame mid h
-      exact l.commute r (by simpa only [Framed.Independent,lcell,rcell,lreads,rreads] using safe) (n+2)⟩
-  else none
-
-def step? {starts : (w : World) → State w → Prop} (pre : List LinkedUnit) (a b : LinkedUnit) :=
-  let path := finalFacts Facts.empty none pre
-  let cut : Cut starts pre := ⟨path.final, fun _ _ s _ _ h => path.holds (Facts.begin s) h⟩
-  stepAt? cut (evidence cut.facts a) (evidence cut.facts b)
-
 abbrev LinkedCut (ready : State World.probe) :=
   Cut (fun w s => ∃ d, s = linkState w d ready)
 
@@ -307,34 +288,6 @@ def linkedCut (ready : State World.probe) (pre : List LinkedUnit) : LinkedCut re
   let path := finalFacts (Facts.linked ready) none pre
   ⟨path.final, fun _ _ _ start _ ran =>
     path.holds (Facts.afterPrefix (pre := []) (fuel := 0) start rfl) ran⟩
-
-def regionAt? {ready pre} (cut : LinkedCut ready pre)
-    {a b : LinkedUnit} (x : Evidence cut.facts a) (y : Evidence cut.facts b) :
-    Option (PLift (PairAt (fun w s => ∃ d, s = linkState w d ready) pre a b)) := do
-  let ⟨src,⟨left⟩⟩ ← x.region.get
-  let ⟨dst,⟨right⟩⟩ ← y.region.get
-  if ok : a.id ≠ b.id ∧ a.id+1 < ready.heap.size ∧ b.id+1 < ready.heap.size then
-    if live : (∀ c ∈ src, c.region ≠ b.id+1 ∧ cut.facts.known c) ∧
-        (∀ c ∈ dst, c.region ≠ a.id+1 ∧ cut.facts.known c) then
-      return ⟨by
-        intro w n s start mid ran
-        have h := cut.valid w n s start mid ran
-        obtain ⟨d,rfl⟩ := start
-        have size : mid.heap.size = ready.heap.size := (MachineRegionExchange.prefixStore ran).1
-        exact MachineRegionExchange.commute (left w _ (fun c hc => (live.1 c hc).1))
-          (right w _ (fun c hc => (live.2 c hc).1)) ok.1 mid
-          (size ▸ ok.2.1) (size ▸ ok.2.2) _
-          (fun c hc => Facts.readable h (live.1 c hc).2) (fun c hc => Facts.readable h (live.2 c hc).2)⟩
-    else none
-  else none
-
-def linkedAt? {ready pre} (cut : LinkedCut ready pre) (a b : LinkedUnit) :=
-  let x := evidence cut.facts a
-  let y := evidence cut.facts b
-  stepAt? cut x y <|> regionAt? cut x y
-
-def linkedStep? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :=
-  linkedAt? (linkedCut ready pre) a b
 
 end Debundle.Checker.MachineLiveBindings
 end

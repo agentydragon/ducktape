@@ -266,9 +266,9 @@ and the direction. The [route comparison](https://app.buildbuddy.io/invocation/d
 at `625474c8` ran the linked, lexical and ordinary checks independently:
 all three accepted the same 112 cases and refused the other 272. Check
 redirected destinations separately: both orders can finish with different
-values. The [linked cut](../checker/Checker/LinkedExchange.lean) now uses
-`MachineLiveBindings.linkedAt?` directly for copies. Audit that caller in
-`operations_lexical_exchange_axioms_test` and `Framed.commute` in
+values. The [linked cut](../checker/Checker/LinkedExchange.lean) now compares
+[summaries](ALGORITHM.md#unknown-values) for copies. Audit that caller in
+`checker_machine_footprint_axioms_test` and `Framed.commute` in
 `operations_machine_exchange_axioms_test`. Run `lexical_production_test` for
 publication and refusal. For unary plus, move the conversion of an
 earlier Number past a copy, then make the conversion read that copy.
@@ -435,7 +435,10 @@ alone could miss.
   host call, a constant may pass a local read or call. Writes that meet may
   swap only if the final value is the same. Refuse a call passing
   a read of the binding it writes, a read of an object the host received, and any
-  move across the host call. Audit `checker_machine_footprint_axioms_test`.
+  move across the host call. Pair each copy of an unknown value with an
+  uninitialized source, a source written in between, and a branch, call,
+  operator or property access on the copy. Audit
+  `checker_machine_footprint_axioms_test`.
 - [Two live aliases](debug/plain_trust/README.md) start at zero. Check
   the writer in the requested file with Acorn. After the two setters the
   entry must expose `[7, 0, 0]` then `[7, 9, 0]`, including the snapshot.

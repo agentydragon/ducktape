@@ -7,10 +7,11 @@ public section
 
 /-! The footprint of a machine run, found by following `Machine.run`.
 
-Each transition is either blind to the state or one of the store operations
-of `Footprint.Run`. A transition outside both groups gives no footprint, so
-every operation that could consult the host is refused, whatever statement
-or function body it appears in. -/
+Each transition is blind to the state, one of the store operations of
+`Footprint.Run`, or one of the operations of `Footprint.Symbolic` that pass a
+symbol on. Any other transition gives no footprint, so every operation that
+could consult the host or inspect a symbol is refused, whatever statement or
+function body it appears in. -/
 
 namespace Debundle.Checker.Footprint
 
@@ -25,7 +26,7 @@ def quietEnter : Control → Bool
   | .expr _ e =>
     match e with
     | .undef | .null | .bool _ | .num _ | .str _ | .host _ | .this | .arr _ | .get .. | .chain .. | .assign ..
-    | .assignOp .. | .call .. | .callMethod .. | .binary .. | .logical .. | .cond .. | .seq .. => true
+    | .assignOp .. | .call .. | .callMethod .. | .binary .. | .logical .. | .cond .. | .seq .. | .prim .. => true
     | .unary op a => !(op matches .typeof) || !(a matches .var _)
     | _ => false
   | .args .. | .target .. | .props .. | .members .. | .stmts .. => true
@@ -186,7 +187,7 @@ theorem blind_result {w : World} (f : Flow) : Blind (w := w) (Flow.functionResul
 /-! ## The interpreter -/
 
 private abbrev Calls (n : Nat) := ∀ (s : State World.probe) (f this : Val) (args : List Val),
-  Search (Run s (fun w => (Machine.call n f this args : M w Val)))
+  Search (Symbolic s (fun w _ => (Machine.call n f this args : M w Val)))
 
 private def selfScope? (env : Env) (self : Bool) (name : Name) :
     Search (Run s (fun w => (selfScope env self name : M w Env))) :=
@@ -200,12 +201,26 @@ private def done? (r : Ret) {m : ∀ w, M w Unit} (a : Run s m) :
     Search (Run s (fun w => m w >>= fun _ => (give r : M w Next))) :=
   a.then_ (g := fun w _ => (give r : M w Next)) fun _ _ => blind_pure _
 
-private def enter? (n : Nat) (c : Control) (s : State World.probe) :
+private def giveOpen {m : ∀ w, Valuation → M w Val} (a : Symbolic s m) :
+    Symbolic s (fun w σ => m w σ >>= fun v => (give (.val v) : M w Next)) :=
+  a.map (fun v => ((.ret (.val v), []) : Next)) (fun _ v => (.ret (.val v), [])) fun _ _ => rfl
+
+private def doneOpen (v : Val) {m : ∀ w, Valuation → M w Unit} (a : Symbolic s m) :
+    Symbolic s (fun w σ => m w σ >>= fun _ => (give (.val (fill σ v)) : M w Next)) :=
+  a.map (fun _ => ((.ret (.val v), []) : Next)) (fun σ _ => (.ret (.val (fill σ v)), [])) fun _ _ => rfl
+
+private def writeLiteral? (env : Env) (x : Name) (v : Val) : Search (Run s (fun w => (writeVar env x v : M w Unit))) := do
+  if plain : closed v = true then
+    return ((← writeVar? env x v).cast (m' := fun w _ => (writeVar env x v : M w Unit)) fun _ σ _ _ _ => by
+      rw [Fill.fixed plain σ]).run
+  else failure
+
+/-- Expressions other than a variable, and statements. -/
+private def enterLiteral? (n : Nat) (c : Control) (s : State World.probe) :
     Search (Run s (fun w => enter (Machine.hooks w n) c)) :=
   if ok : quietEnter c then Run.ofBlind fun w => blind_enter ok _ (Machine.hooks w n)
   else
     match c with
-    | .expr env (.var x) => do return (← give? (← readVar? env x)).cast fun _ _ _ _ => rfl
     | .expr env (.func f) => do return (← give? (← makeFunc? env f)).cast fun _ _ _ _ => rfl
     | .expr env (.obj props) => do
       return (← (← alloc? { proto := some objectProto, props := [] }).then_
@@ -231,6 +246,12 @@ private def enter? (n : Nat) (c : Control) (s : State World.probe) :
         fun _ _ => blind_pure _).cast fun _ _ _ _ => rfl
     | _ => failure
 
+private def enter? (n : Nat) (c : Control) (s : State World.probe) :
+    Search (Symbolic s (fun w _ => enter (Machine.hooks w n) c)) :=
+  match c with
+  | .expr env (.var x) => do return (giveOpen (← readVar? env x)).cast fun _ _ _ _ _ => rfl
+  | c => do (← enterLiteral? n c s).lift?
+
 /-- A class method, getter or setter on the prototype or the constructor. -/
 private def member? (env : Env) (proto c : Addr) (static : Bool) (k : Val) (kind : Machine.MethodKind) (f : Func)
     (ms : List ClassMember) : Search (Run s (fun w => (do
@@ -242,18 +263,11 @@ private def member? (env : Env) (proto c : Addr) (static : Bool) (k : Val) (kind
       (← defineMethod? env _ _ key false kind f own).then_ fun _ _ => blind_pure _
   else failure
 
-private def resume? (n : Nat) (call : Calls n) (eval : Evals n) (r : Ret) (f : Frame) (s : State World.probe) :
+private def resumeLiteral? (n : Nat) (eval : Evals n) (r : Ret) (f : Frame) (s : State World.probe) :
     Search (Run s (fun w => resume (Machine.hooks w n) r f)) :=
   if ok : quietResume r f then Run.ofBlind fun w => blind_resume ok _ (Machine.hooks w n)
   else
     match f, r with
-    | .arrayDone, .vals vs => do
-      return (← (← alloc? (arrayObject vs)).then_ (g := fun w a => (give (.val (.obj a)) : M w Next))
-        fun _ _ => blind_pure _).cast fun _ _ _ _ => rfl
-    | .primArgs (.sparseArray holes), .vals vs => do
-      return (← (← alloc? (sparseArrayObject holes vs)).then_ (g := fun w a => (give (.val (.obj a)) : M w Next))
-        fun _ _ => blind_pure _).cast fun _ _ _ _ => by
-          simp only [resume, Ret.vals?, prim, map_eq_pure_bind, bind_assoc, pure_bind]
     | .baseClassMembers env name self ctor members c closed, .keys keys => do
       return (← give? (← baseClassFinish? n eval env name self ctor members c closed keys)).cast fun _ _ _ _ => rfl
     | .derivedParent env name self members ctor, .val base => do
@@ -301,7 +315,7 @@ private def resume? (n : Nat) (call : Calls n) (eval : Evals n) (r : Ret) (f : F
     | .assignPut _ (.prop base key), .val v => do
       return (← done? (.val v) (← setOwn? n base key v)).cast fun _ _ _ _ => rfl
     | .assignOpTarget env op rhs, .ref (.prop base key) => do
-      return (← (← getOwn? n base key).then_
+      return (← (← getOwn? n base key).run.then_
         (g := fun w old => (pure (.expr env rhs, [.assignOpRhs env (.prop base key) op old]) : M w Next))
         fun _ _ => blind_pure _).cast fun _ _ _ _ => rfl
     | .assignOpRhs _ (.prop base key) op old, .val y =>
@@ -311,14 +325,8 @@ private def resume? (n : Nat) (call : Calls n) (eval : Evals n) (r : Ret) (f : F
         return (← value.bind (g := fun w v => (do setProp (Machine.call n) base key v; give (.val v) : M w Next)) fun v => do
           done? (.val v) (← setOwn? n base key v)).cast fun _ _ _ _ => rfl
       else failure
-    | .declStmt env kind x, .val v => do
-      let store : Run s (fun w => (if kind == .var then writeVar env x v else initVar env x v : M w Unit)) ←
-        Run.branch (fun _ => writeVar? env x v) (fun _ => initVar? env x v)
-      return (← done? (.flow .normal) store).cast fun _ _ _ _ => by cases kind <;> rfl
-    | .assignPut env (.name x), .val v => do
-      return (← done? (.val v) (← writeVar? env x v)).cast fun _ _ _ _ => rfl
     | .assignOpTarget env op rhs, .ref (.name x) => do
-      return (← (← readVar? env x).then_
+      return (← (← readVar? env x).run.then_
         (g := fun w old => (pure (.expr env rhs, [.assignOpRhs env (.name x) op old]) : M w Next))
         fun _ _ => blind_pure _).cast fun _ _ _ _ => rfl
     | .assignOpRhs env (.name x) op old, .val y =>
@@ -326,29 +334,76 @@ private def resume? (n : Nat) (call : Calls n) (eval : Evals n) (r : Ret) (f : F
         let value : Run s (fun w => (applyBinary (Machine.call n) op old y : M w Val)) ←
           Run.ofBlind fun _ => blind_binary ok _ _
         return (← value.bind (g := fun w v => (do writeVar env x v; give (.val v) : M w Next)) fun v => do
-          done? (.val v) (← writeVar? env x v)).cast fun _ _ _ _ => rfl
+          done? (.val v) (← writeLiteral? env x v)).cast fun _ _ _ _ => rfl
       else failure
-    | .propValue a key, .val v =>
-      if own : a.region ≠ 0 then do
-        return (← done? .unit (← createData? a key v own)).cast fun _ _ _ _ => rfl
-      else failure
-    | .callArgs callee this, .vals vs => do
-      return (← give? (← call s callee this vs)).cast fun _ _ _ _ => rfl
-    | .chainCall env tail value receiver, .vals vs => do
-      return (← (← call s value receiver vs).then_
-        (g := fun w v => (pure (.chain env tail v .undef false, []) : M w Next)) fun _ _ => blind_pure _).cast
-        fun _ _ _ _ => rfl
-    | .getKey base, .val key => do
-      return (← give? (← getOwn? n base key)).cast fun _ _ _ _ => rfl
     | .methodKey env base args, .val key => do
-      return (← (← getOwn? n base key).then_
+      return (← (← getOwn? n base key).run.then_
         (g := fun w callee => (pure (.args env args, [.callArgs callee base]) : M w Next)) fun _ _ => blind_pure _).cast
         fun _ _ _ _ => rfl
     | .chainGet env tail value, .val key => do
-      return (← (← getOwn? n value key).then_
+      return (← (← getOwn? n value key).run.then_
         (g := fun w v => (pure (.chain env tail v value false, []) : M w Next)) fun _ _ => blind_pure _).cast
         fun _ _ _ _ => rfl
     | _, _ => failure
+
+private def storeOpen? (env : Env) (kind : DeclKind) (x : Name) (v : Val) : Search (Symbolic s (fun w σ =>
+    (if kind == .var then writeVar env x (fill σ v) else initVar env x (fill σ v) : M w Unit))) :=
+  if var : (kind == .var) = true then
+    do return (← writeVar? env x v).cast fun _ _ _ _ _ => by rw [ite_eq_left var]
+  else do return (← initOpen? env x v).cast fun _ _ _ _ _ => by rw [ite_eq_right var]
+
+/-- Resume with literal data. Bindings, fields and the results of calls may
+still be symbols. -/
+private def resumeClosed? (n : Nat) (call : Calls n) (eval : Evals n) (r : Ret) (f : Frame) (s : State World.probe) :
+    Search (Symbolic s (fun w _ => resume (Machine.hooks w n) r f)) :=
+  match f, r with
+  | .callArgs callee this, .vals vs => do
+    return (giveOpen (← call s callee this vs)).cast fun _ _ _ _ _ => rfl
+  | .chainCall env tail value receiver, .vals vs => do
+    return (← (← call s value receiver vs).then_
+      (g := fun w v => (pure (.chain env tail v .undef false, []) : M w Next)) fun _ _ => blind_pure _).cast
+      fun _ _ _ _ _ => rfl
+  | .getKey base, .val key => do
+    return (giveOpen (← getOwn? n base key)).cast fun _ _ _ _ _ => rfl
+  | f, r => do (← resumeLiteral? n eval r f s).lift?
+
+/-- The resumptions that pass a symbol on. Every other one takes literal data. -/
+private def resume? (n : Nat) (call : Calls n) (eval : Evals n) (r : Ret) (f : Frame) (s : State World.probe) :
+    Search (Symbolic s (fun w σ => resume (Machine.hooks w n) (fill σ r) (fill σ f))) :=
+  match f, r with
+  | .exprStmt, .val _ => return (Symbolic.ret (.ret (.flow .normal), [])).cast fun _ _ _ _ _ => rfl
+  | .argHead env false es, .val v =>
+    return (Symbolic.ret (.args env es, [.argTail [v]])).cast fun _ _ _ _ _ => rfl
+  | .argTail vs, .vals us =>
+    return (Symbolic.ret (.ret (.vals (vs ++ us)), [])).cast fun _ σ _ _ _ => by
+      simp only [fill, List.map_append]; rfl
+  | .arrayDone, .vals vs => do
+    return ((← allocOpen? (arrayObject vs)).map (fun a => (.ret (.val (.obj a)), []))
+      (fun _ a => (.ret (.val (.obj a)), [])) fun _ _ => rfl).cast fun _ σ _ _ _ => by
+        rw [← arrayObject_fill]; rfl
+  | .primArgs (.sparseArray holes), .vals vs => do
+    return ((← allocOpen? (sparseArrayObject holes vs)).map (fun a => (.ret (.val (.obj a)), []))
+      (fun _ a => (.ret (.val (.obj a)), [])) fun _ _ => rfl).cast fun _ σ _ _ _ => by
+        rw [← sparseArrayObject_fill]
+        change (resume _ (.vals (fill σ vs)) (.primArgs (.sparseArray holes)) : M _ Next) _ = _
+        simp only [resume, Ret.vals?, prim, map_eq_pure_bind, bind_assoc, pure_bind]
+        rfl
+  | .declStmt env kind x, .val v => do
+    let store ← storeOpen? env kind x v
+    return (store.map (fun _ => (.ret (.flow .normal), [])) (fun _ _ => (.ret (.flow .normal), []))
+      fun _ _ => rfl).cast fun _ _ _ _ _ => by cases kind <;> rfl
+  | .assignPut env (.name x), .val v => do
+    return (doneOpen v (← writeVar? env x v)).cast fun _ _ _ _ _ => rfl
+  | .propValue a key, .val v =>
+    if own : a.region ≠ 0 then do
+      return ((← createField? a key v own).map (fun _ => (.ret .unit, [])) (fun _ _ => (.ret .unit, []))
+        fun _ _ => rfl).cast fun _ _ _ _ _ => rfl
+    else failure
+  | f, r =>
+    if plain : closed f = true ∧ closed r = true then do
+      let ran ← resumeClosed? n call eval r f s
+      return ran.cast fun _ σ _ _ _ => by rw [Fill.fixed plain.1 σ, Fill.fixed plain.2 σ]
+    else failure
 
 private def unwind? (n : Nat) (v : Val) (f : Frame) (s : State World.probe) :
     Search (Run s (fun w => unwind (Machine.hooks w n) v f)) :=
@@ -360,27 +415,68 @@ private def unwind? (n : Nat) (v : Val) (f : Frame) (s : State World.probe) :
         (g := fun w env => (pure (.stmt env handler, []) : M w Next)) fun _ _ => blind_pure _).cast fun _ _ _ _ => rfl
     | _ => failure
 
-private def finish {m : ∀ w, M w Next} (k : List Frame) (a : Run s m) :
-    Search (Run s (fun w => Next.over k <$> guarded (m w))) := do
-  let caught ← a.attempt.then_ (g := fun w r => (match r with
-      | .ok c => pure c
-      | .error v => pure (.raise v, []) : M w Next)) (by rintro (_ | _) w <;> exact blind_pure _)
-  return (← caught.then_ (g := fun w next => (pure (Next.over k next) : M w Config)) fun _ _ => blind_pure _).cast
-    fun _ _ _ _ => by rw [map_eq_pure_bind]; rfl
+/-- Put a transition's result, or the throw it ends with, back over the frames. -/
+private def finish {m : ∀ w, Valuation → M w Next} (k : List Frame) (a : Symbolic s m) :
+    Symbolic s (fun w σ => Next.over (fill σ k) <$> guarded (m w σ)) :=
+  ⟨a.reads, a.edits, (match a.outcome with
+    | .ok next => .ok (Next.over k next)
+    | .throw v => .ok (.raise v, k)
+    | .fuel => .fuel), fun w σ t region agree => ⟨(a.runs w σ t region agree).1, by
+      rw [map_eq_pure_bind, M.bind_apply, guarded, M.bind_apply, CoreJS.attempt, (a.runs w σ t region agree).2]
+      cases a.outcome with
+      | ok next => exact congrArg (fun k => Res.ok (_, k) _) List.map_append.symm
+      | _ => rfl⟩⟩
+
+private theorem fill_evaluates {c : Control} (h : evaluates c = true) (σ : Valuation) : fill σ c = c := by
+  cases c <;> first | rfl | cases h
 
 private def step? (n : Nat) (call : Calls n) (eval : Evals n) (s : State World.probe) :
-    (c : Config) → Search (Run s (fun w => Machine.step (Machine.hooks w n) c))
-  | (.ret r, f :: k) => do return (← finish k (← resume? n call eval r f s)).cast fun _ _ _ _ => rfl
-  | (.raise v, f :: k) => do return (← finish k (← unwind? n v f s)).cast fun _ _ _ _ => rfl
+    (c : Config) → Search (Symbolic s (fun w σ => Machine.step (Machine.hooks w n) (fill σ c)))
+  | (.ret r, f :: k) => do return (finish k (← resume? n call eval r f s)).cast fun _ _ _ _ _ => rfl
+  | (.raise v, f :: k) =>
+    if plain : closed f = true then do
+      return (finish k (← (← unwind? n v f s).lift?)).cast fun _ σ _ _ _ => by
+        change Machine.step _ (.raise v, fill σ f :: fill σ k) _ = _
+        rw [Fill.fixed plain σ]; rfl
+    else failure
   | (c, k) =>
     if ok : evaluates c then do
-      return (← finish k (← enter? n c s)).cast fun w _ _ _ => by rw [step_enter _ ok]
+      return (finish k (← enter? n c s)).cast fun w σ _ _ _ => by
+        change Machine.step _ (fill σ c, fill σ k) _ = _
+        rw [fill_evaluates ok, step_enter _ ok]
     else failure
+
+/-- Symbols do not decide whether the machine stops. -/
+private theorem stop_fill {c : Config} (h : (c.stop? (W := World.probe)).isNone) (σ : Valuation) :
+    ((fill σ c : Config).stop? (W := World.probe)).isNone := by
+  obtain ⟨c, k⟩ := c
+  cases c with
+  | ret r =>
+    cases k with
+    | nil => cases h
+    | cons f k =>
+      cases r with
+      | vals vs =>
+        match vs with
+        | [] | _ :: _ :: _ => rfl
+        | [v] =>
+          cases f with
+          | primArgs p => cases p <;> first | rfl | cases h
+          | _ => rfl
+      | _ => rfl
+  | raise v => cases k <;> first | rfl | cases h
+  | stmt env st =>
+    change ((Config.stop? (W := World.probe) (.stmt env st, fill σ k)).isNone) = true
+    simp only [Config.stop?, Config.finished?, Config.pause?] at h ⊢
+    split
+    · rename_i found; split at found <;> simp_all
+    · rfl
+  | _ => rfl
 
 mutual
 
 private def call? : (n : Nat) → Calls n
-  | 0, _, _, _, _ => return ⟨[], [], .fuel, fun _ _ _ _ => ⟨trivial, rfl⟩⟩
+  | 0, _, _, _, _ => return ⟨[], [], .fuel, fun _ _ _ _ _ => ⟨trivial, rfl⟩⟩
   | n+1, s, .obj a, this, args => do
     tick
     match found : s.objAt a with
@@ -389,39 +485,41 @@ private def call? : (n : Nat) → Calls n
       match plain : o.proxy, code : o.code with
       | none, some (.closure f closed _) =>
         if ok : ordinary f then
-          let body ← (← enterFunction? (s := s) f closed this args).bind (g := fun w env =>
+          let body ← (← (← enterFunction? (s := s) f closed this args).lift?).bind (g := fun w _ env =>
               ((Machine.run n (.stmts env f.body, []) >>= Ret.flow?) >>= Flow.functionResult : M w Val)) fun env => do
             let ran ← run? n (.stmts env f.body, []) _
             (← ran.then_ fun r _ => blind_flow r).then_ fun r _ => blind_result r
-          return ⟨merge [.object a] body.reads, body.edits, body.outcome, fun w t region agree => by
-            have here := (agree.object (a := a) (mem_merge.mpr (.inl (by simp)))).trans found
-            obtain ⟨fits, same⟩ := body.runs w t region (agree.mono fun p mem => mem_merge.mpr (.inr mem))
+          return ⟨merge [.object a] body.reads, body.edits, body.outcome, fun w σ t region agree => by
+            have here := agree.object (a := a) (mem_merge.mpr (.inl (by simp)))
+            rw [found] at here
+            obtain ⟨fits, same⟩ := body.runs w σ t region (agree.mono fun p mem => mem_merge.mpr (.inr mem))
             refine ⟨fits, .trans ?_ same⟩
             simp only [ordinary, Bool.and_eq_true, Bool.not_eq_true', Option.isNone_iff_eq_none] at ok
-            rw [Machine.call_local here plain code ok.1.1 ok.2 n this args]
+            rw [Machine.call_local (o := fill σ o) here plain code ok.1.1 ok.2 n this args]
             simp only [suspendingLocalCall, ok.1.2, Bool.false_eq_true, ↓reduceIte, ordinaryCallBody]⟩
         else failure
       | _, _ => failure
   | _+1, _, _, _, _ => failure
 
 private def run? : (n : Nat) → (c : Config) → (s : State World.probe) →
-    Search (Run s (fun w => (Machine.run n c : M w Ret)))
-  | 0, _, _ => return ⟨[], [], .fuel, fun _ _ _ _ => ⟨trivial, rfl⟩⟩
-  | _+1, (.ret r, []), _ => return ⟨[], [], .ok r, fun _ _ _ _ => ⟨trivial, rfl⟩⟩
-  | _+1, (.raise v, []), _ => return ⟨[], [], .throw v, fun _ _ _ _ => ⟨trivial, rfl⟩⟩
+    Search (Symbolic s (fun w σ => (Machine.run n (fill σ c) : M w Ret)))
+  | 0, _, _ => return ⟨[], [], .fuel, fun _ _ _ _ _ => ⟨trivial, rfl⟩⟩
+  | _+1, (.ret r, []), _ => return ⟨[], [], .ok r, fun _ _ _ _ _ => ⟨trivial, rfl⟩⟩
+  | _+1, (.raise v, []), _ => return ⟨[], [], .throw v, fun _ _ _ _ _ => ⟨trivial, rfl⟩⟩
   | n+1, c, s => do
     tick
     if go : (c.stop? (W := World.probe)).isNone then
       let next ← (← step? n (call? n) (fun s env e => do
-        (← run? n (.expr env e, []) s).then_ fun r _ => blind_val r) s c).bind (g := fun w c => (Machine.run n c : M w Ret)) fun c => run? n c _
-      return next.cast fun w _ _ _ => by rw [run_step (finished_none go)]
+        return (← (← run? n (.expr env e, []) s).then_ fun r _ => blind_val r).run) s c).bind
+          (g := fun w _ c => (Machine.run n c : M w Ret)) fun c => run? n c _
+      return next.cast fun w σ _ _ _ => by rw [run_step (finished_none (stop_fill go σ))]
     else failure
 
 end
 
 /-- The footprint of one statement at one fuel bound. -/
 def statement? (fuel : Nat) (env : Env) (stmt : Stmt) (s : State World.probe) :
-    Search (Run s (fun w => (Machine.execStmt fuel env stmt : M w Flow))) := do
+    Search (Symbolic s (fun w _ => (Machine.execStmt fuel env stmt : M w Flow))) := do
   (← run? fuel (.stmt env stmt, []) s).then_ fun r _ => blind_flow r
 
 end Debundle.Checker.Footprint

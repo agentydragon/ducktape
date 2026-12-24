@@ -1,6 +1,6 @@
 module
 
-public import Checker.Machine.Footprint.Run
+public import Checker.Machine.Footprint.Symbolic
 public import EsmSplit.CoreJS.Machine.Machine
 
 public section
@@ -103,7 +103,7 @@ def classParents? (n : Nat) (base : Val) :
           | _ => throwErr .type "superclass prototype is not an object or null"
         finishClassParents (.obj a) pp : M w (Addr × Option Addr))) fun ok =>
       if usable : ok = true then do
-        let found ← (← getOwn? n (.obj a) (.str "prototype")).bind
+        let found ← (← getOwn? n (.obj a) (.str "prototype")).run.bind
           (g := fun w p => (do
             let pp ← match p with
               | .null => pure none

@@ -21,25 +21,30 @@ the statement's own region; a completion returns to region zero. -/
   | .error v => .throw v { t with region := id+1 }
 
 /-- What one statement does from every state, of any world, that agrees with
-the probe state `s` at `needs`. It writes and allocates exactly `edits`,
-ends as `exit` says, and exhausts exactly the fuel bounds below `threshold`.
-A statement that could consult the host has no summary. -/
+the probe state `s` at `needs`, whatever values `s` has symbols for there. It
+writes and allocates exactly `edits` with those values, ends as `exit` says,
+and exhausts exactly the fuel bounds below `threshold`. A statement that
+could consult the host or inspect a symbol has no summary. -/
 structure Summary (s : State World.probe) (u : LinkedUnit) where
   needs : List Point
   edits : List Edit
   exit : Except Val Flow
   threshold : Nat
-  runs : ∀ w (t : State w), Agree needs s t → FitsAll edits t ∧ ∀ fuel,
+  runs : ∀ w σ (t : State w), Agree σ needs s t → FitsAll (fillAll σ edits) t ∧ ∀ fuel,
     CoreJS.inRegion u.id (Machine.execStmt fuel u.env u.stmt) t =
-      if fuel < threshold then .fuel else ending exit u.id (runAll edits t)
+      if fuel < threshold then .fuel else ending exit u.id (runAll (fillAll σ edits) t)
+
+theorem Summary.fits (x : Summary s u) : FitsAll x.edits s := by
+  have := (x.runs _ Val.host s (.refl _ _)).1
+  rwa [fillAll_same] at this
 
 @[expose] def Summary.throws (x : Summary s u) : Bool := x.exit matches .error _
 
-theorem Summary.runUnits (x : Summary s u) (normal : x.throws = false) {w : World} {t : State w}
-    (agree : Agree x.needs s t) (us : List LinkedUnit) (fuel : Nat) :
+theorem Summary.runUnits (x : Summary s u) (normal : x.throws = false) {w : World} {σ : Valuation}
+    {t : State w} (agree : Agree σ x.needs s t) (us : List LinkedUnit) (fuel : Nat) :
     Machine.runUnits fuel (u :: us) t =
-      if fuel < x.threshold then .fuel else Machine.runUnits fuel us { runAll x.edits t with region := 0 } := by
-  have step := (x.runs w t agree).2 fuel
+      if fuel < x.threshold then .fuel else Machine.runUnits fuel us { runAll (fillAll σ x.edits) t with region := 0 } := by
+  have step := (x.runs w σ t agree).2 fuel
   obtain ⟨id, stmt, env⟩ := u
   change (CoreJS.inRegion id (Machine.execStmt fuel env stmt) >>= fun _ => Machine.runUnits fuel us) t = _
   change CoreJS.inRegion id (Machine.execStmt fuel env stmt) t = _ at step
@@ -51,14 +56,15 @@ theorem Summary.runUnits (x : Summary s u) (normal : x.throws = false) {w : Worl
 
 /-! ## Finding a summary -/
 
-/-- Work allowed for one evaluation, across all nested activations. -/
+/-- Work allowed for one evaluation beyond its fuel, across all nested
+activations. Fuel alone bounds a statement that makes no call. -/
 private def work := 5000
 
 private def active (s : State World.probe) (u : LinkedUnit) : State World.probe := { s with region := u.id+1 }
 
 private def attempt? (s : State World.probe) (u : LinkedUnit) (fuel : Nat) :
-    Option (Run (active s u) (fun w => (Machine.execStmt fuel u.env u.stmt : M w Flow))) :=
-  (statement? fuel u.env u.stmt (active s u)).run' work
+    Option (Symbolic (active s u) (fun w _ => (Machine.execStmt fuel u.env u.stmt : M w Flow))) :=
+  (statement? fuel u.env u.stmt (active s u)).run' (work + fuel)
 
 /-- Bisect between a bound that exhausts and one that does not. This only
 proposes a boundary, so it can run the probe itself; `summary?` checks both
@@ -71,15 +77,20 @@ private def boundary (exhausts : Nat → Bool) : Nat → Nat → Nat → Nat
       let mid := (low+high)/2
       if exhausts mid then boundary exhausts n mid high else boundary exhausts n low mid
 
-/-- Try small bounds first: most statements finish within a few steps. -/
-private def bounds := [16, 64, 256, 1024, 4096]
+/-- Try small bounds first: most statements finish within a few steps. The
+last one admits literals with thousands of elements. -/
+private def bounds := [16, 64, 256, 1024, 4096, 16384, 65536]
 
 private def last? (s : State World.probe) (u : LinkedUnit) : (low : Nat) → List Nat → Option Nat
   | _, [] => none
   | low, high :: more => do
-    let ran ← attempt? s u high
+    let (ran, left) ← (statement? high u.env u.stmt (active s u)).run (work + high)
     if ran.outcome matches .fuel then last? s u high more
-    else return boundary (fun n => (Machine.execStmt n u.env u.stmt : M World.probe Flow) (active s u) matches .fuel) 16 low high
+    else
+      let exhausts n := (Machine.execStmt n u.env u.stmt : M World.probe Flow) (active s u) matches .fuel
+      -- Without a nested call the bound is the number of steps taken.
+      let steps := work + high - left
+      return if exhausts steps && !exhausts (steps+1) then steps else boundary exhausts 16 low high
 
 private theorem in_region {w : World} {m : M w Flow} (id : Nat) (t : State w) :
     CoreJS.inRegion id m t = match m { t with region := id+1 } with
@@ -111,12 +122,12 @@ def summary? (s : State World.probe) (u : LinkedUnit) : Option (Summary s u) := 
   match low : short.outcome with
   | .fuel =>
     return ⟨merge short.reads done.reads, done.edits, exit, k+1, by
-      intro w t agree
+      intro w σ t agree
       have sub {ps} (h : ∀ p ∈ ps, p ∈ merge short.reads done.reads) :
-          Agree ps (active s u) { t with region := u.id+1 } :=
+          Agree σ ps (active s u) { t with region := u.id+1 } :=
         (agree_setRegion _ _).mpr (agree.mono h)
-      have first := short.runs w { t with region := u.id+1 } rfl (sub fun p mem => mem_merge.mpr (.inl mem))
-      have second := done.runs w { t with region := u.id+1 } rfl (sub fun p mem => mem_merge.mpr (.inr mem))
+      have first := short.runs w σ { t with region := u.id+1 } rfl (sub fun p mem => mem_merge.mpr (.inl mem))
+      have second := done.runs w σ { t with region := u.id+1 } rfl (sub fun p mem => mem_merge.mpr (.inr mem))
       refine ⟨(fitsAll_setRegion _).mp second.1, at_boundary (fun le => Suspending.unitStep_le le _ _ _ _) ?_ ?_ ?_⟩
       · rw [in_region, first.2, low]; rfl
       · rw [in_region, second.2, ended, runAll_setRegion]

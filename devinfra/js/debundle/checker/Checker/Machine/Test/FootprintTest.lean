@@ -98,6 +98,60 @@ public def main : IO Unit := do
   unless threw matches some (some (_, true)) do throw (IO.userError "expected a summary that throws")
   let opaqueCall ← lastSummary [start]
   unless opaqueCall matches some none do throw (IO.userError "summarized a host call")
+  -- The host can write a hoisted binding, but not uninitialize it. A copy of its
+  -- unknown value only passes the value on.
+  let shared := Stmt.decl .var "shared" (.num 1)
+  let other := Stmt.decl .var "other" (.num 2)
+  let leak := const "start" (host [arrow [] [.expr (.assign (.var "shared") (.num 3)),
+    .expr (.assign (.var "other") (.num 4))]])
+  let after (rows : List Stmt) := [shared, other, leak] ++ rows
+  let field (x : Name) : PropDef := .init (.str "v") (.var x)
+  let copy := const "copy" (.var "shared")
+  for (name, peer) in [("literal", label), ("another copy", const "peer" (.var "shared")),
+      ("record", const "peer" (.obj [field "shared", .init (.str "v") (.var "other")])),
+      ("array", const "peer" (.arr [.var "shared", .num 1, .var "other"])),
+      ("sparse array", const "peer" (.prim (.sparseArray [1]) [.var "shared", .undef, .var "other"])),
+      ("write", .expr (.assign (.var "other") (.var "shared")))] do
+    check s!"unknown value beside a {name}" .swap (after [copy, peer])
+    check s!"{name} beside an unknown value" .swap (after [peer, copy])
+  check "chained copies" .swap (after [copy, const "again" (.var "copy"), label])
+  check "stored in a record" .swap (after [const "kept" (.obj [field "shared"]), const "again" (read "kept"), label])
+  check "two copies overwritten" .swap (after [.expr (.assign (.var "other") (.var "shared")),
+    .expr (.assign (.var "other") (.var "shared"))])
+  check "call that copies" .swap (after [const "f" (arrow [] [
+    .expr (.assign (.var "other") (.var "shared"))]), const "done" (call "f"), label])
+  check "two hundred fields" .swap (after [const "many" (.obj ((List.range 200).map fun i =>
+    .init (.str s!"key{i}") (.var "shared"))), label])
+  check "two thousand elements" .swap (after [const "many" (.arr (List.replicate 2000 (.var "shared"))), label])
+  -- The binding is written between, or the copy it reads has not run.
+  check "source overwritten" .keep (after [copy, .expr (.assign (.var "shared") (.num 5))])
+  check "source overwritten by an unknown value" .keep (after [copy, .expr (.assign (.var "shared") (.var "other"))])
+  check "different unknown values" .keep (after [.expr (.assign (.var "other") (.var "shared")),
+    .expr (.assign (.var "shared") (.var "other"))])
+  check "copy of its neighbor" .opaque (after [copy, const "again" (.var "copy")])
+  check "uninitialized source" .opaque [start, copy, const "shared" (.num 1)]
+  check "source the host call initializes" .opaque [start, const "seen" (.obj [field "start"]), label]
+  -- A const established before an opaque row was not initialized at the link.
+  check "const within reach of the host" .keep [const "note" (.num 1),
+    const "start" (host [arrow [] [.ret (.var "note")]]), const "seen" (.var "note"), label]
+  -- These rows look at the unknown value.
+  for (name, look, stale) in [("branch", Expr.cond (.var "shared") (.num 1) (.num 2), Verdict.keep), ("call", call "shared", .opaque),
+      ("operator", .binary .add (.var "shared") (.num 1), .keep), ("negation", .unary .not (.var "shared"), .keep),
+      ("property", read "shared", .opaque), ("argument", .call (arrow ["x"] [.ret (.num 1)]) [.var "shared"], .keep)] do
+    check s!"{name} on an unknown value" stale (after [const "seen" look, label])
+    check s!"{name} on a copied value" .opaque (after [copy, const "seen" (match look with
+      | .call f _ => .call f [.var "copy"]
+      | .cond _ a b => .cond (.var "copy") a b
+      | .binary op _ b => .binary op (.var "copy") b
+      | .unary op _ => .unary op (.var "copy")
+      | .get _ k => .get (.var "copy") k
+      | e => e), label])
+  -- The unknown value may be the object that the other row changes.
+  check "unknown pointer to a changed object" .opaque [box, shared, const "start" (host [arrow [] [
+    .expr (.assign (.var "shared") (.var "box"))]]), put 2, const "seen" (read "shared")]
+  check "pointer to a moved allocation" .keep (after [.expr (.assign (.var "shared") (.obj [])), copy])
+  check "pointers to two allocations" .keep (after [.expr (.assign (.var "shared") (.obj [])),
+    .expr (.assign (.var "shared") (.obj []))])
   -- Exhaustion is part of the summary: this pair has different thresholds.
   let some (some (short, false)) ← lastSummary [label] | throw (IO.userError "expected a literal summary")
   let some (some (long, false)) ← lastSummary [twice, const "a" (call "twice" [.num 1])]

@@ -324,10 +324,13 @@ public def main (args : List String) : IO Unit := do
     -- Truncating the script must still fail the final target comparison.
     let (id,.decl _ name rhs,scope) := seed | throw (IO.userError "missing seed declaration")
     let mutableSeed : LinkedUnit := (id,.decl .var name rhs,scope)
+    let some seedCell := scope.vars.lookup name | throw (IO.userError "missing seed binding")
+    let cells := probe.ready.cells.modify seedCell.region fun row =>
+      row.modify seedCell.index fun _ => {value := some .undef, mutable := true}
+    let hoisted := {probe.ready with cells}
     let before := [start,mutableSeed,spare,alias,extra]
     let after := [start,mutableSeed,alias,extra,spare]
-    let check := MachineExchange.checkStepsFor? (starts := fun _ _ => True)
-      MachineLiveBindings.step? before after
+    let check := MachineExchange.checkStepsFor? (LinkedExchange.step? hoisted) before after
     unless (check (some [2,3])).isSome && (check (some [2])).isNone do
       throw (IO.userError "mixed replay missed a crossing or skipped target validation")
     let (_, _, spareEnv) := spare
@@ -386,10 +389,10 @@ public def main (args : List String) : IO Unit := do
           let some readonly := env.vars.lookup "result" | throw (IO.userError "missing lexical control")
           let redirected : LinkedUnit := (id,.decl .var name rhs,{env with vars := (name,readonly) :: env.vars})
           let peer := if row.id == spare.id then alias else spare
-          if (MachineLiveBindings.linkedStep? probe.ready [start,seed] redirected peer).isSome then
+          if (LinkedExchange.step? probe.ready [start,seed] redirected peer).isSome then
             throw (IO.userError "linked write accepted a redirected immutable destination")
     else
-      if (MachineLiveBindings.linkedStep? probe.ready [start] spare alias).isSome then
+      if (LinkedExchange.step? probe.ready [start] spare alias).isSome then
         throw (IO.userError "accepted a lexical alias before its seed write")
     if (MachineExchange.checkStatic? us vs).isSome then
       throw (IO.userError "universal machine check accepted a conditional alias read")

@@ -4,7 +4,6 @@ public import Checker.Machine.Exchange
 public import Checker.Machine.Object
 public import Checker.Machine.Region
 public import Checker.Ordered.Execution
-public import EsmSplit.CoreJS.SuspendingFuel
 import EsmSplit.CoreJS.Machine.MachineCallIsolation
 
 public section
@@ -20,8 +19,6 @@ abbrev rowAction (n : Nat) (u : LinkedUnit) : M w Flow :=
 @[expose] def Initialized (src : List Addr) (s : State w) : Prop :=
   ∀ c ∈ src, ∃ v mutable_, s.cellAt c = some ⟨some v, mutable_⟩
 
-private theorem noRead (s : State w) : Initialized [] s := by simp [Initialized]
-
 /-- In a state with an allocated heap region this row either exhausts its
 budget or succeeds locally. Its peer cannot change the read bindings. -/
 structure Row (w : World) (u : LinkedUnit) (peer : Nat) (src : List Addr := []) : Prop where
@@ -30,54 +27,6 @@ structure Row (w : World) (u : LinkedUnit) (peer : Nat) (src : List Addr := []) 
     (Machine.execStmt n u.env u.stmt : M w Flow)
   completes : ∀ (n : Nat) (s : State w), Initialized src s → u.id+1 < s.heap.size →
     ∃ (m : Nat) (f : Flow) (t : State w), n ≤ m ∧ rowAction m u s = .ok f t
-
-private theorem Row.outcome (a : Row w u peer src) (n : Nat) (s : State w) (live : Initialized src s)
-    (fits : u.id+1 < s.heap.size) :
-    rowAction n u s = .fuel ∨ ∃ f t, rowAction n u s = .ok f t ∧ t.heap.size = s.heap.size := by
-  obtain ⟨m, f, t, le, ok⟩ := a.completes n s live fits
-  rcases Machine.Suspending.unitStep_le le u.id u.env u.stmt s with low | same
-  · exact .inl low
-  · have done := same.trans ok
-    obtain ⟨H, C, rfl⟩ := (a.frame n).inRegion_put done
-    exact .inr ⟨_, _, done, by simp [State.put]⟩
-
-private theorem pairResult (a : Row w u v.id sa) (b : Row w v u.id sb) (n : Nat) (s : State w)
-    (left : u.id+1 < s.heap.size) (right : v.id+1 < s.heap.size) (la : Initialized sa s) (lb : Initialized sb s) :
-    Machine.runUnits n [u,v] s = .fuel ∨
-    ∃ f g t z, rowAction n u s = .ok f t ∧ rowAction n v t = .ok g z := by
-  change ((rowAction n u >>= fun _ => rowAction n v >>= fun _ => pure ()) s = _) ∨ _
-  rw [M.bind_apply]
-  rcases a.outcome n s la left with h | ⟨f,t,h,size⟩
-  · simp [h]
-  · have keep : Initialized sb t := by
-      obtain ⟨H,C,rfl⟩ := (a.frame n).inRegion_put h
-      intro c hit
-      obtain ⟨v,m,hc⟩ := lb c hit
-      exact ⟨v,m,(State.cellAt_put s _ H C c).trans (by rw [ite_eq_right (b.away c hit)]; exact hc)⟩
-    rcases b.outcome n t keep (size ▸ right) with k | ⟨g,z,k,_⟩
-    · simp [h, M.bind_apply, k]
-    · exact .inr ⟨_,_,_,_,h,k⟩
-
-/-- Locality transfers each successful pair, in either direction. Totality
-up to fuel is essential: two unrelated model stops need not commute. -/
-theorem commute (a : Row w u v.id sa) (b : Row w v u.id sb) (apart : u.id ≠ v.id)
-    (s : State w) (left : u.id+1 < s.heap.size) (right : v.id+1 < s.heap.size) (n : Nat)
-    (la : Initialized sa s := by exact noRead _) (lb : Initialized sb s := by exact noRead _) :
-    Machine.runUnits n [u,v] s = Machine.runUnits n [v,u] s := by
-  have swap {i j : LinkedUnit} {si sj} (x : Row w i j.id si) (y : Row w j i.id sj) (diff : i.id ≠ j.id)
-      {f g t z} (first : rowAction n i s = .ok f t) (second : rowAction n j t = .ok g z) :
-      Machine.runUnits n [i,j] s = Machine.runUnits n [j,i] s := by
-    obtain ⟨_, one, two⟩ := local_inRegion_commute diff (x.frame n) (y.frame n)
-      (fun _ h => h) (fun _ h => h) s t z f g first second
-    change ((rowAction n i >>= fun _ => rowAction n j >>= fun _ => pure ()) s) =
-      ((rowAction n j >>= fun _ => rowAction n i >>= fun _ => pure ()) s)
-    simp only [M.bind_apply, first, second, show rowAction n j s = _ from one,
-      show rowAction n i _ = _ from two]
-  rcases pairResult a b n s left right la lb with l | ⟨_,_,_,_,first,second⟩
-  · rcases pairResult b a n s right left lb la with r | ⟨_,_,_,_,first,second⟩
-    · exact l.trans r.symm
-    · exact (swap b a apart.symm first second).symm
-  · exact swap a b apart first second
 
 private theorem allocated {s : State w} {env : Env} {x : Name} {dest : Addr}
     (bound : env.vars.lookup x = some dest) (o : Obj) (n : Nat) (inside : s.region < s.heap.size) :

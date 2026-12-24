@@ -47,12 +47,12 @@ private def footprints? {ready pre} (base : Checkpoint ready pre) (a b : LinkedU
     rintro w n _ ⟨d, rfl⟩ mid ran
     exact swap w mid ⟨d, _, ran⟩ (n+2)⟩
 
-/-- Equal summaries cover rows with known inputs. The other two rules cover
-what a summary cannot yet state: `reset?` a call that may reach the host,
-`linkedAt?` a read whose value the prefix does not establish. -/
+/-- Equal summaries cover rows that cannot reach the host. Where the prefix
+lost a binding's value but not its initialization, the summaries carry a
+symbol for it. `reset?` covers a call that may reach the host. -/
 def stepAt? {ready pre} (base : Checkpoint ready pre) (a b : LinkedUnit) :
     Option (PLift (PairAt (fun w s => ∃ d, s = linkState w d ready) pre a b)) :=
-  linkedAt? base.cut a b <|> footprints? base a b <|> reset? ready pre a b
+  footprints? base a b <|> reset? ready pre a b
 
 def step? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :=
   stepAt? (checkpoint (linkedCut ready pre)) a b
