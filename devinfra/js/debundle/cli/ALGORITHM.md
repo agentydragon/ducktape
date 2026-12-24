@@ -1783,11 +1783,11 @@ as a lazy inventory, so a caller that only needs the failure does not
 construct the list of untested pairs.
 
 [LinkedExchange.step?](../checker/Checker/LinkedExchange.lean) checks each pair on
-the supplied script. A call initializing a binding needs a private reset
-or a retained-call proof. The prefix scan checks discarded binding
-reads against their actual suppliers (`linked_class_pivot_test` and
-`linked_pivot_placement_test`). Other pairs can use live bindings, distinct
-regions or direct comparison. The same
+the supplied script. [Composed summaries](#statement-footprints) decide a
+pair with known inputs, such as a discarded read beside an allocation
+(`linked_class_pivot_test` and `linked_pivot_placement_test`). Live bindings
+cover a read whose value the prefix does not establish. A call that may
+reach the host needs a private reset. The
 [frame](../checker/Checker/Machine/LiveBindings.lean) supplies the interval and
 local checks for a literal or binding copy. Resolve reads before recording
 the destination. A lexical source needs a writer in the checked prefix;
@@ -1795,9 +1795,7 @@ an initialized mutable cell can also be justified by the linked store.
 On every successful execution of that prefix, the frame can read the
 actual value from the resulting state. Two independent frames commute at
 every budget. This avoids evaluating the prefix again just to reconstruct
-its writers. If independence fails, the ordinary machine check can still
-compare both orders from the common successor. It requires equal thresholds
-(including the prefix) and complete states.
+its writers.
 Recheck `checker_effect_bridge_test` for missing and aliased writers.
 
 For example, a string append can cross
@@ -1835,9 +1833,9 @@ Three cases use the same traversal after a possibly suspending call:
   the reset at each adjacent position. A throw from the middle call
   still leaves the earlier effects visible. Reading the reset binding
   from inside a callback prevents the crossing.
-- [Separate footprints](../checker/Checker/Machine/Footprint/Known.lean). Any two
+- [Equal summaries](../checker/Checker/Machine/Footprint/Trace.lean). Two
   statements with [summaries](#statement-footprints) can swap when both
-  complete and neither writes what the other reads or writes. To move
+  orders compose to the same result. To move
   `answer = make()` before `marker = "ready"`, the callee binding, function
   object and captured reads must survive the prefix, including its
   [initial call](../checker/Checker/IsolatedInitializer.lean). If `make`
@@ -2602,6 +2600,13 @@ Once the arguments have been evaluated, [the machine constructor proof](../EsmSp
 preserves the earlier state through construction.
 
 ## Design updates
+
+Pairs with known inputs now compare [composed summaries](#statement-footprints).
+This replaces `prefixPair?`, which ran both orders under one execution rule
+per statement shape and needed every earlier statement to have such a rule.
+`MachinePrefix.compareBudgets?` still serves placements and host crossings.
+Summaries now cover own property writes, regular expressions, sparse
+arrays, accessors and classes.
 
 [Statement footprints](#statement-footprints) replace `KeptCrossing`, which
 matched `const x = f()` with a constant body next to a literal declaration.
@@ -3590,13 +3595,20 @@ sizes matter because they choose the next heap address.
 
 The [interpreter](../checker/Checker/Machine/Footprint/Interpreter.lean) follows
 the machine's own steps and records each access. It covers literals,
-variables, own data properties, object and array allocation, function values
-and local calls. Any other step, such as a property write, gives no summary.
+variables, own data properties, object and array allocation, function values,
+[classes](../checker/Checker/Machine/Footprint/Classes.lean) and local calls.
+Any other step, such as a setter or a prototype lookup, gives no summary.
 A statement that may consult the host never has one.
 
-`Summary.commute` swaps two statements that complete, write separate points
-and do not write each other's needs. Results are equal at every fuel. When
-only one row exhausts its budget, both orders exhaust.
+A [trace](../checker/Checker/Machine/Footprint/Trace.lean) composes the
+summaries of a list. Each row starts with the same fuel, so a completed
+list needs its largest threshold. A throw ends the list. `Trace.same?`
+compares two lists, which need not be permutations. It requires the same
+threshold and ending, and the same probe value at every point either list
+writes. Its needs are what those values depend on. This accepts separate
+statements, equal or overwritten writes and allocations of different rows in
+either order. The runs are then equal at every fuel. The second order reuses
+a row's summary when the points it needs have not changed.
 
 [Known](../checker/Checker/Machine/Footprint/Known.lean) carries facts through the
 prefix. A summarized statement advances the state. An opaque statement

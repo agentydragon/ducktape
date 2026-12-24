@@ -428,7 +428,8 @@ alone could miss.
   and `checker_machine_footprint_axioms_test`.
 - [Statement footprints](ALGORITHM.md#statement-footprints): run
   `checker_machine_footprint_test` and `corpus_captures_test`. After an opaque
-  host call, a constant may pass a local read or call. Refuse a call passing
+  host call, a constant may pass a local read or call. Writes that meet may
+  swap only if the final value is the same. Refuse a call passing
   a read of the binding it writes, a read of an object the host received, and any
   move across the host call. Audit `checker_machine_footprint_axioms_test`.
 - [Two live aliases](debug/plain_trust/README.md) start at zero. Check

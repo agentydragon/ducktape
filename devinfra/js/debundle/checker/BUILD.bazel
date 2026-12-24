@@ -4214,7 +4214,19 @@ lean_library(
     deps = [
         ":checker_machine_footprint_edit",
         ":checker_machine_host_free",
+        "//devinfra/js/debundle:corejs_guarded_property_write",
         "//devinfra/js/debundle:corejs_own_data_read",
+    ],
+)
+
+lean_library(
+    name = "checker_machine_footprint_classes",
+    testonly = False,
+    srcs = ["Checker/Machine/Footprint/Classes.lean"],
+    module_system = True,
+    deps = [
+        ":checker_machine_footprint_run",
+        "//devinfra/js/debundle:corejs_machine",
     ],
 )
 
@@ -4224,7 +4236,7 @@ lean_library(
     srcs = ["Checker/Machine/Footprint/Interpreter.lean"],
     module_system = True,
     deps = [
-        ":checker_machine_footprint_run",
+        ":checker_machine_footprint_classes",
         "//devinfra/js/debundle:corejs_machine_call",
     ],
 )
@@ -4241,6 +4253,18 @@ lean_library(
 )
 
 lean_library(
+    name = "checker_machine_footprint_trace",
+    testonly = False,
+    srcs = ["Checker/Machine/Footprint/Trace.lean"],
+    module_system = True,
+    deps = [
+        ":checker_machine_exchange",
+        ":checker_machine_footprint_summary",
+        "//devinfra/js/debundle:corejs_state_match",
+    ],
+)
+
+lean_library(
     name = "checker_machine_footprint_known",
     testonly = False,
     srcs = ["Checker/Machine/Footprint/Known.lean"],
@@ -4248,7 +4272,7 @@ lean_library(
     deps = [
         ":checker_isolated_initializer",
         ":checker_machine_exchange",
-        ":checker_machine_footprint_summary",
+        ":checker_machine_footprint_trace",
         "//devinfra/js/debundle:corejs_machine_call_isolation",
     ],
 )
@@ -4258,11 +4282,13 @@ lean_proof_test(
     modules = [
         "Checker.Machine.Footprint.Known",
         "Checker.Machine.Footprint.Summary",
+        "Checker.Machine.Footprint.Trace",
     ],
     required_theorems = [
-        "Debundle.Checker.Footprint.Known.exchange?",
+        "Debundle.Checker.Footprint.Known.compare?",
         "Debundle.Checker.Footprint.Known.step",
-        "Debundle.Checker.Footprint.Summary.commute",
+        "Debundle.Checker.Footprint.Trace.append",
+        "Debundle.Checker.Footprint.Trace.same?",
         "Debundle.Checker.Footprint.keepsLayout",
         "Debundle.Checker.Footprint.keepsRows",
         "Debundle.Checker.Footprint.summary?",
@@ -4270,6 +4296,7 @@ lean_proof_test(
     deps = [
         ":checker_machine_footprint_known",
         ":checker_machine_footprint_summary",
+        ":checker_machine_footprint_trace",
     ],
 )
 
@@ -9360,7 +9387,6 @@ lean_proof_test(
         "Checker.Machine.Prefix",
     ],
     required_theorems = [
-        "Debundle.Checker.LinkedExchange.prefixPair?",
         "Debundle.Checker.LinkedExchange.stepAt?",
         "Debundle.Checker.MachineDeclaration.lexicalBudget?",
         "Debundle.Checker.MachinePrefix.PrefixBudgetFor.prepend",

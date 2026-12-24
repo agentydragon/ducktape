@@ -5,8 +5,7 @@ import EsmSplit.CoreJS.SuspendingFuel
 
 public section
 
-/-! One proved footprint per linked statement, and the exchange law for two
-statements whose footprints do not meet. -/
+/-! One proved footprint per linked statement. -/
 
 namespace Debundle.Checker.Footprint
 
@@ -36,13 +35,6 @@ structure Summary (s : State World.probe) (u : LinkedUnit) where
 
 @[expose] def Summary.throws (x : Summary s u) : Bool := x.exit matches .error _
 
-/-- Neither statement writes what the other reads or writes. -/
-@[expose] def Summary.Independent (x : Summary s a) (y : Summary s b) : Prop :=
-  Disjoint x.edits y.edits ∧ (∀ p ∈ y.needs, p ∉ writesAll x.edits) ∧ ∀ p ∈ x.needs, p ∉ writesAll y.edits
-
-instance (x : Summary s a) (y : Summary s b) : Decidable (x.Independent y) :=
-  inferInstanceAs (Decidable (_ ∧ _ ∧ _))
-
 theorem Summary.runUnits (x : Summary s u) (normal : x.throws = false) {w : World} {t : State w}
     (agree : Agree x.needs s t) (us : List LinkedUnit) (fuel : Nat) :
     Machine.runUnits fuel (u :: us) t =
@@ -57,31 +49,6 @@ theorem Summary.runUnits (x : Summary s u) (normal : x.throws = false) {w : Worl
     | ok f => simp only [M.bind_apply, step, short, ↓reduceIte, h, ending]
     | error v => simp [Summary.throws, h] at normal
 
-private theorem Summary.after (x : Summary s a) {ps : List Point} {w : World} {t : State w}
-    (fits : FitsAll x.edits t) (away : ∀ p ∈ ps, p ∉ writesAll x.edits) (agree : Agree ps s t) :
-    Agree ps s { runAll x.edits t with region := 0 } :=
-  (agree_setRegion s.region 0 (s := s) (t := runAll x.edits t)).mpr fun p mem =>
-    (frameAll fits (away p mem)).trans (agree p mem)
-
-/-- Two independent statements that complete can run in either order from
-any state that agrees with both summaries. The complete results are equal
-at every fuel bound, including those that exhaust in only one of the rows. -/
-theorem Summary.commute (x : Summary s a) (y : Summary s b) (completes : x.throws = false ∧ y.throws = false)
-    (independent : x.Independent y) {w : World} {t : State w} (ax : Agree x.needs s t) (ay : Agree y.needs s t)
-    (fuel : Nat) : Machine.runUnits fuel [a, b] t = Machine.runUnits fuel [b, a] t := by
-  have fx := (x.runs w t ax).1
-  have fy := (y.runs w t ay).1
-  rw [x.runUnits completes.1 ax, y.runUnits completes.2 ay,
-    y.runUnits completes.2 (x.after fx independent.2.1 ay),
-    x.runUnits completes.1 (y.after fy independent.2.2 ax)]
-  have same : runAll y.edits { runAll x.edits t with region := 0 } =
-      runAll x.edits { runAll y.edits t with region := 0 } :=
-    (runAll_setRegion _ _ _).trans <|
-      (congrArg (fun t : State w => { t with region := 0 }) (commAll independent.1 fx fy)).trans
-        (runAll_setRegion _ _ _).symm
-  rw [same]
-  by_cases hx : fuel < x.threshold <;> by_cases hy : fuel < y.threshold <;> simp only [hx, hy, ↓reduceIte]
-
 /-! ## Finding a summary -/
 
 /-- Work allowed for one evaluation, across all nested activations. -/
@@ -94,7 +61,8 @@ private def attempt? (s : State World.probe) (u : LinkedUnit) (fuel : Nat) :
   (statement? fuel u.env u.stmt (active s u)).run' work
 
 /-- Bisect between a bound that exhausts and one that does not. This only
-proposes a boundary; `summary?` checks both sides of it. -/
+proposes a boundary, so it can run the probe itself; `summary?` checks both
+sides of it. -/
 private def boundary (exhausts : Nat → Bool) : Nat → Nat → Nat → Nat
   | 0, low, _ => low
   | n+1, low, high =>
@@ -111,7 +79,7 @@ private def last? (s : State World.probe) (u : LinkedUnit) : (low : Nat) → Lis
   | low, high :: more => do
     let ran ← attempt? s u high
     if ran.outcome matches .fuel then last? s u high more
-    else return boundary (fun n => ((attempt? s u n).any (·.outcome matches .fuel))) 16 low high
+    else return boundary (fun n => (Machine.execStmt n u.env u.stmt : M World.probe Flow) (active s u) matches .fuel) 16 low high
 
 private theorem in_region {w : World} {m : M w Flow} (id : Nat) (t : State w) :
     CoreJS.inRegion id m t = match m { t with region := id+1 } with

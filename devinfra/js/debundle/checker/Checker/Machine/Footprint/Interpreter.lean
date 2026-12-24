@@ -1,6 +1,6 @@
 module
 
-public import Checker.Machine.Footprint.Run
+public import Checker.Machine.Footprint.Classes
 import EsmSplit.CoreJS.Machine.MachineCall
 
 public section
@@ -28,7 +28,7 @@ def quietEnter : Control → Bool
     | .assignOp .. | .call .. | .callMethod .. | .binary .. | .logical .. | .cond .. | .seq .. => true
     | .unary op a => !(op matches .typeof) || !(a matches .var _)
     | _ => false
-  | .args .. | .target .. | .props .. | .stmts .. => true
+  | .args .. | .target .. | .props .. | .members .. | .stmts .. => true
   | .chain _ (.guard :: _) _ _ false => false
   | .chain .. => true
   | .stmt _ s =>
@@ -51,6 +51,10 @@ theorem blind_enter {w : World} {c : Control} (ok : quietEnter c = true) (h₀ :
     cases ps with
     | nil => exact blind_pure _
     | cons p ps => cases p <;> exact blind_pure _
+  | members _ _ _ ms =>
+    cases ms with
+    | nil => exact blind_pure _
+    | cons m ms => cases m <;> exact blind_pure _
   | stmts _ ss => cases ss <;> exact blind_pure _
   | chain env steps v r short =>
     cases steps with
@@ -74,7 +78,7 @@ def hostless : Ret → Bool
 def quietResume (r : Ret) : Frame → Bool
   | .objectDone _ | .getBase .. | .chainBase .. | .assignTarget .. | .callCallee .. | .methodBase .. | .binaryLeft ..
   | .seqLeft .. | .argTail _ | .targetBase .. | .targetKey _ | .propsRest .. | .exprStmt | .retStmt | .breakScope
-  | .labelScope _ | .labelContinue _ | .throwStmt | .catch .. | .finally .. | .afterFinally _ | .stmtsRest .. => true
+  | .membersCons _ | .labelScope _ | .labelContinue _ | .throwStmt | .catch .. | .finally .. | .afterFinally _ | .stmtsRest .. => true
   | .propKey _ _ (.init ..) => true
   | .condTest .. | .iteTest .. | .logicalLeft .. => hostless r
   | .unaryOperand op => match r with | .val v => plainOperand op v | _ => false
@@ -150,9 +154,9 @@ theorem blind_resume {w : World} {r : Ret} {f : Frame} (ok : quietResume r f = t
       | (cases ok; done)
       | (cases r <;> (simp only [resume, Ret.val?, mismatch, toKey]; blind))
   | objectDone | getBase | chainBase | assignTarget | callCallee | methodBase | binaryLeft | seqLeft | argTail
-  | targetBase | targetKey | propsRest | exprStmt | retStmt | breakScope | labelScope | labelContinue | throwStmt
+  | targetBase | targetKey | propsRest | membersCons | exprStmt | retStmt | breakScope | labelScope | labelContinue | throwStmt
   | «catch» | «finally» | afterFinally | stmtsRest =>
-    cases r <;> (simp only [resume, Ret.val?, Ret.vals?, Ret.ref?, Ret.unit?, Ret.flow?, mismatch, give]; blind)
+    cases r <;> (simp only [resume, Ret.val?, Ret.vals?, Ret.ref?, Ret.unit?, Ret.flow?, Ret.keys?, mismatch, give]; blind)
   | _ => cases ok
 
 /-- Frames that drop a throw, and handlers without a parameter. -/
@@ -168,6 +172,8 @@ theorem blind_unwind {w : World} {f : Frame} (ok : quietUnwind f = true) (v : Va
   | forOfTurn => cases ok
   | _ => exact blind_pure _
 
+theorem blind_key {w : World} (v : Val) : Blind (w := w) (toKey v) (toKey v) := blind_lift _
+
 theorem blind_val {w : World} (r : Ret) : Blind (w := w) (Ret.val? r) (Ret.val? r) := by
   cases r <;> first | exact blind_pure _ | exact blind_unknown _
 
@@ -181,6 +187,10 @@ theorem blind_result {w : World} (f : Flow) : Blind (w := w) (Flow.functionResul
 
 private abbrev Calls (n : Nat) := ∀ (s : State World.probe) (f this : Val) (args : List Val),
   Search (Run s (fun w => (Machine.call n f this args : M w Val)))
+
+private def selfScope? (env : Env) (self : Bool) (name : Name) :
+    Search (Run s (fun w => (selfScope env self name : M w Env))) :=
+  Run.branch (fun _ => declare? env _) (fun _ => return .ret env)
 
 private def give? {m : ∀ w, M w Val} (a : Run s m) :
     Search (Run s (fun w => m w >>= fun v => (give (.val v) : M w Next))) :=
@@ -201,12 +211,38 @@ private def enter? (n : Nat) (c : Control) (s : State World.probe) :
       return (← (← alloc? { proto := some objectProto, props := [] }).then_
         (g := fun w a => (pure (.props env a props, [.objectDone a]) : M w Next)) fun _ _ => blind_pure _).cast
         fun _ _ _ _ => rfl
+    | .expr _ (.regexp data) => do
+      return (← (← alloc? (regexpObject data)).then_ (g := fun w a => (give (.val (.obj a)) : M w Next))
+        fun _ _ => blind_pure _).cast fun _ _ _ _ => rfl
+    | .expr env (.cls name self ctor members) => do
+      return (← (← selfScope? env self name.spelling).bind (g := fun w env => (do
+          let (proto, c, closed) ← Machine.baseClassStart env name ctor members
+          pure (.members env proto c members, [.baseClassMembers env name self ctor members c closed]) : M w Next))
+        fun env => do
+          (← baseClassStart? env name ctor members).then_ (g := fun w (proto, c, closed) =>
+            (pure (.members env proto c members, [.baseClassMembers env name self ctor members c closed]) : M w Next))
+            fun _ _ => blind_pure _).cast fun _ _ _ _ => rfl
+    | .expr env (.derived name self parent members ctor) => do
+      return (← (← selfScope? env self name.spelling).then_
+        (g := fun w env => (pure (.expr env parent, [.derivedParent env name self members ctor]) : M w Next))
+        fun _ _ => blind_pure _).cast fun _ _ _ _ => rfl
     | .stmt env (.block ss) => do
       return (← (← enterBlock? env ss).then_ (g := fun w env => (pure (.stmts env ss, []) : M w Next))
         fun _ _ => blind_pure _).cast fun _ _ _ _ => rfl
     | _ => failure
 
-private def resume? (n : Nat) (call : Calls n) (r : Ret) (f : Frame) (s : State World.probe) :
+/-- A class method, getter or setter on the prototype or the constructor. -/
+private def member? (env : Env) (proto c : Addr) (static : Bool) (k : Val) (kind : Machine.MethodKind) (f : Func)
+    (ms : List ClassMember) : Search (Run s (fun w => (do
+      let key ← toKey k
+      defineMethod env (if static then c else proto) (if static then c else proto) key false kind f
+      pure (.members env proto c ms, [.membersCons none]) : M w Next))) :=
+  if own : (if static then c else proto).region ≠ 0 then do
+    (← Run.ofBlind fun _ => blind_key k).bind fun key => do
+      (← defineMethod? env _ _ key false kind f own).then_ fun _ _ => blind_pure _
+  else failure
+
+private def resume? (n : Nat) (call : Calls n) (eval : Evals n) (r : Ret) (f : Frame) (s : State World.probe) :
     Search (Run s (fun w => resume (Machine.hooks w n) r f)) :=
   if ok : quietResume r f then Run.ofBlind fun w => blind_resume ok _ (Machine.hooks w n)
   else
@@ -214,6 +250,67 @@ private def resume? (n : Nat) (call : Calls n) (r : Ret) (f : Frame) (s : State 
     | .arrayDone, .vals vs => do
       return (← (← alloc? (arrayObject vs)).then_ (g := fun w a => (give (.val (.obj a)) : M w Next))
         fun _ _ => blind_pure _).cast fun _ _ _ _ => rfl
+    | .primArgs (.sparseArray holes), .vals vs => do
+      return (← (← alloc? (sparseArrayObject holes vs)).then_ (g := fun w a => (give (.val (.obj a)) : M w Next))
+        fun _ _ => blind_pure _).cast fun _ _ _ _ => by
+          simp only [resume, Ret.vals?, prim, map_eq_pure_bind, bind_assoc, pure_bind]
+    | .baseClassMembers env name self ctor members c closed, .keys keys => do
+      return (← give? (← baseClassFinish? n eval env name self ctor members c closed keys)).cast fun _ _ _ _ => rfl
+    | .derivedParent env name self members ctor, .val base => do
+      return (← (← classParents? n base).bind (g := fun w parents => (do
+          let (proto, c, ctorEnv) ← Machine.derivedClassStart env name parents ctor
+          pure (.members env proto c members, [.derivedMembers env name self members ctor c ctorEnv]) : M w Next))
+        fun parents => do
+          (← derivedClassStart? env name parents ctor).then_ (g := fun w (proto, c, ctorEnv) =>
+            (pure (.members env proto c members, [.derivedMembers env name self members ctor c ctorEnv]) : M w Next))
+            fun _ _ => blind_pure _).cast fun _ _ _ _ => rfl
+    | .derivedMembers env name self members ctor c ctorEnv, .keys keys => do
+      return (← give? (← derivedClassFinish? n eval env name self members ctor c ctorEnv keys)).cast fun _ _ _ _ => rfl
+    | .memberKey env proto c (.method static _ f) ms, .val k => do
+      return (← member? env proto c static k .method f ms).cast fun _ _ _ _ => rfl
+    | .memberKey env proto c (.getter static _ f) ms, .val k => do
+      return (← member? env proto c static k .getter f ms).cast fun _ _ _ _ => rfl
+    | .memberKey env proto c (.setter static _ f) ms, .val k => do
+      return (← member? env proto c static k .setter f ms).cast fun _ _ _ _ => rfl
+    | .memberKey env proto c (.field static _ _) ms, .val k => do
+      return (← (← Run.ofBlind fun _ => blind_key k).then_
+        (g := fun w key => (pure (.members env proto c ms, [.membersCons (some (static, key))]) : M w Next))
+        fun _ _ => blind_pure _).cast fun _ _ _ _ => rfl
+    | .propKey env a (.method _ f), .val k =>
+      if own : a.region ≠ 0 then do
+        return (← (← Run.ofBlind fun _ => blind_key k).bind
+          (g := fun w key => (do defineMethod env a a key true .method f; give .unit : M w Next)) fun key => do
+          done? .unit (← defineMethod? env a a key true .method f own)).cast fun _ _ _ _ => rfl
+      else failure
+    | .propKey env a (.getter _ f), .val k =>
+      if own : a.region ≠ 0 then do
+        return (← (← Run.ofBlind fun _ => blind_key k).bind
+          (g := fun w key => (do defineMethod env a a key true .getter f; give .unit : M w Next)) fun key => do
+          done? .unit (← defineMethod? env a a key true .getter f own)).cast fun _ _ _ _ => rfl
+      else failure
+    | .propKey env a (.setter _ f), .val k =>
+      if own : a.region ≠ 0 then do
+        return (← (← Run.ofBlind fun _ => blind_key k).bind
+          (g := fun w key => (do defineMethod env a a key true .setter f; give .unit : M w Next)) fun key => do
+          done? .unit (← defineMethod? env a a key true .setter f own)).cast fun _ _ _ _ => rfl
+      else failure
+    | .propProto a, .val (.obj parent) => do
+      return (← done? .unit (← initialize? a fun o => { o with proto := some parent })).cast fun _ _ _ _ => rfl
+    | .propProto a, .val .null => do
+      return (← done? .unit (← initialize? a fun o => { o with proto := none })).cast fun _ _ _ _ => rfl
+    | .assignPut _ (.prop base key), .val v => do
+      return (← done? (.val v) (← setOwn? n base key v)).cast fun _ _ _ _ => rfl
+    | .assignOpTarget env op rhs, .ref (.prop base key) => do
+      return (← (← getOwn? n base key).then_
+        (g := fun w old => (pure (.expr env rhs, [.assignOpRhs env (.prop base key) op old]) : M w Next))
+        fun _ _ => blind_pure _).cast fun _ _ _ _ => rfl
+    | .assignOpRhs _ (.prop base key) op old, .val y =>
+      if ok : plainOperands op old y then do
+        let value : Run s (fun w => (applyBinary (Machine.call n) op old y : M w Val)) ←
+          Run.ofBlind fun _ => blind_binary ok _ _
+        return (← value.bind (g := fun w v => (do setProp (Machine.call n) base key v; give (.val v) : M w Next)) fun v => do
+          done? (.val v) (← setOwn? n base key v)).cast fun _ _ _ _ => rfl
+      else failure
     | .declStmt env kind x, .val v => do
       let store : Run s (fun w => (if kind == .var then writeVar env x v else initVar env x v : M w Unit)) ←
         Run.branch (fun _ => writeVar? env x v) (fun _ => initVar? env x v)
@@ -271,9 +368,9 @@ private def finish {m : ∀ w, M w Next} (k : List Frame) (a : Run s m) :
   return (← caught.then_ (g := fun w next => (pure (Next.over k next) : M w Config)) fun _ _ => blind_pure _).cast
     fun _ _ _ _ => by rw [map_eq_pure_bind]; rfl
 
-private def step? (n : Nat) (call : Calls n) (s : State World.probe) :
+private def step? (n : Nat) (call : Calls n) (eval : Evals n) (s : State World.probe) :
     (c : Config) → Search (Run s (fun w => Machine.step (Machine.hooks w n) c))
-  | (.ret r, f :: k) => do return (← finish k (← resume? n call r f s)).cast fun _ _ _ _ => rfl
+  | (.ret r, f :: k) => do return (← finish k (← resume? n call eval r f s)).cast fun _ _ _ _ => rfl
   | (.raise v, f :: k) => do return (← finish k (← unwind? n v f s)).cast fun _ _ _ _ => rfl
   | (c, k) =>
     if ok : evaluates c then do
@@ -315,7 +412,8 @@ private def run? : (n : Nat) → (c : Config) → (s : State World.probe) →
   | n+1, c, s => do
     tick
     if go : (c.stop? (W := World.probe)).isNone then
-      let next ← (← step? n (call? n) s c).bind (g := fun w c => (Machine.run n c : M w Ret)) fun c => run? n c _
+      let next ← (← step? n (call? n) (fun s env e => do
+        (← run? n (.expr env e, []) s).then_ fun r _ => blind_val r) s c).bind (g := fun w c => (Machine.run n c : M w Ret)) fun c => run? n c _
       return next.cast fun w _ _ _ => by rw [run_step (finished_none go)]
     else failure
 
