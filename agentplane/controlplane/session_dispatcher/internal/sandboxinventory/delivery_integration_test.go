@@ -439,9 +439,9 @@ func TestInventoryReconnectReplacesSameNameAcrossTransports(t *testing.T) {
 		t.Helper()
 		for label, source := range map[string]Source{"local": f.plane.Sessions, "tls": Remote{f.plane.Remote}} {
 			var uids []string
-			disconnect := errors.New("disconnect after snapshot")
+			disconnect := errors.New("disconnect after the opening")
 			err := source.Follow(f.ctx, func(frame *environmentpb.WatchEnvironmentsResponse) error {
-				for _, item := range frame.GetSnapshot().GetEnvironments() {
+				if item := frame.GetUpsert(); item != nil {
 					uids = append(uids, item.GetUid())
 				}
 				if _, done := frame.GetFrame().(*environmentpb.WatchEnvironmentsResponse_CaughtUp); done {
@@ -450,7 +450,7 @@ func TestInventoryReconnectReplacesSameNameAcrossTransports(t *testing.T) {
 				return nil
 			})
 			if !errors.Is(err, disconnect) || len(uids) != 1 || uids[0] != want {
-				t.Fatalf("%s snapshot = %v, %v; want only %s", label, uids, err, want)
+				t.Fatalf("%s opening = %v, %v; want only %s", label, uids, err, want)
 			}
 		}
 	}
