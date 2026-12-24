@@ -63,44 +63,6 @@ func eventReferences(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, after
 	kinds = slices.Clone(kinds)
 	slices.Sort(kinds)
 	kinds = slices.Compact(kinds)
-	var references []eventReference
-	q := sqlcdb.New(tx)
-	readRaw := func(kind *historypb.EventKind) error {
-		p := sqlcdb.EventsForwardParams{SessionID: sessionID, AfterCursor: int64(after), ThroughCursor: int64(through), AllKinds: kind == nil, PageSize: int32(limit)}
-		if kind != nil {
-			p.Kind = int32(*kind)
-		}
-		if reverse {
-			rows, err := q.EventsReverse(ctx, sqlcdb.EventsReverseParams(p))
-			if err != nil {
-				return err
-			}
-			for _, r := range rows {
-				references = append(references, eventReference{cursor: uint64(r.Cursor), kind: historypb.EventKind(r.Kind), size: int(r.Bytes)})
-			}
-		} else {
-			rows, err := q.EventsForward(ctx, p)
-			if err != nil {
-				return err
-			}
-			for _, r := range rows {
-				references = append(references, eventReference{cursor: uint64(r.Cursor), kind: historypb.EventKind(r.Kind), size: int(r.Bytes)})
-			}
-		}
-		return nil
-	}
-	if len(kinds) == 0 {
-		if err := readRaw(nil); err != nil {
-			return nil, err
-		}
-	} else {
-		for _, kind := range kinds {
-			if err := readRaw(&kind); err != nil {
-				return nil, err
-			}
-		}
-	}
-	// Seek one straddling block and a bounded range per kind in one round trip.
 	selected := readableKinds
 	if len(kinds) > 0 {
 		selected = make([]int32, len(kinds))
@@ -108,6 +70,12 @@ func eventReferences(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, after
 			selected[i] = int32(k)
 		}
 	}
+	q := sqlcdb.New(tx)
+	references, err := rowReferences(ctx, q, sessionID, after, through, selected, len(kinds) == 0, limit, reverse)
+	if err != nil {
+		return nil, err
+	}
+	// Seek one straddling block and a bounded range per kind in one round trip.
 	p := sqlcdb.BlocksForwardParams{SessionID: sessionID, Kinds: selected, AfterCursor: int64(after), ThroughCursor: int64(through), PageSize: int32(limit)}
 	var prev historypb.EventKind
 	count := 0
@@ -166,6 +134,43 @@ func eventReferences(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, after
 		return 1
 	})
 	return references[:min(limit, len(references))], nil
+}
+
+// rowReferences reads the ordinary rows' references in one round trip: the first limit of any kind, or with
+// kinds selected up to limit of each.
+func rowReferences(ctx context.Context, q *sqlcdb.Queries, sessionID uuid.UUID, after, through uint64, kinds []int32, anyKind bool, limit int, reverse bool) ([]eventReference, error) {
+	var references []eventReference
+	add := func(cursor int64, kind, size int32) {
+		references = append(references, eventReference{cursor: uint64(cursor), kind: historypb.EventKind(kind), size: int(size)})
+	}
+	bounds := sqlcdb.EventsForwardParams{SessionID: sessionID, AfterCursor: int64(after), ThroughCursor: int64(through), PageSize: int32(limit)}
+	kindBounds := sqlcdb.KindEventsForwardParams{SessionID: sessionID, Kinds: kinds, AfterCursor: int64(after), ThroughCursor: int64(through), PageSize: int32(limit)}
+	switch {
+	case anyKind && !reverse:
+		rows, err := q.EventsForward(ctx, bounds)
+		for _, r := range rows {
+			add(r.Cursor, r.Kind, r.Bytes)
+		}
+		return references, err
+	case anyKind:
+		rows, err := q.EventsReverse(ctx, sqlcdb.EventsReverseParams(bounds))
+		for _, r := range rows {
+			add(r.Cursor, r.Kind, r.Bytes)
+		}
+		return references, err
+	case !reverse:
+		rows, err := q.KindEventsForward(ctx, kindBounds)
+		for _, r := range rows {
+			add(r.Cursor, r.Kind, r.Bytes)
+		}
+		return references, err
+	default:
+		rows, err := q.KindEventsReverse(ctx, sqlcdb.KindEventsReverseParams(kindBounds))
+		for _, r := range rows {
+			add(r.Cursor, r.Kind, r.Bytes)
+		}
+		return references, err
+	}
 }
 
 func loadEntries(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, references []eventReference) ([]*eventlogpb.EventEntry, error) {
