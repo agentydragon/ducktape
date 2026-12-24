@@ -28,7 +28,7 @@ modules:
         # `GITHUB_EVENT_NAME_*`. `ignore_only` is per file, so it also covers `SourceFailureKind`, which must
         # still follow the rule.
         ENUM_VALUE_PREFIX:
-          - agentplane/notification_service/api/notifications/notifications.proto
+          - agentplane/subscriptions/api/notifications.proto
   # Imported protos: the hook links these to the Nix-pinned copies in its temporary workspace
   # (nix/packages/agentplane-buf.nix); they never exist in the checkout.
   - path: .buf-deps/protovalidate

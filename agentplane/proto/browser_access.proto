@@ -7,7 +7,7 @@ import "google/protobuf/descriptor.proto";
 // Access through the integration App's Connect boundary. The zero value keeps methods private
 // unless their owning service explicitly opts them in.
 enum BrowserAccess {
-  BROWSER_ACCESS_PRIVATE = 0;
+  BROWSER_ACCESS_UNSPECIFIED = 0;
   // Available to an authenticated caller, whether the caller uses a bearer or operator session.
   BROWSER_ACCESS_CALLER = 1;
   // Available to an authenticated operator session only.

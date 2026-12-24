@@ -69,7 +69,7 @@ func TestGatewayQuiesceRequiresCurrentDrainThroughReply(t *testing.T) {
 		EnvironmentUid: id.Uid, AssignmentGeneration: a.Generation, IncarnationUid: "pod", AcceptedBootId: "boot",
 		Request: &sessionpb.QuiesceRequest{IfIdleSince: &timestamppb.Timestamp{Seconds: 42}},
 	}
-	req.Fence = &environmentruntimepb.LifecycleFence{EnvironmentUid: id.Uid, AssignmentGeneration: a.Generation, IncarnationUid: "pod", AcceptedBootId: "boot", Operation: environmentruntimepb.LifecycleFence_QUIESCE}
+	req.Fence = &environmentruntimepb.LifecycleFence{EnvironmentUid: id.Uid, AssignmentGeneration: a.Generation, IncarnationUid: "pod", AcceptedBootId: "boot", Operation: environmentruntimepb.LifecycleFence_OPERATION_QUIESCE}
 	reject := func(want codes.Code) {
 		t.Helper()
 		if response, err := service.Quiesce(t.Context(), req); response != nil || status.Code(err) != want {
@@ -474,7 +474,7 @@ func TestGatewayCheckpointRequiresAuthorizedPhaseAndIdleGuard(t *testing.T) {
 	service := &gatewayLifecycle{gateway: gateway}
 	f := &environmentruntimepb.LifecycleFence{
 		EnvironmentUid: id.Uid, AssignmentGeneration: a.Generation, IncarnationUid: "pod", AcceptedBootId: "boot",
-		Operation: environmentruntimepb.LifecycleFence_PREPARE, SuspensionGeneration: 5,
+		Operation: environmentruntimepb.LifecycleFence_OPERATION_PREPARE, SuspensionGeneration: 5,
 	}
 	if _, err := service.PrepareSuspend(t.Context(), f); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("missing idle guard: %v", err)
@@ -487,7 +487,7 @@ func TestGatewayCheckpointRequiresAuthorizedPhaseAndIdleGuard(t *testing.T) {
 	if _, err := service.ResumeAdmission(t.Context(), f); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("prepare authorization reused for resume: %v", err)
 	}
-	f.Operation = environmentruntimepb.LifecycleFence_RESUME
+	f.Operation = environmentruntimepb.LifecycleFence_OPERATION_RESUME
 	authority.err = status.Error(codes.FailedPrecondition, "superseded checkpoint")
 	if _, err := service.ResumeAdmission(t.Context(), f); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("stale resume: %v", err)
