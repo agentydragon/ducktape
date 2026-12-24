@@ -13,12 +13,16 @@ open Selector.Source
 private def check (condition : Bool) (message : String) : IO Unit := do
   unless condition do throw (IO.userError message)
 
-private def callStatement (callee argument : String) : ESTree.TopLevel := {
+private def callWithStrings (callee : String) (arguments : Array String) : ESTree.TopLevel := {
   span := none
   item := .statement (.expression
-    (.call (.identifier { name := callee }) #[.expr (.literal { value := some (.string argument) })] false)
+    (.call (.identifier { name := callee })
+      (arguments.map fun argument => .expr (.literal { value := some (.string argument) })) false)
     none)
 }
+
+private def callStatement (callee argument : String) : ESTree.TopLevel :=
+  callWithStrings callee #[argument]
 
 private def memberCallStatement (property argument : String) : ESTree.TopLevel := {
   span := none
@@ -253,6 +257,13 @@ def main : IO Unit := do
     Json.mkObj [("kind", .str "string_literal"), ("value", .str "gamma")]])
     "preceding-statement differentiators must use Rust's serialized feature shape"
 
+  let neighborHints ← IO.ofExcept <| Selector.Diagnostics.differentiators (diagnosticProgram #[
+    callStatement "before" "common", callStatement "render" "only",
+    callStatement "before" "common", callStatement "render" "same",
+    callStatement "before" "only", callStatement "render" "same"]) #[1, 3, 5]
+  check (neighborHints.map (·.anchorBodyIndex) == #[1, 4, 4])
+    "each offset must count all sites afresh, including sites with an earlier hint"
+
   let followingProgram := diagnosticProgram #[
     callStatement "before" "neighbor",
     callStatement "render" "same",
@@ -311,6 +322,15 @@ def main : IO Unit := do
     Json.mkObj [("kind", .str "string_literal"), ("value", .str "another stable semantic payload")]])
     "Rust ranking must prefer semantic literal values over unique member and callee names"
 
+  let repeatedHints ← IO.ofExcept <| Selector.Diagnostics.differentiators (diagnosticProgram #[
+    callWithStrings "render" #["x", "zz", "aa", "aa"],
+    callWithStrings "render" #["x", "longer", "bb"]]) #[1, 0]
+  check (repeatedHints.map (·.candidateBodyIndex) == #[0, 1] &&
+    repeatedHints.map (·.anchor) == #[
+      Json.mkObj [("kind", .str "string_literal"), ("value", .str "aa")],
+      Json.mkObj [("kind", .str "string_literal"), ("value", .str "bb")]])
+    "count a repeated literal once per statement and break equal-cost ties by feature order"
+
   let volatileProgram := diagnosticProgram #[
     memberCallStatement "left" "asset-a1b2",
     memberCallStatement "right" "asset-c3d4"]
@@ -335,9 +355,21 @@ def main : IO Unit := do
   let unsupportedProgram := diagnosticProgram #[
     { span := none, item := .statement (.unknown "FutureStatement" none #[]) },
     callStatement "render" "same"]
-  let unsupportedRefused := match Selector.Diagnostics.differentiators unsupportedProgram #[0, 1] with
-    | .error message => message.contains "unsupported ESTree statement type"
-    | .ok _ => false
-  check unsupportedRefused "unsupported AST forms must fail closed during differentiator extraction"
+  let manyUnits := diagnosticIndex <| (Array.range 6).map fun i => { statement := ⟨i⟩, declared := [] }
+  let decide := fun places => decisionValue unsupportedProgram manyUnits info info.targets[0]! (.ambiguous places)
+  let places : Array Place := #[
+    { unit := 5 }, { unit := 3 }, { unit := 2 }, { unit := 0 }, { unit := 1 }, { unit := 1 }]
+  let .error error := decide places
+    | throw (IO.userError "duplicate candidates must not trigger truncation")
+  check (error == "cannot compute selector differentiator for top-level statement 0: " ++
+      "unsupported ESTree statement type: FutureStatement")
+    "projection must report the first error in sorted candidate order"
+  let .ambiguous listed true #[] ← IO.ofExcept <| decide (places.push { unit := 4 })
+    | throw (IO.userError "truncated candidates should bypass differentiator extraction")
+  check (listed.map (·.bodyIndex) == #[0, 1, 2, 3, 4]) "truncate only after deduplication and sorting"
+  let .error missing := decide (places ++ #[{ unit := 4 }, { unit := 8 }, { unit := 7 }])
+    | throw (IO.userError "truncation must not hide invalid candidate units")
+  check (missing == "selector place references missing source-unit ordinal 8")
+    "candidate projection must report the first missing unit in input order"
 
 end
