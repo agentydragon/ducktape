@@ -3,6 +3,6 @@ members: [{ selector: { binding: { name: seed } } }]
 source_matches:
   - match: "const { a, b } = { a: 3, b: 4 };"
     bindings: [{ local: a, name: left }, { local: b, name: right }]
-  - match: "mark(10);"
+  - match: "Math.max(seed, a, b);"
     claim_statement: true
-through_match: "finish(20);"
+through_match: "Math.min(gap, last);"

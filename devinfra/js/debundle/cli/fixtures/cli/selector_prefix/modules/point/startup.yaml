@@ -1,4 +1,4 @@
 imports: []
 source_matches:
-  - match: "finish(20);"
+  - match: "Math.min(gap, last);"
     claim_statement: true
