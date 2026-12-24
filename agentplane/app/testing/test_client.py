@@ -15,8 +15,9 @@ import httpx
 import pytest
 import pytest_bazel
 import tenacity
+from google.protobuf import empty_pb2
 from google.protobuf.json_format import MessageToDict, ParseDict
-from google.protobuf.message import DecodeError
+from google.protobuf.message import DecodeError, Message
 from opentelemetry import trace
 from opentelemetry.trace import NonRecordingSpan, SpanContext, TraceFlags, TraceState
 
@@ -24,7 +25,7 @@ from agentplane.app import app_service_pb2
 from agentplane.app.testing import history_reads as history_reads_module
 from agentplane.app.testing.client import Client
 from agentplane.app.testing.connect import procedure
-from agentplane.app.testing.connect_stream import encode_frame, frame
+from agentplane.app.testing.connect_stream import ConnectStreamError, encode_frame, frame
 from agentplane.app.testing.history_reads import SessionEventReader
 from agentplane.app.testing.models import thread_view_from_proto_json
 from agentplane.controlplane.environments.v1 import environment_service_pb2
@@ -830,6 +831,156 @@ async def test_history_reader_preserves_native_dispatcher_refusals(code: grpc.St
     with pytest.raises((httpx.HTTPStatusError, ServiceError)) as caught:
         await SessionEventReader(client, uuid4()).read_page()
     assert caught.value is (missing if code == grpc.StatusCode.NOT_FOUND else refusal)
+
+
+def _caught_up(through_cursor: int) -> history_service_pb2.FollowSessionResponse:
+    return history_service_pb2.FollowSessionResponse(through_cursor=through_cursor, caught_up=empty_pb2.Empty())
+
+
+def _entries(through_cursor: int) -> history_service_pb2.FollowSessionResponse:
+    entries = history_service_pb2.Entries()
+    entries.entries.append(_entry(through_cursor))
+    return history_service_pb2.FollowSessionResponse(through_cursor=through_cursor, entries=entries)
+
+
+def _history_stream(*messages: Message) -> bytes:
+    return b"".join(frame(message.SerializeToString()) for message in messages) + encode_frame(
+        {"metadata": {}}, flags=2
+    )
+
+
+async def test_history_reader_waits_for_a_commit_only_after_reading_to_the_tail() -> None:
+    thread_id = uuid4()
+    client = create_autospec(Client, instance=True)
+    full = history_service_pb2.ReadSessionEventsResponse(last_cursor=3)
+    full.entries.extend([_entry(1), _entry(2)])
+    tail = history_service_pb2.ReadSessionEventsResponse(last_cursor=3)
+    tail.entries.append(_entry(3))
+    client.read_session_events.side_effect = [full, tail]
+    sent: list[int] = []
+
+    async def follow(_thread_id: object, *, after_cursor: int) -> AsyncIterator[object]:
+        assert after_cursor == 3
+        for through in (3, 5, 6):
+            sent.append(through)
+            yield _caught_up(through) if through == 3 else _entries(through)
+
+    client.follow_session.side_effect = follow
+    reader = SessionEventReader(client, thread_id, limit=2)
+
+    await reader.read_page()
+    await reader.wait_for_next_page()
+    client.follow_session.assert_not_called()
+    await reader.read_page()
+    await reader.wait_for_next_page()
+    # The opening catch-up at the read cursor is not a commit; the first frame past it is.
+    assert sent == [3, 5]
+
+
+async def test_history_reader_waits_for_history_to_record_a_pending_session() -> None:
+    thread_id = uuid4()
+    client = create_autospec(Client, instance=True)
+    request = httpx.Request("GET", "https://app.test.invalid/history")
+    client.read_session_events.side_effect = httpx.HTTPStatusError(
+        "missing", request=request, response=httpx.Response(404, request=request)
+    )
+    client.session.return_value = object()
+    reader = SessionEventReader(client, thread_id)
+
+    await reader.read_page()
+    await reader.wait_for_next_page()
+
+    client.wait_for_history_session.assert_awaited_once_with(thread_id)
+    client.follow_session.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("code", "read_first", "raises"),
+    [
+        # Before the first read, the read decides whether History has yet to record the Session.
+        ("not_found", False, False),
+        ("not_found", True, True),
+        ("unavailable", True, False),
+        ("permission_denied", True, True),
+    ],
+)
+async def test_history_reader_reads_again_only_after_a_transient_wakeup_failure(
+    code: str, read_first: bool, raises: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(history_reads_module, "RECONNECT_PAUSE_SECONDS", 0)
+    client = create_autospec(Client, instance=True)
+    client.read_session_events.return_value = history_service_pb2.ReadSessionEventsResponse()
+
+    async def follow(_thread_id: object, *, after_cursor: int) -> AsyncIterator[object]:
+        del after_cursor
+        raise ConnectStreamError({"code": code, "message": "test refusal"})
+        yield
+
+    client.follow_session.side_effect = follow
+    reader = SessionEventReader(client, uuid4())
+    if read_first:
+        await reader.read_page()
+
+    if raises:
+        with pytest.raises(ConnectStreamError):
+            await reader.wait_for_next_page()
+    else:
+        await reader.wait_for_next_page()
+
+
+async def test_follow_session_resumes_after_planned_renewal_and_rejects_a_bare_end() -> None:
+    thread_id = uuid4()
+    bodies: list[history_service_pb2.FollowSessionRequest] = []
+    streams = [
+        _history_stream(
+            _caught_up(4),
+            history_service_pb2.FollowSessionResponse(through_cursor=4, reconnect_required=empty_pb2.Empty()),
+        ),
+        _history_stream(_entries(6)),
+    ]
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == procedure("history", "FollowSession")
+        bodies.append(history_service_pb2.FollowSessionRequest.FromString(request.content[5:]))
+        return httpx.Response(200, content=streams.pop(0), headers={"Content-Type": "application/connect+proto"})
+
+    async with httpx.AsyncClient(base_url="https://app.test", transport=httpx.MockTransport(respond)) as http:
+        frames = Client(http).follow_session(thread_id, after_cursor=2)
+        assert (await anext(frames)).HasField("caught_up")
+        assert (await anext(frames)).through_cursor == 6
+        with pytest.raises(ConnectionError):
+            await anext(frames)
+
+    assert [(body.session_id, body.after_cursor, body.follow) for body in bodies] == [
+        (str(thread_id), 2, True),
+        (str(thread_id), 4, True),
+    ]
+
+
+async def test_history_session_wait_returns_once_the_summary_appears() -> None:
+    thread_id = uuid4()
+    bodies: list[history_service_pb2.WatchSessionSummariesRequest] = []
+    empty = history_service_pb2.WatchSessionSummariesResponse(
+        snapshot=history_service_pb2.BatchGetSessionSummariesResponse()
+    )
+    renewal = history_service_pb2.WatchSessionSummariesResponse(reconnect_required=empty_pb2.Empty())
+    recorded = history_service_pb2.WatchSessionSummariesResponse(
+        summary=history_service_pb2.SessionSummary(session_id=str(thread_id))
+    )
+    streams = [_history_stream(empty, renewal), _history_stream(empty, recorded)]
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == procedure("history", "WatchSessionSummaries")
+        bodies.append(history_service_pb2.WatchSessionSummariesRequest.FromString(request.content[5:]))
+        return httpx.Response(200, content=streams.pop(0), headers={"Content-Type": "application/connect+proto"})
+
+    async with httpx.AsyncClient(base_url="https://app.test", transport=httpx.MockTransport(respond)) as http:
+        await Client(http).wait_for_history_session(thread_id)
+
+    assert not streams
+    assert [(list(body.selected.session_ids), list(body.selected.field_mask.paths)) for body in bodies] == [
+        ([str(thread_id)], ["session_id"])
+    ] * 2
 
 
 async def test_sandbox_subscription_assembles_proto_snapshot_chunks() -> None:

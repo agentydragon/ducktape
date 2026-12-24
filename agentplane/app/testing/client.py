@@ -9,13 +9,14 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import AsyncGenerator, AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import aclosing, asynccontextmanager
 from http import HTTPStatus
 from typing import Self
 from uuid import UUID
 
 import grpc
 import httpx
+from google.protobuf import field_mask_pb2
 from google.protobuf.json_format import MessageToDict
 from google.protobuf.message import Message
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
@@ -431,6 +432,64 @@ class Client:
             ),
         )
         return history_service_pb2.ReadSessionEventsResponse.FromString(data)
+
+    async def follow_session(
+        self, thread_id: UUID, *, after_cursor: int
+    ) -> AsyncGenerator[history_service_pb2.FollowSessionResponse]:
+        """Follow History's raw entries after `after_cursor`, connecting again from the covered cursor at each
+        planned renewal."""
+        while True:
+            request = history_service_pb2.FollowSessionRequest(
+                session_id=str(thread_id), after_cursor=after_cursor, follow=True
+            )
+            async with (
+                rpc_stream(
+                    self._http,
+                    "history",
+                    "FollowSession",
+                    request,
+                    binary=True,
+                    timeout=httpx.Timeout(REQUEST_SECONDS, read=None),
+                ) as response,
+                aclosing(data_frames(response.raise_for_status())) as frames,
+            ):
+                async for data in frames:
+                    frame = history_service_pb2.FollowSessionResponse.FromString(data)
+                    after_cursor = max(after_cursor, frame.through_cursor)
+                    if frame.HasField("reconnect_required"):
+                        break
+                    yield frame
+                else:
+                    raise ConnectionError("History ended the follow without planned renewal")
+
+    async def wait_for_history_session(self, thread_id: UUID) -> None:
+        """Return once History has recorded the Thread's Session."""
+        request = history_service_pb2.WatchSessionSummariesRequest(
+            selected=history_service_pb2.SelectedSessionSummaries(
+                session_ids=[str(thread_id)], field_mask=field_mask_pb2.FieldMask(paths=["session_id"])
+            )
+        )
+        while True:
+            async with (
+                rpc_stream(
+                    self._http,
+                    "history",
+                    "WatchSessionSummaries",
+                    request,
+                    binary=True,
+                    timeout=httpx.Timeout(REQUEST_SECONDS, read=None),
+                ) as response,
+                aclosing(data_frames(response.raise_for_status())) as frames,
+            ):
+                async for data in frames:
+                    frame = history_service_pb2.WatchSessionSummariesResponse.FromString(data)
+                    # A Session without history is left out of the snapshot; its summary follows once recorded.
+                    if frame.snapshot.summaries or frame.HasField("summary"):
+                        return
+                    if frame.HasField("reconnect_required"):
+                        break
+                else:
+                    raise ConnectionError("History ended the summary watch without planned renewal")
 
     async def session_summary(self, thread_id: UUID) -> history_service_pb2.SessionSummary:
         """Read History's raw commit and feed state, without substituting the folded Thread view."""
