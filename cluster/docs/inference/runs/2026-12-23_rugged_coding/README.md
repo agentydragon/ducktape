@@ -1033,3 +1033,63 @@ blob was absent. Created a copy-on-write clone as the service user,
 verified its full SHA-256 against the manifest and published the
 9,115,883,936-byte file without replacing existing objects. The
 provisioner can use its offline cache path on the next activation.
+
+## 21:17–21:49 · MiniCPM5 past 96k
+
+Resume with the same model, slot and performance settings. The 98,307
+token request reused 82,856 tokens. Processing that 15,451-token
+extension took 272.96 s to first token. The next 132 and 516 token
+extensions took 3.19 and 10.78 s, with 14.74 and 14.80 tokens/s
+decode. A later request reached 102,403 occupied tokens. It reused
+99,240 and took 64.98 s to start, with 13.12 tokens/s decode.
+
+The 24% host memory pressure cutoff interrupted all five attempts in
+this interval. It fired even with over 11 GiB available. Reduce the
+step from 16k to 4k after 98,307 tokens, save checkpoints separately
+from request timing, and allow time for pressure to fall between runs.
+The last restart restored 102,498 cached tokens. Pause here to measure
+the host without the test server. After settling, peak full memory PSI
+was 0.08% in 318 samples over roughly ten minutes, with no new swap-out
+pages or direct reclaim scans. Downloads continued. This does not isolate
+which process caused each earlier stall.
+
+## 21:50 onward · MiniCPM5 speculative decoding
+
+Run Nix b13676 on Arc, 32,768 positions, batch and microbatch 512,
+Q4_0 K/V, Q4_K_M weights, thinking off, `-lm dio` and performance mode.
+At 4k and again at 16k, generate 192 tokens of a numbered list, 256
+tokens of Python and 256 tokens rewriting the previous Python with
+lowercase docstrings. Greedy generation, ignore EOS. Results are
+server decode rates. Nothing is executed or scored. Generated text
+can differ across configurations.
+
+Use the [OpenBMB draft](https://huggingface.co/openbmb/MiniCPM5-15B-A2.5B-DSpark-GGUF/tree/fbb7871fae0a29ca526185497e6aafe15e024e99)
+(862,445,472 bytes, SHA-256
+`13841d58795d722acfe260b30f8ef2bcd7dfa83709309287d399bb7ecd46df9e`).
+Add `-md draft.gguf --spec-type draft-dspark --spec-draft-p-min 0 --spec-draft-ngl 99`
+and `--spec-draft-n-max` 7 or 3. The 32k allocation screens the
+extra cost of speculation. It does not change the 160k profile.
+
+| Method         | 4k list | 4k code | 4k rewrite | 16k list | 16k code | 16k rewrite |
+| -------------- | ------: | ------: | ---------: | -------: | -------: | ----------: |
+| No draft       |   40.70 |   43.62 |      43.48 |    29.84 |    35.82 |       35.65 |
+| DSpark 7       |   13.86 |   24.57 |      63.77 |    13.39 |    15.25 |       40.35 |
+| DSpark 3       |   26.56 |   34.09 |      56.65 |    17.01 |    24.19 |       39.62 |
+| ngram-simple   |   21.66 |   23.49 |      38.74 |    32.06 |    32.55 |       19.05 |
+| No draft again |   40.24 |   43.01 |      42.88 |    22.74 |    28.58 |       32.27 |
+
+Through 22:01, keep speculation off. The seven-token draft accepted
+37.0% on fresh code and 94.4% on the rewrite at 4k. At 16k the
+fractions were 18.4% and 71.4%. Three-token drafting raised acceptance
+to 54.9% and 99.5% at 4k and 39.4% and 86.8% at 16k. Both settings
+lost to both controls on new code. The 16k rewrite processed 211 new
+input tokens under DSpark and 39 in the other configurations. Compare
+decode separately from TTFT. The first control and seven-token draft had
+the same 27 W MMIO limit for the first pair. It varied from 19 to
+27 W across the later runs.
+
+With `--spec-type ngram-simple`, only rewrites generated draft tokens.
+The server accepted 138/223 at 4k and 249/249 at 16k. Neither rewrite
+outpaced its controls. Throughput also varied substantially on inputs
+with no draft tokens, so the precise cost of enabling lookup is
+uncertain.
