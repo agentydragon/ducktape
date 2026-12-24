@@ -1541,3 +1541,61 @@ Confirmed balanced mode, no test listener, the original router alone
 with all eight profiles unloaded, and no queued inference. The low
 priority Muse transfer remains independent. Check both file lengths
 and digests before inference. Resume only on AC.
+
+### 04:04 onward · Qwen4 with reasoning at depth
+
+Use the [resident recipe](#01230125--qwen4-resident-experts-and-lazy-embeddings)
+with `-c 139264 --reasoning auto`. Keep the direct tool check separate
+from the synthetic history. Append the assistant message with
+`reasoning_content` intact. Request 96 tokens at temperature 0 with
+seed 753, prompt caching and EOS ignored. Save the slot after each
+completed stage. The first stage uses a fresh 8k prompt. Later stages
+extend the same prefix. At each multiple of 16k, append two short
+follow-ups before saving. The server counts include template tokens.
+
+A battery attempt stopped at load on the full memory PSI guard
+(24.17% over 10 s). AC came online before the next start. The first AC
+load also stopped on pressure (26.51%). Both had over 6 GiB available
+at the sampled minimum. Available memory alone did not predict
+whether loading would succeed.
+
+At 04:07 on AC the server started in 11.07 s. It used the performance
+profile and a 27 W MMIO PL1. The structured tool call parsed, with
+reasoning at 1.90 s and the first tool delta at 3.21 s. The result
+request reused 237 of 261 tokens and took 1.56 s to reasoning and
+3.58 s to visible text.
+
+At 512/512 batch and microbatch, the pressure guard stopped the
+extension to 32k with 5.32 GiB available and 25.75% full memory PSI.
+The server had saved 17,311 tokens. Restoring those took 0.26 s.
+A shorter extension toward 24k also stopped, at 5.54 GiB available
+and 24.08% full PSI. Linux counted 708 memory compaction stalls,
+including 543 failed attempts, from 04:16:11 to 04:16:32 across the
+whole host. This motivated reducing the batch sizes while keeping
+the weights, KV types, context allocation and pressure thresholds fixed.
+
+At 128/128 the GPU compute buffer shrank from 222.78 to 125.16 MiB,
+but the 24k extension still stopped at 24.09% full PSI. No new
+generation completed. At 04:18, return to 512/512 and set `-ngl 37`.
+The server reported 36 repeating layers plus the output layer on
+Arc. The Vulkan0 weight buffer fell from 15,670 to 13,887 MiB, but
+Vulkan_Host grew from 273 to 2,056 MiB. Both use shared memory.
+The server loaded in 12.82 s and restored the same 17,311 tokens.
+
+First token includes reasoning. First visible measures time until
+the server returns content or a tool call. Decode counts both kinds
+of output. These are individual requests with synthetic filler from
+a small vocabulary. They measure cache reuse and speed. They do
+not measure long-context accuracy or the cost of paging in a larger
+set of embeddings for real code.
+
+| GPU layers |  Input | Cached |   New | First token | First visible | Decode tok/s |
+| ---------: | -----: | -----: | ----: | ----------: | ------------: | -----------: |
+|         42 |  8,203 |      0 | 8,203 |     30.63 s |       32.26 s |        21.20 |
+|         42 | 16,384 |  8,298 | 8,086 |     44.45 s |       46.92 s |        20.77 |
+|         42 | 16,608 | 16,479 |   129 |      1.24 s |        3.91 s |        20.88 |
+|         42 | 17,216 | 16,703 |   513 |      3.04 s |        7.00 s |        21.04 |
+|         37 | 24,576 | 17,311 | 7,265 |     39.89 s |       46.91 s |        11.63 |
+|         37 | 32,768 | 24,671 | 8,097 |     55.64 s |       61.28 s |        14.58 |
+|         37 | 32,992 | 32,863 |   129 |      1.51 s |        7.13 s |        14.59 |
+|         37 | 33,600 | 33,087 |   513 |      4.21 s |        9.71 s |        14.88 |
