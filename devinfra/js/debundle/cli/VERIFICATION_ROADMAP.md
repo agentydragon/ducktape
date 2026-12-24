@@ -25,6 +25,10 @@ machine agreement at every budget.
    checks the binding or alias. Check the authored edge lists as well as
    owners. `import_order` alone gives priority and can leave a dependency
    that forces a different traversal.
+   Run [`checker_selector_candidates_test`](../checker/Checker/Selector/Test/CandidatesTest.lean)
+   to compare indexed and exhaustive matches. A repeated literal in a
+   multi-declarator statement must keep both unit positions and a single
+   statement position. Check the later matches stay in source order.
    For trial batches, `authored_spec_test` compares each verdict and receipt
    with a separate run across a refused write to an imported binding.
    [`applyResolved`](Cli/Application/RunAuthored.lean) starts each layout check
@@ -37,6 +41,11 @@ machine agreement at every budget.
    public name and address pairs. [Lookup](../EsmSplit/CoreJS/Modules/EntryExports.lean)
    additionally needs unique public names to turn permutation into
    agreement on the address returned for every key.
+   Build [`checker_resolved_test`](../checker/Checker/Test/ResolvedTest.lean)
+   to check local aliases, repeated providers, bare requests and binding
+   order in `ImportProviders.usedBy`. Run [`batch_move_test`](tests/scheduling/batch_move_test.mjs)
+   for a missing provider and `graph_realization_axioms_test` for
+   `GraphState.inspectBatch_checked` and `GraphState.applyAll_preservesPublicExports`.
    For hoist indexing, `corejs_cell_footprint_axioms_test` audits
    `CoreJS.initFunctions_eq_indexed` for every list of linked units.
    [`hoist_capture_test`](../checker/Checker/Test/HoistCaptureTest.lean)

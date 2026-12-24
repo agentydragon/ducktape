@@ -59,6 +59,21 @@ public def main : IO Unit := do
   check (splitCandidate.entity.rows[0]!.places[0]!.binding == some "second")
     "split-declarator target should retain the subject binding"
 
+  -- A repeated literal contributes once per statement but once per matching
+  -- declarator in the unit index. Later positions follow both split units.
+  let repeatedInput ← mkInput "main"
+    "const a = 'shared', b = 'shared'; const c = 'other'; const d = 'shared';"
+    #[moduleSpec "repeated" { sourceMatches := #[bindingMatch "const selected = 'shared';" "selected"] }]
+  let repeated ← onlyChunk repeatedInput
+  let exhaustive ← onlyChunk repeatedInput false
+  let shared := Feature.literal (.string "shared")
+  check (repeated.context.subjectPositions.byFeature[shared]? == some #[0, 2] &&
+      repeated.context.unitSubjectPositions.byFeature[shared]? == some #[0, 1, 3])
+    "repeated literal lost or duplicated a statement or unit position"
+  check (repeated.entities.map (·.entity) == exhaustive.entities.map (·.entity) &&
+      repeated.entities[0]!.entity.rows.map (·.places[0]!.binding) == #[some "a", some "b", some "d"])
+    "indexed repeated-literal candidates differ from exhaustive source order"
+
   -- An unchanged statement after a split export has different statement and unit
   -- positions. Its selector must still land on the original unit ordinal.
   let afterSplitInput ← mkInput "main" "export const first = 1, second = 2; const third = 3;"

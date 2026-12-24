@@ -6,7 +6,7 @@ import Checker.Resolved
 import Checker.ImportProviders
 
 
-open Debundle.Checker.Resolved
+open Debundle.Checker.ImportProviders
 
 private def providerImports : List CoreJS.Import := [
   { source := "first.mjs", names := [("publicA", "localA"), ("unused", "notUsed")] },
@@ -15,13 +15,20 @@ private def providerImports : List CoreJS.Import := [
   { source := "bare.mjs", names := [] },
 ]
 
-private def usedLocals (name : CoreJS.Name) : Bool :=
-  name == "localA" || name == "localB" || name == "localC"
+private def providers := index providerImports
 
--- Preserve provider order, combine repeated provider rows, and match imported
--- local names rather than their exported spellings.
-#guard Debundle.Checker.ImportProviders.usedBy providerImports usedLocals == [
+-- Restore provider and name order independently of lookup order. A public
+-- spelling in the use set does not select a binding with a different alias.
+#guard usedBy providers (.ofList ["localC", "localB", "unused", "localA"]) == [
   { source := "first.mjs", names := [("publicA", "localA"), ("publicC", "localC")] },
   { source := "second.mjs", names := [("publicB", "localB")] },
 ]
-#guard Debundle.Checker.ImportProviders.usedBy providerImports (fun _ => false) == []
+#guard usedBy providers {} == []
+#guard usedBy providers (.ofList ["unknown", "publicA"]) == []
+
+-- The first request fixes the order even if it has no selected bindings.
+-- Keep every occurrence for a local name, including in malformed inputs.
+#guard usedBy (index [
+  ⟨"z", []⟩, ⟨"y", [("other", "skip")]⟩, ⟨"a", [("default", "x")]⟩,
+  ⟨"y", [("b", "x"), ("a", "x")]⟩, ⟨"z", [("c", "x")]⟩]) (.ofList ["x"]) == [
+  ⟨"z", [("c", "x")]⟩, ⟨"y", [("b", "x"), ("a", "x")]⟩, ⟨"a", [("default", "x")]⟩]

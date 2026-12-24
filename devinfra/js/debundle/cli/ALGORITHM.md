@@ -785,6 +785,12 @@ exports respectively.
 state yields at most one row. Deduplicate complete rows in discovery order;
 projecting away free names before reference narrowing can merge distinct matches.
 
+[The selector index](../checker/Checker/Selector/Candidates.lean) records
+each feature once per statement and once per matching split unit. Append
+positions in source order inside `HashMap.alter` so the map releases the
+old array before `push`. Looking it up separately keeps the array shared
+and copies the growing list on every append for a common feature.
+
 **Anonymous claims.** [Candidate generation](../checker/Checker/Selector/Candidates.lean)
 checks the projected top-level statements before deferring anchors or adding
 the gaps that let a window match anywhere in the source. Both exact and
@@ -1646,6 +1652,22 @@ uses one array per file for the assignment check, each module's exports and
 each import's provider names. Both arrays include the final synthetic row
 that publishes the entry's public names. Only executable rows contribute
 statements, each with its original file ordinal.
+
+[GraphPart.build](../checker/Checker/Graph/Plan.lean) indexes the original
+file's [import bindings](../checker/Checker/ImportProviders.lean) once per
+plan. Each generated module looks up its free names by their local spelling.
+The planner sorts just the matches by the provider's first request and
+then by the binding's position in the file. A bare request fixes provider order
+even when a later request supplies the selected name. Generated modules
+get one request per used provider. The original module keeps its requests,
+and `GraphState.settle` still checks each declared import list.
+
+In a synthetic split of 6,144 statements, 768 generated modules each
+read one of 768 aliased imports. With 1, 64 and 192 providers, the
+[per-module scans](https://app.buildbuddy.io/invocation/8c802984-98bf-46a5-a5e8-22e9e9a54b37)
+took 24, 86 and 631 ms in total. [Building and querying the index](https://app.buildbuddy.io/invocation/09396575-6b0d-41e8-9f0b-690cefbe203d)
+took under 1 ms in each case. When one module read all 768 bindings
+from one provider, sorting the matches raised the cost from 0.08 to 0.37 ms.
 
 For a paired comparison, call [`GraphState.observeBeforeMotion`](../checker/Checker/Graph.lean)
 once with the current graph, existing paths, moves, import declarations
