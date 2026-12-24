@@ -1,6 +1,5 @@
 module
 
-import Checker.Machine.Exchange
 import Checker.Machine.Prefix
 import EsmSplit.CoreJS.Equivalence.StateMatch
 
@@ -77,14 +76,13 @@ public def main : IO Unit := do
     let state := (reached.assign a methodVal).assign b fieldVal
     for (xs, ys) in [(early, late), (late, early)] do
       require (MachinePrefix.compare? state xs ys false).isSome "all-budget comparison"
-      require (MachineExchange.checkSchedule? xs ys 18 state).isSome "reached exchange"
       let some budget := MachinePrefix.prefixBudget? state xs false | throw (IO.userError "budget")
       require (budget.threshold == 26) "wrong key budget"
       let .fuel := Machine.runUnits 25 xs state | throw (IO.userError "early completion")
       let .ok () done := Machine.runUnits 26 xs state | throw (IO.userError "late completion")
       checkKeys cls.env done methodKey fieldKey
-  for owner in [key, field] do
-    require (MachineClassMembers.local? reached 18 owner.id cls).isNone "crossed a key input"
+  for moved in [[field, cls, key, peer], [key, cls, field, peer]] do
+    require (MachinePrefix.compare? ready (unitsOf linked) moved false).isNone "crossed a key input"
   let write : LinkedUnit := (peer.id, .expr (.assign (.var "key") (.str "other")), peer.env)
   for (rows, expected) in [([write, cls], "other"), ([cls, write], "read")] do
     let some budget := MachinePrefix.prefixBudget? reached rows false | throw (IO.userError "overwrite budget")
@@ -92,7 +90,7 @@ public def main : IO Unit := do
   require (MachinePrefix.compare? reached [write, cls] [cls, write] false).isNone "stale key after write"
   let reject := fun state row => do
     require (MachineDeclaration.baseClass? state row).isNone "unsafe member budget"
-    require (MachineExchange.checkSchedule? [peer, row] [row, peer] 64 state).isNone "unsafe exchange"
+    require (MachinePrefix.compare? state [peer, row] [row, peer] false).isNone "unsafe exchange"
   reject ready cls
   for v in [Val.obj objectProto, .host "native", .symbol (.wellKnown .species), .symbol (.registered "read")] do
     reject (reached.assign a v) cls

@@ -1,7 +1,5 @@
 module
 
-public import Checker.Machine.ClassMembers
-public import Checker.Machine.Reduction
 public import Checker.Machine.Region
 public import EsmSplit.CoreJS.ClassParentLookup
 public import EsmSplit.CoreJS.Footprint.Frame
@@ -110,49 +108,6 @@ theorem Parent.enter {u : World} (parent : Parent s env y) (kind : DeclKind) (x 
     | ok tuple _ => obtain ⟨_, _, _⟩ := tuple; rfl
     | _ => rfl
   | _ => rfl
-
-theorem localAction {r : Nat} {R : Addr → Prop} {x : Name} {kind : DeclKind} {ms : List ClassMember}
-    (name : DisplayName) (self : Bool) (ctor : Constructor) (a p : Addr) (n : Nat)
-    (own : ∀ c, env.vars.lookup x = some c → c.region = r)
-    (checked : ClassOperands w r R env name self ms) :
-    Local r R (action env kind x name self ms ctor a p n : M w Flow) := by
-  simp only [action, start, derivedClassStart, bind_assoc, pure_bind]
-  refine (local_selfScope _ _ _).bind fun inner ⟨_, _, region, scope⟩ => ?_
-  refine (local_alloc _).bind fun proto ⟨_, _, hr, hp⟩ => ?_
-  have protoOwn := (alloc_region hp).trans hr
-  refine (local_alloc _).bind fun c ⟨_, _, hr, hc⟩ => ?_
-  have ctorOwn := (alloc_region hc).trans hr
-  refine (local_initializeObj protoOwn _).bind' fun _ => Local.bind' ?_ ?_
-  · have h := (uncaughtNil (w := w)).cons (.declStmt env kind x) (fun _ _ => rfl)
-    refine members protoOwn ctorOwn inner (checked.keys region scope)
-      (h.cons (.derivedMembers inner name self ms ctor c {inner with home := some proto}) (fun _ _ => rfl)) ?_ n
-    intro i fields
-    cases i with
-    | zero => exact local_outOfFuel
-    | succ i =>
-      refine advance (n := i) (next := fun v => (.ret (.val v), [])) h ?_
-        (fun v _ => declarationFrame own kind i v)
-      unfold derivedClassFinish finishDerivedMembers
-      refine Local.bind' ?_ fun _ => (localInitSelf region scope _).bind' fun _ => ?_
-      · split
-        · exact local_pure _
-        · exact local_modifyObj ctorOwn _
-      exact (staticFields ctorOwn _ i (checked.fields region scope c) fields).bind' fun _ => local_pure _
-  · intro v
-    cases v <;> first | exact local_unknown _ | exact local_pure _
-
-def reduce? (peer : Nat) (s : State w) (n : Nat) :
-    (u : LinkedUnit) → Option (MachineReduction.Reduction peer s n u)
-  | (id, .decl kind x (.derived name self (.var y) ms ctor), env) => do
-    let parent ← parent? s env y
-    if ok : (self → y ≠ name.spelling) ∧ parent.cell.region ≠ peer+1 ∧ parent.base.region ≠ peer+1 ∧
-        LinkedBehavior.inRegion (id+1) env x then
-      let ⟨checked⟩ ← MachineClassMembers.scoped? s (id+1) peer env name self ms
-      return ⟨action env kind x name self ms ctor parent.base parent.proto (n+4),
-        localAction name self ctor _ _ _ (fun _ found => inRegion_owns ok.2.2.2 found) checked, fun t stable =>
-        parent.enter kind x name self ms ctor ok.1 t (stable.cells _ ok.2.1) (stable.heap _ ok.2.2.1) (n+2)⟩
-    else none
-  | _ => none
 
 end Debundle.Checker.MachineHeritage
 

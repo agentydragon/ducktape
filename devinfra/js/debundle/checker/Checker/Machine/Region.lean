@@ -666,8 +666,5 @@ def localFor? (peer : Nat) : (u : LinkedUnit) →
     else none
   | _ => none
 
-def local? (w : World) (n peer : Nat) (u : LinkedUnit) :=
-  (localFor? peer u).map fun h => PLift.up (h.down w (n+8))
-
 end Debundle.Checker.MachineRegion
 end

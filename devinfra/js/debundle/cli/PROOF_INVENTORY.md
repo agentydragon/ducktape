@@ -183,7 +183,7 @@ they are outside the CLI closure.
   code outside this rule.
 - **C2. Entering a function.** `CoreJS.FunctionEntry.simpleParameter`
   shares the one-simple-parameter, no-implicit-binding entry used by
-  `RegExpFactory.enter` and `MachineWriter.enter`, including the fresh
+  `RegExpFactory.enter`, including the fresh
   parameter cell shadowing the captured environment. Broader entry cases
   still need their own evidence. Compare `function f(x){x=2;return x}`
   with `function g(y){x=2;return y}` in a scope with mutable `x`. Only
@@ -191,7 +191,7 @@ they are outside the CLI closure.
   `arguments`, `new.target` and declared locals where relevant.
 - **C3. Constructor evidence.** `MachineConstruction.evaluateNew`
   serves both direct and factory paths. [Direct construction](https://github.com/agentydragon/ducktape/pull/25360)
-  now covers RegExp and selected Array forms. Follow the [constructor plan](PLAN.md#one-machine-and-one-schedule).
+  covers RegExp. No rule covers `new Array(2)`: its summary is missing. Follow the [constructor plan](PLAN.md#one-machine-and-one-schedule).
   In `Runtime.constructHost`, same-target Array has a model;
   String construction delegates to the host. Proving `String("x")`
   returns a primitive does not justify exchanging `new String("x")`.
@@ -205,11 +205,9 @@ they are outside the CLI closure.
   `function build(p){const q=p;return new RegExp(q)}`. A helper that
   also writes the peer's input must lose the exchange. A fresh return
   value alone says nothing about side effects.
-- **C5. Pair selection.** `MachineExchange.reachedStep?` tries
-  `bindingPair?`, `writerPair?` and `skipAcrossCall?` in both orders.
-  `LocalEffect` already covers one write and addressed reads;
-  `MachineReduction.Reduction` covers region-local actions. Derive
-  compatibility from per-action evidence where possible. For
+- **C5. Pair selection.** `LinkedExchange.stepAt?` compares the composed
+  summaries of the two orders, then tries `reset?`. `JointDecision` still
+  adds `regionPair?` and a scan of property assignments. For
   `record(1); const k=seed`, contrast a call that only writes a
   disjoint log with one that changes `seed`. Account for escapes,
   allocation identities, host effects, queues and throws. A supplied

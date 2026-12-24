@@ -1,26 +1,18 @@
 module
 
-public import Checker.EffectBridge
-public import Checker.Machine.ClassMembers
-public import Checker.Machine.Construction
 public import Checker.Machine.Declaration
-public import Checker.Machine.DenseSpread
-public import Checker.Machine.Heritage
-public import Checker.Machine.Reduction
 public import Checker.Machine.Projection
+-- CLEANUP(added 2026-12-24): Drop this import once Checker.Machine.Footprint.Known
+--   imports Checker.Machine.Region itself. Nothing here uses it.
 public import Checker.Machine.Region
-public import Checker.Machine.StringAppend
 public import Checker.Machine.Segments
-public import Checker.Machine.Writer
 public import Checker.SharedPrefix
-public import EsmSplit.CoreJS.BindingUpdate
 public import EsmSplit.CoreJS.Footprint.CellsAgree
 public import EsmSplit.CoreJS.ExchangeScript
 public import EsmSplit.CoreJS.Equivalence.UnitMatch
+public import EsmSplit.CoreJS.BindingUpdate
 
 public section
-
-open EsmSplit (UnitSummaries)
 
 namespace Debundle.Checker.MachineExchange
 
@@ -40,11 +32,6 @@ structure Write (u : LinkedUnit) where
     CoreJS.inRegion u.id (Machine.execStmt (n+2) u.env u.stmt) s =
       if n < 2 then .fuel else .ok .normal {s.assign cell value with region := 0}
 
-theorem Write.step {u : LinkedUnit} (x : Write u) (w : World) (n : Nat) (s : State w) :
-    CoreJS.inRegion u.id (Machine.execStmt (n+8) u.env u.stmt) s =
-      .ok .normal {s.assign x.cell x.value with region := 0} := by
-  rw [x.budget w (n+6), ite_eq_right (by omega)]
-
 theorem literalPrimitive {e : Expr} {v : Val} (lit : e.literalValue? = some v) :
     ∀ obj, v ≠ .obj obj := by
   cases e <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at lit <;>
@@ -61,109 +48,7 @@ def write? : (u : LinkedUnit) → Option (Write u)
       SharedPrefix.literalWrite (s := s) (id := id) lex dest.property v.property n⟩
   | _ => none
 
-/-- A reached initializer may read the listed live bindings and inspect
-the existing heap. Its only effect is one cell assignment and the normal
-region reset: no allocation, host action, new job or change to a saved
-activation. An object reference can only be copied from a declared read. -/
-structure LocalEffect (u : LinkedUnit) (n : Nat) (s : State w) where
-  reads : List Addr
-  cell : Addr
-  value : Val
-  escape : ∀ a, value = .obj a →
-    ∃ src ∈ reads, (s.cellAt src).bind Binding.value = some (.obj a)
-  step : ∀ (t : State w), CellsAgree (· ∈ reads) t s → t.heap = s.heap →
-    inRegion u.id (Machine.execStmt (n+8) u.env u.stmt) t =
-      .ok .normal {t.assign cell value with region := 0}
-
 variable {a b : LinkedUnit} {n : Nat} {s : State w}
-
-/-- A successful [PutValue](https://tc39.es/ecma262/#sec-putvalue) whose only
-dependency and only effect is the live target binding. -/
-structure BindingWrite (u : LinkedUnit) (n : Nat) (s : State w) where
-  cell : Addr
-  value : Val
-  step : ∀ t : State w, t.cellAt cell = s.cellAt cell →
-    inRegion u.id (Machine.execStmt (n+8) u.env u.stmt) t =
-      .ok .normal {t.assign cell value with region := 0}
-
-/-- A local allocation may *capture* the written binding. It must neither
-read it nor allocate in its region. The value of the binding, heap identity
-of any new closures and pending jobs then agree after both orders. -/
-theorem commuteBinding (x : BindingWrite a n s)
-    (away : x.cell.region ≠ b.id + 1)
-    (localStep : Local (b.id+1) (fun c => c.region ≠ x.cell.region)
-      (Machine.execStmt (n+8) b.env b.stmt : M w Flow))
-    {f t} (ran : inRegion b.id (Machine.execStmt (n+8) b.env b.stmt) s = .ok f t) :
-    Machine.runUnits (n+8) [a, b] s = Machine.runUnits (n+8) [b, a] s := by
-  obtain ⟨u, ok, rfl⟩ := inRegion_ok_state ran
-  have sees : Sees (b.id+1) (fun c => c.region ≠ x.cell.region)
-      {s with region := b.id+1} {s.assign x.cell x.value with region := b.id+1} := by
-    refine ⟨rfl, rfl, rfl, ?_, fun c hc => (State.cellAt_assign_other s _ _ c (fun h => hc (h ▸ rfl))).symm⟩
-    simp only [State.assign, Array.getElem?_modify, away, ↓reduceIte]
-  obtain ⟨H, C, rfl, moved⟩ := localStep _ _ _ _ sees ok
-  have kept : (s.put (b.id+1) H C).cellAt x.cell = s.cellAt x.cell := by
-    simp only [State.cellAt_put, away, ↓reduceIte]
-  have first := x.step s rfl
-  have last := x.step {(s.put (b.id+1) H C) with region := 0} kept
-  change inRegion b.id _ s = .ok f {(s.put (b.id+1) H C) with region := 0} at ran
-  have after := inRegion_of (id := b.id) (s := {s.assign x.cell x.value with region := 0}) moved
-  have equal : ({(s.put (b.id+1) H C) with region := 0} : State w).assign x.cell x.value =
-      {((s.assign x.cell x.value).put (b.id+1) H C) with region := 0} :=
-    congrArg (fun u : State w => {u with region := 0}) (State.assign_put s _ _ away H C)
-  rw [equal] at last
-  obtain ⟨_, _, _⟩ := a
-  obtain ⟨_, _, _⟩ := b
-  simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt] at first last ran after
-  simp only [Machine.runUnits, M.bind_apply, first, ran, after, last]
-  rfl
-
-private def bindingWrite? (s : State w) : (n : Nat) → (u : LinkedUnit) → Option (BindingWrite u n s)
-  | n+3, (id, .ite (.bool true) (.expr (.assign (.var x) e)) _, env) => do
-    match linked : env.vars.lookup x, lit : e.literalValue? with
-    | some c, some v =>
-      match live : s.cellAt c with
-      | some ⟨some old, true⟩ =>
-        return ⟨c, v, by
-          intro t same
-          have assign := SharedPrefix.assignBudget (s := {t with region := id+1})
-            linked (same.trans live) lit (n+8)
-          rw [ite_eq_right (show ¬n+8 < 8 by omega)] at assign
-          -- The literal condition takes three transitions before entering the assignment.
-          exact inRegion_of (id := id) (s := t)
-            (u := ({t with region := id+1} : State w).assign c v) assign⟩
-      | _ => none
-    | _, _ => none
-  | n, u => do
-    let write ← MachineStringAppend.write? s u
-    return ⟨write.cell, write.value, fun t same => by
-      simpa only [ite_eq_right (show ¬n+8 < 8 by omega)] using write.run t same (n+8)⟩
-
-private def bindingPair? (n : Nat) (s : State w) (a b : LinkedUnit) :
-    Option (PLift (Machine.runUnits (n+8) [a, b] s =
-      Machine.runUnits (n+8) [b, a] s)) := do
-  let x ← bindingWrite? s n a
-  if ok : x.cell.region ≠ b.id+1 ∧ x.cell.region ≠ 0 then
-    let ⟨peer⟩ ← MachineRegion.local? w n (x.cell.region-1) b
-    match ran : inRegion b.id (Machine.execStmt (n+8) b.env b.stmt) s with
-    | .ok _ _ => return ⟨by
-      rw [show x.cell.region-1+1 = x.cell.region by omega] at peer
-      exact commuteBinding x ok.1 peer ran⟩
-    | _ => none
-  else none
-
-/-- Read/read sharing is harmless, including two aliases of one object. -/
-abbrev Independent (x : LocalEffect a n s) (y : LocalEffect b n s) : Prop :=
-  x.cell ≠ y.cell ∧ y.cell ∉ x.reads ∧ x.cell ∉ y.reads
-
-theorem commuteIndependent (x : LocalEffect a n s) (y : LocalEffect b n s)
-    (safe : Independent x y) :
-    Machine.runUnits (n+8) [a, b] s = Machine.runUnits (n+8) [b, a] s := by
-  obtain ⟨_, _, _⟩ := a
-  obtain ⟨_, _, _⟩ := b
-  exact commuteBindingWrites safe x.step y.step
-
-def Write.effect (x : Write a) (n : Nat) (s : State w) : LocalEffect a n s :=
-  ⟨[], x.cell, x.value, fun a h => (x.primitive a h).elim, fun t _ _ => x.step w n t⟩
 
 /-- A declaration with a stable cutoff on the whole read frame. In particular,
 a peer write cannot turn exhaustion into success (or vice versa). -/
@@ -177,10 +62,6 @@ structure Framed (u : LinkedUnit) (s : State w) where
   step : ∀ fuel (t : State w), CellsAgree (· ∈ reads) t s → t.heap = s.heap →
     inRegion u.id (Machine.execStmt fuel u.env u.stmt) t =
       if fuel < threshold then .fuel else .ok .normal {t.assign cell value with region := 0}
-
-def Framed.effect (x : Framed a s) (enough : x.threshold ≤ n+8) : LocalEffect a n s :=
-  ⟨x.reads, x.cell, x.value, x.escape, fun t agree heap => by
-    rw [x.step _ t agree heap, ite_eq_right (Nat.not_lt.mpr enough)]⟩
 
 /-- The call reads its closure and the cells in the checked return expression. -/
 @[expose] def Framed.constantCall {ready : State u} {env f} (c : SharedPrefix.Callee ready env f)
@@ -258,125 +139,6 @@ theorem commuteFramedFor {worlds : World → Prop} {ready : State World.probe}
   obtain ⟨x, y, safe⟩ := rows w hw d
   exact x.commute y safe fuel
 
-/-- An object-valued update can be exchanged with a binding write
-when its result is already reachable from one of its inputs. -/
-private def source? (s : State w) (a : Addr) : (reads : List Addr) →
-    Option (PLift (∃ c ∈ reads, (s.cellAt c).bind Binding.value = some (.obj a)))
-  | [] => none
-  | c :: cs => do
-    if h : ((s.cellAt c).bind Binding.value).any (fun v => match v with
-        | .obj b => b == a
-        | _ => false) then
-      return ⟨⟨c, by simp, by
-        cases hit : (s.cellAt c).bind Binding.value with
-        | none => simp [hit] at h
-        | some v => cases v <;> simp_all⟩⟩
-    let ⟨found⟩ ← source? s a cs
-    return ⟨by obtain ⟨src,mem,val⟩ := found; exact ⟨src,List.mem_cons_of_mem _ mem,val⟩⟩
-
-def updateFrame? (x : MachineDeclaration.Update s a) : Option (Framed a s) := do
-  let ⟨escape⟩ ← (show Option (PLift (∀ addr, x.value = .obj addr →
-      ∃ c ∈ x.reads, (s.cellAt c).bind Binding.value = some (.obj addr))) from do
-    if primitive : (x.value matches .obj _) = false then
-      return ⟨by intro other eq; rw [eq] at primitive; contradiction⟩
-    match hv : x.value with
-    | .obj addr =>
-      let ⟨found⟩ ← source? s addr x.reads
-      return ⟨by intro other eq; rw [hv] at eq; cases eq; exact found⟩
-    | _ => none)
-  return ⟨x.reads,x.cell,x.value,x.threshold,escape, fun fuel t agree heap =>
-    x.replay t agree (fun _ _ => by simp only [State.objAt,heap]) fuel⟩
-
-/-- Produce the complete frame before specializing it to a particular
-startup budget. Check the linked destination in the reached store. -/
-def framed? (contract : MachineProjection.Contract w) (s : State w) :
-    (u : LinkedUnit) → Option (Framed u s)
-  | (id, .decl kind x e, env) => do
-    let p ← MachineProjection.project contract s env e
-    let ⟨dest, linked, access⟩ ← MachineProjection.destination? s env x kind
-    if primitive : (p.value matches .obj _) = false then
-      return Framed.declaration p linked access.live (by
-        intro a h
-        rw [h] at primitive
-        contradiction)
-    else none
-  | _ => none
-
-private def projectedEffect? (contract : MachineProjection.Contract w) (n : Nat) (s : State w)
-    (u : LinkedUnit) : Option (LocalEffect u n s) := do
-  let row ← framed? contract s u
-  if enough : row.threshold ≤ n + 8 then return row.effect enough
-  else none
-
-def effect? (n : Nat) (s : State w) (u : LinkedUnit) : Option (LocalEffect u n s) := do
-  let update ← MachineDeclaration.update? s u
-  if let some src := update.callee then
-    guard (update.cell != src)
-  let row ← updateFrame? update
-  if enough : row.threshold ≤ n+8 then return row.effect enough
-  else none
-
-private def checkRows? (B : UnitSummaries) (i j : Nat)
-    (x : LocalEffect a n s) (y : LocalEffect b n s) :
-    Option (PLift (Machine.runUnits (n+8) [a, b] s =
-      Machine.runUnits (n+8) [b, a] s)) := do
-  let ⟨safe⟩ ← EffectBridge.check? B i j a b x.cell y.cell x.reads y.reads
-  return ⟨commuteIndependent x y safe⟩
-
-private def independent? (contract : MachineProjection.Contract w) (a b : LinkedUnit) (n : Nat) (s : State w) :
-    Option (PLift (Machine.runUnits (n+8) [a, b] s =
-      Machine.runUnits (n+8) [b, a] s)) := do
-  let x ← effect? n s a <|> projectedEffect? contract n s a
-  let y ← effect? n s b <|> projectedEffect? contract n s b
-  if a.env.vars == b.env.vars then
-    if let (some left, some right) := (EffectBridge.derive? a.stmt, EffectBridge.derive? b.stmt) then
-      return ← checkRows? [left, right] 0 1 x y
-  if safe : Independent x y then return ⟨commuteIndependent x y safe⟩ else none
-
-/-- Check one successful pair at the reached state. Region commutation
-supplies the opposite order, including the same heap and pending jobs. -/
-private def regions? (contract : MachineProjection.Contract w) (n : Nat) (s : State w) (a b : LinkedUnit) :
-    Option (PLift (Machine.runUnits (n+8) [a, b] s =
-      Machine.runUnits (n+8) [b, a] s)) := do
-  let reduce (peer : Nat) (u : LinkedUnit) : Option (MachineReduction.Reduction peer s n u) :=
-    match MachineRegion.local? w n peer u <|> MachineClassMembers.local? s n peer u with
-    | some ⟨frame⟩ => some ⟨_, frame, fun _ _ => rfl⟩
-    | none => MachineDenseSpread.reduce? peer s n u <|> MachineHeritage.reduce? peer s n u <|>
-        MachineConstruction.reduce? contract.constructorRead s peer n u
-  let left ← reduce b.id a
-  let right ← reduce a.id b
-  if diff : a.id ≠ b.id then
-    match first : CoreJS.inRegion a.id left.action s with
-    | .ok _ t =>
-      match second : CoreJS.inRegion b.id right.action t with
-      | .ok _ _ => return ⟨MachineReduction.commute left right diff first second⟩
-      | _ => none
-    | _ => none
-  else none
-
-/-- The call executes once in the proof of independence; its complete
-post-state, including the activation's bindings, commutes with the write. -/
-theorem commuteWriter (x : Write a)
-    (free : MachineWriter.Independent x.cell {s with region := b.id+1} n b.env b.stmt) :
-    Machine.runUnits (n+8) [a,b] s = Machine.runUnits (n+8) [b,a] s := by
-  obtain ⟨t, before, after⟩ := free x.value
-  have one := x.step w n s
-  have two := inRegion_of (s := s) (id := b.id) before
-  have left := inRegion_of (s := {s.assign x.cell x.value with region := 0}) (id := b.id) after
-  have right := x.step w n {t with region := 0}
-  obtain ⟨_, _, _⟩ := a
-  obtain ⟨_, _, _⟩ := b
-  simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt] at one two left right
-  simp only [Machine.runUnits, M.bind_apply, one, two, left, right]
-  rfl
-
-private def writerPair? (n : Nat) (s : State w) (a b : LinkedUnit) :
-    Option (PLift (Machine.runUnits (n+8) [a,b] s =
-      Machine.runUnits (n+8) [b,a] s)) := do
-  let x ← write? a
-  let ⟨free⟩ ← MachineWriter.check? x.cell {s with region := b.id+1} n b.env b.stmt
-  return ⟨commuteWriter x free⟩
-
 /-- The reset is an identity only at the root, on a live mutable binding
 that still holds undefined. The queue and the rest of the state are arbitrary. -/
 abbrev ResetAt (cell : Addr) (t : State w) : Prop :=
@@ -416,33 +178,6 @@ theorem commuteReset {env : Env} {x : Name} {cell : Addr} (id fuel : Nat)
     exact ((resetStep bound (keeps t ran) id fuel).trans (ite_eq_right short)).symm
   | _ => rfl
 
-/-- Inspect the actual call once, keeping the same linked destination
-before and after dispatch. Short budgets need a matching fuel result;
-diagnostics never supply a successful placement check. -/
-def checkResetCall? (fuel : Nat) (s : State w) : (a b : LinkedUnit) →
-    Option (PLift (Machine.runUnits fuel [a, b] s =
-      Machine.runUnits fuel [b, a] s))
-  | (id, .decl .var x .undef, env), b => do
-    let .decl _ _ (.call (.var _) _) := b.stmt | none
-    let ⟨cell, bound⟩ ← (env.vars.lookup x).attach
-    let .isTrue ready := (inferInstance : Decidable (ResetAt cell s)) | none
-    match ran : Machine.runUnits fuel [b] s with
-    | .fuel =>
-      guard (fuel < 4)
-      return ⟨commuteReset id fuel [b] bound ready (fun _ => ran) (by simp [ran])⟩
-    | .ok () t =>
-      let .isTrue enough := (inferInstance : Decidable (¬ fuel < 4)) | none
-      let .isTrue after := (inferInstance : Decidable (ResetAt cell t)) | none
-      return ⟨commuteReset id fuel [b] bound ready (fun h => (enough h).elim) (by
-        intro u eq
-        cases ran.symm.trans eq
-        exact after)⟩
-    | .throw _ _ =>
-      let .isTrue enough := (inferInstance : Decidable (¬ fuel < 4)) | none
-      return ⟨commuteReset id fuel [b] bound ready (fun h => (enough h).elim) (by simp [ran])⟩
-    | _ => none
-  | _, _ => none
-
 /-- Only the two exchanged units have to be total. The surrounding
 schedule can suspend, throw, stop or leave work in the FIFO. -/
 theorem commute {a b : LinkedUnit} (x : Write a) (y : Write b) (different : x.cell ≠ y.cell)
@@ -466,16 +201,6 @@ theorem commute {a b : LinkedUnit} (x : Write a) (y : Write b) (different : x.ce
         (s.assign_comm x.cell y.cell x.value y.value different)
   by_cases short : n < 2 <;>
     simp only [Machine.runUnits, M.bind_apply, left, right, short, ↓reduceIte, states]
-
-/-- A literal exchange needs no execution of the prefix, even when
-the caller only wants equality at a particular state and bound. -/
-private def literalStep? (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List LinkedUnit) :
-    Option (PLift (EqualRuns (pre ++ a :: b :: tail) (pre ++ b :: a :: tail))) := do
-  let x ← write? a
-  let y ← write? b
-  if different : x.cell ≠ y.cell then
-    return ⟨fun _ n => commute x y different pre tail n⟩
-  else none
 
 /-- Fold precisely the supplied positions. The caller chooses what to keep
 from each crossing. All callers compare the final captures and scopes. -/
@@ -509,60 +234,6 @@ where
     have := ExchangeScript.Plan.uncons_length hit
     omega
 
-def foldScript {R : List LinkedUnit → List LinkedUnit → Prop}
-    {S : List LinkedUnit → List LinkedUnit → Prop}
-    (done : ∀ {us vs}, Ordered us vs → R us vs)
-    (next : ∀ {us mid vs}, S us mid → R mid vs → R us vs)
-    (step : ∀ (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List LinkedUnit),
-      Option (PLift (S (pre ++ a :: b :: tail) (pre ++ b :: a :: tail))))
-    (us vs : List LinkedUnit) (script : List Nat) : Except ExactProjectedSwap.ExchangeRefusal (PLift (R us vs)) :=
-  foldPositions (R := fun a b => PLift (R a b)) (S := fun a b => PLift (S a b))
-    (fun h => ⟨done h⟩) (fun a b => ⟨next a.down b.down⟩) step us vs (.ofList script)
-
-/-- Verify the pair at a certified prefix state. A caller that has already
-budgeted these rows need not run them to obtain the same state again. -/
-def checkAtReached? (contract : MachineProjection.Contract w)
-    (n : Nat) (initial : State w) (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List LinkedUnit)
-    (reached : State w) (ran : Machine.runUnits (n+8) pre initial = .ok () reached) :
-    Option (PLift (Machine.runUnits (n+8) (pre ++ a :: b :: tail) initial =
-      Machine.runUnits (n+8) (pre ++ b :: a :: tail) initial)) := do
-  let eitherOrder (check : ∀ x y : LinkedUnit, Option (PLift (
-      Machine.runUnits (n+8) [x, y] reached = Machine.runUnits (n+8) [y, x] reached))) :=
-    check a b <|> (check b a).map fun ⟨same⟩ => ⟨same.symm⟩
-  let ⟨pair⟩ ← (independent? contract a b n reached <|> (regions? contract n reached a b <|>
-    eitherOrder (bindingPair? n reached) <|> eitherOrder (writerPair? n reached) <|>
-    eitherOrder (checkResetCall? (n+8) reached)) : Option (PLift (
-      Machine.runUnits (n+8) [a, b] reached = Machine.runUnits (n+8) [b, a] reached)))
-  return ⟨by
-    change Machine.runUnits (n+8) (pre ++ ([a, b] ++ tail)) initial =
-      Machine.runUnits (n+8) (pre ++ ([b, a] ++ tail)) initial
-    rw [append, append (n+8) pre ([b, a] ++ tail)]
-    simp only [M.bind_apply, ran, append (n+8) [a, b] tail,
-      append (n+8) [b, a] tail, pair]⟩
-
-/-- Conditional exchanges use the state reached by the current prefix. -/
-def reachedStep? (contract : MachineProjection.Contract w) (n : Nat) (initial : State w)
-    (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List LinkedUnit) :
-    Option (PLift (Machine.runUnits (n+8) (pre ++ a :: b :: tail) initial =
-      Machine.runUnits (n+8) (pre ++ b :: a :: tail) initial)) := do
-  if let some ⟨same⟩ := literalStep? pre a b tail then
-    return ⟨congrFun (same w (n+6)) initial⟩
-  match ran : Machine.runUnits (n+8) pre initial with
-  | .ok () reached =>
-    checkAtReached? contract n initial pre a b tail reached ran
-  | _ => none
-
-/-- Infer summaries for reached lexical exchanges within a common scope.
-Retain the universal literal fast path and concrete cross-scope/call proofs. -/
-def checkSchedule? (us vs : List LinkedUnit) (n : Nat) (initial : State w)
-    (plan : Option (List Nat) := ExchangeScript.scriptFor us vs)
-    (contract : MachineProjection.Contract w := .empty) :
-    Option (PLift (Machine.runUnits (n+8) us initial =
-      Machine.runUnits (n+8) vs initial)) := do
-  let runs := fun left right => Machine.runUnits (n+8) left initial = Machine.runUnits (n+8) right initial
-  (foldScript (R := runs) (S := runs) (fun h => congrFun (h.runs w (n+6)) initial)
-    Eq.trans (reachedStep? contract n initial) us vs (← plan)).toOption
-
 /-- A candidate split point based on unit identity only. The caller must
 still establish full linked-unit agreement for the prefix before using it. -/
 def commonPrefixLength : List LinkedUnit → List LinkedUnit → Nat
@@ -575,28 +246,5 @@ abbrev PairAt (starts : (w : World) → State w → Prop) (pre : List LinkedUnit
   ∀ w n (initial : State w), starts w initial → ∀ mid,
     Machine.runUnits (n+2) pre initial = .ok () mid →
     Machine.runUnits (n+2) [a,b] mid = Machine.runUnits (n+2) [b,a] mid
-
-/-- Each script position has one local obligation. The terminal check still
-compares the resulting rows with the actual target, including captures. -/
-def checkStepsFor {starts : (w : World) → State w → Prop}
-    (step : ∀ pre a b, Option (PLift (PairAt starts pre a b)))
-    (us vs : List LinkedUnit) (plan : Option (List Nat)) :
-    Except ExactProjectedSwap.ExchangeRefusal (PLift (∀ w n (s : State w), starts w s →
-      Machine.runUnits (n+2) us s = Machine.runUnits (n+2) vs s)) := do
-  let some positions := plan | throw ("missing exchange plan" : ExactProjectedSwap.ExchangeRefusal)
-  let runs := fun left right => ∀ w n (s : State w), starts w s →
-    Machine.runUnits (n+2) left s = Machine.runUnits (n+2) right s
-  foldScript (R := runs) (S := runs)
-    (fun h w n s _ => congrFun (h.runs w n) s)
-    (fun first rest w n s start => (first w n s start).trans (rest w n s start))
-    (fun pre a b tail => do
-      let ⟨pair⟩ ← step pre a b
-      return ⟨by
-        intro w n s start
-        apply afterPrefix
-        intro mid ran
-        change Machine.runUnits _ ([a,b] ++ tail) mid = Machine.runUnits _ ([b,a] ++ tail) mid
-        rw [append, append, M.bind_apply, M.bind_apply, pair w n s start mid ran]⟩)
-    us vs positions
 
 end Debundle.Checker.MachineExchange

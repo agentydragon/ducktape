@@ -1805,7 +1805,7 @@ reach the host needs a private reset. The
 checks for a literal or binding copy. Resolve reads before recording
 the destination. A lexical source needs a writer in the checked prefix;
 an initialized mutable cell can also be justified by the linked store.
-Recheck `checker_effect_bridge_test` for missing and aliased writers.
+Recheck `linked_exchange_test` for missing and aliased writers.
 
 For example, a string append can cross
 a boolean initializer, but not one that copies the string. Likewise,
@@ -2565,7 +2565,7 @@ result. For `seed, copy, left, marker, right`, moving `right` across
 `marker` works with either input. It may then cross `left` if it reads
 `copy`, but not if it reads `left`.
 
-[Prefix checks](../checker/Checker/Test/EffectBridgeTest.lean) replace `marker` with a
+[Prefix checks](../checker/Checker/Test/LinkedExchangeTest.lean) replace `marker` with a
 copy of `seed`: initializing another binding leaves that read in the temporal
 dead zone. [Staged moves](../checker/Checker/Installed/Test/PropertyReadTest.lean) check
 both rotation directions and the identity of the exported function.
@@ -2605,6 +2605,12 @@ one budget, with a separate rule for each statement shape. No other caller
 needed a proof at a single budget, so that route is gone. Replay now runs the
 candidate once. The saved proof already equates normal endings, so completion
 at the source's budget is all that was missing.
+
+The swap rules for single statement shapes that this route used are gone too.
+`MachineExchange` no longer runs a prefix and then tries a literal, a binding,
+a writer call, a reset or a region-local constructor in turn. Tests of those
+shapes now check the [linked cut](../checker/Checker/LinkedExchange.lean) or
+the composed summaries of whole rows. Both hold at every budget.
 
 A refusal used to name the adjacent pair where the last proof stopped. That
 pair depends on how the remaining units line up, so either unit can be
@@ -3056,7 +3062,7 @@ For ordered rows with changed environments, use the same
 other statements. Equal environments still permit arbitrary statements.
 
 The [exchange checker](../checker/Checker/Machine/Exchange.lean) folds the supplied
-positions directly into equality at a bound, on linked starts or on every
+positions directly into equality at every bound, on linked starts or on every
 state. Each fold reports the first failing pair and checks final captures.
 The [mixed script](../checker/Checker/Machine/Test/ExchangeTest.lean) needs both
 crossings: truncating it after the alias exchange fails the final check.

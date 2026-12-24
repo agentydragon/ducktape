@@ -1,5 +1,6 @@
 module
 
+import Checker.Test.Fixtures.ScriptReplay
 import Checker.Graph
 import Checker.LinkedExchange
 import EsmSplit.CoreJS.Modules.CheckedLink
