@@ -2581,12 +2581,6 @@ copy of `seed`: initializing another binding leaves that read in the temporal
 dead zone. [Staged moves](../checker/Checker/Installed/Test/PropertyReadTest.lean) check
 both rotation directions and the identity of the exported function.
 
-[Callback exchanges](../checker/Checker/Exchange/Cut.lean) replay a nonempty
-script on the captured prefix. They compare the unchanged tail by ID,
-syntax and free names and check that each captured schedule runs like its
-original linked rows. No proof carries a later host call or its replies
-across that comparison.
-
 A [reached record](../checker/Checker/Reached/Record.lean) allocates one fresh receiver.
 Each data-property definition uses the preceding state and preserves the objects
 and bindings that existed before allocation. The last definition of a repeated
@@ -2793,9 +2787,7 @@ exhausts the budget. At eight ticks both finish with different states.
 The same extra region survives a throw or a stop before the block.
 The proofs use the actual links and the machine's empty job drain.
 
-The [exchange cut](../checker/Checker/Exchange/Cut.lean) checks the unchanged
-tail with [unit matching](../EsmSplit/CoreJS/Equivalence/UnitMatch.lean). It compares
-captures as well as IDs and syntax. The [budget control](../EsmSplitTest/ProjectionBudgetTest.lean)
+The [budget control](../EsmSplitTest/ProjectionBudgetTest.lean)
 uses the machine projection to propose a string literal, then restores
 the original row when the other side did not fold it. At four ticks the
 literal finishes while the original addition exhausts its budget.
