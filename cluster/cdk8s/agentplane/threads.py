@@ -69,7 +69,6 @@ class Threads(Construct):
             connections=12,
             request_timeout=Duration(seconds=15),
             watch_lease=Duration(seconds=300),
-            watch_poll_interval=Duration(nanos=500000000),
         )
         SettingsFile(
             self,

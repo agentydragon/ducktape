@@ -14,13 +14,12 @@ message Settings {
   repeated string namespaces = 3 [(buf.validate.field).repeated.min_items = 1];
   int32 connections = 4 [(buf.validate.field).required = true, (buf.validate.field).int32 = {gte: 1, lte: 256}];
   google.protobuf.Duration request_timeout = 5 [(buf.validate.field).required = true, (buf.validate.field).duration.gt = {}];
-  // CLEANUP(added 2026-12-24): unread since watchers wake on Thread commits. Stop rendering it in
-  //   cluster/cdk8s/agentplane/threads.py and reserve 6 once the pinned agentplane-thread-service
-  //   image no longer requires it (the first image built with this comment).
-  google.protobuf.Duration watch_poll_interval = 6 [(buf.validate.field).duration.gt = {}];
   google.protobuf.Duration watch_lease = 7 [(buf.validate.field).required = true, (buf.validate.field).duration.gt = {}];
   // Omit for standalone authoring without mailbox delivery.
   Dispatcher dispatcher = 8;
+
+  reserved 6;
+  reserved watch_poll_interval;
 }
 
 message Dispatcher {
