@@ -64,7 +64,7 @@ class SessionEventReader(SessionEventPages):
 
     async def wait_for_next_page(self) -> None:
         """Return at once when the last page left entries unread. Otherwise wait until History records the
-        Session or commits past the read cursor.
+        Session or commits past the read cursor, so check the page before waiting: nothing may follow it.
 
         The streams only wake the reader: `read_page` still reads every entry and correction. When a stream
         fails during an outage, this pauses and returns, and `read_page` retries through the outage.
