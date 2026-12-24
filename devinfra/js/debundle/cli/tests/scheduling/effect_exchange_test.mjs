@@ -111,7 +111,7 @@ test("refuse an initializer that reads a cell an earlier effect writes", () => {
   const verdict = rejectMove(
     "let shared = 1; function bump() { shared = 2; } bump(); const table = [shared]; export { table };",
     [0, 1, 3],
-    /cannot exchange units 2 and 3; unit 1 may let crossed code write the binding of unit 0 that unit 3 reads/,
+    /cannot exchange units 2 and 3: .*; unit 1 may let crossed code write the binding of unit 0 that unit 3 reads/,
     workerLeaf
   );
   const { cause, subject, pivotUnit, unit } = verdict.refusal.scheduleFailure.regionWitness;
@@ -299,13 +299,18 @@ test("a static field cannot run before the external binding it reads", () => {
   );
 });
 
-test("refuse to run ahead an initializer with a negated binding", () => {
-  rejectMove(
-    '!(function () { globalThis.seen = "prologue"; })(); const flag = 1; const record = { negated: !flag }; export { flag, record };',
-    [1, 2],
-    /may not complete ahead of crossed units/,
-    workerLeaf
-  );
+test("a negated local binding runs ahead, but a negated host read does not", () => {
+  const program = (value) =>
+    `!(function () { globalThis.seen = "prologue"; })(); const flag = ${value}; const record = { negated: !flag }; export { flag, record };`;
+  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "negated-"));
+  const entry = path.join(root, "entry.mjs");
+  const log = path.join(root, "operations.json");
+  const out = path.join(root, "out");
+  writeFileSync(entry, program("1"));
+  writeFileSync(log, JSON.stringify([{ source: "entry.mjs", units: [1, 2], ...workerLeaf }]));
+  assert.equal(move(entry, log, out, 0).guarantee, "up-to-stop");
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(entry));
+  rejectMove(program("globalThis.seen"), [1, 2], /cannot exchange units/, workerLeaf);
 });
 
 test("the last definition wins when a duplicate key holds a fresh array", () => {

@@ -61,7 +61,7 @@ theorem createData_from_probe {a : Addr} {k : PropertyKey} {v : Val} (own : a.re
     createData a k v (linkState w d s) = .ok () (linkState w d t) :=
   defineOwn_from_probe own made w d
 
-private theorem wi_classMethod (w : World) (env : Env) (home : Addr) (key : PropertyKey)
+theorem wi_classMethod (w : World) (env : Env) (home : Addr) (key : PropertyKey)
     (affix : String) (f : Func) :
     WorldIndependent w display (makeClassMethod env home key affix f)
       (makeClassMethod env home key affix f) := by

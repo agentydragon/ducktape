@@ -1,5 +1,7 @@
 module
 
+public import Checker.Machine.Capture
+public import Checker.NullaryWriter
 public import Checker.Reached.CallCut
 public import Checker.Scalar.Key
 public import Checker.Schedule.Index

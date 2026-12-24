@@ -2542,6 +2542,14 @@ preserves the earlier state through construction.
 
 ## Design updates
 
+[Host-free statements](../checker/Checker/Machine/HostFree.lean) replace
+separate laws for a forwarded closure, a caught throw in an arrow, one- and
+zero-argument calls and a literal `if (true)`. Those laws matched the body
+and carried counted costs. The interpreter reproduces their thresholds (17,
+29 and 22 ticks) without them. It reads the probe state only for operations
+proved equal in every world. In particular a root object write is excluded:
+the probe seals nothing, but another host may.
+
 [Authored trials](Cli/Application/RunAuthored.lean) defer `GraphState.init`
 until a proposal reaches linking. The batch shares its result and the
 equation identifying the initial state with the fixed input. Every proposal
@@ -3275,7 +3283,8 @@ supplies its exact failure threshold and successor state. The prefix uses
 the maximum threshold because each statement starts with the same fuel.
 Matching thresholds and complete stores give agreement at every fuel.
 The common lift restores the unchanged suffix and checks the link boundary.
-A record, array, lexical read, arithmetic initializer or forwarded closure
+A record, array, lexical read, arithmetic initializer or
+[host-free statement](../checker/Checker/Machine/HostFree.lean)
 needs no rule for the syntax of its neighbors.
 
 `Compose.scanPair` finds the last closed cut reached on both sides. A
@@ -3397,8 +3406,8 @@ requires the same binding records and agreement on the protected objects.
 A caller with only cell agreement cannot assume any object is stable.
 Direct host reads still require their effective descriptor promises.
 
-The [declaration](../checker/Checker/Machine/Prefix.lean), [argument](../checker/Checker/Machine/CallRow.lean)
-and [aggregate input](../checker/Checker/Machine/PathArray.lean) rules use this
+The [declaration](../checker/Checker/Machine/Prefix.lean) and
+[aggregate input](../checker/Checker/Machine/PathArray.lean) rules use this
 derivation. A nested array containing `{count: obj.x + 3}` can pass
 `report(1)` when the frame protects its inputs. A write to `obj.x`
 breaks the frame. Recheck `record_prefix_test` for the exact result
@@ -3409,8 +3418,7 @@ String append uses the same reached-state step as scalar assignment.
 Function and retained closure initialization supply separate steps. The
 comparison is symmetric and checks the writable text cell in each order.
 
-[Arithmetic initializers](../checker/Checker/Arithmetic/Placement.lean) and
-[local calls](../checker/Checker/Machine/CallRow.lean) use the same
+[Arithmetic initializers](../checker/Checker/Arithmetic/Placement.lean) use the
 [expression derivation](../checker/Checker/Machine/Projection.lean). [Unary plus](https://tc39.es/ecma262/#sec-unary-plus-operator)
 and minus on a reached Number keep the operand's reads and cost two
 additional transitions. For plus, ToNumber returns the same Number. The
@@ -3422,21 +3430,27 @@ host classifier only for non-comparison operators. Require a successful
 operation and exclude addition that could call user code. String addition
 therefore works both in a writable initializer and in a return expression.
 
-[ArgumentListEvaluation](https://tc39.es/ecma262/#sec-runtime-semantics-argumentlistevaluation)
-starts after saving the callee. The [call budget](../checker/Checker/Machine/Initializer.lean)
-charges one tick for an empty list or the operand cost plus four for an
-single argument. The checker requires a primitive value. Keep the
-[ordered calls](../checker/Checker/Test/MoveTest.lean) that pass a function as an
-argument: a handler can observe which result cell was initialized first.
-Spread would require iterator evidence.
-[Function entry](../checker/Checker/SingleArgumentCall.lean) receives the derived
-value, even when the parameter shadows an outer name. Resume in the store
-returned by the call. Each order resolves the callee and operands anew.
+**Host-free statements.** A local call needs no rule about its body.
+[HostFree](../checker/Checker/Machine/HostFree.lean) runs the statement on
+the machine from the linked probe state and certifies each step for every
+world and display. It stops with no answer when a step could consult the
+host: a host call, truthiness or equality of a host value, an engine error
+(its prototype belongs to the realm), or a property read other than own
+data. Function entry, nested calls, loops, `throw`, `catch` and `finally`
+run as ordinary steps, so the body's shape does not matter.
+[Fuel monotonicity](../EsmSplit/CoreJS/SuspendingFuel.lean) turns one
+exhausted and one completed run at adjacent bounds into the exact
+threshold. A bisection proposes the bound; both runs check it.
+A work limit covers all nested calls. Exceeding it is a refusal.
+The result compares whole runs. Two calls can swap even when a caller that
+[substitutes replies](../checker/Checker/Test/MoveTest.lean) could see which
+result cell was initialized first. Such a caller needs ordered evidence.
 
 Run `corpus_arithmetic_test` for the [strict layouts](fixtures/cli/arithmetic_primitives/),
 including the earlier snapshot and three uninitialized reads. Audit the
-argument, call and schedule proofs with `operations_shared_prefix_axioms_test`,
-`single_argument_call_axioms_test` and `joint_decision_axioms_test`.
+call and schedule proofs with `checker_machine_host_free_axioms_test`,
+`operations_shared_prefix_axioms_test` and `joint_decision_axioms_test`.
+`checker_machine_host_free_test` holds the refused host operations.
 
 RegExp construction uses the same reached-state fold. Constructor and
 factory rows carry their admitted-world budget and check the live callee;
