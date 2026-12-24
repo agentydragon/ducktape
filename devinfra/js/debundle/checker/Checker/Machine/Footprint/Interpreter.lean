@@ -622,10 +622,24 @@ private def run? (answers : Answers) : (n : Nat) → (c : Config) → (s : State
 
 end
 
-/-- The footprint of one statement at one fuel bound. -/
+/-- A point in the realm's own region. The program allocates in the regions of
+its statements, so region 0 holds only what the host made. -/
+@[expose] def Point.realm : Point → Bool
+  | .binding a | .slot a | .object a => a.region == 0
+  | .bindingCount r | .objectCount r => r == 0
+  | .answer .. => false
+
+/-- The footprint of one statement at one fuel bound.
+
+The model starts with an unchanged realm, but a page can change the realm's
+objects before the program runs. No promise fixes one of them as a whole, so a
+statement that reads one has no footprint. What remains agrees with a start in
+any realm. -/
 def statement? (answers : Answers) (fuel : Nat) (env : Env) (stmt : Stmt) (s : State World.probe) :
     Search (Symbolic s (fun w _ => (Machine.execStmt fuel env stmt : M w Flow))) := do
-  (← run? answers fuel (.stmt env stmt, []) s).then_ fun r _ => blind_flow r
+  let x ← (← run? answers fuel (.stmt env stmt, []) s).then_ fun r _ => blind_flow r
+  guard (!x.reads.any (·.realm))
+  return x
 
 end Debundle.Checker.Footprint
 end
