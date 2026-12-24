@@ -253,7 +253,13 @@ func (s *Service) authorizeSend(ctx context.Context, sender *identitypb.Identity
 	return nil
 }
 
-func (s *Service) WatchMailbox(request *dispatcherpb.WatchMailboxRequest, stream grpc.ServerStreamingServer[dispatcherpb.WatchMailboxResponse]) error {
+// WatchMailbox is FollowMailbox under its earlier name.
+// CLEANUP(added 2026-12-24): Remove with the RPC once the App frontend that calls FollowMailbox runs on staging.
+func (s *Service) WatchMailbox(request *dispatcherpb.FollowMailboxRequest, stream grpc.ServerStreamingServer[dispatcherpb.FollowMailboxResponse]) error {
+	return s.FollowMailbox(request, stream)
+}
+
+func (s *Service) FollowMailbox(request *dispatcherpb.FollowMailboxRequest, stream grpc.ServerStreamingServer[dispatcherpb.FollowMailboxResponse]) error {
 	ctx := stream.Context()
 	if err := required(request.GetSessionId()); err != nil {
 		return err
@@ -280,7 +286,7 @@ func (s *Service) WatchMailbox(request *dispatcherpb.WatchMailboxRequest, stream
 	leaseCtx, endLease := context.WithTimeout(ctx, s.WatchLease)
 	defer endLease()
 	last := request.GetAfterCursor()
-	send := func(sendCtx context.Context, frame *dispatcherpb.WatchMailboxResponse) error {
+	send := func(sendCtx context.Context, frame *dispatcherpb.FollowMailboxResponse) error {
 		err := streaming.SendWithin(sendCtx, watchWriteTimeout, stream.Send, frame)
 		if errors.Is(err, streaming.ErrSendTimeout) {
 			return status.Error(codes.DeadlineExceeded, "mailbox watch write deadline expired")
@@ -300,7 +306,7 @@ func (s *Service) WatchMailbox(request *dispatcherpb.WatchMailboxRequest, stream
 					return apiError(err)
 				}
 				last = entry.Cursor
-				if err := send(leaseCtx, &dispatcherpb.WatchMailboxResponse{Frame: &dispatcherpb.WatchMailboxResponse_Entry{Entry: described}}); err != nil {
+				if err := send(leaseCtx, &dispatcherpb.FollowMailboxResponse{Frame: &dispatcherpb.FollowMailboxResponse_Entry{Entry: described}}); err != nil {
 					return watchEnd(ctx, leaseCtx, err)
 				}
 			}
@@ -309,7 +315,7 @@ func (s *Service) WatchMailbox(request *dispatcherpb.WatchMailboxRequest, stream
 				continue
 			}
 			if !caughtUp {
-				if err := send(leaseCtx, &dispatcherpb.WatchMailboxResponse{Frame: &dispatcherpb.WatchMailboxResponse_CaughtUp{CaughtUp: &dispatcherpb.CaughtUp{}}}); err != nil {
+				if err := send(leaseCtx, &dispatcherpb.FollowMailboxResponse{Frame: &dispatcherpb.FollowMailboxResponse_CaughtUp{CaughtUp: &dispatcherpb.CaughtUp{}}}); err != nil {
 					return watchEnd(ctx, leaseCtx, err)
 				}
 				caughtUp = true
@@ -320,7 +326,7 @@ func (s *Service) WatchMailbox(request *dispatcherpb.WatchMailboxRequest, stream
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			return send(ctx, &dispatcherpb.WatchMailboxResponse{Frame: &dispatcherpb.WatchMailboxResponse_ReconnectRequired{ReconnectRequired: &emptypb.Empty{}}})
+			return send(ctx, &dispatcherpb.FollowMailboxResponse{Frame: &dispatcherpb.FollowMailboxResponse_ReconnectRequired{ReconnectRequired: &emptypb.Empty{}}})
 		case <-changed:
 		}
 	}

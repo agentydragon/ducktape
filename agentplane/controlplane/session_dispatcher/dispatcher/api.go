@@ -155,6 +155,7 @@ func Methods(rule auth.Rule) auth.Methods {
 		dispatcherpb.SessionDispatcher_ListSessionDispatches_FullMethodName: rule,
 		dispatcherpb.SessionDispatcher_CancelDispatch_FullMethodName:        rule,
 		dispatcherpb.SessionDispatcher_ReadMailbox_FullMethodName:           rule,
+		dispatcherpb.SessionDispatcher_FollowMailbox_FullMethodName:         rule,
 		dispatcherpb.SessionDispatcher_WatchMailbox_FullMethodName:          rule,
 		dispatcherpb.SessionDispatcher_AcknowledgeMailbox_FullMethodName:    rule,
 		dispatcherpb.SessionDispatcher_WatchMailboxStatus_FullMethodName:    rule,

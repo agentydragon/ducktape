@@ -46,7 +46,7 @@ func TestMailboxRPCsAppendWatchAcknowledge(t *testing.T) {
 	ctx := t.Context()
 	const session = "test-mailbox-session"
 
-	stream, err := client.WatchMailbox(ctx, &dispatcherpb.WatchMailboxRequest{SessionId: session})
+	stream, err := client.FollowMailbox(ctx, &dispatcherpb.FollowMailboxRequest{SessionId: session})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -348,7 +348,7 @@ func TestMailboxWatchesAsApp(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	client := appDispatcherClient(t, service)
-	entries, err := client.WatchMailbox(ctx, &dispatcherpb.WatchMailboxRequest{SessionId: session})
+	entries, err := client.FollowMailbox(ctx, &dispatcherpb.FollowMailboxRequest{SessionId: session})
 	if err != nil {
 		t.Fatal(err)
 	}
