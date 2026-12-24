@@ -768,6 +768,14 @@ exports respectively.
 state yields at most one row. Deduplicate complete rows in discovery order;
 projecting away free names before reference narrowing can merge distinct matches.
 
+**Unordered class methods.** [Projection](../selectors/Selector/Project.lean)
+validates the keys in an `ANY_METHODS` pattern before examining candidates.
+The [candidate index](../checker/Checker/Selector/Candidates.lean) keeps
+class bodies eligible even if a method is missing, so a repeated pinned key
+still raises an error. Match the selected methods in template order and
+collect their free names and deferred anchors as for ordered members.
+Compare indexed and exhaustive resolution in `checker_selector_candidates_test`.
+
 **Prepared chunks.** Project source subjects and match structural templates once.
 Private helper expansion extends the pins, reclassifies references and replays
 guards against the saved source. Require the original targets, ordinals and

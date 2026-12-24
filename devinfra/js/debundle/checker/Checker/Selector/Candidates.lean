@@ -188,6 +188,9 @@ private partial def addPatternFeatures (pattern : Selector.Match.Pattern)
   | .containsBinding category .. => result := result.insert (.category category)
   | .listContainsBinding .. => result := result.insert (.category .other)
   | .containsBindingPending .. | .listContainsBindingPending .. => pure ()
+  -- A repeated pinned key is an error even if another method is absent.
+  -- Filtering on that other method would hide the error in indexed matching.
+  | .unorderedMembers _ => result := result.insert (.node .other "List" ["body"])
   | .stringRegex _ => result := result.insert .stringLiteral
   | .identifier role name =>
     result := result.insert (.role role)
@@ -313,6 +316,8 @@ private partial def patternRoles (pattern : Selector.Match.Pattern) : Array (Sel
   | .containsBindingPending _ anchor | .containsBinding _ anchor _ => #[(.reference, anchor)]
   | .listContainsBindingPending anchor inner | .listContainsBinding anchor _ inner =>
     #[(.reference, anchor)] ++ patternRoles inner
+  | .unorderedMembers members =>
+    members.flatMap fun (member : String × Selector.Match.Pattern) => patternRoles member.2
   | .identifier role name => #[(role, name)]
   | .node _ _ _ _ _ _ children => Id.run do
     let mut out := #[]

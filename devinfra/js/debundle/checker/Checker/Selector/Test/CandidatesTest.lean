@@ -28,7 +28,41 @@ private def onlyChunk (input : ChunkProgram) (useIndex := true) : IO ChunkCandid
   | [chunk] => pure chunk
   | _ => throw (IO.userError s!"expected exactly one chunk, got {chunks.size}")
 
+private def methodSubsets : IO Unit := do
+  let source := "const a = 1, b = 2; class First { read() { return a; } reset() {} } " ++
+    "class Second { reset() {} read() { return b; } }"
+  let selector := bindingMatch "class K { ANY_METHODS; reset() {} read() { return value; } }" "K"
+  let input ← mkInput "main" source #[moduleSpec "methods" { sourceMatches := #[selector] }]
+  IO.ofExcept (assertIndexEquivalent #[input])
+  let candidate := (← onlyChunk input).entities[0]!.entity
+  match Selector.Resolution.decisions candidate (Selector.Resolution.narrow candidate) with
+  | #[.ambiguous places] =>
+    check (places.size == 2) "lost a class matching the same method subset"
+  | _ => throw (IO.userError "two matching classes should remain ambiguous")
+
+  -- The same two classes are distinguishable once the referenced binding settles.
+  let guarded := bindingMatch
+    "class K { ANY_METHODS; read() { return AST_CONTAINS_BINDING(value); } reset() {} }" "K"
+  for template in [selector, guarded] do
+    let narrowed ← mkInput "main" source #[moduleSpec "methods" {
+      sourceMatches := #[bindingMatch "const value = 1;" "value", template]
+    }]
+    IO.ofExcept (assertIndexEquivalent #[narrowed])
+    let settled ← IO.ofExcept (settleCandidates (← onlyChunk narrowed))
+    let .ok result := settled[1]! | throw (IO.userError "failed to resolve a method reference")
+    check (result.rows.map (·.places[0]!.binding) == #[some "First"])
+      "method reference failed to narrow matching classes to the owner of the selected binding"
+
+  -- A complete candidate with a repeated requested key remains ambiguous under the index.
+  let duplicate ← mkInput "main" "class Target { reset() {} 'reset'(x) {} read() { return value; } }"
+    #[moduleSpec "methods" { sourceMatches := #[selector] }]
+  for indexed in [true, false] do
+    let .error reason := generate #[duplicate] 100000 indexed |
+      throw (IO.userError "accepted a repeated class method key")
+    check (reason.contains "reset") "duplicate method diagnostic omitted the ambiguous name"
+
 public def main : IO Unit := do
+  methodSubsets
   -- Const declaration run holes are valid in selector templates, but must not
   -- make an uninitialized const valid in ordinary source modules.
   check (!(NativeJs.parse "const DECLARATORS;").isOk)

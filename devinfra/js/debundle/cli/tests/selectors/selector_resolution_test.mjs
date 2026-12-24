@@ -83,6 +83,47 @@ const structural = `source_matches:
     bindings: [first]
 `;
 
+test("source_matches accepts reordered method anchors and rejects repeated candidate keys", async () => {
+  const extras = Array.from({ length: 100 }, (_, index) => `extra${index}() { return ${index}; }`).join(" ");
+  const pattern = `source_matches:
+  - match: |
+      class Widget {
+        ANY_METHODS;
+        open(input) { return stable; }
+        close(other) { return stable; }
+      }
+    bindings: [stable]
+`;
+  const source = `const stable = 14;
+class Distractor { open(first) { return 1; } open(second) { return 2; } }
+class Widget { ${extras} close(last) { return stable; } open(input) { return stable; } }
+export const result = new Widget().open(0);`;
+  const member = [
+    "library",
+    `imports: []
+members:
+  - selector: {binding: {name: result, kind: variable_declarator}}
+  - selector: {binding: {name: Distractor, kind: class_declaration}}
+  - selector: {binding: {name: Widget, kind: class_declaration}}
+${pattern}`,
+  ];
+  const accepted = await runSpec("class-method-subset", source, [member], [], {
+    chunkImports: modulesOf("library"),
+  });
+  assert.equal(accepted.status, 0, JSON.stringify(accepted.verdict));
+  assert.deepEqual({ ...(await import(pathToFileURL(path.join(accepted.out, "main.mjs")))) }, { result: 14 });
+
+  const duplicate = `const stable = 14;
+class Widget { field = true; open(first) { return stable; } close(other) { return stable; }
+    open(second) { return stable; } }
+export const result = new Widget().open(0);`;
+  const refused = await runSpec("class-method-subset-duplicate", duplicate, [member], [], {
+    chunkImports: modulesOf("library"),
+  });
+  assert.equal(refused.status, 1, JSON.stringify(refused.verdict));
+  assert.equal(existsSync(refused.out), false);
+});
+
 test("pin a public alias to its local declaration and require every export", async () => {
   const source = "const x = 14; const result = 5; export { x as result };";
   const spec = `imports: []

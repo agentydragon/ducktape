@@ -43,6 +43,43 @@ private partial def hasReference (subject : Subject) (name : String) : Bool :=
   | .node _ _ _ children => children.any (hasReference · name)
   | _ => false
 
+private def methodSubsets : IO Unit := do
+  let extras := String.intercalate " " ((List.range 100).map fun i => "extra" ++ toString i ++ "() { return " ++ toString i ++ "; }")
+  let pattern := "class Selected { ANY_METHODS; open(value) { return value; } close(other) { return other; } }"
+  let large := "class Target { " ++ extras ++ " close(last) { return last; } field = 1; open(input) { return input; } }"
+  check (← projectMatch pattern large).isSome "reordered methods did not match amid 100 incidental methods"
+
+  -- Keep the return expression fixed while varying one part of the signature.
+  let one := "class Selected { ANY_METHODS; open(value) { return value; } }"
+  for head in ["open(x, y)", "open(x = 1)", "open(...x)", "static open(x)", "async open(x)",
+      "*open(x)", "set open(x)", "['open'](x)"] do
+    let subject := "class Target { " ++ head ++ " { return x; } }"
+    check (← projectMatch one subject).isNone s!"ANY_METHODS ignored the signature of {head}"
+  check (← projectMatch one "class T { open(x) { return 0; } }").isNone "ignored a method body"
+  check (← projectMatch one "class T { 'open'(x) { return x; } [key]() {} }").isSome
+    "quoted method names or extra computed methods broke subset matching"
+  check (← projectMatch one "class T { field = true; static open(x) {} another = 0; open(x) { return x; } }").isSome
+    "static and instance methods with the same name were treated as ambiguous"
+  check (← projectMatch one "class T { field = true; renamedOpen(x) { return x; } }").isNone
+    "a class field edit made a renamed method key match"
+
+  let accessors := "class K { ANY_METHODS; get size() { return 1; } set size(v) { STMT_LIST; } static size() {} }"
+  check (← projectMatch accessors "class T { static size() {} set size(x) { save(x); } get size() { return 1; } }").isSome
+    "getter, setter and static method with the same name must remain distinct"
+  check (← projectMatch accessors "class T { static size() {} set size(x) {} size() { return 1; } }").isNone
+    "an ordinary method satisfied a getter"
+
+  for members in ["ANY_METHODS;", "open() {} ANY_METHODS;", "ANY_METHODS; ANY_METHODS; open() {}",
+      "static ANY_METHODS; open() {}", "ANY_METHODS; ANYTHING; open() {}", "ANY_METHODS; field;",
+      "ANY_METHODS; [key]() {}", "ANY_METHODS; ['open']() {}", "ANY_METHODS; #open() {}",
+      "ANY_METHODS; constructor() {}", "ANY_METHODS; open() {} 'open'(x) {}"] do
+    let source ← parseProgram ("class K { " ++ members ++ " }")
+    check (failed (Selector.Project.pattern (← firstTop source))) s!"invalid class selector projected: {members}"
+
+  let ordered := "class K { ANYTHING; open() {} ANYTHING; close() {} ANYTHING; }"
+  check (← projectMatch ordered "class T { close() {} open() {} }").isNone
+    "ordinary class run holes lost their source order"
+
 def main : IO Unit := do
   let some _ ← projectMatch "EXPR;" "call(value);" |
     throw (IO.userError "expression-statement EXPR did not match an expression")
@@ -157,6 +194,8 @@ def main : IO Unit := do
       "class Selected extends Base { ANYTHING; method(arg) { return arg; } }"
       "class Target extends Base { field; method(value) { return value; } }" |
     throw (IO.userError "class run or superclass projection failed")
+
+  methodSubsets
 
   let selectedWindow ← parseProgram "const first = 1; STMT_LIST; const last = 2;"
   let subjectWindow ← parseProgram "const a = 1; log(); const b = 2;"
