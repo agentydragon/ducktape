@@ -188,6 +188,12 @@ back from the tail. A body over `max_bytes` keeps its first `prefix_bytes`, cut 
 boundary, and the response lists a `BodyCut` with the full and kept sizes (`cuts` on the page or on
 the stream's `entries` frame).
 
+`ReadEventBodies` reads on from a cut: up to 100 reads, each naming an entry's cursor and body field,
+from an `offset` the reader holds or only the `last_bytes`, from one snapshot. A read may also name a
+running item's streamed delta; its body is that item field's deltas from it on, through the field's
+completion or the tail. Bodies come in request order until `max_bytes` (at most 4 MiB): the body the
+budget ends in comes cut back to a character boundary, and later reads are left out.
+
 `entries` and `caught_up` frames report `through_cursor`, the highest cursor covered by sent entries
 or the filter. Correction frames retain the last such cursor. Resume with `after_cursor` equal to the
 last received `through_cursor`: entries have no gaps or duplicates. The initial `caught_up` marks the
@@ -258,13 +264,13 @@ reads require a newly authorized call.
 Backend reads are granted by `reader_service_callers`; there is no `reader_accounts` setting, and the
 strict settings model refuses the key. Errors carry a gRPC status and fixed detail:
 
-| Status              | Cause                                                                                                                                                                                                                                                  |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `NOT_FOUND`         | The Session is missing or outside the caller's retained Identity scope, or has no such turn or item.                                                                                                                                                   |
-| `OUT_OF_RANGE`      | `after_cursor` exceeds the committed tail.                                                                                                                                                                                                             |
-| `INVALID_ARGUMENT`  | Invalid Session UUID, absent start, unspecified/unknown kind, a page cursor past the committed tail, a turn limit outside 1 to 100, or a page selecting no turn or item, more than 20 turns or 32 items, an empty item ID, or a malformed body budget. |
-| `PERMISSION_DENIED` | The RPC method is not admitted by this service's method policy.                                                                                                                                                                                        |
-| `UNAUTHENTICATED`   | Missing or invalid caller credentials.                                                                                                                                                                                                                 |
+| Status              | Cause                                                                                                                                                                                                                                                                                                                                |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `NOT_FOUND`         | The Session is missing or outside the caller's retained Identity scope, or has no such turn or item, or no entry at a body read's cursor.                                                                                                                                                                                            |
+| `OUT_OF_RANGE`      | `after_cursor` exceeds the committed tail.                                                                                                                                                                                                                                                                                           |
+| `INVALID_ARGUMENT`  | Invalid Session UUID, absent start, unspecified/unknown kind, a page cursor past the committed tail, a turn limit outside 1 to 100, or a page selecting no turn or item, more than 20 turns or 32 items, an empty item ID, a malformed body budget, or a body read naming no body of its field or starting off a character boundary. |
+| `PERMISSION_DENIED` | The RPC method is not admitted by this service's method policy.                                                                                                                                                                                                                                                                      |
+| `UNAUTHENTICATED`   | Missing or invalid caller credentials.                                                                                                                                                                                                                                                                                               |
 
 ## Session writer and execution Sandbox
 

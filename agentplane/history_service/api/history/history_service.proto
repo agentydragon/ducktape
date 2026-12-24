@@ -24,6 +24,10 @@ service HistoryService {
   rpc ListSessionTurns(ListSessionTurnsRequest) returns (ListSessionTurnsResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
+  // Whole or further text of bodies a view cut, from one snapshot.
+  rpc ReadEventBodies(ReadEventBodiesRequest) returns (ReadEventBodiesResponse) {
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
+  }
   rpc ReadSessionObservations(ReadSessionObservationsRequest) returns (ReadSessionObservationsResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
@@ -88,11 +92,11 @@ message ViewFilter {
 
 enum BodyField {
   BODY_FIELD_UNSPECIFIED = 0;
-  // ItemCompleted text.
+  // ItemCompleted text, or TextDelta.
   BODY_FIELD_TEXT = 1;
-  // ToolArguments.
+  // ToolArguments, or ToolArgumentsDelta.
   BODY_FIELD_TOOL_ARGUMENTS = 2;
-  // ItemCompleted tool output.
+  // ItemCompleted tool output, or ToolOutputDelta.
   BODY_FIELD_TOOL_OUTPUT = 3;
   // A submitted input's CommandAdmitted text and HarnessUserMessageConfirmed text.
   BODY_FIELD_INPUT = 4;
@@ -116,6 +120,46 @@ message BodyCut {
   BodyField field = 2;
   uint64 full_bytes = 3;
   uint64 kept_bytes = 4;
+}
+
+message ReadEventBodiesRequest {
+  string session_id = 1;
+  // At most 100.
+  repeated BodyRead reads = 2;
+  // Bodies come in request order until this many bytes of text: the body these bytes end in comes cut
+  // back to a character boundary, and later reads are left out. At most 4 MiB.
+  uint32 max_bytes = 3;
+}
+
+message BodyRead {
+  // An entry with a completed body of the field, or a running item's streamed delta of the field
+  // (TextDelta, ToolArgumentsDelta or ToolOutputDelta): its body is that item field's deltas from
+  // this one on, through the field's completion or the committed tail. A cursor above the tail is
+  // INVALID_ARGUMENT; one naming no stored entry, such as a delta settled since, is NOT_FOUND.
+  uint64 cursor = 1;
+  // Not INPUT for a delta.
+  BodyField field = 2;
+  // Unset reads from the start.
+  oneof from {
+    // Bytes already held. At most the body's size, on a character boundary.
+    uint64 offset = 3;
+    // Only the end, moved forward to a character boundary.
+    uint32 last_bytes = 4;
+  }
+}
+
+message ReadEventBodiesResponse {
+  repeated EventBody bodies = 1;
+}
+
+message EventBody {
+  uint64 cursor = 1;
+  BodyField field = 2;
+  // Where text starts in the body.
+  uint64 offset = 3;
+  string text = 4;
+  // The body's size; for a running item's deltas, their size so far.
+  uint64 full_bytes = 5;
 }
 
 // Event.observation's wire field numbers. Keep in sync when adding observation cases.
