@@ -119,10 +119,11 @@ function textOf(view: HistoryWindow, itemId: string): ThreadPayloadReference {
   return reference;
 }
 
-function turn(firstCursor: number, counts: [EventKind, number][]) {
+function turn(firstCursor: number, counts: [EventKind, number][], completedCursor?: number) {
   return {
     turnId: `test-turn-${firstCursor}`,
     firstCursor: BigInt(firstCursor),
+    completedCursor: completedCursor === undefined ? undefined : BigInt(completedCursor),
     counts: counts.map(([kind, count]) => ({ kind, count: BigInt(count) })),
   };
 }
@@ -133,10 +134,28 @@ describe("opening", () => {
   it.each<{ name: string; turns: ReturnType<typeof turn>[]; saved: SavedEvents | null; expected: Opening }>([
     { name: "a Session without turns opens whole", turns: [], saved: null, expected: { case: "follow", afterCursor: 0n } },
     {
-      name: "a window opens at the oldest turn it needs to fill a screen",
+      name: "a window opens where the turn before the ones filling a screen ended",
+      turns: [turn(300, [[EventKind.ITEM_STARTED, 50]]), turn(200, [[EventKind.ITEM_STARTED, 50]]), turn(100, [], 180)],
+      saved: null,
+      expected: { case: "follow", afterCursor: 180n },
+    },
+    {
+      name: "a window after a turn that never ended opens at the oldest turn filling a screen",
       turns: [turn(300, [[EventKind.ITEM_STARTED, 50]]), turn(200, [[EventKind.ITEM_STARTED, 50]]), turn(100, [])],
       saved: null,
       expected: { case: "follow", afterCursor: 199n },
+    },
+    {
+      name: "every turn of a Session too short to fill a screen opens whole",
+      turns: [turn(300, [[EventKind.ITEM_STARTED, 10]]), turn(200, [[EventKind.ITEM_STARTED, 10]], 290)],
+      saved: null,
+      expected: { case: "follow", afterCursor: 0n },
+    },
+    {
+      name: "a listing at its limit leaves the turns before it a page away",
+      turns: Array.from({ length: 20 }, (_, index) => turn(2000 - 10 * index, [[EventKind.ITEM_STARTED, 1]])),
+      saved: null,
+      expected: { case: "follow", afterCursor: 1809n },
     },
     {
       name: "a newest turn too long to show whole opens at its end",
@@ -154,7 +173,7 @@ describe("opening", () => {
       name: "saved Events older than every listed turn are left",
       turns: [turn(150, [[EventKind.ITEM_STARTED, 10]])],
       saved: SAVED,
-      expected: { case: "follow", afterCursor: 149n },
+      expected: { case: "follow", afterCursor: 0n },
     },
   ])("$name", ({ turns, saved, expected }) => {
     expect(opening(create(ListSessionTurnsResponseSchema, { turns, throughCursor: 2000n }), saved)).toEqual(expected);

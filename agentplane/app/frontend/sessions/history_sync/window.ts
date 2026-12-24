@@ -88,17 +88,20 @@ export function opening(listing: ListSessionTurnsResponse, saved: SavedEvents | 
     if (newer.length < listing.turns.length && newer.reduce((total, turn) => total + entries(turn), 0n) <= OPEN_ENTRIES)
       return { case: "resume", saved };
   }
-  const [newest] = listing.turns;
-  if (newest === undefined) return { case: "follow", afterCursor: 0n };
-  if (entries(newest) > OPEN_ENTRIES) return { case: "tail", through: listing.throughCursor };
+  const { turns } = listing;
+  if (turns.length === 0) return { case: "follow", afterCursor: 0n };
+  if (entries(turns[0]) > OPEN_ENTRIES) return { case: "tail", through: listing.throughCursor };
   let rows = 0n;
-  let oldest = newest;
-  for (const turn of listing.turns) {
-    oldest = turn;
-    rows += turn.counts.reduce((total, count) => (ROW_KINDS.has(count.kind) ? total + count.count : total), 0n);
+  let oldest = 0;
+  for (; oldest < turns.length - 1; oldest++) {
+    rows += turns[oldest].counts.reduce((total, count) => (ROW_KINDS.has(count.kind) ? total + count.count : total), 0n);
     if (rows >= OPEN_ROWS) break;
   }
-  return { case: "follow", afterCursor: oldest.firstCursor - 1n };
+  const older = turns.at(oldest + 1);
+  // A listing shorter than its limit holds the Session's first turn: what precedes it is the Session's start.
+  if (older === undefined && turns.length < LISTED_TURNS) return { case: "follow", afterCursor: 0n };
+  // What comes between two turns, such as the input starting the later one, opens with the later.
+  return { case: "follow", afterCursor: older?.completedCursor ?? turns[oldest].firstCursor - 1n };
 }
 
 export interface WindowState {
