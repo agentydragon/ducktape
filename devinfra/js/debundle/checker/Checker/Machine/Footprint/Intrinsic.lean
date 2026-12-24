@@ -4,11 +4,11 @@ public import Checker.Machine.Footprint.Run
 
 public section
 
-/-! [[Call]] on an intrinsic that the evaluator answers itself.
+/-! [[Call]] and [[Construct]] on an intrinsic that the evaluator answers itself.
 
 The callee is a value here, however the program reached it. A read of a
 promised global or method is one way (`Footprint.HostRead`). The host takes no
-part in these calls, so they need no promise of their own. An argument that
+part in these operations, so they need no promise of their own. An argument that
 the operation would inspect in the host, a throw that allocates a realm's
 error object, and every other host function give no footprint. -/
 
@@ -235,6 +235,45 @@ def callIntrinsic? (n : Nat) (name : String) (receiver : Val) (args : List Val) 
       if known : inspectable (args.headD .undef) = true then do
         return (← integrityCall? call (args.headD .undef)).cast fun _ _ _ _ => by rw [call_integrity op known]
       else failure
+
+/-! ## Construct -/
+
+/-- Without an iterable, the constructor reads neither an adder nor an iterator. -/
+private def noEntries : List Val → Bool
+  | [] | .undef :: _ | .null :: _ => true
+  | _ => false
+
+private theorem constructHost_empty {w : World} {other : M w Val} (k : CollectionKind) {args : List Val}
+    (empty : noEntries args = true) :
+    constructHost other k.identity (.host k.identity) args = .obj <$> alloc (collectionObject k) := by
+  cases k <;> rcases args with _ | ⟨_ | _, _⟩ <;> first | (cases empty; done) | rfl
+
+private theorem construct_host {w : World} (n : Nat) (name : String) (args : List Val) :
+    (Machine.construct (n+1) (.host name) (.host name) args : M w Val) =
+      constructHost (hostNew (Machine.converse n) name (.host name) args) name (.host name) args := rfl
+
+/-- [[Construct]] on a host function, as its own new target. -/
+private def constructIntrinsic? (n : Nat) (name : String) (args : List Val) :
+    Search (Run s (fun w => (Machine.construct (n+1) (.host name) (.host name) args : M w Val))) :=
+  if array : name = IntrinsicName.array then do
+    return (← constructArray? args).cast fun _ _ _ _ => by subst array; rw [construct_host]; rfl
+  else if regExp : name = IntrinsicName.regExp then do
+    return (← constructRegExp? args).cast fun _ _ _ _ => by subst regExp; rw [construct_host]; rfl
+  else
+    match CollectionKind.all.find? (·.identity = name) with
+    | none => failure
+    | some k =>
+      if known : k.identity = name ∧ noEntries args = true then do
+        return (← allocate? (collectionObject k) .obj).cast fun _ _ _ _ => by
+          rw [construct_host, ← known.1, constructHost_empty k known.2]
+      else failure
+
+/-- `new` on a value that is already evaluated. -/
+def construct? : (n : Nat) → (callee : Val) → (args : List Val) →
+    Search (Run s (fun w => (Machine.construct n callee callee args : M w Val)))
+  | 0, _, _ => return ⟨[], [], .fuel, fun _ _ _ _ => ⟨trivial, fun _ => rfl⟩⟩
+  | n+1, .host name, args => constructIntrinsic? n name args
+  | _+1, _, _ => failure
 
 end Debundle.Checker.Footprint
 end

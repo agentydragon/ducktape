@@ -452,6 +452,8 @@ alone could miss.
   Call each covered intrinsic directly, through an alias and in a local call.
   Refuse a call that converts an object, throws, or changes a realm object, and
   keep `Object.freeze` in order with a write to the same object.
+  Construct each covered intrinsic, and refuse a collection with an iterable, a
+  host constructor and a construction after the program replaces the global.
   A promise about only the initial host state would be enough for `Known`, whose
   linked states all have the host in `World.init`. Consider it once no other rule
   needs the answer in every state; until then `Domain` would need a third level.

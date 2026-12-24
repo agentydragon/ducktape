@@ -2625,8 +2625,8 @@ The answer is one more input, next to bindings and objects. An adjacent
 exchange in `JointDecision` therefore records whether it relied on a named
 promise. Before, only completed prefixes could. A read of a promised global or
 intrinsic property now has a summary, including inside a called local function.
-So does a call of an intrinsic that CoreJS evaluates itself, such as `Symbol.for`
-or `Object.seal`.
+So does a call or construction of an intrinsic that CoreJS evaluates itself, such
+as `Symbol.for("node")` or `new Map()`.
 
 [`EquivalentPublication`](Cli/Application/PublishGraph.lean) now quantifies
 over `HostPromise.Worlds` of the promises named on the command line. The proof
@@ -3644,6 +3644,11 @@ calls still have no summary when they
 - convert an object, or inspect a value that belongs to the host;
 - throw an error object of the realm, as `Array(-1)` does;
 - change an object of the realm, as `Object.freeze(Object.prototype)` does.
+
+[[[Construct]]](https://tc39.es/ecma262/#sec-construct) works the same way for
+`Array`, `RegExp`, `Map`, `Set`, `WeakMap` and `WeakSet`. A collection has a
+summary only without an iterable, because reading one also reads the adder and
+the elements. `new` on a class or function of the program has none yet.
 
 A [trace](../checker/Checker/Machine/Footprint/Trace.lean) composes the
 summaries of a list. Each row starts with the same fuel, so a completed
