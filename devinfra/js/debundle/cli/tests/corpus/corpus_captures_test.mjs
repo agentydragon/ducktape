@@ -131,6 +131,7 @@ function afterHost(source, config = source, { expected = 0, equivalence = "all-o
     early: ["label", "start", "box"],
     exposed: ["label", "box"],
     assumed: ["angle", "start"],
+    order: ["lookup"],
     computed: ["box", "next", "start"],
     computed_exposed: ["box", "next", "borrower"],
   }[config].map((name) => name + ".yaml");
@@ -223,6 +224,15 @@ test("a built-in read advances past a host call only under a named assumption", 
   } finally {
     delete globalThis.host;
   }
+});
+
+test("a refusal names the reordered built-in reads, not a unit in between", () => {
+  const { verdict } = afterHost("order", "order", { expected: 1 });
+  // Unit 3, the local call, sits next to `new Map()` but could move past it.
+  assert.deepEqual(
+    verdict.refusal.scheduleFailure.namedUnits.map((unit) => unit.id),
+    [0, 4]
+  );
 });
 
 test("a constant cannot advance past a host call that received its reader", () => {

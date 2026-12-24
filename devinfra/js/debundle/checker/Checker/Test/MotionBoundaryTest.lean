@@ -9,7 +9,8 @@ open MixedBatchFixture
 
 private def motionReason :=
   "move changes executable source order: cannot exchange units 2 and 3; " ++
-  "unit 3 may throw ahead of units it follows in the source, including unit 2 " ++
+  "unit 3 may throw ahead of units it follows in the source, including unit 2; " ++
+  "unit 2 reads the global `missingA` and unit 3 reads the global `missingB`, so the page can observe their order " ++
   "(unit 2 in `library.mjs` at 0, then in `left.mjs` at 1; " ++
   "unit 3 in `library.mjs` at 1, then in `right.mjs` at 0; " ++
   "module evaluation order [`library.mjs`, `entry.mjs`], then [`right.mjs`, `left.mjs`, `library.mjs`, `entry.mjs`])"
