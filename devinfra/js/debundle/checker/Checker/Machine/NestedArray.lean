@@ -278,14 +278,16 @@ def fields? (keep : Nat → Prop) [DecidablePred keep] (r : Nat) (env : Env) (aw
 termination_by ps => sizeOf ps
 end
 
-def publish? {keep : Nat → Prop} {id reserve : Nat} {s : State World.probe} {e : Expr} {v : Val} (kind : DeclKind) (x : Name)
+/-- Resolve the binding and its write permission on the reached state.
+The assignment can wait until the caller has discharged its frame checks. -/
+private def preparePublication? {keep : Nat → Prop} {id reserve : Nat} {s : State World.probe} {e : Expr} {v : Val} (kind : DeclKind) (x : Name)
     (tree : ReplayOn keep (id+1) {s with region := id+1} (.expr env e) (.val v) reserve) :
-    Option (PlanOn keep s (id,.decl kind x e,env)) := do
+    Option (Unit → PlanOn keep s (id,.decl kind x e,env)) := do
     let ⟨dest,bound⟩ ← (env.vars.lookup x).attach
     let .isTrue own := (inferInstance : Decidable (dest.region = id+1)) | none
     guard (s.cellAt dest).isSome
     let ⟨_,written⟩ ← MachineObject.publish? tree.next kind env x dest v bound
-    return ⟨tree.ticks+reserve+4,{tree.next.assign dest v with region := 0},by
+    return fun _ => ⟨tree.ticks+reserve+4,{tree.next.assign dest v with region := 0},by
       intro w
       let put : M w Unit := if kind == .var then writeVar env x v else initVar env x v
       refine ⟨tree.writes w >>= fun _ => put >>= fun _ => pure .normal,?_,?_,?_⟩
@@ -315,13 +317,21 @@ def publish? {keep : Nat → Prop} {id reserve : Nat} {s : State World.probe} {e
         rw [M.bind_apply,read,← M.bind_apply,show n+3+reserve = n+reserve+3 by omega,SharedPrefix.finish]
       simp only [CoreJS.inRegion_result,LinkedUnit.id,LinkedUnit.env,LinkedUnit.stmt,same,M.bind_apply,done]⟩
 
-def planOn? (keep : Nat → Prop) [DecidablePred keep] (s : State World.probe) : (u : LinkedUnit) → Option (PlanOn keep s u)
+def publish? {keep : Nat → Prop} {id reserve : Nat} {s : State World.probe} {e : Expr} {v : Val} (kind : DeclKind) (x : Name)
+    (tree : ReplayOn keep (id+1) {s with region := id+1} (.expr env e) (.val v) reserve) :
+    Option (PlanOn keep s (id,.decl kind x e,env)) := do
+    return (← preparePublication? kind x tree) ()
+
+def prepareOn? (keep : Nat → Prop) [DecidablePred keep] (s : State World.probe) : (u : LinkedUnit) → Option (Unit → PlanOn keep s u)
   | (id,.decl kind x e,env) => do
     let .isTrue diff := (inferInstance : Decidable (keep (id+1))) | none
     let some ⟨_,tree⟩ := element? keep (id+1) env ⟨Nat.succ_ne_zero _,diff⟩
       {s with region := id+1} rfl e | none
-    publish? kind x tree
+    preparePublication? kind x tree
   | _ => none
+
+def planOn? (keep : Nat → Prop) [DecidablePred keep] (s : State World.probe) (u : LinkedUnit) : Option (PlanOn keep s u) := do
+  return (← prepareOn? keep s u) ()
 
 abbrev Replay (peer r : Nat) (s : State World.probe) (c : Control) (result : Ret)
     (reserve : Nat := 0) := ReplayOn (privateRegion peer) r s c result reserve

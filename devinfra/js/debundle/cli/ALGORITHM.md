@@ -3106,6 +3106,28 @@ at the reached state. `Local.inRegion_put` and `Access.put` prove that
 updating only a region outside this set preserves closure, even when the
 new row holds a function that captures other bindings.
 
+The observation scan checks the initializer, the destination's write
+permission and the whole peer frame before it publishes a binding.
+`MachineNestedArray.prepareOn?` returns a function that performs the
+checked assignment. `HostRotation.prepareAllocation?` checks the frame
+and returns a function that also carries its proof to the successor.
+`Compose.Driver.scan` calls it once the step has succeeded. The stop
+and fallback branches no longer need the old cursor at that point, so
+Lean can reuse the cell array when it has a single owner. The proof
+transformer for the remaining rows retains only the tick count at
+runtime. A failed check still leaves the same reached state available
+to the next rule.
+
+A [Lean profile](https://app.buildbuddy.io/invocation/92de8c71-bf7b-4922-9d93-137027c5d03f)
+of two synthetic schedules attributed 746 ms and 1.01 s to binding
+publication alone. Both interleaved scalar declarations, closures,
+records and arrays after an opaque call. One added a host call every
+nine declarations. In [CPU samples before the change](https://app.buildbuddy.io/invocation/37530c27-c9aa-4721-b167-e44f7a9b43da),
+`lean_copy_expand_array` took 19.6% and 23.2% of samples. With
+[deferred assignment](https://app.buildbuddy.io/invocation/8f0cda64-c73a-401b-9d64-f8c87bc1eef5)
+it took 8.4% and 8.6%. Execution fell from 3.25 to 2.32 s and from
+3.07 to 1.65 s. Both schedules still refused the same requested moves.
+
 If allocation planning fails, `localWindow?` can use the same proposed
 envelope for a declaration with a separate local execution proof, such
 as a regular expression literal. The destination must be outside the

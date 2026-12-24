@@ -110,10 +110,10 @@ private def Cursor.delay {s pending} (roots : Option (PeerRoots pending)) (cache
 the declaration attempted, even if no plan could use its result. -/
 private def advanceWindow (work : Prepared p q) (ps : List HostPromise) (s : State World.probe)
     (pending : List LinkedUnit) (roots : Option (PeerRoots pending)) (cache : Window s pending) (row : LinkedUnit) :
-    Except (Window s pending) ((h : Across ps s pending row) × Window h.next pending) := do
+    Except (Window s pending) (Unit → (h : Across ps s pending row) × Window h.next pending) := do
   if empty : pending = [] then
     let some b := completionStep? ps s row | throw cache
-    return ⟨⟨b.threshold,b.next,b.run,by
+    return fun _ => ⟨⟨b.threshold,b.next,b.run,by
       intro w hw d n enough
       rw [empty,List.nil_append,cons _ row,M.bind_apply,b.run w hw d n enough]
       exact .refl _⟩,.unchecked⟩
@@ -128,21 +128,23 @@ private def advanceWindow (work : Prepared p q) (ps : List HostPromise) (s : Sta
         | .reading kept => some ⟨kept⟩
         | _ => peerFrame? s pending index
       if let some ⟨h,kept⟩ := acrossReading? ps pending s row frame then
-        return ⟨h,.reading kept⟩
+        return fun _ => ⟨h,.reading kept⟩
     if allocationCandidate init || declaration.get.isSome then
       let plan := match cache with
         | .allocation saved => saved.proposal
         | .growing seen todo => index.resume s seen todo
         | _ => index.propose s
-      if let some ⟨h,next⟩ := allocation? ps s pending row (Thunk.mk fun _ => some plan) then
-        return ⟨h.across,.allocation next⟩
+      if let some finish := prepareAllocation? ps s pending row (Thunk.mk fun _ => some plan) then
+        return fun _ =>
+          let ⟨h,next⟩ := finish ()
+          ⟨h.across,.allocation next⟩
       if let some decl := declaration.get then
         if let some ⟨h,next⟩ := localWindow? decl plan then
-          return ⟨h,.allocation next⟩
+          return fun _ => ⟨h,.allocation next⟩
       onMiss := .growing plan.visible []
   let some h := commute? work ps s pending row scopes (tryAllocation := false) (declaration := declaration)
     | throw onMiss
-  return ⟨h,.unchecked⟩
+  return fun _ => ⟨h,.unchecked⟩
 
 /-- A sufficient-bound cursor carries earlier opaque effects verbatim.
 Only a proof against every one of them can advance the current row. -/
@@ -154,19 +156,21 @@ private def observationLaws (held : Std.HashSet Nat) (work : Prepared p q) (ps :
     let result := if held.contains row.id then .error cache else advanceWindow work ps s pending roots cache row
     match result with
     | .error prev =>
-      return ⟨Cursor.delay roots prev row,fun xs tail => by
+      return fun _ => ⟨Cursor.delay roots prev row,fun xs tail => by
         change Residual ps s ((pending ++ [row]) ++ xs) at tail
         simpa only [List.append_assoc,List.singleton_append] using tail⟩
-    | .ok ⟨h,next⟩ =>
-      return ⟨⟨h.next,pending,roots,next⟩,fun xs tail =>
-        ⟨max h.ticks tail.ticks,tail.next,tail.pending,by
-          intro w hw d n enough
-          have one := (h.move w hw d n (by omega)).bind (fun _ => Machine.runUnits (n+2) xs)
-          change SameAt
-            ((Machine.runUnits (n+2) (pending ++ [row]) >>= fun _ => Machine.runUnits (n+2) xs) (linkState w d s))
-            ((Machine.runUnits (n+2) pending >>= fun _ => Machine.runUnits (n+2) xs) (linkState w d h.next)) at one
-          rw [← MachineExchange.append, ← MachineExchange.append, List.append_assoc, List.singleton_append] at one
-          exact one.trans (tail.run w hw d n (by omega))⟩⟩
+    | .ok finish =>
+      return fun _ =>
+        let ⟨⟨ticks,state,_,move⟩,next⟩ := finish ()
+        ⟨⟨state,pending,roots,next⟩,fun xs tail =>
+          ⟨max ticks tail.ticks,tail.next,tail.pending,by
+            intro w hw d n enough
+            have one := (move w hw d n (by omega)).bind (fun _ => Machine.runUnits (n+2) xs)
+            change SameAt
+              ((Machine.runUnits (n+2) (pending ++ [row]) >>= fun _ => Machine.runUnits (n+2) xs) (linkState w d s))
+              ((Machine.runUnits (n+2) pending >>= fun _ => Machine.runUnits (n+2) xs) (linkState w d state)) at one
+            rw [← MachineExchange.append, ← MachineExchange.append, List.append_assoc, List.singleton_append] at one
+            exact one.trans (tail.run w hw d n (by omega))⟩⟩
 
 /-- Weaken a completed exact budget without executing its rows again.
 Only the pending word can acquire further sufficient-bound evidence. -/

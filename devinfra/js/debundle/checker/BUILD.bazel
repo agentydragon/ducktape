@@ -3280,6 +3280,7 @@ lean_proof_test(
         "Debundle.Checker.MachineNestedArray.elements?",
         "Debundle.Checker.MachineNestedArray.record",
         "Debundle.Checker.MachineNestedArray.fields?",
+        "Debundle.Checker.MachineNestedArray.prepareOn?",
         "Debundle.Checker.MachineNestedArray.plan?",
     ],
     deps = [
@@ -4487,6 +4488,7 @@ lean_proof_test(
         "Debundle.Checker.HostRotation.peerIndex_eq",
         "Debundle.Checker.HostRotation.acrossReading?",
         "Debundle.Checker.HostRotation.planWindow?",
+        "Debundle.Checker.HostRotation.prepareAllocation?",
         "Debundle.Checker.HostRotation.allocation?",
         "Debundle.Checker.HostRotation.window",
         "Debundle.Checker.HostRotation.frameLaw?",

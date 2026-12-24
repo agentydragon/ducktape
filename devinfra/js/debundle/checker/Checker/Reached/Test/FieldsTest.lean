@@ -276,8 +276,16 @@ private def allocationFrame : IO Unit := do
     | throw (IO.userError "missing regular expression declaration proof")
   let some ⟨step,saved⟩ := HostRotation.localWindow? init proposal
     | throw (IO.userError "regular expression lost the allocation frame")
-  let some ⟨second,next⟩ := HostRotation.allocation? [] step.next [call] b (Thunk.mk fun _ => some saved.proposal)
+  let incomplete := roots.resume step.next (saved.visible.erase (target.id+1)) []
+  if (HostRotation.prepareAllocation? [] step.next [call] b (Thunk.mk fun _ => some incomplete)).isSome then
+    throw (IO.userError "prepared a write before checking the frame")
+  let some finish := HostRotation.prepareAllocation? [] step.next [call] b (Thunk.mk fun _ => some saved.proposal)
     | throw (IO.userError "could not reuse the regular expression's successor frame")
+  let ⟨second,next⟩ := finish ()
+  let .ok () done := Machine.runUnits second.ticks [b] step.next
+    | throw (IO.userError "prepared declaration exhausted its budget")
+  unless (StateMatch.probe second.next done).isSome do
+    throw (IO.userError "deferred write differs from machine execution")
   let some protectedInit := HostRotation.declaration? work [] second.next target
     | throw (IO.userError "missing declaration proof for the hoisted reader's target")
   if (HostRotation.localWindow? protectedInit next.proposal).isSome then
