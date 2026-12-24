@@ -78,13 +78,6 @@ func (c *Client) followGroups(ctx context.Context, ready func()) error {
 			return err
 		}
 		switch f := frame.Frame.(type) {
-		case *pb.WatchActionGroupsResponse_Snapshot:
-			if pending == nil {
-				return errors.New("unexpected group snapshot after completion")
-			}
-			for _, group := range f.Snapshot.GetActionGroups() {
-				pending[group.Key] = group
-			}
 		case *pb.WatchActionGroupsResponse_CaughtUp:
 			if pending == nil {
 				continue

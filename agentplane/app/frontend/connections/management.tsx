@@ -23,11 +23,7 @@ import {
 
 import { CallerGrants } from "./caller_grants";
 import { InlineName } from "../ui/inline_name";
-import {
-  GrantStatus,
-  type Connection,
-  type ConnectionChunk,
-} from "../../../mcp_edge/api/connection/connection_service_pb";
+import { GrantStatus, type Connection } from "../../../mcp_edge/api/connection/connection_service_pb";
 import type { Identity } from "../../../proto/identity_pb";
 import { followConnect } from "../transport/connect";
 
@@ -47,19 +43,15 @@ function currentGrant(connection: Connection): Grant | undefined {
 
 const CONNECTIONS: CollectionConfig<Connection, never> = { kind: "Connection", key: (row) => row.id };
 
-function followConnections(
-  handlers: CollectionWatchHandlers<CollectionFrame<Connection, ConnectionChunk, never>>
-): () => void {
+function followConnections(handlers: CollectionWatchHandlers<CollectionFrame<Connection, never>>): () => void {
   return followConnect((options) => connections.watchConnections({}, options), {
     ...handlers,
     onFrame: (value) => handlers.onFrame(validateConnectionWatchFrame(value).frame),
   });
 }
 
-const connectionChunk = (chunk: ConnectionChunk): Connection[] => chunk.connections;
-
 export function Connections(): JSX.Element {
-  const { items, connection, replace, reset } = useWatchCollection(CONNECTIONS, followConnections, connectionChunk);
+  const { items, connection, replace, reset } = useWatchCollection(CONNECTIONS, followConnections);
   const rows = items ?? [];
   const loaded = items !== null;
   const [identities, setIdentities] = useState<Identity[]>([]);

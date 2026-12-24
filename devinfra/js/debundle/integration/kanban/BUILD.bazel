@@ -1,0 +1,81 @@
+load("@aspect_bazel_lib//lib:copy_to_directory.bzl", "copy_to_directory")
+load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_library", "js_test")
+load("//devinfra/lint:linters.bzl", "eslint_test")
+load("//devinfra/python:defs.bzl", "py_test")
+
+package(default_testonly = True)
+
+copy_to_directory(
+    name = "web_ui",
+    srcs = ["@kanban_npm//:web_ui"],
+    include_external_repositories = ["*"],
+    root_paths = ["dist/web-ui"],
+    visibility = [
+        "//devinfra/js/debundle/integration/lowering_census:__pkg__",
+        "//devinfra/js/debundle/native_js:__pkg__",
+    ],
+)
+
+js_library(
+    name = "source_layout",
+    srcs = ["source_layout.mjs"],
+    deps = ["//:node_modules/acorn"],
+)
+
+# `split OUTPUT REPORT`, both absolute paths: run Debundle on the published bundle.
+js_binary(
+    name = "split",
+    data = [
+        ":source_layout",
+        ":web_ui",
+        "//devinfra/js/debundle",
+    ],
+    entry_point = "split.mjs",
+    env = {
+        "DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)",
+        "KANBAN_WEB_UI": "$(rootpath :web_ui)",
+    },
+)
+
+js_test(
+    name = "equivalence_test",
+    size = "medium",
+    data = [":split"],
+    entry_point = "equivalence_test.mjs",
+    env = {"KANBAN_SPLIT": "$(rootpath :split)"},
+)
+
+py_test(
+    name = "browser_test",
+    size = "medium",
+    srcs = ["browser_test.py"],
+    data = [
+        ":split",
+        ":web_ui",
+    ],
+    env = {
+        "KANBAN_SPLIT": "$(rlocationpath :split)",
+        "KANBAN_WEB_UI": "$(rlocationpath :web_ui)",
+    },
+    deps = [
+        "//:conftest",
+        "//testing:asgi",
+        "//testing/frontend_visual:context",
+        "//testing/frontend_visual:fixtures",
+        "@pypi//playwright",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@pypi//starlette",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+js_library(
+    name = "lint_sources",
+    srcs = glob(["*.mjs"]),
+)
+
+eslint_test(
+    name = "eslint_test",
+    srcs = [":lint_sources"],
+)

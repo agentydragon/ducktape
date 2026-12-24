@@ -125,8 +125,8 @@ class HistoryServiceClient:
             match message.WhichOneof("observation"):
                 case "snapshot":
                     yield only(message.snapshot.summaries)
-                case "summary":
-                    yield message.summary
+                case "upsert":
+                    yield message.upsert
                 case "removed_session_id":
                     yield None
                 case observation:

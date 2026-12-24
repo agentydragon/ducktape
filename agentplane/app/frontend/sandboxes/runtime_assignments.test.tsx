@@ -33,7 +33,7 @@ it("shows the EnvironmentService Runtime assignment fields and opens its Sandbox
   vi.useFakeTimers();
   const { served } = stubRpcWatchFetch(EnvironmentService.method.watchRuntimeAssignments, (watch) => {
     if (served.length > 1) return;
-    watch.send({ frame: { case: "snapshot", value: { assignments: [assignment] } } });
+    for (const value of [assignment]) watch.send({ frame: { case: "upsert", value } });
     watch.send({ frame: { case: "caughtUp", value: {} } });
   });
   const onOpen = vi.fn();
@@ -53,23 +53,19 @@ it("shows the EnvironmentService Runtime assignment fields and opens its Sandbox
   if (!environment) throw new Error("Missing Runtime assignment Environment link");
   await act(async () => environment.click());
   expect(onOpen).toHaveBeenCalledExactlyOnceWith("worker-sandbox");
-  const chunk = {
-    frame: { case: "snapshot" as const, value: { assignments: [{ ...assignment, acceptedBootId: "next-boot" }] } },
-  };
-  await act(async () => served[0]!.send(chunk));
-  expect(container.textContent).toContain("runtime-boot-42");
   await act(async () => served[0]!.drop());
   await act(async () => {
     await vi.advanceTimersByTimeAsync(5000);
   });
-  await act(async () => served[1]!.send(chunk));
+  await act(async () =>
+    served[1]!.send({ frame: { case: "upsert", value: { ...assignment, acceptedBootId: "next-boot" } } })
+  );
   expect(container.textContent).toContain("Last seen");
+  expect(container.textContent).toContain("runtime-boot-42");
   expect(environment.disabled).toBe(true);
   await act(async () => served[1]!.send({ frame: { case: "caughtUp", value: {} } }));
   expect(container.textContent).toContain("next-boot");
   expect(container.querySelectorAll("tbody tr")).toHaveLength(1);
-  await act(async () => served[1]!.send({ frame: { case: "caughtUp", value: {} } }));
-  expect(container.textContent).toContain("No Runtime assignments");
 });
 
 it("follows a stream that opens with upserts and then sends changes", async () => {

@@ -3,11 +3,9 @@ import type { EnvironmentRef } from "./client";
 import { ResourceWarningsProvider } from "./resources";
 import { createContext, type JSX, type ReactNode, useContext, useMemo } from "react";
 import {
-  type EnvironmentChunk,
   type EnvironmentDescriptor,
   type EnvironmentRemoval,
   type Volume,
-  type VolumeChunk,
   type VolumeRemoval,
 } from "../../../controlplane/environments/v1/environment_service_pb";
 import {
@@ -23,7 +21,7 @@ import { useStreamStatus } from "../transport/stream_status";
 
 import { type Live } from "../transport/live";
 
-type EnvironmentFrame = CollectionFrame<EnvironmentDescriptor, EnvironmentChunk, EnvironmentRemoval>;
+type EnvironmentFrame = CollectionFrame<EnvironmentDescriptor, EnvironmentRemoval>;
 
 // Keyed by UID: the server removes a replaced incarnation before it sends the same-name successor.
 const ENVIRONMENTS: CollectionConfig<EnvironmentDescriptor, EnvironmentRemoval> = {
@@ -31,8 +29,6 @@ const ENVIRONMENTS: CollectionConfig<EnvironmentDescriptor, EnvironmentRemoval> 
   key: (sandbox) => (sandbox.uid && sandbox.name ? sandbox.uid : undefined),
   removal: { key: ({ uid }) => uid },
 };
-
-const environmentItems = (chunk: EnvironmentChunk): readonly EnvironmentDescriptor[] => chunk.environments;
 
 const SandboxesLiveContext = createContext<Live<EnvironmentDescriptor[]> | null>(null);
 
@@ -45,7 +41,7 @@ function followInventory(handlers: CollectionWatchHandlers<EnvironmentFrame>): (
 
 /** One caller-scoped EnvironmentService stream shared by all inventory consumers. */
 export function SandboxesLiveProvider({ children }: { children: ReactNode }): JSX.Element {
-  const { items, connection, current: ready } = useWatchCollection(ENVIRONMENTS, followInventory, environmentItems);
+  const { items, connection, current: ready } = useWatchCollection(ENVIRONMENTS, followInventory);
   const snapshot = useMemo(
     () => (items === null ? null : [...items].sort((a, b) => a.name.localeCompare(b.name))),
     [items]
@@ -117,11 +113,7 @@ const VOLUMES: CollectionConfig<Volume, VolumeRemoval> = {
   removal: { key: ({ uid }) => uid },
 };
 
-const volumeItems = (chunk: VolumeChunk): readonly Volume[] => chunk.volumes;
-
-function followVolumes(
-  handlers: CollectionWatchHandlers<CollectionFrame<Volume, VolumeChunk, VolumeRemoval>>
-): () => void {
+function followVolumes(handlers: CollectionWatchHandlers<CollectionFrame<Volume, VolumeRemoval>>): () => void {
   return followConnect((options) => environments.watchVolumes({}, options), {
     ...handlers,
     onFrame: ({ frame }) => handlers.onFrame(frame),
@@ -129,7 +121,7 @@ function followVolumes(
 }
 
 export function useVolumeInventory(): { items: Volume[] | null; current: boolean } {
-  const { items, current, connection } = useWatchCollection(VOLUMES, followVolumes, volumeItems);
+  const { items, current, connection } = useWatchCollection(VOLUMES, followVolumes);
   useStreamStatus("Volumes", connection, current ? null : "Waiting for volume snapshot");
   return { items, current };
 }

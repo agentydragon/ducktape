@@ -642,6 +642,11 @@ theorem reachFrame_prim {r R cells A} (away : Away r R A) (call : Call W)
         reachFrame_pure r R cells A (P := SafeVal A) (.symbol (.wellKnown sym))
           (by simp [SafeVal, Val.nodes])
     · exact reachFrame_unknown r R cells A _ _
+  | iteratorSymbol =>
+    exact reachFrame_pure r R cells A (P := SafeVal A) (.symbol (.wellKnown .iterator)) (by simp [SafeVal, Val.nodes])
+  | iteratorObject =>
+    exact (reachFrame_requireIteratorObject _ _ (safe_arg safe 0)).bind fun _ ha =>
+      reachFrame_pure r R cells A _ (safeVal_obj.2 ha)
   | freshSymbol =>
     apply (reachFrame_readHostRef r R cells A (.binding "Symbol")).bind
     intro value _

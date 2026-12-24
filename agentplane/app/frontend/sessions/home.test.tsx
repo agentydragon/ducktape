@@ -50,7 +50,7 @@ async function render() {
     watch.send({ frame: { case: "status", value: {} } });
   });
   const environmentsRoute = rpcWatchRoute(EnvironmentService.method.watchEnvironments, (watch) => {
-    watch.send({ frame: { case: "snapshot", value: { environments: [SANDBOX] } } });
+    for (const value of [SANDBOX]) watch.send({ frame: { case: "upsert", value } });
     watch.send({ frame: { case: "caughtUp", value: {} } });
   });
   const threadWatches = threadListWatchRoutes(() => THREADS);
@@ -128,13 +128,13 @@ it("shows each summary frame's values in the row, clearing absent ones", async (
       summaryWatch()?.request.selected?.fieldMask?.paths ?? []
     );
   await act(async () => {
-    summaryWatch()?.send({ observation: { case: "summary", value: summary(new Date("2026-01-01T12:00:00Z")) } });
+    summaryWatch()?.send({ observation: { case: "upsert", value: summary(new Date("2026-01-01T12:00:00Z")) } });
   });
   const detail = row(home(), "Alpha thread").querySelector(".agentplane-thread-list-row-detail");
   expect(detail?.textContent).toContain("test-model");
   expect(detail?.querySelector("time")?.dateTime).toBe("2026-01-01T12:00:00.000Z");
   await act(async () => {
-    summaryWatch()?.send({ observation: { case: "summary", value: summary() } });
+    summaryWatch()?.send({ observation: { case: "upsert", value: summary() } });
   });
   expect(row(home(), "Alpha thread").querySelector(".agentplane-thread-list-row-detail time")).toBeNull();
   expect(row(home(), "Alpha thread").textContent).toContain("test-model");

@@ -242,7 +242,14 @@ describe("ActionRequests", () => {
     expect(container.textContent).not.toContain("Loading actions");
     await sendActionRequests([request(ActionState.DECISION_PENDING, 1)]);
     expect(container.textContent).toContain("Pending (1)");
-    await sendActionRequests([request(ActionState.DENIED, 1)]);
+    // A decision reaches the open stream as an upsert of the request's new state.
+    await act(async () =>
+      requestWatch.current!.send(
+        create(WatchActionRequestsResponseSchema, {
+          frame: { case: "upsert", value: request(ActionState.DENIED, 1) },
+        })
+      )
+    );
     expect(container.textContent).toContain("Pending (0)");
     const stream = requestWatch.current;
     expect(stream?.signal.aborted).toBe(false);

@@ -5,8 +5,10 @@ file describes how to lift the limit if a split we need runs into it. Each step 
 that can really throw changes what startup does, so it stays refused. Bring such a case to the owner instead of weakening
 the guarantee.
 
-Try a layout in source order first. All of unpatched Excalidraw (479 placements) passes that way with two host promises,
-while the 392-module layout in another order needs step 1 for `Symbol.for` in React's setup.
+Try a layout in source order first. In trials on large production bundles, source-order splits were refused because of
+statements tied to their file by `import.meta`, syntax the reader does not support, and modules that assign each other's
+variables. No refusal called for a contract. A layout in another order does: a 392-module split of Excalidraw needed step 1 for
+`Symbol.for` in React's setup, while all 479 placements in source order passed with two host promises.
 
 ## Intended workflow
 

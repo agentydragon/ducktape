@@ -214,6 +214,10 @@ inductive Prim where
   binding (identity `%Symbol%`) and its member (`symbolMember`), as the other profiles do,
   then retire this separate `.property "Symbol" member` observation and its premise. -/
   | wellKnownSymbol (sym : WellKnownSymbol)
+  /-- The value `%Symbol.iterator%`, for the property key of GetIterator. It reads no binding. -/
+  | iteratorSymbol
+  /-- The iterator protocol's check that an iterator, or a result of its methods, is an object. -/
+  | iteratorObject
   | freshSymbol
   | privateSlot (op : PrivateOp)
   | callWithReceiver

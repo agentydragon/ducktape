@@ -1,9 +1,0 @@
-source_matches:
-  - match: |
-      var buttonIconReact = toESM(requireReact());
-      var buttonIconJsx = toESM(requireJsx()),
-        buttonIconSelectJsx = toESM(requireJsx());
-    bindings: [buttonIconSelectJsx]
-imports:
-  - chunk: editor
-  - chunk: chunk-BLPUKQJE

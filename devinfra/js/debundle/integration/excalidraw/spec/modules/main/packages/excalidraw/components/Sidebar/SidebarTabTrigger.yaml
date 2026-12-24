@@ -1,7 +1,0 @@
-source_matches:
-  - match: |
-      var SidebarTabTrigger = AST_CONTAINS_STRING("excalidraw-button sidebar-tab-trigger");
-    bindings: [SidebarTabTrigger]
-imports:
-  - module: vendor/radix_ui/react_tabs/v1_0_2/src/tabs
-  - module: generated/interop/sidebar_and_canvas

@@ -45,16 +45,9 @@ export function threadListWatchRoutes(
   const summaries = rpcWatchRoute(HistoryService.method.watchSessionSummaries, (watch) => {
     const selectedIds = watch.request.selected?.sessionIds ?? [];
     const fieldMask = watch.request.selected?.fieldMask?.paths ?? [];
-    watch.send({
-      observation: {
-        case: "snapshot",
-        value: {
-          summaries: threads()
-            .filter((thread) => selectedIds.includes(thread.metadata.threadId))
-            .map((thread) => maskSessionSummary(thread.summary, fieldMask)),
-        },
-      },
-    });
+    for (const thread of threads().filter((thread) => selectedIds.includes(thread.metadata.threadId)))
+      watch.send({ observation: { case: "upsert", value: maskSessionSummary(thread.summary, fieldMask) } });
+    watch.send({ observation: { case: "caughtUp", value: {} } });
   });
 
   return {

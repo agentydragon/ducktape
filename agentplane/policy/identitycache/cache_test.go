@@ -114,11 +114,17 @@ func identity(name, uid string) *policypb.Identity {
 	return &policypb.Identity{Identity: &policypb.PolicyResourceIdentity{Namespace: "fake-policies", Name: name, Uid: uid}}
 }
 
-func snapshot(identities ...*policypb.Identity) []*policypb.WatchIdentitiesResponse {
-	return []*policypb.WatchIdentitiesResponse{
-		{Frame: &policypb.WatchIdentitiesResponse_Snapshot{Snapshot: &policypb.IdentityChunk{Identities: identities}}},
-		{Frame: &policypb.WatchIdentitiesResponse_CaughtUp{CaughtUp: &emptypb.Empty{}}},
+// opening is a watch's opening: an upsert per Identity, then caught_up.
+func opening(identities ...*policypb.Identity) []*policypb.WatchIdentitiesResponse {
+	frames := make([]*policypb.WatchIdentitiesResponse, 0, len(identities)+1)
+	for _, identity := range identities {
+		frames = append(frames, upsert(identity))
 	}
+	return append(frames, caughtUp())
+}
+
+func caughtUp() *policypb.WatchIdentitiesResponse {
+	return &policypb.WatchIdentitiesResponse{Frame: &policypb.WatchIdentitiesResponse_CaughtUp{CaughtUp: &emptypb.Empty{}}}
 }
 
 func upsert(identity *policypb.Identity) *policypb.WatchIdentitiesResponse {
@@ -161,12 +167,12 @@ func TestCacheIsStaleUntilTheFirstCaughtUps(t *testing.T) {
 	if _, _, err := cache.Lookup("fake-agent"); !errors.Is(err, ErrStale) {
 		t.Fatalf("before any frame: %v, want ErrStale", err)
 	}
-	send(session, snapshot(identity("fake-agent", "uid-1"))[0])
+	send(session, upsert(identity("fake-agent", "uid-1")))
 	if _, _, err := cache.Lookup("fake-agent"); !errors.Is(err, ErrStale) {
-		t.Fatalf("before snapshot completes: %v, want ErrStale", err)
+		t.Fatalf("before the opening completes: %v, want ErrStale", err)
 	}
-	send(session, snapshot()[1])
-	waitFor(t, "the snapshot", func() bool { _, ok, _ := cache.Lookup("fake-agent"); return ok })
+	send(session, caughtUp())
+	waitFor(t, "the opening", func() bool { _, ok, _ := cache.Lookup("fake-agent"); return ok })
 	if got, _, _ := cache.Lookup("fake-agent"); got != (auth.Identity{Name: "fake-agent", UID: "uid-1"}) {
 		t.Fatalf("lookup = %v", got)
 	}
@@ -177,13 +183,13 @@ func TestWaitCurrentReturnsOnceTheFirstCaughtUps(t *testing.T) {
 	session := open(fake)
 	waited := make(chan error, 1)
 	go func() { waited <- cache.WaitCurrent(t.Context()) }()
-	send(session, snapshot(identity("fake-agent", "uid-1"))[0])
+	send(session, upsert(identity("fake-agent", "uid-1")))
 	select {
 	case err := <-waited:
-		t.Fatalf("returned before the snapshot completed: %v", err)
+		t.Fatalf("returned before the opening completed: %v", err)
 	default:
 	}
-	send(session, snapshot()[1])
+	send(session, caughtUp())
 	if err := <-waited; err != nil {
 		t.Fatal(err)
 	}
@@ -204,8 +210,8 @@ func TestCacheTreatsDeletingAndUIDlessIdentitiesAsGone(t *testing.T) {
 	deleting := identity("deleting-agent", "uid-deleting")
 	deleting.DeletionTimestamp = timestamppb.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	session := open(fake)
-	send(session, snapshot(identity("live-agent", "uid-live"), deleting, identity("uidless-agent", ""))...)
-	waitFor(t, "the snapshot", func() bool { _, err := cache.List(); return err == nil })
+	send(session, opening(identity("live-agent", "uid-live"), deleting, identity("uidless-agent", ""))...)
+	waitFor(t, "the opening", func() bool { _, err := cache.List(); return err == nil })
 	listed, _ := cache.List()
 	if len(listed) != 1 || listed[0].Name != "live-agent" {
 		t.Fatalf("listed = %v", listed)
@@ -220,7 +226,7 @@ func TestCacheTreatsDeletingAndUIDlessIdentitiesAsGone(t *testing.T) {
 func TestWaitForUIDFollowsReplacementAndHonorsCancellation(t *testing.T) {
 	cache, fake, _ := start(t, time.Minute)
 	session := open(fake)
-	send(session, snapshot(identity("fake-agent", "uid-old"))...)
+	send(session, opening(identity("fake-agent", "uid-old"))...)
 	if err := cache.WaitCurrent(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -240,8 +246,8 @@ func TestWaitForUIDFollowsReplacementAndHonorsCancellation(t *testing.T) {
 func TestCacheFollowsUpsertsAndRemovesOnlyTheNamedIncarnation(t *testing.T) {
 	cache, fake, _ := start(t, time.Minute)
 	session := open(fake)
-	send(session, snapshot(identity("fake-agent", "uid-old"))...)
-	waitFor(t, "the snapshot", func() bool { _, ok, _ := cache.Lookup("fake-agent"); return ok })
+	send(session, opening(identity("fake-agent", "uid-old"))...)
+	waitFor(t, "the opening", func() bool { _, ok, _ := cache.Lookup("fake-agent"); return ok })
 	before := cache.Snapshot()
 	// A same-name replacement can arrive before the old incarnation's removal.
 	send(session, upsert(identity("fake-agent", "uid-new")), removed("fake-agent", "uid-old"), upsert(identity("other-agent", "uid-other")))
@@ -253,7 +259,7 @@ func TestCacheFollowsUpsertsAndRemovesOnlyTheNamedIncarnation(t *testing.T) {
 		t.Fatalf("old UID still selectable: found=%v, err=%v", found, err)
 	}
 	if got, ok, err := before.LookupUID("uid-old"); err != nil || !ok || got.Name != "fake-agent" {
-		t.Fatalf("old snapshot changed: %v, %v", got, err)
+		t.Fatalf("old opening changed: %v, %v", got, err)
 	}
 	if got, ok, err := cache.LookupUID("uid-new"); err != nil || !ok || got.Name != "fake-agent" {
 		t.Fatalf("missing successor: %v, %v", got, err)
@@ -265,10 +271,9 @@ func TestCacheFollowsUpsertsAndRemovesOnlyTheNamedIncarnation(t *testing.T) {
 func TestCacheOpensFromUpsertsAndKeepsChangesThroughACheckpoint(t *testing.T) {
 	cache, fake, _ := start(t, time.Minute)
 	session := open(fake)
-	caughtUp := snapshot()[1]
-	send(session, upsert(identity("fake-agent", "uid-1")), caughtUp)
+	send(session, upsert(identity("fake-agent", "uid-1")), caughtUp())
 	waitFor(t, "the opening upserts", func() bool { _, ok, _ := cache.Lookup("fake-agent"); return ok })
-	send(session, upsert(identity("other-agent", "uid-other")), caughtUp, upsert(identity("last-agent", "uid-last")))
+	send(session, upsert(identity("other-agent", "uid-other")), caughtUp(), upsert(identity("last-agent", "uid-last")))
 	waitFor(t, "the upsert after the checkpoint", func() bool { _, ok, _ := cache.Lookup("last-agent"); return ok })
 	if _, ok, _ := cache.Lookup("other-agent"); !ok {
 		t.Fatal("a checkpoint dropped a change made after the first caught_up")
@@ -278,8 +283,8 @@ func TestCacheOpensFromUpsertsAndKeepsChangesThroughACheckpoint(t *testing.T) {
 func TestCacheAnswersWithinGraceAfterABreakThenRefusesUntilResynced(t *testing.T) {
 	cache, fake, fakeClock := start(t, 10*time.Second)
 	first := open(fake)
-	send(first, snapshot(identity("fake-agent", "uid-1"), identity("deleted-while-away", "uid-2"))...)
-	waitFor(t, "the snapshot", func() bool { _, ok, _ := cache.Lookup("fake-agent"); return ok })
+	send(first, opening(identity("fake-agent", "uid-1"), identity("deleted-while-away", "uid-2"))...)
+	waitFor(t, "the opening", func() bool { _, ok, _ := cache.Lookup("fake-agent"); return ok })
 	close(first)
 	second := open(fake) // The cache has reconnected.
 	if _, ok, err := cache.Lookup("fake-agent"); err != nil || !ok {
@@ -289,7 +294,7 @@ func TestCacheAnswersWithinGraceAfterABreakThenRefusesUntilResynced(t *testing.T
 	if _, _, err := cache.Lookup("fake-agent"); !errors.Is(err, ErrStale) {
 		t.Fatalf("after grace: %v, want ErrStale", err)
 	}
-	send(second, snapshot(identity("fake-agent", "uid-1"))...)
+	send(second, opening(identity("fake-agent", "uid-1"))...)
 	waitFor(t, "the resync", func() bool { _, err := cache.List(); return err == nil })
 	if _, ok, _ := cache.Lookup("deleted-while-away"); ok {
 		t.Fatal("an Identity deleted while disconnected survived the resync")
@@ -300,7 +305,7 @@ func TestCacheAnswersWithinGraceAfterABreakThenRefusesUntilResynced(t *testing.T
 func TestWaitAfterWakesWhenAStaleViewResyncs(t *testing.T) {
 	cache, fake, _ := start(t, 0)
 	first := open(fake)
-	send(first, snapshot(identity("fake-agent", "uid-1"))...)
+	send(first, opening(identity("fake-agent", "uid-1"))...)
 	if err := cache.WaitCurrent(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -308,7 +313,7 @@ func TestWaitAfterWakesWhenAStaleViewResyncs(t *testing.T) {
 	waitFor(t, "the break", func() bool { _, err := cache.List(); return errors.Is(err, ErrStale) })
 	stale := cache.Snapshot()
 	second := open(fake)
-	send(second, snapshot(identity("fake-agent", "uid-1"))...)
+	send(second, opening(identity("fake-agent", "uid-1"))...)
 	resynced, err := cache.WaitAfter(t.Context(), stale.Version)
 	if err != nil {
 		t.Fatal(err)
@@ -322,10 +327,10 @@ func TestGetIdentityUIDReadsThroughOnlyWhenTheCurrentViewMisses(t *testing.T) {
 	cache, fake, fakeClock := start(t, 10*time.Second)
 	session := open(fake)
 	if _, _, err := cache.GetIdentityUID(context.Background(), "fake-agent"); !errors.Is(err, ErrStale) || fake.getCount() != 0 {
-		t.Fatalf("before the snapshot: %v after %d reads, want ErrStale without reading", err, fake.getCount())
+		t.Fatalf("before the opening: %v after %d reads, want ErrStale without reading", err, fake.getCount())
 	}
-	send(session, snapshot(identity("cached-agent", "uid-cached"))...)
-	waitFor(t, "the snapshot", func() bool { _, ok, _ := cache.Lookup("cached-agent"); return ok })
+	send(session, opening(identity("cached-agent", "uid-cached"))...)
+	waitFor(t, "the opening", func() bool { _, ok, _ := cache.Lookup("cached-agent"); return ok })
 	if uid, ok, err := cache.GetIdentityUID(context.Background(), "cached-agent"); err != nil || !ok || uid != "uid-cached" || fake.getCount() != 0 {
 		t.Fatalf("hit: %q %v %v after %d reads, want uid-cached without reading", uid, ok, err, fake.getCount())
 	}

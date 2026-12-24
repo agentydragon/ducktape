@@ -9,7 +9,6 @@ js_library(
     name = "ast_assertions",
     srcs = ["ast_assertions.mjs"],
     visibility = [
-        "//devinfra/js/debundle/integration/excalidraw/checks:__pkg__",
         "//devinfra/js/debundle/translation:__pkg__",
     ],
 )

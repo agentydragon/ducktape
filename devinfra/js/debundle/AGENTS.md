@@ -100,7 +100,7 @@ are measured dead ends — reopen only with a new measurement.
   explicitly; running one successfully does not establish certified publication.
 - Observe synthetic effects through local state or generic host interactions.
   Add host semantics only for a demonstrated need (e.g. the unchanged ladder or
-  Excalidraw), never for incidental fixture APIs such as console logging.
+  Kanban), never for incidental fixture APIs such as console logging.
 - Delete checks with no independent correctness claim. Avoid hashes of entire parser dumps:
   test the relevant syntax on a small input. An input digest can guard a workload whose
   move requests rely on a particular release.

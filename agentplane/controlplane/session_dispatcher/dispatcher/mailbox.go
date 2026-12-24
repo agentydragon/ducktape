@@ -253,12 +253,6 @@ func (s *Service) authorizeSend(ctx context.Context, sender *identitypb.Identity
 	return nil
 }
 
-// WatchMailbox is FollowMailbox under its earlier name.
-// CLEANUP(added 2026-12-24): Remove with the RPC once the App frontend that calls FollowMailbox runs on staging.
-func (s *Service) WatchMailbox(request *dispatcherpb.FollowMailboxRequest, stream grpc.ServerStreamingServer[dispatcherpb.FollowMailboxResponse]) error {
-	return s.FollowMailbox(request, stream)
-}
-
 func (s *Service) FollowMailbox(request *dispatcherpb.FollowMailboxRequest, stream grpc.ServerStreamingServer[dispatcherpb.FollowMailboxResponse]) error {
 	ctx := stream.Context()
 	if err := required(request.GetSessionId()); err != nil {

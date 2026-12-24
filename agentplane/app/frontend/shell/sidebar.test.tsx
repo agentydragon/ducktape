@@ -204,7 +204,7 @@ async function render(
   });
   const inventory = rpcWatchRoute(EnvironmentService.method.watchEnvironments, (watch) => {
     if (inventory.served.some((previous) => previous.dropped)) return;
-    watch.send({ frame: { case: "snapshot", value: { environments: Object.values(sandboxes) } } });
+    for (const value of Object.values(sandboxes)) watch.send({ frame: { case: "upsert", value } });
     watch.send({ frame: { case: "caughtUp", value: {} } });
   });
   const metadata = rpcWatchRoute(AppService.method.watchThreadMetadata, (watch) => {
@@ -332,8 +332,7 @@ it("labels the last complete Sandbox inventory through partial and rejected repl
     await vi.advanceTimersByTimeAsync(5000);
   });
   const partial = served.at(-1)!;
-  const snapshot = { frame: { case: "snapshot" as const, value: { environments: [sandbox("replacement")] } } };
-  await act(async () => partial.send(snapshot));
+  await act(async () => partial.send({ frame: { case: "upsert", value: sandbox("replacement") } }));
   expect(mark()).toBe(stale);
   expect(container.textContent).not.toContain("replacement");
   await act(async () => partial.send({ frame: { case: "removed", value: { uid: sandbox("original").uid } } }));
@@ -343,7 +342,7 @@ it("labels the last complete Sandbox inventory through partial and rejected repl
   });
   const complete = served.at(-1)!;
   await act(async () => {
-    complete.send(snapshot);
+    complete.send({ frame: { case: "upsert", value: sandbox("replacement") } });
     complete.send({ frame: { case: "caughtUp", value: {} } });
   });
   expect(mark()).toBe(label);

@@ -1,8 +1,0 @@
-source_matches:
-  - match: |
-      var SidebarTabTriggers = ({ children: children, ...rest }) =>
-        (0, jsx.jsx)(List, { className: "sidebar-triggers", ...rest, children: children });
-    bindings: [SidebarTabTriggers]
-imports:
-  - module: vendor/radix_ui/react_tabs/v1_0_2/src/tabs
-  - module: generated/interop/sidebar_and_canvas

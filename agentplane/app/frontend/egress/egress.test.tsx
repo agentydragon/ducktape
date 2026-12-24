@@ -75,18 +75,3 @@ it("reads exact Identity windows, clears on disconnect, and cancels for a same-n
   expect(container.textContent).toContain("No decisions yet.");
   await act(async () => root.unmount());
 });
-
-// CLEANUP(added 2026-12-24): Remove once Egress sends only upsert, removed and caught_up.
-it("reads the earlier snapshot and delta frames", async () => {
-  const { served, container, root, render } = mount();
-  await act(async () => render("first"));
-  await act(async () => served[0]?.send({ frame: { case: "snapshot", value: { decisions: [FIRST] } } }));
-  expect(container.textContent).toContain("first.example");
-  await act(async () => {
-    served[0]?.send({ frame: { case: "delta", value: { removedEventIds: ["first-id"], added: [LATE] } } });
-    served[0]?.send({ frame: { case: "heartbeat", value: {} } });
-  });
-  expect(container.textContent).not.toContain("first.example");
-  expect(container.textContent).toContain("late.example");
-  await act(async () => root.unmount());
-});

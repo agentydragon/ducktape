@@ -48,7 +48,7 @@ func TestAssignmentObserverAdmitsOnlyFreshAuthenticatedAssignments(t *testing.T)
 		observer.Close()
 	})
 	frames := []*environmentpb.WatchRuntimeAssignmentsResponse{
-		{Frame: &environmentpb.WatchRuntimeAssignmentsResponse_Snapshot{Snapshot: &environmentpb.RuntimeAssignmentsSnapshot{Assignments: []*environmentpb.RuntimeAssignment{assignment}}}},
+		{Frame: &environmentpb.WatchRuntimeAssignmentsResponse_Upsert{Upsert: assignment}},
 		{Frame: &environmentpb.WatchRuntimeAssignmentsResponse_CaughtUp{CaughtUp: &emptypb.Empty{}}},
 	}
 	go func() {
@@ -144,7 +144,7 @@ func TestAssignmentObserverDoesNotApplyTruncatedSnapshot(t *testing.T) {
 	}
 	defer observer.Close()
 	frames := []*environmentpb.WatchRuntimeAssignmentsResponse{
-		{Frame: &environmentpb.WatchRuntimeAssignmentsResponse_Snapshot{Snapshot: &environmentpb.RuntimeAssignmentsSnapshot{Assignments: []*environmentpb.RuntimeAssignment{{EnvironmentUid: "environment-a", Generation: 1}}}}},
+		{Frame: &environmentpb.WatchRuntimeAssignmentsResponse_Upsert{Upsert: &environmentpb.RuntimeAssignment{EnvironmentUid: "environment-a", Generation: 1}}},
 	}
 	index := 0
 	synced, err := observer.Follow(t.Context(), func() (*environmentpb.WatchRuntimeAssignmentsResponse, error) {
@@ -155,12 +155,12 @@ func TestAssignmentObserverDoesNotApplyTruncatedSnapshot(t *testing.T) {
 		}
 		return nil, io.EOF
 	})
-	// A truncated snapshot must not reset the reconnect backoff either.
+	// A truncated opening must not reset the reconnect backoff either.
 	if synced || err != io.EOF {
 		t.Fatalf("Follow = synced %t, error %v; want unsynced EOF", synced, err)
 	}
 	if observer.Synchronized() {
-		t.Fatal("truncated snapshot became visible")
+		t.Fatal("truncated opening became visible")
 	}
 }
 
@@ -190,60 +190,34 @@ func TestRejectStaleSnapshotsAcrossWithdrawal(t *testing.T) {
 	}
 }
 
-func TestAssignmentObserverFollowsEitherReplicaShape(t *testing.T) {
-	assignment := func(uid string, generation uint64) *environmentpb.RuntimeAssignment {
-		return &environmentpb.RuntimeAssignment{EnvironmentUid: uid, Generation: generation}
-	}
+func TestAssignmentObserverFollowsUpsertsRemovalsAndCheckpoints(t *testing.T) {
 	upsert := func(uid string, generation uint64) *environmentpb.WatchRuntimeAssignmentsResponse {
-		return &environmentpb.WatchRuntimeAssignmentsResponse{Frame: &environmentpb.WatchRuntimeAssignmentsResponse_Upsert{Upsert: assignment(uid, generation)}}
-	}
-	chunk := func(uid string, generation uint64) *environmentpb.WatchRuntimeAssignmentsResponse {
-		return &environmentpb.WatchRuntimeAssignmentsResponse{Frame: &environmentpb.WatchRuntimeAssignmentsResponse_Snapshot{
-			Snapshot: &environmentpb.RuntimeAssignmentsSnapshot{Assignments: []*environmentpb.RuntimeAssignment{assignment(uid, generation)}},
+		return &environmentpb.WatchRuntimeAssignmentsResponse{Frame: &environmentpb.WatchRuntimeAssignmentsResponse_Upsert{
+			Upsert: &environmentpb.RuntimeAssignment{EnvironmentUid: uid, Generation: generation},
 		}}
 	}
 	removed := &environmentpb.WatchRuntimeAssignmentsResponse{Frame: &environmentpb.WatchRuntimeAssignmentsResponse_Removed{
 		Removed: &environmentpb.RuntimeAssignmentRemoval{EnvironmentUid: "environment-b"},
 	}}
 	caughtUp := &environmentpb.WatchRuntimeAssignmentsResponse{Frame: &environmentpb.WatchRuntimeAssignmentsResponse_CaughtUp{CaughtUp: &emptypb.Empty{}}}
-	for _, test := range []struct {
-		name   string
-		frames []*environmentpb.WatchRuntimeAssignmentsResponse
-		want   map[string]uint64
-	}{
-		{
-			name:   "opening upserts, then changes and a checkpoint",
-			frames: []*environmentpb.WatchRuntimeAssignmentsResponse{upsert("environment-a", 1), upsert("environment-b", 1), caughtUp, upsert("environment-a", 2), removed, caughtUp},
-			want:   map[string]uint64{"environment-a": 2},
-		},
-		{
-			// A replica that repeats the whole set sends an empty one as caught_up alone.
-			name:   "whole sets, the last one empty",
-			frames: []*environmentpb.WatchRuntimeAssignmentsResponse{chunk("environment-a", 1), caughtUp, chunk("environment-b", 1), caughtUp, caughtUp},
-			want:   map[string]uint64{},
-		},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			observer := &AssignmentObserver{config: AssignmentObserverConfig{AssignmentTimeout: time.Minute}}
-			frames := test.frames
-			synced, err := observer.Follow(t.Context(), func() (*environmentpb.WatchRuntimeAssignmentsResponse, error) {
-				if len(frames) == 0 {
-					return nil, io.EOF
-				}
-				frame := frames[0]
-				frames = frames[1:]
-				return frame, nil
-			})
-			if !synced || err != io.EOF {
-				t.Fatalf("Follow = synced %t, error %v; want a synced stream that ended", synced, err)
-			}
-			got := map[string]uint64{}
-			for uid, held := range observer.assignments {
-				got[uid] = held.GetGeneration()
-			}
-			if !maps.Equal(got, test.want) || !observer.Synchronized() {
-				t.Fatalf("observer holds %v (synchronized %t), want %v", got, observer.Synchronized(), test.want)
-			}
-		})
+	frames := []*environmentpb.WatchRuntimeAssignmentsResponse{upsert("environment-a", 1), upsert("environment-b", 1), caughtUp, upsert("environment-a", 2), removed, caughtUp}
+	observer := &AssignmentObserver{config: AssignmentObserverConfig{AssignmentTimeout: time.Minute}}
+	synced, err := observer.Follow(t.Context(), func() (*environmentpb.WatchRuntimeAssignmentsResponse, error) {
+		if len(frames) == 0 {
+			return nil, io.EOF
+		}
+		frame := frames[0]
+		frames = frames[1:]
+		return frame, nil
+	})
+	if !synced || err != io.EOF {
+		t.Fatalf("Follow = synced %t, error %v; want a synced stream that ended", synced, err)
+	}
+	got := map[string]uint64{}
+	for uid, held := range observer.assignments {
+		got[uid] = held.GetGeneration()
+	}
+	if want := map[string]uint64{"environment-a": 2}; !maps.Equal(got, want) || !observer.Synchronized() {
+		t.Fatalf("observer holds %v (synchronized %t), want %v", got, observer.Synchronized(), want)
 	}
 }

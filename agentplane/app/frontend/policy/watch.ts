@@ -3,12 +3,9 @@ import { useMemo } from "react";
 
 import {
   type Identity,
-  type IdentityChunk,
   type PolicyBinding,
-  type PolicyBindingChunk,
   type PolicyResourceIdentity,
   type PolicySet,
-  type PolicySetChunk,
   type WatchPolicyBindingsRequest,
 } from "../../../policy/v1/policy_service_pb";
 import {
@@ -43,13 +40,9 @@ const POLICY_BINDINGS_CONFIG = policyCollectionConfig<PolicyBinding>("PolicyBind
 const POLICY_SETS_CONFIG = policyCollectionConfig<PolicySet>("PolicySet");
 const IDENTITIES_CONFIG = policyCollectionConfig<Identity>("Identity");
 
-type BindingFrame = CollectionFrame<PolicyBinding, PolicyBindingChunk, PolicyResourceIdentity>;
-type PolicySetFrame = CollectionFrame<PolicySet, PolicySetChunk, PolicyResourceIdentity>;
-type IdentityFrame = CollectionFrame<Identity, IdentityChunk, PolicyResourceIdentity>;
-
-const bindingItems = (chunk: PolicyBindingChunk): readonly PolicyBinding[] => chunk.bindings;
-const policySetItems = (chunk: PolicySetChunk): readonly PolicySet[] => chunk.policySets;
-const identityItems = (chunk: IdentityChunk): readonly Identity[] => chunk.identities;
+type BindingFrame = CollectionFrame<PolicyBinding, PolicyResourceIdentity>;
+type PolicySetFrame = CollectionFrame<PolicySet, PolicyResourceIdentity>;
+type IdentityFrame = CollectionFrame<Identity, PolicyResourceIdentity>;
 
 function followPolicyBindings(selector: BindingSelector, handlers: CollectionWatchHandlers<BindingFrame>): () => void {
   return followConnect((options) => policy.watchPolicyBindings({ selector, includeEgressDiagnostics: true }, options), {
@@ -110,17 +103,17 @@ export function usePolicyResources(
       selector === undefined ? null : (handlers: CollectionWatchHandlers<PolicySetFrame>) => followPolicySets(handlers),
     [selector]
   );
-  const bindings = useWatchCollection(POLICY_BINDINGS_CONFIG, bindingFollow, bindingItems, true, key);
-  const sets = useWatchCollection(POLICY_SETS_CONFIG, setsFollow, policySetItems, true, key);
+  const bindings = useWatchCollection(POLICY_BINDINGS_CONFIG, bindingFollow, true, key);
+  const sets = useWatchCollection(POLICY_SETS_CONFIG, setsFollow, true, key);
   return {
     resources: key !== null && bindings.items && sets.items ? { bindings: bindings.items, sets: sets.items } : null,
     error: connectionError("Policy", bindings.connection) ?? connectionError("Policy", sets.connection),
   };
 }
 
-/** Every Identity in the policy namespace, once the watch's snapshot completed. */
+/** Every Identity in the policy namespace, once the watch's opening caught up. */
 export function useIdentities(): { identities: Identity[] | null; error: string | null } {
   const follow = useMemo(() => (handlers: CollectionWatchHandlers<IdentityFrame>) => followIdentities(handlers), []);
-  const identities = useWatchCollection(IDENTITIES_CONFIG, follow, identityItems, true);
+  const identities = useWatchCollection(IDENTITIES_CONFIG, follow, true);
   return { identities: identities.items, error: connectionError("Identity", identities.connection) };
 }

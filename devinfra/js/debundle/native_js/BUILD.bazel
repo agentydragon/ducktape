@@ -100,7 +100,6 @@ lean_library(
         "//devinfra/js/debundle/checker:__pkg__",
         "//devinfra/js/debundle/cli:__pkg__",
         "//devinfra/js/debundle/frontend:__pkg__",
-        "//devinfra/js/debundle/integration/excalidraw/checks:__pkg__",
     ],
     deps = [
         ":parser",
@@ -115,7 +114,7 @@ lean_library(
     visibility = [
         "//devinfra/js/debundle/checker:__pkg__",
         "//devinfra/js/debundle/cli:__pkg__",
-        "//devinfra/js/debundle/integration/excalidraw/checks:__pkg__",
+        "//devinfra/js/debundle/integration/page_startup:__pkg__",
     ],
     deps = [
         ":parser",
@@ -136,7 +135,7 @@ lean_library(
 )
 
 _PARSE_VISIBILITY = [
-    "//devinfra/js/debundle/integration/excalidraw/checks:__pkg__",
+    "//devinfra/js/debundle/integration/page_startup:__pkg__",
     "//devinfra/js/debundle/integration/library_splits:__pkg__",
     "//devinfra/js/debundle/lowering:__pkg__",
     "//devinfra/js/debundle/model:__pkg__",
@@ -181,7 +180,7 @@ js_test(
         ":typed_differential",
         "//devinfra/js/debundle/cli:native_js_fixtures",
         "//devinfra/js/debundle/frontend:parser",
-        "//devinfra/js/debundle/integration/excalidraw:bundle",
+        "//devinfra/js/debundle/integration/kanban:web_ui",
         "//devinfra/js/debundle/integration/library_splits:native_js_fixtures",
         "//devinfra/js/debundle/translation:native_js_fixtures",
     ] + glob(["testdata/*.mjs.txt"]),
@@ -192,7 +191,7 @@ js_test(
             "$(rootpaths //devinfra/js/debundle/integration/library_splits:native_js_fixtures)",
             "$(rootpaths //devinfra/js/debundle/translation:native_js_fixtures)",
         ]),
-        "EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/integration/excalidraw:bundle)",
+        "KANBAN_WEB_UI": "$(rootpath //devinfra/js/debundle/integration/kanban:web_ui)",
         "NATIVE_JS": "$(rootpath :native_js)",
         "NATIVE_JS_TYPED": "$(rootpath :typed_differential)",
     },

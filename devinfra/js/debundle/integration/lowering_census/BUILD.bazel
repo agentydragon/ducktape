@@ -1,0 +1,38 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
+load("//devinfra/lint:linters.bzl", "eslint_test")
+
+js_test(
+    name = "lowering_census",
+    data = [
+        "//devinfra/js/debundle:corejs",
+        "//devinfra/js/debundle/cli:cli_sources",
+        "//devinfra/js/debundle/frontend:parser",
+        "//devinfra/js/debundle/frontend:scope_metadata",
+        "//devinfra/js/debundle/integration/kanban:web_ui",
+        "//devinfra/js/debundle/integration/library_splits:prepare",
+    ],
+    entry_point = "lowering_census.mjs",
+    env = {
+        "CLI_SOURCES": "$(rootpaths //devinfra/js/debundle/cli:cli_sources)",
+        "COREJS": "$(rootpath //devinfra/js/debundle:corejs)",
+        "KANBAN_WEB_UI": "$(rootpath //devinfra/js/debundle/integration/kanban:web_ui)",
+        "LIBRARY_PREPARE": "$(rootpath //devinfra/js/debundle/integration/library_splits:prepare)",
+    },
+    no_copy_to_bin = ["//devinfra/js/debundle/cli:cli_sources"],
+    shard_count = 4,
+    tags = [
+        "bench",
+        "manual",
+    ],
+)
+
+js_library(
+    name = "lint_sources",
+    testonly = True,
+    srcs = glob(["*.mjs"]),
+)
+
+eslint_test(
+    name = "eslint_test",
+    srcs = [":lint_sources"],
+)

@@ -1,9 +1,0 @@
-# Published module: react-remove-scroll/dist/es2015/sidecar.js.
-source_matches:
-  - match: |
-      var scrollLockSidecar = exportSidecar(effectCar, RemoveScrollSideCar);
-    bindings: [scrollLockSidecar]
-imports:
-  - module: vendor/use_sidecar/dist/es2015/exports
-  - module: vendor/react_remove_scroll/dist/es2015/medium
-  - module: vendor/react_remove_scroll/dist/es2015/sideeffect

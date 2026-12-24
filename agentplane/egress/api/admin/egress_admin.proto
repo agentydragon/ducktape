@@ -113,27 +113,14 @@ message WatchDecisionsRequest {
   DecisionFilter filter = 1;
 }
 
-// CLEANUP(added 2026-12-24): Remove DecisionSnapshot, DecisionDelta and their frames, which Egress no
-//   longer sends, once every Egress replica on staging runs an image that sends upsert, removed and caught_up.
-// The whole retained window as `ListDecisions` returns it, not a change since the last response.
-message DecisionSnapshot {
-  repeated Decision decisions = 1;
-}
-// Changes relative to the preceding window. Decisions are immutable; removal also covers expiry
-// and eviction from the bounded window. Apply the whole delta before displaying it.
-message DecisionDelta {
-  repeated Decision added = 1;
-  repeated string removed_event_ids = 2;
-}
 // A decision that left the retained window by expiry or eviction.
 message DecisionRemoval {
   string event_id = 1;
 }
 message WatchDecisionsResponse {
+  reserved 1, 2, 3;
+  reserved "snapshot", "heartbeat", "delta";
   oneof frame {
-    DecisionSnapshot snapshot = 1;
-    google.protobuf.Empty heartbeat = 2;
-    DecisionDelta delta = 3;
     // An upsert per retained decision, then caught_up, then changes, each followed by caught_up.
     // Decisions are immutable, so a later upsert is a new decision. A repeated caught_up on a quiet
     // stream says the history feed and read succeeded, not that the writer lost no records.
@@ -198,19 +185,15 @@ message DecisionHistoryHealth {
 
 message WatchCredentialsRequest {}
 
-message CredentialSnapshot {
-  repeated Credential credentials = 1;
-}
 message CredentialRemoval {
   string name = 1;
   string uid = 2;
 }
 // Frames contain no Secret reference or value; an impersonation credential names its ServiceAccount.
 message WatchCredentialsResponse {
+  reserved 1;
+  reserved "snapshot";
   oneof frame {
-    // CLEANUP(added 2026-12-24): Remove, with readers' handling of it, once staging's egress proxy opens watches with
-    // upserts.
-    CredentialSnapshot snapshot = 1;
     Credential upsert = 2;
     CredentialRemoval removed = 3;
     google.protobuf.Empty caught_up = 4;

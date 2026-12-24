@@ -36,6 +36,15 @@ http_archive(
     urls = ["https://github.com/pure-algebra/lean4-hash/archive/ab7eda433f0390fde7aa240189761540c9744c79.tar.gz"],
 )
 
+# The published Cline Kanban build (Apache-2.0), split by //devinfra/js/debundle/integration/kanban.
+http_archive(
+    name = "kanban_npm",
+    build_file = "//third_party/kanban_npm:upstream.BUILD.bazel",
+    sha256 = "39084bbfd9a28d899fa63c914b9f6d8744cef1a9a6562a9964b6a36dcb63b429",
+    strip_prefix = "package",
+    urls = ["https://registry.npmjs.org/kanban/-/kanban-0.1.70.tgz"],
+)
+
 lean = use_extension("@rules_lean//lean:extensions.bzl", "lean")
 
 # TODO: Read devinfra/js/debundle/lean-toolchain here when the upstream extension accepts a version file.
@@ -268,7 +277,6 @@ include("//devinfra/bazel:oci.MODULE.bazel")
 
 # JavaScript/TypeScript (Node.js frontends)
 bazel_dep(name = "aspect_bazel_lib", version = "2.22.5")
-bazel_dep(name = "aspect_rules_esbuild", version = "0.27.1")  # only for the Excalidraw debundling corpus
 bazel_dep(name = "aspect_rules_js", version = "3.6.1")
 
 # rules_js's JS proto aspect and rules_ts's ts_proto_library pass -I for every dependency's root
@@ -326,7 +334,6 @@ npm.npm_translate_lock(
     # Track package.json and workspace files for auto-update
     data = [
         "//:airlock/frontend/package.json",
-        "//:devinfra/js/debundle/integration/excalidraw/package.json",
         "//:package.json",
         "//:pnpm-workspace.yaml",
         "//:props/frontend/package.json",
