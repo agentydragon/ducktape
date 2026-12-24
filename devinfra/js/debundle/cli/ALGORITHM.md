@@ -2527,9 +2527,8 @@ The [test](../checker/Checker/Test/PropertyReadTest.lean) covers both rotations 
 both directions, with and without the promise.
 
 For arrays reading numeric bindings or own properties, the
-[linked checker](../checker/Checker/LinkedExchange.lean) can use a region proof
-or compare both actual prefixes, including allocation and every
-element read. [The move test](../checker/Checker/Test/MoveTest.lean) exchanges
+[linked checker](../checker/Checker/LinkedExchange.lean) compares both
+actual prefixes, including allocation and every element read. [The move test](../checker/Checker/Test/MoveTest.lean) exchanges
 `[n, n]` with a number and `[box.item.n]` with a literal array.
 Removing the supplier or redirecting the destination to the peer's
 cell fails the comparison in the linked state.
@@ -2595,8 +2594,10 @@ inversions was a separate proof, and each proof summarized the earlier rows of
 the interval again. Reversing 128 property writes took over a minute that way,
 which is why intervals with a literal property assignment had their own scan.
 That scan, its property frames and their exchange law are gone. Pair replay
-remains for refusals and for intervals where a row has no summary. The static
-region rule for one pair stays until summaries cover literals of any length.
+remains for refusals and for intervals where a row has no summary.
+
+The static region rule for one pair is gone too. Only a literal
+[past the step cap](#statement-footprints) still needed it.
 
 A [summarized row](#ahead-of-host-calls) can now move ahead of host calls. This
 rule comes before the older ones, which each recognize one statement shape. It
@@ -3700,6 +3701,14 @@ more gets a second try, with a bound that grows with its size up to 1,048,576
 steps. An array element takes four steps, so about 260,000 fit. Endless code
 gets no second try. The cap keeps the evaluation, which nests once per step,
 from overflowing the stack.
+
+A literal past the cap has no summary. It can still move when a rule that needs
+no summary covers it: the scan of a whole interval, or a run of both orders to
+the end. An example that loses `all-outcomes` has 270,000 elements, follows a
+host call and is crossed by a declaration that also crosses a property write.
+That split is still accepted as `up-to-stop`. The reason names the unit and says
+that its literal is too large to evaluate. `--equivalence-only` shows it only
+with `--report-exchanges`.
 
 #### Facts about the prefix
 

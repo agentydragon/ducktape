@@ -56,22 +56,6 @@ private def join (laws : Laws ps s R) {pre a b xs ys} (h : R (pre ++ a) (pre ++ 
   rw [← List.append_assoc, ← List.append_assoc]
   exact laws.trans k (laws.append h ys)
 
--- CLEANUP(added 2026-12-24): Delete `regionPair?` once `Footprint.summary?` covers literals
---   that take more than 65,536 steps, such as an array of 20,000 elements.
-/-- A barrier elsewhere in a permutation may prevent the region scan
-from certifying the whole interval. Reuse it for an adjacent inversion
-at the current cut when the ordinary pair rules are inconclusive. -/
-private def regionPair? {ps s pre} (base : LinkedExchange.Checkpoint ps s pre) (a b : LinkedUnit) :
-    Option (PLift (MachineExchange.PairAt (fun w t => ∃ d, t = linkState w d s) pre a b)) := do
-  let slots ← Schedule.inventory? [a,b] [b,a]
-  let path := MachineLiveBindings.analyze base.cut.facts none [a,b]
-  let ⟨cert⟩ ← (MachineExchange.interval? [a,b] [b,a] base.cut.facts s.heap.size slots path).toOption
-  return ⟨by
-    intro w n initial start mid ran
-    have facts := base.cut.valid w n initial start mid ran
-    obtain ⟨d,rfl⟩ := start
-    exact cert mid facts (MachineRegionExchange.prefixStore ran).1 n⟩
-
 /-- Equal runs, and whether any step relied on a promise. -/
 abbrev Exact (ps : List HostPromise) (s : State World.probe) (xs ys : List LinkedUnit) :=
   (used : Bool) × PLift (RunsFor (Domain ps used) s xs ys)
@@ -84,8 +68,7 @@ def exactLaws (ps : List HostPromise) (s : State World.probe) : Laws ps s (Exact
     intro w hw d n
     rw [MachineExchange.append, MachineExchange.append, M.bind_apply, M.bind_apply, a.2.down w hw d n]⟩⟩
   pair pre a b tail base := do
-    let ⟨used, ⟨swap⟩⟩ ← LinkedExchange.stepAt? base.get a b <|>
-      (regionPair? base.get a b).map fun ⟨pair⟩ => ⟨false, ⟨fun w n s start => pair w n s start.2⟩⟩
+    let ⟨used, ⟨swap⟩⟩ ← LinkedExchange.stepAt? base.get a b
     return ⟨used, ⟨by
       intro w hw d n
       apply MachineExchange.afterPrefix
@@ -138,6 +121,12 @@ def explain (scan : ScheduleFrontier.ScheduleIndex.Failure)
   let conflict : ExactProjectedSwap.BindingConflict := ⟨hit.priorKey,hit.currentKey,dep⟩
   return {err with reason := s!"{err.reason}: {conflict.reason}", bindingConflict := some conflict}
 
+/-- The unit of the refused pair whose literal is too large to evaluate. -/
+def tooLarge? (s : State World.probe) (rows : List LinkedUnit)
+    (err : ExactProjectedSwap.ExchangeRefusal) : Option Nat := do
+  let stop ← err.exchange
+  (·.id) <$> rows.find? fun u => (u.id == stop.pair.1 || u.id == stop.pair.2) && Footprint.tooLarge s u
+
 private def certify (laws : Laws ps s R) (index : Schedule.Inventory)
     (pre : Thunk (List LinkedUnit)) (a b : List LinkedUnit) (facts : Facts)
     (valid : ∀ w d n mid, Machine.runUnits (n+2) pre.get (linkState w d s) = .ok () mid → facts.Holds mid)
@@ -157,7 +146,11 @@ private def certify (laws : Laws ps s R) (index : Schedule.Inventory)
         fun _ _ => by simp [Function.comp_def] then
       return laws.lift used fun w hw d n => MachineExchange.afterPrefix _ _ _ _ _ fun t h =>
         same w hw t ⟨d,_,h⟩ (n+2)
-    (replayFrom laws base.get a b (index.plan 0)).mapError (explain failed)
+    (replayFrom laws base.get a b (index.plan 0)).mapError fun err =>
+      let err := explain failed err
+      match tooLarge? base.get.known.get.state a err with
+      | none => err
+      | some id => {err with reason := s!"{err.reason}: the literal in unit {id} is too large to evaluate"}
 
 private def intervals (laws : Laws ps s R) : List Nat → (pre : Thunk (List LinkedUnit)) →
     (xs ys : List LinkedUnit) → (facts : Facts) →
