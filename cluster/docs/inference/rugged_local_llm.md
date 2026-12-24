@@ -7,9 +7,9 @@ identify their sample counts and limitations. Host config lives in
 `nix/nixos/hosts/rugged/` and `nix/home/hosts/rugged-opencode.nix`; hardware debugging in
 `nix/debug/rugged/hw/`.
 
-## December 23 coding experiments
+## December 23–24 coding experiments
 
-Experiments [paused on battery](runs/2026-12-23_rugged_coding/README.md#2250--paused-on-battery).
+[December 24 measurements](runs/2026-12-23_rugged_coding/README.md#december-24) record battery runs separately.
 The installed long-context fallback is
 `RUGGED_OPENCODE_MODEL=qwen3.5-9b-128k rugged-opencode-offline`.
 It has room for substantially more history than the 32k default.
@@ -18,6 +18,12 @@ Qwen4 35B-A3B leads MiniCPM5 in two matching Artificial Analysis coding
 evaluations. Flint 1.1 looks promising on a different benchmark suite.
 Neither result establishes quality at UD-IQ3_XXS. Treat the local
 OpenCode examples as individual integration checks.
+
+[Qwen4 35B-A3B UD-IQ3_XXS](runs/2026-12-23_rugged_coding/README.md#01230125--qwen4-resident-experts-and-lazy-embeddings)
+reached 21.8 tokens/s on 507 input tokens with the experts on Arc
+and the 11.52 GB embedding table read on demand. A 5 GiB expert
+cache managed 8.1 tokens/s. The resident run used 17.09 GiB of
+active GPU memory including the desktop. Both runs had thinking off.
 
 [Flint 1.1 UD-IQ3_XXS](runs/2026-12-23_rugged_coding/README.md#22352239--flint-11-on-arc-and-ssd)
 fits on Arc with 64k allocated. It generated 29–30 reasoning tokens/s on

@@ -6,20 +6,17 @@ unsuccessful attempts, in the [running log](README.md). The
 A candidate is experimental until its Nix configuration and live behavior
 have both been checked.
 
-## Paused December 23 at 22:50 PST
+## Resumed December 24 at 01:19 PST
 
-Resume only when the operator is ready and the laptop is on AC.
-The [checkpoint](README.md#2250--paused-on-battery) records the
-partial downloads, hashes and service state. Nothing restarts
-automatically.
+Qwen4 and MiMo passed full size and SHA-256 checks. See the [power controls](README.md#december-24)
+for the battery attempt and return to AC. Keep direct inference measurements separate from
+the published model evaluations.
 
-1. Resume Qwen4 and MiMo downloads. Verify the complete files.
-2. While downloading, extend the resident Flint measurement beyond
-   16k actual input. Preserve reasoning across turns and monitor
-   memory pressure. The 160k allocation alone establishes capacity.
-3. Prioritize Qwen4. Separate SSD access to the embedding table from
-   expert misses. Compare resident and cached experts when memory
-   allows. Screen MiMo at the same prompt depths as the dense 9B models.
+1. Prioritize Qwen4. Separate SSD access to the embedding table from
+   expert misses. Compare resident and cached experts when memory allows.
+2. Extend the resident Flint measurement beyond 16k actual input. Preserve
+   reasoning across turns and monitor memory pressure.
+3. Screen MiMo at the same prompt depths as the dense 9B models.
 4. Compare the finalists with the published evidence and direct server
    timings. Keep local agent trials closed.
 
@@ -127,7 +124,7 @@ tuning are planned. Preserve the existing model selector for rollback.
 
 ## Controls and handoff
 
-Keep the laptop on AC for comparisons. Sample actual profile, power
+Match power source and profile within comparisons. Sample actual profile, power
 limits, temperature, GPU activity, available memory, swap and pressure.
 Use temporary performance holds for finalists and let them release on
 exit. Apply the [stop conditions](README.md#controls-and-interpretation)

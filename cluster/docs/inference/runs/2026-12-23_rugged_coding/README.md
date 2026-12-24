@@ -1,6 +1,6 @@
-# Rugged coding experiments, December 23, 2026
+# Rugged coding experiments, December 23–24, 2026
 
-**Paused at 22:50 PST.** See the [checkpoint](#2250--paused-on-battery),
+See the [December 24 results](#december-24),
 [published coding evidence](#2046--published-coding-evidence) and
 [experiment plan](PLAN.md).
 
@@ -1248,3 +1248,83 @@ Neither model has local timing results yet. The scratch downloads
 are disposable. If they have been cleaned up, fetch the same pinned
 files again. The PR contains the measurements and recipes needed to
 continue without the local logs.
+
+## December 24
+
+### 01:19 · Download verification and power controls
+
+The background downloader verified all three files against the byte
+counts and SHA-256 values in the [checkpoint](#2250--paused-on-battery).
+Qwen4 shard 1 finished at 23:24:43, MiMo at 00:26:00 and Qwen4 shard 2
+at 00:38:09 PST. All three are local scratch files.
+
+Resume direct server measurements on battery at about 93% combined
+charge. Keep temporary performance holds, record power supply and
+actual profile every two seconds and stop battery trials at 50%
+combined charge. Keep the memory pressure, swap and thermal cutoffs.
+Separate plugged-in and battery results. The original eight-profile
+router is idle. No further OpenCode tests.
+
+### 01:19–01:23 · Qwen4 startup and AC transition
+
+The first Qwen4 run reached server readiness on battery. Its first
+prompt tripped the 1.5 GiB system swap growth guard. Disk swap use
+stayed flat. At the stop the GPU had 7.78 GiB active and full memory
+pressure was 17.45%. In the second attempt the model completed the
+structured read-file call and tool result. The first AC sample in
+that run was at 01:22:22, during decode. Exclude both runs from
+throughput comparisons. Re-enable the AC requirement for all further runs.
+
+### 01:23–01:25 · Qwen4 resident experts and lazy embeddings
+
+**Keep the experts on Arc.** The 28.74 GB file pair works without
+putting its 11.52 GB embedding table in GPU memory. The stock Nix
+b13676 build can open the model with direct I/O and still map the
+embedding table on demand. The [model loader](https://github.com/ggml-org/llama.cpp/blob/b13676/src/llama-model-loader.cpp)
+initializes mappings when any tensor requires lazy reads.
+
+Use the verified Unsloth Qwen4 35B-A3B UD-IQ3_XXS files together. Pass
+shard 1 as the model and leave the matching numbered second shard
+beside it. Both servers used the same AC performance hold (27 W MMIO
+PL1), Arc, one slot and these arguments.
+
+```sh
+llama-server -m Qwen4-35B-A3B-UD-IQ3_XXS-00001-of-00002.gguf \
+  -c 65536 -b 512 -ub 512 -np 1 --jinja -ctk q4_0 -ctv q4_0 \
+  --fit off --offline -ngl 999 -fa on --reasoning off --spec-type none \
+  -lzm on -ot per_layer_token_embd=CPU --no-warmup --cache-ram 0 \
+  --ctx-checkpoints 4 -lm dio
+```
+
+This is the resident configuration. For the SSD arm, replace `-lm dio`
+with `-lm mmap -cmoe --no-repack --moe-cache-mib 5120` and use the
+[experimental build](#19091911--minicpm5-with-a-3-gib-direct-expert-cache)
+with eager mapping disabled and `LLAMA_MOE_CACHE_DIRECT_IO=1`. Advise
+Linux to discard cached pages from both private files before each run.
+The two arms compare whole loading strategies. Each row is one
+measurement and startup excludes any wait for memory headroom.
+
+| Placement          |    Load | Peak GPU active | Peak full memory PSI | 507 input TTFT | Decode tok/s | +130 TTFT | Decode tok/s | Tool TTFT | Result TTFT |
+| ------------------ | ------: | --------------: | -------------------: | -------------: | -----------: | --------: | -----------: | --------: | ----------: |
+| 5 GiB expert cache |  9.57 s |        8.87 GiB |               16.24% |        12.29 s |         8.06 |    5.15 s |        13.13 |    6.87 s |      1.12 s |
+| Resident           | 13.08 s |       17.09 GiB |               11.53% |         2.23 s |        21.82 |    1.03 s |        23.56 |    1.35 s |      0.35 s |
+
+Both 64-token requests were followed by a separate structured tool
+round trip. Both servers parsed the call and used the tool result.
+The second prompt reused 570 of 700 tokens. The tool result reused
+219 of 244. The resident run had no truncation and 5.43 GiB minimum
+available memory.
+
+The 5,117 MiB expert cache covered part of the 13,520 MiB expert set.
+Hit rates were 89.21% for batches of eight or fewer and 55.36% above
+eight. The server reported 27,725 MiB of direct expert reads through
+shutdown. After startup, process read counters grew 20,340 MiB across
+the four requests with the cache and just 58 MiB resident. During
+the first decode alone the readings were 3,172 and 4 MiB.
+
+The resident server reported 15,670 MiB of model weights on Arc,
+360 MiB of KV, 90 MiB of indexer KV and 63 MiB of recurrent state.
+The log explicitly flagged lazy reads for the 10,986 MiB
+`per_layer_token_embd.weight`. A `fincore` snapshot after shutdown
+showed 54,906,880 bytes of the second file in page cache. That snapshot
+measures residency at one instant and cannot count all reads.
