@@ -1613,6 +1613,13 @@ js_test(
 )
 
 js_test(
+    name = "repl_test",
+    data = ["//devinfra/js/debundle"] + glob(["fixtures/cli/bindings_class_relay/**"]),
+    entry_point = "tests/selectors/repl_test.mjs",
+    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
+)
+
+js_test(
     name = "selector_resolution_test",
     data = ["//devinfra/js/debundle"],
     entry_point = "tests/selectors/selector_resolution_test.mjs",
@@ -1939,6 +1946,7 @@ lean_library(
         "//devinfra/js/debundle/checker:checker_receipt",
         "//devinfra/js/debundle/checker:checker_schedule_report",
         "//devinfra/js/debundle/request:operation_log",
+        "//devinfra/js/debundle/request:request_fields",
     ],
 )
 

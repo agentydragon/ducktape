@@ -9,6 +9,7 @@ import Checker.Schedule.Report
 import Checker.Deployment.Request
 import Checker.FreshGlobal
 import Checker.Receipt
+import Request.Fields
 import Request.Parse
 import EsmSplit.ModuleFiles
 
@@ -22,6 +23,8 @@ open CoreJS.LinkedBehavior (Strength)
 
 namespace Debundle.Cli
 
+private def writeVerdict (value : Json) : IO Unit := IO.println value.compress
+
 /-- Certified mode requires exact equivalence and normal entry execution.
 Exit codes: 0 when every operation is accepted, 2 when `--keep-going`
 published the accepted operations and refused others, 1 when nothing was
@@ -31,7 +34,8 @@ An authored placement with a `startup` deployment section also requires
 normal startup and matching observations in that deployment before publication.
 Its evidence is reported only after the output passes readback. -/
 private def runOne (flagged : Flags) (args : List String)
-    (trial : Option (IO.Ref (Option TrialInput))) (selectorsOnly : Bool := false) : IO UInt32 := do
+    (trial : Option (IO.Ref (Option TrialInput))) (selectorsOnly : Bool := false)
+    (emit : Json → IO Unit := writeVerdict) : IO UInt32 := do
   let kept ← IO.mkRef ({} : Receipt.History)
   let refusal ← IO.mkRef (none : Option LogRefusal)
   let selectorFailure ← IO.mkRef (none : Option Json)
@@ -40,8 +44,8 @@ private def runOne (flagged : Flags) (args : List String)
   let authored := args.head? == some "--spec-config"
   if trial.isSome && (!authored || flagged.goal != .equivalence || flagged.frameMap ||
       flagged.maxImportDepth.isSome || flagged.reportExchanges) then
-    IO.println (verdict "rejected" [("reason", .str
-      "trials require --equivalence-only and an authored spec without publication or report flags")]).compress
+    emit (verdict "rejected" [("reason", .str
+      "trials require --equivalence-only and an authored spec without publication or report flags")])
     return 1
   -- Use the non-startup checker, but require full physical readback and
   -- exact machine evidence before the staging directory can be promoted.
@@ -49,11 +53,11 @@ private def runOne (flagged : Flags) (args : List String)
       flagged.deployment.isSome || !flagged.host.entries.isEmpty ||
       flagged.errorRealm.isSome || flagged.allowCompilation || !flagged.freshGlobals.isEmpty ||
       !flagged.absentGlobals.isEmpty || (!authored && args.length != 3)) then
-    IO.println (verdict "rejected" [("reason", .str
-      "--equivalence-only requires atomic file output without --placement-only or host configuration")]).compress
+    emit (verdict "rejected" [("reason", .str
+      "--equivalence-only requires atomic file output without --placement-only or host configuration")])
     return 1
   if flagged.errorRealm.isSome && flagged.deployment.isSome then
-    IO.println (verdict "rejected" [("reason", .str "--reference-error-realm conflicts with --deployment")]).compress
+    emit (verdict "rejected" [("reason", .str "--reference-error-realm conflicts with --deployment")])
     return 1
   let deployment ← try
     match flagged.deployment with
@@ -68,12 +72,12 @@ private def runOne (flagged : Flags) (args : List String)
         IO.ofExcept (window.checkPromises facts)
       pure deployment
     catch e =>
-      IO.println (verdict "rejected" [("reason", .str e.toString)]).compress
+      emit (verdict "rejected" [("reason", .str e.toString)])
       return 1
   unless flagged.freshGlobals.isEmpty && flagged.absentGlobals.isEmpty do
     if flagged.deployment.isSome || !FreshGlobal.compatible
         flagged.host.given (flagged.freshGlobals ++ flagged.absentGlobals) flagged.allowCompilation then
-      IO.println (verdict "rejected" [("reason", .str "global observations require an isolated reference world")]).compress
+      emit (verdict "rejected" [("reason", .str "global observations require an isolated reference world")])
       return 1
   let { keepGoing, host, emptyMap, .. } := flagged
   let standIns := flagged.goal == .preview && flagged.standIns
@@ -138,7 +142,7 @@ private def runOne (flagged : Flags) (args : List String)
       else if (guarantees.goal == .equivalence) then []
       else done.preview.toList.map fun receipt => ("previewMachineGuarantee", .str receipt.val.label)
     let evidence := evidence ++ (← frameMap.get).toList.map fun result => ("frameMap", result)
-    IO.println (verdict (if refusedAny then "partial" else "accepted") (← report (fields ++ evidence))).compress
+    emit (verdict (if refusedAny then "partial" else "accepted") (← report (fields ++ evidence)))
     return if refusedAny then 2 else 0
   try
     if let .nodeVm _ := deployment then
@@ -188,7 +192,7 @@ private def runOne (flagged : Flags) (args : List String)
       match done with
       | some result => return ← finish result []
       | none =>
-        IO.println (verdict "provisional" (← report [("scope", .str (if selectorsOnly then "selectors" else "layout"))])).compress
+        emit (verdict "provisional" (← report [("scope", .str (if selectorsOnly then "selectors" else "layout"))]))
         return 0
     if deployment.startup?.isSome then
       throw (IO.userError "deployment startup replay requires an authored selector spec")
@@ -235,8 +239,87 @@ private def runOne (flagged : Flags) (args : List String)
       | _ => []
     finish done single
   catch e =>
-    IO.println (verdict "rejected" (← report [("reason", .str e.toString)])).compress
+    emit (verdict "rejected" (← report [("reason", .str e.toString)]))
     pure 1
+
+private structure ReplTry where
+  id : Json
+  spec : String
+  modules : String
+  manifest : Option String
+  chunks : Array String
+
+private def replResult (id : Json) (snapshot status : String)
+    (fields : List (String × Json) := []) : Json :=
+  Json.mkObj ([ ("event", .str "result"), ("id", id), ("snapshot", .str snapshot),
+    ("status", .str status) ] ++ fields)
+
+private def decodeReplTry (json : Json) (snapshot : String) : Except String ReplTry := do
+  RequestFields.checkFields "REPL request" "try"
+    ["id", "op", "snapshot", "spec", "modules", "manifest", "chunks"] json
+  let id ← json.getObjValAs? String "id"
+  let op ← json.getObjValAs? String "op"
+  unless op == "try" do throw s!"unknown operation {repr op}"
+  let suppliedSnapshot ← json.getObjValAs? String "snapshot"
+  unless suppliedSnapshot == snapshot do throw "stale snapshot"
+  let spec ← json.getObjValAs? String "spec"
+  let modules ← json.getObjValAs? String "modules"
+  let chunks ← json.getObjValAs? (Array String) "chunks"
+  let manifest ← RequestFields.optionalField "try" json "manifest" (Lean.fromJson? (α := String))
+  return { id := .str id, spec, modules, manifest, chunks }
+
+private def replSettingsAllowed (flagged : Flags) : Bool :=
+  flagged.goal != .preview && !flagged.frameMap && !flagged.reportExchanges && !flagged.keepGoing &&
+    flagged.host.entries.isEmpty && flagged.deployment.isNone &&
+    flagged.freshGlobals.isEmpty && flagged.absentGlobals.isEmpty && flagged.errorRealm.isNone &&
+    !flagged.allowCompilation && !flagged.emptyMap && flagged.maxImportDepth.isNone
+
+private def executeReplTry (flagged : Flags) (entry snapshot : String)
+    (cache : IO.Ref (Option TrialInput)) (request : ReplTry) : IO Json := do
+  let args := ["--spec-config", request.spec, "--modules-root", request.modules] ++
+    (request.manifest.toList.flatMap fun path => ["--modules-manifest", path]) ++
+    (request.chunks.toList.flatMap fun chunk => ["--chunk", chunk]) ++ [entry]
+  let emitted ← IO.mkRef (none : Option Json)
+  let _ ← runOne flagged args (some cache) false (fun result => emitted.set (some result))
+  let some checkerVerdict ← emitted.get |
+    return replResult request.id snapshot "error" [("reason", .str "checker returned no verdict")]
+  let status := (checkerVerdict.getObjValAs? String "status").toOption.getD ""
+  unless status == "provisional" || status == "rejected" do
+    return replResult request.id snapshot "error" [("reason", .str "unexpected trial verdict")]
+  return replResult request.id snapshot status [("verdict", checkerVerdict)]
+
+/-- Keep the loaded graph alive for one JSONL session. The ready event commits
+to the entry and all of its transitive dependencies. -/
+private def runRepl (flagged : Flags) (entry : String) : IO UInt32 := do
+  unless replSettingsAllowed flagged do
+    throw (IO.userError "--repl requires equivalence trials without host, deployment or publication flags")
+  let path : System.FilePath := entry
+  let some name := path.fileName | throw (IO.userError "expected an input filename")
+  let load ← prepareAuthoredInput path name [] .openWorldReferences (exactFinal := true)
+    (renameMembers := flagged.renames.getD false)
+  let cache ← IO.mkRef (some (← load []))
+  let nonce ← IO.monoNanosNow
+  let snapshot := s!"snapshot-{nonce}"
+  IO.println (Json.mkObj [
+    ("event", .str "ready"), ("version", Lean.toJson (1 : Nat)), ("snapshot", .str snapshot)
+  ]).compress
+  (← IO.getStdout).flush
+  let stdin ← IO.getStdin
+  let replFlags := { flagged with goal := .equivalence }
+  repeat
+    let line ← stdin.getLine
+    if line.isEmpty then break
+    let response ← match Json.parse line with
+      | .error why => pure <| replResult Json.null snapshot "error" [("reason", .str why)]
+      | .ok value => do
+        match decodeReplTry value snapshot with
+        | .error why =>
+          let id := (value.getObjVal? "id").toOption.getD Json.null
+          pure <| replResult id snapshot "error" [("reason", .str why)]
+        | .ok request => executeReplTry replFlags entry snapshot cache request
+    IO.println response.compress
+    (← IO.getStdout).flush
+  return 0
 
 /-- Every proposal starts from the original linked graph for this invocation
 and gets its own receipt, candidate link and proof. -/
@@ -244,6 +327,13 @@ def main (args : List String) : IO UInt32 := do
   try
     let (options, rest) ← IO.ofExcept (flags {} args)
     match rest with
+    | "--repl" :: tail =>
+      try
+        let [entry] := tail | throw (IO.userError "expected --repl ENTRY")
+        runRepl options entry
+      catch e =>
+        IO.eprintln e.toString
+        return 1
     | "--trial-only" :: spec => runOne options spec (some (← IO.mkRef none))
     | "--trial-batch" :: tail | "--selector-batch" :: tail =>
       let mode := rest.headD ""

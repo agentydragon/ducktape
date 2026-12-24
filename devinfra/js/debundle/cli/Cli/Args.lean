@@ -54,6 +54,7 @@ def usage : String :=
     "(--chunk ID=MODULE)+ ENTRY.js OUT; " ++
     "with --equivalence-only use --trial-only before --spec-config and omit OUT, " ++
     "or use --trial-batch FILE.json ENTRY.js (use --selector-batch to stop after selection); " ++
+    "for interactive equivalence trials use --repl ENTRY.js; " ++
     "FLAGS are --placement-only, --equivalence-only, --frame-map, --lower-all, --keep-going, --host-promise ID (repeatable), --browser-empty-import-map, " ++
       "--deployment FILE.json, --reference-fresh-global KEY, " ++
       "--reference-absent-global NAME, --reference-error-realm node|standard, --reference-string-compilation, " ++
