@@ -136,9 +136,14 @@ partial def bindAnchors (pattern : Pattern) (bindings : List (String × String))
     return .node category kind labels frame varDeclaration resetVar children
   | other => return other
 
-/-- A match returns the identifier correspondence that survived alignment.
-Unsupported constructs and work-budget exhaustion remain distinct from a
-normal non-match. -/
+/-- Check the whole pattern before matching. An early mismatch can otherwise
+hide an unresolved guard in a later child. -/
+def checkAnchors (pattern : Pattern) : Except String Unit := do
+  if let some anchor := (bindingAnchors pattern)[0]? then
+    throw s!"unresolved AST_CONTAINS_BINDING anchor `{anchor}`"
+
+/-- Match a pattern already validated by `checkAnchors`. A match returns
+the identifier correspondence that survived alignment. -/
 partial def matchTreeUnchecked (pattern : Pattern) (subject : Subject)
     (mode : Alpha.Mode) (state : Alpha.State) : Except String (Option Alpha.State) := do
   match pattern, subject with
@@ -184,13 +189,10 @@ partial def matchTreeUnchecked (pattern : Pattern) (subject : Subject)
     return some { result with inVar := oldVar }
   | _, _ => return none
 
-/-- Public matcher entry point. Check unresolved deferred guards once before
-the recursive worker enters alignment, where nested failures would otherwise
-be collapsed into a normal non-match. -/
+/-- Validate the pattern before entering recursive alignment. -/
 def matchTree (pattern : Pattern) (subject : Subject)
     (mode : Alpha.Mode) (state : Alpha.State) : Except String (Option Alpha.State) := do
-  if let some anchor := (bindingAnchors pattern)[0]? then
-    throw s!"unresolved AST_CONTAINS_BINDING anchor `{anchor}`"
+  checkAnchors pattern
   matchTreeUnchecked pattern subject mode state
 
 /-- Match a fixed contiguous top-level window, keeping free-name and lexical

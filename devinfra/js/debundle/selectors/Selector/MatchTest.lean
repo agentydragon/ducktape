@@ -73,5 +73,11 @@ def main : IO Unit := do
   let mismatched ← IO.ofExcept (matchWindow #[refPattern, refPattern]
     #[.identifier .reference "x", .identifier .reference "y"] .alpha { free := ["shared"] })
   check (mismatched.isNone) "matching window did not preserve shared identifier correspondence"
+  -- A mismatch on the first child must not hide a pending guard later in the tree.
+  let pending := Pattern.node .statement "call" [] none none false #[
+    .item (.literal (.number "1")), .floating (.containsBindingPending .expression "Late")]
+  let .error reason := matchWindow #[pending] #[subject] .alpha {} |
+    throw (IO.userError "window matching skipped an unresolved nested guard")
+  check (reason.contains "Late") "missing anchor name in window matcher error"
 
 end
