@@ -235,7 +235,7 @@ public def main : IO Unit := do
       let some cell := head.env.vars.lookup "first" | throw (IO.userError "missing prefix destination")
       let .fuel := Machine.runUnits 3 [head] pair.before.ready | throw (IO.userError "prefix finished too early")
       let .ok () mid := Machine.runUnits 4 [head] pair.before.ready | throw (IO.userError "prefix failed")
-      let some budget := MachinePrefix.prefixBudget? pair.before.ready [head]
+      let some budget := MachinePrefix.prefixBudget? pair.before.ready [head] false
         | throw (IO.userError "missing prefix budget")
       let other := linkState World.probe [] budget.next
       let .isTrue cost := decEq budget.threshold 4 | throw (IO.userError "wrong prefix budget")

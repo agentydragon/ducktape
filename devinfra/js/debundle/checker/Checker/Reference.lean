@@ -114,7 +114,7 @@ private def denseWorld? {p : Program} (link : CheckedLink p World.probe []) (bas
   | [.nativeArrayIteration] =>
     let units := unitsOf link.linked
     if base.sealed.isEmpty && MachineDenseSpread.closedSpread units &&
-        (MachinePrefix.prefixBudget? link.ready units).any (·.threshold ≤ referenceFuel) then
+        (MachinePrefix.prefixBudget? link.ready units true).any (·.threshold ≤ referenceFuel) then
       some ⟨_, nativeIteration_sealed base⟩
     else none
   | _ => none

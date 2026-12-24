@@ -28,7 +28,7 @@ private def checkSavedCall : IO Unit := do
     let .fuel := Machine.runUnits 12 order ready | throw (IO.userError "call finished below its budget")
     let .ok () _ := Machine.runUnits 13 order ready | throw (IO.userError "call missed its budget")
   have _short := same World.probe [] 12
-  let some point := MachinePrefix.prefixBudget? ready [save, overwrite]
+  let some point := MachinePrefix.prefixBudget? ready [save, overwrite] false
     | throw (IO.userError "missing certified state at the saved call")
   let .ok (.obj _) _ := readVar call.env "saved" point.next | throw (IO.userError "lost the saved closure")
   let some saved := call.env.vars.lookup "saved" | throw (IO.userError "missing saved cell")

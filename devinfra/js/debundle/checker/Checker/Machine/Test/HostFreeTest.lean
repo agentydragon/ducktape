@@ -53,7 +53,7 @@ private def crossing : IO Unit := do
     let .ok linked ready := link p (initialState World.probe p.regions [])
       | throw (IO.userError "link failed")
     let [first, use, peer] := unitsOf linked | throw (IO.userError "unexpected units")
-    unless (MachinePrefix.compare? ready [first, use, peer] [first, peer, use]).isSome == safe do
+    unless (MachinePrefix.compare? ready [first, use, peer] [first, peer, use] false).isSome == safe do
       throw (IO.userError s!"wrong crossing decision, expected {safe}")
 
 public def main : IO Unit := do

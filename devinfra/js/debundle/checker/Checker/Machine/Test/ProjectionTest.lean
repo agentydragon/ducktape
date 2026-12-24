@@ -343,15 +343,15 @@ private def closure (kind : DeclKind) : IO Unit := do
   let some dest := reader.env.vars.lookup "reader" | throw (IO.userError "missing reader cell")
   let wrong : LinkedUnit :=
     (reader.id, reader.stmt, { reader.env with vars := ("value", dest) :: reader.env.vars })
-  if (MachinePrefix.compare? link.ready [store, reader] [wrong, store]).isSome then
+  if (MachinePrefix.compare? link.ready [store, reader] [wrong, store] false).isSome then
     throw (IO.userError "accepted closure capturing the wrong live cell")
 
   if kind != .var then
     -- A free variable may be captured here but cannot yet be read.
     let eager : LinkedUnit := (reader.id, .decl kind "reader" (.var "value"), reader.env)
-    unless (MachinePrefix.prefixBudget? link.ready [store, eager]).isSome do
+    unless (MachinePrefix.prefixBudget? link.ready [store, eager] false).isSome do
       throw (IO.userError "refused a read of the initialized cell")
-    if (MachinePrefix.prefixBudget? link.ready [eager, store]).isSome then
+    if (MachinePrefix.prefixBudget? link.ready [eager, store] false).isSome then
       throw (IO.userError "treated an eager TDZ read as a capture")
     return
 

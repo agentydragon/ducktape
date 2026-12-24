@@ -136,7 +136,9 @@ def ordinary? (nativeSpread : Bool) (s : State World.probe) (u : LinkedUnit) :
     Option (MachineDeclaration.Budget s u) :=
   Footprint.hostlessBudget? s u <|> formRow? nativeSpread s u
 
-def prefixBudget? (s : State World.probe) (us : List LinkedUnit) (nativeSpread := true) :
+/-- `nativeSpread` lets a spread iterate its array. Pass `true` only under
+`native-array-iteration`: the page can replace the iterator before the program starts. -/
+def prefixBudget? (s : State World.probe) (us : List LinkedUnit) (nativeSpread : Bool) :
     Option (PrefixBudget s us) :=
   prefixBudgetFor? (ordinary? nativeSpread) s us
 
@@ -153,7 +155,7 @@ def compareBudgets? {worlds} {s : State World.probe} {us vs : List LinkedUnit}
       rw [left.run fuel w hw d, right.run fuel w hw d, matchBudget, same]⟩
   else none
 
-def compare? (s : State World.probe) (us vs : List LinkedUnit) (nativeSpread := true) :
+def compare? (s : State World.probe) (us vs : List LinkedUnit) (nativeSpread : Bool) :
     Option (PLift (∀ w d fuel, Machine.runUnits fuel us (linkState w d s) =
       Machine.runUnits fuel vs (linkState w d s))) := do
   let left ← prefixBudget? s us nativeSpread

@@ -78,10 +78,10 @@ private def checkLexicalWriters : IO Unit := do
   let .ok () live := Machine.runUnits 4 [seed] ready | throw <| IO.userError "seed did not run"
   require ((live.cellAt src).bind Binding.value == some (.num 7)) "seed is not live"
   let selfRead : LinkedUnit := (seed.id, .decl .let_ "seed" (.var "seed"), seed.env)
-  require (MachinePrefix.prefixBudget? live [selfRead]).isSome "machine self-read"
+  require (MachinePrefix.prefixBudget? live [selfRead] false).isSome "machine self-read"
   require ((MachineLiveBindings.evidence (MachineLiveBindings.Facts.linked live) selfRead).binding).isNone "row supplied its own input"
   -- The start is exact, so a cell that is live there needs no writer in the prefix.
-  require (MachinePrefix.prefixBudget? live [copy, result, flag]).isSome "live machine alias"
+  require (MachinePrefix.prefixBudget? live [copy, result, flag] false).isSome "live machine alias"
   require (LinkedExchange.step? live [] copy flag).isSome "live source"
   require (LinkedExchange.step? ready [] copy flag).isNone "uninitialized source"
   require (LinkedExchange.step? ready [seed] copy flag).isSome "pair with its writer"
@@ -96,7 +96,7 @@ private def checkLexicalWriters : IO Unit := do
     let .ok () done := Machine.runUnits 48 pair live | throw <| IO.userError "aliased pair"
     require ((done.cellAt dest).bind Binding.value == some expected) "alias did not affect the copied value"
   let mixed := [seed, discardRow, copy]
-  require (MachinePrefix.prefixBudget? ready mixed).isSome "machine rejected a discarded literal"
+  require (MachinePrefix.prefixBudget? ready mixed false).isSome "machine rejected a discarded literal"
   require (LinkedExchange.step? ready mixed result flag).isSome "a discarded literal hid the writers"
 
 private def checkLexicalScript : IO Unit := do

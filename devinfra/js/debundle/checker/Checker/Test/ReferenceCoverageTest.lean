@@ -32,11 +32,11 @@ private def denseAdmission : IO Unit := do
   let [baseUnit, text, number, discarded, spreadUnit] := unitsOf link.linked
     | throw (IO.userError "unexpected closed schedule")
   let swapped := [baseUnit, number, text, discarded, spreadUnit]
-  unless (MachinePrefix.compare? link.ready (unitsOf link.linked) swapped).isSome do
+  unless (MachinePrefix.compare? link.ready (unitsOf link.linked) swapped true).isSome do
     throw (IO.userError "expected equal spread schedules at every fuel")
   -- Discarding a string preserves the state but still requires fuel.
   let ready := {link.ready with region := 0}
-  if (MachinePrefix.compare? ready [] [text]).isSome then
+  if (MachinePrefix.compare? ready [] [text] true).isSome then
     throw (IO.userError "accepted different exhaustion thresholds")
   let retained := ReferenceRun.ofWithExecution link ps World.probe
   discard <| IO.ofExcept retained.run.certificate

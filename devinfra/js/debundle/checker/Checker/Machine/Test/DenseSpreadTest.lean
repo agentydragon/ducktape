@@ -30,7 +30,7 @@ private def checkMember : IO Unit := do
   for (peer, allowed, expected) in [(keep, true, "before"), (write, false, "after")] do
     let before := [base, peer, copy]
     let after := [base, copy, peer]
-    require ((MachinePrefix.compare? ready before after).isSome == allowed)
+    require ((MachinePrefix.compare? ready before after true).isSome == allowed)
       "wrong own-data exchange"
     let .ok () late := Machine.runUnits 72 before ready | throw (IO.userError "late read")
     let .ok () early := Machine.runUnits 72 after ready | throw (IO.userError "early read")
@@ -59,7 +59,7 @@ public def main : IO Unit := do
   let first := List.replicate 5 (Val.str "a")
   let second := List.replicate 10 (Val.str "b")
   for (us, vs) in [(before, after), (after, before)] do
-    require (MachinePrefix.compare? ready us vs).isSome "direct spread schedule"
+    require (MachinePrefix.compare? ready us vs true).isSome "direct spread schedule"
     let .ok () done := Machine.runUnits 72 us ready | throw (IO.userError "spread run")
     require (done.objAt ⟨keep.id+1, 0⟩).isSome "discarded array allocation"
     checkCopy combined "combined" done (first ++ second)
@@ -83,34 +83,34 @@ public def main : IO Unit := do
   let us := [keep, combined]
   let vs := [combined, keep]
   -- The second spread needs ten values and one final iterator step.
-  require (MachinePrefix.compare? reached us vs).isSome "iterator boundary"
+  require (MachinePrefix.compare? reached us vs true).isSome "iterator boundary"
   let .ok () _ := Machine.runUnits 19 vs reached | throw (IO.userError "expected completion")
   let .fuel := Machine.runUnits 18 vs reached | throw (IO.userError "expected fuel")
-  require (MachinePrefix.compare? ready us vs).isNone "uninitialized operand"
+  require (MachinePrefix.compare? ready us vs true).isNone "uninitialized operand"
 
   let .ok (.obj addr) _ := readVar a.env "first" reached | throw (IO.userError "source")
   let iterator := Val.symbol (.wellKnown .iterator)
   for (target, key) in [(addr, iterator), (arrayProto, iterator), (arrayIteratorProto, .str "next")] do
     let .ok () changed := setProp (Machine.call 32) (.obj target) key .undef reached
       | throw (IO.userError "iterator mutation")
-    require (MachinePrefix.compare? changed us vs).isNone "stale iterator descriptors"
+    require (MachinePrefix.compare? changed us vs true).isNone "stale iterator descriptors"
     require (MachineDenseSpread.arrayBudget? changed combined).isNone "stale iterator budget"
 
   let .ok () accessor := defineOwn addr (.str "0") {get := some .undef} reached
     | throw (IO.userError "index mutation")
-  require (MachinePrefix.compare? accessor us vs).isNone "indexed accessor"
+  require (MachinePrefix.compare? accessor us vs true).isNone "indexed accessor"
 
   -- The alias cell and its referent live in different regions.
   let viaAlias : LinkedUnit := (combined.id,
     .decl .const "combined" (.arr [.spreadArg (.var "alias")]), combined.env)
-  require (MachinePrefix.compare? reached [keep, viaAlias] [viaAlias, keep]).isSome
+  require (MachinePrefix.compare? reached [keep, viaAlias] [viaAlias, keep] true).isSome
     "independent allocation across alias"
 
   let write : LinkedUnit := (keep.id,
     .expr (.assign (.member (.var "alias") (.str "0")) (.str "changed")), keep.env)
   let early := [combined, write]
   let late := [write, combined]
-  require (MachinePrefix.compare? reached late early).isNone "crossed aliased write"
+  require (MachinePrefix.compare? reached late early true).isNone "crossed aliased write"
   let .ok () old := Machine.runUnits 72 early reached | throw (IO.userError "early copy")
   let .ok () new := Machine.runUnits 72 late reached | throw (IO.userError "late copy")
   checkCopy combined "combined" old (first ++ second)
