@@ -1436,21 +1436,45 @@ test("authored trials reuse discovery but isolate verdicts and never publish", (
   assert.equal(mixed.stderr.match(/debundle-profile parse /g)?.length, 1);
   assert.equal(mixed.stderr.match(/debundle-profile discover /g)?.length, 1);
   assert.doesNotMatch(mixed.stderr, /debundle-profile publish /);
-  // Valid selectors can still fail layout scheduling (below).
-  writeFileSync(batch, JSON.stringify([row, row]));
+  // Selector batches expose their actual choices, so distinct successful rows
+  // can be compared before attempting layout scheduling.
+  const alternateRoot = path.join(dir, "alternate-modules");
+  const alternateConfig = path.join(dir, "alternate.yaml");
+  mkdirSync(path.join(alternateRoot, "main", "geometry"), { recursive: true });
+  writeFileSync(
+    path.join(alternateRoot, "main", "geometry", "size.yaml"),
+    `imports: []\nmembers:\n  - name: boardWidth\n    selector:\n      binding: { name: width, kind: variable_declarator }\n`
+  );
+  writeFileSync(
+    alternateConfig,
+    `main_chunk_id: main\nmodule_roots: {main: main}\ninputs: {root: ${path.dirname(source)}, js_list_path: ${path.join(path.dirname(source), "js-files.txt")}}\nunassigned_mode: {main: {kind: inline_in_entry}}\nimport_order: {main: [geometry/size]}\nchunk_imports: {main: [{module: geometry/size}]}\n`
+  );
+  const alternateRow = ["--spec-config", alternateConfig, "--modules-root", alternateRoot, "--chunk", "main=main.js"];
+  writeFileSync(batch, JSON.stringify([row, alternateRow]));
   const selected = trial(["--selector-batch", batch, source]);
   assert.equal(selected.status, 0, selected.stdout);
+  const selectedRows = selected.stdout.trim().split("\n").map(JSON.parse);
   assert.deepEqual(
-    selected.stdout
-      .trim()
-      .split("\n")
-      .map(JSON.parse)
-      .map(({ status, scope }) => [status, scope]),
+    selectedRows.map(({ status, scope }) => [status, scope]),
     [
       ["provisional", "selectors"],
       ["provisional", "selectors"],
     ]
   );
+  assert.ok(selectedRows.every(({ selection }) => Array.isArray(selection)));
+  assert.notDeepEqual(
+    selectedRows[0].selection,
+    selectedRows[1].selection,
+    JSON.stringify(selectedRows.map(({ selection }) => selection))
+  );
+  assert.ok(
+    selectedRows[0].selection.every(
+      ({ chunk, owner, selectorIndex, unit }) =>
+        chunk === "main" && typeof owner === "string" && Number.isInteger(selectorIndex) && Number.isInteger(unit)
+    )
+  );
+  assert.ok(selectedRows[0].selection.some(({ binding }) => binding === "area"));
+  assert.ok(selectedRows[1].selection.every(({ owner, binding }) => owner === "geometry/size" && binding === "width"));
   assert.equal(selected.stderr.match(/debundle-profile discover /g)?.length, 1);
   assert.doesNotMatch(selected.stderr, /debundle-profile (link|execute|publish) /);
   const refused = trial(["--trial-only", ...row, hostSource]);

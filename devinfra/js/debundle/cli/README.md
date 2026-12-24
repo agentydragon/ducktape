@@ -197,9 +197,14 @@ exclude `--frame-map`, `--max-import-depth` and `--report-exchanges`.
 For selector edits, use the same arguments and JSON with
 `--selector-batch` in place of `--trial-batch`. Each successful row has
 `status: "provisional"` and `scope: "selectors"`. This catches unmatched
-patterns and overlapping claims before planning. A successful row can
-still fail scheduling, linking, renaming or publication. Use the full
-command with an output directory for a file verdict.
+patterns and overlapping claims before planning. Each successful row also
+contains a `selection` array with one record for each resolved selector
+target: `chunk`, `owner`, `kind` (`member` or `source_match`), `selectorIndex`,
+`unit`, and `binding` (null for an anonymous statement claim). Compare these records across rows to see which
+units and bindings each owner actually claims. The index is the selector's
+position in its owner's authored selector list. A successful row can still
+fail scheduling, linking, renaming or publication. Use the full command with
+an output directory for a file verdict.
 
 ### Placement preview
 
